@@ -109,8 +109,10 @@ const DISABLED: &str = "Gift cards and store credit are off (`customers.stored_v
 ///
 /// Requires `customers.stored_value.manage`. Only when gift cards are turned on for the shop. The
 /// code is in the answer once; keep it for the buyer.
+///
+/// An AI agent's call waits for a person's approval (202, see `x-approval`).
 #[utoipa::path(
-    post, path = "/gift-cards", extensions(("x-permissions" = json!(["customers.stored_value.manage"]))),
+    post, path = "/gift-cards", extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["customers.stored_value.manage"]))),
     operation_id = "issue_gift_card", security(("bearer" = [])), request_body = IssueGiftCardRequest,
     responses(
         (status = 201, description = "Issued; `code` is shown only now.", body = Data<GiftCard>),

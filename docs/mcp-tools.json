@@ -2089,7 +2089,7 @@
       "annotations": {
         "destructive": false,
         "read_only": false,
-        "requires_approval_for_agent": false,
+        "requires_approval_for_agent": true,
         "returns_secret": false
       },
       "deprecation": null,
@@ -11751,7 +11751,7 @@
       "annotations": {
         "destructive": false,
         "read_only": false,
-        "requires_approval_for_agent": false,
+        "requires_approval_for_agent": true,
         "returns_secret": false
       },
       "deprecation": null,
@@ -12958,7 +12958,7 @@
       "annotations": {
         "destructive": false,
         "read_only": false,
-        "requires_approval_for_agent": false,
+        "requires_approval_for_agent": true,
         "returns_secret": false
       },
       "deprecation": null,
@@ -13525,7 +13525,7 @@
         "returns_secret": false
       },
       "deprecation": null,
-      "description": "Move a return forward: `approve` or `reject` (with a reason code of `orders.return_rejected`) the request, `receive` the items, `refund` the computed amount, or `close` it. Returns the return with its photos (`media_ids`).",
+      "description": "Move a return forward: `approve` or `reject` (with a reason code of `orders.return_rejected`) the request, `receive` the items, `refund` the computed amount, or `close` it. Returns the return with its photos (`media_ids`). An AI agent cannot `refund` when money is due back (`orders.agent_cannot_refund_return`): a person does that step.",
       "input_schema": {
         "additionalProperties": false,
         "description": "A step of a return.",
@@ -13926,7 +13926,7 @@
         "returns_secret": false
       },
       "deprecation": null,
-      "description": "Move an order through its lifecycle: accept it (`preparing`), mark it shipping, delivered or failed, or cancel it (a paid order is refunded through the payment partner).",
+      "description": "Move an order through its lifecycle: accept it (`preparing`), mark it shipping, delivered or failed, or cancel it (a paid order is refunded through the payment partner). An AI agent cannot cancel an order that still holds money (`orders.agent_cannot_refund`): refund it first with `orders.refund_order`.",
       "input_schema": {
         "additionalProperties": false,
         "description": "A status change of an order.",
@@ -14631,7 +14631,7 @@
       "annotations": {
         "destructive": false,
         "read_only": false,
-        "requires_approval_for_agent": false,
+        "requires_approval_for_agent": true,
         "returns_secret": false
       },
       "deprecation": null,
@@ -15644,7 +15644,7 @@
       "annotations": {
         "destructive": false,
         "read_only": false,
-        "requires_approval_for_agent": false,
+        "requires_approval_for_agent": true,
         "returns_secret": false
       },
       "deprecation": null,

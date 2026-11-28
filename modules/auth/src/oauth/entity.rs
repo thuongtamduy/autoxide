@@ -54,6 +54,10 @@ pub(crate) mod grant {
         pub expires_at: Timestamp,
         pub last_used_at: Option<Timestamp>,
         pub revoked_at: Option<Timestamp>,
+        /// Grant cha khi grant này sinh từ đổi token (RFC 8693); `None`: do người duyệt.
+        pub parent_grant_id: Option<Uuid>,
+        /// Tên agent nhận token đổi (chưa tin, chỉ hiển thị).
+        pub actor_name: Option<String>,
     }
 
     impl ActiveModelBehavior for ActiveModel {}

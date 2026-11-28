@@ -226,5 +226,41 @@
     "rule": "tool.approval_added",
     "at": "shipping.cancel_shipment",
     "decision": "D-20261128-agent-approval-audit"
+  },
+  {
+    "base": "v0.20.0",
+    "rule": "response.property_optional",
+    "at": "POST /api/v1/auth/oauth/token 200 $.refresh_token",
+    "decision": "D-20261128-agent-token-exchange"
+  },
+  {
+    "base": "v0.20.0",
+    "rule": "tool.approval_added",
+    "at": "auth.set_user_roles",
+    "decision": "D-20261128-agent-approval-audit"
+  },
+  {
+    "base": "v0.20.0",
+    "rule": "tool.approval_added",
+    "at": "ledger.release_hold",
+    "decision": "D-20261128-agent-approval-audit"
+  },
+  {
+    "base": "v0.20.0",
+    "rule": "tool.approval_added",
+    "at": "newsletter.schedule_campaign",
+    "decision": "D-20261128-agent-approval-audit"
+  },
+  {
+    "base": "v0.20.0",
+    "rule": "tool.approval_added",
+    "at": "plans.change_subscription",
+    "decision": "D-20261128-agent-approval-audit"
+  },
+  {
+    "base": "v0.20.0",
+    "rule": "tool.approval_added",
+    "at": "promotions.grant_voucher",
+    "decision": "D-20261128-agent-approval-audit"
   }
 ]

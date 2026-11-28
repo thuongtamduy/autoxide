@@ -448,10 +448,12 @@ pub(crate) async fn send_campaign(
 /// Requires `newsletter.send`. `If-Match` is required. The campaign starts sending at `at`
 /// (scheduling again moves the time). It can still be changed, sent at once or cancelled
 /// until then. Needs the same settings as sending.
+///
+/// An AI agent's call waits for a person's approval (202, see `x-approval`).
 #[utoipa::path(
     post,
     path = "/campaigns/{id}/schedule",
-    extensions(("x-permissions" = json!(["newsletter.send"]))),
+    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["newsletter.send"]))),
     operation_id = "schedule_newsletter_campaign",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the campaign."), ("If-Match" = String, Header, description = "Required: the `ETag` you read (or `*`).")),

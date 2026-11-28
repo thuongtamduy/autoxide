@@ -302,7 +302,8 @@ pub(crate) fn all(service: &Arc<PromotionsService>) -> Vec<Tool> {
                 }
             },
         )
-        .requires(VOUCHERS_GRANT),
+        .requires(VOUCHERS_GRANT)
+        .requires_approval_for_agent(),
         Tool::new(
             "list_vouchers_of_user",
             "List the vouchers in a user's wallet, soonest to expire first (for support staff); only \

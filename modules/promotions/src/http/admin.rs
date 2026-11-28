@@ -647,10 +647,12 @@ pub(crate) struct GrantRequest {
 ///
 /// Requires `promotions.vouchers.grant`. A reason is required and kept in the audit log. Sending
 /// the same `reference` again returns the voucher already given (200).
+///
+/// An AI agent's call waits for a person's approval (202, see `x-approval`).
 #[utoipa::path(
     post,
     path = "/promotions/{id}/vouchers",
-    extensions(("x-permissions" = json!(["promotions.vouchers.grant"]))),
+    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["promotions.vouchers.grant"]))),
     operation_id = "grant_promotion_voucher",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the promotion.")),

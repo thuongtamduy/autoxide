@@ -160,10 +160,12 @@ async fn own_subscription(
 /// (a `proration` billing period charges the rest of the current period); a cheaper one applies
 /// when the current period ends (`scheduled_plan_id`). Usage above the new limits removes nothing,
 /// it only stops new use.
+///
+/// An AI agent's call waits for a person's approval (202, see `x-approval`).
 #[utoipa::path(
     post,
     path = "/subscription/change",
-    extensions(("x-permissions" = json!(["plans.billing.manage"]))),
+    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["plans.billing.manage"]))),
     operation_id = "change_own_subscription",
     security(("bearer" = [])),
     request_body = ChangeRequest,

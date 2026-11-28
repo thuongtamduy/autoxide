@@ -32336,6 +32336,13 @@
           "data": {
             "description": "A person's approval of an MCP client.",
             "properties": {
+              "actor_name": {
+                "description": "Name the client gave the agent receiving an exchanged token (unverified); `null` for a person's approval.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "client_host": {
                 "description": "Host of `client_id`.",
                 "type": "string"
@@ -32363,6 +32370,14 @@
               "last_used_at": {
                 "description": "Last time the client used it (to the minute); `null`: never.",
                 "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "parent_grant_id": {
+                "description": "The approval this one was exchanged from (RFC 8693 token exchange): an agent handed a narrower, short-lived\ntoken to another agent. `null`: a person approved this one. Revoking the parent revokes it too.",
+                "format": "uuid",
                 "type": [
                   "string",
                   "null"
@@ -57904,6 +57919,13 @@
       "OAuthGrant": {
         "description": "A person's approval of an MCP client.",
         "properties": {
+          "actor_name": {
+            "description": "Name the client gave the agent receiving an exchanged token (unverified); `null` for a person's approval.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "client_host": {
             "description": "Host of `client_id`.",
             "type": "string"
@@ -57931,6 +57953,14 @@
           "last_used_at": {
             "description": "Last time the client used it (to the minute); `null`: never.",
             "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "parent_grant_id": {
+            "description": "The approval this one was exchanged from (RFC 8693 token exchange): an agent handed a narrower, short-lived\ntoken to another agent. `null`: a person approved this one. Revoking the parent revokes it too.",
+            "format": "uuid",
             "type": [
               "string",
               "null"
@@ -58110,6 +58140,20 @@
       "OAuthTokenRequest": {
         "description": "Thân `POST /oauth/token` (`application/x-www-form-urlencoded`, OAuth 2.1 §3.2.2).",
         "properties": {
+          "actor_name": {
+            "description": "Name of the agent that receives the exchanged token, 1 to 100 characters, shown in the person's list of\napprovals and in logs; defaults to `agent` (token exchange; an Autoxide extension parameter).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "actor_token": {
+            "description": "Not supported (token exchange); name the agent with `actor_name`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "client_id": {
             "description": "The client's `client_id`.",
             "type": [
@@ -58132,7 +58176,7 @@
             ]
           },
           "grant_type": {
-            "description": "`authorization_code` or `refresh_token`.",
+            "description": "`authorization_code`, `refresh_token` or `urn:ietf:params:oauth:grant-type:token-exchange` (RFC 8693).",
             "type": [
               "string",
               "null"
@@ -58152,6 +58196,13 @@
               "null"
             ]
           },
+          "requested_token_type": {
+            "description": "Optional; only `urn:ietf:params:oauth:token-type:access_token` (token exchange).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "resource": {
             "description": "The resource, as in the authorization request (RFC 8707). Optional; when sent it must match.",
             "type": [
@@ -58160,7 +58211,21 @@
             ]
           },
           "scope": {
-            "description": "Ignored when it lists only permissions of the approval; a token never carries more than was approved.",
+            "description": "Ignored when it lists only permissions of the approval; a token never carries more than was approved. Required\nfor a token exchange: the permissions the new token carries, a subset of the `subject_token`'s.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "subject_token": {
+            "description": "The access token to exchange for a narrower one (token exchange).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "subject_token_type": {
+            "description": "Always `urn:ietf:params:oauth:token-type:access_token` (token exchange).",
             "type": [
               "string",
               "null"
@@ -58181,9 +58246,19 @@
             "format": "int64",
             "type": "integer"
           },
+          "issued_token_type": {
+            "description": "Token exchange only: `urn:ietf:params:oauth:token-type:access_token` (RFC 8693 §2.2.1).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "refresh_token": {
-            "description": "Use once with `grant_type=refresh_token` to get new tokens; every use returns a new one.",
-            "type": "string"
+            "description": "Use once with `grant_type=refresh_token` to get new tokens; every use returns a new one. Not returned by a token\nexchange: an exchanged token cannot be refreshed.",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "scope": {
             "description": "The permissions granted, space-separated.",
@@ -58198,7 +58273,6 @@
           "access_token",
           "token_type",
           "expires_in",
-          "refresh_token",
           "scope"
         ],
         "type": "object"
@@ -74704,6 +74778,13 @@
             "items": {
               "description": "A person's approval of an MCP client.",
               "properties": {
+                "actor_name": {
+                  "description": "Name the client gave the agent receiving an exchanged token (unverified); `null` for a person's approval.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
                 "client_host": {
                   "description": "Host of `client_id`.",
                   "type": "string"
@@ -74731,6 +74812,14 @@
                 "last_used_at": {
                   "description": "Last time the client used it (to the minute); `null`: never.",
                   "format": "date-time",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "parent_grant_id": {
+                  "description": "The approval this one was exchanged from (RFC 8693 token exchange): an agent handed a narrower, short-lived\ntoken to another agent. `null`: a person approved this one. Revoking the parent revokes it too.",
+                  "format": "uuid",
                   "type": [
                     "string",
                     "null"
@@ -124246,7 +124335,7 @@
         ]
       },
       "put": {
-        "description": "Requires `auth.roles.manage`. You can only give or take away roles whose permissions you\nhave yourself, at least as widely — for anyone, yourself included. Takes effect on the\nuser's next request. The last user with the `admin` role cannot lose it.",
+        "description": "Requires `auth.roles.manage`. You can only give or take away roles whose permissions you\nhave yourself, at least as widely — for anyone, yourself included. Takes effect on the\nuser's next request. The last user with the `admin` role cannot lose it.\n\nAn AI agent's call waits for a person's approval (202, see `x-approval`).",
         "operationId": "auth_replace_user_roles",
         "parameters": [
           {
@@ -124305,6 +124394,16 @@
               }
             },
             "description": "The user's roles after the change, sorted by name."
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "401": {
             "content": {
@@ -124376,6 +124475,7 @@
         "tags": [
           "auth"
         ],
+        "x-approval": "agent",
         "x-permissions": [
           "auth.roles.manage"
         ]
@@ -181080,7 +181180,7 @@
     },
     "/api/v1/customers/gift-cards": {
       "post": {
-        "description": "Requires `customers.stored_value.manage`. Only when gift cards are turned on for the shop. The\ncode is in the answer once; keep it for the buyer.",
+        "description": "Requires `customers.stored_value.manage`. Only when gift cards are turned on for the shop. The\ncode is in the answer once; keep it for the buyer.\n\nAn AI agent's call waits for a person's approval (202, see `x-approval`).",
         "operationId": "customers_issue_gift_card",
         "parameters": [
           {
@@ -181138,6 +181238,16 @@
               }
             }
           },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+          },
           "401": {
             "content": {
               "application/problem+json": {
@@ -181188,6 +181298,7 @@
         "tags": [
           "customers"
         ],
+        "x-approval": "agent",
         "x-permissions": [
           "customers.stored_value.manage"
         ]
@@ -201701,7 +201812,7 @@
                 }
               }
             },
-            "description": "Missing the permission of the action; code `permission_denied`."
+            "description": "Missing the permission of the action (code `permission_denied`), or an AI agent asked for an action that deletes or moves money for many records (code `kernel.bulk_requires_person`; `dry_run` is allowed)."
           },
           "404": {
             "content": {
@@ -217266,7 +217377,7 @@
     },
     "/api/v1/ledger/holds/{id}/release": {
       "post": {
-        "description": "Requires `ledger.holds_release` on the book's unit. Moves what is still held to the seller's\navailable balance (the job does this when the return window ends). Releasing a released hold\nreturns it unchanged.",
+        "description": "Requires `ledger.holds_release` on the book's unit. Moves what is still held to the seller's\navailable balance (the job does this when the return window ends). Releasing a released hold\nreturns it unchanged.\n\nAn AI agent's call waits for a person's approval (202, see `x-approval`).",
         "operationId": "ledger_release_ledger_hold",
         "parameters": [
           {
@@ -217315,6 +217426,16 @@
               }
             },
             "description": "The hold after the release."
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "401": {
             "content": {
@@ -217376,6 +217497,7 @@
         "tags": [
           "ledger"
         ],
+        "x-approval": "agent",
         "x-permissions": [
           "ledger.holds_release"
         ]
@@ -227900,7 +228022,7 @@
     },
     "/api/v1/newsletter/campaigns/{id}/schedule": {
       "post": {
-        "description": "Requires `newsletter.send`. `If-Match` is required. The campaign starts sending at `at`\n(scheduling again moves the time). It can still be changed, sent at once or cancelled\nuntil then. Needs the same settings as sending.\n\n**Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).",
+        "description": "Requires `newsletter.send`. `If-Match` is required. The campaign starts sending at `at`\n(scheduling again moves the time). It can still be changed, sent at once or cancelled\nuntil then. Needs the same settings as sending.\n\nAn AI agent's call waits for a person's approval (202, see `x-approval`).\n\n**Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).",
         "operationId": "newsletter_schedule_newsletter_campaign",
         "parameters": [
           {
@@ -227976,6 +228098,16 @@
                 }
               }
             }
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "401": {
             "content": {
@@ -228077,6 +228209,7 @@
         "tags": [
           "newsletter"
         ],
+        "x-approval": "agent",
         "x-permissions": [
           "newsletter.send"
         ],
@@ -241847,7 +241980,7 @@
     },
     "/api/v1/orders/returns/{id}/transitions": {
       "post": {
-        "description": "Requires `orders.returns.manage` at the order's shop. `approve` and `reject` a request;\n`receive` the items (restocked or damaged; the refund is computed then); `refund` pays the\ncomputed amount back through the payment partner (or records a refund paid by the shop for\ncash payments); `close` ends it (exchanges close after receiving).",
+        "description": "Requires `orders.returns.manage` at the order's shop. `approve` and `reject` a request;\n`receive` the items (restocked or damaged; the refund is computed then); `refund` pays the\ncomputed amount back through the payment partner (or records a refund paid by the shop for\ncash payments); `close` ends it (exchanges close after receiving). An AI agent cannot run `refund`\nwhen money is due back: a person does that step.",
         "operationId": "orders_transition_return",
         "parameters": [
           {
@@ -241912,7 +242045,7 @@
                 }
               }
             },
-            "description": "Missing `orders.returns.manage` at the order's shop; code `permission_denied`. The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "Missing `orders.returns.manage` at the order's shop (code `permission_denied`), or an AI agent asked for `refund` with money due back (code `orders.agent_cannot_refund_return`). The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
           },
           "404": {
             "content": {
@@ -244898,7 +245031,7 @@
     },
     "/api/v1/orders/{id}/transitions": {
       "post": {
-        "description": "Requires `orders.manage` at the order's shop and the `If-Match` header with the order's\n`ETag`. Only moves of the lifecycle table are allowed; cancelling a paid order refunds it\nthrough the payment partner.",
+        "description": "Requires `orders.manage` at the order's shop and the `If-Match` header with the order's\n`ETag`. Only moves of the lifecycle table are allowed; cancelling a paid order refunds it\nthrough the payment partner. An AI agent cannot cancel an order that still holds money (refund it\nfirst with `POST /api/v1/orders/{id}/refunds`, which waits for a person's approval).",
         "operationId": "orders_transition_order",
         "parameters": [
           {
@@ -244980,7 +245113,7 @@
                 }
               }
             },
-            "description": "Missing `orders.manage` at the order's shop; code `permission_denied`. The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "Missing `orders.manage` at the order's shop (code `permission_denied`), or an AI agent tried to cancel an order that still holds money (code `orders.agent_cannot_refund`). The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
           },
           "404": {
             "content": {
@@ -252691,7 +252824,7 @@
     },
     "/api/v1/plans/subscription/change": {
       "post": {
-        "description": "Requires `plans.billing.manage`. A plan that costs at least as much per month applies at once\n(a `proration` billing period charges the rest of the current period); a cheaper one applies\nwhen the current period ends (`scheduled_plan_id`). Usage above the new limits removes nothing,\nit only stops new use.",
+        "description": "Requires `plans.billing.manage`. A plan that costs at least as much per month applies at once\n(a `proration` billing period charges the rest of the current period); a cheaper one applies\nwhen the current period ends (`scheduled_plan_id`). Usage above the new limits removes nothing,\nit only stops new use.\n\nAn AI agent's call waits for a person's approval (202, see `x-approval`).",
         "operationId": "plans_change_own_subscription",
         "parameters": [
           {
@@ -252740,6 +252873,16 @@
               }
             },
             "description": "The subscription after the change."
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "401": {
             "content": {
@@ -252811,6 +252954,7 @@
         "tags": [
           "plans"
         ],
+        "x-approval": "agent",
         "x-permissions": [
           "plans.billing.manage"
         ]
@@ -259215,7 +259359,7 @@
     },
     "/api/v1/promotions/promotions/{id}/vouchers": {
       "post": {
-        "description": "Requires `promotions.vouchers.grant`. A reason is required and kept in the audit log. Sending\nthe same `reference` again returns the voucher already given (200).",
+        "description": "Requires `promotions.vouchers.grant`. A reason is required and kept in the audit log. Sending\nthe same `reference` again returns the voucher already given (200).\n\nAn AI agent's call waits for a person's approval (202, see `x-approval`).",
         "operationId": "promotions_grant_promotion_voucher",
         "parameters": [
           {
@@ -259293,6 +259437,16 @@
               }
             }
           },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+          },
           "401": {
             "content": {
               "application/problem+json": {
@@ -259363,6 +259517,7 @@
         "tags": [
           "promotions"
         ],
+        "x-approval": "agent",
         "x-permissions": [
           "promotions.vouchers.grant"
         ]

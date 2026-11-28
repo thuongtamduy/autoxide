@@ -243,8 +243,10 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
       Documents / đăng ký động), Protected Resource Metadata (RFC 9728) và `WWW-Authenticate` có `resource_metadata`,
       `/.well-known/*`; Claude, ChatGPT và các client MCP khác kết nối được không cần dán khoá — xong qua #557, #569, #599
   - [ ] **Sau 1.0**: xác thực client bằng `private_key_jwt` (#599)
-- [ ] Uỷ quyền cho agent: thông tin đăng nhập gắn với một người, phạm vi hẹp, có hạn, thu hồi được (token exchange RFC 8693
-      hay tương đương); hạn mức và ngân sách theo từng agent; nhật ký hành động của agent ghi rõ agent nào làm thay ai
+- [x] Uỷ quyền cho agent: thông tin đăng nhập gắn với một người, phạm vi hẹp, có hạn, thu hồi được (token exchange RFC 8693
+      hay tương đương); hạn mức và ngân sách theo từng agent; nhật ký hành động của agent ghi rõ agent nào làm thay ai —
+      đổi token thành grant con (D-20261128-agent-token-exchange); hạn mức = giới hạn tốc độ theo credential; ngân sách
+      tiền theo agent chờ module tính tiền theo lời gọi
 - [x] Người duyệt: rà mọi lệnh xoá, lệnh chạm tiền và lệnh không hoàn tác được để gắn `x-approval` khi agent gọi — gate
       `api-approval` / `mcp-approval`, ngoại lệ có lý do ở `xtask/approval-allow.txt` (D-20261128-agent-approval-audit);
       lệnh của comments, files, forms, mail, media, webhooks gắn sau khi phiên chuyển module merge

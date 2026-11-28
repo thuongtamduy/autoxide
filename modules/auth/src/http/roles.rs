@@ -469,10 +469,12 @@ async fn get_user_roles(
 /// Requires `auth.roles.manage`. You can only give or take away roles whose permissions you
 /// have yourself, at least as widely — for anyone, yourself included. Takes effect on the
 /// user's next request. The last user with the `admin` role cannot lose it.
+///
+/// An AI agent's call waits for a person's approval (202, see `x-approval`).
 #[utoipa::path(
     put,
     path = "/users/{id}/roles",
-    extensions(("x-permissions" = json!(["auth.roles.manage"]))),
+    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["auth.roles.manage"]))),
     operation_id = "replace_user_roles",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the user.")),

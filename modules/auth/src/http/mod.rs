@@ -206,7 +206,10 @@ pub(crate) mod test_support {
         }
 
         fn permissions(&self) -> Vec<Permission> {
-            vec![Permission::new("notes.write", "Write notes.")]
+            vec![
+                Permission::new("notes.read", "Read notes."),
+                Permission::new("notes.write", "Write notes."),
+            ]
         }
     }
 

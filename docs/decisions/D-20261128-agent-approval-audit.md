@@ -6,7 +6,8 @@ Quyết định:
 
 - Mọi `DELETE` của `/api/v1`, và mọi `POST` / `PUT` / `PATCH` mà đoạn cuối đường dẫn là động từ chạm tiền hay không hoàn
   tác được (`refunds`, `payouts`, `pay`, `mark-paid`, `void`, `reverse`, `erase`, `purge`, `issue`, `send`, `cancel`,
-  `close`, `retire`, `suspend`, `merge`, `move`, `relocations`, `fulfil`, `replace`, `adjust(ments)`, `payments`, `delete`)
+  `close`, `retire`, `suspend`, `merge`, `move`, `relocations`, `fulfil`, `replace`, `adjust(ments)`, `payments`, `delete`,
+  `release`, `transitions`, `schedule`, `roles`, `change`, `gift-cards`, `vouchers`)
   mang `x-approval: "agent"` (bước 51 P12, D-365): agent gọi thì nhận 202 và yêu cầu duyệt. Tool MCP khai `destructive`
   thì khai `requires_approval_for_agent`; tool làm cùng việc với endpoint có duyệt (`invoices.issue`,
   `ledger.create_payout`, `newsletter.send_campaign`…) cũng khai, vì MCP không được làm điều REST cấm (luật 8).
@@ -19,6 +20,12 @@ Quyết định:
 - Lệnh không đòi permission nào (việc của chính người gọi: huỷ hay trả tiền đơn của mình, xoá ghi chú của mình…): người
   duyệt là **chính chủ của agent**, trong phiên đăng nhập của họ. Người khác — kể cả có mọi quyền — không duyệt thay;
   agent và client OAuth không tự duyệt (như trước).
+- Không đi vòng: thao tác hàng loạt (`POST /kernel/bulk/…`) tên `delete`, `purge`, `erase`, `void`, `refund`, `cancel`
+  (hay `BulkAction::requires_person`) từ chối agent (`kernel.bulk_requires_person`, xem thử `dry_run` thì được); chuyển
+  trạng thái đơn sang `cancelled` khi đơn còn tiền chưa hoàn và bước `refund` của đổi trả khi còn tiền phải trả từ chối
+  agent (`orders.agent_cannot_refund`, `orders.agent_cannot_refund_return`) — các endpoint chuyển trạng thái đó giữ
+  cho agent dùng ở bước thường ngày. Hẹn giờ gửi newsletter, nhả tiền đang giữ, phát thẻ quà, phát voucher, đổi gói, gán
+  role cho người dùng cũng chờ duyệt. Bản đã duyệt chỉ dùng được bằng đúng credential đã xin.
 - `docs/mcp-tools.json` ghi đúng `requires_approval_for_agent` của tool (trước đây luôn `false`).
 - Thay đổi phá vỡ trước 1.0 (D-20261125-api-break-before-1-0): agent chạy không người trông nay nhận 202 /
   `approval_required` ở các lệnh trên; ghi trong `xtask/api-breaking-allow.json` và changelog.

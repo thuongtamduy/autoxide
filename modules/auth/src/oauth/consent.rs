@@ -469,6 +469,8 @@ impl OAuthService {
             expires_at: Set(now + SignedDuration::from_hours(24 * days)),
             last_used_at: Set(None),
             revoked_at: Set(None),
+            parent_grant_id: Set(None),
+            actor_name: Set(None),
         }
         .insert(&transaction)
         .await?;

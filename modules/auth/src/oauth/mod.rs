@@ -15,6 +15,7 @@
 mod clients;
 mod consent;
 pub(crate) mod entity;
+pub(crate) mod exchange;
 mod grants;
 #[cfg(test)]
 mod tests;
@@ -171,7 +172,11 @@ impl OAuthService {
             "revocation_endpoint": format!("{issuer}{REVOKE_PATH}"),
             "response_types_supported": ["code"],
             "response_modes_supported": ["query"],
-            "grant_types_supported": ["authorization_code", "refresh_token"],
+            "grant_types_supported": [
+                "authorization_code",
+                "refresh_token",
+                exchange::GRANT_TYPE,
+            ],
             "code_challenge_methods_supported": ["S256"],
             "token_endpoint_auth_methods_supported": ["none"],
             "revocation_endpoint_auth_methods_supported": ["none"],

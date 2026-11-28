@@ -10799,6 +10799,8 @@ export type Data_OAuthDecisionResult = {
 export type Data_OAuthGrant = {
   /** A person's approval of an MCP client. */
   data: {
+    /** Name the client gave the agent receiving an exchanged token (unverified); `null` for a person's approval. */
+    actor_name?: string | null;
     /** Host of `client_id`. */
     client_host: string;
     /** The client: for a metadata-document client, the URL of the document. */
@@ -10810,6 +10812,11 @@ export type Data_OAuthGrant = {
     id: string;
     /** Last time the client used it (to the minute); `null`: never. */
     last_used_at?: string | null;
+    /**
+     * The approval this one was exchanged from (RFC 8693 token exchange): an agent handed a narrower, short-lived
+     * token to another agent. `null`: a person approved this one. Revoking the parent revokes it too.
+     */
+    parent_grant_id?: string | null;
     /** The permissions granted; the client never has more than the person currently has. */
     permissions: string[];
     /** `cimd` or `dynamic`. */
@@ -19329,6 +19336,8 @@ export type OAuthErrorResponse = {
 
 /** A person's approval of an MCP client. */
 export type OAuthGrant = {
+  /** Name the client gave the agent receiving an exchanged token (unverified); `null` for a person's approval. */
+  actor_name?: string | null;
   /** Host of `client_id`. */
   client_host: string;
   /** The client: for a metadata-document client, the URL of the document. */
@@ -19340,6 +19349,11 @@ export type OAuthGrant = {
   id: string;
   /** Last time the client used it (to the minute); `null`: never. */
   last_used_at?: string | null;
+  /**
+   * The approval this one was exchanged from (RFC 8693 token exchange): an agent handed a narrower, short-lived
+   * token to another agent. `null`: a person approved this one. Revoking the parent revokes it too.
+   */
+  parent_grant_id?: string | null;
   /** The permissions granted; the client never has more than the person currently has. */
   permissions: string[];
   /** `cimd` or `dynamic`. */
@@ -19411,22 +19425,38 @@ export type OAuthRevokeRequest = {
 
 /** Thân `POST /oauth/token` (`application/x-www-form-urlencoded`, OAuth 2.1 §3.2.2). */
 export type OAuthTokenRequest = {
+  /**
+   * Name of the agent that receives the exchanged token, 1 to 100 characters, shown in the person's list of
+   * approvals and in logs; defaults to `agent` (token exchange; an Autoxide extension parameter).
+   */
+  actor_name?: string | null;
+  /** Not supported (token exchange); name the agent with `actor_name`. */
+  actor_token?: string | null;
   /** The client's `client_id`. */
   client_id?: string | null;
   /** The code from the redirect (`authorization_code`). */
   code?: string | null;
   /** The PKCE verifier of the request (`authorization_code`). */
   code_verifier?: string | null;
-  /** `authorization_code` or `refresh_token`. */
+  /** `authorization_code`, `refresh_token` or `urn:ietf:params:oauth:grant-type:token-exchange` (RFC 8693). */
   grant_type?: string | null;
   /** The same `redirect_uri` as in the authorization request (`authorization_code`). */
   redirect_uri?: string | null;
   /** The refresh token (`refresh_token`). */
   refresh_token?: string | null;
+  /** Optional; only `urn:ietf:params:oauth:token-type:access_token` (token exchange). */
+  requested_token_type?: string | null;
   /** The resource, as in the authorization request (RFC 8707). Optional; when sent it must match. */
   resource?: string | null;
-  /** Ignored when it lists only permissions of the approval; a token never carries more than was approved. */
+  /**
+   * Ignored when it lists only permissions of the approval; a token never carries more than was approved. Required
+   * for a token exchange: the permissions the new token carries, a subset of the `subject_token`'s.
+   */
   scope?: string | null;
+  /** The access token to exchange for a narrower one (token exchange). */
+  subject_token?: string | null;
+  /** Always `urn:ietf:params:oauth:token-type:access_token` (token exchange). */
+  subject_token_type?: string | null;
 };
 
 /** Successful token response (OAuth 2.1 §3.2.3). */
@@ -19435,8 +19465,13 @@ export type OAuthTokenResponse = {
   access_token: string;
   /** Seconds until the access token expires. */
   expires_in: number;
-  /** Use once with `grant_type=refresh_token` to get new tokens; every use returns a new one. */
-  refresh_token: string;
+  /** Token exchange only: `urn:ietf:params:oauth:token-type:access_token` (RFC 8693 §2.2.1). */
+  issued_token_type?: string | null;
+  /**
+   * Use once with `grant_type=refresh_token` to get new tokens; every use returns a new one. Not returned by a token
+   * exchange: an exchanged token cannot be refreshed.
+   */
+  refresh_token?: string | null;
   /** The permissions granted, space-separated. */
   scope: string;
   /** Always `Bearer`. */
@@ -24451,6 +24486,8 @@ export type Page_NotificationTemplateVersion = {
 export type Page_OAuthGrant = {
   /** The items of this page, in the requested order. */
   data: {
+    /** Name the client gave the agent receiving an exchanged token (unverified); `null` for a person's approval. */
+    actor_name?: string | null;
     /** Host of `client_id`. */
     client_host: string;
     /** The client: for a metadata-document client, the URL of the document. */
@@ -24462,6 +24499,11 @@ export type Page_OAuthGrant = {
     id: string;
     /** Last time the client used it (to the minute); `null`: never. */
     last_used_at?: string | null;
+    /**
+     * The approval this one was exchanged from (RFC 8693 token exchange): an agent handed a narrower, short-lived
+     * token to another agent. `null`: a person approved this one. Revoking the parent revokes it too.
+     */
+    parent_grant_id?: string | null;
     /** The permissions granted; the client never has more than the person currently has. */
     permissions: string[];
     /** `cimd` or `dynamic`. */
@@ -36563,6 +36605,7 @@ export interface paths {
       requestBody: UserRolesRequest;
       responses: {
         200: Data_Vec_RoleResponse;
+        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         404: Problem;
@@ -42486,6 +42529,7 @@ export interface paths {
       requestBody: IssueGiftCardRequest;
       responses: {
         201: Data_GiftCard;
+        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         422: Problem;
@@ -46367,6 +46411,7 @@ export interface paths {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       responses: {
         200: Data_LedgerHold;
+        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         404: Problem;
@@ -47462,6 +47507,7 @@ export interface paths {
       requestBody: NewsletterScheduleRequest;
       responses: {
         200: Data_CampaignResponse;
+        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         404: Problem;
@@ -50231,6 +50277,7 @@ export interface paths {
       requestBody: ChangeRequest;
       responses: {
         200: Data_PlanSubscription;
+        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         404: Problem;
@@ -50899,6 +50946,7 @@ export interface paths {
       responses: {
         200: Data_PromotionsVoucher;
         201: Data_PromotionsVoucher;
+        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         404: Problem;

@@ -33,7 +33,9 @@ const RISKY: &[&str] = &[
     "close",
     "delete",
     "erase",
+    "change",
     "fulfil",
+    "gift-cards",
     "issue",
     "mark-paid",
     "merge",
@@ -43,13 +45,18 @@ const RISKY: &[&str] = &[
     "payouts",
     "purge",
     "refunds",
+    "release",
     "relocations",
     "replace",
     "retire",
     "reverse",
+    "roles",
+    "schedule",
     "send",
     "suspend",
+    "transitions",
     "void",
+    "vouchers",
 ];
 
 pub struct Report {

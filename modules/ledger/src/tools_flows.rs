@@ -167,7 +167,8 @@ pub(crate) fn all(service: &Arc<LedgerService>) -> Vec<Tool> {
                 }
             },
         )
-        .requires(HOLDS_RELEASE),
+        .requires(HOLDS_RELEASE)
+        .requires_approval_for_agent(),
         Tool::new(
             "payouts",
             "Payouts of seller balances through the payout partner, with their status; follow \

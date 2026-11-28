@@ -374,7 +374,8 @@ fn roles(state: &Arc<HttpState>) -> Vec<Tool> {
                 }
             },
         )
-        .requires(ROLES_MANAGE),
+        .requires(ROLES_MANAGE)
+        .requires_approval_for_agent(),
     ]
 }
 

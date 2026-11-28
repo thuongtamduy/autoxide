@@ -303,6 +303,7 @@ pub(crate) fn all(service: &Arc<NewsletterService>) -> Vec<Tool> {
                 }
             },
         )
-        .requires(NEWSLETTER_SEND),
+        .requires(NEWSLETTER_SEND)
+        .requires_approval_for_agent(),
     ]
 }

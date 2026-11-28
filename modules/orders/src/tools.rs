@@ -213,7 +213,8 @@ pub(crate) fn all(service: &Arc<OrdersService>) -> Vec<Tool> {
             "transition_order",
             "Move an order through its lifecycle: accept it (`preparing`), mark it shipping, \
              delivered or failed, or cancel it (a paid order is refunded through the payment \
-             partner).",
+             partner). An AI agent cannot cancel an order that still holds money \
+             (`orders.agent_cannot_refund`): refund it first with `orders.refund_order`.",
             move |tenant: TenantContext, principal: Principal, input: TransitionOrderInput| {
                 let service = transition.clone();
                 async move {
@@ -309,7 +310,9 @@ pub(crate) fn all(service: &Arc<OrdersService>) -> Vec<Tool> {
             "decide_return",
             "Move a return forward: `approve` or `reject` (with a reason code of \
              `orders.return_rejected`) the request, `receive` the items, `refund` the computed \
-             amount, or `close` it. Returns the return with its photos (`media_ids`).",
+             amount, or `close` it. Returns the return with its photos (`media_ids`). An AI agent \
+             cannot `refund` when money is due back (`orders.agent_cannot_refund_return`): a person does \
+             that step.",
             move |tenant: TenantContext, principal: Principal, input: DecideReturnInput| {
                 let service = decide.clone();
                 async move {
