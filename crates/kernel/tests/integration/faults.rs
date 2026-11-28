@@ -235,16 +235,24 @@ async fn rows(database: &Database) -> (i64, i64) {
 }
 
 /// Chạy worker và bộ phát của các máy chủ như vòng lặp thật: lỗi của một lượt (kết nối vừa chết) chỉ bị bỏ qua, lượt
-/// sau thử lại. Dừng khi hai lượt liền không còn việc; quá 20 lượt là hỏng.
+/// sau thử lại. Dừng khi hai lượt liền chạy không lỗi và không còn việc; quá 20 lượt là hỏng.
 async fn drain(servers: &[&Server]) {
     let mut quiet = 0;
     for _ in 0..20 {
-        let mut done = 0;
+        let (mut done, mut failed) = (0, false);
         for server in servers {
-            done += server.modules.worker(8).unwrap().run_once().await.unwrap_or(0);
-            done += server.modules.dispatcher().unwrap().run_once().await.unwrap_or(0);
+            let worked = server.modules.worker(8).unwrap().run_once().await;
+            let delivered = server.modules.dispatcher().unwrap().run_once().await;
+            for outcome in [worked, delivered] {
+                match outcome {
+                    Ok(count) => done += count,
+                    Err(_) => failed = true,
+                }
+            }
         }
-        quiet = if done == 0 { quiet + 1 } else { 0 };
+        // Chỉ lượt chạy TRỌN không lỗi mà không còn việc mới tính là yên: lượt lỗi (kết nối vừa chết) chưa nói gì về
+        // việc còn lại.
+        quiet = if done == 0 && !failed { quiet + 1 } else { 0 };
         if quiet == 2 {
             return;
         }
@@ -252,7 +260,7 @@ async fn drain(servers: &[&Server]) {
     panic!("the servers never ran out of work");
 }
 
-/// Mỗi việc trong `ids` xong đúng một lần.
+/// Đúng `expected` việc, mỗi việc xong đúng một lần.
 fn once_each(work: &Work, expected: usize) {
     let finished = work.finished();
     assert_eq!(finished.len(), expected, "{finished:?}");

@@ -99,17 +99,17 @@ data ([`crates/kernel/tests/integration/faults.rs`](../crates/kernel/tests/integ
 | ----- | ---------------- | --------------- |
 | Connection lost in the middle of a transaction | PostgreSQL: `pg_terminate_backend` on the connection holding it; SQLite: the process dies before `COMMIT` | nothing of that transaction stays (no event without its job); the next request gets a fresh connection; later work runs once |
 | Database restart or failover | PostgreSQL: every connection of the server is cut; SQLite: the process reopens the file | jobs and events waiting at that moment all run, each once; the server takes writes again without a restart |
-| Disk full | PostgreSQL: inserts fail with its `53100 disk_full` error; SQLite: the file is capped (`max_page_count`, a real `SQLITE_FULL`) | every write is refused with an error (no crash, no hang) and leaves nothing behind; once space is freed, writes work again at once |
+| Disk full | PostgreSQL: **simulated** — a trigger the test adds makes inserts fail with the error code PostgreSQL returns when its disk is full (`53100 disk_full`); the CI machine's disk is not filled. SQLite: the file is capped (`max_page_count`, a real `SQLITE_FULL`) | every write is refused with an error (no crash, no hang) and leaves nothing behind; once space is freed, writes work again at once |
 | Process killed while running a job or delivering an event | the server is stopped in the middle; its hold on the work expires | another server does the work again from the start; it **finishes exactly once**, nothing reaches the dead-letter queue |
 | Process killed during migrations | the run is cancelled at several moments | the next run finishes; no migration is applied twice or skipped (a failing migration leaves nothing: `migration.rs`) |
-| Process killed during a backup | `autoxide backup` is cancelled at several moments | a cut directory has no `backup.json`, so `autoxide restore` refuses it; a finished one restores; the next backup works |
+| Process killed during a backup | `autoxide backup` cancelled before it starts, and the directory a cut just before its last step leaves (`backup.json` is written last, checked) | a cut directory has no `backup.json`, so `autoxide restore` refuses it; a finished one restores; the next backup works |
 
 What this means for you:
 
 - **At least once.** Work cut off in the middle is started again, so a job or an event subscriber can start twice
   for the same item; it finishes once. Module code must accept seeing the same event or job again
   ([`docs/MODULE_GUIDE.md`](MODULE_GUIDE.md)). Calls to outside providers carry idempotency keys for the same reason.
-- A disk-full database refuses writes but keeps serving reads; free space (or grow the volume) and the server carries
-  on. `autoxide doctor` and the alert rules in `deploy/prometheus` help to see it coming.
-- During a PostgreSQL restart, requests that were using a cut connection fail once (`500`, safe to retry with the
-  same `Idempotency-Key`); the next ones succeed.
+- A disk-full database refuses writes; free space (or grow the volume) and the server carries on without a restart.
+  The alert rules in `deploy/prometheus` help to see it coming.
+- During a PostgreSQL restart, a request that was using a cut connection can fail; retry it with the same
+  `Idempotency-Key`. The test checks that later work succeeds, not what each interrupted request returns.
