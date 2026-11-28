@@ -211,6 +211,8 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
             khách mọi database, trait `RelocateTable` nhận `sea_orm::DatabaseTransaction`, `write_with_retry`,
             `Timestamp::truncate(jiff::Unit)`); `files` (upload dạng stream + `Content-Type`, tải về dạng stream với
             304/`ETag`, `BodyLimit::new(axum::http::Method)`, response 200-hay-201)
+      - Cụm 2 (D-20261128-library-layer-plan mục 7): `address` xong (kèm `db::Find::page_by`, `http::PublicCache`,
+        `autoxide_testkit::control_plane`); còn `comments`, `forms`, `media`
 - [ ] Nhịp và công cụ nâng thư viện: `cargo xtask upgrade` hỗ trợ bản lớn (chạy thử, báo chỗ vỡ), giảm crate trùng phiên
       bản trong `Cargo.lock`, theo dõi hai cảnh báo RUSTSEC đang bỏ qua của `webauthn_rp`
 
@@ -287,7 +289,10 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
 - [ ] OpenAPI: bản mới nhất mà bộ sinh hỗ trợ (3.2), `info.license`, `webhooks` cho payload gửi đi, `components.responses`,
       cách xác thực API key riêng
 - [ ] OpenTelemetry: tên thuộc tính theo semantic conventions, truyền `traceparent` khi gọi ra ngoài và qua job / event,
-      xuất metrics và log qua OTLP
+      xuất metrics và log qua OTLP — xong: semantic conventions (request, job, event, lời gọi nhà cung cấp,
+      `service.version`), `traceparent` mọi lời gọi ra ngoài (`telemetry::propagate`); còn: `traceparent` qua job / event
+      (bảng `<module>_jobs` / `<module>_events` cần cột mới — mỗi module thêm một bước migration như
+      `outbox_access_migration`), xuất metrics và log qua OTLP (thêm thư viện, ghi STACK.md)
 - [x] Mật khẩu NIST + HSTS: chặn mật khẩu đã lộ theo NIST SP 800-63B-4; HSTS bật mặc định ở môi trường production — xong qua #600
   - [ ] **Sau 1.0** (#600): tra HIBP (k-anonymity) ngoài danh sách có sẵn; chặn từ theo ngữ cảnh (tên, email, tên cửa hàng);
         chuẩn hoá NFC trước khi hash
