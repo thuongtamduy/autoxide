@@ -55,14 +55,21 @@ pub(super) async fn log_requests(
         .unwrap_or_default()
         .to_owned();
 
+    // Tên span theo semantic conventions của OpenTelemetry (HTTP server): `{method} {route}`.
+    let span_name = format!("{method} {route}");
     let span = tracing::info_span!(
         "request",
         request_id,
+        // `method` giữ cho log JSON hiện có; trace dùng tên chuẩn `http.request.method`.
         %method,
+        "http.request.method" = %method,
         "http.route" = route.as_str(),
-        // `http.route` ở trên và hai trường dưới dành cho trace OpenTelemetry (tên theo quy ước
-        // của nó); mã trạng thái chỉ biết khi request đã xong nên để trống trước.
+        // Các trường `otel.*`, `http.*`, `error.type` dành cho trace OpenTelemetry (tên theo semantic
+        // conventions); mã trạng thái và lỗi chỉ biết khi request đã xong nên để trống trước.
+        "otel.name" = span_name.as_str(),
         "otel.kind" = "server",
+        "otel.status_code" = tracing::field::Empty,
+        "error.type" = tracing::field::Empty,
         "http.response.status_code" = tracing::field::Empty,
         // Khách của request (bước 39 B7, D-190): biết khi extractor tìm ra khách / người gọi, ghi
         // qua `RequestSpan`. Để tra một khách bằng log và trace — KHÔNG làm nhãn số đo.
@@ -109,6 +116,11 @@ pub(super) async fn log_requests(
         );
     }
     span.record("http.response.status_code", status);
+    // Quy ước HTTP server: chỉ 5xx là lỗi của span (4xx là lỗi của bên gọi).
+    if status >= 500 {
+        span.record("otel.status_code", "ERROR");
+        span.record("error.type", status.to_string());
+    }
     span.in_scope(|| match response.extensions().get::<Arc<Error>>() {
         // Lỗi phía máy chủ: ghi cả nguyên nhân gốc — thứ client không được thấy.
         // Rút máy chủ: `/health/ready` trả 503 `shutting_down` cho mỗi lần hỏi, là điều bình thường chứ không phải lỗi:

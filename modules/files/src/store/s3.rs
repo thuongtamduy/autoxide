@@ -230,7 +230,8 @@ impl Inner {
             if let Some(body) = &body {
                 request = request.body(body.clone());
             }
-            let transient = match request.send().await {
+            // `traceparent` không nằm trong phần ký SigV4 (chỉ header khai trong `SignedHeaders` được ký).
+            let transient = match autoxide_kernel::telemetry::propagate(request).send().await {
                 Ok(response)
                     if response.status().is_server_error()
                         || response.status() == StatusCode::TOO_MANY_REQUESTS =>
