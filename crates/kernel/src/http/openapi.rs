@@ -62,7 +62,8 @@ key gets `422`, and a repeat while the first is still running gets `409`.
 in `If-Match` when changing the record: if someone changed it in between, the answer is `412` \
 (code `precondition_failed`) instead of silently overwriting their change. Without `If-Match` \
 the change is made anyway, except on endpoints that say `If-Match` is required: those answer \
-`428` (code `precondition_required`).
+`428` (code `precondition_required`). `If-Match` takes a list of `ETag`s; a compressed answer's \
+`ETag` names its encoding (`\"…-gzip\"`) and means the same version.
 - **Caching**: send the `ETag` you have in `If-None-Match` when reading again; if nothing \
 changed the answer is `304 Not Modified` with no body.
 - **Deprecation**: an endpoint being retired is marked `deprecated` here and answers with \
