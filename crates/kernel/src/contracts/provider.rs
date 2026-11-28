@@ -469,10 +469,12 @@ pub async fn send(
                 built.url().host_str().unwrap_or_default().to_owned(),
             )
         })
-        .unwrap_or_default();
+        // Không đọc được (thân dạng stream): quy ước đặt tên span là `HTTP`.
+        .unwrap_or_else(|| ("HTTP".to_owned(), String::new()));
     let span = tracing::info_span!(
         "provider_call",
         "otel.name" = method.as_str(),
+        "otel.status_code" = tracing::field::Empty,
         "otel.kind" = "client",
         "http.request.method" = method.as_str(),
         "server.address" = host.as_str(),
@@ -492,19 +494,19 @@ pub async fn send(
         span.clone(),
     )
     .await;
-    match &outcome {
+    // Quy ước HTTP client: 4xx / 5xx và lỗi đường truyền đều là lỗi của span.
+    let error_type = match &outcome {
         Ok(reply) => {
             span.record("http.response.status_code", reply.status);
-            if reply.status >= 400 {
-                span.record("error.type", reply.status.to_string());
-            }
+            (reply.status >= 400).then(|| reply.status.to_string())
         }
-        Err(BodyError::CutOff(error)) if error.is_timeout() => {
-            span.record("error.type", "timeout");
-        }
-        Err(_) => {
-            span.record("error.type", "unreachable");
-        }
+        Err(BodyError::CutOff(error)) if error.is_timeout() => Some("timeout".to_owned()),
+        Err(BodyError::CutOff(_)) => Some("unreachable".to_owned()),
+        Err(BodyError::TooLarge) => Some("response_too_large".to_owned()),
+    };
+    if let Some(error_type) = error_type {
+        span.record("error.type", error_type);
+        span.record("otel.status_code", "ERROR");
     }
     match outcome {
         Ok(reply) => {

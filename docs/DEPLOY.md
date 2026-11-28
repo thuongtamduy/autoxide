@@ -1255,6 +1255,8 @@ without bound). To look into one tenant:
   spans (`server.address`, never the URL). Every outgoing call (providers, AI, object storage, identity
   providers, webhooks) carries `traceparent`, so a service that traces joins the same trace. The resource
   carries `service.name` and `service.version`.
+  `traceparent` holds only random trace and span ids, never data; it also reaches addresses tenants choose
+  (webhook targets, OAuth client metadata), as W3C Trace Context intends.
 - **Usage.** `GET /api/v1/plans/tenants/{tenant_id}/usage` (module `plans`) gives the tenant's use of
   each limit.
 - **Backlog.** `GET /api/v1/kernel/ops/backlog` (platform staff, `kernel.ops.read`) counts the waiting

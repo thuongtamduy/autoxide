@@ -1205,6 +1205,8 @@ không giới hạn). Để xem một khách:
   (`server.address`, không bao giờ ghi URL). Mọi lời gọi ra ngoài (nhà cung cấp, AI, object storage, nhà cung
   cấp danh tính, webhook) mang `traceparent`, nên dịch vụ có ghi trace nối vào cùng trace. Resource mang
   `service.name` và `service.version`.
+  `traceparent` chỉ chứa id ngẫu nhiên của trace và span, không chứa dữ liệu; nó cũng tới địa chỉ do khách chọn
+  (đích webhook, metadata của client OAuth), đúng như W3C Trace Context định.
 - **Lượng dùng.** `GET /api/v1/plans/tenants/{tenant_id}/usage` (module `plans`) cho biết khách dùng
   mỗi hạn mức tới đâu.
 - **Tồn đọng.** `GET /api/v1/kernel/ops/backlog` (nhân sự nền tảng, `kernel.ops.read`) đếm job và event
