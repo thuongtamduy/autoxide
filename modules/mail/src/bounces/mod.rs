@@ -15,37 +15,33 @@
 //!   `AUTOXIDE_MAIL_BOUNCE_RETENTION_DAYS` kể từ lần dội / lần bỏ thư cuối.
 
 pub(crate) mod http;
-pub(crate) mod migration;
 
 use std::sync::Arc;
 
 use autoxide_kernel::access::{Permission, Principal, Risk};
-use autoxide_kernel::database::Database;
+use autoxide_kernel::db::{AllTenants, Bounds, Cond, Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Event, EventInfo, Outbox};
 use autoxide_kernel::job::{JobContext, JobHandler};
-use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
+use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::time::{Duration, Timestamp};
 use lettre::message::Mailbox;
-use sea_orm::sea_query::{Expr, ExprTrait as _, OnConflict};
-use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, PaginatorTrait, QueryFilter, Set};
 use serde::Serialize;
 use uuid::Uuid;
 
 pub(crate) mod entity {
-    //! Bảng `mail_bounces`.
+    //! Bảng `mail_bounces` (lớp `db` của kernel).
+    use autoxide_kernel::db::{Record, TenantKey};
     use autoxide_kernel::time::Timestamp;
-    use sea_orm::entity::prelude::*;
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "mail_bounces")]
-    pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+    #[derive(Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "mail_bounces", scope = tenant)]
+    pub(crate) struct MailBounce {
+        #[record(primary_key)]
         pub id: Uuid,
-        pub tenant_id: Uuid,
+        pub tenant_id: TenantKey,
         pub address: String,
         pub hard_count: i32,
         pub strikes: i32,
@@ -61,17 +57,9 @@ pub(crate) mod entity {
         pub released_by: Option<Uuid>,
         pub updated_at: Timestamp,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
-
-    impl autoxide_kernel::tenancy::TenantScoped for Entity {
-        fn tenant_column() -> Self::Column {
-            Column::TenantId
-        }
-    }
 }
 
-use entity::{Column, Entity};
+use entity::MailBounce as Row;
 
 /// Xem thư bị dội và danh sách chặn (có địa chỉ email).
 pub(crate) const BOUNCES_READ: Permission = Permission::new(
@@ -153,7 +141,7 @@ fn source_of(dedupe_key: Option<&str>) -> Option<String> {
 /// Một địa chỉ trong sổ dội của khách.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Bounce {
-    pub row: entity::Model,
+    pub row: Row,
 }
 
 /// Lọc danh sách.
@@ -180,9 +168,9 @@ pub(crate) struct Bounces {
     pub outbox: Outbox,
 }
 
-/// Bây giờ, cắt tới micro giây để hai database trả cùng giá trị.
+/// Bây giờ (kernel cắt tới micro giây để hai database trả cùng giá trị).
 fn now() -> Timestamp {
-    Timestamp::now().truncate(jiff::Unit::Microsecond)
+    Timestamp::now()
 }
 
 fn not_found(id: Uuid) -> Error {
@@ -191,95 +179,97 @@ fn not_found(id: Uuid) -> Error {
 }
 
 impl Bounces {
-    /// Ghi một lần dội cứng của `address` (đã chuẩn hoá) ở khách `tenant`, trong `connection` (transaction của
-    /// job gửi). Đủ ngưỡng thì chặn và ghi event. Chịu được hai job dội cùng lúc: chỗ chèn dòng không đụng nhau
-    /// (`ON CONFLICT DO NOTHING`), số đếm tăng bằng một câu `UPDATE`.
-    pub(crate) async fn record_hard<C: ConnectionTrait>(
+    /// Ghi một lần dội cứng của `address` (đã chuẩn hoá) ở khách `tenant`, trong `transaction` (của job gửi). Đủ
+    /// ngưỡng thì chặn và ghi event. Chịu được hai job dội cùng lúc: chỗ chèn dòng không đụng nhau
+    /// (`ON CONFLICT DO NOTHING`), số đếm tăng bằng một câu `UPDATE` (`adjust`).
+    pub(crate) async fn record_hard(
         &self,
-        connection: &C,
+        transaction: &TenantTx,
         tenant: &TenantContext,
         address: &str,
         code: &str,
     ) -> Result<bool, Error> {
-        self.record_hard_at(connection, tenant, address, code, now()).await
+        self.record_hard_at(transaction, tenant, address, code, now()).await
     }
 
     /// Như [`record_hard`](Self::record_hard), coi `at` là bây giờ (test đặt thời điểm).
-    pub(crate) async fn record_hard_at<C: ConnectionTrait>(
+    pub(crate) async fn record_hard_at(
         &self,
-        connection: &C,
+        transaction: &TenantTx,
         tenant: &TenantContext,
         address: &str,
         code: &str,
         at: Timestamp,
     ) -> Result<bool, Error> {
         let code: String = code.chars().take(20).collect();
-        let row = entity::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            tenant_id: Set(tenant.id().as_uuid()),
-            address: Set(address.to_owned()),
-            hard_count: Set(0),
-            strikes: Set(0),
-            last_strike_at: Set(None),
-            last_code: Set(code.clone()),
-            first_at: Set(at),
-            last_at: Set(at),
-            suppressed_at: Set(None),
-            skipped_count: Set(0),
-            last_skipped_at: Set(None),
-            last_skipped_source: Set(None),
-            released_at: Set(None),
-            released_by: Set(None),
-            updated_at: Set(at),
+        let row = Row {
+            id: Uuid::now_v7(),
+            tenant_id: TenantKey::new(tenant.id()),
+            address: address.to_owned(),
+            hard_count: 0,
+            strikes: 0,
+            last_strike_at: None,
+            last_code: code.clone(),
+            first_at: at,
+            last_at: at,
+            suppressed_at: None,
+            skipped_count: 0,
+            last_skipped_at: None,
+            last_skipped_source: None,
+            released_at: None,
+            released_by: None,
+            updated_at: at,
         };
-        Entity::insert(row)
-            .on_conflict(
-                OnConflict::columns([Column::TenantId, Column::Address]).do_nothing().to_owned(),
-            )
-            .exec_without_returning(connection)
+        transaction
+            .insert(row)
+            .on_conflict_do_nothing([Row::TENANT_ID.key(), Row::ADDRESS.key()])
+            .exec()
             .await?;
         // Tính vào ngưỡng chỉ khi lần tính trước đã cách ít nhất `STRIKE_GAP_HOURS` (một câu `UPDATE` có điều
         // kiện: hai job cùng lúc không cùng cộng).
-        let gap = at - SignedDuration::from_hours(STRIKE_GAP_HOURS);
-        Entity::update_many()
-            .col_expr(Column::Strikes, Expr::col(Column::Strikes).add(1))
-            .col_expr(Column::LastStrikeAt, Expr::value(Some(at)))
-            .filter(Column::Address.eq(address))
-            .filter(Column::LastStrikeAt.is_null().or(Column::LastStrikeAt.lte(gap)))
-            .scoped(tenant)
-            .exec(connection)
+        let gap = at - Duration::from_hours(STRIKE_GAP_HOURS);
+        transaction
+            .update::<Row>()
+            .adjust(Row::STRIKES, 1, Bounds::ANY)
+            .set(Row::LAST_STRIKE_AT, Some(at))
+            .filter(Row::ADDRESS.eq(address.to_owned()))
+            .filter(
+                Cond::any()
+                    .with(Row::LAST_STRIKE_AT.is_null())
+                    .with(Row::LAST_STRIKE_AT.lte(Some(gap))),
+            )
+            .exec()
             .await?;
-        Entity::update_many()
-            .col_expr(Column::HardCount, Expr::col(Column::HardCount).add(1))
-            .col_expr(Column::LastCode, Expr::value(code))
-            .col_expr(Column::LastAt, Expr::value(at))
-            .col_expr(Column::UpdatedAt, Expr::value(at))
-            .filter(Column::Address.eq(address))
-            .scoped(tenant)
-            .exec(connection)
+        transaction
+            .update::<Row>()
+            .adjust(Row::HARD_COUNT, 1, Bounds::ANY)
+            .set(Row::LAST_CODE, code)
+            .set(Row::LAST_AT, at)
+            .set(Row::UPDATED_AT, at)
+            .filter(Row::ADDRESS.eq(address.to_owned()))
+            .exec()
             .await?;
         let limit = i32::try_from(self.hard_limit).unwrap_or(i32::MAX);
-        let suppressed = Entity::update_many()
-            .col_expr(Column::SuppressedAt, Expr::value(Some(at)))
-            .filter(Column::Address.eq(address))
-            .filter(Column::SuppressedAt.is_null())
-            .filter(Column::Strikes.gte(limit))
-            .scoped(tenant)
-            .exec(connection)
+        let suppressed = transaction
+            .update::<Row>()
+            .set(Row::SUPPRESSED_AT, Some(at))
+            .filter(Row::ADDRESS.eq(address.to_owned()))
+            .filter(Row::SUPPRESSED_AT.is_null())
+            .filter(Row::STRIKES.gte(limit))
+            .exec()
             .await?
-            .rows_affected
             > 0;
         metrics::counter!("mail_bounces_total", "kind" => "hard").increment(1);
         if suppressed {
-            let id = Entity::find()
-                .filter(Column::Address.eq(address))
-                .scoped(tenant)
-                .one(connection)
+            let id = transaction
+                .find::<Row>()
+                .filter(Row::ADDRESS.eq(address.to_owned()))
+                .one()
                 .await?
                 .map(|row| row.id)
                 .ok_or_else(|| Error::internal("the bounce record vanished while being written"))?;
             self.outbox
-                .record(connection, tenant, Actor::system(), None, &Suppressed { bounce_id: id })
+                .record(transaction, tenant, Actor::system(), None, &Suppressed { bounce_id: id })
                 .await?;
             metrics::counter!("mail_suppressed_total").increment(1);
             tracing::warn!(tenant_id = %tenant.id(), bounce_id = %id, "mail address suppressed after repeated hard bounces");
@@ -295,28 +285,31 @@ impl Bounces {
         dedupe_key: Option<&str>,
     ) -> Result<bool, Error> {
         // Đọc trước trên kết nối ĐỌC: thư tới địa chỉ không bị chặn (gần như mọi thư) không chiếm kết nối ghi.
-        let suppressed = Entity::find()
-            .filter(Column::Address.eq(address))
-            .filter(Column::SuppressedAt.is_not_null())
-            .scoped(tenant)
-            .count(tenant.database().read())
+        let suppressed = tenant
+            .db()
+            .read()
+            .find::<Row>()
+            .filter(Row::ADDRESS.eq(address.to_owned()))
+            .filter(Row::SUPPRESSED_AT.is_not_null())
+            .exists()
             .await?;
-        if suppressed == 0 {
+        if !suppressed {
             return Ok(false);
         }
         let at = now();
-        let skipped = Entity::update_many()
-            .col_expr(Column::SkippedCount, Expr::col(Column::SkippedCount).add(1))
-            .col_expr(Column::LastSkippedAt, Expr::value(Some(at)))
-            .col_expr(Column::LastSkippedSource, Expr::value(source_of(dedupe_key)))
-            .col_expr(Column::UpdatedAt, Expr::value(at))
-            .filter(Column::Address.eq(address))
-            .filter(Column::SuppressedAt.is_not_null())
-            .scoped(tenant)
-            .exec(tenant.database().write())
+        let transaction = tenant.db().begin_write().await?;
+        let skipped = transaction
+            .update::<Row>()
+            .adjust(Row::SKIPPED_COUNT, 1, Bounds::ANY)
+            .set(Row::LAST_SKIPPED_AT, Some(at))
+            .set(Row::LAST_SKIPPED_SOURCE, source_of(dedupe_key))
+            .set(Row::UPDATED_AT, at)
+            .filter(Row::ADDRESS.eq(address.to_owned()))
+            .filter(Row::SUPPRESSED_AT.is_not_null())
+            .exec()
             .await?
-            .rows_affected
             > 0;
+        transaction.commit().await?;
         if skipped {
             metrics::counter!("mail_skipped_suppressed_total").increment(1);
             // Không ghi địa chỉ vào log (dữ liệu cá nhân): tra theo khách và nguồn qua API.
@@ -338,7 +331,8 @@ impl Bounces {
         page: &PageRequest,
     ) -> Result<Page<Bounce>, Error> {
         principal.require(&BOUNCES_READ)?;
-        let mut select = Entity::find().scoped(tenant);
+        let read = tenant.db().read();
+        let mut query = read.find::<Row>();
         if let Some(raw) = &filter.email {
             let Some(address) = address_of(raw) else {
                 return Err(Error::validation(vec![FieldError::new(
@@ -347,22 +341,24 @@ impl Bounces {
                     "must be a mail address, like `ada@example.com`",
                 )]));
             };
-            select = select.filter(Column::Address.eq(address));
+            query = query.filter(Row::ADDRESS.eq(address));
         }
         match filter.suppressed {
-            Some(true) => select = select.filter(Column::SuppressedAt.is_not_null()),
-            Some(false) => select = select.filter(Column::SuppressedAt.is_null()),
+            Some(true) => query = query.filter(Row::SUPPRESSED_AT.is_not_null()),
+            Some(false) => query = query.filter(Row::SUPPRESSED_AT.is_null()),
             None => {}
         }
-        let rows =
-            fetch_page(select, Column::Id, |row| row.id, page, tenant.database().read()).await?;
+        let rows = query.page(Row::ID, page).await?;
         Ok(rows.map(|row| Bounce { row }))
     }
 
-    async fn find(&self, tenant: &TenantContext, id: Uuid) -> Result<entity::Model, Error> {
-        Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(tenant.database().read())
+    async fn find(&self, tenant: &TenantContext, id: Uuid) -> Result<Row, Error> {
+        tenant
+            .db()
+            .read()
+            .find::<Row>()
+            .filter(Row::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| not_found(id))
     }
@@ -390,17 +386,17 @@ impl Bounces {
             return Ok(Bounce { row: before });
         }
         let at = now();
-        let transaction = tenant.database().begin_write().await?;
-        Entity::update_many()
-            .col_expr(Column::SuppressedAt, Expr::value(Option::<Timestamp>::None))
-            .col_expr(Column::Strikes, Expr::value(0))
-            .col_expr(Column::LastStrikeAt, Expr::value(Option::<Timestamp>::None))
-            .col_expr(Column::ReleasedAt, Expr::value(Some(at)))
-            .col_expr(Column::ReleasedBy, Expr::value(Some(principal.user_id())))
-            .col_expr(Column::UpdatedAt, Expr::value(at))
-            .filter(Column::Id.eq(id))
-            .scoped(tenant)
-            .exec(&transaction)
+        let transaction = tenant.db().begin_write().await?;
+        transaction
+            .update::<Row>()
+            .set(Row::SUPPRESSED_AT, None)
+            .set(Row::STRIKES, 0)
+            .set(Row::LAST_STRIKE_AT, None)
+            .set(Row::RELEASED_AT, Some(at))
+            .set(Row::RELEASED_BY, Some(principal.user_id()))
+            .set(Row::UPDATED_AT, at)
+            .filter(Row::ID.eq(id))
+            .exec()
             .await?;
         if before.suppressed_at.is_some() {
             self.outbox
@@ -426,12 +422,10 @@ impl Bounces {
         id: Uuid,
     ) -> Result<(), Error> {
         principal.require(&BOUNCES_MANAGE)?;
-        let deleted = Entity::delete_many()
-            .filter(Column::Id.eq(id))
-            .scoped(tenant)
-            .exec(tenant.database().write())
-            .await?;
-        if deleted.rows_affected == 0 {
+        let transaction = tenant.db().begin_write().await?;
+        let deleted = transaction.delete::<Row>().filter(Row::ID.eq(id)).exec().await?;
+        transaction.commit().await?;
+        if deleted == 0 {
             return Err(not_found(id));
         }
         Ok(())
@@ -444,21 +438,19 @@ impl Bounces {
         principal: &Principal,
     ) -> Result<BounceStats, Error> {
         principal.require(&BOUNCES_READ)?;
-        let since = now() - SignedDuration::from_hours(24 * 30);
-        let read = tenant.database().read();
-        let addresses = Entity::find().scoped(tenant).count(read).await?;
-        let suppressed = Entity::find()
-            .filter(Column::SuppressedAt.is_not_null())
-            .scoped(tenant)
-            .count(read)
-            .await?;
-        let bounced =
-            Entity::find().filter(Column::LastAt.gte(since)).scoped(tenant).count(read).await?;
-        let skipped = Entity::find()
-            .filter(Column::LastSkippedAt.gte(since))
-            .scoped(tenant)
-            .count(read)
-            .await?;
+        let since = now() - Duration::from_hours(24 * 30);
+        let read = tenant.db().read();
+        let count = |condition: Cond<Row>| read.find::<Row>().filter(condition).count();
+        let addresses = count(Cond::all()).await?;
+        let suppressed = count(Row::SUPPRESSED_AT.is_not_null()).await?;
+        let bounced = count(Row::LAST_AT.gte(since)).await?;
+        let skipped = count(Row::LAST_SKIPPED_AT.gte(Some(since))).await?;
+        let (addresses, suppressed, bounced, skipped) = (
+            u64::try_from(addresses).unwrap_or(0),
+            u64::try_from(suppressed).unwrap_or(0),
+            u64::try_from(bounced).unwrap_or(0),
+            u64::try_from(skipped).unwrap_or(0),
+        );
         Ok(BounceStats {
             addresses,
             suppressed,
@@ -467,16 +459,22 @@ impl Bounces {
         })
     }
 
-    /// Xoá dòng quá thời hạn giữ trên `database` (mọi khách của database đó), tính từ lần dội và lần bỏ thư cuối.
-    pub(crate) async fn cleanup(&self, database: &Database, at: Timestamp) -> Result<u64, Error> {
-        let cutoff = at - SignedDuration::from_hours(24 * i64::from(self.retention_days));
-        // tenant-scope: job theo lịch dọn cả database theo thời hạn giữ chung, không đọc dữ liệu của khách nào.
-        let deleted = Entity::delete_many()
-            .filter(Column::LastAt.lt(cutoff))
-            .filter(Column::LastSkippedAt.is_null().or(Column::LastSkippedAt.lt(cutoff)))
-            .exec(database.write())
+    /// Xoá dòng quá thời hạn giữ của mọi khách trên database của `sweep`, tính từ lần dội và lần bỏ thư cuối.
+    pub(crate) async fn cleanup(&self, sweep: AllTenants<'_>, at: Timestamp) -> Result<u64, Error> {
+        let cutoff = at - Duration::from_hours(24 * i64::from(self.retention_days));
+        let transaction = sweep.begin_write().await?;
+        let deleted = transaction
+            .delete::<Row>()
+            .filter(Row::LAST_AT.lt(cutoff))
+            .filter(
+                Cond::any()
+                    .with(Row::LAST_SKIPPED_AT.is_null())
+                    .with(Row::LAST_SKIPPED_AT.lt(Some(cutoff))),
+            )
+            .exec()
             .await?;
-        Ok(deleted.rows_affected)
+        transaction.commit().await?;
+        Ok(deleted)
     }
 }
 
@@ -486,10 +484,11 @@ pub(crate) const CLEANUP: &str = "mail.bounces_cleanup";
 /// Job dọn sổ dội theo thời hạn giữ.
 pub(crate) struct Cleanup(pub Arc<Bounces>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for Cleanup {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        let deleted = self.0.cleanup(&job.database, now()).await?;
+        let sweep = job.all_tenants("mail bounce records past retention, every tenant");
+        let deleted = self.0.cleanup(sweep, now()).await?;
         tracing::info!(deleted, "mail bounce records past their retention deleted");
         Ok(())
     }

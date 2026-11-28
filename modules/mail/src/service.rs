@@ -120,7 +120,7 @@ impl MailService {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl Mailer for MailService {
     async fn send(&self, tenant: &TenantContext, mail: Mail) -> Result<(), Error> {
         let mut problems = Vec::new();
@@ -163,7 +163,9 @@ impl Mailer for MailService {
             headers: mail.headers,
             dedupe_key: mail.dedupe_key,
         };
-        let id = self.queue.enqueue(tenant.database().write(), tenant, &job, options).await?;
+        let transaction = tenant.db().begin_write().await?;
+        let id = self.queue.enqueue(&transaction, tenant, &job, options).await?;
+        transaction.commit().await?;
         // Không ghi địa chỉ hay nội dung vào log: chỉ ID của job.
         tracing::info!(job_id = ?id, "mail queued");
         Ok(())
@@ -243,7 +245,7 @@ impl Sender {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for Sender {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let mail: SendMail =
@@ -287,7 +289,7 @@ impl JobHandler for Sender {
             Delivery::Rejected { code, enhanced } => {
                 tracing::warn!(job_id = %job.id, code = %code, "mail rejected for good by the receiving server");
                 let address = crate::bounces::address_of(&mail.to);
-                let transaction = tenant.database().begin_write().await?;
+                let transaction = tenant.db().begin_write().await?;
                 // Sổ dội cùng transaction với event: không bao giờ có cái này mà thiếu cái kia.
                 // Chỉ mã chắc chắn về NGƯỜI NHẬN mới vào sổ dội (lỗi của bên gửi không làm chặn oan người nhận).
                 let hard = crate::bounces::counts_as_hard(enhanced.as_deref());
@@ -319,7 +321,7 @@ fn smtp_unreachable(reason: String) -> Error {
 }
 
 /// Thử kết nối SMTP của khách (bước 51): mở kết nối và gửi NOOP, không gửi thư nào.
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl autoxide_kernel::connections::ConnectionProbe for Sender {
     fn connection(&self) -> &'static str {
         CONNECTION
