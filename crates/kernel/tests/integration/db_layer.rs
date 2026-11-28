@@ -482,7 +482,11 @@ async fn job_cua_mot_khach_goi_all_tenants_bi_bat() {
         }));
         assert_eq!(caught.is_err(), cfg!(debug_assertions), "debug: panics; release: warns");
         if let Err(payload) = caught {
-            let message = payload.downcast_ref::<&str>().copied().unwrap_or_default();
+            let message = payload
+                .downcast_ref::<&str>()
+                .map(|text| (*text).to_owned())
+                .or_else(|| payload.downcast_ref::<String>().cloned())
+                .unwrap_or_default();
             assert!(message.contains("a job of one tenant"), "{message}");
         }
     })

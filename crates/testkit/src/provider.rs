@@ -81,7 +81,8 @@ impl Reply {
         }
     }
 
-    /// Also sends header `name: value`.
+    /// Also sends header `name: value` (replacing a header of the same name, `content-type` included). A name or
+    /// value that is not a valid HTTP header is left out.
     #[must_use]
     pub fn header(mut self, name: &str, value: &str) -> Self {
         self.headers.push((name.to_owned(), value.to_owned()));
@@ -194,7 +195,7 @@ async fn answer(
             axum::http::HeaderName::try_from(name.as_str()),
             axum::http::HeaderValue::from_str(value),
         ) {
-            response.headers_mut().append(name, value);
+            response.headers_mut().insert(name, value);
         }
     }
     response
