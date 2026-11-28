@@ -392,6 +392,19 @@ async fn cung_key_o_hai_khach_deu_chay() {
         assert_eq!(Store.begin(&a, "s", "k", "f", soon).await.unwrap(), Begin::InProgress);
         let rows = b.db().read().find::<Row>().all().await.unwrap();
         assert_eq!(rows.len(), 1);
+
+        // Job dọn chạy trên database riêng của `b`: chỉ dọn key hết hạn ở đó, database chung không bị đụng.
+        set_all(b.database(), Row::EXPIRES_AT).await;
+        set_all(a.database(), Row::EXPIRES_AT).await;
+        let on_b =
+            JobContext::for_database(b.database().clone(), CLEANUP, serde_json::Value::Null, 1);
+        Cleanup.run(&on_b).await.unwrap();
+        assert!(b.db().read().find::<Row>().all().await.unwrap().is_empty());
+        assert_eq!(
+            a.db().read().find::<Row>().count().await.unwrap(),
+            1,
+            "shared database untouched"
+        );
     })
     .await
     .unwrap();

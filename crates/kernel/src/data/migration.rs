@@ -64,13 +64,28 @@ pub trait DataUpgrade: Send + Sync {
 pub struct UpgradeContext {
     database: Database,
     secret: SecretKey,
+    // Module của upgrade đang chạy (nhãn của số đo `kernel_all_tenant_queries`); `Migrator` đặt trước mỗi upgrade.
+    module: &'static str,
 }
 
 impl UpgradeContext {
     /// Context on `database` with the key `secret`; for module tests. The program builds it inside
     /// `Migrator`.
     pub fn new(database: Database, secret: SecretKey) -> Self {
-        UpgradeContext { database, secret }
+        UpgradeContext { database, secret, module: "" }
+    }
+
+    /// The same context for an upgrade of `module`.
+    pub(crate) fn of_module(&self, module: &'static str) -> Self {
+        UpgradeContext { module, ..self.clone() }
+    }
+
+    /// Handles of `db` that read and write tenant records of **every** tenant on the database being upgraded,
+    /// without the tenant filter: a data upgrade rewrites the rows of all tenants (it runs once per database).
+    /// `reason` says why, in a few words; each use is counted in `kernel_all_tenant_queries{module}` like
+    /// [`ControlPlane::all_tenants`](crate::db::ControlPlane::all_tenants) (D-20261128-job-all-tenants).
+    pub fn all_tenants(&self, reason: &'static str) -> crate::db::AllTenants<'_> {
+        crate::db::AllTenants::counted(&self.database, self.module, reason)
     }
 
     pub fn database(&self) -> &Database {
@@ -508,7 +523,7 @@ impl Entry {
     /// transaction (it opens its own), recording the history after it finishes.
     async fn run(
         &self,
-        module: &str,
+        module: &'static str,
         table: &str,
         database: &Database,
         context: &UpgradeContext,
@@ -532,8 +547,8 @@ impl Entry {
             }
             Entry::Upgrade(upgrade) => {
                 let outcome = match direction {
-                    Direction::Up => upgrade.up(context).await,
-                    Direction::Down => upgrade.down(context).await,
+                    Direction::Up => upgrade.up(&context.of_module(module)).await,
+                    Direction::Down => upgrade.down(&context.of_module(module)).await,
                 };
                 outcome.map_err(|error| {
                     DbErr::Custom(format!(

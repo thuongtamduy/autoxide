@@ -140,5 +140,5 @@ pub use record::{
     Updated, count, count_distinct, max, min, sum,
 };
 pub use sql::Sql;
-pub use value::{DbValue, FromRow, Row, Settable, SortKey, TenantKey, Value};
+pub use value::{DbValue, FromRow, Integer, Row, Settable, SortKey, TenantKey, Value};
 pub use write::{Bounds, Delete, Insert, UNIQUE_VIOLATION, Update, is_unique_violation};

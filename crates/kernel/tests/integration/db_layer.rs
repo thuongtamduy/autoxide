@@ -15,6 +15,7 @@ use autoxide_kernel::pagination::{Order, PageRequest};
 use autoxide_kernel::tenancy::{MAIN_PLACEMENT, TenantContext, TenantId, TenantStatus};
 use autoxide_kernel::time::Date;
 use autoxide_testkit::TestDatabase;
+use serde_json::Value;
 use uuid::Uuid;
 
 #[derive(Record, Debug, Clone, PartialEq)]
@@ -105,6 +106,15 @@ struct Plan {
     code: String,
 }
 
+/// Cột `INTEGER` (`i32`): bộ đếm số lần thử, số lần bị trả về.
+#[derive(Record, Debug, Clone, PartialEq)]
+#[record(table = "kernel_t_counter", scope = tenant)]
+struct Counter {
+    id: Uuid,
+    tenant_id: TenantKey,
+    attempts: i32,
+}
+
 const DDL: &[&str] = &[
     "CREATE TABLE kernel_t_line (id uuid PRIMARY KEY, tenant_id uuid NOT NULL, account_id uuid NOT NULL, side varchar(8) NOT NULL, amount_minor bigint NOT NULL, effective_date date NOT NULL)",
     "CREATE TABLE kernel_t_period (id uuid PRIMARY KEY, tenant_id uuid NOT NULL, closed boolean NOT NULL)",
@@ -117,6 +127,7 @@ const DDL: &[&str] = &[
     "CREATE TABLE kernel_t_product_attribute (id uuid PRIMARY KEY, tenant_id uuid NOT NULL, product_id uuid NOT NULL, attribute_id uuid NOT NULL, value_text text NULL)",
     "CREATE TABLE kernel_t_translation (id uuid PRIMARY KEY, tenant_id uuid NOT NULL, product_id uuid NOT NULL, locale varchar(10) NOT NULL, search_key text NOT NULL)",
     "CREATE TABLE kernel_t_plan (id uuid PRIMARY KEY, code varchar(20) NOT NULL)",
+    "CREATE TABLE kernel_t_counter (id uuid PRIMARY KEY, tenant_id uuid NOT NULL, attempts integer NOT NULL)",
 ];
 
 async fn open(test: &TestDatabase) -> Database {
@@ -136,6 +147,7 @@ async fn open(test: &TestDatabase) -> Database {
         "kernel_t_entry",
         "kernel_t_product_attribute",
         "kernel_t_translation",
+        "kernel_t_counter",
     ]);
     let tx = all_tenants_for_tests(&database).begin_write().await.unwrap();
     for ddl in DDL {
@@ -422,6 +434,57 @@ async fn khoa_va_adjust_co_can_giong_nhau_hai_database() {
             "MAX + 1 tràn: 0 dòng, không lỗi"
         );
         tx.commit().await.unwrap();
+    })
+    .await
+    .unwrap();
+}
+
+/// `adjust` trên cột `i32`: cận kẹp theo dải của `i32` — cộng quá `i32::MAX` không đổi dòng nào, trên cả hai
+/// database (SQLite tự lưu số 64 bit, Postgres từ chối `INTEGER` quá dải: kernel chặn trước, như nhau).
+#[tokio::test]
+async fn adjust_cot_i32_khong_tran_hai_database() {
+    TestDatabase::run(async |test| {
+        let database = open(test).await;
+        let a = tenant(&database, 0xA);
+        let tx = a.db().begin_write().await.unwrap();
+        let row = Counter { id: id(0x1050), tenant_id: TenantKey::new(a.id()), attempts: 0 };
+        tx.insert(row).exec().await.unwrap();
+        let by = |delta| {
+            tx.update::<Counter>()
+                .adjust(Counter::ATTEMPTS, delta, Bounds::ANY)
+                .filter(Counter::ID.eq(id(0x1050)))
+        };
+        assert_eq!(by(1).exec().await.unwrap(), 1);
+        assert_eq!(by(i64::from(i32::MAX) - 1).exec().await.unwrap(), 1);
+        assert_eq!(by(1).exec().await.unwrap(), 0, "i32::MAX + 1 tràn: 0 dòng, không lỗi");
+        assert_eq!(by(i64::from(i32::MIN) * 3).exec().await.unwrap(), 0, "dưới i32::MIN: 0 dòng");
+        let row = tx.find::<Counter>().one().await.unwrap().unwrap();
+        assert_eq!(row.attempts, i32::MAX);
+        tx.commit().await.unwrap();
+    })
+    .await
+    .unwrap();
+}
+
+/// Job của một khách gọi `JobContext::all_tenants` là dùng nhầm (D-20261128-job-all-tenants): bản debug dừng ngay,
+/// bản release chỉ cảnh báo. Job của cả database thì được.
+#[tokio::test]
+async fn job_cua_mot_khach_goi_all_tenants_bi_bat() {
+    use autoxide_kernel::job::JobContext;
+    TestDatabase::run(async |test| {
+        let database = open(test).await;
+        let whole = JobContext::for_database(database.clone(), "kernel.sweep", Value::Null, 1);
+        let swept = whole.all_tenants("test sweep").read().find::<Counter>().count().await.unwrap();
+        assert_eq!(swept, 0);
+        let one = JobContext::for_tenant(tenant(&database, 0xA), "kernel.sweep", Value::Null, 1);
+        let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _ = one.all_tenants("misuse");
+        }));
+        assert_eq!(caught.is_err(), cfg!(debug_assertions), "debug: panics; release: warns");
+        if let Err(payload) = caught {
+            let message = payload.downcast_ref::<&str>().copied().unwrap_or_default();
+            assert!(message.contains("a job of one tenant"), "{message}");
+        }
     })
     .await
     .unwrap();

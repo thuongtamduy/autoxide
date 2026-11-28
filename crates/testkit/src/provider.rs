@@ -53,16 +53,52 @@ impl ProviderRequest {
     }
 }
 
+/// One answer of the fake server: status, body, extra headers, and how long to wait before sending it (a
+/// timeout test). `server.reply_with("POST", "/v1/messages", Reply::json(429, body).header("retry-after", "7"))`.
 #[derive(Debug, Clone)]
-struct Canned {
+pub struct Reply {
     status: u16,
     content_type: &'static str,
     body: Bytes,
+    headers: Vec<(String, String)>,
+    delay: std::time::Duration,
+}
+
+impl Reply {
+    /// A JSON answer.
+    pub fn json(status: u16, body: Value) -> Self {
+        Reply::raw(status, "application/json", body.to_string().into_bytes())
+    }
+
+    /// A raw-body answer (PDF, XML, text…).
+    pub fn raw(status: u16, content_type: &'static str, body: impl Into<Bytes>) -> Self {
+        Reply {
+            status,
+            content_type,
+            body: body.into(),
+            headers: Vec::new(),
+            delay: std::time::Duration::ZERO,
+        }
+    }
+
+    /// Also sends header `name: value`.
+    #[must_use]
+    pub fn header(mut self, name: &str, value: &str) -> Self {
+        self.headers.push((name.to_owned(), value.to_owned()));
+        self
+    }
+
+    /// Waits `delay` before answering.
+    #[must_use]
+    pub fn delay(mut self, delay: std::time::Duration) -> Self {
+        self.delay = delay;
+        self
+    }
 }
 
 #[derive(Default)]
 struct Shared {
-    replies: Mutex<HashMap<(String, String), VecDeque<Canned>>>,
+    replies: Mutex<HashMap<(String, String), VecDeque<Reply>>>,
     requests: Mutex<Vec<ProviderRequest>>,
 }
 
@@ -92,7 +128,7 @@ impl FakeProviderServer {
 
     /// Queues a JSON answer for `method` `path`.
     pub fn reply(&self, method: &str, path: &str, status: u16, body: Value) {
-        self.push(method, path, status, "application/json", body.to_string().into_bytes().into());
+        self.reply_with(method, path, Reply::json(status, body));
     }
 
     /// Queues a raw-body answer (PDF, XML, text…) for `method` `path`.
@@ -104,17 +140,18 @@ impl FakeProviderServer {
         content_type: &'static str,
         body: impl Into<Bytes>,
     ) {
-        self.push(method, path, status, content_type, body.into());
+        self.reply_with(method, path, Reply::raw(status, content_type, body));
     }
 
-    fn push(&self, method: &str, path: &str, status: u16, content_type: &'static str, body: Bytes) {
+    /// Queues `reply` (with its headers and delay) for `method` `path`.
+    pub fn reply_with(&self, method: &str, path: &str, reply: Reply) {
         self.shared
             .replies
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .entry((method.to_ascii_uppercase(), path.to_owned()))
             .or_default()
-            .push_back(Canned { status, content_type, body });
+            .push_back(reply);
     }
 
     /// All requests received since the previous take, in order of arrival.
@@ -147,8 +184,20 @@ async fn answer(
     let Some(canned) = canned else {
         return (StatusCode::NOT_IMPLEMENTED, "no reply was set for this request").into_response();
     };
+    tokio::time::sleep(canned.delay).await;
     let status = StatusCode::from_u16(canned.status).unwrap_or(StatusCode::OK);
-    (status, [(axum::http::header::CONTENT_TYPE, canned.content_type)], canned.body).into_response()
+    let mut response =
+        (status, [(axum::http::header::CONTENT_TYPE, canned.content_type)], canned.body)
+            .into_response();
+    for (name, value) in &canned.headers {
+        if let (Ok(name), Ok(value)) = (
+            axum::http::HeaderName::try_from(name.as_str()),
+            axum::http::HeaderValue::from_str(value),
+        ) {
+            response.headers_mut().append(name, value);
+        }
+    }
+    response
 }
 
 #[cfg(test)]
@@ -185,5 +234,23 @@ mod tests {
         assert_eq!(seen[0].query_param("x"), Some("1"));
         assert_eq!(seen[0].json(), json!({"a": 1}));
         assert!(server.take_requests().is_empty());
+    }
+
+    #[tokio::test]
+    async fn cau_tra_loi_co_header_va_do_tre() {
+        let server = FakeProviderServer::start().await.unwrap();
+        let delay = std::time::Duration::from_millis(150);
+        let reply = Reply::json(429, json!({"busy": true})).header("retry-after", "7").delay(delay);
+        server.reply_with("POST", "/v1/messages", reply);
+        let client = autoxide_kernel::provider::http_client(
+            std::time::Duration::from_secs(5),
+            autoxide_kernel::provider::Target::Fixed,
+        )
+        .unwrap();
+        let started = std::time::Instant::now();
+        let answer = client.post(format!("{}/v1/messages", server.url())).send().await.unwrap();
+        assert!(started.elapsed() >= delay);
+        assert_eq!(answer.status().as_u16(), 429);
+        assert_eq!(answer.headers()["retry-after"], "7");
     }
 }
