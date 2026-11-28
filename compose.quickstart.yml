@@ -27,7 +27,8 @@
 services:
   autoxide:
     # The release this file was written for (each release updates it). Another release:
-    # AUTOXIDE_IMAGE=ghcr.io/thuongtamduy/autoxide:<version> in `.env` (0.17.0 or later).
+    # AUTOXIDE_IMAGE=ghcr.io/thuongtamduy/autoxide:<version> in `.env` (0.20.0 or later: the health check
+    # below runs `autoxide healthcheck`, added in 0.20.0).
     image: ${AUTOXIDE_IMAGE:-ghcr.io/thuongtamduy/autoxide:0.20.0}
     command: ["serve"]
     environment:
