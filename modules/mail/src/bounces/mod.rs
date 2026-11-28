@@ -300,6 +300,7 @@ impl Bounces {
         let transaction = tenant.db().begin_write().await?;
         let skipped = transaction
             .update::<Row>()
+            // Bộ đếm `i32`: tới `i32::MAX` (hơn hai tỉ thư bị bỏ) thì không cộng nữa, thư vẫn không đi — không lỗi.
             .adjust(Row::SKIPPED_COUNT, 1, Bounds::ANY)
             .set(Row::LAST_SKIPPED_AT, Some(at))
             .set(Row::LAST_SKIPPED_SOURCE, source_of(dedupe_key))

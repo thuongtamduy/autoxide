@@ -35,7 +35,8 @@ use crate::config::MailConfig;
 use crate::service::{MailService, Sender};
 use crate::transport::Transport;
 
-/// Module `mail`, để binary đăng ký trong `crates/app/src/modules.rs`.
+/// Module `mail`, để binary đăng ký trong `crates/app/src/modules.rs` — TRƯỚC các module gửi mail (bên cần
+/// `dyn Mailer` đăng ký sau bên cung cấp).
 pub fn module() -> impl Module {
     MailModule::default()
 }
