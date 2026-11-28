@@ -22,6 +22,7 @@ pub mod serve;
 pub mod task;
 pub mod tenant;
 mod tenant_relocate;
+pub mod upgrade;
 pub mod user;
 
 use std::future::Future;

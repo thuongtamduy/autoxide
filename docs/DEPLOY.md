@@ -352,12 +352,13 @@ Put a reverse proxy in front as in [A.4](#4-put-it-on-the-internet) and set
 
 ### 5. Update
 
-Build the new version, stop the service, migrate, start:
+Build the new version, stop the service, upgrade (backup, migrations, checks — see
+"Upgrading with one command"), start:
 
 ```bash
 sudo systemctl stop autoxide
 sudo install -m 755 target/release/autoxide /usr/local/bin/autoxide
-(cd /var/lib/autoxide && sudo -u autoxide autoxide migrate up)
+(cd /var/lib/autoxide && sudo -u autoxide autoxide upgrade)
 sudo systemctl start autoxide
 ```
 
@@ -1407,6 +1408,45 @@ changes the database in two steps ("expand, then contract"):
 (the main database, then every tenant database; the same as `migrate up` in single-tenant mode)
 before starting the new servers, then replace the old ones as in
 "Updating without dropping requests".
+
+### Upgrading with one command
+
+`autoxide upgrade`, run with the binary of the new release once its servers are about to start,
+does the whole upgrade:
+
+1. Checks the database can be upgraded: it works out the installed release from the migrations
+   already applied, refuses a release older than the oldest one it upgrades from (0.14.0; upgrade to
+   that one first), and lists the manual steps of the releases in between. Do each one, then run
+   again with `--confirm <id>` for each. It also refuses a database migrated by a newer release
+   (error `kernel.database_newer`).
+2. Backs up the main database, every tenant database and their files, the way `autoxide backup --all`
+   does, before the first migration, into `--backup-dir` (default:
+   `backups/upgrade-<from>-to-<to>-<time>` in the current directory; inside a container, mount it on
+   a volume). If the backup fails, nothing is migrated. `--no-backup` skips it: use it only when you
+   have another way back (point-in-time recovery, a snapshot of the volume). A new install has
+   nothing to back up. A tenant database that cannot be read, or that is empty (a wrong address or a
+   volume not mounted: a tenant database added earlier was migrated when it was added), cannot be
+   backed up, so the command refuses and names it. A module turned off that still holds data makes
+   the backup refuse too (see `autoxide doctor`); then upgrade with `--no-backup` after a backup of
+   your own.
+3. Applies the migrations of the main database, then of every tenant database. A tenant database
+   that fails does not stop the others.
+4. Runs the checks of `autoxide doctor` and prints a report with the way back: `rollback --to` the
+   release you came from, or restore the backup.
+
+`--dry-run` only prints what it would do, and only reads: the servers of the current release keep
+serving every tenant meanwhile. `--json` prints the report as JSON for scripts:
+`outcome` is one of `up_to_date`, `planned`, `done`, `partial`, `failed` or `refused`. The
+other fields are `from`, `to`, `backup`, `databases` (each with `pending`, `applied` and `error`),
+`doctor_failed` and `rollback`. The exit code is:
+
+- 0: done, or nothing to do;
+- 1: refused before changing anything, or the main database could not be upgraded;
+- 2: invalid configuration;
+- 3: the main database is upgraded but some tenant databases failed.
+
+Running it again continues where it stopped: what is applied is skipped. A rerun takes a new backup
+while migrations are still pending.
 
 ### Rolling back to an earlier release
 

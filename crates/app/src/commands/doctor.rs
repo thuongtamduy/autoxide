@@ -99,6 +99,16 @@ fn line(name: &str, finding: Option<Finding>) -> Line {
     }
 }
 
+/// Các bước kiểm hỏng (`tên`, lời báo) — `autoxide upgrade` chạy lại `doctor` sau khi nâng.
+pub(crate) async fn failed_checks(settings: Settings) -> Vec<(String, String)> {
+    diagnose(settings)
+        .await
+        .into_iter()
+        .filter(|line| line.status == "failed")
+        .map(|line| (line.name, line.message))
+        .collect()
+}
+
 /// Chạy mọi bước sau khi cấu hình đã hợp lệ.
 async fn diagnose(settings: Settings) -> Vec<Line> {
     let Settings { config, mut modules, values, .. } = settings;

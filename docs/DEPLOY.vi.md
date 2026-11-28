@@ -345,12 +345,13 @@ curl http://127.0.0.1:8080/health/ready
 
 ### 5. Cập nhật
 
-Build phiên bản mới, dừng service, chạy migration, khởi động:
+Build phiên bản mới, dừng service, nâng cấp (sao lưu, migration, kiểm — xem "Nâng cấp bằng một
+lệnh"), khởi động:
 
 ```bash
 sudo systemctl stop autoxide
 sudo install -m 755 target/release/autoxide /usr/local/bin/autoxide
-(cd /var/lib/autoxide && sudo -u autoxide autoxide migrate up)
+(cd /var/lib/autoxide && sudo -u autoxide autoxide upgrade)
 sudo systemctl start autoxide
 ```
 
@@ -1352,6 +1353,47 @@ database theo hai bước ("mở rộng trước, thu hẹp sau"):
 (database chính rồi mọi database riêng của khách; ở chế độ một khách giống `migrate up`) trước khi
 bật máy chủ mới, rồi thay máy chủ cũ như mục "Cập nhật không làm rơi
 request".
+
+### Nâng cấp bằng một lệnh
+
+`autoxide upgrade` chạy bằng binary của bản mới, ngay trước khi bật máy chủ của bản đó. Lệnh làm
+trọn việc nâng cấp:
+
+1. Kiểm database nâng được không. Lệnh suy ra bản đang cài từ các migration đã áp dụng, rồi:
+   - từ chối bản cũ hơn bản cũ nhất nó nâng được (0.14.0; nâng lên bản đó trước);
+   - liệt kê các bước tay của những bản ở giữa. Làm xong từng bước rồi chạy lại, kèm
+     `--confirm <id>` cho mỗi bước;
+   - từ chối database đã được một bản mới hơn migrate (lỗi `kernel.database_newer`).
+2. Sao lưu database chính, mọi database của khách và kho file của chúng (như `autoxide backup --all`)
+   trước migration đầu tiên, vào `--backup-dir`. Mặc định là `backups/upgrade-<từ>-to-<đến>-<giờ>` ở
+   thư mục hiện tại; chạy trong container thì gắn thư mục đó vào volume. Sao lưu hỏng thì không
+   migrate gì. `--no-backup` bỏ bước này: chỉ dùng khi có đường lui khác (khôi phục theo thời điểm,
+   snapshot của volume). Bản cài mới không có gì để sao lưu. Database của khách không đọc được, hay
+   trống, thì không sao lưu được, nên lệnh từ chối và nêu tên database đó. Database trống thường do
+   địa chỉ sai hay volume chưa gắn: database của khách thêm từ trước đã được migrate lúc thêm. Module
+   đang tắt mà còn dữ liệu cũng làm bước sao lưu từ chối (xem `autoxide doctor`); khi đó tự sao lưu
+   theo cách của mình rồi nâng với `--no-backup`.
+3. Áp dụng migration của database chính, rồi của từng database của khách. Một database của khách hỏng
+   không chặn các database khác.
+4. Chạy các bước kiểm của `autoxide doctor` và in báo cáo, kèm cách lùi lại: `rollback --to` về bản cũ,
+   hay khôi phục bản sao lưu.
+
+`--dry-run` chỉ in việc sẽ làm. Nó chỉ đọc: máy chủ của bản hiện tại vẫn phục vụ mọi khách trong
+lúc đó. `--json` in báo cáo dạng JSON cho script:
+
+- `outcome` là một trong `up_to_date`, `planned`, `done`, `partial`, `failed`, `refused`;
+- các trường khác: `from`, `to`, `backup`, `databases` (mỗi database có `pending`, `applied`,
+  `error`), `doctor_failed`, `rollback`.
+
+Mã thoát:
+
+- 0: xong, hay không có gì làm;
+- 1: bị từ chối trước khi đổi gì, hay database chính không nâng được;
+- 2: cấu hình sai;
+- 3: database chính đã nâng nhưng vài database của khách hỏng.
+
+Chạy lại thì làm tiếp phần còn dở, phần đã áp dụng được bỏ qua. Lần chạy lại vẫn sao lưu bản mới nếu
+còn migration chờ.
 
 ### Lùi về một bản trước
 
