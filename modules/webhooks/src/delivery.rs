@@ -22,7 +22,6 @@ use autoxide_kernel::tenancy::{ScopeExt, TenantContext, TenantSettings};
 use sea_orm::sea_query::{Expr, ExprTrait as _};
 use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, Set, SqlErr};
 use serde::{Deserialize, Serialize};
-use serde_json::json;
 use uuid::Uuid;
 
 use crate::entity::{delivery, endpoint};
@@ -124,23 +123,10 @@ impl Fanout {
     }
 }
 
-/// Thân request theo dạng khuyến nghị của Standard Webhooks: `type`, `timestamp`, `data`.
+/// Thân request theo dạng khuyến nghị của Standard Webhooks: `type`, `timestamp`, `data` (kiểu ở `payload`, cũng
+/// là schema khai trong phần `webhooks` của OpenAPI).
 fn body(event: &Delivered) -> serde_json::Value {
-    json!({
-        "type": event.name,
-        "timestamp": event.occurred_at,
-        "data": {
-            "id": event.id,
-            "module": event.module,
-            "subject": event.subject,
-            "actor": {
-                "user_id": event.actor.user_id,
-                "api_key_id": event.actor.api_key_id,
-                "kind": event.actor.kind(),
-            },
-            "payload": event.payload,
-        },
-    })
+    serde_json::to_value(crate::payload::WebhookEvent::of(event)).unwrap_or_default()
 }
 
 pub(crate) const STATUS_PENDING: &str = "pending";

@@ -25,7 +25,7 @@ use crate::permissions::WEBHOOKS_MANAGE;
 use crate::service::{Delivery, Endpoint, EndpointChanges, NewEndpoint, WebhookService};
 
 pub(crate) fn routes(service: Arc<WebhookService>) -> OpenApiRouter {
-    OpenApiRouter::new()
+    let mut router = OpenApiRouter::new()
         .routes(routes!(list_event_types))
         .routes(routes!(list_endpoints, create_endpoint))
         .routes(routes!(get_endpoint, update_endpoint, delete_endpoint))
@@ -33,7 +33,10 @@ pub(crate) fn routes(service: Arc<WebhookService>) -> OpenApiRouter {
         .routes(routes!(list_deliveries))
         .routes(routes!(list_all_deliveries))
         .routes(routes!(redeliver))
-        .with_state(service)
+        .with_state(service);
+    // Thân gửi tới endpoint của khách: phần `webhooks` của OpenAPI (kernel gom từ tài liệu của module).
+    crate::payload::document(router.get_openapi_mut());
+    router
 }
 
 /// `Cache-Control: no-store` cho response chứa secret chỉ trả một lần: proxy không giữ, lớp

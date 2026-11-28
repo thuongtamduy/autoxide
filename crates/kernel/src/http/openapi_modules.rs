@@ -82,7 +82,8 @@ fn module_document(document: &Value, module: &str) -> Option<Value> {
     let mut part = Map::new();
     for (key, value) in document.as_object()? {
         match key.as_str() {
-            "paths" => {}
+            // Phần `webhooks` chỉ ở tài liệu chung (schema nó dùng không được lọc theo module).
+            "paths" | "webhooks" => {}
             "info" => {
                 let mut info = value.clone();
                 info["title"] = Value::from(format!("Autoxide API — {module}"));
