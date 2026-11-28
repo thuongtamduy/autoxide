@@ -382,6 +382,13 @@ impl OAuthService {
             .live_grant(&tenant.db().read(), &tenant, row.grant_id)
             .await?
             .ok_or_else(invalid)?;
+        // Grant con (đổi token): grant cha cũng phải còn — lớp bảo vệ thứ hai, ngoài việc thu hồi cha thu hồi con
+        // (D-20261128-agent-token-exchange). Chỉ tốn thêm một câu đọc cho token con.
+        if let Some(parent) = grant.parent_grant_id
+            && self.live_grant(&tenant.db().read(), &tenant, parent).await?.is_none()
+        {
+            return Err(invalid());
+        }
         let (user, principal) =
             self.roles.user_principal(&tenant, grant.user_id).await?.ok_or_else(invalid)?;
         if !user.is_active() {

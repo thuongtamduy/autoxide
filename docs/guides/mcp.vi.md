@@ -446,6 +446,12 @@ Dưới mỗi module, `/llms.txt` có link tới tài liệu OpenAPI và endpoin
 curl -sS "$API/api/v1/openapi/content.json"
 ```
 
+`/llms-full.txt` là cùng trang đó, thêm mọi endpoint (kèm permission cần có, và `[approval]` khi agent gọi phải chờ người
+duyệt) và mọi tool MCP — một file để đọc khi agent cần biết toàn bộ bề mặt. `/.well-known/api-catalog` (RFC 9727) là điểm
+vào cho máy: một linkset trỏ tới tài liệu OpenAPI, trang tổng quan này, trang tài liệu API, health và endpoint MCP. Việc
+nhiều bước (tạo key cho agent, lệnh chờ người duyệt, giao token hẹp hơn cho agent con) được mô tả bằng Arazzo ở
+`docs/arazzo.json` trong repo.
+
 ## 6. Từ chạy nhanh tới một agent làm việc thật
 
 Làm trọn trên máy của bạn, từ một thư mục trống tới một trợ lý trả lời được câu hỏi về tồn kho và doanh số. Bắt đầu từ mục [Chạy nhanh](../../README.vi.md#chạy-nhanh) (`compose.quickstart.yml`), nên máy chủ ở `http://127.0.0.1:8080`.

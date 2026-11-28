@@ -360,6 +360,8 @@ impl OAuthService {
             .filter(grant::Column::UserId.eq(principal.user_id()))
             .filter(grant::Column::ClientId.eq(pending.client_id.as_str()))
             .filter(grant::Column::Resource.eq(pending.resource.as_str()))
+            // Grant con (đổi token) không phải lần duyệt của người: không hiện làm "quyền hiện có".
+            .filter(grant::Column::ParentGrantId.is_null())
             .filter(grant::Column::RevokedAt.is_null())
             .filter(grant::Column::ExpiresAt.gt(Timestamp::now()))
             .scoped(tenant)

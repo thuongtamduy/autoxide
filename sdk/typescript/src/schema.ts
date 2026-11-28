@@ -34453,6 +34453,16 @@ export interface paths {
       };
     };
   };
+  "/.well-known/api-catalog": {
+    /** API catalog of this server (RFC 9727). */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; };
+      responses: {
+        200: Record<string, unknown>;
+        default: Problem;
+      };
+    };
+  };
   "/.well-known/oauth-authorization-server": {
     /** Authorization server metadata. */
     get: {
@@ -52740,6 +52750,16 @@ export interface paths {
       responses: {
         200: Data_Health;
         503: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/llms-full.txt": {
+    /** Everything an AI agent needs to know about this server, in one text. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; };
+      responses: {
+        200: string;
         default: Problem;
       };
     };

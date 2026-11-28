@@ -37,6 +37,10 @@ const FIXES: &[(&str, &str)] = &[
         "Return `Page<T>` (`data` + `pagination`) from list endpoints, built with `fetch_page`; never `Data<Vec<T>>`.",
     ),
     (
+        "arazzo",
+        "Make every step of docs/arazzo.json name an `operationId` that exists in docs/openapi.json (rename it with the operation, or remove the step), with unique `workflowId` and `stepId`.",
+    ),
+    (
         "changelog-fragment",
         "Write the fragment as changelog.d/<name>.<section>.md with one non-empty bullet; do not edit CHANGELOG.md.",
     ),

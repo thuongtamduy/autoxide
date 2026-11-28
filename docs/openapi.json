@@ -105173,6 +105173,53 @@
         "x-public": true
       }
     },
+    "/.well-known/api-catalog": {
+      "get": {
+        "description": "A linkset (RFC 9264) with one entry for the REST API (`service-desc`: the OpenAPI document; `service-meta`:\n`/llms.txt`; `service-doc`: the API reference when enabled; `status`: the readiness probe) and one for the MCP\nendpoint when it exists (`service-doc`: `/llms-full.txt`; `service-meta`: its OAuth protected resource metadata, when\nOAuth sign-in is on).",
+        "operationId": "api_catalog",
+        "parameters": [
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/linkset+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The catalog, as `application/linkset+json`."
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any error, as RFC 9457 Problem Details. The `code` field identifies the problem."
+          }
+        },
+        "summary": "API catalog of this server (RFC 9727).",
+        "tags": [
+          "health"
+        ],
+        "x-public": true
+      }
+    },
     "/.well-known/oauth-authorization-server": {
       "get": {
         "description": "RFC 8414 document of the authorization server built into this server: endpoints, PKCE methods, client\nregistration (Client ID Metadata Documents, dynamic registration) and supported scopes.",
@@ -276830,6 +276877,53 @@
           }
         },
         "summary": "Readiness probe: can the service handle requests?",
+        "tags": [
+          "health"
+        ],
+        "x-public": true
+      }
+    },
+    "/llms-full.txt": {
+      "get": {
+        "description": "`/llms.txt` followed by every endpoint (method, path, summary, the permission it needs, whether an AI agent's call\nwaits for a person's approval) and every MCP tool with its description. Generated at start-up.",
+        "operationId": "llms_full_txt",
+        "parameters": [
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The full overview, as Markdown text."
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any error, as RFC 9457 Problem Details. The `code` field identifies the problem."
+          }
+        },
+        "summary": "Everything an AI agent needs to know about this server, in one text.",
         "tags": [
           "health"
         ],

@@ -256,8 +256,11 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
       trang `tools/list`; báo tiến độ, huỷ, việc chạy lâu (xuất dữ liệu, dời khách, nhập dữ liệu); hỏi lại người dùng
       (elicitation) khi thiếu thông tin
 - [ ] Cho máy tự khám phá: `llms-full.txt`, `/.well-known` cho OpenAPI và MCP, mô tả quy trình nhiều bước bằng Arazzo; lỗi
-      `Problem` có `type` là URI ổn định cho mỗi mã và gợi ý sửa; khoá chống gọi trùng bắt buộc trên mọi lệnh ghi
-- [ ] Giao tiếp giữa agent (A2A): đánh giá đặc tả, thêm agent card nếu đặc tả đã ổn định; ghi quyết định
+      `Problem` có `type` là URI ổn định cho mỗi mã và gợi ý sửa; khoá chống gọi trùng bắt buộc trên mọi lệnh ghi — đã có
+      `llms-full.txt`, `/.well-known/api-catalog`, `docs/arazzo.json` (D-20261128-machine-discovery); còn `type` URI của
+      `Problem` và `Idempotency-Key` bắt buộc
+- [x] Giao tiếp giữa agent (A2A): đánh giá đặc tả, thêm agent card nếu đặc tả đã ổn định; ghi quyết định — chưa thêm, điều
+      kiện xét lại ở D-20261128-a2a-not-yet
 - [ ] Bộ test bằng agent thật: 10–20 việc mẫu làm qua MCP và REST với mô hình cố định, chạy hằng đêm, đo tỉ lệ xong và chi
       phí; dùng để chấm chất lượng mô tả tool
 - [ ] SDK Python sinh từ OpenAPI, có ví dụ và kiểm trong CI như SDK TypeScript

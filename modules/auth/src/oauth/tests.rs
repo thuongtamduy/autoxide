@@ -805,3 +805,116 @@ async fn doi_token_cho_agent_hep_quyen_va_chet_theo_grant_cha() {
     .await
     .unwrap();
 }
+
+/// Gửi lệnh đổi token của `client_id` cho `subject`, xin `scope`.
+async fn token_exchange(
+    app: &TestApp,
+    client_id: &str,
+    subject: &str,
+    scope: &str,
+) -> (StatusCode, Value) {
+    form(
+        app,
+        "/oauth/token",
+        &[
+            ("grant_type", "urn:ietf:params:oauth:grant-type:token-exchange"),
+            ("subject_token", subject),
+            ("subject_token_type", "urn:ietf:params:oauth:token-type:access_token"),
+            ("scope", scope),
+            ("client_id", client_id),
+        ],
+    )
+    .await
+}
+
+/// Đổi token đua với thu hồi grant cha (D-20261128-agent-token-exchange), cả SQLite và Postgres: lượt đổi nào thắng
+/// cũng không để lại grant con sống của một grant cha đã thu hồi, và token con đã trả không dùng được.
+#[tokio::test]
+async fn doi_token_dong_thoi_voi_thu_hoi_khong_de_lai_token_con_song() {
+    TestDatabase::run(async |test| {
+        let (app, session, tenant) = oauth_setup(test).await;
+        let (client_id, code) = approved_code(&app, &session, &["notes.write"]).await;
+        let (_, tokens) = exchange(&app, &client_id, &code, pkce_verifier()).await;
+        let parent = tokens["access_token"].as_str().unwrap().to_owned();
+        let (_, _, grants) = call(&app, "GET", "/me/oauth-grants", Some(&session), None).await;
+        let parent_id = grants["data"][0]["id"].as_str().unwrap().to_owned();
+        let revoke = format!("/me/oauth-grants/{parent_id}");
+        let (first, second, third, revoked) = tokio::join!(
+            token_exchange(&app, &client_id, &parent, "notes.write"),
+            token_exchange(&app, &client_id, &parent, "notes.write"),
+            token_exchange(&app, &client_id, &parent, "notes.write"),
+            call(&app, "DELETE", &revoke, Some(&session), None),
+        );
+        assert_eq!(revoked.0, StatusCode::OK);
+        for (status, answer) in [first, second, third] {
+            if status == StatusCode::OK {
+                let child = answer["access_token"].as_str().unwrap();
+                assert_eq!(mcp_status(&app, child).await, StatusCode::UNAUTHORIZED);
+            } else {
+                assert_eq!(answer["error"], "invalid_grant", "{answer}");
+            }
+        }
+        use sea_orm::{ColumnTrait as _, EntityTrait as _, QueryFilter as _};
+        let live = grant::Entity::find()
+            .filter(grant::Column::RevokedAt.is_null())
+            .scoped(&tenant)
+            .all(&tenant.db().read())
+            .await
+            .unwrap();
+        assert!(live.is_empty(), "{live:?}");
+        assert_eq!(stored(&tenant).await.0, 0, "không còn token nào lưu lại");
+    })
+    .await
+    .unwrap();
+}
+
+/// Chỉ access token gốc còn sống đổi được: refresh token thì không; thu hồi riêng một token con không đụng tới grant
+/// cha; `/oauth/revoke` với token con chỉ thu hồi token con.
+#[tokio::test]
+async fn doi_token_chi_tu_access_token_va_thu_hoi_rieng_token_con() {
+    TestDatabase::run(async |test| {
+        let (app, session) = oauth_app(test).await;
+        let (client_id, code) = approved_code(&app, &session, &["notes.write"]).await;
+        let (_, tokens) = exchange(&app, &client_id, &code, pkce_verifier()).await;
+        let parent = tokens["access_token"].as_str().unwrap().to_owned();
+        let refresh = tokens["refresh_token"].as_str().unwrap().to_owned();
+        let (status, error) = token_exchange(&app, &client_id, &refresh, "notes.write").await;
+        assert_eq!(
+            (status, error["error"].as_str()),
+            (StatusCode::BAD_REQUEST, Some("invalid_grant"))
+        );
+
+        let (_, first) = token_exchange(&app, &client_id, &parent, "notes.write").await;
+        let first = first["access_token"].as_str().unwrap().to_owned();
+        let (_, second) = token_exchange(&app, &client_id, &parent, "notes.write").await;
+        let second = second["access_token"].as_str().unwrap().to_owned();
+        let (status, _) = form(
+            &app,
+            "/oauth/revoke",
+            &[("token", first.as_str()), ("client_id", client_id.as_str())],
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(mcp_status(&app, &first).await, StatusCode::UNAUTHORIZED);
+        assert_eq!(mcp_status(&app, &second).await, StatusCode::OK);
+        assert_eq!(mcp_status(&app, &parent).await, StatusCode::OK);
+
+        let (_, _, grants) = call(&app, "GET", "/me/oauth-grants", Some(&session), None).await;
+        let child = grants["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|grant| !grant["parent_grant_id"].is_null() && grant["revoked_at"].is_null())
+            .unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let (status, _, _) =
+            call(&app, "DELETE", &format!("/me/oauth-grants/{child}"), Some(&session), None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(mcp_status(&app, &second).await, StatusCode::UNAUTHORIZED);
+        assert_eq!(mcp_status(&app, &parent).await, StatusCode::OK);
+    })
+    .await
+    .unwrap();
+}

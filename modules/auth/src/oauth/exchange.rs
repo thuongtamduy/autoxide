@@ -6,11 +6,13 @@
 //!
 //! - gắn với đúng người đã duyệt grant cha (người làm thay vẫn là người đó — audit ghi người + id grant con);
 //! - chỉ mang các permission xin, không bao giờ hơn grant cha (và ở mỗi request vẫn cắt theo quyền hiện tại của người);
-//! - chỉ có access token, sống tối đa bằng access token thường và không quá hạn của grant cha; không refresh token;
+//! - chỉ có access token, sống tối đa bằng access token thường và không quá hạn của token gốc lẫn grant cha; không
+//!   refresh token;
 //! - thu hồi được riêng (`DELETE /me/oauth-grants/{id}`) và chết theo grant cha (thu hồi cha thu hồi con);
 //! - không đổi tiếp được (một tầng), và mỗi grant cha giữ tối đa [`MAX_LIVE_CHILDREN`] grant con còn sống.
 //!
-//! Hạn mức theo agent: giới hạn tốc độ theo credential của kernel đếm theo id grant, nên mỗi grant con có hạn mức riêng.
+//! Hạn mức theo agent: giới hạn tốc độ theo credential của kernel đếm theo id grant, nên mỗi grant con có hạn mức riêng
+//! (một client giữ tối đa 21 hạn mức: grant gốc và 20 grant con — chấp nhận, ghi trong quyết định).
 
 use autoxide_kernel::secret::random_token;
 use autoxide_kernel::tenancy::ScopeExt as _;
@@ -95,10 +97,21 @@ impl OAuthService {
                 "A token obtained by an exchange cannot be exchanged again; exchange the original token.",
             ));
         }
+        if let Some(resource) = form.resource.as_deref()
+            && self.resource_of(Some(resource)).as_deref() != Some(parent.resource.as_str())
+        {
+            return Err(OAuthError::new(
+                StatusCode::BAD_REQUEST,
+                "invalid_target",
+                "resource does not match the original token's; an exchanged token keeps its resource.",
+            ));
+        }
         let scope = narrowed(form.scope.as_deref(), &parent)?;
         self.ensure_user_alive(&tenant, parent.user_id).await?;
         let child_id = Uuid::now_v7();
-        let expires_at = parent.expires_at.min(now + self.config.access_ttl);
+        // Không quá hạn của chính token gốc: kẻ chỉ lấy được access token sắp hết hạn không đổi được nó thành token sống
+        // trọn một `access_ttl` mới.
+        let expires_at = parent.expires_at.min(row.expires_at).min(now + self.config.access_ttl);
         let access =
             format!("{ACCESS_PREFIX}{}_{}", tenant.id().as_uuid().simple(), random_token(32)?);
         let transaction = tenant.db().begin_write().await?;

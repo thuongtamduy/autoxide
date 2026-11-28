@@ -10,14 +10,16 @@ Quyết định:
   con permission của grant. Tham số mở rộng `actor_name` (1–100 ký tự) đặt tên agent nhận token; `actor_token` không
   nhận.
 - Kết quả là **grant con** (`auth_oauth_grants.parent_grant_id`, `actor_name`), cùng người duyệt, cùng resource: chỉ một
-  access token, không refresh token, sống tối đa `access_ttl` và không quá hạn grant cha. Grant con không đổi tiếp được
+  access token, không refresh token, sống tối đa `access_ttl` và không quá hạn của token gốc lẫn grant cha; `resource`
+  gửi kèm phải khớp resource của grant cha (`invalid_target`). Xác thực token con kiểm cả grant cha còn sống. Grant con không đổi tiếp được
   (một tầng). Một grant cha giữ tối đa 20 grant con còn sống. Thu hồi grant cha (người dùng, quản trị, phát hiện dùng
   lại, khoá tài khoản) thu hồi mọi grant con trong cùng transaction; lần đổi giữ dòng cha bằng `UPDATE … WHERE
   revoked_at IS NULL` trước khi ghi con, nên đổi đồng thời với thu hồi không để lại grant con sống. Grant con hết hạn quá
   30 ngày bị việc dọn của `auth` xoá.
 - "Agent nào làm thay ai": người = `user_id` của grant, agent = id grant con (credential của request, ghi ở audit, nhật
   ký request, giới hạn tốc độ theo credential) + `actor_name` + `parent_grant_id` trong danh sách lần duyệt. Hạn mức theo
-  agent = giới hạn tốc độ theo credential sẵn có của kernel (mỗi grant con một hạn mức riêng). API key loại `agent`
+  agent = giới hạn tốc độ theo credential sẵn có của kernel (mỗi grant con một hạn mức riêng; một client nhiều nhất 21
+  hạn mức — grant gốc và 20 grant con — chấp nhận được vì mỗi grant con vẫn chịu giới hạn theo khách). API key loại `agent`
   (gắn một người, permission là tập con, có hạn, thu hồi được, có duyệt của quản trị) vẫn là đường cho agent không dùng
   OAuth.
 

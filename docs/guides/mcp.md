@@ -446,6 +446,13 @@ Under each module, `/llms.txt` links its own OpenAPI document and MCP endpoint a
 curl -sS "$API/api/v1/openapi/content.json"
 ```
 
+`/llms-full.txt` is the same page followed by every endpoint (with the permission it needs, and `[approval]` when an
+agent's call waits for a person) and every MCP tool — one file to read when the agent needs the whole surface.
+`/.well-known/api-catalog` (RFC 9727) is the machine-readable entry point: a linkset naming the OpenAPI document, this
+overview, the API reference, the health probe and the MCP endpoint. Multi-step tasks (creating an agent key, a command
+that waits for approval, handing a narrower token to a sub-agent) are described in Arazzo in `docs/arazzo.json` of the
+repository.
+
 ## 6. From the quickstart to a working agent
 
 A walk-through on your own machine, from an empty directory to an assistant that answers questions about stock and sales. It starts from the [Quickstart](../../README.md#quickstart) (`compose.quickstart.yml`), so the server is at `http://127.0.0.1:8080`.

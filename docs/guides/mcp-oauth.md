@@ -125,7 +125,7 @@ curl -sS https://api.example.com/api/v1/auth/oauth/token \
   -d grant_type=urn:ietf:params:oauth:grant-type:token-exchange \
   -d subject_token=axo1_… \
   -d subject_token_type=urn:ietf:params:oauth:token-type:access_token \
-  -d client_id=<the client's id> \
+  -d client_id="$CLIENT_ID" \
   -d scope="content.read" \
   -d actor_name="Research helper"
 ```
