@@ -54,6 +54,14 @@ services:
     ports:
       # This machine only; put a reverse proxy with HTTPS in front before going on the internet.
       - "127.0.0.1:8080:8080"
+    # The image has no shell or curl: the binary asks its own /health/ready (the same check as the image's
+    # HEALTHCHECK, written here so you can see and tune it). The first start migrates, hence the long start period.
+    healthcheck:
+      test: ["CMD", "autoxide", "healthcheck"]
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+      retries: 3
     restart: unless-stopped
     stop_grace_period: 40s
 
