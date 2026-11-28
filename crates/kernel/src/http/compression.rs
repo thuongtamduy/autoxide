@@ -42,19 +42,23 @@ pub(super) fn layer() -> CompressionLayer<impl Predicate> {
 /// (no body, so never compressed) answers with the suffixed `ETag` the client sent when that is the one it
 /// matched, so the client's stored copy keeps its own `ETag`.
 pub(super) async fn tag_encoding(request: Request, next: Next) -> Response {
-    let sent = request.headers().get(header::IF_NONE_MATCH).cloned();
+    // Mọi dòng `If-None-Match` (nhiều dòng là một danh sách).
+    let sent: Vec<String> = request
+        .headers()
+        .get_all(header::IF_NONE_MATCH)
+        .iter()
+        .filter_map(|value| value.to_str().ok().map(str::to_owned))
+        .collect();
     let mut response = next.run(request).await;
     let Some(etag) = response.headers().get(header::ETAG).and_then(|v| v.to_str().ok()) else {
         return response;
     };
     let tagged = if response.status() == StatusCode::NOT_MODIFIED {
-        sent.as_ref().and_then(|sent| sent.to_str().ok()).and_then(|sent| {
-            sent.split(',').map(str::trim).find_map(|candidate| {
-                ["gzip", "br"]
-                    .into_iter()
-                    .filter_map(|encoding| crate::version::encoded_etag(etag, encoding))
-                    .find(|encoded| encoded == candidate)
-            })
+        sent.iter().flat_map(|line| line.split(',')).map(str::trim).find_map(|candidate| {
+            ["gzip", "br"]
+                .into_iter()
+                .filter_map(|encoding| crate::version::encoded_etag(etag, encoding))
+                .find(|encoded| encoded == candidate)
         })
     } else {
         response

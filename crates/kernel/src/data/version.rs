@@ -93,7 +93,7 @@ impl IfMatch {
         IfMatch::parse(Some(value))
     }
 
-    /// Reads `If-Match`: `*`, or a list of `ETag`s (RFC 9110 §13.1.1). The comparison is strong: a weak `ETag`
+    /// Reads `If-Match`: `*` alone, or a list of `ETag`s (RFC 9110 §13.1.1). The comparison is strong: a weak `ETag`
     /// (`W/…`) never matches. The encoding suffix the compression layer adds (`"…-gzip"`, `"…-br"`) names the same
     /// version. A list naming several versions is checked against the newest of them: the record has one version,
     /// so this matches whenever that version is the newest listed, and otherwise answers 412 - never a change over
@@ -102,10 +102,14 @@ impl IfMatch {
         let Some(value) = value.map(str::trim) else {
             return IfMatch::Missing;
         };
+        if value == "*" {
+            return IfMatch::Any;
+        }
         let mut newest: Option<Timestamp> = None;
         for tag in list(value) {
+            // `*` chỉ hợp lệ khi đứng một mình (RFC 9110 §13.1.1): lẫn trong danh sách thì không khớp gì.
             if tag == "*" {
-                return IfMatch::Any;
+                return IfMatch::Never;
             }
             let version = strip_encoding(tag)
                 .strip_prefix('"')
@@ -239,7 +243,7 @@ mod tests {
         // Danh sách: so với bản mới nhất được nêu; `W/…` bị bỏ (so mạnh).
         assert_eq!(IfMatch::parse(Some("\"1000\", \"2000\"")), IfMatch::Version(new));
         assert_eq!(IfMatch::parse(Some("W/\"3000\", \"1000\"")), IfMatch::Version(old));
-        assert_eq!(IfMatch::parse(Some("\"1000\", *")), IfMatch::Any);
+        assert_eq!(IfMatch::parse(Some("\"1000\", *")), IfMatch::Never);
         // Hậu tố của bản nén là cùng phiên bản.
         assert_eq!(IfMatch::parse(Some("\"1000-gzip\"")), IfMatch::Version(old));
         assert_eq!(IfMatch::parse(Some("\"1000-br\", \"1000\"")), IfMatch::Version(old));
