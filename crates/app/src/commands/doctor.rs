@@ -387,6 +387,9 @@ mod tests {
                     ("modules", "ok"),
                     ("database", "ok"),
                     // Bản database của CI (PostgreSQL 16 / 18, SQLite nhúng) nằm trong danh sách được hỗ trợ.
+                    // Dòng này đỏ từ 09/11/2028 (ngày PostgreSQL 16 hết được vá, `POSTGRES_MAJORS` ở
+                    // `doctor/database_version.rs`) nếu CI còn chạy PostgreSQL 16: đúng ngày chính sách bỏ bản 16 —
+                    // nâng bản thấp nhất của CI (gate.yml) và `docs/COMPATIBILITY.md`, đừng sửa bài test.
                     ("database_version", "ok"),
                     ("migrations", "failed"),
                     ("secret_key", "skipped")
