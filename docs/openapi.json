@@ -119722,7 +119722,7 @@
     },
     "/api/v1/auth/scim/groups/{id}/members/{user_id}/approve": {
       "post": {
-        "description": "Requires `auth.scim.manage`, and you must be able to give every role the group's rules give\n(`auth.role_beyond_you` otherwise). A group's rules give their roles only to members whose SCIM\ntoken (its creator, as of now) could give them; the others wait (`waiting_user_ids` when a rule is\ncreated). Approving makes you the one the rules judge this member by, then gives the roles at once.\nIf the account is raised above the token that created it, its passwords, sessions, API keys and\nother ways in are revoked first. Safe to repeat.",
+        "description": "Requires `auth.scim.manage`, and you must be able to give every role the group's rules give\n(`auth.role_beyond_you` otherwise). A group's rules give their roles only to members whose SCIM\ntoken (its creator, as of now) could give them; the others wait (`waiting_user_ids` when a rule is\ncreated). Approving makes you the one the rules judge this member by, then gives the roles at once —\nalso for rules added to the group later, as long as you can give their roles yourself.\nIf the account is raised above the token that created it, its passwords, sessions, API keys and\nother ways in are revoked first. Safe to repeat.",
         "operationId": "auth_approve_scim_group_member",
         "parameters": [
           {
