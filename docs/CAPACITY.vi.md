@@ -83,3 +83,29 @@ việc song song ([`crates/kernel/tests/integration/multi_server.rs`](../crates/
 
 SQLite qua cùng bài test, nhưng khi chạy thật vẫn chỉ cho một tiến trình máy chủ: khoá file xếp hàng các bên ghi, và hai
 máy không dùng chung một file SQLite qua ổ mạng một cách an toàn được.
+
+## Thử hỏng
+
+Mọi pull request còn cố ý làm hỏng, trên SQLite và PostgreSQL, rồi kiểm hệ thống tự hồi phục — không khởi động lại,
+không sửa tay — mà không mất hay nhân đôi job hay event đã xong, không để lại dữ liệu dở
+([`crates/kernel/tests/integration/faults.rs`](../crates/kernel/tests/integration/faults.rs),
+[`crates/app/src/e2e/faults.rs`](../crates/app/src/e2e/faults.rs)):
+
+| Sự cố | Gây ra thế nào | Kiểm gì |
+| ----- | -------------- | ------- |
+| Mất kết nối giữa transaction | PostgreSQL: `pg_terminate_backend` đúng kết nối đang giữ transaction; SQLite: tiến trình chết trước `COMMIT` | không gì của transaction đó còn lại (không có event thiếu job); request sau nhận kết nối mới; việc sau đó chạy một lần |
+| Database khởi động lại hay chuyển máy dự phòng | PostgreSQL: cắt mọi kết nối của máy chủ; SQLite: tiến trình mở lại file | job và event đang chờ lúc đó chạy hết, mỗi cái một lần; máy chủ nhận lệnh ghi lại mà không cần khởi động lại |
+| Đầy ổ đĩa | PostgreSQL: lệnh thêm dòng lỗi `53100 disk_full` của nó; SQLite: file bị giới hạn (`max_page_count`, lỗi `SQLITE_FULL` thật) | mọi lệnh ghi bị từ chối bằng lỗi (không sập, không treo) và không để lại gì; giải phóng chỗ thì ghi lại được ngay |
+| Tiến trình bị giết giữa lúc chạy job hay giao event | máy chủ dừng giữa chừng; hạn giữ việc của nó hết | máy chủ khác làm lại từ đầu; việc **xong đúng một lần**, không gì vào dead-letter queue |
+| Tiến trình bị giết giữa lúc migrate | lượt chạy bị huỷ ở nhiều thời điểm | lần chạy sau làm xong; không migration nào chạy hai lần hay bị bỏ (migration lỗi không để lại gì: `migration.rs`) |
+| Tiến trình bị giết giữa lúc sao lưu | `autoxide backup` bị huỷ ở nhiều thời điểm | thư mục dở không có `backup.json` nên `autoxide restore` từ chối; bản đã xong restore được; lần sao lưu sau vẫn chạy |
+
+Nghĩa là gì với bạn:
+
+- **Ít nhất một lần.** Việc bị cắt giữa chừng được bắt đầu lại, nên một job hay một bên nhận event có thể bắt đầu hai
+  lần với cùng một việc; nó xong một lần. Code của module phải chịu được việc nhận lại cùng event hay job
+  ([`docs/MODULE_GUIDE.vi.md`](MODULE_GUIDE.vi.md)). Lệnh gọi nhà cung cấp bên ngoài mang idempotency key cũng vì vậy.
+- Database đầy đĩa từ chối lệnh ghi nhưng vẫn phục vụ lệnh đọc; giải phóng chỗ (hay nới ổ) là máy chủ chạy tiếp.
+  `autoxide doctor` và các luật cảnh báo ở `deploy/prometheus` giúp thấy trước.
+- Lúc PostgreSQL khởi động lại, request đang dùng kết nối bị cắt hỏng một lần (`500`, gọi lại an toàn với cùng
+  `Idempotency-Key`); các request sau chạy bình thường.
