@@ -490,7 +490,8 @@ async fn delete_scim_group_mapping(
 /// Requires `auth.scim.manage`, and you must be able to give every role the group's rules give
 /// (`auth.role_beyond_you` otherwise). A group's rules give their roles only to members whose SCIM
 /// token (its creator, as of now) could give them; the others wait (`waiting_user_ids` when a rule is
-/// created). Approving makes you the one the rules judge this member by, then gives the roles at once.
+/// created). Approving makes you the one the rules judge this member by, then gives the roles at once —
+/// also for rules added to the group later, as long as you can give their roles yourself.
 /// If the account is raised above the token that created it, its passwords, sessions, API keys and
 /// other ways in are revoked first. Safe to repeat.
 #[utoipa::path(

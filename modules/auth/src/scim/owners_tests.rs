@@ -180,3 +180,201 @@ async fn nang_tai_khoan_len_cao_hon_nguoi_tao_lien_ket_thu_hoi_cua_vao_cu() {
     .await
     .unwrap();
 }
+
+fn uuid(text: &str) -> uuid::Uuid {
+    uuid::Uuid::parse_str(text).unwrap()
+}
+
+/// ID người dùng của email.
+async fn id_of(services: &Services, email: &str) -> uuid::Uuid {
+    services.users.find_by_email(&services.tenant, email).await.unwrap().unwrap().id
+}
+
+/// Ghi thẳng người tạo liên kết SCIM của tài khoản `user_id` (giả lập dòng cũ hay bước xét thu hồi).
+async fn set_link_creator(services: &Services, user_id: uuid::Uuid, creator: Option<uuid::Uuid>) {
+    use sea_orm::sea_query::Expr;
+    use sea_orm::{ColumnTrait as _, EntityTrait as _, QueryFilter as _};
+    super::entity::scim_user::Entity::update_many()
+        .col_expr(super::entity::scim_user::Column::CreatedBy, Expr::value(creator))
+        .filter(super::entity::scim_user::Column::Id.eq(user_id))
+        .exec(services.tenant.database().write())
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn doi_email_xen_giua_luc_xet_thu_hoi_va_luc_cap_thi_khong_cap() {
+    // R1 của kiểm độc lập #635, ép đúng thứ tự xen kẽ: lần đồng bộ của token admin đã xét X (thu hồi cửa vào cũ,
+    // ghi admin là người tạo liên kết — chụp `ScimLink`), rồi TRƯỚC lần cấp, token quyền thấp đổi email X sang email
+    // kẻ tấn công (được: X chưa là admin; người tạo liên kết quay về token thấp). Lần cấp kiểm lại dưới khoá dòng
+    // người dùng: liên kết đã đổi → không cấp. Lần đồng bộ thật sau đó xét lại từ đầu và thu hồi lần nữa.
+    TestDatabase::run(async |test| {
+        let (app, services, admin, admin_token) = setup(test).await;
+        let (_, low_token) = sync_operator(&app, &services, "it@example.com").await;
+        let tenant = &services.tenant;
+        let root = tenant.id().as_uuid();
+        let boss = id_of(&services, "boss@example.com").await;
+        let admin_role = uuid(&admin_role(&app, &admin).await);
+        let x = user_with_password(&app, &services, &admin_token, "x@example.com").await;
+        let x_id = uuid(&x);
+
+        // Bước xét thu hồi xong: người tạo liên kết = admin, email còn là của X.
+        set_link_creator(&services, x_id, Some(boss)).await;
+        let seen = crate::role::ScimLink { created_by: Some(boss), email: "x@example.com".to_owned() };
+        // Khe giữa hai bước: token quyền thấp đổi email.
+        let email = json!({
+            "schemas": ["urn:ietf:params:scim:api:messages:2.0:PatchOp"],
+            "Operations": [{"op": "replace", "path": "emails[type eq \"work\"].value", "value": "attacker@evil.example"}],
+        });
+        let (status, body) = scim(&app, "PATCH", &format!("/Users/{x}"), &low_token, Some(email)).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        // Bước cấp với ảnh chụp cũ: từ chối, không ghi gì.
+        let authority = services.roles.principal(tenant, boss).await.unwrap();
+        let waiting = std::collections::BTreeSet::new();
+        let target = crate::role::ScimTarget {
+            wanted: std::collections::BTreeSet::from([(root, admin_role)]),
+            waiting: &waiting,
+            link: Some(&seen),
+        };
+        let error = services
+            .roles
+            .sync_scim_grants(tenant, Actor::system(), &authority, x_id, target)
+            .await
+            .unwrap_err();
+        assert_eq!(error.code(), "auth.scim_link_changed", "{error:?}");
+        assert!(!is_admin(&services, &x).await);
+
+        // Đồng bộ thật (token admin đưa X vào nhóm admin): xét lại — người tạo liên kết nay là token thấp, nên thu
+        // hồi rồi mới cấp; phiên / mật khẩu kẻ tấn công đặt không còn dùng được.
+        services
+            .users
+            .write_password(tenant, Actor::system(), x_id, "password", PASSWORD.to_owned(), crate::user::PasswordWrite::Initial)
+            .await
+            .unwrap();
+        assert!(can_sign_in(&app, "attacker@evil.example").await);
+        let group = json!({"schemas": [GROUP_SCHEMA], "displayName": "Admins"});
+        let (_, group) = scim(&app, "POST", "/Groups", &admin_token, Some(group)).await;
+        let group_id = group["id"].as_str().unwrap().to_owned();
+        let rule = json!({"group_id": group_id, "org_id": root, "role_id": admin_role});
+        call(&app, "POST", "/scim/group-mappings", Some(&admin), Some(rule)).await;
+        let path = format!("/Groups/{group_id}");
+        let (status, body) = scim(&app, "PATCH", &path, &admin_token, Some(add_member(&x))).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert!(is_admin(&services, &x).await);
+        assert!(!can_sign_in(&app, "attacker@evil.example").await);
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn du_lieu_cu_khong_biet_ai_thi_cho_duyet_va_thu_hoi() {
+    // Dòng trước m0049 (`added_by`, `created_by` NULL): thành viên chờ duyệt với luật đặt sau; tài khoản được nâng
+    // qua SCIM thì thu hồi cửa vào cũ một lần.
+    use sea_orm::sea_query::Expr;
+    use sea_orm::{ColumnTrait as _, EntityTrait as _, QueryFilter as _};
+    TestDatabase::run(async |test| {
+        let (app, services, admin, admin_token) = setup(test).await;
+        let root = services.tenant.id().as_uuid();
+        let group = json!({"schemas": [GROUP_SCHEMA], "displayName": "Old"});
+        let (_, group) = scim(&app, "POST", "/Groups", &admin_token, Some(group)).await;
+        let group_id = group["id"].as_str().unwrap().to_owned();
+        let x = user_with_password(&app, &services, &admin_token, "old@example.com").await;
+        let path = format!("/Groups/{group_id}");
+        scim(&app, "PATCH", &path, &admin_token, Some(add_member(&x))).await;
+        super::entity::member::Entity::update_many()
+            .col_expr(super::entity::member::Column::AddedBy, Expr::value(None::<uuid::Uuid>))
+            .filter(super::entity::member::Column::UserId.eq(uuid(&x)))
+            .exec(services.tenant.database().write())
+            .await
+            .unwrap();
+        set_link_creator(&services, uuid(&x), None).await;
+
+        let rule = json!({"group_id": group_id, "org_id": root, "role_id": admin_role(&app, &admin).await});
+        let (status, _, mapped) = call(&app, "POST", "/scim/group-mappings", Some(&admin), Some(rule)).await;
+        assert_eq!(status, StatusCode::CREATED, "{mapped}");
+        assert_eq!(mapped["data"]["waiting_user_ids"], json!([x]), "{mapped}");
+        assert!(!is_admin(&services, &x).await);
+        assert!(can_sign_in(&app, "old@example.com").await);
+
+        let approve = format!("/scim/groups/{group_id}/members/{x}/approve");
+        let (status, _, approved) = call(&app, "POST", &approve, Some(&admin), None).await;
+        assert_eq!(status, StatusCode::OK, "{approved}");
+        assert!(is_admin(&services, &x).await);
+        assert!(!can_sign_in(&app, "old@example.com").await, "người tạo liên kết không rõ: thu hồi");
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn duyet_o_nhom_chua_co_luat_thi_chiu_trach_nhiem_ca_luat_dat_sau() {
+    TestDatabase::run(async |test| {
+        let (app, services, admin, admin_token) = setup(test).await;
+        let (_, low_token) = sync_operator(&app, &services, "it@example.com").await;
+        let root = services.tenant.id().as_uuid();
+        let group = json!({"schemas": [GROUP_SCHEMA], "displayName": "Later"});
+        let (_, group) = scim(&app, "POST", "/Groups", &low_token, Some(group)).await;
+        let group_id = group["id"].as_str().unwrap().to_owned();
+        let x = user_with_password(&app, &services, &admin_token, "later@example.com").await;
+        let path = format!("/Groups/{group_id}");
+        scim(&app, "PATCH", &path, &low_token, Some(add_member(&x))).await;
+
+        // Nhóm chưa có luật: duyệt được, chưa cấp gì.
+        let approve = format!("/scim/groups/{group_id}/members/{x}/approve");
+        let (status, _, approved) = call(&app, "POST", &approve, Some(&admin), None).await;
+        assert_eq!(status, StatusCode::OK, "{approved}");
+        assert_eq!(approved["data"]["synced"], true, "{approved}");
+        assert!(!is_admin(&services, &x).await);
+        // Luật đặt sau: X nhận role ngay — người duyệt chịu trách nhiệm cho X.
+        let rule = json!({"group_id": group_id, "org_id": root, "role_id": admin_role(&app, &admin).await});
+        let (status, _, mapped) = call(&app, "POST", "/scim/group-mappings", Some(&admin), Some(rule)).await;
+        assert_eq!(status, StatusCode::CREATED, "{mapped}");
+        assert_eq!(mapped["data"]["granted_user_ids"], json!([x]), "{mapped}");
+        assert!(is_admin(&services, &x).await);
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn duyet_dong_thoi_voi_go_thanh_vien_khong_de_lai_role() {
+    // Duyệt và gỡ khỏi nhóm khoá cùng dòng nhóm, nối đuôi nhau: sau cả hai, X không ở trong nhóm thì không giữ role
+    // của nhóm.
+    TestDatabase::run(async |test| {
+        let (app, services, admin, admin_token) = setup(test).await;
+        let (_, low_token) = sync_operator(&app, &services, "it@example.com").await;
+        let root = services.tenant.id().as_uuid();
+        let admin_role = admin_role(&app, &admin).await;
+        for round in 0..4 {
+            let group = json!({"schemas": [GROUP_SCHEMA], "displayName": format!("R{round}")});
+            let (_, group) = scim(&app, "POST", "/Groups", &admin_token, Some(group)).await;
+            let group_id = group["id"].as_str().unwrap().to_owned();
+            let x =
+                user_with_password(&app, &services, &admin_token, &format!("r{round}@example.com"))
+                    .await;
+            let path = format!("/Groups/{group_id}");
+            scim(&app, "PATCH", &path, &low_token, Some(add_member(&x))).await;
+            let rule = json!({"group_id": group_id, "org_id": root, "role_id": admin_role});
+            call(&app, "POST", "/scim/group-mappings", Some(&admin), Some(rule)).await;
+            let remove = json!({
+                "schemas": ["urn:ietf:params:scim:api:messages:2.0:PatchOp"],
+                "Operations": [{"op": "remove", "path": format!("members[value eq \"{x}\"]")}],
+            });
+            let approve = format!("/scim/groups/{group_id}/members/{x}/approve");
+            let (approved, removed) = tokio::join!(
+                call(&app, "POST", &approve, Some(&admin), None),
+                scim(&app, "PATCH", &path, &admin_token, Some(remove)),
+            );
+            assert_eq!(removed.0, StatusCode::OK, "{}", removed.1);
+            assert!(
+                approved.0 == StatusCode::OK || approved.0 == StatusCode::NOT_FOUND,
+                "vòng {round}: {}",
+                approved.2
+            );
+            assert!(!is_admin(&services, &x).await, "vòng {round}: ra khỏi nhóm mà còn role");
+        }
+    })
+    .await
+    .unwrap();
+}

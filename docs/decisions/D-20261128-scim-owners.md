@@ -17,8 +17,13 @@ Quyết định (P16 của bước 70, module `auth`, migration `m0049_scim_owne
    qua SCIM vừa thu hồi mọi cách vào cũ, nên người đổi thành người tạo). Trước mỗi lần đồng bộ, (nút, role) MỚI mà
    người chịu trách nhiệm lần đồng bộ cấp được nhưng người tạo liên kết không cấp được → thu hồi mọi cách vào cũ
    (`UserService::lock_out_in`, như đổi email — D-20261125-scim-sync-report mục 7) trong một transaction riêng TRƯỚC
-   lần cấp, rồi ghi người chịu trách nhiệm làm người tạo liên kết (thu hồi một lần). Đóng cả hai biến thể còn hở của
-   mục 7: hệ thống danh tính không quản lý email, và thêm vào nhóm admin trước khi PATCH `User`.
+   lần cấp, rồi ghi người chịu trách nhiệm làm người tạo liên kết (thu hồi một lần). Lần cấp kiểm lại người tạo liên
+   kết và email (`ScimLink`) DƯỚI khoá dòng người dùng (đổi email qua SCIM cũng khoá dòng đó); bước thu hồi cũng đọc
+   lại chúng dưới khoá trước khi ghi người tạo mới. Lệch thì không ghi, lần đồng bộ xét lại từ đầu (tối đa 3 lần, rồi
+   409 `auth.scim_link_changed`) — không thì token quyền thấp đổi email đúng khe giữa thu hồi và cấp (R1 của kiểm độc
+   lập #635). Đóng biến thể (ii) của mục 7 (thêm vào nhóm admin trước khi PATCH `User`). Biến thể (i) (hệ thống danh
+   tính không bao giờ gửi email) chỉ đóng một phần: mật khẩu, phiên và mọi credential bị thu hồi, nhưng email kẻ tấn
+   công đặt vẫn là email của tài khoản, nên kẻ đó còn đặt lại mật khẩu qua email được — mục `[ ]` dưới P16.
 3. **Dòng có từ trước** (NULL): không biết ai — không cấp được gì: thành viên cũ của nhóm chờ duyệt với luật đặt SAU
    (role đã cấp giữ nguyên), tài khoản cũ được nâng qua SCIM thì thu hồi một lần. Cùng cách với
    `auth_oidc_provider.configured_by` (D-20261121-oidc-link-covers).

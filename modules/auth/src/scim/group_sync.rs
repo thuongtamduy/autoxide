@@ -19,6 +19,9 @@ use super::{ScimCaller, ScimService};
 /// (vd gói hết chỗ) không làm mỗi request chậm theo số người đó.
 const PENDING_MAX: usize = 100;
 
+/// Số lần xét lại một người khi liên kết SCIM / email của họ đổi giữa lúc xét và lúc cấp role.
+const LINK_TRIES: u32 = 3;
+
 /// Mọi ID người dùng (chuỗi là UUID) xuất hiện trong thân request: thành viên request nêu tên.
 pub(super) fn named_users(body: &Value) -> BTreeSet<Uuid> {
     let mut found = BTreeSet::new();
@@ -108,13 +111,34 @@ impl ScimService {
         for user_id in users {
             let owners = &mut owners;
             let synced = async {
-                let wanted = self.wanted_grants(owners, tenant, *user_id).await?;
-                let (id, give, waiting) = (*user_id, &wanted.give, &wanted.waiting);
-                self.guard_link_raise(owners, tenant, actor, authority, id, give).await?;
-                self.roles
-                    .sync_scim_grants(tenant, actor, authority, id, wanted.give.clone(), waiting)
-                    .await?;
-                Ok::<_, autoxide_kernel::error::Error>(wanted.waiting)
+                // Liên kết / email đổi giữa lúc xét thu hồi và lúc cấp (`auth.scim_link_changed`): xét lại từ đầu, vài
+                // lần; vẫn đổi thì trả lỗi để hệ thống danh tính gửi lại.
+                let mut attempt = 0;
+                loop {
+                    attempt += 1;
+                    let wanted = self.wanted_grants(owners, tenant, *user_id).await?;
+                    let (id, give, waiting) = (*user_id, &wanted.give, &wanted.waiting);
+                    let link =
+                        self.guard_link_raise(owners, tenant, actor, authority, id, give).await;
+                    let result = match link {
+                        Ok(link) => {
+                            let target = crate::role::ScimTarget {
+                                wanted: wanted.give.clone(),
+                                waiting,
+                                link: link.as_ref(),
+                            };
+                            self.roles.sync_scim_grants(tenant, actor, authority, id, target).await
+                        }
+                        Err(error) => Err(error),
+                    };
+                    match result {
+                        Ok(_) => break Ok::<_, autoxide_kernel::error::Error>(wanted.waiting),
+                        Err(error)
+                            if error.code() == "auth.scim_link_changed" && attempt < LINK_TRIES => {
+                        }
+                        Err(error) => break Err(error),
+                    }
+                }
             };
             match synced.await {
                 Ok(waiting) => {

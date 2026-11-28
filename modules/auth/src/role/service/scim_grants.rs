@@ -4,7 +4,34 @@
 //! đã cấp — không bao giờ bị đụng.
 
 use super::*;
-use crate::scim::entity::grant;
+use crate::scim::entity::{grant, scim_user};
+
+/// Trạng thái liên kết SCIM của một tài khoản mà lần đồng bộ đã xét khi quyết có thu hồi cửa vào cũ hay không
+/// (`ScimService::guard_link_raise`, D-20261128-scim-owners): người tạo liên kết và email. Lần cấp kiểm lại nó DƯỚI
+/// khoá dòng người dùng — đổi email qua SCIM cũng khoá dòng đó, nên hai việc nối đuôi nhau: email / người tạo đổi
+/// giữa lúc xét và lúc cấp thì không cấp (`auth.scim_link_changed`), lần đồng bộ xét lại từ đầu.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ScimLink {
+    pub created_by: Option<Uuid>,
+    pub email: String,
+}
+
+/// Đích của một lần đồng bộ membership SCIM cho một người: (nút, role) muốn giữ, (nút, role) chờ duyệt (không cấp,
+/// không gỡ), và trạng thái liên kết đã xét ([`ScimLink`]).
+pub(crate) struct ScimTarget<'a> {
+    pub wanted: BTreeSet<(Uuid, Uuid)>,
+    pub waiting: &'a BTreeSet<(Uuid, Uuid)>,
+    pub link: Option<&'a ScimLink>,
+}
+
+/// Liên kết SCIM hay email của tài khoản đổi trong lúc đồng bộ role (bên gọi thử lại từ đầu).
+pub(crate) fn scim_link_changed() -> Error {
+    Error::conflict(
+        "auth.scim_link_changed",
+        "The account's email or SCIM link changed while its roles were being synced; send the \
+         request again.",
+    )
+}
 
 impl RoleService {
     /// Đặt membership do SCIM cấp của người `user_id` thành đúng `wanted` (nút, role). Trả `true`
@@ -16,16 +43,17 @@ impl RoleService {
     /// (`grantable`, D-20261125-scim-grant-cover); phần còn lại giữ nguyên, ghi log.
     ///
     /// `waiting`: (nút, role) do nhóm cấp nhưng thành viên còn chờ duyệt (D-20261128-scim-owners) — không cấp, và
-    /// dòng SCIM đã cấp trước đó cho cặp này không bị gỡ.
+    /// dòng SCIM đã cấp trước đó cho cặp này không bị gỡ. `link`: trạng thái liên kết lúc xét thu hồi ([`ScimLink`]);
+    /// khác dưới khoá dòng người dùng thì không ghi gì, trả `auth.scim_link_changed`.
     pub(crate) async fn sync_scim_grants(
         &self,
         tenant: &TenantContext,
         actor: Actor,
         authority: &Principal,
         user_id: Uuid,
-        wanted: BTreeSet<(Uuid, Uuid)>,
-        waiting: &BTreeSet<(Uuid, Uuid)>,
+        target: ScimTarget<'_>,
     ) -> Result<bool, Error> {
+        let ScimTarget { wanted, waiting, link } = target;
         // Kết nối GHI: chạy ngay sau commit nhóm / luật (read replica có thể trễ).
         let read = tenant.database().write();
         let grants = grant::Entity::find()
@@ -67,8 +95,15 @@ impl RoleService {
             will_hold = !grantable(read, tenant, authority, *pair, false).await?;
         }
         let change = async {
-            let changed =
-                self.write_scim_grants(tenant, actor, authority, user_id, wanted, waiting).await;
+            let changed = self
+                .write_scim_grants(
+                    tenant,
+                    actor,
+                    authority,
+                    user_id,
+                    ScimTarget { wanted, waiting, link },
+                )
+                .await;
             changed.map(|changed| (changed, changed))
         };
         self.with_member_limit(tenant, user_id, will_hold, change).await
@@ -80,9 +115,9 @@ impl RoleService {
         actor: Actor,
         authority: &Principal,
         user_id: Uuid,
-        wanted: BTreeSet<(Uuid, Uuid)>,
-        waiting: &BTreeSet<(Uuid, Uuid)>,
+        target: ScimTarget<'_>,
     ) -> Result<bool, Error> {
+        let ScimTarget { wanted, waiting, link } = target;
         let root = root_of(tenant.id()).as_uuid();
         let transaction = tenant.database().begin_write().await?;
         // Khoá dòng người dùng trước, role toàn quyền sau (cùng thứ tự với `set_memberships`).
@@ -93,9 +128,23 @@ impl RoleService {
                 .scoped(tenant),
         )
         .await?;
-        if locked.is_none() {
+        let Some(account) = locked else {
             transaction.rollback().await?;
             return Ok(false);
+        };
+        if let Some(expected) = link {
+            let current = scim_user::Entity::find_by_id((tenant.id().as_uuid(), user_id))
+                .one(&transaction)
+                .await?;
+            let seen = ScimLink {
+                created_by: current.and_then(|row| row.created_by),
+                email: account.email.clone(),
+            };
+            if seen != *expected {
+                transaction.rollback().await?;
+                tracing::warn!(%user_id, "SCIM link changed during a role sync; not applied");
+                return Err(scim_link_changed());
+            }
         }
         let held: HashMap<Uuid, (Uuid, Uuid)> = user_role::Entity::find()
             .filter(user_role::Column::UserId.eq(user_id))
@@ -148,7 +197,15 @@ impl RoleService {
                 tracing::warn!(%user_id, role_id = %pair.1, "SCIM sync left a role it may not give");
             }
         }
-        let add = kept_add;
+        // `wanted` tính NGOÀI khoá dòng người dùng: người đó có thể vừa bị gỡ khỏi nhóm (lần đồng bộ của lần gỡ đã chạy
+        // xong, không còn gì để gỡ). Dưới khoá, chỉ thêm cặp mà một nhóm người đó CÒN ở cấp — không cấp theo trạng thái
+        // nhóm đã cũ (thấy ở test duyệt đồng thời với gỡ thành viên, D-20261128-scim-owners).
+        let add = if kept_add.is_empty() {
+            kept_add
+        } else {
+            let live_rules = still_given(&transaction, tenant, user_id).await?;
+            kept_add.into_iter().filter(|pair| live_rules.contains(pair)).collect()
+        };
         let mut kept_remove = Vec::new();
         for row in remove {
             if grantable(&transaction, tenant, authority, (row.org_id, row.role_id), false).await? {
@@ -258,4 +315,27 @@ pub(super) async fn forget_role<C: ConnectionTrait>(
         .exec(connection)
         .await?;
     Ok(())
+}
+
+/// (Nút, role) mà các nhóm SCIM người `user_id` đang ở (đọc trong `connection`) cấp theo luật ánh xạ.
+async fn still_given<C: ConnectionTrait>(
+    connection: &C,
+    tenant: &TenantContext,
+    user_id: Uuid,
+) -> Result<BTreeSet<(Uuid, Uuid)>, Error> {
+    use crate::scim::entity::{mapping, member};
+    let groups = Query::select()
+        .column(member::Column::GroupId)
+        .from(member::Entity)
+        .and_where(Expr::col(member::Column::TenantId).eq(tenant.id().as_uuid()))
+        .and_where(Expr::col(member::Column::UserId).eq(user_id))
+        .to_owned();
+    Ok(mapping::Entity::find()
+        .filter(Expr::col((mapping::Entity, mapping::Column::GroupId)).in_subquery(groups))
+        .scoped(tenant)
+        .all(connection)
+        .await?
+        .into_iter()
+        .map(|row| (row.org_id, row.role_id))
+        .collect())
 }

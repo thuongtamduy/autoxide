@@ -23,6 +23,7 @@ use uuid::Uuid;
 
 use super::ScimService;
 use super::entity::{mapping, member, scim_user};
+use crate::role::ScimLink;
 
 /// (Nút, role).
 pub(super) type Pair = (Uuid, Uuid);
@@ -131,15 +132,22 @@ impl ScimService {
         authority: &Principal,
         user_id: Uuid,
         give: &BTreeSet<Pair>,
-    ) -> Result<(), Error> {
+    ) -> Result<Option<ScimLink>, Error> {
         use crate::role::entity::user_role;
+        use crate::user::entity as user;
         let database = owners.database;
         let connection = database.write();
         let Some(link) =
             scim_user::Entity::find_by_id((tenant.id().as_uuid(), user_id)).one(connection).await?
         else {
-            return Ok(());
+            return Ok(None);
         };
+        let Some(account) =
+            user::Entity::find_by_id(user_id).scoped(tenant).one(connection).await?
+        else {
+            return Ok(None);
+        };
+        let seen = ScimLink { created_by: link.created_by, email: account.email };
         let root = autoxide_kernel::tenancy::root_of(tenant.id()).as_uuid();
         let held: BTreeSet<Pair> = user_role::Entity::find()
             .filter(user_role::Column::UserId.eq(user_id))
@@ -163,9 +171,26 @@ impl ScimService {
             }
         }
         if !raises {
-            return Ok(());
+            // Lần cấp kiểm lại `seen` dưới khoá dòng người dùng (R1 của kiểm độc lập #635).
+            return Ok(Some(seen));
         }
         let transaction = database.begin_write().await?;
+        // Khoá dòng người dùng (đổi email qua SCIM cũng khoá nó) rồi đọc lại: liên kết hay email đổi kể từ lúc xét
+        // thì không ghi người tạo mới — không thì `authority` "bảo lãnh" email kẻ khác vừa đặt; xét lại từ đầu.
+        let locked = autoxide_kernel::rows::lock_one(
+            &transaction,
+            user::Entity::find_by_id(user_id).scoped(tenant),
+        )
+        .await?;
+        let current = scim_user::Entity::find_by_id((tenant.id().as_uuid(), user_id))
+            .one(&transaction)
+            .await?;
+        let unchanged = locked.is_some_and(|row| row.email == seen.email)
+            && current.is_some_and(|row| row.created_by == seen.created_by);
+        if !unchanged {
+            transaction.rollback().await?;
+            return Err(crate::role::scim_link_changed());
+        }
         self.users.lock_out_in(tenant, &transaction, actor, user_id).await?;
         scim_user::Entity::update_many()
             .col_expr(scim_user::Column::CreatedBy, Expr::value(Some(authority.user_id())))
@@ -178,7 +203,7 @@ impl ScimService {
             user_id = %user_id,
             "SCIM sync raised an account above its link creator: sign-in credentials revoked"
         );
-        Ok(())
+        Ok(Some(ScimLink { created_by: Some(authority.user_id()), email: seen.email }))
     }
 }
 
