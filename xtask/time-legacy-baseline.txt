@@ -303,5 +303,3 @@ time-legacy 3 modules/support/src/tests/auto.rs
 time-legacy 11 modules/support/src/tests/sla.rs
 time-legacy 1 modules/tax/src/pack.rs
 time-legacy 2 modules/tax/src/service.rs
-time-legacy 2 modules/webhooks/src/delivery.rs
-time-legacy 2 modules/webhooks/src/tests.rs

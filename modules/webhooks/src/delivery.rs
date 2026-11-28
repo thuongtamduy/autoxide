@@ -8,24 +8,22 @@
 //!    với backoff, tối đa [`MAX_ATTEMPTS`] lần — rồi lần gửi thành `failed`.
 //! 3. [`Cleanup`] chạy mỗi ngày, xoá lần gửi cũ hơn [`KEEP_DELIVERIES_DAYS`] ngày.
 
-use jiff::SignedDuration;
 use std::sync::Arc;
 use std::time::Duration;
 
+use autoxide_kernel::db::{Bounds, Queries as _, TenantKey, is_unique_violation};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Delivered, EventHandler};
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler, JobQueue};
 use autoxide_kernel::tenancy::sandbox::{
     HeldChannel, HeldMessage, HeldReason, hold_back, webhook_allowed,
 };
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext, TenantSettings};
-use sea_orm::sea_query::{Expr, ExprTrait as _};
-use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, Set, SqlErr};
+use autoxide_kernel::tenancy::{TenantContext, TenantSettings};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
 
-use crate::entity::{delivery, endpoint};
+use crate::entity::{DeliveryRow, EndpointRow};
 use crate::service::{Endpoint, now};
 use crate::signature;
 
@@ -57,17 +55,19 @@ pub(crate) struct Fanout {
     pub jobs: JobQueue,
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl EventHandler for Fanout {
     async fn handle(&self, event: &Delivered) -> Result<(), Error> {
-        // Một câu đọc mỗi event: bảng endpoint nhỏ. Đọc trên kết nối ghi để endpoint
-        // vừa tạo nhận ngay event kế tiếp.
+        // Một câu đọc mỗi event: bảng endpoint nhỏ. Đọc trong transaction ghi (kết nối ghi, không qua bản sao
+        // đọc) để endpoint vừa tạo nhận ngay event kế tiếp.
         let tenant = &event.tenant;
-        let rows = endpoint::Entity::find()
-            .filter(endpoint::Column::DisabledAt.is_null())
-            .scoped(tenant)
-            .all(tenant.database().write())
+        let transaction = tenant.db().begin_write().await?;
+        let rows = transaction
+            .find::<EndpointRow>()
+            .filter(EndpointRow::DISABLED_AT.is_null())
+            .all()
             .await?;
+        transaction.rollback().await?;
         let mut targets = Vec::new();
         for row in rows {
             let endpoint = Endpoint::from_row(row)?;
@@ -89,33 +89,31 @@ impl EventHandler for Fanout {
 impl Fanout {
     async fn create(&self, target: &Endpoint, event: &Delivered, body: &str) -> Result<(), Error> {
         let tenant = &event.tenant;
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         let id = Uuid::now_v7();
-        let inserted = delivery::ActiveModel {
-            id: Set(id),
-            tenant_id: Set(tenant.id().as_uuid()),
-            endpoint_id: Set(target.id),
-            event_id: Set(event.id),
-            event_name: Set(event.name.clone()),
-            body: Set(body.to_owned()),
-            status: Set(STATUS_PENDING.to_owned()),
-            attempts: Set(0),
-            response_status: Set(None),
-            last_error: Set(None),
-            created_at: Set(now()),
-            last_attempt_at: Set(None),
-            delivered_at: Set(None),
-        }
-        .insert(&transaction)
-        .await;
-        match inserted {
+        let row = DeliveryRow {
+            id,
+            tenant_id: TenantKey::new(tenant.id()),
+            endpoint_id: target.id,
+            event_id: event.id,
+            event_name: event.name.clone(),
+            body: body.to_owned(),
+            status: STATUS_PENDING.to_owned(),
+            attempts: 0,
+            response_status: None,
+            last_error: None,
+            created_at: now(),
+            last_attempt_at: None,
+            delivered_at: None,
+        };
+        match transaction.insert(row).exec().await {
             Ok(_) => {}
             // Đã tạo ở lần giao trước của cùng event.
-            Err(error) if matches!(error.sql_err(), Some(SqlErr::UniqueConstraintViolation(_))) => {
+            Err(error) if is_unique_violation(&error) => {
                 transaction.rollback().await?;
                 return Ok(());
             }
-            Err(error) => return Err(error.into()),
+            Err(error) => return Err(error),
         }
         let options = EnqueueOptions::default().max_attempts(MAX_ATTEMPTS);
         self.jobs.enqueue(&transaction, tenant, &Send { delivery_id: id }, options).await?;
@@ -181,7 +179,7 @@ impl Sender {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for Sender {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let input: Send = serde_json::from_value(job.payload.clone())
@@ -190,11 +188,25 @@ impl JobHandler for Sender {
             .tenant
             .as_ref()
             .ok_or_else(|| Error::internal("a webhook job must belong to a tenant"))?;
-        let Some(mut row) = delivery::Entity::find_by_id(input.delivery_id)
-            .scoped(tenant)
-            .one(tenant.database().write())
-            .await?
-        else {
+        // Đọc trong transaction ghi (kết nối ghi): thấy ngay lần gửi vừa tạo, không qua bản sao đọc.
+        let transaction = tenant.db().begin_write().await?;
+        let row = transaction
+            .find::<DeliveryRow>()
+            .filter(DeliveryRow::ID.eq(input.delivery_id))
+            .one()
+            .await?;
+        let target = match &row {
+            Some(row) => {
+                transaction
+                    .find::<EndpointRow>()
+                    .filter(EndpointRow::ID.eq(row.endpoint_id))
+                    .one()
+                    .await?
+            }
+            None => None,
+        };
+        transaction.rollback().await?;
+        let Some(mut row) = row else {
             // Endpoint đã bị xoá (cùng lịch sử gửi): không còn gì để gửi.
             return Ok(());
         };
@@ -207,10 +219,6 @@ impl JobHandler for Sender {
         if row.status != STATUS_PENDING {
             return Ok(());
         }
-        let target = endpoint::Entity::find_by_id(row.endpoint_id)
-            .scoped(tenant)
-            .one(tenant.database().write())
-            .await?;
         let Some(target) = target.filter(|target| target.disabled_at.is_none()) else {
             self.finish(tenant, &row, STATUS_FAILED, None, Some("the endpoint was disabled"))
                 .await?;
@@ -302,49 +310,48 @@ impl JobHandler for Sender {
 
 impl Sender {
     /// Lần gửi hỏng hẳn `row` thành `pending` lại; `false` nếu nó không còn `failed`.
-    async fn reopen(&self, tenant: &TenantContext, row: &delivery::Model) -> Result<bool, Error> {
-        let reopened = delivery::Entity::update_many()
-            .col_expr(delivery::Column::Status, Expr::value(STATUS_PENDING))
-            .filter(delivery::Column::Id.eq(row.id))
-            .filter(delivery::Column::Status.eq(STATUS_FAILED))
-            .scoped(tenant)
-            .exec(tenant.database().write())
+    async fn reopen(&self, tenant: &TenantContext, row: &DeliveryRow) -> Result<bool, Error> {
+        let transaction = tenant.db().begin_write().await?;
+        let reopened = transaction
+            .update::<DeliveryRow>()
+            .set(DeliveryRow::STATUS, STATUS_PENDING.to_owned())
+            .filter(DeliveryRow::ID.eq(row.id))
+            .filter(DeliveryRow::STATUS.eq(STATUS_FAILED.to_owned()))
+            .exec()
             .await?;
-        if reopened.rows_affected == 1 {
+        transaction.commit().await?;
+        if reopened == 1 {
             tracing::info!(delivery_id = %row.id, "failed webhook delivery reopened by a job retry");
         }
-        Ok(reopened.rows_affected == 1)
+        Ok(reopened == 1)
     }
 
     /// Ghi kết quả của một lần thử.
     async fn finish(
         &self,
         tenant: &TenantContext,
-        row: &delivery::Model,
+        row: &DeliveryRow,
         status: &str,
         response_status: Option<i32>,
         error: Option<&str>,
     ) -> Result<(), Error> {
         let now = now();
-        let mut update = delivery::Entity::update_many()
-            .col_expr(delivery::Column::Status, Expr::value(status))
-            .col_expr(delivery::Column::Attempts, Expr::col(delivery::Column::Attempts).add(1))
-            .col_expr(delivery::Column::ResponseStatus, Expr::value(response_status))
-            .col_expr(
-                delivery::Column::LastError,
-                Expr::value(
-                    error.map(|error| error.chars().take(MAX_ERROR_LENGTH).collect::<String>()),
-                ),
+        let transaction = tenant.db().begin_write().await?;
+        let mut update = transaction
+            .update::<DeliveryRow>()
+            .set(DeliveryRow::STATUS, status.to_owned())
+            .adjust(DeliveryRow::ATTEMPTS, 1, Bounds::ANY)
+            .set(DeliveryRow::RESPONSE_STATUS, response_status)
+            .set(
+                DeliveryRow::LAST_ERROR,
+                error.map(|error| error.chars().take(MAX_ERROR_LENGTH).collect::<String>()),
             )
-            .col_expr(delivery::Column::LastAttemptAt, Expr::value(Some(now)));
+            .set(DeliveryRow::LAST_ATTEMPT_AT, Some(now));
         if status == STATUS_SUCCEEDED {
-            update = update.col_expr(delivery::Column::DeliveredAt, Expr::value(Some(now)));
+            update = update.set(DeliveryRow::DELIVERED_AT, Some(now));
         }
-        update
-            .filter(delivery::Column::Id.eq(row.id))
-            .scoped(tenant)
-            .exec(tenant.database().write())
-            .await?;
+        update.filter(DeliveryRow::ID.eq(row.id)).exec().await?;
+        transaction.commit().await?;
         if status == STATUS_FAILED {
             tracing::warn!(delivery_id = %row.id, endpoint_id = %row.endpoint_id, "webhook delivery failed for good");
             metrics::counter!("webhooks_failed_total").increment(1);
@@ -379,17 +386,22 @@ fn describe(error: &reqwest::Error) -> String {
 /// Xoá lần gửi cũ của mọi khách trên database job đang quét (index `_sweep_idx`).
 pub(crate) struct Cleanup;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for Cleanup {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        let before = now() - SignedDuration::from_hours(24 * KEEP_DELIVERIES_DAYS);
-        // tenant-scope: job xoá lần gửi cũ của mọi khách trên database.
-        let deleted = delivery::Entity::delete_many()
-            .filter(delivery::Column::CreatedAt.lt(before))
-            .filter(delivery::Column::Status.ne(STATUS_PENDING))
-            .exec(job.database.write())
+        let before = now() - autoxide_kernel::time::Duration::from_hours(24 * KEEP_DELIVERIES_DAYS);
+        let transaction = job
+            .all_tenants("webhook deliveries past retention, every tenant")
+            .begin_write()
             .await?;
-        tracing::info!(deleted = deleted.rows_affected, "old webhook deliveries removed");
+        let deleted = transaction
+            .delete::<DeliveryRow>()
+            .filter(DeliveryRow::CREATED_AT.lt(before))
+            .filter(DeliveryRow::STATUS.ne(STATUS_PENDING.to_owned()))
+            .exec()
+            .await?;
+        transaction.commit().await?;
+        tracing::info!(deleted, "old webhook deliveries removed");
         Ok(())
     }
 }
