@@ -560,11 +560,18 @@ fn timed_out(subscriber: &str) -> String {
 
 /// The span of one delivery, carrying the event's tenant (step 39 B7, D-190).
 fn delivery_span(event: &Delivered) -> tracing::Span {
+    // Tên theo semantic conventions của messaging (`process <đích>`): đích là tên event.
+    let span_name = format!("process {}", event.name);
     tracing::info_span!(
         "event_delivery",
         event_id = %event.id,
         name = %event.name,
         tenant_id = %event.tenant.id(),
+        "otel.name" = span_name.as_str(),
+        "otel.kind" = "consumer",
+        "messaging.operation.type" = "process",
+        "messaging.destination.name" = %event.name,
+        "messaging.message.id" = %event.id,
     )
 }
 

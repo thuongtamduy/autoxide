@@ -457,13 +457,57 @@ pub async fn send(
     provider: &'static str,
     purpose: &'static str,
 ) -> Result<ProviderReply, Unreachable> {
-    let outcome = async {
-        let response = request.send().await.map_err(BodyError::CutOff)?;
-        let status = response.status().as_u16();
-        let body = read_body(response, max_response_bytes()).await?;
-        Ok::<_, BodyError>(ProviderReply { status, body })
-    }
+    // Span client theo semantic conventions của OpenTelemetry (HTTP client): tên là phương thức, máy chủ gọi tới là
+    // `server.address` (không ghi URL: có thể mang tham số nhạy cảm). `traceparent` gửi đi là của span này, nên
+    // span của nhà cung cấp (nếu họ ghi trace) nối vào đây.
+    let (method, host) = request
+        .try_clone()
+        .and_then(|clone| clone.build().ok())
+        .map(|built| {
+            (
+                built.method().as_str().to_owned(),
+                built.url().host_str().unwrap_or_default().to_owned(),
+            )
+        })
+        // Không đọc được (thân dạng stream): quy ước đặt tên span là `HTTP`.
+        .unwrap_or_else(|| ("HTTP".to_owned(), String::new()));
+    let span = tracing::info_span!(
+        "provider_call",
+        "otel.name" = method.as_str(),
+        "otel.status_code" = tracing::field::Empty,
+        "otel.kind" = "client",
+        "http.request.method" = method.as_str(),
+        "server.address" = host.as_str(),
+        "http.response.status_code" = tracing::field::Empty,
+        "error.type" = tracing::field::Empty,
+        provider,
+        purpose,
+    );
+    let request = span.in_scope(|| crate::telemetry::propagate(request));
+    let outcome = tracing::Instrument::instrument(
+        async {
+            let response = request.send().await.map_err(BodyError::CutOff)?;
+            let status = response.status().as_u16();
+            let body = read_body(response, max_response_bytes()).await?;
+            Ok::<_, BodyError>(ProviderReply { status, body })
+        },
+        span.clone(),
+    )
     .await;
+    // Quy ước HTTP client: 4xx / 5xx và lỗi đường truyền đều là lỗi của span.
+    let error_type = match &outcome {
+        Ok(reply) => {
+            span.record("http.response.status_code", reply.status);
+            (reply.status >= 400).then(|| reply.status.to_string())
+        }
+        Err(BodyError::CutOff(error)) if error.is_timeout() => Some("timeout".to_owned()),
+        Err(BodyError::CutOff(_)) => Some("unreachable".to_owned()),
+        Err(BodyError::TooLarge) => Some("response_too_large".to_owned()),
+    };
+    if let Some(error_type) = error_type {
+        span.record("error.type", error_type);
+        span.record("otel.status_code", "ERROR");
+    }
     match outcome {
         Ok(reply) => {
             let class = if reply.is_success() { "ok" } else { "refused" };

@@ -1249,6 +1249,14 @@ without bound). To look into one tenant:
   (`event_delivery`) and MCP tools (`mcp_tool`); with `OTEL_EXPORTER_OTLP_ENDPOINT` the traces carry the
   same `tenant_id` attribute. Filter by it: `jq 'select(.span.tenant_id == "<id>")'`, or
   `tenant_id="<id>"` in your log or trace search.
+- **Trace names and links.** Spans follow the OpenTelemetry semantic conventions: requests are
+  `<METHOD> <route>` (`http.request.method`, `http.route`, `http.response.status_code`, `error.type` on 5xx),
+  jobs and event deliveries are `process <kind or event>` (`messaging.*`), calls to providers are client
+  spans (`server.address`, never the URL). Every outgoing call (providers, AI, object storage, identity
+  providers, webhooks) carries `traceparent`, so a service that traces joins the same trace. The resource
+  carries `service.name` and `service.version`.
+  `traceparent` holds only random trace and span ids, never data; it also reaches addresses tenants choose
+  (webhook targets, OAuth client metadata), as W3C Trace Context intends.
 - **Usage.** `GET /api/v1/plans/tenants/{tenant_id}/usage` (module `plans`) gives the tenant's use of
   each limit.
 - **Backlog.** `GET /api/v1/kernel/ops/backlog` (platform staff, `kernel.ops.read`) counts the waiting
