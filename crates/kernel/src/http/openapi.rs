@@ -373,9 +373,14 @@ fn document_rate_limit(operation: &mut Operation) {
     }
 }
 
-/// An operation that accepts the bearer token also accepts an API key, unless it says an API key cannot do it
-/// (the stable code `…session_required` in its description or responses: the module checks for a person signed
-/// in with a password).
+/// Parts of the stable error codes an operation names when it refuses every API key (it needs a person signed in
+/// with a password): `<module>.session_required`, `auth.api_key_cannot_…`, and the kernel's approval decisions
+/// (only a person decides).
+const API_KEY_REFUSED: [&str; 3] =
+    ["session_required`", "api_key_cannot_", "`kernel.approval_forbidden`"];
+
+/// An operation that accepts the bearer token also accepts an API key, unless it names a code of
+/// [`API_KEY_REFUSED`] in its description or responses.
 fn document_api_key(operation: &mut Operation) {
     let Some(security) = operation.security.as_mut() else { return };
     let bearer = SecurityRequirement::new(BEARER_AUTH, Vec::<String>::new());
@@ -389,7 +394,7 @@ fn document_api_key(operation: &mut Operation) {
             text.push_str(&response.description);
         }
     }
-    if text.contains("session_required`") {
+    if API_KEY_REFUSED.iter().any(|code| text.contains(code)) {
         return;
     }
     security.push(api_key);
@@ -821,9 +826,15 @@ mod tests {
         // Gọi lại không thêm lần nữa.
         document_api_key(&mut machine);
         assert_eq!(machine.security.as_ref().unwrap().len(), 2);
-        let mut person = operation("The request used an API key; code `auth.session_required`.");
-        document_api_key(&mut person);
-        assert_eq!(serde_json::to_value(&person.security).unwrap(), json!([{"bearer": []}]));
+        for refused in [
+            "The request used an API key; code `auth.session_required`.",
+            "The request used an API key; code `auth.api_key_cannot_create_keys`.",
+            "You may not decide it; code `kernel.approval_forbidden`.",
+        ] {
+            let mut person = operation(refused);
+            document_api_key(&mut person);
+            assert_eq!(serde_json::to_value(&person.security).unwrap(), json!([{"bearer": []}]));
+        }
         // Công khai (không có bearer): không đổi.
         let mut public: Operation = serde_json::from_value(json!({"responses": {}})).unwrap();
         document_api_key(&mut public);

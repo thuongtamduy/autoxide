@@ -288,7 +288,7 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
       `components.responses.TooManyRequests`
 - [ ] ETag: khác nhau khi nén khác nhau (hay dùng ETag yếu); `If-Match` nhận danh sách
 - [x] OpenAPI: bản mới nhất mà bộ sinh hỗ trợ (3.2), `info.license`, `webhooks` cho payload gửi đi, `components.responses`,
-      cách xác thực API key riêng — scheme `apiKey` cạnh `bearer` trừ thao tác báo `…session_required`; `webhooks.event`
+      cách xác thực API key riêng — scheme `apiKey` cạnh `bearer` trừ thao tác báo mã từ chối API key; `webhooks.event`
       (schema `WebhookEvent`, cũng là kiểu dựng thân gửi đi); payload có kiểu theo từng event chờ D-20261126-contract-versioning
 - [ ] OpenTelemetry: tên thuộc tính theo semantic conventions, truyền `traceparent` khi gọi ra ngoài và qua job / event,
       xuất metrics và log qua OTLP

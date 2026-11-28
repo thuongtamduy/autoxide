@@ -43,8 +43,8 @@ pub(crate) struct WebhookEventData<'a> {
     #[schema(example = "auth.user:0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11")]
     subject: Option<&'a str>,
     actor: WebhookActor,
-    /// The event's own data; its fields depend on `type`.
-    #[schema(value_type = Object)]
+    /// The event's own data (usually an object); its fields depend on `type`.
+    #[schema(value_type = serde_json::Value)]
     payload: &'a serde_json::Value,
 }
 

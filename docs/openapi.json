@@ -104875,8 +104875,7 @@
             "type": "string"
           },
           "payload": {
-            "description": "The event's own data; its fields depend on `type`.",
-            "type": "object"
+            "description": "The event's own data (usually an object); its fields depend on `type`."
           },
           "subject": {
             "description": "The changed record, `<kind>:<id>`, if any.",
@@ -108760,9 +108759,6 @@
         "security": [
           {
             "bearer": []
-          },
-          {
-            "apiKey": []
           }
         ],
         "summary": "Approve an API key that waits for approval.",
@@ -109036,9 +109032,6 @@
         "security": [
           {
             "bearer": []
-          },
-          {
-            "apiKey": []
           }
         ],
         "summary": "Create an API key for a program or an AI agent.",
@@ -109283,9 +109276,6 @@
         "security": [
           {
             "bearer": []
-          },
-          {
-            "apiKey": []
           }
         ],
         "summary": "Replace one of your API keys with a new one.",
@@ -200237,9 +200227,6 @@
         "security": [
           {
             "bearer": []
-          },
-          {
-            "apiKey": []
           }
         ],
         "summary": "Approve an agent's command.",
@@ -200371,9 +200358,6 @@
         "security": [
           {
             "bearer": []
-          },
-          {
-            "apiKey": []
           }
         ],
         "summary": "Reject an agent's command.",

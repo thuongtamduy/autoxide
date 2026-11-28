@@ -34337,8 +34337,8 @@ export type WebhookEventData = {
   id: string;
   /** The module that emitted it. */
   module: string;
-  /** The event's own data; its fields depend on `type`. */
-  payload: Record<string, unknown>;
+  /** The event's own data (usually an object); its fields depend on `type`. */
+  payload: unknown;
   /** The changed record, `<kind>:<id>`, if any. */
   subject?: string | null;
 };
