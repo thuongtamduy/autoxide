@@ -46,6 +46,7 @@ mod migration_rollback;
 mod module;
 mod module_catalog;
 mod money;
+mod multi_server;
 mod navigation;
 mod numbering;
 mod oauth_resource;

@@ -955,7 +955,8 @@ Với PostgreSQL, chạy bao nhiêu tiến trình `app` cũng được sau rever
 dùng chung database (và S3 cho file), và job nền được nhận sao cho mỗi job chạy đúng một
 lần. Đặt cùng `AUTOXIDE_AUTH_TOKEN_SECRET` ở mọi nơi. Muốn tăng API và việc nền riêng
 rẽ, chạy vài tiến trình với `AUTOXIDE_PROCESS_ROLE=api` và ít nhất một tiến trình
-`worker`. SQLite chỉ cho một tiến trình máy chủ.
+`worker`. SQLite chỉ cho một tiến trình máy chủ. Một máy chủ chịu được bao nhiêu, chứa bao
+nhiêu khách và đã test gì với nhiều máy chủ: [`CAPACITY.vi.md`](CAPACITY.vi.md).
 
 Mặc định giới hạn request đếm theo từng tiến trình: với N máy chủ, một địa chỉ hay một API key
 được tới N lần giới hạn. Muốn các máy chủ chia chung giới hạn theo API key, đặt
