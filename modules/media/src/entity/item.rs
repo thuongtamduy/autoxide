@@ -1,16 +1,16 @@
 //! Bảng `media_item`: một item của thư viện (ảnh, video, âm thanh, tài liệu).
 
+use autoxide_kernel::db::{Record, TenantKey};
 use autoxide_kernel::time::Timestamp;
-use sea_orm::entity::prelude::*;
+use uuid::Uuid;
 
-#[sea_orm::model]
-#[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-#[sea_orm(table_name = "media_item")]
-pub struct Model {
-    #[sea_orm(primary_key, auto_increment = false)]
+#[derive(Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "media_item", scope = tenant)]
+pub(crate) struct Model {
+    #[record(primary_key)]
     pub id: Uuid,
     /// Khách sở hữu dòng (bước 33).
-    pub tenant_id: Uuid,
+    pub tenant_id: TenantKey,
     /// `entity::ROOT` khi ở thư mục gốc.
     pub folder_id: Uuid,
     pub name: String,
@@ -37,14 +37,6 @@ pub struct Model {
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
     pub trashed_at: Option<Timestamp>,
-}
-
-impl ActiveModelBehavior for ActiveModel {}
-
-impl autoxide_kernel::tenancy::TenantScoped for Entity {
-    fn tenant_column() -> Self::Column {
-        Column::TenantId
-    }
 }
 
 impl Model {

@@ -5,11 +5,11 @@
 use std::sync::Arc;
 
 use autoxide_kernel::ai::TextModel;
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::storage::Storage;
 use autoxide_testkit::ai::FakeTextModel;
+use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase, TestResponse, tool};
-use axum::http::{Method, StatusCode, header};
-use sea_orm::{ConnectionTrait, Statement};
 use serde_json::{Value, json};
 
 use crate::library::sniff::samples;
@@ -51,7 +51,7 @@ async fn send(
     headers: &[(&str, &str)],
     body: Vec<u8>,
 ) -> TestResponse {
-    let method = Method::from_bytes(method.as_bytes()).unwrap();
+    let method = Method::from_name(method).unwrap();
     let mut request = app.http.request(method, &format!("/api/v1/media{uri}"));
     for (name, value) in headers {
         request = request.header(name, value);
@@ -67,7 +67,7 @@ async fn upload(app: &App, name: &str, content_type: &str, bytes: &[u8]) -> Valu
     let auth = as_user("admin");
     let headers = [("authorization", auth.as_str()), ("content-type", content_type)];
     let answer = send(app, "POST", &format!("?name={name}"), &headers, bytes.to_vec()).await;
-    assert_eq!(answer.status(), StatusCode::CREATED, "{}", answer.json());
+    assert_eq!(answer.status_code(), StatusCode::CREATED, "{}", answer.json());
     answer.json()["data"].clone()
 }
 
@@ -93,10 +93,10 @@ async fn tai_len_tai_ve_va_header_an_toan() {
         let headers = [("authorization", auth.as_str()), ("content-type", "image/png")];
         let answer =
             send(&app, "POST", "?name=Logo%20%C4%91%E1%BA%B9p.png", &headers, png.clone()).await;
-        assert_eq!(answer.status(), StatusCode::CREATED, "{}", answer.json());
+        assert_eq!(answer.status_code(), StatusCode::CREATED, "{}", answer.json());
         let item = answer.json()["data"].clone();
         let id = item["id"].as_str().unwrap();
-        assert_eq!(answer.header(header::LOCATION), format!("/api/v1/media/{id}"));
+        assert_eq!(answer.header("location"), format!("/api/v1/media/{id}"));
         assert_eq!((item["width"].as_i64(), item["height"].as_i64()), (Some(4), Some(3)));
         assert_eq!(item["name"], "Logo đẹp.png");
         assert_eq!(item["duplicates"], json!([]));
@@ -109,21 +109,21 @@ async fn tai_len_tai_ve_va_header_an_toan() {
         let path = url.trim_start_matches("/api/v1/media");
         let reader = as_user("reader");
         let got = send(&app, "GET", path, &[("authorization", reader.as_str())], Vec::new()).await;
-        assert_eq!(got.status(), StatusCode::OK);
+        assert_eq!(got.status_code(), StatusCode::OK);
         assert_eq!(got.body(), png);
-        assert_eq!(got.header(header::CONTENT_TYPE), "image/png");
-        assert_eq!(got.header(header::CONTENT_LENGTH), png.len().to_string());
-        assert!(got.header(header::CONTENT_DISPOSITION).starts_with("inline; "));
-        assert_eq!(got.header(header::X_CONTENT_TYPE_OPTIONS), "nosniff");
-        assert_eq!(got.header(header::CONTENT_SECURITY_POLICY), autoxide_kernel::http::API_CSP);
-        assert_eq!(got.header(header::ETAG), format!("\"{}\"", item["sha256"].as_str().unwrap()));
-        assert_eq!(got.header(header::ACCEPT_RANGES), "bytes");
-        assert_eq!(got.header(header::CACHE_CONTROL), "private, max-age=31536000, immutable");
+        assert_eq!(got.header("content-type"), "image/png");
+        assert_eq!(got.header("content-length"), png.len().to_string());
+        assert!(got.header("content-disposition").starts_with("inline; "));
+        assert_eq!(got.header("x-content-type-options"), "nosniff");
+        assert_eq!(got.header("content-security-policy"), autoxide_kernel::http::API_CSP);
+        assert_eq!(got.header("etag"), format!("\"{}\"", item["sha256"].as_str().unwrap()));
+        assert_eq!(got.header("accept-ranges"), "bytes");
+        assert_eq!(got.header("cache-control"), "private, max-age=31536000, immutable");
         // Không kèm phiên bản: cache ngắn.
         let plain = format!("/{id}/content");
         let got =
             send(&app, "GET", &plain, &[("authorization", reader.as_str())], Vec::new()).await;
-        assert_eq!(got.header(header::CACHE_CONTROL), "private, no-cache");
+        assert_eq!(got.header("cache-control"), "private, no-cache");
 
         // SVG, PDF: luôn tải về, không mở trong trang.
         for (name, content_type, bytes) in
@@ -134,16 +134,16 @@ async fn tai_len_tai_ve_va_header_an_toan() {
             let got =
                 send(&app, "GET", &path, &[("authorization", reader.as_str())], Vec::new()).await;
             assert_eq!(got.body(), bytes);
-            assert!(got.header(header::CONTENT_DISPOSITION).starts_with("attachment; "), "{name}");
-            assert_eq!(got.header(header::CONTENT_SECURITY_POLICY), autoxide_kernel::http::API_CSP);
-            assert_eq!(got.header(header::X_CONTENT_TYPE_OPTIONS), "nosniff");
+            assert!(got.header("content-disposition").starts_with("attachment; "), "{name}");
+            assert_eq!(got.header("content-security-policy"), autoxide_kernel::http::API_CSP);
+            assert_eq!(got.header("x-content-type-options"), "nosniff");
         }
 
         // Khai sai, không được phép, quá cỡ.
         let html = [("authorization", auth.as_str()), ("content-type", "image/png")];
         let refused = send(&app, "POST", "?name=x.png", &html, samples::HTML.to_vec()).await;
         assert_eq!(
-            (refused.status(), refused.json()["code"].clone()),
+            (refused.status_code(), refused.json()["code"].clone()),
             (StatusCode::UNSUPPORTED_MEDIA_TYPE, json!("media.content_mismatch"))
         );
         let zip = [("authorization", auth.as_str()), ("content-type", "application/zip")];
@@ -151,7 +151,7 @@ async fn tai_len_tai_ve_va_header_an_toan() {
         assert_eq!(refused.json()["code"], "media.type_not_allowed");
         let big = [samples::png(1, 1), vec![0; 200_000]].concat();
         let refused = send(&app, "POST", "?name=x.png", &html, big).await;
-        assert_eq!(refused.status(), StatusCode::PAYLOAD_TOO_LARGE);
+        assert_eq!(refused.status_code(), StatusCode::PAYLOAD_TOO_LARGE);
     })
     .await
     .unwrap();
@@ -169,24 +169,24 @@ async fn noi_dung_cong_khai() {
 
         let hidden = send(&app, "GET", &path, &[], Vec::new()).await;
         assert_eq!(
-            (hidden.status(), hidden.json()["code"].clone()),
+            (hidden.status_code(), hidden.json()["code"].clone()),
             (StatusCode::NOT_FOUND, json!("media.item_not_found"))
         );
         let stranger = as_user("nobody");
         let hidden =
             send(&app, "GET", &path, &[("authorization", stranger.as_str())], Vec::new()).await;
-        assert_eq!(hidden.status(), StatusCode::NOT_FOUND);
+        assert_eq!(hidden.status_code(), StatusCode::NOT_FOUND);
 
         let changed = patch(&app, &id, Some("*"), json!({"visibility": "public"})).await;
-        assert_eq!(changed.status(), StatusCode::OK, "{}", changed.json());
+        assert_eq!(changed.status_code(), StatusCode::OK, "{}", changed.json());
         let versioned = format!("{path}?v={}", item["version_id"].as_str().unwrap());
         let open = send(&app, "GET", &versioned, &[], Vec::new()).await;
-        assert_eq!(open.status(), StatusCode::OK);
-        assert_eq!(open.header(header::CACHE_CONTROL), "public, max-age=31536000, immutable");
+        assert_eq!(open.status_code(), StatusCode::OK);
+        assert_eq!(open.header("cache-control"), "public, max-age=31536000, immutable");
         let open = send(&app, "GET", &path, &[], Vec::new()).await;
-        assert_eq!(open.header(header::CACHE_CONTROL), "public, max-age=60, must-revalidate");
+        assert_eq!(open.header("cache-control"), "public, max-age=60, must-revalidate");
         let bad = send(&app, "GET", &path, &[("authorization", "Bearer forged")], Vec::new()).await;
-        assert_eq!(bad.status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(bad.status_code(), StatusCode::UNAUTHORIZED);
 
         let auth = as_user("admin");
         let trashed = send(
@@ -197,8 +197,11 @@ async fn noi_dung_cong_khai() {
             Vec::new(),
         )
         .await;
-        assert_eq!(trashed.status(), StatusCode::OK);
-        assert_eq!(send(&app, "GET", &path, &[], Vec::new()).await.status(), StatusCode::NOT_FOUND);
+        assert_eq!(trashed.status_code(), StatusCode::OK);
+        assert_eq!(
+            send(&app, "GET", &path, &[], Vec::new()).await.status_code(),
+            StatusCode::NOT_FOUND
+        );
     })
     .await
     .unwrap();
@@ -223,10 +226,10 @@ async fn range_head_va_304() {
             Vec::new(),
         )
         .await;
-        assert_eq!(part.status(), StatusCode::PARTIAL_CONTENT);
+        assert_eq!(part.status_code(), StatusCode::PARTIAL_CONTENT);
         assert_eq!(part.body(), &pdf[2..7]);
-        assert_eq!(part.header(header::CONTENT_RANGE), format!("bytes 2-6/{size}"));
-        assert_eq!(part.header(header::CONTENT_LENGTH), "5");
+        assert_eq!(part.header("content-range"), format!("bytes 2-6/{size}"));
+        assert_eq!(part.header("content-length"), "5");
         let tail = send(
             &app,
             "GET",
@@ -245,17 +248,17 @@ async fn range_head_va_304() {
             Vec::new(),
         )
         .await;
-        assert_eq!(wrong.status(), StatusCode::RANGE_NOT_SATISFIABLE);
+        assert_eq!(wrong.status_code(), StatusCode::RANGE_NOT_SATISFIABLE);
         assert_eq!(wrong.json()["code"], "media.range_not_satisfiable");
-        assert_eq!(wrong.header(header::CONTENT_RANGE), format!("bytes */{size}"));
+        assert_eq!(wrong.header("content-range"), format!("bytes */{size}"));
 
         let head = send(&app, "HEAD", &path, &[("authorization", auth.as_str())], Vec::new()).await;
-        assert_eq!(head.status(), StatusCode::OK);
+        assert_eq!(head.status_code(), StatusCode::OK);
         assert!(head.body().is_empty());
-        assert_eq!(head.header(header::CONTENT_LENGTH), size.to_string());
-        assert_eq!(head.header(header::CONTENT_TYPE), "application/pdf");
+        assert_eq!(head.header("content-length"), size.to_string());
+        assert_eq!(head.header("content-type"), "application/pdf");
 
-        let etag = head.header(header::ETAG).to_owned();
+        let etag = head.header("etag").to_owned();
         let cached = send(
             &app,
             "GET",
@@ -264,9 +267,9 @@ async fn range_head_va_304() {
             Vec::new(),
         )
         .await;
-        assert_eq!(cached.status(), StatusCode::NOT_MODIFIED);
+        assert_eq!(cached.status_code(), StatusCode::NOT_MODIFIED);
         assert!(cached.body().is_empty());
-        assert_eq!(cached.header(header::ETAG), etag);
+        assert_eq!(cached.header("etag"), etag);
     })
     .await
     .unwrap();
@@ -284,35 +287,35 @@ async fn if_match_bat_buoc_va_thay_noi_dung() {
         let got =
             send(&app, "GET", &format!("/{id}"), &[("authorization", auth.as_str())], Vec::new())
                 .await;
-        let etag = got.header(header::ETAG).to_owned();
+        let etag = got.header("etag").to_owned();
 
         let missing = patch(&app, &id, None, json!({"alt": "x"})).await;
         assert_eq!(
-            (missing.status(), missing.json()["code"].clone()),
+            (missing.status_code(), missing.json()["code"].clone()),
             (StatusCode::PRECONDITION_REQUIRED, json!("precondition_required"))
         );
         let changed =
             patch(&app, &id, Some(&etag), json!({"alt": "A logo", "folder_id": null})).await;
-        assert_eq!(changed.status(), StatusCode::OK, "{}", changed.json());
-        let new_etag = changed.header(header::ETAG).to_owned();
+        assert_eq!(changed.status_code(), StatusCode::OK, "{}", changed.json());
+        let new_etag = changed.header("etag").to_owned();
         assert_ne!(new_etag, etag);
         let stale = patch(&app, &id, Some(&etag), json!({"alt": "y"})).await;
-        assert_eq!(stale.status(), StatusCode::PRECONDITION_FAILED);
+        assert_eq!(stale.status_code(), StatusCode::PRECONDITION_FAILED);
         let invalid = patch(&app, &id, Some(&new_etag), json!({"visibility": "everyone"})).await;
-        assert_eq!(invalid.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(invalid.status_code(), StatusCode::UNPROCESSABLE_ENTITY);
 
         let path = format!("/{id}/content");
         let webp = samples::webp(10, 20);
         let no_match = [("authorization", auth.as_str()), ("content-type", "image/webp")];
         let refused = send(&app, "PUT", &path, &no_match, webp.clone()).await;
-        assert_eq!(refused.status(), StatusCode::PRECONDITION_REQUIRED);
+        assert_eq!(refused.status_code(), StatusCode::PRECONDITION_REQUIRED);
         let old_match = [
             ("authorization", auth.as_str()),
             ("content-type", "image/webp"),
             ("if-match", etag.as_str()),
         ];
         assert_eq!(
-            send(&app, "PUT", &path, &old_match, webp.clone()).await.status(),
+            send(&app, "PUT", &path, &old_match, webp.clone()).await.status_code(),
             StatusCode::PRECONDITION_FAILED
         );
         let ok = [
@@ -321,7 +324,7 @@ async fn if_match_bat_buoc_va_thay_noi_dung() {
             ("if-match", new_etag.as_str()),
         ];
         let replaced = send(&app, "PUT", &path, &ok, webp.clone()).await;
-        assert_eq!(replaced.status(), StatusCode::OK, "{}", replaced.json());
+        assert_eq!(replaced.status_code(), StatusCode::OK, "{}", replaced.json());
         let after = replaced.json()["data"].clone();
         assert_eq!(after["id"], item["id"]);
         assert_ne!(after["url"], item["url"]);
@@ -350,7 +353,7 @@ async fn permission_cua_tung_endpoint() {
             let headers = [("authorization", auth.as_str()), ("content-type", "application/json")];
             let answer =
                 send(&app, "POST", "/folders", &headers, br#"{"name":"F"}"#.to_vec()).await;
-            assert_eq!(answer.status(), StatusCode::CREATED);
+            assert_eq!(answer.status_code(), StatusCode::CREATED);
             answer.json()["data"]["id"].as_str().unwrap().to_owned()
         };
         // (method, đường dẫn, người thiếu quyền)
@@ -385,7 +388,7 @@ async fn permission_cua_tung_endpoint() {
             };
             let answer = send(&app, method, &path, &headers, body).await;
             assert_eq!(
-                answer.status(),
+                answer.status_code(),
                 StatusCode::FORBIDDEN,
                 "{method} {path}: {}",
                 answer.json()
@@ -393,7 +396,10 @@ async fn permission_cua_tung_endpoint() {
             assert_eq!(answer.json()["code"], "permission_denied");
         }
         // Thiếu đăng nhập hẳn: 401.
-        assert_eq!(send(&app, "GET", "", &[], Vec::new()).await.status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(
+            send(&app, "GET", "", &[], Vec::new()).await.status_code(),
+            StatusCode::UNAUTHORIZED
+        );
     })
     .await
     .unwrap();
@@ -407,7 +413,7 @@ async fn tham_so_danh_sach_sai_bao_mot_lan() {
         let auth = as_user("reader");
         let uri = "?type=png&visibility=all&trashed=maybe&sort=color&folder_id=x&limit=0";
         let answer = send(&app, "GET", uri, &[("authorization", auth.as_str())], Vec::new()).await;
-        assert_eq!(answer.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(answer.status_code(), StatusCode::UNPROCESSABLE_ENTITY);
         let fields: Vec<String> = answer.json()["errors"]
             .as_array()
             .unwrap()
@@ -423,7 +429,7 @@ async fn tham_so_danh_sach_sai_bao_mot_lan() {
             Vec::new(),
         )
         .await;
-        assert_eq!(ok.status(), StatusCode::OK, "{}", ok.json());
+        assert_eq!(ok.status_code(), StatusCode::OK, "{}", ok.json());
     })
     .await
     .unwrap();
@@ -537,13 +543,13 @@ async fn anh_thu_nho_qua_worker_va_tham_so_w() {
         assert!(url.ends_with("&w=100"), "{url}");
 
         let small = send(&app, "GET", &url, &[("authorization", auth.as_str())], Vec::new()).await;
-        assert_eq!(small.status(), StatusCode::OK);
-        assert_eq!(small.header(header::CONTENT_TYPE), "image/jpeg");
-        assert_eq!(small.header(header::CACHE_CONTROL), "private, max-age=31536000, immutable");
-        assert!(small.header(header::CONTENT_DISPOSITION).starts_with("inline; "));
+        assert_eq!(small.status_code(), StatusCode::OK);
+        assert_eq!(small.header("content-type"), "image/jpeg");
+        assert_eq!(small.header("cache-control"), "private, max-age=31536000, immutable");
+        assert!(small.header("content-disposition").starts_with("inline; "));
         let decoded = image::load_from_memory(small.body()).unwrap();
         assert_eq!(decoded.width(), 100);
-        let etag = small.header(header::ETAG).to_owned();
+        let etag = small.header("etag").to_owned();
         let again = send(
             &app,
             "GET",
@@ -552,14 +558,14 @@ async fn anh_thu_nho_qua_worker_va_tham_so_w() {
             Vec::new(),
         )
         .await;
-        assert_eq!(again.status(), StatusCode::NOT_MODIFIED);
+        assert_eq!(again.status_code(), StatusCode::NOT_MODIFIED);
 
         // Cỡ không có: bản gốc.
         let other = url.replace("w=100", "w=640");
         let original =
             send(&app, "GET", &other, &[("authorization", auth.as_str())], Vec::new()).await;
-        assert_eq!((original.status(), original.body().len()), (StatusCode::OK, png.len()));
-        assert_eq!(original.header(header::CONTENT_TYPE), "image/png");
+        assert_eq!((original.status_code(), original.body().len()), (StatusCode::OK, png.len()));
+        assert_eq!(original.header("content-type"), "image/png");
 
         // Bản WebP cùng cỡ (D-196): địa chỉ riêng, ETag riêng, cache lâu như bản JPEG.
         let webp_url = variants[0]["webp_url"].as_str().unwrap();
@@ -568,10 +574,10 @@ async fn anh_thu_nho_qua_worker_va_tham_so_w() {
         let webp_url = webp_url.trim_start_matches("/api/v1/media").to_owned();
         let webp =
             send(&app, "GET", &webp_url, &[("authorization", auth.as_str())], Vec::new()).await;
-        assert_eq!(webp.status(), StatusCode::OK);
-        assert_eq!(webp.header(header::CONTENT_TYPE), "image/webp");
-        assert_eq!(webp.header(header::CACHE_CONTROL), "private, max-age=31536000, immutable");
-        assert_ne!(webp.header(header::ETAG), etag);
+        assert_eq!(webp.status_code(), StatusCode::OK);
+        assert_eq!(webp.header("content-type"), "image/webp");
+        assert_eq!(webp.header("cache-control"), "private, max-age=31536000, immutable");
+        assert_ne!(webp.header("etag"), etag);
         assert_eq!(image::guess_format(webp.body()).unwrap(), ImageFormat::WebP);
         assert_eq!(image::load_from_memory(webp.body()).unwrap().width(), 100);
 
@@ -579,25 +585,24 @@ async fn anh_thu_nho_qua_worker_va_tham_so_w() {
         let wrong = webp_url.replace("format=webp", "format=heic");
         let wrong =
             send(&app, "GET", &wrong, &[("authorization", auth.as_str())], Vec::new()).await;
-        assert_eq!(wrong.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(wrong.status_code(), StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(wrong.json()["errors"][0]["field"], "format");
 
         // Bản WebP chưa có (ảnh làm trước khi có WebP): gửi bản JPEG cùng cỡ, cache ngắn — địa
         // chỉ sẽ ra WebP khi bản đó được làm.
-        let database = app.http.database().write();
-        let backend = database.get_database_backend();
-        database
-            .execute_raw(Statement::from_string(
-                backend,
-                "DELETE FROM media_variant WHERE content_type = 'image/webp'",
-            ))
+        let all = autoxide_testkit::all_tenants(app.http.database());
+        let transaction = all.begin_write().await.unwrap();
+        transaction
+            .sql("DELETE FROM media_variant WHERE content_type = 'image/webp'")
+            .execute()
             .await
             .unwrap();
+        transaction.commit().await.unwrap();
         let fallback =
             send(&app, "GET", &webp_url, &[("authorization", auth.as_str())], Vec::new()).await;
-        assert_eq!(fallback.status(), StatusCode::OK);
-        assert_eq!(fallback.header(header::CONTENT_TYPE), "image/jpeg");
-        assert_eq!(fallback.header(header::CACHE_CONTROL), "private, no-cache");
+        assert_eq!(fallback.status_code(), StatusCode::OK);
+        assert_eq!(fallback.header("content-type"), "image/jpeg");
+        assert_eq!(fallback.header("cache-control"), "private, no-cache");
         let got =
             send(&app, "GET", &format!("/{id}"), &[("authorization", auth.as_str())], Vec::new())
                 .await;
@@ -618,7 +623,7 @@ async fn nhan_qua_rest() {
         let answer =
             send(&app, "POST", "?name=a.png&tags=Brand,%20logo", &headers, samples::png(1, 1))
                 .await;
-        assert_eq!(answer.status(), StatusCode::CREATED, "{}", answer.json());
+        assert_eq!(answer.status_code(), StatusCode::CREATED, "{}", answer.json());
         let item = answer.json()["data"].clone();
         assert_eq!(item["tags"], json!(["Brand", "logo"]));
         let id = item["id"].as_str().unwrap();
@@ -657,17 +662,17 @@ async fn nhan_qua_rest() {
         let path = format!("/tags/{summer}");
         let missing =
             send(&app, "PATCH", &path, &rename(None), r#"{"name":"Hè"}"#.as_bytes().to_vec()).await;
-        assert_eq!(missing.status(), StatusCode::PRECONDITION_REQUIRED);
+        assert_eq!(missing.status_code(), StatusCode::PRECONDITION_REQUIRED);
         let renamed =
             send(&app, "PATCH", &path, &rename(Some("*")), r#"{"name":"Hè"}"#.as_bytes().to_vec())
                 .await;
         assert_eq!(
-            (renamed.status(), renamed.json()["data"]["name"].clone()),
+            (renamed.status_code(), renamed.json()["data"]["name"].clone()),
             (StatusCode::OK, json!("Hè"))
         );
         let deleted =
             send(&app, "DELETE", &path, &[("authorization", auth.as_str())], Vec::new()).await;
-        assert_eq!(deleted.status(), StatusCode::NO_CONTENT);
+        assert_eq!(deleted.status_code(), StatusCode::NO_CONTENT);
         let gone = send(&app, "GET", &path, &[("authorization", auth.as_str())], Vec::new()).await;
         assert_eq!(gone.json()["code"], "media.tag_not_found");
 
@@ -685,7 +690,7 @@ async fn nhan_qua_rest() {
                 ("if-match", "*"),
             ];
             let answer = send(&app, method, &path, &headers, br#"{"name":"x"}"#.to_vec()).await;
-            assert_eq!(answer.status(), StatusCode::FORBIDDEN, "{method} {path}");
+            assert_eq!(answer.status_code(), StatusCode::FORBIDDEN, "{method} {path}");
         }
     })
     .await
@@ -742,31 +747,31 @@ async fn alt_theo_ngon_ngu_qua_rest() {
             send(&app, "GET", &format!("/{id}"), &[("authorization", auth.as_str())], Vec::new())
                 .await;
         assert_eq!(got.json()["data"]["alts"], json!({}));
-        let etag = got.header(header::ETAG).to_owned();
+        let etag = got.header("etag").to_owned();
         let body = |alt: &str| serde_json::to_vec(&json!({"alt": alt})).unwrap();
         let json_auth = [("authorization", auth.as_str()), ("content-type", "application/json")];
         let path = format!("/{id}/alts/vi");
 
         let missing = send(&app, "PUT", &path, &json_auth, body("Ảnh")).await;
-        assert_eq!(missing.status(), StatusCode::PRECONDITION_REQUIRED);
+        assert_eq!(missing.status_code(), StatusCode::PRECONDITION_REQUIRED);
         let with_match = [json_auth[0], json_auth[1], ("if-match", etag.as_str())];
         let set = send(&app, "PUT", &path, &with_match, body("Ảnh vuông")).await;
-        assert_eq!(set.status(), StatusCode::OK, "{}", set.json());
+        assert_eq!(set.status_code(), StatusCode::OK, "{}", set.json());
         assert_eq!(set.json()["data"]["alts"], json!({"vi": "Ảnh vuông"}));
-        let new_etag = set.header(header::ETAG).to_owned();
+        let new_etag = set.header("etag").to_owned();
         assert_ne!(new_etag, etag);
         let stale = send(&app, "PUT", &path, &with_match, body("Khác")).await;
-        assert_eq!(stale.status(), StatusCode::PRECONDITION_FAILED);
+        assert_eq!(stale.status_code(), StatusCode::PRECONDITION_FAILED);
         let french = [json_auth[0], json_auth[1], ("if-match", "*")];
         let refused = send(&app, "PUT", &format!("/{id}/alts/fr"), &french, body("Image")).await;
         assert_eq!(
-            (refused.status(), refused.json()["code"].clone()),
+            (refused.status_code(), refused.json()["code"].clone()),
             (StatusCode::UNPROCESSABLE_ENTITY, json!("media.unsupported_locale"))
         );
 
         let removal = [("authorization", auth.as_str()), ("if-match", new_etag.as_str())];
         let removed = send(&app, "DELETE", &path, &removal, Vec::new()).await;
-        assert_eq!(removed.status(), StatusCode::OK, "{}", removed.json());
+        assert_eq!(removed.status_code(), StatusCode::OK, "{}", removed.json());
         assert_eq!(removed.json()["data"]["alts"], json!({}));
         let reader = as_user("reader");
         let denied = send(
@@ -777,7 +782,7 @@ async fn alt_theo_ngon_ngu_qua_rest() {
             Vec::new(),
         )
         .await;
-        assert_eq!(denied.status(), StatusCode::FORBIDDEN);
+        assert_eq!(denied.status_code(), StatusCode::FORBIDDEN);
     })
     .await
     .unwrap();
@@ -788,7 +793,7 @@ struct FakeAuth;
 
 struct Names;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl autoxide_kernel::resource::ResourceResolver for Names {
     async fn resolve(
         &self,
@@ -834,7 +839,7 @@ async fn trang_thu_vien_cua_giao_dien() {
         let get = async |uri: &str| {
             let answer =
                 send(&app, "GET", uri, &[("authorization", auth.as_str())], Vec::new()).await;
-            assert_eq!(answer.status(), StatusCode::OK, "{uri}: {}", answer.json());
+            assert_eq!(answer.status_code(), StatusCode::OK, "{uri}: {}", answer.json());
             answer.json()
         };
 
@@ -864,8 +869,8 @@ async fn trang_thu_vien_cua_giao_dien() {
                 Vec::new(),
             )
             .await;
-            let changed = patch(&app, id, Some(got.header(header::ETAG)), body).await;
-            assert_eq!(changed.status(), StatusCode::OK, "{}", changed.json());
+            let changed = patch(&app, id, Some(got.header("etag")), body).await;
+            assert_eq!(changed.status_code(), StatusCode::OK, "{}", changed.json());
         }
 
         let missing = get("?alt_missing=true").await;
@@ -906,9 +911,8 @@ async fn trang_thu_vien_cua_giao_dien() {
             )
             .await;
             let moved =
-                patch(&app, id, Some(got.header(header::ETAG)), json!({"folder_id": folder_id}))
-                    .await;
-            assert_eq!(moved.status(), StatusCode::OK, "{}", moved.json());
+                patch(&app, id, Some(got.header("etag")), json!({"folder_id": folder_id})).await;
+            assert_eq!(moved.status_code(), StatusCode::OK, "{}", moved.json());
         }
         let trashed = send(
             &app,
@@ -918,7 +922,7 @@ async fn trang_thu_vien_cua_giao_dien() {
             Vec::new(),
         )
         .await;
-        assert_eq!(trashed.status(), StatusCode::OK, "{}", trashed.json());
+        assert_eq!(trashed.status_code(), StatusCode::OK, "{}", trashed.json());
         let folders = get("/folders").await;
         assert_eq!(folders["data"][0]["item_count"], 1, "{folders}");
         assert_eq!(get(&format!("/folders/{folder_id}")).await["data"]["item_count"], 1);
@@ -937,7 +941,7 @@ async fn trang_thu_vien_cua_giao_dien() {
             Vec::new(),
         )
         .await;
-        assert!(bad.status().is_client_error());
+        assert!(bad.status_code().is_client_error());
     })
     .await
     .unwrap();
@@ -973,7 +977,7 @@ async fn hai_khach_khong_thay_media_cua_nhau() {
             .send()
             .await
             .unwrap();
-        assert_eq!(answer.status(), StatusCode::CREATED, "{}", answer.json());
+        assert_eq!(answer.status_code(), StatusCode::CREATED, "{}", answer.json());
         let item = answer.json()["data"]["id"].as_str().unwrap().to_owned();
         let etag = app.get(&format!("/api/v1/media/{item}")).token("admin-a").send().await.unwrap();
         let etag = etag.header("etag").to_owned();
@@ -985,7 +989,7 @@ async fn hai_khach_khong_thay_media_cua_nhau() {
             .send()
             .await
             .unwrap();
-        assert_eq!(public.status(), StatusCode::OK, "{}", public.json());
+        assert_eq!(public.status_code(), StatusCode::OK, "{}", public.json());
         let folder = app
             .post("/api/v1/media/folders")
             .token("admin-a")
@@ -993,7 +997,7 @@ async fn hai_khach_khong_thay_media_cua_nhau() {
             .send()
             .await
             .unwrap();
-        assert_eq!(folder.status(), StatusCode::CREATED, "{}", folder.json());
+        assert_eq!(folder.status_code(), StatusCode::CREATED, "{}", folder.json());
         let folder = folder.json()["data"]["id"].as_str().unwrap().to_owned();
         let tags = app.get("/api/v1/media/tags").token("admin-a").send().await.unwrap();
         let tag = tags.json()["data"][0]["id"].as_str().unwrap().to_owned();
@@ -1006,17 +1010,17 @@ async fn hai_khach_khong_thay_media_cua_nhau() {
                 .send()
                 .await
                 .unwrap();
-            assert_eq!(answer.status(), status, "tenant {slug}");
+            assert_eq!(answer.status_code(), status, "tenant {slug}");
         }
 
         // Khách B (database riêng) có dòng khoá cây thư mục, chuyển thư mục được.
-        use autoxide_kernel::tenancy::ScopeExt as _;
-        use sea_orm::{ColumnTrait as _, EntityTrait as _, PaginatorTrait as _, QueryFilter as _};
         let b = app.tenant("b").await.unwrap();
-        let locks = crate::entity::lock::Entity::find()
-            .scoped(&b)
-            .filter(crate::entity::lock::Column::Name.eq("folder_tree"))
-            .count(b.database().read())
+        let locks = b
+            .db()
+            .read()
+            .find::<crate::entity::lock::Model>()
+            .filter(crate::entity::lock::Model::NAME.eq("folder_tree".to_owned()))
+            .count()
             .await
             .unwrap();
         assert_eq!(locks, 1);
@@ -1029,7 +1033,7 @@ async fn hai_khach_khong_thay_media_cua_nhau() {
                 .send()
                 .await
                 .unwrap();
-            assert_eq!(answer.status(), StatusCode::CREATED, "{}", answer.json());
+            assert_eq!(answer.status_code(), StatusCode::CREATED, "{}", answer.json());
             created.push(answer.json()["data"]["id"].as_str().unwrap().to_owned());
         }
         let moved = app
@@ -1040,7 +1044,7 @@ async fn hai_khach_khong_thay_media_cua_nhau() {
             .send()
             .await
             .unwrap();
-        assert_eq!(moved.status(), StatusCode::OK, "{}", moved.json());
+        assert_eq!(moved.status_code(), StatusCode::OK, "{}", moved.json());
 
         let seeded = [
             ("id", item.clone()),
@@ -1063,7 +1067,7 @@ async fn hai_khach_khong_thay_media_cua_nhau() {
             .send()
             .await
             .unwrap();
-        assert_eq!(second.status(), StatusCode::CREATED, "{}", second.json());
+        assert_eq!(second.status_code(), StatusCode::CREATED, "{}", second.json());
         let folder = app
             .post("/api/v1/media/folders")
             .token("admin-a")
@@ -1071,7 +1075,7 @@ async fn hai_khach_khong_thay_media_cua_nhau() {
             .send()
             .await
             .unwrap();
-        assert_eq!(folder.status(), StatusCode::CREATED, "{}", folder.json());
+        assert_eq!(folder.status_code(), StatusCode::CREATED, "{}", folder.json());
         let (violations, tried) =
             autoxide_testkit::cursor_leak_check(&app, "admin-a", "admin-b", marker, &seeded)
                 .await
@@ -1108,9 +1112,9 @@ async fn cau_hinh_module_theo_khach_ghi_de_bien_moi_truong() {
         let path = "/api/v1/kernel/tenants/b/settings/media.alt_locales";
         let refused =
             app.put(path).token("platform").json(json!({"value": "fr, français"})).send().await;
-        assert_eq!(refused.unwrap().status(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(refused.unwrap().status_code(), StatusCode::UNPROCESSABLE_ENTITY);
         let set = app.put(path).token("platform").json(json!({"value": "vi,fr"})).send().await;
-        assert_eq!(set.unwrap().status(), StatusCode::OK);
+        assert_eq!(set.unwrap().status_code(), StatusCode::OK);
 
         for (token, french) in
             [("admin-a", StatusCode::UNPROCESSABLE_ENTITY), ("admin-b", StatusCode::OK)]
@@ -1123,7 +1127,7 @@ async fn cau_hinh_module_theo_khach_ghi_de_bien_moi_truong() {
                 .send()
                 .await
                 .unwrap();
-            assert_eq!(answer.status(), StatusCode::CREATED, "{}", answer.json());
+            assert_eq!(answer.status_code(), StatusCode::CREATED, "{}", answer.json());
             let item = answer.json()["data"]["id"].as_str().unwrap().to_owned();
             let answer = app
                 .put(&format!("/api/v1/media/{item}/alts/fr"))
@@ -1133,7 +1137,7 @@ async fn cau_hinh_module_theo_khach_ghi_de_bien_moi_truong() {
                 .send()
                 .await
                 .unwrap();
-            assert_eq!(answer.status(), french, "{token}: {}", answer.json());
+            assert_eq!(answer.status_code(), french, "{token}: {}", answer.json());
             if french != StatusCode::OK {
                 assert_eq!(answer.json()["code"], "media.unsupported_locale");
             }

@@ -9,17 +9,17 @@ use autoxide_kernel::time::Timestamp;
 use std::sync::{Arc, Mutex};
 
 use autoxide_kernel::access::{OrgTarget, Principal};
+use autoxide_kernel::db::{Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::storage::{ByteStream, Storage as _};
-use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext, root_of};
+use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
 use futures_util::StreamExt as _;
-use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, IntoActiveModel, QueryFilter, Set};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use crate::config::{Limits, normalize_type};
-use crate::entity::item::{self, Column, Entity, storage_key};
+use crate::entity::item::{self, storage_key};
 use crate::entity::stored_folder;
 use crate::events::{self, Change};
 use crate::library::sniff;
@@ -142,9 +142,12 @@ impl MediaService {
         expected: Option<Timestamp>,
     ) -> Result<Item, Error> {
         principal.require(&MEDIA_WRITE)?;
-        let current = Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let current = tenant
+            .db()
+            .read()
+            .find::<Item>()
+            .filter(item::Model::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| item_not_found(id))?;
         self.check_item(tenant, principal, &current).await?;
@@ -187,7 +190,7 @@ impl MediaService {
         checked: NewUpload,
         received: Received,
     ) -> Result<Item, Error> {
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         let item = self.insert_new(&transaction, tenant, principal, ids, checked, received).await?;
         transaction.commit().await?;
         Ok(item)
@@ -204,7 +207,7 @@ impl MediaService {
         received: Received,
     ) -> Result<Option<Item>, Error> {
         use autoxide_kernel::upload::UploadStatus;
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         let locked = self.uploads.lock(&transaction, tenant, ids.0).await?;
         if !locked.is_some_and(|upload| upload.status == UploadStatus::Pending) {
             transaction.rollback().await?;
@@ -219,7 +222,7 @@ impl MediaService {
     /// Dòng item mới, nhãn, việc tạo ảnh thu nhỏ và event, trong `transaction` của bên gọi.
     async fn insert_new(
         &self,
-        transaction: &sea_orm::DatabaseTransaction,
+        transaction: &TenantTx,
         tenant: &TenantContext,
         principal: &Principal,
         (id, version_id): (Uuid, Uuid),
@@ -234,36 +237,35 @@ impl MediaService {
         // Nút do người tải nêu (hay nút mặc định): ngoài phạm vi → 403; nút đang khoá → `org_frozen`.
         let at = OrgTarget::new(org, Some(principal.user_id()));
         principal.require_write_at(transaction, &MEDIA_WRITE, at).await?;
-        if !touch_folder(transaction, tenant, folder).await? {
+        if !touch_folder(transaction, folder).await? {
             // Thư mục vừa bị xoá giữa lúc kiểm và lúc ghi.
             return Err(folder_gone("folder_id"));
         }
-        let item = item::ActiveModel {
-            id: Set(id),
-            tenant_id: Set(tenant.id().as_uuid()),
-            folder_id: Set(folder),
-            name_key: Set(autoxide_kernel::search::fold(&name)),
-            name: Set(name),
-            content_type: Set(received.content_type),
-            size: Set(received.size),
-            sha256: Set(received.sha256),
-            width: Set(received.width),
-            height: Set(received.height),
-            alt: Set(String::new()),
-            title: Set(String::new()),
-            caption: Set(String::new()),
-            decorative: Set(false),
-            alt_ai_assisted: Set(false),
-            visibility: Set(Visibility::Private.as_str().to_owned()),
-            version_id: Set(version_id),
-            uploaded_by: Set(Some(principal.user_id())),
-            org_id: Set(Some(org.as_uuid())),
-            created_at: Set(now),
-            updated_at: Set(now),
-            trashed_at: Set(None),
-        }
-        .insert(transaction)
-        .await?;
+        let item = item::Model {
+            id,
+            tenant_id: TenantKey::new(tenant.id()),
+            folder_id: folder,
+            name_key: autoxide_kernel::search::fold(&name),
+            name,
+            content_type: received.content_type,
+            size: received.size,
+            sha256: received.sha256,
+            width: received.width,
+            height: received.height,
+            alt: String::new(),
+            title: String::new(),
+            caption: String::new(),
+            decorative: false,
+            alt_ai_assisted: false,
+            visibility: Visibility::Private.as_str().to_owned(),
+            version_id,
+            uploaded_by: Some(principal.user_id()),
+            org_id: Some(org.as_uuid()),
+            created_at: now,
+            updated_at: now,
+            trashed_at: None,
+        };
+        transaction.insert(item.clone()).exec().await?;
         let tags = if tags.is_empty() {
             Vec::new()
         } else {
@@ -286,48 +288,48 @@ impl MediaService {
         received: Received,
         expected: Option<Timestamp>,
     ) -> Result<(Item, Item, Vec<crate::images::variants::Variant>), Error> {
-        let transaction = tenant.database().begin_write().await?;
-        let before = Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(&transaction)
+        let transaction = tenant.db().begin_write().await?;
+        let before = transaction
+            .find::<Item>()
+            .filter(item::Model::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| item_not_found(id))?;
         principal
             .require_write_at(&transaction, &MEDIA_WRITE, item_target(tenant, &before))
             .await?;
-        let mut row = before.clone().into_active_model();
-        row.content_type = Set(received.content_type);
-        row.size = Set(received.size);
-        row.sha256 = Set(received.sha256);
-        row.width = Set(received.width);
-        row.height = Set(received.height);
-        row.version_id = Set(version_id);
-        row.updated_at = Set(now());
-        let mut update =
-            Entity::update(row).validate()?.scoped(tenant).filter(Column::TrashedAt.is_null());
+        // Chỉ các cột của nội dung: lệnh sửa thông tin chạy cùng lúc không bị ghi đè.
+        let mut update = transaction
+            .update::<Item>()
+            .set(item::Model::CONTENT_TYPE, received.content_type)
+            .set(item::Model::SIZE, received.size)
+            .set(item::Model::SHA256, received.sha256)
+            .set(item::Model::WIDTH, received.width)
+            .set(item::Model::HEIGHT, received.height)
+            .set(item::Model::VERSION_ID, version_id)
+            .set(item::Model::UPDATED_AT, now())
+            .filter(item::Model::ID.eq(id))
+            .filter(item::Model::TRASHED_AT.is_null());
         // Điều kiện "phiên bản đã đọc" (`If-Match`), hay ít nhất "chưa ai thay nội dung từ
         // lúc đọc ở trên" — hai lệnh thay cùng lúc thì đúng một lệnh thắng.
         update = match expected {
-            Some(expected) => update.filter(Column::UpdatedAt.eq(expected)),
-            None => update.filter(Column::VersionId.eq(before.version_id)),
+            Some(expected) => update.filter(item::Model::UPDATED_AT.eq(expected)),
+            None => update.filter(item::Model::VERSION_ID.eq(before.version_id)),
         };
-        let after = match update.exec(&transaction).await {
-            Ok(after) => after,
-            Err(sea_orm::DbErr::RecordNotUpdated) => {
-                return Err(self.why_not_changed(tenant, id, &transaction).await);
-            }
-            Err(error) => return Err(error.into()),
+        // Không dòng nào đổi (như `RecordNotUpdated` cũ): báo vì sao.
+        let Some(after) = update.returning().await?.into_iter().next() else {
+            return Err(self.why_not_changed(tenant, id, &transaction).await);
         };
         use crate::entity::variant;
-        let old_copies = variant::Entity::find()
-            .scoped(tenant)
-            .filter(variant::Column::ItemId.eq(id))
-            .all(&transaction)
+        let old_copies = transaction
+            .find::<variant::Model>()
+            .filter(variant::Model::ITEM_ID.eq(id))
+            .all()
             .await?;
-        variant::Entity::delete_many()
-            .scoped(tenant)
-            .filter(variant::Column::ItemId.eq(id))
-            .exec(&transaction)
+        transaction
+            .delete::<variant::Model>()
+            .filter(variant::Model::ITEM_ID.eq(id))
+            .exec()
             .await?;
         self.enqueue_variants(&transaction, tenant, &after).await?;
         let change = Change { before: Some(snapshot(&before)), after: Some(snapshot(&after)) };

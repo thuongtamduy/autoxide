@@ -11,15 +11,14 @@
 //!   index của `m0007`). Ảnh hỏng: ghi log, kết thúc `Ok`, không thử lại.
 //! - Tắt cấu hình thì không xếp job mới; bản AVIF đã có vẫn phục vụ.
 
+use autoxide_kernel::db::{Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler};
-use autoxide_kernel::rows;
 use autoxide_kernel::storage::Storage as _;
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
 use bytes::Bytes;
 use image::DynamicImage;
 use image::imageops::FilterType;
-use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, Set};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -50,7 +49,7 @@ impl Job for MakeAvif {
 
 pub(crate) struct AvifGenerator(pub std::sync::Arc<MediaService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for AvifGenerator {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let input: MakeAvif = serde_json::from_value(job.payload.clone())
@@ -64,9 +63,9 @@ impl JobHandler for AvifGenerator {
 impl MediaService {
     /// Xếp job làm bản AVIF của phiên bản hiện tại của `item` (nếu bật `AUTOXIDE_MEDIA_AVIF`).
     /// Xếp lại khi đã có job cùng khoá thì không thêm job mới.
-    pub(crate) async fn enqueue_avif<C: ConnectionTrait>(
+    pub(crate) async fn enqueue_avif(
         &self,
-        connection: &C,
+        connection: &TenantTx,
         tenant: &TenantContext,
         item_id: Uuid,
         version_id: Uuid,
@@ -87,19 +86,24 @@ impl MediaService {
         item_id: Uuid,
         version_id: Uuid,
     ) -> Result<usize, Error> {
-        let found = item::Entity::find_by_id(item_id).scoped(tenant).one(tenant.database().write());
-        let Some(item) = found.await? else {
+        // Đọc trên kết nối ghi như trước (job chạy ngay sau khi ảnh thu nhỏ vừa lưu).
+        let transaction = tenant.db().begin_write().await?;
+        let found = transaction.find::<Item>().filter(item::Model::ID.eq(item_id)).one().await?;
+        transaction.commit().await?;
+        let Some(item) = found else {
             return Ok(0);
         };
         if item.version_id != version_id {
             return Ok(0);
         }
-        let mut widths: Vec<u32> = variant::Entity::find()
-            .scoped(tenant)
-            .filter(variant::Column::ItemId.eq(item_id))
-            .filter(variant::Column::VersionId.eq(version_id))
-            .filter(variant::Column::ContentType.is_not_in([WEBP, AVIF]))
-            .all(tenant.database().read())
+        let mut widths: Vec<u32> = tenant
+            .db()
+            .read()
+            .find::<variant::Model>()
+            .filter(variant::Model::ITEM_ID.eq(item_id))
+            .filter(variant::Model::VERSION_ID.eq(version_id))
+            .filter(!variant::Model::CONTENT_TYPE.is_in([WEBP.to_owned(), AVIF.to_owned()]))
+            .all()
             .await?
             .into_iter()
             .filter_map(|copy| u32::try_from(copy.width).ok())
@@ -149,38 +153,41 @@ impl MediaService {
         item: &Item,
         rendered: &[Rendered],
     ) -> Result<bool, Error> {
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         // Khoá dòng item: lệnh thay nội dung chạy cùng lúc phải chờ; hai worker cùng job thì lần
         // sau thấy và thay dòng của lần trước.
-        let current = item::Entity::find_by_id(item.id)
-            .scoped(tenant)
-            .filter(item::Column::VersionId.eq(item.version_id));
-        if rows::lock_one(&transaction, current).await?.is_none() {
+        let current = transaction
+            .find::<Item>()
+            .for_update()
+            .filter(item::Model::ID.eq(item.id))
+            .filter(item::Model::VERSION_ID.eq(item.version_id))
+            .one()
+            .await?;
+        if current.is_none() {
             transaction.rollback().await?;
             return Ok(false);
         }
-        variant::Entity::delete_many()
-            .scoped(tenant)
-            .filter(variant::Column::ItemId.eq(item.id))
-            .filter(variant::Column::VersionId.eq(item.version_id))
-            .filter(variant::Column::ContentType.eq(AVIF))
-            .exec(&transaction)
+        transaction
+            .delete::<variant::Model>()
+            .filter(variant::Model::ITEM_ID.eq(item.id))
+            .filter(variant::Model::VERSION_ID.eq(item.version_id))
+            .filter(variant::Model::CONTENT_TYPE.eq(AVIF.to_owned()))
+            .exec()
             .await?;
         let now = now();
         for copy in rendered {
-            variant::Entity::insert(variant::ActiveModel {
-                id: Set(Uuid::now_v7()),
-                tenant_id: Set(tenant.id().as_uuid()),
-                item_id: Set(item.id),
-                version_id: Set(item.version_id),
-                width: Set(i32::try_from(copy.width).map_err(Error::internal)?),
-                height: Set(i32::try_from(copy.height).map_err(Error::internal)?),
-                content_type: Set(AVIF.to_owned()),
-                size: Set(i64::try_from(copy.bytes.len()).map_err(Error::internal)?),
-                created_at: Set(now),
-            })
-            .exec_without_returning(&transaction)
-            .await?;
+            let row = variant::Model {
+                id: Uuid::now_v7(),
+                tenant_id: TenantKey::new(tenant.id()),
+                item_id: item.id,
+                version_id: item.version_id,
+                width: i32::try_from(copy.width).map_err(Error::internal)?,
+                height: i32::try_from(copy.height).map_err(Error::internal)?,
+                content_type: AVIF.to_owned(),
+                size: i64::try_from(copy.bytes.len()).map_err(Error::internal)?,
+                created_at: now,
+            };
+            transaction.insert(row).exec().await?;
         }
         transaction.commit().await?;
         Ok(true)

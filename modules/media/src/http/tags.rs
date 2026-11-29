@@ -6,24 +6,22 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{
+    NoContent, Params, Path, Query, Schema, State, ValidJson, Validate, endpoint,
+};
 use autoxide_kernel::pagination::{Page, SortChoicePageQuery};
 use autoxide_kernel::response::{Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::version::{IfMatch, Tagged};
-use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
-use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
-use validator::Validate;
 
 use super::{page_request, sort};
 use crate::library::tags::{TagSort, TagWithCount};
 use crate::service::MediaService;
 
 /// A tag. Items carry tags as names; tags are created when first given to an item.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 pub(crate) struct TagResponse {
     id: Uuid,
     /// Unique, ignoring case.
@@ -49,7 +47,7 @@ impl From<TagWithCount> for TagResponse {
 }
 
 /// Which tags to list.
-#[derive(Debug, Clone, Default, Deserialize, IntoParams)]
+#[derive(Debug, Clone, Default, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct TagsQuery {
     /// Only tags whose name contains this text, ignoring case and accents.
@@ -61,7 +59,7 @@ pub(crate) struct TagsQuery {
 }
 
 /// A new name for a tag.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RenameTagRequest {
     /// 1 to 50 characters, without `,`; unique, ignoring case.
@@ -73,12 +71,11 @@ pub(crate) struct RenameTagRequest {
 ///
 /// Requires `media.read`. Each tag comes with the number of items carrying it. Sorted by
 /// name (A to Z with `order=asc`) unless `sort=created_at`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/tags",
-    extensions(("x-permissions" = json!(["media.read"]))),
+    permission = "media.read",
     operation_id = "list_media_tags",
-    security(("bearer" = [])),
     params(TagsQuery, SortChoicePageQuery),
     responses(
         (status = 200, description = "One page of tags.", body = Page<TagResponse>),
@@ -108,12 +105,11 @@ pub(crate) async fn list_tags(
 /// Get a media tag.
 ///
 /// Requires `media.read`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/tags/{id}",
-    extensions(("x-permissions" = json!(["media.read"]))),
+    permission = "media.read",
     operation_id = "get_media_tag",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the tag.")),
     responses(
         (status = 200, description = "The tag.", body = Data<TagResponse>, headers(("ETag" = String, description = "Version of the record: send it back in `If-Match` when changing it."))),
@@ -136,12 +132,11 @@ pub(crate) async fn get_tag(
 ///
 /// Requires `media.write`. Every item carrying the tag shows the new name. `If-Match` is
 /// required.
-#[utoipa::path(
+#[endpoint(
     patch,
     path = "/tags/{id}",
-    extensions(("x-permissions" = json!(["media.write"]))),
+    permission = "media.write",
     operation_id = "rename_media_tag",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the tag."), ("If-Match" = String, Header, description = "Required: the `ETag` you read (or `*`). The change is made only if nobody changed the tag since; otherwise `412`.")),
     request_body = RenameTagRequest,
     responses(
@@ -171,12 +166,11 @@ pub(crate) async fn rename_tag(
 /// Delete a media tag.
 ///
 /// Requires `media.write`. The tag is removed from every item; the items stay.
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/tags/{id}",
-    extensions(("x-permissions" = json!(["media.write"]))),
+    permission = "media.write",
     operation_id = "delete_media_tag",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the tag.")),
     responses(
         (status = 204, description = "Deleted."),
@@ -190,7 +184,7 @@ pub(crate) async fn delete_tag(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
-) -> Result<StatusCode, Error> {
+) -> Result<NoContent, Error> {
     service.delete_tag(&tenant, &principal, id).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(NoContent)
 }

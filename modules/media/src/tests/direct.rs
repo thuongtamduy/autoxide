@@ -5,8 +5,8 @@
 use super::*;
 use crate::library::direct::StartMediaUpload;
 use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext};
+use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
 use sha2::{Digest, Sha256};
 
 fn sha(content: &[u8]) -> String {
@@ -166,10 +166,32 @@ async fn luot_bo_do_duoc_don() {
             media.start_upload(&tenant, &ada, start("a.png", "image/png", &png)).await.unwrap();
         storage.put_presigned(&link.url, png);
 
-        assert_eq!(media.purge_uploads(&registry, &database, Timestamp::now()).await.unwrap(), 0);
-        let later = Timestamp::now() + SignedDuration::from_hours(3);
-        assert_eq!(media.purge_uploads(&registry, &database, later).await.unwrap(), 1);
-        assert_eq!(media.purge_uploads(&registry, &database, later).await.unwrap(), 0);
+        assert_eq!(
+            media
+                .purge_uploads(
+                    &registry,
+                    autoxide_testkit::all_tenants(&database),
+                    Timestamp::now()
+                )
+                .await
+                .unwrap(),
+            0
+        );
+        let later = Timestamp::now() + Duration::from_hours(3);
+        assert_eq!(
+            media
+                .purge_uploads(&registry, autoxide_testkit::all_tenants(&database), later)
+                .await
+                .unwrap(),
+            1
+        );
+        assert_eq!(
+            media
+                .purge_uploads(&registry, autoxide_testkit::all_tenants(&database), later)
+                .await
+                .unwrap(),
+            0
+        );
         assert!(storage.bytes(link.url.strip_prefix("memory://").unwrap()).is_none());
         let gone = media.complete_upload(&tenant, &ada, upload.id).await.unwrap_err();
         assert_eq!(gone.code(), "media.upload_not_found");

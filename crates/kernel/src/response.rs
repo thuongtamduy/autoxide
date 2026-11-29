@@ -101,6 +101,26 @@ impl<T: Serialize> IntoResponse for Created<T> {
     }
 }
 
+/// The result of a create command that may be repeated (confirming an upload twice): [`Created`] the first time,
+/// `200 OK` with the same `{"data": ...}` body when the record already existed. Declare both `201` and `200` in the
+/// endpoint's responses.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CreatedOrOk<T> {
+    /// Made now: `201`, `Location`.
+    Created(Created<T>),
+    /// Made by an earlier call: `200`.
+    Ok(Data<T>),
+}
+
+impl<T: Serialize> IntoResponse for CreatedOrOk<T> {
+    fn into_response(self) -> Response {
+        match self {
+            CreatedOrOk::Created(created) => created.into_response(),
+            CreatedOrOk::Ok(data) => data.into_response(),
+        }
+    }
+}
+
 /// An error, as RFC 9457 Problem Details. Branch on `code`; show `detail` to people.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[non_exhaustive]
@@ -253,6 +273,18 @@ mod tests {
         assert_eq!(response.status(), StatusCode::CREATED);
         assert_eq!(response.headers()[header::LOCATION], "/api/v1/notes/42");
         assert_eq!(body_json(response).await, serde_json::json!({"data": {"id": 42}}));
+    }
+
+    #[tokio::test]
+    async fn tao_lai_tra_200_cung_envelope() {
+        let first = CreatedOrOk::Created(Created::new("/media/1", serde_json::json!({"id": 1})));
+        let response = first.into_response();
+        assert_eq!(response.status(), StatusCode::CREATED);
+        assert_eq!(response.headers()[header::LOCATION], "/api/v1/media/1");
+        let again = CreatedOrOk::Ok(Data { data: serde_json::json!({"id": 1}) }).into_response();
+        assert_eq!(again.status(), StatusCode::OK);
+        assert!(again.headers().get(header::LOCATION).is_none());
+        assert_eq!(body_json(again).await, serde_json::json!({"data": {"id": 1}}));
     }
 
     #[tokio::test]

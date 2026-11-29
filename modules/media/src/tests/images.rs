@@ -1,8 +1,15 @@
 //! Ảnh thu nhỏ theo phiên bản nội dung.
 
 use super::*;
+use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
+
+/// Loại của mọi job đang có trong hàng đợi của module.
+async fn job_kinds(database: &Database) -> Vec<String> {
+    let all = autoxide_testkit::all_tenants(database);
+    let rows: Vec<(String,)> = all.read().sql("SELECT kind FROM media_jobs").all().await.unwrap();
+    rows.into_iter().map(|(kind,)| kind).collect()
+}
 
 /// Ảnh thu nhỏ: tải lên đưa job vào hàng đợi; job làm đúng các cỡ nhỏ hơn ảnh; thay nội dung
 /// thì bản cũ bị xoá và job cũ không làm gì; xoá hẳn thì hết; job dọn mồ côi giữ bản hiện tại.
@@ -20,12 +27,7 @@ async fn anh_thu_nho_theo_phien_ban() {
         let item =
             media.upload(&tenant, &ada, upload("wide.png", "image/png"), body(&original)).await;
         let item = item.unwrap().item;
-        let backend = database.read().get_database_backend();
-        let jobs = database
-            .read()
-            .query_all_raw(Statement::from_string(backend, "SELECT kind FROM media_jobs"))
-            .await
-            .unwrap();
+        let jobs = job_kinds(&database).await;
         assert_eq!(jobs.len(), 1, "one job queued with the upload");
 
         // Cấu hình test: rộng 100 và 200; ảnh rộng 150 nên chỉ có bản 100.
@@ -56,11 +58,7 @@ async fn anh_thu_nho_theo_phien_ban() {
             .upload(&tenant, &ada, upload("tiny.png", "image/png"), body(&samples::png(50, 50)))
             .await
             .unwrap();
-        let jobs = database
-            .read()
-            .query_all_raw(Statement::from_string(backend, "SELECT kind FROM media_jobs"))
-            .await;
-        assert_eq!(jobs.unwrap().len(), 1);
+        assert_eq!(job_kinds(&database).await.len(), 1);
 
         // Thay nội dung: bản thu nhỏ cũ bị xoá, job của phiên bản cũ không làm gì.
         let bigger = encoded(400, 200, ImageFormat::Png, true);
@@ -85,7 +83,7 @@ async fn anh_thu_nho_theo_phien_ban() {
             media
                 .clean_orphans(
                     &autoxide_kernel::tenancy::DatabaseRegistry::single(database.clone()),
-                    Timestamp::now() + SignedDuration::from_hours(24 * 2),
+                    Timestamp::now() + Duration::from_hours(24 * 2),
                 )
                 .await
                 .unwrap(),

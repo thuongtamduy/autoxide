@@ -6,9 +6,9 @@
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::ai::{Effort, Part, Prompt};
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use sea_orm::EntityTrait;
+use autoxide_kernel::tenancy::TenantContext;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -70,9 +70,12 @@ impl MediaService {
         if !problems.is_empty() {
             return Err(Error::validation(problems));
         }
-        let item = item::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let item = tenant
+            .db()
+            .read()
+            .find::<Item>()
+            .filter(item::Model::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| item_not_found(id))?;
         if item.trashed_at.is_some() {
@@ -138,8 +141,7 @@ impl MediaService {
         tenant: &TenantContext,
         id: Uuid,
     ) -> Result<Option<crate::api::AiImage>, Error> {
-        let item =
-            item::Entity::find_by_id(id).scoped(tenant).one(tenant.database().read()).await?;
+        let item = tenant.db().read().find::<Item>().filter(item::Model::ID.eq(id)).one().await?;
         let Some(item) = item.filter(|item| item.trashed_at.is_none()) else {
             return Ok(None);
         };
@@ -160,8 +162,8 @@ impl MediaService {
         tenant: &TenantContext,
         item: &Item,
     ) -> Result<(Vec<u8>, &'static str), Error> {
-        let read = tenant.database().read();
-        let copies = variants::variants_of(read, tenant, std::slice::from_ref(item)).await?;
+        let read = tenant.db().read();
+        let copies = variants::variants_of(&read, std::slice::from_ref(item)).await?;
         let fitting = copies
             .get(&item.id)
             .into_iter()

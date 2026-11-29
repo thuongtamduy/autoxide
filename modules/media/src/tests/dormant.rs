@@ -1,13 +1,13 @@
 //! Chế độ nghỉ (bước 70 P9): `media` có trong chương trình nhưng đang tắt vẫn góp phần vào bản xuất dữ
 //! liệu cá nhân và vẫn bỏ liên kết item tới người đó khi tài khoản bị xoá — bảng của nó còn từ hồi module chạy.
 
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::event::{Delivered, EventHandler};
 use autoxide_kernel::module::Modules;
 use autoxide_kernel::privacy::USER_DELETED;
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
 use autoxide_testkit::{TestApp, TestDatabase};
-use sea_orm::{ActiveModelTrait, EntityTrait, IntoActiveModel};
 use serde_json::json;
 use uuid::Uuid;
 
@@ -53,9 +53,9 @@ async fn module_tat_van_xuat_va_xoa_du_lieu_ca_nhan() {
         let user = Uuid::now_v7();
         let now = Timestamp::now();
         let id = Uuid::now_v7();
-        crate::entity::item::Model {
+        let row = crate::entity::item::Model {
             id,
-            tenant_id: tenant.id().as_uuid(),
+            tenant_id: autoxide_kernel::db::TenantKey::new(tenant.id()),
             folder_id: crate::entity::ROOT,
             name: "photo.png".into(),
             name_key: "photo.png".into(),
@@ -76,11 +76,10 @@ async fn module_tat_van_xuat_va_xoa_du_lieu_ca_nhan() {
             created_at: now,
             updated_at: now,
             trashed_at: None,
-        }
-        .into_active_model()
-        .insert(app.database().write())
-        .await
-        .unwrap();
+        };
+        let transaction = tenant.db().begin_write().await.unwrap();
+        transaction.insert(row).exec().await.unwrap();
+        transaction.commit().await.unwrap();
 
         let exported = app.modules().personal_data().export(&tenant, user).await.unwrap();
         assert_eq!(exported["media"][0]["name"], "photo.png", "{exported:?}");
@@ -89,9 +88,12 @@ async fn module_tat_van_xuat_va_xoa_du_lieu_ca_nhan() {
         let deleted = user_deleted(&tenant, user);
         crate::service::DormantPrivacy.handle(&deleted).await.unwrap();
         crate::service::DormantPrivacy.handle(&deleted).await.unwrap();
-        let item = crate::entity::item::Entity::find_by_id(id)
-            .scoped(&tenant)
-            .one(app.database().read())
+        let item = tenant
+            .db()
+            .read()
+            .find::<crate::entity::item::Model>()
+            .filter(crate::entity::item::Model::ID.eq(id))
+            .one()
             .await
             .unwrap()
             .unwrap();

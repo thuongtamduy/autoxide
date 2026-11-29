@@ -4,16 +4,12 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
-use autoxide_kernel::response::{Created, Data, Problem};
+use autoxide_kernel::http::{Path, Schema, State, ValidJson, Validate, endpoint};
+use autoxide_kernel::response::{Created, CreatedOrOk, Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::upload::UploadLink;
-use axum::extract::{Path, State};
-use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
-use utoipa::ToSchema;
 use uuid::Uuid;
-use validator::Validate;
 
 use super::items::{DuplicateItem, UploadedResponse};
 use crate::entity::api_folder;
@@ -22,7 +18,7 @@ use crate::library::upload::Uploaded;
 use crate::service::{MediaService, content_url};
 
 /// A media item to upload straight to storage.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct StartMediaUploadRequest {
     /// File name, 1 to 255 characters, without `/` or `\`.
@@ -68,12 +64,11 @@ impl From<StartMediaUploadRequest> for StartMediaUpload {
 /// `expires_at`, then call `POST /api/v1/media/uploads/{id}/complete`. When files are stored on the
 /// server's disk the answer is `409 media.direct_upload_unavailable`: upload through
 /// `POST /api/v1/media`. Retry safely with an `Idempotency-Key` header.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/uploads",
-    extensions(("x-permissions" = json!(["media.write"]))),
+    permission = "media.write",
     operation_id = "start_media_upload",
-    security(("bearer" = [])),
     request_body = StartMediaUploadRequest,
     responses(
         (status = 201, description = "The upload link. `Location` is the item it will become once completed.", body = Data<UploadLink>),
@@ -100,12 +95,11 @@ pub(crate) async fn start_media_upload(
 /// size — and its size and SHA-256 against what you declared. A file that fails is removed; send
 /// the right file to the same link and complete again. Calling it again after it succeeded returns
 /// the same item with `200`.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/uploads/{id}/complete",
-    extensions(("x-permissions" = json!(["media.write"]))),
+    permission = "media.write",
     operation_id = "complete_media_upload",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the upload.")),
     responses(
         (status = 200, description = "Already completed: the same item.", body = Data<UploadedResponse>),
@@ -124,13 +118,13 @@ pub(crate) async fn complete_media_upload(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
-) -> Result<Response, Error> {
+) -> Result<CreatedOrOk<UploadedResponse>, Error> {
     let Confirmed { uploaded, created } = service.complete_upload(&tenant, &principal, id).await?;
     let response = present_uploaded(&service, &tenant, uploaded).await?;
     Ok(if created {
-        Created::new(format!("/media/{id}"), response).into_response()
+        CreatedOrOk::Created(Created::new(format!("/media/{id}"), response))
     } else {
-        Data { data: response }.into_response()
+        CreatedOrOk::Ok(Data { data: response })
     })
 }
 

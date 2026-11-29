@@ -17,7 +17,7 @@ impl MigrationName for Migration {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl MigrationTrait for Migration {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         manager.drop_index(Index::drop().name(OLD).table("media_variant").to_owned()).await?;

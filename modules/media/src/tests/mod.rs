@@ -20,6 +20,7 @@ mod items;
 mod tags;
 
 use autoxide_kernel::database::Database;
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::ErrorKind;
 use autoxide_kernel::event::{Delivered, EventHandler};
 use autoxide_kernel::pagination::{Order, PageQuery, PageRequest};
@@ -27,7 +28,6 @@ use autoxide_kernel::privacy::PersonalData;
 use autoxide_kernel::storage::Storage;
 use autoxide_testkit::TestDatabase;
 use futures_util::TryStreamExt as _;
-use sea_orm::{ConnectionTrait, Statement};
 use serde_json::json;
 use uuid::Uuid;
 
@@ -49,10 +49,29 @@ fn upload(name: &str, content_type: &str) -> NewUpload {
 }
 
 async fn events(database: &Database) -> Vec<String> {
-    let backend = database.read().get_database_backend();
     let sql = "SELECT name FROM media_events ORDER BY id";
-    let rows = database.read().query_all_raw(Statement::from_string(backend, sql)).await;
-    rows.unwrap().iter().map(|row| row.try_get("", "name").unwrap()).collect()
+    let all = autoxide_testkit::all_tenants(database);
+    let rows: Vec<(String,)> = all.read().sql(sql).all().await.unwrap();
+    rows.into_iter().map(|(name,)| name).collect()
+}
+
+/// Số job `media.make_variants` chưa xong trong hàng đợi của module.
+pub(crate) async fn queued_variant_jobs(database: &Database) -> i64 {
+    let sql = "SELECT COUNT(*) AS n FROM media_jobs WHERE kind = 'media.make_variants' \
+               AND completed_at IS NULL";
+    let all = autoxide_testkit::all_tenants(database);
+    let rows: Vec<(i64,)> = all.read().sql(sql).all().await.unwrap();
+    rows[0].0
+}
+
+/// Xoá mọi bản WebP (như ảnh làm trước khi có WebP); trả số dòng đã xoá.
+pub(crate) async fn delete_webp_copies(database: &Database) -> u64 {
+    let all = autoxide_testkit::all_tenants(database);
+    let transaction = all.begin_write().await.unwrap();
+    let sql = "DELETE FROM media_variant WHERE content_type = 'image/webp'";
+    let deleted = transaction.sql(sql).execute().await.unwrap();
+    transaction.commit().await.unwrap();
+    deleted
 }
 
 async fn content(

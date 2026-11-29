@@ -9,12 +9,11 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::job::EnqueueOptions;
 use autoxide_kernel::task::{Task, TaskArgs, TaskArgument, TaskRun};
-use autoxide_kernel::tenancy::{DatabaseRegistry, ScopeExt, TenantContext, TenantId};
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
-use uuid::Uuid;
+use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext};
 
 use crate::entity::item;
 use crate::images::variants::{MakeVariants, SOURCES, variants_of, wanted_widths};
@@ -44,7 +43,7 @@ struct Refresh {
     databases: DatabaseRegistry,
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl TaskRun for Refresh {
     async fn run(&self, args: &TaskArgs) -> Result<String, Error> {
         let dry_run = args.flag("dry_run", false)?;
@@ -69,27 +68,12 @@ impl MediaService {
         dry_run: bool,
     ) -> Result<(usize, usize), Error> {
         let (mut checked, mut stale) = (0, 0);
-        for (_, name, database) in databases.databases().await? {
-            // Khách có ảnh trên database này.
-            let tenants: Vec<Uuid> = item::Entity::find()
-                .select_only()
-                .column(item::Column::TenantId)
-                .distinct()
-                .into_tuple::<Uuid>()
-                .all(database.read())
-                .await?;
-            for id in tenants {
-                match databases.tenant(TenantId::from_uuid(id)).await {
-                    Ok(tenant) => {
-                        let (seen, outdated) = self.refresh_tenant(&tenant, dry_run).await?;
-                        checked += seen;
-                        stale += outdated;
-                    }
-                    Err(error) => {
-                        tracing::warn!(tenant_id = %id, database = name, error = %error, "media variants refresh skipped a tenant");
-                    }
-                }
-            }
+        // Mọi khách còn dữ liệu (khách không mở được thì kernel bỏ qua và ghi log); khách không có
+        // ảnh chỉ tốn một câu query rỗng. Mỗi khách đọc qua handle của chính khách đó.
+        for tenant in databases.all_tenants().await? {
+            let (seen, outdated) = self.refresh_tenant(&tenant, dry_run).await?;
+            checked += seen;
+            stale += outdated;
         }
         Ok((checked, stale))
     }
@@ -104,20 +88,21 @@ impl MediaService {
         let mut stale = 0;
         let mut after = None;
         loop {
-            let mut query = item::Entity::find()
-                .scoped(tenant)
-                .filter(item::Column::ContentType.is_in(SOURCES))
-                .order_by_asc(item::Column::Id)
+            let read = tenant.db().read();
+            let mut query = read
+                .find::<Item>()
+                .filter(item::Model::CONTENT_TYPE.is_in(SOURCES.map(str::to_owned)))
+                .order_asc(item::Model::ID)
                 .limit(BATCH);
             if let Some(after) = after {
-                query = query.filter(item::Column::Id.gt(after));
+                query = query.filter(item::Model::ID.gt(after));
             }
-            let items = query.all(tenant.database().read()).await?;
+            let items = query.all().await?;
             let Some(last) = items.last() else {
                 break;
             };
             after = Some(last.id);
-            let made = variants_of(tenant.database().read(), tenant, &items).await?;
+            let made = variants_of(&read, &items).await?;
             // Ảnh lệch cấu hình → làm lại cả bộ (job ảnh thu nhỏ tự xếp bản AVIF khi bật). Ảnh đủ bộ
             // mà thiếu bản AVIF khi đã bật `AUTOXIDE_MEDIA_AVIF` → chỉ xếp job AVIF (bước 39 B8).
             let mut outdated: Vec<&Item> = Vec::new();
@@ -145,7 +130,7 @@ impl MediaService {
             stale += outdated.len() + without_avif.len();
             if !dry_run && (!outdated.is_empty() || !without_avif.is_empty()) {
                 // Một transaction ngắn mỗi lô: chỉ ghi dòng job.
-                let transaction = tenant.database().begin_write().await?;
+                let transaction = tenant.db().begin_write().await?;
                 for item in outdated {
                     let job = MakeVariants { item_id: item.id, version_id: item.version_id };
                     // Chạy lệnh hai lần trước khi worker kịp làm: không xếp trùng.
@@ -184,7 +169,6 @@ mod tests {
     use autoxide_kernel::event::Outbox;
     use autoxide_kernel::job::JobQueue;
     use autoxide_testkit::TestDatabase;
-    use sea_orm::{ConnectionTrait, Statement};
 
     use super::*;
     use image::ImageFormat;
@@ -208,12 +192,7 @@ mod tests {
     }
 
     async fn queued(database: &autoxide_kernel::database::Database) -> i64 {
-        let backend = database.read().get_database_backend();
-        let sql = "SELECT COUNT(*) AS n FROM media_jobs WHERE kind = 'media.make_variants' \
-                   AND completed_at IS NULL";
-        let row = database.read().query_one_raw(Statement::from_string(backend, sql));
-        let row = row.await.unwrap().unwrap();
-        row.try_get::<i64>("", "n").unwrap()
+        crate::tests::queued_variant_jobs(database).await
     }
 
     fn upload(name: &str, content_type: &str) -> NewUpload {
@@ -294,10 +273,7 @@ mod tests {
             assert_eq!(media.make_variants(&tenant, photo.id, photo.version_id).await.unwrap(), 2);
             assert_eq!(media.refresh_variants(&registry, true).await.unwrap(), (1, 0));
 
-            let backend = database.write().get_database_backend();
-            let sql = "DELETE FROM media_variant WHERE content_type = 'image/webp'";
-            let deleted = database.write().execute_raw(Statement::from_string(backend, sql));
-            assert_eq!(deleted.await.unwrap().rows_affected(), 2);
+            assert_eq!(crate::tests::delete_webp_copies(&database).await, 2);
             assert_eq!(media.refresh_variants(&registry, true).await.unwrap(), (1, 1));
 
             assert_eq!(media.make_variants(&tenant, photo.id, photo.version_id).await.unwrap(), 2);
