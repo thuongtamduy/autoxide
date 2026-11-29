@@ -64,7 +64,7 @@ impl OpenedFile {
 }
 
 /// Files a user has uploaded. The `files` module publishes `dyn Files`.
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 pub trait Files: Send + Sync {
     /// Information about file `id` of tenant `tenant`, if `principal` may view it (the file owner who still has
     /// `files.upload`, or someone with `files.manage`). Missing or not viewable: `files.file_not_found`

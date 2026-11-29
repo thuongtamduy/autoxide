@@ -1,16 +1,17 @@
-//! Entity của bảng `files_file` (SeaORM).
+//! Bảng `files_file` (lớp `db` của kernel, D-20261126-kernel-data-layer).
 
+use autoxide_kernel::db::{Record, TenantKey};
 use autoxide_kernel::time::Timestamp;
-use sea_orm::entity::prelude::*;
+use uuid::Uuid;
 
-#[sea_orm::model]
-#[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-#[sea_orm(table_name = "files_file")]
-pub struct Model {
-    #[sea_orm(primary_key, auto_increment = false)]
+/// Một file đã lưu.
+#[derive(Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "files_file", scope = tenant)]
+pub(crate) struct FileRow {
+    #[record(primary_key)]
     pub id: Uuid,
-    /// Khách sở hữu file (bước 33): mọi truy vấn lọc theo cột này (`.scoped`).
-    pub tenant_id: Uuid,
+    /// Khách sở hữu file (bước 33): handle `tenant.db()` tự lọc theo cột này.
+    pub tenant_id: TenantKey,
     pub owner_id: Uuid,
     pub name: String,
     pub content_type: String,
@@ -19,15 +20,7 @@ pub struct Model {
     pub created_at: Timestamp,
 }
 
-impl ActiveModelBehavior for ActiveModel {}
-
-impl autoxide_kernel::tenancy::TenantScoped for Entity {
-    fn tenant_column() -> Self::Column {
-        Column::TenantId
-    }
-}
-
-impl Model {
+impl FileRow {
     /// Khoá của nội dung ở nơi lưu.
     pub(crate) fn storage_key(&self) -> String {
         storage_key(self.id)

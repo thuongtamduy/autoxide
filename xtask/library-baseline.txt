@@ -17,7 +17,6 @@ wrapped-libraries 7 modules/compliance/Cargo.toml
 wrapped-libraries 7 modules/content/Cargo.toml
 wrapped-libraries 7 modules/conversations/Cargo.toml
 wrapped-libraries 7 modules/customers/Cargo.toml
-wrapped-libraries 7 modules/files/Cargo.toml
 wrapped-libraries 2 modules/ghn/Cargo.toml
 wrapped-libraries 7 modules/inventory/Cargo.toml
 wrapped-libraries 6 modules/invoices/Cargo.toml
@@ -243,9 +242,6 @@ raw-database 1 modules/customers/src/stored_value/tender.rs
 raw-database 7 modules/customers/src/wishlist_alerts/batches.rs
 raw-database 6 modules/customers/src/wishlist_alerts/mod.rs
 raw-database 4 modules/customers/src/wishlist_alerts/signals.rs
-raw-database 1 modules/files/src/cleanup.rs
-raw-database 8 modules/files/src/service.rs
-raw-database 5 modules/files/src/uploads.rs
 raw-database 4 modules/inventory/src/alerts/mod.rs
 raw-database 4 modules/inventory/src/alerts/notify.rs
 raw-database 2 modules/inventory/src/alerts/privacy.rs

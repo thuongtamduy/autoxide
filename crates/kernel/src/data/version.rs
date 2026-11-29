@@ -198,20 +198,28 @@ impl<S: Send + Sync> FromRequestParts<S> for IfMatch {
 /// The `ETag` of a compressed body (`"…-gzip"`, `"…-br"`) matches its uncompressed version too: both are the same
 /// content. A match means the client already has exactly this version: return 304.
 pub fn if_none_match(headers: &axum::http::HeaderMap, etag: &str) -> bool {
-    if_none_match_values(
+    // Đường nóng (lớp 304 chạy trên mọi GET): đọc thẳng header map, không chép sang `Headers`.
+    matches_any(
         headers.get_all(header::IF_NONE_MATCH).iter().filter_map(|value| value.to_str().ok()),
         etag,
     )
 }
 
-// Cùng phép so của `if_none_match` trên các giá trị `If-None-Match` đã đọc thành chữ (dùng chung với
-// `http::Headers::if_none_match`, một cách so duy nhất).
-pub(crate) fn if_none_match_values<'a>(
-    values: impl IntoIterator<Item = &'a str>,
-    etag: &str,
-) -> bool {
+/// [`if_none_match`] on the kernel's [`Headers`](crate::http::Headers) (a handler takes `headers: Headers`): whether
+/// `If-None-Match` matches `etag`, every `If-None-Match` header counted. A match means the client already has this
+/// version: answer 304 (`StreamedDownload::not_modified`).
+pub fn none_match(headers: &crate::http::Headers, etag: &str) -> bool {
+    let values = headers
+        .iter()
+        .filter(|(name, _)| name.eq_ignore_ascii_case(header::IF_NONE_MATCH.as_str()))
+        .map(|(_, value)| value);
+    matches_any(values, etag)
+}
+
+// Một trong các giá trị `If-None-Match` khớp `etag` (so "yếu", bỏ `W/` và đuôi nén, nhận `*`).
+fn matches_any<'a>(mut values: impl Iterator<Item = &'a str>, etag: &str) -> bool {
     let wanted = strip_encoding(etag.trim_start_matches("W/")).into_owned();
-    values.into_iter().any(|value| {
+    values.any(|value| {
         list(value).any(|candidate| {
             candidate == "*" || strip_encoding(candidate.trim_start_matches("W/")) == wanted
         })
@@ -316,6 +324,18 @@ mod tests {
         assert!(if_none_match(&headers, "\"a\""));
         assert!(if_none_match(&headers, "\"a-br\""));
         assert!(!if_none_match(&headers, "\"b\""));
+    }
+
+    // `none_match` trên `Headers` của kernel cho cùng kết quả với `if_none_match`, kể cả khi có nhiều header.
+    #[test]
+    fn none_match_tren_headers_cua_kernel() {
+        use crate::http::Headers;
+        assert!(!none_match(&Headers::new(), "\"a\""));
+        let headers =
+            Headers::from_pairs([("If-None-Match", "\"x\""), ("if-none-match", "W/\"a-gzip\"")]);
+        assert!(none_match(&headers, "\"a\""));
+        assert!(!none_match(&headers, "\"b\""));
+        assert!(none_match(&Headers::from_pairs([("if-none-match", "*")]), "\"b\""));
     }
 
     #[tokio::test]

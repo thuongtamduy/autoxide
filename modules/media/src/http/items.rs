@@ -5,7 +5,7 @@ use std::sync::Arc;
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::http::{
-    BodyFailure, Headers, NoContent, Params, Path, Query, RequestBody, Schema, State, ValidJson,
+    Headers, NoContent, Params, Path, Query, Schema, State, Upload, UploadFailure, ValidJson,
     Validate, endpoint,
 };
 use autoxide_kernel::pagination::{Page, SortChoicePageQuery};
@@ -223,10 +223,11 @@ impl From<UpdateItemRequest> for ItemChanges {
 }
 
 /// Luồng thân request; lỗi đọc (quá lớn, client ngắt) thành lỗi rõ ràng.
-pub(super) fn body_stream(body: RequestBody, max: u64) -> ByteStream {
+pub(super) fn body_stream(body: Upload, max: u64) -> ByteStream {
     body.into_stream(move |failure| match failure {
-        BodyFailure::TooLarge => too_large(max),
-        BodyFailure::Interrupted => Error::bad_request(
+        UploadFailure::TooLarge => too_large(max),
+        // `UploadFailure` có thể thêm lý do sau (`non_exhaustive`): lý do khác cũng là bài gửi đứt giữa chừng.
+        _ => Error::bad_request(
             "media.upload_interrupted",
             "The upload was cut off before the whole content arrived. Send it again.",
         ),
@@ -235,12 +236,15 @@ pub(super) fn body_stream(body: RequestBody, max: u64) -> ByteStream {
 
 /// Header `Content-Type` của request.
 pub(super) fn content_type(headers: &Headers) -> Result<Option<&str>, Error> {
-    headers.value("content-type").transpose().map_err(|_| {
-        Error::bad_request(
+    // Có header nhưng giá trị không đọc được thành chữ: lỗi riêng, không coi như thiếu header.
+    let value = headers.get("content-type");
+    if value.is_none() && headers.contains("content-type") {
+        return Err(Error::bad_request(
             "media.invalid_content_type",
             "The `Content-Type` header must be a media type like `image/png`.",
-        )
-    })
+        ));
+    }
+    Ok(value)
 }
 
 /// List media items.
@@ -371,7 +375,7 @@ pub(crate) async fn upload_item(
     principal: Principal,
     Query(query): Query<UploadQuery>,
     headers: Headers,
-    body: RequestBody,
+    body: Upload,
 ) -> Result<Created<UploadedResponse>, Error> {
     let input = NewUpload {
         name: query.name,

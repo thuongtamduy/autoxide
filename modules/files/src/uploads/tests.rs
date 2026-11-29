@@ -1,8 +1,7 @@
 //! Test tải thẳng (bước 40 P4): trên nơi lưu giả cấp link (cả hai database), trên ổ đĩa (không
 //! cấp link), và trên S3 thật khi `TEST_S3_ENDPOINT` được đặt (gate luôn đặt, dùng moto).
 
-use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
+use autoxide_kernel::time::{Duration, Timestamp};
 use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
@@ -11,7 +10,6 @@ use autoxide_kernel::error::ErrorKind;
 use autoxide_kernel::storage::{Storage, TenantStorage};
 use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext};
 use autoxide_testkit::{MemoryStorage, TestDatabase};
-use sea_orm::{ConnectionTrait, Statement};
 use sha2::{Digest, Sha256};
 
 use super::*;
@@ -43,9 +41,9 @@ async fn presigning(test: &TestDatabase) -> (Arc<FileService>, Arc<MemoryStorage
 }
 
 async fn count(database: &Database, sql: &str) -> i64 {
-    let backend = database.read().get_database_backend();
-    let row = database.read().query_one_raw(Statement::from_string(backend, sql)).await;
-    row.unwrap().unwrap().try_get_by_index::<i64>(0).unwrap()
+    use autoxide_kernel::db::Queries as _;
+    let rows = autoxide_testkit::all_tenants(database).read().sql(sql).all::<(i64,)>().await;
+    rows.unwrap()[0].0
 }
 
 #[tokio::test]
@@ -214,17 +212,42 @@ async fn luot_het_han_duoc_don() {
         files.complete_upload(&tenant, &ada, kept.upload.id).await.unwrap();
 
         // Chưa quá hạn: không đụng tới.
-        assert_eq!(files.purge_uploads(&registry, &database, Timestamp::now()).await.unwrap(), 0);
-        let later = Timestamp::now() + SignedDuration::from_hours(3);
-        assert_eq!(files.purge_uploads(&registry, &database, later).await.unwrap(), 1);
-        assert_eq!(files.purge_uploads(&registry, &database, later).await.unwrap(), 0);
+        assert_eq!(
+            files
+                .purge_uploads(
+                    &registry,
+                    autoxide_testkit::all_tenants(&database),
+                    Timestamp::now()
+                )
+                .await
+                .unwrap(),
+            0
+        );
+        let later = Timestamp::now() + Duration::from_hours(3);
+        assert_eq!(
+            files
+                .purge_uploads(&registry, autoxide_testkit::all_tenants(&database), later)
+                .await
+                .unwrap(),
+            1
+        );
+        assert_eq!(
+            files
+                .purge_uploads(&registry, autoxide_testkit::all_tenants(&database), later)
+                .await
+                .unwrap(),
+            0
+        );
         assert!(storage.bytes(&format!("files/{}", abandoned.upload.id)).is_none());
         assert!(storage.bytes(&format!("files/{}", kept.upload.id)).is_some());
         let gone = files.complete_upload(&tenant, &ada, abandoned.upload.id).await.unwrap_err();
         assert_eq!(gone.code(), "files.upload_not_found");
         // Một tuần sau: dòng của lượt đã xác nhận cũng được xoá, file vẫn còn.
-        let week = Timestamp::now() + SignedDuration::from_hours(24 * 8);
-        files.purge_uploads(&registry, &database, week).await.unwrap();
+        let week = Timestamp::now() + Duration::from_hours(24 * 8);
+        files
+            .purge_uploads(&registry, autoxide_testkit::all_tenants(&database), week)
+            .await
+            .unwrap();
         assert_eq!(count(&database, "SELECT COUNT(*) FROM files_uploads").await, 0);
         assert!(files.get(&tenant, &ada, kept.upload.id).await.is_ok());
     })

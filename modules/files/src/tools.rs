@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::{Error, ErrorKind};
+use autoxide_kernel::http::{Schema, Validate};
 use autoxide_kernel::mcp::{PageInput, Tool};
 use autoxide_kernel::pagination::Page;
 use autoxide_kernel::tenancy::TenantContext;
@@ -14,9 +15,7 @@ use bytes::Bytes;
 use futures_util::StreamExt as _;
 use futures_util::TryStreamExt as _;
 use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::http::{FileResponse, StartUploadRequest};
 use crate::permissions::{FILES_MANAGE, FILES_UPLOAD};
@@ -26,7 +25,7 @@ use crate::service::FileService;
 const MAX_TOOL_BYTES: u64 = 1024 * 1024;
 
 /// A file to act on.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct FileId {
     /// Id of the file.
@@ -34,7 +33,7 @@ pub(crate) struct FileId {
 }
 
 /// A small file to upload.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct UploadInput {
     /// File name, 1 to 255 characters.
@@ -46,7 +45,7 @@ pub(crate) struct UploadInput {
 }
 
 /// A file with its content.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 pub(crate) struct FileContent {
     #[serde(flatten)]
     file: FileResponse,
@@ -55,7 +54,7 @@ pub(crate) struct FileContent {
 }
 
 /// An upload straight to storage to complete.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct UploadId {
     /// Id of the upload, from `files.create_upload`.

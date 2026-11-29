@@ -18,8 +18,7 @@ use std::sync::Arc;
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::http::{
-    Disposition, Headers, Params, Path, Query, Reply, RequestBody, State, content_disposition,
-    endpoint,
+    Headers, Params, Path, Query, State, StreamedDownload, Upload, endpoint,
 };
 use autoxide_kernel::response::Problem;
 use autoxide_kernel::tenancy::TenantContext;
@@ -33,10 +32,12 @@ use crate::images::variants::CopyFormat;
 use crate::library::sniff::is_raster_image;
 use crate::service::{Item, MediaService, Visibility};
 
-/// Cache của URL có phiên bản: một năm, nội dung không bao giờ đổi.
-const LONG_CACHE: u32 = 365 * 24 * 3600;
-/// Cache của URL không phiên bản (hay phiên bản cũ) của item công khai.
-const SHORT_CACHE: u32 = 60;
+// `Cache-Control` là chuỗi cố định (`StreamedDownload::cache_control` nhận `&'static str`).
+/// URL có phiên bản: cache một năm (365 × 24 × 3600 giây), nội dung không bao giờ đổi.
+const LONG_PUBLIC: &str = "public, max-age=31536000, immutable";
+const LONG_PRIVATE: &str = "private, max-age=31536000, immutable";
+/// URL không phiên bản (hay phiên bản cũ) của item công khai: 60 giây.
+const SHORT_PUBLIC: &str = "public, max-age=60, must-revalidate";
 
 /// Which version of the content the address names.
 #[derive(Debug, Deserialize, Params)]
@@ -112,7 +113,7 @@ pub(crate) async fn get_content(
     Path(id): Path<Uuid>,
     Query(query): Query<VersionQuery>,
     headers: Headers,
-) -> Result<Reply, Error> {
+) -> Result<StreamedDownload, Error> {
     serve(&service, &tenant, principal, id, &query, &headers, true).await
 }
 
@@ -140,7 +141,7 @@ pub(crate) async fn head_content(
     Path(id): Path<Uuid>,
     Query(query): Query<VersionQuery>,
     headers: Headers,
-) -> Result<Reply, Error> {
+) -> Result<StreamedDownload, Error> {
     serve(&service, &tenant, principal, id, &query, &headers, false).await
 }
 
@@ -181,7 +182,7 @@ pub(crate) async fn replace_content(
     Path(id): Path<Uuid>,
     if_match: IfMatch,
     headers: Headers,
-    body: RequestBody,
+    body: Upload,
 ) -> Result<Tagged<MediaItemResponse>, Error> {
     let expected = if_match.required()?;
     let content = body_stream(body, service.config.limits.max_bytes);
@@ -200,7 +201,7 @@ async fn serve(
     query: &VersionQuery,
     request: &Headers,
     with_body: bool,
-) -> Result<Reply, Error> {
+) -> Result<StreamedDownload, Error> {
     let format = query.format()?;
     let item = service.viewable(tenant, principal.as_ref(), id).await?;
     // Ảnh thu nhỏ xin bằng `w`, nếu đã làm xong; không thì bản gốc. Xin bản WebP / AVIF mà chưa
@@ -259,12 +260,11 @@ async fn serve(
     };
     let version = if pending { None } else { query.v.as_deref() };
     let cache = cache_control(&item, version);
-    if request.if_none_match(&etag) {
+    if autoxide_kernel::version::none_match(request, &etag) {
         // Đã có đúng bản này: khỏi đọc nơi lưu.
-        return Reply::not_modified().header("etag", &etag)?.header("cache-control", &cache);
+        return Ok(StreamedDownload::not_modified().etag(etag).cache_control(cache));
     }
-    let disposition =
-        if is_raster_image(&content_type) { Disposition::Inline } else { Disposition::Attachment };
+    let inline = is_raster_image(&content_type);
     let range_header = request.get("range");
     let if_range = request.get("if-range");
     let range = match requested_range(range_header, if_range, &etag, size) {
@@ -277,45 +277,37 @@ async fn serve(
                 "The requested range is outside the content, which is {size} bytes long.",
             )
             .with_param("size", size);
-            return Reply::problem(error).header("content-range", &format!("bytes */{size}"));
+            return Ok(StreamedDownload::range_not_satisfiable(error, size));
         }
     };
-    let (reply, length) = match &range {
-        None => (Reply::ok(), size),
-        Some(range) => (
-            Reply::partial().header(
-                "content-range",
-                &format!("bytes {}-{}/{size}", range.start, range.end - 1),
-            )?,
-            range.end - range.start,
-        ),
+    let length = range.as_ref().map_or(size, |range| range.end - range.start);
+    let mut reply = if with_body {
+        let stored = match &copy {
+            Some(copy) => service.read_key(tenant, &copy.storage_key(), range.clone()).await?,
+            None => service.read(tenant, &item, range.clone()).await?,
+        };
+        StreamedDownload::new(stored.content, content_type, item.name.clone())
+    } else {
+        StreamedDownload::headers_only(content_type, item.name.clone())
     };
-    let reply = reply
-        .header("etag", &etag)?
-        .header("cache-control", &cache)?
-        .header("content-type", &content_type)?
-        .header("content-disposition", &content_disposition(disposition, &item.name))?
-        .header("accept-ranges", "bytes")?
-        .header("content-length", &length.to_string())?;
-    if !with_body {
-        return Ok(reply);
+    if let Some(range) = &range {
+        reply = reply.range(range.start, range.end, size);
     }
-    let stored = match &copy {
-        Some(copy) => service.read_key(tenant, &copy.storage_key(), range).await?,
-        None => service.read(tenant, &item, range).await?,
-    };
-    Ok(reply.stream(stored.content))
+    if inline {
+        reply = reply.inline();
+    }
+    Ok(reply.etag(etag).cache_control(cache).accept_ranges().length(length))
 }
 
 /// `Cache-Control` theo phiên bản trong URL và việc item có công khai không.
-fn cache_control(item: &Item, version: Option<&str>) -> String {
+fn cache_control(item: &Item, version: Option<&str>) -> &'static str {
     let current = version.is_some_and(|version| version == item.version_id.to_string());
     let public = Visibility::of(item) == Visibility::Public && item.trashed_at.is_none();
     match (current, public) {
-        (true, true) => format!("public, max-age={LONG_CACHE}, immutable"),
-        (true, false) => format!("private, max-age={LONG_CACHE}, immutable"),
-        (false, true) => format!("public, max-age={SHORT_CACHE}, must-revalidate"),
-        (false, false) => "private, no-cache".to_owned(),
+        (true, true) => LONG_PUBLIC,
+        (true, false) => LONG_PRIVATE,
+        (false, true) => SHORT_PUBLIC,
+        (false, false) => "private, no-cache",
     }
 }
 

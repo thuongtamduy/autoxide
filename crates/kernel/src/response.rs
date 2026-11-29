@@ -50,6 +50,25 @@ impl<T: Serialize> IntoResponse for Accepted<T> {
     }
 }
 
+/// The result of a command that creates a record or finds it already done (completing an upload twice):
+/// [`Created`] answers 201 with `Location`, `Existing` answers 200 with `{"data": ...}`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Saved<T> {
+    /// Created now: `201 Created`.
+    Created(Created<T>),
+    /// Already there: `200 OK`.
+    Existing(T),
+}
+
+impl<T: Serialize> IntoResponse for Saved<T> {
+    fn into_response(self) -> Response {
+        match self {
+            Saved::Created(created) => created.into_response(),
+            Saved::Existing(data) => Data { data }.into_response(),
+        }
+    }
+}
+
 /// The result of a create command: 201, a `Location` header pointing to the just-created record, body
 /// `{"data": ...}`. `path` is relative to the API root, e.g. `/auth/users/<id>` becomes
 /// `Location: /api/v1/auth/users/<id>`. The OpenAPI document declares this header for every
@@ -98,26 +117,6 @@ impl<T: Serialize> IntoResponse for Created<T> {
             response.headers_mut().insert(axum::http::header::ETAG, value);
         }
         response
-    }
-}
-
-/// The result of a create command that may be repeated (confirming an upload twice): [`Created`] the first time,
-/// `200 OK` with the same `{"data": ...}` body when the record already existed. Declare both `201` and `200` in the
-/// endpoint's responses.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum CreatedOrOk<T> {
-    /// Made now: `201`, `Location`.
-    Created(Created<T>),
-    /// Made by an earlier call: `200`.
-    Ok(Data<T>),
-}
-
-impl<T: Serialize> IntoResponse for CreatedOrOk<T> {
-    fn into_response(self) -> Response {
-        match self {
-            CreatedOrOk::Created(created) => created.into_response(),
-            CreatedOrOk::Ok(data) => data.into_response(),
-        }
     }
 }
 
@@ -276,15 +275,14 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn tao_lai_tra_200_cung_envelope() {
-        let first = CreatedOrOk::Created(Created::new("/media/1", serde_json::json!({"id": 1})));
-        let response = first.into_response();
+    async fn luu_tra_201_khi_tao_200_khi_da_co() {
+        let created = Saved::Created(Created::new("/files/1", serde_json::json!({"id": 1})));
+        let response = created.into_response();
         assert_eq!(response.status(), StatusCode::CREATED);
-        assert_eq!(response.headers()[header::LOCATION], "/api/v1/media/1");
-        let again = CreatedOrOk::Ok(Data { data: serde_json::json!({"id": 1}) }).into_response();
-        assert_eq!(again.status(), StatusCode::OK);
-        assert!(again.headers().get(header::LOCATION).is_none());
-        assert_eq!(body_json(again).await, serde_json::json!({"data": {"id": 1}}));
+        assert_eq!(response.headers()[header::LOCATION], "/api/v1/files/1");
+        let response = Saved::Existing(serde_json::json!({"id": 1})).into_response();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(body_json(response).await, serde_json::json!({"data": {"id": 1}}));
     }
 
     #[tokio::test]

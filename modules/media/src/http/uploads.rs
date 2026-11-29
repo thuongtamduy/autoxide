@@ -5,7 +5,7 @@ use std::sync::Arc;
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::http::{Path, Schema, State, ValidJson, Validate, endpoint};
-use autoxide_kernel::response::{Created, CreatedOrOk, Data, Problem};
+use autoxide_kernel::response::{Created, Data, Problem, Saved};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::upload::UploadLink;
 use serde::Deserialize;
@@ -118,13 +118,13 @@ pub(crate) async fn complete_media_upload(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
-) -> Result<CreatedOrOk<UploadedResponse>, Error> {
+) -> Result<Saved<UploadedResponse>, Error> {
     let Confirmed { uploaded, created } = service.complete_upload(&tenant, &principal, id).await?;
     let response = present_uploaded(&service, &tenant, uploaded).await?;
     Ok(if created {
-        CreatedOrOk::Created(Created::new(format!("/media/{id}"), response))
+        Saved::Created(Created::new(format!("/media/{id}"), response))
     } else {
-        CreatedOrOk::Ok(Data { data: response })
+        Saved::Existing(response)
     })
 }
 
