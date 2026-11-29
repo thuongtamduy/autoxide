@@ -8,8 +8,8 @@ use autoxide_kernel::config::{ConfigReader, ConfigSource, DatabaseConfig};
 use autoxide_kernel::database::Database;
 use autoxide_kernel::db::{
     Bounds, Cond, Expr, Queries as _, Record, TenantKey, all_tenants_for_tests,
-    is_unique_violation, max, register_control_plane_for_tests, register_tenant_tables_for_tests,
-    sum,
+    control_plane_for_tests, is_unique_violation, max, register_control_plane_for_tests,
+    register_tenant_tables_for_tests, sum,
 };
 use autoxide_kernel::pagination::{Order, PageRequest};
 use autoxide_kernel::tenancy::{MAIN_PLACEMENT, TenantContext, TenantId, TenantStatus};
@@ -1040,4 +1040,42 @@ fn tier_query(cursor: String) -> autoxide_kernel::pagination::NaturalOrderPageQu
         Some(cursor),
         Some("asc".into()),
     )
+}
+
+/// Snapshot thấy database đúng như lúc đọc lần đầu, kể cả khi có ghi sau đó; `write_with_retry` của handle khách ghi
+/// qua transaction tự mở; `ControlPlane::all_tenants_in` đọc mọi khách của một database khác (ở đây cùng database).
+#[tokio::test]
+async fn snapshot_ghi_chay_lai_va_moi_khach_cua_database_khac() {
+    TestDatabase::run(async |test| {
+        let database = open(test).await;
+        let (a, b) = (tenant(&database, 0xA), tenant(&database, 0xB));
+        let snapshot = a.db().begin_snapshot().await.unwrap();
+        assert_eq!(snapshot.find::<Counter>().count().await.unwrap(), 0);
+
+        for ctx in [&a, &b] {
+            let db = ctx.db();
+            let row =
+                Counter { id: Uuid::now_v7(), tenant_id: TenantKey::new(ctx.id()), attempts: 1 };
+            let row = &row;
+            db.write_with_retry(move || async move {
+                let tx = db.begin_write().await?;
+                tx.insert(row.clone()).exec().await?;
+                tx.commit().await
+            })
+            .await
+            .unwrap();
+        }
+        // Snapshot vẫn thấy như cũ; đọc thường thấy dòng mới, mỗi khách phần mình.
+        assert_eq!(snapshot.find::<Counter>().count().await.unwrap(), 0);
+        snapshot.finish().await.unwrap();
+        assert_eq!(a.db().read().find::<Counter>().count().await.unwrap(), 1);
+
+        let control = control_plane_for_tests(&database, "kernel");
+        let everyone =
+            control.all_tenants_in(&database, "test: every tenant").begin_snapshot().await.unwrap();
+        assert_eq!(everyone.find::<Counter>().count().await.unwrap(), 2);
+        everyone.finish().await.unwrap();
+    })
+    .await
+    .unwrap();
 }

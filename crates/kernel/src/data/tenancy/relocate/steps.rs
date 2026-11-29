@@ -259,10 +259,13 @@ impl TenantRelocations {
         let policies = self.setup.policies()?;
         let merge = prepared.kind == RelocationKind::Merge;
         let target_tenant = context.target_tenant();
-        let transaction = context.target().begin_write().await?;
+        // Một transaction ở đích cho mọi bảng; bảng `Custom` nhận nó dạng handle của `db` (quét mọi khách: dòng ghi với
+        // ID khách nhận), các bước của kernel dùng transaction bên trong.
+        let target = RelocationContext::begin_on(context.target()).await?;
+        let transaction = &target.transaction;
         if !merge {
             // Lần chép trước bị ngắt sau khi commit: đích có dòng của khách mới — chép lại từ đầu.
-            tables.delete(&transaction, target_tenant, |_| true).await.map_err(transfer)?;
+            tables.delete(transaction, target_tenant, |_| true).await.map_err(transfer)?;
         }
         let mut copied = Vec::new();
         for table in &resolved {
@@ -272,7 +275,7 @@ impl TenantRelocations {
             let rows = tables
                 .copy_where(
                     context.source(),
-                    &transaction,
+                    transaction,
                     &table.table,
                     condition.clone(),
                     &rewrite,
@@ -284,11 +287,11 @@ impl TenantRelocations {
         }
         for table in &resolved {
             if let Treatment::Custom(handler) = &table.treatment {
-                let rows = handler.copy(&context, &transaction).await?;
+                let rows = handler.copy_into(&context, &target).await?;
                 copied.push(CopiedTable::new(table.table.clone(), rows));
             }
         }
-        transaction.commit().await?;
+        target.commit().await?;
         if prepared.kind == RelocationKind::Split {
             let tenant = TenantContext::new(
                 target_tenant,
@@ -545,22 +548,23 @@ impl TenantRelocations {
     /// reporting store…).
     pub(super) async fn clean(&self, row: &Model, runner: &str) -> Result<(), Error> {
         let (prepared, tables, resolved, context) = self.reopen(row).await?;
-        let transaction = context.source().begin_write().await?;
+        let source = RelocationContext::begin_on(context.source()).await?;
+        let transaction = &source.transaction;
         let mut deleted = 0;
         for table in resolved.iter().rev() {
             if let Treatment::Select { mode: Mode::Move, condition } = &table.treatment {
                 deleted += tables
-                    .delete_matching(&transaction, &table.table, condition.clone())
+                    .delete_matching(transaction, &table.table, condition.clone())
                     .await
                     .map_err(transfer)?;
             }
         }
         for table in resolved.iter().rev() {
             if let Treatment::Custom(handler) = &table.treatment {
-                deleted += handler.clean(&context, &transaction).await?;
+                deleted += handler.clean_from(&context, &source).await?;
             }
         }
-        transaction.commit().await?;
+        source.commit().await?;
         deleted += self
             .clean_blobs(
                 &context,
