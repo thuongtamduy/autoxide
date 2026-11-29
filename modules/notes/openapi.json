@@ -467,6 +467,9 @@
             },
             "description": "A paging parameter is invalid; see `errors`."
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
           "default": {
             "content": {
               "application/problem+json": {
@@ -586,6 +589,9 @@
             },
             "description": "A value is invalid (see `errors`), or you work in several units and gave no `org_id` (`notes.org_required`)."
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
           "default": {
             "content": {
               "application/problem+json": {
@@ -700,6 +706,9 @@
             },
             "description": "`cursor` or `limit` is invalid; see `errors`."
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
           "default": {
             "content": {
               "application/problem+json": {
@@ -788,6 +797,9 @@
               }
             },
             "description": "No note with this id in your scope (or it was already deleted); code `notes.note_not_found`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           },
           "default": {
             "content": {
@@ -888,6 +900,9 @@
               }
             },
             "description": "No note with this id in your scope; code `notes.note_not_found`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           },
           "default": {
             "content": {
@@ -1040,6 +1055,9 @@
               }
             },
             "description": "A value is invalid; see `errors`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           },
           "default": {
             "content": {
