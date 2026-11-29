@@ -89,7 +89,8 @@ fn module_document(document: &Value, module: &str) -> Option<Value> {
     let mut part = Map::new();
     for (key, value) in document.as_object()? {
         match key.as_str() {
-            "paths" => {}
+            // Phần `webhooks` chỉ ở tài liệu chung (schema nó dùng không được lọc theo module).
+            "paths" | "webhooks" => {}
             "info" => {
                 let mut info = value.clone();
                 info["title"] = Value::from(format!("Autoxide API — {module}"));
@@ -239,9 +240,10 @@ mod tests {
                     "User": {"type": "object"},
                     "Problem": {"type": "object"},
                 },
-                "responses": {"TooMany": {"content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}}}},
+                "responses": {"Problem": {"content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}}}},
                 "securitySchemes": {"bearer": {"type": "http"}},
             },
+            "webhooks": {"event": {"post": {}}},
         });
         let part = module_document(&document, "notes").unwrap();
         let paths: Vec<&String> = part["paths"].as_object().unwrap().keys().collect();
@@ -253,6 +255,7 @@ mod tests {
             ["Author", "Note", "Page", "Problem"],
             "đi hết `$ref` lồng nhau (cả response dùng chung), bỏ `User`"
         );
+        assert!(part.get("webhooks").is_none(), "`webhooks` chỉ ở tài liệu chung");
         assert_eq!(
             part["components"]["securitySchemes"],
             document["components"]["securitySchemes"]

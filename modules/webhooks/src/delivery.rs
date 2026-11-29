@@ -20,7 +20,6 @@ use autoxide_kernel::tenancy::sandbox::{
 };
 use autoxide_kernel::tenancy::{TenantContext, TenantSettings};
 use serde::{Deserialize, Serialize};
-use serde_json::json;
 use uuid::Uuid;
 
 use crate::entity::{DeliveryRow, EndpointRow};
@@ -80,7 +79,7 @@ impl EventHandler for Fanout {
         if targets.is_empty() {
             return Ok(());
         }
-        let body = body(event).to_string();
+        let body = body(event)?;
         for target in targets {
             self.create(&target, event, &body).await?;
         }
@@ -124,23 +123,14 @@ impl Fanout {
     }
 }
 
-/// Thân request theo dạng khuyến nghị của Standard Webhooks: `type`, `timestamp`, `data`.
-fn body(event: &Delivered) -> serde_json::Value {
-    json!({
-        "type": event.name,
-        "timestamp": event.occurred_at,
-        "data": {
-            "id": event.id,
-            "module": event.module,
-            "subject": event.subject,
-            "actor": {
-                "user_id": event.actor.user_id,
-                "api_key_id": event.actor.api_key_id,
-                "kind": event.actor.kind(),
-            },
-            "payload": event.payload,
-        },
-    })
+/// Thân request theo dạng khuyến nghị của Standard Webhooks: `type`, `timestamp`, `data` (kiểu ở `payload`, cũng
+/// là schema khai trong phần `webhooks` của OpenAPI).
+/// Không dựng được (không xảy ra với các kiểu này) thì báo lỗi để event được giao lại, không gửi thân rỗng.
+pub(crate) fn body(event: &Delivered) -> Result<String, Error> {
+    // Qua `Value` như trước: khoá sắp theo tên, thân gửi đi giữ đúng từng byte như các bản trước.
+    serde_json::to_value(crate::payload::WebhookEvent::of(event))
+        .map(|value| value.to_string())
+        .map_err(Error::internal)
 }
 
 pub(crate) const STATUS_PENDING: &str = "pending";
