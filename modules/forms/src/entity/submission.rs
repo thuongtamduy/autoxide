@@ -1,16 +1,16 @@
 //! Bảng `forms_submissions`: bài gửi của một form.
 
+use autoxide_kernel::db::{Record, TenantKey};
 use autoxide_kernel::time::Timestamp;
-use sea_orm::entity::prelude::*;
+use uuid::Uuid;
 
-#[sea_orm::model]
-#[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-#[sea_orm(table_name = "forms_submissions")]
-pub struct Model {
-    #[sea_orm(primary_key, auto_increment = false)]
+#[derive(Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "forms_submissions", scope = tenant)]
+pub(crate) struct Model {
+    #[record(primary_key)]
     pub id: Uuid,
     /// Khách sở hữu dòng (bước 33).
-    pub tenant_id: Uuid,
+    pub tenant_id: TenantKey,
     pub form_id: Uuid,
     /// Phiên bản trường của form lúc gửi.
     pub form_version: i32,
@@ -37,12 +37,4 @@ pub struct Model {
     pub search_key: String,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
-}
-
-impl ActiveModelBehavior for ActiveModel {}
-
-impl autoxide_kernel::tenancy::TenantScoped for Entity {
-    fn tenant_column() -> Self::Column {
-        Column::TenantId
-    }
 }

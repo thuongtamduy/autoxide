@@ -167,13 +167,6 @@ time-legacy 3 modules/files/src/http.rs
 time-legacy 4 modules/files/src/store/s3.rs
 time-legacy 5 modules/files/src/uploads.rs
 time-legacy 3 modules/files/src/uploads/tests.rs
-time-legacy 2 modules/forms/src/http/tests.rs
-time-legacy 5 modules/forms/src/retention.rs
-time-legacy 3 modules/forms/src/submissions/exports.rs
-time-legacy 2 modules/forms/src/submissions/public.rs
-time-legacy 4 modules/forms/src/tests/data.rs
-time-legacy 2 modules/forms/src/tests/definitions.rs
-time-legacy 3 modules/forms/src/tests/exports.rs
 time-legacy 1 modules/ghn/src/carrier.rs
 time-legacy 2 modules/inventory/src/reservations.rs
 time-legacy 2 modules/inventory/src/tests/alerts.rs
@@ -275,7 +268,6 @@ time-legacy 2 modules/promotions/src/vouchers.rs
 time-legacy 2 modules/reporting/src/extract.rs
 time-legacy 2 modules/reporting/src/forward.rs
 time-legacy 1 modules/reporting/src/service.rs
-time-legacy 1 modules/sepay/src/feed.rs
 time-legacy 2 modules/shipping/src/booking.rs
 time-legacy 3 modules/shipping/src/calendars.rs
 time-legacy 2 modules/shipping/src/cod.rs

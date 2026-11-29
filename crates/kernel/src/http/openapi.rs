@@ -16,10 +16,11 @@ use utoipa::ToSchema;
 use utoipa::openapi::header::HeaderBuilder;
 use utoipa::openapi::path::{Operation, Parameter, ParameterBuilder, ParameterIn, PathItem};
 use utoipa::openapi::schema::{ObjectBuilder, Type};
-use utoipa::openapi::security::{HttpAuthScheme, HttpBuilder, SecurityScheme};
+use utoipa::openapi::security::{HttpAuthScheme, HttpBuilder, SecurityRequirement, SecurityScheme};
 use utoipa::openapi::server::ServerBuilder;
 use utoipa::openapi::{
-    ContentBuilder, InfoBuilder, OpenApi, OpenApiBuilder, Ref, RefOr, Required, ResponseBuilder,
+    ContentBuilder, InfoBuilder, LicenseBuilder, OpenApi, OpenApiBuilder, OpenApiVersion, Ref,
+    RefOr, Required, ResponseBuilder,
 };
 
 use crate::response::{PROBLEM_CONTENT_TYPE, Problem};
@@ -32,6 +33,13 @@ pub const DOCS_PATH: &str = "/api/docs";
 /// The name of the "bearer token" authentication scheme in the document. A handler that requires sign-in
 /// declares `security((BEARER_AUTH = []))` - write the string `"bearer"` in `#[utoipa::path]`.
 pub const BEARER_AUTH: &str = "bearer";
+
+/// The name of the API key authentication scheme in the document: an API key (`axk1_…`) sent as
+/// `Authorization: Bearer <key>`. Added next to [`BEARER_AUTH`] on every operation an API key may call.
+pub const API_KEY_AUTH: &str = "apiKey";
+
+/// The name of the shared error response in `components.responses`.
+const PROBLEM_RESPONSE: &str = "Problem";
 
 const DESCRIPTION: &str = "\
 REST API of Autoxide.
@@ -50,8 +58,9 @@ request in `errors`, all at once.
 `cursor`. Some lists also take `sort` to order by another field, and their own filters. To get the \
 next page, pass `pagination.next_cursor` as `cursor` with the same `order`, `sort` and filters; \
 `null` means last page.
-- **Authentication**: endpoints that need it list the `bearer` security scheme. Send \
-`Authorization: Bearer <access token>`. A `401` response carries `WWW-Authenticate: Bearer`; \
+- **Authentication**: endpoints that need it list the `bearer` security scheme (an access token from \
+sign-in) and, when a machine may call them, the `apiKey` scheme (an API key, `axk1_…`). Both are sent \
+as `Authorization: Bearer <token or key>`. A `401` response carries `WWW-Authenticate: Bearer`; \
 its `code` says whether the token is missing, invalid or expired. Public endpoints list an empty \
 requirement next to `bearer`: they work without a token, and a sent token must still be valid.
 - **Retries**: send `Idempotency-Key: <a random UUID>` with `POST`, `PUT`, `PATCH` and \
@@ -90,6 +99,8 @@ tenant is suspended: nothing works, reads included), `403` with code `tenant_rea
 tenant can only read for now: `GET` works, as do sign-in, exports and links from mails; other \
 changes are refused; MCP tools that are not read-only too) or `503` with code \
 `tenant_maintenance` and a `Retry-After` header.
+- **Webhooks**: events sent to your webhook endpoints are described under `webhooks`: a signed \
+`POST` (Standard Webhooks) that you acknowledge with any `2xx`.
 - **Request id**: every response carries `x-request-id`. Send your own to correlate calls; quote \
 it when reporting a problem.
 - **IDs** are UUIDv7 strings; **timestamps** are UTC in RFC 3339; **money** is an integer amount \
@@ -98,11 +109,20 @@ in the smallest currency unit plus a currency code.";
 /// The top of the document: name, version, and the API's shared conventions.
 pub(super) fn base_document() -> OpenApi {
     OpenApiBuilder::new()
+        // OpenAPI 3.2 (bước 71 G7): bản mới nhất mà utoipa sinh được; schema vẫn là JSON Schema 2020-12 như 3.1.
+        .openapi(OpenApiVersion::Version32)
         .info(
             InfoBuilder::new()
                 .title("Autoxide API")
                 .version(env!("CARGO_PKG_VERSION"))
                 .description(Some(DESCRIPTION))
+                // Biểu thức SPDX (`identifier`, không kèm `url`: hai trường loại trừ nhau theo đặc tả).
+                .license(Some(
+                    LicenseBuilder::new()
+                        .name(env!("CARGO_PKG_LICENSE"))
+                        .identifier(Some(env!("CARGO_PKG_LICENSE")))
+                        .build(),
+                ))
                 .build(),
         )
         // Địa chỉ tương đối: tài liệu được phục vụ từ chính máy chủ (`/api/v1/openapi.json`)
@@ -191,6 +211,22 @@ pub(super) fn finish(openapi: &mut OpenApi, idempotency: bool) {
                 .build(),
         ))
     });
+    components.security_schemes.entry(API_KEY_AUTH.to_owned()).or_insert_with(|| {
+        RefOr::T(SecurityScheme::Http(
+            HttpBuilder::new()
+                .scheme(HttpAuthScheme::Bearer)
+                .bearer_format("axk1")
+                .description(Some(
+                    "An API key for machines and AI agents (`axk1_…`, created at \
+                     `POST /api/v1/auth/api-keys`), sent as `Authorization: Bearer <key>`. No \
+                     interactive sign-in; it carries the permissions it was given. Operations that \
+                     need a person signed in with a password list only `bearer`.",
+                ))
+                .build(),
+        ))
+    });
+
+    rate_limit_components(components);
 
     rate_limit_components(components);
 
@@ -205,6 +241,8 @@ pub(super) fn finish(openapi: &mut OpenApi, idempotency: bool) {
                 .build(),
         )
         .build();
+    components.responses.entry(PROBLEM_RESPONSE.to_owned()).or_insert(RefOr::T(problem));
+    let problem = Ref::new(format!("#/components/responses/{PROBLEM_RESPONSE}"));
     for (path, item) in openapi.paths.paths.iter_mut() {
         // Health check không bị đếm (`rate_limit::limit`): không hứa 429 ở đó.
         let counted = !path.starts_with("/health/");
@@ -213,10 +251,11 @@ pub(super) fn finish(openapi: &mut OpenApi, idempotency: bool) {
                 .responses
                 .responses
                 .entry("default".to_owned())
-                .or_insert_with(|| RefOr::T(problem.clone()));
+                .or_insert_with(|| RefOr::Ref(problem.clone()));
             if counted {
                 document_rate_limit(operation);
             }
+            document_api_key(operation);
         }
     }
     for item in openapi.paths.paths.values_mut() {
@@ -335,6 +374,33 @@ fn document_rate_limit(operation: &mut Operation) {
         }
         Some(RefOr::Ref(_)) => {}
     }
+}
+
+/// Parts of the stable error codes an operation names when it refuses every API key (it needs a person signed in
+/// with a password): `<module>.session_required`, `auth.api_key_cannot_…`, and the kernel's approval decisions
+/// (only a person decides).
+const API_KEY_REFUSED: [&str; 3] =
+    ["session_required`", "api_key_cannot_", "`kernel.approval_forbidden`"];
+
+/// An operation that accepts the bearer token also accepts an API key, unless it names a code of
+/// [`API_KEY_REFUSED`] in its description or responses.
+fn document_api_key(operation: &mut Operation) {
+    let Some(security) = operation.security.as_mut() else { return };
+    let bearer = SecurityRequirement::new(BEARER_AUTH, Vec::<String>::new());
+    let api_key = SecurityRequirement::new(API_KEY_AUTH, Vec::<String>::new());
+    if !security.contains(&bearer) || security.contains(&api_key) {
+        return;
+    }
+    let mut text = operation.description.clone().unwrap_or_default();
+    for response in operation.responses.responses.values() {
+        if let RefOr::T(response) = response {
+            text.push_str(&response.description);
+        }
+    }
+    if API_KEY_REFUSED.iter().any(|code| text.contains(code)) {
+        return;
+    }
+    security.push(api_key);
 }
 
 /// A response whose body is `Problem` declared under `application/json` is switched to
@@ -743,6 +809,39 @@ mod tests {
         // HEAD cho tài khoản người mua vào mà GET không: lỗi; cả hai cho thì được.
         assert!(head_problems("/p", &item(json!(["m.read"]), json!("buyers"))).is_some());
         assert!(head_problems("/p", &item(json!("buyers"), json!("buyers"))).is_none());
+    }
+
+    #[test]
+    fn api_key_canh_bearer_tru_thao_tac_can_phien() {
+        let operation = |forbidden: &str| -> Operation {
+            serde_json::from_value(json!({
+                "security": [{"bearer": []}],
+                "responses": {"403": {"description": forbidden}},
+            }))
+            .unwrap()
+        };
+        let mut machine = operation("Missing permission `notes.write`.");
+        document_api_key(&mut machine);
+        assert_eq!(
+            serde_json::to_value(&machine.security).unwrap(),
+            json!([{"bearer": []}, {"apiKey": []}])
+        );
+        // Gọi lại không thêm lần nữa.
+        document_api_key(&mut machine);
+        assert_eq!(machine.security.as_ref().unwrap().len(), 2);
+        for refused in [
+            "The request used an API key; code `auth.session_required`.",
+            "The request used an API key; code `auth.api_key_cannot_create_keys`.",
+            "You may not decide it; code `kernel.approval_forbidden`.",
+        ] {
+            let mut person = operation(refused);
+            document_api_key(&mut person);
+            assert_eq!(serde_json::to_value(&person.security).unwrap(), json!([{"bearer": []}]));
+        }
+        // Công khai (không có bearer): không đổi.
+        let mut public: Operation = serde_json::from_value(json!({"responses": {}})).unwrap();
+        document_api_key(&mut public);
+        assert!(public.security.is_none());
     }
 
     #[test]

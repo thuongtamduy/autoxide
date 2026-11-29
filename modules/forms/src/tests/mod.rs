@@ -20,6 +20,7 @@ use std::time::Duration;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::antispam::AntispamConfig;
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::{Error, ErrorKind};
 use autoxide_kernel::event::{Actor, Delivered, EventHandler};
 use autoxide_kernel::http::ClientInfo;
@@ -27,7 +28,6 @@ use autoxide_kernel::pagination::{Order, PageRequest};
 use autoxide_kernel::privacy::{PersonalData, USER_DELETED};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_testkit::TestDatabase;
-use sea_orm::{ConnectionTrait, EntityTrait, PaginatorTrait, Statement};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -101,28 +101,19 @@ async fn send(
 }
 
 async fn count(database: &autoxide_kernel::database::Database) -> u64 {
-    submission::Entity::find().count(database.read()).await.unwrap()
+    let all = autoxide_testkit::all_tenants(database);
+    let total = all.read().find::<submission::Model>().count().await.unwrap();
+    u64::try_from(total).unwrap()
 }
 
 /// (tên, payload) của mọi event đã ghi, theo thứ tự.
 async fn events(database: &autoxide_kernel::database::Database) -> Vec<(String, String)> {
-    let backend = database.read().get_database_backend();
-    let rows = database
+    autoxide_testkit::all_tenants(database)
         .read()
-        .query_all_raw(Statement::from_string(
-            backend,
-            "SELECT name, payload FROM forms_events ORDER BY id",
-        ))
+        .sql("SELECT name, payload FROM forms_events ORDER BY id")
+        .all::<(String, String)>()
         .await
-        .unwrap();
-    rows.into_iter()
-        .map(|row| {
-            (
-                row.try_get::<String>("", "name").unwrap(),
-                row.try_get::<String>("", "payload").unwrap(),
-            )
-        })
-        .collect()
+        .unwrap()
 }
 
 fn page() -> PageRequest {

@@ -287,6 +287,16 @@ impl PaymentGateway for GuardedPayments {
         self.inner.verify_webhook(tenant, headers, body).await
     }
 
+    // Chuyển tiếp cả hàm mới (D-20261129-webhook-headers): bên gọi nào gọi `verify_signed` cũng tới kiểm thật của bên trong.
+    async fn verify_signed(
+        &self,
+        tenant: TenantId,
+        headers: &crate::http::Headers,
+        body: &[u8],
+    ) -> Result<GatewayNotification, Error> {
+        self.inner.verify_signed(tenant, headers, body).await
+    }
+
     fn webhook_ack(&self) -> Option<crate::provider::WebhookAck> {
         self.inner.webhook_ack()
     }
@@ -372,6 +382,15 @@ impl BankFeed for GuardedBankFeed {
         body: &[u8],
     ) -> Result<Vec<BankTransaction>, Error> {
         self.inner.verify_webhook(tenant, headers, body).await
+    }
+
+    async fn verify_signed(
+        &self,
+        tenant: TenantId,
+        headers: &crate::http::Headers,
+        body: &[u8],
+    ) -> Result<Vec<BankTransaction>, Error> {
+        self.inner.verify_signed(tenant, headers, body).await
     }
 
     fn webhook_ack(&self) -> Option<crate::provider::WebhookAck> {

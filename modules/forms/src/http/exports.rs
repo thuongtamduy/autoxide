@@ -6,15 +6,13 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::http::{Disposition, content_disposition};
+use autoxide_kernel::http::{
+    DownloadStream, NoStore, Params, Path, Query, Schema, State, endpoint,
+};
 use autoxide_kernel::response::{Created, Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
-use axum::body::{Body, Bytes};
-use axum::extract::{Path, Query, State};
-use axum::http::{HeaderValue, header};
-use axum::response::{IntoResponse, Response};
+use bytes::Bytes;
 use serde::{Deserialize, Serialize};
-use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::choice;
@@ -24,7 +22,7 @@ use crate::submissions::exports::{ExportState, ExportView};
 use crate::submissions::inbox::SubmissionStatus;
 
 /// What to export. The body may be omitted.
-#[derive(Debug, Default, Deserialize, ToSchema)]
+#[derive(Debug, Default, Deserialize, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CreateExportRequest {
     /// `new`, `read`, `archived` or `spam`; omitted: every status but `spam` (like
@@ -34,7 +32,7 @@ pub(crate) struct CreateExportRequest {
 }
 
 /// A CSV export made in the background.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 pub(crate) struct ExportResponse {
     pub id: Uuid,
     pub form_id: Uuid,
@@ -85,12 +83,11 @@ impl From<ExportView> for ExportResponse {
 /// export per form at a time. The file holds personal data and is deleted after
 /// `AUTOXIDE_FORMS_EXPORT_KEEP_HOURS`, or as soon as submissions of the form are deleted by
 /// email or the form is deleted.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/{id}/submissions/exports",
-    extensions(("x-permissions" = json!(["forms.export"]))),
+    permission = "forms.export",
     operation_id = "create_form_submissions_export",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the form.")),
     request_body(content = CreateExportRequest, description = "Optional; may be omitted."),
     responses(
@@ -133,12 +130,11 @@ pub(crate) async fn create_export(
 ///
 /// Requires `forms.export`. While `pending` or `running`, ask again in a few seconds. Once
 /// `ready`, `download_url` is a fresh link to the file each time you ask.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/exports/{export_id}",
-    extensions(("x-permissions" = json!(["forms.export"]))),
+    permission = "forms.export",
     operation_id = "get_form_submissions_export",
-    security(("bearer" = [])),
     params(("export_id" = Uuid, Path, description = "Id of the export.")),
     responses(
         (status = 200, description = "The export.", body = Data<ExportResponse>),
@@ -157,7 +153,7 @@ pub(crate) async fn get_export(
 }
 
 /// The signature of a download link.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct DownloadQuery {
     /// When the link stops working, in seconds since 1970 (UTC).
@@ -171,10 +167,10 @@ pub(crate) struct DownloadQuery {
 /// No sign-in: the link from `download_url` carries its own signature and expiry, so it can be
 /// opened in a browser. Do not share it: anyone with the link can download the file until it
 /// expires.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/exports/{export_id}/file",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "download_form_submissions_export",
     params(("export_id" = Uuid, Path, description = "Id of the export."), DownloadQuery),
     responses(
@@ -189,16 +185,8 @@ pub(crate) async fn download_export(
     tenant: TenantContext,
     Path(export_id): Path<Uuid>,
     Query(query): Query<DownloadQuery>,
-) -> Result<Response, Error> {
+) -> Result<NoStore<DownloadStream>, Error> {
     let (name, file) =
         service.download_export(&tenant, export_id, query.expires, &query.signature).await?;
-    let mut response = Body::from_stream(file.content).into_response();
-    let headers = response.headers_mut();
-    headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("text/csv; charset=utf-8"));
-    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    headers.insert(header::CONTENT_LENGTH, HeaderValue::from(file.size));
-    if let Ok(value) = HeaderValue::from_str(&content_disposition(Disposition::Attachment, &name)) {
-        headers.insert(header::CONTENT_DISPOSITION, value);
-    }
-    Ok(response)
+    Ok(NoStore(DownloadStream::new(file, "text/csv; charset=utf-8", name)))
 }

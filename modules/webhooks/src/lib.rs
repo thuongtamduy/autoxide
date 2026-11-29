@@ -13,6 +13,7 @@ mod events;
 mod http;
 mod migration;
 mod network;
+mod payload;
 mod permissions;
 mod service;
 mod signature;

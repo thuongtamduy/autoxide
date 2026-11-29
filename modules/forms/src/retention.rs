@@ -11,19 +11,17 @@
 //! nonce và bộ đếm quét cả database.
 
 use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
 
 use autoxide_kernel::database::Database;
+use autoxide_kernel::db::{AllTenants, Cond, Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::job::{JobContext, JobHandler};
-use autoxide_kernel::tenancy::{DatabaseRegistry, ScopeExt, TenantContext, TenantId};
+use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext, TenantId};
 use autoxide_kernel::throttle::Throttle;
-use sea_orm::sea_query::{Expr, Query};
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect};
 use serde_json::json;
 use uuid::Uuid;
 
@@ -52,41 +50,45 @@ pub(crate) struct Cleanup {
     pub databases: DatabaseRegistry,
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for Cleanup {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        self.service.cleanup(&self.databases, &job.database, now()).await.map(|_| ())
+        let all = job.all_tenants("forms retention sweep");
+        self.service.cleanup(&self.databases, &job.database, all, now()).await.map(|_| ())
     }
 }
 
 impl FormsService {
-    /// Dọn `database` theo thời hạn, coi `now` là bây giờ (test truyền thời điểm tương lai).
+    /// Dọn `database` theo thời hạn, coi `now` là bây giờ (test truyền thời điểm tương lai). `all`: handle
+    /// mọi khách của chính `database` (job của cả database, `JobContext::all_tenants`).
     pub(crate) async fn cleanup(
         &self,
         databases: &DatabaseRegistry,
         database: &Database,
+        all: AllTenants<'_>,
         now: Timestamp,
     ) -> Result<Cleaned, Error> {
         let mut cleaned = Cleaned::default();
         // Khách có form hay bản xuất trên database này (quét cả database, qua index có
         // `tenant_id` đứng đầu).
-        let mut tenants: BTreeSet<Uuid> = form::Entity::find()
-            .select_only()
-            .column(form::Column::TenantId)
-            .distinct()
-            .into_tuple::<Uuid>()
-            .all(database.read())
+        let read = all.read();
+        let mut tenants: BTreeSet<Uuid> = read
+            .find::<form::Model>()
+            .select((form::Model::TENANT_ID,))
+            .group_by(form::Model::TENANT_ID)
+            .all()
             .await?
             .into_iter()
+            .map(|(id,): (TenantKey,)| id.as_uuid())
             .collect();
         tenants.extend(
-            export::Entity::find()
-                .select_only()
-                .column(export::Column::TenantId)
-                .distinct()
-                .into_tuple::<Uuid>()
-                .all(database.read())
-                .await?,
+            read.find::<export::Model>()
+                .select((export::Model::TENANT_ID,))
+                .group_by(export::Model::TENANT_ID)
+                .all()
+                .await?
+                .into_iter()
+                .map(|(id,): (TenantKey,)| id.as_uuid()),
         );
         for id in tenants {
             match databases.tenant(TenantId::from_uuid(id)).await {
@@ -97,31 +99,34 @@ impl FormsService {
                 }
             }
         }
-        let ip_before =
-            now - SignedDuration::from_hours(24 * (i64::from(self.config.ip_retention_days)));
-        let write = database.write();
-        // tenant-scope: job hạn lưu IP, chạy cho mọi khách trên database.
-        cleaned.fingerprints = submission::Entity::update_many()
-            .col_expr(submission::Column::IpFingerprint, Expr::value(Option::<String>::None))
-            .filter(submission::Column::IpFingerprint.is_not_null())
-            .filter(submission::Column::CreatedAt.lt(ip_before))
-            .exec(write)
-            .await?
-            .rows_affected;
+        let ip_before = now
+            - autoxide_kernel::time::Duration::from_hours(
+                24 * (i64::from(self.config.ip_retention_days)),
+            );
+        // Job hạn lưu IP, chạy cho mọi khách trên database (handle `all_tenants`); mỗi việc một transaction ngắn.
+        let write = all.begin_write().await?;
+        cleaned.fingerprints = write
+            .update::<submission::Model>()
+            .set(submission::Model::IP_FINGERPRINT, None)
+            .filter(submission::Model::IP_FINGERPRINT.is_not_null())
+            .filter(submission::Model::CREATED_AT.lt(ip_before))
+            .exec()
+            .await?;
+        write.commit().await?;
         // Bài mà form không còn (không có foreign key; nhận bài đã khoá dòng form nên không
         // còn đường tạo bài mồ côi, đây là lưới an toàn cho dữ liệu cũ): xoá, dữ liệu cá nhân
         // không ai đọc được thì không giữ.
-        // tenant-scope: job xoá bài mồ côi của mọi khách trên database.
-        cleaned.orphans = submission::Entity::delete_many()
-            .filter(submission::Column::FormId.not_in_subquery(
-                Query::select().column(form::Column::Id).from(form::Entity).to_owned(),
-            ))
-            .exec(write)
-            .await?
-            .rows_affected;
-        self.guard.purge_nonces(write, "forms").await?;
+        // Job xoá bài mồ côi của mọi khách trên database.
+        let write = all.begin_write().await?;
+        cleaned.orphans = write
+            .delete::<submission::Model>()
+            .filter(!submission::Model::FORM_ID.in_sub(write.sub(form::Model::ID)))
+            .exec()
+            .await?;
+        self.guard.purge_nonces(&write, "forms").await?;
+        write.commit().await?;
         Throttle::new("forms", 1, Duration::from_secs(3600))?
-            .purge(database, now - SignedDuration::from_hours(24))
+            .purge(database, now - autoxide_kernel::time::Duration::from_hours(24))
             .await?;
         if cleaned != Cleaned::default() {
             tracing::info!(
@@ -143,9 +148,11 @@ impl FormsService {
         now: Timestamp,
         cleaned: &mut Cleaned,
     ) -> Result<(), Error> {
-        let spam_before =
-            now - SignedDuration::from_hours(24 * (i64::from(self.config.spam_retention_days)));
-        let forms = form::Entity::find().scoped(tenant).all(tenant.database().read()).await?;
+        let spam_before = now
+            - autoxide_kernel::time::Duration::from_hours(
+                24 * (i64::from(self.config.spam_retention_days)),
+            );
+        let forms = tenant.db().read().find::<form::Model>().all().await?;
         let default_days = self.retention_days(tenant).await?;
         for form in &forms {
             cleaned.spam += self
@@ -156,7 +163,8 @@ impl FormsService {
                 .and_then(|days| u32::try_from(days).ok())
                 .unwrap_or(default_days);
             if days > 0 {
-                let before = now - SignedDuration::from_hours(24 * (i64::from(days)));
+                let before =
+                    now - autoxide_kernel::time::Duration::from_hours(24 * (i64::from(days)));
                 cleaned.expired += self.expire(tenant, form, before, None, "retention").await?;
             }
         }
@@ -174,15 +182,14 @@ impl FormsService {
         status: Option<SubmissionStatus>,
         reason: &str,
     ) -> Result<u64, Error> {
-        let transaction = tenant.database().begin_write().await?;
-        let mut delete = submission::Entity::delete_many()
-            .scoped(tenant)
-            .filter(submission::Column::FormId.eq(form.id))
-            .filter(submission::Column::CreatedAt.lt(before));
+        let transaction = tenant.db().begin_write().await?;
+        let mut condition = Cond::all()
+            .with(submission::Model::FORM_ID.eq(form.id))
+            .with(submission::Model::CREATED_AT.lt(before));
         if let Some(status) = status {
-            delete = delete.filter(submission::Column::Status.eq(status.as_str()));
+            condition = condition.with(submission::Model::STATUS.eq(status.as_str().to_owned()));
         }
-        let count = delete.exec(&transaction).await?.rows_affected;
+        let count = transaction.delete::<submission::Model>().filter(condition).exec().await?;
         if count > 0 {
             let change = Change {
                 before: Some(

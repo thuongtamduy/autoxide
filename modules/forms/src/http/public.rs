@@ -5,16 +5,15 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::http::{ClientInfo, ValidJson};
+use autoxide_kernel::http::{
+    ClientInfo, Params, Path, Query, Schema, State, ValidJson, Validate, endpoint,
+};
 use autoxide_kernel::response::{Created, Problem};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::version::Tagged;
-use axum::extract::{Path, Query, State};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::forms::fields::{Field, FieldType, Locale};
 use crate::forms::{Form, FormStatus};
@@ -22,7 +21,7 @@ use crate::service::FormsService;
 use crate::submissions::public::PublicSubmission;
 
 /// A choice, in the asked language.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 pub(crate) struct PublicOption {
     /// What to send.
     value: String,
@@ -31,7 +30,7 @@ pub(crate) struct PublicOption {
 }
 
 /// A field, in the asked language.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 pub(crate) struct PublicField {
     /// Send the answer under this key in `data`.
     key: String,
@@ -85,7 +84,7 @@ impl PublicField {
 }
 
 /// A form, as a website shows it.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 pub(crate) struct PublicFormResponse {
     #[schema(example = "contact")]
     key: String,
@@ -121,7 +120,7 @@ impl PublicFormResponse {
 }
 
 /// Language of the texts.
-#[derive(Debug, Default, Deserialize, IntoParams)]
+#[derive(Debug, Default, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct LocaleQuery {
     /// `en` (default) or `vi`. A text missing in that language falls back to the other.
@@ -134,10 +133,10 @@ pub(crate) struct LocaleQuery {
 /// No sign-in needed. The fields with their labels, help and choices in one language, the
 /// token scope and the success message. Admin settings (notification addresses, limits,
 /// retention, allowed origins) are never included.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/public/{key}",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "get_public_form",
     security((), ("bearer" = [])),
     params(("key" = String, Path, description = "Key of the form."), LocaleQuery),
@@ -165,7 +164,7 @@ pub(crate) async fn get_public_form(
 }
 
 /// A submission of a public form.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SubmitRequest {
     /// Answers by field key: a string for most types, a number for `number`, an array of
@@ -190,7 +189,7 @@ pub(crate) struct SubmitRequest {
 }
 
 /// The answer to a submission.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 pub(crate) struct SubmitResponse {
     /// Id of the submission. Sending the same form token again returns the same id.
     id: Uuid,
@@ -208,10 +207,10 @@ pub(crate) struct SubmitResponse {
 /// same 201 whether the submission is accepted, held for review or dropped by the anti-spam
 /// checks. Sending the same `form_token` again returns the first answer and stores nothing
 /// new. The body may be at most `AUTOXIDE_FORMS_MAX_SUBMISSION_BYTES`.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/public/{key}/submissions",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "submit_form",
     security((), ("bearer" = [])),
     params(("key" = String, Path, description = "Key of the form.")),

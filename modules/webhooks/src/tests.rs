@@ -870,3 +870,49 @@ async fn nang_cap_ma_hoa_secret_chay_lai_duoc_va_dao_nguoc() {
     .await
     .unwrap();
 }
+
+/// Thân gửi đi dựng từ kiểu `WebhookEvent` (cũng là schema trong mục `webhooks` của OpenAPI) giữ đúng từng byte như bản
+/// dựng bằng `json!` trước đây (chữ ký và bên nhận dựa vào nó), và tài liệu chung có mục `webhooks.event`.
+#[tokio::test]
+async fn than_gui_di_giu_nguyen_va_co_trong_openapi() {
+    TestDatabase::run(async |test| {
+        let app =
+            TestApp::builder(test).module(Demo).module(crate::module()).build().await.unwrap();
+        let happened = event(app.database(), DEMO_EVENT);
+        let before = json!({
+            "type": happened.name,
+            "timestamp": happened.occurred_at,
+            "data": {
+                "id": happened.id,
+                "module": happened.module,
+                "subject": happened.subject,
+                "actor": {
+                    "user_id": happened.actor.user_id,
+                    "api_key_id": happened.actor.api_key_id,
+                    "kind": happened.actor.kind(),
+                },
+                "payload": happened.payload,
+            },
+        });
+        assert_eq!(crate::delivery::body(&happened).unwrap(), before.to_string());
+
+        let document = serde_json::to_value(app.openapi()).unwrap();
+        let operation = &document["webhooks"]["event"]["post"];
+        assert_eq!(
+            operation["requestBody"]["content"]["application/json"]["schema"]["$ref"],
+            "#/components/schemas/WebhookEvent"
+        );
+        let names: Vec<&str> = operation["parameters"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|p| p["name"].as_str())
+            .collect();
+        assert_eq!(names, ["webhook-id", "webhook-timestamp", "webhook-signature"]);
+        for schema in ["WebhookEvent", "WebhookEventData", "WebhookActor"] {
+            assert!(document["components"]["schemas"].get(schema).is_some(), "{schema}");
+        }
+    })
+    .await
+    .unwrap();
+}
