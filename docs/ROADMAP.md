@@ -205,8 +205,8 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
       - [ ] Cụm 1 (D-20261128-library-layer-plan mục 7). Kernel thêm `http::NoStore<T>`, `JobContext::all_tenants`
             (D-20261128-job-all-tenants), `Update::adjust` cho cột `i32`, `response::Accepted<T>`,
             `UpgradeContext::all_tenants`, testkit `Reply` (header, độ trễ). Xong: `idempotency`, `esms`,
-            `einvoice_sepay`. Còn: `mail`, `ai`, `webhooks` (kernel đã đủ; `webhooks` còn đọc trên kết nối ghi ngoài
-            transaction — đọc trong `TenantTx`); chờ phần kernel: `sepay`, `momo` (trait `BankFeed` /
+            `einvoice_sepay`, `mail`, `ai`, `webhooks` (đọc "trên kết nối ghi" thành đọc trong `TenantTx`). Còn, chờ
+            phần kernel: `sepay`, `momo` (trait `BankFeed` /
             `PaymentGateway::verify_webhook` nhận `axum::http::HeaderMap` — cần kiểu `http::Headers` của kernel);
             `audit` (doctor đọc snapshot mọi khách mọi database, trait `RelocateTable` nhận
             `sea_orm::DatabaseTransaction`, `write_with_retry`, `Timestamp::truncate(jiff::Unit)`); `files` (upload dạng
