@@ -9,6 +9,7 @@
 //! private, so it can change without breaking anyone else's binary.
 
 mod commands;
+mod compatibility;
 #[cfg(test)]
 mod e2e;
 mod modules;
@@ -144,6 +145,16 @@ enum Command {
     /// `--accept-data-loss`; every real run needs `--yes` once the servers are stopped. Modules
     /// this binary adds with `.module(…)` are left as they are unless `--revert-untracked`.
     Rollback(commands::rollback::Arguments),
+
+    /// Upgrade the main database and every tenant database to this release, in one step.
+    ///
+    /// Checks the upgrade is possible (the oldest release it upgrades from, the manual steps to
+    /// confirm with `--confirm`), backs up every database and its files (unless `--no-backup`),
+    /// applies the migrations of the main database then of every tenant database, runs the checks
+    /// of `autoxide doctor`, and prints a report (`--json` for scripts) with the way back. Running
+    /// it again continues where it stopped. Exit code 0 done, 1 failed or refused, 2 invalid
+    /// configuration, 3 done except for some tenant databases.
+    Upgrade(commands::upgrade::Arguments),
 
     /// Restore a backup made by `autoxide backup` into a new, empty database.
     ///
@@ -304,6 +315,7 @@ fn dispatch(command: Command) -> ExitCode {
         Command::Jobs(arguments) => commands::jobs::run(&arguments),
         Command::Migrate(arguments) => commands::migrate::run(&arguments),
         Command::Rollback(arguments) => commands::rollback::run(&arguments),
+        Command::Upgrade(arguments) => commands::upgrade::run(&arguments),
         Command::Modules(arguments) => commands::modules::run(&arguments),
         Command::Openapi => commands::openapi::run(),
         Command::McpManifest => commands::mcp_manifest::run(),

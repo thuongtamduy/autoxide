@@ -35,7 +35,9 @@ cargo run -p autoxide -- demo           # a running server with an admin passwor
 4. **Permissions, not role names.** `principal.require(&NOTES_WRITE)?`. Tables of a tenant carry `tenant_id` and
    every query goes through `.scoped(&tenant)`.
 5. **Data.** UUIDv7 ids made in the application; money as integer minor units plus a currency code; times in UTC;
-   a migration that is committed is never edited (add a new one, with `down`).
+   a migration that is committed is never edited (add a new one, with `down`); a migration not released yet does not
+   drop or rename a table or column or add a NOT NULL column without a default (rule `migration-safety`: expand now,
+   contract in a later release, mark the contract step `// migration-safety: <why>`).
 6. **No `unsafe`, no `unwrap()` / `expect()` / `panic!`** outside tests: return an error. One error type
    (`autoxide_kernel::error::Error`); the error `code` is stable and is also the i18n key.
 7. **Responses** have three shapes only: `Data<T>`, `Page<T>` (every list, keyset pagination) and `Problem`

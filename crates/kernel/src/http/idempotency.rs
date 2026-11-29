@@ -175,13 +175,19 @@ async fn run(
     };
     // Cùng key mà khác đường dẫn, query, loại nội dung, `If-Match` hay thân: là request khác
     // (client đọc lại rồi gửi `If-Match` mới thì không nhận lại lỗi 412 cũ).
-    let if_match =
-        parts.headers.get(header::IF_MATCH).map(HeaderValue::as_bytes).unwrap_or_default();
+    // Mọi dòng `If-Match` (nhiều dòng là một danh sách, RFC 9110 §5.3), không chỉ dòng đầu.
+    let if_match: Vec<u8> = parts
+        .headers
+        .get_all(header::IF_MATCH)
+        .iter()
+        .map(HeaderValue::as_bytes)
+        .collect::<Vec<_>>()
+        .join(&b","[..]);
     let fingerprint = hash(&[
         parts.method.as_str().as_bytes(),
         target.as_bytes(),
         content_type,
-        if_match,
+        &if_match,
         &content,
     ]);
     let lock = SignedDuration::try_from(settings.request_timeout + Duration::from_secs(30))

@@ -616,11 +616,18 @@ async fn run_job(
                 // Handler panic: ghi như một lần lỗi (thử lại, rồi vào dead-letter queue) thay
                 // vì để job nằm đó tới hết hạn giữ rồi chạy lại mãi (D-158).
                 // Span của job mang khách (bước 39 B7, D-190): mọi log trong lúc chạy tra được theo khách.
+                // Tên theo semantic conventions của messaging (`process <đích>`): mỗi loại job là một đích.
+                let span_name = format!("process {}", job.kind);
                 let span = tracing::info_span!(
                     "job",
                     job_id = %job.id,
                     kind = %job.kind,
                     tenant_id = tracing::field::Empty,
+                    "otel.name" = span_name.as_str(),
+                    "otel.kind" = "consumer",
+                    "messaging.operation.type" = "process",
+                    "messaging.destination.name" = %job.kind,
+                    "messaging.message.id" = %job.id,
                 );
                 if let Some(tenant) = &context.tenant {
                     span.record("tenant_id", tracing::field::display(tenant.id()));
