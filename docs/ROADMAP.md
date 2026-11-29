@@ -202,15 +202,16 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
             `SignedDuration`/`zone`/`from_local`/`parse_clock` còn tới khi module cuối chuyển)
 - [ ] Chuyển 39 module sang lớp của kernel theo cụm; `cargo xtask check` và `check-module` chặn phụ thuộc trực tiếp vào
       thư viện đã có lớp
-      - [ ] Cụm 1 (D-20261128-library-layer-plan mục 7). Kernel thêm `http::NoStore<T>`, `JobContext::all_tenants`.
-            Xong: `idempotency`, `esms`, `einvoice_sepay`. Còn, chờ phần kernel: `sepay`, `momo` (trait `BankFeed` /
+      - [ ] Cụm 1 (D-20261128-library-layer-plan mục 7). Kernel thêm `http::NoStore<T>`, `JobContext::all_tenants`
+            (D-20261128-job-all-tenants), `Update::adjust` cho cột `i32`, `response::Accepted<T>`,
+            `UpgradeContext::all_tenants`, testkit `Reply` (header, độ trễ). Xong: `idempotency`, `esms`,
+            `einvoice_sepay`. Còn: `mail`, `ai`, `webhooks` (kernel đã đủ; `webhooks` còn đọc trên kết nối ghi ngoài
+            transaction — đọc trong `TenantTx`); chờ phần kernel: `sepay`, `momo` (trait `BankFeed` /
             `PaymentGateway::verify_webhook` nhận `axum::http::HeaderMap` — cần kiểu `http::Headers` của kernel);
-            `mail`, `webhooks` (cộng trên cột `i32`: `Expr`/`adjust` chỉ có `i64`; `webhooks` thêm response 202,
-            `UpgradeContext::all_tenants` cho data upgrade, đọc trên kết nối ghi ngoài transaction); `ai` (server giả
-            của test cần header `retry-after` và trễ: `FakeProviderServer` chưa có); `audit` (doctor đọc snapshot mọi
-            khách mọi database, trait `RelocateTable` nhận `sea_orm::DatabaseTransaction`, `write_with_retry`,
-            `Timestamp::truncate(jiff::Unit)`); `files` (upload dạng stream + `Content-Type`, tải về dạng stream với
-            304/`ETag`, `BodyLimit::new(axum::http::Method)`, response 200-hay-201)
+            `audit` (doctor đọc snapshot mọi khách mọi database, trait `RelocateTable` nhận
+            `sea_orm::DatabaseTransaction`, `write_with_retry`, `Timestamp::truncate(jiff::Unit)`); `files` (upload dạng
+            stream + `Content-Type`, tải về dạng stream với 304/`ETag`, `BodyLimit::new(axum::http::Method)`, response
+            200-hay-201)
       - Cụm 2 (D-20261128-library-layer-plan mục 7): `address` xong (kèm `db::Find::page_by`, `http::PublicCache`,
         `autoxide_testkit::control_plane`); còn `comments`, `forms`, `media`
 - [ ] Nhịp và công cụ nâng thư viện: `cargo xtask upgrade` hỗ trợ bản lớn (chạy thử, báo chỗ vỡ), giảm crate trùng phiên

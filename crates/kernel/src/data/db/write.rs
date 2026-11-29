@@ -11,7 +11,7 @@ use super::record::{
     Col, ColName, Cond, Expr, Record, Updated, foreign_sub, global_check, global_refused, table,
     tenant_filter,
 };
-use super::value::Settable;
+use super::value::{Integer, Settable};
 use crate::error::Error;
 
 /// The error code of a unique violation: two rows with the same value of a unique index (including, on a
@@ -269,14 +269,19 @@ impl<A: Access, R: Record> Update<'_, A, R> {
         self
     }
 
-    /// `SET column = column + delta`, only on rows where the result stays within `bounds` (no prior read, no
-    /// overflow; the same on both databases: an out-of-bounds or overflowing change updates 0 rows).
+    /// `SET column = column + delta`, only on rows where the result stays within `bounds` and within the range of
+    /// the column type (`i32` or `i64`): no prior read, no overflow; the same on both databases (SQLite stores any
+    /// 64-bit integer, PostgreSQL refuses an `INTEGER` past `i32`): an out-of-bounds or overflowing change updates
+    /// 0 rows.
     #[must_use]
-    pub fn adjust(mut self, column: Col<R, i64>, delta: i64, bounds: Bounds) -> Self {
+    pub fn adjust<T: Integer>(mut self, column: Col<R, T>, delta: i64, bounds: Bounds) -> Self {
         // `floor <= c + Δ <= ceiling` viết lại thành `floor − Δ <= c <= ceiling − Δ` để database không phải tính
-        // `c + Δ` (có thể tràn) khi xét điều kiện; vế vượt khỏi `i64` luôn đúng nên bỏ.
-        let low = i128::from(bounds.floor) - i128::from(delta);
-        let high = i128::from(bounds.ceiling) - i128::from(delta);
+        // `c + Δ` (có thể tràn) khi xét điều kiện; vế vượt khỏi `i64` luôn đúng nên bỏ. Cận được kẹp vào dải của
+        // kiểu cột: cột `i32` cộng quá `i32::MAX` thì không dòng nào đổi, trên cả hai database.
+        let floor = Ord::max(bounds.floor, T::MIN);
+        let ceiling = Ord::min(bounds.ceiling, T::MAX);
+        let low = i128::from(floor) - i128::from(delta);
+        let high = i128::from(ceiling) - i128::from(delta);
         if low > high || low > i128::from(i64::MAX) || high < i128::from(i64::MIN) {
             self.statement.and_where(sea_query::Expr::val(1).eq(0));
         }
