@@ -112,10 +112,12 @@ pub fn run(arguments: &Arguments) -> ExitCode {
         arguments.database_url.as_deref(),
         arguments.keep_external_services,
     );
-    let settings = match settings::read_with(&source, crate::registry::all()) {
+    let mut settings = match settings::read_with(&source, crate::registry::all()) {
         Ok(settings) => settings,
         Err(errors) => return report_invalid_configuration(&errors),
     };
+    // Dữ liệu mẫu (menu `main`…) qua service của từng module; chỉ demo bật, `serve` thì không.
+    settings.startup.sample_data = true;
     // Banner dựng từ cấu hình ĐÃ NẠP, không từ giá trị demo định đặt: người dùng ghi đè email hay mật khẩu
     // quản trị thì banner nói đúng thứ đang chạy.
     let database_existed =
@@ -264,8 +266,9 @@ impl Banner {
             text.push_str("no bucket is touched, nothing is exported (pass --keep-external-services to change that).\n\n");
         }
         text.push_str(
-            "The reference data (addresses, taxes, promotion limits) is loaded on start.\n",
+            "The reference data (addresses, taxes, promotion limits) and the sample data\n",
         );
+        text.push_str("(a website menu `main`: GET /api/v1/menus) are loaded on start.\n");
         text.push_str(
             "Stop with Ctrl+C. Run the command again to continue with the same data.\n\n",
         );
@@ -440,7 +443,9 @@ mod tests {
             Some(&url),
             false,
         );
-        let settings = settings::read_with(&source, crate::registry::all()).unwrap();
+        let mut settings = settings::read_with(&source, crate::registry::all()).unwrap();
+        // Như `run`: demo nạp dữ liệu mẫu của mọi module lúc khởi động; lỗi ở bước đó làm `serve` trả lỗi.
+        settings.startup.sample_data = true;
         let result = crate::commands::block_on(super::super::serve::serve(settings, async {
             tokio::time::sleep(std::time::Duration::from_millis(500)).await;
         }));

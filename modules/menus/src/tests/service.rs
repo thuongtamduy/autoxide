@@ -661,3 +661,26 @@ async fn ngon_ngu_cua_menu_theo_website() {
     .await
     .unwrap();
 }
+
+/// Dữ liệu mẫu (bước 71 G6): tạo menu `main` qua service; chạy lại không tạo bản thứ hai.
+#[tokio::test]
+async fn du_lieu_mau_tao_menu_main_va_chay_lai_khong_trung() {
+    use autoxide_kernel::tenancy::SampleData;
+    TestDatabase::run(async |test| {
+        let harness = harness(test).await;
+        let (service, t) = (&harness.service, &harness.tenant);
+        let sample = crate::sample::SampleMenus(service.clone());
+        sample.sample(t).await.unwrap();
+        sample.sample(t).await.unwrap();
+        let page = autoxide_kernel::pagination::PageRequest::try_from(
+            autoxide_kernel::pagination::PageQuery::default(),
+        )
+        .unwrap();
+        let listed = service.list(t, &admin(), None, &page).await.unwrap().data;
+        assert_eq!(listed.len(), 1);
+        let (menu, items) = &listed[0];
+        assert_eq!((menu.key.as_str(), *items), (crate::sample::SAMPLE_KEY, 3));
+    })
+    .await
+    .unwrap();
+}

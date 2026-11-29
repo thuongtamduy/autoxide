@@ -21,6 +21,7 @@ mod migration;
 mod permissions;
 mod public;
 mod relocation;
+mod sample;
 mod service;
 mod tools;
 
@@ -153,6 +154,10 @@ impl Module for MenusModule {
         context.reference_source(Arc::new(usages::Menus));
         // Khối `menus.menu` của trang dựng từ khối (bước 67).
         context.block_data(blocks::MENU.name, Arc::new(blocks::MenuBlocks(service.clone())))?;
+        // Dữ liệu mẫu cho khách mới (gói có `sample_data`) và cho `autoxide demo`.
+        context.contribute::<dyn autoxide_kernel::tenancy::SampleData>(Arc::new(
+            sample::SampleMenus(service.clone()),
+        ))?;
         self.service = Some(service);
         self.databases = Some(context.tenancy());
         Ok(())
