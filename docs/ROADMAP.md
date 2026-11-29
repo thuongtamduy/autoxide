@@ -233,8 +233,9 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
       module và mọi khách đúng thứ tự phụ thuộc; CI kiểm binary cũ chạy lại được sau khi lùi
 - [ ] Ma trận test nâng cấp trong CI: từ bản trước và từ bản cũ nhất còn hỗ trợ, nhiều khách có database riêng, bản cũ và
       bản mới chạy song song sau migration mở rộng, lùi về bản trước
-- [ ] Luật an toàn migration: `cargo xtask check` cảnh báo xoá cột / bảng, đổi tên, thêm cột NOT NULL không mặc định trong
-      migration mới trừ khi ghi rõ là bước thu hẹp của mở rộng–thu hẹp
+- [x] Luật an toàn migration: `cargo xtask check` cảnh báo xoá cột / bảng, đổi tên, thêm cột NOT NULL không mặc định trong
+      migration mới trừ khi ghi rõ là bước thu hẹp của mở rộng–thu hẹp — luật `migration-safety` (chặn, đánh dấu
+      `// migration-safety: <lý do>`; D-20261128-migration-safety)
 - [ ] Ghi chú nâng cấp hạng nhất: mục changelog "cần làm khi nâng cấp", báo cáo semver nêu đúng item và cách sửa, hướng dẫn
       chuyển cho người viết module mỗi bản, `Setting::renamed_from` (tên cũ vẫn đọc được, có cảnh báo) như
       `docs/COMPATIBILITY.md` đã hứa
