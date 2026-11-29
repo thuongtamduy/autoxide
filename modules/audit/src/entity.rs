@@ -1,16 +1,17 @@
-//! Entity của bảng `audit_entry` và `audit_chain` (SeaORM).
+//! Record của bảng `audit_entry` và `audit_chain` (lớp `db` của kernel).
 
+use autoxide_kernel::db::{Record, TenantKey};
 use autoxide_kernel::time::Timestamp;
-use sea_orm::entity::prelude::*;
+use uuid::Uuid;
 
-#[sea_orm::model]
-#[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-#[sea_orm(table_name = "audit_entry")]
-pub struct Model {
-    #[sea_orm(primary_key, auto_increment = false)]
+/// Một dòng audit log.
+#[derive(Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "audit_entry", scope = tenant)]
+pub(crate) struct AuditEntry {
+    #[record(primary_key)]
     pub id: Uuid,
     /// Khách của event (bước 33): mỗi khách một chuỗi băm.
-    pub tenant_id: Uuid,
+    pub tenant_id: TenantKey,
     pub module: String,
     pub action: String,
     pub actor_user_id: Option<Uuid>,
@@ -28,36 +29,13 @@ pub struct Model {
     pub chain_hash: Option<String>,
 }
 
-impl ActiveModelBehavior for ActiveModel {}
-
-impl autoxide_kernel::tenancy::TenantScoped for Entity {
-    fn tenant_column() -> Self::Column {
-        Column::TenantId
-    }
-}
-
-/// Bảng `audit_chain`: mỗi khách một dòng (`name` = [`HEAD`](crate::chain::HEAD)) giữ số thứ tự
-/// và mã băm của dòng cuối trong chuỗi của khách.
-pub(crate) mod head {
-    use sea_orm::entity::prelude::*;
-
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "audit_chain")]
-    pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
-        pub tenant_id: Uuid,
-        #[sea_orm(primary_key, auto_increment = false)]
-        pub name: String,
-        pub sequence: i64,
-        pub hash: String,
-    }
-
-    impl ActiveModelBehavior for ActiveModel {}
-
-    impl autoxide_kernel::tenancy::TenantScoped for Entity {
-        fn tenant_column() -> Self::Column {
-            Column::TenantId
-        }
-    }
+/// Bảng `audit_chain`: mỗi khách một dòng (`name` = [`HEAD`](crate::chain::HEAD)) giữ số thứ tự và mã băm của dòng
+/// cuối trong chuỗi của khách. Khoá chính là (`tenant_id`, `name`).
+#[derive(Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "audit_chain", scope = tenant)]
+pub(crate) struct ChainHead {
+    pub tenant_id: TenantKey,
+    pub name: String,
+    pub sequence: i64,
+    pub hash: String,
 }

@@ -4,21 +4,20 @@
 //! phần còn lại (nếu có) vào `details`. Event bị giao lại (giao ít nhất một lần) thì
 //! dòng đã có — bỏ qua, không lỗi. Mỗi dòng nối vào chuỗi băm (`crate::chain`, D-183).
 
+use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Delivered, EventHandler};
 use autoxide_kernel::privacy::deleted_user;
-use autoxide_kernel::time::Timestamp;
-use sea_orm::sea_query::Expr;
-use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, IntoActiveModel, QueryFilter, Set};
+use autoxide_kernel::time::{TimeUnit, Timestamp};
 use serde_json::Value;
 
 use crate::chain::{self, Link};
-use crate::entity;
+use crate::entity::AuditEntry;
 
 /// Ghi audit log. Không giữ database: dòng ghi vào database của khách mang event (bước 33).
 pub(crate) struct Recorder;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl EventHandler for Recorder {
     async fn handle(&self, event: &Delivered) -> Result<(), Error> {
         let (before, after, details) = split(&redacted(event));
@@ -26,8 +25,8 @@ impl EventHandler for Recorder {
         let payload_hash =
             chain::payload_hash(before.as_deref(), after.as_deref(), details.as_deref());
         // Lưu và băm ở độ chính xác micro giây — độ chính xác của cả hai database.
-        let tenant = event.tenant.id().as_uuid();
-        let row = entity::Model {
+        let tenant = TenantKey::new(event.tenant.id());
+        let row = AuditEntry {
             id: event.id,
             tenant_id: tenant,
             module: event.module.to_owned(),
@@ -39,7 +38,7 @@ impl EventHandler for Recorder {
             before,
             after,
             details,
-            occurred_at: event.occurred_at.truncate(jiff::Unit::Microsecond),
+            occurred_at: event.occurred_at.truncate_to(TimeUnit::Microsecond),
             recorded_at: Timestamp::now(),
             sequence: None,
             payload_hash: Some(payload_hash),
@@ -47,33 +46,28 @@ impl EventHandler for Recorder {
         };
         // Nối vào chuỗi: khoá đầu chuỗi, thêm dòng, dời đầu chuỗi — một transaction. Các dòng
         // nối đuôi nhau; deadlock / bận thì chạy lại cả transaction.
-        let (row, database) = (&row, event.tenant.database());
-        database
-            .write_with_retry(move || async move {
-                let transaction = database.begin_write().await?;
-                let head = chain::lock_head(&transaction, tenant).await?;
-                // Kiểm SAU khi khoá: hai lần giao cùng một event không cùng qua được.
-                if entity::Entity::find_by_id(row.id)
-                    .filter(entity::Column::TenantId.eq(tenant))
-                    .one(&transaction)
-                    .await?
-                    .is_some()
-                {
-                    // Đã ghi ở lần giao trước: đúng như mong muốn.
-                    return Ok(());
-                }
-                let sequence = head.sequence + 1;
-                let payload_hash = row.payload_hash.as_deref().unwrap_or_default();
-                let hash = chain::chain_hash(&head.hash, &Link::of(row, sequence, payload_hash));
-                let mut active = row.clone().into_active_model();
-                active.sequence = Set(Some(sequence));
-                active.chain_hash = Set(Some(hash.clone()));
-                active.insert(&transaction).await?;
-                chain::advance(&transaction, tenant, sequence, &hash).await?;
-                transaction.commit().await?;
-                Ok(())
-            })
-            .await?;
+        let (row, db) = (&row, event.tenant.db());
+        db.write_with_retry(move || async move {
+            let transaction = db.begin_write().await?;
+            let head = chain::lock_head(&transaction, tenant).await?;
+            // Kiểm SAU khi khoá: hai lần giao cùng một event không cùng qua được.
+            if transaction.find::<AuditEntry>().filter(AuditEntry::ID.eq(row.id)).exists().await? {
+                // Đã ghi ở lần giao trước: đúng như mong muốn.
+                return Ok(());
+            }
+            let sequence = head.sequence + 1;
+            let payload_hash = row.payload_hash.as_deref().unwrap_or_default();
+            let hash = chain::chain_hash(&head.hash, &Link::of(row, sequence, payload_hash));
+            let linked = AuditEntry {
+                sequence: Some(sequence),
+                chain_hash: Some(hash.clone()),
+                ..row.clone()
+            };
+            transaction.insert(linked).exec().await?;
+            chain::advance(&transaction, tenant, sequence, &hash).await?;
+            transaction.commit().await
+        })
+        .await?;
         if deleted_user(event).is_some() {
             self.forget(event).await?;
         }
@@ -90,16 +84,18 @@ impl Recorder {
         let Some(subject) = &event.subject else {
             return Ok(());
         };
-        let cleared = entity::Entity::update_many()
-            .col_expr(entity::Column::Before, Expr::value(None::<String>))
-            .col_expr(entity::Column::After, Expr::value(None::<String>))
-            .col_expr(entity::Column::Details, Expr::value(None::<String>))
-            .filter(entity::Column::TenantId.eq(event.tenant.id().as_uuid()))
-            .filter(entity::Column::Subject.eq(subject.as_str()))
-            .filter(entity::Column::Id.ne(event.id))
-            .exec(event.tenant.database().write())
+        let transaction = event.tenant.db().begin_write().await?;
+        let cleared = transaction
+            .update::<AuditEntry>()
+            .set(AuditEntry::BEFORE, None)
+            .set(AuditEntry::AFTER, None)
+            .set(AuditEntry::DETAILS, None)
+            .filter(AuditEntry::SUBJECT.eq(Some(subject.clone())))
+            .filter(AuditEntry::ID.ne(event.id))
+            .exec()
             .await?;
-        tracing::info!(rows = cleared.rows_affected, "audit entries of a deleted user cleared");
+        transaction.commit().await?;
+        tracing::info!(rows = cleared, "audit entries of a deleted user cleared");
         Ok(())
     }
 }
@@ -183,7 +179,7 @@ mod database_tests {
     use autoxide_kernel::event::Actor;
     use autoxide_kernel::migration::{Migrator, ModuleMigrations};
     use autoxide_testkit::TestDatabase;
-    use sea_orm::EntityTrait;
+    use autoxide_testkit::all_tenants;
     use serde_json::json;
     use uuid::Uuid;
 
@@ -244,7 +240,7 @@ mod database_tests {
             recorder.handle(&event).await.unwrap();
             recorder.handle(&event).await.unwrap();
 
-            let rows = entity::Entity::find().all(database.read()).await.unwrap();
+            let rows = all_tenants(&database).read().find::<AuditEntry>().all().await.unwrap();
             assert_eq!(rows.len(), 1);
             let row = &rows[0];
             assert_eq!(row.id, event.id);
@@ -299,7 +295,14 @@ mod database_tests {
                 recorder.handle(event).await.unwrap();
             }
 
-            let row = |id| entity::Entity::find_by_id(id).one(database.read());
+            let row = async |id: Uuid| {
+                all_tenants(&database)
+                    .read()
+                    .find::<AuditEntry>()
+                    .filter(AuditEntry::ID.eq(id))
+                    .one()
+                    .await
+            };
             let kept = row(created.id).await.unwrap().unwrap();
             assert_eq!((kept.before, kept.after, kept.details), (None, None, None));
             assert_eq!(kept.action, "auth.user_created");

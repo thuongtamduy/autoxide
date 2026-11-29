@@ -21,20 +21,17 @@
 //! Cách băm dưới đây là định dạng lưu trữ: đổi nó làm mọi chuỗi đã ghi thành "bị sửa". Cần đổi
 //! thì thêm phiên bản mới (tiền tố `audit-v2`), không sửa bản `v1`.
 
-use autoxide_kernel::database::Database;
+use autoxide_kernel::db::{
+    AcceptedBy, Access, ControlPlane, Handle, Queries as _, Tenant, TenantKey, Tx,
+};
 use autoxide_kernel::doctor::{Finding, Probe};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::privacy::USER_DELETED;
-use autoxide_kernel::rows;
 use autoxide_kernel::time::{Precision, Timestamp};
-use sea_orm::{
-    ColumnTrait, ConnectionTrait, DatabaseTransaction, EntityTrait, QueryFilter, QueryOrder,
-    QuerySelect, Set,
-};
 use std::collections::HashSet;
 use uuid::Uuid;
 
-use crate::entity::{self, head};
+use crate::entity::{AuditEntry, ChainHead};
 
 /// Khoá chính của dòng duy nhất trong `audit_chain`.
 pub(crate) const HEAD: &str = "entries";
@@ -55,7 +52,7 @@ pub(crate) struct Link<'a> {
 }
 
 impl<'a> Link<'a> {
-    pub(crate) fn of(row: &'a entity::Model, sequence: i64, payload_hash: &'a str) -> Self {
+    pub(crate) fn of(row: &'a AuditEntry, sequence: i64, payload_hash: &'a str) -> Self {
         Link {
             sequence,
             id: row.id,
@@ -131,54 +128,65 @@ fn push(text: &mut String, part: Option<&str>) {
     }
 }
 
+// Các hàm dưới nhận transaction của một khách (`TenantTx`, bộ ghi) hay của mọi khách (`AllTenantsTx`, tách / gộp
+// khách): `Tenant: AcceptedBy<A>` là điều kiện để handle loại `A` đọc / ghi được bảng cấp khách. Mỗi câu vẫn lọc theo
+// `tenant` truyền vào, nên trên handle mọi khách cũng chỉ chạm chuỗi của đúng khách đó.
+
 /// Khoá đầu chuỗi của khách `tenant` tới hết `transaction` và trả (số thứ tự, mã băm) của dòng
 /// cuối. Đầu chuỗi gieo khi tạo khách ([`seed_head`]); khách mặc định có từ migration `m0004`.
-pub(crate) async fn lock_head(
-    transaction: &DatabaseTransaction,
-    tenant: Uuid,
-) -> Result<head::Model, Error> {
-    rows::lock_one(transaction, head::Entity::find_by_id((tenant, HEAD.to_owned())))
+pub(crate) async fn lock_head<A: Access>(
+    transaction: &Tx<A>,
+    tenant: TenantKey,
+) -> Result<ChainHead, Error>
+where
+    Tenant: AcceptedBy<A>,
+{
+    transaction
+        .find::<ChainHead>()
+        .filter(ChainHead::TENANT_ID.eq(tenant))
+        .filter(ChainHead::NAME.eq(HEAD.to_owned()))
+        .for_update()
+        .one()
         .await?
         .ok_or_else(|| Error::internal("audit_chain has no head row; run `autoxide migrate up`"))
 }
 
 /// Gieo đầu chuỗi trống (số thứ tự 0) cho khách `tenant`. Chạy lại vô hại: đã có thì giữ nguyên.
-pub(crate) async fn seed_head<C: ConnectionTrait>(
-    connection: &C,
-    tenant: Uuid,
-) -> Result<(), Error> {
-    let row = head::ActiveModel {
-        tenant_id: Set(tenant),
-        name: Set(HEAD.to_owned()),
-        sequence: Set(0),
-        hash: Set(String::new()),
-    };
-    head::Entity::insert(row)
-        .on_conflict(
-            sea_orm::sea_query::OnConflict::columns([head::Column::TenantId, head::Column::Name])
-                .do_nothing()
-                .to_owned(),
-        )
-        .exec_without_returning(connection)
+pub(crate) async fn seed_head<A: Access>(
+    transaction: &Tx<A>,
+    tenant: TenantKey,
+) -> Result<(), Error>
+where
+    Tenant: AcceptedBy<A>,
+{
+    let row =
+        ChainHead { tenant_id: tenant, name: HEAD.to_owned(), sequence: 0, hash: String::new() };
+    transaction
+        .insert(row)
+        .on_conflict_do_nothing([ChainHead::TENANT_ID.key(), ChainHead::NAME.key()])
+        .exec()
         .await?;
     Ok(())
 }
 
 /// Dời đầu chuỗi của khách `tenant` tới dòng vừa thêm.
-pub(crate) async fn advance<C: ConnectionTrait>(
-    connection: &C,
-    tenant: Uuid,
+pub(crate) async fn advance<A: Access>(
+    transaction: &Tx<A>,
+    tenant: TenantKey,
     sequence: i64,
     hash: &str,
-) -> Result<(), Error> {
-    head::Entity::update(head::ActiveModel {
-        tenant_id: Set(tenant),
-        name: Set(HEAD.to_owned()),
-        sequence: Set(sequence),
-        hash: Set(hash.to_owned()),
-    })
-    .exec(connection)
-    .await?;
+) -> Result<(), Error>
+where
+    Tenant: AcceptedBy<A>,
+{
+    transaction
+        .update::<ChainHead>()
+        .set(ChainHead::SEQUENCE, sequence)
+        .set(ChainHead::HASH, hash.to_owned())
+        .filter(ChainHead::TENANT_ID.eq(tenant))
+        .filter(ChainHead::NAME.eq(HEAD.to_owned()))
+        .exec()
+        .await?;
     Ok(())
 }
 
@@ -197,34 +205,35 @@ pub(crate) enum Verdict {
     Broken { sequence: i64, id: Option<Uuid>, reason: &'static str },
 }
 
-/// Kiểm cả chuỗi của khách `tenant` từ dòng đầu tới đầu chuỗi, dừng ở dòng hỏng đầu tiên.
-pub(crate) async fn verify<C: ConnectionTrait>(
-    connection: &C,
-    tenant: Uuid,
-) -> Result<Verdict, Error> {
+/// Kiểm cả chuỗi của khách `tenant` từ dòng đầu tới đầu chuỗi, dừng ở dòng hỏng đầu tiên. `handle` thường là một
+/// snapshot (mọi lần đọc thấy cùng một trạng thái).
+pub(crate) async fn verify<H: Handle>(handle: &H, tenant: TenantKey) -> Result<Verdict, Error>
+where
+    Tenant: AcceptedBy<H::Access>,
+{
     // Subject đã có event xoá tài khoản: dòng về chúng được phép đã bỏ dữ liệu.
-    let forgotten: HashSet<String> = entity::Entity::find()
-        .select_only()
-        .column(entity::Column::Subject)
-        .filter(entity::Column::TenantId.eq(tenant))
-        .filter(entity::Column::Action.eq(USER_DELETED))
-        .filter(entity::Column::Subject.is_not_null())
-        .into_tuple::<Option<String>>()
-        .all(connection)
+    let forgotten: HashSet<String> = handle
+        .find::<AuditEntry>()
+        .filter(AuditEntry::TENANT_ID.eq(tenant))
+        .filter(AuditEntry::ACTION.eq(USER_DELETED.to_owned()))
+        .filter(AuditEntry::SUBJECT.is_not_null())
+        .select((AuditEntry::SUBJECT,))
+        .all()
         .await?
         .into_iter()
-        .flatten()
+        .filter_map(|(subject,)| subject)
         .collect();
     let empty = payload_hash(None, None, None);
     let mut previous = String::new();
     let mut expected: i64 = 1;
     loop {
-        let rows = entity::Entity::find()
-            .filter(entity::Column::TenantId.eq(tenant))
-            .filter(entity::Column::Sequence.gte(expected))
-            .order_by_asc(entity::Column::Sequence)
+        let rows = handle
+            .find::<AuditEntry>()
+            .filter(AuditEntry::TENANT_ID.eq(tenant))
+            .filter(AuditEntry::SEQUENCE.gte(Some(expected)))
+            .order_asc(AuditEntry::SEQUENCE)
             .limit(BATCH)
-            .all(connection)
+            .all()
             .await?;
         let count = rows.len();
         for row in &rows {
@@ -263,10 +272,12 @@ pub(crate) async fn verify<C: ConnectionTrait>(
             break;
         }
     }
-    let unchained = entity::Entity::find()
-        .filter(entity::Column::TenantId.eq(tenant))
-        .filter(entity::Column::Sequence.is_null())
-        .one(connection)
+    let unchained = handle
+        .find::<AuditEntry>()
+        .filter(AuditEntry::TENANT_ID.eq(tenant))
+        .filter(AuditEntry::SEQUENCE.is_null())
+        .limit(1)
+        .one()
         .await?;
     if let Some(row) = unchained {
         return Ok(Verdict::Broken {
@@ -275,8 +286,11 @@ pub(crate) async fn verify<C: ConnectionTrait>(
             reason: "the entry was inserted outside the chain",
         });
     }
-    let head = head::Entity::find_by_id((tenant, HEAD.to_owned()))
-        .one(connection)
+    let head = handle
+        .find::<ChainHead>()
+        .filter(ChainHead::TENANT_ID.eq(tenant))
+        .filter(ChainHead::NAME.eq(HEAD.to_owned()))
+        .one()
         .await?
         .ok_or_else(|| Error::internal("audit_chain has no head row"))?;
     if head.sequence != expected - 1 || head.hash != previous {
@@ -292,25 +306,33 @@ pub(crate) async fn verify<C: ConnectionTrait>(
 /// Bước kiểm `audit.chain` của `autoxide doctor`: kiểm chuỗi của từng khách trên từng database.
 pub(crate) struct ChainProbe {
     pub databases: autoxide_kernel::tenancy::DatabaseRegistry,
+    /// Handle control-plane của `audit`: mở handle quét mọi khách trên từng database (đếm theo module).
+    pub control: ControlPlane,
 }
 
 impl ChainProbe {
     /// Kiểm mọi chuỗi trên `database`: (số dòng đã kiểm, chỗ hỏng đầu tiên nếu có).
-    async fn check(&self, database: &Database) -> Result<(u64, Option<String>), Error> {
-        // Một bức ảnh nhất quán: dòng mới ghi giữa chừng không làm lệch đầu chuỗi với các dòng.
-        let snapshot = database.begin_snapshot().await?;
-        let tenants: Vec<Uuid> = head::Entity::find()
-            .select_only()
-            .column(head::Column::TenantId)
-            .into_tuple()
-            .all(&snapshot)
+    async fn check(
+        &self,
+        database: &autoxide_kernel::database::Database,
+    ) -> Result<(u64, Option<String>), Error> {
+        // Một bức ảnh nhất quán: dòng mới ghi giữa chừng không làm lệch đầu chuỗi với các dòng. Bước kiểm đọc
+        // chuỗi của mọi khách nên dùng handle quét mọi khách (có lý do, đếm trong số đo của kernel).
+        let snapshot = self
+            .control
+            .all_tenants_in(database, "verify every tenant's audit hash chain")
+            .begin_snapshot()
             .await?;
+        let tenants: Vec<(TenantKey,)> =
+            snapshot.find::<ChainHead>().select((ChainHead::TENANT_ID,)).all().await?;
         let mut total = 0;
-        for tenant in tenants {
+        for (tenant,) in tenants {
             match verify(&snapshot, tenant).await? {
                 Verdict::Intact(count) => total += count,
                 Verdict::Broken { sequence, id, reason } => {
                     let at = id.map_or_else(String::new, |id| format!(" (id {id})"));
+                    let tenant = tenant.as_uuid();
+                    snapshot.finish().await?;
                     return Ok((
                         total,
                         Some(format!("tenant {tenant}: entry #{sequence}{at} — {reason}")),
@@ -318,11 +340,12 @@ impl ChainProbe {
                 }
             }
         }
+        snapshot.finish().await?;
         Ok((total, None))
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl Probe for ChainProbe {
     async fn probe(&self) -> Finding {
         let databases = match self.databases.databases().await {
@@ -355,298 +378,5 @@ impl Probe for ChainProbe {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::recorder::Recorder;
-    use autoxide_kernel::config::{Config, ConfigReader, ConfigSource};
-    use autoxide_kernel::doctor::Status;
-    use autoxide_kernel::event::{Actor, Delivered, EventHandler};
-    use autoxide_kernel::migration::{Migrator, ModuleMigrations};
-    use autoxide_testkit::TestDatabase;
-    use sea_orm::sea_query::{Expr, ExprTrait as _, Query};
-    use serde_json::json;
-    use std::sync::Arc;
-
-    async fn database(test: &TestDatabase) -> Database {
-        let source = ConfigSource::from_pairs([("DATABASE_URL", test.url())]);
-        let mut reader = ConfigReader::new(&source);
-        let config = Config::read(&mut reader);
-        let (config, _) = reader.finish(config).unwrap();
-        let database = Database::connect(&config.database).await.unwrap();
-        migrate(&database, crate::migration::all()).await;
-        database
-    }
-
-    async fn migrate(
-        database: &Database,
-        migrations: Vec<Box<dyn autoxide_kernel::migration::prelude::MigrationTrait>>,
-    ) {
-        Migrator::new(vec![ModuleMigrations::new("audit", migrations)])
-            .unwrap()
-            .up(database)
-            .await
-            .unwrap();
-    }
-
-    fn event(
-        database: &Database,
-        name: &str,
-        subject: &str,
-        payload: serde_json::Value,
-    ) -> Delivered {
-        Delivered::new(
-            autoxide_kernel::tenancy::DatabaseRegistry::single(database.clone()).default_tenant(),
-            "auth",
-            name.to_owned(),
-            payload,
-        )
-        .actor(Actor::user(Uuid::now_v7()))
-        .subject(Some(subject.to_owned()))
-        .occurred_at(Timestamp::now())
-    }
-
-    /// Ghi `count` event; trả ID theo thứ tự ghi.
-    async fn record(database: &Database, count: usize) -> Vec<Uuid> {
-        let recorder = Recorder;
-        let mut ids = Vec::new();
-        for index in 0..count {
-            let event = event(
-                database,
-                "auth.user_updated",
-                &format!("auth.user:{index}"),
-                json!({"before": {"name": "a"}, "after": {"name": format!("b{index}")}}),
-            );
-            recorder.handle(&event).await.unwrap();
-            ids.push(event.id);
-        }
-        ids
-    }
-
-    async fn set(database: &Database, id: Uuid, column: &'static str, value: Option<&str>) {
-        let update = Query::update()
-            .table("audit_entry")
-            .value(column, value.map(str::to_owned))
-            .and_where(Expr::col("id").eq(id))
-            .to_owned();
-        database.write().execute(&update).await.unwrap();
-    }
-
-    async fn verdict(database: &Database) -> Verdict {
-        verify(database.read(), autoxide_kernel::tenancy::DEFAULT_TENANT.as_uuid()).await.unwrap()
-    }
-
-    #[test]
-    fn bam_doi_khi_doi_bat_ky_phan_nao() {
-        let at = Timestamp::now();
-        let link = |module| Link {
-            sequence: 1,
-            id: Uuid::nil(),
-            module,
-            action: "a",
-            actor_user_id: None,
-            actor_api_key_id: None,
-            actor_kind: None,
-            subject: None,
-            occurred_at: at,
-            recorded_at: at,
-            payload_hash: "p",
-        };
-        assert_ne!(chain_hash("", &link("ab")), chain_hash("", &link("a")));
-        assert_ne!(chain_hash("x", &link("a")), chain_hash("", &link("a")));
-        // Ranh giới giữa các phần không dời được: ("ab", None) khác ("a", "b").
-        assert_ne!(payload_hash(Some("ab"), None, None), payload_hash(Some("a"), Some("b"), None));
-        assert_ne!(payload_hash(None, None, None), payload_hash(Some(""), None, None));
-    }
-
-    #[tokio::test]
-    async fn chuoi_nguyen_ven_ke_ca_khi_giao_lai() {
-        TestDatabase::run(async |test| {
-            let database = database(test).await;
-            assert_eq!(verdict(&database).await, Verdict::Intact(0));
-            record(&database, 3).await;
-            let recorder = Recorder;
-            let again =
-                event(&database, "notes.note_created", "notes.note:1", json!({"after": {}}));
-            recorder.handle(&again).await.unwrap();
-            recorder.handle(&again).await.unwrap();
-            assert_eq!(verdict(&database).await, Verdict::Intact(4));
-            let finding = ChainProbe {
-                databases: autoxide_kernel::tenancy::DatabaseRegistry::single(database.clone()),
-            }
-            .probe()
-            .await;
-            assert_eq!(finding.status, Status::Ok, "{finding:?}");
-        })
-        .await
-        .unwrap();
-    }
-
-    /// Sửa dữ liệu, sửa cột khác, xoá dòng giữa, xoá dòng cuối, chèn dòng ngoài chuỗi: đều bị báo
-    /// ở đúng dòng đầu tiên hỏng.
-    #[tokio::test]
-    async fn bao_dong_dau_tien_bi_sua() {
-        TestDatabase::run(async |test| {
-            let database = database(test).await;
-            let ids = record(&database, 5).await;
-
-            set(&database, ids[2], "after", Some(r#"{"name":"forged"}"#)).await;
-            let broken = verdict(&database).await;
-            assert_eq!(
-                broken,
-                Verdict::Broken { sequence: 3, id: Some(ids[2]), reason: "its data was changed" }
-            );
-            let finding = ChainProbe {
-                databases: autoxide_kernel::tenancy::DatabaseRegistry::single(database.clone()),
-            }
-            .probe()
-            .await;
-            assert_eq!(finding.status, Status::Failed);
-            assert!(finding.message.contains("entry #3"), "{}", finding.message);
-            set(&database, ids[2], "after", Some(r#"{"name":"b2"}"#)).await;
-            assert_eq!(verdict(&database).await, Verdict::Intact(5));
-
-            set(&database, ids[1], "action", Some("auth.user_created")).await;
-            assert!(matches!(verdict(&database).await, Verdict::Broken { sequence: 2, .. }));
-            set(&database, ids[1], "action", Some("auth.user_updated")).await;
-
-            // Bỏ dữ liệu mà không có event xoá tài khoản.
-            for column in ["before", "after"] {
-                set(&database, ids[0], column, None).await;
-            }
-            assert!(matches!(
-                verdict(&database).await,
-                Verdict::Broken {
-                    sequence: 1,
-                    reason: "its data was removed without an account deletion",
-                    ..
-                }
-            ));
-            set(&database, ids[0], "before", Some(r#"{"name":"a"}"#)).await;
-            set(&database, ids[0], "after", Some(r#"{"name":"b0"}"#)).await;
-
-            let delete = |id: Uuid| {
-                Query::delete()
-                    .from_table("audit_entry")
-                    .and_where(Expr::col("id").eq(id))
-                    .to_owned()
-            };
-            database.write().execute(&delete(ids[4])).await.unwrap();
-            assert!(matches!(
-                verdict(&database).await,
-                Verdict::Broken {
-                    sequence: 5,
-                    reason: "entries at the end of the log are missing (deleted)",
-                    ..
-                }
-            ));
-            database.write().execute(&delete(ids[1])).await.unwrap();
-            assert!(matches!(
-                verdict(&database).await,
-                Verdict::Broken { sequence: 2, id: None, .. }
-            ));
-        })
-        .await
-        .unwrap();
-    }
-
-    /// Xoá tài khoản bỏ dữ liệu cá nhân của các dòng về nó mà chuỗi vẫn nguyên.
-    #[tokio::test]
-    async fn xoa_du_lieu_ca_nhan_van_giu_chuoi() {
-        TestDatabase::run(async |test| {
-            let database = database(test).await;
-            let recorder = Recorder;
-            let user = Uuid::now_v7();
-            let subject = format!("auth.user:{user}");
-            let created = event(
-                &database,
-                "auth.user_created",
-                &subject,
-                json!({"after": {"email": "ada@example.com"}}),
-            );
-            let deleted = event(&database, USER_DELETED, &subject, json!({"before": {"id": user}}));
-            recorder.handle(&created).await.unwrap();
-            record(&database, 1).await;
-            recorder.handle(&deleted).await.unwrap();
-
-            let row = entity::Entity::find_by_id(created.id).one(database.read()).await.unwrap();
-            assert_eq!(row.unwrap().after, None);
-            assert_eq!(verdict(&database).await, Verdict::Intact(3));
-        })
-        .await
-        .unwrap();
-    }
-
-    /// Nhiều event ghi cùng lúc: các dòng nối đuôi nhau, chuỗi không hở, không trùng vị trí.
-    #[tokio::test(flavor = "multi_thread")]
-    async fn ghi_dong_thoi_van_mot_chuoi() {
-        TestDatabase::run(async |test| {
-            let database = database(test).await;
-            let recorder = Arc::new(Recorder);
-            let mut tasks = tokio::task::JoinSet::new();
-            for index in 0..24 {
-                let (recorder, database) = (recorder.clone(), database.clone());
-                tasks.spawn(async move {
-                    let event = event(
-                        &database,
-                        "auth.user_updated",
-                        &format!("auth.user:{index}"),
-                        json!({}),
-                    );
-                    recorder.handle(&event).await.unwrap();
-                    // Giao lại ngay: không thêm dòng.
-                    recorder.handle(&event).await.unwrap();
-                });
-            }
-            tasks.join_all().await;
-            assert_eq!(verdict(&database).await, Verdict::Intact(24));
-        })
-        .await
-        .unwrap();
-    }
-
-    /// Dòng ghi trước khi có chuỗi được migration điền chuỗi, theo thứ tự xảy ra.
-    #[tokio::test]
-    async fn migration_dien_chuoi_cho_du_lieu_cu() {
-        TestDatabase::run(async |test| {
-            let source = ConfigSource::from_pairs([("DATABASE_URL", test.url())]);
-            let mut reader = ConfigReader::new(&source);
-            let config = Config::read(&mut reader);
-            let (config, _) = reader.finish(config).unwrap();
-            let database = Database::connect(&config.database).await.unwrap();
-            let mut migrations = crate::migration::all();
-            migrations.truncate(3);
-            migrate(&database, migrations).await;
-            for index in 0..7 {
-                let insert = Query::insert()
-                    .into_table("audit_entry")
-                    .columns([
-                        "id",
-                        "module",
-                        "action",
-                        "subject",
-                        "after",
-                        "occurred_at",
-                        "recorded_at",
-                    ])
-                    .values([
-                        Uuid::now_v7().into(),
-                        "notes".into(),
-                        "notes.note_created".into(),
-                        format!("notes.note:{index}").into(),
-                        (index != 3).then(|| r#"{"title":"x"}"#.to_owned()).into(),
-                        Timestamp::now().into(),
-                        Timestamp::now().into(),
-                    ])
-                    .unwrap()
-                    .to_owned();
-                database.write().execute(&insert).await.unwrap();
-            }
-            migrate(&database, crate::migration::all()).await;
-            assert_eq!(verdict(&database).await, Verdict::Intact(7));
-            record(&database, 2).await;
-            assert_eq!(verdict(&database).await, Verdict::Intact(9));
-        })
-        .await
-        .unwrap();
-    }
-}
+#[path = "chain_tests.rs"]
+mod tests;

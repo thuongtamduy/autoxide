@@ -1,12 +1,12 @@
 //! Đọc audit log: danh sách có lọc và phân trang, và từng dòng.
 
+use autoxide_kernel::db::{Cond, Queries as _};
 use autoxide_kernel::error::Error;
-use autoxide_kernel::pagination::{Page, PageRequest, Pagination, fetch_page};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use sea_orm::{ColumnTrait, Condition, EntityTrait, QueryFilter};
+use autoxide_kernel::pagination::{Page, PageRequest, Pagination};
+use autoxide_kernel::tenancy::TenantContext;
 use uuid::Uuid;
 
-use crate::entity::{self, Column, Entity};
+use crate::entity::AuditEntry;
 
 /// Điều kiện lọc; trường `None` không lọc.
 #[derive(Debug, Clone, Default)]
@@ -31,7 +31,7 @@ pub(crate) struct AuditService {
 
 /// Một dòng hoạt động đã dựng câu.
 pub(crate) struct ActivityLine {
-    pub row: entity::Model,
+    pub row: AuditEntry,
     pub sentence: String,
 }
 
@@ -82,10 +82,14 @@ impl AuditService {
             let pagination = Pagination::new(page.limit(), None).with_total(total);
             return Ok(Page { data: Vec::new(), pagination });
         }
-        let actions: Vec<&str> = sentences.keys().copied().collect();
-        let select = Entity::find().filter(Column::Action.is_in(actions)).scoped(tenant);
-        let rows =
-            fetch_page(select, Column::Id, |row| row.id, page, tenant.database().read()).await?;
+        let actions: Vec<String> = sentences.keys().map(|action| (*action).to_owned()).collect();
+        let rows = tenant
+            .db()
+            .read()
+            .find::<AuditEntry>()
+            .filter(AuditEntry::ACTION.is_in(actions))
+            .page(AuditEntry::ID, page)
+            .await?;
         let ids: Vec<uuid::Uuid> = rows.data.iter().filter_map(|row| row.actor_user_id).collect();
         let names = self.actor_names(tenant, &ids).await?;
         Ok(rows.map(|row| {
@@ -99,7 +103,7 @@ impl AuditService {
     fn sentence(
         &self,
         template: &str,
-        row: &entity::Model,
+        row: &AuditEntry,
         names: &std::collections::HashMap<uuid::Uuid, String>,
         language: autoxide_kernel::i18n::Language,
     ) -> String {
@@ -148,47 +152,44 @@ impl AuditService {
         tenant: &TenantContext,
         filter: Filter,
         page: &PageRequest,
-    ) -> Result<Page<entity::Model>, Error> {
-        let mut select = Entity::find();
+    ) -> Result<Page<AuditEntry>, Error> {
+        let read = tenant.db().read();
+        let mut select = read.find::<AuditEntry>();
         if let Some(actor) = filter.actor_user_id {
-            select = select.filter(Column::ActorUserId.eq(actor));
+            select = select.filter(AuditEntry::ACTOR_USER_ID.eq(Some(actor)));
         }
         if let Some(subject) = filter.subject {
-            select = select.filter(Column::Subject.eq(subject));
+            select = select.filter(AuditEntry::SUBJECT.eq(Some(subject)));
         }
         if let Some(action) = filter.action {
-            select = select.filter(Column::Action.eq(action));
+            select = select.filter(AuditEntry::ACTION.eq(action));
         }
         if let Some(module) = filter.module {
-            select = select.filter(Column::Module.eq(module));
+            select = select.filter(AuditEntry::MODULE.eq(module));
         }
         if !filter.actor_kind.is_empty() {
             // Dòng ghi trước khi có cột `actor_kind` (NULL) hiểu theo `actor_user_id`, như khi trả về.
-            let mut condition = Condition::any();
+            let mut condition = Cond::any();
             for kind in filter.actor_kind {
                 let legacy = match kind.as_str() {
-                    "user" => Some(Column::ActorUserId.is_not_null()),
-                    "system" => Some(Column::ActorUserId.is_null()),
+                    "user" => Some(AuditEntry::ACTOR_USER_ID.is_not_null()),
+                    "system" => Some(AuditEntry::ACTOR_USER_ID.is_null()),
                     _ => None,
                 };
-                condition = condition.add(Column::ActorKind.eq(kind));
+                condition = condition.with(AuditEntry::ACTOR_KIND.eq(Some(kind)));
                 if let Some(legacy) = legacy {
                     condition = condition
-                        .add(Condition::all().add(Column::ActorKind.is_null()).add(legacy));
+                        .with(Cond::all().with(AuditEntry::ACTOR_KIND.is_null()).with(legacy));
                 }
             }
             select = select.filter(condition);
         }
-        fetch_page(select.scoped(tenant), Column::Id, |row| row.id, page, tenant.database().read())
-            .await
+        select.page(AuditEntry::ID, page).await
     }
 
-    pub(crate) async fn get(
-        &self,
-        tenant: &TenantContext,
-        id: Uuid,
-    ) -> Result<entity::Model, Error> {
-        let found = Entity::find_by_id(id).scoped(tenant).one(tenant.database().read()).await?;
+    pub(crate) async fn get(&self, tenant: &TenantContext, id: Uuid) -> Result<AuditEntry, Error> {
+        let found =
+            tenant.db().read().find::<AuditEntry>().filter(AuditEntry::ID.eq(id)).one().await?;
         found.ok_or_else(|| {
             Error::not_found("audit.entry_not_found", "Audit entry `{id}` does not exist.")
                 .with_param("id", id)
@@ -198,7 +199,7 @@ impl AuditService {
 
 /// Lịch sử theo bản ghi (bước 51 P13): event có chủ thể `<kind>:<id>`, mới trước, kèm câu đọc được
 /// của event nào có. Kernel đã kiểm người gọi đọc được bản ghi.
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl autoxide_kernel::resource::RecordHistory for AuditService {
     async fn history(
         &self,
@@ -219,9 +220,13 @@ impl autoxide_kernel::resource::RecordHistory for AuditService {
         page: &PageRequest,
         language: autoxide_kernel::i18n::Language,
     ) -> Result<Page<autoxide_kernel::resource::HistoryLine>, Error> {
-        let select = Entity::find().filter(Column::Subject.eq(subject)).scoped(tenant);
-        let rows =
-            fetch_page(select, Column::Id, |row| row.id, page, tenant.database().read()).await?;
+        let rows = tenant
+            .db()
+            .read()
+            .find::<AuditEntry>()
+            .filter(AuditEntry::SUBJECT.eq(Some(subject.to_owned())))
+            .page(AuditEntry::ID, page)
+            .await?;
         let ids: Vec<Uuid> = rows.data.iter().filter_map(|row| row.actor_user_id).collect();
         let names = self.actor_names(tenant, &ids).await?;
         let sentences: std::collections::HashMap<&str, &str> = self
