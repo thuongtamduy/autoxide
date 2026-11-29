@@ -292,7 +292,7 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
 
 - [ ] `autoxide demo` và một dòng `docker run`: có dữ liệu mẫu, in mật khẩu quản trị ra màn hình, bật trang xem API
 - [ ] Binary dựng sẵn cho Linux, macOS, Windows; cấu hình `.devcontainer` / Codespaces
-- [ ] `new-module --minimal` và hướng dẫn "module đầu tiên" dưới 50 dòng, thêm từng phần sau; sổ công thức (thêm trường,
+- [x] `new-module --minimal` và hướng dẫn "module đầu tiên" dưới 50 dòng, thêm từng phần sau; sổ công thức (thêm trường,
       thêm danh sách, thêm quyền, thêm việc nền, thêm tool MCP)
 - [ ] Công cụ dòng lệnh độc lập (`autoxide new`, `autoxide check`, cài bằng `cargo install`): tạo và kiểm module không cần
       tải mã nguồn core

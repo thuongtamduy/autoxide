@@ -60,7 +60,9 @@ pub fn check(dir: &Path) -> Result<(String, Vec<Violation>), String> {
 /// Tên module: chuỗi trả về của `fn name(&self)` trong `src/lib.rs` (cùng dòng hay dòng kế, như
 /// `cargo fmt` viết).
 fn module_name(lib: &str) -> Option<String> {
-    let mut lines = lib.lines().skip_while(|line| !line.contains("fn name(&self)"));
+    // Hợp đồng mới (D-20261126-module-manifest): tên là chuỗi đầu tiên của `Manifest::new(…)`.
+    let marker = if lib.contains("fn name(&self)") { "fn name(&self)" } else { "Manifest::new(" };
+    let mut lines = lib.lines().skip_while(|line| !line.contains(marker));
     let found: String = lines.by_ref().take(3).collect::<Vec<_>>().join(" ");
     let name = found.split('"').nth(1)?;
     let valid = !name.is_empty()
@@ -122,6 +124,9 @@ mod tests {
         assert_eq!(module_name(lib), Some("bookmarks".to_owned()));
         assert_eq!(module_name("fn other() {}"), None);
         assert_eq!(module_name("fn name(&self) -> &'static str { \"Not A Name\" }"), None);
+        // Hợp đồng mới: tên trong `Manifest::new(…)`, cùng dòng hay dòng kế.
+        assert_eq!(module_name("Manifest::new(\"hello\", \"Greets.\")"), Some("hello".to_owned()));
+        assert_eq!(module_name("Manifest::new(\n    \"notes\",\n"), Some("notes".to_owned()));
     }
 
     fn crate_with(files: &[(&str, &str)]) -> PathBuf {

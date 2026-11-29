@@ -27,7 +27,7 @@ if [ -n "${GITHUB_ACTIONS:-}" ]; then
 fi
 
 echo "== format"
-cargo fmt --check -p acme-bookmarks -p acme-server
+cargo fmt --check -p acme-bookmarks -p acme-hello -p acme-server
 echo "== lints"
 cargo clippy --workspace --all-targets ${PROFILE[@]+"${PROFILE[@]}"} -- -D warnings
 echo "== tests on SQLite"
