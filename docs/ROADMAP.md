@@ -205,12 +205,12 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
       - [ ] Cụm 1 (D-20261128-library-layer-plan mục 7). Kernel thêm `http::NoStore<T>`, `JobContext::all_tenants`
             (D-20261128-job-all-tenants), `Update::adjust` cho cột `i32`, `response::Accepted<T>`,
             `UpgradeContext::all_tenants`, testkit `Reply` (header, độ trễ), `http::Headers` + `verify_signed` của
-            trait thanh toán (D-20261129-webhook-headers). Xong: `idempotency`, `esms`, `einvoice_sepay`, `mail`,
-            `ai`, `webhooks` (đọc "trên kết nối ghi" thành đọc trong `TenantTx`), `sepay`, `momo`. Còn, chờ phần
+            trait thanh toán (D-20261129-webhook-headers), `http::Upload` / `StreamedDownload` (upload và tải về dạng
+            stream), `Headers` làm extractor, `version::none_match`, `response::Saved<T>` (201 khi tạo, 200 khi đã
+            có), testkit `TestRequest::chunks`. Xong: `idempotency`, `esms`, `einvoice_sepay`, `mail`, `ai`,
+            `webhooks` (đọc "trên kết nối ghi" thành đọc trong `TenantTx`), `sepay`, `momo`, `files`. Còn, chờ phần
             kernel: `audit` (doctor đọc snapshot mọi khách mọi database, trait `RelocateTable` nhận
-            `sea_orm::DatabaseTransaction`, `write_with_retry`, `Timestamp::truncate(jiff::Unit)`); `files` (upload dạng
-            stream + `Content-Type`, tải về dạng stream với 304/`ETag`, `BodyLimit::new(axum::http::Method)`, response
-            200-hay-201)
+            `sea_orm::DatabaseTransaction`, `write_with_retry`, `Timestamp::truncate(jiff::Unit)`)
       - Cụm 2 (D-20261128-library-layer-plan mục 7): `address` xong (kèm `db::Find::page_by`, `http::PublicCache`,
         `autoxide_testkit::control_plane`); `comments` xong (kèm `Find::page_tiers`/`page_keyed`, phép tính cột `i32`,
         `Routes::allowed_while_read_only`, `BodyLimit::post`…, `version::MaybeTagged`); `forms` xong (kèm

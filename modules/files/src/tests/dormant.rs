@@ -1,14 +1,14 @@
 //! Chế độ nghỉ (bước 70 P9): `files` có trong chương trình nhưng đang tắt vẫn góp phần vào bản xuất dữ
 //! liệu cá nhân và vẫn xoá file của người đó khi tài khoản bị xoá — bảng của nó còn từ hồi module chạy.
 
+use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::event::{Delivered, EventHandler};
 use autoxide_kernel::module::Modules;
 use autoxide_kernel::privacy::USER_DELETED;
 use autoxide_kernel::storage::Storage as _;
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
 use autoxide_testkit::{TestApp, TestDatabase};
-use sea_orm::{ActiveModelTrait, EntityTrait, IntoActiveModel};
 use serde_json::json;
 use uuid::Uuid;
 
@@ -27,6 +27,20 @@ async fn dormant_app(test: &TestDatabase) -> (TestApp, TenantContext) {
     (app, tenant)
 }
 
+async fn insert(tenant: &TenantContext, row: crate::entity::FileRow) {
+    let transaction = tenant.db().begin_write().await.unwrap();
+    transaction.insert(row).exec().await.unwrap();
+    transaction.commit().await.unwrap();
+}
+
+async fn find(
+    tenant: &TenantContext,
+    id: Uuid,
+) -> Result<Option<crate::entity::FileRow>, autoxide_kernel::error::Error> {
+    use crate::entity::FileRow;
+    tenant.db().read().find::<FileRow>().filter(FileRow::ID.eq(id)).one().await
+}
+
 fn user_deleted(tenant: &TenantContext, user: Uuid) -> Delivered {
     Delivered::new(tenant.clone(), "auth", USER_DELETED.to_owned(), json!({"before": {"id": user}}))
 }
@@ -38,20 +52,17 @@ async fn module_tat_van_xuat_va_xoa_du_lieu_ca_nhan() {
         let user = Uuid::now_v7();
         let now = Timestamp::now();
         let id = Uuid::now_v7();
-        crate::entity::Model {
+        let row = crate::entity::FileRow {
             id,
-            tenant_id: tenant.id().as_uuid(),
+            tenant_id: TenantKey::new(tenant.id()),
             owner_id: user,
             name: "notes.txt".into(),
             content_type: "text/plain".into(),
             size: 3,
             sha256: String::new(),
             created_at: now,
-        }
-        .into_active_model()
-        .insert(app.database().write())
-        .await
-        .unwrap();
+        };
+        insert(&tenant, row).await;
 
         let exported = app.modules().personal_data().export(&tenant, user).await.unwrap();
         assert_eq!(exported["files"][0]["name"], "notes.txt", "{exported:?}");
@@ -60,8 +71,7 @@ async fn module_tat_van_xuat_va_xoa_du_lieu_ca_nhan() {
         let deleted = user_deleted(&tenant, user);
         let blind = crate::service::DormantPrivacy { storage: None };
         assert!(blind.handle(&deleted).await.is_err());
-        let left =
-            crate::entity::Entity::find_by_id(id).scoped(&tenant).one(app.database().read()).await;
+        let left = find(&tenant, id).await;
         assert!(left.unwrap().is_some());
 
         // `files` tắt vẫn mở kho từ cấu hình của nó và chia cho kernel: xoá tài khoản xoá cả nội dung file.
@@ -75,12 +85,7 @@ async fn module_tat_van_xuat_va_xoa_du_lieu_ca_nhan() {
         let privacy = crate::service::DormantPrivacy { storage: Some(storage) };
         privacy.handle(&deleted).await.unwrap();
         privacy.handle(&deleted).await.unwrap();
-        let left = crate::entity::Entity::find_by_id(id)
-            .scoped(&tenant)
-            .one(app.database().read())
-            .await
-            .unwrap();
-        assert!(left.is_none());
+        assert!(find(&tenant, id).await.unwrap().is_none());
         assert!(store.get(&key).await.unwrap().is_none(), "the stored content is deleted too");
         let exported = app.modules().personal_data().export(&tenant, user).await.unwrap();
         assert_eq!(exported["files"], json!([]));
@@ -92,7 +97,7 @@ async fn module_tat_van_xuat_va_xoa_du_lieu_ca_nhan() {
 /// Kho xoá luôn lỗi (mạng, quyền): lỗi đó không được nuốt.
 struct FailingDeletes(autoxide_testkit::MemoryStorage);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl autoxide_kernel::storage::Storage for FailingDeletes {
     async fn put(
         &self,
@@ -123,29 +128,25 @@ impl autoxide_kernel::storage::Storage for FailingDeletes {
 #[tokio::test]
 async fn xoa_noi_dung_loi_thi_giu_dong_va_bao_loi() {
     TestDatabase::run(async |test| {
-        let (app, tenant) = dormant_app(test).await;
+        let (_app, tenant) = dormant_app(test).await;
         let user = Uuid::now_v7();
         let id = Uuid::now_v7();
-        crate::entity::Model {
+        let row = crate::entity::FileRow {
             id,
-            tenant_id: tenant.id().as_uuid(),
+            tenant_id: TenantKey::new(tenant.id()),
             owner_id: user,
             name: "photo.jpg".into(),
             content_type: "image/jpeg".into(),
             size: 3,
             sha256: String::new(),
             created_at: Timestamp::now(),
-        }
-        .into_active_model()
-        .insert(app.database().write())
-        .await
-        .unwrap();
+        };
+        insert(&tenant, row).await;
         let storage: std::sync::Arc<dyn autoxide_kernel::storage::Storage> =
             std::sync::Arc::new(FailingDeletes(autoxide_testkit::MemoryStorage::default()));
         let privacy = crate::service::DormantPrivacy { storage: Some(storage) };
         assert!(privacy.handle(&user_deleted(&tenant, user)).await.is_err());
-        let left =
-            crate::entity::Entity::find_by_id(id).scoped(&tenant).one(app.database().read()).await;
+        let left = find(&tenant, id).await;
         assert!(left.unwrap().is_some(), "the row stays until the content is deleted");
     })
     .await

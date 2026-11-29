@@ -23,17 +23,16 @@ mod uploads;
 
 use std::sync::Arc;
 
-use autoxide_kernel::access::Permission;
 use autoxide_kernel::config::{ConfigReader, Invalid};
+use autoxide_kernel::db::RecordInfo;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::event::{EventInfo, Subscription};
+use autoxide_kernel::event::Subscription;
 use autoxide_kernel::http::BodyLimit;
 use autoxide_kernel::job::{JobRegistration, Schedule};
-use autoxide_kernel::migration::prelude::MigrationTrait;
-use autoxide_kernel::module::{Module, StartContext};
+use autoxide_kernel::module::{Manifest, Module, StartContext};
+use autoxide_kernel::privacy::PersonalData;
 use autoxide_kernel::storage::Storage;
-use axum::http::Method;
-use utoipa_axum::router::OpenApiRouter;
+use autoxide_kernel::tenancy::{DatabaseRegistry, Relocation};
 
 use crate::config::{Backend, FilesConfig};
 use crate::service::FileService;
@@ -49,68 +48,46 @@ pub fn module() -> impl Module {
 struct FilesModule {
     /// Có sau `configure`.
     config: Option<FilesConfig>,
-    /// Có sau `start`.
-    service: Option<Arc<FileService>>,
-    /// Bước kiểm của `autoxide doctor`; có sau `start`.
-    probe: Option<Arc<doctor::StorageProbe>>,
-    /// Sổ database, cho job dọn mồ côi (đối chiếu khoá với database của đúng khách); có sau `start`.
-    databases: Option<autoxide_kernel::tenancy::DatabaseRegistry>,
 }
 
+// Hợp đồng module (D-20261126-module-manifest): khai tĩnh trong `manifest`, đăng ký thứ cần service trong `start`.
 impl Module for FilesModule {
-    fn name(&self) -> &'static str {
-        "files"
-    }
-
-    // Tách / gộp khách (bước 38, D-20261118-step38-relocation).
-    fn relocation(&self) -> autoxide_kernel::tenancy::Relocation {
-        use autoxide_kernel::tenancy::Relocation;
-        Relocation::new()
-            // File không gắn nút: ở lại khách nguồn khi tách; file của thứ đi theo (media…) được
-            // kernel chép theo khoá `tenants/<khách>/<module>/<id>/…`.
-            .stay(&["files_file"])
-            .ephemeral(&["files_uploads"])
-    }
-
-    fn description(&self) -> &'static str {
-        "File storage for every module, on disk or on S3-compatible storage."
-    }
-
-    // Module nền: không gói nào tắt được (bước 35, D-323).
-    fn limits(&self) -> Vec<autoxide_kernel::entitlement::Limit> {
-        vec![service::STORAGE_LIMIT]
-    }
-
-    fn always_enabled(&self) -> bool {
-        true
-    }
-
-    fn migrations(&self) -> Vec<Box<dyn MigrationTrait>> {
-        migration::all()
-    }
-
-    fn permissions(&self) -> Vec<Permission> {
-        permissions::all()
-    }
-
-    fn events(&self) -> Vec<EventInfo> {
-        events::all()
-    }
-
-    fn body_limits(&self) -> Vec<BodyLimit> {
-        // Tải lên nhận tới giới hạn file, thay cho giới hạn chung của request.
+    fn manifest(&self) -> Manifest {
+        // Tải lên nhận tới giới hạn file, thay cho giới hạn chung của request (manifest được đọc lại sau
+        // `configure`, nên giới hạn lấy được từ cấu hình).
         let max = self.config.as_ref().map_or(0, |config| config.limits.max_bytes);
         let bytes = usize::try_from(max).unwrap_or(usize::MAX);
-        vec![BodyLimit::new(Method::POST, "/", bytes)]
+        let day = std::time::Duration::from_secs(24 * 3600);
+        let hour = std::time::Duration::from_secs(3600);
+        Manifest::new(
+            "files",
+            "File storage for every module, on disk or on S3-compatible storage.",
+        )
+        // Module nền: không gói nào tắt được (bước 35, D-323).
+        .always_enabled()
+        .limits([service::STORAGE_LIMIT])
+        .migrations(migration::all)
+        .records([RecordInfo::of::<entity::FileRow>()])
+        // Tách / gộp khách (bước 38, D-20261118-step38-relocation): file không gắn nút, ở lại khách nguồn
+        // khi tách; file của thứ đi theo (media…) được kernel chép theo khoá `tenants/<khách>/<module>/<id>/…`.
+        .relocation(Relocation::new().stay(&["files_file"]).ephemeral(&["files_uploads"]))
+        .permissions(permissions::all())
+        .events(events::all())
+        .body_limits([BodyLimit::post("/", bytes)])
+        .translation("vi", include_str!("../locales/vi.json"))
+        .schedules([
+            // Một lần mỗi ngày cho cả bản cài (database điều khiển): job quét mọi nơi lưu file và đối
+            // chiếu từng khoá với database của đúng khách — chạy trên mọi database chỉ lặp lại việc đó.
+            Schedule::new(cleanup::CLEAN_ORPHANS, cleanup::CLEAN_ORPHANS, day).on_control_only(),
+            // Lượt tải thẳng bỏ dở (bước 40 P4): bảng `files_uploads` nằm ở database của từng khách,
+            // nên chạy trên mọi database.
+            Schedule::new(uploads::PURGE_UPLOADS, uploads::PURGE_UPLOADS, hour),
+        ])
     }
 
     fn configure(&mut self, reader: &mut ConfigReader<'_>) -> Result<(), Invalid> {
         self.config = Some(FilesConfig::read(reader)?);
         Ok(())
-    }
-
-    fn translations(&self) -> Vec<(&'static str, &'static str)> {
-        vec![("vi", include_str!("../locales/vi.json"))]
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
@@ -129,16 +106,37 @@ impl Module for FilesModule {
             }
         };
         let storage: Arc<dyn Storage> = Arc::new(ObjectStorage::open(&config.backend)?);
-        self.probe = Some(Arc::new(doctor::StorageProbe { storage: storage.clone(), location }));
-        let outbox = context.outbox()?;
-        self.databases = Some(context.tenancy());
-        let mut service = FileService::new(storage.clone(), outbox, config.limits);
-        service.entitlements = context.entitlements();
+        context.check(autoxide_kernel::doctor::Check::new(
+            "storage",
+            "Files can be written, read back and deleted where they are stored.",
+            Arc::new(doctor::StorageProbe { storage: storage.clone(), location }),
+        ))?;
+        // Sổ database, cho job dọn mồ côi (đối chiếu khoá với database của đúng khách).
+        let databases: DatabaseRegistry = context.kernel()?;
+        let mut service = FileService::new(storage.clone(), context.kernel()?, config.limits);
+        service.entitlements = context.kernel()?;
         service.direct = config.direct;
         context.usage_counter(&service::STORAGE_LIMIT, Arc::new(service::StorageCounter))?;
         let service = Arc::new(service);
-        self.service = Some(service.clone());
-        context.personal_data(service.clone())?;
+        context.contribute::<dyn PersonalData>(service.clone())?;
+        // Tài khoản bị xoá: xoá file của người đó.
+        context.subscribe(Subscription::new(
+            autoxide_kernel::privacy::USER_DELETED,
+            service.clone(),
+        ))?;
+        context.routes(http::routes(service.clone()))?;
+        context.tools(tools::all(&service))?;
+        context.job(JobRegistration::new(
+            cleanup::CLEAN_ORPHANS,
+            Arc::new(cleanup::CleanOrphans {
+                service: service.clone(),
+                databases: databases.clone(),
+            }),
+        ))?;
+        context.job(JobRegistration::new(
+            uploads::PURGE_UPLOADS,
+            Arc::new(uploads::PurgeUploads { service: service.clone(), databases }),
+        ))?;
         // `Arc<FileService>` tự đổi thành `Arc<dyn Files>`: module khác chỉ thấy trait.
         context.provide::<dyn api::Files>(service)?;
         // Nơi lưu riêng của placement (bước 33) mở bằng cùng cài đặt.
@@ -169,63 +167,6 @@ impl Module for FilesModule {
         }
         context.personal_data(Arc::new(service::DormantPrivacy { storage: storage.clone() }))?;
         context.on_user_deleted(Arc::new(service::DormantPrivacy { storage }))
-    }
-
-    fn subscriptions(&self) -> Vec<Subscription> {
-        // Tài khoản bị xoá: xoá file của người đó.
-        self.service.clone().map_or_else(Vec::new, |service| {
-            vec![Subscription::new(autoxide_kernel::privacy::USER_DELETED, service)]
-        })
-    }
-
-    fn routes(&self) -> OpenApiRouter {
-        self.service.clone().map_or_else(OpenApiRouter::new, http::routes)
-    }
-
-    fn checks(&self) -> Vec<autoxide_kernel::doctor::Check> {
-        self.probe.clone().map_or_else(Vec::new, |probe| {
-            vec![autoxide_kernel::doctor::Check::new(
-                "storage",
-                "Files can be written, read back and deleted where they are stored.",
-                probe,
-            )]
-        })
-    }
-
-    fn tools(&self) -> Vec<autoxide_kernel::mcp::Tool> {
-        self.service.as_ref().map_or_else(Vec::new, tools::all)
-    }
-
-    fn jobs(&self) -> Vec<JobRegistration> {
-        match (self.service.clone(), self.databases.clone()) {
-            (Some(service), Some(databases)) => vec![
-                JobRegistration::new(
-                    cleanup::CLEAN_ORPHANS,
-                    Arc::new(cleanup::CleanOrphans {
-                        service: service.clone(),
-                        databases: databases.clone(),
-                    }),
-                ),
-                JobRegistration::new(
-                    uploads::PURGE_UPLOADS,
-                    Arc::new(uploads::PurgeUploads { service, databases }),
-                ),
-            ],
-            _ => Vec::new(),
-        }
-    }
-
-    fn schedules(&self) -> Vec<Schedule> {
-        let day = std::time::Duration::from_secs(24 * 3600);
-        // Một lần mỗi ngày cho cả bản cài (database điều khiển): job quét mọi nơi lưu file và đối
-        // chiếu từng khoá với database của đúng khách — chạy trên mọi database chỉ lặp lại việc đó.
-        let hour = std::time::Duration::from_secs(3600);
-        vec![
-            Schedule::new(cleanup::CLEAN_ORPHANS, cleanup::CLEAN_ORPHANS, day).on_control_only(),
-            // Lượt tải thẳng bỏ dở (bước 40 P4): bảng `files_uploads` nằm ở database của từng khách,
-            // nên chạy trên mọi database.
-            Schedule::new(uploads::PURGE_UPLOADS, uploads::PURGE_UPLOADS, hour),
-        ]
     }
 }
 

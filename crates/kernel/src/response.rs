@@ -50,6 +50,25 @@ impl<T: Serialize> IntoResponse for Accepted<T> {
     }
 }
 
+/// The result of a command that creates a record or finds it already done (completing an upload twice):
+/// [`Created`] answers 201 with `Location`, `Existing` answers 200 with `{"data": ...}`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Saved<T> {
+    /// Created now: `201 Created`.
+    Created(Created<T>),
+    /// Already there: `200 OK`.
+    Existing(T),
+}
+
+impl<T: Serialize> IntoResponse for Saved<T> {
+    fn into_response(self) -> Response {
+        match self {
+            Saved::Created(created) => created.into_response(),
+            Saved::Existing(data) => Data { data }.into_response(),
+        }
+    }
+}
+
 /// The result of a create command: 201, a `Location` header pointing to the just-created record, body
 /// `{"data": ...}`. `path` is relative to the API root, e.g. `/auth/users/<id>` becomes
 /// `Location: /api/v1/auth/users/<id>`. The OpenAPI document declares this header for every
@@ -253,6 +272,17 @@ mod tests {
         assert_eq!(response.status(), StatusCode::CREATED);
         assert_eq!(response.headers()[header::LOCATION], "/api/v1/notes/42");
         assert_eq!(body_json(response).await, serde_json::json!({"data": {"id": 42}}));
+    }
+
+    #[tokio::test]
+    async fn luu_tra_201_khi_tao_200_khi_da_co() {
+        let created = Saved::Created(Created::new("/files/1", serde_json::json!({"id": 1})));
+        let response = created.into_response();
+        assert_eq!(response.status(), StatusCode::CREATED);
+        assert_eq!(response.headers()[header::LOCATION], "/api/v1/files/1");
+        let response = Saved::Existing(serde_json::json!({"id": 1})).into_response();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(body_json(response).await, serde_json::json!({"data": {"id": 1}}));
     }
 
     #[tokio::test]

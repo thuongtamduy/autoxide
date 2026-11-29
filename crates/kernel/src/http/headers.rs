@@ -3,7 +3,8 @@
 
 /// The headers of a request: names compared case-insensitively, values as text. A value that is not visible
 /// ASCII reads as absent (a signature header never is one); [`get`](Self::get) looks only at the first header of a
-/// name, like the HTTP library does. Build one in a test with [`Headers::from_pairs`].
+/// name, like the HTTP library does. Build one in a test with [`Headers::from_pairs`]. Its `Debug` output names
+/// the headers but never shows their values, so logging it does not leak a token or a signature.
 ///
 /// ```
 /// use autoxide_kernel::http::Headers;
@@ -12,7 +13,7 @@
 /// assert_eq!(headers.get("authorization"), Some("Apikey secret"));
 /// assert_eq!(headers.get("x-missing"), None);
 /// ```
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq, Eq)]
 pub struct Headers(Vec<(String, Option<String>)>);
 
 impl Headers {
@@ -42,6 +43,13 @@ impl Headers {
             .and_then(|(_, value)| value.as_deref())
     }
 
+    /// Whether there is a header named `name` (compared case-insensitively), even one whose value is not visible
+    /// ASCII and so reads as absent through [`get`](Self::get): a handler can then reject an unreadable value
+    /// instead of acting as if the header were missing.
+    pub fn contains(&self, name: &str) -> bool {
+        self.0.iter().any(|(candidate, _)| candidate.eq_ignore_ascii_case(name))
+    }
+
     /// Every `(name, value)` pair whose value is text, in order.
     pub fn iter(&self) -> impl Iterator<Item = (&str, &str)> {
         self.0.iter().filter_map(|(name, value)| Some((name.as_str(), value.as_deref()?)))
@@ -57,6 +65,28 @@ impl Headers {
                 })
                 .collect(),
         )
+    }
+}
+
+// Chỉ in tên header, không in giá trị: `Authorization`, chữ ký webhook, cookie… không được lọt vào log khi ai đó
+// ghi `{headers:?}`.
+impl std::fmt::Debug for Headers {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("Headers")
+            .field(&self.0.iter().map(|(name, _)| name).collect::<Vec<_>>())
+            .finish()
+    }
+}
+
+// Handler nhận `headers: Headers` như mọi extractor của kernel (không lỗi: header nào cũng đọc được).
+impl<S: Send + Sync> axum::extract::FromRequestParts<S> for Headers {
+    type Rejection = std::convert::Infallible;
+
+    async fn from_request_parts(
+        parts: &mut axum::http::request::Parts,
+        _state: &S,
+    ) -> Result<Self, Self::Rejection> {
+        Ok(Headers::from_map(&parts.headers))
     }
 }
 
@@ -93,5 +123,26 @@ mod tests {
         assert_eq!(map.get("x-signature").and_then(|v| v.to_str().ok()), None);
         assert_eq!(headers.get("x-signature"), None);
         assert_eq!(headers.iter().count(), 1);
+    }
+
+    #[test]
+    fn debug_chi_in_ten_header() {
+        let headers =
+            Headers::from_pairs([("Authorization", "Bearer secret"), ("X-Signature", "abc")]);
+        let printed = format!("{headers:?}");
+        assert_eq!(printed, r#"Headers(["Authorization", "X-Signature"])"#);
+    }
+
+    #[test]
+    fn contains_thay_ca_gia_tri_khong_doc_duoc() {
+        let mut map = axum::http::HeaderMap::new();
+        map.insert(
+            axum::http::header::CONTENT_TYPE,
+            axum::http::HeaderValue::from_bytes(b"text/plain; name=\xff").unwrap(),
+        );
+        let headers = Headers::from_map(&map);
+        assert!(headers.contains("Content-Type"));
+        assert_eq!(headers.get("content-type"), None);
+        assert!(!headers.contains("x-missing"));
     }
 }

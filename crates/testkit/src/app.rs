@@ -795,6 +795,15 @@ impl TestRequest<'_> {
         self
     }
 
+    /// A body sent in `chunks`, with no `Content-Length`: an upload whose size the client does not announce (set
+    /// `Content-Type` yourself with [`TestRequest::header`]).
+    pub fn chunks(mut self, chunks: impl IntoIterator<Item = Vec<u8>>) -> Self {
+        let chunks: Vec<Result<axum::body::Bytes, std::convert::Infallible>> =
+            chunks.into_iter().map(|chunk| Ok(axum::body::Bytes::from(chunk))).collect();
+        self.body = Some(Body::from_stream(futures_util::stream::iter(chunks)));
+        self
+    }
+
     /// Any body, e.g. `Body::from_stream(…)` to send in chunks, with no
     /// `Content-Length` (set `Content-Type` yourself with [`TestRequest::header`]).
     pub fn body(mut self, body: Body) -> Self {

@@ -19,7 +19,7 @@ pub(crate) struct StorageProbe {
     pub location: String,
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl Probe for StorageProbe {
     async fn probe(&self) -> Finding {
         let key = format!("files/doctor-{}", Uuid::now_v7());

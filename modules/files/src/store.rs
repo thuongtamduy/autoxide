@@ -113,7 +113,7 @@ impl StorageOpener for Opener {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl Storage for ObjectStorage {
     async fn put(&self, key: &str, content: ByteStream) -> Result<u64, Error> {
         let object = self.object(key)?;
