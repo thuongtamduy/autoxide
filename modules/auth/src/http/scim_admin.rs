@@ -292,9 +292,10 @@ pub(crate) struct CreatedScimGroupMappingResponse {
     /// the unit now — through this rule, or because they already had it (by hand, or from another
     /// group).
     granted_user_ids: Vec<Uuid>,
-    /// Members waiting for approval: the SCIM token that added them to the group (its creator, as of
-    /// now) could not give this role, so the rule does not give it to them — e.g. members added by a
-    /// low-rights token before the group had rules. Approve each one you vouch for with
+    /// Members waiting for approval: the SCIM token that added them to the group, or the account's
+    /// voucher (whoever's SCIM token created it or last changed its email), could not give this role,
+    /// so the rule does not give it to them — e.g. accounts or members a low-rights token created or
+    /// added. Approve each one you vouch for with
     /// `POST /api/v1/auth/scim/groups/{group_id}/members/{user_id}/approve`.
     waiting_user_ids: Vec<Uuid>,
     /// Members who could not be given the role (e.g. the plan's staff limit is reached), with the
@@ -488,12 +489,14 @@ async fn delete_scim_group_mapping(
 /// Approve a member of a SCIM group.
 ///
 /// Requires `auth.scim.manage`, and you must be able to give every role the group's rules give
-/// (`auth.role_beyond_you` otherwise). A group's rules give their roles only to members whose SCIM
-/// token (its creator, as of now) could give them; the others wait (`waiting_user_ids` when a rule is
-/// created). Approving makes you the one the rules judge this member by, then gives the roles at once —
-/// also for rules added to the group later, as long as you can give their roles yourself.
-/// If the account is raised above the token that created it, its passwords, sessions, API keys and
-/// other ways in are revoked first. Safe to repeat.
+/// (`auth.role_beyond_you` otherwise). A group's rules give a role only when both the SCIM token that
+/// added the member (its creator, as of now) and the account's voucher (whoever's SCIM token created
+/// it, last changed its email, or approved it) could give it; the others wait (`waiting_user_ids`
+/// when a rule is created). Approving makes you the one the rules judge this membership by — also for
+/// rules added later, as long as you can give their roles — and, when the account's voucher could not
+/// give the group's roles, makes you its voucher: its passwords, sessions, API keys and other ways in
+/// are revoked first, in the same step. Check the account's email before approving: you vouch for it.
+/// Safe to repeat.
 #[utoipa::path(
     post,
     path = "/scim/groups/{id}/members/{user_id}/approve",
