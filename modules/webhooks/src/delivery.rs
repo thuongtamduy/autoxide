@@ -58,7 +58,9 @@ pub(crate) struct Fanout {
 impl EventHandler for Fanout {
     async fn handle(&self, event: &Delivered) -> Result<(), Error> {
         // Một câu đọc mỗi event: bảng endpoint nhỏ. Đọc trong transaction ghi (kết nối ghi, không qua bản sao
-        // đọc) để endpoint vừa tạo nhận ngay event kế tiếp.
+        // đọc) để endpoint vừa tạo nhận ngay event kế tiếp. Tốn thêm BEGIN/ROLLBACK; một handle đọc "không
+        // transaction" trên kết nối ghi đã cân nhắc và bỏ: database không chặn câu ghi trên kết nối đó (`UPDATE …
+        // RETURNING` qua `sql().all()`), chặn chắc thì phải mở transaction chỉ đọc — cùng số lượt khứ hồi.
         let tenant = &event.tenant;
         let transaction = tenant.db().begin_write().await?;
         let rows = transaction

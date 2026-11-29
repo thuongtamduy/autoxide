@@ -317,14 +317,12 @@ async fn thao_tac_ghi_api_key_thi_nhan_api_key() {
         let nil = uuid::Uuid::nil().to_string();
         let mut called = 0;
         let mut wrong = Vec::new();
+        let mut refused_bearer_only = 0;
         for (path, item) in document["paths"].as_object().unwrap() {
             for (method, operation) in item.as_object().unwrap() {
                 let lists_api_key = operation["security"].as_array().is_some_and(|security| {
                     security.iter().any(|entry| entry.get("apiKey").is_some())
                 });
-                if !lists_api_key {
-                    continue;
-                }
                 let uri = path
                     .split('/')
                     .map(|part| if part.starts_with('{') { nil.as_str() } else { part })
@@ -339,16 +337,32 @@ async fn thao_tac_ghi_api_key_thi_nhan_api_key() {
                     _ => continue,
                 };
                 let response = request.token("machine").unchecked().send().await.unwrap();
+                let code = response.json().get("code").and_then(Value::as_str).map(str::to_owned);
+                let refused_here = code.as_deref().is_some_and(refused);
+                if !lists_api_key {
+                    // Chiều ngược: thao tác chỉ `bearer` mà tới được chỗ kiểm thì phải từ chối API key.
+                    refused_bearer_only += usize::from(refused_here);
+                    continue;
+                }
                 called += 1;
-                if let Some(code) = response.json().get("code").and_then(Value::as_str)
-                    && refused(code)
-                {
-                    wrong.push(format!("{} {path}: {code}", method.to_uppercase()));
+                if refused_here {
+                    wrong.push(format!(
+                        "{} {path}: {}",
+                        method.to_uppercase(),
+                        code.unwrap_or_default()
+                    ));
                 }
             }
         }
+        let _ = std::fs::remove_dir_all(&dir);
         assert!(called > 500, "only {called} operations list apiKey");
         assert!(wrong.is_empty(), "these list `apiKey` but refuse API keys: {wrong:#?}");
+        // Thao tác chỉ `bearer` thường dừng ở bước kiểm đầu vào (`{}` không hợp lệ) trước chỗ từ chối API key; ít nhất
+        // vài thao tác (2 lúc viết bài này) tới được chỗ đó và từ chối thật.
+        assert!(
+            refused_bearer_only >= 2,
+            "only {refused_bearer_only} bearer-only operations refused the API key"
+        );
     })
     .await
     .unwrap();

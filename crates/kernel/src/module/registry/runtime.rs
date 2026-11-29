@@ -476,8 +476,10 @@ impl Modules {
                 // `merge` của utoipa bỏ phần `webhooks` của tài liệu được gộp vào: giữ lại rồi đặt lên bản đã gộp.
                 let webhooks = endpoints.get_openapi_mut().webhooks.take();
                 let mut merged = module.routes().merge(endpoints);
-                if webhooks.is_some() {
-                    merged.get_openapi_mut().webhooks = webhooks;
+                // Module khai webhook ở cả route kiểu cũ lẫn `Routes::webhook`: giữ cả hai (cùng tên thì bản mới thắng).
+                if let Some(webhooks) = webhooks {
+                    let document = merged.get_openapi_mut();
+                    document.webhooks.get_or_insert_default().paths.extend(webhooks.paths);
                 }
                 (module.name(), merged)
             })

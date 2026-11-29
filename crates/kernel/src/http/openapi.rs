@@ -228,6 +228,8 @@ pub(super) fn finish(openapi: &mut OpenApi, idempotency: bool) {
 
     rate_limit_components(components);
 
+    rate_limit_components(components);
+
     let problem = ResponseBuilder::new()
         .description(
             "Any error, as RFC 9457 Problem Details. The `code` field identifies the problem.",
