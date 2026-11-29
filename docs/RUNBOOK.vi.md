@@ -157,6 +157,26 @@ hoàn tác được. Chọn theo cách tenant được lưu.
 - Sau đó chạy các kiểm tra riêng của module nơi có (`autoxide task inventory.verify_levels`,
   `autoxide task catalog.rebuild_storefront tenant=<slug>`) và báo tenant đã khôi phục gì và mất gì (mọi thay đổi sau backup).
 
+## Nâng cấp hỏng hay chạy sai
+
+`autoxide upgrade` (xem [`DEPLOY.vi.md`, "Nâng cấp bằng một lệnh"](DEPLOY.vi.md#nâng-cấp-bằng-một-lệnh)) in ra những gì
+nó đã làm. Với `--json`, trường `outcome` cho biết đang ở trường hợp nào, và `rollback` liệt kê cách lùi lại. Mã thoát:
+0 xong, 1 bị từ chối hay hỏng, 2 cấu hình sai, 3 xong một phần.
+
+- **`refused`** (mã thoát 1): chưa đổi gì. Lời báo nêu lý do: bản quá cũ, bước tay chưa xác nhận bằng `--confirm`,
+  database đã được bản mới hơn migrate (`kernel.database_newer`), hay sao lưu hỏng. Sửa xong thì chạy lại đúng lệnh đó.
+  Máy chủ của bản hiện tại vẫn chạy bình thường trong lúc này.
+- **`failed`** (mã thoát 1): database chính không nâng được. Mỗi migration chạy trong transaction riêng, nên các
+  migration trước cái hỏng vẫn đã áp dụng. Giữ máy chủ của bản cũ ở trạng thái dừng. Sửa nguyên nhân mà lời báo nêu,
+  rồi chạy lại `autoxide upgrade` (phần đã áp dụng được bỏ qua), hay lùi lại theo các bước ở `rollback`.
+- **`partial`** (mã thoát 3): database chính đã nâng, nhưng database của khách có `error` thì chưa. Khách trên đó nhận
+  `503 tenant_maintenance`; khách khác chạy bình thường. Sửa nguyên nhân rồi chạy lại `autoxide upgrade`.
+- **Nâng xong nhưng bản mới chạy sai:** dừng máy chủ, dùng binary mới chạy `autoxide rollback --to <bản cũ> --dry-run`
+  rồi `--yes` ([`DEPLOY.vi.md`](DEPLOY.vi.md#lùi-về-một-bản-trước)). Dữ liệu ghi sau khi nâng được giữ. Khi `rollback`
+  từ chối (gặp migration không lùi được), khôi phục bản sao lưu mà lệnh nâng cấp đã làm (`backup` trong báo cáo), hay bản
+  sao lưu của riêng bạn nếu đã chạy với `--no-backup`.
+- Lời lỗi đầy đủ, kể cả địa chỉ database mà báo cáo bỏ ra, nằm trong log của lệnh.
+
 ## Khách báo mất dữ liệu
 
 1. **Chưa đổi gì vội.** Ghi tenant, bản ghi, lần cuối khách thấy nó, và ai thao tác được trong tenant.
