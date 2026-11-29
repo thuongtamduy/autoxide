@@ -16,6 +16,7 @@ use std::sync::Arc;
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::error::FieldError;
+use autoxide_kernel::http::{Schema, Validate};
 use autoxide_kernel::mcp::Tool;
 use autoxide_kernel::pagination::{Page, PageQuery};
 use autoxide_kernel::tenancy::TenantContext;
@@ -23,9 +24,7 @@ use autoxide_kernel::version::{IfMatch, etag};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use utoipa::ToSchema;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::forms::fields::{Field, Localized};
 use crate::forms::{Form, FormInput, FormStatus};
@@ -104,7 +103,7 @@ macro_rules! fields_help {
 }
 
 /// Filters and paging of the form list.
-#[derive(Debug, Default, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Default, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ListFormsInput {
     /// `open` or `closed`; omitted: both.
@@ -119,7 +118,7 @@ pub(crate) struct ListFormsInput {
 }
 
 /// A new form. Same rules as `POST /api/v1/forms`.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CreateFormInput {
     /// The organization unit that owns the form; omitted: the whole tenant.
@@ -153,7 +152,7 @@ pub(crate) struct CreateFormInput {
 }
 
 /// Changes to a form. Omitted fields stay as they are; `null` clears the nullable ones.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct UpdateFormInput {
     /// Id of the form.
@@ -190,7 +189,7 @@ pub(crate) struct UpdateFormInput {
 }
 
 /// A form to read.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct FormId {
     /// Id of the form.
@@ -198,7 +197,7 @@ pub(crate) struct FormId {
 }
 
 /// Filters and paging of a form's submissions.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ListSubmissionsInput {
     /// Id of the form.
@@ -219,7 +218,7 @@ pub(crate) struct ListSubmissionsInput {
 }
 
 /// A submission to read.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SubmissionId {
     /// Id of the submission.
@@ -227,7 +226,7 @@ pub(crate) struct SubmissionId {
 }
 
 /// A new status for a submission.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SetStatusInput {
     /// Id of the submission.

@@ -68,7 +68,6 @@ impl Headers {
     }
 }
 
-// Handler nhận `headers: Headers` như mọi extractor của kernel (không lỗi: header nào cũng đọc được).
 // Chỉ in tên header, không in giá trị: `Authorization`, chữ ký webhook, cookie… không được lọt vào log khi ai đó
 // ghi `{headers:?}`.
 impl std::fmt::Debug for Headers {
@@ -79,6 +78,7 @@ impl std::fmt::Debug for Headers {
     }
 }
 
+// Handler nhận `headers: Headers` như mọi extractor của kernel (không lỗi: header nào cũng đọc được).
 impl<S: Send + Sync> axum::extract::FromRequestParts<S> for Headers {
     type Rejection = std::convert::Infallible;
 

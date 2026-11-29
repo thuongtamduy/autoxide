@@ -5,17 +5,15 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{
+    NoContent, Params, Path, Query, Schema, State, ValidJson, Validate, endpoint,
+};
 use autoxide_kernel::pagination::{Page, PageQuery};
 use autoxide_kernel::response::{Created, Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::version::{IfMatch, Tagged};
-use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
-use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
-use validator::Validate;
 
 use super::{choice, page_request, present};
 use crate::forms::fields::{Field, Localized};
@@ -24,7 +22,7 @@ use crate::service::FormsService;
 use crate::submissions::inbox::SubmissionCounts;
 
 /// A form, as admins see it.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 pub(crate) struct FormResponse {
     pub id: Uuid,
     /// The organization unit that owns the form; `null`: a form of the whole tenant.
@@ -93,7 +91,7 @@ impl From<Form> for FormResponse {
 }
 
 /// A new form.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CreateFormRequest {
     /// The organization unit (store, seller) that owns the form; you need `forms.manage` there.
@@ -146,7 +144,7 @@ impl From<CreateFormRequest> for FormInput {
 }
 
 /// Changes to a form. Omitted fields stay as they are; `null` clears the nullable ones.
-#[derive(Debug, Default, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Default, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct UpdateFormRequest {
     key: Option<String>,
@@ -194,7 +192,7 @@ impl From<UpdateFormRequest> for FormInput {
 }
 
 /// Which forms to list.
-#[derive(Debug, Default, Deserialize, IntoParams)]
+#[derive(Debug, Default, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct FormsQuery {
     /// `open` or `closed`; omitted: both.
@@ -208,12 +206,11 @@ pub(crate) struct FormsQuery {
 ///
 /// Requires `forms.read`; you see the forms its scope covers (forms of the whole tenant only with
 /// a tenant-wide scope). Newest first; follow `pagination.next_cursor` for more.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/",
-    extensions(("x-permissions" = json!(["forms.read"]))),
+    permission = "forms.read",
     operation_id = "list_forms",
-    security(("bearer" = [])),
     params(FormsQuery, PageQuery),
     responses(
         (status = 200, description = "One page of forms.", body = Page<FormResponse>),
@@ -256,12 +253,11 @@ pub(crate) async fn counted(
 /// notification mails carry the answers). Every problem of the definition is reported at once
 /// in `errors` (paths like `fields[2].options`). The form takes submissions at once unless
 /// `status` is `closed`. Retry safely with an `Idempotency-Key` header.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/",
-    extensions(("x-permissions" = json!(["forms.manage", "forms.read"]))),
+    permission = ["forms.manage", "forms.read"],
     operation_id = "create_form",
-    security(("bearer" = [])),
     request_body = CreateFormRequest,
     responses(
         (status = 201, description = "Created.", body = Data<FormResponse>),
@@ -284,12 +280,11 @@ pub(crate) async fn create_form(
 /// Get a form.
 ///
 /// Requires `forms.read`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/{id}",
-    extensions(("x-permissions" = json!(["forms.read"]))),
+    permission = "forms.read",
     operation_id = "get_form",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the form.")),
     responses(
         (status = 200, description = "The form.", body = Data<FormResponse>, headers(("ETag" = String, description = "Version of the form; send it in `If-Match` to change it."))),
@@ -316,12 +311,11 @@ pub(crate) async fn get_form(
 /// mails carry the answers). `If-Match` is required. Sending `fields` replaces the whole list;
 /// a change makes a new `version` (old submissions keep their own labels). Close a form with
 /// `{"status": "closed"}`.
-#[utoipa::path(
+#[endpoint(
     patch,
     path = "/{id}",
-    extensions(("x-permissions" = json!(["forms.manage", "forms.read"]))),
+    permission = ["forms.manage", "forms.read"],
     operation_id = "update_form",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the form."), ("If-Match" = String, Header, description = "Required: the `ETag` you read (or `*`).")),
     request_body = UpdateFormRequest,
     responses(
@@ -353,12 +347,11 @@ pub(crate) async fn update_form(
 /// Requires `forms.manage`. `If-Match` is required. Deletes every submission of the form
 /// too; export them first if you need them. To stop taking submissions but keep them, close
 /// the form instead.
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/{id}",
-    extensions(("x-permissions" = json!(["forms.manage"]))),
+    permission = "forms.manage",
     operation_id = "delete_form",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the form."), ("If-Match" = String, Header, description = "Required: the `ETag` you read (or `*`).")),
     responses(
         (status = 204, description = "Deleted, with its submissions."),
@@ -375,14 +368,14 @@ pub(crate) async fn delete_form(
     principal: Principal,
     Path(id): Path<Uuid>,
     if_match: IfMatch,
-) -> Result<StatusCode, Error> {
+) -> Result<NoContent, Error> {
     let expected = if_match.required()?;
     service.delete_form(&tenant, &principal, id, expected).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(NoContent)
 }
 
 /// What to call the copy of a form.
-#[derive(Debug, Default, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Default, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct DuplicateFormRequest {
     /// Key of the copy; omitted: `<key>-copy` (then `-copy-2`, `-copy-3`… when taken).
@@ -398,12 +391,11 @@ pub(crate) struct DuplicateFormRequest {
 /// fields, allowed origins, thank-you message, limits and notification addresses into a new
 /// form of the same unit, `closed` so it takes no submissions until you open it. Submissions are
 /// not copied.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/{id}/duplicate",
-    extensions(("x-permissions" = json!(["forms.read", "forms.manage"]))),
+    permission = ["forms.read", "forms.manage"],
     operation_id = "duplicate_form",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the form to copy.")),
     request_body = DuplicateFormRequest,
     responses(

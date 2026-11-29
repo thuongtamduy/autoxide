@@ -34350,6 +34350,45 @@ export type VoucherReward = {
   promotion_id: string;
 };
 
+/** Who caused the event. */
+export type WebhookActor = {
+  /** The API key used, if any. */
+  api_key_id?: string | null;
+  /** `user`, `system`, `public` or another kind of caller. */
+  kind: string;
+  /** The signed-in user, if any. */
+  user_id?: string | null;
+};
+
+/**
+ * One event sent to a webhook endpoint (Standard Webhooks payload: `type`, `timestamp`, `data`). The body is
+ * signed: verify `webhook-signature` over `webhook-id.webhook-timestamp.body` with the endpoint's secret
+ * before trusting it.
+ */
+export type WebhookEvent = {
+  data: WebhookEventData;
+  /** When the event happened (UTC, RFC 3339). */
+  timestamp: string;
+  /**
+   * The event name, `<module>.<action>` (e.g. `auth.user_created`); the list is at
+   * `GET /api/v1/webhooks/events`.
+   */
+  type: string;
+};
+
+/** The event itself. */
+export type WebhookEventData = {
+  actor: WebhookActor;
+  /** The event's id: the same event delivered twice (a retry) has the same id - process it once. */
+  id: string;
+  /** The module that emitted it. */
+  module: string;
+  /** The event's own data (usually an object); its fields depend on `type`. */
+  payload: unknown;
+  /** The changed record, `<kind>:<id>`, if any. */
+  subject?: string | null;
+};
+
 /** Your wishlist alert settings. */
 export type WishlistAlerts = {
   /** Hear when a wishlist product is back in stock. */

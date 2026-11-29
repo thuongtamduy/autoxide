@@ -16,14 +16,14 @@ use uuid::Uuid;
 use crate::service::FormsService;
 use crate::submissions::inbox::{forget_creator, forms_created_by};
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl PersonalData for FormsService {
     async fn export(&self, tenant: &TenantContext, user_id: Uuid) -> Result<Value, Error> {
         export(tenant, user_id).await
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl EventHandler for FormsService {
     async fn handle(&self, event: &Delivered) -> Result<(), Error> {
         forget(event).await
@@ -34,14 +34,14 @@ impl EventHandler for FormsService {
 /// lúc bật; chỉ cần database của khách, không cần service.
 pub(crate) struct DormantPrivacy;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl PersonalData for DormantPrivacy {
     async fn export(&self, tenant: &TenantContext, user_id: Uuid) -> Result<Value, Error> {
         export(tenant, user_id).await
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl EventHandler for DormantPrivacy {
     async fn handle(&self, event: &Delivered) -> Result<(), Error> {
         forget(event).await
