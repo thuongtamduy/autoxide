@@ -345,12 +345,13 @@ curl http://127.0.0.1:8080/health/ready
 
 ### 5. Cập nhật
 
-Build phiên bản mới, dừng service, chạy migration, khởi động:
+Build phiên bản mới, dừng service, nâng cấp (sao lưu, migration, kiểm — xem "Nâng cấp bằng một
+lệnh"), khởi động:
 
 ```bash
 sudo systemctl stop autoxide
 sudo install -m 755 target/release/autoxide /usr/local/bin/autoxide
-(cd /var/lib/autoxide && sudo -u autoxide autoxide migrate up)
+(cd /var/lib/autoxide && sudo -u autoxide autoxide upgrade)
 sudo systemctl start autoxide
 ```
 
@@ -955,7 +956,8 @@ Với PostgreSQL, chạy bao nhiêu tiến trình `app` cũng được sau rever
 dùng chung database (và S3 cho file), và job nền được nhận sao cho mỗi job chạy đúng một
 lần. Đặt cùng `AUTOXIDE_AUTH_TOKEN_SECRET` ở mọi nơi. Muốn tăng API và việc nền riêng
 rẽ, chạy vài tiến trình với `AUTOXIDE_PROCESS_ROLE=api` và ít nhất một tiến trình
-`worker`. SQLite chỉ cho một tiến trình máy chủ.
+`worker`. SQLite chỉ cho một tiến trình máy chủ. Một máy chủ chịu được bao nhiêu, chứa bao
+nhiêu khách và đã test gì với nhiều máy chủ: [`CAPACITY.vi.md`](CAPACITY.vi.md).
 
 Mặc định giới hạn request đếm theo từng tiến trình: với N máy chủ, một địa chỉ hay một API key
 được tới N lần giới hạn. Muốn các máy chủ chia chung giới hạn theo API key, đặt
@@ -1078,8 +1080,10 @@ gate.
    chối database đã có bảng của Autoxide.
 4. **Khởi động và kiểm**: `autoxide doctor`, rồi `autoxide serve`; `/health/ready` phải trả `200` và quản
    trị viên phải đăng nhập được. Ở chế độ nhiều khách, chạy `autoxide migrate up --all` trước.
-5. **Chế độ nhiều khách**: một bản backup chứa một database. Khôi phục database của từng placement theo
-   cùng cách. Muốn lấy lại dữ liệu của riêng một khách: khôi phục bản backup vào một bản cài tạm rồi đọc
+5. **Chế độ nhiều khách**: `autoxide backup --all` chép thêm database và kho file riêng của từng placement
+   vào `placements/<tên>/`. Khôi phục database chính như trên, và placement bị mất database hay kho file bằng
+   `autoxide restore --placement <tên> <thư mục>` (database của nó trống lại ở đúng địa chỉ); trong lúc đó chỉ
+   khách trên placement đó phải chờ. Muốn lấy lại dữ liệu của riêng một khách: khôi phục bản backup vào một bản cài tạm rồi đọc
    hay xuất dữ liệu của khách đó từ đó; chưa có lệnh khôi phục một khách vào database đang chạy.
 
 ## Backup mã hoá ở nơi khác và khôi phục về một thời điểm
@@ -1168,6 +1172,38 @@ biệt: đây là cách cài chuẩn của PostgreSQL.
 Khôi phục về thời điểm chỉ áp cho database. File trên S3 không quay lui theo: bật versioning của bucket để
 lấy lại file đã xoá hay bị ghi đè. Ở chế độ nhiều khách, mỗi placement là một database riêng và cần cài
 riêng. Tập khôi phục trước khi cần, như với ảnh chụp.
+
+## Mục tiêu khôi phục sau sự cố (RPO và RTO)
+
+Hai con số cho biết một sự cố tốn gì. **RPO** (recovery point objective): mất tối đa bao nhiêu dữ liệu gần nhất —
+khoảng thời gian từ bản sao cuối tới lúc hỏng. **RTO** (recovery time objective): dịch vụ ngừng bao lâu cho tới khi
+trả lời lại. Chúng phụ thuộc cách triển khai, không chỉ ở Autoxide. Bảng dưới nêu mỗi cách triển khai trong hướng dẫn
+này đạt được gì với giá trị mặc định và đổi gì để tốt hơn; RTO của bạn thì tự đo bằng cách tập restore.
+
+| Cách triển khai | Hỏng gì | RPO | RTO | Tốt hơn nhờ |
+| --------------- | ------- | --- | --- | ----------- |
+| B / C: một máy chủ, SQLite, backup theo lịch | ổ đĩa hay cả máy | tới `AUTOXIDE_BACKUP_INTERVAL_HOURS` (mặc định 24 giờ), cộng file từ lần chép cuối | máy mới + chép bản backup + `autoxide restore` + khởi động: vài phút với database vài GB | chu kỳ ngắn hơn (`1`), bản backup chép ra khỏi máy (đã mã hoá) |
+| A: Docker Compose, PostgreSQL, chỉ backup theo lịch | volume của database | tới chu kỳ backup | như trên, restore vào một PostgreSQL mới | khôi phục về một thời điểm |
+| PostgreSQL có khôi phục về một thời điểm (dịch vụ quản lý, hay pgBackRest) | một thay đổi hàng loạt sai, máy chủ database | vài giây tới vài phút (phần WAL chưa kịp lưu; `archive_timeout`) | restore bản nền + chạy lại WAL: từ vài phút tới một giờ, tuỳ cỡ | một replica dự phòng |
+| Nhiều máy chủ sau load balancer, PostgreSQL có máy dự phòng | một máy chủ ứng dụng | không mất gì (máy chủ không giữ trạng thái) | health check của load balancer: vài giây | — |
+| | database chính | không mất gì khi nhân bản đồng bộ; nếu không thì vài giây | thời gian chuyển máy dự phòng của dịch vụ PostgreSQL (thường 1–2 phút); máy chủ tự kết nối lại | — |
+| Nhiều khách, khách ở database riêng (placement) | database hay kho file của một placement | theo backup hay khôi phục về một thời điểm của placement đó | `autoxide restore --placement <tên>`; chỉ khách trên đó phải chờ (`503 tenant_maintenance`), khách khác vẫn chạy | khôi phục về một thời điểm cho từng placement |
+| File trên S3 | file bị xoá hay ghi đè | không mất gì khi bật versioning của bucket; nếu không thì theo bản chép cuối của bucket | lấy lại các phiên bản cần | versioning + nhân bản sang vùng khác |
+
+Ghi chú:
+
+- Bản backup theo lịch nằm cùng kho với file tải lên: chưa chép đi nơi khác thì mất kho là mất cả hai. RPO ở trên giả
+  định đã có bản chép đó.
+- Restore cần đúng `AUTOXIDE_SECRET_KEY` lúc tạo bản backup; giữ khoá tách khỏi bản backup, và tính thời gian lấy khoá
+  vào RTO.
+- Job và event đang chờ lúc backup nằm trong bản backup và chạy sau khi restore; việc đã xảy ra sau lần backup (mail đã
+  gửi, tiền đối tác đã thu) nằm ở bên ngoài và không bị huỷ: sau một lần restore có mất dữ liệu, đối chiếu trang quản
+  lý của nhà cung cấp.
+- **CI diễn tập ở mọi pull request**, trên SQLite và PostgreSQL: restore database chính kèm file vào một database trống,
+  rồi đăng nhập và kiểm dữ liệu qua API (`dien_tap_backup_restore_roi_khoi_dong`); `backup --all` và
+  `restore --placement` khi database của một placement trống lại (`multi_backup_all_roi_restore_placement`); và một
+  khách ở database riêng **cùng** kho file riêng, mất cả hai, được đưa về bằng `restore --placement`, file khớp từng
+  byte, trong khi khách ở database chung vẫn chạy (`dien_tap_khoi_phuc_khach_co_database_va_kho_file_rieng`).
 
 ## Theo dõi (monitoring)
 
@@ -1360,6 +1396,47 @@ database theo hai bước ("mở rộng trước, thu hẹp sau"):
 (database chính rồi mọi database riêng của khách; ở chế độ một khách giống `migrate up`) trước khi
 bật máy chủ mới, rồi thay máy chủ cũ như mục "Cập nhật không làm rơi
 request".
+
+### Nâng cấp bằng một lệnh
+
+`autoxide upgrade` chạy bằng binary của bản mới, ngay trước khi bật máy chủ của bản đó. Lệnh làm
+trọn việc nâng cấp:
+
+1. Kiểm database nâng được không. Lệnh suy ra bản đang cài từ các migration đã áp dụng, rồi:
+   - từ chối bản cũ hơn bản cũ nhất nó nâng được (0.14.0; nâng lên bản đó trước);
+   - liệt kê các bước tay của những bản ở giữa. Làm xong từng bước rồi chạy lại, kèm
+     `--confirm <id>` cho mỗi bước;
+   - từ chối database đã được một bản mới hơn migrate (lỗi `kernel.database_newer`).
+2. Sao lưu database chính, mọi database của khách và kho file của chúng (như `autoxide backup --all`)
+   trước migration đầu tiên, vào `--backup-dir`. Mặc định là `backups/upgrade-<từ>-to-<đến>-<giờ>` ở
+   thư mục hiện tại; chạy trong container thì gắn thư mục đó vào volume. Sao lưu hỏng thì không
+   migrate gì. `--no-backup` bỏ bước này: chỉ dùng khi có đường lui khác (khôi phục theo thời điểm,
+   snapshot của volume). Bản cài mới không có gì để sao lưu. Database của khách không đọc được, hay
+   trống, thì không sao lưu được, nên lệnh từ chối và nêu tên database đó. Database trống thường do
+   địa chỉ sai hay volume chưa gắn: database của khách thêm từ trước đã được migrate lúc thêm. Module
+   đang tắt mà còn dữ liệu cũng làm bước sao lưu từ chối (xem `autoxide doctor`); khi đó tự sao lưu
+   theo cách của mình rồi nâng với `--no-backup`.
+3. Áp dụng migration của database chính, rồi của từng database của khách. Một database của khách hỏng
+   không chặn các database khác.
+4. Chạy các bước kiểm của `autoxide doctor` và in báo cáo, kèm cách lùi lại: `rollback --to` về bản cũ,
+   hay khôi phục bản sao lưu.
+
+`--dry-run` chỉ in việc sẽ làm. Nó chỉ đọc: máy chủ của bản hiện tại vẫn phục vụ mọi khách trong
+lúc đó. `--json` in báo cáo dạng JSON cho script:
+
+- `outcome` là một trong `up_to_date`, `planned`, `done`, `partial`, `failed`, `refused`;
+- các trường khác: `from`, `to`, `backup`, `databases` (mỗi database có `pending`, `applied`,
+  `error`), `doctor_failed`, `rollback`.
+
+Mã thoát:
+
+- 0: xong, hay không có gì làm;
+- 1: bị từ chối trước khi đổi gì, hay database chính không nâng được;
+- 2: cấu hình sai;
+- 3: database chính đã nâng nhưng vài database của khách hỏng.
+
+Chạy lại thì làm tiếp phần còn dở, phần đã áp dụng được bỏ qua. Lần chạy lại vẫn sao lưu bản mới nếu
+còn migration chờ.
 
 ### Lùi về một bản trước
 
