@@ -78,7 +78,9 @@ async fn ham_moi_ham_cu_va_khong_cai_ham_nao() {
         let config = DatabaseConfig::read(&mut reader);
         let database = Database::connect(&reader.finish(config).unwrap().0).await.unwrap();
         let context = context(&database);
-        let handlers: [(&dyn RelocateTable, Option<(u64, u64)>); 3] =
+        // (bảng, số dòng chép / xoá mong đợi; `None`: lỗi).
+        type Case<'a> = (&'a dyn RelocateTable, Option<(u64, u64)>);
+        let handlers: [Case<'_>; 3] =
             [(&Old, Some((7, 3))), (&New, Some((1, 2))), (&Neither, None)];
         for (handler, expected) in handlers {
             let transaction = RelocationContext::begin_on(&database).await.unwrap();
