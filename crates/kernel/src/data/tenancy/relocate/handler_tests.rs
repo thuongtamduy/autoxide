@@ -1,6 +1,6 @@
-//! Đường chuyển của `RelocateTable` (D-20261129-relocate-table-handles): kernel gọi `copy_into` / `clean_from`;
-//! bảng cài hàm cũ `copy` / `clean` vẫn chạy qua mặc định, bảng không cài hàm nào báo lỗi rõ. Snapshot của nguồn mở
-//! được khi transaction ở đích (cùng database) đang mở.
+// Đường chuyển của `RelocateTable` (D-20261129-relocate-table-handles): kernel gọi `copy_into` / `clean_from`;
+// bảng cài hàm cũ `copy` / `clean` vẫn chạy qua mặc định, bảng không cài hàm nào báo lỗi rõ. Snapshot của nguồn mở
+// được khi transaction ở đích (cùng database) đang mở.
 
 use std::collections::HashSet;
 

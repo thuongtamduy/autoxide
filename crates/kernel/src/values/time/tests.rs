@@ -276,8 +276,8 @@ fn thoi_diem_theo_lich_utc() {
     assert!(Timestamp::from_utc(2026, 1, 1, 24, 0, 0).is_none());
 }
 
-/// `truncate_to` (đơn vị của kernel) cho đúng kết quả của đường cũ `truncate(jiff::Unit)`, kể cả giá trị nano giây
-/// đọc từ dữ liệu SQLite cũ.
+// `truncate_to` (đơn vị của kernel) cho đúng kết quả của đường cũ `truncate(jiff::Unit)`, kể cả giá trị nano giây
+// đọc từ dữ liệu SQLite cũ.
 #[test]
 fn cat_theo_don_vi_cua_kernel() {
     use super::TimeUnit;
