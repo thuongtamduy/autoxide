@@ -4,8 +4,8 @@
 use autoxide_kernel::event::Outbox;
 use autoxide_kernel::mail::{Mail, Mailer};
 use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext};
+use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::StatusCode;
 use serde_json::Value;
 
 use crate::bounces::{Bounces, address_of};
@@ -22,8 +22,9 @@ async fn bounce(service: &Bounces, tenant: &TenantContext, address: &str) -> boo
 
 /// Như [`bounce`], vào giờ thứ `hour` kể từ một mốc cố định.
 async fn bounce_at(service: &Bounces, tenant: &TenantContext, address: &str, hour: i64) -> bool {
-    let at = autoxide_kernel::time::Timestamp::now() + jiff::SignedDuration::from_hours(hour);
-    let transaction = tenant.database().begin_write().await.unwrap();
+    let at =
+        autoxide_kernel::time::Timestamp::now() + autoxide_kernel::time::Duration::from_hours(hour);
+    let transaction = tenant.db().begin_write().await.unwrap();
     let suppressed =
         service.record_hard_at(&transaction, tenant, address, "550 5.1.1", at).await.unwrap();
     transaction.commit().await.unwrap();
@@ -105,7 +106,7 @@ async fn chan_theo_tung_khach_go_chan_va_xoa() {
             app.get(&format!("/api/v1/mail/bounces{query}")).token(token).send()
         };
         let listed = list("owner-a", "?email=Ada@Example.com").await.unwrap();
-        assert_eq!(listed.status(), StatusCode::OK, "{}", listed.text());
+        assert_eq!(listed.status_code(), StatusCode::OK, "{}", listed.text());
         let listed = listed.json();
         let rows = listed["data"].as_array().unwrap();
         assert_eq!(rows.len(), 1, "{listed}");
@@ -117,13 +118,13 @@ async fn chan_theo_tung_khach_go_chan_va_xoa() {
         // Khách B không thấy, không gỡ được bản ghi của A.
         assert_eq!(list("owner-b", "").await.unwrap().json()["data"], serde_json::json!([]));
         let foreign = app.get(&format!("/api/v1/mail/bounces/{id}")).token("owner-b").send();
-        assert_eq!(foreign.await.unwrap().status(), StatusCode::NOT_FOUND);
+        assert_eq!(foreign.await.unwrap().status_code(), StatusCode::NOT_FOUND);
         let released = app.post(&format!("/api/v1/mail/bounces/{id}/release")).token("owner-b");
-        assert_eq!(released.send().await.unwrap().status(), StatusCode::NOT_FOUND);
+        assert_eq!(released.send().await.unwrap().status_code(), StatusCode::NOT_FOUND);
         // Thiếu permission.
-        assert_eq!(list("reader-a", "").await.unwrap().status(), StatusCode::FORBIDDEN);
+        assert_eq!(list("reader-a", "").await.unwrap().status_code(), StatusCode::FORBIDDEN);
         let bad = list("owner-a", "?email=not-an-address").await.unwrap();
-        assert_eq!(bad.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(bad.status_code(), StatusCode::UNPROCESSABLE_ENTITY);
 
         let stats = app.get("/api/v1/mail/bounces/stats").token("owner-a").send().await.unwrap();
         let stats = stats.json();
@@ -135,7 +136,7 @@ async fn chan_theo_tung_khach_go_chan_va_xoa() {
         // Gỡ chặn: thư đi lại; số lần tính chặn về 0, tổng giữ nguyên.
         let released = app.post(&format!("/api/v1/mail/bounces/{id}/release")).token("owner-a");
         let released = released.send().await.unwrap();
-        assert_eq!(released.status(), StatusCode::OK, "{}", released.text());
+        assert_eq!(released.status_code(), StatusCode::OK, "{}", released.text());
         let released = released.json();
         assert_eq!(
             (
@@ -148,7 +149,7 @@ async fn chan_theo_tung_khach_go_chan_va_xoa() {
         assert!(!service.skip_if_suppressed(&a, &address, None).await.unwrap());
         // Xoá dấu vết (yêu cầu của chủ dữ liệu).
         let deleted = app.delete(&format!("/api/v1/mail/bounces/{id}")).token("owner-a");
-        assert_eq!(deleted.send().await.unwrap().status(), StatusCode::NO_CONTENT);
+        assert_eq!(deleted.send().await.unwrap().status_code(), StatusCode::NO_CONTENT);
         assert_eq!(list("owner-a", "").await.unwrap().json()["data"], serde_json::json!([]));
     })
     .await
@@ -200,9 +201,15 @@ async fn don_theo_thoi_han_giu() {
         let service = bounces(3);
         bounce(&service, &a, "old@example.com").await;
         let soon = autoxide_kernel::time::Timestamp::now();
-        assert_eq!(service.cleanup(a.database(), soon).await.unwrap(), 0);
-        let later = soon + jiff::SignedDuration::from_hours(24 * 366);
-        assert_eq!(service.cleanup(a.database(), later).await.unwrap(), 1);
+        assert_eq!(
+            service.cleanup(autoxide_testkit::all_tenants(a.database()), soon).await.unwrap(),
+            0
+        );
+        let later = soon + autoxide_kernel::time::Duration::from_hours(24 * 366);
+        assert_eq!(
+            service.cleanup(autoxide_testkit::all_tenants(a.database()), later).await.unwrap(),
+            1
+        );
     })
     .await
     .unwrap();

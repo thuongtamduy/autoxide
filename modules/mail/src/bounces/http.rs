@@ -5,32 +5,31 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
+use autoxide_kernel::http::{NoContent, Params, Path, Query, Routes, Schema, State, endpoint};
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
 use autoxide_kernel::response::{Data, Problem};
+use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
-use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
-use utoipa::{IntoParams, ToSchema};
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 use uuid::Uuid;
 
 use super::{Bounce, BounceFilter, BounceStats, Bounces};
 
-pub(crate) fn routes(service: Arc<Bounces>) -> OpenApiRouter {
-    OpenApiRouter::new()
-        .routes(routes!(list_mail_bounces))
-        .routes(routes!(get_mail_bounce_stats))
-        .routes(routes!(get_mail_bounce, delete_mail_bounce))
-        .routes(routes!(release_mail_bounce))
-        .with_state(service)
+pub(crate) fn routes(service: Arc<Bounces>) -> Routes {
+    routes![
+        list_mail_bounces,
+        get_mail_bounce_stats,
+        get_mail_bounce,
+        delete_mail_bounce,
+        release_mail_bounce
+    ]
+    .with_state(service)
 }
 
 /// A mail address of this tenant that bounced: how often, why, and whether mail to it is
 /// suppressed.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct BounceResponse {
     id: Uuid,
     /// The address, in lower case.
@@ -87,7 +86,7 @@ impl From<Bounce> for BounceResponse {
 }
 
 /// Filters of the bounce list.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct BounceQuery {
     /// Only this address (any case; `Name <address>` is accepted).
@@ -97,7 +96,7 @@ pub(crate) struct BounceQuery {
 }
 
 /// Bounce figures of this tenant.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct BounceStatsResponse {
     /// Addresses with a bounce record.
     addresses: u64,
@@ -126,12 +125,11 @@ impl From<BounceStats> for BounceStatsResponse {
 /// `?email=ada@example.com`. An address that hard-bounced `AUTOXIDE_MAIL_HARD_BOUNCE_LIMIT` times
 /// is suppressed (`suppressed: true`): new mail to it is not sent, and each skipped mail is
 /// counted. Newest first unless `order=asc`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/bounces",
-    extensions(("x-permissions" = json!(["mail.bounces.read"]))),
+    permission = "mail.bounces.read",
     operation_id = "list_mail_bounces",
-    security(("bearer" = [])),
     params(BounceQuery, PageQuery),
     responses(
         (status = 200, description = "One page of bounce records.", body = Page<BounceResponse>),
@@ -158,12 +156,11 @@ async fn list_mail_bounces(
 /// Get bounce figures of this tenant.
 ///
 /// Requires `mail.bounces.read`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/bounces/stats",
-    extensions(("x-permissions" = json!(["mail.bounces.read"]))),
+    permission = "mail.bounces.read",
     operation_id = "get_mail_bounce_stats",
-    security(("bearer" = [])),
     responses(
         (status = 200, description = "The figures.", body = Data<BounceStatsResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
@@ -181,12 +178,11 @@ async fn get_mail_bounce_stats(
 /// Get one bounce record.
 ///
 /// Requires `mail.bounces.read`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/bounces/{id}",
-    extensions(("x-permissions" = json!(["mail.bounces.read"]))),
+    permission = "mail.bounces.read",
     operation_id = "get_mail_bounce",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the bounce record.")),
     responses(
         (status = 200, description = "The record.", body = Data<BounceResponse>),
@@ -209,12 +205,11 @@ async fn get_mail_bounce(
 /// Requires `mail.bounces.manage`. New mail to the address is sent again; its strikes go back to
 /// 0 (the total of hard bounces is kept). Releasing an address that is not suppressed changes
 /// nothing. Use it once the address works again (the mailbox was created, the typo fixed).
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/bounces/{id}/release",
-    extensions(("x-permissions" = json!(["mail.bounces.manage"]))),
+    permission = "mail.bounces.manage",
     operation_id = "release_mail_bounce",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the bounce record.")),
     responses(
         (status = 200, description = "The record after the release.", body = Data<BounceResponse>),
@@ -236,12 +231,11 @@ async fn release_mail_bounce(
 ///
 /// Requires `mail.bounces.manage`. Erases what is kept about the address (a data subject's
 /// request); the address is no longer suppressed.
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/bounces/{id}",
-    extensions(("x-permissions" = json!(["mail.bounces.manage"]))),
+    permission = "mail.bounces.manage",
     operation_id = "delete_mail_bounce",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the bounce record.")),
     responses(
         (status = 204, description = "Deleted."),
@@ -255,7 +249,7 @@ async fn delete_mail_bounce(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
-) -> Result<StatusCode, Error> {
+) -> Result<NoContent, Error> {
     service.delete(&tenant, &principal, id).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(NoContent)
 }

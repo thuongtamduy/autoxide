@@ -205,8 +205,8 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
       - [ ] Cụm 1 (D-20261128-library-layer-plan mục 7). Kernel thêm `http::NoStore<T>`, `JobContext::all_tenants`
             (D-20261128-job-all-tenants), `Update::adjust` cho cột `i32`, `response::Accepted<T>`,
             `UpgradeContext::all_tenants`, testkit `Reply` (header, độ trễ). Xong: `idempotency`, `esms`,
-            `einvoice_sepay`. Còn: `mail`, `ai`, `webhooks` (kernel đã đủ; `webhooks` còn đọc trên kết nối ghi ngoài
-            transaction — đọc trong `TenantTx`); chờ phần kernel: `sepay`, `momo` (trait `BankFeed` /
+            `einvoice_sepay`, `mail`, `ai`, `webhooks` (đọc "trên kết nối ghi" thành đọc trong `TenantTx`). Còn, chờ
+            phần kernel: `sepay`, `momo` (trait `BankFeed` /
             `PaymentGateway::verify_webhook` nhận `axum::http::HeaderMap` — cần kiểu `http::Headers` của kernel);
             `audit` (doctor đọc snapshot mọi khách mọi database, trait `RelocateTable` nhận
             `sea_orm::DatabaseTransaction`, `write_with_retry`, `Timestamp::truncate(jiff::Unit)`); `files` (upload dạng
@@ -498,9 +498,11 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
       chậm, hàng đợi việc nền ứ, xoay khoá ký và khoá mã hoá khi lộ, thu hồi hàng loạt API key / phiên, khôi phục một khách
       từ sao lưu, khách báo mất dữ liệu); mẫu bảng theo dõi và luật cảnh báo dựng sẵn từ số đo OTLP / Prometheus của core;
       quy trình ứng phó lỗ hổng bảo mật (nhận báo, đánh giá, vá, công bố, xin mã CVE) ghi ở `SECURITY.md` — `docs/RUNBOOK.md`, thêm 3 luật cảnh báo vào `deploy/prometheus/autoxide-alerts.yml`, mục "How we handle a report" ở `SECURITY.md`
-- [ ] Thử hỏng có chủ đích trong CI trên cả hai database: mất kết nối database giữa transaction, đầy ổ đĩa, Postgres
+- [x] Thử hỏng có chủ đích trong CI trên cả hai database: mất kết nối database giữa transaction, đầy ổ đĩa, Postgres
       chuyển máy dự phòng / khởi động lại, tiến trình bị giết giữa việc nền, migration và sao lưu; hệ thống tự hồi phục,
       không mất hay nhân đôi event / job, không hỏng dữ liệu; kết quả ghi vào tài liệu sức chứa
+      — `crates/kernel/tests/integration/faults.rs`, `crates/app/src/e2e/faults.rs`, mục "Fault tests" của
+      `docs/CAPACITY.md` (D-20261128-fault-tests)
 - [ ] Mở rộng danh sách hợp đồng được cam kết (bổ sung G13): tên lệnh, tham số và mã thoát của CLI `autoxide`; định dạng
       file sao lưu và file xuất dữ liệu (bản 1.x đọc được file do mọi bản 1.y trước đó tạo, có số phiên bản định dạng trong
       file); test giữ hợp đồng như api-diff

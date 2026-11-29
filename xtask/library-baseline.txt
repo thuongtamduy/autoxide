@@ -7,7 +7,6 @@
 # - `raw-sql`: số chỗ gọi `.sql(` trong mã không phải test của file.
 # - `raw-database`: số chỗ gọi `.database()` (database thô, không lọc khách) trong mã không phải test của file.
 
-wrapped-libraries 6 modules/ai/Cargo.toml
 wrapped-libraries 7 modules/analytics/Cargo.toml
 wrapped-libraries 7 modules/audit/Cargo.toml
 wrapped-libraries 7 modules/auth/Cargo.toml
@@ -25,7 +24,6 @@ wrapped-libraries 2 modules/ghn/Cargo.toml
 wrapped-libraries 7 modules/inventory/Cargo.toml
 wrapped-libraries 6 modules/invoices/Cargo.toml
 wrapped-libraries 7 modules/ledger/Cargo.toml
-wrapped-libraries 6 modules/mail/Cargo.toml
 wrapped-libraries 7 modules/media/Cargo.toml
 wrapped-libraries 7 modules/menus/Cargo.toml
 wrapped-libraries 2 modules/momo/Cargo.toml
@@ -40,8 +38,6 @@ wrapped-libraries 3 modules/sepay/Cargo.toml
 wrapped-libraries 7 modules/shipping/Cargo.toml
 wrapped-libraries 7 modules/support/Cargo.toml
 wrapped-libraries 6 modules/tax/Cargo.toml
-wrapped-libraries 7 modules/webhooks/Cargo.toml
-raw-database 3 modules/ai/src/usage.rs
 raw-database 6 modules/analytics/src/ingest.rs
 raw-database 3 modules/analytics/src/privacy.rs
 raw-database 5 modules/analytics/src/reports.rs
@@ -316,8 +312,6 @@ raw-database 5 modules/ledger/src/tests_flows.rs
 raw-database 1 modules/ledger/src/tests_fx.rs
 raw-database 1 modules/ledger/src/tests_payments.rs
 raw-database 3 modules/ledger/src/tests_vietqr.rs
-raw-database 7 modules/mail/src/bounces/mod.rs
-raw-database 2 modules/mail/src/service.rs
 raw-database 5 modules/media/src/bench_seed.rs
 raw-database 1 modules/media/src/find.rs
 raw-database 3 modules/media/src/images/alt.rs
@@ -447,6 +441,3 @@ raw-database 6 modules/support/src/sla.rs
 raw-database 15 modules/support/src/teams.rs
 raw-database 9 modules/support/src/tickets.rs
 raw-database 5 modules/tax/src/service.rs
-raw-database 6 modules/webhooks/src/delivery.rs
-raw-database 2 modules/webhooks/src/migration/u0001_seal_secrets.rs
-raw-database 11 modules/webhooks/src/service.rs

@@ -317,21 +317,15 @@ dependencies = [
 name = "autoxide-ai"
 version = "0.20.0"
 dependencies = [
- "async-trait",
  "autoxide-kernel",
  "autoxide-testkit",
- "axum",
  "base64 0.23.1",
- "jiff",
  "metrics",
  "reqwest",
- "sea-orm",
  "serde",
  "serde_json",
  "tokio",
  "tracing",
- "utoipa",
- "utoipa-axum",
  "uuid",
 ]
 
@@ -897,20 +891,14 @@ dependencies = [
 name = "autoxide-mail"
 version = "0.20.0"
 dependencies = [
- "async-trait",
  "autoxide-kernel",
  "autoxide-testkit",
- "axum",
- "jiff",
  "lettre",
  "metrics",
- "sea-orm",
  "serde",
  "serde_json",
  "tokio",
  "tracing",
- "utoipa",
- "utoipa-axum",
  "uuid",
 ]
 
@@ -1297,27 +1285,20 @@ dependencies = [
 name = "autoxide-webhooks"
 version = "0.20.0"
 dependencies = [
- "async-trait",
  "autoxide-kernel",
  "autoxide-testkit",
- "axum",
  "base64 0.23.1",
  "getrandom 0.4.3",
  "hmac 0.13.0",
- "jiff",
  "metrics",
  "proptest",
  "reqwest",
- "sea-orm",
  "serde",
  "serde_json",
  "sha2 0.11.1",
  "tokio",
  "tracing",
- "utoipa",
- "utoipa-axum",
  "uuid",
- "validator",
 ]
 
 [[package]]
