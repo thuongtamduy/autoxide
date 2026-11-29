@@ -85,11 +85,14 @@ pub fn run(arguments: &Arguments) -> ExitCode {
 }
 
 /// Lời báo của một database cho báo cáo: báo cáo không bao giờ chứa địa chỉ database (URL có thể mang mật khẩu, kể
-/// cả ở tham số `?password=` mà phần che mật khẩu không thấy). Lời có địa chỉ thì thay bằng lời chung; bản đầy đủ ghi
-/// vào log.
+/// cả ở tham số `?password=` mà phần che mật khẩu không thấy). Lời có chuỗi kết nối — URL (`://`) hay dạng
+/// `khoá=giá trị` của libpq (`password=`) — thì thay bằng lời chung; bản đầy đủ ghi vào log. Chỉ chữ "password" thì
+/// không: migration hỏng ở cột `password_hash` phải được báo nguyên văn.
 fn clean(error: &str) -> String {
     let lower = error.to_ascii_lowercase();
-    if lower.contains("://") || lower.contains("password") {
+    let secret =
+        ["://", "password=", "passwd=", "sslpassword="].iter().any(|mark| lower.contains(mark));
+    if secret {
         tracing::warn!(error = %error, "upgrade: database error (left out of the report)");
         "cannot connect to or read this database; the full error, which names its address, is in the log"
             .to_owned()
@@ -320,9 +323,10 @@ async fn locked(
     match context.migrator.up(context.database).await {
         Ok(applied) => report.databases[0].applied = applied.len(),
         Err(error) => {
+            // Mỗi migration chạy trong transaction riêng: các migration trước cái hỏng đã áp dụng, nên vẫn cần đường lui.
             report.outcome = Outcome::Failed;
             report.message = Some(clean(&error.to_string()));
-            report.rollback = rollback_plan(None, report.backup.as_deref());
+            report.rollback = rollback_plan(from.as_deref(), report.backup.as_deref());
             return Ok(report);
         }
     }
@@ -437,20 +441,31 @@ fn default_backup_dir(from: Option<&str>) -> PathBuf {
     ))
 }
 
-/// Cách quay về: `rollback --to` (giữ dữ liệu ghi sau khi nâng) hay khôi phục bản sao lưu.
+/// Cách quay về: `rollback --to` (giữ dữ liệu ghi sau khi nâng) hay khôi phục bản sao lưu; không có bản sao lưu
+/// (`--no-backup`) thì nhắc đường lui riêng của người vận hành.
 fn rollback_plan(from: Option<&str>, backup: Option<&str>) -> Vec<String> {
     let mut steps = Vec::new();
+    // Cài mới (không có bản trước): không có gì để quay về.
+    if from.is_none() && backup.is_none() {
+        return steps;
+    }
     if let Some(from) = from {
         steps.push(format!(
             "Stop every server, then with THIS binary run `autoxide rollback --to {from} --dry-run`, then \
              `autoxide rollback --to {from} --yes`, and start the servers of {from}."
         ));
     }
-    if let Some(backup) = backup {
-        steps.push(format!(
+    match backup {
+        Some(backup) => steps.push(format!(
             "Or restore the backup into new, empty databases with the binary of the earlier release: \
              `autoxide restore {backup}` (and `--placement <name>` for each tenant database)."
-        ));
+        )),
+        None => steps.push(
+            "No backup was taken by this command: if `rollback --to` refuses (a migration that cannot be \
+             reverted), go back with your own backup or point-in-time recovery of every database, taken before \
+             the upgrade."
+                .to_owned(),
+        ),
     }
     steps
 }

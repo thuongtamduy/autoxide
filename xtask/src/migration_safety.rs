@@ -14,6 +14,9 @@
 //! đó hay trong khối comment liền trên. Bước thu hẹp đánh dấu `irreversible` thì ghi ở mục changelog "cần làm khi nâng
 //! cấp" (D-20261126-upgrade-rollback).
 //!
+//! Module không có trong bảng phát hành (module mẫu `notes`, không nằm trong image phát hành) thì mọi migration của nó
+//! luôn tính là chưa phát hành: thêm vào đó vẫn phải theo luật này.
+//!
 //! "Chưa phát hành" = tên `<module>/<tên>` chưa có trong `crates/app/migration-releases.json` (ghi lúc phát hành): migration
 //! đã phát hành không bao giờ bị sửa, nên không cần danh sách chỗ cũ. Đọc văn bản (`source.rs`), không phải trình biên
 //! dịch: migration gọi hàm phụ cho phần thân thì không thấy — đây là lưới chặn lỗi vô ý.
@@ -181,10 +184,12 @@ fn problems(source: &Source, start: usize, end: usize) -> Vec<(usize, String)> {
             }
         }
     }
-    for offset in find_word(code, "add_column") {
-        let argument = &code[offset..expression_end(code, offset + "add_column(".len())];
-        if adds_required_column(argument) {
-            push(offset, "adds a NOT NULL column without a default");
+    for name in ["add_column", "add_column_if_not_exists"] {
+        for offset in find_word(code, name) {
+            let argument = &code[offset..expression_end(code, offset + name.len() + 1)];
+            if adds_required_column(argument) {
+                push(offset, "adds a NOT NULL column without a default");
+            }
         }
     }
     for offset in find_word(code, "modify_column") {
@@ -201,8 +206,11 @@ fn problems(source: &Source, start: usize, end: usize) -> Vec<(usize, String)> {
         ("RENAME ", "renames a table or column (SQL)"),
     ] {
         for (offset, _) in raw.match_indices(pattern) {
-            // Chỉ trong chuỗi: ngoài chuỗi bản `code` còn nguyên chữ, đã xét ở trên.
-            if source.code.as_bytes()[start + offset] == b' ' {
+            // Chỉ trong chuỗi SQL: ngoài chuỗi bản `code` còn nguyên chữ (đã xét ở trên); chỗ bị che mà dòng có `//`
+            // đứng trước là comment ("rename " trong lời giải thích), bỏ qua.
+            if source.code.as_bytes()[start + offset] == b' '
+                && !in_line_comment(&source.raw, start + offset)
+            {
                 push(offset, problem);
             }
         }
@@ -211,7 +219,14 @@ fn problems(source: &Source, start: usize, end: usize) -> Vec<(usize, String)> {
     found
 }
 
-/// Đối số của `add_column(…)` là cột NOT NULL không có mặc định.
+/// Vị trí `at` nằm sau `//` trên cùng dòng (comment dòng). Chuỗi SQL có `//` trước chữ cần tìm thì hiếm; khi ấy luật
+/// bỏ sót, không báo nhầm.
+fn in_line_comment(raw: &str, at: usize) -> bool {
+    let line_start = raw[..at].rfind('\n').map_or(0, |index| index + 1);
+    raw[line_start..at].contains("//")
+}
+
+/// Đối số của `add_column(…)` (hay `add_column_if_not_exists(…)`) là cột NOT NULL không có mặc định.
 fn adds_required_column(argument: &str) -> bool {
     if argument.contains(".default(") || argument.contains(".null()") {
         return false;
@@ -259,6 +274,10 @@ impl MigrationTrait for Expand {
         // migration-safety: bước thu hẹp, cột `e` thay bằng `a` từ 0.19.0
         manager.alter_table(Table::alter().table("x_items").drop_column("e").to_owned()).await?;
         manager.get_connection().execute_unprepared("ALTER TABLE x_items RENAME COLUMN f TO g").await?;
+        // Comment có chữ rename to, drop table: không phải SQL.
+        manager
+            .alter_table(Table::alter().table("x_items").add_column_if_not_exists(schema::text("h")).to_owned())
+            .await?;
         Ok(())
     }
 
@@ -280,13 +299,17 @@ impl MigrationTrait for Expand {
     #[test]
     fn bat_thao_tac_khong_an_toan_trong_up_cua_migration_moi() {
         let found = messages(false);
-        assert_eq!(found.len(), 3, "{found:#?}");
+        assert_eq!(found.len(), 4, "{found:#?}");
         assert!(
             found[0].contains(":22 ") && found[0].contains("adds a NOT NULL column"),
             "{found:#?}"
         );
         assert!(found[1].contains(":24 ") && found[1].contains("drops a column"), "{found:#?}");
         assert!(found[2].contains(":27 ") && found[2].contains("renames"), "{found:#?}");
+        assert!(
+            found[3].contains(":30 ") && found[3].contains("adds a NOT NULL column"),
+            "{found:#?}"
+        );
     }
 
     #[test]

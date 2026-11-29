@@ -4,20 +4,18 @@
 use autoxide_kernel::time::Timestamp;
 use std::collections::HashMap;
 
+use autoxide_kernel::db::{Queries as _, TenantKey, max};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, EventCatalog, Outbox};
-use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, EntityTrait, IntoActiveModel, QueryFilter, QuerySelect, Set,
-};
+use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::tenancy::TenantContext;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::delivery::{
     MAX_ATTEMPTS, STATUS_FAILED, STATUS_PENDING, STATUS_SANDBOXED, STATUS_SUCCEEDED, Send,
 };
-use crate::entity::{delivery, endpoint};
+use crate::entity::{DeliveryRow, EndpointRow};
 use crate::events::{self, Change};
 use crate::signature;
 use autoxide_kernel::job::{EnqueueOptions, JobQueue};
@@ -45,7 +43,7 @@ pub(crate) struct Endpoint {
 }
 
 impl Endpoint {
-    pub(crate) fn from_row(row: endpoint::Model) -> Result<Self, Error> {
+    pub(crate) fn from_row(row: EndpointRow) -> Result<Self, Error> {
         Ok(Endpoint {
             events: parse_events(&row.events)?,
             id: row.id,
@@ -98,7 +96,7 @@ pub(crate) struct EndpointChanges {
 }
 
 /// Một lần gửi một event tới một endpoint.
-pub(crate) type Delivery = delivery::Model;
+pub(crate) type Delivery = DeliveryRow;
 
 /// Mục đích của secret ký khi mã hoá (D-257): giá trị chép sang dòng hay khách khác không mở được.
 pub(crate) const SECRET_PURPOSE: &str = "webhooks.endpoint_secret";
@@ -190,20 +188,19 @@ impl WebhookService {
         let id = Uuid::now_v7();
         // Lưu secret đã mã hoá (D-257): bản sao database không đủ để giả chữ ký.
         let sealed = self.seal(tenant, id, &secret).await?;
-        let transaction = tenant.database().begin_write().await?;
-        let row = endpoint::ActiveModel {
-            id: Set(id),
-            tenant_id: Set(tenant.id().as_uuid()),
-            url: Set(url),
-            description: Set(input.description.trim().to_owned()),
-            secret: Set(sealed),
-            events: Set(Value::from(events).to_string()),
-            disabled_at: Set(None),
-            created_at: Set(now),
-            updated_at: Set(now),
-        }
-        .insert(&transaction)
-        .await?;
+        let transaction = tenant.db().begin_write().await?;
+        let row = EndpointRow {
+            id,
+            tenant_id: TenantKey::new(tenant.id()),
+            url,
+            description: input.description.trim().to_owned(),
+            secret: sealed,
+            events: Value::from(events).to_string(),
+            disabled_at: None,
+            created_at: now,
+            updated_at: now,
+        };
+        transaction.insert(row.clone()).exec().await?;
         let endpoint = Endpoint::from_row(row)?;
         let event =
             events::EndpointCreated(Change { before: None, after: Some(snapshot(&endpoint)) });
@@ -221,30 +218,28 @@ impl WebhookService {
         &self,
         tenant: &TenantContext,
         ids: &[Uuid],
-    ) -> Result<HashMap<Uuid, delivery::Model>, Error> {
+    ) -> Result<HashMap<Uuid, DeliveryRow>, Error> {
         if ids.is_empty() {
             return Ok(HashMap::new());
         }
-        let read = tenant.database().read();
-        let latest: Vec<(Uuid, Timestamp)> = delivery::Entity::find()
-            .select_only()
-            .column(delivery::Column::EndpointId)
-            .column_as(delivery::Column::CreatedAt.max(), "latest")
-            .filter(delivery::Column::EndpointId.is_in(ids.iter().copied()))
-            .scoped(tenant)
-            .group_by(delivery::Column::EndpointId)
-            .into_tuple()
-            .all(read)
+        let read = tenant.db().read();
+        let latest: Vec<(Uuid, Option<Timestamp>)> = read
+            .find::<DeliveryRow>()
+            .filter(DeliveryRow::ENDPOINT_ID.is_in(ids.iter().copied()))
+            .select((DeliveryRow::ENDPOINT_ID, max(DeliveryRow::CREATED_AT)))
+            .group_by(DeliveryRow::ENDPOINT_ID)
+            .all()
             .await?;
-        if latest.is_empty() {
+        let wanted: HashMap<Uuid, Timestamp> =
+            latest.into_iter().filter_map(|(id, at)| at.map(|at| (id, at))).collect();
+        if wanted.is_empty() {
             return Ok(HashMap::new());
         }
-        let wanted: HashMap<Uuid, Timestamp> = latest.into_iter().collect();
-        let rows = delivery::Entity::find()
-            .filter(delivery::Column::EndpointId.is_in(wanted.keys().copied()))
-            .filter(delivery::Column::CreatedAt.is_in(wanted.values().copied()))
-            .scoped(tenant)
-            .all(read)
+        let rows = read
+            .find::<DeliveryRow>()
+            .filter(DeliveryRow::ENDPOINT_ID.is_in(wanted.keys().copied()))
+            .filter(DeliveryRow::CREATED_AT.is_in(wanted.values().copied()))
+            .all()
             .await?;
         let mut found = HashMap::new();
         for row in rows {
@@ -263,17 +258,14 @@ impl WebhookService {
         active: Option<bool>,
         page: &PageRequest,
     ) -> Result<Page<Endpoint>, Error> {
+        let read = tenant.db().read();
+        let select = read.find::<EndpointRow>();
         let select = match active {
-            Some(true) => endpoint::Entity::find().filter(endpoint::Column::DisabledAt.is_null()),
-            Some(false) => {
-                endpoint::Entity::find().filter(endpoint::Column::DisabledAt.is_not_null())
-            }
-            None => endpoint::Entity::find(),
+            Some(true) => select.filter(EndpointRow::DISABLED_AT.is_null()),
+            Some(false) => select.filter(EndpointRow::DISABLED_AT.is_not_null()),
+            None => select,
         };
-        let read = tenant.database().read();
-        let rows =
-            fetch_page(select.scoped(tenant), endpoint::Column::Id, |row| row.id, page, read)
-                .await?;
+        let rows = select.page(EndpointRow::ID, page).await?;
         let mut endpoints = Vec::with_capacity(rows.data.len());
         for row in rows.data {
             endpoints.push(Endpoint::from_row(row)?);
@@ -282,8 +274,8 @@ impl WebhookService {
     }
 
     pub(crate) async fn get(&self, tenant: &TenantContext, id: Uuid) -> Result<Endpoint, Error> {
-        let read = tenant.database().read();
-        let row = endpoint::Entity::find_by_id(id).scoped(tenant).one(read).await?;
+        let row =
+            tenant.db().read().find::<EndpointRow>().filter(EndpointRow::ID.eq(id)).one().await?;
         Endpoint::from_row(row.ok_or_else(|| endpoint_not_found(id))?)
     }
 
@@ -298,41 +290,42 @@ impl WebhookService {
     ) -> Result<Endpoint, Error> {
         let (url, events) =
             self.check(changes.url.as_deref(), changes.description.as_deref(), changes.events)?;
-        let transaction = tenant.database().begin_write().await?;
-        let row = endpoint::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(&transaction)
+        let transaction = tenant.db().begin_write().await?;
+        let row = transaction
+            .find::<EndpointRow>()
+            .filter(EndpointRow::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| endpoint_not_found(id))?;
-        let before = Endpoint::from_row(row.clone())?;
+        let before = Endpoint::from_row(row)?;
         let now = now();
-        let mut active = row.into_active_model();
+        let mut update = transaction
+            .update::<EndpointRow>()
+            .set(EndpointRow::UPDATED_AT, now)
+            .filter(EndpointRow::ID.eq(id));
         if let Some(url) = url {
-            active.url = Set(url);
+            update = update.set(EndpointRow::URL, url);
         }
         if let Some(description) = changes.description {
-            active.description = Set(description.trim().to_owned());
+            update = update.set(EndpointRow::DESCRIPTION, description.trim().to_owned());
         }
         if let Some(events) = events {
-            active.events = Set(Value::from(events).to_string());
+            update = update.set(EndpointRow::EVENTS, Value::from(events).to_string());
         }
         match changes.disabled {
-            Some(true) if before.disabled_at.is_none() => active.disabled_at = Set(Some(now)),
-            Some(false) => active.disabled_at = Set(None),
+            Some(true) if before.disabled_at.is_none() => {
+                update = update.set(EndpointRow::DISABLED_AT, Some(now));
+            }
+            Some(false) => update = update.set(EndpointRow::DISABLED_AT, None),
             _ => {}
         }
-        active.updated_at = Set(now);
-        let mut update = endpoint::Entity::update(active)
-            .validate()?
-            .filter(endpoint::Column::TenantId.eq(tenant.id().as_uuid()));
         if let Some(expected) = expected {
-            // Kiểm phiên bản ngay trong câu `UPDATE` (D-084).
-            update = update.filter(endpoint::Column::UpdatedAt.eq(expected));
+            // Kiểm phiên bản ngay trong câu `UPDATE` (D-084): người khác vừa sửa thì 0 dòng.
+            update = update.filter(EndpointRow::UPDATED_AT.eq(expected));
         }
-        let updated = update.exec(&transaction).await.map_err(|error| match error {
-            sea_orm::DbErr::RecordNotUpdated => autoxide_kernel::version::changed(),
-            error => Error::from(error),
-        })?;
+        let Some(updated) = update.returning().await?.into_iter().next() else {
+            return Err(autoxide_kernel::version::changed());
+        };
         let after = Endpoint::from_row(updated)?;
         let change = Change { before: Some(snapshot(&before)), after: Some(snapshot(&after)) };
         let event = events::EndpointUpdated(change);
@@ -353,15 +346,15 @@ impl WebhookService {
     ) -> Result<String, Error> {
         let secret = signature::new_secret()?;
         let sealed = self.seal(tenant, id, &secret).await?;
-        let transaction = tenant.database().begin_write().await?;
-        let updated = endpoint::Entity::update_many()
-            .col_expr(endpoint::Column::Secret, sea_orm::sea_query::Expr::value(sealed))
-            .col_expr(endpoint::Column::UpdatedAt, sea_orm::sea_query::Expr::value(now()))
-            .filter(endpoint::Column::Id.eq(id))
-            .scoped(tenant)
-            .exec(&transaction)
+        let transaction = tenant.db().begin_write().await?;
+        let updated = transaction
+            .update::<EndpointRow>()
+            .set(EndpointRow::SECRET, sealed)
+            .set(EndpointRow::UPDATED_AT, now())
+            .filter(EndpointRow::ID.eq(id))
+            .exec()
             .await?;
-        if updated.rows_affected == 0 {
+        if updated == 0 {
             transaction.rollback().await?;
             return Err(endpoint_not_found(id));
         }
@@ -384,14 +377,16 @@ impl WebhookService {
         actor: Actor,
         id: Uuid,
     ) -> Result<(), Error> {
-        let transaction = tenant.database().begin_write().await?;
-        let row = endpoint::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(&transaction)
+        let transaction = tenant.db().begin_write().await?;
+        let row = transaction
+            .find::<EndpointRow>()
+            .filter(EndpointRow::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| endpoint_not_found(id))?;
-        let deleted = endpoint::Entity::delete_by_id(id).scoped(tenant).exec(&transaction).await?;
-        if deleted.rows_affected == 0 {
+        let deleted =
+            transaction.delete::<EndpointRow>().filter(EndpointRow::ID.eq(id)).exec().await?;
+        if deleted == 0 {
             transaction.rollback().await?;
             return Err(endpoint_not_found(id));
         }
@@ -414,9 +409,13 @@ impl WebhookService {
         page: &PageRequest,
     ) -> Result<Page<Delivery>, Error> {
         self.get(tenant, id).await?;
-        let select =
-            delivery::Entity::find().filter(delivery::Column::EndpointId.eq(id)).scoped(tenant);
-        fetch_page(select, delivery::Column::Id, |row| row.id, page, tenant.database().read()).await
+        tenant
+            .db()
+            .read()
+            .find::<DeliveryRow>()
+            .filter(DeliveryRow::ENDPOINT_ID.eq(id))
+            .page(DeliveryRow::ID, page)
+            .await
     }
 
     /// Một trang lần gửi của cả khách (bàn kỹ thuật, bước 52), lọc theo trạng thái và endpoint.
@@ -427,7 +426,8 @@ impl WebhookService {
         endpoint_id: Option<Uuid>,
         page: &PageRequest,
     ) -> Result<Page<Delivery>, Error> {
-        let mut select = delivery::Entity::find().scoped(tenant);
+        let read = tenant.db().read();
+        let mut select = read.find::<DeliveryRow>();
         if let Some(status) = status {
             if ![STATUS_PENDING, STATUS_SUCCEEDED, STATUS_FAILED, STATUS_SANDBOXED]
                 .contains(&status)
@@ -438,12 +438,12 @@ impl WebhookService {
                     "must be `pending`, `succeeded`, `failed` or `sandboxed`",
                 )]));
             }
-            select = select.filter(delivery::Column::Status.eq(status));
+            select = select.filter(DeliveryRow::STATUS.eq(status.to_owned()));
         }
         if let Some(endpoint_id) = endpoint_id {
-            select = select.filter(delivery::Column::EndpointId.eq(endpoint_id));
+            select = select.filter(DeliveryRow::ENDPOINT_ID.eq(endpoint_id));
         }
-        fetch_page(select, delivery::Column::Id, |row| row.id, page, tenant.database().read()).await
+        select.page(DeliveryRow::ID, page).await
     }
 
     /// Gửi lại lần gửi `id` (đã xong hay đã hỏng hẳn): mở lại thành `pending` và xếp job gửi,
@@ -455,21 +455,24 @@ impl WebhookService {
         actor: Actor,
         id: Uuid,
     ) -> Result<Delivery, Error> {
-        let row = delivery::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let row = tenant
+            .db()
+            .read()
+            .find::<DeliveryRow>()
+            .filter(DeliveryRow::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| delivery_not_found(id))?;
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         // Cập nhật có điều kiện: hai lần bấm cùng lúc chỉ một lần mở lại được.
-        let reopened = delivery::Entity::update_many()
-            .col_expr(delivery::Column::Status, sea_orm::sea_query::Expr::value(STATUS_PENDING))
-            .filter(delivery::Column::Id.eq(id))
-            .filter(delivery::Column::Status.ne(STATUS_PENDING))
-            .scoped(tenant)
-            .exec(&transaction)
+        let reopened = transaction
+            .update::<DeliveryRow>()
+            .set(DeliveryRow::STATUS, STATUS_PENDING.to_owned())
+            .filter(DeliveryRow::ID.eq(id))
+            .filter(DeliveryRow::STATUS.ne(STATUS_PENDING.to_owned()))
+            .exec()
             .await?;
-        if reopened.rows_affected == 0 {
+        if reopened == 0 {
             transaction.rollback().await?;
             return Err(Error::conflict(
                 "webhooks.delivery_in_progress",
