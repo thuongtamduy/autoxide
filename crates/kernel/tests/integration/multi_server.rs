@@ -5,7 +5,7 @@
 //!
 //! - migration: cả ba cùng giữ-rồi-chạy dưới `MigrationLock` như `serve` lúc khởi động; mỗi migration chạy đúng một lần;
 //! - job: mỗi job chạy thành công đúng một lần, job lỗi lần đầu được thử lại đúng một lần (có thể ở máy chủ khác); lịch
-//!   định kỳ chỉ sinh một job cho mỗi khoảng;
+//!   định kỳ chỉ sinh một job cho mỗi khoảng (bài vắt qua ranh giới giờ thì hai khoảng, mỗi khoảng một job);
 //! - event: giao theo từng bên nhận (`kernel_event_deliveries`, D-20261128-event-per-subscriber) — bên nhận ổn định nhận
 //!   mỗi event đúng một lần, bên lỗi lần đầu nhận đúng hai lần (lần lỗi và một lần thử lại), không gì vào dead-letter.
 //!
@@ -306,6 +306,10 @@ async fn ba_may_chu_khong_giao_trung_viec_nen_va_event() {
             writer.await.unwrap();
         }
 
+        // Lịch chạy mỗi giờ theo đồng hồ thật (khoảng = giờ UTC). Bài vắt qua ranh giới giờ thì lịch có hai khoảng, mỗi
+        // khoảng đúng một job: ghi khoảng giờ trước lượt worker đầu tiên và sau lượt cuối để biết bài trải qua mấy khoảng.
+        let hour_before = hour_slot();
+
         // 3. Cả ba cùng chạy worker và bộ phát song song cho tới khi hết việc; giữa các lượt, lần thử lại tới hạn ngay
         //    (thay cho chờ backoff).
         let workers: Vec<_> =
@@ -344,7 +348,19 @@ async fn ba_may_chu_khong_giao_trung_viec_nen_va_event() {
         let failed_jobs = jobs.values().filter(|(_, failed)| *failed == 1).count();
         assert!(jobs.values().all(|calls| matches!(calls, (1, 0) | (1, 1))), "{jobs:?}");
         assert_eq!(failed_jobs, NOTES / 2, "every even job failed once, then ran once");
-        assert_eq!(*world.jobs.scheduled.lock().unwrap(), 1, "one scheduled job for the hour");
+        // Lịch: mỗi khoảng giờ có đúng một job (khoá `schedule:<tên>:<khoảng>`), mỗi job chạy đúng một lần. Không vắt qua
+        // ranh giới giờ thì đúng một job như trước.
+        let hour_after = hour_slot();
+        let keys = schedule_keys(&servers[0].database).await;
+        let distinct: HashSet<&String> = keys.iter().collect();
+        assert_eq!(distinct.len(), keys.len(), "one job per hour slot: {keys:?}");
+        let slots = usize::try_from(hour_after - hour_before + 1).unwrap();
+        assert!((1..=slots).contains(&keys.len()), "{keys:?} for {slots} hour slot(s)");
+        assert_eq!(
+            *world.jobs.scheduled.lock().unwrap(),
+            keys.len(),
+            "each scheduled job ran once"
+        );
 
         let steady = world.steady.tally();
         assert_eq!(steady.len(), NOTES);
@@ -370,4 +386,17 @@ async fn ba_may_chu_khong_giao_trung_viec_nen_va_event() {
     })
     .await
     .unwrap();
+}
+
+/// Khoảng giờ UTC hiện tại, như worker tính cho lịch `every = 3600 s`.
+fn hour_slot() -> i64 {
+    autoxide_kernel::time::Timestamp::now().as_unix_seconds().div_euclid(3600)
+}
+
+/// `unique_key` của các job do lịch `notes.reindex` sinh ra.
+async fn schedule_keys(database: &Database) -> Vec<String> {
+    let backend = database.read().get_database_backend();
+    let sql = "SELECT unique_key FROM notes_jobs WHERE unique_key LIKE 'schedule:notes.reindex:%'";
+    let rows = database.read().query_all_raw(Statement::from_string(backend, sql)).await.unwrap();
+    rows.iter().map(|row| row.try_get::<String>("", "unique_key").unwrap()).collect()
 }
