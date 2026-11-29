@@ -321,6 +321,11 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
         chuẩn hoá NFC trước khi hash
 - [x] Image: nền distroless hay tĩnh, kiểm sức khoẻ bằng chính binary (`HEALTHCHECK`, healthcheck trong compose) —
       `gcr.io/distroless/cc-debian13:nonroot`, `autoxide healthcheck`; khai ở `compose.yml` và `compose.quickstart.yml`
+- [ ] GraphQL (chủ dự án quyết, D-20261129-graphql-before-1-0): endpoint GraphQL gọi cùng service layer như REST và MCP,
+      không logic riêng; quyết định thiết kế trước (thư viện, cách module khai resolver không phải sửa core, permission
+      và phạm vi khách như REST, pagination keyset như `Page<T>`, giới hạn độ sâu / chi phí truy vấn, lỗi theo `code` ổn
+      định, schema sinh ra và kiểm khớp code trong gate như `openapi.json`); rồi kernel + một module mẫu (`notes`), rồi
+      các module còn lại theo cụm; test cả SQLite và Postgres
 
 ### G8 — Chuẩn cộng đồng mã nguồn mở
 
@@ -1860,7 +1865,7 @@ thiếu. Các bước nền đã xong: bắt đầu được ngay, song song v�
 
 ## Sau core (chưa mở)
 
-GraphQL · tách service — xem bảng "Chưa làm, đã cân nhắc" trong `STACK.md`.
+tách service — xem bảng "Chưa làm, đã cân nhắc" trong `STACK.md`; GraphQL đã vào G7 (D-20261129-graphql-before-1-0).
 
 Đã đưa lên lộ trình (D-221): bán sỉ B2B (bước 59), đặt lịch dịch vụ (60), chat chăm sóc khách (61), sản
 phẩm bán theo kỳ (62), đa tiền tệ (63), quảng cáo trong sàn (64), chợ ứng dụng OAuth (65), SCIM (66).
