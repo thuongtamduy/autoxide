@@ -708,3 +708,58 @@ jobs:
         run: |
           "$RUNNER_TEMP/bin/promtool" check rules autoxide-alerts.yml
           "$RUNNER_TEMP/bin/promtool" test rules autoxide-alerts.test.yml
+
+  # Một check tổng cho tự merge (ruleset "Protect main" chỉ cần đặt `ci-ok` làm required status check): xanh khi mọi job
+  # bên trên xanh hay bị bỏ qua theo đường dẫn (`skipped` tính là đạt); `failure` / `cancelled` tính là trượt. Thêm job
+  # mới vào CI thì thêm vào `needs` ở đây. `parts` và `semver-shards` không nằm trong `needs`: job `gate` và `semver` đã gộp
+  # chúng (kể cả ca bị huỷ vì commit mới hơn). Lần chạy bị huỷ vì PR có commit mới hơn thì không báo đỏ
+  # (D-20261125-ci-cancelled-not-failed), như job `gate`.
+  ci-ok:
+    name: ci-ok
+    if: ${{ always() && !github.event.repository.private }}
+    needs:
+      - plan
+      - gate
+      - sdk
+      - mcp-oauth
+      - semver
+      - publish-check
+      - upgrade
+      - workflows
+      - secrets
+      - dco
+      - msrv
+      - licenses
+      - reuse
+      - image-build
+      - alert-rules
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Every required CI job passed or was skipped
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$NEEDS"
+          bad="$(jq -r '[to_entries[] | select(.value.result != "success" and .value.result != "skipped") | .key] | join(", ")' <<<"$NEEDS")"
+          [ -z "$bad" ] && exit 0
+          superseded() {
+            [ "$EVENT" = pull_request ] || return 1
+            live="$(gh api "repos/$REPO/pulls/$PR_NUMBER" --jq .head.sha)" || return 1
+            [ -n "$live" ] && [ "$live" != "$PR_HEAD_SHA" ]
+          }
+          failed="$(jq -r '[to_entries[] | select(.value.result == "failure") | .key] | join(", ")' <<<"$NEEDS")"
+          if [ -z "$failed" ] && superseded; then
+            echo "::notice title=Superseded::this run was cancelled by a newer commit on the pull request"
+            exit 0
+          fi
+          echo "::error title=CI not green::these jobs did not pass: $bad"
+          exit 1
