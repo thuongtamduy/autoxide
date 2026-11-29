@@ -57,6 +57,7 @@ impl TablesCache {
 
     fn get(&self) -> Option<Arc<Tables>> {
         let slot = self.0.lock().ok()?;
+        // mutants: `<` thành `<=` là tương đương (tuổi của bảng không bao giờ bằng đúng TTL khi đo được).
         slot.as_ref().filter(|(at, _)| at.elapsed() < TTL).map(|(_, tables)| tables.clone())
     }
 
