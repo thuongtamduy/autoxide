@@ -102,11 +102,10 @@ impl OidcClient {
             tracing::warn!(url, why = ?problem, "OIDC provider address refused");
             unavailable()
         })?;
-        let mut response = request(&self.http, parsed)
-            .header(reqwest::header::ACCEPT, "application/json")
-            .send()
-            .await
-            .map_err(|error| {
+        let request =
+            request(&self.http, parsed).header(reqwest::header::ACCEPT, "application/json");
+        let mut response =
+            autoxide_kernel::telemetry::propagate(request).send().await.map_err(|error| {
                 tracing::warn!(url, %error, "OIDC provider unreachable");
                 unavailable()
             })?;

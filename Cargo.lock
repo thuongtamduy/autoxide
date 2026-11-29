@@ -829,6 +829,7 @@ dependencies = [
  "metrics-exporter-prometheus",
  "minijinja",
  "opentelemetry",
+ "opentelemetry_sdk",
  "proptest",
  "reqwest",
  "ring",

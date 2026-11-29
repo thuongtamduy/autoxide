@@ -360,13 +360,9 @@ impl ClientDirectory {
         client_id: &str,
         url: Url,
     ) -> Result<(RegisteredClient, Duration), String> {
-        let mut response = self
-            .http
-            .get(url)
-            .header(reqwest::header::ACCEPT, "application/json")
-            .send()
-            .await
-            .map_err(|error| {
+        let request = self.http.get(url).header(reqwest::header::ACCEPT, "application/json");
+        let mut response =
+            autoxide_kernel::telemetry::propagate(request).send().await.map_err(|error| {
                 tracing::info!(client_id, %error, "OAuth client metadata unreachable");
                 "The client metadata document could not be fetched.".to_owned()
             })?;

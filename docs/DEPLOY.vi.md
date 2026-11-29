@@ -956,7 +956,8 @@ Với PostgreSQL, chạy bao nhiêu tiến trình `app` cũng được sau rever
 dùng chung database (và S3 cho file), và job nền được nhận sao cho mỗi job chạy đúng một
 lần. Đặt cùng `AUTOXIDE_AUTH_TOKEN_SECRET` ở mọi nơi. Muốn tăng API và việc nền riêng
 rẽ, chạy vài tiến trình với `AUTOXIDE_PROCESS_ROLE=api` và ít nhất một tiến trình
-`worker`. SQLite chỉ cho một tiến trình máy chủ.
+`worker`. SQLite chỉ cho một tiến trình máy chủ. Một máy chủ chịu được bao nhiêu, chứa bao
+nhiêu khách và đã test gì với nhiều máy chủ: [`CAPACITY.vi.md`](CAPACITY.vi.md).
 
 Mặc định giới hạn request đếm theo từng tiến trình: với N máy chủ, một địa chỉ hay một API key
 được tới N lần giới hạn. Muốn các máy chủ chia chung giới hạn theo API key, đặt
@@ -1079,8 +1080,10 @@ gate.
    chối database đã có bảng của Autoxide.
 4. **Khởi động và kiểm**: `autoxide doctor`, rồi `autoxide serve`; `/health/ready` phải trả `200` và quản
    trị viên phải đăng nhập được. Ở chế độ nhiều khách, chạy `autoxide migrate up --all` trước.
-5. **Chế độ nhiều khách**: một bản backup chứa một database. Khôi phục database của từng placement theo
-   cùng cách. Muốn lấy lại dữ liệu của riêng một khách: khôi phục bản backup vào một bản cài tạm rồi đọc
+5. **Chế độ nhiều khách**: `autoxide backup --all` chép thêm database và kho file riêng của từng placement
+   vào `placements/<tên>/`. Khôi phục database chính như trên, và placement bị mất database hay kho file bằng
+   `autoxide restore --placement <tên> <thư mục>` (database của nó trống lại ở đúng địa chỉ); trong lúc đó chỉ
+   khách trên placement đó phải chờ. Muốn lấy lại dữ liệu của riêng một khách: khôi phục bản backup vào một bản cài tạm rồi đọc
    hay xuất dữ liệu của khách đó từ đó; chưa có lệnh khôi phục một khách vào database đang chạy.
 
 ## Backup mã hoá ở nơi khác và khôi phục về một thời điểm
@@ -1170,6 +1173,38 @@ Khôi phục về thời điểm chỉ áp cho database. File trên S3 không qu
 lấy lại file đã xoá hay bị ghi đè. Ở chế độ nhiều khách, mỗi placement là một database riêng và cần cài
 riêng. Tập khôi phục trước khi cần, như với ảnh chụp.
 
+## Mục tiêu khôi phục sau sự cố (RPO và RTO)
+
+Hai con số cho biết một sự cố tốn gì. **RPO** (recovery point objective): mất tối đa bao nhiêu dữ liệu gần nhất —
+khoảng thời gian từ bản sao cuối tới lúc hỏng. **RTO** (recovery time objective): dịch vụ ngừng bao lâu cho tới khi
+trả lời lại. Chúng phụ thuộc cách triển khai, không chỉ ở Autoxide. Bảng dưới nêu mỗi cách triển khai trong hướng dẫn
+này đạt được gì với giá trị mặc định và đổi gì để tốt hơn; RTO của bạn thì tự đo bằng cách tập restore.
+
+| Cách triển khai | Hỏng gì | RPO | RTO | Tốt hơn nhờ |
+| --------------- | ------- | --- | --- | ----------- |
+| B / C: một máy chủ, SQLite, backup theo lịch | ổ đĩa hay cả máy | tới `AUTOXIDE_BACKUP_INTERVAL_HOURS` (mặc định 24 giờ), cộng file từ lần chép cuối | máy mới + chép bản backup + `autoxide restore` + khởi động: vài phút với database vài GB | chu kỳ ngắn hơn (`1`), bản backup chép ra khỏi máy (đã mã hoá) |
+| A: Docker Compose, PostgreSQL, chỉ backup theo lịch | volume của database | tới chu kỳ backup | như trên, restore vào một PostgreSQL mới | khôi phục về một thời điểm |
+| PostgreSQL có khôi phục về một thời điểm (dịch vụ quản lý, hay pgBackRest) | một thay đổi hàng loạt sai, máy chủ database | vài giây tới vài phút (phần WAL chưa kịp lưu; `archive_timeout`) | restore bản nền + chạy lại WAL: từ vài phút tới một giờ, tuỳ cỡ | một replica dự phòng |
+| Nhiều máy chủ sau load balancer, PostgreSQL có máy dự phòng | một máy chủ ứng dụng | không mất gì (máy chủ không giữ trạng thái) | health check của load balancer: vài giây | — |
+| | database chính | không mất gì khi nhân bản đồng bộ; nếu không thì vài giây | thời gian chuyển máy dự phòng của dịch vụ PostgreSQL (thường 1–2 phút); máy chủ tự kết nối lại | — |
+| Nhiều khách, khách ở database riêng (placement) | database hay kho file của một placement | theo backup hay khôi phục về một thời điểm của placement đó | `autoxide restore --placement <tên>`; chỉ khách trên đó phải chờ (`503 tenant_maintenance`), khách khác vẫn chạy | khôi phục về một thời điểm cho từng placement |
+| File trên S3 | file bị xoá hay ghi đè | không mất gì khi bật versioning của bucket; nếu không thì theo bản chép cuối của bucket | lấy lại các phiên bản cần | versioning + nhân bản sang vùng khác |
+
+Ghi chú:
+
+- Bản backup theo lịch nằm cùng kho với file tải lên: chưa chép đi nơi khác thì mất kho là mất cả hai. RPO ở trên giả
+  định đã có bản chép đó.
+- Restore cần đúng `AUTOXIDE_SECRET_KEY` lúc tạo bản backup; giữ khoá tách khỏi bản backup, và tính thời gian lấy khoá
+  vào RTO.
+- Job và event đang chờ lúc backup nằm trong bản backup và chạy sau khi restore; việc đã xảy ra sau lần backup (mail đã
+  gửi, tiền đối tác đã thu) nằm ở bên ngoài và không bị huỷ: sau một lần restore có mất dữ liệu, đối chiếu trang quản
+  lý của nhà cung cấp.
+- **CI diễn tập ở mọi pull request**, trên SQLite và PostgreSQL: restore database chính kèm file vào một database trống,
+  rồi đăng nhập và kiểm dữ liệu qua API (`dien_tap_backup_restore_roi_khoi_dong`); `backup --all` và
+  `restore --placement` khi database của một placement trống lại (`multi_backup_all_roi_restore_placement`); và một
+  khách ở database riêng **cùng** kho file riêng, mất cả hai, được đưa về bằng `restore --placement`, file khớp từng
+  byte, trong khi khách ở database chung vẫn chạy (`dien_tap_khoi_phuc_khach_co_database_va_kho_file_rieng`).
+
 ## Theo dõi (monitoring)
 
 Bật `AUTOXIDE_HTTP_METRICS=true`. `/metrics` không có xác thực, nên cho nó port riêng bằng
@@ -1200,6 +1235,14 @@ không giới hạn). Để xem một khách:
   (`mcp_tool`) cũng vậy; khi đặt `OTEL_EXPORTER_OTLP_ENDPOINT`, trace mang cùng thuộc tính `tenant_id`.
   Lọc theo nó: `jq 'select(.span.tenant_id == "<id>")'`, hay `tenant_id="<id>"` trong công cụ tìm
   log / trace.
+- **Tên và liên kết trace.** Span theo semantic conventions của OpenTelemetry: request là
+  `<METHOD> <route>` (`http.request.method`, `http.route`, `http.response.status_code`, `error.type` khi 5xx),
+  job và lượt giao event là `process <loại hay tên event>` (`messaging.*`), lời gọi nhà cung cấp là span client
+  (`server.address`, không bao giờ ghi URL). Mọi lời gọi ra ngoài (nhà cung cấp, AI, object storage, nhà cung
+  cấp danh tính, webhook) mang `traceparent`, nên dịch vụ có ghi trace nối vào cùng trace. Resource mang
+  `service.name` và `service.version`.
+  `traceparent` chỉ chứa id ngẫu nhiên của trace và span, không chứa dữ liệu; nó cũng tới địa chỉ do khách chọn
+  (đích webhook, metadata của client OAuth), đúng như W3C Trace Context định.
 - **Lượng dùng.** `GET /api/v1/plans/tenants/{tenant_id}/usage` (module `plans`) cho biết khách dùng
   mỗi hạn mức tới đâu.
 - **Tồn đọng.** `GET /api/v1/kernel/ops/backlog` (nhân sự nền tảng, `kernel.ops.read`) đếm job và event
