@@ -24,7 +24,11 @@ const README: &str = "README.md";
 const UNRELEASED: &str = "## [Unreleased]";
 
 /// Mục theo Keep a Changelog: (đuôi tên file, tiêu đề trong `CHANGELOG.md`), đúng thứ tự in.
+// `upgrade` ("Upgrade notes", bước 71 G3): việc người vận hành phải làm khi nâng lên bản này (bước tay của
+// `autoxide upgrade --confirm`, migration thu hẹp không lùi được, biến cấu hình đổi tên). Đứng đầu: người nâng cấp
+// đọc nó trước.
 pub const SECTIONS: &[(&str, &str)] = &[
+    ("upgrade", "Upgrade notes"),
     ("added", "Added"),
     ("changed", "Changed"),
     ("deprecated", "Deprecated"),

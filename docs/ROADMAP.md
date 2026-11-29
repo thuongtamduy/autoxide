@@ -245,6 +245,8 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
 - [ ] Ghi chú nâng cấp hạng nhất: mục changelog "cần làm khi nâng cấp", báo cáo semver nêu đúng item và cách sửa, hướng dẫn
       chuyển cho người viết module mỗi bản, `Setting::renamed_from` (tên cũ vẫn đọc được, có cảnh báo) như
       `docs/COMPATIBILITY.md` đã hứa
+  - [x] Mục changelog `upgrade` ("Upgrade notes", in đầu tiên) và `Setting::renamed_from` (D-20261129-upgrade-notes)
+  - [ ] Báo cáo semver nêu đúng item và cách sửa; hướng dẫn chuyển cho người viết module mỗi bản
 
 ### G4 — Chuẩn AI agent
 

@@ -61,6 +61,9 @@ fn render_values(values: &[SettingValue]) -> String {
             value.display_value(),
             value.setting.description
         ));
+        if let Some(warning) = value.rename_warning() {
+            output.push_str(&format!("    warning: {warning}\n"));
+        }
     }
     output
 }

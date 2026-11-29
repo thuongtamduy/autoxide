@@ -151,7 +151,11 @@ pub fn load_everything() -> Result<Settings, ConfigErrors> {
 /// cổng mặc định), nên `config` và `serve` nói ra.
 pub fn unknown_variables() -> Vec<(String, Option<String>)> {
     let Ok(source) = ConfigSource::load(Path::new(DOTENV_FILE)) else { return Vec::new() };
-    let known: Vec<&'static str> = describe().iter().map(|value| value.setting.name).collect();
+    // Tên cũ của biến đã đổi tên (`Setting::renamed_from`) vẫn là biến hợp lệ: cảnh báo riêng của nó do `serve` ghi.
+    let known: Vec<&'static str> = describe()
+        .iter()
+        .flat_map(|value| std::iter::once(value.setting.name).chain(value.setting.old_name))
+        .collect();
     unknown_in(&source, &known)
 }
 
