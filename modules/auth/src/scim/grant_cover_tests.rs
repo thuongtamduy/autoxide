@@ -117,7 +117,8 @@ async fn token_quyen_thap_khong_dua_ai_vao_nhom_admin() {
         let (_, low_token) = sync_operator(&app, &services, "it@example.com").await;
         let (group_id, _) = admin_group(&app, &services, &admin, &admin_token).await;
         let path = format!("/Groups/{group_id}");
-        let stranger = scim_user(&app, &low_token, "stranger@example.com").await;
+        // Tài khoản do token admin tạo (người bảo lãnh cấp được `admin`): chỉ xét người đưa vào nhóm.
+        let stranger = scim_user(&app, &admin_token, "stranger@example.com").await;
 
         // PATCH add, PUT thay danh sách: đều 403, nhóm không đổi (không để lại "ý định" chờ đồng
         // bộ sau), người đó không có quyền gì.

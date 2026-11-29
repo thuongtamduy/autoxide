@@ -608,8 +608,12 @@ impl ScimService {
             family_name: input.family_name.clone(),
             // Người chịu trách nhiệm cho liên kết (P16, D-20261128-scim-owners): người tạo token tạo hay nhận về
             // liên kết; đổi email vừa thu hồi mọi cách vào cũ ở trên nên người đổi thành người chịu trách nhiệm.
+            // Nhận về tài khoản có sẵn (không do SCIM tạo): mật khẩu, phiên, API key cũ của nó còn nguyên, nên
+            // không ai bảo lãnh — role mới qua SCIM phải được duyệt, duyệt thu hồi cửa vào cũ
+            // (D-20261129-scim-link-vouch).
             created_by: match &link_before {
                 Some(link) if !email_changed => link.created_by,
+                None if before.is_some() => None,
                 _ => Some(caller.created_by),
             },
             created_at: link_before.as_ref().map_or(now, |link| link.created_at),
