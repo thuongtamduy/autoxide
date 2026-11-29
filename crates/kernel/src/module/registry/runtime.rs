@@ -471,7 +471,16 @@ impl Modules {
         let mut routes: Vec<(&'static str, OpenApiRouter)> = self
             .modules
             .iter()
-            .map(|module| (module.name(), module.routes().merge(module.endpoints().into_router())))
+            .map(|module| {
+                let mut endpoints = module.endpoints().into_router();
+                // `merge` của utoipa bỏ phần `webhooks` của tài liệu được gộp vào: giữ lại rồi đặt lên bản đã gộp.
+                let webhooks = endpoints.get_openapi_mut().webhooks.take();
+                let mut merged = module.routes().merge(endpoints);
+                if webhooks.is_some() {
+                    merged.get_openapi_mut().webhooks = webhooks;
+                }
+                (module.name(), merged)
+            })
             .collect();
         // Schema bộ lọc (P7): sinh từ tham số của từng endpoint danh sách, gắn vào OpenAPI và giữ
         // lại để kiểm view đã lưu.

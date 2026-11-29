@@ -11,7 +11,7 @@ pub(crate) struct SmtpProbe {
     pub transport: Arc<Transport>,
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl Probe for SmtpProbe {
     async fn probe(&self) -> Finding {
         match self.transport.as_ref() {

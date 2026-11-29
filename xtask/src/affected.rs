@@ -36,6 +36,7 @@ use std::time::{Duration, Instant};
 
 use serde::Deserialize;
 
+mod drills;
 mod nextest;
 
 use crate::workspace::Workspace;
@@ -227,7 +228,7 @@ fn normalize(path: &Path) -> Option<String> {
 /// nhiều máy, nên việc chọn crate làm trước, ở máy build (D-20261120-ci-nextest-archive).
 pub fn filter(workspace: &Workspace, base: &str) -> Result<String, String> {
     let changed = changed_files(&workspace.root, base)?;
-    Ok(filterset(&affected(workspace, &changed)))
+    Ok(drills::without_drills(filterset(&affected(workspace, &changed)), &changed))
 }
 
 /// Filterset của nextest cho một lựa chọn crate: `all()`, `none()` hay `package(=a) | package(=b)`.

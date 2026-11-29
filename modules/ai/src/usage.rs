@@ -3,31 +3,28 @@
 //! hạn mức không chặn khách khác.
 
 use autoxide_kernel::ai::Usage;
+use autoxide_kernel::db::{AllTenants, Expr, Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::job::{JobContext, JobHandler};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
-use sea_orm::sea_query::{Expr, ExprTrait as _};
-use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, Set, SqlErr};
+use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::time::{Duration, Timestamp};
 use uuid::Uuid;
 
 use crate::errors;
 
 pub(crate) mod entity {
-    //! Bảng `ai_usage`: một dòng mỗi (ngày UTC, việc).
+    //! Bảng `ai_usage`: một dòng mỗi (khách, ngày UTC, việc) — lớp `db` của kernel.
+    use autoxide_kernel::db::{Record, TenantKey};
     use autoxide_kernel::time::Timestamp;
+    use uuid::Uuid;
 
-    use sea_orm::entity::prelude::*;
-
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "ai_usage")]
-    pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+    #[derive(Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "ai_usage", scope = tenant)]
+    pub(crate) struct AiUsage {
+        #[record(primary_key)]
         pub id: Uuid,
-        /// Khách dùng token (bước 33).
-        pub tenant_id: Uuid,
+        /// Khách dùng token (bước 33): handle `tenant.db()` tự lọc theo cột này.
+        pub tenant_id: TenantKey,
         /// `YYYY-MM-DD` theo UTC (so sánh như chuỗi là so sánh ngày).
         pub day: String,
         /// `<module>.<việc>`, vd `content.translate`.
@@ -37,17 +34,9 @@ pub(crate) mod entity {
         pub requests: i64,
         pub updated_at: Timestamp,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
-
-    impl autoxide_kernel::tenancy::TenantScoped for Entity {
-        fn tenant_column() -> Self::Column {
-            Column::TenantId
-        }
-    }
 }
 
-use entity::{Column, Entity};
+use entity::AiUsage as Row;
 
 /// Hạn mức token mỗi ngày theo gói (mục 7 của đợt cấu hình theo khách). Gói không nêu thì
 /// `AUTOXIDE_AI_DAILY_TOKEN_LIMIT`; gói nêu "không giới hạn" thì không giới hạn.
@@ -105,11 +94,7 @@ impl UsageBook {
 
     /// Tổng token (vào + ra) khách `tenant` đã dùng hôm nay.
     pub(crate) async fn used_today(&self, tenant: &TenantContext) -> Result<u64, Error> {
-        let rows = Entity::find()
-            .filter(Column::Day.eq(today()))
-            .scoped(tenant)
-            .all(tenant.database().read())
-            .await?;
+        let rows = tenant.db().read().find::<Row>().filter(Row::DAY.eq(today())).all().await?;
         Ok(rows
             .iter()
             .map(|row| u64::try_from(row.input_tokens + row.output_tokens).unwrap_or(0))
@@ -142,21 +127,26 @@ impl UsageBook {
             if self.add(tenant, &day, purpose, input, output).await? {
                 return Ok(());
             }
-            let row = entity::ActiveModel {
-                id: Set(Uuid::now_v7()),
-                tenant_id: Set(tenant.id().as_uuid()),
-                day: Set(day.clone()),
-                purpose: Set(purpose.to_owned()),
-                input_tokens: Set(input),
-                output_tokens: Set(output),
-                requests: Set(1),
-                updated_at: Set(Timestamp::now()),
+            let row = Row {
+                id: Uuid::now_v7(),
+                tenant_id: TenantKey::new(tenant.id()),
+                day: day.clone(),
+                purpose: purpose.to_owned(),
+                input_tokens: input,
+                output_tokens: output,
+                requests: 1,
+                updated_at: Timestamp::now(),
             };
-            match row.insert(tenant.database().write()).await {
-                Ok(_) => return Ok(()),
-                Err(error)
-                    if matches!(error.sql_err(), Some(SqlErr::UniqueConstraintViolation(_))) => {}
-                Err(error) => return Err(error.into()),
+            // Thêm trùng (một tiến trình khác vừa thêm dòng hôm nay) thì không thêm gì: vòng sau cộng vào dòng đó.
+            let transaction = tenant.db().begin_write().await?;
+            let inserted = transaction
+                .insert(row)
+                .on_conflict_do_nothing([Row::TENANT_ID.key(), Row::DAY.key(), Row::PURPOSE.key()])
+                .exec()
+                .await?;
+            transaction.commit().await?;
+            if inserted == 1 {
+                return Ok(());
             }
         }
         Err(Error::internal("could not record AI token usage"))
@@ -170,32 +160,30 @@ impl UsageBook {
         input: i64,
         output: i64,
     ) -> Result<bool, Error> {
-        let result = Entity::update_many()
-            .col_expr(Column::InputTokens, Expr::col(Column::InputTokens).add(input))
-            .col_expr(Column::OutputTokens, Expr::col(Column::OutputTokens).add(output))
-            .col_expr(Column::Requests, Expr::col(Column::Requests).add(1))
-            .col_expr(Column::UpdatedAt, Expr::value(Timestamp::now()))
-            .filter(Column::Day.eq(day))
-            .filter(Column::Purpose.eq(purpose))
-            .scoped(tenant)
-            .exec(tenant.database().write())
+        let transaction = tenant.db().begin_write().await?;
+        let changed = transaction
+            .update::<Row>()
+            .set_expr(Row::INPUT_TOKENS, Row::INPUT_TOKENS.expr() + Expr::value(input))
+            .set_expr(Row::OUTPUT_TOKENS, Row::OUTPUT_TOKENS.expr() + Expr::value(output))
+            .set_expr(Row::REQUESTS, Row::REQUESTS.expr() + Expr::value(1))
+            .set(Row::UPDATED_AT, Timestamp::now())
+            .filter(Row::DAY.eq(day.to_owned()))
+            .filter(Row::PURPOSE.eq(purpose.to_owned()))
+            .exec()
             .await?;
-        Ok(result.rows_affected > 0)
+        transaction.commit().await?;
+        Ok(changed > 0)
     }
 
-    /// Xoá dòng cũ hơn `days` ngày trên `database`, của mọi khách ở đó (index `_sweep_idx`).
-    pub(crate) async fn prune(
-        &self,
-        database: &autoxide_kernel::database::Database,
-        days: u32,
-    ) -> Result<u64, Error> {
-        let cutoff = (Timestamp::now() - SignedDuration::from_hours(24 * (i64::from(days))))
+    /// Xoá dòng cũ hơn `days` ngày của mọi khách trên database của `sweep` (index `_sweep_idx`).
+    pub(crate) async fn prune(&self, sweep: AllTenants<'_>, days: u32) -> Result<u64, Error> {
+        let cutoff = (Timestamp::now() - Duration::from_hours(24 * i64::from(days)))
             .format("%Y-%m-%d")
             .to_string();
-        let result =
-            // tenant-scope: job hạn lưu, xoá usage cũ của mọi khách trên database này.
-            Entity::delete_many().filter(Column::Day.lt(cutoff)).exec(database.write()).await?;
-        Ok(result.rows_affected)
+        let transaction = sweep.begin_write().await?;
+        let removed = transaction.delete::<Row>().filter(Row::DAY.lt(cutoff)).exec().await?;
+        transaction.commit().await?;
+        Ok(removed)
     }
 }
 
@@ -207,10 +195,11 @@ pub(crate) struct Prune {
     pub days: u32,
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for Prune {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        let removed = self.book.prune(&job.database, self.days).await?;
+        let sweep = job.all_tenants("AI usage rows past retention, every tenant");
+        let removed = self.book.prune(sweep, self.days).await?;
         if removed > 0 {
             tracing::info!(removed, "old AI usage rows removed");
         }

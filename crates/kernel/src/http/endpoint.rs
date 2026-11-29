@@ -226,6 +226,13 @@ impl<S: Clone + Send + Sync + 'static> Routes<S> {
         Routes(routes)
     }
 
+    /// Declares a request this module sends out (a webhook) with body type `T` (a type with `#[derive(Schema)]`): it
+    /// appears in the OpenAPI document's `webhooks` section.
+    pub fn webhook<T: utoipa::ToSchema>(mut self, webhook: super::Webhook) -> Self {
+        webhook.document::<T>(self.0.get_openapi_mut());
+        self
+    }
+
     /// Gives the handlers their state (`State<T>`, where `T` is `state`'s type).
     pub fn with_state<S2: Clone + Send + Sync + 'static>(self, state: S) -> Routes<S2> {
         Routes(self.0.with_state(state))

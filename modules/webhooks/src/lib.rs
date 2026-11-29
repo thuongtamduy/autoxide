@@ -24,19 +24,21 @@ mod tests;
 use std::sync::Arc;
 use std::time::Duration;
 
-use autoxide_kernel::access::Permission;
 use autoxide_kernel::config::{ConfigReader, Invalid};
+use autoxide_kernel::db::RecordInfo;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::event::{EventInfo, Subscription};
+use autoxide_kernel::event::Subscription;
 use autoxide_kernel::job::{JobRegistration, Schedule};
-use autoxide_kernel::migration::prelude::MigrationTrait;
-use autoxide_kernel::module::{Module, StartContext};
-use utoipa_axum::router::OpenApiRouter;
+use autoxide_kernel::module::navigation::{MobilePlacement, NavGroup, NavItem, Navigation};
+use autoxide_kernel::module::{Manifest, Module, StartContext};
+use autoxide_kernel::privacy::{DataCategory, Keep, RetentionPolicy};
+use autoxide_kernel::tenancy::Relocation;
 
 use crate::config::WebhooksConfig;
-use crate::delivery::{CLEANUP_KIND, Cleanup, Fanout, SEND_KIND, Sender};
+use crate::delivery::{CLEANUP_KIND, Cleanup, SEND_KIND, Sender};
 use crate::service::WebhookService;
 
+/// Module `webhooks`, để binary đăng ký trong `crates/app/src/modules.rs`.
 pub fn module() -> impl Module {
     WebhooksModule::default()
 }
@@ -45,82 +47,49 @@ pub fn module() -> impl Module {
 struct WebhooksModule {
     /// Có sau `configure`.
     config: Option<WebhooksConfig>,
-    /// Có sau `start`.
-    running: Option<Running>,
 }
 
-struct Running {
-    service: Arc<WebhookService>,
-    fanout: Arc<Fanout>,
-    sender: Arc<Sender>,
-    cleanup: Arc<Cleanup>,
-}
-
+// Hợp đồng module (D-20261126-module-manifest): khai tĩnh trong `manifest`, đăng ký thứ cần service trong `start`.
 impl Module for WebhooksModule {
-    fn navigation(&self) -> autoxide_kernel::module::navigation::Navigation {
-        use autoxide_kernel::module::navigation::{MobilePlacement, NavGroup, NavItem, Navigation};
-        Navigation::default().group(NavGroup::new("settings", "Settings", "gear", 110)).item(
-            NavItem::new("settings.webhooks", "settings", "Webhooks", 50)
-                .permissions(&[crate::permissions::WEBHOOKS_MANAGE])
-                .mobile(MobilePlacement::Hidden, 50),
-        )
-    }
-
-    fn name(&self) -> &'static str {
-        "webhooks"
-    }
-
-    // Tách / gộp khách (bước 38, D-20261118-step38-relocation).
-    fn relocation(&self) -> autoxide_kernel::tenancy::Relocation {
-        use autoxide_kernel::tenancy::Relocation;
-        Relocation::new()
-            // Điểm nhận webhook là cấu hình của khách nguồn (URL, secret): khách mới tự khai.
-            .stay(&["webhooks_endpoint"])
-            .follow("webhooks_delivery", "endpoint_id", "webhooks_endpoint")
-            .sealed("webhooks_endpoint", "secret", "webhooks.endpoint_secret", "id")
-    }
-
-    fn description(&self) -> &'static str {
-        "Signed webhooks (Standard Webhooks) that send module events to other systems, with \
-         retries and delivery history."
-    }
-
-    fn retention(&self) -> Vec<autoxide_kernel::privacy::RetentionPolicy> {
-        use autoxide_kernel::privacy::{DataCategory, Keep, RetentionPolicy};
+    fn manifest(&self) -> Manifest {
         // Số ngày là hằng số của job dọn, không phải cấu hình.
         let days = u32::try_from(delivery::KEEP_DELIVERIES_DAYS).unwrap_or(u32::MAX);
-        vec![RetentionPolicy::new(
+        Manifest::new(
+            "webhooks",
+            "Signed webhooks (Standard Webhooks) that send module events to other systems, with \
+             retries and delivery history.",
+        )
+        // Module nền: không gói nào tắt được (bước 35, D-323).
+        .always_enabled()
+        .migrations(migration::all)
+        .upgrades(migration::upgrades)
+        .records([RecordInfo::of::<entity::EndpointRow>(), RecordInfo::of::<entity::DeliveryRow>()])
+        .permissions(permissions::all())
+        .events(events::all())
+        .translation("vi", include_str!("../locales/vi.json"))
+        .schedules([Schedule::new(CLEANUP_KIND, CLEANUP_KIND, Duration::from_secs(24 * 3600))])
+        .retention([RetentionPolicy::new(
             "webhooks.deliveries",
             "Each delivery attempt with the event payload sent (may hold personal data from the \
              event).",
             DataCategory::Basic,
             Keep::Days(days),
-        )]
-    }
-
-    // Module nền: không gói nào tắt được (bước 35, D-323).
-    fn always_enabled(&self) -> bool {
-        true
-    }
-
-    fn migrations(&self) -> Vec<Box<dyn MigrationTrait>> {
-        migration::all()
-    }
-
-    fn upgrades(&self) -> Vec<Box<dyn autoxide_kernel::migration::DataUpgrade>> {
-        migration::upgrades()
-    }
-
-    fn permissions(&self) -> Vec<Permission> {
-        permissions::all()
-    }
-
-    fn events(&self) -> Vec<EventInfo> {
-        events::all()
-    }
-
-    fn translations(&self) -> Vec<(&'static str, &'static str)> {
-        vec![("vi", include_str!("../locales/vi.json"))]
+        )])
+        .navigation(
+            Navigation::default().group(NavGroup::new("settings", "Settings", "gear", 110)).item(
+                NavItem::new("settings.webhooks", "settings", "Webhooks", 50)
+                    .permissions(&[crate::permissions::WEBHOOKS_MANAGE])
+                    .mobile(MobilePlacement::Hidden, 50),
+            ),
+        )
+        // Tách / gộp khách (bước 38, D-20261118-step38-relocation).
+        .relocation(
+            Relocation::new()
+                // Điểm nhận webhook là cấu hình của khách nguồn (URL, secret): khách mới tự khai.
+                .stay(&["webhooks_endpoint"])
+                .follow("webhooks_delivery", "endpoint_id", "webhooks_endpoint")
+                .sealed("webhooks_endpoint", "secret", "webhooks.endpoint_secret", "id"),
+        )
     }
 
     fn configure(&mut self, reader: &mut ConfigReader<'_>) -> Result<(), Invalid> {
@@ -137,7 +106,7 @@ impl Module for WebhooksModule {
         let service = Arc::new(
             WebhookService::new(
                 secrets.as_ref().clone(),
-                context.outbox()?,
+                context.kernel()?,
                 context.events().clone(),
                 config.allow_http,
                 config.allow_private_networks,
@@ -150,41 +119,10 @@ impl Module for WebhooksModule {
             allow_private_networks: config.allow_private_networks,
             settings: context.require::<dyn autoxide_kernel::tenancy::TenantSettings>()?,
         });
-        self.running = Some(Running {
-            service,
-            fanout: delivery::fanout(),
-            sender,
-            cleanup: Arc::new(Cleanup),
-        });
-        Ok(())
-    }
-
-    fn subscriptions(&self) -> Vec<Subscription> {
-        self.running.as_ref().map_or_else(Vec::new, |running| {
-            vec![Subscription::new(Subscription::ALL, running.fanout.clone())]
-        })
-    }
-
-    fn jobs(&self) -> Vec<JobRegistration> {
-        self.running.as_ref().map_or_else(Vec::new, |running| {
-            vec![
-                JobRegistration::new(SEND_KIND, running.sender.clone()),
-                JobRegistration::new(CLEANUP_KIND, running.cleanup.clone()),
-            ]
-        })
-    }
-
-    fn schedules(&self) -> Vec<Schedule> {
-        vec![Schedule::new(CLEANUP_KIND, CLEANUP_KIND, Duration::from_secs(24 * 3600))]
-    }
-
-    fn tools(&self) -> Vec<autoxide_kernel::mcp::Tool> {
-        self.running.as_ref().map_or_else(Vec::new, |running| http::tools(running.service.clone()))
-    }
-
-    fn routes(&self) -> OpenApiRouter {
-        self.running
-            .as_ref()
-            .map_or_else(OpenApiRouter::new, |running| http::routes(running.service.clone()))
+        context.subscribe(Subscription::new(Subscription::ALL, delivery::fanout()))?;
+        context.job(JobRegistration::new(SEND_KIND, sender))?;
+        context.job(JobRegistration::new(CLEANUP_KIND, Arc::new(Cleanup)))?;
+        context.tools(http::tools(service.clone()))?;
+        context.routes(http::routes(service))
     }
 }

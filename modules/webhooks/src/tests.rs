@@ -1,24 +1,27 @@
 //! Test của module `webhooks` trên database gate đang chọn (gate chạy cả SQLite và
 //! Postgres), với một máy nhận HTTP thật chạy trong test.
 
-use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
+use autoxide_kernel::time::{Duration, Timestamp};
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use autoxide_kernel::config::{Config, ConfigReader, ConfigSource};
 use autoxide_kernel::database::Database;
+use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::event::{Actor, Delivered, EventCatalog, EventHandler, EventInfo, Outbox};
 use autoxide_kernel::job::{JobContext, JobHandler, JobQueue};
 use autoxide_kernel::migration::{Migrator, ModuleMigrations};
 use autoxide_kernel::module::Module;
-use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::{HeaderMap, Method, StatusCode, header};
-use sea_orm::{ConnectionTrait, EntityTrait, Statement};
+use autoxide_testkit::http::{Method, StatusCode};
+use autoxide_testkit::{TestApp, TestDatabase, all_tenants};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::delivery::{Fanout, Sender};
-use crate::entity::delivery;
+use crate::entity::{DeliveryRow, EndpointRow};
+
+/// Header của một request máy nhận nhận được, tên viết thường.
+type Headers = HashMap<String, String>;
 use crate::service::{EndpointChanges, NewEndpoint, WebhookService};
 
 const DEMO_EVENT: &str = "demo.thing_happened";
@@ -30,8 +33,8 @@ const DEMO_READ: autoxide_kernel::access::Permission =
 /// Máy nhận: ghi lại mọi request, trả lần lượt các mã trong `answers` (hết thì 200).
 #[derive(Clone, Default)]
 struct Receiver {
-    requests: Arc<Mutex<Vec<(HeaderMap, String)>>>,
-    answers: Arc<Mutex<Vec<StatusCode>>>,
+    requests: Arc<Mutex<Vec<(Headers, String)>>>,
+    answers: Arc<Mutex<Vec<u16>>>,
 }
 
 impl Receiver {
@@ -54,16 +57,12 @@ impl Receiver {
                     raw.extend_from_slice(&buffer[..read]);
                     let text = String::from_utf8_lossy(&raw).into_owned();
                     let Some((head, body)) = text.split_once("\r\n\r\n") else { continue };
-                    let mut headers = HeaderMap::new();
+                    let mut headers = Headers::new();
                     for line in head.lines().skip(1) {
                         let (name, value) = line.split_once(':').unwrap();
-                        headers.insert(
-                            header::HeaderName::from_bytes(name.trim().as_bytes()).unwrap(),
-                            value.trim().parse().unwrap(),
-                        );
+                        headers.insert(name.trim().to_ascii_lowercase(), value.trim().to_owned());
                     }
-                    let length: usize =
-                        headers[header::CONTENT_LENGTH].to_str().unwrap().parse().unwrap();
+                    let length: usize = headers["content-length"].parse().unwrap();
                     if body.len() >= length || read == 0 {
                         break (headers, body.to_owned());
                     }
@@ -71,11 +70,11 @@ impl Receiver {
                 receiver.requests.lock().unwrap().push((headers, body));
                 let status = {
                     let mut answers = receiver.answers.lock().unwrap();
-                    if answers.is_empty() { StatusCode::OK } else { answers.remove(0) }
+                    if answers.is_empty() { 200 } else { answers.remove(0) }
                 };
                 let answer = format!(
                     "HTTP/1.1 {} X\r\ncontent-length: 0\r\nconnection: close\r\n\r\n",
-                    status.as_u16()
+                    status
                 );
                 socket.write_all(answer.as_bytes()).await.unwrap();
                 socket.shutdown().await.unwrap();
@@ -155,8 +154,22 @@ fn event(database: &Database, name: &str) -> Delivered {
     .subject(Some("demo.thing:1".to_owned()))
 }
 
-async fn deliveries(database: &Database) -> Vec<delivery::Model> {
-    delivery::Entity::find().all(database.read()).await.unwrap()
+async fn deliveries(database: &Database) -> Vec<DeliveryRow> {
+    all_tenants(database).read().find::<DeliveryRow>().all().await.unwrap()
+}
+
+/// Lần gửi `id`, đọc thẳng bảng (mọi khách của database).
+async fn find_delivery(
+    database: &Database,
+    id: Uuid,
+) -> Result<Option<DeliveryRow>, autoxide_kernel::error::Error> {
+    all_tenants(database).read().find::<DeliveryRow>().filter(DeliveryRow::ID.eq(id)).one().await
+}
+
+/// Số dòng của một câu `SELECT COUNT(*) …` viết tay.
+async fn count_rows(database: &Database, sql: &str) -> i64 {
+    let rows: Vec<(i64,)> = all_tenants(database).read().sql(sql).all().await.unwrap();
+    rows[0].0
 }
 
 fn job(database: &Database, delivery_id: Uuid, attempt: i32) -> JobContext {
@@ -173,7 +186,7 @@ async fn gui_co_chu_ky_thu_lai_khi_loi_va_khong_gui_trung() {
     TestDatabase::run(async |test| {
         let setup = setup(test, true).await;
         let receiver = Receiver::default();
-        receiver.answers.lock().unwrap().push(StatusCode::INTERNAL_SERVER_ERROR);
+        receiver.answers.lock().unwrap().push(500);
         let url = receiver.start().await;
         let input = NewEndpoint {
             url,
@@ -189,10 +202,7 @@ async fn gui_co_chu_ky_thu_lai_khi_loi_va_khong_gui_trung() {
         setup.fanout.handle(&happened).await.unwrap();
         let rows = deliveries(&setup.database).await;
         assert_eq!(rows.len(), 1);
-        let backend = setup.database.read().get_database_backend();
-        let sql = "SELECT COUNT(*) AS n FROM webhooks_jobs";
-        let count = setup.database.read().query_one_raw(Statement::from_string(backend, sql));
-        let jobs: i64 = count.await.unwrap().unwrap().try_get("", "n").unwrap();
+        let jobs = count_rows(&setup.database, "SELECT COUNT(*) AS n FROM webhooks_jobs").await;
         assert_eq!(jobs, 1);
 
         // Lần một: bên nhận trả 500 → job lỗi (để thử lại), lần gửi còn chờ.
@@ -217,13 +227,13 @@ async fn gui_co_chu_ky_thu_lai_khi_loi_va_khong_gui_trung() {
         let requests = receiver.requests.lock().unwrap().clone();
         assert_eq!(requests.len(), 2);
         let (headers, body) = &requests[1];
-        let id = headers["webhook-id"].to_str().unwrap();
+        let id = headers["webhook-id"].as_str();
         assert_eq!(id, rows[0].id.to_string());
-        assert_eq!(id, requests[0].0["webhook-id"].to_str().unwrap());
-        let timestamp: i64 = headers["webhook-timestamp"].to_str().unwrap().parse().unwrap();
+        assert_eq!(id, requests[0].0["webhook-id"]);
+        let timestamp: i64 = headers["webhook-timestamp"].parse().unwrap();
         let expected = crate::signature::sign(&created.secret, id, timestamp, body).unwrap();
-        assert_eq!(headers["webhook-signature"].to_str().unwrap(), expected);
-        assert_eq!(headers[header::CONTENT_TYPE], "application/json");
+        assert_eq!(headers["webhook-signature"], expected);
+        assert_eq!(headers["content-type"], "application/json");
         let body: Value = serde_json::from_str(body).unwrap();
         assert_eq!(body["type"], DEMO_EVENT);
         assert_eq!(body["data"]["id"], happened.id.to_string());
@@ -257,10 +267,7 @@ async fn giao_dong_thoi_khong_gui_trung() {
             handle.await.unwrap().unwrap();
         }
         assert_eq!(deliveries(&setup.database).await.len(), 1);
-        let backend = setup.database.read().get_database_backend();
-        let sql = "SELECT COUNT(*) AS n FROM webhooks_jobs";
-        let count = setup.database.read().query_one_raw(Statement::from_string(backend, sql));
-        let jobs: i64 = count.await.unwrap().unwrap().try_get("", "n").unwrap();
+        let jobs = count_rows(&setup.database, "SELECT COUNT(*) AS n FROM webhooks_jobs").await;
         assert_eq!(jobs, 1);
     })
     .await
@@ -272,7 +279,7 @@ async fn het_lan_thu_hoac_endpoint_tat_thi_that_bai() {
     TestDatabase::run(async |test| {
         let setup = setup(test, true).await;
         let receiver = Receiver::default();
-        receiver.answers.lock().unwrap().push(StatusCode::BAD_GATEWAY);
+        receiver.answers.lock().unwrap().push(502);
         let url = receiver.start().await;
         let input = NewEndpoint { url, description: String::new(), events: vec!["*".to_owned()] };
         let endpoint =
@@ -286,14 +293,14 @@ async fn het_lan_thu_hoac_endpoint_tat_thi_that_bai() {
         // Lần thử cuối cùng mà vẫn lỗi: thất bại hẳn.
         let last = crate::delivery::MAX_ATTEMPTS;
         assert!(setup.sender.run(&job(&setup.database, rows[0].id, last)).await.is_err());
-        let failed = delivery::Entity::find_by_id(rows[0].id).one(setup.database.read()).await;
+        let failed = find_delivery(&setup.database, rows[0].id).await;
         let failed = failed.unwrap().unwrap();
         assert_eq!(failed.status, "failed");
         assert!(failed.last_error.unwrap().contains("502"));
         // Job chạy lại sau khi hỏng (`autoxide jobs retry` đặt lại số lần thử): lần gửi được mở
         // lại và gửi thật (D-161). Bên nhận giờ trả 2xx.
         setup.sender.run(&job(&setup.database, rows[0].id, 1)).await.unwrap();
-        let resent = delivery::Entity::find_by_id(rows[0].id).one(setup.database.read()).await;
+        let resent = find_delivery(&setup.database, rows[0].id).await;
         assert_eq!(resent.unwrap().unwrap().status, "succeeded");
         assert_eq!(receiver.requests.lock().unwrap().len(), 2);
 
@@ -301,7 +308,7 @@ async fn het_lan_thu_hoac_endpoint_tat_thi_that_bai() {
         let off = EndpointChanges { disabled: Some(true), ..Default::default() };
         setup.service.update(&setup.tenant, Actor::system(), endpoint.id, off, None).await.unwrap();
         setup.sender.run(&job(&setup.database, rows[1].id, 1)).await.unwrap();
-        let skipped = delivery::Entity::find_by_id(rows[1].id).one(setup.database.read()).await;
+        let skipped = find_delivery(&setup.database, rows[1].id).await;
         assert_eq!(skipped.unwrap().unwrap().status, "failed");
         assert_eq!(receiver.requests.lock().unwrap().len(), 2);
         // Endpoint tắt không nhận event mới.
@@ -325,26 +332,21 @@ async fn khong_gui_vao_mang_rieng() {
         };
         let endpoint =
             setup.service.create(&setup.tenant, Actor::system(), input).await.unwrap().endpoint;
-        let backend = setup.database.write().get_database_backend();
-        let sql = format!(
-            "UPDATE webhooks_endpoint SET url = 'https://127.0.0.1:9/hook' WHERE id = '{}'",
-            endpoint.id
-        );
-        let sql = if backend == sea_orm::DatabaseBackend::Sqlite {
-            // SQLite lưu UUID dạng blob.
-            format!(
-                "UPDATE webhooks_endpoint SET url = 'https://127.0.0.1:9/hook' WHERE id = x'{}'",
-                endpoint.id.simple()
-            )
-        } else {
-            sql
-        };
-        setup.database.write().execute_unprepared(&sql).await.unwrap();
+        // Ghi thẳng bảng (như dữ liệu lưu từ trước), bỏ qua kiểm địa chỉ của service.
+        let transaction = all_tenants(&setup.database).begin_write().await.unwrap();
+        transaction
+            .update::<EndpointRow>()
+            .set(EndpointRow::URL, "https://127.0.0.1:9/hook".to_owned())
+            .filter(EndpointRow::ID.eq(endpoint.id))
+            .exec()
+            .await
+            .unwrap();
+        transaction.commit().await.unwrap();
 
         setup.fanout.handle(&event(&setup.database, DEMO_EVENT)).await.unwrap();
         let rows = deliveries(&setup.database).await;
         setup.sender.run(&job(&setup.database, rows[0].id, 1)).await.unwrap();
-        let row = delivery::Entity::find_by_id(rows[0].id).one(setup.database.read()).await;
+        let row = find_delivery(&setup.database, rows[0].id).await;
         let row = row.unwrap().unwrap();
         assert_eq!(row.status, "failed");
         assert!(row.last_error.unwrap().contains("private"));
@@ -464,11 +466,11 @@ async fn quan_ly_qua_api_khong_lo_secret() {
             .await
             .unwrap();
         let call = async |method: &str, path: &str, who: &str, body: Option<Value>| {
-            let method = Method::from_bytes(method.as_bytes()).unwrap();
+            let method = Method::from_name(method).unwrap();
             let mut request = app
                 .request(method, &format!("/api/v1/webhooks{path}"))
                 .token(who)
-                .header(header::CONTENT_TYPE.as_str(), "application/json");
+                .header("content-type", "application/json");
             if let Some(body) = body {
                 request = request.bytes(body.to_string());
             }
@@ -478,7 +480,7 @@ async fn quan_ly_qua_api_khong_lo_secret() {
             } else {
                 serde_json::from_slice(answer.body()).unwrap()
             };
-            (answer.status(), json)
+            (answer.status_code(), json)
         };
 
         let (status, _) = call("GET", "", "nobody", None).await;
@@ -566,15 +568,15 @@ async fn endpoint_kem_lan_gui_moi_nhat_va_loc_trang_thai() {
             let body = json!({"url": url, "events": [DEMO_EVENT]});
             let answer =
                 app.post("/api/v1/webhooks").token("admin").json(body).send().await.unwrap();
-            assert_eq!(answer.status(), StatusCode::CREATED);
+            assert_eq!(answer.status_code(), StatusCode::CREATED);
             answer.json()["data"]["id"].as_str().unwrap().parse::<Uuid>().unwrap()
         };
         let busy = post("https://example.com/busy").await;
         let quiet = post("https://example.com/quiet").await;
         let now = Timestamp::now();
         for (minutes, status, code) in [(10, "failed", Some(500)), (1, "succeeded", Some(204))] {
-            let row = delivery::Model {
-                tenant_id: app.default_tenant().id().as_uuid(),
+            let row = DeliveryRow {
+                tenant_id: TenantKey::new(app.default_tenant().id()),
                 id: Uuid::now_v7(),
                 endpoint_id: busy,
                 event_id: Uuid::now_v7(),
@@ -584,19 +586,18 @@ async fn endpoint_kem_lan_gui_moi_nhat_va_loc_trang_thai() {
                 attempts: 1,
                 response_status: code,
                 last_error: None,
-                created_at: now - SignedDuration::from_mins(minutes),
+                created_at: now - Duration::from_mins(minutes),
                 last_attempt_at: Some(now),
                 delivered_at: None,
             };
-            delivery::Entity::insert(sea_orm::IntoActiveModel::into_active_model(row))
-                .exec(app.database().write())
-                .await
-                .unwrap();
+            let transaction = app.default_tenant().db().begin_write().await.unwrap();
+            transaction.insert(row).exec().await.unwrap();
+            transaction.commit().await.unwrap();
         }
         let disable = json!({"disabled": true});
         let path = format!("/api/v1/webhooks/{quiet}");
         let answer = app.patch(&path).token("admin").json(disable).send().await.unwrap();
-        assert_eq!(answer.status(), StatusCode::OK, "{}", answer.text());
+        assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.text());
 
         let list = app.get("/api/v1/webhooks?order=asc").token("admin").send().await.unwrap();
         let rows = list.json()["data"].clone();
@@ -638,23 +639,23 @@ async fn event_khach_a_khong_gui_toi_endpoint_khach_b() {
         for (who, description) in [("admin-a", marker), ("admin-b", "b")] {
             let body = json!({"url": "https://example.com/hook", "description": description, "events": [DEMO_EVENT]});
             let answer = app.post("/api/v1/webhooks").token(who).json(body).send().await.unwrap();
-            assert_eq!(answer.status(), StatusCode::CREATED, "{}", answer.json());
+            assert_eq!(answer.status_code(), StatusCode::CREATED, "{}", answer.json());
             ids.push(answer.json()["data"]["id"].as_str().unwrap().to_owned());
         }
         let (a, b) = (app.tenant("a").await.unwrap(), app.tenant("b").await.unwrap());
-        let stored = crate::entity::endpoint::Entity::find().all(a.database().read()).await.unwrap();
-        let mine: Vec<_> = stored.iter().filter(|row| row.tenant_id == a.id().as_uuid()).collect();
+        let stored = all_tenants(a.database()).read().find::<EndpointRow>().all().await.unwrap();
+        let mine: Vec<_> = stored.iter().filter(|row| row.tenant_id == TenantKey::new(a.id())).collect();
         assert_eq!(mine.len(), 1);
         assert!(mine[0].secret.starts_with("sealed:v1:"), "the signing secret is stored encrypted");
 
         let event = Delivered::new(a.clone(), "demo", DEMO_EVENT.to_owned(), json!({"after": {}}));
         let fanout = Fanout { jobs: JobQueue::new("webhooks") };
         fanout.handle(&event).await.unwrap();
-        let in_a = delivery::Entity::find().all(a.database().read()).await.unwrap();
-        let in_a: Vec<_> = in_a.into_iter().filter(|row| row.tenant_id == a.id().as_uuid()).collect();
+        let in_a = deliveries(a.database()).await;
+        let in_a: Vec<_> = in_a.into_iter().filter(|row| row.tenant_id == TenantKey::new(a.id())).collect();
         assert_eq!(in_a.len(), 1);
         assert_eq!(in_a[0].endpoint_id.to_string(), ids[0]);
-        assert!(delivery::Entity::find().all(b.database().read()).await.unwrap().is_empty());
+        assert!(deliveries(b.database()).await.is_empty());
 
         let seeded = [("id", ids[0].clone())];
         let violations = autoxide_testkit::leak_check(&app, "admin-b", marker, &seeded).await.unwrap();
@@ -671,7 +672,7 @@ async fn gui_lai_lan_giao_da_hong() {
     TestDatabase::run(async |test| {
         let setup = setup(test, true).await;
         let receiver = Receiver::default();
-        receiver.answers.lock().unwrap().push(StatusCode::BAD_GATEWAY);
+        receiver.answers.lock().unwrap().push(502);
         let url = receiver.start().await;
         let input = NewEndpoint { url, description: String::new(), events: vec!["*".to_owned()] };
         setup.service.create(&setup.tenant, Actor::system(), input).await.unwrap();
@@ -707,14 +708,10 @@ async fn gui_lai_lan_giao_da_hong() {
         let again = setup.service.redeliver(&setup.tenant, Actor::system(), id).await.unwrap();
         assert_eq!(again.status, "pending");
         // Job mới đã xếp: hai job (lần đầu và lần gửi lại).
-        let backend = setup.database.read().get_database_backend();
-        let sql = "SELECT COUNT(*) AS n FROM webhooks_jobs";
-        let count = setup.database.read().query_one_raw(Statement::from_string(backend, sql));
-        let jobs: i64 = count.await.unwrap().unwrap().try_get("", "n").unwrap();
+        let jobs = count_rows(&setup.database, "SELECT COUNT(*) AS n FROM webhooks_jobs").await;
         assert_eq!(jobs, 2);
         setup.sender.run(&job(&setup.database, id, 1)).await.unwrap();
-        let row =
-            delivery::Entity::find_by_id(id).one(setup.database.read()).await.unwrap().unwrap();
+        let row = find_delivery(&setup.database, id).await.unwrap().unwrap();
         assert_eq!(row.status, "succeeded");
         let requests = receiver.requests.lock().unwrap().clone();
         assert_eq!(requests.len(), 2);
@@ -763,21 +760,14 @@ async fn sandbox_chi_gui_toi_url_duoc_phep() {
         setup.fanout.handle(&event(&setup.database, DEMO_EVENT)).await.unwrap();
         let first = deliveries(&setup.database).await[0].id;
         setup.sender.run(&send(first)).await.unwrap();
-        let row = delivery::Entity::find_by_id(first).one(setup.database.read()).await.unwrap();
+        let row = find_delivery(&setup.database, first).await.unwrap();
         assert_eq!(row.unwrap().status, "sandboxed");
         assert!(receiver.requests.lock().unwrap().is_empty(), "không gửi ra ngoài");
-        let backend = setup.database.read().get_database_backend();
         let sql = "SELECT channel, reason, recipient FROM kernel_sandbox_messages";
-        let held = setup
-            .database
-            .read()
-            .query_all_raw(Statement::from_string(backend, sql))
-            .await
-            .unwrap();
+        let held: Vec<(String, String, String)> =
+            all_tenants(&setup.database).read().sql(sql).all().await.unwrap();
         assert_eq!(held.len(), 1);
-        let channel: String = held[0].try_get("", "channel").unwrap();
-        let reason: String = held[0].try_get("", "reason").unwrap();
-        let recipient: String = held[0].try_get("", "recipient").unwrap();
+        let (channel, reason, recipient) = held[0].clone();
         assert_eq!((channel.as_str(), reason.as_str()), ("webhook", "url_not_allowed"));
         assert_eq!(recipient, url);
 
@@ -790,7 +780,7 @@ async fn sandbox_chi_gui_toi_url_duoc_phep() {
         let next =
             deliveries(&setup.database).await.into_iter().find(|row| row.id != first).unwrap().id;
         setup.sender.run(&send(next)).await.unwrap();
-        let row = delivery::Entity::find_by_id(next).one(setup.database.read()).await.unwrap();
+        let row = find_delivery(&setup.database, next).await.unwrap();
         assert_eq!(row.unwrap().status, "succeeded");
         assert_eq!(receiver.requests.lock().unwrap().len(), 1);
     })
@@ -828,6 +818,100 @@ async fn dang_ky_event_can_quyen_xem_event() {
         }
         // Event không có `stream_permission`: như trước.
         service.require_event_permissions(&manager, &[DEMO_EVENT.to_owned()]).unwrap();
+    })
+    .await
+    .unwrap();
+}
+
+/// Data upgrade `u0001_seal_secrets` (D-257, D-278): secret chữ thường của bản cũ được mã hoá, chạy lại không mã hoá
+/// chồng; `down` đưa về chữ thường để bản cũ đọc được. Quét mọi khách của database qua `UpgradeContext::all_tenants`.
+#[tokio::test]
+async fn nang_cap_ma_hoa_secret_chay_lai_duoc_va_dao_nguoc() {
+    use autoxide_kernel::migration::UpgradeContext;
+    TestDatabase::run(async |test| {
+        let setup = setup(test, true).await;
+        let plain = "whsec_plain_old_secret";
+        let id = Uuid::now_v7();
+        let row = EndpointRow {
+            id,
+            tenant_id: TenantKey::new(setup.tenant.id()),
+            url: "https://example.com/hook".to_owned(),
+            description: String::new(),
+            secret: plain.to_owned(),
+            events: "[\"*\"]".to_owned(),
+            disabled_at: None,
+            created_at: Timestamp::now(),
+            updated_at: Timestamp::now(),
+        };
+        let transaction = all_tenants(&setup.database).begin_write().await.unwrap();
+        transaction.insert(row).exec().await.unwrap();
+        transaction.commit().await.unwrap();
+        let stored = async || {
+            let rows = all_tenants(&setup.database).read().find::<EndpointRow>().all().await;
+            rows.unwrap().into_iter().map(|row| row.secret).collect::<Vec<_>>()
+        };
+        let secrets = autoxide_kernel::secret::SecretKey::new(setup.database.clone(), None);
+        let context = UpgradeContext::new(setup.database.clone(), secrets);
+        let upgrade = crate::migration::upgrades().remove(0);
+        assert_eq!(upgrade.name(), "u0001_seal_secrets");
+
+        upgrade.up(&context).await.unwrap();
+        let sealed = stored().await;
+        assert!(sealed[0].starts_with("sealed:v1:"), "{sealed:?}");
+        assert!(!sealed[0].contains(plain));
+        upgrade.up(&context).await.unwrap();
+        assert_eq!(stored().await, sealed, "chạy lại không mã hoá chồng");
+
+        upgrade.down(&context).await.unwrap();
+        assert_eq!(stored().await, [plain]);
+        upgrade.down(&context).await.unwrap();
+        assert_eq!(stored().await, [plain], "chạy lại down không đổi gì");
+    })
+    .await
+    .unwrap();
+}
+
+/// Thân gửi đi dựng từ kiểu `WebhookEvent` (cũng là schema trong mục `webhooks` của OpenAPI) giữ đúng từng byte như bản
+/// dựng bằng `json!` trước đây (chữ ký và bên nhận dựa vào nó), và tài liệu chung có mục `webhooks.event`.
+#[tokio::test]
+async fn than_gui_di_giu_nguyen_va_co_trong_openapi() {
+    TestDatabase::run(async |test| {
+        let app =
+            TestApp::builder(test).module(Demo).module(crate::module()).build().await.unwrap();
+        let happened = event(app.database(), DEMO_EVENT);
+        let before = json!({
+            "type": happened.name,
+            "timestamp": happened.occurred_at,
+            "data": {
+                "id": happened.id,
+                "module": happened.module,
+                "subject": happened.subject,
+                "actor": {
+                    "user_id": happened.actor.user_id,
+                    "api_key_id": happened.actor.api_key_id,
+                    "kind": happened.actor.kind(),
+                },
+                "payload": happened.payload,
+            },
+        });
+        assert_eq!(crate::delivery::body(&happened).unwrap(), before.to_string());
+
+        let document = serde_json::to_value(app.openapi()).unwrap();
+        let operation = &document["webhooks"]["event"]["post"];
+        assert_eq!(
+            operation["requestBody"]["content"]["application/json"]["schema"]["$ref"],
+            "#/components/schemas/WebhookEvent"
+        );
+        let names: Vec<&str> = operation["parameters"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|p| p["name"].as_str())
+            .collect();
+        assert_eq!(names, ["webhook-id", "webhook-timestamp", "webhook-signature"]);
+        for schema in ["WebhookEvent", "WebhookEventData", "WebhookActor"] {
+            assert!(document["components"]["schemas"].get(schema).is_some(), "{schema}");
+        }
     })
     .await
     .unwrap();
