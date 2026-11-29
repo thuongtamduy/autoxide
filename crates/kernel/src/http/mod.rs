@@ -633,7 +633,12 @@ pub fn build(
         }));
     // NGOÀI lớp idempotency: bản lưu để trả lại là bản chưa nén (D-20261119-step39-compression).
     // Tắt bằng cấu hình thì lớp không có mặt.
-    let router = if config.compression { router.layer(compression::layer()) } else { router };
+    // Ngoài lớp nén: ETag của bản nén mang tên cách nén (RFC 9110 §8.8.3).
+    let router = if config.compression {
+        router.layer(compression::layer()).layer(middleware::from_fn(compression::tag_encoding))
+    } else {
+        router
+    };
     let router = router
         // TRONG lớp CORS: request preflight của trình duyệt không bị đếm, còn response
         // 429 vẫn mang header CORS để trang web đọc được lỗi.

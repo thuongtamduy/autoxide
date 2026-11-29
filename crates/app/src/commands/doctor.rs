@@ -1,8 +1,10 @@
 //! Lệnh `autoxide doctor`: kiểm bản cài đặt từng bước và nói cách sửa (D-166).
 //!
-//! Thứ tự: cấu hình → database (đọc và ghi) → migration → khoá ký → từng bước kiểm module khai
+//! Thứ tự: cấu hình → database (đọc và ghi, bản có được hỗ trợ không) → migration → khoá ký → từng bước kiểm module khai
 //! (`Module::checks`). Bước nền hỏng thì các bước dựa vào nó không chạy (báo `skipped`), để
 //! người đọc thấy đúng một nguyên nhân thay vì một loạt lỗi kéo theo.
+
+mod database_version;
 
 use std::process::ExitCode;
 
@@ -99,6 +101,16 @@ fn line(name: &str, finding: Option<Finding>) -> Line {
     }
 }
 
+/// Các bước kiểm hỏng (`tên`, lời báo) — `autoxide upgrade` chạy lại `doctor` sau khi nâng.
+pub(crate) async fn failed_checks(settings: Settings) -> Vec<(String, String)> {
+    diagnose(settings)
+        .await
+        .into_iter()
+        .filter(|line| line.status == "failed")
+        .map(|line| (line.name, line.message))
+        .collect()
+}
+
 /// Chạy mọi bước sau khi cấu hình đã hợp lệ.
 async fn diagnose(settings: Settings) -> Vec<Line> {
     let Settings { config, mut modules, values, .. } = settings;
@@ -127,6 +139,10 @@ async fn diagnose(settings: Settings) -> Vec<Line> {
     let database_ok = probe_database(&database).await;
     let usable = passes(&database_ok);
     lines.push(line("database", Some(database_ok)));
+    // Bản database ngoài danh sách được hỗ trợ chỉ là cảnh báo (G14, docs/COMPATIBILITY.md).
+    if usable {
+        lines.push(line("database_version", Some(database_version::probe(&database).await)));
+    }
     let migrations = if usable { Some(probe_migrations(&modules, &database).await) } else { None };
     let migrated = migrations.as_ref().is_some_and(passes);
     lines.push(line("migrations", migrations));
@@ -185,7 +201,17 @@ async fn probe_database(database: &Database) -> Finding {
 
 async fn probe_migrations(modules: &Modules, database: &Database) -> Finding {
     let pending = match modules.migrator() {
-        Ok(migrator) => migrator.pending(database).await.map_err(|error| error.to_string()),
+        Ok(migrator) => match migrator.pending(database).await {
+            Ok(pending) => Ok(pending),
+            Err(error) => match error.database_newer() {
+                // Database mới hơn binary (bước 71 G3): không phải migration hỏng, cách sửa khác hẳn.
+                Some(newer) => {
+                    return Finding::failed(newer.error().message())
+                        .with_hint(newer_database_hint(newer.module()));
+                }
+                None => Err(error.to_string()),
+            },
+        },
         Err(error) => Err(error.to_string()),
     };
     match pending {
@@ -203,6 +229,26 @@ async fn probe_migrations(modules: &Modules, database: &Database) -> Finding {
                 .with_hint("Run `autoxide migrate up`.")
         }
         Err(error) => Finding::failed(error),
+    }
+}
+
+/// Cách sửa khi database mới hơn binary. `rollback --to` chỉ lùi module có trong bảng phiên bản nhúng (`releases.rs`):
+/// module ghép từ ngoài (`.module(…)`) bị nó để nguyên, nên khi đó chỉ khuyên chạy bản mới hay khôi phục backup.
+fn newer_database_hint(module: &str) -> String {
+    let version = env!("CARGO_PKG_VERSION");
+    let tracked = crate::releases::MigrationReleases::embedded()
+        .is_ok_and(|releases| releases.tracks_module(module));
+    if tracked {
+        format!(
+            "Run the newer Autoxide that migrated this database, or go back with `autoxide rollback --to \
+             {version}` run by that newer binary."
+        )
+    } else {
+        format!(
+            "Run the newer binary that migrated this database, or restore the backup taken before the upgrade: \
+             module `{module}` is not in the release table of Autoxide {version}, so `autoxide rollback --to` \
+             leaves it as it is."
+        )
     }
 }
 
@@ -311,6 +357,7 @@ fn render(lines: &[Line], healthy: bool) -> String {
 mod tests {
     use autoxide_kernel::config::ConfigSource;
     use autoxide_testkit::TestDatabase;
+    use sea_orm::ConnectionTrait as _;
 
     use super::*;
 
@@ -380,6 +427,11 @@ mod tests {
                     ("configuration", "ok"),
                     ("modules", "ok"),
                     ("database", "ok"),
+                    // Bản database của CI (PostgreSQL 16 / 18, SQLite nhúng) nằm trong danh sách được hỗ trợ.
+                    // Dòng này đỏ từ 09/11/2028 (ngày PostgreSQL 16 hết được vá, `POSTGRES_MAJORS` ở
+                    // `doctor/database_version.rs`) nếu CI còn chạy PostgreSQL 16: đúng ngày chính sách bỏ bản 16 —
+                    // nâng bản thấp nhất của CI (gate.yml) và `docs/COMPATIBILITY.md`, đừng sửa bài test.
+                    ("database_version", "ok"),
                     ("migrations", "failed"),
                     ("secret_key", "skipped")
                 ]
@@ -387,8 +439,8 @@ mod tests {
             // Module đang chạy và đang tắt (bước 70 P1); test đọc cấu hình với mọi module.
             assert!(lines[1].message.contains("modules run: mail, ai,"), "{}", lines[1].message);
             assert!(lines[1].message.ends_with("No module is turned off."), "{}", lines[1].message);
-            assert_eq!(lines[3].hint.as_deref(), Some("Run `autoxide migrate up`."));
-            assert!(lines[3].message.contains(" more"), "{}", lines[3].message);
+            assert_eq!(lines[4].hint.as_deref(), Some("Run `autoxide migrate up`."));
+            assert!(lines[4].message.contains(" more"), "{}", lines[4].message);
 
             let setup = settings(test.url(), &dir);
             autoxide_testkit::prepare_from_template(
@@ -433,6 +485,30 @@ mod tests {
                 text.ends_with("No failed checks; 9 warning(s) to look at before going live.\n"),
                 "{text}"
             );
+
+            // Database được một bản mới hơn migrate (bước 71 G3): báo `kernel.database_newer` và cách sửa riêng,
+            // không phải "migration hỏng".
+            let database = Database::connect(&setup.config.database).await.unwrap();
+            let write = database.write();
+            let sql = "INSERT INTO kernel_migrations (version, applied_at) \
+                       VALUES ('m9999_from_a_newer_release', 0)";
+            write
+                .execute_raw(autoxide_kernel::database::statement(
+                    write.get_database_backend(),
+                    sql,
+                    [],
+                ))
+                .await
+                .unwrap();
+            database.close().await.unwrap();
+            let lines = diagnose(settings(test.url(), &dir)).await;
+            let migrations = lines.iter().find(|line| line.name == "migrations").unwrap();
+            assert_eq!(migrations.status, "failed");
+            assert!(migrations.message.contains("m9999_from_a_newer_release"), "{migrations:?}");
+            assert!(migrations.message.contains("newer Autoxide"), "{migrations:?}");
+            let hint = migrations.hint.as_deref().unwrap_or_default();
+            assert!(hint.contains("rollback --to"), "{hint}");
+            assert!(newer_database_hint("bookmarks").contains("restore the backup"));
             let _ = std::fs::remove_dir_all(dir);
         })
         .await

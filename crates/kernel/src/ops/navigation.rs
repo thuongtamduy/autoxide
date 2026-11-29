@@ -275,10 +275,7 @@ async fn get_navigation(
         "\"{}\"",
         digest.iter().take(16).map(|byte| format!("{byte:02x}")).collect::<String>()
     );
-    let unchanged = headers
-        .get(header::IF_NONE_MATCH)
-        .and_then(|value| value.to_str().ok())
-        .is_some_and(|sent| sent.split(',').any(|tag| tag.trim() == etag));
+    let unchanged = crate::version::if_none_match(&headers, &etag);
     let etag_value = HeaderValue::from_str(&etag).map_err(Error::internal)?;
     if unchanged {
         return Ok((StatusCode::NOT_MODIFIED, [(header::ETAG, etag_value)]).into_response());

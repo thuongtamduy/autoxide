@@ -9,14 +9,19 @@
 //! except `text/event-stream` (MCP stream, events - compression delays each event), XML (sitemap, feed),
 //! JavaScript. User-uploaded files (images, PDF, zip...) are already compressed or binary: not compressed.
 //! Bodies under 1 KiB are not worth compressing. A partial response (`206`, with `Content-Range`) is
-//! skipped by `tower-http`. `ETag` is kept: comparing `If-None-Match` stays correct, and `If-Match` on
-//! update requests is unchanged (`Vary: Accept-Encoding` separates the cache entries).
+//! skipped by `tower-http`. A compressed body is another representation, so its strong `ETag` gets the
+//! encoding as a suffix (`"123"` → `"123-gzip"`, RFC 9110 §8.8.3, [`tag_encoding`]); `If-Match` and
+//! `If-None-Match` read the suffixed `ETag` as the same version (`crate::version`), and `Vary: Accept-Encoding`
+//! separates the cache entries.
 //!
 //! Placed OUTSIDE the idempotency layer: the stored copy for replay is the uncompressed one (a replayed
 //! call may ask for a different encoding). Turn it off with `AUTOXIDE_HTTP_COMPRESSION=false` when the
 //! reverse proxy / CDN already compresses.
 
-use axum::http::{Extensions, HeaderMap, StatusCode, Version, header};
+use axum::extract::Request;
+use axum::http::{Extensions, HeaderMap, HeaderValue, StatusCode, Version, header};
+use axum::middleware::Next;
+use axum::response::Response;
 use tower_http::compression::predicate::{Predicate, SizeAbove};
 use tower_http::compression::{CompressionLayer, CompressionLevel};
 
@@ -31,6 +36,41 @@ pub(super) fn layer() -> CompressionLayer<impl Predicate> {
         .br(true)
         .quality(CompressionLevel::Precise(1))
         .compress_when(SizeAbove::new(MIN_BYTES).and(is_text))
+}
+
+/// The layer outside compression: a compressed response's strong `ETag` names its encoding (`"123-gzip"`). A `304`
+/// (no body, so never compressed) answers with the suffixed `ETag` the client sent when that is the one it
+/// matched, so the client's stored copy keeps its own `ETag`.
+pub(super) async fn tag_encoding(request: Request, next: Next) -> Response {
+    // Mọi dòng `If-None-Match` (nhiều dòng là một danh sách).
+    let sent: Vec<String> = request
+        .headers()
+        .get_all(header::IF_NONE_MATCH)
+        .iter()
+        .filter_map(|value| value.to_str().ok().map(str::to_owned))
+        .collect();
+    let mut response = next.run(request).await;
+    let Some(etag) = response.headers().get(header::ETAG).and_then(|v| v.to_str().ok()) else {
+        return response;
+    };
+    let tagged = if response.status() == StatusCode::NOT_MODIFIED {
+        sent.iter().flat_map(|line| line.split(',')).map(str::trim).find_map(|candidate| {
+            ["gzip", "br"]
+                .into_iter()
+                .filter_map(|encoding| crate::version::encoded_etag(etag, encoding))
+                .find(|encoded| encoded == candidate)
+        })
+    } else {
+        response
+            .headers()
+            .get(header::CONTENT_ENCODING)
+            .and_then(|value| value.to_str().ok())
+            .and_then(|encoding| crate::version::encoded_etag(etag, encoding.trim()))
+    };
+    if let Some(value) = tagged.and_then(|tagged| HeaderValue::from_str(&tagged).ok()) {
+        response.headers_mut().insert(header::ETAG, value);
+    }
+    response
 }
 
 /// The response is compressible text (see the top of the file).

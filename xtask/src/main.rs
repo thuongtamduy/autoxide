@@ -72,6 +72,7 @@ mod library_layer;
 mod mcp_principal;
 mod metric_labels;
 mod migration_releases;
+mod migration_safety;
 mod module_contract;
 mod permission_first;
 mod publish;
@@ -403,6 +404,8 @@ fn check() -> ExitCode {
         violations.extend(library_layer::check_private_paths(&workspace)?);
         violations.extend(library_layer::check_single_copies(&workspace.root)?);
         violations.extend(library_layer::check_strict(&workspace)?);
+        // Migration chưa phát hành không xoá / đổi tên / thêm NOT NULL không mặc định (D-20261128-migration-safety).
+        violations.extend(migration_safety::check(&workspace)?);
         violations.extend(decisions::check(&workspace.root)?);
         violations.extend(changelog::check(&workspace.root)?);
         violations.extend(metric_labels::check(&workspace.root)?);

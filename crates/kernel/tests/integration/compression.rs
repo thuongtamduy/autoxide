@@ -117,20 +117,35 @@ async fn khong_nen_anh_va_range() {
     }
 }
 
+/// Bản nén là một biểu diễn khác (RFC 9110 §8.8.3): ETag mạnh mang tên cách nén; `If-None-Match` với ETag của
+/// bản nén hay bản thường đều cho `304`, và `304` trả lại đúng ETag client đang giữ.
 #[tokio::test]
-async fn etag_van_304_sau_khi_nen() {
+async fn etag_theo_cach_nen_van_304() {
     let app = app(true);
     let (response, _) = call(&app, "/json", "br").await;
+    assert_eq!(response.headers()[header::ETAG], "\"v1-br\"");
+    let (response, _) = call(&app, "/json", "gzip").await;
+    assert_eq!(response.headers()[header::ETAG], "\"v1-gzip\"");
+    let (response, _) = call(&app, "/json", "identity").await;
     assert_eq!(response.headers()[header::ETAG], "\"v1\"");
-    let request = Request::builder()
-        .uri("/api/v1/x/json")
-        .header(header::ACCEPT_ENCODING, "br")
-        .header(header::IF_NONE_MATCH, "\"v1\"")
-        .body(Body::empty())
-        .unwrap();
-    let response = app.oneshot(request).await.unwrap();
-    assert_eq!(response.status(), StatusCode::NOT_MODIFIED);
+    for (encoding, sent) in [("br", "\"v1-br\""), ("gzip", "\"v1-gzip\""), ("br", "\"v1\"")] {
+        let request = Request::builder()
+            .uri("/api/v1/x/json")
+            .header(header::ACCEPT_ENCODING, encoding)
+            .header(header::IF_NONE_MATCH, sent)
+            .body(Body::empty())
+            .unwrap();
+        let response = app.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::NOT_MODIFIED, "{sent}");
+        assert_eq!(response.headers()[header::ETAG], sent);
+    }
+    // Không nén (tắt): ETag giữ nguyên.
+    let (response, _) = call(&app_off(), "/json", "br").await;
     assert_eq!(response.headers()[header::ETAG], "\"v1\"");
+}
+
+fn app_off() -> Router {
+    app(false)
 }
 
 #[tokio::test]
