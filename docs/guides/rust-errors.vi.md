@@ -1,6 +1,6 @@
 # Lỗi biên dịch Rust hay gặp khi viết module
 
-Bảy lỗi mà gần như ai cũng gặp trong tuần đầu, kèm dòng cần tìm, vì sao nó xảy ra trong một module Autoxide
+Chín lỗi mà gần như ai cũng gặp trong tuần đầu, kèm dòng cần tìm, vì sao nó xảy ra trong một module Autoxide
 và cách sửa. Thông báo là kết quả thật của toolchain đã ghim. Lỗi không có ở đây thì chạy
 `rustc --explain E0xxx` (mã ở dòng đầu) và đọc các dòng "help:": chúng thường đúng.
 
@@ -77,6 +77,28 @@ help: … perhaps you want to import it: use crate::api::Notes;
 Method của trait cần import trait. Với service của module khác thì `use autoxide_<tên>::api::<Trait>;`. Cũng vậy với
 `ScopeExt` (`.scoped(&tenant)`) và các trait của `sea_orm` (`EntityTrait`, `QueryFilter`) trong API dựa trên SeaORM hiện
 tại.
+
+## 8. `the trait bound … Record is not satisfied` (E0277)
+
+```text
+error[E0277]: the trait bound `Note: Record` is not satisfied
+```
+
+`tenant.db()` và các lời gọi `db` khác của kernel chỉ nhận kiểu có `derive(Record)`. Thêm
+`#[derive(Record, Clone, Debug, PartialEq, Eq)]` vào struct entity (xem `modules/notes/src/entity.rs`). Đã có derive mà
+vẫn lỗi thường do một trường có kiểu derive không biết: dùng kiểu của kernel (`Uuid`, `Timestamp`, số nguyên đơn vị nhỏ
+nhất cho tiền), không dùng `f64` hay kiểu riêng của một database.
+
+## 9. `missing lifetime specifier` / `borrowed value does not live long enough` (E0106, E0597)
+
+```text
+error[E0106]: missing lifetime specifier
+error[E0597]: `title` does not live long enough
+```
+
+Struct hay giá trị trả về giữ `&str` thì cần lifetime, và vay mượn không được sống lâu hơn chủ sở hữu. Trong code
+module, cách sửa đơn giản gần như luôn là sở hữu dữ liệu: dùng `String` / `Vec<T>` trong kiểu request và response,
+clone ở ranh giới. Chỉ dùng lifetime ở đường nóng đã đo.
 
 ## Lỗi từ các bước kiểm của repo
 

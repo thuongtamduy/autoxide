@@ -1,6 +1,6 @@
 # Common Rust compiler errors when writing a module
 
-Seven errors that almost everyone meets in the first week, with the line to look for, why it happens in an
+Nine errors that almost everyone meets in the first week, with the line to look for, why it happens in an
 Autoxide module, and the fix. The messages are real output of the pinned toolchain. When the error is not
 here, run `rustc --explain E0xxx` (the code in the first line) and read the "help:" lines: they are usually right.
 
@@ -79,6 +79,28 @@ help: … perhaps you want to import it: use crate::api::Notes;
 Trait methods need the trait imported. For another module's service that is `use autoxide_<name>::api::<Trait>;`.
 Same for `ScopeExt` (`.scoped(&tenant)`) and the `sea_orm` traits (`EntityTrait`, `QueryFilter`) in the current
 SeaORM-based API.
+
+## 8. `the trait bound … Record is not satisfied` (E0277)
+
+```text
+error[E0277]: the trait bound `Note: Record` is not satisfied
+```
+
+`tenant.db()` and the other kernel `db` calls only accept a type that derives `Record`. Add
+`#[derive(Record, Clone, Debug, PartialEq, Eq)]` to the entity struct (see `modules/notes/src/entity.rs`). If the
+derive is there, the error is usually a field type the derive does not know: use the kernel types (`Uuid`,
+`Timestamp`, integer minor units for money), not `f64` or a database-specific type.
+
+## 9. `missing lifetime specifier` / `borrowed value does not live long enough` (E0106, E0597)
+
+```text
+error[E0106]: missing lifetime specifier
+error[E0597]: `title` does not live long enough
+```
+
+A struct or return value that holds a `&str` needs a lifetime, and the borrow must not outlive its owner. In
+module code the simple fix is almost always to own the data: use `String` / `Vec<T>` in request and response
+types and clone at the boundary. Reach for lifetimes only on a hot path you have measured.
 
 ## Errors from the repository's own checks
 
