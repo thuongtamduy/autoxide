@@ -22,15 +22,13 @@ mod tests;
 use std::sync::Arc;
 use std::time::Duration;
 
-use autoxide_kernel::access::Permission;
 use autoxide_kernel::ai::{Capabilities, Embedder, TextModel};
 use autoxide_kernel::config::{ConfigReader, Invalid};
+use autoxide_kernel::db::RecordInfo;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::job::{JobRegistration, Schedule};
-use autoxide_kernel::mcp::Tool;
-use autoxide_kernel::migration::prelude::MigrationTrait;
-use autoxide_kernel::module::{Module, StartContext};
-use utoipa_axum::router::OpenApiRouter;
+use autoxide_kernel::module::{Manifest, Module, StartContext};
+use autoxide_kernel::tenancy::Relocation;
 
 use crate::config::{AiConfig, Provider};
 use crate::service::{Embeddings, Text};
@@ -45,31 +43,24 @@ pub fn module() -> impl Module {
 struct AiModule {
     /// Có sau `configure`.
     config: Option<AiConfig>,
-    /// Có sau `start`.
-    status: Option<Arc<http::Status>>,
 }
 
+// Hợp đồng module (D-20261126-module-manifest): khai tĩnh trong `manifest`, đăng ký thứ cần service trong `start`.
 impl Module for AiModule {
-    fn name(&self) -> &'static str {
-        "ai"
-    }
-
-    // Tách / gộp khách (bước 38, D-20261118-step38-relocation).
-    fn relocation(&self) -> autoxide_kernel::tenancy::Relocation {
-        use autoxide_kernel::tenancy::Relocation;
-        Relocation::new().ephemeral(&["ai_usage"])
-    }
-
-    fn description(&self) -> &'static str {
-        "Connection to AI models (text generation and embeddings) for every module; off by default."
-    }
-
-    fn migrations(&self) -> Vec<Box<dyn MigrationTrait>> {
-        migration::all()
-    }
-
-    fn tenant_settings(&self) -> Vec<autoxide_kernel::tenancy::TenantSetting> {
-        vec![service::TENANT_API_KEY, service::TENANT_MODEL]
+    fn manifest(&self) -> Manifest {
+        Manifest::new(
+            "ai",
+            "Connection to AI models (text generation and embeddings) for every module; off by default.",
+        )
+        .migrations(migration::all)
+        .records([RecordInfo::of::<usage::entity::AiUsage>()])
+        .tenant_settings([service::TENANT_API_KEY, service::TENANT_MODEL])
+        .permissions([http::AI_VIEW])
+        .limits([usage::DAILY_TOKENS])
+        .translation("vi", include_str!("../locales/vi.json"))
+        .schedules([Schedule::new(usage::PRUNE, usage::PRUNE, Duration::from_secs(24 * 3600))])
+        // Tách / gộp khách (bước 38, D-20261118-step38-relocation): số đếm là dữ liệu tạm, không chép.
+        .relocation(Relocation::new().ephemeral(&["ai_usage"]))
     }
 
     fn configure(&mut self, reader: &mut ConfigReader<'_>) -> Result<(), Invalid> {
@@ -77,26 +68,13 @@ impl Module for AiModule {
         Ok(())
     }
 
-    fn permissions(&self) -> Vec<Permission> {
-        vec![http::AI_VIEW]
-    }
-
-    fn limits(&self) -> Vec<autoxide_kernel::entitlement::Limit> {
-        vec![usage::DAILY_TOKENS]
-    }
-
-    fn translations(&self) -> Vec<(&'static str, &'static str)> {
-        vec![("vi", include_str!("../locales/vi.json"))]
-    }
-
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
         let config = self
             .config
             .clone()
             .ok_or_else(|| Error::internal("module `ai` started before it was configured"))?;
-        let book = Arc::new(
-            UsageBook::new(config.daily_token_limit).with_entitlements(context.entitlements()),
-        );
+        let book =
+            Arc::new(UsageBook::new(config.daily_token_limit).with_entitlements(context.kernel()?));
         let (provider, capabilities): (Option<Arc<dyn providers::Provider>>, Capabilities) =
             match &config.text {
                 None => (None, Capabilities::default()),
@@ -126,33 +104,13 @@ impl Module for AiModule {
         let embeddings = Arc::new(Embeddings { client, book: book.clone() });
         context.provide::<dyn TextModel>(text.clone())?;
         context.provide::<dyn Embedder>(embeddings.clone())?;
-        self.status = Some(Arc::new(http::Status { text, embeddings, book }));
+        let status = Arc::new(http::Status { text, embeddings, book: book.clone() });
+        context.job(JobRegistration::new(
+            usage::PRUNE,
+            Arc::new(usage::Prune { book, days: config.usage_retention_days }),
+        ))?;
+        context.tools(http::tools(&status))?;
+        context.routes(http::routes(status))?;
         Ok(())
-    }
-
-    fn jobs(&self) -> Vec<JobRegistration> {
-        match (&self.status, &self.config) {
-            (Some(status), Some(config)) => vec![JobRegistration::new(
-                usage::PRUNE,
-                Arc::new(usage::Prune {
-                    book: status.book.clone(),
-                    days: config.usage_retention_days,
-                }),
-            )],
-            _ => Vec::new(),
-        }
-    }
-
-    fn schedules(&self) -> Vec<Schedule> {
-        let day = Duration::from_secs(24 * 3600);
-        vec![Schedule::new(usage::PRUNE, usage::PRUNE, day)]
-    }
-
-    fn tools(&self) -> Vec<Tool> {
-        self.status.as_ref().map(http::tools).unwrap_or_default()
-    }
-
-    fn routes(&self) -> OpenApiRouter {
-        self.status.clone().map_or_else(OpenApiRouter::new, http::routes)
     }
 }

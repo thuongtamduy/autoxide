@@ -6,14 +6,12 @@ use std::sync::Arc;
 use autoxide_kernel::access::{Permission, Principal, Risk};
 use autoxide_kernel::ai::{Embedder, TextModel};
 use autoxide_kernel::error::Error;
+use autoxide_kernel::http::{Routes, Schema, State, endpoint};
 use autoxide_kernel::mcp::{NoInput, Tool};
 use autoxide_kernel::response::{Data, Problem};
+use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
-use axum::extract::State;
 use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 
 use crate::service::{Embeddings, Text};
 use crate::usage::UsageBook;
@@ -32,7 +30,7 @@ pub(crate) struct Status {
 }
 
 /// What the AI features of this server can do now.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 pub(crate) struct AiStatus {
     /// Text generation is on (suggestions, translation).
     enabled: bool,
@@ -80,8 +78,8 @@ impl Status {
     }
 }
 
-pub(crate) fn routes(status: Arc<Status>) -> OpenApiRouter {
-    OpenApiRouter::new().routes(routes!(get_status)).with_state(status)
+pub(crate) fn routes(status: Arc<Status>) -> Routes {
+    routes![get_status].with_state(status)
 }
 
 /// See what the AI features can do.
@@ -90,12 +88,11 @@ pub(crate) fn routes(status: Arc<Status>) -> OpenApiRouter {
 /// models, whether images are read, and today's token use against the daily limit. Use it to
 /// show or hide AI actions in a user interface. The operator turns AI on with the
 /// `AUTOXIDE_AI_*` and `AUTOXIDE_EMBEDDING_*` settings.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/status",
-    extensions(("x-permissions" = json!(["ai.view"]))),
+    permission = "ai.view",
     operation_id = "get_ai_status",
-    security(("bearer" = [])),
     responses(
         (status = 200, description = "The AI status.", body = Data<AiStatus>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),

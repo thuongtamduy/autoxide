@@ -29,6 +29,7 @@ mod event;
 mod event_per_subscriber;
 mod event_stream;
 mod event_ws;
+mod faults;
 mod filter_parse;
 mod find_limits;
 mod health;
