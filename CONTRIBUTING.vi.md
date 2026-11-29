@@ -61,7 +61,8 @@ không cần Docker và thường mất một hai phút.
 ```
 
 Trước khi mở pull request: mọi thứ ở trên, và mọi test trên **cả SQLite và PostgreSQL**
-(gate tự dựng container Docker dùng xong bỏ). Một thay đổi chỉ được merge khi gate này xanh.
+(gate tự dựng container Docker dùng xong bỏ). Một thay đổi chỉ được merge khi gate này xanh. Trên GitHub, pull request
+merge được khi check `ci-ok` xanh (nó gộp kết quả mọi job CI).
 
 Gate đỏ thì sửa code. Đừng nới gate, tắt lint hay bỏ qua test.
 
