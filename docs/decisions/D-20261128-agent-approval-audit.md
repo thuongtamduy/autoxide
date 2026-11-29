@@ -7,8 +7,12 @@ Quyết định:
 - Mọi `DELETE` của `/api/v1`, và mọi `POST` / `PUT` / `PATCH` mà đoạn cuối đường dẫn là động từ chạm tiền hay không hoàn
   tác được (`refunds`, `payouts`, `pay`, `mark-paid`, `void`, `reverse`, `erase`, `purge`, `issue`, `send`, `cancel`,
   `close`, `retire`, `suspend`, `merge`, `move`, `relocations`, `fulfil`, `replace`, `adjust(ments)`, `payments`, `delete`,
-  `release`, `transitions`, `schedule`, `roles`, `memberships`, `promote`, `change`, `gift-cards`, `vouchers`), cùng ba
-  lệnh luật nêu tên (sửa permission của role, bút toán tay vào sổ cái, duyệt chênh lệch tiền của ca thu ngân)
+  `release`, `transitions`, `schedule`, `roles`, `memberships`, `promote`, `change`, `gift-cards`, `vouchers`), cùng các
+  lệnh luật nêu tên (`RISKY_OPERATIONS`): sửa permission của role, bút toán tay vào sổ cái, duyệt chênh lệch tiền của ca
+  thu ngân, và **mọi lệnh cấp quyền** của `auth` — mời người kèm role, ánh xạ nhóm SCIM sang role, duyệt thành viên nhóm
+  SCIM, uỷ quyền xuống khách con, cho nhân viên nền tảng vào hỗ trợ, nới trần quyền của khách con, đặt mật khẩu đầu tiên
+  cho tài khoản, thêm / sửa nhà cung cấp đăng nhập OIDC. Tạo API key, token SCIM và duyệt client OAuth vốn chỉ phiên đăng
+  nhập làm được; tạo role mới không cấp quyền cho ai
   mang `x-approval: "agent"` (bước 51 P12, D-365): agent gọi thì nhận 202 và yêu cầu duyệt. Tool MCP khai `destructive`
   thì khai `requires_approval_for_agent`; tool làm cùng việc với endpoint có duyệt (`invoices.issue`,
   `ledger.create_payout`, `newsletter.send_campaign`…) cũng khai, vì MCP không được làm điều REST cấm (luật 8).

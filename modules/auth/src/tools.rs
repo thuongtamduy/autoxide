@@ -904,7 +904,8 @@ fn oidc(state: &Arc<HttpState>) -> Vec<Tool> {
                 }
             },
         )
-        .requires(OIDC_MANAGE),
+        .requires(OIDC_MANAGE)
+        .requires_approval_for_agent(),
         Tool::new(
             "update_oidc_provider",
             "Change a sign-in provider of this tenant (name, issuer, client, redirect pages, \
@@ -935,7 +936,8 @@ fn oidc(state: &Arc<HttpState>) -> Vec<Tool> {
                 }
             },
         )
-        .requires(OIDC_MANAGE),
+        .requires(OIDC_MANAGE)
+        .requires_approval_for_agent(),
         Tool::new(
             "delete_oidc_provider",
             "Remove a sign-in provider from this tenant, with every account link to it.",
@@ -998,7 +1000,8 @@ fn invitations(state: &Arc<HttpState>) -> Vec<Tool> {
                 }
             },
         )
-        .requires(INVITATIONS_MANAGE),
+        .requires(INVITATIONS_MANAGE)
+        .requires_approval_for_agent(),
         Tool::new(
             "list_invitations",
             "List the invitations at units in your scope, newest first; filter by status.",

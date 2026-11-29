@@ -416,10 +416,12 @@ async fn list_scim_group_mappings(
 /// too (`granted_user_ids`); the others wait for approval (`waiting_user_ids`), so a low-rights token
 /// cannot add people to a group with no rules and have an administrator's rule raise them later.
 /// Later members get the role when they join, if the SCIM token's creator can give it.
+///
+/// An AI agent's call waits for a person's approval (202, see `x-approval`).
 #[utoipa::path(
     post,
     path = "/scim/group-mappings",
-    extensions(("x-permissions" = json!(["auth.scim.manage"]))),
+    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["auth.scim.manage"]))),
     operation_id = "create_scim_group_mapping",
     security(("bearer" = [])),
     request_body = CreateScimGroupMappingRequest,
@@ -496,10 +498,12 @@ async fn delete_scim_group_mapping(
 /// also for rules added to the group later, as long as you can give their roles yourself.
 /// If the account is raised above the token that created it, its passwords, sessions, API keys and
 /// other ways in are revoked first. Safe to repeat.
+///
+/// An AI agent's call waits for a person's approval (202, see `x-approval`).
 #[utoipa::path(
     post,
     path = "/scim/groups/{id}/members/{user_id}/approve",
-    extensions(("x-permissions" = json!(["auth.scim.manage"]))),
+    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["auth.scim.manage"]))),
     operation_id = "approve_scim_group_member",
     security(("bearer" = [])),
     params(

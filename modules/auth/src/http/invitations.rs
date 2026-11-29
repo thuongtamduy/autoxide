@@ -160,10 +160,12 @@ async fn list_invitations(
 /// Requires `auth.invitations.manage` at the unit. The mail (in the language of
 /// `Accept-Language`) goes out shortly; the invitation can be accepted for
 /// `AUTOXIDE_AUTH_INVITATION_DAYS` days.
+///
+/// An AI agent's call waits for a person's approval (202, see `x-approval`).
 #[utoipa::path(
     post,
     path = "/invitations",
-    extensions(("x-permissions" = json!(["auth.invitations.manage"]))),
+    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["auth.invitations.manage"]))),
     operation_id = "create_invitation",
     security(("bearer" = [])),
     request_body = InvitationRequest,

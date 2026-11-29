@@ -34966,6 +34966,7 @@ export interface paths {
       requestBody: DelegationRequest;
       responses: {
         201: Data_DelegationResponse;
+        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         422: Problem;
@@ -35058,6 +35059,7 @@ export interface paths {
       requestBody: GuardrailRequest;
       responses: {
         200: Data_GuardrailResponse;
+        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         422: Problem;
@@ -35095,6 +35097,7 @@ export interface paths {
       requestBody: InvitationRequest;
       responses: {
         201: Data_InvitationResponse;
+        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         422: Problem;
@@ -35804,6 +35807,7 @@ export interface paths {
       requestBody: ProviderRequest;
       responses: {
         201: Data_ProviderResponse;
+        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         409: Problem;
@@ -35830,6 +35834,7 @@ export interface paths {
       requestBody: ProviderPatch;
       responses: {
         200: Data_ProviderResponse;
+        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         404: Problem;
@@ -36122,6 +36127,7 @@ export interface paths {
       requestBody: CreateScimGroupMappingRequest;
       responses: {
         201: Data_CreatedScimGroupMappingResponse;
+        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         404: Problem;
@@ -36165,6 +36171,7 @@ export interface paths {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string; user_id: string }; };
       responses: {
         200: Data_ApprovedScimMemberResponse;
+        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         404: Problem;
@@ -36443,6 +36450,7 @@ export interface paths {
       requestBody: SupportGrantRequest;
       responses: {
         201: Data_SupportGrantResponse;
+        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         422: Problem;
@@ -36646,6 +36654,7 @@ export interface paths {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       requestBody: SetPasswordRequest;
       responses: {
+        202: Record<string, unknown>;
         204: void;
         401: Problem;
         403: Problem;

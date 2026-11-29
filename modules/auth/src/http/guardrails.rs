@@ -139,10 +139,12 @@ async fn applied_guardrails(
 /// above it allowed. Widening a guardrail does not bring back a ban the tenant lifted while the
 /// permission was outside it: anyone there could lift such a ban (it gave nobody anything), so
 /// check that tenant's roles for bans you want back before widening.
+///
+/// An AI agent's call waits for a person's approval (202, see `x-approval`).
 #[utoipa::path(
     put,
     path = "/guardrails/{tenant_id}",
-    extensions(("x-permissions" = json!(["auth.guardrails.manage"]))),
+    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["auth.guardrails.manage"]))),
     operation_id = "set_guardrail",
     security(("bearer" = [])),
     params(("tenant_id" = Uuid, Path, description = "Id of the tenant below this one.")),

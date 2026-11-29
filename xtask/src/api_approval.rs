@@ -25,17 +25,32 @@ pub const ALLOW_FILE: &str = "xtask/approval-allow.txt";
 const SCIM_PREFIX: &str = "/api/v1/auth/scim/v2/";
 const RULES: &[&str] = &["api-approval", "mcp-approval"];
 
-/// Đoạn cuối đường dẫn của lệnh ghi (không phải `DELETE`) bị coi là rủi ro: chạm tiền, xoá hay không hoàn tác được.
-/// Lệnh rủi ro mà đoạn cuối đường dẫn không nói lên được: (method, đường dẫn đầy đủ).
+/// Lệnh rủi ro mà đoạn cuối đường dẫn không nói lên được: (method, đường dẫn đầy đủ). Mọi lệnh cấp quyền (role,
+/// permission, trần quyền, nhà cung cấp đăng nhập) nằm ở đây hay ở [`RISKY`].
 const RISKY_OPERATIONS: &[(&str, &str)] = &[
     // Sửa permission của một role = đổi quyền của mọi người giữ role đó.
     ("put", "/api/v1/auth/roles/{id}"),
+    // Mời người lạ kèm role.
+    ("post", "/api/v1/auth/invitations"),
+    // Cấp role cho mọi thành viên một nhóm SCIM; duyệt một thành viên là cấp ngay role của nhóm.
+    ("post", "/api/v1/auth/scim/group-mappings"),
+    ("post", "/api/v1/auth/scim/groups/{id}/members/{user_id}/approve"),
+    // Cho role của khách cha vào khách con; cho nhân viên nền tảng vào hỗ trợ; nới trần quyền của khách con.
+    ("post", "/api/v1/auth/delegations"),
+    ("post", "/api/v1/auth/support-grants"),
+    ("put", "/api/v1/auth/guardrails/{tenant_id}"),
+    // Đặt mật khẩu cho tài khoản chưa có: người đặt đăng nhập được thay chủ tài khoản.
+    ("put", "/api/v1/auth/users/{id}/password"),
+    // Nhà cung cấp đăng nhập: role mặc định cho người đăng nhập qua nó, liên kết tài khoản theo email.
+    ("post", "/api/v1/auth/oidc-providers"),
+    ("patch", "/api/v1/auth/oidc-providers/{id}"),
     // Bút toán tay vào sổ cái.
     ("post", "/api/v1/ledger/entries"),
     // Duyệt chênh lệch tiền mặt của ca thu ngân.
     ("post", "/api/v1/orders/pos/shifts/{id}/approve"),
 ];
 
+/// Đoạn cuối đường dẫn của lệnh ghi (không phải `DELETE`) bị coi là rủi ro: chạm tiền, xoá hay không hoàn tác được.
 const RISKY: &[&str] = &[
     "adjust",
     "adjustments",
