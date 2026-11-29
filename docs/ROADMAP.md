@@ -305,7 +305,8 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
 - [x] Mật khẩu NIST + HSTS: chặn mật khẩu đã lộ theo NIST SP 800-63B-4; HSTS bật mặc định ở môi trường production — xong qua #600
   - [ ] **Sau 1.0** (#600): tra HIBP (k-anonymity) ngoài danh sách có sẵn; chặn từ theo ngữ cảnh (tên, email, tên cửa hàng);
         chuẩn hoá NFC trước khi hash
-- [ ] Image: nền distroless hay tĩnh, kiểm sức khoẻ bằng chính binary (`HEALTHCHECK`, healthcheck trong compose)
+- [x] Image: nền distroless hay tĩnh, kiểm sức khoẻ bằng chính binary (`HEALTHCHECK`, healthcheck trong compose) —
+      `gcr.io/distroless/cc-debian13:nonroot`, `autoxide healthcheck`; khai ở `compose.yml` và `compose.quickstart.yml`
 
 ### G8 — Chuẩn cộng đồng mã nguồn mở
 
