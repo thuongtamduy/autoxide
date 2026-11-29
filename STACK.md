@@ -25,7 +25,7 @@ gắn với một công ty hay một ngành. Module nghiệp vụ chủ dự án
 | ------------ | -------------------------------------------------------------------- |
 | Ngôn ngữ     | Rust (edition 2024), toolchain ghim trong `rust-toolchain.toml`      |
 | Kiến trúc    | Một binary, mỗi module một crate, ranh giới chặt, tách service sau   |
-| API          | REST dưới `/api/v1` + OpenAPI; MCP endpoint cho AI agent. GraphQL thêm sau |
+| API          | REST dưới `/api/v1` + OpenAPI; MCP endpoint cho AI agent. GraphQL trước 1.0 (D-20261129-graphql-before-1-0) |
 | Database     | SQLite và Postgres, đổi bằng `DATABASE_URL`. Không cam kết MySQL     |
 | ID           | UUIDv7 cho mọi bảng, sinh ở phía ứng dụng                            |
 | Multi-tenant | Có (D-185): mặt điều khiển + `tenant_id`; dữ liệu chung hay riêng theo khách |
@@ -177,7 +177,6 @@ repo này; giao diện là dự án riêng dùng API.
 
 | Thứ            | Trạng thái                                                              |
 | -------------- | ----------------------------------------------------------------------- |
-| GraphQL        | Thêm sau bằng `async-graphql`; mỗi module thêm một file resolver        |
 | Microservice   | Tách sau khi có lý do cụ thể (tải khác biệt, nhiều đội)                 |
 | MySQL          | SeaORM vẫn chạy được, nhưng không test và không cam kết                 |
 | MongoDB        | Ngoài phạm vi: không ORM SQL nào phủ được                               |
