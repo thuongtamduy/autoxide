@@ -9,6 +9,434 @@ endpoints are marked deprecated with a sunset date first.
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-11-29
+
+### Added
+
+- OAuth token exchange (RFC 8693) at `POST /api/v1/auth/oauth/token`: a client holding an access token can mint a
+  narrower, short-lived token for another agent (`scope` a subset of its own, optional `actor_name`), with no refresh
+  token. It shows up as its own approval (`parent_grant_id`, `actor_name`) in the person's list, can be revoked alone,
+  and is revoked with the original approval. Authorization server metadata lists the new grant type.
+- `autoxide demo` now loads sample data on start, through each module's service: module `menus` contributes a
+  website menu `main` (Home, About, Contact) as its sample data (`SampleData`), which also goes to new tenants
+  provisioned by a plan with sample data. Running the demo again adds nothing twice. `autoxide serve` never loads
+  sample data.
+- Fault tests on SQLite and PostgreSQL: a connection lost in the middle of a transaction, a database restart, a full
+  disk, and a process killed while running a job, delivering an event, migrating or backing up. The system recovers by
+  itself without losing or doubling finished work; the results are in "Fault tests" of `docs/CAPACITY.md`.
+- Kernel, for module authors: `http::Upload` reads a request body as a stream and `http::StreamedDownload` sends a
+  file back as a stream (with `Content-Disposition`, `ETag`, `Cache-Control`, or 304); `http::Headers` can be taken as
+  a handler input; `version::none_match` checks `If-None-Match` on it; `response::Saved<T>` answers 201 when a call
+  created something and 200 when it was already there. The test kit gains `TestRequest::chunks` (a body sent in
+  pieces, without `Content-Length`). Module `files` now uses only the kernel's layers; its API is unchanged.
+- Documentation for front-end developers: a guide to building a web app (`docs/guides/web-app.md`: CORS, the
+  client, storing and refreshing tokens safely across tabs, permissions, `ETag` / `If-Match`, retries, uploads,
+  the post body format, public pages and their `locale`, which endpoint for which task, and a whole `api.ts`), a
+  "Calling the API from a browser (CORS)" section in Getting started, a table of common error codes and what an app
+  should do with each (both kinds of `429`), and how public answers are cached and how to see a post you just
+  published.
+- TypeScript SDK: `requestWithHeaders` gives an answer together with its status, `ETag` and headers, and the new
+  `ifMatch` option sends `If-Match`. The new `refresh` option of `createClient` refreshes the access token when a
+  request gets `401 auth.token_expired` and sends the request once more; requests that fail together share one
+  refresh, since a refresh token works once. Existing calls are unchanged.
+- TypeScript SDK: `ifMatch` and `ifNoneMatch` accept `undefined`, and the SDK compiles in projects that turn on
+  `exactOptionalPropertyTypes` (CI now checks it).
+- Kernel, for module authors: `db::Update::adjust` works on `i32` columns too (counters of attempts, strikes),
+  bounded by the column type, so adding past `i32::MAX` changes no row on both databases;
+  `response::Accepted<T>` answers `202 Accepted` with `{"data": …}`; `UpgradeContext::all_tenants(reason)` gives a
+  data upgrade `db` handles over every tenant of the database it upgrades. Test kit: `Reply` queues an answer of
+  `FakeProviderServer` with extra headers and a delay (`server.reply_with(…)`).
+- Kernel, for module authors: `http::NoStore<T>` wraps a response that carries a secret shown once (a new API key, a
+  signing secret) with `Cache-Control: no-store`, so proxies do not keep it and the idempotency layer does not store
+  it; `JobContext::all_tenants(reason)` gives a job of the whole database (a cleanup schedule) `db` handles that sweep
+  the rows of every tenant on that database, counted in `kernel_all_tenant_queries{module}` like
+  `ControlPlane::all_tenants`.
+- Kernel `time`: new types `Duration` (signed, microsecond precision; `from_secs`/`from_mins`/`from_hours`/
+  `from_days`/`from_millis`, `as_secs`/`as_millis`…, no `serde`), `TimeZone` (IANA, `TimeZone::get`),
+  `TimeOfDay` (`parse_hm`), `Weekday` and `DateTime` (local wall-clock time), so modules no longer need `jiff`.
+  `Timestamp + Duration` / `- Duration` never panic (they clamp at `Timestamp::MIN`/`MAX`; `checked_add`/
+  `checked_sub` return `None` on overflow), `Timestamp::since` gives a `Duration`, `Timestamp::to_local` and
+  `TimeZone::to_timestamp` convert between instants and local time, `Date::day_of_week` and `Date::at` complete
+  the calendar. `date_in`, `to_rfc3339_in`, `in_zone` and `Date::start_of_day_in` accept either zone type, and
+  `OneTimeTokens::issue` accepts either duration type. The re-export `time::SignedDuration` and the functions
+  `time::zone`, `time::from_local`, `time::parse_clock` still work and will be deprecated once no module in the
+  repository uses them.
+  On that old path, `checked_add`/`checked_sub` with a `jiff::SignedDuration` now drop anything below a microsecond
+  (timestamps the program makes are already microsecond-precise). A new `cargo xtask check` rule, `time-legacy`,
+  counts the remaining uses of the old paths in `xtask/time-legacy-baseline.txt` (may only shrink).
+- Module `compliance`: identity profiles keep the seller items of Vietnam's Decree 248/2026 Article 18 (date of birth,
+  head office, legal representative, issuing country and end date of the document); a reviewer records them with
+  `PUT /api/v1/compliance/kyc/profiles/{id}/details`. From 2027-01-01 (rule `kyc.required_activities` version 2) a
+  seller missing one cannot sell (`compliance.kyc_required`, `profile_status` `incomplete`, `missing`); a passport must
+  stay valid 6 months after the verification; a profile never stays verified past its document's end date.
+  **Upgrade note:** on a marketplace, from 2027-01-01 the daily sweep pauses goods of sellers verified earlier whose
+  profile lacks these items. No bundled eKYC provider returns them yet: have a reviewer record them before that date
+  (list profiles with `GET /api/v1/compliance/kyc/profiles?status=verified` and check the new fields). Recording them
+  emits `compliance.kyc_details_recorded` (field names only).
+- Module `catalog`: on a marketplace, goods of a seller whose verification expired or was revoked go `inactive`; a
+  daily job `catalog.seller_kyc_sweep` and a branch move check sellers again (a tenant that became a marketplace, a
+  rule that started to apply).
+- Module `compliance`: data subject requests get `fulfil_due_at`, the deadline to carry them out by kind (rule
+  `privacy.subject_requests` version 3, calendar days); `overdue` now means still `received` past `due_at`, or not
+  done past `fulfil_due_at`.
+- Module `tax`: pack `vn` version 4 after Decree 68/2026 (household business thresholds: no VAT or PIT up to 500
+  million VND a year, e-invoices not mandatory under it); `TaxEngine::invoice_advice` says which invoice a sale needs.
+- `GET /llms-full.txt`: `/llms.txt` plus every endpoint (permission, whether an AI agent's call waits for approval) and
+  every MCP tool, in one text for agents. `GET /.well-known/api-catalog` (RFC 9727) links the OpenAPI document, the
+  overview, the API reference, health and the MCP endpoint. `docs/arazzo.json` describes multi-step workflows (agent
+  key, a command waiting for approval, handing a narrower token to a sub-agent) in Arazzo 1.0.1.
+- `cargo xtask check` has a `migration-safety` rule: a migration not released yet may not drop or rename a table or
+  column, or add a NOT NULL column without a default, unless the line is marked
+  `// migration-safety: <why>` as the contract step of an expand–contract change.
+- Rust API for modules: a module can declare itself with `Module::manifest` (a `Manifest` built with one function
+  per concept: migrations, records, permissions, events, translations, limits…; experimental concepts under
+  `Manifest::unstable`) and register its routes, MCP tools, subscriptions, jobs, tasks and checks on `StartContext`
+  in `start` (`subscribe`, `routes`, `tools`, `job`…). `StartContext::kernel::<H>()` hands out any kernel handle
+  (`Outbox`, `SyncLog`, `EntitlementsHandle`…). The old `Module` functions keep working; the sample module `notes`
+  shows the new way.
+- `docs/CAPACITY.md`: how much one server carries on SQLite and PostgreSQL, when to move to PostgreSQL, tenants per
+  server and suggested setups. A new test runs three servers (separate connection pools, workers and event
+  dispatchers) on one database, on SQLite and PostgreSQL: migrations, jobs, schedules and per-subscriber event
+  deliveries each happen exactly as often as they should.
+- `cargo xtask new-module --minimal <module>` generates the smallest module that runs (one public endpoint, no
+  table, under 50 lines) from `examples/external-module/hello`, which every build compiles and tests. New guides
+  "Your first module" and "Module recipes" (add a field, a list, a permission, a background job, an MCP tool) in
+  English and Vietnamese.
+- `cargo xtask check-module` finds the module name in `Manifest::new(…)` too, so modules written with the manifest
+  contract can be checked.
+- OpenAPI document: version 3.2.0; `info.license` (SPDX `MIT OR Apache-2.0`); an `apiKey` security scheme listed next to
+  `bearer` on every operation an API key may call (operations that need a person signed in with a password list only
+  `bearer`); the shared error response is `components.responses.Problem`; the signed event POST sent to webhook
+  endpoints is described under `webhooks` (schema `WebhookEvent`).
+- Supported platforms are now a stated commitment ("Supported platforms" in `docs/COMPATIBILITY.md`): PostgreSQL 16, 17
+  and 18 (majors still maintained upstream), SQLite 3.45 or newer, the image for `linux/amd64` and `linux/arm64`, and the
+  Linux, macOS and Windows binaries. `autoxide doctor` has a new check `database_version` that warns when the database
+  runs a version outside that list or past its upstream end of life.
+- Kernel: `Database::server_version()` returns the version the database server reports (PostgreSQL
+  `server_version_num`, SQLite `sqlite_version()`).
+- HTTP: responses carry `RateLimit-Policy` and `RateLimit` (draft-ietf-httpapi-ratelimit-headers-12): policy
+  `address` on every counted response, `api-key` and `tenant` on their 429. The OpenAPI document declares a 429
+  response (shared `components.responses.TooManyRequests`, with `Retry-After` and both headers) on every operation
+  except health checks.
+- `docs/DEPLOY.md` has recovery objectives (RPO and RTO) for each way to deploy, and the restore steps for
+  multi-tenant mode now use `backup --all` and `restore --placement`. A new restore drill in the test suite loses a
+  tenant's own database and own file storage and brings both back with `restore --placement`, on SQLite and
+  PostgreSQL.
+- Kernel, for module authors:
+  - `RelocateTable` gains `copy_into` / `clean_from`, which take `db::AllTenantsTx` instead of the database library's
+    transaction. A table that still implements the old `copy` / `clean` keeps working.
+  - `RelocationContext::source_snapshot` reads the source tenant during a split or merge.
+  - `db::Snapshot` (`TenantDb::begin_snapshot`, `AllTenants::begin_snapshot`) is a read-only view of the database as
+    of one moment.
+  - `ControlPlane::all_tenants_in` reaches every tenant of a placement's own database.
+  - `TenantDb::write_with_retry` reruns a write transaction after a passing conflict.
+  - `time::TimeUnit` with `Timestamp::truncate_to` replaces `truncate(jiff::Unit)`.
+- Rust API for modules: `Routes::webhook::<T>(Webhook::new(…).header(…))` declares a request the module sends out
+  (body type `T` with `#[derive(Schema)]`); it appears in the OpenAPI document's `webhooks` section.
+- Kernel: one settings system for both scopes, `tenancy::SettingSystem` (`context.require::<SettingSystem>()`).
+  Per-node settings inherited down the organization tree are read through it with a per-tenant cache
+  (`effective`, `effective_all`; a cache hit runs no query, a write on this server clears it at once), and modules
+  register save-time cross-checks over keys of either scope (`SettingRule`, `SettingsView`): saving a value that
+  breaks a rule answers 422 `validation_failed` naming what to fix. A key may live in one scope only. The
+  `organizations` module plugs its values in (`OrgSettingStore`), so every `OrgDirectory::setting` read is cached.
+- Setting `AUTOXIDE_SOURCE_TIMEOUT_MS` (50 to 60000): how long one module source may take in the work inbox,
+  global search, summary, setup steps and open-by-code before it is skipped and listed in `incomplete`. Unset
+  keeps the old limit (300 ms; 1500 ms in debug builds). `TestApp` sets it to 60000 unless the test sets it.
+- Rust API for modules: `StartContext::contribute::<dyn Trait>(…)` is now the one way to plug into the kernel's
+  extension points — initial and sample data for new tenants (`TenantSeed`, the new `tenancy::SampleData`), sandbox
+  copy (`SandboxCopy`), personal data (`PersonalData`), work inbox, search, summary metrics, list exports, bulk
+  actions, code resolvers, setup steps, connection probes, references and the posting verifier. The older
+  registration functions (`personal_data`, `work_source`…) and getters (`outbox()`, `sync_log()`…) keep working; new
+  code uses `contribute` and `StartContext::kernel::<H>()`. The sample module `notes` shows the new way.
+- Test kit: `autoxide_testkit::http::{StatusCode, Method}` and `TestResponse::status_code()` /
+  `McpClientError::status_code()`, so a module's tests no longer need `axum` or `http` in
+  `[dev-dependencies]`; `autoxide_testkit::http::Client` sends requests straight to a kernel router for
+  benchmarks. `TestApp::request` takes `impl Into<Method>` (the `http` crate's `Method` still works);
+  `TestResponse::status()` keeps returning the `http` type until 1.0. Breaking (Rust): a method name
+  parsed inline (`app.request(name.parse().unwrap(), …)`) needs `Method::from_name(name)`.
+- `autoxide upgrade` upgrades the main database and every tenant database in one step. It checks
+  the upgrade is possible: the oldest release it upgrades from, and the manual steps to confirm with
+  `--confirm`. It backs up every database and its files before the first migration
+  (`--backup-dir`, or `--no-backup`), migrates, runs the `doctor` checks, and prints a report with
+  the way back (`--json` for scripts; `--dry-run` changes nothing). Exit code 3 means some tenant
+  databases are left behind.
+- The changelog has an **Upgrade notes** section, printed first, for what an operator must do when upgrading
+  (fragments `changelog.d/<name>.upgrade.md`).
+- Kernel: `Setting::renamed_from(old)` renames a setting without breaking an existing `.env`. The old name is still
+  read when the new one is not set, with a warning: `autoxide serve` logs it, `autoxide doctor` reports
+  `renamed_settings`, and `autoxide config` shows it. `SettingValue::rename_warning` gives the text.
+- Kernel, for connector authors: `http::Headers` carries a webhook's headers as plain text, and the payment traits
+  `PaymentGateway` and `BankFeed` gain `verify_signed(tenant, &Headers, body)`. Implement that one; the old
+  `verify_webhook(&axum::http::HeaderMap)` still works and, by default, calls `verify_signed`, so existing connectors
+  keep working unchanged. Modules `sepay` and `momo` now use only the kernel's layers and no longer depend on `axum`,
+  `jiff` or `async-trait`.
+- `cargo xtask doctor` also reports whether the optional PostgreSQL for tests (`TEST_DATABASE_URL` or
+  `GATE_POSTGRES_URL`) answers, and the free disk space (about 20 GiB for a full build with tests), with how to fix
+  each. CONTRIBUTING points new contributors to it.
+
+### Changed
+
+- Kernel `db`: `Find::page_by(sort, sort_of, id, request)` pages a list ordered by a NOT NULL column (code, name,
+  position, time) then by ID, with the same keyset cursor as `fetch_page_by`; the sealed trait `db::SortKey` names
+  the column types it accepts (text, whole numbers, `Timestamp`), so a nullable sort column does not compile.
+- Kernel `http`: `PublicCache<T>` wraps a result of a public read with `Cache-Control: public, max-age=…` and an
+  optional `ETag`, without naming `axum` in module code.
+- Test kit: `autoxide_testkit::control_plane(database, module)` gives the control-plane handle a module gets at
+  start, for tests that build a service by hand.
+- Module `address` moved to the kernel's layers (manifest, `db` records, `#[endpoint]` routes, kernel `Validate`);
+  it no longer depends on `axum`, `sea-orm`, `utoipa`, `validator` or `async-trait`. Behaviour, error codes and the
+  OpenAPI document are unchanged.
+- Guide "Common Rust compiler errors": two more entries (missing `derive(Record)` / trait bound, lifetimes), EN + VI.
+- Module `audit` now uses only the kernel's layers (no SeaORM, `axum`, `utoipa`, `validator`, `jiff` or
+  `async-trait`). The audit log, its hash chains, `autoxide doctor`'s chain check, tenant split and merge, the API
+  and the MCP tools behave as before.
+- Modules `idempotency`, `esms` and `einvoice_sepay` use only the kernel's layers (module manifest, `db` records, kernel
+  `async_trait`) and no longer depend on `sea-orm`, `jiff`, `async-trait`, `axum` or `utoipa`. Behaviour, error codes
+  and the API are unchanged.
+- Modules `mail`, `ai` and `webhooks` use only the kernel's layers (module manifest, `db` records, `#[endpoint]`
+  routes, kernel responses) and no longer depend on `sea-orm`, `jiff`, `async-trait`, `axum`, `utoipa` or
+  `validator`. Behaviour, error codes and the API are unchanged.
+- Module `comments` moved to the kernel's layers (manifest, `db` records, `#[endpoint]` routes, kernel `Validate`,
+  `time::Duration`); it no longer depends on `axum`, `sea-orm`, `jiff`, `utoipa`, `validator` or `async-trait`.
+  Behaviour, error codes, the OpenAPI document and the schema are unchanged.
+- Kernel `db`: `Find::page_tiers` (ranked tiers, same cursor as `fetch_page_tiers`), `Find::page_keyed` (page by a
+  UUIDv7 column other than `id`, also a nullable one filled on every row), integer arithmetic on `i32` columns,
+  `bench_seed::insert_records` for records.
+- Kernel `http`: `Routes::allowed_while_read_only()`, `BodyLimit::post`/`put`/`patch`; `version::MaybeTagged`
+  sends `ETag` only when the record has a version.
+- Rust API for modules: `StartContext::contribute` rejects a concrete type at start (a call without
+  `::<dyn Trait>` was silently lost); a module that adds a relocation switch hook both with `Relocation::on_switch`
+  and with `contribute::<dyn SwitchHook>` fails at start. Contributed switch hooks run after `on_switch` hooks.
+- Kernel (Rust): more functions take `&impl autoxide_kernel::db::Executor` instead of a SeaORM `ConnectionTrait`,
+  so a `db` handle can be passed directly: `JobQueue::enqueue` / `enqueue_database`, `job::runs::track` /
+  `progress` / `set_result`, every `OrgTree` and `DirectUploads` function, `SearchIndex::enqueue`,
+  `Distribution::publish`, `custom_fields::write_index`, `numbering::next` / `current`, `Checked::claim` and `SpamGuard::purge_nonces` (antispam).
+  Existing callers compile unchanged.
+- Kernel (Rust): functions that read or write alongside a module — `Outbox::record`, `SyncLog::changed` /
+  `deleted`, `Principal::check` / `require_at` / `require_write_at` / `reaches`, and
+  `OneTimeTokens` — now take `&impl autoxide_kernel::db::Executor` instead of a SeaORM `ConnectionTrait`.
+  Every handle of `db` (`tenant.db().read()`, `begin_write()`) and every connection of the old path is an
+  `Executor`, so existing code compiles unchanged.
+- HTTP: a compressed response's strong `ETag` names its encoding (`"…-gzip"`, `"…-br"`, RFC 9110 §8.8.3);
+  `If-Match` and `If-None-Match` read it as the same version, and a `304` returns the `ETag` the client sent.
+  `If-Match` accepts a list (several values or header lines), compared with the newest version listed; before, a
+  list always answered `412`.
+- Events: a subscribing module that fails, panics or times out no longer holds up the modules
+  subscribed after it. Every module receives the event in the same pass; only the failing module is
+  retried, with its own backoff and its own dead-letter entry in the new `kernel_event_deliveries`
+  table (account deletion events still retry every hour until they succeed). Events waiting for a
+  retry when you upgrade are delivered to every subscriber again; subscribers already accept a
+  repeated event. `events_pending` and `events_dead` now also count those per-module retries.
+- Module `forms` moved to the kernel's layers (manifest, `db` records, `#[endpoint]` routes, kernel `Validate`);
+  it no longer depends on `axum`, `sea-orm`, `jiff`, `utoipa`, `utoipa-axum`, `validator` or `async-trait`.
+  Behaviour, error codes, the OpenAPI document and the schema are unchanged.
+- Kernel `http`: `JsonSchema` (a schema written as JSON for `#[schema(schema_with = …)]`, without naming
+  `utoipa`).
+- **Breaking (API):** giving a role beyond your own rights now answers `403` with code
+  `auth.role_beyond_you` (as taking one away already did) instead of `422 validation_failed`, on
+  `PUT /api/v1/auth/users/{id}/memberships`, `POST /api/v1/auth/invitations`,
+  `POST /api/v1/auth/scim/group-mappings` and the default role of `POST` / `PATCH
+  /api/v1/auth/oidc-providers…`, and on the MCP tools `set_memberships`, `create_invitation`,
+  `create_oidc_provider` and `update_oidc_provider`. The field error `more_than_you_have` (with
+  `role`, `role_id`, `org_id`) stays in `errors`. Other input errors still answer `422` first.
+- `PUT /api/v1/auth/guardrails/{tenant_id}` documents that widening a guardrail does not bring back
+  a ban the tenant below lifted while the permission was outside it.
+- Kernel (Rust): `#[derive(Validate)]` of the kernel implements `autoxide_kernel::http::Validate` directly and runs
+  the kernel's own checks (`length`, `range`, `email`, `url`, `nested`) instead of generating `validator` code. Errors
+  are unchanged (same fields, codes, parameters and messages). Breaking (Rust): a type with the kernel's derive no
+  longer implements `validator::Validate`, so it cannot be `#[validate(nested)]` inside a struct that still derives
+  `validator::Validate` — derive the kernel's `Validate` on the outer struct too.
+- Compatibility policy: a new major version of a library under the core (`sea-orm`, `axum`, `utoipa`,
+  `validator`, `jiff`…) no longer makes a major release of Autoxide. Modules reach those libraries
+  through the kernel's layers (`db`, `http`, `migration`, `time`), and only the vocabulary libraries
+  (`serde`, `serde_json`, `uuid`, `tokio`, `tracing`, `futures-core`, `bytes`) are part of the module
+  contract (`docs/COMPATIBILITY.md`, `docs/MODULE_GUIDE.md`).
+- Module `media` moved to the kernel's layers (manifest, `db` records, `#[endpoint]` routes, kernel `Validate`,
+  `time::Duration`); it no longer depends on `axum`, `sea-orm`, `jiff`, `utoipa`, `utoipa-axum`, `validator` or
+  `async-trait` (the `avif` feature still builds AVIF copies). Behaviour, error codes, the OpenAPI document and the
+  schema are unchanged.
+- Kernel `http::StreamedDownload` can also answer a byte range: `range` (`206` with `Content-Range`),
+  `range_not_satisfiable` (`416` with `Content-Range: bytes */size`) and `accept_ranges`; show the file in the
+  browser with `inline`; answer `HEAD` without reading the content with `headers_only`; and `not_modified` now
+  carries `etag` and `cache_control`.
+- Rust API (breaking before 1.0): `module::Stability`, `module::SelectionError`, `module::InactiveModule` and
+  `module::DormantModule` are `#[non_exhaustive]`; add a `_ =>` arm when matching the enums. `Module::name` now has
+  a default (the manifest's name).
+- Tracing: spans follow the OpenTelemetry semantic conventions — requests named `<METHOD> <route>` with
+  `http.request.method` and `error.type` on 5xx, jobs and event deliveries `process <kind>` with `messaging.*`,
+  provider calls as client spans with `server.address`; the resource carries `service.version`. Outgoing calls
+  (providers, AI, S3, OIDC / OAuth metadata, webhooks) carry `traceparent`. New kernel API
+  `telemetry::propagate` / `telemetry::inject`.
+- Events `automations.run_failed`, `compliance.website_updated` and `compliance.website_status_changed` carry
+  `org_id`, so automation rules of a child unit receive them for their own branch.
+- Testkit: `FakeDns::hold` holds DNS lookups until released, to test what happens between a domain's DNS
+  check and its write.
+- Module `auth`: editing a role that removes or narrows a permission, or adds a ban, now needs that permission as
+  widely as when giving it (`auth.permission_beyond_you`); a role banning a permission outside the tenant's
+  guardrail can be taken away by anyone who can take away the role.
+- Kernel: `Principal::in_tenant` moves grants held at the previous tenant's root to the new tenant's root, and
+  `require_at_root` no longer treats the default tenant's root as the root of every tenant. New
+  `Principal::outside_guardrail`. `Entitlements::confirm` without a hold returns the stable code
+  `limit_hold_missing` (409) instead of an internal error.
+- Before 1.0, `cargo xtask api-diff` reports breaking changes to `/api/v1` and the MCP tools (log, CI job summary, warning) instead of failing the gate; it blocks again by itself once the workspace version reaches `1.0.0`. The CI Docker image build no longer runs on every pull request, only on those touching the Dockerfile, compose files or the image release workflows (it still runs on every push to `main`).
+- `compose.quickstart.yml` declares the container health check (`autoxide healthcheck`) like `compose.yml`, so it can
+  be seen and tuned; behaviour is unchanged (the image already had the same `HEALTHCHECK`).
+- `menus.default_locale` and `content.default_locale` must be one of the tenant's languages (`menus.locales` /
+  `content.locales`, or the server's list when unset) when saved, and those lists must keep a set default:
+  422 instead of being skipped when used. To change the language set, remove the default, change the list, then
+  set the default again. Values stored before keep the old fallback.
+- Kernel: `EntitlementsHandle::count_request` and `request_quota_wait` take a `tenancy::SignedInTenant`, built only
+  from an authenticated `Principal` (`SignedInTenant::of`), instead of a `TenantId`: a tenant named by an
+  unauthenticated request (`Autoxide-Tenant`, `Host`) cannot be passed to the plan quota by mistake.
+- A database migrated by a newer Autoxide than the running binary now fails with its own error,
+  `kernel.database_newer`, naming the module and the migrations this binary does not know and how to
+  fix it (run the newer binary, or `autoxide rollback --to <this version>` with it); `autoxide serve`
+  and `autoxide doctor` report it that way instead of as a broken migration. Kernel:
+  `MigrationError::database_newer` returns the new `migration::DatabaseNewer`.
+
+### Deprecated
+
+- `RelocateTable::copy` and `RelocateTable::clean` (which take the database library's transaction) are deprecated:
+  implement `copy_into` and `clean_from`, which take `db::AllTenantsTx`. A table that still implements only the old
+  methods keeps working until they are removed in a later minor release.
+
+### Removed
+
+- Rust API: `autoxide_kernel::logging`, `autoxide_kernel::metrics`, `autoxide_kernel::telemetry::TraceExport` /
+  `TelemetryError` and `autoxide_kernel::http::metrics_routes` moved to the new internal crate `autoxide-host`
+  (`autoxide_host::logging`, `autoxide_host::metrics::{Metrics, routes}`, `autoxide_host::telemetry`). Only the
+  `autoxide` binary used them; modules keep logging with `tracing` and recording with `metrics`.
+  `autoxide_kernel::telemetry::remote_context` stays in the kernel. Modules no longer compile the OTLP exporter,
+  the Prometheus recorder or the log formatter.
+- Rust API: `TenantContext::legacy_default` (deprecated since step 33, no callers); use
+  `TenantContext::default_on` or the tenant of the request, job or event.
+
+### Fixed
+
+- Module `shipping`: weights, dimensions and quantities sent for a quote, a shipment or its parcels have a ceiling
+  (10,000,000 g and 10,000,000 mm per item, as `catalog`; 1,000 tonnes per shipment, `api::MAX_PARCEL_WEIGHT_GRAMS`).
+  Values over it answer 422 (field errors, or `shipping.load_too_large`) instead of fees and weights silently capped
+  at the largest number; a rate tier whose fee overflows answers `money.overflow`. The GHN connector refuses parcels
+  over the same ceiling with `ghn.parcel_too_large` instead of sending a saturated weight.
+- Module `orders`: a payment the ledger reports in another currency than its order is not counted; the event keeps
+  the code `orders.payment_received_currency_mismatch` (then goes to the dead-letter queue), the error is logged with
+  the order and payment, and `orders_payment_currency_mismatch_total` counts it. `docs/MONEY.md` says how to refund it.
+  Counter payments now always carry their currency inside the service, so a new caller cannot skip the
+  `orders.payment_currency_mismatch` check.
+- Module `inventory`: order events refused by stock are counted in `inventory_order_event_unapplied_total{event}`;
+  goods delivered after staff released their reservation log a warning and count
+  `inventory_delivery_after_manual_release_total`. New alerts `AutoxideStockNotIssued` and
+  `AutoxidePaymentCurrencyMismatch` in `deploy/prometheus/autoxide-alerts.yml`; `docs/INVENTORY.md` has a
+  reconciliation guide, including orders delivered before 0.20.0.
+- `content`: public text search now always keeps read connections free on a small read pool. A read pool of 2 or 3
+  connections allows one public search at a time (suggestions then leave out posts and pages) instead of taking the
+  whole pool; a pool of 1 allows one search. The server logs once per database when it lowers
+  `AUTOXIDE_CONTENT_PUBLIC_SEARCH_CONCURRENCY` to fit the read pool.
+- Kernel: `Database::read_pool_size()` and `TenantContext::read_pool_size()` (added with public word search) give the
+  most connections of the database's read pool, so a module can keep its own concurrent reads below it; they return
+  `0` instead of panicking for a value that holds no pool.
+- The sign-in guide said two-step sign-in answers a `challenge_id`; it answers an `mfa_token` (`challenge_id` is
+  for signing in with a phone number). It now also says a TOTP code is accepted only once.
+- The mobile guide said to upload through `POST /api/v1/media` as a multipart form; the endpoint takes the file
+  itself as the body (a multipart form is refused with `415`).
+- Module `orders`: order, POS sale, return and warranty claim numbers take the year in the seller's time zone (the
+  tax date), not UTC — a sale at 00:30 on 1 January in Vietnam is numbered in the new year.
+- Module `orders`: the invoice of an order follows the tax data of the seller — a household business gets a sales
+  invoice instead of a VAT invoice (unless the seller set `orders.invoice_kind` itself), and none is issued
+  automatically when the law does not require one — an invoice the buyer asks for is still issued.
+- Module `compliance`: a `kyc.required_activities` rule body that is not JSON makes the identity gate fail instead of
+  letting everyone through.
+- Module `catalog`: a failure to read the branch chain when checking a seller's identity is reported instead of being
+  ignored.
+- Module `auth`: the `auth.members` plan limit no longer drifts when two role changes for the same person run at the
+  same time (one removing every role, one adding); after a change the slot follows whether the person really holds a
+  role.
+- First-run polish from a newcomer's walkthrough of 0.20.0: `autoxide demo` checks the port before it prints the
+  password or creates anything, and the error says how to pick another one; its banner shows the full path of the
+  database and prints `127.0.0.1` in Docker too. `/api/docs` while the reference is off answers a Problem with the
+  stable code `api_docs_disabled` and names `AUTOXIDE_HTTP_API_DOCS=true`. A JSON body with a missing field names it
+  ("the required field `password` is missing") instead of repeating serde's sentence (the code stays `invalid_body`).
+  An unknown permission name points to `GET /api/v1/auth/permissions`. The warning for a missing
+  `AUTOXIDE_AUTH_TOKEN_SECRET` says what breaks and how to set it.
+- Release archives now include `README.vi.md`, which `README.md` links to. Docs: how to read the result of
+  `gh attestation verify`, the ready-made binary path in `docs/DEPLOY.md`, `AUTOXIDE_HTTP_API_DOCS=true` for
+  `/api/docs`, and a first create-and-list request in `docs/GETTING-STARTED.md`.
+- `autoxide-testkit`: a single-tenant `TestApp` now builds its database registry from the configuration it
+  read, like the real binary, so `AUTOXIDE_TENANCY_*` settings set with `TestAppBuilder::setting` take effect
+  (they were silently ignored outside `multi()`; e.g. `AUTOXIDE_TENANCY_CACHE_SECONDS` stayed at 10 seconds).
+
+### Security
+
+- AI agents (API keys of kind `agent`, MCP / OAuth clients) now wait for a person's approval (`202`, `x-approval:
+  "agent"`) before every `DELETE` and every command that touches money or cannot be undone: refunds, payouts, issuing
+  or cancelling e-invoices, sending newsletter campaigns, erasing or moving tenants, voiding gift cards, closing ledger
+  periods, every way of granting access (assigning roles or memberships, editing a role's permissions, inviting
+  people with roles, SCIM group mappings and member approvals, delegations, support grants, raising a child tenant's
+  ceiling, setting an account's first password), manual ledger entries,
+  promoting a sandbox, and more. The matching MCP tools answer `approval_required`. A command that needs no permission is approved
+  by the agent's owner. `docs/mcp-tools.json` now shows `requires_approval_for_agent` truthfully. New gate rules
+  `api-approval` and `mcp-approval` keep new endpoints and tools covered.
+- Tenant settings (`PUT` / `DELETE /api/v1/kernel/settings/{name}`, tools `kernel.set_setting` and
+  `kernel.delete_setting`) need `kernel.settings.manage` held at the tenant's root unit: a role held at a branch, or an
+  API key bound to a branch, now gets `403 org_out_of_scope` instead of changing settings such as
+  `kernel.business_model` for the whole tenant.
+- Module `auth`: lifting a ban (taking away a role that bans a permission, or removing a ban from a role) needs that
+  permission for the whole tenant, not just its name at some unit; deleting, locking or changing the email of another
+  account (and revoking their API keys) needs covering each of their permissions at its unit and depth, not only by
+  name (`auth.target_has_more_permissions` otherwise).
+  An API key bound to a branch can therefore no longer lock, change the email of, or revoke the keys of a staff
+  member who holds a permission that is not scoped to units (such grants cover the whole tenant), even in the same
+  branch; do that from the root unit.
+- Module `compliance`: the `return_url` of an identity verification session must be on one of the tenant's
+  own addresses — `https://` on a verified domain, or an origin listed in the new tenant setting
+  `compliance.kyc.return_origins`; any other address answers 422 (`compliance.return_url_not_allowed` on the
+  `return_url` field). **Action needed:** list your site's origin before sending `return_url` (L-11). A module
+  starting a check through `KycGate` (such as `plans` sign-up with `AUTOXIDE_PLANS_SIGNUP_RETURN_URL`) is trusted
+  with its own server-configured address and is not affected.
+- Module `automations`: a rule saved by a signed-in person or a credential never runs with a wider scope
+  than at saving time — a later wider grant (another unit, the whole tenant) no longer reaches the rule.
+- Events: `auth.access_revoked` is never dropped after repeated delivery failures; it is retried hourly
+  like account deletion, so automation rules of a taken-over account always pause.
+- Event WebSocket (`GET /api/v1/kernel/events/ws`): a browser page whose `Origin` is neither in
+  `AUTOXIDE_HTTP_CORS_ORIGINS` nor a verified tenant domain gets 403 `kernel.ws_origin_not_allowed`.
+  **Action needed:** a web interface served from a different host than the API must list its origin in
+  `AUTOXIDE_HTTP_CORS_ORIGINS` to keep opening the WebSocket.
+- Requests with random `Host` values no longer evict real tenant domains from the server's cache: the website
+  of a `Host` is looked up in the snapshot of verified domains.
+- SCIM: a group's rules give a role only if the account's voucher — the person whose SCIM token
+  created or claimed it, last changed its email through SCIM, or approved it — can give it too;
+  otherwise the person waits for approval. A sync no longer revokes old access and raises the
+  account by itself: approving does, in one transaction, and makes the approver the voucher (check
+  the account's email first). This closes the case where a low-rights token created an account with
+  its own email and an administrator's token later raised it (a password reset to that email gave
+  the attacker the raised account). Roles are also only added for group memberships still present,
+  unchanged, when the roles are written.
+- SCIM: approving a group member (`POST /api/v1/auth/scim/groups/{id}/members/{user_id}/approve`)
+  now requires the account's email as the approver saw it (`{"email": "…"}`); a changed email answers
+  `409 auth.scim_member_email_changed`. An existing account that SCIM claims by its email has no
+  voucher, so new roles from SCIM wait for approval, and approving revokes its old password,
+  sessions and API keys. Roles are only added while the group's rule still exists.
+- SCIM: a group's mapping rules give their roles only to members whose SCIM token (its creator, as
+  of now) could give them; the others wait for approval. `POST /api/v1/auth/scim/group-mappings`
+  lists them in `waiting_user_ids`, and `POST
+  /api/v1/auth/scim/groups/{id}/members/{user_id}/approve` approves one. A low-rights token can no
+  longer add people to a group without rules and have an administrator's rule raise them. Members
+  added before this release wait too for rules added from now on (roles already given stay).
+- SCIM: when a sync raises an account above the person whose SCIM token created it, every old way
+  into the account (password, sessions, API keys, passkeys, two-factor setup, sign-in links,
+  external sign-in links) is revoked first, as when SCIM changes its email. A change of the account's
+  email or link during the sync makes the sync start over (`409 auth.scim_link_changed` if it keeps
+  changing). **Upgrading:** accounts linked before this release (creator unknown), or created by a
+  token whose creator has since left or lost rights, lose their old ways in the first time SCIM gives
+  them a new role; they sign in through the identity provider or reset their password.
+- Kernel `db`: every statement a tenant handle (`tenant.db()`) runs is checked before it reaches the database, on
+  SQLite and Postgres. Each use of a tenant table (every table with a `tenant_id` column that is not a declared
+  control-plane table) — each `FROM` / `JOIN`, subquery, `UNION` branch, self-join side — needs its own
+  `tenant_id = <the handle's tenant>`; an `INSERT` needs the tenant's `tenant_id`, and `ON CONFLICT … DO UPDATE`
+  a tenant filter on the update. A refused statement never runs: `internal_error`, logged with the table name,
+  counted in `kernel_tenant_guard_blocked_total`. This covers the query builder, hand-written `handle.sql(…)`
+  (a `:tenant` that only sits in a comment no longer passes) and SeaORM statements run on a tenant handle.
+
 ## [0.20.0] - 2026-11-27
 
 ### Added
@@ -3745,7 +4173,8 @@ First release: the complete core.
 - Tooling: `autoxide copy` between SQLite and PostgreSQL, `autoxide backup` and
   `autoxide restore`, benchmarks and a load test, Docker image and Compose file, CI.
 
-[Unreleased]: https://github.com/thuongtamduy/autoxide/compare/v0.20.0...HEAD
+[Unreleased]: https://github.com/thuongtamduy/autoxide/compare/v0.21.0...HEAD
+[0.21.0]: https://github.com/thuongtamduy/autoxide/compare/v0.20.0...v0.21.0
 [0.20.0]: https://github.com/thuongtamduy/autoxide/compare/v0.19.0...v0.20.0
 [0.19.0]: https://github.com/thuongtamduy/autoxide/compare/v0.18.0...v0.19.0
 [0.18.0]: https://github.com/thuongtamduy/autoxide/compare/v0.17.0...v0.18.0

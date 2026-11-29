@@ -1,1 +1,0 @@
-- Guide "Common Rust compiler errors": two more entries (missing `derive(Record)` / trait bound, lifetimes), EN + VI.
