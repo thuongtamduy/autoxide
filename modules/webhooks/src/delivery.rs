@@ -58,16 +58,18 @@ pub(crate) struct Fanout {
 #[autoxide_kernel::async_trait]
 impl EventHandler for Fanout {
     async fn handle(&self, event: &Delivered) -> Result<(), Error> {
-        // Một câu đọc mỗi event: bảng endpoint nhỏ. Đọc trên kết nối ghi (không qua bản sao đọc, không mở
-        // transaction) để endpoint vừa tạo nhận ngay event kế tiếp.
+        // Một câu đọc mỗi event: bảng endpoint nhỏ. Đọc trong transaction ghi (kết nối ghi, không qua bản sao
+        // đọc) để endpoint vừa tạo nhận ngay event kế tiếp. Tốn thêm BEGIN/ROLLBACK; một handle đọc "không
+        // transaction" trên kết nối ghi đã cân nhắc và bỏ: database không chặn câu ghi trên kết nối đó (`UPDATE …
+        // RETURNING` qua `sql().all()`), chặn chắc thì phải mở transaction chỉ đọc — cùng số lượt khứ hồi.
         let tenant = &event.tenant;
-        let rows = tenant
-            .db()
-            .read_primary()
+        let transaction = tenant.db().begin_write().await?;
+        let rows = transaction
             .find::<EndpointRow>()
             .filter(EndpointRow::DISABLED_AT.is_null())
             .all()
             .await?;
+        transaction.rollback().await?;
         let mut targets = Vec::new();
         for row in rows {
             let endpoint = Endpoint::from_row(row)?;
@@ -188,16 +190,24 @@ impl JobHandler for Sender {
             .tenant
             .as_ref()
             .ok_or_else(|| Error::internal("a webhook job must belong to a tenant"))?;
-        // Đọc trên kết nối ghi (không qua bản sao đọc): thấy ngay lần gửi vừa tạo.
-        let read = tenant.db().read_primary();
-        let row =
-            read.find::<DeliveryRow>().filter(DeliveryRow::ID.eq(input.delivery_id)).one().await?;
+        // Đọc trong transaction ghi (kết nối ghi): thấy ngay lần gửi vừa tạo, không qua bản sao đọc.
+        let transaction = tenant.db().begin_write().await?;
+        let row = transaction
+            .find::<DeliveryRow>()
+            .filter(DeliveryRow::ID.eq(input.delivery_id))
+            .one()
+            .await?;
         let target = match &row {
             Some(row) => {
-                read.find::<EndpointRow>().filter(EndpointRow::ID.eq(row.endpoint_id)).one().await?
+                transaction
+                    .find::<EndpointRow>()
+                    .filter(EndpointRow::ID.eq(row.endpoint_id))
+                    .one()
+                    .await?
             }
             None => None,
         };
+        transaction.rollback().await?;
         let Some(mut row) = row else {
             // Endpoint đã bị xoá (cùng lịch sử gửi): không còn gì để gửi.
             return Ok(());

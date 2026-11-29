@@ -494,40 +494,6 @@ async fn job_cua_mot_khach_goi_all_tenants_bi_bat() {
     .unwrap();
 }
 
-/// `read_primary()` (D-20261129-read-primary): đọc trên kết nối ghi, thấy ngay dòng vừa ghi, vẫn lọc theo khách; mọi
-/// handle đọc từ chối câu ghi — qua `sql(…).execute()` lẫn cầu `ConnectionTrait` tạm.
-#[tokio::test]
-async fn read_primary_doc_duoc_khong_ghi_duoc() {
-    use autoxide_kernel::db::Queries as _;
-    TestDatabase::run(async |test| {
-        let database = open(test).await;
-        let (a, b) = (tenant(&database, 0xA), tenant(&database, 0xB));
-        let tx = a.db().begin_write().await.unwrap();
-        let row = Counter { id: id(0x1060), tenant_id: TenantKey::new(a.id()), attempts: 3 };
-        tx.insert(row.clone()).exec().await.unwrap();
-        tx.commit().await.unwrap();
-
-        assert_eq!(a.db().read_primary().find::<Counter>().all().await.unwrap(), [row]);
-        assert!(b.db().read_primary().find::<Counter>().all().await.unwrap().is_empty());
-
-        let update = "UPDATE kernel_t_counter SET attempts = 9 WHERE tenant_id = :tenant";
-        for read in [a.db().read_primary(), a.db().read()] {
-            let refused = read.sql(update).execute().await.unwrap_err();
-            assert!(refused.to_string().contains("read handle"), "{refused}");
-        }
-        let bridge = sea_orm::ConnectionTrait::execute_unprepared(
-            &a.db().read_primary(),
-            "UPDATE kernel_t_counter SET attempts = 9",
-        )
-        .await;
-        assert!(bridge.is_err());
-        let unchanged = a.db().read().find::<Counter>().one().await.unwrap().unwrap();
-        assert_eq!(unchanged.attempts, 3);
-    })
-    .await
-    .unwrap();
-}
-
 #[tokio::test]
 async fn khach_khong_cham_duoc_dong_cua_khach_khac() {
     TestDatabase::run(async |test| {

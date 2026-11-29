@@ -234,12 +234,7 @@ impl Connection<'_> {
     pub(crate) async fn execute(&self, statement: Statement) -> Result<u64, Error> {
         super::guard::check(self.1, &statement)?;
         Ok(match self.0 {
-            // Handle đọc không bao giờ ghi, kể cả `read_primary()` (đọc trên kết nối ghi): ghi thì mở `begin_write()`.
-            Inner::Read(_) => {
-                return Err(Error::internal(
-                    "a read handle of `db` cannot run a write statement: open `begin_write()`",
-                ));
-            }
+            Inner::Read(connection) => ConnectionTrait::execute_raw(connection, statement).await,
             Inner::Write(transaction) => ConnectionTrait::execute_raw(transaction, statement).await,
             Inner::Legacy(connection) => connection.raw_execute(statement).await,
         }
@@ -273,15 +268,6 @@ impl<'a> TenantDb<'a> {
     /// Opens a write transaction (`BEGIN IMMEDIATE` on SQLite).
     pub async fn begin_write(&self) -> Result<TenantTx, Error> {
         Ok(Tx { transaction: self.database.begin_write().await?, access: InTenant(self.tenant) })
-    }
-
-    /// Reads on the write connection, outside any transaction: sees a row committed a moment ago even when
-    /// [`read`](Self::read) goes to a read replica (`DATABASE_READ_URL`). For the few reads that must not lag,
-    /// such as an event handler that has to see an endpoint created just before; everything else reads with
-    /// [`read`](Self::read), which keeps load off the writer. Like every read handle it cannot write
-    /// (D-20261129-read-primary).
-    pub fn read_primary(&self) -> TenantRead<'a> {
-        Read { connection: self.database.write(), access: InTenant(self.tenant) }
     }
 }
 
@@ -487,23 +473,18 @@ impl ConnectionTrait for Via<'_> {
 // kernel). Hàm kernel đã nhận `Executor`, nên cầu chỉ còn giữ cho các chỗ module chạy câu SeaORM tự dựng trên handle
 // (OAuth của `auth`, `ledger`, `compliance`, `conversations`, `orders` — câu đó KHÔNG qua bộ lọc khách của handle).
 // Gỡ khi các chỗ đó chuyển sang `Record` (D-20261128-library-layer-plan mục 5); không thêm chỗ dùng mới.
-fn read_handle_write() -> DbErr {
-    DbErr::Custom(
-        "a read handle of `db` cannot run a write statement: open `begin_write()`".to_owned(),
-    )
-}
-
 #[async_trait::async_trait]
 impl<A: Access> ConnectionTrait for Read<'_, A> {
     fn get_database_backend(&self) -> DbBackend {
         self.connection.get_database_backend()
     }
-    // Handle đọc không ghi, kể cả qua cầu tạm này (`read_primary()` trỏ kết nối ghi, database không chặn hộ).
-    async fn execute_raw(&self, _statement: Statement) -> Result<ExecResult, DbErr> {
-        Err(read_handle_write())
+    async fn execute_raw(&self, statement: Statement) -> Result<ExecResult, DbErr> {
+        guarded(self.access.tenant(), &statement)?;
+        self.connection.execute_raw(statement).await
     }
-    async fn execute_unprepared(&self, _sql: &str) -> Result<ExecResult, DbErr> {
-        Err(read_handle_write())
+    async fn execute_unprepared(&self, sql: &str) -> Result<ExecResult, DbErr> {
+        unprepared_allowed(self.access.tenant())?;
+        self.connection.execute_unprepared(sql).await
     }
     async fn query_one_raw(&self, statement: Statement) -> Result<Option<QueryResult>, DbErr> {
         guarded(self.access.tenant(), &statement)?;

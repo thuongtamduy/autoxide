@@ -16,3 +16,5 @@ quyền (upgrade vốn đã có database thô) mà có số đo và lý do.
 Đã cân nhắc: để upgrade tiếp tục dùng `database()` thô (module không bỏ được `sea-orm`); cho upgrade gọi
 `ControlPlane::all_tenants` (sai database khi khách có database riêng); gắn module vào `UpgradeContext::new` (đổi chữ ký
 công khai mà test của module đang gọi).
+
+Bổ sung: D-20261128-job-all-tenants (thêm nguồn thứ ba bên cạnh hai nguồn ở đó).
