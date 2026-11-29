@@ -69,7 +69,7 @@ on SQLite only. It needs no Docker for the tests and usually takes a minute or t
 
 Before you open a pull request: everything above, and every test on **both SQLite and
 PostgreSQL** (the gate starts throwaway Docker containers). A change is merged only when
-this gate is green.
+this gate is green. On GitHub, a pull request can be merged when the `ci-ok` check is green (it sums up every CI job).
 
 When the gate is red, fix the code. Do not loosen the gate, turn off a lint or skip a test.
 

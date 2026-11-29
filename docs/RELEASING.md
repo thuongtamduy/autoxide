@@ -30,6 +30,13 @@ Theo Semantic Versioning, một số cho cả workspace (`[workspace.package] ve
   event, CLI, Rust API của kernel / testkit / `autoxide::Autoxide` / `api` của module core và official) chỉ ở
   bản major. Bản minor chạm hợp đồng thì kiểm theo bảng của trang đó trước khi merge.
 
+## Kiểm hợp đồng REST/MCP (`cargo xtask api-diff`)
+
+Cùng công tắc với `cargo-semver-checks` bên dưới (D-20261129-faster-pre-1-0): còn `0.x` thì api-diff chỉ in danh sách
+phá vỡ (log, tóm tắt job CI, dòng `::warning`) và gate vẫn xanh; `xtask/api-breaking-allow.json` không bắt buộc. **Từ
+`1.0.0` gate tự chặn lại**, không cần sửa gì: phá vỡ cố ý cần dòng trong file đó kèm quyết định. Bản phát hành `1.0.0`
+(so với tag `v0.x`) và bản tăng major chỉ báo.
+
 ## Kiểm hợp đồng Rust (`cargo-semver-checks`)
 
 `cargo xtask semver` chạy `cargo semver-checks` (phiên bản ghim ở `STACK.md`) trên mọi crate thuộc hợp đồng:
