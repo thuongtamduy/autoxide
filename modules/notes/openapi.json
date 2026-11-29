@@ -471,19 +471,15 @@
             "$ref": "#/components/responses/TooManyRequests"
           },
           "default": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Any error, as RFC 9457 Problem Details. The `code` field identifies the problem."
+            "$ref": "#/components/responses/Problem"
           }
         },
         "security": [
           {
             "bearer": []
+          },
+          {
+            "apiKey": []
           }
         ],
         "summary": "List the notes in your scope.",
@@ -593,19 +589,15 @@
             "$ref": "#/components/responses/TooManyRequests"
           },
           "default": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Any error, as RFC 9457 Problem Details. The `code` field identifies the problem."
+            "$ref": "#/components/responses/Problem"
           }
         },
         "security": [
           {
             "bearer": []
+          },
+          {
+            "apiKey": []
           }
         ],
         "summary": "Create a note.",
@@ -710,19 +702,15 @@
             "$ref": "#/components/responses/TooManyRequests"
           },
           "default": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Any error, as RFC 9457 Problem Details. The `code` field identifies the problem."
+            "$ref": "#/components/responses/Problem"
           }
         },
         "security": [
           {
             "bearer": []
+          },
+          {
+            "apiKey": []
           }
         ],
         "summary": "List the notes changed since your last sync.",
@@ -802,19 +790,15 @@
             "$ref": "#/components/responses/TooManyRequests"
           },
           "default": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Any error, as RFC 9457 Problem Details. The `code` field identifies the problem."
+            "$ref": "#/components/responses/Problem"
           }
         },
         "security": [
           {
             "bearer": []
+          },
+          {
+            "apiKey": []
           }
         ],
         "summary": "Delete a note.",
@@ -905,19 +889,15 @@
             "$ref": "#/components/responses/TooManyRequests"
           },
           "default": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Any error, as RFC 9457 Problem Details. The `code` field identifies the problem."
+            "$ref": "#/components/responses/Problem"
           }
         },
         "security": [
           {
             "bearer": []
+          },
+          {
+            "apiKey": []
           }
         ],
         "summary": "Get a note.",
@@ -1060,19 +1040,15 @@
             "$ref": "#/components/responses/TooManyRequests"
           },
           "default": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Any error, as RFC 9457 Problem Details. The `code` field identifies the problem."
+            "$ref": "#/components/responses/Problem"
           }
         },
         "security": [
           {
             "bearer": []
+          },
+          {
+            "apiKey": []
           }
         ],
         "summary": "Change the title or text of a note.",
