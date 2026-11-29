@@ -20,7 +20,7 @@ simulated providers only: connecting a real provider is still to be done.
 ## Try it in one command
 
 Just looking around? `autoxide demo` needs no setup: it creates a folder, a SQLite database, random
-secrets and an administrator, loads the reference data, and prints the administrator's password on
+secrets and an administrator, loads the reference data and a little sample data, and prints the administrator's password on
 screen. The API reference opens at `/api/docs`. Not for production.
 
 ```bash

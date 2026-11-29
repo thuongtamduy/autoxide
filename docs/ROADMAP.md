@@ -292,7 +292,7 @@ Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm 
 
 ### G6 — Mọi trình độ dùng được (người mới, người code bằng AI)
 
-- [ ] `autoxide demo` và một dòng `docker run`: có dữ liệu mẫu, in mật khẩu quản trị ra màn hình, bật trang xem API
+- [x] `autoxide demo` và một dòng `docker run`: có dữ liệu mẫu, in mật khẩu quản trị ra màn hình, bật trang xem API
 - [ ] Binary dựng sẵn cho Linux, macOS, Windows; cấu hình `.devcontainer` / Codespaces
 - [ ] `new-module --minimal` và hướng dẫn "module đầu tiên" dưới 50 dòng, thêm từng phần sau; sổ công thức (thêm trường,
       thêm danh sách, thêm quyền, thêm việc nền, thêm tool MCP)

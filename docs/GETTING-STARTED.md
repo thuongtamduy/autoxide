@@ -7,7 +7,8 @@ the OpenAPI document, the MCP endpoint for AI agents, and an administrator accou
 
 `autoxide demo` is a throw-away server for looking around. It needs no settings. On first start it
 creates the folder `autoxide-demo` (change it with `--dir`) with a SQLite database, random secrets, an
-administrator `admin@example.com` and the reference data (addresses, taxes, promotion limits). It prints
+administrator `admin@example.com`, the reference data (addresses, taxes, promotion limits) and sample data
+(a website menu `main`, at `GET /api/v1/menus`). It prints
 the password on screen. Run it again and it continues with the same data. Stop it with Ctrl+C.
 
 With Docker:
