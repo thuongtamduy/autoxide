@@ -262,5 +262,29 @@
     "rule": "tool.approval_added",
     "at": "promotions.grant_voucher",
     "decision": "D-20261128-agent-approval-audit"
+  },
+  {
+    "base": "v0.20.0",
+    "rule": "tool.approval_added",
+    "at": "auth.replace_role",
+    "decision": "D-20261128-agent-approval-audit"
+  },
+  {
+    "base": "v0.20.0",
+    "rule": "tool.approval_added",
+    "at": "auth.set_memberships",
+    "decision": "D-20261128-agent-approval-audit"
+  },
+  {
+    "base": "v0.20.0",
+    "rule": "tool.approval_added",
+    "at": "kernel.promote_sandbox",
+    "decision": "D-20261128-agent-approval-audit"
+  },
+  {
+    "base": "v0.20.0",
+    "rule": "tool.approval_added",
+    "at": "ledger.post_entry",
+    "decision": "D-20261128-agent-approval-audit"
   }
 ]

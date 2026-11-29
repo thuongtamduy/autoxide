@@ -759,6 +759,23 @@ async fn doi_token_cho_agent_hep_quyen_va_chet_theo_grant_cha() {
             (status, error["error"].as_str()),
             (StatusCode::BAD_REQUEST, Some("invalid_grant"))
         );
+        let (status, error) = form(
+            &app,
+            "/oauth/token",
+            &[
+                ("grant_type", "urn:ietf:params:oauth:grant-type:token-exchange"),
+                ("subject_token", parent.as_str()),
+                ("subject_token_type", "urn:ietf:params:oauth:token-type:access_token"),
+                ("scope", "notes.read"),
+                ("client_id", client_id.as_str()),
+                ("audience", "https://api.example.test/api/v1"),
+            ],
+        )
+        .await;
+        assert_eq!(
+            (status, error["error"].as_str()),
+            (StatusCode::BAD_REQUEST, Some("invalid_target"))
+        );
         let (status, error) = exchange_with(" ", parent.clone(), client_id.clone()).await;
         assert_eq!(
             (status, error["error"].as_str()),

@@ -322,7 +322,8 @@ fn roles(state: &Arc<HttpState>) -> Vec<Tool> {
                 }
             },
         )
-        .requires(ROLES_MANAGE),
+        .requires(ROLES_MANAGE)
+        .requires_approval_for_agent(),
         Tool::new(
             "delete_role",
             "Delete a role; users who had it lose its permissions. You can only delete a role you \
@@ -1096,6 +1097,7 @@ fn memberships(state: &Arc<HttpState>) -> Vec<Tool> {
                 }
             },
         )
-        .requires(ROLES_MANAGE),
+        .requires(ROLES_MANAGE)
+        .requires_approval_for_agent(),
     ]
 }

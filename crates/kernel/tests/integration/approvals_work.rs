@@ -366,3 +366,52 @@ async fn agent_xoa_tag_phai_cho_duyet() {
     .await
     .unwrap();
 }
+
+// Bản đã duyệt chỉ dùng được bằng đúng credential đã xin: key agent khác của cùng người nhận
+// `kernel.approval_invalid` (D-20261128-agent-approval-audit).
+#[tokio::test]
+async fn ban_da_duyet_chi_dung_bang_credential_da_xin() {
+    TestDatabase::run(async |test| {
+        let agent = |key: u128| {
+            Principal::new(Uuid::from_u128(1), ["kernel.tags.manage".to_owned()])
+                .via_api_key(Uuid::from_u128(key))
+                .with_actor_kind(ActorKind::Agent)
+        };
+        let app = TestApp::builder(test)
+            .user("owner", 1, &["kernel.tags.manage"])
+            .principal("robot", agent(10))
+            .principal("other_key", agent(11))
+            .build()
+            .await
+            .unwrap();
+        let path = format!("/api/v1/kernel/tags/{}", Uuid::now_v7());
+        let asked = app.delete(&path).token("robot").send().await.unwrap();
+        assert_eq!(asked.status(), StatusCode::ACCEPTED);
+        let id = asked.json()["data"]["id"].as_str().unwrap().to_owned();
+        let approved = app
+            .post(&format!("/api/v1/kernel/approvals/{id}/approve"))
+            .token("owner")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(approved.status(), StatusCode::OK);
+        let stolen = app
+            .delete(&path)
+            .token("other_key")
+            .header("Autoxide-Approval", &id)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(stolen.status(), StatusCode::CONFLICT);
+        assert_eq!(stolen.json()["code"], "kernel.approval_invalid");
+        let own =
+            app.delete(&path).token("robot").header("Autoxide-Approval", &id).send().await.unwrap();
+        assert!(
+            ![StatusCode::ACCEPTED, StatusCode::CONFLICT].contains(&own.status()),
+            "{}",
+            own.status()
+        );
+    })
+    .await
+    .unwrap();
+}

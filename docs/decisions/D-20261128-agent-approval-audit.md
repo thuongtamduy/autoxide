@@ -7,7 +7,8 @@ Quyết định:
 - Mọi `DELETE` của `/api/v1`, và mọi `POST` / `PUT` / `PATCH` mà đoạn cuối đường dẫn là động từ chạm tiền hay không hoàn
   tác được (`refunds`, `payouts`, `pay`, `mark-paid`, `void`, `reverse`, `erase`, `purge`, `issue`, `send`, `cancel`,
   `close`, `retire`, `suspend`, `merge`, `move`, `relocations`, `fulfil`, `replace`, `adjust(ments)`, `payments`, `delete`,
-  `release`, `transitions`, `schedule`, `roles`, `change`, `gift-cards`, `vouchers`)
+  `release`, `transitions`, `schedule`, `roles`, `memberships`, `promote`, `change`, `gift-cards`, `vouchers`), cùng ba
+  lệnh luật nêu tên (sửa permission của role, bút toán tay vào sổ cái, duyệt chênh lệch tiền của ca thu ngân)
   mang `x-approval: "agent"` (bước 51 P12, D-365): agent gọi thì nhận 202 và yêu cầu duyệt. Tool MCP khai `destructive`
   thì khai `requires_approval_for_agent`; tool làm cùng việc với endpoint có duyệt (`invoices.issue`,
   `ledger.create_payout`, `newsletter.send_campaign`…) cũng khai, vì MCP không được làm điều REST cấm (luật 8).

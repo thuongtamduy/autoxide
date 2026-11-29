@@ -247,10 +247,12 @@ pub(super) fn promotable_page(
 /// becomes a new draft. Promoting again with the same content gives `unchanged`. A name, path or
 /// code already taken in the real tenant gives `conflict` for that record while the others go on.
 /// Send an `Idempotency-Key` to retry safely.
+///
+/// An AI agent's call waits for a person's approval (202, see `x-approval`).
 #[utoipa::path(
     post,
     path = "/sandboxes/{id}/promote",
-    extensions(("x-permissions" = json!(["kernel.sandboxes.manage"]))),
+    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["kernel.sandboxes.manage"]))),
     operation_id = "promote_sandbox",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the sandbox.")),

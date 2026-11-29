@@ -190,6 +190,7 @@ pub(crate) fn all(service: Arc<TenantSandboxes>) -> Vec<Tool> {
                 }
             },
         )
-        .requires(SANDBOXES_MANAGE),
+        .requires(SANDBOXES_MANAGE)
+        .requires_approval_for_agent(),
     ]
 }

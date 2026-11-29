@@ -26,6 +26,16 @@ const SCIM_PREFIX: &str = "/api/v1/auth/scim/v2/";
 const RULES: &[&str] = &["api-approval", "mcp-approval"];
 
 /// Đoạn cuối đường dẫn của lệnh ghi (không phải `DELETE`) bị coi là rủi ro: chạm tiền, xoá hay không hoàn tác được.
+/// Lệnh rủi ro mà đoạn cuối đường dẫn không nói lên được: (method, đường dẫn đầy đủ).
+const RISKY_OPERATIONS: &[(&str, &str)] = &[
+    // Sửa permission của một role = đổi quyền của mọi người giữ role đó.
+    ("put", "/api/v1/auth/roles/{id}"),
+    // Bút toán tay vào sổ cái.
+    ("post", "/api/v1/ledger/entries"),
+    // Duyệt chênh lệch tiền mặt của ca thu ngân.
+    ("post", "/api/v1/orders/pos/shifts/{id}/approve"),
+];
+
 const RISKY: &[&str] = &[
     "adjust",
     "adjustments",
@@ -38,11 +48,13 @@ const RISKY: &[&str] = &[
     "gift-cards",
     "issue",
     "mark-paid",
+    "memberships",
     "merge",
     "move",
     "pay",
     "payments",
     "payouts",
+    "promote",
     "purge",
     "refunds",
     "release",
@@ -143,7 +155,8 @@ fn operations(document: &Value) -> Vec<(Key, String)> {
         let last = path.trim_end_matches('/').rsplit('/').next().unwrap_or("");
         for method in ["post", "put", "patch", "delete"] {
             let Some(operation) = item.get(method) else { continue };
-            if method != "delete" && !RISKY.contains(&last) {
+            let listed = RISKY_OPERATIONS.contains(&(method, path.as_str()));
+            if method != "delete" && !RISKY.contains(&last) && !listed {
                 continue;
             }
             if operation.get("x-public").and_then(Value::as_bool) == Some(true) {

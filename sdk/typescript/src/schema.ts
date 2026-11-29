@@ -19432,6 +19432,8 @@ export type OAuthTokenRequest = {
   actor_name?: string | null;
   /** Not supported (token exchange); name the agent with `actor_name`. */
   actor_token?: string | null;
+  /** Optional (token exchange): when sent, it must be the original token's resource, like `resource`. */
+  audience?: string | null;
   /** The client's `client_id`. */
   client_id?: string | null;
   /** The code from the redirect (`authorization_code`). */
@@ -36035,6 +36037,7 @@ export interface paths {
       requestBody: RoleRequest;
       responses: {
         200: Data_RoleResponse;
+        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         404: Problem;
@@ -36517,6 +36520,7 @@ export interface paths {
       requestBody: MembershipsRequest;
       responses: {
         200: Data_Vec_MembershipResponse;
+        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         404: Problem;
@@ -45459,6 +45463,7 @@ export interface paths {
       requestBody: PromoteInput;
       responses: {
         200: Data_PromoteResult;
+        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         404: Problem;
@@ -46253,6 +46258,7 @@ export interface paths {
       responses: {
         200: Data_LedgerEntry;
         201: Data_LedgerEntry;
+        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         404: Problem;
@@ -48780,6 +48786,7 @@ export interface paths {
       parameters: { header: { "Accept-Language"?: string }; path: { id: string }; };
       responses: {
         200: Data_OrdersPosShift;
+        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         404: Problem;

@@ -67,6 +67,8 @@ pub(crate) struct TokenForm {
     pub subject_token_type: Option<String>,
     /// Optional; only `urn:ietf:params:oauth:token-type:access_token` (token exchange).
     pub requested_token_type: Option<String>,
+    /// Optional (token exchange): when sent, it must be the original token's resource, like `resource`.
+    pub audience: Option<String>,
     /// Not supported (token exchange); name the agent with `actor_name`.
     pub actor_token: Option<String>,
     /// Name of the agent that receives the exchanged token, 1 to 100 characters, shown in the person's list of

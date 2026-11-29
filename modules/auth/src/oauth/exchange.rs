@@ -97,13 +97,16 @@ impl OAuthService {
                 "A token obtained by an exchange cannot be exchanged again; exchange the original token.",
             ));
         }
-        if let Some(resource) = form.resource.as_deref()
-            && self.resource_of(Some(resource)).as_deref() != Some(parent.resource.as_str())
-        {
+        // `resource` và `audience` (RFC 8693 §2.1) chỉ được nêu đúng resource của grant cha: token đổi giữ resource.
+        let targets = [form.resource.as_deref(), form.audience.as_deref()];
+        if targets.into_iter().flatten().any(|target| {
+            self.resource_of(Some(target)).as_deref() != Some(parent.resource.as_str())
+        }) {
             return Err(OAuthError::new(
                 StatusCode::BAD_REQUEST,
                 "invalid_target",
-                "resource does not match the original token's; an exchanged token keeps its resource.",
+                "resource or audience does not match the original token's; an exchanged token keeps its \
+                 resource.",
             ));
         }
         let scope = narrowed(form.scope.as_deref(), &parent)?;

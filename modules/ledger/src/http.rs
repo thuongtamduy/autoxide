@@ -690,10 +690,12 @@ async fn list_entries(
 /// Requires `ledger.post` on the book's unit. Entries are never changed or deleted: correct one
 /// with `POST /entries/{id}/reverse`. Send the same `reference` and content again to get the entry
 /// already posted (`200`).
+///
+/// An AI agent's call waits for a person's approval (202, see `x-approval`).
 #[utoipa::path(
     post,
     path = "/entries",
-    extensions(("x-permissions" = json!(["ledger.post"]))),
+    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["ledger.post"]))),
     operation_id = "post_ledger_entry",
     security(("bearer" = [])),
     request_body = EntryRequest,

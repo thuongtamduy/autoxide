@@ -369,10 +369,12 @@ async fn get_role(
 /// Requires `auth.roles.manage`. You can only add a permission (or widen it, or lift a ban
 /// on it) that you have yourself at least as widely. Users with the role get the new
 /// permissions on their next request.
+///
+/// An AI agent's call waits for a person's approval (202, see `x-approval`).
 #[utoipa::path(
     put,
     path = "/roles/{id}",
-    extensions(("x-permissions" = json!(["auth.roles.manage"]))),
+    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["auth.roles.manage"]))),
     operation_id = "replace_role",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the role."), ("If-Match" = Option<String>, Header, description = "The `ETag` you read. When given, the change is made only if nobody changed the record since; otherwise `412`.")),

@@ -58154,6 +58154,13 @@
               "null"
             ]
           },
+          "audience": {
+            "description": "Optional (token exchange): when sent, it must be the original token's resource, like `resource`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "client_id": {
             "description": "The client's `client_id`.",
             "type": [
@@ -119096,7 +119103,7 @@
         ]
       },
       "put": {
-        "description": "Requires `auth.roles.manage`. You can only add a permission (or widen it, or lift a ban\non it) that you have yourself at least as widely. Users with the role get the new\npermissions on their next request.",
+        "description": "Requires `auth.roles.manage`. You can only add a permission (or widen it, or lift a ban\non it) that you have yourself at least as widely. Users with the role get the new\npermissions on their next request.\n\nAn AI agent's call waits for a person's approval (202, see `x-approval`).",
         "operationId": "auth_replace_role",
         "parameters": [
           {
@@ -119175,6 +119182,16 @@
                 }
               }
             }
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "401": {
             "content": {
@@ -119256,6 +119273,7 @@
         "tags": [
           "auth"
         ],
+        "x-approval": "agent",
         "x-permissions": [
           "auth.roles.manage"
         ]
@@ -123458,7 +123476,7 @@
         ]
       },
       "put": {
-        "description": "Requires `auth.roles.manage`. You can only give or take away roles whose permissions you have\nyourself (and, to take one away, every permission it bans), in units you work in; the\nbuilt-in `admin` role only at the root unit. Takes effect on the\nuser's next request. The last user with the `admin` role cannot lose it.",
+        "description": "Requires `auth.roles.manage`. You can only give or take away roles whose permissions you have\nyourself (and, to take one away, every permission it bans), in units you work in; the\nbuilt-in `admin` role only at the root unit. Takes effect on the\nuser's next request. The last user with the `admin` role cannot lose it.\n\nAn AI agent's call waits for a person's approval (202, see `x-approval`).",
         "operationId": "auth_replace_user_memberships",
         "parameters": [
           {
@@ -123517,6 +123535,16 @@
               }
             },
             "description": "The user's memberships after the change."
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "401": {
             "content": {
@@ -123588,6 +123616,7 @@
         "tags": [
           "auth"
         ],
+        "x-approval": "agent",
         "x-permissions": [
           "auth.roles.manage"
         ]
@@ -208240,7 +208269,7 @@
     },
     "/api/v1/kernel/sandboxes/{id}/promote": {
       "post": {
-        "description": "Requires `kernel.sandboxes.manage`, called in the real tenant of the sandbox, plus the\npermission each module needs to write the record (e.g. `content.write` for a page): you cannot\npromote what you could not write by hand. Up to 100 records. Each one becomes a **draft** in the\nreal tenant — nothing is published or enabled, and what is live is never overwritten. A record\ncopied from the real tenant updates the draft of its original; a record made in the sandbox\nbecomes a new draft. Promoting again with the same content gives `unchanged`. A name, path or\ncode already taken in the real tenant gives `conflict` for that record while the others go on.\nSend an `Idempotency-Key` to retry safely.",
+        "description": "Requires `kernel.sandboxes.manage`, called in the real tenant of the sandbox, plus the\npermission each module needs to write the record (e.g. `content.write` for a page): you cannot\npromote what you could not write by hand. Up to 100 records. Each one becomes a **draft** in the\nreal tenant — nothing is published or enabled, and what is live is never overwritten. A record\ncopied from the real tenant updates the draft of its original; a record made in the sandbox\nbecomes a new draft. Promoting again with the same content gives `unchanged`. A name, path or\ncode already taken in the real tenant gives `conflict` for that record while the others go on.\nSend an `Idempotency-Key` to retry safely.\n\nAn AI agent's call waits for a person's approval (202, see `x-approval`).",
         "operationId": "kernel_promote_sandbox",
         "parameters": [
           {
@@ -208299,6 +208328,16 @@
               }
             },
             "description": "One outcome per record, in the order sent."
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "401": {
             "content": {
@@ -208360,6 +208399,7 @@
         "tags": [
           "kernel"
         ],
+        "x-approval": "agent",
         "x-permissions": [
           "kernel.sandboxes.manage"
         ]
@@ -215788,7 +215828,7 @@
         ]
       },
       "post": {
-        "description": "Requires `ledger.post` on the book's unit. Entries are never changed or deleted: correct one\nwith `POST /entries/{id}/reverse`. Send the same `reference` and content again to get the entry\nalready posted (`200`).",
+        "description": "Requires `ledger.post` on the book's unit. Entries are never changed or deleted: correct one\nwith `POST /entries/{id}/reverse`. Send the same `reference` and content again to get the entry\nalready posted (`200`).\n\nAn AI agent's call waits for a person's approval (202, see `x-approval`).",
         "operationId": "ledger_post_ledger_entry",
         "parameters": [
           {
@@ -215855,6 +215895,16 @@
                 }
               }
             }
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "401": {
             "content": {
@@ -215926,6 +215976,7 @@
         "tags": [
           "ledger"
         ],
+        "x-approval": "agent",
         "x-permissions": [
           "ledger.post"
         ]
@@ -239347,7 +239398,7 @@
     },
     "/api/v1/orders/pos/shifts/{id}/approve": {
       "post": {
-        "description": "Requires `orders.pos.shift` at the store, and being someone else than who closed the shift.",
+        "description": "Requires `orders.pos.shift` at the store, and being someone else than who closed the shift.\n\nAn AI agent's call waits for a person's approval (202, see `x-approval`).",
         "operationId": "orders_approve_pos_shift",
         "parameters": [
           {
@@ -239383,6 +239434,16 @@
               }
             },
             "description": "The closed shift."
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "401": {
             "content": {
@@ -239439,6 +239500,7 @@
         "tags": [
           "orders"
         ],
+        "x-approval": "agent",
         "x-permissions": [
           "orders.pos.shift"
         ]

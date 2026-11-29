@@ -106,3 +106,56 @@ async fn ten_nut_trong_membership_cua_toi_va_client_config() {
     .await
     .unwrap();
 }
+
+/// Agent không tự đổi quyền của người khác (D-20261128-agent-approval-audit): thay membership hay sửa permission của
+/// role chờ người duyệt (202) qua REST; tool MCP tương ứng trả `approval_required`.
+#[tokio::test]
+async fn agent_doi_quyen_nguoi_khac_phai_cho_duyet() {
+    TestDatabase::run(async |test| {
+        let services = crate::testing::services(test).await;
+        let mailer: Arc<dyn Mailer> = services.mails.clone();
+        let robot = Principal::new(Uuid::from_u128(7), ["auth.roles.manage".to_owned()])
+            .via_api_key(Uuid::from_u128(70))
+            .with_actor_kind(autoxide_kernel::access::ActorKind::Agent);
+        let app = TestApp::builder(test)
+            .provide::<dyn Mailer>(mailer)
+            .provide::<dyn OrgDirectory>(Arc::new(Stores))
+            .principal("robot", robot)
+            .module(crate::module())
+            .build()
+            .await
+            .unwrap();
+        let user = Uuid::now_v7();
+        for (path, body) in [
+            (format!("/api/v1/auth/users/{user}/memberships"), json!({"memberships": []})),
+            (
+                format!("/api/v1/auth/roles/{}", Uuid::now_v7()),
+                json!({"name": "x", "description": "", "permissions": []}),
+            ),
+        ] {
+            let answer = app
+                .put(&path)
+                .token("robot")
+                .header("Idempotency-Key", &Uuid::now_v7().to_string())
+                .json(body)
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(answer.status(), StatusCode::ACCEPTED, "{path}: {}", answer.text());
+        }
+        let agent = app.mcp("robot").await.unwrap();
+        for (tool, arguments) in [
+            ("auth.set_memberships", json!({"user_id": user, "memberships": []})),
+            (
+                "auth.replace_role",
+                json!({"id": Uuid::now_v7(), "name": "x", "description": "", "permissions": []}),
+            ),
+        ] {
+            let refused = agent.call_tool(autoxide_testkit::tool(tool, arguments)).await.unwrap();
+            assert_eq!(refused.structured_content.unwrap()["code"], "approval_required", "{tool}");
+        }
+        agent.cancel().await.unwrap();
+    })
+    .await
+    .unwrap();
+}
