@@ -280,7 +280,9 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
       phí; dùng để chấm chất lượng mô tả tool
 - [ ] SDK Python sinh từ OpenAPI, có ví dụ và kiểm trong CI như SDK TypeScript
 
-### G5 — Mở rộng không cần Rust
+### G5 — Mở rộng không cần Rust — **sau 1.0** (chủ dự án quyết, D-20261129-g5-after-1-0)
+
+Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm ngay sau khi phát hành.
 
 - [ ] Quyết định thiết kế plugin WebAssembly (WASI component model, giao diện WIT, quyền và hạn mức tài nguyên, cách ly
       khách, chạy trên cả hai database, nâng cấp plugin độc lập với core)
