@@ -48,6 +48,11 @@ pub(crate) struct GrantView {
     pub last_used_at: Option<Timestamp>,
     /// When it was revoked; `null`: still active (until `expires_at`).
     pub revoked_at: Option<Timestamp>,
+    /// The approval this one was exchanged from (RFC 8693 token exchange): an agent handed a narrower, short-lived
+    /// token to another agent. `null`: a person approved this one. Revoking the parent revokes it too.
+    pub parent_grant_id: Option<Uuid>,
+    /// Name the client gave the agent receiving an exchanged token (unverified); `null` for a person's approval.
+    pub actor_name: Option<String>,
 }
 
 impl From<grant::Model> for GrantView {
@@ -65,6 +70,8 @@ impl From<grant::Model> for GrantView {
             expires_at: row.expires_at,
             last_used_at: row.last_used_at,
             revoked_at: row.revoked_at,
+            parent_grant_id: row.parent_grant_id,
+            actor_name: row.actor_name,
         }
     }
 }
@@ -137,8 +144,37 @@ pub(crate) async fn revoke_grant(
     Ok(())
 }
 
-/// Thu hồi một grant trong transaction của bên gọi: đánh dấu, xoá mọi token của nó, ghi event (một lần).
+/// Thu hồi một grant trong transaction của bên gọi: đánh dấu, xoá mọi token của nó, ghi event (một lần); grant con
+/// của nó cũng vậy.
 pub(crate) async fn revoke_in<C: ConnectionTrait>(
+    connection: &C,
+    tenant: &TenantContext,
+    outbox: &Outbox,
+    actor: Actor,
+    id: Uuid,
+    reason: &'static str,
+) -> Result<(), Error> {
+    revoke_one(connection, tenant, outbox, actor, id, reason).await?;
+    // Grant con (đổi token, RFC 8693) chết theo cha. Chỉ một tầng: grant con không đổi tiếp được
+    // (D-20261128-agent-token-exchange). Đọc trên kết nối của transaction: thấy cả grant con vừa commit bởi một lần
+    // đổi token đồng thời (lần đổi giữ dòng cha bằng câu `UPDATE` trước khi ghi con).
+    let children: Vec<Uuid> = grant::Entity::find()
+        .filter(grant::Column::ParentGrantId.eq(id))
+        .filter(grant::Column::RevokedAt.is_null())
+        .scoped(tenant)
+        .all(connection)
+        .await?
+        .into_iter()
+        .map(|row| row.id)
+        .collect();
+    for child in children {
+        revoke_one(connection, tenant, outbox, actor, child, "parent_revoked").await?;
+    }
+    Ok(())
+}
+
+/// Thu hồi đúng một grant (không xét con): đánh dấu, xoá token, ghi event (một lần).
+async fn revoke_one<C: ConnectionTrait>(
     connection: &C,
     tenant: &TenantContext,
     outbox: &Outbox,

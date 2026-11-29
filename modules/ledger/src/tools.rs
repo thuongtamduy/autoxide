@@ -387,7 +387,8 @@ pub(crate) fn all(service: &Arc<LedgerService>) -> Vec<Tool> {
                 }
             },
         )
-        .requires(POST),
+        .requires(POST)
+        .requires_approval_for_agent(),
         Tool::new(
             "exchange_rate",
             "The exchange rate in force on a day for a currency pair (1 base = rate quote): the latest \

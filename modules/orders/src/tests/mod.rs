@@ -221,6 +221,13 @@ pub(crate) async fn shop_with<'a>(
     let media = Arc::new(fakes::FakeMedia::default());
     let builder = TestApp::builder(test)
         .principal("boss", Principal::with_all_permissions(Uuid::from_u128(1)))
+        // AI agent của `boss` (API key loại `agent`).
+        .principal(
+            "bot",
+            Principal::with_all_permissions(Uuid::from_u128(1))
+                .via_api_key(Uuid::from_u128(11))
+                .with_actor_kind(autoxide_kernel::access::ActorKind::Agent),
+        )
         .member("staff_a", 2, tree.a, &[("orders.read", autoxide_kernel::access::Scope::Unit)])
         .principal("buyer1", Principal::customer(Uuid::from_u128(101)))
         .principal("buyer2", Principal::customer(Uuid::from_u128(102)))

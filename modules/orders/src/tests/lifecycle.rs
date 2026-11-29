@@ -126,7 +126,16 @@ async fn buyer_cancels_per_policy_and_paid_order_is_refunded() {
         drain(&shop).await;
         // Cửa hàng đã nhận đơn (`preparing`): người mua không tự huỷ được nữa…
         let second = cod_order(&shop).await;
-        transition(&shop, second, "preparing", Some("*")).await;
+        // AI agent chuyển đơn chưa trả tiền được như thường.
+        let accepted = shop
+            .post(&format!("/api/v1/orders/{second}/transitions"))
+            .token("bot")
+            .header("If-Match", "*")
+            .json(json!({"to": "preparing"}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(accepted.status(), StatusCode::OK);
         let (status, error) = buyer.send("POST", &format!("/me/orders/{second}/cancel"), Some(json!({}))).await;
         assert_eq!(status, StatusCode::CONFLICT);
         assert_eq!(error["code"], "orders.cancel_not_allowed");
@@ -148,6 +157,18 @@ async fn buyer_cancels_per_policy_and_paid_order_is_refunded() {
         let payment = shop.ledger.last_payment().unwrap();
         emit(&shop, &PaymentSucceeded(json!({"payment_id": payment.id, "source_module": "orders", "amount": payment.amount}))).await;
         drain(&shop).await;
+        // AI agent không huỷ được đơn còn tiền (huỷ là hoàn tiền; lệnh hoàn tiền riêng chờ người duyệt).
+        let by_agent = shop
+            .post(&format!("/api/v1/orders/{paid}/transitions"))
+            .token("bot")
+            .header("If-Match", "*")
+            .json(json!({"to": "cancelled"}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(by_agent.status(), StatusCode::FORBIDDEN);
+        assert_eq!(by_agent.json()["code"], "orders.agent_cannot_refund");
+        assert_eq!(status_of(&shop, paid).await, "confirmed");
         let (status, moved) = transition(&shop, paid, "cancelled", Some("*")).await;
         assert_eq!(status, StatusCode::OK, "{moved}");
         assert_eq!(moved["data"]["payment_status"], "refunded");

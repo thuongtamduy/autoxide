@@ -44,7 +44,7 @@ const TOUCH_EVERY: SignedDuration = SignedDuration::from_secs(60);
 #[derive(Debug, Default, Deserialize, ToSchema)]
 #[schema(as = OAuthTokenRequest)]
 pub(crate) struct TokenForm {
-    /// `authorization_code` or `refresh_token`.
+    /// `authorization_code`, `refresh_token` or `urn:ietf:params:oauth:grant-type:token-exchange` (RFC 8693).
     pub grant_type: Option<String>,
     /// The code from the redirect (`authorization_code`).
     pub code: Option<String>,
@@ -58,8 +58,22 @@ pub(crate) struct TokenForm {
     pub client_id: Option<String>,
     /// The resource, as in the authorization request (RFC 8707). Optional; when sent it must match.
     pub resource: Option<String>,
-    /// Ignored when it lists only permissions of the approval; a token never carries more than was approved.
+    /// Ignored when it lists only permissions of the approval; a token never carries more than was approved. Required
+    /// for a token exchange: the permissions the new token carries, a subset of the `subject_token`'s.
     pub scope: Option<String>,
+    /// The access token to exchange for a narrower one (token exchange).
+    pub subject_token: Option<String>,
+    /// Always `urn:ietf:params:oauth:token-type:access_token` (token exchange).
+    pub subject_token_type: Option<String>,
+    /// Optional; only `urn:ietf:params:oauth:token-type:access_token` (token exchange).
+    pub requested_token_type: Option<String>,
+    /// Optional (token exchange): when sent, it must be the original token's resource, like `resource`.
+    pub audience: Option<String>,
+    /// Not supported (token exchange); name the agent with `actor_name`.
+    pub actor_token: Option<String>,
+    /// Name of the agent that receives the exchanged token, 1 to 100 characters, shown in the person's list of
+    /// approvals and in logs; defaults to `agent` (token exchange; an Autoxide extension parameter).
+    pub actor_name: Option<String>,
 }
 
 /// Body of `POST /oauth/revoke` (`application/x-www-form-urlencoded`, RFC 7009 §2.1). `token_type_hint` is accepted
@@ -83,10 +97,15 @@ pub(crate) struct TokenResponse {
     pub token_type: &'static str,
     /// Seconds until the access token expires.
     pub expires_in: i64,
-    /// Use once with `grant_type=refresh_token` to get new tokens; every use returns a new one.
-    pub refresh_token: String,
+    /// Use once with `grant_type=refresh_token` to get new tokens; every use returns a new one. Not returned by a token
+    /// exchange: an exchanged token cannot be refreshed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub refresh_token: Option<String>,
     /// The permissions granted, space-separated.
     pub scope: String,
+    /// Token exchange only: `urn:ietf:params:oauth:token-type:access_token` (RFC 8693 §2.2.1).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub issued_token_type: Option<&'static str>,
 }
 
 /// Khách ghi trong token; sai dạng → `None`.
@@ -95,7 +114,7 @@ fn tenant_of(token: &str, prefix: &str) -> Option<TenantId> {
 }
 
 impl OAuthService {
-    async fn tenant(&self, id: TenantId) -> Result<TenantContext, OAuthError> {
+    pub(super) async fn tenant(&self, id: TenantId) -> Result<TenantContext, OAuthError> {
         let tenant = self
             .databases
             .tenant(id)
@@ -111,10 +130,12 @@ impl OAuthService {
         match form.grant_type.as_deref() {
             Some("authorization_code") => self.exchange_code(form).await,
             Some("refresh_token") => self.refresh(form).await,
+            Some(super::exchange::GRANT_TYPE) => self.exchange_token(form).await,
             Some(_) => Err(OAuthError::new(
                 StatusCode::BAD_REQUEST,
                 "unsupported_grant_type",
-                "grant_type must be `authorization_code` or `refresh_token`.",
+                "grant_type must be `authorization_code`, `refresh_token` or \
+                 `urn:ietf:params:oauth:grant-type:token-exchange`.",
             )),
             None => Err(OAuthError::invalid_request("grant_type is missing.")),
         }
@@ -254,7 +275,7 @@ impl OAuthService {
     }
 
     /// Grant còn hiệu lực (chưa thu hồi, chưa hết hạn).
-    async fn live_grant<C: ConnectionTrait>(
+    pub(super) async fn live_grant<C: ConnectionTrait>(
         &self,
         connection: &C,
         tenant: &TenantContext,
@@ -275,13 +296,7 @@ impl OAuthService {
         grant: &grant::Model,
         now: Timestamp,
     ) -> Result<TokenResponse, OAuthError> {
-        // Người dùng phải còn: bị khoá, rời khách hay bị xoá thì không cấp tiếp.
-        let alive = self.roles.user_principal(tenant, grant.user_id).await?;
-        if !alive.is_some_and(|(user, _)| user.is_active()) {
-            return Err(OAuthError::invalid_grant(
-                "The account that approved this client can no longer sign in.",
-            ));
-        }
+        self.ensure_user_alive(tenant, grant.user_id).await?;
         let tenant_hex = tenant.id().as_uuid().simple().to_string();
         let access = format!("{ACCESS_PREFIX}{tenant_hex}_{}", random_token(32)?);
         let refresh = format!("{REFRESH_PREFIX}{tenant_hex}_{}", random_token(32)?);
@@ -325,9 +340,25 @@ impl OAuthService {
             access_token: access,
             token_type: "Bearer",
             expires_in: self.config.access_ttl.as_secs(),
-            refresh_token: refresh,
+            refresh_token: Some(refresh),
             scope: grant.scope.clone(),
+            issued_token_type: None,
         })
+    }
+
+    /// Người dùng phải còn: bị khoá, rời khách hay bị xoá thì không cấp tiếp.
+    pub(super) async fn ensure_user_alive(
+        &self,
+        tenant: &TenantContext,
+        user_id: Uuid,
+    ) -> Result<(), OAuthError> {
+        let alive = self.roles.user_principal(tenant, user_id).await?;
+        if !alive.is_some_and(|(user, _)| user.is_active()) {
+            return Err(OAuthError::invalid_grant(
+                "The account that approved this client can no longer sign in.",
+            ));
+        }
+        Ok(())
     }
 
     /// Bộ xác thực: access token OAuth → người gọi. `invalid` là lỗi 401 chung của token.
@@ -353,6 +384,13 @@ impl OAuthService {
             .live_grant(&tenant.db().read(), &tenant, row.grant_id)
             .await?
             .ok_or_else(invalid)?;
+        // Grant con (đổi token): grant cha cũng phải còn — lớp bảo vệ thứ hai, ngoài việc thu hồi cha thu hồi con
+        // (D-20261128-agent-token-exchange). Chỉ tốn thêm một câu đọc cho token con.
+        if let Some(parent) = grant.parent_grant_id
+            && self.live_grant(&tenant.db().read(), &tenant, parent).await?.is_none()
+        {
+            return Err(invalid());
+        }
         let (user, principal) =
             self.roles.user_principal(&tenant, grant.user_id).await?.ok_or_else(invalid)?;
         if !user.is_active() {

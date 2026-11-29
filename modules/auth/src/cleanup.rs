@@ -73,6 +73,14 @@ impl JobHandler for Cleanup {
             Expr::col(Alias::new("last_used_at")).lt(now - SignedDuration::from_hours(24 * 90)),
         );
         removed += delete(connection, "auth_oauth_clients", abandoned).await?;
+        // Grant con của đổi token (sống vài phút) hết hạn quá 30 ngày: danh sách của người dùng không phình mãi; event
+        // audit của nó giữ (D-20261128-agent-token-exchange).
+        let exchanged =
+            Condition::all().add(Expr::col(Alias::new("parent_grant_id")).is_not_null()).add(
+                Expr::col(Alias::new("expires_at"))
+                    .lt(now - autoxide_kernel::time::Duration::from_days(30)),
+            );
+        removed += delete(connection, "auth_oauth_grants", exchanged).await?;
         tracing::info!(removed, "expired sign-in data removed");
         Ok(())
     }

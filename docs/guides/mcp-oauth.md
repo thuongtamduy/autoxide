@@ -115,7 +115,32 @@ A client that cannot do OAuth still connects with an API key in the `Authorizati
 
 Every approval and revocation is an event in the audit log (`auth.oauth_granted`, `auth.oauth_revoked`), and every change made through a client records which client acted for whom.
 
-## 6. Common problems
+## 6. Handing a narrower token to another agent (token exchange)
+
+A client holding an access token can mint a **narrower, short-lived** token for another agent it starts (a sub-agent,
+a background worker) instead of sharing its own — OAuth 2.0 Token Exchange (RFC 8693):
+
+```bash
+curl -sS https://api.example.com/api/v1/auth/oauth/token \
+  -d grant_type=urn:ietf:params:oauth:grant-type:token-exchange \
+  -d subject_token=axo1_… \
+  -d subject_token_type=urn:ietf:params:oauth:token-type:access_token \
+  -d client_id="$CLIENT_ID" \
+  -d scope="content.read" \
+  -d actor_name="Research helper"
+```
+
+- `scope` is required and must be a subset of the original token's permissions; the new token never carries more,
+  and on each request it is still cut to what the person can do right now.
+- The answer has `access_token`, `expires_in` and `issued_token_type`, but **no refresh token**: the token lives as long
+  as a normal access token (never past the original approval) and cannot be exchanged again.
+- It is a separate approval, linked to the original one (`parent_grant_id`) and named after `actor_name` in
+  `GET /api/v1/auth/me/oauth-grants`: the person sees which agent acts for them and can revoke it alone. Revoking the
+  original approval revokes every token exchanged from it. Each token has its own rate limit and appears in the audit
+  log under its own approval id, so "which agent did this, for whom" is always answerable.
+- At most 20 exchanged tokens of one approval are alive at once.
+
+## 7. Common problems
 
 | Symptom | Cause and fix |
 |---|---|

@@ -38,7 +38,8 @@ pub(crate) struct TransitionRequest {
 ///
 /// Requires `orders.manage` at the order's shop and the `If-Match` header with the order's
 /// `ETag`. Only moves of the lifecycle table are allowed; cancelling a paid order refunds it
-/// through the payment partner.
+/// through the payment partner. An AI agent cannot cancel an order that still holds money (refund it
+/// first with `POST /api/v1/orders/{id}/refunds`, which waits for a person's approval).
 #[utoipa::path(
     post,
     path = "/{id}/transitions",
@@ -49,7 +50,7 @@ pub(crate) struct TransitionRequest {
     responses(
         (status = 200, description = "The order after the move.", body = Data<OrderResponse>, headers(("ETag" = String, description = "Version of the order."))),
         (status = 401, description = "Not signed in; code `unauthenticated`.", body = Problem),
-        (status = 403, description = "Missing `orders.manage` at the order's shop; code `permission_denied`.", body = Problem),
+        (status = 403, description = "Missing `orders.manage` at the order's shop (code `permission_denied`), or an AI agent tried to cancel an order that still holds money (code `orders.agent_cannot_refund`).", body = Problem),
         (status = 404, description = "No such order; code `orders.order_not_found`.", body = Problem),
         (status = 409, description = "The move is not in the lifecycle table; code `orders.invalid_transition`.", body = Problem),
         (status = 412, description = "The order changed since you read it; code `precondition_failed`.", body = Problem),
@@ -90,10 +91,12 @@ pub(crate) struct CancelRequest {
 /// Signed in: an order you placed. Allowed until the status the shop's policy says
 /// (`orders.buyer_cancel_until`, by default while the order is not being prepared yet); a paid
 /// order is refunded through the payment partner.
+///
+/// An AI agent's call waits for a person's approval (202, see `x-approval`).
 #[utoipa::path(
     post,
     path = "/me/orders/{id}/cancel",
-    extensions(("x-permissions" = json!([]))),
+    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!([]))),
     operation_id = "cancel_my_order",
     params(("id" = Uuid, Path, description = "Id of the order.")),
     request_body = CancelRequest,
@@ -326,10 +329,12 @@ pub(crate) async fn my_payment_link(
 /// Signed in: for your order with pre-ordered items paid in part, once the balance is asked (the
 /// items are ready). Returns the balance payment to follow; a link that expired is opened again
 /// while the time to pay lasts. Calling again returns the same payment.
+///
+/// An AI agent's call waits for a person's approval (202, see `x-approval`).
 #[utoipa::path(
     post,
     path = "/me/orders/{id}/payments",
-    extensions(("x-permissions" = json!([]))),
+    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!([]))),
     operation_id = "pay_my_order_balance",
     params(("id" = Uuid, Path, description = "Id of the order.")),
     responses(

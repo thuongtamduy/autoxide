@@ -449,7 +449,8 @@ pub(crate) struct ReturnTransitionRequest {
 /// Requires `orders.returns.manage` at the order's shop. `approve` and `reject` a request;
 /// `receive` the items (restocked or damaged; the refund is computed then); `refund` pays the
 /// computed amount back through the payment partner (or records a refund paid by the shop for
-/// cash payments); `close` ends it (exchanges close after receiving).
+/// cash payments); `close` ends it (exchanges close after receiving). An AI agent cannot run `refund`
+/// when money is due back: a person does that step.
 #[utoipa::path(
     post,
     path = "/returns/{id}/transitions",
@@ -460,7 +461,7 @@ pub(crate) struct ReturnTransitionRequest {
     responses(
         (status = 200, description = "The return after the step.", body = Data<ReturnResponse>),
         (status = 401, description = "Not signed in; code `unauthenticated`.", body = Problem),
-        (status = 403, description = "Missing `orders.returns.manage` at the order's shop; code `permission_denied`.", body = Problem),
+        (status = 403, description = "Missing `orders.returns.manage` at the order's shop (code `permission_denied`), or an AI agent asked for `refund` with money due back (code `orders.agent_cannot_refund_return`).", body = Problem),
         (status = 404, description = "No such return; code `orders.return_not_found`.", body = Problem),
         (status = 409, description = "The step is not allowed now (`orders.return_invalid_transition`), or the refund is more than what is left to refund (`orders.refund_exceeds_paid`): final. Any other code (for example `ledger.payment_state`) means the payment partner is still busy with the payment: not a refusal; the refund stays `pending` — send the same step again later (it is never refunded twice).", body = Problem),
         (status = 429, description = "The payment partner limits calls (`Retry-After`): the refund stays `pending`; send the same step again after that many seconds.", body = Problem),
@@ -593,10 +594,12 @@ pub(crate) struct RefundRequestBody {
 /// Requires `orders.refund` at the order's shop. Paid through the payment partner when the
 /// payment came through it; otherwise (cash on delivery, cash) recorded as `manual`: the shop
 /// pays the buyer back itself. The total refunded never exceeds what was paid.
+///
+/// An AI agent's call waits for a person's approval (202, see `x-approval`).
 #[utoipa::path(
     post,
     path = "/{id}/refunds",
-    extensions(("x-permissions" = json!(["orders.refund"]))),
+    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["orders.refund"]))),
     operation_id = "refund_order",
     params(("id" = Uuid, Path, description = "Id of the order.")),
     request_body = RefundRequestBody,

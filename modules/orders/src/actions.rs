@@ -57,10 +57,19 @@ impl OrdersService {
         if let Some(reason) = reason {
             transition = transition.reason(reason);
         }
+        // Huỷ đơn đã trả tiền là hoàn tiền: AI agent không làm được qua đường này (lệnh hoàn tiền riêng chờ người
+        // duyệt), kiểm trên dòng đã khoá (D-20261128-agent-approval-audit).
+        let agent = principal.actor_kind() == autoxide_kernel::access::ActorKind::Agent;
         let check = move |current: &order::Model| -> Result<bool, Error> {
             match expected {
                 Some(version) if version != current.updated_at => {
                     Err(autoxide_kernel::version::changed())
+                }
+                _ if agent
+                    && to == OrderStatus::Cancelled
+                    && current.paid_minor > current.refunded_minor =>
+                {
+                    Err(errors::agent_cannot_refund())
                 }
                 _ => Ok(true),
             }

@@ -256,17 +256,24 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
       Documents / đăng ký động), Protected Resource Metadata (RFC 9728) và `WWW-Authenticate` có `resource_metadata`,
       `/.well-known/*`; Claude, ChatGPT và các client MCP khác kết nối được không cần dán khoá — xong qua #557, #569, #599
   - [ ] **Sau 1.0**: xác thực client bằng `private_key_jwt` (#599)
-- [ ] Uỷ quyền cho agent: thông tin đăng nhập gắn với một người, phạm vi hẹp, có hạn, thu hồi được (token exchange RFC 8693
-      hay tương đương); hạn mức và ngân sách theo từng agent; nhật ký hành động của agent ghi rõ agent nào làm thay ai
-- [ ] Người duyệt: rà mọi lệnh xoá, lệnh chạm tiền và lệnh không hoàn tác được để gắn `x-approval` khi agent gọi
+- [x] Uỷ quyền cho agent: thông tin đăng nhập gắn với một người, phạm vi hẹp, có hạn, thu hồi được (token exchange RFC 8693
+      hay tương đương); hạn mức và ngân sách theo từng agent; nhật ký hành động của agent ghi rõ agent nào làm thay ai —
+      đổi token thành grant con (D-20261128-agent-token-exchange); hạn mức = giới hạn tốc độ theo credential; ngân sách
+      tiền theo agent chờ module tính tiền theo lời gọi
+- [x] Người duyệt: rà mọi lệnh xoá, lệnh chạm tiền và lệnh không hoàn tác được để gắn `x-approval` khi agent gọi — gate
+      `api-approval` / `mcp-approval`, ngoại lệ có lý do ở `xtask/approval-allow.txt` (D-20261128-agent-approval-audit);
+      lệnh của comments, files, forms, mail, media, webhooks gắn sau khi phiên chuyển module merge
 - [ ] Chống chèn lệnh qua dữ liệu (prompt injection): kết quả tool và API đánh dấu phần nội dung do người dùng cuối nhập là
       chưa tin cậy; hướng dẫn cho người viết agent
 - [ ] Hợp đồng tool MCP đủ: `outputSchema` khớp `structuredContent`, `title`, `idempotentHint`, `openWorldHint`; phân
       trang `tools/list`; báo tiến độ, huỷ, việc chạy lâu (xuất dữ liệu, dời khách, nhập dữ liệu); hỏi lại người dùng
       (elicitation) khi thiếu thông tin
 - [ ] Cho máy tự khám phá: `llms-full.txt`, `/.well-known` cho OpenAPI và MCP, mô tả quy trình nhiều bước bằng Arazzo; lỗi
-      `Problem` có `type` là URI ổn định cho mỗi mã và gợi ý sửa; khoá chống gọi trùng bắt buộc trên mọi lệnh ghi
-- [ ] Giao tiếp giữa agent (A2A): đánh giá đặc tả, thêm agent card nếu đặc tả đã ổn định; ghi quyết định
+      `Problem` có `type` là URI ổn định cho mỗi mã và gợi ý sửa; khoá chống gọi trùng bắt buộc trên mọi lệnh ghi — đã có
+      `llms-full.txt`, `/.well-known/api-catalog`, `docs/arazzo.json` (D-20261128-machine-discovery); còn `type` URI của
+      `Problem` và `Idempotency-Key` bắt buộc
+- [x] Giao tiếp giữa agent (A2A): đánh giá đặc tả, thêm agent card nếu đặc tả đã ổn định; ghi quyết định — chưa thêm, điều
+      kiện xét lại ở D-20261128-a2a-not-yet
 - [ ] Bộ test bằng agent thật: 10–20 việc mẫu làm qua MCP và REST với mô hình cố định, chạy hằng đêm, đo tỉ lệ xong và chi
       phí; dùng để chấm chất lượng mô tả tool
 - [ ] SDK Python sinh từ OpenAPI, có ví dụ và kiểm trong CI như SDK TypeScript

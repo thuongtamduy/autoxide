@@ -206,10 +206,12 @@ async fn list_holds(
 /// Requires `ledger.holds_release` on the book's unit. Moves what is still held to the seller's
 /// available balance (the job does this when the return window ends). Releasing a released hold
 /// returns it unchanged.
+///
+/// An AI agent's call waits for a person's approval (202, see `x-approval`).
 #[utoipa::path(
     post,
     path = "/holds/{id}/release",
-    extensions(("x-permissions" = json!(["ledger.holds_release"]))),
+    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["ledger.holds_release"]))),
     operation_id = "release_ledger_hold",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the hold.")),
@@ -265,10 +267,12 @@ pub(crate) struct PayoutsQuery {
 /// `partner_collect` mode. The balance is taken first, then the payout partner pays from its
 /// collection account; if it refuses, the amount goes back to the balance. Payouts never exceed
 /// the available balance, even when sent at the same time.
+///
+/// An AI agent's call waits for a person's approval (202, see `x-approval`).
 #[utoipa::path(
     post,
     path = "/payouts",
-    extensions(("x-permissions" = json!(["ledger.payouts_create"]))),
+    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["ledger.payouts_create"]))),
     operation_id = "create_ledger_payout",
     security(("bearer" = [])),
     request_body = PayoutRequest,

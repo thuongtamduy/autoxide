@@ -115,7 +115,32 @@ Client không làm được OAuth vẫn kết nối bằng API key trong header 
 
 Mỗi lần duyệt và thu hồi là một event trong audit log (`auth.oauth_granted`, `auth.oauth_revoked`), và mọi thay đổi làm qua client ghi lại client nào làm thay ai.
 
-## 6. Lỗi thường gặp
+## 6. Giao token hẹp hơn cho agent khác (đổi token)
+
+Client đang giữ access token có thể tạo một token **hẹp hơn, sống ngắn** cho agent khác mà nó khởi chạy (agent con, việc
+chạy nền) thay vì đưa token của chính mình — OAuth 2.0 Token Exchange (RFC 8693):
+
+```bash
+curl -sS https://api.example.com/api/v1/auth/oauth/token \
+  -d grant_type=urn:ietf:params:oauth:grant-type:token-exchange \
+  -d subject_token=axo1_… \
+  -d subject_token_type=urn:ietf:params:oauth:token-type:access_token \
+  -d client_id="$CLIENT_ID" \
+  -d scope="content.read" \
+  -d actor_name="Research helper"
+```
+
+- `scope` bắt buộc và phải là tập con các permission của token gốc; token mới không bao giờ mang nhiều hơn, và ở mỗi
+  request vẫn bị cắt theo những gì người đó đang làm được.
+- Câu trả lời có `access_token`, `expires_in` và `issued_token_type`, **không có refresh token**: token sống bằng một
+  access token thường (không quá hạn của lần duyệt gốc) và không đổi tiếp được.
+- Đây là một lần duyệt riêng, nối với lần duyệt gốc (`parent_grant_id`) và mang tên `actor_name` trong
+  `GET /api/v1/auth/me/oauth-grants`: người dùng thấy agent nào đang làm thay mình và thu hồi riêng được. Thu hồi lần
+  duyệt gốc thì mọi token đổi từ nó cũng bị thu hồi. Mỗi token có giới hạn tốc độ riêng và hiện trong nhật ký audit
+  dưới id lần duyệt của nó, nên luôn trả lời được "agent nào làm việc này, thay ai".
+- Một lần duyệt có tối đa 20 token đổi còn sống cùng lúc.
+
+## 7. Lỗi thường gặp
 
 | Hiện tượng | Nguyên nhân và cách sửa |
 |---|---|

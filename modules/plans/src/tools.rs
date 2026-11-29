@@ -266,7 +266,8 @@ pub(crate) fn all(service: &Arc<PlansService>) -> Vec<Tool> {
                 }
             },
         )
-        .requires(crate::permissions::BILLING_MANAGE),
+        .requires(crate::permissions::BILLING_MANAGE)
+        .requires_approval_for_agent(),
     );
     tools
 }
@@ -348,7 +349,8 @@ fn plan_tools(service: &Arc<PlansService>) -> Vec<Tool> {
                 }
             },
         )
-        .requires(PLANS_MANAGE),
+        .requires(PLANS_MANAGE)
+        .requires_approval_for_agent(),
     ]
 }
 
