@@ -1064,8 +1064,8 @@ database chỉ giữ `AUTOXIDE_BACKUP_KEEP` bản tốt mới nhất (mặc đ�
 
 ### Khôi phục từng bước
 
-Tập trước khi cần: test `dien_tap_backup_restore_roi_khoi_dong` làm đúng các bước này ở mỗi lần chạy
-gate.
+Tập trước khi cần: test `dien_tap_backup_restore_roi_khoi_dong` làm đúng các bước này ở mỗi lần
+push vào `main` và mỗi pull request chạm sao lưu hay khôi phục.
 
 1. **Lấy thư mục backup.** Bản backup theo lịch: chép `kernel/backups/<database>/<id>/` ra khỏi nơi lưu
    file (S3: `aws s3 cp --recursive s3://<bucket>/kernel/backups/main/<id>/ ./restore/`; thư mục:
@@ -1199,7 +1199,8 @@ Ghi chú:
 - Job và event đang chờ lúc backup nằm trong bản backup và chạy sau khi restore; việc đã xảy ra sau lần backup (mail đã
   gửi, tiền đối tác đã thu) nằm ở bên ngoài và không bị huỷ: sau một lần restore có mất dữ liệu, đối chiếu trang quản
   lý của nhà cung cấp.
-- **CI diễn tập ở mọi pull request**, trên SQLite và PostgreSQL: restore database chính kèm file vào một database trống,
+- **CI diễn tập** ở mỗi lần push vào `main`, trước mỗi bản phát hành và ở mỗi pull request chạm sao lưu, khôi phục,
+  lưu trữ file, migration hay thư viện, trên SQLite và PostgreSQL: restore database chính kèm file vào một database trống,
   rồi đăng nhập và kiểm dữ liệu qua API (`dien_tap_backup_restore_roi_khoi_dong`); `backup --all` và
   `restore --placement` khi database của một placement trống lại (`multi_backup_all_roi_restore_placement`); và một
   khách ở database riêng **cùng** kho file riêng, mất cả hai, được đưa về bằng `restore --placement`, file khớp từng

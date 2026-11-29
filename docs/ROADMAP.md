@@ -491,9 +491,11 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
       chậm, hàng đợi việc nền ứ, xoay khoá ký và khoá mã hoá khi lộ, thu hồi hàng loạt API key / phiên, khôi phục một khách
       từ sao lưu, khách báo mất dữ liệu); mẫu bảng theo dõi và luật cảnh báo dựng sẵn từ số đo OTLP / Prometheus của core;
       quy trình ứng phó lỗ hổng bảo mật (nhận báo, đánh giá, vá, công bố, xin mã CVE) ghi ở `SECURITY.md` — `docs/RUNBOOK.md`, thêm 3 luật cảnh báo vào `deploy/prometheus/autoxide-alerts.yml`, mục "How we handle a report" ở `SECURITY.md`
-- [ ] Thử hỏng có chủ đích trong CI trên cả hai database: mất kết nối database giữa transaction, đầy ổ đĩa, Postgres
+- [x] Thử hỏng có chủ đích trong CI trên cả hai database: mất kết nối database giữa transaction, đầy ổ đĩa, Postgres
       chuyển máy dự phòng / khởi động lại, tiến trình bị giết giữa việc nền, migration và sao lưu; hệ thống tự hồi phục,
       không mất hay nhân đôi event / job, không hỏng dữ liệu; kết quả ghi vào tài liệu sức chứa
+      — `crates/kernel/tests/integration/faults.rs`, `crates/app/src/e2e/faults.rs`, mục "Fault tests" của
+      `docs/CAPACITY.md` (D-20261128-fault-tests)
 - [ ] Mở rộng danh sách hợp đồng được cam kết (bổ sung G13): tên lệnh, tham số và mã thoát của CLI `autoxide`; định dạng
       file sao lưu và file xuất dữ liệu (bản 1.x đọc được file do mọi bản 1.y trước đó tạo, có số phiên bản định dạng trong
       file); test giữ hợp đồng như api-diff

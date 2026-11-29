@@ -1109,7 +1109,7 @@ and, with `AUTOXIDE_BACKUP_INCLUDE_FILES=true`, the stored files under `files/`.
 ### Restoring, step by step
 
 Practise this before you need it: the test `dien_tap_backup_restore_roi_khoi_dong` does the same on
-every gate run.
+every push to `main` and every pull request that touches backup or restore.
 
 1. **Get the backup directory.** From a scheduled backup, copy `kernel/backups/<database>/<id>/` out
    of the file storage (S3: `aws s3 cp --recursive s3://<bucket>/kernel/backups/main/<id>/ ./restore/`;
@@ -1248,7 +1248,8 @@ Notes:
 - Jobs and events that were waiting when the backup was taken are in it and run after the restore; work done after
   the backup (mail sent, payments taken by a partner) happened outside and is not undone: check provider dashboards
   after a restore that loses data.
-- **What the CI practises on every pull request**, on SQLite and PostgreSQL: a restore of the main database with its
+- **What the CI practises** on every push to `main`, before every release and on every pull request that touches
+  backup, restore, file storage, migrations or the dependencies, on SQLite and PostgreSQL: a restore of the main database with its
   files into an empty database, then sign-in and data checked through the API (`dien_tap_backup_restore_roi_khoi_dong`);
   `backup --all` and `restore --placement` when a placement's database comes back empty
   (`multi_backup_all_roi_restore_placement`); and a tenant on its own database **and** its own file storage, both lost,
