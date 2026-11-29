@@ -210,7 +210,7 @@ fn bo_nho_dem_bang_thue_dat_lay_va_xoa() {
 /// Bảng đã giữ quá [`TTL`] thì coi như trống: máy chủ khác nhập gói thì máy chủ này thấy sau tối đa [`TTL`].
 //
 // So sánh `elapsed() < TTL` đổi thành `<=` là mutant tương đương: `Instant` không dừng lại, nên không test nào
-// đứng đúng lúc tuổi của bảng bằng `TTL` tới từng nano giây (xem docs/quality/mutation.json, `equivalent`).
+// đứng đúng lúc tuổi của bảng bằng `TTL` tới từng nano giây; mutant đó còn sống là đúng.
 #[test]
 fn bo_nho_dem_qua_ttl_thi_doc_lai() {
     let cache = TablesCache::new();

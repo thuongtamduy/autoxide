@@ -116,10 +116,7 @@ jobs:
           pattern: mutants-*
           path: results
       # Ghi báo cáo vào trang tóm tắt của lần chạy; thoát mã 1 khi tệ đi hay thiếu shard.
-      # Chạy tay cho một nhóm (`unit`): chỉ xét nhóm đó, các nhóm không chạy không bị tính là thiếu shard.
       - id: gather
-        env:
-          ONLY: ${{ inputs.unit }}
         run: scripts/mutants-report.py results docs/quality/mutation.json
       - run: scripts/nightly-issue.sh "$TITLE" "$RESULT" "$RUN_URL"
         if: ${{ always() && github.event_name == 'schedule' }}
