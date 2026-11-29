@@ -95,13 +95,9 @@ fn o_am_lay_tu_thue_theo_don_vi_chi_dong_co_so_luong_nhan() {
     let amounts = row_sums(&cells);
     let shares = [1, 5, 1, 4];
     let counts = quantities(&[2, 0, 1, 3]);
-    let split = Split {
-        chain: &chain,
-        amounts: &amounts,
-        shares: &shares,
-        quantities: &counts,
-        weights: Some(Vec::new()),
-    };
+    // Dựng bằng `Split::new` như đường thật: chuỗi có thuế theo đơn vị nên có trọng số theo cột, `repair`
+    // chạy nhánh thuế theo đơn vị (chỉ dòng có số lượng mang được cột đó).
+    let split = Split::new(PriceMode::Exclusive, &chain, &amounts, &shares, &counts).unwrap();
     assert!(split.repair(&mut cells, 2).is_ok());
     assert_eq!(cells, [vec![0, 0, 0, 0], vec![1, 0, 0, 1], vec![0, 5, 1, 3]]);
 }
@@ -115,13 +111,9 @@ fn khong_co_cach_chia_thi_bao_dong_khong_tao_o_am() {
     let amounts = row_sums(&cells);
     let shares = [0, 3];
     let counts = quantities(&[1, 0]);
-    let split = Split {
-        chain: &chain,
-        amounts: &amounts,
-        shares: &shares,
-        quantities: &counts,
-        weights: Some(Vec::new()),
-    };
+    // Dựng bằng `Split::new` như đường thật: chuỗi có thuế theo đơn vị nên có trọng số theo cột, `repair`
+    // chạy nhánh thuế theo đơn vị (chỉ dòng có số lượng mang được cột đó).
+    let split = Split::new(PriceMode::Exclusive, &chain, &amounts, &shares, &counts).unwrap();
     assert!(matches!(split.repair(&mut cells, 3), Err(Stuck::Line(0))));
 }
 

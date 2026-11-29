@@ -7,6 +7,9 @@ Mỗi thư mục con là một artifact `mutants.out` của một shard (có `ou
 Ghi báo cáo Markdown ra stdout (và vào $GITHUB_STEP_SUMMARY nếu có). Thoát mã 1 khi: một nhóm thiếu shard
 (job bị huỷ / quá giờ, kết quả dở dang — không được tính là đạt), hoặc số mutant sống vượt ngưỡng `baseline`. Ngưỡng `null`
 (chưa đo) không làm đỏ, nhưng in số đo để điền vào file cấu hình.
+
+Biến môi trường `ONLY` (tuỳ chọn, = input `unit` của workflow_dispatch): chỉ xét đúng nhóm đó — các nhóm không được
+chạy không bị tính là thiếu shard.
 """
 import json
 import os
@@ -18,6 +21,12 @@ def main() -> int:
     results_dir = Path(sys.argv[1])
     config_path = Path(sys.argv[2] if len(sys.argv) > 2 else "docs/quality/mutation.json")
     config = json.loads(config_path.read_text())
+    only = os.environ.get("ONLY", "")
+    if only:
+        config["units"] = [unit for unit in config["units"] if unit["name"] == only]
+        if not config["units"]:
+            print(f"Không có nhóm `{only}` trong {config_path}", file=sys.stderr)
+            return 1
     totals = {}
     for unit in config["units"]:
         totals[unit["name"]] = {

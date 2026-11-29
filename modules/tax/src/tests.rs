@@ -564,3 +564,148 @@ async fn bao_gia_tu_1_toi_1000_dong() {
     .await
     .unwrap();
 }
+
+/// Chế độ thuế của người bán quyết định thuế trên dòng (issue #658): `exempt` (không chịu thuế) không có thuế
+/// nào; `vat_direct` / `household` bỏ GTGT nhưng giữ thuế khác (TTĐB); `vat_credit` giữ cả chuỗi. Bản chụp ghi
+/// phiên bản gói của đúng vùng thuế đã dùng.
+#[tokio::test]
+async fn bao_gia_theo_che_do_thue_cua_nguoi_ban_va_phien_ban_goi() {
+    TestDatabase::run(async |test| {
+        let (app, tree) = app(test).await;
+        let pack: Value = serde_json::from_str(crate::pack::BUNDLED_VN).unwrap();
+        let uri = format!("/profiles/{}", tree.root.as_uuid());
+        let body = json!({"jurisdiction": "VN", "tax_point": "2026-06-01", "price_mode": "exclusive",
+                          "currency": "VND", "lines": [line("beer", "excise.beer", 100_000), line("a", "vat.standard", 100_000)]});
+        let kinds = |quoted: &Value| -> Vec<Vec<String>> {
+            quoted["lines"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|found| {
+                    found["taxes"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .map(|tax| tax["tax_kind"].as_str().unwrap().to_owned())
+                        .collect()
+                })
+                .collect()
+        };
+        let profile = async |regime: &str| {
+            let (status, saved) =
+                call(&app, "PUT", &uri, "ops", Some(json!({"jurisdiction": "VN", "regime": regime}))).await;
+            assert_eq!(status, StatusCode::OK, "{saved}");
+        };
+
+        profile("exempt").await;
+        let exempt = quote(&app, "ops", body.clone()).await;
+        assert_eq!(kinds(&exempt), [Vec::<String>::new(), Vec::new()], "{exempt}");
+        assert_eq!((amount(&exempt["tax"]), amount(&exempt["gross"])), (0, 200_000));
+        assert_eq!(exempt["invoice_type"], "sales_invoice");
+        assert_eq!(exempt["snapshot"]["rates"], json!([]));
+
+        profile("vat_direct").await;
+        let direct = quote(&app, "ops", body.clone()).await;
+        assert_eq!(kinds(&direct), [vec!["excise".to_owned()], Vec::new()], "{direct}");
+        assert_eq!(amount(&direct["tax"]), 65_000);
+
+        profile("vat_credit").await;
+        let credit = quote(&app, "ops", body).await;
+        assert_eq!(kinds(&credit), [vec!["excise".to_owned(), "vat".to_owned()], vec!["vat".to_owned()]]);
+        assert_eq!(credit["invoice_type"], "vat_invoice");
+        assert_eq!(credit["snapshot"]["pack_version"], pack["version"], "{credit}");
+        assert_eq!(credit["snapshot"]["regime"], "vat_credit");
+    })
+    .await
+    .unwrap();
+}
+
+/// Ngưỡng khấu trừ thay (nếu gói đặt): số tiền dưới ngưỡng thì không khấu trừ; đúng bằng ngưỡng trở lên thì
+/// khấu trừ đủ.
+#[tokio::test]
+async fn khau_tru_thay_duoi_nguong_thi_khong_khau_tru() {
+    TestDatabase::run(async |test| {
+        let (app, _) = app(test).await;
+        let mut pack: Value = serde_json::from_str(crate::pack::BUNDLED_VN).unwrap();
+        pack["version"] = json!(pack["version"].as_i64().unwrap() + 1);
+        for found in pack["withholding_rates"].as_array_mut().unwrap() {
+            found["threshold"] = json!({"amount": "100000000", "currency": "VND"});
+        }
+        let (status, body) = call(&app, "POST", "/packs", "ops", Some(json!({"pack": pack}))).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let withheld = async |amount_minor: i64| -> Vec<(String, i64)> {
+            let body = json!({"jurisdiction": "VN", "on": "2026-03-01", "payer_kind": "marketplace",
+                              "payee_regime": "household", "business_line": "goods",
+                              "amount": {"amount": amount_minor.to_string(), "currency": "VND"}});
+            let (status, answer) = call(&app, "POST", "/withholding", "ops", Some(body)).await;
+            assert_eq!(status, StatusCode::OK, "{answer}");
+            answer["data"]["components"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|part| (part["tax_kind"].as_str().unwrap().to_owned(), amount(part)))
+                .collect()
+        };
+        assert!(withheld(99_999_999).await.is_empty());
+        assert_eq!(
+            withheld(100_000_000).await,
+            [("pit".to_owned(), 500_000), ("vat".to_owned(), 1_000_000)]
+        );
+        assert_eq!(
+            withheld(200_000_000).await,
+            [("pit".to_owned(), 1_000_000), ("vat".to_owned(), 2_000_000)]
+        );
+    })
+    .await
+    .unwrap();
+}
+
+/// Ngưỡng doanh thu của hai quy tắc hoá đơn (gói `vn`, NĐ 68/2026): dưới 500 triệu đ thì không bắt buộc hoá đơn
+/// điện tử (đúng 500 triệu là bắt buộc); từ 1 tỷ đ (gồm đúng 1 tỷ) hộ kinh doanh bán tại quầy dùng máy tính tiền;
+/// chỉ chế độ quy tắc nêu mới chịu; doanh thu khai bằng tiền khác thì không so với ngưỡng (coi như chưa khai: bắt
+/// buộc hoá đơn điện tử, không bắt máy tính tiền).
+#[tokio::test]
+async fn nguong_hoa_don_dung_bien_che_do_va_tien_te() {
+    TestDatabase::run(async |test| {
+        let (app, tree) = app(test).await;
+        let engine = app.api::<dyn crate::api::TaxEngine>().unwrap();
+        let tenant = app.default_tenant();
+        let on = Date::new(2026, 6, 1).unwrap();
+        let uri = format!("/profiles/{}", tree.north.as_uuid());
+        let set = async |regime: &str, revenue: &str, currency: &str| {
+            let body = json!({"jurisdiction": "VN", "regime": regime,
+                              "annual_revenue": {"amount": revenue, "currency": currency}});
+            let (status, saved) = call(&app, "PUT", &uri, "ops", Some(body)).await;
+            assert_eq!(status, StatusCode::OK, "{saved}");
+        };
+        let register = async || engine.invoice_requirements(&tenant, tree.store, on).await.unwrap();
+        let advice = async |counter: bool| {
+            engine.invoice_advice(&tenant, tree.store, on, counter).await.unwrap().unwrap()
+        };
+
+        set("household", "499999999", "VND").await;
+        assert!(!advice(false).await.einvoice_required);
+        set("household", "500000000", "VND").await;
+        assert!(advice(false).await.einvoice_required);
+
+        set("household", "999999999", "VND").await;
+        assert!(!register().await.cash_register_required);
+        // Bán tại quầy mà không phải dùng máy tính tiền: không có loại hoá đơn bắt buộc.
+        assert_eq!(advice(true).await.kind, None);
+        set("household", "1000000000", "VND").await;
+        let needs = register().await;
+        assert!(needs.cash_register_required);
+        assert!(needs.legal_basis.is_some_and(|basis| basis.contains("68/2026")));
+
+        set("vat_credit", "1500000000", "VND").await;
+        assert!(!register().await.cash_register_required);
+        assert_eq!(advice(true).await.kind, None);
+
+        set("household", "100", "USD").await;
+        assert!(advice(false).await.einvoice_required);
+        set("household", "2000000000", "USD").await;
+        assert!(!register().await.cash_register_required);
+    })
+    .await
+    .unwrap();
+}
