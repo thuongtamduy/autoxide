@@ -996,7 +996,8 @@ share nothing but the database (and S3 for files), and background jobs are claim
 that each runs once. Set the same `AUTOXIDE_AUTH_TOKEN_SECRET` everywhere. To scale the
 API and the background work separately, run some processes with
 `AUTOXIDE_PROCESS_ROLE=api` and at least one with `worker`. SQLite allows one server
-process.
+process. How much one server carries, how many tenants fit and what is tested with several
+servers: [`CAPACITY.md`](CAPACITY.md).
 
 Limits are counted per process by default: with N servers a client address or an API key gets
 up to N times its limit. To share the limit per API key between servers, set
