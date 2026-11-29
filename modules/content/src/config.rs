@@ -97,9 +97,11 @@ pub(crate) const PUBLIC_SEARCH_CONCURRENCY: Setting = Setting::new(
     "AUTOXIDE_CONTENT_PUBLIC_SEARCH_CONCURRENCY",
     "Public text searches one server process runs at the same time on one database (1 to 1000), counting \
      `/api/v1/content/public/search`, `/api/v1/content/public/posts` with `q` and content suggestions of the shared \
-     search box together. Lowered automatically to the database's read pool minus 2 (at least 2), so the rest of \
-     the application always finds a read connection; a quarter (at least 1) is kept for suggestions. Past it, \
-     searches answer 429 `content.public_search_busy` and suggestions leave out posts and pages.",
+     search box together. Lowered automatically to the database's read pool minus 2, so the rest of the application \
+     always finds a read connection (a read pool of 2 or 3 allows one search and keeps the rest; a pool of 1 cannot \
+     keep any); the server logs once per database when it lowers it. A quarter (at least 1) is kept for \
+     suggestions; with room for a single search, suggestions leave out posts and pages. Past it, searches answer \
+     429 `content.public_search_busy` and suggestions leave out posts and pages.",
 )
 .with_default("8");
 

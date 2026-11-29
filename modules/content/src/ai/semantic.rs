@@ -408,44 +408,6 @@ impl ContentService {
         Ok(missing.len())
     }
 
-    /// Giữ một chỗ của tìm công khai trên database của khách `tenant` cho người đọc ở địa chỉ `ip` (không biết địa chỉ:
-    /// chỉ tính số lượt cùng lúc): 429 khi vượt. Dùng cho `GET /public/search` và danh sách bài có `q`. Số chỗ theo
-    /// [`capacities`](super::public_limits::capacities): dưới pool đọc của database đó.
-    pub(crate) fn admit_public_search(
-        &self,
-        tenant: &TenantContext,
-        ip: Option<std::net::IpAddr>,
-    ) -> Result<super::public_limits::Slot, Error> {
-        let (search, _) = super::public_limits::capacities(
-            self.config.public_search_concurrency,
-            tenant.read_pool_size(),
-        );
-        self.search_cache.public_limits.admit(
-            tenant.placement(),
-            ip,
-            self.config.public_search_per_address,
-            search,
-        )
-    }
-
-    /// Giữ một chỗ của gợi ý tìm công khai trên database của khách `tenant` (phần riêng của gợi ý trong
-    /// [`capacities`](super::public_limits::capacities), không đếm theo địa chỉ): 429 khi hết chỗ.
-    pub(crate) fn admit_public_suggest(
-        &self,
-        tenant: &TenantContext,
-    ) -> Result<super::public_limits::Slot, Error> {
-        let (_, suggest) = super::public_limits::capacities(
-            self.config.public_search_concurrency,
-            tenant.read_pool_size(),
-        );
-        self.search_cache.suggest_limits.admit(
-            tenant.placement(),
-            None,
-            self.config.public_search_per_address,
-            suggest,
-        )
-    }
-
     /// Tìm công khai trên website `site` của người đọc ở địa chỉ `ip`, qua các chốt của
     /// [`public_limits`](super::public_limits): tìm công khai tắt thì 404 như [`search`](Self::search); bật thì giới hạn
     /// theo địa chỉ, số lượt cùng lúc, trần thời gian trả lời, và trần riêng cho phần tìm theo ý nghĩa.
