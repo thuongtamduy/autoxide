@@ -541,6 +541,28 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
 - [ ] CI nhanh hơn (chủ dự án đồng ý, làm ngay sau 0.20.0): đo thời gian từng bước; PR chỉ test crate bị sửa (bộ đủ ở
       `main` và lúc phát hành); bỏ lần chạy thừa; cân lại shard; chỉ dùng runner miễn phí
 
+### G16 — Việc theo sau lô 4 (29/11/2026; phiên điều phối gom từ báo cáo các phiên con)
+
+- [ ] G3 còn lại: `upgrade` chạy theo kiểu lượt `upgrade`, `--parallel`, sao lưu vào kho định kỳ / từng nơi đặt dữ liệu /
+      `--backup=recent`, kiểm tương thích từng nơi đặt dữ liệu; `doctor` báo có bản mới; compose/Kubernetes dùng `upgrade`;
+      ma trận test nâng cấp trong CI (từ 0.14, nhiều khách, bản cũ và mới chạy song song); báo cáo semver nêu đúng item
+      và cách sửa; hướng dẫn chuyển cho người viết module
+- [ ] G4 còn lại: người duyệt chỉ cần permission ở một đơn vị nào đó (siết theo phạm vi); các bước `approve` khác (giá
+      hàng loạt, KYC, đổi giá, khuyến mãi) chưa gắn duyệt cho agent; gate `mcp-approval` chỉ bắt tool `destructive` →
+      đối chiếu tool ↔ endpoint có `x-approval`; hợp đồng tool MCP, chống prompt injection, đo chất lượng agent, SDK
+      Python, `Problem.type` URI, `Idempotency-Key` bắt buộc
+- [ ] G7 còn lại: e2e kiểm thao tác chỉ `bearer` thật sự từ chối API key; module khai webhook cả kiểu cũ lẫn mới thì
+      một bản bị ghi đè (`runtime.rs`); `StreamedDownload::range` kiểm `start < end <= size`; files `not_modified()`
+      thêm `.etag()`
+- [ ] Kernel: handle "đọc trên kết nối chính" không mở transaction ghi (đang `begin_write` + rollback chỉ để đọc ở
+      webhooks `Fanout`, media, files cleanup/uploads — trên SQLite giữ write lock thêm một lượt)
+- [ ] Mã hoá dữ liệu cá nhân và nhật ký kiểm toán khó sửa lén (thiết kế ở `docs/research/g13-field-encryption-audit.md`),
+      cần kiểm độc lập
+- [ ] Mutation testing: lần chạy tuần đủ hai shard của `tax` rồi điền ngưỡng `tax` trong `docs/quality/mutation.json`;
+      đo bộ nhớ test các nhóm khác dưới trần 8 GiB (`prlimit`, #664)
+- [ ] Test viết tay còn dùng `Statement::from_string` (vd `crates/kernel/tests/integration/multi_server.rs`, #661) → dựng
+      bằng `autoxide_kernel::database::statement`
+
 ## Giai đoạn A — Hợp đồng và nền lõi
 
 Xong cả giai đoạn (33–37, 40): xem [`roadmap/done.md`](roadmap/done.md).
