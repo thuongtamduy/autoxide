@@ -83,7 +83,8 @@ impl UpgradeContext {
     /// Handles of `db` that read and write tenant records of **every** tenant on the database being upgraded,
     /// without the tenant filter: a data upgrade rewrites the rows of all tenants (it runs once per database).
     /// `reason` says why, in a few words; each use is counted in `kernel_all_tenant_queries{module}` like
-    /// [`ControlPlane::all_tenants`](crate::db::ControlPlane::all_tenants) (D-20261128-job-all-tenants).
+    /// [`ControlPlane::all_tenants`](crate::db::ControlPlane::all_tenants). Only data upgrades the `Migrator` runs get
+    /// one, labelled with their module (D-20261129-upgrade-all-tenants).
     pub fn all_tenants(&self, reason: &'static str) -> crate::db::AllTenants<'_> {
         crate::db::AllTenants::counted(&self.database, self.module, reason)
     }
