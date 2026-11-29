@@ -15,22 +15,20 @@
 //! (tra qua sổ database), chỉ với khách đang lưu file ở nơi đang quét. Khoá của khách không còn
 //! trong sổ thì để nguyên.
 
-use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
+use autoxide_kernel::time::{Duration, Timestamp};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
-use autoxide_kernel::database::Database;
+use autoxide_kernel::db::{AllTenants, Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::job::{JobContext, JobHandler};
 use autoxide_kernel::tenancy::{
-    DEFAULT_TENANT, DatabaseRegistry, FileStore, ScopeExt, TenantContext, TenantId,
+    DEFAULT_TENANT, DatabaseRegistry, FileStore, TenantContext, TenantId,
 };
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
 use uuid::Uuid;
 
-use crate::entity::item::{Column, Entity, KEY_PREFIX};
+use crate::entity::item::{KEY_PREFIX, Model as Item};
 use crate::service::{MediaService, now};
 
 pub(crate) const PURGE_TRASH: &str = "media.purge_trash";
@@ -48,10 +46,11 @@ pub(crate) struct PurgeTrash {
     pub databases: DatabaseRegistry,
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for PurgeTrash {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        self.service.purge_expired(&self.databases, &job.database, now()).await.map(|_| ())
+        let all = job.all_tenants("media trash sweep");
+        self.service.purge_expired(&self.databases, all, now()).await.map(|_| ())
     }
 }
 
@@ -61,7 +60,7 @@ pub(crate) struct CleanOrphans {
     pub databases: DatabaseRegistry,
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for CleanOrphans {
     async fn run(&self, _: &JobContext) -> Result<(), Error> {
         self.service.clean_orphans(&self.databases, now()).await.map(|_| ())
@@ -69,26 +68,27 @@ impl JobHandler for CleanOrphans {
 }
 
 impl MediaService {
-    /// Xoá hẳn item vào thùng rác trước `now - trash_days` trên `database`, theo từng khách. Trả
-    /// số item đã xoá.
+    /// Xoá hẳn item vào thùng rác trước `now - trash_days` trên database của `all`, theo từng
+    /// khách. Trả số item đã xoá.
     pub(crate) async fn purge_expired(
         &self,
         databases: &DatabaseRegistry,
-        database: &Database,
+        all: AllTenants<'_>,
         now: Timestamp,
     ) -> Result<u64, Error> {
-        let before = now - SignedDuration::from_hours(24 * (i64::from(self.config.trash_days)));
+        let before = now - Duration::from_hours(24 * (i64::from(self.config.trash_days)));
         // Khách có item quá hạn trên database này (quét cả database qua index `_sweep_idx`).
-        let tenants: Vec<Uuid> = Entity::find()
-            .select_only()
-            .column(Column::TenantId)
-            .distinct()
-            .filter(Column::TrashedAt.lt(before))
-            .into_tuple::<Uuid>()
-            .all(database.read())
+        let tenants: Vec<(TenantKey,)> = all
+            .read()
+            .find::<Item>()
+            .filter(Item::TRASHED_AT.lt(Some(before)))
+            .select((Item::TENANT_ID,))
+            .group_by(Item::TENANT_ID)
+            .all()
             .await?;
         let mut purged = 0;
-        for id in tenants {
+        for (key,) in tenants {
+            let id = key.as_uuid();
             match databases.tenant(TenantId::from_uuid(id)).await {
                 Ok(tenant) => purged += self.purge_expired_of(&tenant, before).await?,
                 // Khách đã bị xoá khỏi sổ: dữ liệu còn lại do việc xoá khách lo, không đoán ở đây.
@@ -111,13 +111,16 @@ impl MediaService {
     ) -> Result<u64, Error> {
         let mut purged = 0;
         loop {
-            let items = Entity::find()
-                .scoped(tenant)
-                .filter(Column::TrashedAt.lt(before))
-                .order_by_asc(Column::TrashedAt)
+            // Kết nối ghi như trước: lượt sau thấy ngay các dòng vừa xoá.
+            let transaction = tenant.db().begin_write().await?;
+            let items = transaction
+                .find::<Item>()
+                .filter(Item::TRASHED_AT.lt(Some(before)))
+                .order_asc(Item::TRASHED_AT)
                 .limit(BATCH as u64)
-                .all(tenant.database().write())
+                .all()
                 .await?;
+            transaction.commit().await?;
             if items.is_empty() {
                 break;
             }
@@ -157,7 +160,7 @@ impl MediaService {
         now: Timestamp,
     ) -> Result<u64, Error> {
         let storage = &store.storage;
-        let cutoff = now - SignedDuration::from_hours(ORPHAN_GRACE_HOURS);
+        let cutoff = now - Duration::from_hours(ORPHAN_GRACE_HOURS);
         // Khoá thật ở nơi lưu (không qua tiền tố khách): của khách mặc định và của mọi khách khác.
         let mut keys = storage.keys_with_prefix(KEY_PREFIX).await?;
         keys.extend(
@@ -192,17 +195,15 @@ impl MediaService {
             for chunk in candidates.chunks(BATCH) {
                 let ids: Vec<Uuid> = chunk.iter().map(|(_, item, _)| *item).collect();
                 // Kết nối ghi: dòng vừa lưu chưa tới read replica thì vẫn thấy.
-                let current: HashMap<Uuid, Uuid> = Entity::find()
-                    .scoped(&tenant)
-                    .select_only()
-                    .column(Column::Id)
-                    .column(Column::VersionId)
-                    .filter(Column::Id.is_in(ids))
-                    .into_tuple::<(Uuid, Uuid)>()
-                    .all(tenant.database().write())
-                    .await?
-                    .into_iter()
-                    .collect();
+                let transaction = tenant.db().begin_write().await?;
+                let rows: Vec<(Uuid, Uuid)> = transaction
+                    .find::<Item>()
+                    .filter(Item::ID.is_in(ids))
+                    .select((Item::ID, Item::VERSION_ID))
+                    .all()
+                    .await?;
+                transaction.commit().await?;
+                let current: HashMap<Uuid, Uuid> = rows.into_iter().collect();
                 for (key, item, version) in chunk {
                     if current.get(item) == Some(version) {
                         continue;

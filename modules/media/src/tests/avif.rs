@@ -7,9 +7,10 @@ use super::*;
 use crate::images::variants::samples::encoded;
 
 async fn avif_rows(database: &Database) -> usize {
-    let backend = database.read().get_database_backend();
     let sql = "SELECT id FROM media_variant WHERE content_type = 'image/avif'";
-    database.read().query_all_raw(Statement::from_string(backend, sql)).await.unwrap().len()
+    let all = autoxide_testkit::all_tenants(database);
+    let rows: Vec<(uuid::Uuid,)> = all.read().sql(sql).all().await.unwrap();
+    rows.len()
 }
 
 /// Ảnh thu nhỏ xong thì job AVIF được xếp (khoá chống trùng); chạy lại job: vẫn mỗi cỡ một bản;
@@ -25,14 +26,16 @@ async fn chay_lai_job_avif_khong_nhan_doi() {
         let item = item.await.unwrap().item;
         // Cấu hình test: rộng 100 và 200 → hai cỡ.
         assert_eq!(media.make_variants(&tenant, item.id, item.version_id).await.unwrap(), 2);
-        let backend = database.read().get_database_backend();
         let sql = "SELECT kind FROM media_jobs WHERE kind = 'media.make_avif'";
-        let queued = database.read().query_all_raw(Statement::from_string(backend, sql));
-        assert_eq!(queued.await.unwrap().len(), 1, "the AVIF job follows the smaller copies");
+        let all = autoxide_testkit::all_tenants(&database);
+        let queued: Vec<(String,)> = all.read().sql(sql).all().await.unwrap();
+        assert_eq!(queued.len(), 1, "the AVIF job follows the smaller copies");
         // Xếp lại (vd lệnh refresh chạy hai lần): khoá chống trùng.
-        media.enqueue_avif(database.write(), &tenant, item.id, item.version_id).await.unwrap();
-        let queued = database.read().query_all_raw(Statement::from_string(backend, sql));
-        assert_eq!(queued.await.unwrap().len(), 1);
+        let transaction = tenant.db().begin_write().await.unwrap();
+        media.enqueue_avif(&transaction, &tenant, item.id, item.version_id).await.unwrap();
+        transaction.commit().await.unwrap();
+        let queued: Vec<(String,)> = all.read().sql(sql).all().await.unwrap();
+        assert_eq!(queued.len(), 1);
 
         assert_eq!(media.make_avif(&tenant, item.id, item.version_id).await.unwrap(), 2);
         assert_eq!(media.make_avif(&tenant, item.id, item.version_id).await.unwrap(), 2);

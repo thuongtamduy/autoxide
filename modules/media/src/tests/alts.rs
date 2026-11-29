@@ -4,9 +4,10 @@ use super::*;
 
 /// Số bản dịch `alt` đang lưu của item `id`.
 async fn alt_rows(database: &Database, id: Uuid) -> u64 {
-    use crate::entity::alt_translation::{Column, Entity};
-    use sea_orm::{ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter};
-    Entity::find().filter(Column::MediaId.eq(id)).count(database.read()).await.unwrap()
+    use crate::entity::alt_translation::Model;
+    let all = autoxide_testkit::all_tenants(database);
+    let count = all.read().find::<Model>().filter(Model::MEDIA_ID.eq(id)).count().await.unwrap();
+    u64::try_from(count).unwrap()
 }
 
 /// `alt` theo ngôn ngữ (D-202): đọc theo ngôn ngữ có bản dịch thì ra bản dịch, ngôn ngữ khác thì

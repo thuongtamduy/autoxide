@@ -1,18 +1,18 @@
 //! Số liệu tóm tắt của thư viện media (bước 51 P4).
 
 use autoxide_kernel::access::{OrgTarget, Permission, Principal};
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::summary::{MetricInfo, MetricValue, SummaryMetric};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use sea_orm::{ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter};
+use autoxide_kernel::tenancy::TenantContext;
 
-use crate::entity::item::{Column, Entity};
+use crate::entity::item::Model as Item;
 use crate::permissions::MEDIA_READ;
 
 /// `media.items`: tệp trong thư viện (ngoài thùng rác), trong phạm vi của người gọi.
 pub(crate) struct Items;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl SummaryMetric for Items {
     fn info(&self) -> MetricInfo {
         MetricInfo::new(
@@ -33,14 +33,15 @@ impl SummaryMetric for Items {
         principal: &Principal,
         _: OrgTarget,
     ) -> Result<MetricValue, Error> {
-        let scope =
-            principal.scope_condition(&MEDIA_READ, Column::OrgId, Some(Column::UploadedBy))?;
-        let count = Entity::find()
+        let scope = principal.scope(&MEDIA_READ, Item::ORG_ID, Some(Item::UPLOADED_BY))?;
+        let count = tenant
+            .db()
+            .read()
+            .find::<Item>()
             .filter(scope)
-            .scoped(tenant)
-            .filter(Column::TrashedAt.is_null())
-            .count(tenant.database().read())
+            .filter(Item::TRASHED_AT.is_null())
+            .count()
             .await?;
-        Ok(MetricValue::Count(count))
+        Ok(MetricValue::Count(u64::try_from(count).map_err(Error::internal)?))
     }
 }

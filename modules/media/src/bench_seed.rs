@@ -7,20 +7,19 @@
 //! của module, dòng `media_item` / `media_variant` ghi theo lô. Không xếp job, không phát event:
 //! bản nhỏ đã có sẵn, dữ liệu giả không cần audit.
 
-use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
+use autoxide_kernel::time::{Duration, Timestamp};
 use std::io::Cursor;
 use std::sync::Arc;
 
 use autoxide_kernel::bench_seed::{self, Pseudo, SeedArgs};
+use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::storage::Storage as _;
 use autoxide_kernel::task::{Task, TaskArgs, TaskRun};
-use autoxide_kernel::tenancy::{DatabaseRegistry, ScopeExt, TenantContext, root_of};
+use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext, root_of};
 use bytes::Bytes;
 use futures_util::{StreamExt as _, TryStreamExt as _};
 use image::{DynamicImage, ImageFormat, Rgb, RgbImage};
-use sea_orm::{EntityTrait, PaginatorTrait, Set};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
@@ -65,12 +64,12 @@ struct Sample {
     copies: Vec<(Rendered, Bytes)>,
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl TaskRun for Seed {
     async fn run(&self, args: &TaskArgs) -> Result<String, Error> {
         let args = SeedArgs::parse(args, 50_000)?;
         let tenant = args.tenant(&self.databases).await?;
-        let existing = item::Entity::find().scoped(&tenant).count(tenant.database().read()).await?;
+        let existing = tenant.db().read().find::<item::Model>().count().await?;
         if existing > 0 {
             return Err(bench_seed::refused(&format!(
                 "the customer already has {existing} media items; seed only a fresh database"
@@ -106,46 +105,45 @@ impl Seed {
             let sample_index = usize::try_from(index % u64::from(SAMPLES)).unwrap_or(0);
             let Some(sample) = samples.get(sample_index) else { continue };
             let (id, version) = (Uuid::now_v7(), Uuid::now_v7());
-            let at = now
-                - SignedDuration::from_mins(i64::try_from(random.below(1_051_200)).unwrap_or(0));
+            let at = now - Duration::from_mins(i64::try_from(random.below(1_051_200)).unwrap_or(0));
             let name = format!("{}-{index}.jpg", random.sentence(2).replace(' ', "-"));
-            items.push(item::ActiveModel {
-                id: Set(id),
-                tenant_id: Set(tenant.id().as_uuid()),
-                folder_id: Set(ROOT),
-                name_key: Set(autoxide_kernel::search::fold(&name)),
-                name: Set(name),
-                content_type: Set("image/jpeg".to_owned()),
-                size: Set(i64::try_from(sample.original.len()).map_err(Error::internal)?),
-                sha256: Set(sample.sha256.clone()),
-                width: Set(Some(i32::try_from(SAMPLE_WIDTH).map_err(Error::internal)?)),
-                height: Set(Some(i32::try_from(SAMPLE_HEIGHT).map_err(Error::internal)?)),
-                alt: Set(random.sentence(5)),
-                title: Set(String::new()),
-                caption: Set(String::new()),
-                decorative: Set(false),
-                alt_ai_assisted: Set(false),
-                visibility: Set(Visibility::Public.as_str().to_owned()),
-                version_id: Set(version),
-                uploaded_by: Set(None),
-                org_id: Set(Some(org)),
-                created_at: Set(at),
-                updated_at: Set(at),
-                trashed_at: Set(None),
+            items.push(item::Model {
+                id,
+                tenant_id: TenantKey::new(tenant.id()),
+                folder_id: ROOT,
+                name_key: autoxide_kernel::search::fold(&name),
+                name,
+                content_type: "image/jpeg".to_owned(),
+                size: i64::try_from(sample.original.len()).map_err(Error::internal)?,
+                sha256: sample.sha256.clone(),
+                width: Some(i32::try_from(SAMPLE_WIDTH).map_err(Error::internal)?),
+                height: Some(i32::try_from(SAMPLE_HEIGHT).map_err(Error::internal)?),
+                alt: random.sentence(5),
+                title: String::new(),
+                caption: String::new(),
+                decorative: false,
+                alt_ai_assisted: false,
+                visibility: Visibility::Public.as_str().to_owned(),
+                version_id: version,
+                uploaded_by: None,
+                org_id: Some(org),
+                created_at: at,
+                updated_at: at,
+                trashed_at: None,
             });
             files.push((item::storage_key(id, version), sample.original.clone()));
             for (copy, bytes) in &sample.copies {
                 let width = i32::try_from(copy.width).map_err(Error::internal)?;
-                copies.push(variant::ActiveModel {
-                    id: Set(Uuid::now_v7()),
-                    tenant_id: Set(tenant.id().as_uuid()),
-                    item_id: Set(id),
-                    version_id: Set(version),
-                    width: Set(width),
-                    height: Set(i32::try_from(copy.height).map_err(Error::internal)?),
-                    content_type: Set(copy.content_type.to_owned()),
-                    size: Set(i64::try_from(bytes.len()).map_err(Error::internal)?),
-                    created_at: Set(at),
+                copies.push(variant::Model {
+                    id: Uuid::now_v7(),
+                    tenant_id: TenantKey::new(tenant.id()),
+                    item_id: id,
+                    version_id: version,
+                    width,
+                    height: i32::try_from(copy.height).map_err(Error::internal)?,
+                    content_type: copy.content_type.to_owned(),
+                    size: i64::try_from(bytes.len()).map_err(Error::internal)?,
+                    created_at: at,
                 });
                 files.push((
                     variant::storage_key(id, version, width, copy.content_type),
@@ -165,8 +163,8 @@ impl Seed {
     async fn flush(
         &self,
         tenant: &TenantContext,
-        items: &mut Vec<item::ActiveModel>,
-        copies: &mut Vec<variant::ActiveModel>,
+        items: &mut Vec<item::Model>,
+        copies: &mut Vec<variant::Model>,
         files: &mut Vec<(String, Bytes)>,
     ) -> Result<(), Error> {
         let store = self.service.store(tenant);
@@ -181,8 +179,8 @@ impl Seed {
             .buffer_unordered(PARALLEL_WRITES)
             .try_collect::<Vec<()>>()
             .await?;
-        bench_seed::insert_all(tenant.database(), std::mem::take(items)).await?;
-        bench_seed::insert_all(tenant.database(), std::mem::take(copies)).await
+        bench_seed::insert_records(&tenant.db(), std::mem::take(items)).await?;
+        bench_seed::insert_records(&tenant.db(), std::mem::take(copies)).await
     }
 }
 
@@ -227,7 +225,9 @@ fn probe_item() -> item::Model {
     let epoch = Timestamp::UNIX_EPOCH;
     item::Model {
         id: Uuid::nil(),
-        tenant_id: Uuid::nil(),
+        tenant_id: autoxide_kernel::db::TenantKey::new(
+            autoxide_kernel::tenancy::TenantId::from_uuid(Uuid::nil()),
+        ),
         folder_id: ROOT,
         name: String::new(),
         name_key: String::new(),
@@ -265,7 +265,7 @@ mod tests {
                 crate::testing::service(test, crate::testing::limits()).await;
             let tenant = TenantContext::default_on(database.clone());
             let ids = std::env::temp_dir().join(format!("autoxide-bench-{}.json", Uuid::now_v7()));
-            let task = task(service.clone(), DatabaseRegistry::single(tenant.database().clone()));
+            let task = task(service.clone(), DatabaseRegistry::single(database.clone()));
             let raw = [
                 format!("confirm={CONFIRM}"),
                 "count=1003".to_owned(),
@@ -275,14 +275,20 @@ mod tests {
             assert!(report.starts_with("Made 1003 public images"), "{report}");
             let made = bench_seed::read_ids(&ids, IDS_KEY).unwrap();
             assert_eq!(made.len(), 1003);
-            let database = tenant.database().read();
-            assert_eq!(item::Entity::find().count(database).await.unwrap(), 1003);
+            let read = tenant.db().read();
+            assert_eq!(read.find::<item::Model>().count().await.unwrap(), 1003);
             // Mỗi ảnh có bản nhỏ (JPEG + WebP mỗi cỡ dưới 480).
-            let copies = variant::Entity::find().count(database).await.unwrap();
+            let copies = read.find::<variant::Model>().count().await.unwrap();
             assert_eq!(copies % 1003, 0);
             assert!(copies > 0);
             // File gốc và bản nhỏ đọc lại được qua Storage của module.
-            let last = item::Entity::find_by_id(made[1002]).one(database).await.unwrap().unwrap();
+            let last = read
+                .find::<item::Model>()
+                .filter(item::Model::ID.eq(made[1002]))
+                .one()
+                .await
+                .unwrap()
+                .unwrap();
             let mut body =
                 service.store(&tenant).get(&last.storage_key()).await.unwrap().unwrap().content;
             let mut read = 0;

@@ -4,19 +4,17 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::{Error, FieldError};
+use autoxide_kernel::http::{
+    Headers, NoContent, Params, Path, Query, Schema, State, Upload, UploadFailure, ValidJson,
+    Validate, endpoint,
+};
 use autoxide_kernel::pagination::{Page, SortChoicePageQuery};
 use autoxide_kernel::response::{Created, Data, Problem};
 use autoxide_kernel::storage::ByteStream;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::version::{IfMatch, Tagged};
-use axum::body::Body;
-use axum::extract::{Path, Query, State};
-use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
-use futures_util::{StreamExt as _, TryStreamExt as _};
 use serde::{Deserialize, Serialize};
-use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
-use validator::Validate;
 
 use super::{MediaItemResponse, folder_filter, page_of, page_request, present, sort, tagged};
 use crate::config::normalize_type;
@@ -27,7 +25,7 @@ use crate::service::{
 };
 
 /// Filters and order of the media list. Combine any of them.
-#[derive(Debug, Clone, Default, Deserialize, IntoParams)]
+#[derive(Debug, Clone, Default, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct ItemsQuery {
     /// Only items in this folder (not in its subfolders): a folder id, or `root`. Omit for
@@ -66,7 +64,7 @@ pub(crate) struct ItemsQuery {
 }
 
 /// Extra data to add to each item.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Schema)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum ItemInclude {
     Uploader,
@@ -140,7 +138,7 @@ impl ItemsQuery {
 }
 
 /// Details of an upload.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct UploadQuery {
     /// File name, 1 to 255 characters, without `/` or `\`.
@@ -157,7 +155,7 @@ pub(crate) struct UploadQuery {
 }
 
 /// An item with the same content, found at upload.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 pub(crate) struct DuplicateItem {
     pub(crate) id: Uuid,
     pub(crate) name: String,
@@ -167,7 +165,7 @@ pub(crate) struct DuplicateItem {
 }
 
 /// The uploaded item, plus the items already in the library with exactly the same content.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 pub(crate) struct UploadedResponse {
     #[serde(flatten)]
     pub(crate) item: MediaItemResponse,
@@ -178,7 +176,7 @@ pub(crate) struct UploadedResponse {
 }
 
 /// Changes to a media item. Omitted fields stay as they are.
-#[derive(Debug, Default, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Default, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct UpdateItemRequest {
     /// New file name, 1 to 255 characters, without `/` or `\`.
@@ -225,29 +223,28 @@ impl From<UpdateItemRequest> for ItemChanges {
 }
 
 /// Luồng thân request; lỗi đọc (quá lớn, client ngắt) thành lỗi rõ ràng.
-pub(super) fn body_stream(body: Body, max: u64) -> ByteStream {
-    body.into_data_stream()
-        .map_err(move |error| {
-            if autoxide_kernel::http::is_too_large(&error) {
-                too_large(max)
-            } else {
-                Error::bad_request(
-                    "media.upload_interrupted",
-                    "The upload was cut off before the whole content arrived. Send it again.",
-                )
-            }
-        })
-        .boxed()
+pub(super) fn body_stream(body: Upload, max: u64) -> ByteStream {
+    body.into_stream(move |failure| match failure {
+        UploadFailure::TooLarge => too_large(max),
+        // `UploadFailure` có thể thêm lý do sau (`non_exhaustive`): lý do khác cũng là bài gửi đứt giữa chừng.
+        _ => Error::bad_request(
+            "media.upload_interrupted",
+            "The upload was cut off before the whole content arrived. Send it again.",
+        ),
+    })
 }
 
 /// Header `Content-Type` của request.
-pub(super) fn content_type(headers: &HeaderMap) -> Result<Option<&str>, Error> {
-    headers.get(header::CONTENT_TYPE).map(HeaderValue::to_str).transpose().map_err(|_| {
-        Error::bad_request(
+pub(super) fn content_type(headers: &Headers) -> Result<Option<&str>, Error> {
+    // Có header nhưng giá trị không đọc được thành chữ: lỗi riêng, không coi như thiếu header.
+    let value = headers.get("content-type");
+    if value.is_none() && headers.contains("content-type") {
+        return Err(Error::bad_request(
             "media.invalid_content_type",
             "The `Content-Type` header must be a media type like `image/png`.",
-        )
-    })
+        ));
+    }
+    Ok(value)
 }
 
 /// List media items.
@@ -256,12 +253,11 @@ pub(super) fn content_type(headers: &HeaderMap) -> Result<Option<&str>, Error> {
 /// text alternative; sort by upload time, name or size. With `include=uploader`, each item
 /// carries the name of who uploaded it. Keep the same filters, `sort` and `order` while following
 /// `next_cursor`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/",
-    extensions(("x-permissions" = json!(["media.read"]))),
+    permission = "media.read",
     operation_id = "list_media_items",
-    security(("bearer" = [])),
     params(ItemsQuery, SortChoicePageQuery),
     responses(
         (status = 200, description = "One page of media items.", body = Page<MediaItemResponse>),
@@ -295,7 +291,7 @@ pub(crate) async fn list_items(
 }
 
 /// Totals of the media library.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 pub(crate) struct LibrarySummaryResponse {
     /// Items not in the trash.
     #[schema(example = 214)]
@@ -317,12 +313,11 @@ pub(crate) struct LibrarySummaryResponse {
 ///
 /// Requires `media.read`. Number of items and their total size, images missing a text
 /// alternative, items in the trash — for a library overview without paging through every item.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/summary",
-    extensions(("x-permissions" = json!(["media.read"]))),
+    permission = "media.read",
     operation_id = "get_media_summary",
-    security(("bearer" = [])),
     responses(
         (status = 200, description = "The totals.", body = Data<LibrarySummaryResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
@@ -353,12 +348,11 @@ pub(crate) async fn library_summary(
 /// `application/octet-stream`) it detects the type itself. Images get their width and
 /// height. The new item is `private` until you change its `visibility`. Retry safely with
 /// an `Idempotency-Key` header.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/",
-    extensions(("x-permissions" = json!(["media.write"]))),
+    permission = "media.write",
     operation_id = "upload_media_item",
-    security(("bearer" = [])),
     params(UploadQuery),
     request_body(
         content = Vec<u8>,
@@ -380,8 +374,8 @@ pub(crate) async fn upload_item(
     tenant: TenantContext,
     principal: Principal,
     Query(query): Query<UploadQuery>,
-    headers: HeaderMap,
-    body: Body,
+    headers: Headers,
+    body: Upload,
 ) -> Result<Created<UploadedResponse>, Error> {
     let input = NewUpload {
         name: query.name,
@@ -416,12 +410,11 @@ pub(crate) async fn upload_item(
 /// Get a media item.
 ///
 /// Requires `media.read`. Items in the trash can be read too (see `trashed_at`).
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/{id}",
-    extensions(("x-permissions" = json!(["media.read"]))),
+    permission = "media.read",
     operation_id = "get_media_item",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the media item.")),
     responses(
         (status = 200, description = "The item.", body = autoxide_kernel::response::Data<MediaItemResponse>, headers(("ETag" = String, description = "Version of the record: send it back in `If-Match` when changing it."))),
@@ -445,12 +438,11 @@ pub(crate) async fn get_item(
 /// Requires `media.write`. Rename, describe (`alt`, `title`, `caption`), move to another
 /// folder, or publish (`visibility`). `If-Match` is required. Restore an item from the
 /// trash before changing it.
-#[utoipa::path(
+#[endpoint(
     patch,
     path = "/{id}",
-    extensions(("x-permissions" = json!(["media.write"]))),
+    permission = "media.write",
     operation_id = "update_media_item",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the media item."), ("If-Match" = String, Header, description = "Required: the `ETag` you read (or `*`). The change is made only if nobody changed the item since; otherwise `412`.")),
     request_body = UpdateItemRequest,
     responses(
@@ -470,7 +462,7 @@ pub(crate) async fn update_item(
     principal: Principal,
     Path(id): Path<Uuid>,
     if_match: IfMatch,
-    autoxide_kernel::http::ValidJson(input): autoxide_kernel::http::ValidJson<UpdateItemRequest>,
+    ValidJson(input): ValidJson<UpdateItemRequest>,
 ) -> Result<Tagged<MediaItemResponse>, Error> {
     let expected = if_match.required()?;
     let item = service.update(&tenant, &principal, id, input.into(), expected).await?;
@@ -478,7 +470,7 @@ pub(crate) async fn update_item(
 }
 
 /// A translation of an item's text alternative.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = MediaAltTranslation)]
 pub(crate) struct AltRequest {
@@ -494,12 +486,11 @@ pub(crate) struct AltRequest {
 /// for alt texts (its `media.alt_locales` setting, otherwise the server's
 /// `AUTOXIDE_MEDIA_ALT_LOCALES`; see `GET /api/v1/kernel/client-config`). `If-Match` is required. To draft the text with AI,
 /// use `POST /api/v1/media/{id}/alt-suggestions` with the same `locale`, then send it here.
-#[utoipa::path(
+#[endpoint(
     put,
     path = "/{id}/alts/{locale}",
-    extensions(("x-permissions" = json!(["media.write"]))),
+    permission = "media.write",
     operation_id = "set_media_alt_translation",
-    security(("bearer" = [])),
     params(
         ("id" = Uuid, Path, description = "Id of the media item."),
         ("locale" = String, Path, description = "BCP 47 language code, e.g. `vi`."),
@@ -523,7 +514,7 @@ pub(crate) async fn set_alt(
     principal: Principal,
     Path((id, locale)): Path<(Uuid, String)>,
     if_match: IfMatch,
-    autoxide_kernel::http::ValidJson(input): autoxide_kernel::http::ValidJson<AltRequest>,
+    ValidJson(input): ValidJson<AltRequest>,
 ) -> Result<Tagged<MediaItemResponse>, Error> {
     let expected = if_match.required()?;
     let item =
@@ -535,12 +526,11 @@ pub(crate) async fn set_alt(
 ///
 /// Requires `media.write`. Readers in `locale` get the item's default `alt` again. Removing a
 /// translation that does not exist changes nothing. `If-Match` is required.
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/{id}/alts/{locale}",
-    extensions(("x-permissions" = json!(["media.write"]))),
+    permission = "media.write",
     operation_id = "delete_media_alt_translation",
-    security(("bearer" = [])),
     params(
         ("id" = Uuid, Path, description = "Id of the media item."),
         ("locale" = String, Path, description = "BCP 47 language code, e.g. `vi`."),
@@ -574,12 +564,11 @@ pub(crate) async fn delete_alt(
 /// Requires `media.write`. Its public link stops working; restore it with
 /// `POST /api/v1/media/{id}/restore`. Items stay in the trash for a number of days set by
 /// the server (30 by default), then are deleted for good.
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/{id}",
-    extensions(("x-permissions" = json!(["media.write"]))),
+    permission = "media.write",
     operation_id = "trash_media_item",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the media item.")),
     responses(
         (status = 200, description = "The item, now in the trash.", body = autoxide_kernel::response::Data<MediaItemResponse>),
@@ -602,12 +591,11 @@ pub(crate) async fn trash_item(
 /// Restore a media item from the trash.
 ///
 /// Requires `media.write`.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/{id}/restore",
-    extensions(("x-permissions" = json!(["media.write"]))),
+    permission = "media.write",
     operation_id = "restore_media_item",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the media item.")),
     responses(
         (status = 200, description = "The item, out of the trash.", body = autoxide_kernel::response::Data<MediaItemResponse>),
@@ -631,12 +619,11 @@ pub(crate) async fn restore_item(
 ///
 /// Requires `media.purge`. The item must be in the trash first. Its content is deleted
 /// too; this cannot be undone.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/{id}/purge",
-    extensions(("x-permissions" = json!(["media.purge"]))),
+    permission = "media.purge",
     operation_id = "purge_media_item",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the media item.")),
     responses(
         (status = 204, description = "Deleted for good."),
@@ -651,9 +638,9 @@ pub(crate) async fn purge_item(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
-) -> Result<StatusCode, Error> {
+) -> Result<NoContent, Error> {
     service.purge(&tenant, &principal, id).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(NoContent)
 }
 
 impl MediaItemResponse {

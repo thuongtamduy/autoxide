@@ -9,35 +9,31 @@ use autoxide_kernel::time::Timestamp;
 use std::collections::{BTreeMap, HashMap};
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::{AcceptedBy, Queries, Tenant, TenantKey, TenantTx};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use sea_orm::sea_query::OnConflict;
-use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, IntoActiveModel, QueryFilter, Set};
+use autoxide_kernel::tenancy::TenantContext;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::entity::alt_translation;
-use crate::entity::item::{Column, Entity};
+use crate::entity::alt_translation::Model as AltRow;
 use crate::events::{self, Change};
 use crate::permissions::MEDIA_WRITE;
 use crate::service::{ALT_MAX_LENGTH, Item, MediaService, in_trash, item_not_found, now, snapshot};
 
 /// Bản dịch `alt` của các item `ids`: item → (ngôn ngữ → alt). Một câu query.
-pub(crate) async fn alts_of<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
+pub(crate) async fn alts_of<H: Queries>(
+    db: &H,
     ids: &[Uuid],
-) -> Result<HashMap<Uuid, BTreeMap<String, String>>, Error> {
+) -> Result<HashMap<Uuid, BTreeMap<String, String>>, Error>
+where
+    Tenant: AcceptedBy<H::Access>,
+{
     let mut found: HashMap<Uuid, BTreeMap<String, String>> = HashMap::new();
     if ids.is_empty() {
         return Ok(found);
     }
-    let rows = alt_translation::Entity::find()
-        .scoped(tenant)
-        .filter(alt_translation::Column::MediaId.is_in(ids.to_vec()))
-        .all(connection)
-        .await?;
+    let rows = db.find::<AltRow>().filter(AltRow::MEDIA_ID.is_in(ids.to_vec())).all().await?;
     for row in rows {
         found.entry(row.media_id).or_default().insert(row.locale, row.alt);
     }
@@ -45,20 +41,22 @@ pub(crate) async fn alts_of<C: ConnectionTrait>(
 }
 
 /// `alt` bằng ngôn ngữ `locale` của các item `ids` (chỉ item có bản dịch). Một câu query.
-pub(crate) async fn alts_in<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
+pub(crate) async fn alts_in<H: Queries>(
+    db: &H,
     ids: &[Uuid],
     locale: &str,
-) -> Result<HashMap<Uuid, String>, Error> {
+) -> Result<HashMap<Uuid, String>, Error>
+where
+    Tenant: AcceptedBy<H::Access>,
+{
     if ids.is_empty() {
         return Ok(HashMap::new());
     }
-    Ok(alt_translation::Entity::find()
-        .scoped(tenant)
-        .filter(alt_translation::Column::MediaId.is_in(ids.to_vec()))
-        .filter(alt_translation::Column::Locale.eq(locale))
-        .all(connection)
+    Ok(db
+        .find::<AltRow>()
+        .filter(AltRow::MEDIA_ID.is_in(ids.to_vec()))
+        .filter(AltRow::LOCALE.eq(locale.to_owned()))
+        .all()
         .await?
         .into_iter()
         .map(|row| (row.media_id, row.alt))
@@ -122,10 +120,11 @@ impl MediaService {
             ]));
         }
 
-        let transaction = tenant.database().begin_write().await?;
-        let before = Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(&transaction)
+        let transaction = tenant.db().begin_write().await?;
+        let before = transaction
+            .find::<Item>()
+            .filter(Item::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| item_not_found(id))?;
         if before.trashed_at.is_some() {
@@ -134,8 +133,7 @@ impl MediaService {
         if expected.is_some_and(|expected| expected != before.updated_at) {
             return Err(autoxide_kernel::version::changed());
         }
-        let alts_before =
-            alts_of(&transaction, tenant, &[id]).await?.remove(&id).unwrap_or_default();
+        let alts_before = alts_of(&transaction, &[id]).await?.remove(&id).unwrap_or_default();
         let mut alts_after = alts_before.clone();
         match alt {
             Some(alt) => {
@@ -153,49 +151,42 @@ impl MediaService {
         // Đổi `updated_at` có điều kiện phiên bản ngay trong câu `UPDATE` (D-084): hai lệnh cùng
         // lúc thì một bên nhận 412.
         let now = now();
-        let mut row = before.clone().into_active_model();
-        row.updated_at = Set(now);
-        let update = Entity::update(row)
-            .validate()?
-            .scoped(tenant)
-            .filter(Column::TrashedAt.is_null())
-            .filter(Column::UpdatedAt.eq(before.updated_at));
-        let after = match update.exec(&transaction).await {
-            Ok(after) => after,
-            Err(sea_orm::DbErr::RecordNotUpdated) => {
-                return Err(self.why_not_changed(tenant, id, &transaction).await);
-            }
-            Err(error) => return Err(error.into()),
+        let changed = transaction
+            .update::<Item>()
+            .set(Item::UPDATED_AT, now)
+            .filter(Item::ID.eq(id))
+            .filter(Item::TRASHED_AT.is_null())
+            .filter(Item::UPDATED_AT.eq(before.updated_at))
+            .returning()
+            .await?;
+        // Không dòng nào đổi (như `RecordNotUpdated` cũ): báo vì sao.
+        let Some(after) = changed.into_iter().next() else {
+            return Err(self.why_not_changed(tenant, id, &transaction).await);
         };
         match alt {
             Some(alt) => {
-                let row = alt_translation::ActiveModel {
-                    tenant_id: Set(tenant.id().as_uuid()),
-                    media_id: Set(id),
-                    locale: Set(locale.clone()),
-                    alt: Set(alt.to_owned()),
-                    updated_at: Set(now),
+                let row = AltRow {
+                    tenant_id: TenantKey::new(tenant.id()),
+                    media_id: id,
+                    locale: locale.clone(),
+                    alt: alt.to_owned(),
+                    updated_at: now,
                 };
-                alt_translation::Entity::insert(row)
-                    .on_conflict(
-                        OnConflict::columns([
-                            alt_translation::Column::TenantId,
-                            alt_translation::Column::MediaId,
-                            alt_translation::Column::Locale,
-                        ])
-                        .update_columns([
-                            alt_translation::Column::Alt,
-                            alt_translation::Column::UpdatedAt,
-                        ])
-                        .to_owned(),
+                transaction
+                    .insert(row)
+                    .on_conflict_update(
+                        [AltRow::TENANT_ID.key(), AltRow::MEDIA_ID.key(), AltRow::LOCALE.key()],
+                        [AltRow::ALT.updated(), AltRow::UPDATED_AT.updated()],
                     )
-                    .exec_without_returning(&transaction)
+                    .exec()
                     .await?;
             }
             None => {
-                alt_translation::Entity::delete_by_id((tenant.id().as_uuid(), id, locale.clone()))
-                    .scoped(tenant)
-                    .exec(&transaction)
+                transaction
+                    .delete::<AltRow>()
+                    .filter(AltRow::MEDIA_ID.eq(id))
+                    .filter(AltRow::LOCALE.eq(locale.clone()))
+                    .exec()
                     .await?;
             }
         }
@@ -213,15 +204,7 @@ impl MediaService {
 }
 
 /// Xoá mọi bản dịch của item `id` (khi xoá hẳn item), trong transaction của lệnh xoá.
-pub(crate) async fn delete_alts<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
-    id: Uuid,
-) -> Result<(), Error> {
-    alt_translation::Entity::delete_many()
-        .scoped(tenant)
-        .filter(alt_translation::Column::MediaId.eq(id))
-        .exec(connection)
-        .await?;
+pub(crate) async fn delete_alts(transaction: &TenantTx, id: Uuid) -> Result<(), Error> {
+    transaction.delete::<AltRow>().filter(AltRow::MEDIA_ID.eq(id)).exec().await?;
     Ok(())
 }

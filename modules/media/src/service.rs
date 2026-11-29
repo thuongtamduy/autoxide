@@ -13,28 +13,21 @@ use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 
 use autoxide_kernel::access::{OrgTarget, Principal};
+use autoxide_kernel::db::{Cond, Queries as _, TenantTx};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::{Actor, Delivered, EventHandler, Outbox};
+use autoxide_kernel::http::Schema;
 use autoxide_kernel::job::JobQueue;
-use autoxide_kernel::pagination::{
-    Page, PageRequest, Pagination, SortValue, fetch_page, fetch_page_by,
-};
+use autoxide_kernel::pagination::{Page, PageRequest, Pagination};
 use autoxide_kernel::privacy::{PersonalData, deleted_user};
-use autoxide_kernel::rows;
 use autoxide_kernel::storage::{Storage, StoredFile, TenantStorage};
-use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext, root_of};
-use sea_orm::sea_query::Expr;
-use sea_orm::{
-    ColumnTrait, ConnectionTrait, EntityTrait, IntoActiveModel, QueryFilter, QueryOrder,
-    QuerySelect, Set,
-};
+use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::config::MediaConfig;
-use crate::entity::item::{self, Column, Entity};
+use crate::entity::item;
 use crate::entity::{api_folder, folder, stored_folder};
 use crate::events::{self, Change};
 use crate::permissions::{MEDIA_PURGE, MEDIA_READ, MEDIA_WRITE};
@@ -51,7 +44,7 @@ const CAPTION_MAX_LENGTH: usize = 2000;
 const DUPLICATES_SHOWN: u64 = 20;
 
 /// Who may load the content without signing in.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum Visibility {
     /// Only users with `media.read`.
@@ -87,7 +80,7 @@ pub(crate) enum FolderFilter {
 
 // Sắp danh sách theo gì.
 /// Field to sort the list by.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, Schema)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum ItemSort {
     /// Upload time (the default).
@@ -271,63 +264,56 @@ impl MediaService {
     ) -> Result<Page<Item>, Error> {
         principal.require(&MEDIA_READ)?;
         // Theo nút (bước 34): chỉ item trong phạm vi `media.read`; `own` = item mình tải lên.
-        let scope =
-            principal.scope_condition(&MEDIA_READ, Column::OrgId, Some(Column::UploadedBy))?;
-        let mut select = Entity::find().filter(scope).scoped(tenant);
+        let scope = principal.scope(&MEDIA_READ, Item::ORG_ID, Some(Item::UPLOADED_BY))?;
+        let read = tenant.db().read();
+        let mut select = read.find::<Item>().filter(scope);
         if let Some(org) = filter.owner_org {
-            select = select.filter(Column::OrgId.eq(org));
+            select = select.filter(Item::ORG_ID.eq(Some(org)));
         }
         select = if filter.trashed {
-            select.filter(Column::TrashedAt.is_not_null())
+            select.filter(Item::TRASHED_AT.is_not_null())
         } else {
-            select.filter(Column::TrashedAt.is_null())
+            select.filter(Item::TRASHED_AT.is_null())
         };
         select = match filter.folder {
             FolderFilter::Any => select,
-            FolderFilter::Root => select.filter(Column::FolderId.eq(crate::entity::ROOT)),
-            FolderFilter::Id(id) => select.filter(Column::FolderId.eq(id)),
+            FolderFilter::Root => select.filter(Item::FOLDER_ID.eq(crate::entity::ROOT)),
+            FolderFilter::Id(id) => select.filter(Item::FOLDER_ID.eq(id)),
         };
         if let Some(pattern) = &filter.content_type {
             select = match pattern.strip_suffix("/*") {
-                Some(kind) => select.filter(autoxide_kernel::search::starts_with(
-                    Column::ContentType,
-                    &format!("{kind}/"),
-                )),
-                None => select.filter(Column::ContentType.eq(pattern.as_str())),
+                Some(kind) => select.filter(Item::CONTENT_TYPE.starts_with(&format!("{kind}/"))),
+                None => select.filter(Item::CONTENT_TYPE.eq(pattern.clone())),
             };
         }
         if let Some(visibility) = filter.visibility {
-            select = select.filter(Column::Visibility.eq(visibility.as_str()));
+            select = select.filter(Item::VISIBILITY.eq(visibility.as_str().to_owned()));
         }
         if let Some(search) = filter.search.as_deref().filter(|search| !search.trim().is_empty()) {
-            select = select.filter(autoxide_kernel::search::contains(Column::NameKey, search));
+            select = select.filter(Item::NAME_KEY.contains(&autoxide_kernel::search::fold(search)));
         }
         if let Some(missing) = filter.alt_missing {
             let condition = alt_missing();
-            select = select.filter(if missing { condition } else { condition.not() });
+            select = select.filter(if missing { condition } else { !condition });
         }
         if let Some(tag) = filter.tag.as_deref().filter(|tag| !tag.trim().is_empty()) {
-            let Some(tag_id) =
-                crate::library::tags::find_tag(tenant.database().read(), tenant, tag).await?
-            else {
+            let Some(tag_id) = crate::library::tags::find_tag(&read, tag).await? else {
                 // Không có nhãn đó: không item nào mang nó.
                 let pagination =
                     Pagination::new(page.limit(), None).with_total(page.wants_total().then_some(0));
                 return Ok(Page { data: Vec::new(), pagination });
             };
-            select = select.filter(crate::library::tags::has_tag(tenant, tag_id));
+            select = select.filter(crate::library::tags::has_tag(&read, tag_id));
         }
-        let read = tenant.database().read();
         match filter.sort {
-            ItemSort::CreatedAt => fetch_page(select, Column::Id, |row| row.id, page, read).await,
+            ItemSort::CreatedAt => select.page(Item::ID, page).await,
             ItemSort::Name => {
-                let key = |row: &Item| SortValue::Text(row.name_key.clone());
-                fetch_page_by(select, Column::NameKey, key, Column::Id, |row| row.id, page, read)
+                select
+                    .page_by(Item::NAME_KEY, |row: &Item| row.name_key.clone(), Item::ID, page)
                     .await
             }
             ItemSort::Size => {
-                let key = |row: &Item| SortValue::Integer(row.size);
-                fetch_page_by(select, Column::Size, key, Column::Id, |row| row.id, page, read).await
+                select.page_by(Item::SIZE, |row: &Item| row.size, Item::ID, page).await
             }
         }
     }
@@ -339,11 +325,11 @@ impl MediaService {
         tenant: &TenantContext,
         items: Vec<Item>,
     ) -> Result<Vec<ItemDetails>, Error> {
-        let read = tenant.database().read();
+        let read = tenant.db().read();
         let ids: Vec<Uuid> = items.iter().map(|item| item.id).collect();
-        let mut tags = crate::library::tags::tags_of(read, tenant, &ids).await?;
-        let mut alts = crate::images::alts::alts_of(read, tenant, &ids).await?;
-        let mut variants = crate::images::variants::variants_of(read, tenant, &items).await?;
+        let mut tags = crate::library::tags::tags_of(&read, &ids).await?;
+        let mut alts = crate::images::alts::alts_of(&read, &ids).await?;
+        let mut variants = crate::images::variants::variants_of(&read, &items).await?;
         Ok(items
             .into_iter()
             .map(|item| ItemDetails {
@@ -375,9 +361,12 @@ impl MediaService {
         id: Uuid,
     ) -> Result<Item, Error> {
         principal.require(&MEDIA_READ)?;
-        let item = Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let item = tenant
+            .db()
+            .read()
+            .find::<Item>()
+            .filter(Item::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| item_not_found(id))?;
         self.check_item(tenant, principal, &item).await?;
@@ -391,8 +380,8 @@ impl MediaService {
         principal: &Principal,
         item: &Item,
     ) -> Result<(), Error> {
-        let read = tenant.database().read();
-        match principal.require_at(read, &MEDIA_READ, item_target(tenant, item)).await {
+        let read = tenant.db().read();
+        match principal.require_at(&read, &MEDIA_READ, item_target(tenant, item)).await {
             Err(error) if error.code() == "org_out_of_scope" => Err(item_not_found(item.id)),
             other => other,
         }
@@ -407,9 +396,12 @@ impl MediaService {
         principal: Option<&Principal>,
         id: Uuid,
     ) -> Result<Item, Error> {
-        let item = Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let item = tenant
+            .db()
+            .read()
+            .find::<Item>()
+            .filter(Item::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| item_not_found(id))?;
         if Visibility::of(&item) == Visibility::Public && item.trashed_at.is_none() {
@@ -485,10 +477,11 @@ impl MediaService {
             return Err(Error::validation(problems));
         }
 
-        let transaction = tenant.database().begin_write().await?;
-        let before = Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(&transaction)
+        let transaction = tenant.db().begin_write().await?;
+        let before = transaction
+            .find::<Item>()
+            .filter(Item::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| item_not_found(id))?;
         self.check_item(tenant, principal, &before).await?;
@@ -498,51 +491,52 @@ impl MediaService {
         if before.trashed_at.is_some() {
             return Err(in_trash(id));
         }
-        let mut row = before.clone().into_active_model();
+        // Chỉ ghi cột lệnh này đổi (như `ActiveModel` cũ): hai PATCH không `If-Match` chạy cùng lúc
+        // không đè trường của nhau, và lệnh thay nội dung chạy cùng lúc không bị ghi đè.
+        let mut update = transaction
+            .update::<Item>()
+            .set(Item::UPDATED_AT, now())
+            .filter(Item::ID.eq(id))
+            .filter(Item::TRASHED_AT.is_null());
         if let Some(name) = name {
-            row.name_key = Set(autoxide_kernel::search::fold(&name));
-            row.name = Set(name);
+            update = update
+                .set(Item::NAME_KEY, autoxide_kernel::search::fold(&name))
+                .set(Item::NAME, name);
         }
         for (column, value) in [
-            (&mut row.alt, changes.alt),
-            (&mut row.title, changes.title),
-            (&mut row.caption, changes.caption),
+            (Item::ALT, changes.alt),
+            (Item::TITLE, changes.title),
+            (Item::CAPTION, changes.caption),
         ] {
             if let Some(value) = value {
-                *column = Set(value.trim().to_owned());
+                update = update.set(column, value.trim().to_owned());
             }
         }
         if let Some(folder) = changes.folder_id {
             let folder = stored_folder(folder);
-            if folder != before.folder_id && !touch_folder(&transaction, tenant, folder).await? {
+            if folder != before.folder_id && !touch_folder(&transaction, folder).await? {
                 return Err(folder_gone("folder_id"));
             }
-            row.folder_id = Set(folder);
+            update = update.set(Item::FOLDER_ID, folder);
         }
         if let Some(decorative) = changes.decorative {
-            row.decorative = Set(decorative);
+            update = update.set(Item::DECORATIVE, decorative);
         }
         if let Some(assisted) = changes.alt_ai_assisted {
-            row.alt_ai_assisted = Set(assisted);
+            update = update.set(Item::ALT_AI_ASSISTED, assisted);
         }
         if let Some(visibility) = changes.visibility {
-            row.visibility = Set(visibility.as_str().to_owned());
+            update = update.set(Item::VISIBILITY, visibility.as_str().to_owned());
         }
-        row.updated_at = Set(now());
-        let mut update =
-            Entity::update(row).validate()?.scoped(tenant).filter(Column::TrashedAt.is_null());
         if let Some(expected) = expected {
             // Kiểm phiên bản ngay trong câu `UPDATE`: người khác vừa sửa thì 0 dòng (D-084).
-            update = update.filter(Column::UpdatedAt.eq(expected));
+            update = update.filter(Item::UPDATED_AT.eq(expected));
         }
-        let after = match update.exec(&transaction).await {
-            Ok(after) => after,
-            Err(sea_orm::DbErr::RecordNotUpdated) => {
-                return Err(self.why_not_changed(tenant, id, &transaction).await);
-            }
-            Err(error) => return Err(error.into()),
+        // Không dòng nào đổi (như `RecordNotUpdated` cũ): báo vì sao.
+        let Some(after) = update.returning().await?.into_iter().next() else {
+            return Err(self.why_not_changed(tenant, id, &transaction).await);
         };
-        let tags_before = crate::library::tags::tags_of(&transaction, tenant, &[id])
+        let tags_before = crate::library::tags::tags_of(&transaction, &[id])
             .await?
             .remove(&id)
             .unwrap_or_default();
@@ -593,10 +587,11 @@ impl MediaService {
         id: Uuid,
         trash: bool,
     ) -> Result<Item, Error> {
-        let transaction = tenant.database().begin_write().await?;
-        let before = Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(&transaction)
+        let transaction = tenant.db().begin_write().await?;
+        let before = transaction
+            .find::<Item>()
+            .filter(Item::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| item_not_found(id))?;
         self.check_item(tenant, principal, &before).await?;
@@ -604,19 +599,19 @@ impl MediaService {
             .require_write_at(&transaction, &MEDIA_WRITE, item_target(tenant, &before))
             .await?;
         let now = now();
-        let mut row = before.clone().into_active_model();
-        row.trashed_at = Set(trash.then_some(now));
-        row.updated_at = Set(now);
         // Điều kiện trong câu `UPDATE`: hai request cùng lúc thì một bên nhận 409.
-        let state =
-            if trash { Column::TrashedAt.is_null() } else { Column::TrashedAt.is_not_null() };
-        let update = Entity::update(row).validate()?.scoped(tenant).filter(state);
-        let after = match update.exec(&transaction).await {
-            Ok(after) => after,
-            Err(sea_orm::DbErr::RecordNotUpdated) => {
-                return Err(if trash { in_trash(id) } else { not_in_trash(id) });
-            }
-            Err(error) => return Err(error.into()),
+        let state = if trash { Item::TRASHED_AT.is_null() } else { Item::TRASHED_AT.is_not_null() };
+        let changed = transaction
+            .update::<Item>()
+            .set(Item::TRASHED_AT, trash.then_some(now))
+            .set(Item::UPDATED_AT, now)
+            .filter(Item::ID.eq(id))
+            .filter(state)
+            .returning()
+            .await?;
+        // Không dòng nào đổi (như `RecordNotUpdated` cũ).
+        let Some(after) = changed.into_iter().next() else {
+            return Err(if trash { in_trash(id) } else { not_in_trash(id) });
         };
         let change = Change { before: Some(snapshot(&before)), after: Some(snapshot(&after)) };
         let actor = Actor::from(principal);
@@ -643,14 +638,17 @@ impl MediaService {
         id: Uuid,
     ) -> Result<(), Error> {
         principal.require(&MEDIA_PURGE)?;
-        let item = Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let item = tenant
+            .db()
+            .read()
+            .find::<Item>()
+            .filter(Item::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| item_not_found(id))?;
         self.check_item(tenant, principal, &item).await?;
-        let read = tenant.database().read();
-        principal.require_at(read, &MEDIA_PURGE, item_target(tenant, &item)).await?;
+        let read = tenant.db().read();
+        principal.require_at(&read, &MEDIA_PURGE, item_target(tenant, &item)).await?;
         if item.trashed_at.is_none() {
             return Err(not_in_trash(id));
         }
@@ -668,32 +666,33 @@ impl MediaService {
         actor: Actor,
         item: &Item,
     ) -> Result<bool, Error> {
-        let transaction = tenant.database().begin_write().await?;
-        let deleted = Entity::delete_many()
-            .scoped(tenant)
-            .filter(Column::Id.eq(item.id))
-            .filter(Column::TrashedAt.is_not_null())
-            .exec(&transaction)
+        use crate::entity::{item_tag, variant};
+        let transaction = tenant.db().begin_write().await?;
+        let deleted = transaction
+            .delete::<Item>()
+            .filter(Item::ID.eq(item.id))
+            .filter(Item::TRASHED_AT.is_not_null())
+            .exec()
             .await?;
-        if deleted.rows_affected == 0 {
+        if deleted == 0 {
             transaction.rollback().await?;
             return Ok(false);
         }
-        crate::entity::item_tag::Entity::delete_many()
-            .scoped(tenant)
-            .filter(crate::entity::item_tag::Column::ItemId.eq(item.id))
-            .exec(&transaction)
+        transaction
+            .delete::<item_tag::Model>()
+            .filter(item_tag::Model::ITEM_ID.eq(item.id))
+            .exec()
             .await?;
-        crate::images::alts::delete_alts(&transaction, tenant, item.id).await?;
-        let copies = crate::entity::variant::Entity::find()
-            .scoped(tenant)
-            .filter(crate::entity::variant::Column::ItemId.eq(item.id))
-            .all(&transaction)
+        crate::images::alts::delete_alts(&transaction, item.id).await?;
+        let copies = transaction
+            .find::<variant::Model>()
+            .filter(variant::Model::ITEM_ID.eq(item.id))
+            .all()
             .await?;
-        crate::entity::variant::Entity::delete_many()
-            .scoped(tenant)
-            .filter(crate::entity::variant::Column::ItemId.eq(item.id))
-            .exec(&transaction)
+        transaction
+            .delete::<variant::Model>()
+            .filter(variant::Model::ITEM_ID.eq(item.id))
+            .exec()
             .await?;
         let event = events::ItemPurged(Change { before: Some(snapshot(item)), after: None });
         self.outbox
@@ -720,30 +719,34 @@ impl MediaService {
         tenant: &TenantContext,
         item: &Item,
     ) -> Result<Vec<Item>, Error> {
-        Ok(Entity::find()
-            .scoped(tenant)
-            .filter(Column::Sha256.eq(item.sha256.as_str()))
-            .filter(Column::Id.ne(item.id))
-            .filter(Column::TrashedAt.is_null())
-            .order_by_asc(Column::Id)
+        // Đọc trên kết nối ghi như trước: item vừa tải lên, bản đọc có thể chưa thấy.
+        let transaction = tenant.db().begin_write().await?;
+        let rows = transaction
+            .find::<Item>()
+            .filter(Item::SHA256.eq(item.sha256.clone()))
+            .filter(Item::ID.ne(item.id))
+            .filter(Item::TRASHED_AT.is_null())
+            .order_asc(Item::ID)
             .limit(DUPLICATES_SHOWN)
-            .all(tenant.database().write())
-            .await?)
+            .all()
+            .await?;
+        transaction.commit().await?;
+        Ok(rows)
     }
 
     /// Lý do câu `UPDATE` có điều kiện không đổi dòng nào: item không còn, đang trong
     /// thùng rác, hay đã bị người khác sửa.
-    pub(crate) async fn why_not_changed<C: ConnectionTrait>(
+    pub(crate) async fn why_not_changed(
         &self,
-        tenant: &TenantContext,
+        _tenant: &TenantContext,
         id: Uuid,
-        connection: &C,
+        transaction: &TenantTx,
     ) -> Error {
-        match Entity::find_by_id(id).scoped(tenant).one(connection).await {
+        match transaction.find::<Item>().filter(Item::ID.eq(id)).one().await {
             Ok(None) => item_not_found(id),
             Ok(Some(item)) if item.trashed_at.is_some() => in_trash(id),
             Ok(Some(_)) => autoxide_kernel::version::changed(),
-            Err(error) => error.into(),
+            Err(error) => error,
         }
     }
 
@@ -755,8 +758,13 @@ impl MediaService {
         field: &str,
         problems: &mut Vec<FieldError>,
     ) -> Result<(), Error> {
-        let found =
-            folder::Entity::find_by_id(id).scoped(tenant).one(tenant.database().read()).await?;
+        let found = tenant
+            .db()
+            .read()
+            .find::<folder::Model>()
+            .filter(folder::Model::ID.eq(id))
+            .one()
+            .await?;
         if found.is_none() {
             problems.push(FieldError::new(field, "not_found", "no media folder has this id"));
         }
@@ -764,14 +772,14 @@ impl MediaService {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl PersonalData for MediaService {
     async fn export(&self, tenant: &TenantContext, user_id: Uuid) -> Result<Value, Error> {
         export_of_user(tenant, user_id).await
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl EventHandler for MediaService {
     async fn handle(&self, event: &Delivered) -> Result<(), Error> {
         unlink_deleted_user(event).await
@@ -782,14 +790,14 @@ impl EventHandler for MediaService {
 /// lúc bật; chỉ cần database của khách, không cần service.
 pub(crate) struct DormantPrivacy;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl PersonalData for DormantPrivacy {
     async fn export(&self, tenant: &TenantContext, user_id: Uuid) -> Result<Value, Error> {
         export_of_user(tenant, user_id).await
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl EventHandler for DormantPrivacy {
     async fn handle(&self, event: &Delivered) -> Result<(), Error> {
         unlink_deleted_user(event).await
@@ -798,11 +806,13 @@ impl EventHandler for DormantPrivacy {
 
 /// Thông tin item của một người dùng đã tải lên, cho bản xuất dữ liệu cá nhân.
 async fn export_of_user(tenant: &TenantContext, user_id: Uuid) -> Result<Value, Error> {
-    let items = Entity::find()
-        .scoped(tenant)
-        .filter(Column::UploadedBy.eq(user_id))
-        .order_by_asc(Column::Id)
-        .all(tenant.database().read())
+    let items = tenant
+        .db()
+        .read()
+        .find::<Item>()
+        .filter(Item::UPLOADED_BY.eq(Some(user_id)))
+        .order_asc(Item::ID)
+        .all()
         .await?;
     Ok(Value::Array(
         items
@@ -828,13 +838,15 @@ async fn unlink_deleted_user(event: &Delivered) -> Result<(), Error> {
     };
     // Tài khoản thuộc một khách: chỉ item của khách đó (event mang ngữ cảnh khách).
     let tenant = &event.tenant;
-    let updated = Entity::update_many()
-        .col_expr(Column::UploadedBy, Expr::value(Option::<Uuid>::None))
-        .filter(Column::UploadedBy.eq(user_id))
-        .scoped(tenant)
-        .exec(tenant.database().write())
+    let transaction = tenant.db().begin_write().await?;
+    let updated = transaction
+        .update::<Item>()
+        .set(Item::UPLOADED_BY, None)
+        .filter(Item::UPLOADED_BY.eq(Some(user_id)))
+        .exec()
         .await?;
-    tracing::info!(user_id = %user_id, items = updated.rows_affected, "media items of a deleted user unlinked");
+    transaction.commit().await?;
+    tracing::info!(user_id = %user_id, items = updated, "media items of a deleted user unlinked");
     Ok(())
 }
 
@@ -844,18 +856,19 @@ pub(crate) fn item_target(tenant: &TenantContext, item: &Item) -> OrgTarget {
     OrgTarget::new(org, item.uploaded_by)
 }
 
-/// Khoá dòng thư mục `folder` tới hết `transaction` (`rows::lock_one`, D-181), nên lệnh xoá thư mục chạy cùng lúc phải chờ rồi thấy item / thư mục con
+/// Khoá dòng thư mục `folder` tới hết `transaction` (`FOR UPDATE`, D-181), nên lệnh xoá thư mục chạy cùng lúc phải chờ rồi thấy item / thư mục con
 /// mới (D-086). `false` nếu thư mục không còn. Thư mục gốc luôn có.
-pub(crate) async fn touch_folder<C: ConnectionTrait>(
-    transaction: &C,
-    tenant: &TenantContext,
-    folder: Uuid,
-) -> Result<bool, Error> {
+pub(crate) async fn touch_folder(transaction: &TenantTx, folder: Uuid) -> Result<bool, Error> {
     if folder == crate::entity::ROOT {
         return Ok(true);
     }
-    let found = folder::Entity::find_by_id(folder).scoped(tenant);
-    Ok(rows::lock_one(transaction, found).await?.is_some())
+    let found = transaction
+        .find::<folder::Model>()
+        .for_update()
+        .filter(folder::Model::ID.eq(folder))
+        .one()
+        .await?;
+    Ok(found.is_some())
 }
 
 /// Kiểm tên (bỏ khoảng trắng hai đầu; 1 tới 255 ký tự; không `/`, `\` hay ký tự điều
@@ -901,11 +914,11 @@ pub(crate) fn with_tags(mut snapshot: Value, tags: &[String]) -> Value {
 /// Những gì audit cần biết về một item.
 /// Điều kiện "ảnh thiếu `alt`": ảnh, `alt` (bản mặc định) trống, không đánh dấu trang trí. `alt`
 /// lưu đã cắt khoảng trắng nên so với chuỗi rỗng là đủ.
-pub(crate) fn alt_missing() -> sea_orm::Condition {
-    sea_orm::Condition::all()
-        .add(Column::ContentType.starts_with("image/"))
-        .add(Column::Alt.eq(""))
-        .add(Column::Decorative.eq(false))
+pub(crate) fn alt_missing() -> Cond<Item> {
+    Cond::all()
+        .with(Item::CONTENT_TYPE.starts_with("image/"))
+        .with(Item::ALT.eq(String::new()))
+        .with(Item::DECORATIVE.eq(false))
 }
 
 pub(crate) fn snapshot(item: &Item) -> Value {
@@ -966,7 +979,7 @@ pub(crate) fn too_large(max: u64) -> Error {
     .with_param("max", max)
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl crate::api::Media for MediaService {
     async fn ai_image(
         &self,
@@ -991,13 +1004,16 @@ impl crate::api::Media for MediaService {
         if ids.is_empty() {
             return Ok(Vec::new());
         }
-        let rows = Entity::find()
-            .scoped(tenant)
-            .filter(Column::Id.is_in(ids.to_vec()))
-            .filter(Column::TrashedAt.is_null())
-            .all(tenant.database().read())
+        let rows: Vec<(Uuid, Option<Uuid>)> = tenant
+            .db()
+            .read()
+            .find::<Item>()
+            .filter(Item::ID.is_in(ids.to_vec()))
+            .filter(Item::TRASHED_AT.is_null())
+            .select((Item::ID, Item::UPLOADED_BY))
+            .all()
             .await?;
-        Ok(rows.into_iter().map(|item| (item.id, item.uploaded_by)).collect())
+        Ok(rows)
     }
 
     async fn find_many_in(
@@ -1013,7 +1029,7 @@ impl crate::api::Media for MediaService {
         };
         let ids: Vec<Uuid> = found.iter().map(|item| item.id).collect();
         let mut translated =
-            crate::images::alts::alts_in(tenant.database().read(), tenant, &ids, &locale).await?;
+            crate::images::alts::alts_in(&tenant.db().read(), &ids, &locale).await?;
         for item in &mut found {
             if let Some(alt) = translated.remove(&item.id) {
                 item.alt = alt;
@@ -1038,14 +1054,14 @@ impl crate::api::Media for MediaService {
         if ids.is_empty() {
             return Ok(Vec::new());
         }
-        let read = tenant.database().read();
-        let rows = Entity::find()
-            .scoped(tenant)
-            .filter(Column::Id.is_in(ids.to_vec()))
-            .filter(Column::TrashedAt.is_null())
-            .all(read)
+        let read = tenant.db().read();
+        let rows = read
+            .find::<Item>()
+            .filter(Item::ID.is_in(ids.to_vec()))
+            .filter(Item::TRASHED_AT.is_null())
+            .all()
             .await?;
-        let mut copies = crate::images::variants::variants_of(read, tenant, &rows).await?;
+        let mut copies = crate::images::variants::variants_of(&read, &rows).await?;
         let mut found: std::collections::HashMap<Uuid, Item> =
             rows.into_iter().map(|item| (item.id, item)).collect();
         Ok(ids

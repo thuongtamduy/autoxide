@@ -22,10 +22,7 @@ avif = ["dep:ravif"]
 bench-seed = []
 
 [dependencies]
-jiff.workspace = true
-async-trait.workspace = true
 autoxide-kernel.workspace = true
-axum.workspace = true
 base64.workspace = true
 bytes.workspace = true
 futures-util.workspace = true
@@ -34,16 +31,12 @@ imagesize.workspace = true
 webp.workspace = true
 ravif = { workspace = true, optional = true }
 metrics.workspace = true
-sea-orm.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 tokio.workspace = true
 tracing.workspace = true
-utoipa.workspace = true
-utoipa-axum.workspace = true
 uuid.workspace = true
-validator.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true

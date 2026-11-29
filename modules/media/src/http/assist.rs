@@ -4,20 +4,17 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{Path, Schema, State, ValidJson, Validate, endpoint};
 use autoxide_kernel::response::{Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
-use axum::extract::{Path, State};
 use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::images::alt::AltSuggestion;
 use crate::service::MediaService;
 
 /// What the alt text is for.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct AltRequest {
     /// Language of the alt text, a BCP 47 code.
@@ -29,7 +26,7 @@ pub(crate) struct AltRequest {
 }
 
 /// A suggested alt text; nothing was saved.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 pub(crate) struct AltSuggestionResponse {
     /// Up to 250 characters; empty when `decorative`.
     #[schema(example = "Xuan Huong lake in Da Lat at sunrise, with pine trees on the far shore.")]
@@ -58,12 +55,11 @@ impl From<AltSuggestion> for AltSuggestionResponse {
 /// `alt` of the image node of a post body, which is per language). Private images are sent
 /// only when the server allows it (`AUTOXIDE_MEDIA_AI_SEND_PRIVATE`). Uses AI tokens; see
 /// `GET /api/v1/ai/status`.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/{id}/alt-suggestions",
-    extensions(("x-permissions" = json!(["media.write"]))),
+    permission = "media.write",
     operation_id = "suggest_media_alt",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the media item.")),
     request_body = AltRequest,
     responses(

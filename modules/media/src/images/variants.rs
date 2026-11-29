@@ -18,17 +18,16 @@
 use std::io::Cursor;
 use std::sync::Arc;
 
+use autoxide_kernel::db::{AcceptedBy, Queries, Tenant, TenantKey, TenantTx};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler};
-use autoxide_kernel::rows;
 use autoxide_kernel::storage::{Storage as _, StoredFile};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
 use bytes::Bytes;
 use futures_util::TryStreamExt as _;
 use image::codecs::jpeg::JpegEncoder;
 use image::imageops::FilterType;
 use image::{DynamicImage, ImageDecoder as _, ImageFormat, ImageReader, Limits};
-use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QueryOrder, Set};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -111,7 +110,7 @@ pub(crate) fn wanted_widths(widths: &[u32], item: &Item) -> Vec<u32> {
 
 pub(crate) struct Generator(pub Arc<MediaService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for Generator {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let input: MakeVariants = serde_json::from_value(job.payload.clone())
@@ -128,9 +127,9 @@ impl JobHandler for Generator {
 impl MediaService {
     /// Đưa job làm ảnh thu nhỏ của `item` vào hàng đợi, trong `transaction` của thay đổi —
     /// nếu có cỡ nào cần làm.
-    pub(crate) async fn enqueue_variants<C: ConnectionTrait>(
+    pub(crate) async fn enqueue_variants(
         &self,
-        transaction: &C,
+        transaction: &TenantTx,
         tenant: &TenantContext,
         item: &Item,
     ) -> Result<(), Error> {
@@ -151,8 +150,11 @@ impl MediaService {
         item_id: Uuid,
         version_id: Uuid,
     ) -> Result<usize, Error> {
-        let found = item::Entity::find_by_id(item_id).scoped(tenant).one(tenant.database().write());
-        let Some(item) = found.await? else {
+        // Đọc trên kết nối ghi như trước: job chạy ngay sau lệnh tải lên, bản đọc có thể chưa thấy.
+        let transaction = tenant.db().begin_write().await?;
+        let found = transaction.find::<Item>().filter(item::Model::ID.eq(item_id)).one().await?;
+        transaction.commit().await?;
+        let Some(item) = found else {
             return Ok(0);
         };
         let widths = wanted_widths(&self.config.image_widths, &item);
@@ -191,7 +193,11 @@ impl MediaService {
         }
         saved?;
         // Bản AVIF (bước 39 B8): job riêng, chỉ khi bật, sau khi ảnh thu nhỏ đã lưu.
-        self.enqueue_avif(tenant.database().write(), tenant, item_id, version_id).await?;
+        if self.config.avif {
+            let transaction = tenant.db().begin_write().await?;
+            self.enqueue_avif(&transaction, tenant, item_id, version_id).await?;
+            transaction.commit().await?;
+        }
         // Đếm theo cỡ (mỗi cỡ hai file: JPEG / PNG và WebP).
         let sizes = rendered.iter().filter(|copy| copy.content_type != WEBP).count();
         tracing::info!(media_item_id = %item_id, sizes, "smaller copies of an image made");
@@ -206,37 +212,40 @@ impl MediaService {
         version_id: Uuid,
         rendered: &[Rendered],
     ) -> Result<bool, Error> {
-        let transaction = tenant.database().begin_write().await?;
-        // Khoá dòng item (`rows::lock_one`) để lệnh thay nội dung chạy cùng lúc phải chờ.
-        let current = item::Entity::find_by_id(item_id)
-            .scoped(tenant)
-            .filter(item::Column::VersionId.eq(version_id));
-        if rows::lock_one(&transaction, current).await?.is_none() {
+        let transaction = tenant.db().begin_write().await?;
+        // Khoá dòng item (`FOR UPDATE`) để lệnh thay nội dung chạy cùng lúc phải chờ.
+        let current = transaction
+            .find::<Item>()
+            .for_update()
+            .filter(item::Model::ID.eq(item_id))
+            .filter(item::Model::VERSION_ID.eq(version_id))
+            .one()
+            .await?;
+        if current.is_none() {
             transaction.rollback().await?;
             return Ok(false);
         }
         // Làm lại (job chạy lần hai): thay các dòng cũ của cùng phiên bản.
-        variant::Entity::delete_many()
-            .scoped(tenant)
-            .filter(variant::Column::ItemId.eq(item_id))
-            .filter(variant::Column::VersionId.eq(version_id))
-            .exec(&transaction)
+        transaction
+            .delete::<Variant>()
+            .filter(variant::Model::ITEM_ID.eq(item_id))
+            .filter(variant::Model::VERSION_ID.eq(version_id))
+            .exec()
             .await?;
         let now = now();
         for copy in rendered {
-            variant::Entity::insert(variant::ActiveModel {
-                id: Set(Uuid::now_v7()),
-                tenant_id: Set(tenant.id().as_uuid()),
-                item_id: Set(item_id),
-                version_id: Set(version_id),
-                width: Set(i32::try_from(copy.width).map_err(Error::internal)?),
-                height: Set(i32::try_from(copy.height).map_err(Error::internal)?),
-                content_type: Set(copy.content_type.to_owned()),
-                size: Set(i64::try_from(copy.bytes.len()).map_err(Error::internal)?),
-                created_at: Set(now),
-            })
-            .exec_without_returning(&transaction)
-            .await?;
+            let row = Variant {
+                id: Uuid::now_v7(),
+                tenant_id: TenantKey::new(tenant.id()),
+                item_id,
+                version_id,
+                width: i32::try_from(copy.width).map_err(Error::internal)?,
+                height: i32::try_from(copy.height).map_err(Error::internal)?,
+                content_type: copy.content_type.to_owned(),
+                size: i64::try_from(copy.bytes.len()).map_err(Error::internal)?,
+                created_at: now,
+            };
+            transaction.insert(row).exec().await?;
         }
         transaction.commit().await?;
         Ok(true)
@@ -254,18 +263,22 @@ impl MediaService {
             return Ok(None);
         };
         let format = match format {
-            CopyFormat::Webp => variant::Column::ContentType.eq(WEBP),
-            CopyFormat::Avif => variant::Column::ContentType.eq(AVIF),
-            CopyFormat::Main => variant::Column::ContentType.is_not_in([WEBP, AVIF]),
+            CopyFormat::Webp => variant::Model::CONTENT_TYPE.eq(WEBP.to_owned()),
+            CopyFormat::Avif => variant::Model::CONTENT_TYPE.eq(AVIF.to_owned()),
+            CopyFormat::Main => {
+                !variant::Model::CONTENT_TYPE.is_in([WEBP.to_owned(), AVIF.to_owned()])
+            }
         };
-        Ok(variant::Entity::find()
-            .scoped(tenant)
-            .filter(variant::Column::ItemId.eq(item.id))
-            .filter(variant::Column::VersionId.eq(item.version_id))
-            .filter(variant::Column::Width.eq(width))
+        tenant
+            .db()
+            .read()
+            .find::<Variant>()
+            .filter(variant::Model::ITEM_ID.eq(item.id))
+            .filter(variant::Model::VERSION_ID.eq(item.version_id))
+            .filter(variant::Model::WIDTH.eq(width))
             .filter(format)
-            .one(tenant.database().read())
-            .await?)
+            .one()
+            .await
     }
 }
 
@@ -279,20 +292,22 @@ pub(crate) enum CopyFormat {
 
 /// Ảnh thu nhỏ của nội dung hiện tại của từng item trong `items`, theo chiều rộng tăng dần
 /// (cả bản JPEG / PNG lẫn bản WebP; [`pair`] ghép chúng theo cỡ). Một câu query.
-pub(crate) async fn variants_of<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
+pub(crate) async fn variants_of<H: Queries>(
+    db: &H,
     items: &[Item],
-) -> Result<std::collections::HashMap<Uuid, Vec<Variant>>, Error> {
+) -> Result<std::collections::HashMap<Uuid, Vec<Variant>>, Error>
+where
+    Tenant: AcceptedBy<H::Access>,
+{
     let mut found: std::collections::HashMap<Uuid, Vec<Variant>> = std::collections::HashMap::new();
     if items.is_empty() {
         return Ok(found);
     }
-    let rows = variant::Entity::find()
-        .scoped(tenant)
-        .filter(variant::Column::ItemId.is_in(items.iter().map(|item| item.id).collect::<Vec<_>>()))
-        .order_by_asc(variant::Column::Width)
-        .all(connection)
+    let rows = db
+        .find::<Variant>()
+        .filter(variant::Model::ITEM_ID.is_in(items.iter().map(|item| item.id).collect::<Vec<_>>()))
+        .order_asc(variant::Model::WIDTH)
+        .all()
         .await?;
     for row in rows {
         let current =
@@ -490,7 +505,9 @@ mod tests {
         let mut item = Item {
             org_id: None,
             id: Uuid::nil(),
-            tenant_id: Uuid::nil(),
+            tenant_id: autoxide_kernel::db::TenantKey::new(
+                autoxide_kernel::tenancy::TenantId::from_uuid(Uuid::nil()),
+            ),
             folder_id: Uuid::nil(),
             name: "a".into(),
             name_key: "a".into(),

@@ -7,7 +7,7 @@ use std::sync::Arc;
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::http::{
-    DownloadStream, NoStore, Params, Path, Query, Schema, State, endpoint,
+    NoStore, Params, Path, Query, Schema, State, StreamedDownload, endpoint,
 };
 use autoxide_kernel::response::{Created, Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
@@ -185,8 +185,9 @@ pub(crate) async fn download_export(
     tenant: TenantContext,
     Path(export_id): Path<Uuid>,
     Query(query): Query<DownloadQuery>,
-) -> Result<NoStore<DownloadStream>, Error> {
+) -> Result<NoStore<StreamedDownload>, Error> {
     let (name, file) =
         service.download_export(&tenant, export_id, query.expires, &query.signature).await?;
-    Ok(NoStore(DownloadStream::new(file, "text/csv; charset=utf-8", name)))
+    let size = file.size;
+    Ok(NoStore(StreamedDownload::new(file.content, "text/csv; charset=utf-8", name).length(size)))
 }

@@ -5,19 +5,19 @@
 
 use std::collections::HashMap;
 
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::resource::{Resource, ResourceResolver};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
+use autoxide_kernel::tenancy::TenantContext;
 use uuid::Uuid;
 
-use crate::entity::item::{Column, Entity};
+use crate::entity::item::Model as Item;
 
 pub(crate) const ITEM: &str = "media.item";
 
 pub(crate) struct ItemResolver;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl ResourceResolver for ItemResolver {
     async fn resolve(&self, tenant: &TenantContext, id: &str) -> Result<Option<Resource>, Error> {
         Ok(self.resolve_many(tenant, &[id.to_owned()], None).await?.remove(id))
@@ -33,11 +33,13 @@ impl ResourceResolver for ItemResolver {
         if ids.is_empty() {
             return Ok(HashMap::new());
         }
-        let rows = Entity::find()
-            .filter(Column::Id.is_in(ids))
-            .filter(Column::TrashedAt.is_null())
-            .scoped(tenant)
-            .all(tenant.database().read())
+        let rows = tenant
+            .db()
+            .read()
+            .find::<Item>()
+            .filter(Item::ID.is_in(ids))
+            .filter(Item::TRASHED_AT.is_null())
+            .all()
             .await?;
         Ok(rows
             .into_iter()

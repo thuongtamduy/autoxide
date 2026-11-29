@@ -5,24 +5,22 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{
+    NoContent, Params, Path, Query, Schema, State, ValidJson, Validate, endpoint,
+};
 use autoxide_kernel::pagination::{Page, SortChoicePageQuery};
 use autoxide_kernel::response::{Created, Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::version::{IfMatch, Tagged};
-use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
-use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
-use validator::Validate;
 
 use super::{folder_filter, page_request, present, sort};
 use crate::library::folders::{Folder, FolderChanges, FolderSort};
 use crate::service::MediaService;
 
 /// A media folder. Folders nest; names are unique (ignoring case) within a parent.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 pub(crate) struct FolderResponse {
     pub(super) id: Uuid,
     /// The parent folder; `null` for a folder at the root.
@@ -37,7 +35,7 @@ pub(crate) struct FolderResponse {
 }
 
 /// Which folders to list.
-#[derive(Debug, Clone, Default, Deserialize, IntoParams)]
+#[derive(Debug, Clone, Default, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct FoldersQuery {
     /// Only the folders directly inside this one: a folder id, or `root`. Omit for every
@@ -50,7 +48,7 @@ pub(crate) struct FoldersQuery {
 }
 
 /// A new folder.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CreateFolderRequest {
     /// Name, 1 to 255 characters, without `/` or `\`; unique (ignoring case) in the parent.
@@ -62,7 +60,7 @@ pub(crate) struct CreateFolderRequest {
 }
 
 /// Changes to a folder. Omitted fields stay as they are.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct UpdateFolderRequest {
     /// New name.
@@ -76,12 +74,11 @@ pub(crate) struct UpdateFolderRequest {
 /// List media folders.
 ///
 /// Requires `media.read`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/folders",
-    extensions(("x-permissions" = json!(["media.read"]))),
+    permission = "media.read",
     operation_id = "list_media_folders",
-    security(("bearer" = [])),
     params(FoldersQuery, SortChoicePageQuery),
     responses(
         (status = 200, description = "One page of folders.", body = Page<FolderResponse>),
@@ -141,12 +138,11 @@ async fn counted_one(
 /// Create a media folder.
 ///
 /// Requires `media.write`. Retry safely with an `Idempotency-Key` header.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/folders",
-    extensions(("x-permissions" = json!(["media.write"]))),
+    permission = "media.write",
     operation_id = "create_media_folder",
-    security(("bearer" = [])),
     request_body = CreateFolderRequest,
     responses(
         (status = 201, description = "Created.", body = Data<FolderResponse>),
@@ -169,12 +165,11 @@ pub(crate) async fn create_folder(
 /// Get a media folder.
 ///
 /// Requires `media.read`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/folders/{id}",
-    extensions(("x-permissions" = json!(["media.read"]))),
+    permission = "media.read",
     operation_id = "get_media_folder",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the folder.")),
     responses(
         (status = 200, description = "The folder.", body = Data<FolderResponse>, headers(("ETag" = String, description = "Version of the record: send it back in `If-Match` when changing it."))),
@@ -196,12 +191,11 @@ pub(crate) async fn get_folder(
 /// Rename or move a media folder.
 ///
 /// Requires `media.write`. `If-Match` is required.
-#[utoipa::path(
+#[endpoint(
     patch,
     path = "/folders/{id}",
-    extensions(("x-permissions" = json!(["media.write"]))),
+    permission = "media.write",
     operation_id = "update_media_folder",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the folder."), ("If-Match" = String, Header, description = "Required: the `ETag` you read (or `*`). The change is made only if nobody changed the folder since; otherwise `412`.")),
     request_body = UpdateFolderRequest,
     responses(
@@ -233,12 +227,11 @@ pub(crate) async fn update_folder(
 ///
 /// Requires `media.write`. The folder must hold no folders and no items, not even items
 /// in the trash.
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/folders/{id}",
-    extensions(("x-permissions" = json!(["media.write"]))),
+    permission = "media.write",
     operation_id = "delete_media_folder",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the folder.")),
     responses(
         (status = 204, description = "Deleted."),
@@ -253,7 +246,7 @@ pub(crate) async fn delete_folder(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
-) -> Result<StatusCode, Error> {
+) -> Result<NoContent, Error> {
     service.delete_folder(&tenant, &principal, id).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(NoContent)
 }

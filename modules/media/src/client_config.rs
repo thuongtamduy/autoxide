@@ -3,15 +3,15 @@
 use std::sync::Arc;
 
 use autoxide_kernel::error::Error;
+use autoxide_kernel::http::Schema;
 use autoxide_kernel::module::{ClientSection, TenantClientSection};
 use autoxide_kernel::tenancy::TenantContext;
 use serde::Serialize;
-use utoipa::ToSchema;
 
 use crate::config::MediaConfig;
 
 /// Media library settings an interface needs.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 #[schema(as = MediaClientConfig)]
 struct MediaClientConfig {
     /// Largest upload, in bytes (`AUTOXIDE_MEDIA_MAX_BYTES`).
@@ -47,7 +47,7 @@ pub(crate) fn section(config: &MediaConfig) -> Result<Option<ClientSection>, Err
 /// Ngôn ngữ dịch `alt` của khách cho phần `media` (cấu hình `media.alt_locales`).
 pub(crate) struct TenantAltLocales(pub(crate) Arc<crate::service::MediaService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl TenantClientSection for TenantAltLocales {
     async fn overrides(
         &self,

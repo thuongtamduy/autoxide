@@ -17,16 +17,13 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
-use autoxide_kernel::http::{Disposition, content_disposition};
+use autoxide_kernel::http::{
+    Headers, Params, Path, Query, State, StreamedDownload, Upload, endpoint,
+};
 use autoxide_kernel::response::Problem;
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::version::{IfMatch, Tagged, if_none_match};
-use axum::body::Body;
-use axum::extract::{Path, Query, State};
-use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header};
-use axum::response::{IntoResponse, Response};
+use autoxide_kernel::version::{IfMatch, Tagged};
 use serde::Deserialize;
-use utoipa::IntoParams;
 use uuid::Uuid;
 
 use super::MediaItemResponse;
@@ -35,13 +32,15 @@ use crate::images::variants::CopyFormat;
 use crate::library::sniff::is_raster_image;
 use crate::service::{Item, MediaService, Visibility};
 
-/// Cache của URL có phiên bản: một năm, nội dung không bao giờ đổi.
-const LONG_CACHE: u32 = 365 * 24 * 3600;
-/// Cache của URL không phiên bản (hay phiên bản cũ) của item công khai.
-const SHORT_CACHE: u32 = 60;
+// `Cache-Control` là chuỗi cố định (`StreamedDownload::cache_control` nhận `&'static str`).
+/// URL có phiên bản: cache một năm (365 × 24 × 3600 giây), nội dung không bao giờ đổi.
+const LONG_PUBLIC: &str = "public, max-age=31536000, immutable";
+const LONG_PRIVATE: &str = "private, max-age=31536000, immutable";
+/// URL không phiên bản (hay phiên bản cũ) của item công khai: 60 giây.
+const SHORT_PUBLIC: &str = "public, max-age=60, must-revalidate";
 
 /// Which version of the content the address names.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct VersionQuery {
     /// The `version_id` of the item, as in its `url`. With the current version the answer
@@ -80,10 +79,10 @@ impl VersionQuery {
 /// images (JPEG, PNG, GIF, WebP, AVIF) open in the browser (`inline`); every other type is
 /// a download (`attachment`). Supports one byte range (`Range: bytes=…`, answered with
 /// `206`), `If-None-Match` (`304`) and `HEAD`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/{id}/content",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "download_media_item",
     security((), ("bearer" = [])),
     params(
@@ -113,18 +112,18 @@ pub(crate) async fn get_content(
     principal: Option<Principal>,
     Path(id): Path<Uuid>,
     Query(query): Query<VersionQuery>,
-    headers: HeaderMap,
-) -> Result<Response, Error> {
+    headers: Headers,
+) -> Result<StreamedDownload, Error> {
     serve(&service, &tenant, principal, id, &query, &headers, true).await
 }
 
 /// Check the content of a media item without downloading it.
 ///
 /// Same rules and headers as `GET`, without the body.
-#[utoipa::path(
+#[endpoint(
     head,
     path = "/{id}/content",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "head_media_item",
     security((), ("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the media item."), VersionQuery),
@@ -141,8 +140,8 @@ pub(crate) async fn head_content(
     principal: Option<Principal>,
     Path(id): Path<Uuid>,
     Query(query): Query<VersionQuery>,
-    headers: HeaderMap,
-) -> Result<Response, Error> {
+    headers: Headers,
+) -> Result<StreamedDownload, Error> {
     serve(&service, &tenant, principal, id, &query, &headers, false).await
 }
 
@@ -151,12 +150,11 @@ pub(crate) async fn head_content(
 /// Requires `media.write`. Same body and checks as an upload. Everything that points to
 /// the item keeps working; its `url`, `version_id` and `ETag` change, so caches pick up
 /// the new content. `If-Match` is required. Retry safely with an `Idempotency-Key` header.
-#[utoipa::path(
+#[endpoint(
     put,
     path = "/{id}/content",
-    extensions(("x-permissions" = json!(["media.write"]))),
+    permission = "media.write",
     operation_id = "replace_media_content",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the media item."), ("If-Match" = String, Header, description = "Required: the `ETag` of the item (from `GET /api/v1/media/{id}`), or `*`. The content is replaced only if nobody changed the item since; otherwise `412`.")),
     request_body(
         content = Vec<u8>,
@@ -183,8 +181,8 @@ pub(crate) async fn replace_content(
     principal: Principal,
     Path(id): Path<Uuid>,
     if_match: IfMatch,
-    headers: HeaderMap,
-    body: Body,
+    headers: Headers,
+    body: Upload,
 ) -> Result<Tagged<MediaItemResponse>, Error> {
     let expected = if_match.required()?;
     let content = body_stream(body, service.config.limits.max_bytes);
@@ -201,9 +199,9 @@ async fn serve(
     principal: Option<Principal>,
     id: Uuid,
     query: &VersionQuery,
-    request: &HeaderMap,
+    request: &Headers,
     with_body: bool,
-) -> Result<Response, Error> {
+) -> Result<StreamedDownload, Error> {
     let format = query.format()?;
     let item = service.viewable(tenant, principal.as_ref(), id).await?;
     // Ảnh thu nhỏ xin bằng `w`, nếu đã làm xong; không thì bản gốc. Xin bản WebP / AVIF mà chưa
@@ -260,25 +258,16 @@ async fn serve(
             u64::try_from(item.size).unwrap_or_default(),
         ),
     };
-    let mut headers = HeaderMap::new();
-    let mut set = |name: HeaderName, value: String| -> Result<(), Error> {
-        headers.insert(name, HeaderValue::from_str(&value).map_err(Error::internal)?);
-        Ok(())
-    };
-    set(header::ETAG, etag.clone())?;
     let version = if pending { None } else { query.v.as_deref() };
-    set(header::CACHE_CONTROL, cache_control(&item, version))?;
-    if if_none_match(request, &etag) {
+    let cache = cache_control(&item, version);
+    if autoxide_kernel::version::none_match(request, &etag) {
         // Đã có đúng bản này: khỏi đọc nơi lưu.
-        return Ok((StatusCode::NOT_MODIFIED, headers).into_response());
+        return Ok(StreamedDownload::not_modified().etag(etag).cache_control(cache));
     }
-    let disposition =
-        if is_raster_image(&content_type) { Disposition::Inline } else { Disposition::Attachment };
-    set(header::CONTENT_TYPE, content_type)?;
-    set(header::CONTENT_DISPOSITION, content_disposition(disposition, &item.name))?;
-    set(header::ACCEPT_RANGES, "bytes".to_owned())?;
-
-    let range = match requested_range(request, &etag, size) {
+    let inline = is_raster_image(&content_type);
+    let range_header = request.get("range");
+    let if_range = request.get("if-range");
+    let range = match requested_range(range_header, if_range, &etag, size) {
         Requested::Whole => None,
         Requested::Part(range) => Some(range),
         Requested::Unsatisfiable => {
@@ -288,40 +277,37 @@ async fn serve(
                 "The requested range is outside the content, which is {size} bytes long.",
             )
             .with_param("size", size);
-            let mut response = error.into_response();
-            let value =
-                HeaderValue::from_str(&format!("bytes */{size}")).map_err(Error::internal)?;
-            response.headers_mut().insert(header::CONTENT_RANGE, value);
-            return Ok(response);
+            return Ok(StreamedDownload::range_not_satisfiable(error, size));
         }
     };
-    let (status, length) = match &range {
-        None => (StatusCode::OK, size),
-        Some(range) => {
-            set(header::CONTENT_RANGE, format!("bytes {}-{}/{size}", range.start, range.end - 1))?;
-            (StatusCode::PARTIAL_CONTENT, range.end - range.start)
-        }
+    let length = range.as_ref().map_or(size, |range| range.end - range.start);
+    let mut reply = if with_body {
+        let stored = match &copy {
+            Some(copy) => service.read_key(tenant, &copy.storage_key(), range.clone()).await?,
+            None => service.read(tenant, &item, range.clone()).await?,
+        };
+        StreamedDownload::new(stored.content, content_type, item.name.clone())
+    } else {
+        StreamedDownload::headers_only(content_type, item.name.clone())
     };
-    headers.insert(header::CONTENT_LENGTH, HeaderValue::from(length));
-    if !with_body {
-        return Ok((status, headers).into_response());
+    if let Some(range) = &range {
+        reply = reply.range(range.start, range.end, size);
     }
-    let stored = match &copy {
-        Some(copy) => service.read_key(tenant, &copy.storage_key(), range).await?,
-        None => service.read(tenant, &item, range).await?,
-    };
-    Ok((status, headers, Body::from_stream(stored.content)).into_response())
+    if inline {
+        reply = reply.inline();
+    }
+    Ok(reply.etag(etag).cache_control(cache).accept_ranges().length(length))
 }
 
 /// `Cache-Control` theo phiên bản trong URL và việc item có công khai không.
-fn cache_control(item: &Item, version: Option<&str>) -> String {
+fn cache_control(item: &Item, version: Option<&str>) -> &'static str {
     let current = version.is_some_and(|version| version == item.version_id.to_string());
     let public = Visibility::of(item) == Visibility::Public && item.trashed_at.is_none();
     match (current, public) {
-        (true, true) => format!("public, max-age={LONG_CACHE}, immutable"),
-        (true, false) => format!("private, max-age={LONG_CACHE}, immutable"),
-        (false, true) => format!("public, max-age={SHORT_CACHE}, must-revalidate"),
-        (false, false) => "private, no-cache".to_owned(),
+        (true, true) => LONG_PUBLIC,
+        (true, false) => LONG_PRIVATE,
+        (false, true) => SHORT_PUBLIC,
+        (false, false) => "private, no-cache",
     }
 }
 
@@ -336,11 +322,16 @@ enum Requested {
 }
 
 /// Đọc header `Range` (RFC 9110 §14), chỉ một khoảng; `If-Range` khác `etag` thì bỏ qua.
-fn requested_range(headers: &HeaderMap, etag: &str, size: u64) -> Requested {
-    let Some(raw) = headers.get(header::RANGE).and_then(|value| value.to_str().ok()) else {
+fn requested_range(
+    range: Option<&str>,
+    if_range: Option<&str>,
+    etag: &str,
+    size: u64,
+) -> Requested {
+    let Some(raw) = range else {
         return Requested::Whole;
     };
-    if let Some(condition) = headers.get(header::IF_RANGE).and_then(|value| value.to_str().ok())
+    if let Some(condition) = if_range
         && condition.trim() != etag
     {
         return Requested::Whole;
@@ -376,9 +367,7 @@ mod tests {
     use super::*;
 
     fn range(value: &str, size: u64) -> Requested {
-        let mut headers = HeaderMap::new();
-        headers.insert(header::RANGE, HeaderValue::from_str(value).unwrap());
-        requested_range(&headers, "\"e\"", size)
+        requested_range(Some(value), None, "\"e\"", size)
     }
 
     #[test]
@@ -396,10 +385,10 @@ mod tests {
         assert_eq!(range("bytes=0-1,4-5", 10), Requested::Whole);
         assert_eq!(range("items=0-1", 10), Requested::Whole);
         assert_eq!(range("bytes=5-2", 10), Requested::Whole);
-        let mut headers = HeaderMap::new();
-        headers.insert(header::RANGE, HeaderValue::from_static("bytes=0-1"));
-        headers.insert(header::IF_RANGE, HeaderValue::from_static("\"old\""));
-        assert_eq!(requested_range(&headers, "\"e\"", 10), Requested::Whole);
+        assert_eq!(
+            requested_range(Some("bytes=0-1"), Some("\"old\""), "\"e\"", 10),
+            Requested::Whole
+        );
     }
 }
 
@@ -415,12 +404,11 @@ mod properties {
             value in "bytes=[0-9 ]{0,22}-[0-9 ]{0,22}|bytes=\\PC{0,30}|\\PC{0,30}",
             size in prop_oneof![Just(0u64), 1u64..1_000, any::<u64>()],
         ) {
-            let Ok(value) = HeaderValue::from_str(&value) else {
+            // Chỉ giá trị header đọc được thành chữ (như `HeaderValue::to_str` trước đây).
+            if !value.bytes().all(|byte| byte == b'\t' || (0x20..0x7f).contains(&byte)) {
                 return Ok(());
-            };
-            let mut headers = HeaderMap::new();
-            headers.insert(header::RANGE, value);
-            if let Requested::Part(range) = requested_range(&headers, "\"e\"", size) {
+            }
+            if let Requested::Part(range) = requested_range(Some(&value), None, "\"e\"", size) {
                 prop_assert!(range.start < range.end && range.end <= size, "{range:?} / {size}");
             }
         }

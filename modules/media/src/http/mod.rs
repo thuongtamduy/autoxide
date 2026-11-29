@@ -13,12 +13,11 @@ use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 
 use autoxide_kernel::error::{Error, FieldError};
+use autoxide_kernel::http::{Routes, Schema};
 use autoxide_kernel::pagination::{Order, PageRequest, SortChoicePageQuery};
+use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
 use serde::{Deserialize, Deserializer, Serialize};
-use utoipa::ToSchema;
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 use uuid::Uuid;
 
 use crate::entity::api_folder;
@@ -32,27 +31,39 @@ pub(crate) use items::{DuplicateItem, ItemsQuery, UploadedResponse};
 pub(crate) use tags::TagResponse;
 pub(crate) use uploads::{StartMediaUploadRequest, present_uploaded};
 
-pub(crate) fn routes(service: Arc<MediaService>) -> OpenApiRouter {
-    OpenApiRouter::new()
-        .routes(routes!(items::list_items, items::upload_item))
-        .routes(routes!(items::library_summary))
-        .routes(routes!(uploads::start_media_upload))
-        .routes(routes!(uploads::complete_media_upload))
-        .routes(routes!(folders::list_folders, folders::create_folder))
-        .routes(routes!(folders::get_folder, folders::update_folder, folders::delete_folder))
-        .routes(routes!(tags::list_tags))
-        .routes(routes!(tags::get_tag, tags::rename_tag, tags::delete_tag))
-        .routes(routes!(items::get_item, items::update_item, items::trash_item))
-        .routes(routes!(items::restore_item))
-        .routes(routes!(items::purge_item))
-        .routes(routes!(assist::suggest_alt))
-        .routes(routes!(items::set_alt, items::delete_alt))
-        .routes(routes!(content::get_content, content::head_content, content::replace_content))
-        .with_state(service)
+pub(crate) fn routes(service: Arc<MediaService>) -> Routes {
+    routes![
+        items::list_items,
+        items::upload_item,
+        items::library_summary,
+        uploads::start_media_upload,
+        uploads::complete_media_upload,
+        folders::list_folders,
+        folders::create_folder,
+        folders::get_folder,
+        folders::update_folder,
+        folders::delete_folder,
+        tags::list_tags,
+        tags::get_tag,
+        tags::rename_tag,
+        tags::delete_tag,
+        items::get_item,
+        items::update_item,
+        items::trash_item,
+        items::restore_item,
+        items::purge_item,
+        assist::suggest_alt,
+        items::set_alt,
+        items::delete_alt,
+        content::get_content,
+        content::head_content,
+        content::replace_content,
+    ]
+    .with_state(service)
 }
 
 /// A media item. Its content is at `url`.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 pub(crate) struct MediaItemResponse {
     id: Uuid,
     /// The folder holding the item; `null` for the root.
@@ -120,7 +131,7 @@ pub(crate) struct MediaItemResponse {
 }
 
 /// A smaller copy of an image.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 pub(crate) struct VariantResponse {
     #[schema(example = 640)]
     width: i32,

@@ -2,17 +2,17 @@
 //! tìm (cột `name_key`, không dấu), trong phạm vi của `media.read` của người gọi.
 
 use autoxide_kernel::access::{OrgTarget, Permission, Principal};
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::find::{FinderSource, Found};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
+use autoxide_kernel::tenancy::TenantContext;
 
-use crate::entity::item::{Column, Entity};
+use crate::entity::item::Model as Item;
 use crate::permissions::MEDIA_READ;
 
 pub(crate) struct Items;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl FinderSource for Items {
     fn kind(&self) -> &'static str {
         "media.item"
@@ -30,16 +30,17 @@ impl FinderSource for Items {
         query: &str,
         limit: u16,
     ) -> Result<Vec<Found>, Error> {
-        let scope =
-            principal.scope_condition(&MEDIA_READ, Column::OrgId, Some(Column::UploadedBy))?;
-        let rows = Entity::find()
+        let scope = principal.scope(&MEDIA_READ, Item::ORG_ID, Some(Item::UPLOADED_BY))?;
+        let rows = tenant
+            .db()
+            .read()
+            .find::<Item>()
             .filter(scope)
-            .scoped(tenant)
-            .filter(Column::TrashedAt.is_null())
-            .filter(autoxide_kernel::search::contains(Column::NameKey, query))
-            .order_by_desc(Column::Id)
+            .filter(Item::TRASHED_AT.is_null())
+            .filter(Item::NAME_KEY.contains(&autoxide_kernel::search::fold(query)))
+            .order_desc(Item::ID)
             .limit(u64::from(limit))
-            .all(tenant.database().read())
+            .all()
             .await?;
         Ok(rows
             .into_iter()

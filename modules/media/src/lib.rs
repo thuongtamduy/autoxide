@@ -34,18 +34,14 @@ mod tests;
 use std::sync::Arc;
 use std::time::Duration;
 
-use autoxide_kernel::access::Permission;
 use autoxide_kernel::config::{ConfigReader, Invalid};
+use autoxide_kernel::db::RecordInfo;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::event::{EventInfo, Subscription};
+use autoxide_kernel::event::Subscription;
 use autoxide_kernel::http::BodyLimit;
 use autoxide_kernel::job::{JobRegistration, Schedule};
-use autoxide_kernel::mcp::Tool;
-use autoxide_kernel::migration::prelude::MigrationTrait;
-use autoxide_kernel::module::{Module, StartContext};
+use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::storage::Storage;
-use axum::http::Method;
-use utoipa_axum::router::OpenApiRouter;
 
 use crate::config::MediaConfig;
 use crate::images::variants::{Generator, MAKE_VARIANTS};
@@ -62,87 +58,68 @@ pub fn module() -> impl Module {
 struct MediaModule {
     /// Có sau `configure`.
     config: Option<MediaConfig>,
-    /// Có sau `start`.
-    service: Option<Arc<MediaService>>,
-    /// Sổ database, có sau `start`: job dọn dẹp và lệnh `refresh_variants` tra ngữ cảnh từng khách.
-    databases: Option<autoxide_kernel::tenancy::DatabaseRegistry>,
 }
 
 impl Module for MediaModule {
-    fn navigation(&self) -> autoxide_kernel::module::navigation::Navigation {
+    fn manifest(&self) -> Manifest {
         use autoxide_kernel::module::navigation::{MobilePlacement, NavGroup, NavItem, Navigation};
-        Navigation::default().group(NavGroup::new("content", "Content", "file", 50)).item(
-            NavItem::new("content.media", "content", "Media library", 40)
-                .permissions(&[crate::permissions::MEDIA_READ])
-                .mobile(MobilePlacement::Primary, 50),
-        )
-    }
-
-    fn name(&self) -> &'static str {
-        "media"
-    }
-
-    // Module buộc phải có (`context.require::<…>()?` trong `start`); bật module này thì chúng được
-    // bật kèm (bước 70 P1). Thứ dùng "nếu có" (`.ok()`) không khai ở đây.
-    fn depends_on(&self) -> Vec<&'static str> {
-        vec!["ai", "files"]
-    }
-
-    // Tách / gộp khách (bước 38, D-20261118-step38-relocation).
-    fn relocation(&self) -> autoxide_kernel::tenancy::Relocation {
         use autoxide_kernel::tenancy::Relocation;
-        Relocation::new()
-            .copy_on_split(&["media_folder", "media_lock", "media_tag"])
-            .by_org(&["media_item"])
-            .follow("media_item_tag", "item_id", "media_item")
-            .follow("media_variant", "item_id", "media_item")
-            .follow("media_alt_translations", "media_id", "media_item")
-            .ephemeral(&["media_uploads"])
-    }
-
-    fn description(&self) -> &'static str {
-        "Media library: images, video, audio and documents in nested folders, with tags, alt \
-         text and resized copies."
-    }
-
-    fn migrations(&self) -> Vec<Box<dyn MigrationTrait>> {
-        migration::all()
-    }
-
-    fn permissions(&self) -> Vec<Permission> {
-        permissions::all()
-    }
-
-    fn events(&self) -> Vec<EventInfo> {
-        events::with_activity()
-    }
-
-    fn body_limits(&self) -> Vec<BodyLimit> {
+        let navigation =
+            Navigation::default().group(NavGroup::new("content", "Content", "file", 50)).item(
+                NavItem::new("content.media", "content", "Media library", 40)
+                    .permissions(&[crate::permissions::MEDIA_READ])
+                    .mobile(MobilePlacement::Primary, 50),
+            );
         // Tải lên và thay nội dung nhận tới giới hạn của item, thay cho giới hạn chung.
         let max = self.config.as_ref().map_or(0, |config| config.limits.max_bytes);
         let bytes = usize::try_from(max).unwrap_or(usize::MAX);
-        vec![
-            BodyLimit::new(Method::POST, "/", bytes),
-            BodyLimit::new(Method::PUT, "/{id}/content", bytes),
-        ]
-    }
-
-    fn client_config(
-        &self,
-    ) -> Result<Option<autoxide_kernel::module::ClientSection>, autoxide_kernel::error::Error> {
-        let Some(config) = &self.config else { return Ok(None) };
-        let section = client_config::section(config)?;
-        // Ngôn ngữ dịch `alt` là cấu hình theo khách: request xác định được khách thì lấy của khách.
-        Ok(match &self.service {
-            Some(service) => section.map(|section| {
-                section.per_tenant(Arc::new(client_config::TenantAltLocales(service.clone())))
-            }),
-            None => section,
-        })
-    }
-
-    fn tenant_settings(&self) -> Vec<autoxide_kernel::tenancy::TenantSetting> {
-        vec![config::TENANT_ALT_LOCALES]
+        let day = Duration::from_secs(24 * 3600);
+        Manifest::new(
+            "media",
+            "Media library: images, video, audio and documents in nested folders, with tags, alt \
+             text and resized copies.",
+        )
+        // Module buộc phải có (`context.require::<…>()?` trong `start`); bật module này thì chúng được
+        // bật kèm (bước 70 P1). Thứ dùng "nếu có" (`.ok()`) không khai ở đây.
+        .depends_on(["ai", "files"])
+        // Tách / gộp khách (bước 38, D-20261118-step38-relocation).
+        .relocation(
+            Relocation::new()
+                .copy_on_split(&["media_folder", "media_lock", "media_tag"])
+                .by_org(&["media_item"])
+                .follow("media_item_tag", "item_id", "media_item")
+                .follow("media_variant", "item_id", "media_item")
+                .follow("media_alt_translations", "media_id", "media_item")
+                .ephemeral(&["media_uploads"]),
+        )
+        .migrations(migration::all)
+        .records([
+            RecordInfo::of::<entity::item::Model>(),
+            RecordInfo::of::<entity::folder::Model>(),
+            RecordInfo::of::<entity::tag::Model>(),
+            RecordInfo::of::<entity::item_tag::Model>(),
+            RecordInfo::of::<entity::variant::Model>(),
+            RecordInfo::of::<entity::alt_translation::Model>(),
+            RecordInfo::of::<entity::lock::Model>(),
+        ])
+        .permissions(permissions::all())
+        .events(events::with_activity())
+        .body_limits([BodyLimit::post("/", bytes), BodyLimit::put("/{id}/content", bytes)])
+        .tenant_settings([config::TENANT_ALT_LOCALES])
+        .retention(self.retention())
+        .translation("vi", include_str!("../locales/vi.json"))
+        .schedules([
+            Schedule::new(PURGE_TRASH, PURGE_TRASH, day),
+            // Một lần cho cả bản cài: job quét mọi nơi lưu, đối chiếu với database của đúng khách.
+            Schedule::new(CLEAN_ORPHANS, CLEAN_ORPHANS, day).on_control_only(),
+            // Lượt tải thẳng bỏ dở (bước 40 P4): bảng ở database của từng khách.
+            Schedule::new(
+                library::direct::PURGE_UPLOADS,
+                library::direct::PURGE_UPLOADS,
+                Duration::from_secs(3600),
+            ),
+        ])
+        .navigation(navigation)
     }
 
     fn configure(&mut self, reader: &mut ConfigReader<'_>) -> Result<(), Invalid> {
@@ -150,6 +127,79 @@ impl Module for MediaModule {
         Ok(())
     }
 
+    fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
+        let config = self
+            .config
+            .clone()
+            .ok_or_else(|| Error::internal("module `media` started before it was configured"))?;
+        let storage = context.require::<dyn Storage>()?;
+        let ai = context.require::<dyn autoxide_kernel::ai::TextModel>()?;
+        let section = client_config::section(&config)?;
+        let service = Arc::new(
+            MediaService::new(storage, context.kernel()?, context.kernel()?, ai, config)
+                .with_resources(context.kernel()?)
+                .with_settings(context.require::<dyn autoxide_kernel::tenancy::TenantSettings>()?),
+        );
+        let databases: autoxide_kernel::tenancy::DatabaseRegistry = context.kernel()?;
+        // Ngôn ngữ dịch `alt` là cấu hình theo khách: request xác định được khách thì lấy của khách.
+        if let Some(section) = section {
+            context.client_config(
+                section.per_tenant(Arc::new(client_config::TenantAltLocales(service.clone()))),
+            )?;
+        }
+        context.contribute::<dyn autoxide_kernel::privacy::PersonalData>(service.clone())?;
+        context.contribute::<dyn autoxide_kernel::find::FinderSource>(Arc::new(find::Items))?;
+        context.resource_type(resource::ITEM, Arc::new(resource::ItemResolver))?;
+        context
+            .contribute::<dyn autoxide_kernel::summary::SummaryMetric>(Arc::new(summary::Items))?;
+        // Gieo dòng khoá cây thư mục cho khách mới (bước 33).
+        context.contribute::<dyn autoxide_kernel::tenancy::TenantSeed>(Arc::new(LockSeed))?;
+        // Tài khoản bị xoá: bỏ liên kết item tới người đó (item vẫn giữ).
+        context.subscribe(Subscription::new(
+            autoxide_kernel::privacy::USER_DELETED,
+            service.clone(),
+        ))?;
+        context.job(JobRegistration::new(
+            PURGE_TRASH,
+            Arc::new(PurgeTrash { service: service.clone(), databases: databases.clone() }),
+        ))?;
+        context.job(JobRegistration::new(
+            CLEAN_ORPHANS,
+            Arc::new(CleanOrphans { service: service.clone(), databases: databases.clone() }),
+        ))?;
+        context.job(JobRegistration::new(
+            library::direct::PURGE_UPLOADS,
+            Arc::new(library::direct::PurgeUploads {
+                service: service.clone(),
+                databases: databases.clone(),
+            }),
+        ))?;
+        context.job(JobRegistration::new(MAKE_VARIANTS, Arc::new(Generator(service.clone()))))?;
+        context.job(JobRegistration::new(
+            images::avif::MAKE_AVIF,
+            Arc::new(images::avif::AvifGenerator(service.clone())),
+        ))?;
+        context.task(images::refresh::task(service.clone(), databases.clone()))?;
+        for task in bench_tasks(service.clone(), databases) {
+            context.task(task)?;
+        }
+        context.tools(tools::all(&service))?;
+        context.routes(http::routes(service.clone()))?;
+        context.provide::<dyn api::Media>(service)
+    }
+
+    // Chế độ nghỉ (bước 70 P9): module tắt vẫn xuất item người dùng tải lên và bỏ liên kết khi tài
+    // khoản bị xoá — cùng hàm với lúc bật, không cần service (xem `service.rs`).
+    fn dormant(
+        &self,
+        context: &mut autoxide_kernel::module::DormantContext<'_>,
+    ) -> Result<(), Error> {
+        context.personal_data(Arc::new(service::DormantPrivacy))?;
+        context.on_user_deleted(Arc::new(service::DormantPrivacy))
+    }
+}
+
+impl MediaModule {
     // Thời hạn lưu dữ liệu cá nhân (bước 37 C5, D-360), đọc từ cấu hình đang có.
     fn retention(&self) -> Vec<autoxide_kernel::privacy::RetentionPolicy> {
         use autoxide_kernel::privacy::{DataCategory, Keep, RetentionPolicy};
@@ -165,114 +215,6 @@ impl Module for MediaModule {
             )
             .setting(config::TRASH_DAYS.name),
         ]
-    }
-
-    fn translations(&self) -> Vec<(&'static str, &'static str)> {
-        vec![("vi", include_str!("../locales/vi.json"))]
-    }
-
-    fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
-        let config = self
-            .config
-            .clone()
-            .ok_or_else(|| Error::internal("module `media` started before it was configured"))?;
-        let storage = context.require::<dyn Storage>()?;
-        let ai = context.require::<dyn autoxide_kernel::ai::TextModel>()?;
-        let service = Arc::new(
-            MediaService::new(storage, context.outbox()?, context.jobs(), ai, config)
-                .with_resources(context.resources())
-                .with_settings(context.require::<dyn autoxide_kernel::tenancy::TenantSettings>()?),
-        );
-        self.service = Some(service.clone());
-        self.databases = Some(context.tenancy());
-        context.personal_data(service.clone())?;
-        context.finder_source(Arc::new(find::Items))?;
-        context.resource_type(resource::ITEM, Arc::new(resource::ItemResolver))?;
-        context.summary_metric(Arc::new(summary::Items))?;
-        context.provide::<dyn api::Media>(service)
-    }
-
-    // Chế độ nghỉ (bước 70 P9): module tắt vẫn xuất item người dùng tải lên và bỏ liên kết khi tài
-    // khoản bị xoá — cùng hàm với lúc bật, không cần service (xem `service.rs`).
-    fn dormant(
-        &self,
-        context: &mut autoxide_kernel::module::DormantContext<'_>,
-    ) -> Result<(), Error> {
-        context.personal_data(Arc::new(service::DormantPrivacy))?;
-        context.on_user_deleted(Arc::new(service::DormantPrivacy))
-    }
-
-    fn subscriptions(&self) -> Vec<Subscription> {
-        // Tài khoản bị xoá: bỏ liên kết item tới người đó (item vẫn giữ).
-        self.service.clone().map_or_else(Vec::new, |service| {
-            vec![Subscription::new(autoxide_kernel::privacy::USER_DELETED, service)]
-        })
-    }
-
-    fn seed_tenant(&self) -> Option<Arc<dyn autoxide_kernel::tenancy::TenantSeed>> {
-        Some(Arc::new(LockSeed))
-    }
-
-    fn jobs(&self) -> Vec<JobRegistration> {
-        match (self.service.clone(), self.databases.clone()) {
-            (Some(service), Some(databases)) => vec![
-                JobRegistration::new(
-                    PURGE_TRASH,
-                    Arc::new(PurgeTrash { service: service.clone(), databases: databases.clone() }),
-                ),
-                JobRegistration::new(
-                    CLEAN_ORPHANS,
-                    Arc::new(CleanOrphans {
-                        service: service.clone(),
-                        databases: databases.clone(),
-                    }),
-                ),
-                JobRegistration::new(
-                    library::direct::PURGE_UPLOADS,
-                    Arc::new(library::direct::PurgeUploads { service: service.clone(), databases }),
-                ),
-                JobRegistration::new(MAKE_VARIANTS, Arc::new(Generator(service.clone()))),
-                JobRegistration::new(
-                    images::avif::MAKE_AVIF,
-                    Arc::new(images::avif::AvifGenerator(service)),
-                ),
-            ],
-            _ => Vec::new(),
-        }
-    }
-
-    fn schedules(&self) -> Vec<Schedule> {
-        let day = Duration::from_secs(24 * 3600);
-        vec![
-            Schedule::new(PURGE_TRASH, PURGE_TRASH, day),
-            // Một lần cho cả bản cài: job quét mọi nơi lưu, đối chiếu với database của đúng khách.
-            Schedule::new(CLEAN_ORPHANS, CLEAN_ORPHANS, day).on_control_only(),
-            // Lượt tải thẳng bỏ dở (bước 40 P4): bảng ở database của từng khách.
-            Schedule::new(
-                library::direct::PURGE_UPLOADS,
-                library::direct::PURGE_UPLOADS,
-                Duration::from_secs(3600),
-            ),
-        ]
-    }
-
-    fn routes(&self) -> OpenApiRouter {
-        self.service.clone().map_or_else(OpenApiRouter::new, http::routes)
-    }
-
-    fn tasks(&self) -> Vec<autoxide_kernel::task::Task> {
-        match (self.service.clone(), self.databases.clone()) {
-            (Some(service), Some(databases)) => {
-                let mut tasks = vec![images::refresh::task(service.clone(), databases.clone())];
-                tasks.extend(bench_tasks(service, databases));
-                tasks
-            }
-            _ => Vec::new(),
-        }
-    }
-
-    fn tools(&self) -> Vec<Tool> {
-        self.service.as_ref().map_or_else(Vec::new, tools::all)
     }
 }
 
@@ -297,10 +239,12 @@ fn bench_tasks(
 /// có dòng từ migration `m0001`.
 struct LockSeed;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl autoxide_kernel::tenancy::TenantSeed for LockSeed {
     async fn seed(&self, tenant: &autoxide_kernel::tenancy::TenantContext) -> Result<(), Error> {
-        library::folders::seed_lock(tenant.database().write(), tenant).await
+        let transaction = tenant.db().begin_write().await?;
+        library::folders::seed_lock(&transaction, tenant).await?;
+        transaction.commit().await
     }
 }
 

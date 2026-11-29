@@ -59,18 +59,31 @@ impl<S: Send + Sync> FromRequest<S> for Upload {
     }
 }
 
-/// A file to download, sent as a stream: its media type, size, name (`Content-Disposition: attachment`), and
-/// optionally an `ETag` and `Cache-Control`; or [`not_modified`](Self::not_modified) (304) when the client already
-/// has this version (`version::none_match`).
+/// A file to download, sent as a stream: its media type, size, name (`Content-Disposition: attachment`, or
+/// [`inline`](Self::inline)), and optionally an `ETag` and `Cache-Control`; or [`not_modified`](Self::not_modified)
+/// (304) when the client already has this version (`version::none_match`). For byte ranges (RFC 9110 §14):
+/// [`accept_ranges`](Self::accept_ranges), [`range`](Self::range) (206) and
+/// [`range_not_satisfiable`](Self::range_not_satisfiable) (416). For `HEAD`, [`headers_only`](Self::headers_only)
+/// sends the same headers without reading the content.
 pub struct StreamedDownload(Reply);
 
 enum Reply {
-    NotModified,
+    NotModified {
+        etag: Option<String>,
+        cache_control: Option<&'static str>,
+    },
+    Unsatisfiable {
+        error: Error,
+        size: u64,
+    },
     File {
-        content: ByteStream,
+        content: Option<ByteStream>,
         content_type: String,
         file_name: String,
+        disposition: Disposition,
         length: Option<u64>,
+        range: Option<(u64, u64, u64)>,
+        accept_ranges: bool,
         etag: Option<String>,
         cache_control: Option<&'static str>,
     },
@@ -83,22 +96,43 @@ impl StreamedDownload {
         content_type: impl Into<String>,
         file_name: impl Into<String>,
     ) -> Self {
+        Self::file(Some(content), content_type.into(), file_name.into())
+    }
+
+    /// The headers [`new`](Self::new) would send, with no body: the answer to `HEAD`, without reading the
+    /// content (set [`length`](Self::length) to its size).
+    pub fn headers_only(content_type: impl Into<String>, file_name: impl Into<String>) -> Self {
+        Self::file(None, content_type.into(), file_name.into())
+    }
+
+    fn file(content: Option<ByteStream>, content_type: String, file_name: String) -> Self {
         StreamedDownload(Reply::File {
             content,
-            content_type: content_type.into(),
-            file_name: file_name.into(),
+            content_type,
+            file_name,
+            disposition: Disposition::Attachment,
             length: None,
+            range: None,
+            accept_ranges: false,
             etag: None,
             cache_control: None,
         })
     }
 
-    /// `304 Not Modified`, no body.
+    /// `304 Not Modified`, no body ([`etag`](Self::etag) and [`cache_control`](Self::cache_control) still apply,
+    /// as RFC 9110 §15.4.5 asks).
     pub fn not_modified() -> Self {
-        StreamedDownload(Reply::NotModified)
+        StreamedDownload(Reply::NotModified { etag: None, cache_control: None })
     }
 
-    /// Also sends `Content-Length: length` (the exact size of `content`).
+    /// `416 Range Not Satisfiable`: `error` as its usual Problem response, with `Content-Range: bytes */size`
+    /// (the requested range is outside the `size` bytes of the content).
+    pub fn range_not_satisfiable(error: Error, size: u64) -> Self {
+        StreamedDownload(Reply::Unsatisfiable { error, size })
+    }
+
+    /// Also sends `Content-Length: length` (the exact size of `content`; for a [`range`](Self::range), the size of
+    /// the part).
     #[must_use]
     pub fn length(mut self, length: u64) -> Self {
         if let Reply::File { length: slot, .. } = &mut self.0 {
@@ -107,11 +141,43 @@ impl StreamedDownload {
         self
     }
 
+    /// Shown in the browser (`Content-Disposition: inline`) instead of saved; for a type the browser shows
+    /// safely, such as a raster image.
+    #[must_use]
+    pub fn inline(mut self) -> Self {
+        if let Reply::File { disposition, .. } = &mut self.0 {
+            *disposition = Disposition::Inline;
+        }
+        self
+    }
+
+    /// Also sends `Accept-Ranges: bytes`: the client may ask for a part of the content.
+    #[must_use]
+    pub fn accept_ranges(mut self) -> Self {
+        if let Reply::File { accept_ranges, .. } = &mut self.0 {
+            *accept_ranges = true;
+        }
+        self
+    }
+
+    /// `206 Partial Content`: `content` holds bytes `start..end` (end excluded) of the `size` bytes of the file,
+    /// sent with `Content-Range`.
+    #[must_use]
+    pub fn range(mut self, start: u64, end: u64, size: u64) -> Self {
+        if let Reply::File { range, .. } = &mut self.0 {
+            *range = Some((start, end, size));
+        }
+        self
+    }
+
     /// Also sends `ETag: etag` (a full value, double quotes included).
     #[must_use]
     pub fn etag(mut self, etag: impl Into<String>) -> Self {
-        if let Reply::File { etag: slot, .. } = &mut self.0 {
-            *slot = Some(etag.into());
+        match &mut self.0 {
+            Reply::File { etag: slot, .. } | Reply::NotModified { etag: slot, .. } => {
+                *slot = Some(etag.into());
+            }
+            Reply::Unsatisfiable { .. } => {}
         }
         self
     }
@@ -119,8 +185,10 @@ impl StreamedDownload {
     /// Also sends `Cache-Control: value`, e.g. `private, no-cache`.
     #[must_use]
     pub fn cache_control(mut self, value: &'static str) -> Self {
-        if let Reply::File { cache_control: slot, .. } = &mut self.0 {
-            *slot = Some(value);
+        match &mut self.0 {
+            Reply::File { cache_control: slot, .. }
+            | Reply::NotModified { cache_control: slot, .. } => *slot = Some(value),
+            Reply::Unsatisfiable { .. } => {}
         }
         self
     }
@@ -129,7 +197,10 @@ impl StreamedDownload {
 impl std::fmt::Debug for StreamedDownload {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match &self.0 {
-            Reply::NotModified => f.write_str("StreamedDownload::NotModified"),
+            Reply::NotModified { .. } => f.write_str("StreamedDownload::NotModified"),
+            Reply::Unsatisfiable { size, .. } => {
+                f.debug_struct("StreamedDownload::Unsatisfiable").field("size", size).finish()
+            }
             Reply::File { file_name, .. } => f
                 .debug_struct("StreamedDownload")
                 .field("file_name", file_name)
@@ -140,30 +211,72 @@ impl std::fmt::Debug for StreamedDownload {
 
 impl IntoResponse for StreamedDownload {
     fn into_response(self) -> Response {
-        let Reply::File { content, content_type, file_name, length, etag, cache_control } = self.0
-        else {
-            return StatusCode::NOT_MODIFIED.into_response();
-        };
         // Giá trị do module đưa (loại, tên, ETag, Cache-Control) sai cú pháp header thì trả lỗi nội bộ (500), không
         // gửi file thiếu header hay đoán loại khác.
         let value = |text: &str| HeaderValue::from_str(text).map_err(Error::internal);
-        let mut headers = vec![
-            (header::CONTENT_TYPE, value(&content_type)),
-            (
-                header::CONTENT_DISPOSITION,
-                value(&content_disposition(Disposition::Attachment, &file_name)),
-            ),
-        ];
-        if let Some(length) = length {
-            headers.push((header::CONTENT_LENGTH, Ok(HeaderValue::from(length))));
-        }
-        if let Some(etag) = etag {
-            headers.push((header::ETAG, value(&etag)));
-        }
-        if let Some(cache_control) = cache_control {
-            headers.push((header::CACHE_CONTROL, value(cache_control)));
-        }
-        let mut response = axum::body::Body::from_stream(content).into_response();
+        let (mut response, headers) = match self.0 {
+            Reply::NotModified { etag, cache_control } => {
+                let mut headers = Vec::new();
+                if let Some(etag) = etag {
+                    headers.push((header::ETAG, value(&etag)));
+                }
+                if let Some(cache_control) = cache_control {
+                    headers.push((header::CACHE_CONTROL, value(cache_control)));
+                }
+                (StatusCode::NOT_MODIFIED.into_response(), headers)
+            }
+            Reply::Unsatisfiable { error, size } => {
+                let range =
+                    HeaderValue::try_from(format!("bytes */{size}")).map_err(Error::internal);
+                (error.into_response(), vec![(header::CONTENT_RANGE, range)])
+            }
+            Reply::File {
+                content,
+                content_type,
+                file_name,
+                disposition,
+                length,
+                range,
+                accept_ranges,
+                etag,
+                cache_control,
+            } => {
+                let mut headers = vec![
+                    (header::CONTENT_TYPE, value(&content_type)),
+                    (
+                        header::CONTENT_DISPOSITION,
+                        value(&content_disposition(disposition, &file_name)),
+                    ),
+                ];
+                if let Some(length) = length {
+                    headers.push((header::CONTENT_LENGTH, Ok(HeaderValue::from(length))));
+                }
+                let status = match range {
+                    Some((start, end, size)) => {
+                        let text = format!("bytes {start}-{}/{size}", end.saturating_sub(1));
+                        headers.push((header::CONTENT_RANGE, value(&text)));
+                        StatusCode::PARTIAL_CONTENT
+                    }
+                    None => StatusCode::OK,
+                };
+                if accept_ranges {
+                    headers.push((header::ACCEPT_RANGES, Ok(HeaderValue::from_static("bytes"))));
+                }
+                if let Some(etag) = etag {
+                    headers.push((header::ETAG, value(&etag)));
+                }
+                if let Some(cache_control) = cache_control {
+                    headers.push((header::CACHE_CONTROL, value(cache_control)));
+                }
+                let response = match content {
+                    Some(content) => {
+                        (status, axum::body::Body::from_stream(content)).into_response()
+                    }
+                    None => status.into_response(),
+                };
+                (response, headers)
+            }
+        };
         for (name, value) in headers {
             match value {
                 Ok(value) => {
@@ -209,5 +322,50 @@ mod tests {
         let empty = futures_util::stream::iter(Vec::<Result<bytes::Bytes, Error>>::new()).boxed();
         let response = StreamedDownload::new(empty, "text/plain\n", "a.txt").into_response();
         assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    }
+
+    #[tokio::test]
+    async fn khoang_byte_inline_304_co_header_va_head() {
+        let part = futures_util::stream::iter([Ok(bytes::Bytes::from("bcd"))]).boxed();
+        let response = StreamedDownload::new(part, "image/png", "a.png")
+            .inline()
+            .accept_ranges()
+            .range(1, 4, 10)
+            .length(3)
+            .etag("\"v1\"")
+            .into_response();
+        assert_eq!(response.status(), StatusCode::PARTIAL_CONTENT);
+        let headers = response.headers().clone();
+        assert_eq!(headers[header::CONTENT_RANGE], "bytes 1-3/10");
+        assert_eq!(headers[header::ACCEPT_RANGES], "bytes");
+        assert_eq!(headers[header::CONTENT_LENGTH], "3");
+        assert!(
+            headers[header::CONTENT_DISPOSITION]
+                .to_str()
+                .unwrap_or_default()
+                .starts_with("inline;")
+        );
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap_or_default();
+        assert_eq!(body.as_ref(), b"bcd");
+
+        let response = StreamedDownload::not_modified()
+            .etag("\"v1\"")
+            .cache_control("no-cache")
+            .into_response();
+        assert_eq!(response.status(), StatusCode::NOT_MODIFIED);
+        assert_eq!(response.headers()[header::ETAG], "\"v1\"");
+        assert_eq!(response.headers()[header::CACHE_CONTROL], "no-cache");
+
+        let error = Error::new(crate::error::ErrorKind::RangeNotSatisfiable, "test.range", "Out.");
+        let response = StreamedDownload::range_not_satisfiable(error, 10).into_response();
+        assert_eq!(response.status(), StatusCode::RANGE_NOT_SATISFIABLE);
+        assert_eq!(response.headers()[header::CONTENT_RANGE], "bytes */10");
+
+        let response =
+            StreamedDownload::headers_only("application/pdf", "a.pdf").length(10).into_response();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.headers()[header::CONTENT_LENGTH], "10");
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap_or_default();
+        assert!(body.is_empty());
     }
 }

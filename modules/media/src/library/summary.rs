@@ -5,13 +5,12 @@
 use std::collections::HashMap;
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::{Queries as _, count, sum};
 use autoxide_kernel::error::Error;
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use sea_orm::sea_query::{Expr, Func};
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect};
+use autoxide_kernel::tenancy::TenantContext;
 use uuid::Uuid;
 
-use crate::entity::item::{Column, Entity};
+use crate::entity::item::Model as Item;
 use crate::permissions::MEDIA_READ;
 use crate::service::MediaService;
 
@@ -37,43 +36,24 @@ impl MediaService {
         principal: &Principal,
     ) -> Result<LibrarySummary, Error> {
         principal.require(&MEDIA_READ)?;
-        let read = tenant.database().read();
-        // `SUM` của cột BIGINT trên Postgres ra NUMERIC: ép về BIGINT để đọc như nhau trên hai
-        // database; không có dòng nào thì `SUM` là NULL.
-        let (items, bytes): (i64, Option<i64>) = Entity::find()
-            .scoped(tenant)
-            .select_only()
-            .expr(Func::count(Expr::col(Column::Id)))
-            .expr(Func::cast_as(Func::sum(Expr::col(Column::Size)), "BIGINT"))
-            .filter(Column::TrashedAt.is_null())
-            .into_tuple()
-            .one(read)
-            .await?
-            .unwrap_or_default();
-        let images_missing_alt = Self::count(
-            Entity::find()
-                .scoped(tenant)
-                .filter(Column::TrashedAt.is_null())
-                .filter(crate::service::alt_missing()),
-            read,
-        )
-        .await?;
-        let trashed = Entity::find().scoped(tenant).filter(Column::TrashedAt.is_not_null());
-        let trashed_items = Self::count(trashed, read).await?;
-        Ok(LibrarySummary { items, bytes: bytes.unwrap_or(0), images_missing_alt, trashed_items })
-    }
-
-    async fn count(
-        select: sea_orm::Select<Entity>,
-        read: &sea_orm::DatabaseConnection,
-    ) -> Result<i64, Error> {
-        let count: Option<i64> = select
-            .select_only()
-            .expr(Func::count(Expr::col(Column::Id)))
-            .into_tuple()
-            .one(read)
+        let read = tenant.db().read();
+        // `sum` của kernel ép về BIGINT và trả 0 khi không có dòng, như hai database đọc giống nhau.
+        let totals: Vec<(i64, i64)> = read
+            .find::<Item>()
+            .filter(Item::TRASHED_AT.is_null())
+            .select((count(), sum(Item::SIZE)))
+            .all()
             .await?;
-        Ok(count.unwrap_or(0))
+        let (items, bytes) = totals.into_iter().next().unwrap_or_default();
+        let images_missing_alt = read
+            .find::<Item>()
+            .filter(Item::TRASHED_AT.is_null())
+            .filter(crate::service::alt_missing())
+            .count()
+            .await?;
+        let trashed_items =
+            read.find::<Item>().filter(Item::TRASHED_AT.is_not_null()).count().await?;
+        Ok(LibrarySummary { items, bytes, images_missing_alt, trashed_items })
     }
 
     /// Số item (ngoài thùng rác) nằm thẳng trong từng thư mục `folders` (không tính thư mục con);
@@ -86,16 +66,15 @@ impl MediaService {
         if folders.is_empty() {
             return Ok(HashMap::new());
         }
-        let rows: Vec<(Uuid, i64)> = Entity::find()
-            .scoped(tenant)
-            .select_only()
-            .column(Column::FolderId)
-            .expr(Func::count(Expr::col(Column::Id)))
-            .filter(Column::TrashedAt.is_null())
-            .filter(Column::FolderId.is_in(folders.iter().copied()))
-            .group_by(Column::FolderId)
-            .into_tuple()
-            .all(tenant.database().read())
+        let rows: Vec<(Uuid, i64)> = tenant
+            .db()
+            .read()
+            .find::<Item>()
+            .filter(Item::TRASHED_AT.is_null())
+            .filter(Item::FOLDER_ID.is_in(folders.iter().copied()))
+            .select((Item::FOLDER_ID, count()))
+            .group_by(Item::FOLDER_ID)
+            .all()
             .await?;
         Ok(rows.into_iter().collect())
     }

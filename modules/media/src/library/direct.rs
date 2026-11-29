@@ -7,22 +7,21 @@
 //! đạt thì xoá nội dung (lượt còn: PUT lại đúng file rồi xác nhận lại trước hạn). Đạt thì tạo item
 //! như tải qua máy chủ (cùng event, cùng việc tạo ảnh thu nhỏ) trong transaction khoá dòng lượt.
 
-use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
+use autoxide_kernel::time::{Duration, Timestamp};
 use std::sync::Arc;
 
 use autoxide_kernel::access::{OrgTarget, Principal};
+use autoxide_kernel::db::{AllTenants, Queries as _};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::job::{JobContext, JobHandler};
 use autoxide_kernel::storage::{PresignedUpload, Storage as _, UploadConstraints};
-use autoxide_kernel::tenancy::{DatabaseRegistry, OrgId, ScopeExt, TenantContext};
+use autoxide_kernel::tenancy::{DatabaseRegistry, OrgId, TenantContext};
 use autoxide_kernel::upload::{DirectUpload, NewDirectUpload, UploadStatus, parse_sha256};
-use sea_orm::EntityTrait;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::config::normalize_type;
-use crate::entity::item::{Entity, storage_key};
+use crate::entity::item::{self, storage_key};
 use crate::library::sniff;
 use crate::library::upload::{NewUpload, Uploaded};
 use crate::permissions::MEDIA_WRITE;
@@ -31,9 +30,9 @@ use crate::service::{MediaService, check_name, item_not_found};
 /// Job dọn lượt tải lên không được xác nhận (mỗi giờ, trên mọi database).
 pub(crate) const PURGE_UPLOADS: &str = "media.purge_expired_uploads";
 /// Lượt quá hạn chừng này mới bị dọn: client có thể vừa PUT xong lúc hết hạn.
-const PURGE_AFTER: SignedDuration = SignedDuration::from_hours(1);
+const PURGE_AFTER: Duration = Duration::from_hours(1);
 /// Dòng của lượt đã xác nhận được giữ chừng này (xác nhận gọi lại trả cùng item).
-const KEEP_COMPLETED: SignedDuration = SignedDuration::from_hours(24 * 7);
+const KEEP_COMPLETED: Duration = Duration::from_hours(24 * 7);
 /// Số lượt dọn mỗi lần chạy.
 const PURGE_BATCH: u64 = 200;
 
@@ -113,7 +112,7 @@ impl MediaService {
         };
         // Nút do người tải nêu: ngoài phạm vi thì báo ngay, khỏi để client gửi cả file.
         let target = OrgTarget::new(org, Some(principal.user_id()));
-        principal.require_at(tenant.database().read(), &MEDIA_WRITE, target).await?;
+        principal.require_at(&tenant.db().read(), &MEDIA_WRITE, target).await?;
 
         let (id, version_id) = (Uuid::now_v7(), Uuid::now_v7());
         let key = storage_key(id, version_id);
@@ -136,7 +135,9 @@ impl MediaService {
             details: serde_json::to_value(&details).map_err(Error::internal)?,
             expires_at: link.expires_at,
         };
-        let upload = self.uploads.insert(tenant.database().write(), tenant, new).await?;
+        let transaction = tenant.db().begin_write().await?;
+        let upload = self.uploads.insert(&transaction, tenant, new).await?;
+        transaction.commit().await?;
         tracing::info!(upload_id = %id, size = input.size, "direct media upload started");
         Ok((upload, link))
     }
@@ -178,10 +179,11 @@ impl MediaService {
         id: Uuid,
     ) -> Result<Confirmed, Error> {
         principal.require(&MEDIA_WRITE)?;
-        let upload = self
-            .uploads
-            .find(tenant.database().write(), tenant, id)
-            .await?
+        // Đọc trên kết nối ghi như trước (bản đọc có thể chậm hơn lệnh xác nhận vừa xong).
+        let transaction = tenant.db().begin_write().await?;
+        let found = self.uploads.find(&transaction, tenant, id).await?;
+        transaction.commit().await?;
+        let upload = found
             .filter(|upload| upload.owner_id == principal.user_id())
             .ok_or_else(|| upload_not_found(id))?;
         if upload.status == UploadStatus::Completed {
@@ -235,32 +237,38 @@ impl MediaService {
 
     /// Item đã tạo bởi lần xác nhận trước.
     async fn existing(&self, tenant: &TenantContext, id: Uuid) -> Result<Confirmed, Error> {
-        let item = Entity::find_by_id(id).scoped(tenant).one(tenant.database().write()).await?;
+        // Đọc trên kết nối ghi như trước: vừa ghi xong, bản đọc (read replica) có thể chưa thấy.
+        let transaction = tenant.db().begin_write().await?;
+        let item = transaction.find::<item::Model>().filter(item::Model::ID.eq(id)).one().await?;
+        transaction.commit().await?;
         let item = item.ok_or_else(|| item_not_found(id))?;
         let duplicates = self.duplicates(tenant, &item).await?;
         Ok(Confirmed { uploaded: Uploaded { item, duplicates }, created: false })
     }
 
-    /// Dọn lượt quá hạn mà không được xác nhận trên `database` (mọi khách): xoá nội dung và dòng;
-    /// xoá dòng của lượt đã xác nhận cũ. Chạy lại được. Trả số lượt bỏ dở đã dọn.
+    /// Dọn lượt quá hạn mà không được xác nhận trên database của `all` (mọi khách): xoá nội dung và
+    /// dòng; xoá dòng của lượt đã xác nhận cũ. Chạy lại được. Trả số lượt bỏ dở đã dọn.
     pub(crate) async fn purge_uploads(
         &self,
         databases: &DatabaseRegistry,
-        database: &autoxide_kernel::database::Database,
+        all: AllTenants<'_>,
         now: Timestamp,
     ) -> Result<u64, Error> {
         let mut removed = 0;
-        let expired =
-            self.uploads.expired(database.write(), now - PURGE_AFTER, PURGE_BATCH).await?;
+        let expired = self.uploads.expired(&all.read(), now - PURGE_AFTER, PURGE_BATCH).await?;
         for upload in expired {
             let Ok(tenant) = databases.tenant(upload.tenant_id).await else {
                 continue;
             };
             self.store(&tenant).delete(&upload.storage_key).await?;
-            self.uploads.delete(tenant.database().write(), upload.tenant_id, upload.id).await?;
+            let transaction = tenant.db().begin_write().await?;
+            self.uploads.delete(&transaction, upload.tenant_id, upload.id).await?;
+            transaction.commit().await?;
             removed += 1;
         }
-        self.uploads.forget_completed(database.write(), now - KEEP_COMPLETED).await?;
+        let transaction = all.begin_write().await?;
+        self.uploads.forget_completed(&transaction, now - KEEP_COMPLETED).await?;
+        transaction.commit().await?;
         if removed > 0 {
             tracing::info!(uploads = removed, "abandoned direct media uploads removed");
         }
@@ -273,11 +281,15 @@ pub(crate) struct PurgeUploads {
     pub databases: DatabaseRegistry,
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for PurgeUploads {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         self.service
-            .purge_uploads(&self.databases, &job.database, Timestamp::now())
+            .purge_uploads(
+                &self.databases,
+                job.all_tenants("media direct upload sweep"),
+                Timestamp::now(),
+            )
             .await
             .map(|_| ())
     }

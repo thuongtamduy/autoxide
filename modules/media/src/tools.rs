@@ -9,13 +9,12 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::{Error, FieldError};
+use autoxide_kernel::http::{Schema, Validate};
 use autoxide_kernel::mcp::Tool;
 use autoxide_kernel::pagination::{Page, SortChoicePageQuery};
 use autoxide_kernel::tenancy::TenantContext;
 use serde::Deserialize;
-use utoipa::ToSchema;
 use uuid::Uuid;
-use validator::Validate;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
@@ -33,7 +32,7 @@ use crate::service::{ItemChanges, MediaService, Visibility, content_url, too_lar
 pub(crate) const MAX_TOOL_BYTES: u64 = 1024 * 1024;
 
 /// Filters, order and paging of the media list; omitted fields do not filter.
-#[derive(Debug, Default, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Default, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ListMediaInput {
     /// Only items in this folder (not its subfolders): a folder id, or `root`.
@@ -67,7 +66,7 @@ pub(crate) struct ListMediaInput {
 }
 
 /// A media item to act on.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct MediaId {
     /// Id of the media item.
@@ -75,7 +74,7 @@ pub(crate) struct MediaId {
 }
 
 /// Changes to a media item; omitted fields stay as they are.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct UpdateMediaInput {
     /// Id of the media item.
@@ -107,7 +106,7 @@ pub(crate) struct UpdateMediaInput {
 }
 
 /// The text alternative of a media item in one language.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SetAltInput {
     /// Id of the media item.
@@ -123,7 +122,7 @@ pub(crate) struct SetAltInput {
 }
 
 /// A small file to add to the media library.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct UploadMediaInput {
     /// File name, 1 to 255 characters, without `/` or `\`.
@@ -142,7 +141,7 @@ pub(crate) struct UploadMediaInput {
 }
 
 /// Which tags to list.
-#[derive(Debug, Default, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Default, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ListTagsInput {
     /// Only tags whose name contains this text, ignoring case and accents.
@@ -404,7 +403,7 @@ pub(crate) fn all(service: &Arc<MediaService>) -> Vec<Tool> {
 }
 
 /// An image to describe.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SuggestAltInput {
     /// Id of the media item.

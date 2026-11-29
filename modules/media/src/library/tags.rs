@@ -12,19 +12,16 @@ use autoxide_kernel::time::Timestamp;
 use std::collections::HashMap;
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::{
+    AcceptedBy, Cond, Queries, Tenant, TenantKey, TenantTx, count, is_unique_violation,
+};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::pagination::{Page, PageRequest, SortValue, fetch_page, fetch_page_by};
-use autoxide_kernel::rows;
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use sea_orm::sea_query::{OnConflict, Query};
-use sea_orm::{
-    ColumnTrait, ConnectionTrait, EntityTrait, IntoActiveModel, QueryFilter, QuerySelect, Set,
-    SqlErr,
-};
+use autoxide_kernel::http::Schema;
+use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::tenancy::TenantContext;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::entity::{item, item_tag, tag};
@@ -42,7 +39,7 @@ pub(crate) const TAG_MAX_LENGTH: usize = 50;
 
 // Sắp danh sách nhãn theo gì.
 /// Field to sort the tag list by.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, Schema)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum TagSort {
     /// Name, ignoring case (the default).
@@ -111,8 +108,8 @@ pub(crate) fn check_tags(
 
 /// Đặt bộ nhãn của item `item_id` thành `names` (đã qua [`check_tags`]), trong `transaction`.
 /// Nhãn chưa có thì tạo. Trả tên các nhãn, như đã lưu, theo thứ tự tên.
-pub(crate) async fn set_item_tags<C: ConnectionTrait>(
-    transaction: &C,
+pub(crate) async fn set_item_tags(
+    transaction: &TenantTx,
     tenant: &TenantContext,
     item_id: Uuid,
     names: &[String],
@@ -122,36 +119,33 @@ pub(crate) async fn set_item_tags<C: ConnectionTrait>(
         ids.push(ensure_tag(transaction, tenant, name).await?);
     }
     let mut stale =
-        item_tag::Entity::delete_many().scoped(tenant).filter(item_tag::Column::ItemId.eq(item_id));
+        transaction.delete::<item_tag::Model>().filter(item_tag::Model::ITEM_ID.eq(item_id));
     if !ids.is_empty() {
-        stale = stale.filter(item_tag::Column::TagId.is_not_in(ids.clone()));
+        stale = stale.filter(!item_tag::Model::TAG_ID.is_in(ids.clone()));
     }
-    stale.exec(transaction).await?;
+    stale.exec().await?;
     if !ids.is_empty() {
-        let links = ids.iter().map(|tag_id| item_tag::ActiveModel {
-            tenant_id: Set(tenant.id().as_uuid()),
-            item_id: Set(item_id),
-            tag_id: Set(*tag_id),
+        let links = ids.iter().map(|tag_id| item_tag::Model {
+            tenant_id: TenantKey::new(tenant.id()),
+            item_id,
+            tag_id: *tag_id,
         });
-        item_tag::Entity::insert_many(links)
-            .on_conflict(
-                OnConflict::columns([
-                    item_tag::Column::TenantId,
-                    item_tag::Column::ItemId,
-                    item_tag::Column::TagId,
-                ])
-                .do_nothing()
-                .to_owned(),
-            )
-            .exec_without_returning(transaction)
+        transaction
+            .insert_many(links)
+            .on_conflict_do_nothing([
+                item_tag::Model::TENANT_ID.key(),
+                item_tag::Model::ITEM_ID.key(),
+                item_tag::Model::TAG_ID.key(),
+            ])
+            .exec()
             .await?;
     }
-    Ok(tags_of(transaction, tenant, &[item_id]).await?.remove(&item_id).unwrap_or_default())
+    Ok(tags_of(transaction, &[item_id]).await?.remove(&item_id).unwrap_or_default())
 }
 
 /// ID của nhãn `name`, tạo nếu chưa có; dòng nhãn bị khoá tới hết `transaction`.
-async fn ensure_tag<C: ConnectionTrait>(
-    transaction: &C,
+async fn ensure_tag(
+    transaction: &TenantTx,
     tenant: &TenantContext,
     name: &str,
 ) -> Result<Uuid, Error> {
@@ -159,32 +153,30 @@ async fn ensure_tag<C: ConnectionTrait>(
     // Vài lần: lệnh xoá nhãn có thể chen vào giữa lúc tạo và lúc khoá.
     for _ in 0..3 {
         let now = now();
-        let row = tag::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            tenant_id: Set(tenant.id().as_uuid()),
-            name: Set(name.to_owned()),
-            name_key: Set(key.clone()),
-            search_key: Set(autoxide_kernel::search::fold(name)),
-            created_at: Set(now),
-            updated_at: Set(now),
+        let row = tag::Model {
+            id: Uuid::now_v7(),
+            tenant_id: TenantKey::new(tenant.id()),
+            name: name.to_owned(),
+            name_key: key.clone(),
+            search_key: autoxide_kernel::search::fold(name),
+            created_at: now,
+            updated_at: now,
         };
-        tag::Entity::insert(row)
-            .on_conflict(
-                OnConflict::columns([tag::Column::TenantId, tag::Column::NameKey])
-                    .do_nothing()
-                    .to_owned(),
-            )
-            .exec_without_returning(transaction)
+        transaction
+            .insert(row)
+            .on_conflict_do_nothing([tag::Model::TENANT_ID.key(), tag::Model::NAME_KEY.key()])
+            .exec()
             .await?;
-        let Some(found) = tag::Entity::find()
-            .scoped(tenant)
-            .filter(tag::Column::NameKey.eq(key.as_str()))
-            .one(transaction)
-            .await?
+        let Some(found) =
+            transaction.find::<Tag>().filter(tag::Model::NAME_KEY.eq(key.clone())).one().await?
         else {
             continue;
         };
-        if rows::lock_one(transaction, tag::Entity::find_by_id(found.id).scoped(tenant))
+        if transaction
+            .find::<Tag>()
+            .for_update()
+            .filter(tag::Model::ID.eq(found.id))
+            .one()
             .await?
             .is_some()
         {
@@ -196,24 +188,26 @@ async fn ensure_tag<C: ConnectionTrait>(
 
 /// Tên nhãn của từng item trong `ids` (theo thứ tự tên); item không nhãn thì không có mặt.
 /// Hai câu query cho mọi item, không N+1.
-pub(crate) async fn tags_of<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
+pub(crate) async fn tags_of<H: Queries>(
+    db: &H,
     ids: &[Uuid],
-) -> Result<HashMap<Uuid, Vec<String>>, Error> {
+) -> Result<HashMap<Uuid, Vec<String>>, Error>
+where
+    Tenant: AcceptedBy<H::Access>,
+{
     if ids.is_empty() {
         return Ok(HashMap::new());
     }
-    let links = item_tag::Entity::find()
-        .scoped(tenant)
-        .filter(item_tag::Column::ItemId.is_in(ids.to_vec()))
-        .all(connection)
+    let links = db
+        .find::<item_tag::Model>()
+        .filter(item_tag::Model::ITEM_ID.is_in(ids.to_vec()))
+        .all()
         .await?;
     let tag_ids: Vec<Uuid> = links.iter().map(|link| link.tag_id).collect();
-    let tags: HashMap<Uuid, Tag> = tag::Entity::find()
-        .scoped(tenant)
-        .filter(tag::Column::Id.is_in(tag_ids))
-        .all(connection)
+    let tags: HashMap<Uuid, Tag> = db
+        .find::<Tag>()
+        .filter(tag::Model::ID.is_in(tag_ids))
+        .all()
         .await?
         .into_iter()
         .map(|tag| (tag.id, tag))
@@ -234,30 +228,22 @@ pub(crate) async fn tags_of<C: ConnectionTrait>(
 }
 
 /// ID của nhãn tên `name` (không phân biệt hoa thường), nếu có.
-pub(crate) async fn find_tag<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
-    name: &str,
-) -> Result<Option<Uuid>, Error> {
+pub(crate) async fn find_tag<H: Queries>(db: &H, name: &str) -> Result<Option<Uuid>, Error>
+where
+    Tenant: AcceptedBy<H::Access>,
+{
     let key = autoxide_kernel::search::normalize(name);
-    Ok(tag::Entity::find()
-        .scoped(tenant)
-        .filter(tag::Column::NameKey.eq(key))
-        .one(connection)
-        .await?
-        .map(|tag| tag.id))
+    Ok(db.find::<Tag>().filter(tag::Model::NAME_KEY.eq(key)).one().await?.map(|tag| tag.id))
 }
 
-/// Điều kiện "item mang nhãn `tag_id`", cho bộ lọc của danh sách.
-pub(crate) fn has_tag(tenant: &TenantContext, tag_id: Uuid) -> sea_orm::sea_query::SimpleExpr {
-    item::Column::Id.in_subquery(
-        Query::select()
-            .column(item_tag::Column::ItemId)
-            .from(item_tag::Entity)
-            .and_where(item_tag::Column::TenantId.eq(tenant.id().as_uuid()))
-            .and_where(item_tag::Column::TagId.eq(tag_id))
-            .to_owned(),
-    )
+/// Điều kiện "item mang nhãn `tag_id`", cho bộ lọc của danh sách (subquery dựng từ cùng handle
+/// `db` với câu chính, nên lọc theo cùng khách).
+pub(crate) fn has_tag<H: Queries>(db: &H, tag_id: Uuid) -> Cond<item::Model>
+where
+    Tenant: AcceptedBy<H::Access>,
+{
+    item::Model::ID
+        .in_sub(db.sub(item_tag::Model::ITEM_ID).filter(item_tag::Model::TAG_ID.eq(tag_id)))
 }
 
 impl MediaService {
@@ -271,28 +257,23 @@ impl MediaService {
         page: &PageRequest,
     ) -> Result<Page<TagWithCount>, Error> {
         principal.require(&MEDIA_READ)?;
-        let mut select = tag::Entity::find().scoped(tenant);
+        let read = tenant.db().read();
+        let mut select = read.find::<Tag>();
         if let Some(search) = search.filter(|search| !search.trim().is_empty()) {
-            select =
-                select.filter(autoxide_kernel::search::contains(tag::Column::SearchKey, search));
+            select = select
+                .filter(tag::Model::SEARCH_KEY.contains(&autoxide_kernel::search::fold(search)));
         }
-        let read = tenant.database().read();
         let page = match sort {
-            TagSort::CreatedAt => {
-                fetch_page(select, tag::Column::Id, |row| row.id, page, read).await?
-            }
+            TagSort::CreatedAt => select.page(tag::Model::ID, page).await?,
             TagSort::Name => {
-                let key = |row: &Tag| SortValue::Text(row.name_key.clone());
-                fetch_page_by(
-                    select,
-                    tag::Column::NameKey,
-                    key,
-                    tag::Column::Id,
-                    |row| row.id,
-                    page,
-                    read,
-                )
-                .await?
+                select
+                    .page_by(
+                        tag::Model::NAME_KEY,
+                        |row: &Tag| row.name_key.clone(),
+                        tag::Model::ID,
+                        page,
+                    )
+                    .await?
             }
         };
         let counts = self
@@ -309,9 +290,12 @@ impl MediaService {
         id: Uuid,
     ) -> Result<TagWithCount, Error> {
         principal.require(&MEDIA_READ)?;
-        let tag = tag::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let tag = tenant
+            .db()
+            .read()
+            .find::<Tag>()
+            .filter(tag::Model::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| tag_not_found(id))?;
         let items = self.count_items(tenant, &[id]).await?.get(&id).copied().unwrap_or(0);
@@ -333,26 +317,26 @@ impl MediaService {
         let Some(name) = names.into_iter().next().filter(|_| problems.is_empty()) else {
             return Err(Error::validation(problems));
         };
-        let transaction = tenant.database().begin_write().await?;
-        let before = tag::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(&transaction)
+        let transaction = tenant.db().begin_write().await?;
+        let before = transaction
+            .find::<Tag>()
+            .filter(tag::Model::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| tag_not_found(id))?;
-        let mut row = before.clone().into_active_model();
-        row.name_key = Set(autoxide_kernel::search::normalize(&name));
-        row.search_key = Set(autoxide_kernel::search::fold(&name));
-        row.name = Set(name.clone());
-        row.updated_at = Set(now());
-        let mut update = tag::Entity::update(row).validate()?.scoped(tenant);
+        let mut update = transaction
+            .update::<Tag>()
+            .set(tag::Model::NAME_KEY, autoxide_kernel::search::normalize(&name))
+            .set(tag::Model::SEARCH_KEY, autoxide_kernel::search::fold(&name))
+            .set(tag::Model::NAME, name.clone())
+            .set(tag::Model::UPDATED_AT, now())
+            .filter(tag::Model::ID.eq(id));
         if let Some(expected) = expected {
-            update = update.filter(tag::Column::UpdatedAt.eq(expected));
+            update = update.filter(tag::Model::UPDATED_AT.eq(expected));
         }
-        let after = match update.exec(&transaction).await {
-            Ok(after) => after,
-            Err(sea_orm::DbErr::RecordNotUpdated) => {
-                return Err(autoxide_kernel::version::changed());
-            }
+        // Không dòng nào đổi: `updated_at` khác bản người gọi đã đọc (như `RecordNotUpdated` cũ).
+        let after = match update.returning().await {
+            Ok(rows) => rows.into_iter().next().ok_or_else(autoxide_kernel::version::changed)?,
             Err(error) => return Err(name_conflict(error, &name)),
         };
         let change = Change {
@@ -382,24 +366,25 @@ impl MediaService {
         id: Uuid,
     ) -> Result<(), Error> {
         principal.require(&MEDIA_WRITE)?;
-        let transaction = tenant.database().begin_write().await?;
-        let tag = tag::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(&transaction)
+        let transaction = tenant.db().begin_write().await?;
+        let tag = transaction
+            .find::<Tag>()
+            .filter(tag::Model::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| tag_not_found(id))?;
         // Xoá dòng nhãn TRƯỚC (khoá nó), rồi mới gỡ khỏi item (xem đầu file).
-        let deleted = tag::Entity::delete_by_id(id).scoped(tenant).exec(&transaction).await?;
-        if deleted.rows_affected == 0 {
+        let deleted = transaction.delete::<Tag>().filter(tag::Model::ID.eq(id)).exec().await?;
+        if deleted == 0 {
             transaction.rollback().await?;
             return Err(tag_not_found(id));
         }
-        let unlinked = item_tag::Entity::delete_many()
-            .scoped(tenant)
-            .filter(item_tag::Column::TagId.eq(id))
-            .exec(&transaction)
+        let unlinked = transaction
+            .delete::<item_tag::Model>()
+            .filter(item_tag::Model::TAG_ID.eq(id))
+            .exec()
             .await?;
-        let before = json!({"name": tag.name, "items": unlinked.rows_affected});
+        let before = json!({"name": tag.name, "items": unlinked});
         let change = Change { before: Some(before), after: None };
         let actor = Actor::from(principal);
         self.outbox
@@ -424,35 +409,30 @@ impl MediaService {
         if ids.is_empty() {
             return Ok(HashMap::new());
         }
-        let live = Query::select()
-            .column(item::Column::Id)
-            .from(item::Entity)
-            .and_where(item::Column::TenantId.eq(tenant.id().as_uuid()))
-            .and_where(item::Column::TrashedAt.is_null())
-            .to_owned();
-        let rows: Vec<(Uuid, i64)> = item_tag::Entity::find()
-            .scoped(tenant)
-            .select_only()
-            .column(item_tag::Column::TagId)
-            .column_as(item_tag::Column::ItemId.count(), "items")
-            .filter(item_tag::Column::TagId.is_in(ids.to_vec()))
-            .filter(item_tag::Column::ItemId.in_subquery(live))
-            .group_by(item_tag::Column::TagId)
-            .into_tuple()
-            .all(tenant.database().read())
+        let read = tenant.db().read();
+        let live = read.sub(item::Model::ID).filter(item::Model::TRASHED_AT.is_null());
+        // `COUNT(*)` như `COUNT(item_id)` cũ: `item_id` là một phần khoá chính, không bao giờ NULL.
+        let rows: Vec<(Uuid, i64)> = read
+            .find::<item_tag::Model>()
+            .filter(item_tag::Model::TAG_ID.is_in(ids.to_vec()))
+            .filter(item_tag::Model::ITEM_ID.in_sub(live))
+            .select((item_tag::Model::TAG_ID, count()))
+            .group_by(item_tag::Model::TAG_ID)
+            .all()
             .await?;
         Ok(rows.into_iter().map(|(id, count)| (id, u64::try_from(count).unwrap_or(0))).collect())
     }
 }
 
-fn name_conflict(error: sea_orm::DbErr, name: &str) -> Error {
-    match error.sql_err() {
-        Some(SqlErr::UniqueConstraintViolation(_)) => Error::conflict(
+fn name_conflict(error: Error, name: &str) -> Error {
+    if is_unique_violation(&error) {
+        Error::conflict(
             "media.tag_name_taken",
             "A tag named `{name}` already exists (names ignore case). Choose another name.",
         )
-        .with_param("name", name),
-        _ => Error::from(error),
+        .with_param("name", name)
+    } else {
+        error
     }
 }
 

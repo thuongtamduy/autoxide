@@ -145,7 +145,7 @@ impl FakeMedia {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl Media for FakeMedia {
     async fn find_many(&self, _: &TenantContext, ids: &[Uuid]) -> Result<Vec<MediaRef>, Error> {
         Ok(self.found(ids).into_iter().map(|item| item.media).collect())

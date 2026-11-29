@@ -2,8 +2,8 @@
 //! quyền tải, job dọn, API cho module khác, dữ liệu cá nhân, tìm không dấu.
 
 use super::*;
+use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
 
 /// Mỗi định dạng ảnh: nội dung, SHA-256, loại và kích thước đúng; loại không khai thì máy
 /// chủ tự nhận.
@@ -521,10 +521,26 @@ async fn job_don_thung_rac_va_mo_coi() {
 
         // Hôm nay: chưa quá hạn.
         let registry = autoxide_kernel::tenancy::DatabaseRegistry::single(database.clone());
-        assert_eq!(media.purge_expired(&registry, &database, Timestamp::now()).await.unwrap(), 0);
+        assert_eq!(
+            media
+                .purge_expired(
+                    &registry,
+                    autoxide_testkit::all_tenants(&database),
+                    Timestamp::now()
+                )
+                .await
+                .unwrap(),
+            0
+        );
         // 31 ngày sau: cả hai quá hạn.
-        let later = Timestamp::now() + SignedDuration::from_hours(24 * 31);
-        assert_eq!(media.purge_expired(&registry, &database, later).await.unwrap(), 2);
+        let later = Timestamp::now() + Duration::from_hours(24 * 31);
+        assert_eq!(
+            media
+                .purge_expired(&registry, autoxide_testkit::all_tenants(&database), later)
+                .await
+                .unwrap(),
+            2
+        );
         assert!(storage.keys().await.unwrap().is_empty());
 
         let live = media

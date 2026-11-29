@@ -76,7 +76,7 @@ impl AiImage {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 pub trait Media: Send + Sync {
     /// Items whose ID is in `ids` and not in the trash, in the order of `ids` (IDs that do not
     /// exist are skipped). Two queries for all IDs (items, thumbnails). More than [`MAX_IDS`] IDs is an
