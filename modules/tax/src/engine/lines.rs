@@ -338,3 +338,6 @@ pub(super) fn by_weights(total: Money, weights: &[Decimal]) -> Result<Vec<Money>
     }
     Ok(shares)
 }
+
+#[cfg(test)]
+mod tests;

@@ -76,8 +76,15 @@ jobs:
           tool: cargo-mutants@27.1.0
       # Mã thoát của cargo-mutants: 0 không còn mutant sống; 2 có mutant sống; 3 có mutant quá giờ — cả ba đều là kết
       # quả hợp lệ (script gộp mới phán đạt hay không). Mã khác (1 dùng sai, 4 baseline hỏng…) là lỗi thật.
+      # Giới hạn bộ nhớ của tiến trình test (không phải rustc): `cargo test` chạy test binary qua `runner` này. Một
+      # mutant biến vòng lặp có điểm dừng thành vô hạn (vd `+=` thành `-=` trong `Split::repair` của tax) có thể ăn
+      # hết RAM của runner trong thời gian chờ 20 giây — runner bị hệ điều hành giết ("received a shutdown
+      # signal"), mất cả shard (issue #658). Có trần 8 GiB không gian địa chỉ (runner có 16 GiB RAM) thì cấp phát hỏng,
+      # test thất bại: mutant tính là bị bắt và shard chạy tiếp. Test thật cần ít hơn nhiều (`tax` đo được ~1,7 GiB
+      # không gian địa chỉ, ~250 MiB RAM).
       - name: Run cargo-mutants
         env:
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: prlimit --as=8589934592 --
           PACKAGE: ${{ matrix.package }}
           FILES: ${{ matrix.files }}
           SHARD: ${{ matrix.shard }}/${{ matrix.shards }}
