@@ -90,8 +90,10 @@ pub fn run(arguments: &Arguments) -> ExitCode {
 /// không: migration hỏng ở cột `password_hash` phải được báo nguyên văn.
 fn clean(error: &str) -> String {
     let lower = error.to_ascii_lowercase();
-    let secret =
-        ["://", "password=", "passwd=", "sslpassword="].iter().any(|mark| lower.contains(mark));
+    // Chuỗi kết nối dạng `khoá=giá trị` của libpq nêu địa chỉ ở `host=` / `hostaddr=` dù không có mật khẩu.
+    let secret = ["://", "password=", "passwd=", "sslpassword=", "host=", "hostaddr="]
+        .iter()
+        .any(|mark| lower.contains(mark));
     if secret {
         tracing::warn!(error = %error, "upgrade: database error (left out of the report)");
         "cannot connect to or read this database; the full error, which names its address, is in the log"
