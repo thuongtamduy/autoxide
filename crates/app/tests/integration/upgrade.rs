@@ -557,10 +557,14 @@ async fn nang_cap_tu_ban_phat_hanh_truoc_giu_nguyen_du_lieu() {
         // (D-20261121-module-selection). Bản cũ đã ghi dữ liệu vào một module như vậy (`newsletter`):
         // người nâng cấp không được mất chức năng trong im lặng — `doctor` phải nêu tên module và
         // đúng dòng cấu hình cần thêm. Test làm như người nâng cấp: thêm đúng dòng đó rồi chạy tiếp.
-        for arguments in [&["migrate", "up"][..], &["doctor"]] {
-            let output = current(directory.path(), &environment, arguments);
-            assert!(output.status.success(), "new `{}`: {}", arguments.join(" "), text(&output));
-        }
+        // Nâng bằng `autoxide upgrade` (bước 71 G3). `--no-backup`: bản sao lưu đã làm ở trên, và với module đang tắt
+        // còn dữ liệu (`newsletter`) bước sao lưu của lệnh từ chối — đúng trường hợp DEPLOY ghi.
+        let upgraded = current(directory.path(), &environment, &["upgrade", "--no-backup", "--json"]);
+        assert!(upgraded.status.success(), "new `upgrade`: {}", text(&upgraded));
+        let upgraded: Value = serde_json::from_slice(&upgraded.stdout).unwrap();
+        assert!(matches!(upgraded["outcome"].as_str(), Some("done" | "up_to_date")), "{upgraded}");
+        let doctor = current(directory.path(), &environment, &["doctor"]);
+        assert!(doctor.status.success(), "new `doctor`: {}", text(&doctor));
         let report = text(&current(directory.path(), &environment, &["doctor"]));
         assert!(report.contains("modules_turned_off"), "doctor must report the modules: {report}");
         let setting = report
@@ -640,6 +644,38 @@ async fn nang_cap_tu_ban_phat_hanh_truoc_giu_nguyen_du_lieu() {
 
         let task = current(directory.path(), &environment, &["task", "media.refresh_variants"]);
         assert!(task.status.success(), "new `task media.refresh_variants`: {}", text(&task));
+
+        // --- lùi về bản cũ (bước 71 G3, D-20261126-upgrade-rollback) ---
+        // Binary mới gỡ migration mà bản cũ không có; bản cũ phải khởi động lại trên đúng database đó và đọc lại dữ
+        // liệu đã ghi trước khi nâng.
+        let old = format!("{}.{}.{}", old_version.0, old_version.1, old_version.2);
+        let rollback = current(
+            directory.path(),
+            &environment,
+            &["rollback", "--to", &old, "--yes", "--accept-data-loss"],
+        );
+        assert!(rollback.status.success(), "new `rollback --to {old}`: {}", text(&rollback));
+        let name = format!("autoxide-rollback-{}", uuid::Uuid::now_v7());
+        let started =
+            docker(&image, directory.path(), &old_environment, &["serve"], None, Some(&name));
+        assert!(started.status.success(), "old `serve` after the rollback: {}", text(&started));
+        let container = Container(name);
+        let logs = || text(&Command::new("docker").args(["logs", &container.0]).output().unwrap());
+        api.wait_ready(logs).await;
+        let (access, _) = api.login().await;
+        // Cùng nội dung như trước khi nâng; trừ bài viết bản mới đã sửa (lùi bản không lùi dữ liệu): nó mang tiêu đề mới.
+        let mut problems = Vec::new();
+        for (path, old) in paths.iter().zip(&before) {
+            let answer = api.get(path, &access).await;
+            assert_eq!(answer.status, 200, "old GET {path} after the rollback: {}", answer.body);
+            if *path == entry {
+                assert_eq!(answer.body["data"]["title"], "Published, then upgraded", "{path}");
+            } else {
+                contained(old, &answer.body, path, &mut problems);
+            }
+        }
+        assert!(problems.is_empty(), "{} difference(s) after the rollback:\n{}", problems.len(), problems.join("\n"));
+        drop(container);
     })
     .await
     .unwrap();

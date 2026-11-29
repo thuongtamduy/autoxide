@@ -546,7 +546,7 @@ impl HttpConfig {
             .optional_with(&HSTS_SECONDS, |raw| parse_in_range(raw, 0u64, 63_072_000))
             .map(|seconds| {
                 seconds.unwrap_or_else(|| {
-                    let public = reader.configured(crate::public_url::PUBLIC_URL.name);
+                    let public = reader.configured(&crate::public_url::PUBLIC_URL);
                     if public.is_some_and(|url| url.trim().starts_with("https://")) {
                         HSTS_DEFAULT_SECONDS
                     } else {
