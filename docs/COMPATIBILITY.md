@@ -44,7 +44,8 @@ The contract is `docs/openapi.json`, served at `/api/v1/openapi.json`.
 - A new `/api/v2` would only appear in a major release, and `/api/v1` would keep running alongside it
   for at least one more major release.
 - `cargo xtask api-diff` checks every change against the last release in the gate, and fails on a
-  break.
+  break. Before 1.0 it only reports breaks (log, CI job summary); it fails again by itself once the
+  workspace version reaches `1.0.0`.
 
 ### Error codes
 

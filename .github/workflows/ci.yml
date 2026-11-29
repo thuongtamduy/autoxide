@@ -126,8 +126,10 @@ jobs:
           {
             # Test nâng cấp (D-20261121-ci-batch-release-faster): thứ có thể đổi dạng dữ liệu đã lưu.
             echo "upgrade=$upgrade"
-            # Dựng thử image: thứ làm nên image.
-            echo "image=$(pr_touches '^(Dockerfile|\.dockerignore|about\.toml|about\.hbs|deny\.toml|rust-toolchain\.toml|Cargo\.lock)$|^\.github/workflows/(release|ci)\.yml$')"
+            # Dựng thử image (~25 phút): trên pull request chỉ khi chạm chính thứ dựng image — Dockerfile, compose, about.*,
+            # toolchain, workflow phát hành image (D-20261129-faster-pre-1-0). Cargo.lock, deny.toml và ci.yml không còn
+            # kéo theo: push `main` luôn dựng, lỗi image do thư viện lộ ra ở đó.
+            echo "image=$(pr_touches '^(Dockerfile|\.dockerignore|compose(\.[a-z0-9-]+)?\.ya?ml|about\.toml|about\.hbs|rust-toolchain\.toml)$|^\.github/workflows/(release|release-image)\.yml$')"
             # OAuth cho MCP bằng client MCP chính thức (D-20261127-mcp-sdk-ci-check).
             echo "mcp=$(touches '^modules/auth/|^crates/kernel/src/(http|mcp|security|data/|module)|^crates/app/|^scripts/mcp-oauth|^Cargo\.(lock|toml)$|^\.github/workflows/ci\.yml$')"
             # Luật cảnh báo Prometheus.
@@ -291,8 +293,8 @@ jobs:
   # - PR khác chạm phần công khai (crates/kernel, crates/testkit, crates/app/src/lib.rs, modules/*/src/lib.rs,
   #   modules/*/src/api*): chỉ crate bị chạm, so với nhánh gốc của PR — báo sớm cho người sửa.
   # - Còn lại: bỏ qua, job vẫn báo xong. Job riêng, không nằm trên đường của gate.
-  # Còn `0.x` thì chỉ cảnh báo; từ 1.0 `cargo xtask semver` tự thất bại khi có phá vỡ (D-242) — cách bật chặn ở
-  # docs/RELEASING.md, mục "Kiểm hợp đồng Rust".
+  # Còn `0.x` thì chỉ cảnh báo; từ 1.0 `cargo xtask semver` tự thất bại khi có phá vỡ (D-242, D-20261129-faster-pre-1-0:
+  # công tắc theo `version` của workspace, không bật tay) — xem docs/RELEASING.md, mục "Kiểm hợp đồng Rust".
   # Crate chia ra 4 máy (`--shard k/4`), mỗi máy một target dir chung cho mọi crate của nó; job
   # "Rust API compatibility (cargo-semver-checks)" gộp kết quả và là tên check ổn định (D-20261125-semver-job-time).
   # Chế độ (release / pull-request / skip) do job `plan` tính (D-20261127-ci-runner-budget).
@@ -654,7 +656,8 @@ jobs:
           persist-credentials: false
       - run: pipx run reuse==6.3.0 lint
 
-  # Dựng thử image (không push) khi pull request chạm thứ làm nên image (Dockerfile, about.*, toolchain, workflow phát hành):
+  # Dựng thử image (không push) khi pull request chạm thứ dựng image (Dockerfile, compose, about.*, toolchain, workflow phát hành
+  # image; không chạy trên mọi PR, D-20261129-faster-pre-1-0):
   # `cargo auditable chef cook`, RUSTFLAGS, `cargo about` chạy lần đầu ở đây chứ không phải lúc phát hành. Kiểm thêm binary
   # có danh sách crate nhúng (`.dep-v0`) và image có văn bản giấy phép bên thứ ba. Push main và chạy tay luôn dựng (job `plan`).
   image-build:
@@ -705,3 +708,58 @@ jobs:
         run: |
           "$RUNNER_TEMP/bin/promtool" check rules autoxide-alerts.yml
           "$RUNNER_TEMP/bin/promtool" test rules autoxide-alerts.test.yml
+
+  # Một check tổng cho tự merge (ruleset "Protect main" chỉ cần đặt `ci-ok` làm required status check): xanh khi mọi job
+  # bên trên xanh hay bị bỏ qua theo đường dẫn (`skipped` tính là đạt); `failure` / `cancelled` tính là trượt. Thêm job
+  # mới vào CI thì thêm vào `needs` ở đây. `parts` và `semver-shards` không nằm trong `needs`: job `gate` và `semver` đã gộp
+  # chúng (kể cả ca bị huỷ vì commit mới hơn). Lần chạy bị huỷ vì PR có commit mới hơn thì không báo đỏ
+  # (D-20261125-ci-cancelled-not-failed), như job `gate`.
+  ci-ok:
+    name: ci-ok
+    if: ${{ always() && !github.event.repository.private }}
+    needs:
+      - plan
+      - gate
+      - sdk
+      - mcp-oauth
+      - semver
+      - publish-check
+      - upgrade
+      - workflows
+      - secrets
+      - dco
+      - msrv
+      - licenses
+      - reuse
+      - image-build
+      - alert-rules
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Every required CI job passed or was skipped
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$NEEDS"
+          bad="$(jq -r '[to_entries[] | select(.value.result != "success" and .value.result != "skipped") | .key] | join(", ")' <<<"$NEEDS")"
+          [ -z "$bad" ] && exit 0
+          superseded() {
+            [ "$EVENT" = pull_request ] || return 1
+            live="$(gh api "repos/$REPO/pulls/$PR_NUMBER" --jq .head.sha)" || return 1
+            [ -n "$live" ] && [ "$live" != "$PR_HEAD_SHA" ]
+          }
+          failed="$(jq -r '[to_entries[] | select(.value.result == "failure") | .key] | join(", ")' <<<"$NEEDS")"
+          if [ -z "$failed" ] && superseded; then
+            echo "::notice title=Superseded::this run was cancelled by a newer commit on the pull request"
+            exit 0
+          fi
+          echo "::error title=CI not green::these jobs did not pass: $bad"
+          exit 1
