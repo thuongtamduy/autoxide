@@ -209,7 +209,7 @@ impl MomoGateway {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl PaymentGateway for MomoGateway {
     fn provider(&self) -> &'static str {
         PROVIDER
@@ -371,10 +371,11 @@ impl PaymentGateway for MomoGateway {
         })
     }
 
-    async fn verify_webhook(
+    async fn verify_signed(
         &self,
         tenant: TenantId,
-        _headers: &axum::http::HeaderMap,
+        // MoMo ký trong thân (trường `signature`), không trong header.
+        _headers: &autoxide_kernel::http::Headers,
         body: &[u8],
     ) -> Result<GatewayNotification, Error> {
         let tenant = self.accounts.tenant(tenant).await?;
@@ -399,7 +400,7 @@ impl PaymentGateway for MomoGateway {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl ConnectionProbe for MomoGateway {
     fn connection(&self) -> &'static str {
         CONNECTION

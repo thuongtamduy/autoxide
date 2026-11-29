@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use autoxide_kernel::connections::{ConnectionProbe, ConnectionStatus};
 use autoxide_kernel::error::Error;
+use autoxide_kernel::http::Headers;
 use autoxide_kernel::payment::{
     BankAccountRef, BankBatch, BankFeed, BankTransaction, provider_rejected, provider_unavailable,
     signature_invalid,
@@ -16,7 +17,6 @@ use autoxide_kernel::provider::{
 };
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::time::Timestamp;
-use axum::http::HeaderMap;
 
 use crate::api::PROVIDER;
 use crate::config::SepayConfig;
@@ -93,7 +93,7 @@ impl Cursor {
     /// Mốc đọc đầu tiên: `FIRST_PULL_DAYS` ngày trước `now`, viết theo giờ Việt Nam (UTC+7).
     fn first(now: Timestamp) -> Self {
         let shifted = now
-            .checked_sub(jiff::SignedDuration::from_hours(FIRST_PULL_DAYS * 24 - 7))
+            .checked_sub(autoxide_kernel::time::Duration::from_hours(FIRST_PULL_DAYS * 24 - 7))
             .unwrap_or(now);
         Cursor::From { from: shifted.format("%Y-%m-%d %H:%M:%S"), page: 1 }
     }
@@ -148,10 +148,10 @@ impl SepayFeed {
     async fn authenticate(
         &self,
         tenant: &TenantContext,
-        headers: &HeaderMap,
+        headers: &Headers,
         body: &[u8],
     ) -> Result<(), Error> {
-        let header = |name: &str| headers.get(name).and_then(|value| value.to_str().ok());
+        let header = |name: &str| headers.get(name);
         if let Some(secret) = self.accounts.get(tenant, &WEBHOOK_SECRET).await? {
             return check_signature(
                 secret.as_str().as_bytes(),
@@ -225,16 +225,16 @@ impl SepayFeed {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl BankFeed for SepayFeed {
     fn provider(&self) -> &'static str {
         PROVIDER
     }
 
-    async fn verify_webhook(
+    async fn verify_signed(
         &self,
         tenant: TenantId,
-        headers: &HeaderMap,
+        headers: &Headers,
         body: &[u8],
     ) -> Result<Vec<BankTransaction>, Error> {
         let tenant = self.accounts.tenant(tenant).await?;
@@ -306,7 +306,7 @@ impl BankFeed for SepayFeed {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl ConnectionProbe for SepayFeed {
     fn connection(&self) -> &'static str {
         crate::CONNECTION

@@ -954,10 +954,8 @@ dependencies = [
 name = "autoxide-momo"
 version = "0.20.0"
 dependencies = [
- "async-trait",
  "autoxide-kernel",
  "autoxide-testkit",
- "axum",
  "proptest",
  "reqwest",
  "serde_json",
@@ -1164,11 +1162,8 @@ dependencies = [
 name = "autoxide-sepay"
 version = "0.20.0"
 dependencies = [
- "async-trait",
  "autoxide-kernel",
  "autoxide-testkit",
- "axum",
- "jiff",
  "proptest",
  "reqwest",
  "serde",

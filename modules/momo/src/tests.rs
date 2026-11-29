@@ -7,8 +7,8 @@ use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::payment::{GatewayPaymentStatus, PaymentGateway, PaymentIntent, RefundIntent};
 use autoxide_kernel::provider::ProviderAccounts;
 use autoxide_kernel::time::Timestamp;
+use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{FakeProviderServer, ProviderRequest, TestApp, TestDatabase};
-use axum::http::StatusCode;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -54,7 +54,7 @@ async fn setup(test: &TestDatabase) -> Setup {
 async fn set(app: &TestApp, token: &str, field: &str, value: &str) -> (StatusCode, Value) {
     let path = format!("/api/v1/kernel/settings/momo.connection.account.{field}");
     let answer = app.put(&path).token(token).json(json!({"value": value})).send().await.unwrap();
-    (answer.status(), answer.json())
+    (answer.status_code(), answer.json())
 }
 
 /// Khách có token `token` nhập tài khoản MoMo của mình qua API cấu hình.
@@ -236,7 +236,7 @@ async fn thu_ket_noi_tu_trang_cai_dat() {
         let path = "/api/v1/kernel/settings/momo.connection.account.secret_key/test";
         let test_connection = async |token: &str| {
             let answer = app.post(path).token(token).send().await.unwrap();
-            assert_eq!(answer.status(), StatusCode::OK, "{}", answer.text());
+            assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.text());
             answer.json()["data"].clone()
         };
         // Chưa nhập tài khoản: kết quả nói rõ còn thiếu gì, không gọi MoMo.
