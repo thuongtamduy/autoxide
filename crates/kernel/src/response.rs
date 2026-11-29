@@ -39,6 +39,17 @@ impl<T: Serialize> IntoResponse for Data<T> {
     }
 }
 
+/// The result of a command the server took on but finishes later (a redelivery, an export): `202 Accepted`,
+/// body `{"data": ...}` describing the work as it stands now. `Ok(Accepted(DeliveryResponse::from(delivery)))`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Accepted<T>(pub T);
+
+impl<T: Serialize> IntoResponse for Accepted<T> {
+    fn into_response(self) -> Response {
+        (axum::http::StatusCode::ACCEPTED, Json(Data { data: self.0 })).into_response()
+    }
+}
+
 /// The result of a create command: 201, a `Location` header pointing to the just-created record, body
 /// `{"data": ...}`. `path` is relative to the API root, e.g. `/auth/users/<id>` becomes
 /// `Location: /api/v1/auth/users/<id>`. The OpenAPI document declares this header for every
@@ -236,6 +247,14 @@ mod tests {
         assert_eq!(response.status(), StatusCode::CREATED);
         assert_eq!(response.headers()[header::LOCATION], "/api/v1/notes/42");
         assert_eq!(body_json(response).await, serde_json::json!({"data": {"id": 42}}));
+    }
+
+    #[tokio::test]
+    async fn nhan_viec_tra_202_va_envelope() {
+        let response = Accepted(serde_json::json!({"id": 7})).into_response();
+
+        assert_eq!(response.status(), StatusCode::ACCEPTED);
+        assert_eq!(body_json(response).await, serde_json::json!({"data": {"id": 7}}));
     }
 
     #[tokio::test]

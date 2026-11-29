@@ -11,6 +11,8 @@
 //!   cannot overwrite each other, on both databases.
 //! - Without `If-Match`, the edit works as before (overwrites), so old clients keep working, except endpoints
 //!   that call [`IfMatch::required`]: omitting it is 428 `precondition_required` (RFC 6585).
+//! - A compressed body is another representation (RFC 9110 §8.8.3): the HTTP layer appends `-gzip` / `-br` to its
+//!   `ETag`; `If-Match` and `If-None-Match` read such an `ETag` as the same version. `If-Match` takes a list.
 //! - Reading: the client sends the `ETag` back in `If-None-Match`; if it still matches, the kernel's HTTP layer
 //!   returns `304 Not Modified` with no body (see [`if_none_match`]); every `GET` with an `ETag` qualifies,
 //!   with nothing more to write.
@@ -57,8 +59,7 @@ pub enum IfMatch {
     Any,
     /// Edit only if the record is still at exactly this version.
     Version(Timestamp),
-    /// A value that is not an `ETag` this server issued (malformed, weak `ETag` `W/…`, several values):
-    /// never matches.
+    /// A value that is not an `ETag` this server issued (malformed, or only weak `ETag`s `W/…`): never matches.
     Never,
 }
 
@@ -92,6 +93,11 @@ impl IfMatch {
         IfMatch::parse(Some(value))
     }
 
+    /// Reads `If-Match`: `*` alone, or a list of `ETag`s (RFC 9110 §13.1.1). The comparison is strong: a weak `ETag`
+    /// (`W/…`) never matches. The encoding suffix the compression layer adds (`"…-gzip"`, `"…-br"`) names the same
+    /// version. A list naming several versions is checked against the newest of them: the record has one version,
+    /// so this matches whenever that version is the newest listed, and otherwise answers 412 - never a change over
+    /// a version the client did not list.
     fn parse(value: Option<&str>) -> IfMatch {
         let Some(value) = value.map(str::trim) else {
             return IfMatch::Missing;
@@ -99,12 +105,55 @@ impl IfMatch {
         if value == "*" {
             return IfMatch::Any;
         }
-        value
-            .strip_prefix('"')
-            .and_then(|rest| rest.strip_suffix('"'))
-            .and_then(|micros| micros.parse::<i64>().ok())
-            .and_then(Timestamp::from_unix_micros)
-            .map_or(IfMatch::Never, IfMatch::Version)
+        let mut newest: Option<Timestamp> = None;
+        for tag in list(value) {
+            // `*` chỉ hợp lệ khi đứng một mình (RFC 9110 §13.1.1): lẫn trong danh sách thì không khớp gì.
+            if tag == "*" {
+                return IfMatch::Never;
+            }
+            let version = strip_encoding(tag)
+                .strip_prefix('"')
+                .and_then(|rest| rest.strip_suffix('"'))
+                .and_then(|micros| micros.parse::<i64>().ok())
+                .and_then(Timestamp::from_unix_micros);
+            if let Some(version) = version {
+                newest = Some(newest.map_or(version, |known| known.max(version)));
+            }
+        }
+        newest.map_or(IfMatch::Never, IfMatch::Version)
+    }
+}
+
+/// The members of an `ETag` list header (`"a", W/"b"`). An `ETag` cannot contain a comma or a space (RFC 9110
+/// §8.8.3), so splitting on commas is exact.
+fn list(value: &str) -> impl Iterator<Item = &str> {
+    value.split(',').map(str::trim).filter(|tag| !tag.is_empty())
+}
+
+/// The suffixes the compression layer appends to a strong `ETag` (RFC 9110 §8.8.3: a strong `ETag` differs
+/// between representations, and a compressed body is another representation).
+const ENCODING_SUFFIXES: [&str; 2] = ["-gzip", "-br"];
+
+/// `ETag` `etag` (a strong one, quotes included) of the body compressed with `encoding` (`gzip`, `br`):
+/// `"123"` → `"123-gzip"`. `None` for a weak `ETag`, an unknown encoding or an `ETag` that already has a suffix.
+pub(crate) fn encoded_etag(etag: &str, encoding: &str) -> Option<String> {
+    let suffix =
+        ENCODING_SUFFIXES.iter().find(|suffix| suffix[1..].eq_ignore_ascii_case(encoding))?;
+    let inner = etag.strip_prefix('"')?.strip_suffix('"')?;
+    if ENCODING_SUFFIXES.iter().any(|known| inner.ends_with(known)) {
+        return None;
+    }
+    Some(format!("\"{inner}{suffix}\""))
+}
+
+/// `"123-gzip"` → `"123"`: the version an `ETag` of a compressed body names. Other values are returned as they are.
+fn strip_encoding(etag: &str) -> std::borrow::Cow<'_, str> {
+    let Some(inner) = etag.strip_prefix('"').and_then(|rest| rest.strip_suffix('"')) else {
+        return etag.into();
+    };
+    match ENCODING_SUFFIXES.iter().find_map(|suffix| inner.strip_suffix(suffix)) {
+        Some(base) => format!("\"{base}\"").into(),
+        None => etag.into(),
     }
 }
 
@@ -113,29 +162,31 @@ impl<S: Send + Sync> FromRequestParts<S> for IfMatch {
     type Rejection = Error;
 
     async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Error> {
-        let mut values = parts.headers.get_all(header::IF_MATCH).iter();
-        let first = values.next();
-        if values.next().is_some() {
-            return Ok(IfMatch::Never);
+        // Nhiều dòng `If-Match` là một danh sách (RFC 9110 §5.3): nối lại bằng dấu phẩy.
+        let values: Vec<&str> = parts
+            .headers
+            .get_all(header::IF_MATCH)
+            .iter()
+            .map(|value| value.to_str().unwrap_or_default())
+            .collect();
+        if values.is_empty() {
+            return Ok(IfMatch::Missing);
         }
-        match first {
-            None => Ok(IfMatch::Missing),
-            Some(value) => Ok(IfMatch::parse(Some(value.to_str().unwrap_or_default()))),
-        }
+        Ok(IfMatch::parse(Some(&values.join(","))))
     }
 }
 
 /// Whether the request's `If-None-Match` header matches `etag` (a full `ETag` value, double quotes included):
 /// the "weak" comparison of RFC 9110 (ignores the `W/` prefix), accepting a list of several values and `*`.
-/// A match means the client already has exactly this version: return 304.
+/// The `ETag` of a compressed body (`"…-gzip"`, `"…-br"`) matches its uncompressed version too: both are the same
+/// content. A match means the client already has exactly this version: return 304.
 pub fn if_none_match(headers: &axum::http::HeaderMap, etag: &str) -> bool {
-    let wanted = etag.trim_start_matches("W/");
+    let wanted = strip_encoding(etag.trim_start_matches("W/")).into_owned();
     headers.get_all(header::IF_NONE_MATCH).iter().filter_map(|value| value.to_str().ok()).any(
         |value| {
-            value
-                .split(',')
-                .map(str::trim)
-                .any(|candidate| candidate == "*" || candidate.trim_start_matches("W/") == wanted)
+            list(value).any(|candidate| {
+                candidate == "*" || strip_encoding(candidate.trim_start_matches("W/")) == wanted
+            })
         },
     )
 }
@@ -179,10 +230,40 @@ mod tests {
         );
         assert_eq!(IfMatch::Any.required().unwrap(), None);
         assert_eq!(IfMatch::parse(Some("*")), IfMatch::Any);
-        for wrong in ["W/\"1\"", "\"abc\"", "1", "\"1\", \"2\"", ""] {
+        for wrong in ["W/\"1\"", "\"abc\"", "1", "", "W/\"1\", \"abc\""] {
             assert_eq!(IfMatch::parse(Some(wrong)), IfMatch::Never, "{wrong}");
         }
         assert_eq!(IfMatch::Never.expected().unwrap_err().kind(), ErrorKind::PreconditionFailed);
+    }
+
+    #[test]
+    fn if_match_nhan_danh_sach_va_hau_to_nen() {
+        let old = Timestamp::from_unix_micros(1_000).unwrap();
+        let new = Timestamp::from_unix_micros(2_000).unwrap();
+        // Danh sách: so với bản mới nhất được nêu; `W/…` bị bỏ (so mạnh).
+        assert_eq!(IfMatch::parse(Some("\"1000\", \"2000\"")), IfMatch::Version(new));
+        assert_eq!(IfMatch::parse(Some("W/\"3000\", \"1000\"")), IfMatch::Version(old));
+        assert_eq!(IfMatch::parse(Some("\"1000\", *")), IfMatch::Never);
+        // Hậu tố của bản nén là cùng phiên bản.
+        assert_eq!(IfMatch::parse(Some("\"1000-gzip\"")), IfMatch::Version(old));
+        assert_eq!(IfMatch::parse(Some("\"1000-br\", \"1000\"")), IfMatch::Version(old));
+        assert_eq!(encoded_etag("\"1000\"", "gzip").as_deref(), Some("\"1000-gzip\""));
+        assert_eq!(encoded_etag("\"1000\"", "BR").as_deref(), Some("\"1000-br\""));
+        for unchanged in [("W/\"1000\"", "gzip"), ("\"1000\"", "zstd"), ("\"1000-gzip\"", "br")] {
+            assert_eq!(encoded_etag(unchanged.0, unchanged.1), None, "{unchanged:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn if_match_nhieu_dong_la_mot_danh_sach() {
+        let request = axum::http::Request::builder()
+            .header(header::IF_MATCH, "\"1000\"")
+            .header(header::IF_MATCH, "\"2000-gzip\"")
+            .body(())
+            .unwrap();
+        let (mut parts, ()) = request.into_parts();
+        let parsed = IfMatch::from_request_parts(&mut parts, &()).await.unwrap();
+        assert_eq!(parsed, IfMatch::Version(Timestamp::from_unix_micros(2_000).unwrap()));
     }
 
     #[test]
@@ -194,6 +275,11 @@ mod tests {
         assert!(!if_none_match(&headers, "\"b\""));
         headers.insert(header::IF_NONE_MATCH, HeaderValue::from_static("*"));
         assert!(if_none_match(&headers, "\"b\""));
+        // Bản nén và bản không nén cùng phiên bản.
+        headers.insert(header::IF_NONE_MATCH, HeaderValue::from_static("\"a-gzip\""));
+        assert!(if_none_match(&headers, "\"a\""));
+        assert!(if_none_match(&headers, "\"a-br\""));
+        assert!(!if_none_match(&headers, "\"b\""));
     }
 
     #[tokio::test]

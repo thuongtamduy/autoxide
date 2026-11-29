@@ -163,6 +163,27 @@ with old data and cannot be undone. Choose by how the tenant is stored.
   `autoxide task catalog.rebuild_storefront tenant=<slug>`) and tell the tenant what was restored and what is lost
   (everything changed after the backup).
 
+## An upgrade failed or went wrong
+
+`autoxide upgrade` (see [`DEPLOY.md`, "Upgrading with one command"](DEPLOY.md#upgrading-with-one-command)) prints what
+it did. With `--json`, the `outcome` field tells you which case you are in, and `rollback` lists the way back. Its exit
+code is 0 done, 1 refused or failed, 2 invalid configuration, 3 partial.
+
+- **`refused`** (exit 1): nothing was changed. The message says why: a release too old, a manual step to confirm with
+  `--confirm`, a database migrated by a newer release (`kernel.database_newer`), or a backup that failed. Fix that, then
+  run the same command again. The servers of the current release keep working meanwhile.
+- **`failed`** (exit 1): the main database could not be upgraded. Each migration runs in its own transaction, so the
+  ones before the failed one stay applied. Keep the servers of the earlier release stopped. Fix the cause the message
+  names, then run `autoxide upgrade` again: what is applied is skipped. Or go back with the steps under `rollback`.
+- **`partial`** (exit 3): the main database is upgraded, but the tenant databases marked with an `error` are not. Their
+  tenants get `503 tenant_maintenance`; the others work. Fix the cause and run `autoxide upgrade` again.
+- **The upgrade is done, but the new release misbehaves:** stop the servers, then with the new binary run
+  `autoxide rollback --to <earlier release> --dry-run`, then `--yes`
+  ([`DEPLOY.md`](DEPLOY.md#rolling-back-to-an-earlier-release)). Data written since the upgrade is kept. When the
+  rollback refuses (a migration that cannot be reverted), restore the backup the upgrade took (`backup` in the report),
+  or your own backup if you ran it with `--no-backup`.
+- Full error texts, including database addresses that the report leaves out, are in the log of the command.
+
 ## A customer reports lost data
 
 1. **Do not change anything yet.** Note the tenant, the record, the time the customer last saw it, and who can act in the

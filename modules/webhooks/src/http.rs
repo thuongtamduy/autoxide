@@ -7,42 +7,38 @@ use std::sync::Arc;
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{
+    NoContent, NoStore, Params, Path, Query, Routes, Schema, State, ValidJson, Validate, endpoint,
+};
 use autoxide_kernel::pagination::{NaturalOrderPageQuery, Page, PageQuery, PageRequest, page_of};
-use autoxide_kernel::response::{Created, Data, Problem};
+use autoxide_kernel::response::{Accepted, Created, Data, Problem};
+use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::version::{IfMatch, Tagged};
-use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
-use utoipa::{IntoParams, ToSchema};
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::permissions::WEBHOOKS_MANAGE;
 use crate::service::{Delivery, Endpoint, EndpointChanges, NewEndpoint, WebhookService};
 
-pub(crate) fn routes(service: Arc<WebhookService>) -> OpenApiRouter {
-    OpenApiRouter::new()
-        .routes(routes!(list_event_types))
-        .routes(routes!(list_endpoints, create_endpoint))
-        .routes(routes!(get_endpoint, update_endpoint, delete_endpoint))
-        .routes(routes!(rotate_secret))
-        .routes(routes!(list_deliveries))
-        .routes(routes!(list_all_deliveries))
-        .routes(routes!(redeliver))
-        .with_state(service)
+pub(crate) fn routes(service: Arc<WebhookService>) -> Routes {
+    routes![
+        list_event_types,
+        list_endpoints,
+        create_endpoint,
+        get_endpoint,
+        update_endpoint,
+        delete_endpoint,
+        rotate_secret,
+        list_deliveries,
+        list_all_deliveries,
+        redeliver
+    ]
+    .with_state(service)
 }
 
-/// `Cache-Control: no-store` cho response chứa secret chỉ trả một lần: proxy không giữ, lớp
-/// idempotency không lưu vào database (D-149, D-157).
-type NoStore = [(axum::http::HeaderName, &'static str); 1];
-const NO_STORE: NoStore = [(axum::http::header::CACHE_CONTROL, "no-store")];
-
 /// A kind of event that endpoints can subscribe to.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct EventTypeResponse {
     #[schema(example = "auth.user_created")]
     name: String,
@@ -50,7 +46,7 @@ pub(crate) struct EventTypeResponse {
 }
 
 /// A webhook endpoint: an address that receives events. Its secret is never listed.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct EndpointResponse {
     id: Uuid,
     #[schema(example = "https://example.com/hooks/autoxide")]
@@ -71,7 +67,7 @@ pub(crate) struct EndpointResponse {
 }
 
 /// The newest delivery to an endpoint.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct LastDelivery {
     id: Uuid,
     #[schema(example = "auth.user_created")]
@@ -87,8 +83,8 @@ pub(crate) struct LastDelivery {
     created_at: Timestamp,
 }
 
-impl From<crate::entity::delivery::Model> for LastDelivery {
-    fn from(row: crate::entity::delivery::Model) -> Self {
+impl From<crate::entity::DeliveryRow> for LastDelivery {
+    fn from(row: crate::entity::DeliveryRow) -> Self {
         LastDelivery {
             id: row.id,
             event_name: row.event_name,
@@ -101,7 +97,7 @@ impl From<crate::entity::delivery::Model> for LastDelivery {
 }
 
 /// Which endpoints to list.
-#[derive(Debug, Default, Deserialize, IntoParams)]
+#[derive(Debug, Default, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct EndpointFilter {
     /// `active`: only endpoints that receive events; `disabled`: only turned-off ones.
@@ -110,7 +106,7 @@ pub(crate) struct EndpointFilter {
 }
 
 /// Whether an endpoint receives events.
-#[derive(Debug, Clone, Copy, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Copy, Deserialize, Schema)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum EndpointStatus {
     Active,
@@ -133,7 +129,7 @@ impl From<Endpoint> for EndpointResponse {
 }
 
 /// A new endpoint and its signing secret, shown only once.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct CreatedEndpointResponse {
     /// Verify the `webhook-signature` header of each request with this secret (Standard
     /// Webhooks). Store it now: it cannot be shown again, only replaced.
@@ -144,14 +140,14 @@ pub(crate) struct CreatedEndpointResponse {
 }
 
 /// A new signing secret, shown only once.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct SecretResponse {
     #[schema(example = "whsec_EXAMPLE-not-a-real-secret")]
     secret: String,
 }
 
 /// A new endpoint.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CreateEndpointRequest {
     /// Where to send events: an `https://` address, up to 2048 characters.
@@ -167,7 +163,7 @@ pub(crate) struct CreateEndpointRequest {
 }
 
 /// Changes to an endpoint. Omitted fields stay as they are.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct UpdateEndpointRequest {
     url: Option<String>,
@@ -178,7 +174,7 @@ pub(crate) struct UpdateEndpointRequest {
 }
 
 /// One attempt to deliver one event to one endpoint, with its retries.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct DeliveryResponse {
     /// Also the `webhook-id` header: the same on every retry, to drop duplicates.
     id: Uuid,
@@ -223,12 +219,11 @@ impl From<Delivery> for DeliveryResponse {
 ///
 /// Requires `webhooks.manage`. By name unless `order=desc`; paged with `limit` / `cursor`;
 /// descriptions follow `Accept-Language`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/events",
-    extensions(("x-permissions" = json!(["webhooks.manage"]))),
+    permission = "webhooks.manage",
     operation_id = "list_webhook_event_types",
-    security(("bearer" = [])),
     params(NaturalOrderPageQuery),
     responses(
         (status = 200, description = "One page of the event kinds, by name.", body = Page<EventTypeResponse>),
@@ -261,12 +256,11 @@ async fn list_event_types(
 ///
 /// Requires `webhooks.manage`. Newest first unless `order=asc`. Each endpoint carries its
 /// newest delivery (`last_delivery`); `status` keeps only active or disabled endpoints.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/",
-    extensions(("x-permissions" = json!(["webhooks.manage"]))),
+    permission = "webhooks.manage",
     operation_id = "list_webhook_endpoints",
-    security(("bearer" = [])),
     params(EndpointFilter, PageQuery),
     responses(
         (status = 200, description = "One page of endpoints.", body = Page<EndpointResponse>),
@@ -302,12 +296,11 @@ async fn list_endpoints(
 /// (`AUTOXIDE_WEBHOOKS_TIMEOUT_SECONDS`).
 /// Other answers are retried with growing delays for about two hours. The response
 /// carries the signing secret, shown only once.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/",
-    extensions(("x-permissions" = json!(["webhooks.manage"]))),
+    permission = "webhooks.manage",
     operation_id = "create_webhook_endpoint",
-    security(("bearer" = [])),
     request_body = CreateEndpointRequest,
     responses(
         (status = 201, description = "Created; store `secret` now.", body = Data<CreatedEndpointResponse>),
@@ -321,7 +314,7 @@ async fn create_endpoint(
     tenant: TenantContext,
     principal: Principal,
     ValidJson(input): ValidJson<CreateEndpointRequest>,
-) -> Result<(NoStore, Created<CreatedEndpointResponse>), Error> {
+) -> Result<NoStore<Created<CreatedEndpointResponse>>, Error> {
     principal.require(&WEBHOOKS_MANAGE)?;
     service.require_event_permissions(&principal, &input.events)?;
     let input =
@@ -330,18 +323,18 @@ async fn create_endpoint(
     let path = format!("/webhooks/{}", created.endpoint.id);
     let data =
         CreatedEndpointResponse { secret: created.secret, endpoint: created.endpoint.into() };
-    Ok((NO_STORE, Created::new(path, data)))
+    // Secret chỉ trả một lần: `Cache-Control: no-store` — proxy không giữ, lớp idempotency không lưu (D-149, D-157).
+    Ok(NoStore(Created::new(path, data)))
 }
 
 /// Get a webhook endpoint.
 ///
 /// Requires `webhooks.manage`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/{id}",
-    extensions(("x-permissions" = json!(["webhooks.manage"]))),
+    permission = "webhooks.manage",
     operation_id = "get_webhook_endpoint",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the endpoint.")),
     responses(
         (status = 200, description = "The endpoint.", body = Data<EndpointResponse>, headers(("ETag" = String, description = "Version of the record: send it back in `If-Match` when changing it."))),
@@ -369,12 +362,11 @@ async fn get_endpoint(
 /// Change a webhook endpoint, or turn it off and on.
 ///
 /// Requires `webhooks.manage`.
-#[utoipa::path(
+#[endpoint(
     patch,
     path = "/{id}",
-    extensions(("x-permissions" = json!(["webhooks.manage"]))),
+    permission = "webhooks.manage",
     operation_id = "update_webhook_endpoint",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the endpoint."), ("If-Match" = Option<String>, Header, description = "The `ETag` you read. When given, the change is made only if nobody changed the record since; otherwise `412`.")),
     request_body = UpdateEndpointRequest,
     responses(
@@ -412,12 +404,11 @@ async fn update_endpoint(
 /// Delete a webhook endpoint and its delivery history.
 ///
 /// Requires `webhooks.manage`. Pending retries are dropped.
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/{id}",
-    extensions(("x-permissions" = json!(["webhooks.manage"]))),
+    permission = "webhooks.manage",
     operation_id = "delete_webhook_endpoint",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the endpoint.")),
     responses(
         (status = 204, description = "Deleted."),
@@ -431,22 +422,21 @@ async fn delete_endpoint(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
-) -> Result<StatusCode, Error> {
+) -> Result<NoContent, Error> {
     principal.require(&WEBHOOKS_MANAGE)?;
     service.delete(&tenant, Actor::from(&principal), id).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(NoContent)
 }
 
 /// Replace the signing secret of an endpoint.
 ///
 /// Requires `webhooks.manage`. The old secret stops working at once: update the
 /// receiver right after. The new secret is shown only once.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/{id}/secret",
-    extensions(("x-permissions" = json!(["webhooks.manage"]))),
+    permission = "webhooks.manage",
     operation_id = "rotate_webhook_secret",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the endpoint.")),
     responses(
         (status = 200, description = "The new secret.", body = Data<SecretResponse>),
@@ -460,21 +450,20 @@ async fn rotate_secret(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
-) -> Result<(NoStore, Data<SecretResponse>), Error> {
+) -> Result<NoStore<Data<SecretResponse>>, Error> {
     principal.require(&WEBHOOKS_MANAGE)?;
     let secret = service.rotate_secret(&tenant, Actor::from(&principal), id).await?;
-    Ok((NO_STORE, Data { data: SecretResponse { secret } }))
+    Ok(NoStore(Data { data: SecretResponse { secret } }))
 }
 
 /// List the deliveries of an endpoint, to see what was sent and what failed.
 ///
 /// Requires `webhooks.manage`. Newest first unless `order=asc`. Kept for 30 days.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/{id}/deliveries",
-    extensions(("x-permissions" = json!(["webhooks.manage"]))),
+    permission = "webhooks.manage",
     operation_id = "list_webhook_deliveries",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the endpoint."), PageQuery),
     responses(
         (status = 200, description = "One page of deliveries.", body = Page<DeliveryResponse>),
@@ -497,7 +486,7 @@ async fn list_deliveries(
 }
 
 /// Which deliveries to list.
-#[derive(Debug, Default, Deserialize, IntoParams)]
+#[derive(Debug, Default, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct DeliveriesFilter {
     /// `pending`, `succeeded`, `failed` or `sandboxed`.
@@ -510,12 +499,11 @@ pub(crate) struct DeliveriesFilter {
 /// List the deliveries of every endpoint, e.g. the failed ones.
 ///
 /// Requires `webhooks.manage`. Newest first unless `order=asc`. Kept for 30 days.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/deliveries",
-    extensions(("x-permissions" = json!(["webhooks.manage"]))),
+    permission = "webhooks.manage",
     operation_id = "list_all_webhook_deliveries",
-    security(("bearer" = [])),
     params(PageQuery, DeliveriesFilter),
     responses(
         (status = 200, description = "One page of deliveries.", body = Page<DeliveryResponse>),
@@ -548,12 +536,11 @@ async fn list_all_deliveries(
 /// Requires `webhooks.manage`. Reopens a delivery that succeeded or failed for good and sends it
 /// again with the same body and `webhook-id` (receivers can drop it if they already handled it),
 /// retrying as usual. Recorded in the audit log.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/deliveries/{id}/redeliver",
-    extensions(("x-permissions" = json!(["webhooks.manage"]))),
+    permission = "webhooks.manage",
     operation_id = "redeliver_webhook",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the delivery.")),
     responses(
         (status = 202, description = "Queued; the delivery is `pending` again.", body = Data<DeliveryResponse>),
@@ -568,14 +555,14 @@ async fn redeliver(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
-) -> Result<(StatusCode, Data<DeliveryResponse>), Error> {
+) -> Result<Accepted<DeliveryResponse>, Error> {
     principal.require(&WEBHOOKS_MANAGE)?;
     let delivery = service.redeliver(&tenant, Actor::from(&principal), id).await?;
-    Ok((StatusCode::ACCEPTED, Data { data: DeliveryResponse::from(delivery) }))
+    Ok(Accepted(DeliveryResponse::from(delivery)))
 }
 
 /// Which deliveries to list.
-#[derive(Debug, Default, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Default, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct DeliveriesInput {
     /// `pending`, `succeeded`, `failed` or `sandboxed`.
@@ -591,7 +578,7 @@ pub(crate) struct DeliveriesInput {
 }
 
 /// The delivery to send again.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RedeliverInput {
     /// Id of the delivery.

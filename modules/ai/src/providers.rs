@@ -32,7 +32,7 @@ pub(crate) struct Raw {
 }
 
 /// Một nhà cung cấp sinh chữ.
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 pub(crate) trait Provider: Send + Sync {
     async fn generate(&self, _tenant: &TenantContext, prompt: &Prompt) -> Result<Raw, Error>;
 }
@@ -62,7 +62,8 @@ pub(crate) async fn post_json(
     for (name, value) in headers {
         request = request.header(*name, *value);
     }
-    let response = match request.send().await {
+    // `traceparent`: span của nhà cung cấp (nếu họ ghi trace) nối vào trace của request / job đang chạy.
+    let response = match autoxide_kernel::telemetry::propagate(request).send().await {
         Ok(response) => response,
         Err(error) => {
             // Lỗi mạng, hết giờ chờ: tạm thời. Thông báo của reqwest không chứa key.
@@ -221,7 +222,7 @@ impl Anthropic {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl Provider for Anthropic {
     async fn generate(&self, _tenant: &TenantContext, prompt: &Prompt) -> Result<Raw, Error> {
         let mut headers =
@@ -342,7 +343,7 @@ impl OpenAi {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl Provider for OpenAi {
     async fn generate(&self, _tenant: &TenantContext, prompt: &Prompt) -> Result<Raw, Error> {
         let mut headers = Vec::new();

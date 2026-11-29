@@ -65,7 +65,14 @@ impl TraceExport {
             // Gom span thành lô và gửi ở thread nền: request không phải chờ việc gửi.
             .with_batch_exporter(exporter)
             .with_resource(
-                Resource::builder().with_service_name(config.service_name.clone()).build(),
+                Resource::builder()
+                    .with_service_name(config.service_name.clone())
+                    // `service.version` (semantic conventions): phiên bản của binary đang chạy.
+                    .with_attribute(opentelemetry::KeyValue::new(
+                        "service.version",
+                        env!("CARGO_PKG_VERSION"),
+                    ))
+                    .build(),
             )
             .build();
         // Đọc `traceparent` của request đến theo chuẩn W3C Trace Context.

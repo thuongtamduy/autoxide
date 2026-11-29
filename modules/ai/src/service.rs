@@ -97,7 +97,7 @@ pub(crate) struct Text {
     pub tenant_override: Option<TenantOverride>,
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl TextModel for Text {
     fn capabilities(&self) -> Capabilities {
         self.capabilities.clone()
@@ -165,7 +165,7 @@ pub(crate) struct Embeddings {
     pub book: Arc<UsageBook>,
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl Embedder for Embeddings {
     fn enabled(&self) -> bool {
         self.client.is_some()
