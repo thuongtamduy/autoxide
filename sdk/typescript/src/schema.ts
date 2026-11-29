@@ -5607,9 +5607,10 @@ export type CreatedScimGroupMappingResponse = ScimGroupMappingResponse & {
    */
   granted_user_ids: string[];
   /**
-   * Members waiting for approval: the SCIM token that added them to the group (its creator, as of
-   * now) could not give this role, so the rule does not give it to them — e.g. members added by a
-   * low-rights token before the group had rules. Approve each one you vouch for with
+   * Members waiting for approval: the SCIM token that added them to the group, or the account's
+   * voucher (whoever's SCIM token created it or last changed its email), could not give this role,
+   * so the rule does not give it to them — e.g. accounts or members a low-rights token created or
+   * added. Approve each one you vouch for with
    * `POST /api/v1/auth/scim/groups/{group_id}/members/{user_id}/approve`.
    */
   waiting_user_ids: string[];
@@ -8474,9 +8475,10 @@ export type Data_CreatedScimGroupMappingResponse = {
      */
     granted_user_ids: string[];
     /**
-     * Members waiting for approval: the SCIM token that added them to the group (its creator, as of
-     * now) could not give this role, so the rule does not give it to them — e.g. members added by a
-     * low-rights token before the group had rules. Approve each one you vouch for with
+     * Members waiting for approval: the SCIM token that added them to the group, or the account's
+     * voucher (whoever's SCIM token created it or last changed its email), could not give this role,
+     * so the rule does not give it to them — e.g. accounts or members a low-rights token created or
+     * added. Approve each one you vouch for with
      * `POST /api/v1/auth/scim/groups/{group_id}/members/{user_id}/approve`.
      */
     waiting_user_ids: string[];

@@ -16370,7 +16370,7 @@
                 "type": "array"
               },
               "waiting_user_ids": {
-                "description": "Members waiting for approval: the SCIM token that added them to the group (its creator, as of\nnow) could not give this role, so the rule does not give it to them — e.g. members added by a\nlow-rights token before the group had rules. Approve each one you vouch for with\n`POST /api/v1/auth/scim/groups/{group_id}/members/{user_id}/approve`.",
+                "description": "Members waiting for approval: the SCIM token that added them to the group, or the account's\nvoucher (whoever's SCIM token created it or last changed its email), could not give this role,\nso the rule does not give it to them — e.g. accounts or members a low-rights token created or\nadded. Approve each one you vouch for with\n`POST /api/v1/auth/scim/groups/{group_id}/members/{user_id}/approve`.",
                 "items": {
                   "format": "uuid",
                   "type": "string"
@@ -25212,7 +25212,7 @@
                     "type": "array"
                   },
                   "waiting_user_ids": {
-                    "description": "Members waiting for approval: the SCIM token that added them to the group (its creator, as of\nnow) could not give this role, so the rule does not give it to them — e.g. members added by a\nlow-rights token before the group had rules. Approve each one you vouch for with\n`POST /api/v1/auth/scim/groups/{group_id}/members/{user_id}/approve`.",
+                    "description": "Members waiting for approval: the SCIM token that added them to the group, or the account's\nvoucher (whoever's SCIM token created it or last changed its email), could not give this role,\nso the rule does not give it to them — e.g. accounts or members a low-rights token created or\nadded. Approve each one you vouch for with\n`POST /api/v1/auth/scim/groups/{group_id}/members/{user_id}/approve`.",
                     "items": {
                       "format": "uuid",
                       "type": "string"
@@ -119722,7 +119722,7 @@
     },
     "/api/v1/auth/scim/groups/{id}/members/{user_id}/approve": {
       "post": {
-        "description": "Requires `auth.scim.manage`, and you must be able to give every role the group's rules give\n(`auth.role_beyond_you` otherwise). A group's rules give their roles only to members whose SCIM\ntoken (its creator, as of now) could give them; the others wait (`waiting_user_ids` when a rule is\ncreated). Approving makes you the one the rules judge this member by, then gives the roles at once —\nalso for rules added to the group later, as long as you can give their roles yourself.\nIf the account is raised above the token that created it, its passwords, sessions, API keys and\nother ways in are revoked first. Safe to repeat.",
+        "description": "Requires `auth.scim.manage`, and you must be able to give every role the group's rules give\n(`auth.role_beyond_you` otherwise). A group's rules give a role only when both the SCIM token that\nadded the member (its creator, as of now) and the account's voucher (whoever's SCIM token created\nit, last changed its email, or approved it) could give it; the others wait (`waiting_user_ids`\nwhen a rule is created). Approving makes you the one the rules judge this membership by — also for\nrules added later, as long as you can give their roles — and, when the account's voucher could not\ngive the group's roles, makes you its voucher: its passwords, sessions, API keys and other ways in\nare revoked first, in the same step. Check the account's email before approving: you vouch for it.\nSafe to repeat.",
         "operationId": "auth_approve_scim_group_member",
         "parameters": [
           {
