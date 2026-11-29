@@ -253,11 +253,11 @@ impl<'a> ConfigReader<'a> {
         }
     }
 
-    /// The value of variable `name` as configured (no default), without recording it as read: for a
-    /// default that depends on a variable another part of the configuration reads and records (such as
-    /// HSTS turned on when `AUTOXIDE_HTTP_PUBLIC_URL` is `https`).
-    pub(crate) fn configured(&self, name: &str) -> Option<&'a str> {
-        self.source.get(name)
+    /// The value of `setting` as configured (its name or old name, no default), without recording it as read: for
+    /// a default that depends on a variable another part of the configuration reads and records (such as HSTS
+    /// turned on when `AUTOXIDE_HTTP_PUBLIC_URL` is `https`).
+    pub(crate) fn configured(&self, setting: &Setting) -> Option<&'a str> {
+        self.source.get_setting(setting)
     }
 
     /// The list of variables read so far, including when there are errors.
@@ -306,7 +306,15 @@ impl<'a> ConfigReader<'a> {
     }
 
     fn fail<T>(&mut self, setting: &Setting, problem: String) -> Result<T, Invalid> {
-        self.errors.push(ConfigError { subject: setting.name.to_owned(), problem });
+        // Giá trị đọc từ tên cũ: nêu đúng tên người cài đã đặt, kèm tên mới.
+        let from_old = self.values.last().is_some_and(|value| {
+            value.setting.name == setting.name && value.old_name == Some(OldName::Read)
+        });
+        let subject = match setting.old_name {
+            Some(old) if from_old => format!("{old} (the old name of {})", setting.name),
+            _ => setting.name.to_owned(),
+        };
+        self.errors.push(ConfigError { subject, problem });
         Err(Invalid)
     }
 }
@@ -493,6 +501,14 @@ mod tests {
         let (value, warning) = read(&[("AUTOXIDE_OLD_LIMIT", "9"), ("AUTOXIDE_NEW_LIMIT", "7")]);
         assert_eq!(value, 7, "tên mới thắng");
         assert!(warning.unwrap().contains("is ignored"));
+        // Giá trị sai đặt bằng tên cũ: lỗi nêu tên cũ mà người cài đã đặt.
+        let source = source(&[("AUTOXIDE_OLD_LIMIT", "abc")]);
+        let mut reader = ConfigReader::new(&source);
+        assert!(reader.get::<u32>(&RENAMED).is_err());
+        assert_eq!(
+            reader.problems()[0].subject,
+            "AUTOXIDE_OLD_LIMIT (the old name of AUTOXIDE_NEW_LIMIT)"
+        );
     }
 
     #[test]
