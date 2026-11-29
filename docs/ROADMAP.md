@@ -213,7 +213,9 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
             stream + `Content-Type`, tải về dạng stream với 304/`ETag`, `BodyLimit::new(axum::http::Method)`, response
             200-hay-201)
       - Cụm 2 (D-20261128-library-layer-plan mục 7): `address` xong (kèm `db::Find::page_by`, `http::PublicCache`,
-        `autoxide_testkit::control_plane`); còn `comments`, `forms`, `media`
+        `autoxide_testkit::control_plane`); `comments` xong (kèm `Find::page_tiers`/`page_keyed`, phép tính cột `i32`,
+        `Routes::allowed_while_read_only`, `BodyLimit::post`…, `version::MaybeTagged`);
+        còn `forms`, `media`
 - [ ] Nhịp và công cụ nâng thư viện: `cargo xtask upgrade` hỗ trợ bản lớn (chạy thử, báo chỗ vỡ), giảm crate trùng phiên
       bản trong `Cargo.lock`, theo dõi hai cảnh báo RUSTSEC đang bỏ qua của `webauthn_rp`
 
@@ -310,7 +312,8 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
 - [x] Mật khẩu NIST + HSTS: chặn mật khẩu đã lộ theo NIST SP 800-63B-4; HSTS bật mặc định ở môi trường production — xong qua #600
   - [ ] **Sau 1.0** (#600): tra HIBP (k-anonymity) ngoài danh sách có sẵn; chặn từ theo ngữ cảnh (tên, email, tên cửa hàng);
         chuẩn hoá NFC trước khi hash
-- [ ] Image: nền distroless hay tĩnh, kiểm sức khoẻ bằng chính binary (`HEALTHCHECK`, healthcheck trong compose)
+- [x] Image: nền distroless hay tĩnh, kiểm sức khoẻ bằng chính binary (`HEALTHCHECK`, healthcheck trong compose) —
+      `gcr.io/distroless/cc-debian13:nonroot`, `autoxide healthcheck`; khai ở `compose.yml` và `compose.quickstart.yml`
 
 ### G8 — Chuẩn cộng đồng mã nguồn mở
 
