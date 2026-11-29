@@ -220,11 +220,11 @@ impl Database {
         }
     }
 
-    // Kết nối luôn thấy mọi thay đổi đã commit, KHÔNG lấy từ pool ghi khi tránh được: việc của kernel đọc trong lúc
-    // một transaction ghi của cùng database đang giữ kết nối (chép bảng khi tách / gộp khách). SQLite: pool đọc (cùng
-    // file, WAL; pool ghi chỉ có một kết nối). Postgres không có bản sao đọc: pool đọc trỏ vào chính database chính.
-    // Postgres có bản sao đọc: buộc dùng pool ghi (bản sao có thể trễ) — cần ít nhất hai kết nối ghi
-    // (`fresh_pool_check`).
+    // Kết nối luôn thấy mọi thay đổi đã commit, KHÔNG lấy từ pool ghi khi tránh được (D-20261129-fresh-read-pool).
+    // SQLite: pool đọc (cùng file, WAL; pool ghi chỉ có một kết nối). Postgres không có bản sao đọc: pool đọc trỏ vào
+    // chính database chính. Postgres có bản sao đọc: buộc dùng pool ghi (bản sao có thể trễ); việc tách / gộp khách
+    // không bao giờ chạy trên cùng một database (`tenancy.relocation_same_database`), nên transaction ở đích không
+    // giữ kết nối của pool ghi này.
     pub(crate) fn fresh_connection(&self) -> &DatabaseConnection {
         match (self.backend, self.replica) {
             (DatabaseBackend::Postgres, true) => &self.write,
@@ -232,27 +232,9 @@ impl Database {
         }
     }
 
-    // Đọc mới nhất qua pool ghi (Postgres có bản sao đọc) trong lúc một transaction ghi đang giữ một kết nối: pool ghi
-    // một kết nối thì phải chờ chính transaction đó tới hết thời gian chờ. Báo lỗi rõ ngay thay vì chờ.
-    pub(crate) fn fresh_pool_check(&self) -> Result<(), DbErr> {
-        if self.backend == DatabaseBackend::Postgres
-            && self.replica
-            && self.write.get_postgres_connection_pool().options().get_max_connections() < 2
-        {
-            return Err(DbErr::Custom(
-                "with a read replica (DATABASE_READ_URL), splitting or merging a tenant reads the latest data \
-                 through the write pool while a write transaction is open: set \
-                 AUTOXIDE_DATABASE_WRITE_CONNECTIONS to 2 or more"
-                    .to_owned(),
-            ));
-        }
-        Ok(())
-    }
-
     // Như `begin_snapshot`, trên `fresh_connection`: thấy mọi thay đổi đã commit, chỉ đọc (Postgres `REPEATABLE READ
     // READ ONLY`), mở được trong lúc một transaction ghi của cùng database đang mở.
     pub(crate) async fn begin_fresh_snapshot(&self) -> Result<DatabaseTransaction, DbErr> {
-        self.fresh_pool_check()?;
         match self.backend {
             DatabaseBackend::Postgres => {
                 self.fresh_connection()
