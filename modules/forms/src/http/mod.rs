@@ -12,11 +12,11 @@ mod tests;
 use std::sync::Arc;
 
 use autoxide_kernel::error::{Error, FieldError};
+use autoxide_kernel::http::Routes;
 use autoxide_kernel::pagination::{PageQuery, PageRequest};
+use autoxide_kernel::routes;
 use serde::{Deserialize, Deserializer};
 use serde_json::Value;
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 
 use crate::service::FormsService;
 
@@ -24,22 +24,29 @@ pub(crate) use admin::{FormResponse, counted as counted_forms};
 pub(crate) use inbox::SubmissionResponse;
 pub(crate) use public::PublicFormResponse;
 
-pub(crate) fn routes(service: Arc<FormsService>) -> OpenApiRouter {
-    OpenApiRouter::new()
-        // Khách chỉ đọc vẫn xuất được dữ liệu của mình (đối chiếu thiết kế 2, A-3.11).
-        .routes(routes!(exports::create_export))
-        .layer(autoxide_kernel::tenancy::allowed_while_read_only())
-        .routes(routes!(admin::list_forms, admin::create_form))
-        .routes(routes!(admin::get_form, admin::update_form, admin::delete_form))
-        .routes(routes!(admin::duplicate_form))
-        .routes(routes!(inbox::list_submissions))
-        .routes(routes!(inbox::export_submissions))
-        .routes(routes!(exports::get_export))
-        .routes(routes!(exports::download_export))
-        .routes(routes!(inbox::get_submission, inbox::update_submission, inbox::delete_submission))
-        .routes(routes!(inbox::get_email_data, inbox::delete_email_data))
-        .routes(routes!(public::get_public_form))
-        .routes(routes!(public::submit_form))
+pub(crate) fn routes(service: Arc<FormsService>) -> Routes {
+    // Khách chỉ đọc vẫn xuất được dữ liệu của mình (đối chiếu thiết kế 2, A-3.11).
+    routes![exports::create_export]
+        .allowed_while_read_only()
+        .merge(routes![
+            admin::list_forms,
+            admin::create_form,
+            admin::get_form,
+            admin::update_form,
+            admin::delete_form,
+            admin::duplicate_form,
+            inbox::list_submissions,
+            inbox::export_submissions,
+            exports::get_export,
+            exports::download_export,
+            inbox::get_submission,
+            inbox::update_submission,
+            inbox::delete_submission,
+            inbox::get_email_data,
+            inbox::delete_email_data,
+            public::get_public_form,
+            public::submit_form,
+        ])
         .with_state(service)
 }
 

@@ -1,8 +1,8 @@
 //! Dữ liệu đã gửi: CSV, xuất / xoá theo email, dọn theo thời hạn, tài khoản bị xoá.
 
 use super::*;
+use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
 
 #[tokio::test]
 async fn xuat_csv_chan_injection_va_tim_theo_chu() {
@@ -142,6 +142,7 @@ async fn don_theo_thoi_han_chay_lai_khong_loi() {
                 .cleanup(
                     &autoxide_kernel::tenancy::DatabaseRegistry::single(database.clone()),
                     &database,
+                    autoxide_testkit::all_tenants(&database),
                     now
                 )
                 .await
@@ -152,7 +153,8 @@ async fn don_theo_thoi_han_chay_lai_khong_loi() {
             .cleanup(
                 &autoxide_kernel::tenancy::DatabaseRegistry::single(database.clone()),
                 &database,
-                now + SignedDuration::from_hours(24 * 31),
+                autoxide_testkit::all_tenants(&database),
+                now + Duration::from_hours(24 * 31),
             )
             .await
             .unwrap();
@@ -161,7 +163,8 @@ async fn don_theo_thoi_han_chay_lai_khong_loi() {
             .cleanup(
                 &autoxide_kernel::tenancy::DatabaseRegistry::single(database.clone()),
                 &database,
-                now + SignedDuration::from_hours(24 * 91),
+                autoxide_testkit::all_tenants(&database),
+                now + Duration::from_hours(24 * 91),
             )
             .await
             .unwrap();
@@ -171,7 +174,8 @@ async fn don_theo_thoi_han_chay_lai_khong_loi() {
                 .cleanup(
                     &autoxide_kernel::tenancy::DatabaseRegistry::single(database.clone()),
                     &database,
-                    now + SignedDuration::from_hours(24 * 91)
+                    autoxide_testkit::all_tenants(&database),
+                    now + Duration::from_hours(24 * 91)
                 )
                 .await
                 .unwrap(),
@@ -289,10 +293,14 @@ async fn don_dep_xoa_bai_mo_coi() {
         send(&tenant, &service, "gone", &client, answers("A", "a@example.com")).await.unwrap();
         send(&tenant, &service, "kept", &client, answers("B", "b@example.com")).await.unwrap();
         // Xoá dòng form mà không qua service (như form bị xoá giữa hai pha của bài gửi).
-        crate::entity::form::Entity::delete_by_id(gone.row.id)
-            .exec(database.write())
+        let transaction = tenant.db().begin_write().await.unwrap();
+        transaction
+            .delete::<crate::entity::form::Model>()
+            .filter(crate::entity::form::Model::ID.eq(gone.row.id))
+            .exec()
             .await
             .unwrap();
+        transaction.commit().await.unwrap();
 
         let now = Timestamp::now();
         assert_eq!(
@@ -300,6 +308,7 @@ async fn don_dep_xoa_bai_mo_coi() {
                 .cleanup(
                     &autoxide_kernel::tenancy::DatabaseRegistry::single(database.clone()),
                     &database,
+                    autoxide_testkit::all_tenants(&database),
                     now
                 )
                 .await
@@ -312,6 +321,7 @@ async fn don_dep_xoa_bai_mo_coi() {
                 .cleanup(
                     &autoxide_kernel::tenancy::DatabaseRegistry::single(database.clone()),
                     &database,
+                    autoxide_testkit::all_tenants(&database),
                     now
                 )
                 .await

@@ -3,14 +3,14 @@
 //! quá nhiều lần, gửi lại cùng token, `If-Match` bắt buộc, CSV, xuất / xoá theo email, giới hạn
 //! thân request, tool MCP. Gate chạy trên cả SQLite và Postgres.
 
+use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
 use std::sync::Arc;
 
 use autoxide_kernel::mail::Mailer;
 use autoxide_kernel::storage::Storage;
+use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{MemoryStorage, TestApp, TestDatabase, TestResponse, tool};
-use axum::http::{Method, StatusCode, header};
 use serde_json::{Value, json};
 
 use crate::testing::FakeMailer;
@@ -47,7 +47,7 @@ async fn send(
     headers: &[(&str, &str)],
     body: Option<Value>,
 ) -> TestResponse {
-    let method = Method::from_bytes(method.as_bytes()).unwrap();
+    let method = Method::from_name(method).unwrap();
     let mut request = app.request(method, &format!("/api/v1{uri}"));
     if let Some(who) = who {
         request = request.token(who);
@@ -80,7 +80,7 @@ fn definition() -> Value {
 
 async fn form_token(app: &TestApp) -> String {
     let issued = send(app, "GET", "/antispam/token?scope=forms:contact", None, &[], None).await;
-    assert_eq!(issued.status(), StatusCode::OK, "{}", issued.json());
+    assert_eq!(issued.status_code(), StatusCode::OK, "{}", issued.json());
     issued.json()["data"]["token"].as_str().unwrap().to_owned()
 }
 
@@ -100,18 +100,18 @@ async fn vong_doi_qua_http() {
     TestDatabase::run(async |test| {
         let app = app(test).await;
         let created = send(&app, "POST", "/forms", Some("admin"), &[], Some(definition())).await;
-        assert_eq!(created.status(), StatusCode::CREATED, "{}", created.json());
+        assert_eq!(created.status_code(), StatusCode::CREATED, "{}", created.json());
         let id = created.json()["data"]["id"].as_str().unwrap().to_owned();
-        assert_eq!(created.header(header::LOCATION), format!("/api/v1/forms/{id}"));
+        assert_eq!(created.header("location"), format!("/api/v1/forms/{id}"));
         assert_eq!(created.json()["data"]["token_scope"], "forms:contact");
         let taken = send(&app, "POST", "/forms", Some("admin"), &[], Some(definition())).await;
-        assert_eq!((taken.status(), taken.json()["code"].as_str()), (StatusCode::CONFLICT, Some("forms.key_taken")));
+        assert_eq!((taken.status_code(), taken.json()["code"].as_str()), (StatusCode::CONFLICT, Some("forms.key_taken")));
         let denied = send(&app, "POST", "/forms", Some("reader"), &[], Some(definition())).await;
-        assert_eq!(denied.status(), StatusCode::FORBIDDEN);
+        assert_eq!(denied.status_code(), StatusCode::FORBIDDEN);
 
         // Định nghĩa công khai: không lộ email nhận thông báo, giới hạn, origin.
         let public = send(&app, "GET", "/forms/public/contact?locale=vi", None, &[], None).await;
-        assert_eq!(public.status(), StatusCode::OK, "{}", public.json());
+        assert_eq!(public.status_code(), StatusCode::OK, "{}", public.json());
         let text = public.text();
         for private in ["owner@example.com", "notify", "allowed_origins", "email_limit", "retention"] {
             assert!(!text.contains(private), "public form shows `{private}`: {text}");
@@ -119,9 +119,9 @@ async fn vong_doi_qua_http() {
         assert_eq!(public.json()["data"]["fields"][0]["label"], "Tên");
         assert_eq!(public.json()["data"]["fields"][3]["options"][0]["label"], "Bán hàng");
         assert_eq!(public.json()["data"]["token_scope"], "forms:contact");
-        let etag = public.header(header::ETAG).to_owned();
+        let etag = public.header("etag").to_owned();
         let cached = send(&app, "GET", "/forms/public/contact?locale=vi", None, &[("if-none-match", &etag)], None).await;
-        assert_eq!(cached.status(), StatusCode::NOT_MODIFIED);
+        assert_eq!(cached.status_code(), StatusCode::NOT_MODIFIED);
         // Khối `forms.embed` (bước 67): cùng định nghĩa công khai; khoá không có → `null`.
         let tenant = app.default_tenant();
         let site = autoxide_kernel::tenancy::Site::whole(&tenant);
@@ -130,9 +130,9 @@ async fn vong_doi_qua_http() {
         let data = app.blocks().resolve(&request, &[block("a", "contact"), block("b", "nope")]).await;
         assert_eq!(data["a"], public.json()["data"], "{data:?}");
         assert_eq!(data["b"], serde_json::Value::Null);
-        assert_eq!(send(&app, "GET", "/forms/public/nope", None, &[], None).await.status(), StatusCode::NOT_FOUND);
+        assert_eq!(send(&app, "GET", "/forms/public/nope", None, &[], None).await.status_code(), StatusCode::NOT_FOUND);
         let french = send(&app, "GET", "/forms/public/contact?locale=fr", None, &[], None).await;
-        assert_eq!((french.status(), french.json()["errors"][0]["field"].as_str()), (StatusCode::UNPROCESSABLE_ENTITY, Some("locale")));
+        assert_eq!((french.status_code(), french.json()["errors"][0]["field"].as_str()), (StatusCode::UNPROCESSABLE_ENTITY, Some("locale")));
 
         // Bài thật.
         let origin = [("origin", "https://example.com")];
@@ -142,48 +142,48 @@ async fn vong_doi_qua_http() {
         });
         let token = form_token(&app).await;
         let accepted = send(&app, "POST", "/forms/public/contact/submissions", None, &origin, Some(body(&token, "ada@example.com"))).await;
-        assert_eq!(accepted.status(), StatusCode::CREATED, "{}", accepted.json());
+        assert_eq!(accepted.status_code(), StatusCode::CREATED, "{}", accepted.json());
         assert_eq!(accepted.json()["data"]["message"], "Cảm ơn!");
         let submission = accepted.json()["data"]["id"].as_str().unwrap().to_owned();
         // Gửi lại cùng token: cùng câu trả lời, không thêm bài.
         let again = send(&app, "POST", "/forms/public/contact/submissions", None, &origin, Some(body(&token, "ada@example.com"))).await;
-        assert_eq!((again.status(), again.json()["data"]["id"].as_str()), (StatusCode::CREATED, Some(submission.as_str())));
+        assert_eq!((again.status_code(), again.json()["data"]["id"].as_str()), (StatusCode::CREATED, Some(submission.as_str())));
 
         // Dính bẫy: cùng mã, cùng hình dạng, cùng lời nhắn.
         let mut trapped = body(&form_token(&app).await, "bot@example.com");
         trapped["trap"] = json!("http://spam.example");
         let trapped = send(&app, "POST", "/forms/public/contact/submissions", None, &origin, Some(trapped)).await;
-        assert_eq!((trapped.status(), shape(&trapped), &trapped.json()["data"]["message"]), (accepted.status(), shape(&accepted), &accepted.json()["data"]["message"]));
-        assert_eq!(trapped.header(header::LOCATION).len(), accepted.header(header::LOCATION).len());
+        assert_eq!((trapped.status_code(), shape(&trapped), &trapped.json()["data"]["message"]), (accepted.status_code(), shape(&accepted), &accepted.json()["data"]["message"]));
+        assert_eq!(trapped.header("location").len(), accepted.header("location").len());
         // Quá nhiều lần với một email (giới hạn 1/giờ; lần gửi lại cùng token ở trên KHÔNG bị
         // đếm, để không ai khoá được email của người khác — D-150): câu trả lời y hệt, không lưu.
         let limited = send(&app, "POST", "/forms/public/contact/submissions", None, &origin, Some(body(&form_token(&app).await, "ada@example.com"))).await;
-        assert_eq!((limited.status(), shape(&limited)), (accepted.status(), shape(&accepted)));
+        assert_eq!((limited.status_code(), shape(&limited)), (accepted.status_code(), shape(&accepted)));
         assert_ne!(limited.json()["data"]["id"], accepted.json()["data"]["id"]);
 
         // Lỗi thật thì rõ ràng: dữ liệu sai (mọi lỗi một lần), token thiếu, `Origin` lạ.
         let wrong = json!({"data": {"email": "nope", "topic": "other", "extra": 1}, "form_token": form_token(&app).await});
         let invalid = send(&app, "POST", "/forms/public/contact/submissions", None, &origin, Some(wrong)).await;
-        assert_eq!(invalid.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(invalid.status_code(), StatusCode::UNPROCESSABLE_ENTITY);
         let mut fields: Vec<String> = invalid.json()["errors"].as_array().unwrap().iter().map(|e| e["field"].as_str().unwrap().to_owned()).collect();
         fields.sort();
         assert_eq!(fields, ["data.email", "data.extra", "data.name", "data.topic"]);
         let no_token = send(&app, "POST", "/forms/public/contact/submissions", None, &origin, Some(json!({"data": {"name": "A", "email": "a@example.com"}}))).await;
-        assert_eq!((no_token.status(), no_token.json()["code"].as_str()), (StatusCode::BAD_REQUEST, Some("antispam.token_missing")));
+        assert_eq!((no_token.status_code(), no_token.json()["code"].as_str()), (StatusCode::BAD_REQUEST, Some("antispam.token_missing")));
         let foreign = send(&app, "POST", "/forms/public/contact/submissions", None, &[("origin", "https://evil.example")], Some(body(&form_token(&app).await, "c@example.com"))).await;
-        assert_eq!((foreign.status(), foreign.json()["code"].as_str()), (StatusCode::FORBIDDEN, Some("forms.origin_not_allowed")));
+        assert_eq!((foreign.status_code(), foreign.json()["code"].as_str()), (StatusCode::FORBIDDEN, Some("forms.origin_not_allowed")));
         // Thân quá lớn (giới hạn 2048 byte trong test).
         let huge = json!({"data": {"name": "A", "email": "a@example.com", "message": "x".repeat(3000)}, "form_token": "t"});
         let too_large = send(&app, "POST", "/forms/public/contact/submissions", None, &origin, Some(huge)).await;
-        assert_eq!(too_large.status(), StatusCode::PAYLOAD_TOO_LARGE);
+        assert_eq!(too_large.status_code(), StatusCode::PAYLOAD_TOO_LARGE);
         // Website gọi bằng API key: không cần token.
         let signed = json!({"data": {"name": "Web", "email": "web@example.com"}});
         let by_website = send(&app, "POST", "/forms/public/contact/submissions", Some("website"), &[], Some(signed)).await;
-        assert_eq!(by_website.status(), StatusCode::CREATED, "{}", by_website.json());
+        assert_eq!(by_website.status_code(), StatusCode::CREATED, "{}", by_website.json());
         // Đăng nhập mà không có `forms.submit`: như người lạ, thiếu token thì bị từ chối.
         let signed = json!({"data": {"name": "Member", "email": "member@example.com"}});
         let by_member = send(&app, "POST", "/forms/public/contact/submissions", Some("member"), &[], Some(signed)).await;
-        assert_eq!((by_member.status(), by_member.json()["code"].as_str()), (StatusCode::BAD_REQUEST, Some("antispam.token_missing")));
+        assert_eq!((by_member.status_code(), by_member.json()["code"].as_str()), (StatusCode::BAD_REQUEST, Some("antispam.token_missing")));
 
         // Hộp thư: hai bài (Ada, Web); đổi trạng thái cần `If-Match`.
         let inbox = send(&app, "GET", &format!("/forms/{id}/submissions"), Some("reader"), &[], None).await;
@@ -191,48 +191,48 @@ async fn vong_doi_qua_http() {
         let one = send(&app, "GET", &format!("/forms/submissions/{submission}"), Some("reader"), &[], None).await;
         assert_eq!(one.json()["data"]["answers"][0]["label"]["vi"], "Tên");
         assert_eq!(one.json()["data"]["email"], "ada@example.com");
-        let version = one.header(header::ETAG).to_owned();
+        let version = one.header("etag").to_owned();
         let mark = json!({"status": "read"});
         let missing = send(&app, "PATCH", &format!("/forms/submissions/{submission}"), Some("admin"), &[], Some(mark.clone())).await;
-        assert_eq!(missing.status(), StatusCode::PRECONDITION_REQUIRED);
+        assert_eq!(missing.status_code(), StatusCode::PRECONDITION_REQUIRED);
         let by_reader = send(&app, "PATCH", &format!("/forms/submissions/{submission}"), Some("reader"), &[("if-match", &version)], Some(mark.clone())).await;
-        assert_eq!(by_reader.status(), StatusCode::FORBIDDEN);
+        assert_eq!(by_reader.status_code(), StatusCode::FORBIDDEN);
         let marked = send(&app, "PATCH", &format!("/forms/submissions/{submission}"), Some("admin"), &[("if-match", &version)], Some(mark.clone())).await;
-        assert_eq!((marked.status(), marked.json()["data"]["status"].as_str()), (StatusCode::OK, Some("read")));
+        assert_eq!((marked.status_code(), marked.json()["data"]["status"].as_str()), (StatusCode::OK, Some("read")));
         let stale = send(&app, "PATCH", &format!("/forms/submissions/{submission}"), Some("admin"), &[("if-match", &version)], Some(json!({"status": "archived"}))).await;
-        assert_eq!(stale.status(), StatusCode::PRECONDITION_FAILED);
+        assert_eq!(stale.status_code(), StatusCode::PRECONDITION_FAILED);
 
         // CSV.
         let csv = send(&app, "GET", &format!("/forms/{id}/submissions/export?format=csv"), Some("admin"), &[], None).await;
-        assert_eq!(csv.status(), StatusCode::OK);
-        assert_eq!(csv.header(header::CONTENT_TYPE), "text/csv; charset=utf-8");
-        assert!(csv.header(header::CONTENT_DISPOSITION).starts_with("attachment; filename=\"contact-submissions.csv\""));
+        assert_eq!(csv.status_code(), StatusCode::OK);
+        assert_eq!(csv.header("content-type"), "text/csv; charset=utf-8");
+        assert!(csv.header("content-disposition").starts_with("attachment; filename=\"contact-submissions.csv\""));
         assert!(csv.text().contains("\"ada@example.com\""));
-        assert_eq!(send(&app, "GET", &format!("/forms/{id}/submissions/export"), Some("reader"), &[], None).await.status(), StatusCode::FORBIDDEN);
-        assert_eq!(send(&app, "GET", &format!("/forms/{id}/submissions/export?format=xlsx"), Some("admin"), &[], None).await.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(send(&app, "GET", &format!("/forms/{id}/submissions/export"), Some("reader"), &[], None).await.status_code(), StatusCode::FORBIDDEN);
+        assert_eq!(send(&app, "GET", &format!("/forms/{id}/submissions/export?format=xlsx"), Some("admin"), &[], None).await.status_code(), StatusCode::UNPROCESSABLE_ENTITY);
 
         // Xuất / xoá theo email.
         let data = send(&app, "GET", "/forms/data?email=ADA@example.com", Some("admin"), &[], None).await;
-        assert_eq!(data.status(), StatusCode::OK, "{}", data.json());
+        assert_eq!(data.status_code(), StatusCode::OK, "{}", data.json());
         assert_eq!(data.json()["data"]["submissions"].as_array().unwrap().len(), 1);
-        assert_eq!(send(&app, "GET", "/forms/data?email=ada@example.com", Some("reader"), &[], None).await.status(), StatusCode::FORBIDDEN);
-        assert_eq!(send(&app, "GET", "/forms/data", Some("admin"), &[], None).await.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(send(&app, "GET", "/forms/data?email=ada@example.com", Some("reader"), &[], None).await.status_code(), StatusCode::FORBIDDEN);
+        assert_eq!(send(&app, "GET", "/forms/data", Some("admin"), &[], None).await.status_code(), StatusCode::UNPROCESSABLE_ENTITY);
         let erased = send(&app, "DELETE", "/forms/data?email=ada@example.com", Some("admin"), &[], None).await;
         assert_eq!(erased.json()["data"]["deleted"], 1);
-        assert_eq!(send(&app, "GET", &format!("/forms/submissions/{submission}"), Some("admin"), &[], None).await.status(), StatusCode::NOT_FOUND);
+        assert_eq!(send(&app, "GET", &format!("/forms/submissions/{submission}"), Some("admin"), &[], None).await.status_code(), StatusCode::NOT_FOUND);
 
         // Sửa form: `If-Match` bắt buộc; đóng form thì gửi bị từ chối rõ ràng.
         let form = send(&app, "GET", &format!("/forms/{id}"), Some("admin"), &[], None).await;
-        let form_etag = form.header(header::ETAG).to_owned();
+        let form_etag = form.header("etag").to_owned();
         let close = json!({"status": "closed"});
-        assert_eq!(send(&app, "PATCH", &format!("/forms/{id}"), Some("admin"), &[], Some(close.clone())).await.status(), StatusCode::PRECONDITION_REQUIRED);
+        assert_eq!(send(&app, "PATCH", &format!("/forms/{id}"), Some("admin"), &[], Some(close.clone())).await.status_code(), StatusCode::PRECONDITION_REQUIRED);
         let closed = send(&app, "PATCH", &format!("/forms/{id}"), Some("admin"), &[("if-match", &form_etag)], Some(close)).await;
-        assert_eq!(closed.status(), StatusCode::OK, "{}", closed.json());
+        assert_eq!(closed.status_code(), StatusCode::OK, "{}", closed.json());
         let refused = send(&app, "POST", "/forms/public/contact/submissions", None, &origin, Some(body(&form_token(&app).await, "z@example.com"))).await;
-        assert_eq!((refused.status(), refused.json()["code"].as_str()), (StatusCode::CONFLICT, Some("forms.closed")));
-        assert_eq!(send(&app, "DELETE", &format!("/forms/{id}"), Some("admin"), &[("if-match", &form_etag)], None).await.status(), StatusCode::PRECONDITION_FAILED);
-        let new_etag = closed.header(header::ETAG).to_owned();
-        assert_eq!(send(&app, "DELETE", &format!("/forms/{id}"), Some("admin"), &[("if-match", &new_etag)], None).await.status(), StatusCode::NO_CONTENT);
+        assert_eq!((refused.status_code(), refused.json()["code"].as_str()), (StatusCode::CONFLICT, Some("forms.closed")));
+        assert_eq!(send(&app, "DELETE", &format!("/forms/{id}"), Some("admin"), &[("if-match", &form_etag)], None).await.status_code(), StatusCode::PRECONDITION_FAILED);
+        let new_etag = closed.header("etag").to_owned();
+        assert_eq!(send(&app, "DELETE", &format!("/forms/{id}"), Some("admin"), &[("if-match", &new_etag)], None).await.status_code(), StatusCode::NO_CONTENT);
     })
     .await
     .unwrap();
@@ -386,21 +386,21 @@ async fn xuat_csv_lon_qua_http() {
         let token = form_token(&app).await;
         let sent = json!({"data": {"name": "Ada", "email": "ada@example.com", "topic": "sales"}, "form_token": token});
         let accepted = send(&app, "POST", "/forms/public/contact/submissions", None, &[("origin", "https://example.com")], Some(sent)).await;
-        assert_eq!(accepted.status(), StatusCode::CREATED, "{}", accepted.json());
+        assert_eq!(accepted.status_code(), StatusCode::CREATED, "{}", accepted.json());
 
         let path = format!("/api/v1/forms/{id}/submissions/exports");
         let invalid = app.post(&path).token("admin").json(json!({"status": "lost"})).send().await.unwrap();
-        assert_eq!((invalid.status(), invalid.json()["errors"][0]["field"].as_str()), (StatusCode::UNPROCESSABLE_ENTITY, Some("status")));
+        assert_eq!((invalid.status_code(), invalid.json()["errors"][0]["field"].as_str()), (StatusCode::UNPROCESSABLE_ENTITY, Some("status")));
         let denied = app.post(&path).token("reader").send().await.unwrap();
-        assert_eq!(denied.status(), StatusCode::FORBIDDEN);
+        assert_eq!(denied.status_code(), StatusCode::FORBIDDEN);
         // Thân bỏ trống: mọi trạng thái trừ `spam`.
         let asked = app.post(&path).token("admin").send().await.unwrap();
-        assert_eq!(asked.status(), StatusCode::CREATED, "{}", asked.json());
+        assert_eq!(asked.status_code(), StatusCode::CREATED, "{}", asked.json());
         let export = asked.json()["data"]["id"].as_str().unwrap().to_owned();
-        assert_eq!(asked.header(header::LOCATION), format!("/api/v1/forms/exports/{export}"));
+        assert_eq!(asked.header("location"), format!("/api/v1/forms/exports/{export}"));
         assert_eq!(asked.json()["data"]["state"], "pending");
         let busy = app.post(&path).token("admin").json(json!({})).send().await.unwrap();
-        assert_eq!((busy.status(), busy.json()["code"].as_str()), (StatusCode::CONFLICT, Some("forms.export_in_progress")));
+        assert_eq!((busy.status_code(), busy.json()["code"].as_str()), (StatusCode::CONFLICT, Some("forms.export_in_progress")));
 
         // Bước 51 P15: job hiện trong danh sách job của người yêu cầu, chưa chạy thì `queued`.
         let jobs = app.get("/api/v1/kernel/jobs").token("admin").send().await.unwrap().json();
@@ -415,27 +415,27 @@ async fn xuat_csv_lon_qua_http() {
         let done = app.get(&format!("/api/v1/kernel/jobs/{job}")).token("admin").send().await.unwrap().json();
         assert_eq!(done["data"]["status"], "succeeded", "{done}");
         let retry = app.post(&format!("/api/v1/kernel/jobs/{job}/retry")).token("admin").send().await.unwrap();
-        assert_eq!(retry.status(), StatusCode::FORBIDDEN, "cần `kernel.jobs.manage`");
+        assert_eq!(retry.status_code(), StatusCode::FORBIDDEN, "cần `kernel.jobs.manage`");
         let ready = send(&app, "GET", &format!("/forms/exports/{export}"), Some("admin"), &[], None).await;
-        assert_eq!(ready.status(), StatusCode::OK, "{}", ready.json());
+        assert_eq!(ready.status_code(), StatusCode::OK, "{}", ready.json());
         assert_eq!((ready.json()["data"]["state"].as_str(), ready.json()["data"]["row_count"].as_i64()), (Some("ready"), Some(1)));
         let url = ready.json()["data"]["download_url"].as_str().unwrap().to_owned();
 
         // Link tải: không cần đăng nhập, cùng nội dung và header như bản đồng bộ.
         let file = app.get(&url).send().await.unwrap();
-        assert_eq!(file.status(), StatusCode::OK);
+        assert_eq!(file.status_code(), StatusCode::OK);
         let direct = send(&app, "GET", &format!("/forms/{id}/submissions/export"), Some("admin"), &[], None).await;
         assert_eq!(file.body(), direct.body());
-        for name in [header::CONTENT_TYPE, header::CACHE_CONTROL, header::CONTENT_DISPOSITION] {
-            assert_eq!(file.header(name.clone()), direct.header(name));
+        for name in ["content-type", "cache-control", "content-disposition"] {
+            assert_eq!(file.header(name), direct.header(name));
         }
         let tampered = url.replace("signature=", "signature=00");
         let refused = app.get(&tampered).send().await.unwrap();
-        assert_eq!((refused.status(), refused.json()["code"].as_str()), (StatusCode::FORBIDDEN, Some("forms.export_link_invalid")));
+        assert_eq!((refused.status_code(), refused.json()["code"].as_str()), (StatusCode::FORBIDDEN, Some("forms.export_link_invalid")));
         let unsigned = app.get(&format!("/api/v1/forms/exports/{export}/file")).send().await.unwrap();
-        assert_eq!(unsigned.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(unsigned.status_code(), StatusCode::UNPROCESSABLE_ENTITY);
         let missing = send(&app, "GET", &format!("/forms/exports/{id}"), Some("admin"), &[], None).await;
-        assert_eq!((missing.status(), missing.json()["code"].as_str()), (StatusCode::NOT_FOUND, Some("forms.export_not_found")));
+        assert_eq!((missing.status_code(), missing.json()["code"].as_str()), (StatusCode::NOT_FOUND, Some("forms.export_not_found")));
     })
     .await
     .unwrap();
@@ -448,7 +448,7 @@ async fn so_bai_va_nhan_lua_chon() {
     TestDatabase::run(async |test| {
         let app = app(test).await;
         let created = send(&app, "POST", "/forms", Some("admin"), &[], Some(definition())).await;
-        assert_eq!(created.status(), StatusCode::CREATED, "{}", created.json());
+        assert_eq!(created.status_code(), StatusCode::CREATED, "{}", created.json());
         let id = created.json()["data"]["id"].as_str().unwrap().to_owned();
         assert!(created.json()["data"].get("submissions").is_none());
 
@@ -468,13 +468,13 @@ async fn so_bai_va_nhan_lua_chon() {
             Some(signed),
         )
         .await;
-        assert_eq!(sent.status(), StatusCode::CREATED, "{}", sent.json());
+        assert_eq!(sent.status_code(), StatusCode::CREATED, "{}", sent.json());
         let submission = sent.json()["data"]["id"].as_str().unwrap().to_owned();
 
         // Đổi nhãn lựa chọn: bài cũ vẫn mang nhãn của phiên bản lúc gửi.
         let read = send(&app, "GET", &format!("/forms/{id}"), Some("admin"), &[], None).await;
         assert_eq!(read.json()["data"]["submissions"]["new"], 1);
-        let etag = read.header(header::ETAG).to_owned();
+        let etag = read.header("etag").to_owned();
         let mut fields = definition()["fields"].clone();
         fields[3]["options"] = json!([{"value": "support", "label": {"en": "Support"}}]);
         let changed = send(
@@ -486,7 +486,7 @@ async fn so_bai_va_nhan_lua_chon() {
             Some(json!({"fields": fields})),
         )
         .await;
-        assert_eq!(changed.status(), StatusCode::OK, "{}", changed.json());
+        assert_eq!(changed.status_code(), StatusCode::OK, "{}", changed.json());
 
         let one = send(
             &app,
@@ -497,7 +497,7 @@ async fn so_bai_va_nhan_lua_chon() {
             None,
         )
         .await;
-        assert_eq!(one.status(), StatusCode::OK, "{}", one.json());
+        assert_eq!(one.status_code(), StatusCode::OK, "{}", one.json());
         let answers = one.json()["data"]["answers"].clone();
         let topic = answers
             .as_array()
@@ -551,7 +551,7 @@ async fn hai_khach_cung_key_form_khong_ro_ri() {
                 {"key": "message", "type": "textarea", "label": {"en": "Message"}, "required": true}
             ]});
             let answer = app.post("/api/v1/forms").token(who).json(body).send().await.unwrap();
-            assert_eq!(answer.status(), StatusCode::CREATED, "{}", answer.json());
+            assert_eq!(answer.status_code(), StatusCode::CREATED, "{}", answer.json());
             forms.push(answer.json()["data"]["id"].as_str().unwrap().to_owned());
         }
         for (slug, name) in [("a", marker), ("b", "Form B")] {
@@ -561,7 +561,7 @@ async fn hai_khach_cung_key_form_khong_ro_ri() {
                 .send()
                 .await
                 .unwrap();
-            assert_eq!(answer.status(), StatusCode::OK, "{}", answer.json());
+            assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.json());
             assert_eq!(answer.json()["data"]["name"], name);
         }
         let body = json!({"data": {"message": marker}});
@@ -572,7 +572,7 @@ async fn hai_khach_cung_key_form_khong_ro_ri() {
             .send()
             .await
             .unwrap();
-        assert_eq!(answer.status(), StatusCode::CREATED, "{}", answer.json());
+        assert_eq!(answer.status_code(), StatusCode::CREATED, "{}", answer.json());
         let submission = answer.json()["data"]["id"].as_str().unwrap().to_owned();
         let page = app
             .get(&format!("/api/v1/forms/{}/submissions", forms[0]))
@@ -624,10 +624,10 @@ async fn cau_hinh_module_theo_khach_ghi_de_bien_moi_truong() {
         let path = "/api/v1/kernel/settings/forms.retention_days";
         let refused =
             app.put(path).token("admin-b").json(json!({"value": "forever"})).send().await.unwrap();
-        assert_eq!(refused.status(), StatusCode::UNPROCESSABLE_ENTITY, "{}", refused.json());
+        assert_eq!(refused.status_code(), StatusCode::UNPROCESSABLE_ENTITY, "{}", refused.json());
         assert_eq!(refused.json()["errors"][0]["field"], "value");
         let set = app.put(path).token("admin-b").json(json!({"value": "1"})).send().await.unwrap();
-        assert_eq!(set.status(), StatusCode::OK, "{}", set.json());
+        assert_eq!(set.status_code(), StatusCode::OK, "{}", set.json());
 
         // Mỗi khách: form `contact` (theo khách) và form `kept` tự đặt giữ mãi.
         let mut submissions = Vec::new();
@@ -638,7 +638,7 @@ async fn cau_hinh_module_theo_khach_ghi_de_bien_moi_truong() {
                 ]});
                 let created = app.post("/api/v1/forms").token(admin).json(body).send().await;
                 let created = created.unwrap();
-                assert_eq!(created.status(), StatusCode::CREATED, "{}", created.json());
+                assert_eq!(created.status_code(), StatusCode::CREATED, "{}", created.json());
                 let sent = app
                     .post(&format!("/api/v1/forms/public/{key}/submissions"))
                     .token(site)
@@ -646,7 +646,7 @@ async fn cau_hinh_module_theo_khach_ghi_de_bien_moi_truong() {
                     .send()
                     .await
                     .unwrap();
-                assert_eq!(sent.status(), StatusCode::CREATED, "{}", sent.json());
+                assert_eq!(sent.status_code(), StatusCode::CREATED, "{}", sent.json());
                 submissions.push((admin, sent.json()["data"]["id"].as_str().unwrap().to_owned()));
             }
         }
@@ -657,8 +657,8 @@ async fn cau_hinh_module_theo_khach_ghi_de_bien_moi_truong() {
         assert_eq!(config.retention_days, 0);
         let (service, _, _, _) =
             crate::testing::service_with_settings(test, config, antispam, settings).await;
-        let later = Timestamp::now() + SignedDuration::from_hours(24 * 2);
-        let cleaned = service.cleanup(app.registry(), app.database(), later).await.unwrap();
+        let later = Timestamp::now() + Duration::from_hours(24 * 2);
+        let cleaned = service.cleanup(app.registry(), app.database(), autoxide_testkit::all_tenants(app.database()), later).await.unwrap();
         assert_eq!(cleaned.expired, 1);
         // Chỉ bài của form `contact` ở khách B hết hạn.
         for (index, (admin, id)) in submissions.iter().enumerate() {
@@ -668,7 +668,7 @@ async fn cau_hinh_module_theo_khach_ghi_de_bien_moi_truong() {
                 .send()
                 .await
                 .unwrap()
-                .status();
+                .status_code();
             let expected = if index == 2 { StatusCode::NOT_FOUND } else { StatusCode::OK };
             assert_eq!(found, expected, "submission {index}");
         }
@@ -684,7 +684,7 @@ async fn xuat_bai_da_chon_va_nhan_ban_form() {
     TestDatabase::run(async |test| {
         let app = app(test).await;
         let created = send(&app, "POST", "/forms", Some("admin"), &[], Some(definition())).await;
-        assert_eq!(created.status(), StatusCode::CREATED, "{}", created.json());
+        assert_eq!(created.status_code(), StatusCode::CREATED, "{}", created.json());
         let id = created.json()["data"]["id"].as_str().unwrap().to_owned();
         let origin = [("origin", "https://example.com")];
         let mut submissions = Vec::new();
@@ -692,22 +692,22 @@ async fn xuat_bai_da_chon_va_nhan_ban_form() {
             let token = form_token(&app).await;
             let body = json!({"data": {"name": "Ada", "email": email}, "locale": "en", "form_token": token});
             let sent = send(&app, "POST", "/forms/public/contact/submissions", None, &origin, Some(body)).await;
-            assert_eq!(sent.status(), StatusCode::CREATED, "{}", sent.json());
+            assert_eq!(sent.status_code(), StatusCode::CREATED, "{}", sent.json());
             submissions.push(sent.json()["data"]["id"].as_str().unwrap().to_owned());
         }
 
         let picked = format!("/forms/{id}/submissions/export?ids={}", submissions[1]);
         let csv = send(&app, "GET", &picked, Some("admin"), &[], None).await;
-        assert_eq!(csv.status(), StatusCode::OK);
+        assert_eq!(csv.status_code(), StatusCode::OK);
         let text = csv.text();
         assert!(text.contains("b@example.com") && !text.contains("a@example.com"), "{text}");
         let all = send(&app, "GET", &format!("/forms/{id}/submissions/export"), Some("admin"), &[], None).await;
         assert!(all.text().contains("a@example.com") && all.text().contains("b@example.com"));
         let bad = send(&app, "GET", &format!("/forms/{id}/submissions/export?ids=nope"), Some("admin"), &[], None).await;
-        assert_eq!((bad.status(), bad.json()["errors"][0]["field"].as_str()), (StatusCode::UNPROCESSABLE_ENTITY, Some("ids")));
+        assert_eq!((bad.status_code(), bad.json()["errors"][0]["field"].as_str()), (StatusCode::UNPROCESSABLE_ENTITY, Some("ids")));
 
         let copy = send(&app, "POST", &format!("/forms/{id}/duplicate"), Some("admin"), &[], Some(json!({}))).await;
-        assert_eq!(copy.status(), StatusCode::CREATED, "{}", copy.json());
+        assert_eq!(copy.status_code(), StatusCode::CREATED, "{}", copy.json());
         let data = copy.json()["data"].clone();
         assert_eq!((data["key"].as_str(), data["status"].as_str()), (Some("contact-copy"), Some("closed")));
         assert_eq!(data["name"], "Contact us (copy)");
@@ -719,9 +719,9 @@ async fn xuat_bai_da_chon_va_nhan_ban_form() {
         assert_eq!(again.json()["data"]["key"], "contact-copy-2");
         let named = json!({"key": "contact-copy", "name": "Khác"});
         let taken = send(&app, "POST", &format!("/forms/{id}/duplicate"), Some("admin"), &[], Some(named)).await;
-        assert_eq!((taken.status(), taken.json()["code"].as_str()), (StatusCode::CONFLICT, Some("forms.key_taken")));
+        assert_eq!((taken.status_code(), taken.json()["code"].as_str()), (StatusCode::CONFLICT, Some("forms.key_taken")));
         let denied = send(&app, "POST", &format!("/forms/{id}/duplicate"), Some("reader"), &[], Some(json!({}))).await;
-        assert_eq!(denied.status(), StatusCode::FORBIDDEN);
+        assert_eq!(denied.status_code(), StatusCode::FORBIDDEN);
     })
     .await
     .unwrap();

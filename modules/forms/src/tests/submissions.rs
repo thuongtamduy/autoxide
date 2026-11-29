@@ -143,7 +143,14 @@ async fn gui_lai_cung_token_chi_mot_ban_ghi() {
         assert_eq!(ids.len(), 1, "every answer names the same submission");
         assert_eq!(count(&database).await, 2);
         assert!(
-            submission::Entity::find_by_id(ids[0]).one(database.read()).await.unwrap().is_some()
+            autoxide_testkit::all_tenants(&database)
+                .read()
+                .find::<submission::Model>()
+                .filter(submission::Model::ID.eq(ids[0]))
+                .one()
+                .await
+                .unwrap()
+                .is_some()
         );
     })
     .await

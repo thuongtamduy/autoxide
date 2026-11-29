@@ -31,7 +31,7 @@ pub(crate) const SUBMISSION_MAIL: MailTemplate = MailTemplate::new(
 /// Bên nhận event `forms.submission_received`.
 pub(crate) struct Notifier(pub Arc<FormsService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl EventHandler for Notifier {
     async fn handle(&self, event: &Delivered) -> Result<(), Error> {
         if event.name != SubmissionReceived::NAME {

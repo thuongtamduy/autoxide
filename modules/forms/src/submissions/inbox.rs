@@ -1,22 +1,18 @@
 //! Hộp thư quản trị: liệt kê, đọc, đổi trạng thái, xoá bài gửi; xuất CSV; xuất / xoá mọi bài
 //! của một email (quyền của chủ dữ liệu). Mỗi bài đọc kèm trường của ĐÚNG phiên bản lúc gửi.
 
+use autoxide_kernel::db::{AcceptedBy, Cond, Queries, count};
 use autoxide_kernel::time::Timestamp;
 use std::collections::{HashMap, HashSet};
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::pagination::{Order, Page, PageRequest, fetch_page};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use sea_orm::sea_query::Expr;
-use sea_orm::{
-    ColumnTrait, Condition, ConnectionTrait, EntityTrait, IntoActiveModel, QueryFilter,
-    QuerySelect, Set,
-};
+use autoxide_kernel::http::Schema;
+use autoxide_kernel::pagination::{Order, Page, PageRequest};
+use autoxide_kernel::tenancy::TenantContext;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
-use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::entity::{export, form, form_version, submission};
@@ -28,7 +24,7 @@ use crate::service::{FormsService, from_json, now, submission_not_found};
 use autoxide_kernel::csv;
 
 /// Where a submission is in the inbox.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum SubmissionStatus {
     /// Not looked at yet.
@@ -112,7 +108,7 @@ pub(crate) fn summary(row: &submission::Model, form_key: &str) -> Value {
 }
 
 /// Submissions of a form by status.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Schema)]
 pub(crate) struct SubmissionCounts {
     pub new: i64,
     pub read: i64,
@@ -131,17 +127,15 @@ impl FormsService {
         if form_ids.is_empty() {
             return Ok(HashMap::new());
         }
-        let rows: Vec<(Uuid, String, i64)> = submission::Entity::find()
-            .select_only()
-            .column(submission::Column::FormId)
-            .column(submission::Column::Status)
-            .expr(sea_orm::sea_query::Func::count(Expr::col(submission::Column::Id)))
-            .filter(submission::Column::FormId.is_in(form_ids.iter().copied()))
-            .group_by(submission::Column::FormId)
-            .group_by(submission::Column::Status)
-            .scoped(tenant)
-            .into_tuple()
-            .all(tenant.database().read())
+        let rows: Vec<(Uuid, String, i64)> = tenant
+            .db()
+            .read()
+            .find::<submission::Model>()
+            .filter(submission::Model::FORM_ID.is_in(form_ids.iter().copied()))
+            .select((submission::Model::FORM_ID, submission::Model::STATUS, count()))
+            .group_by(submission::Model::FORM_ID)
+            .group_by(submission::Model::STATUS)
+            .all()
             .await?;
         let mut counts: HashMap<Uuid, SubmissionCounts> = HashMap::new();
         for (form_id, status, count) in rows {
@@ -168,25 +162,21 @@ impl FormsService {
     ) -> Result<Page<Submission>, Error> {
         principal.require(&FORMS_READ)?;
         self.check_form_id(tenant, principal, &FORMS_READ, form_id).await?;
-        let mut select = submission::Entity::find()
-            .scoped(tenant)
-            .filter(submission::Column::FormId.eq(form_id));
+        let read = tenant.db().read();
+        let mut select =
+            read.find::<submission::Model>().filter(submission::Model::FORM_ID.eq(form_id));
         select = match filter.status {
-            Some(status) => select.filter(submission::Column::Status.eq(status.as_str())),
-            None => select.filter(submission::Column::Status.ne(SubmissionStatus::Spam.as_str())),
+            Some(status) => select.filter(submission::Model::STATUS.eq(status.as_str().to_owned())),
+            None => select
+                .filter(submission::Model::STATUS.ne(SubmissionStatus::Spam.as_str().to_owned())),
         };
         if let Some(search) = filter.search.as_deref().filter(|search| !search.trim().is_empty()) {
-            select = select
-                .filter(autoxide_kernel::search::contains(submission::Column::SearchKey, search));
+            // Cột lưu dạng `search::fold` (chữ thường, bỏ dấu): so chuỗi tìm cùng dạng.
+            select = select.filter(
+                submission::Model::SEARCH_KEY.contains(&autoxide_kernel::search::fold(search)),
+            );
         }
-        let Page { data, pagination } = fetch_page(
-            select,
-            submission::Column::Id,
-            |row| row.id,
-            page,
-            tenant.database().read(),
-        )
-        .await?;
+        let Page { data, pagination } = select.page(submission::Model::ID, page).await?;
         Ok(Page { data: self.describe(tenant, data).await?, pagination })
     }
 
@@ -224,9 +214,12 @@ impl FormsService {
         tenant: &TenantContext,
         id: Uuid,
     ) -> Result<Submission, Error> {
-        let row = submission::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let row = tenant
+            .db()
+            .read()
+            .find::<submission::Model>()
+            .filter(submission::Model::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| submission_not_found(id))?;
         self.describe(tenant, vec![row])
@@ -256,24 +249,25 @@ impl FormsService {
             return Ok(before);
         }
         let now = now();
-        let mut row = before.row.clone().into_active_model();
-        row.status = Set(status.as_str().to_owned());
+        let mut row = before.row.clone();
+        row.status = status.as_str().to_owned();
         if status != SubmissionStatus::Spam {
-            row.spam_reason = Set(None);
+            row.spam_reason = None;
         }
-        row.updated_at = Set(now);
-        let transaction = tenant.database().begin_write().await?;
-        let update = submission::Entity::update(row)
-            .validate()?
-            .scoped(tenant)
-            .filter(submission::Column::UpdatedAt.eq(expected.unwrap_or(before.row.updated_at)));
-        let after = match update.exec(&transaction).await {
-            Ok(after) => after,
-            Err(sea_orm::DbErr::RecordNotUpdated) => {
-                return Err(autoxide_kernel::version::changed());
-            }
-            Err(error) => return Err(error.into()),
-        };
+        row.updated_at = now;
+        let transaction = tenant.db().begin_write().await?;
+        let after = transaction
+            .update::<submission::Model>()
+            .set(submission::Model::STATUS, row.status.clone())
+            .set(submission::Model::SPAM_REASON, row.spam_reason.clone())
+            .set(submission::Model::UPDATED_AT, row.updated_at)
+            .filter(submission::Model::ID.eq(row.id))
+            .filter(submission::Model::UPDATED_AT.eq(expected.unwrap_or(before.row.updated_at)))
+            .returning()
+            .await?
+            .into_iter()
+            .next()
+            .ok_or_else(autoxide_kernel::version::changed)?;
         let actor = Actor::from(principal);
         let subject = events::submission_subject(id);
         let change = Change {
@@ -309,10 +303,13 @@ impl FormsService {
         principal.require(&FORMS_REVIEW)?;
         let before = self.find_submission(tenant, id).await?;
         self.check_submission(tenant, principal, &FORMS_REVIEW, &before).await?;
-        let transaction = tenant.database().begin_write().await?;
-        let deleted =
-            submission::Entity::delete_by_id(id).scoped(tenant).exec(&transaction).await?;
-        if deleted.rows_affected == 0 {
+        let transaction = tenant.db().begin_write().await?;
+        let deleted = transaction
+            .delete::<submission::Model>()
+            .filter(submission::Model::ID.eq(id))
+            .exec()
+            .await?;
+        if deleted == 0 {
             return Err(submission_not_found(id));
         }
         let change = Change { before: Some(summary(&before.row, &before.form_key)), after: None };
@@ -340,7 +337,7 @@ impl FormsService {
         principal.require(&FORMS_EXPORT)?;
         self.require_whole_tenant(tenant, principal, &FORMS_EXPORT).await?;
         let email = checked_email(email)?;
-        let mut rows = rows_of_email(tenant.database().read(), tenant, &email).await?;
+        let mut rows = rows_of_email(&tenant.db().read(), &email).await?;
         rows.sort_by_key(|row| row.id);
         self.describe(tenant, rows).await
     }
@@ -356,23 +353,21 @@ impl FormsService {
         principal.require(&FORMS_EXPORT)?;
         self.require_whole_tenant(tenant, principal, &FORMS_EXPORT).await?;
         let email = checked_email(email)?;
-        let transaction = tenant.database().begin_write().await?;
-        let rows = rows_of_email(&transaction, tenant, &email).await?;
+        let transaction = tenant.db().begin_write().await?;
+        let rows = rows_of_email(&transaction, &email).await?;
         if rows.is_empty() {
             return Ok(0);
         }
         let ids: Vec<Uuid> = rows.iter().map(|row| row.id).collect();
         let form_ids: Vec<Uuid> =
             rows.iter().map(|row| row.form_id).collect::<HashSet<_>>().into_iter().collect();
-        let deleted = submission::Entity::delete_many()
-            .scoped(tenant)
-            .filter(submission::Column::Id.is_in(ids.clone()))
-            .exec(&transaction)
+        let deleted = transaction
+            .delete::<submission::Model>()
+            .filter(submission::Model::ID.is_in(ids.clone()))
+            .exec()
             .await?;
-        let change = Change {
-            before: Some(json!({"submission_ids": ids, "count": deleted.rows_affected})),
-            after: None,
-        };
+        let change =
+            Change { before: Some(json!({"submission_ids": ids, "count": deleted})), after: None };
         self.outbox
             .record(
                 &transaction,
@@ -383,12 +378,12 @@ impl FormsService {
             )
             .await?;
         transaction.commit().await?;
-        tracing::info!(count = deleted.rows_affected, "submissions of an email address erased");
+        tracing::info!(count = deleted, "submissions of an email address erased");
         // File xuất của các form đó có thể còn chứa bài vừa xoá: xoá hết (sau transaction — nơi
         // lưu có thể ở xa). Xoá file lỗi thì dòng còn lại, job dọn hằng ngày thử lại.
         let exports = self.exports_of(tenant, form_ids).await?;
         self.purge_exports(tenant, exports).await?;
-        Ok(deleted.rows_affected)
+        Ok(deleted)
     }
 
     /// Bài gửi của form `form_id` dạng CSV (tên file, nội dung). Cần `forms.export`. `status`
@@ -477,28 +472,22 @@ impl FormsService {
         if let Some(after) = after {
             page = page.after(after);
         }
-        let mut select = submission::Entity::find()
-            .scoped(tenant)
-            .filter(submission::Column::FormId.eq(form_id));
+        let read = tenant.db().read();
+        let mut select =
+            read.find::<submission::Model>().filter(submission::Model::FORM_ID.eq(form_id));
         // Chọn từng bài (`ids`): xuất đúng các bài đó, kể cả bài rác, trừ khi lọc thêm `status`.
         select = match (status, ids.is_empty()) {
-            (Some(status), _) => select.filter(submission::Column::Status.eq(status.as_str())),
-            (None, true) => {
-                select.filter(submission::Column::Status.ne(SubmissionStatus::Spam.as_str()))
+            (Some(status), _) => {
+                select.filter(submission::Model::STATUS.eq(status.as_str().to_owned()))
             }
+            (None, true) => select
+                .filter(submission::Model::STATUS.ne(SubmissionStatus::Spam.as_str().to_owned())),
             (None, false) => select,
         };
         if !ids.is_empty() {
-            select = select.filter(submission::Column::Id.is_in(ids.iter().copied()));
+            select = select.filter(submission::Model::ID.is_in(ids.iter().copied()));
         }
-        let found = fetch_page(
-            select,
-            submission::Column::Id,
-            |row| row.id,
-            &page,
-            tenant.database().read(),
-        )
-        .await?;
+        let found = select.page(submission::Model::ID, &page).await?;
         let mut rows = Vec::with_capacity(found.data.len());
         for row in &found.data {
             let data: Map<String, Value> = from_json(&row.data)?;
@@ -529,10 +518,12 @@ impl FormsService {
     ) -> Result<Vec<Submission>, Error> {
         let form_ids: Vec<Uuid> =
             rows.iter().map(|row| row.form_id).collect::<HashSet<_>>().into_iter().collect();
-        let keys: HashMap<Uuid, String> = form::Entity::find()
-            .scoped(tenant)
-            .filter(form::Column::Id.is_in(form_ids.clone()))
-            .all(tenant.database().read())
+        let keys: HashMap<Uuid, String> = tenant
+            .db()
+            .read()
+            .find::<form::Model>()
+            .filter(form::Model::ID.is_in(form_ids.clone()))
+            .all()
             .await?
             .into_iter()
             .map(|row| (row.id, row.key))
@@ -562,10 +553,12 @@ impl FormsService {
         if form_ids.is_empty() {
             return Ok(HashMap::new());
         }
-        form_version::Entity::find()
-            .scoped(tenant)
-            .filter(form_version::Column::FormId.is_in(form_ids.to_vec()))
-            .all(tenant.database().read())
+        tenant
+            .db()
+            .read()
+            .find::<form_version::Model>()
+            .filter(form_version::Model::FORM_ID.is_in(form_ids.to_vec()))
+            .all()
             .await?
             .into_iter()
             .map(|row| Ok(((row.form_id, row.version), from_json(&row.fields)?)))
@@ -575,19 +568,21 @@ impl FormsService {
 
 /// Bỏ `created_by` khỏi form của một người dùng đã bị xoá.
 pub(crate) async fn forget_creator(tenant: &TenantContext, user_id: Uuid) -> Result<u64, Error> {
-    let updated = form::Entity::update_many()
-        .col_expr(form::Column::CreatedBy, Expr::value(Option::<Uuid>::None))
-        .scoped(tenant)
-        .filter(form::Column::CreatedBy.eq(user_id))
-        .exec(tenant.database().write())
+    let transaction = tenant.db().begin_write().await?;
+    let updated = transaction
+        .update::<form::Model>()
+        .set(form::Model::CREATED_BY, None)
+        .filter(form::Model::CREATED_BY.eq(Some(user_id)))
+        .exec()
         .await?;
-    export::Entity::update_many()
-        .col_expr(export::Column::RequestedBy, Expr::value(Option::<Uuid>::None))
-        .scoped(tenant)
-        .filter(export::Column::RequestedBy.eq(user_id))
-        .exec(tenant.database().write())
+    transaction
+        .update::<export::Model>()
+        .set(export::Model::REQUESTED_BY, None)
+        .filter(export::Model::REQUESTED_BY.eq(Some(user_id)))
+        .exec()
         .await?;
-    Ok(updated.rows_affected)
+    transaction.commit().await?;
+    Ok(updated)
 }
 
 /// Form do người dùng `user_id` tạo (cho bản xuất dữ liệu cá nhân).
@@ -595,10 +590,12 @@ pub(crate) async fn forms_created_by(
     tenant: &TenantContext,
     user_id: Uuid,
 ) -> Result<Vec<Form>, Error> {
-    form::Entity::find()
-        .scoped(tenant)
-        .filter(form::Column::CreatedBy.eq(user_id))
-        .all(tenant.database().read())
+    tenant
+        .db()
+        .read()
+        .find::<form::Model>()
+        .filter(form::Model::CREATED_BY.eq(Some(user_id)))
+        .all()
         .await?
         .into_iter()
         .map(Form::parse)
@@ -612,19 +609,22 @@ pub(crate) async fn forms_created_by(
 /// `search::fold` — có chứa địa chỉ; `LIKE` chạy giống nhau trên SQLite và Postgres), rồi giữ
 /// đúng những bài có câu trả lời BẰNG địa chỉ sau khi chuẩn hoá. Quét `search_key` không dùng được
 /// index — chấp nhận được cho yêu cầu hiếm của chủ dữ liệu.
-async fn rows_of_email<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
-    email: &str,
-) -> Result<Vec<submission::Model>, Error> {
-    let rows = submission::Entity::find()
-        .scoped(tenant)
+async fn rows_of_email<H>(db: &H, email: &str) -> Result<Vec<submission::Model>, Error>
+where
+    H: Queries,
+    autoxide_kernel::db::Tenant: AcceptedBy<H::Access>,
+{
+    let rows = db
+        .find::<submission::Model>()
         .filter(
-            Condition::any()
-                .add(submission::Column::Email.eq(email))
-                .add(autoxide_kernel::search::contains(submission::Column::SearchKey, email)),
+            Cond::any()
+                .with(submission::Model::EMAIL.eq(Some(email.to_owned())))
+                // Cột lưu dạng `search::fold` (chữ thường, bỏ dấu): so chuỗi tìm cùng dạng.
+                .with(
+                    submission::Model::SEARCH_KEY.contains(&autoxide_kernel::search::fold(email)),
+                ),
         )
-        .all(connection)
+        .all()
         .await?;
     let mut matched = Vec::with_capacity(rows.len());
     for row in rows {
