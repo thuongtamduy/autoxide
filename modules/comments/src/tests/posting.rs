@@ -1,16 +1,13 @@
 //! Tạo, sửa, xoá bình luận; pipeline kiểm duyệt; chống spam; đọc luồng.
 
-use jiff::SignedDuration;
 use std::time::Duration;
 
 use autoxide_kernel::antispam::AntispamConfig;
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::ErrorKind;
 use autoxide_kernel::http::ClientInfo;
 use autoxide_kernel::pagination::{Order, PageRequest};
 use autoxide_testkit::TestDatabase;
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, EntityTrait, IntoActiveModel, PaginatorTrait, QueryFilter, Set,
-};
 
 use super::{
     KIND, POST, as_guest, counts, events, guest, member, open_config, page, signed, token, visitor,
@@ -128,7 +125,15 @@ async fn chong_spam_cung_mot_cau_tra_loi_token_hong_la_loi() {
         as_guest(&h.service, &client, guest("Ada", "Lần hai")).await.unwrap();
         let limited = as_guest(&h.service, &client, guest("Ada", "Lần ba")).await.unwrap();
         assert_eq!(limited.shown, Status::Pending);
-        assert_eq!(comment::Entity::find().count(h.database.read()).await.unwrap(), 2);
+        assert_eq!(
+            autoxide_testkit::all_tenants(&h.database)
+                .read()
+                .find::<comment::Model>()
+                .count()
+                .await
+                .unwrap(),
+            2
+        );
         assert_eq!(h.service.find(&h.tenant, held.comment.row.id).await.unwrap().status, "deleted");
 
         // Token thiếu, sai, của phạm vi khác.
@@ -213,7 +218,15 @@ async fn gui_lai_cung_token_ra_cung_binh_luan() {
         }
         ids.dedup();
         assert_eq!(ids.len(), 1, "every answer names the same comment");
-        assert_eq!(comment::Entity::find().count(h.database.read()).await.unwrap(), 2);
+        assert_eq!(
+            autoxide_testkit::all_tenants(&h.database)
+                .read()
+                .find::<comment::Model>()
+                .count()
+                .await
+                .unwrap(),
+            2
+        );
         assert_eq!(counts(&h.database, POST).await, (2, 0));
     })
     .await
@@ -478,9 +491,9 @@ async fn sua_trong_thoi_han_va_xoa_mem() {
         assert_eq!(counts(&h.database, POST).await, (0, 1));
 
         // Hết thời hạn sửa (đẩy lúc tạo về quá khứ).
-        let mut row = h.service.find(&h.tenant, id).await.unwrap().into_active_model();
-        row.created_at = Set(crate::service::now() - SignedDuration::from_mins(16));
-        row.update(h.database.write()).await.unwrap();
+        let mut row = h.service.find(&h.tenant, id).await.unwrap();
+        row.created_at = crate::service::now() - autoxide_kernel::time::Duration::from_mins(16);
+        super::save(&h.tenant, &row).await;
         assert_eq!(
             h.service
                 .edit(&h.tenant, None, id, Some(&token), "Muộn", None)
@@ -546,7 +559,7 @@ async fn lenh_cam_het_han_thi_gui_lai_duoc() {
         let moderator = admin();
         let bob = member(&h.service, "Bob", &[]).await;
         let client = ClientInfo::default();
-        let until = crate::service::now() + SignedDuration::from_hours(1);
+        let until = crate::service::now() + autoxide_kernel::time::Duration::from_hours(1);
         let ban = h
             .service
             .ban(
@@ -635,14 +648,24 @@ async fn lenh_cam_het_han_thi_gui_lai_duoc() {
         assert_eq!(error.fields().len(), 3);
 
         // Hết hạn.
-        let mut row = ban::Entity::find_by_id(ban.id)
-            .one(h.database.read())
+        let mut row = autoxide_testkit::all_tenants(&h.database)
+            .read()
+            .find::<ban::Model>()
+            .filter(ban::Model::ID.eq(ban.id))
+            .one()
             .await
             .unwrap()
-            .unwrap()
-            .into_active_model();
-        row.until = Set(Some(crate::service::now() - SignedDuration::from_secs(1)));
-        row.update(h.database.write()).await.unwrap();
+            .unwrap();
+        row.until = Some(crate::service::now() - autoxide_kernel::time::Duration::from_secs(1));
+        let transaction = h.tenant.db().begin_write().await.unwrap();
+        transaction
+            .update::<ban::Model>()
+            .set(ban::Model::UNTIL, row.until)
+            .filter(ban::Model::ID.eq(row.id))
+            .exec()
+            .await
+            .unwrap();
+        transaction.commit().await.unwrap();
         assert_eq!(
             h.service.post(&h.tenant, Some(&bob), &client, signed("Xin chào")).await.unwrap().shown,
             Status::Published
@@ -862,9 +885,13 @@ async fn tra_loi_dong_thoi_voi_xoa_han_luong() {
                 }
             }
             deleting.await.unwrap().unwrap();
-            let left = comment::Entity::find()
-                .filter(comment::Column::RootId.eq(root))
-                .count(h.database.read())
+            let left = h
+                .tenant
+                .db()
+                .read()
+                .find::<comment::Model>()
+                .filter(comment::Model::ROOT_ID.eq(root))
+                .count()
                 .await
                 .unwrap();
             assert_eq!(left, 0, "round {round}");
@@ -949,4 +976,80 @@ async fn markdown_luu_dinh_dang_dem_link_va_tat_duoc() {
     })
     .await
     .unwrap();
+}
+
+/// Ghi bình luận từ bản đã đọc trước (sửa, xoá mềm) không xoá mất số trả lời một request khác vừa cộng: cột đếm chỉ
+/// đổi bằng `n = n + 1` và không đổi `updated_at`, nên lệnh ghi cả dòng không được chép giá trị đếm cũ đè lên.
+#[tokio::test]
+async fn ghi_ban_cu_khong_xoa_so_tra_loi_vua_cong() {
+    TestDatabase::run(async |test| {
+        let h = service(test, open_config()).await;
+        let client = visitor("203.0.113.9");
+        let root =
+            as_guest(&h.service, &client, guest("Ada", "Câu hỏi")).await.unwrap().comment.row;
+        let stale = h.service.find(&h.tenant, root.id).await.unwrap();
+        assert_eq!(stale.reply_count, 0);
+        // Trong lúc đó có một trả lời được hiện: `reply_count` của gốc thành 1.
+        let mut reply = guest("Bea", "Trả lời");
+        reply.parent_id = Some(root.id);
+        as_guest(&h.service, &client, reply).await.unwrap();
+        // Ghi bản đã đọc (trước khi có trả lời) với một thay đổi khác.
+        let mut edited = stale.clone();
+        edited.email_verified = true;
+        let transaction = h.tenant.db().begin_write().await.unwrap();
+        let after = crate::posting::authoring::update_if_unchanged(&transaction, edited, &stale)
+            .await
+            .unwrap();
+        transaction.commit().await.unwrap();
+        assert!(after.email_verified);
+        assert_eq!(after.reply_count, 1);
+        assert_eq!(h.service.find(&h.tenant, root.id).await.unwrap().reply_count, 1);
+    })
+    .await
+    .unwrap();
+}
+
+/// Danh sách cột của `comments_comments` mà `write_comment` (ghi cả dòng) dựa vào: thêm cột mới thì test này đỏ, nhắc
+/// quyết định cột đó được ghi cả dòng hay chỉ đổi bằng `n = n + k` (như `reply_count`, `report_count` — không được ghi
+/// từ bản đã đọc), rồi cập nhật `write_comment` và danh sách dưới đây.
+#[test]
+fn cot_cua_binh_luan_khop_danh_sach_ghi() {
+    use autoxide_kernel::db::Record as _;
+    assert_eq!(
+        comment::Model::COLUMNS,
+        [
+            "id",
+            "tenant_id",
+            "target_type",
+            "target_id",
+            "root_id",
+            "parent_id",
+            "reply_to_id",
+            "depth",
+            "author_kind",
+            "user_id",
+            "author_name",
+            "author_email",
+            "email_verified",
+            "body",
+            "format",
+            "status",
+            "hold_reason",
+            "edit_token_hash",
+            "edited_at",
+            "published_at",
+            "ip_fingerprint",
+            "locale",
+            "content_hash",
+            "search_key",
+            "match_key",
+            "badges",
+            "reply_count",
+            "report_count",
+            "reports_held_at",
+            "restricted_status",
+            "created_at",
+            "updated_at"
+        ]
+    );
 }
