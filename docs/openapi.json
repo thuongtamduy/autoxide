@@ -79175,7 +79175,7 @@
                   ]
                 },
                 "sections": {
-                  "description": "The changes by kind, in the order of the changelog: `added`, `changed`, `deprecated`,\n`removed`, `fixed`, `security`. Each item is Markdown (in English).",
+                  "description": "The changes by kind, in the order of the changelog: `upgrade` (what to do when upgrading),\n`added`, `changed`, `deprecated`, `removed`, `fixed`, `security`. Each item is Markdown (in English).",
                   "items": {
                     "$ref": "#/components/schemas/ReleaseSection"
                   },
@@ -92642,7 +92642,7 @@
             ]
           },
           "sections": {
-            "description": "The changes by kind, in the order of the changelog: `added`, `changed`, `deprecated`,\n`removed`, `fixed`, `security`. Each item is Markdown (in English).",
+            "description": "The changes by kind, in the order of the changelog: `upgrade` (what to do when upgrading),\n`added`, `changed`, `deprecated`, `removed`, `fixed`, `security`. Each item is Markdown (in English).",
             "items": {
               "$ref": "#/components/schemas/ReleaseSection"
             },
@@ -92671,7 +92671,7 @@
             "type": "array"
           },
           "kind": {
-            "description": "`added`, `changed`, `deprecated`, `removed`, `fixed` or `security`.",
+            "description": "`upgrade` (the \"Upgrade notes\": what an operator must do when upgrading), `added`, `changed`,\n`deprecated`, `removed`, `fixed` or `security`; another title of the changelog, lowercased.",
             "example": "added",
             "type": "string"
           }

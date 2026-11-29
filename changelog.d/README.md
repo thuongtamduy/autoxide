@@ -5,7 +5,10 @@ written in parallel never conflict on the same lines (decision D-20261119-change
 
 - **Name:** `<name>.<section>.md`. `<name>` is lowercase letters, digits and `-` (the branch or
   the task, e.g. `step45-checkout`); `<section>` is one of `added`, `changed`, `deprecated`,
-  `removed`, `fixed`, `security` ([Keep a Changelog](https://keepachangelog.com/en/1.1.0/)).
+  `removed`, `fixed`, `security` ([Keep a Changelog](https://keepachangelog.com/en/1.1.0/)), or `upgrade`
+  ("Upgrade notes", printed first): what an operator must do when upgrading to the release — a manual step
+  `autoxide upgrade` asks to confirm with `--confirm <id>`, a contract migration that `rollback --to` cannot revert,
+  a setting renamed with `Setting::renamed_from` (the old name still works, with a warning).
 - **Content:** one or more English bullet points exactly as they should read in the changelog.
   A continuation line is indented by two spaces. No headings: the file name picks the section.
 

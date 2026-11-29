@@ -26,15 +26,16 @@ pub(crate) struct Release {
     /// Release day (`YYYY-MM-DD`); `null` for `unreleased`.
     #[schema(example = "2026-11-15")]
     pub date: Option<String>,
-    /// The changes by kind, in the order of the changelog: `added`, `changed`, `deprecated`,
-    /// `removed`, `fixed`, `security`. Each item is Markdown (in English).
+    /// The changes by kind, in the order of the changelog: `upgrade` (what to do when upgrading),
+    /// `added`, `changed`, `deprecated`, `removed`, `fixed`, `security`. Each item is Markdown (in English).
     pub sections: Vec<ReleaseSection>,
 }
 
 /// One kind of change in a release.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 pub(crate) struct ReleaseSection {
-    /// `added`, `changed`, `deprecated`, `removed`, `fixed` or `security`.
+    /// `upgrade` (the "Upgrade notes": what an operator must do when upgrading), `added`, `changed`,
+    /// `deprecated`, `removed`, `fixed` or `security`; another title of the changelog, lowercased.
     #[schema(example = "added")]
     pub kind: String,
     /// One Markdown paragraph per change.
@@ -70,9 +71,7 @@ pub(crate) fn parse(text: &str) -> Vec<Release> {
         }
         let Some(release) = releases.last_mut() else { continue };
         if let Some(kind) = line.strip_prefix("### ") {
-            release
-                .sections
-                .push(ReleaseSection { kind: kind.trim().to_lowercase(), items: Vec::new() });
+            release.sections.push(ReleaseSection { kind: section_kind(kind), items: Vec::new() });
             in_item = false;
             continue;
         }
@@ -96,6 +95,13 @@ pub(crate) fn parse(text: &str) -> Vec<Release> {
 }
 
 /// `1.2.3` into a tuple of numbers for comparison; `None` when the form is wrong.
+// `kind` của một mục changelog: tiêu đề viết thường; "Upgrade notes" thành `upgrade` (cùng tên đuôi mảnh
+// `changelog.d/<tên>.upgrade.md`).
+fn section_kind(title: &str) -> String {
+    let kind = title.trim().to_lowercase();
+    if kind == "upgrade notes" { "upgrade".to_owned() } else { kind }
+}
+
 fn version_key(version: &str) -> Option<(u64, u64, u64)> {
     let mut parts = version.trim().trim_start_matches('v').split('.');
     let mut next = || parts.next()?.parse::<u64>().ok();
@@ -187,6 +193,16 @@ mod tests {
         assert_eq!(releases[0].sections[0].items, ["New thing over two lines.", "Other."]);
         assert_eq!(releases[1].date.as_deref(), Some("2026-01-02"));
         assert_eq!(releases[1].sections.len(), 1, "mục rỗng bị bỏ");
+    }
+
+    #[test]
+    fn muc_ghi_chu_nang_cap_la_upgrade() {
+        let releases = parse(
+            "## [0.2.0] - 2026-12-01\n\n### Upgrade notes\n\n- Rename X.\n\n### Added\n\n- Y.\n",
+        );
+        let kinds: Vec<&str> =
+            releases[0].sections.iter().map(|section| section.kind.as_str()).collect();
+        assert_eq!(kinds, ["upgrade", "added"]);
     }
 
     #[test]
