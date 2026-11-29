@@ -3,7 +3,7 @@
 pub mod ai;
 pub mod backup;
 mod backup_checks;
-mod backup_placements;
+pub(crate) mod backup_placements;
 pub mod config;
 pub mod copy;
 pub mod demo;
@@ -22,6 +22,7 @@ pub mod serve;
 pub mod task;
 pub mod tenant;
 mod tenant_relocate;
+pub mod upgrade;
 pub mod user;
 
 use std::future::Future;

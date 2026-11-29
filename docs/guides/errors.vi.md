@@ -56,6 +56,8 @@ curl -sS "$API/api/v1/content/entries/0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11" -H "
 
 Đọc một bản ghi trả phiên bản của nó trong header `ETag`. Endpoint sửa bản ghi nhận lại giá trị đó trong `If-Match`, để hai người không ghi đè lên nhau. Endpoint có mô tả ghi `If-Match` là bắt buộc trả `428` (mã `precondition_required`) khi thiếu; phiên bản không còn mới nhất thì nhận `412` (mã `precondition_failed`): đọc lại bản ghi, áp thay đổi của bạn lên bản vừa đọc rồi gửi `ETag` mới.
 
+Câu trả lời đã nén là một biểu diễn khác, nên `ETag` của nó mang tên cách nén (`"1732…-gzip"`, `"1732…-br"`); gửi lại đúng `ETag` bạn nhận được — máy chủ coi chúng là cùng một phiên bản. `If-Match` cũng nhận danh sách (`"a", "b"`), so với phiên bản mới nhất trong danh sách; `ETag` yếu (`W/…`) không bao giờ khớp `If-Match`.
+
 <!-- example: create-entry -->
 ```bash
 curl -sS "$API/api/v1/content/entries" -H "Authorization: Bearer $TOKEN" \

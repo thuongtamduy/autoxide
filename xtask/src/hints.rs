@@ -108,6 +108,10 @@ const FIXES: &[(&str, &str)] = &[
     ),
     ("metric-labels", "Use labels from a small fixed set (an enum), never ids or raw paths."),
     (
+        "migration-safety",
+        "Expand now, contract later: add the new table or a nullable column (or one with a default), copy the data, and drop or rename the old shape in a migration of a LATER release. For a deliberate contract step (or a table created in the same migration), add `// migration-safety: <why>` on the line or just above it.",
+    ),
+    (
         "module-contract-legacy",
         "Move the module to the manifest: implement `Module::manifest` (static declarations) and register routes, tools, subscriptions and jobs on `StartContext` in `start` (docs/MODULE_GUIDE.md, `notes` is the example); then lower or remove its line in xtask/module-contract-legacy.txt.",
     ),

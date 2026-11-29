@@ -56,6 +56,8 @@ curl -sS "$API/api/v1/content/entries/0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11" -H "
 
 Reading one record returns its version in the `ETag` header. Endpoints that change a record take it back in `If-Match`, so two people never overwrite each other. Endpoints whose description says `If-Match` is required answer `428` (code `precondition_required`) without it; a version that is no longer current gets `412` (code `precondition_failed`): read the record again, apply your change to what you read, and send the new `ETag`.
 
+A compressed answer is another representation, so its `ETag` names the encoding (`"1732…-gzip"`, `"1732…-br"`); send whichever `ETag` you received — the server reads them all as the same version. `If-Match` also takes a list (`"a", "b"`), compared with the newest version listed; weak `ETag`s (`W/…`) never match `If-Match`.
+
 <!-- example: create-entry -->
 ```bash
 curl -sS "$API/api/v1/content/entries" -H "Authorization: Bearer $TOKEN" \
