@@ -447,3 +447,120 @@ async fn loi_khuyen_hoa_don_theo_nghi_dinh_68() {
     .await
     .unwrap();
 }
+
+/// Tên pháp lý của hồ sơ thuế: cắt khoảng trắng hai đầu, chỉ khoảng trắng thì như không khai, tối đa 200
+/// ký tự (đếm ký tự, không đếm byte — tên tiếng Việt có dấu).
+#[tokio::test]
+async fn ten_phap_ly_cat_khoang_trang_va_toi_da_200_ky_tu() {
+    TestDatabase::run(async |test| {
+        let (app, tree) = app(test).await;
+        let uri = format!("/profiles/{}", tree.root.as_uuid());
+        let put = |legal_name: Value| {
+            json!({"jurisdiction": "VN", "regime": "vat_credit", "legal_name": legal_name})
+        };
+        let (status, body) = call(&app, "PUT", &uri, "ops", Some(put(json!("  Công ty Ánh Dương  ")))).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["data"]["legal_name"], "Công ty Ánh Dương");
+
+        let (status, body) = call(&app, "PUT", &uri, "ops", Some(put(json!("   ")))).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert!(body["data"]["legal_name"].is_null(), "{body}");
+
+        // 200 ký tự có dấu (400 byte) vẫn hợp lệ; 201 thì bị từ chối ở đúng trường.
+        let longest = "Đ".repeat(200);
+        let (status, body) = call(&app, "PUT", &uri, "ops", Some(put(json!(longest)))).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["data"]["legal_name"], longest.as_str());
+        let (status, body) =
+            call(&app, "PUT", &uri, "ops", Some(put(json!("Đ".repeat(201))))).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+        assert_eq!(body["errors"][0]["field"], "legal_name", "{body}");
+    })
+    .await
+    .unwrap();
+}
+
+/// `autoxide doctor`: gói "vn" khai múi giờ cho vùng VN; nhập thêm một vùng không khai múi giờ thì kiểm tra
+/// `tax_time_zones` cảnh báo đúng vùng đó.
+#[tokio::test]
+async fn doctor_bao_vung_thue_thieu_mui_gio() {
+    TestDatabase::run(async |test| {
+        let (app, _) = app(test).await;
+        let time_zones = async || {
+            let checks = app.modules().checks();
+            let (_, check) = checks
+                .iter()
+                .find(|(module, check)| *module == "tax" && check.name == "tax_time_zones")
+                .unwrap();
+            check.run().await
+        };
+        let finding = time_zones().await;
+        assert_eq!(finding.status, autoxide_kernel::doctor::Status::Ok, "{finding:?}");
+
+        let mut pack: Value = serde_json::from_str(crate::pack::BUNDLED_VN).unwrap();
+        pack["version"] = json!(pack["version"].as_i64().unwrap() + 1);
+        pack["jurisdictions"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"code": "XX", "name": "Test land", "default_currency": "VND"}));
+        let (status, body) = call(&app, "POST", "/packs", "ops", Some(json!({"pack": pack}))).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let finding = time_zones().await;
+        assert_eq!(finding.status, autoxide_kernel::doctor::Status::Warning, "{finding:?}");
+        assert!(finding.message.contains(": XX."), "{finding:?}");
+    })
+    .await
+    .unwrap();
+}
+
+/// Báo giá thuế cho một nút bán: người gọi phải có `tax.read` ở chính nút đó (REST và tool MCP cùng kiểm);
+/// nút ngoài phạm vi, hay nút gốc mặc định khi không nêu người bán, bị từ chối.
+#[tokio::test]
+async fn bao_gia_cho_nut_ban_ngoai_pham_vi_bi_tu_choi() {
+    TestDatabase::run(async |test| {
+        let (app, tree) = app(test).await;
+        let body = |seller: Option<OrgId>| {
+            let mut body = json!({"jurisdiction": "VN", "tax_point": "2026-06-01", "price_mode": "exclusive",
+                                  "currency": "VND", "lines": [line("a", "vat.standard", 100_000)]});
+            if let Some(seller) = seller {
+                body["seller_org_id"] = json!(seller.as_uuid());
+            }
+            body
+        };
+        let inside = quote(&app, "north-admin", body(Some(tree.store))).await;
+        assert_eq!(amount(&inside["tax"]), 10_000);
+        for seller in [Some(tree.south), None] {
+            let (status, refused) = call(&app, "POST", "/quote", "north-admin", Some(body(seller))).await;
+            assert_eq!(
+                (status, refused["code"].as_str()),
+                (StatusCode::FORBIDDEN, Some("org_out_of_scope")),
+                "{seller:?} {refused}"
+            );
+        }
+    })
+    .await
+    .unwrap();
+}
+
+/// Một chứng từ có từ 1 tới 1000 dòng; ngoài khoảng đó báo lỗi ở trường `lines`.
+#[tokio::test]
+async fn bao_gia_tu_1_toi_1000_dong() {
+    TestDatabase::run(async |test| {
+        let (app, _) = app(test).await;
+        let body = |count: usize| {
+            let lines: Vec<Value> =
+                (0..count).map(|index| line(&format!("l{index}"), "vat.standard", 1_000)).collect();
+            json!({"jurisdiction": "VN", "tax_point": "2026-06-01", "price_mode": "exclusive",
+                   "currency": "VND", "lines": lines})
+        };
+        let most = quote(&app, "ops", body(1000)).await;
+        assert_eq!(amount(&most["tax"]), 100_000);
+        for count in [0, 1001] {
+            let (status, refused) = call(&app, "POST", "/quote", "ops", Some(body(count))).await;
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{count}: {refused}");
+            assert_eq!(refused["errors"][0]["field"], "lines", "{count}: {refused}");
+        }
+    })
+    .await
+    .unwrap();
+}
