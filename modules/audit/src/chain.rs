@@ -179,7 +179,7 @@ pub(crate) async fn advance<A: Access>(
 where
     Tenant: AcceptedBy<A>,
 {
-    transaction
+    let updated = transaction
         .update::<ChainHead>()
         .set(ChainHead::SEQUENCE, sequence)
         .set(ChainHead::HASH, hash.to_owned())
@@ -187,6 +187,11 @@ where
         .filter(ChainHead::NAME.eq(HEAD.to_owned()))
         .exec()
         .await?;
+    // Đầu chuỗi đã khoá trước trong cùng transaction nên luôn có; không có thì dừng cả transaction (dòng vừa thêm bị
+    // huỷ) thay vì để chuỗi lệch đầu — như SeaORM báo `RecordNotUpdated` trước đây.
+    if updated == 0 {
+        return Err(Error::internal("audit_chain has no head row; run `autoxide migrate up`"));
+    }
     Ok(())
 }
 
