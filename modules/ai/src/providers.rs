@@ -32,7 +32,7 @@ pub(crate) struct Raw {
 }
 
 /// Một nhà cung cấp sinh chữ.
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 pub(crate) trait Provider: Send + Sync {
     async fn generate(&self, _tenant: &TenantContext, prompt: &Prompt) -> Result<Raw, Error>;
 }
@@ -222,7 +222,7 @@ impl Anthropic {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl Provider for Anthropic {
     async fn generate(&self, _tenant: &TenantContext, prompt: &Prompt) -> Result<Raw, Error> {
         let mut headers =
@@ -343,7 +343,7 @@ impl OpenAi {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl Provider for OpenAi {
     async fn generate(&self, _tenant: &TenantContext, prompt: &Prompt) -> Result<Raw, Error> {
         let mut headers = Vec::new();

@@ -220,11 +220,11 @@ async fn reply_to_header_rieng_va_chong_trung() {
 }
 
 pub(crate) async fn failures(database: &Database) -> Vec<String> {
-    use sea_orm::{ConnectionTrait, Statement};
-    let backend = database.read().get_database_backend();
     let sql = "SELECT payload FROM mail_events WHERE name = 'mail.delivery_failed'";
-    let rows = database.read().query_all_raw(Statement::from_string(backend, sql)).await.unwrap();
-    rows.iter().map(|row| row.try_get::<String>("", "payload").unwrap()).collect()
+    use autoxide_kernel::db::Queries as _;
+    let rows: Vec<(String,)> =
+        autoxide_testkit::all_tenants(database).read().sql(sql).all().await.unwrap();
+    rows.into_iter().map(|(payload,)| payload).collect()
 }
 
 /// Máy chủ nhận từ chối hẳn (550): không thử lại, phát event kèm địa chỉ và khoá; từ chối tạm
@@ -292,7 +292,7 @@ async fn tu_choi_han_thi_phat_event_tu_choi_tam_thi_thu_lai() {
 #[tokio::test]
 async fn smtp_va_nguoi_gui_rieng_cua_khach() {
     TestDatabase::run(async |test| {
-        use axum::http::{Method, StatusCode};
+        use autoxide_testkit::http::{Method, StatusCode};
         let directory = TempDir::new("tenant");
         let path = directory.0.to_string_lossy().into_owned();
         let (port, received) = fake_smtp().await;
@@ -318,7 +318,7 @@ async fn smtp_va_nguoi_gui_rieng_cua_khach() {
                 .send()
                 .await
                 .unwrap();
-            assert_eq!(answer.status(), StatusCode::OK, "{}", answer.json());
+            assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.json());
             assert!(!answer.text().contains("127.0.0.1"), "a secret is never answered");
         }
         // Màn "Kết nối đối tác": cả hai nằm trong nhóm `connection`, dưới tên mới.
@@ -381,7 +381,7 @@ async fn smtp_va_nguoi_gui_rieng_cua_khach() {
             .send()
             .await
             .unwrap();
-        assert_eq!(tested.status(), StatusCode::OK, "{}", tested.json());
+        assert_eq!(tested.status_code(), StatusCode::OK, "{}", tested.json());
         assert_eq!(tested.json()["data"]["connection"], "mail.connection.smtp");
         let untestable = app
             .post("/api/v1/kernel/settings/kernel.public_url/test")
@@ -390,7 +390,7 @@ async fn smtp_va_nguoi_gui_rieng_cua_khach() {
             .send()
             .await
             .unwrap();
-        assert_eq!(untestable.status(), StatusCode::NOT_FOUND);
+        assert_eq!(untestable.status_code(), StatusCode::NOT_FOUND);
     })
     .await
     .unwrap();

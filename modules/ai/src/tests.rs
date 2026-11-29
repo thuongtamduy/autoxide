@@ -2,7 +2,6 @@
 //! key. Kiểm dạng request gửi đi và mọi nhánh của câu trả lời. Test chạm database chạy trên cả
 //! SQLite và Postgres.
 
-use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -10,10 +9,7 @@ use autoxide_kernel::ai::{Effort, EmbedKind, Embedder, Part, Prompt, TextModel};
 use autoxide_kernel::config::{Config, ConfigReader, ConfigSource};
 use autoxide_kernel::database::Database;
 use autoxide_kernel::migration::{Migrator, ModuleMigrations};
-use autoxide_testkit::TestDatabase;
-use axum::extract::State;
-use axum::http::{HeaderMap, StatusCode};
-use axum::response::{IntoResponse, Response};
+use autoxide_testkit::{FakeProviderServer, ProviderRequest, Reply, TestDatabase};
 use serde_json::{Value, json};
 
 use crate::config::{EmbeddingConfig, Provider, TextConfig};
@@ -22,68 +18,43 @@ use crate::providers::{self, Anthropic, OpenAi};
 use crate::service::{Embeddings, Text};
 use crate::usage::UsageBook;
 
-/// Một câu trả lời định sẵn của máy chủ giả.
-struct Canned {
-    status: u16,
-    body: Value,
-    retry_after: Option<&'static str>,
-    delay: Duration,
+/// Một câu trả lời định sẵn của máy chủ giả (của testkit).
+fn ok(body: Value) -> Reply {
+    Reply::json(200, body)
 }
 
-fn ok(body: Value) -> Canned {
-    Canned { status: 200, body, retry_after: None, delay: Duration::ZERO }
-}
-
-fn failing(status: u16, retry_after: Option<&'static str>) -> Canned {
+fn failing(status: u16, retry_after: Option<&'static str>) -> Reply {
     let body = json!({"type": "error", "error": {"type": "x", "message": "nope"}});
-    Canned { status, body, retry_after, delay: Duration::ZERO }
-}
-
-/// Request máy chủ giả đã nhận: header và thân.
-#[derive(Clone)]
-struct Seen {
-    path: String,
-    headers: HeaderMap,
-    body: Value,
-}
-
-#[derive(Default)]
-struct Fake {
-    answers: Mutex<VecDeque<Canned>>,
-    seen: Mutex<Vec<Seen>>,
-}
-
-async fn answer(
-    State(fake): State<Arc<Fake>>,
-    uri: axum::http::Uri,
-    headers: HeaderMap,
-    body: String,
-) -> Response {
-    let body = serde_json::from_str(&body).unwrap_or(Value::Null);
-    fake.seen.lock().unwrap().push(Seen { path: uri.path().to_owned(), headers, body });
-    let canned = fake.answers.lock().unwrap().pop_front();
-    let Some(canned) = canned else {
-        return (StatusCode::INTERNAL_SERVER_ERROR, "no canned answer").into_response();
-    };
-    tokio::time::sleep(canned.delay).await;
-    let mut response =
-        (StatusCode::from_u16(canned.status).unwrap(), axum::Json(canned.body)).into_response();
-    if let Some(seconds) = canned.retry_after {
-        response.headers_mut().insert("retry-after", seconds.parse().unwrap());
+    let reply = Reply::json(status, body);
+    match retry_after {
+        Some(seconds) => reply.header("retry-after", seconds),
+        None => reply,
     }
-    response
 }
 
-/// Máy chủ giả trả lần lượt `answers`; trả địa chỉ gốc và nơi ghi request.
-async fn server(answers: Vec<Canned>) -> (String, Arc<Fake>) {
-    let fake = Arc::new(Fake { answers: Mutex::new(answers.into()), ..Default::default() });
-    // Một handler nhận mọi request, không có router (đây không phải API của Autoxide nên không
-    // qua `routes!`); đường dẫn được ghi lại để test kiểm.
-    let service = axum::handler::Handler::with_state(answer, fake.clone());
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap();
-    tokio::spawn(async move { axum::serve(listener, service.into_make_service()).await });
-    (format!("http://{address}"), fake)
+/// Máy chủ giả và mọi request nó đã nhận, theo thứ tự.
+struct Fake {
+    server: FakeProviderServer,
+    log: Mutex<Vec<ProviderRequest>>,
+}
+
+impl Fake {
+    fn seen(&self) -> Vec<ProviderRequest> {
+        let mut log = self.log.lock().unwrap();
+        log.extend(self.server.take_requests());
+        log.clone()
+    }
+}
+
+/// Máy chủ giả trả lần lượt `answers` cho `POST path` (câu cuối dùng lại nếu gọi thêm); trả địa chỉ gốc và nơi
+/// ghi request.
+async fn server(path: &str, answers: Vec<Reply>) -> (String, Arc<Fake>) {
+    let server = FakeProviderServer::start().await.unwrap();
+    for answer in answers {
+        server.reply_with("POST", path, answer);
+    }
+    let url = server.url().to_owned();
+    (url, Arc::new(Fake { server, log: Mutex::new(Vec::new()) }))
 }
 
 fn text_config(provider: Provider, base_url: &str) -> TextConfig {
@@ -159,8 +130,11 @@ fn openai_answer(content: &str, finish: &str) -> Value {
 #[tokio::test]
 async fn anthropic_dang_request_va_ket_qua() {
     TestDatabase::run(async |test| {
-        let (url, fake) =
-            server(vec![ok(anthropic_answer(r#"{"title": "Đà Lạt"}"#, "end_turn"))]).await;
+        let (url, fake) = server(
+            "/v1/messages",
+            vec![ok(anthropic_answer(r#"{"title": "Đà Lạt"}"#, "end_turn"))],
+        )
+        .await;
         let database = database(test).await;
         let tenant =
             autoxide_kernel::tenancy::DatabaseRegistry::single(database.clone()).default_tenant();
@@ -178,12 +152,12 @@ async fn anthropic_dang_request_va_ket_qua() {
         assert_eq!((done.usage.input_tokens, done.usage.output_tokens), (12, 5));
         assert_eq!(book.used_today(&tenant).await.unwrap(), 17);
 
-        let seen = fake.seen.lock().unwrap()[0].clone();
+        let seen = fake.seen()[0].clone();
         assert_eq!(seen.path, "/v1/messages");
-        assert_eq!(seen.headers["x-api-key"], "test-key");
-        assert_eq!(seen.headers["anthropic-version"], providers::ANTHROPIC_VERSION);
-        assert_eq!(seen.headers["anthropic-beta"], providers::ANTHROPIC_FALLBACK_BETA);
-        let body = seen.body;
+        assert_eq!(seen.header("x-api-key").unwrap(), "test-key");
+        assert_eq!(seen.header("anthropic-version").unwrap(), providers::ANTHROPIC_VERSION);
+        assert_eq!(seen.header("anthropic-beta").unwrap(), providers::ANTHROPIC_FALLBACK_BETA);
+        let body = seen.json();
         assert_eq!(body["model"], "model-x");
         assert_eq!(body["system"], "Write a title.");
         assert_eq!(body["max_tokens"], 500);
@@ -222,9 +196,9 @@ async fn anthropic_cac_nhanh_loi() {
             failing(429, Some("7")),
             failing(529, None),
             failing(400, None),
-            Canned { delay: Duration::from_secs(3), ..ok(anthropic_answer("{}", "end_turn")) },
+            ok(anthropic_answer("{}", "end_turn")).delay(Duration::from_secs(3)),
         ];
-        let (url, fake) = server(answers).await;
+        let (url, fake) = server("/v1/messages", answers).await;
         let mut config = text_config(Provider::Anthropic, &url);
         config.anthropic_fallback = false;
         config.timeout = Duration::from_secs(1);
@@ -241,7 +215,7 @@ async fn anthropic_cac_nhanh_loi() {
         assert_eq!(run().await.unwrap_err().code(), "ai.request_rejected");
         assert_eq!(run().await.unwrap_err().code(), "ai.provider_unavailable");
         // Không có header beta khi tắt fallback.
-        assert!(fake.seen.lock().unwrap()[0].headers.get("anthropic-beta").is_none());
+        assert!(fake.seen()[0].header("anthropic-beta").is_none());
     })
     .await
     .unwrap();
@@ -264,17 +238,17 @@ async fn openai_dang_request_va_cac_nhanh() {
             ok(openai_answer("{", "length")),
             ok(openai_answer("", "content_filter")),
         ];
-        let (url, fake) = server(answers).await;
+        let (url, fake) = server("/chat/completions", answers).await;
         let config = text_config(Provider::OpenAi, &url);
         let strict = text(Box::new(OpenAi::new(&config).unwrap()), book.clone());
         let image = Part::Image { media_type: "image/jpeg".into(), bytes: vec![255] };
         let done = strict.generate(&tenant, prompt(vec![Part::Text("x".into()), image])).await.unwrap();
         assert_eq!(done.output, json!({"title": "A"}));
         assert_eq!(book.used_today(&tenant).await.unwrap(), 10);
-        let seen = fake.seen.lock().unwrap()[0].clone();
+        let seen = fake.seen()[0].clone();
         assert_eq!(seen.path, "/chat/completions");
-        assert_eq!(seen.headers["authorization"], "Bearer test-key");
-        let body = seen.body;
+        assert_eq!(seen.header("authorization").unwrap(), "Bearer test-key");
+        let body = seen.json();
         assert_eq!(body["response_format"]["type"], "json_schema");
         assert_eq!(body["response_format"]["json_schema"]["name"], "test_title");
         assert_eq!(body["response_format"]["json_schema"]["strict"], true);
@@ -291,11 +265,11 @@ async fn openai_dang_request_va_cac_nhanh() {
         let loose = text(Box::new(OpenAi::new(&loose).unwrap()), book);
         let run = || loose.generate(&tenant, prompt(vec![Part::Text("x".into())]));
         assert_eq!(run().await.unwrap().output, json!({"title": "B"}));
-        let seen = fake.seen.lock().unwrap()[1].clone();
-        assert!(seen.headers.get("authorization").is_none());
-        assert_eq!(seen.body["response_format"], json!({"type": "json_object"}));
-        assert!(seen.body["messages"][0]["content"].as_str().unwrap().contains("JSON Schema"));
-        assert_eq!((seen.body["max_tokens"].as_u64(), seen.body["reasoning_effort"].as_str()), (Some(500), Some("low")));
+        let seen = fake.seen()[1].clone();
+        assert!(seen.header("authorization").is_none());
+        assert_eq!(seen.json()["response_format"], json!({"type": "json_object"}));
+        assert!(seen.json()["messages"][0]["content"].as_str().unwrap().contains("JSON Schema"));
+        assert_eq!((seen.json()["max_tokens"].as_u64(), seen.json()["reasoning_effort"].as_str()), (Some(500), Some("low")));
         assert_eq!(run().await.unwrap_err().code(), "ai.refused");
         assert_eq!(run().await.unwrap_err().code(), "ai.output_truncated");
         assert_eq!(run().await.unwrap_err().code(), "ai.refused");
@@ -316,7 +290,7 @@ async fn embedding_chia_lo_va_kiem_so_chieu() {
             ok(json!({"data": [{"index": 0, "embedding": [0.5, 0.5]}], "usage": {"total_tokens": 2}})),
             ok(json!({"data": [{"index": 0, "embedding": [0.5]}]})),
         ];
-        let (url, fake) = server(answers).await;
+        let (url, fake) = server("/embeddings", answers).await;
         let config = EmbeddingConfig {
             base_url: url,
             api_key: None,
@@ -333,10 +307,10 @@ async fn embedding_chia_lo_va_kiem_so_chieu() {
         let vectors = embeddings.embed(&tenant, "test.embed", &texts, EmbedKind::Document).await.unwrap();
         assert_eq!(vectors, [vec![1.0, 0.0], vec![0.0, 1.0], vec![0.5, 0.5]]);
         assert_eq!(book.used_today(&tenant).await.unwrap(), 6);
-        let seen = fake.seen.lock().unwrap().clone();
+        let seen = fake.seen().clone();
         assert_eq!(seen[0].path, "/embeddings");
-        assert_eq!(seen[0].body, json!({"model": "bge-m3", "input": ["a", "b"], "dimensions": 2}));
-        assert_eq!(seen[1].body["input"], json!(["c"]));
+        assert_eq!(seen[0].json(), json!({"model": "bge-m3", "input": ["a", "b"], "dimensions": 2}));
+        assert_eq!(seen[1].json()["input"], json!(["c"]));
         let wrong = embeddings.embed(&tenant, "test.embed", &["d".to_owned()], EmbedKind::Query).await;
         assert_eq!(wrong.unwrap_err().code(), "ai.output_invalid");
     })
@@ -370,7 +344,9 @@ async fn tat_khong_doc_anh_va_het_han_muc() {
             no_embeddings.embed(&tenant, "test.embed", &["a".to_owned()], EmbedKind::Query).await;
         assert_eq!(error.unwrap_err().code(), "ai.embedding_disabled");
 
-        let (url, _) = server(vec![ok(anthropic_answer(r#"{"title": "x"}"#, "end_turn"))]).await;
+        let (url, _) =
+            server("/v1/messages", vec![ok(anthropic_answer(r#"{"title": "x"}"#, "end_turn"))])
+                .await;
         let mut blind =
             text(Box::new(Anthropic::new(&text_config(Provider::Anthropic, &url)).unwrap()), book);
         blind.capabilities.images = false;
@@ -417,12 +393,12 @@ async fn cong_token_dong_thoi() {
             task.await.unwrap().unwrap();
         }
         assert_eq!(book.used_today(&tenant).await.unwrap(), 60);
-        use sea_orm::{EntityTrait, PaginatorTrait};
-        let rows = crate::usage::entity::Entity::find().count(database.read()).await.unwrap();
-        assert_eq!(rows, 1);
-        let row = crate::usage::entity::Entity::find().one(database.read()).await.unwrap().unwrap();
-        assert_eq!(row.requests, 12);
-        assert_eq!(book.prune(&database, 1).await.unwrap(), 0);
+        use autoxide_kernel::db::Queries as _;
+        let rows = tenant.db().read().find::<crate::usage::entity::AiUsage>().all().await.unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].requests, 12);
+        let sweep = autoxide_testkit::all_tenants(&database);
+        assert_eq!(book.prune(sweep, 1).await.unwrap(), 0);
     })
     .await
     .unwrap();
@@ -435,7 +411,7 @@ async fn khoa_mo_hinh_va_han_muc_theo_khach() {
     TestDatabase::run(async |test| {
         let answers =
             (0..3).map(|_| ok(anthropic_answer(r#"{"title": "x"}"#, "end_turn"))).collect();
-        let (url, fake) = server(answers).await;
+        let (url, fake) = server("/v1/messages", answers).await;
         let app = autoxide_testkit::TestApp::builder(test)
             .setting("AUTOXIDE_AI_PROVIDER", "anthropic")
             .setting("AUTOXIDE_AI_API_KEY", "server-key")
@@ -453,13 +429,21 @@ async fn khoa_mo_hinh_va_han_muc_theo_khach() {
             [("ai.api_key", "shop-key"), ("ai.connection.text.model", "shop-model")]
         {
             let answer = app
-                .request(axum::http::Method::PUT, &format!("/api/v1/kernel/settings/{name}"))
+                .request(
+                    autoxide_testkit::http::Method::PUT,
+                    &format!("/api/v1/kernel/settings/{name}"),
+                )
                 .token("owner")
                 .json(json!({"value": value}))
                 .send()
                 .await
                 .unwrap();
-            assert_eq!(answer.status(), StatusCode::OK, "{}", answer.json());
+            assert_eq!(
+                answer.status_code(),
+                autoxide_testkit::http::StatusCode::OK,
+                "{}",
+                answer.json()
+            );
             assert_eq!(answer.json()["data"]["group"], "connection");
             let name = answer.json()["data"]["name"].as_str().unwrap().to_owned();
             assert!(name.starts_with("ai.connection.text."), "{name}");
@@ -469,18 +453,18 @@ async fn khoa_mo_hinh_va_han_muc_theo_khach() {
         let home = app.default_tenant();
         model.generate(&shop, prompt(vec![Part::Text("a".into())])).await.unwrap();
         model.generate(&home, prompt(vec![Part::Text("b".into())])).await.unwrap();
-        let seen = fake.seen.lock().unwrap().clone();
-        assert_eq!(seen[0].headers["x-api-key"], "shop-key");
-        assert_eq!(seen[0].body["model"], "shop-model");
-        assert_eq!(seen[1].headers["x-api-key"], "server-key");
-        assert_eq!(seen[1].body["model"], "server-model");
+        let seen = fake.seen().clone();
+        assert_eq!(seen[0].header("x-api-key").unwrap(), "shop-key");
+        assert_eq!(seen[0].json()["model"], "shop-model");
+        assert_eq!(seen[1].header("x-api-key").unwrap(), "server-key");
+        assert_eq!(seen[1].json()["model"], "server-model");
 
         // Mỗi lời gọi tốn 17 token, hạn mức 20 mỗi khách: `shop` đã dùng 17 < 20 nên còn gọi được
         // một lần, lần sau thì hết — lời gọi của khách mặc định không tính vào hạn mức của `shop`.
         model.generate(&shop, prompt(vec![Part::Text("c".into())])).await.unwrap();
         let error = model.generate(&shop, prompt(vec![Part::Text("d".into())])).await.unwrap_err();
         assert_eq!(error.code(), "ai.quota_exceeded");
-        assert_eq!(fake.seen.lock().unwrap().len(), 3, "a tenant over its limit does not call");
+        assert_eq!(fake.seen().len(), 3, "a tenant over its limit does not call");
     })
     .await
     .unwrap();
@@ -491,7 +475,7 @@ struct DailyTokens {
     limited: Mutex<Option<autoxide_kernel::tenancy::TenantId>>,
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl autoxide_kernel::entitlement::Entitlements for DailyTokens {
     async fn snapshot(
         &self,
@@ -571,7 +555,12 @@ async fn han_muc_token_theo_goi() {
             let app = &app;
             async move {
                 let answer = app.get("/api/v1/ai/status").token(token).send().await.unwrap();
-                assert_eq!(answer.status(), StatusCode::OK, "{}", answer.text());
+                assert_eq!(
+                    answer.status_code(),
+                    autoxide_testkit::http::StatusCode::OK,
+                    "{}",
+                    answer.text()
+                );
                 answer.json()["data"]["daily_token_limit"].clone()
             }
         };
