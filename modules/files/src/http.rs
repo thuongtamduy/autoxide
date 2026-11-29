@@ -6,38 +6,36 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{
+    Headers, NoContent, Params, Path, Query, Routes, Schema, State, StreamedDownload, Upload,
+    UploadFailure, ValidJson, Validate, endpoint,
+};
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
-use autoxide_kernel::response::{Created, Data, Problem};
+use autoxide_kernel::response::{Created, Data, Problem, Saved};
+use autoxide_kernel::routes;
 use autoxide_kernel::storage::ByteStream;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::upload::UploadLink;
-use axum::body::Body;
-use axum::extract::{Path, Query, State};
-use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
-use axum::response::{IntoResponse, Response};
-use futures_util::{StreamExt as _, TryStreamExt as _};
 use serde::{Deserialize, Serialize};
-use utoipa::{IntoParams, ToSchema};
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::service::{FileRecord, FileService, too_large};
 
-pub(crate) fn routes(service: Arc<FileService>) -> OpenApiRouter {
-    OpenApiRouter::new()
-        .routes(routes!(list_files, upload_file))
-        .routes(routes!(get_file, delete_file))
-        .routes(routes!(download_file))
-        .routes(routes!(start_upload))
-        .routes(routes!(complete_upload))
-        .with_state(service)
+pub(crate) fn routes(service: Arc<FileService>) -> Routes {
+    routes![
+        list_files,
+        upload_file,
+        get_file,
+        delete_file,
+        download_file,
+        start_upload,
+        complete_upload
+    ]
+    .with_state(service)
 }
 
 /// An uploaded file. The content is at `GET /api/v1/files/{id}/content`.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct FileResponse {
     id: Uuid,
     /// File name given at upload.
@@ -71,7 +69,7 @@ impl From<FileRecord> for FileResponse {
 }
 
 /// Details of an upload.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct UploadQuery {
     /// File name, 1 to 255 characters, without `/` or `\`. Given back on download.
@@ -82,12 +80,11 @@ pub(crate) struct UploadQuery {
 /// List your files.
 ///
 /// Requires `files.upload`. Newest first unless `order=asc`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/",
-    extensions(("x-permissions" = json!(["files.upload"]))),
+    permission = "files.upload",
     operation_id = "list_files",
-    security(("bearer" = [])),
     params(PageQuery),
     responses(
         (status = 200, description = "One page of your files.", body = Page<FileResponse>),
@@ -114,12 +111,11 @@ async fn list_files(
 /// its media type as `Content-Type` (default `application/octet-stream`) and its name
 /// in `name`. The server may limit the size (413) and the media types (415) it
 /// accepts. Retry safely with an `Idempotency-Key` header.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/",
-    extensions(("x-permissions" = json!(["files.upload"]))),
+    permission = "files.upload",
     operation_id = "upload_file",
-    security(("bearer" = [])),
     params(UploadQuery),
     request_body(
         content = Vec<u8>,
@@ -141,30 +137,26 @@ async fn upload_file(
     tenant: TenantContext,
     principal: Principal,
     Query(query): Query<UploadQuery>,
-    headers: HeaderMap,
-    body: Body,
+    headers: Headers,
+    upload: Upload,
 ) -> Result<Created<FileResponse>, Error> {
-    let content_type = headers.get(header::CONTENT_TYPE).map(HeaderValue::to_str).transpose();
-    let content_type = content_type.map_err(|_| {
-        Error::bad_request(
+    // `Content-Type` có mà không đọc được thành chữ (không phải ASCII) thì báo, như trước.
+    let has_type = headers.iter().any(|(name, _)| name.eq_ignore_ascii_case("content-type"));
+    let content_type = headers.get("content-type");
+    if has_type && content_type.is_none() {
+        return Err(Error::bad_request(
             "files.invalid_content_type",
             "The `Content-Type` header must be a media type like `application/pdf`.",
-        )
-    })?;
+        ));
+    }
     let max = service.limits().max_bytes;
-    let content: ByteStream = body
-        .into_data_stream()
-        .map_err(move |error| {
-            if autoxide_kernel::http::is_too_large(&error) {
-                too_large(max)
-            } else {
-                Error::bad_request(
-                    "files.upload_interrupted",
-                    "The upload was cut off before the whole file arrived. Send it again.",
-                )
-            }
-        })
-        .boxed();
+    let content: ByteStream = upload.into_stream(move |failure| match failure {
+        UploadFailure::TooLarge => too_large(max),
+        _ => Error::bad_request(
+            "files.upload_interrupted",
+            "The upload was cut off before the whole file arrived. Send it again.",
+        ),
+    });
     let file = service.upload(&tenant, &principal, &query.name, content_type, content).await?;
     Ok(Created::new(format!("/files/{}", file.id), file.into()))
 }
@@ -172,12 +164,11 @@ async fn upload_file(
 /// Get the details of a file.
 ///
 /// Requires `files.upload` for your own files, `files.manage` for anyone's.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/{id}",
-    extensions(("x-permissions" = json!(["files.upload", "files.manage"]))),
+    permission = ["files.upload", "files.manage"],
     operation_id = "get_file",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the file.")),
     responses(
         (status = 200, description = "The file.", body = Data<FileResponse>),
@@ -200,12 +191,11 @@ async fn get_file(
 /// Requires `files.upload` for your own files, `files.manage` for anyone's. The
 /// response carries the file's `Content-Type`, its size as `Content-Length`, and its
 /// name in `Content-Disposition` (always `attachment`).
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/{id}/content",
-    extensions(("x-permissions" = json!(["files.upload", "files.manage"]))),
+    permission = ["files.upload", "files.manage"],
     operation_id = "download_file",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the file.")),
     responses(
         (status = 200, description = "The content, with the file's own `Content-Type`.", body = Vec<u8>, content_type = "application/octet-stream"),
@@ -219,36 +209,31 @@ async fn download_file(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
-    request_headers: HeaderMap,
-) -> Result<Response, Error> {
-    let unchanged = |etag: &str| autoxide_kernel::version::if_none_match(&request_headers, etag);
+    request_headers: Headers,
+) -> Result<StreamedDownload, Error> {
+    let unchanged = |etag: &str| autoxide_kernel::version::none_match(&request_headers, etag);
     let Some(download) = service.download(&tenant, &principal, id, unchanged).await? else {
         // Client đã có đúng bản này: lớp `not_modified` của kernel cũng trả 304 như vầy.
-        return Ok(StatusCode::NOT_MODIFIED.into_response());
+        return Ok(StreamedDownload::not_modified());
     };
     let file = download.file;
-    let header_value = |text: &str| HeaderValue::from_str(text).map_err(Error::internal);
     // `nosniff` và CSP có `sandbox` do lớp header bảo mật chung của kernel đặt (D-320): trình duyệt
     // không đoán loại khác loại đã khai, file HTML tải lên không chạy được script.
-    let headers = [
-        (header::CONTENT_TYPE, header_value(&file.content_type)?),
-        (header::CONTENT_LENGTH, HeaderValue::from(file.size)),
-        (header::CONTENT_DISPOSITION, header_value(&content_disposition(&file.name))?),
-        (header::ETAG, header_value(&file.etag())?),
-        (header::CACHE_CONTROL, HeaderValue::from_static("private, no-cache")),
-    ];
-    Ok((headers, Body::from_stream(download.content)).into_response())
+    let size = u64::try_from(file.size).map_err(Error::internal)?;
+    Ok(StreamedDownload::new(download.content, file.content_type.clone(), file.name.clone())
+        .length(size)
+        .etag(file.etag())
+        .cache_control("private, no-cache"))
 }
 
 /// Delete a file.
 ///
 /// Requires `files.upload` for your own files, `files.manage` for anyone's.
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/{id}",
-    extensions(("x-permissions" = json!(["files.upload", "files.manage"]))),
+    permission = ["files.upload", "files.manage"],
     operation_id = "delete_file",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the file.")),
     responses(
         (status = 204, description = "Deleted."),
@@ -262,13 +247,13 @@ async fn delete_file(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
-) -> Result<StatusCode, Error> {
+) -> Result<NoContent, Error> {
     service.delete(&tenant, &principal, id).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(NoContent)
 }
 
 /// A file to upload straight to storage.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct StartUploadRequest {
     /// File name, 1 to 255 characters, without `/` or `\`.
@@ -303,12 +288,11 @@ impl From<StartUploadRequest> for crate::uploads::StartUpload {
 /// declared size and type. When files are stored on the server's disk the answer is `409
 /// files.direct_upload_unavailable`: upload through `POST /api/v1/files`. Retry safely with an
 /// `Idempotency-Key` header.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/uploads",
-    extensions(("x-permissions" = json!(["files.upload"]))),
+    permission = "files.upload",
     operation_id = "start_file_upload",
-    security(("bearer" = [])),
     request_body = StartUploadRequest,
     responses(
         (status = 201, description = "The upload link. `Location` is the file it will become once completed.", body = Data<autoxide_kernel::upload::UploadLink>),
@@ -335,12 +319,11 @@ async fn start_upload(
 /// file back and checks its size and SHA-256 against what you declared; a file that does not match
 /// is removed (`422 files.upload_mismatch`) — send the right file to the same link and complete
 /// again. Calling it again after it succeeded returns the same file with `200`.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/uploads/{id}/complete",
-    extensions(("x-permissions" = json!(["files.upload", "files.manage"]))),
+    permission = ["files.upload", "files.manage"],
     operation_id = "complete_file_upload",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the upload.")),
     responses(
         (status = 200, description = "Already completed: the same file.", body = Data<FileResponse>),
@@ -357,28 +340,24 @@ async fn complete_upload(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
-) -> Result<Response, Error> {
+) -> Result<Saved<FileResponse>, Error> {
     Ok(match service.complete_upload(&tenant, &principal, id).await? {
         crate::uploads::Completed::Created(file) => {
-            Created::new(format!("/files/{}", file.id), FileResponse::from(file)).into_response()
+            Saved::Created(Created::new(format!("/files/{}", file.id), FileResponse::from(file)))
         }
-        crate::uploads::Completed::Existing(file) => {
-            Data { data: FileResponse::from(file) }.into_response()
-        }
+        crate::uploads::Completed::Existing(file) => Saved::Existing(FileResponse::from(file)),
     })
-}
-
-/// `attachment` kèm tên file (RFC 6266): không bao giờ mở ngay trong trình duyệt.
-fn content_disposition(name: &str) -> String {
-    autoxide_kernel::http::content_disposition(autoxide_kernel::http::Disposition::Attachment, name)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use autoxide_kernel::storage::Storage as _;
+    use autoxide_kernel::time::Duration;
+    use autoxide_testkit::TestResponse;
+    use autoxide_testkit::http::StatusCode;
     use autoxide_testkit::{TestApp, TestDatabase, TestRequest};
-    use jiff::SignedDuration;
+    use futures_util::StreamExt as _;
     use serde_json::Value;
 
     /// `ada`: người dùng có `files.upload`; `nobody`: không có permission nào. File lưu trên
@@ -397,16 +376,25 @@ mod tests {
             .unwrap()
     }
 
-    async fn send(request: TestRequest<'_>) -> (StatusCode, HeaderMap, Vec<u8>) {
+    async fn send(request: TestRequest<'_>) -> (StatusCode, TestResponse, Vec<u8>) {
         let answer = request.send().await.unwrap();
-        (answer.status(), answer.headers().clone(), answer.body().to_vec())
+        let body = answer.body().to_vec();
+        (answer.status_code(), answer, body)
     }
 
-    fn upload<'a>(app: &'a TestApp, name: &str, content_type: &str, body: Body) -> TestRequest<'a> {
+    fn raw_upload<'a>(app: &'a TestApp, name: &str, content_type: &str) -> TestRequest<'a> {
         app.post(&format!("/api/v1/files?name={name}"))
             .token("ada")
-            .header(header::CONTENT_TYPE.as_str(), content_type)
-            .body(body)
+            .header("content-type", content_type)
+    }
+
+    fn upload<'a>(
+        app: &'a TestApp,
+        name: &str,
+        content_type: &str,
+        body: impl Into<Vec<u8>>,
+    ) -> TestRequest<'a> {
+        raw_upload(app, name, content_type).bytes(body)
     }
 
     fn json(bytes: &[u8]) -> Value {
@@ -418,8 +406,7 @@ mod tests {
         TestDatabase::run(async |test| {
             let app = app(test).await;
 
-            let (status, _, body) =
-                send(upload(&app, "b%C3%A1o.txt", "text/plain", Body::from("hello"))).await;
+            let (status, _, body) = send(upload(&app, "b%C3%A1o.txt", "text/plain", "hello")).await;
             assert_eq!(status, StatusCode::CREATED, "{}", String::from_utf8_lossy(&body));
             let file = json(&body)["data"].clone();
             assert_eq!((file["name"].as_str(), file["size"].as_u64()), (Some("báo.txt"), Some(5)));
@@ -429,11 +416,11 @@ mod tests {
             let (status, headers, content) = send(request).await;
             assert_eq!(status, StatusCode::OK);
             assert_eq!(content, b"hello");
-            assert_eq!(headers[header::CONTENT_TYPE], "text/plain");
-            assert_eq!(headers[header::CONTENT_LENGTH], "5");
-            assert_eq!(headers[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
-            assert_eq!(headers[header::CONTENT_SECURITY_POLICY], autoxide_kernel::http::API_CSP);
-            let disposition = headers[header::CONTENT_DISPOSITION].to_str().unwrap();
+            assert_eq!(headers.header("content-type"), "text/plain");
+            assert_eq!(headers.header("content-length"), "5");
+            assert_eq!(headers.header("x-content-type-options"), "nosniff");
+            assert_eq!(headers.header("content-security-policy"), autoxide_kernel::http::API_CSP);
+            let disposition = headers.header("content-disposition");
             assert!(disposition.ends_with("filename*=UTF-8''b%C3%A1o.txt"), "{disposition}");
 
             // Người không có permission.
@@ -451,24 +438,22 @@ mod tests {
             let large = "x".repeat(65);
 
             // Có `Content-Length`: kernel chặn trước khi đọc.
-            let request = upload(&app, "a.txt", "text/plain", Body::from(large.clone()))
-                .header(header::CONTENT_LENGTH.as_str(), "65");
+            let request =
+                upload(&app, "a.txt", "text/plain", large.clone()).header("content-length", "65");
             let (status, _, body) = send(request).await;
             assert_eq!(
                 (status, json(&body)["code"].clone()),
                 (StatusCode::PAYLOAD_TOO_LARGE, "payload_too_large".into())
             );
             // Gửi theo từng đoạn: dừng khi vượt.
-            let stream = futures_util::stream::iter([Ok::<_, std::io::Error>(large)]);
             let (status, _, body) =
-                send(upload(&app, "a.txt", "text/plain", Body::from_stream(stream))).await;
+                send(raw_upload(&app, "a.txt", "text/plain").chunks([large.into_bytes()])).await;
             assert_eq!(
                 (status, json(&body)["code"].clone()),
                 (StatusCode::PAYLOAD_TOO_LARGE, "files.too_large".into())
             );
 
-            let (status, _, body) =
-                send(upload(&app, "a.pdf", "application/pdf", Body::from("x"))).await;
+            let (status, _, body) = send(upload(&app, "a.pdf", "application/pdf", "x")).await;
             assert_eq!(status, StatusCode::UNSUPPORTED_MEDIA_TYPE);
             assert_eq!(json(&body)["code"], "files.type_not_allowed");
         })
@@ -479,7 +464,10 @@ mod tests {
     #[test]
     fn ten_file_trong_content_disposition() {
         assert_eq!(
-            content_disposition("báo cáo \"Q1\".pdf"),
+            autoxide_kernel::http::content_disposition(
+                autoxide_kernel::http::Disposition::Attachment,
+                "báo cáo \"Q1\".pdf"
+            ),
             "attachment; filename=\"b_o c_o _Q1_.pdf\"; \
              filename*=UTF-8''b%C3%A1o%20c%C3%A1o%20%22Q1%22.pdf"
         );
@@ -506,8 +494,8 @@ mod tests {
             let request = app
                 .post(&format!("/api/v1/files?name={marker}.txt"))
                 .token("ada")
-                .header(header::CONTENT_TYPE.as_str(), "text/plain")
-                .body(Body::from("secret of a"));
+                .header("content-type", "text/plain")
+                .bytes("secret of a");
             let (status, _, body) = send(request).await;
             assert_eq!(status, StatusCode::CREATED, "{}", String::from_utf8_lossy(&body));
             let id = json(&body)["data"]["id"].as_str().unwrap().to_owned();
@@ -535,7 +523,7 @@ mod tests {
                 autoxide_kernel::event::Outbox::standalone("files"),
                 crate::config::Limits { max_bytes: 64, allowed_types: None },
             );
-            let later = Timestamp::now() + SignedDuration::from_hours(25);
+            let later = Timestamp::now() + Duration::from_hours(25);
             let removed = service.clean_orphans(app.registry(), later).await.unwrap();
             assert_eq!(removed, 1);
             assert!(shared.get(&key).await.unwrap().is_some());
@@ -575,8 +563,8 @@ mod tests {
             let upload = |token: &'static str, text: &'static str| {
                 app.post("/api/v1/files?name=x.txt")
                     .token(token)
-                    .header(header::CONTENT_TYPE.as_str(), "text/plain")
-                    .body(Body::from(text))
+                    .header("content-type", "text/plain")
+                    .bytes(text)
             };
             let (status, _, body) = send(upload("bob", "of b")).await;
             assert_eq!(status, StatusCode::CREATED, "{}", String::from_utf8_lossy(&body));
@@ -619,7 +607,7 @@ mod tests {
                 autoxide_kernel::event::Outbox::standalone("files"),
                 crate::config::Limits { max_bytes: 64, allowed_types: None },
             );
-            let later = Timestamp::now() + SignedDuration::from_hours(25);
+            let later = Timestamp::now() + Duration::from_hours(25);
             assert_eq!(service.clean_orphans(app.registry(), later).await.unwrap(), 2);
             assert!(own.get(&orphan_own).await.unwrap().is_none());
             assert!(own.get(&key).await.unwrap().is_some());
@@ -639,19 +627,19 @@ mod tests {
             let sha = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824";
             let body = serde_json::json!({"name": "a.txt", "content_type": "text/plain", "size": 5, "sha256": sha});
             let answer = app.post("/api/v1/files/uploads").token("ada").json(body).send().await.unwrap();
-            assert_eq!(answer.status(), StatusCode::CONFLICT);
+            assert_eq!(answer.status_code(), StatusCode::CONFLICT);
             assert_eq!(answer.json()["code"], "files.direct_upload_unavailable");
 
             let bad = serde_json::json!({"name": "", "content_type": "x", "size": 0, "sha256": "1"});
             let answer = app.post("/api/v1/files/uploads").token("ada").json(bad).send().await.unwrap();
-            assert_eq!(answer.status(), StatusCode::UNPROCESSABLE_ENTITY);
+            assert_eq!(answer.status_code(), StatusCode::UNPROCESSABLE_ENTITY);
             assert_eq!(answer.json()["errors"].as_array().unwrap().len(), 4);
             let answer = app.post("/api/v1/files/uploads").token("nobody").json(serde_json::json!({"name": "a", "content_type": "text/plain", "size": 1, "sha256": sha})).send().await.unwrap();
-            assert_eq!(answer.status(), StatusCode::FORBIDDEN);
+            assert_eq!(answer.status_code(), StatusCode::FORBIDDEN);
 
             let path = format!("/api/v1/files/uploads/{}/complete", Uuid::now_v7());
             let answer = app.post(&path).token("ada").send().await.unwrap();
-            assert_eq!(answer.status(), StatusCode::NOT_FOUND);
+            assert_eq!(answer.status_code(), StatusCode::NOT_FOUND);
             assert_eq!(answer.json()["code"], "files.upload_not_found");
         })
         .await

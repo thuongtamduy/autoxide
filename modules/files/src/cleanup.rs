@@ -12,19 +12,18 @@
 //! sau khi dời khách không phải việc của job này — `autoxide tenant purge-copy`). Chạy một lần mỗi
 //! ngày trên database điều khiển.
 
-use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
+use autoxide_kernel::time::{Duration, Timestamp};
 use std::collections::HashSet;
 use std::sync::Arc;
 
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::job::{JobContext, JobHandler};
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect};
 use uuid::Uuid;
 
-use autoxide_kernel::tenancy::{DatabaseRegistry, FileStore, ScopeExt, TenantId};
+use autoxide_kernel::tenancy::{DatabaseRegistry, FileStore, TenantId};
 
-use crate::entity::{Column, Entity};
+use crate::entity::FileRow;
 use crate::service::FileService;
 
 pub(crate) const CLEAN_ORPHANS: &str = "files.clean_orphans";
@@ -39,7 +38,7 @@ pub(crate) struct CleanOrphans {
     pub databases: DatabaseRegistry,
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for CleanOrphans {
     async fn run(&self, _job: &JobContext) -> Result<(), Error> {
         self.service.clean_orphans(&self.databases, Timestamp::now()).await.map(|_| ())
@@ -82,7 +81,7 @@ impl FileService {
         now: Timestamp,
     ) -> Result<u64, Error> {
         let storage = &store.storage;
-        let cutoff = now - SignedDuration::from_hours(GRACE_HOURS);
+        let cutoff = now - Duration::from_hours(GRACE_HOURS);
         let mut keys = storage.keys_with_prefix(PREFIX).await?;
         keys.extend(
             storage
@@ -114,17 +113,16 @@ impl FileService {
             }
             for chunk in candidates.chunks(BATCH) {
                 let ids: Vec<Uuid> = chunk.iter().map(|(_, id)| *id).collect();
-                // Kết nối ghi: dòng vừa lưu chưa tới read replica thì vẫn thấy.
-                let known: HashSet<Uuid> = Entity::find()
-                    .select_only()
-                    .column(Column::Id)
-                    .filter(Column::Id.is_in(ids))
-                    .scoped(&tenant)
-                    .into_tuple::<Uuid>()
-                    .all(tenant.database().write())
-                    .await?
-                    .into_iter()
-                    .collect();
+                // Kết nối ghi (transaction ngắn): dòng vừa lưu chưa tới read replica thì vẫn thấy.
+                let transaction = tenant.db().begin_write().await?;
+                let rows: Vec<(Uuid,)> = transaction
+                    .find::<FileRow>()
+                    .filter(FileRow::ID.is_in(ids))
+                    .select((FileRow::ID,))
+                    .all()
+                    .await?;
+                transaction.rollback().await?;
+                let known: HashSet<Uuid> = rows.into_iter().map(|(id,)| id).collect();
                 for (key, id) in chunk {
                     if known.contains(id) {
                         continue;
@@ -147,11 +145,10 @@ fn created_at(id: Uuid) -> Option<Timestamp> {
 #[cfg(test)]
 mod tests {
     use autoxide_kernel::access::Principal;
-    use autoxide_kernel::time::Timestamp;
+    use autoxide_kernel::time::{Duration, Timestamp};
     use autoxide_testkit::TestDatabase;
     use bytes::Bytes;
     use futures_util::StreamExt as _;
-    use jiff::SignedDuration;
 
     use crate::testing::{no_limits, service};
 
@@ -186,7 +183,7 @@ mod tests {
                     .unwrap(),
                 0
             );
-            let later = Timestamp::now() + SignedDuration::from_hours(25);
+            let later = Timestamp::now() + Duration::from_hours(25);
             assert_eq!(
                 files
                     .clean_orphans(

@@ -5,8 +5,7 @@
 //! Credential: khoá khai ở cấu hình, không có thì lấy credential tạm của IAM role qua dịch vụ metadata của
 //! EC2 (IMDSv2), tự làm mới trước khi hết hạn — như `object_store` dựng bằng `AmazonS3Builder::new()`.
 
-use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
+use autoxide_kernel::time::{Duration as Span, Timestamp};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -206,7 +205,9 @@ impl S3Store {
             ("content-type".to_owned(), constraints.content_type.clone()),
             ("x-amz-checksum-sha256".to_owned(), checksum),
         ];
-        let expires_at = issued + SignedDuration::try_from(ttl).map_err(Error::internal)?;
+        let expires_at = issued
+            .checked_add(Span::from_std(ttl))
+            .ok_or_else(|| Error::internal("the upload link lifetime is out of range"))?;
         Ok(PresignedUpload::new("PUT", url.to_string(), headers, expires_at))
     }
 }
@@ -433,7 +434,7 @@ impl CredentialSource {
 struct InstanceCredentials {
     endpoint: String,
     // `tokio::sync::Mutex`: giữ khoá qua `await` (lúc gọi IMDS) để chỉ một request đi lấy credential mới.
-    cached: tokio::sync::Mutex<Option<(Arc<Credentials>, jiff::Timestamp)>>,
+    cached: tokio::sync::Mutex<Option<(Arc<Credentials>, Timestamp)>>,
 }
 
 impl InstanceCredentials {
@@ -446,9 +447,9 @@ impl InstanceCredentials {
 
     async fn get(&self, http: &reqwest::Client) -> Result<Arc<Credentials>, Error> {
         let mut cached = self.cached.lock().await;
-        let fresh_until = jiff::Timestamp::now()
-            .checked_add(jiff::SignedDuration::try_from(REFRESH_BEFORE).unwrap_or_default())
-            .unwrap_or_else(|_| jiff::Timestamp::now());
+        let fresh_until = Timestamp::now()
+            .checked_add(Span::from_std(REFRESH_BEFORE))
+            .unwrap_or_else(Timestamp::now);
         if let Some((credentials, expiration)) = cached.as_ref()
             && *expiration > fresh_until
         {
@@ -460,7 +461,7 @@ impl InstanceCredentials {
         Ok(credentials)
     }
 
-    async fn fetch(&self, http: &reqwest::Client) -> Result<(Credentials, jiff::Timestamp), Error> {
+    async fn fetch(&self, http: &reqwest::Client) -> Result<(Credentials, Timestamp), Error> {
         let failed = |error: &dyn std::fmt::Display| {
             storage_error(format!(
                 "no S3 credentials: AWS_ACCESS_KEY_ID is not set and the EC2 instance metadata service \
@@ -506,7 +507,8 @@ impl InstanceCredentials {
         let parsed =
             rusty_s3::credentials::Ec2SecurityCredentialsMetadataResponse::deserialize(&body)
                 .map_err(|error| failed(&error))?;
-        let expiration = parsed.expiration();
+        // `rusty-s3` trả mốc hết hạn theo kiểu của nó; đổi sang `Timestamp` của kernel.
+        let expiration = Timestamp::from(parsed.expiration());
         Ok((parsed.into_credentials(), expiration))
     }
 }
@@ -523,49 +525,42 @@ mod tests {
         assert_eq!(s3_error(""), "");
     }
 
-    /// Dịch vụ metadata giả (IMDSv2) trên cổng cục bộ: đòi token phiên, trả một role và credential của nó.
+    /// Dịch vụ metadata giả (IMDSv2) trên cổng cục bộ: trả token phiên, một role và credential của nó.
     #[tokio::test]
     async fn credential_tam_tu_imds_va_giu_toi_gan_han() {
-        let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-        let counter = Arc::clone(&calls);
-        // Một handler cho mọi đường dẫn (máy chủ giả, không phải route của module).
-        let app = move |request: axum::extract::Request| {
-            let counter = Arc::clone(&counter);
-            async move {
-                let token = request.headers().get("x-aws-ec2-metadata-token").is_some();
-                match (request.method().as_str(), request.uri().path()) {
-                    ("PUT", "/latest/api/token") => "session-token".to_owned(),
-                    ("GET", "/latest/meta-data/iam/security-credentials/") if token => {
-                        "app-role\n".to_owned()
-                    }
-                    ("GET", "/latest/meta-data/iam/security-credentials/app-role") if token => {
-                        counter.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                        let expiration =
-                            jiff::Timestamp::now() + jiff::SignedDuration::from_hours(6);
-                        format!(
-                            r#"{{"Code":"Success","AccessKeyId":"AKIA","SecretAccessKey":"secret","Token":"tok","Expiration":"{expiration}"}}"#
-                        )
-                    }
-                    _ => String::new(),
-                }
-            }
-        };
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = listener.local_addr().unwrap();
-        // `into_make_service`: phục vụ thẳng một handler, không cần router.
-        tokio::spawn(async move {
-            axum::serve(listener, axum::handler::HandlerWithoutStateExt::into_make_service(app))
-                .await
-        });
+        let server = autoxide_testkit::FakeProviderServer::start().await.unwrap();
+        let base = "/latest/meta-data/iam/security-credentials/";
+        server.reply_raw("PUT", "/latest/api/token", 200, "text/plain", "session-token");
+        server.reply_raw("GET", base, 200, "text/plain", "app-role\n");
+        let expiration = (Timestamp::now() + Span::from_hours(6)).to_rfc3339();
+        let credentials = format!(
+            r#"{{"Code":"Success","AccessKeyId":"AKIA","SecretAccessKey":"secret","Token":"tok","Expiration":"{expiration}"}}"#
+        );
+        server.reply_raw("GET", &format!("{base}app-role"), 200, "application/json", credentials);
         autoxide_kernel::tls::install_crypto_provider();
         let http = reqwest::Client::new();
-        let instance = InstanceCredentials::new(&format!("http://{address}"));
+        let instance = InstanceCredentials::new(server.url());
         let first = instance.get(&http).await.unwrap();
         assert_eq!((first.key(), first.secret(), first.token()), ("AKIA", "secret", Some("tok")));
         // Còn xa hạn: không hỏi lại.
         let again = instance.get(&http).await.unwrap();
         assert!(Arc::ptr_eq(&first, &again));
-        assert_eq!(calls.load(std::sync::atomic::Ordering::Relaxed), 1);
+        // IMDSv2: xin token phiên trước, mọi lần đọc sau mang token đó; credential chỉ đọc một lần.
+        let requests = server.take_requests();
+        let seen: Vec<(&str, &str)> = requests
+            .iter()
+            .map(|request| (request.method.as_str(), request.path.as_str()))
+            .collect();
+        let role_path = format!("{base}app-role");
+        assert_eq!(
+            seen,
+            [("PUT", "/latest/api/token"), ("GET", base), ("GET", role_path.as_str())]
+        );
+        assert!(
+            requests[1..]
+                .iter()
+                .all(|request| request.header("x-aws-ec2-metadata-token") == Some("session-token"))
+        );
 
         let nowhere = InstanceCredentials::new("http://127.0.0.1:9");
         let error = nowhere.get(&http).await.unwrap_err();

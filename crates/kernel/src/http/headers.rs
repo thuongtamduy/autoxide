@@ -60,6 +60,18 @@ impl Headers {
     }
 }
 
+// Handler nhận `headers: Headers` như mọi extractor của kernel (không lỗi: header nào cũng đọc được).
+impl<S: Send + Sync> axum::extract::FromRequestParts<S> for Headers {
+    type Rejection = std::convert::Infallible;
+
+    async fn from_request_parts(
+        parts: &mut axum::http::request::Parts,
+        _state: &S,
+    ) -> Result<Self, Self::Rejection> {
+        Ok(Headers::from_map(&parts.headers))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

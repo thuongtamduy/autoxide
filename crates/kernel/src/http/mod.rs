@@ -74,6 +74,7 @@ mod server;
 pub(crate) mod stream;
 mod sync;
 pub(crate) mod tenant_rate_limit;
+mod upload;
 pub(crate) mod ws;
 
 use std::time::Duration;
@@ -155,6 +156,7 @@ pub use problem::StandardErrorBody;
 pub use request_id::REQUEST_ID_HEADER;
 pub use security_headers::{API_CSP, DOCS_CSP};
 pub use server::{Shutdown, serve, serve_with_limit, shutdown_signal};
+pub use upload::{StreamedDownload, Upload, UploadFailure};
 
 /// Prefix of every API route.
 pub const API_PREFIX: &str = "/api/v1";

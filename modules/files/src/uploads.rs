@@ -11,22 +11,21 @@
 //! - Loại nội dung: như tải qua máy chủ, `files` lưu loại đã khai (S3 nhận đúng loại đó vì đã ký) và
 //!   trả file với `nosniff` + CSP `sandbox`; nhận loại thật bằng magic bytes là việc của `media`.
 
-use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
+use autoxide_kernel::time::{Duration, Timestamp};
 use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::{AllTenants, Queries as _, TenantKey};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::job::{JobContext, JobHandler};
 use autoxide_kernel::storage::{PresignedUpload, Storage as _, UploadConstraints};
-use autoxide_kernel::tenancy::{DatabaseRegistry, ScopeExt, TenantContext};
+use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext};
 use autoxide_kernel::upload::{DirectUpload, NewDirectUpload, UploadStatus, inspect, parse_sha256};
-use sea_orm::{ActiveModelTrait, EntityTrait, Set};
 use uuid::Uuid;
 
 use crate::config::normalize_type;
-use crate::entity::{self, Entity};
+use crate::entity::FileRow;
 use crate::events;
 use crate::permissions::{FILES_MANAGE, FILES_UPLOAD};
 use crate::service::{
@@ -37,9 +36,9 @@ use crate::service::{
 /// Job dọn lượt tải lên không được xác nhận (mỗi giờ, trên mọi database).
 pub(crate) const PURGE_UPLOADS: &str = "files.purge_expired_uploads";
 /// Lượt quá hạn chừng này mới bị dọn: client có thể vừa PUT xong lúc hết hạn.
-const PURGE_AFTER: SignedDuration = SignedDuration::from_hours(1);
+const PURGE_AFTER: Duration = Duration::from_hours(1);
 /// Dòng của lượt đã xác nhận được giữ chừng này (xác nhận gọi lại trả cùng bản ghi).
-const KEEP_COMPLETED: SignedDuration = SignedDuration::from_hours(24 * 7);
+const KEEP_COMPLETED: Duration = Duration::from_hours(24 * 7);
 /// Số lượt dọn mỗi lần chạy.
 const PURGE_BATCH: u64 = 200;
 
@@ -124,7 +123,7 @@ impl FileService {
         };
 
         let id = Uuid::now_v7();
-        let key = entity::storage_key(id);
+        let key = crate::entity::storage_key(id);
         let constraints = UploadConstraints::new(input.size, content_type.clone(), digest);
         let store = self.store(tenant);
         let link = store
@@ -149,7 +148,13 @@ impl FileService {
             details: serde_json::Value::Null,
             expires_at: link.expires_at,
         };
-        let upload = match self.uploads.insert(tenant.database().write(), tenant, new).await {
+        let inserted = async {
+            let transaction = tenant.db().begin_write().await?;
+            let upload = self.uploads.insert(&transaction, tenant, new).await?;
+            transaction.commit().await?;
+            Ok::<_, Error>(upload)
+        };
+        let upload = match inserted.await {
             Ok(upload) => upload,
             Err(error) => {
                 self.entitlements.release(tenant.id(), &STORAGE_LIMIT, &reference).await?;
@@ -170,11 +175,11 @@ impl FileService {
         id: Uuid,
     ) -> Result<Completed, Error> {
         principal.require(&FILES_UPLOAD)?;
-        // Kết nối ghi: lượt vừa ghi chưa tới read replica vẫn thấy.
-        let upload = self
-            .uploads
-            .find(tenant.database().write(), tenant, id)
-            .await?
+        // Đọc trong transaction ghi ngắn (kết nối ghi): lượt vừa ghi chưa tới read replica vẫn thấy.
+        let transaction = tenant.db().begin_write().await?;
+        let found = self.uploads.find(&transaction, tenant, id).await?;
+        transaction.rollback().await?;
+        let upload = found
             .filter(|upload| upload.owner_id == principal.user_id() || principal.has(&FILES_MANAGE))
             .ok_or_else(|| upload_not_found(id))?;
         if upload.status == UploadStatus::Completed {
@@ -220,24 +225,23 @@ impl FileService {
         principal: &Principal,
         upload: &DirectUpload,
     ) -> Result<Option<FileRecord>, Error> {
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         let locked = self.uploads.lock(&transaction, tenant, upload.id).await?;
         if !locked.is_some_and(|locked| locked.status == UploadStatus::Pending) {
             transaction.rollback().await?;
             return Ok(None);
         }
-        let file = entity::ActiveModel {
-            id: Set(upload.id),
-            tenant_id: Set(tenant.id().as_uuid()),
-            owner_id: Set(upload.owner_id),
-            name: Set(upload.name.clone()),
-            content_type: Set(upload.content_type.clone()),
-            size: Set(i64::try_from(upload.size).map_err(Error::internal)?),
-            sha256: Set(upload.sha256.clone()),
-            created_at: Set(now()),
-        }
-        .insert(&transaction)
-        .await?;
+        let file = FileRow {
+            id: upload.id,
+            tenant_id: TenantKey::new(tenant.id()),
+            owner_id: upload.owner_id,
+            name: upload.name.clone(),
+            content_type: upload.content_type.clone(),
+            size: i64::try_from(upload.size).map_err(Error::internal)?,
+            sha256: upload.sha256.clone(),
+            created_at: now(),
+        };
+        transaction.insert(file.clone()).exec().await?;
         self.uploads.complete(&transaction, tenant, upload.id).await?;
         let event = events::FileUploaded { after: details(&file) };
         let actor = Actor::from(principal);
@@ -254,34 +258,42 @@ impl FileService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<FileRecord, Error> {
-        let file = Entity::find_by_id(id).scoped(tenant).one(tenant.database().write()).await?;
+        // Kết nối ghi (transaction ngắn): bản ghi vừa tạo bởi lệnh xác nhận khác vẫn thấy.
+        let transaction = tenant.db().begin_write().await?;
+        let file = transaction.find::<FileRow>().filter(FileRow::ID.eq(id)).one().await?;
+        transaction.rollback().await?;
         let file = file.ok_or_else(|| file_not_found(id))?;
         self.get(tenant, principal, file.id).await
     }
 
-    /// Dọn lượt quá hạn mà không được xác nhận trên `database` (mọi khách): xoá object, dòng, trả
+    /// Dọn lượt quá hạn mà không được xác nhận trên database của `sweep` (mọi khách): xoá object, dòng, trả
     /// hạn mức; xoá dòng của lượt đã xác nhận cũ. Chạy lại được. Trả số lượt bỏ dở đã dọn.
     pub(crate) async fn purge_uploads(
         &self,
         databases: &DatabaseRegistry,
-        database: &autoxide_kernel::database::Database,
+        sweep: AllTenants<'_>,
         now: Timestamp,
     ) -> Result<u64, Error> {
         let mut removed = 0;
-        let expired =
-            self.uploads.expired(database.write(), now - PURGE_AFTER, PURGE_BATCH).await?;
+        let transaction = sweep.begin_write().await?;
+        let expired = self.uploads.expired(&transaction, now - PURGE_AFTER, PURGE_BATCH).await?;
+        transaction.rollback().await?;
         for upload in expired {
             let Ok(tenant) = databases.tenant(upload.tenant_id).await else {
                 // Khách không còn trong sổ: để nguyên, không đoán.
                 continue;
             };
             self.store(&tenant).delete(&upload.storage_key).await?;
-            self.uploads.delete(tenant.database().write(), upload.tenant_id, upload.id).await?;
+            let transaction = tenant.db().begin_write().await?;
+            self.uploads.delete(&transaction, upload.tenant_id, upload.id).await?;
+            transaction.commit().await?;
             let reference = storage_reference(upload.id);
             self.entitlements.release(upload.tenant_id, &STORAGE_LIMIT, &reference).await?;
             removed += 1;
         }
-        self.uploads.forget_completed(database.write(), now - KEEP_COMPLETED).await?;
+        let transaction = sweep.begin_write().await?;
+        self.uploads.forget_completed(&transaction, now - KEEP_COMPLETED).await?;
+        transaction.commit().await?;
         if removed > 0 {
             tracing::info!(uploads = removed, "abandoned direct uploads removed");
         }
@@ -294,11 +306,15 @@ pub(crate) struct PurgeUploads {
     pub databases: DatabaseRegistry,
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for PurgeUploads {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         self.service
-            .purge_uploads(&self.databases, &job.database, Timestamp::now())
+            .purge_uploads(
+                &self.databases,
+                job.all_tenants("abandoned direct uploads of every tenant"),
+                Timestamp::now(),
+            )
             .await
             .map(|_| ())
     }
