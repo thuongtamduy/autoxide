@@ -291,7 +291,10 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
       cách xác thực API key riêng — scheme `apiKey` cạnh `bearer` trừ thao tác báo mã từ chối API key; `webhooks.event`
       (schema `WebhookEvent`, cũng là kiểu dựng thân gửi đi); payload có kiểu theo từng event chờ D-20261126-contract-versioning
 - [ ] OpenTelemetry: tên thuộc tính theo semantic conventions, truyền `traceparent` khi gọi ra ngoài và qua job / event,
-      xuất metrics và log qua OTLP
+      xuất metrics và log qua OTLP — xong: semantic conventions (request, job, event, lời gọi nhà cung cấp,
+      `service.version`), `traceparent` mọi lời gọi ra ngoài (`telemetry::propagate`); còn: `traceparent` qua job / event
+      (bảng `<module>_jobs` / `<module>_events` cần cột mới — mỗi module thêm một bước migration như
+      `outbox_access_migration`), xuất metrics và log qua OTLP (thêm thư viện, ghi STACK.md)
 - [x] Mật khẩu NIST + HSTS: chặn mật khẩu đã lộ theo NIST SP 800-63B-4; HSTS bật mặc định ở môi trường production — xong qua #600
   - [ ] **Sau 1.0** (#600): tra HIBP (k-anonymity) ngoài danh sách có sẵn; chặn từ theo ngữ cảnh (tên, email, tên cửa hàng);
         chuẩn hoá NFC trước khi hash

@@ -62,7 +62,8 @@ pub(crate) async fn post_json(
     for (name, value) in headers {
         request = request.header(*name, *value);
     }
-    let response = match request.send().await {
+    // `traceparent`: span của nhà cung cấp (nếu họ ghi trace) nối vào trace của request / job đang chạy.
+    let response = match autoxide_kernel::telemetry::propagate(request).send().await {
         Ok(response) => response,
         Err(error) => {
             // Lỗi mạng, hết giờ chờ: tạm thời. Thông báo của reqwest không chứa key.

@@ -131,7 +131,8 @@ async fn openapi_rieng_cua_module_khop_ban_chung_va_mcp_rieng() {
             for path in paths {
                 assert_eq!(document["paths"][path], full["paths"][path], "{name} {path}");
             }
-            // Mọi `$ref` trỏ tới schema có trong chính tài liệu, cùng nội dung như bản chung.
+            // Mọi `$ref` trỏ tới phần có trong chính tài liệu (schema, response, header dùng chung…), schema cùng
+            // nội dung như bản chung.
             let schemas = document["components"]["schemas"].as_object().unwrap();
             for (schema, value) in schemas {
                 assert_eq!(value, &full["components"]["schemas"][schema], "{name} {schema}");
@@ -139,8 +140,9 @@ async fn openapi_rieng_cua_module_khop_ban_chung_va_mcp_rieng() {
             let mut refs = Vec::new();
             collect_refs(&document, &mut refs);
             for reference in refs {
-                let target = reference.trim_start_matches("#/components/schemas/");
-                assert!(schemas.contains_key(target), "{name}: dangling {reference}");
+                let target =
+                    reference.strip_prefix('#').and_then(|pointer| document.pointer(pointer));
+                assert!(target.is_some(), "{name}: dangling {reference}");
             }
             documented += 1;
         }
@@ -281,4 +283,91 @@ async fn prompt_cua_module_theo_permission() {
     })
     .await
     .unwrap();
+}
+
+/// Đối chiếu scheme `apiKey` của OpenAPI với hành vi thật (D-20261128-openapi-3-2): gọi MỌI thao tác có `apiKey` bằng một
+/// API key có đủ mọi permission (tham số đường dẫn là UUID rỗng, thân `{}`); không thao tác nào được trả một mã từ chối
+/// API key. Thao tác từ chối API key phải nêu mã đó trong tài liệu để kernel bỏ `apiKey` khỏi nó.
+#[tokio::test]
+async fn thao_tac_ghi_api_key_thi_nhan_api_key() {
+    TestDatabase::run(async |test| {
+        let document: Value = {
+            let probe = app(test).await;
+            serde_json::to_value(probe.openapi()).unwrap()
+        };
+        let mut permissions = std::collections::BTreeSet::new();
+        collect_permissions(&document, &mut permissions);
+        let principal =
+            autoxide_kernel::access::Principal::new(uuid::Uuid::from_u128(9), permissions)
+                .via_api_key(uuid::Uuid::from_u128(99));
+        let dir = std::env::temp_dir().join(format!("autoxide-apikey-{}", uuid::Uuid::now_v7()));
+        let mut builder = TestApp::builder(test)
+            .setting("AUTOXIDE_FILES_DIR", &dir.join("files").display().to_string())
+            .setting("AUTOXIDE_MAIL_FILE_DIR", &dir.join("mail").display().to_string())
+            .principal("machine", principal);
+        for module in crate::modules::all() {
+            builder = builder.boxed_module(module);
+        }
+        let app = builder.build().await.unwrap();
+        let refused = |code: &str| {
+            code.ends_with("session_required")
+                || code.starts_with("auth.api_key_cannot_")
+                || code == "kernel.approval_forbidden"
+        };
+        let nil = uuid::Uuid::nil().to_string();
+        let mut called = 0;
+        let mut wrong = Vec::new();
+        for (path, item) in document["paths"].as_object().unwrap() {
+            for (method, operation) in item.as_object().unwrap() {
+                let lists_api_key = operation["security"].as_array().is_some_and(|security| {
+                    security.iter().any(|entry| entry.get("apiKey").is_some())
+                });
+                if !lists_api_key {
+                    continue;
+                }
+                let uri = path
+                    .split('/')
+                    .map(|part| if part.starts_with('{') { nil.as_str() } else { part })
+                    .collect::<Vec<_>>()
+                    .join("/");
+                let request = match method.as_str() {
+                    "get" => app.get(&uri),
+                    "delete" => app.delete(&uri),
+                    "post" => app.post(&uri).json(serde_json::json!({})),
+                    "put" => app.put(&uri).json(serde_json::json!({})),
+                    "patch" => app.patch(&uri).json(serde_json::json!({})),
+                    _ => continue,
+                };
+                let response = request.token("machine").unchecked().send().await.unwrap();
+                called += 1;
+                if let Some(code) = response.json().get("code").and_then(Value::as_str)
+                    && refused(code)
+                {
+                    wrong.push(format!("{} {path}: {code}", method.to_uppercase()));
+                }
+            }
+        }
+        assert!(called > 500, "only {called} operations list apiKey");
+        assert!(wrong.is_empty(), "these list `apiKey` but refuse API keys: {wrong:#?}");
+    })
+    .await
+    .unwrap();
+}
+
+/// Mọi permission khai trong `x-permissions` của tài liệu.
+fn collect_permissions(node: &Value, into: &mut std::collections::BTreeSet<String>) {
+    match node {
+        Value::Object(map) => {
+            for (key, value) in map {
+                match value {
+                    Value::Array(names) if key == "x-permissions" => {
+                        into.extend(names.iter().filter_map(Value::as_str).map(str::to_owned));
+                    }
+                    _ => collect_permissions(value, into),
+                }
+            }
+        }
+        Value::Array(items) => items.iter().for_each(|item| collect_permissions(item, into)),
+        _ => {}
+    }
 }

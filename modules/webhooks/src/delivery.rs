@@ -77,7 +77,7 @@ impl EventHandler for Fanout {
         if targets.is_empty() {
             return Ok(());
         }
-        let body = body(event).to_string();
+        let body = body(event)?;
         for target in targets {
             self.create(&target, event, &body).await?;
         }
@@ -125,8 +125,12 @@ impl Fanout {
 
 /// Thân request theo dạng khuyến nghị của Standard Webhooks: `type`, `timestamp`, `data` (kiểu ở `payload`, cũng
 /// là schema khai trong phần `webhooks` của OpenAPI).
-fn body(event: &Delivered) -> serde_json::Value {
-    serde_json::to_value(crate::payload::WebhookEvent::of(event)).unwrap_or_default()
+/// Không dựng được (không xảy ra với các kiểu này) thì báo lỗi để event được giao lại, không gửi thân rỗng.
+fn body(event: &Delivered) -> Result<String, Error> {
+    // Qua `Value` như trước: khoá sắp theo tên, thân gửi đi giữ đúng từng byte như các bản trước.
+    serde_json::to_value(crate::payload::WebhookEvent::of(event))
+        .map(|value| value.to_string())
+        .map_err(Error::internal)
 }
 
 pub(crate) const STATUS_PENDING: &str = "pending";
@@ -239,9 +243,8 @@ impl JobHandler for Sender {
         let secret = String::from_utf8(secret.to_vec())
             .map_err(|_| Error::internal("a stored webhook secret is not text"))?;
         let signature = signature::sign(&secret, &message_id, timestamp, &row.body)?;
-        let sent = self
-            .client
-            .post(&target.url)
+        // `traceparent` (không nằm trong phần ký của Standard Webhooks): bên nhận nối trace của họ vào lần gửi này.
+        let sent = autoxide_kernel::telemetry::propagate(self.client.post(&target.url))
             .header(reqwest::header::CONTENT_TYPE, "application/json")
             .header("webhook-id", &message_id)
             .header("webhook-timestamp", timestamp.to_string())
