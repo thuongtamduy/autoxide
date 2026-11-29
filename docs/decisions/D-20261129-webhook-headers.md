@@ -11,8 +11,14 @@ phá bộ nối viết ngoài repo:
   vỏ sandbox của kernel) vẫn gọi `verify_webhook` như trước.
 - `verify_signed` có cài đặt mặc định trả lỗi nội bộ "bộ nối không cài hàm kiểm webhook nào" — không bao giờ gọi
   ngược lại `verify_webhook`, nên bộ nối không cài hàm nào báo lỗi rõ chứ không gọi vòng vô hạn.
-- Bộ nối cũ cài `verify_webhook` chạy y như trước. Khi bên gọi cuối cùng trong repo (`ledger`, cụm 4) chuyển sang
-  `verify_signed`, `verify_webhook` gắn `#[deprecated]` ở bản phát hành đó, bản sau gỡ.
+- Bộ nối cũ cài `verify_webhook` chạy y như trước. Bên gọi (kể cả `ledger` khi chuyển ở cụm 4) **giữ gọi
+  `verify_webhook`** tới bản gỡ nó: chuyển bên gọi sang `verify_signed` sớm hơn thì bộ nối ngoài repo chỉ cài
+  `verify_webhook` hỏng lúc chạy ngay trong bản báo `#[deprecated]`. Khi mọi bộ nối trong repo (gồm bộ nối giả của
+  testkit) đã cài `verify_signed`, `verify_webhook` gắn `#[deprecated]` ở bản phát hành đó; bản minor sau gỡ nó,
+  `verify_signed` thành bắt buộc và bên gọi đổi sang nó cùng lúc.
+- Vỏ sandbox của kernel chuyển tiếp cả hai hàm tới bộ nối bên trong.
+- Bộ nối không cài hàm nào nay biên dịch được (trước là lỗi biên dịch) và từ chối mọi webhook bằng lỗi nội bộ nêu tên
+  nó — đóng chặt, là giá của đường chuyển.
 
 Trait còn nhận `axum::http::HeaderMap` (`store`, `identity`, `voice`) chuyển cùng cách khi module dùng chúng chuyển.
 
