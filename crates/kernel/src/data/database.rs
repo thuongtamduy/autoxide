@@ -20,9 +20,9 @@ use std::time::Duration;
 
 use sea_orm::sqlx::sqlite::{SqliteJournalMode, SqliteSynchronous};
 use sea_orm::{
-    AccessMode, ConnectOptions, ConnectionTrait, DatabaseConnection, DatabaseTransaction, DbErr,
-    IsolationLevel, RuntimeErr, SqliteTransactionMode, Statement, TransactionOptions,
-    TransactionTrait,
+    AccessMode, ConnectOptions, ConnectionTrait, DatabaseConnection, DatabaseConnectionType,
+    DatabaseTransaction, DbErr, IsolationLevel, RuntimeErr, SqliteTransactionMode, Statement,
+    TransactionOptions, TransactionTrait,
 };
 
 use crate::config::{DatabaseBackend, DatabaseConfig, DatabaseUrl};
@@ -114,16 +114,21 @@ impl Database {
 
     /// The most connections the read pool opens (`AUTOXIDE_DATABASE_READ_CONNECTIONS`, or the smaller pool of a
     /// placement). A module that limits its own concurrent reads (public search) keeps below it, so the rest of the
-    /// application always finds a free read connection.
+    /// application always finds a free read connection. `0` for a value that holds no pool (never the case for a
+    /// database opened with [`Database::connect`]).
     pub fn read_pool_size(&self) -> u32 {
-        // sqlx giữ số kết nối tối đa trong tuỳ chọn của pool; SeaORM cho lấy pool theo loại database.
-        match self.backend {
-            DatabaseBackend::Sqlite => {
+        // sqlx giữ số kết nối tối đa trong tuỳ chọn của pool. So khớp trên `inner` thay vì gọi
+        // `get_sqlite_connection_pool()` / `get_postgres_connection_pool()`: hai hàm đó panic khi kết nối không có pool
+        // (bản `detached()` dùng trong test). Kiểm loại trước rồi mới gọi: hai nhánh đầu chắc chắn có pool, nhánh còn
+        // lại trả 0.
+        match &self.read.inner {
+            DatabaseConnectionType::SqlxSqlitePoolConnection(_) => {
                 self.read.get_sqlite_connection_pool().options().get_max_connections()
             }
-            DatabaseBackend::Postgres => {
+            DatabaseConnectionType::SqlxPostgresPoolConnection(_) => {
                 self.read.get_postgres_connection_pool().options().get_max_connections()
             }
+            _ => 0,
         }
     }
 
@@ -488,6 +493,12 @@ fn read_options(config: &DatabaseConfig, url: &DatabaseUrl) -> ConnectOptions {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // Bản không có pool (dùng trong test của kernel) trả 0, không panic như `get_sqlite_connection_pool()`.
+    #[test]
+    fn database_khong_pool_co_co_pool_doc_bang_khong() {
+        assert_eq!(Database::detached().read_pool_size(), 0);
+    }
 
     // Cổng 1 không có ai nghe: nguyên nhân gốc là "không tới được", không phải "pool timed out" chung chung.
     #[tokio::test]

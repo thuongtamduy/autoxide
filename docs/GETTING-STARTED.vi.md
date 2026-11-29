@@ -7,7 +7,8 @@ OpenAPI, endpoint MCP cho AI agent và một tài khoản quản trị.
 
 `autoxide demo` là máy chủ dùng xong bỏ để xem thử, không cần cấu hình gì. Lần đầu nó tạo thư mục
 `autoxide-demo` (đổi bằng `--dir`) với database SQLite, secret ngẫu nhiên, quản trị viên
-`admin@example.com` và dữ liệu tham chiếu (địa chỉ, thuế, giới hạn khuyến mãi), rồi in mật khẩu ra màn
+`admin@example.com`, dữ liệu tham chiếu (địa chỉ, thuế, giới hạn khuyến mãi) và dữ liệu mẫu (menu website
+`main`, ở `GET /api/v1/menus`), rồi in mật khẩu ra màn
 hình. Chạy lại thì tiếp tục với dữ liệu cũ. Dừng bằng Ctrl+C.
 
 Bằng Docker:

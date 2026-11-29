@@ -20,7 +20,7 @@ thật vẫn chưa làm.
 ## Chạy thử bằng một lệnh
 
 Chỉ muốn xem thử? `autoxide demo` không cần cài đặt gì: tự tạo một thư mục, database SQLite, secret ngẫu
-nhiên và một quản trị viên, nạp dữ liệu tham chiếu, rồi in mật khẩu quản trị ra màn hình. Trang xem API mở
+nhiên và một quản trị viên, nạp dữ liệu tham chiếu cùng chút dữ liệu mẫu, rồi in mật khẩu quản trị ra màn hình. Trang xem API mở
 ở `/api/docs`. Không dùng cho production.
 
 ```bash

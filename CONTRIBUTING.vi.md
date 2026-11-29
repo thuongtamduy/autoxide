@@ -33,6 +33,10 @@ Trên máy Linux x86_64 mới (ví dụ phiên agent trên cloud) chạy `script
 cài toolchain ghim cùng `cargo-deny`, `gitleaks` và `cargo-nextest` từ bản phát hành dựng sẵn, kiểm SHA-256 đã ghim.
 Chạy lại nhiều lần được.
 
+Chạy `cargo xtask doctor` để kiểm máy: lệnh báo từng công cụ còn thiếu kèm lệnh cài, phiên bản Rust có khớp
+`rust-toolchain.toml` không, PostgreSQL tuỳ chọn cho test (`TEST_DATABASE_URL`) có trả lời không, và dung lượng đĩa
+còn trống. Lệnh chỉ đọc, không cài gì.
+
 Rồi:
 
 ```bash
@@ -61,7 +65,8 @@ không cần Docker và thường mất một hai phút.
 ```
 
 Trước khi mở pull request: mọi thứ ở trên, và mọi test trên **cả SQLite và PostgreSQL**
-(gate tự dựng container Docker dùng xong bỏ). Một thay đổi chỉ được merge khi gate này xanh.
+(gate tự dựng container Docker dùng xong bỏ). Một thay đổi chỉ được merge khi gate này xanh. Trên GitHub, pull request
+merge được khi check `ci-ok` xanh (nó gộp kết quả mọi job CI).
 
 Gate đỏ thì sửa code. Đừng nới gate, tắt lint hay bỏ qua test.
 
@@ -88,7 +93,8 @@ bỏ phần biên dịch và test Rust (các job vẫn báo xanh). File không c
   `cargo xtask regen`: một lệnh sinh lại mọi file tự động (`docs/openapi.json`, `docs/mcp-tools.json`,
   `.env.example`, schema SDK TypeScript). Gate trên máy kiểm chúng sớm (`cargo xtask regen --check`, chỉ chạy trên máy; CI do các test giữ tài liệu khớp code kiểm) và in
   đúng lệnh này khi có file lệch.
-  Không đổi hành vi của endpoint `/api/v1` đã có theo cách phá vỡ; làm endpoint mới và đánh
+  Trước 1.0, được đổi phá vỡ tại chỗ: thêm file mảnh `changelog.d/<tên>.upgrade.md` nói đổi gì và cách sửa theo.
+  Từ 1.0, không đổi hành vi của endpoint `/api/v1` đã có theo cách phá vỡ; làm endpoint mới và đánh
   dấu endpoint cũ là deprecated.
 - **Test.** Code mới đi kèm test. Test chạm database dùng `autoxide_testkit::TestDatabase`,
   mỗi test nhận một database trống trên SQLite hay PostgreSQL tuỳ gate đang chạy bên nào.

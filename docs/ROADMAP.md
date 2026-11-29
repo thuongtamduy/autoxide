@@ -280,7 +280,9 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
       phí; dùng để chấm chất lượng mô tả tool
 - [ ] SDK Python sinh từ OpenAPI, có ví dụ và kiểm trong CI như SDK TypeScript
 
-### G5 — Mở rộng không cần Rust
+### G5 — Mở rộng không cần Rust — **sau 1.0** (chủ dự án quyết, D-20261129-g5-after-1-0)
+
+Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm ngay sau khi phát hành.
 
 - [ ] Quyết định thiết kế plugin WebAssembly (WASI component model, giao diện WIT, quyền và hạn mức tài nguyên, cách ly
       khách, chạy trên cả hai database, nâng cấp plugin độc lập với core)
@@ -290,7 +292,7 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
 
 ### G6 — Mọi trình độ dùng được (người mới, người code bằng AI)
 
-- [ ] `autoxide demo` và một dòng `docker run`: có dữ liệu mẫu, in mật khẩu quản trị ra màn hình, bật trang xem API
+- [x] `autoxide demo` và một dòng `docker run`: có dữ liệu mẫu, in mật khẩu quản trị ra màn hình, bật trang xem API
 - [ ] Binary dựng sẵn cho Linux, macOS, Windows; cấu hình `.devcontainer` / Codespaces
 - [x] `new-module --minimal` và hướng dẫn "module đầu tiên" dưới 50 dòng, thêm từng phần sau; sổ công thức (thêm trường,
       thêm danh sách, thêm quyền, thêm việc nền, thêm tool MCP)
@@ -298,8 +300,9 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
       tải mã nguồn core
 - [x] Rào chắn cho AI: `AGENTS.md` tiếng Anh, luật cho Cursor / Copilot ở gốc repo và trong module sinh ra, skill đi kèm;
       hướng dẫn xử lý các lỗi biên dịch thường gặp
-- [ ] Mỗi vi phạm của `xtask check` / `check-module` có một dòng "cách sửa"; lệnh kiểm môi trường cài đặt cho người phát
-      triển
+- [x] Mỗi vi phạm của `xtask check` / `check-module` có một dòng "cách sửa"; lệnh kiểm môi trường cài đặt cho người phát
+      triển — `xtask/src/hints.rs` (test chặn luật thiếu dòng cách sửa), `cargo xtask doctor` (công cụ, toolchain ghim,
+      PostgreSQL tuỳ chọn cho test, đĩa trống; ghi trong CONTRIBUTING)
 
 ### G7 — Chuẩn giao thức còn thiếu
 
@@ -532,12 +535,37 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
 - [ ] `ledger` sandbox (theo sau #594): lệnh giả lập thua khi gọi đồng thời vẫn trả 200 → đổi thành 409 và siết test; đọc
       kết quả cuối qua `write()`; `outcome: failed` kèm `amount` bị bỏ qua lặng lẽ (phải báo lỗi); webhook gửi từ sandbox
       thêm header `Autoxide-Sandbox: true`; gom ba bản `parse_bool` về `autoxide_kernel::config`
-- [ ] `content` tìm kiếm (theo sau #573): `.max(2)` ở `public_limits.rs` — pool đọc cỡ 1–3 vẫn bị chiếm gần hết, trái
-      DEPLOY "pool trừ 2"; câu lấy trang của danh sách có `q` và gợi ý chưa nằm trong hạn 2 s; `Database::read_pool_size`
-      có thể panic với `Database::detached()`; changelog thiếu `TenantContext::read_pool_size()`; log khi trần tự hạ;
-      test hai nhánh mới của `words.rs`
+- [x] `content` tìm kiếm (theo sau #573): `.max(2)` ở `public_limits.rs` — pool đọc cỡ 1–3 vẫn bị chiếm gần hết, trái
+      DEPLOY "pool trừ 2"; `Database::read_pool_size` có thể panic với `Database::detached()`; changelog thiếu
+      `TenantContext::read_pool_size()`; log khi trần tự hạ — pool 2–3 cho một lượt tìm (gợi ý 0 chỗ), pool 1 một lượt;
+      `read_pool_size` trả 0 khi không có pool; log một lần mỗi database
+  - [ ] Câu lấy trang của danh sách có `q` và câu của gợi ý (sau `matching_ids`, còn qua SeaORM) chưa nằm trong hạn 2 s;
+        test hai nhánh mới của `words.rs`
 - [ ] CI nhanh hơn (chủ dự án đồng ý, làm ngay sau 0.20.0): đo thời gian từng bước; PR chỉ test crate bị sửa (bộ đủ ở
       `main` và lúc phát hành); bỏ lần chạy thừa; cân lại shard; chỉ dùng runner miễn phí
+
+### G16 — Việc theo sau lô 4 (29/11/2026; phiên điều phối gom từ báo cáo các phiên con)
+
+- [ ] G3 còn lại: `upgrade` chạy theo kiểu lượt `upgrade`, `--parallel`, sao lưu vào kho định kỳ / từng nơi đặt dữ liệu /
+      `--backup=recent`, kiểm tương thích từng nơi đặt dữ liệu; `doctor` báo có bản mới; compose/Kubernetes dùng `upgrade`;
+      ma trận test nâng cấp trong CI (từ 0.14, nhiều khách, bản cũ và mới chạy song song); báo cáo semver nêu đúng item
+      và cách sửa; hướng dẫn chuyển cho người viết module
+- [ ] G4 còn lại: người duyệt chỉ cần permission ở một đơn vị nào đó (siết theo phạm vi); các bước `approve` khác (giá
+      hàng loạt, KYC, đổi giá, khuyến mãi) chưa gắn duyệt cho agent; gate `mcp-approval` chỉ bắt tool `destructive` →
+      đối chiếu tool ↔ endpoint có `x-approval`; hợp đồng tool MCP, chống prompt injection, đo chất lượng agent, SDK
+      Python, `Problem.type` URI, `Idempotency-Key` bắt buộc
+- [ ] G7 còn lại: e2e kiểm thao tác chỉ `bearer` thật sự từ chối API key; module khai webhook cả kiểu cũ lẫn mới thì
+      một bản bị ghi đè (`runtime.rs`); `StreamedDownload::range` kiểm `start < end <= size`; files `not_modified()`
+      thêm `.etag()`
+- [ ] Kernel: handle "đọc trên kết nối chính" không mở transaction ghi (đang `begin_write` + rollback chỉ để đọc ở
+      webhooks `Fanout`, media, files cleanup/uploads — trên SQLite giữ write lock thêm một lượt)
+- [ ] Mã hoá dữ liệu cá nhân và nhật ký kiểm toán khó sửa lén (thiết kế ở `docs/research/g13-field-encryption-audit.md`),
+      cần kiểm độc lập
+- [ ] Mutation testing: đo bộ nhớ test các nhóm khác dưới trần 8 GiB (`prlimit`, #664); `scripts/mutants-report.py` khi
+      chạy tay một nhóm (`unit=…`) báo các nhóm không chạy là THIẾU SHARD và đỏ — chỉ phán nhóm đã chạy; 72 mutant sống
+      của `tax` (ngưỡng đo ngày 29/11, lần chạy tay đủ hai shard) — viết thêm test để hạ ngưỡng
+- [ ] Test viết tay còn dùng `Statement::from_string` (vd `crates/kernel/tests/integration/multi_server.rs`, #661) → dựng
+      bằng `autoxide_kernel::database::statement`
 
 ## Giai đoạn A — Hợp đồng và nền lõi
 

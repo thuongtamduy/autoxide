@@ -1,5 +1,9 @@
 //! `cargo xtask api-diff [--base <ref>]`: chặn thay đổi phá vỡ của `/api/v1` (D-059, đặc tả 31 A1).
 //!
+//! Công tắc theo phiên bản (D-20261129-faster-pre-1-0), cùng luật với `cargo xtask semver` ([`crate::semver::mode`]):
+//! `version` của workspace còn `0.x` thì phá vỡ chỉ được in ra (log, tóm tắt job CI, cảnh báo) và lệnh vẫn thành công;
+//! từ `1.0.0` tự chặn lại, phá vỡ cố ý cần dòng trong `xtask/api-breaking-allow.json`. Không phải nhớ bật tay.
+//!
 //! So `docs/openapi.json` trên đĩa với bản ở tag phát hành gần nhất (tổ tiên của `HEAD`). Mỗi thay
 //! đổi phá vỡ có một mã ổn định (`operation.removed`, `response.property_removed`…) và một câu nói
 //! cách làm đúng. Thay đổi không phá vỡ in `note:`; thay đổi có thể làm client chặt vỡ in `warning:`.
@@ -21,6 +25,8 @@ use std::process::Command;
 
 use jiff::civil::Date;
 use serde_json::Value;
+
+use crate::semver::Mode;
 
 mod schema;
 mod tools;
@@ -386,15 +392,62 @@ pub fn run(root: &Path, base: Option<&str>, today: Date) -> Result<bool, String>
                 String::new()
             }
         );
-        Ok(true)
-    } else {
-        eprintln!(
-            "api-diff: {} breaking change(s) to /api/v1 or the MCP tools since {base}. An intended \
-             break needs an entry in {ALLOW_FILE} with the decision that explains it.",
-            breaking.len()
-        );
-        Ok(false)
+        return Ok(true);
     }
+    let mode = crate::semver::mode(&crate::semver::workspace_version(root)?, &base, false);
+    eprintln!("{}", verdict(mode, breaking.len(), &base));
+    if mode == Mode::Report {
+        // Trên CI: ghi danh sách vào tóm tắt của job và một cảnh báo, để người đọc PR thấy mà không phải mở log.
+        if let Some(path) = std::env::var_os("GITHUB_STEP_SUMMARY") {
+            append(Path::new(&path), &summary(&breaking, &base))?;
+            println!(
+                "::warning title=Breaking API change::api-diff found {} breaking change(s) since {base}; see the job summary.",
+                breaking.len()
+            );
+        }
+    }
+    Ok(mode == Mode::Report)
+}
+
+/// Dòng kết luận khi có phá vỡ. Trước `1.0` chỉ báo (D-20261129-faster-pre-1-0): người đổi ghi một mảnh
+/// `changelog.d/<tên>.upgrade.md`; từ `1.0` (cùng công tắc với `cargo xtask semver`) phá vỡ phải có dòng trong
+/// [`ALLOW_FILE`] kèm quyết định, không thì gate đỏ.
+pub fn verdict(mode: Mode, count: usize, base: &str) -> String {
+    match mode {
+        Mode::Report => format!(
+            "api-diff: {count} breaking change(s) to /api/v1 or the MCP tools since {base} \
+             (reported only: before 1.0 breaking changes are allowed, D-20261129-faster-pre-1-0). \
+             Describe each one and how to adapt in a changelog.d/<name>.upgrade.md fragment."
+        ),
+        Mode::Deny => format!(
+            "api-diff: {count} breaking change(s) to /api/v1 or the MCP tools since {base}. An intended \
+             break needs an entry in {ALLOW_FILE} with the decision that explains it."
+        ),
+    }
+}
+
+/// Mục Markdown cho tóm tắt của job CI.
+pub fn summary(breaking: &[&Finding], base: &str) -> String {
+    let mut text = format!(
+        "## Breaking changes to /api/v1 and the MCP tools since {base}\n\n\
+         Before 1.0 this is a report, not a failure (D-20261129-faster-pre-1-0). \
+         From 1.0 each one needs an entry in `{ALLOW_FILE}`.\n\n"
+    );
+    for finding in breaking {
+        text.push_str(&format!("- `{}` {}: {}\n", finding.rule, finding.at, finding.message));
+    }
+    text.push('\n');
+    text
+}
+
+fn append(path: &Path, text: &str) -> Result<(), String> {
+    use std::io::Write as _;
+    std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+        .and_then(|mut file| file.write_all(text.as_bytes()))
+        .map_err(|error| format!("cannot write the job summary {}: {error}", path.display()))
 }
 
 /// Tag phát hành gần nhất là tổ tiên của `HEAD` (`git describe`, không phải tag mới nhất của repo:

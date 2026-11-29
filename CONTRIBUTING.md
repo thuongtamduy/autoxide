@@ -36,6 +36,10 @@ On a fresh Linux x86_64 machine (for example a cloud agent session) run `scripts
 instead of installing by hand: it installs the pinned toolchain and `cargo-deny`, `gitleaks` and
 `cargo-nextest` from prebuilt releases, checking pinned SHA-256 checksums. It is safe to run again.
 
+Run `cargo xtask doctor` to check your machine: it reports each missing tool with the command that installs it,
+whether the Rust version matches `rust-toolchain.toml`, whether the optional PostgreSQL for tests
+(`TEST_DATABASE_URL`) answers, and the free disk space. It only reads; it installs nothing.
+
 Then:
 
 ```bash
@@ -65,7 +69,7 @@ on SQLite only. It needs no Docker for the tests and usually takes a minute or t
 
 Before you open a pull request: everything above, and every test on **both SQLite and
 PostgreSQL** (the gate starts throwaway Docker containers). A change is merged only when
-this gate is green.
+this gate is green. On GitHub, a pull request can be merged when the `ci-ok` check is green (it sums up every CI job).
 
 When the gate is red, fix the code. Do not loosen the gate, turn off a lint or skip a test.
 
@@ -93,8 +97,9 @@ in that list runs everything.
 - **The API contract stays in sync.** Every route is documented in OpenAPI. When you change
   the API or a setting, run `cargo xtask regen`: it regenerates every generated file in one go
   (`docs/openapi.json`, `docs/mcp-tools.json`, `.env.example`, the TypeScript SDK schema). The
-  the gate on your machine checks them early (`cargo xtask regen --check`) and prints this command when one is stale (this step runs only locally; on CI the tests that keep the documents in sync with the code check them). Never change the behaviour
-  of an existing `/api/v1` endpoint in a breaking way; add a new one and deprecate the old.
+  the gate on your machine checks them early (`cargo xtask regen --check`) and prints this command when one is stale (this step runs only locally; on CI the tests that keep the documents in sync with the code check them). Before 1.0, breaking
+  changes are allowed in place: add a `changelog.d/<name>.upgrade.md` fragment saying what changed and how to adapt.
+  From 1.0, never change the behaviour of an existing `/api/v1` endpoint in a breaking way; add a new one and deprecate the old.
 - **Tests.** New code comes with tests. Tests that touch the database use
   `autoxide_testkit::TestDatabase`, which gives each test an empty database on whichever
   of SQLite or PostgreSQL the gate is running.

@@ -478,7 +478,9 @@ and are mounted under `/api/v1/<name>`; a module declares only the tail (`/`, `/
   `Permission::new(…).with_risk(Risk::Destructive)`.
 - Breaking change: add a new endpoint and declare the old one in `Module::deprecations`.
   The gate (`cargo xtask api-diff`) compares `docs/openapi.json` with the last release and
-  refuses breaking changes, naming each one and the way to do it right.
+  names each breaking change and the way to do it right. Before 1.0 it only reports them (a
+  breaking change is allowed, described in a `changelog.d/<name>.upgrade.md` fragment); from
+  1.0 it refuses them — the switch follows the workspace version, nobody turns it on by hand.
 - MCP tools are a contract too, kept in `docs/mcp-tools.json`
   (`cargo run -p autoxide -- mcp-manifest > docs/mcp-tools.json`). For a breaking change add
   a new tool (e.g. `create_note_v2`) and declare the old one with
