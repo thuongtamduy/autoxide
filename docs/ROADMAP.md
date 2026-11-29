@@ -566,6 +566,37 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
       của `tax` (ngưỡng đo ngày 29/11, lần chạy tay đủ hai shard) — viết thêm test để hạ ngưỡng
 - [ ] Test viết tay còn dùng `Statement::from_string` (vd `crates/kernel/tests/integration/multi_server.rs`, #661) → dựng
       bằng `autoxide_kernel::database::statement`
+- [ ] Hiệu năng (đo 29/11 trên `main` db820ccb, máy cloud 4 CPU dùng chung; không N+1, không lỗi):
+  - [ ] Mỗi request đã đăng nhập tốn ~2 ms CPU (`auth/me` chỉ 4 câu SQL, cả hai database) → `auth/me` ~1 300 (SQLite) /
+        ~1 800 (Postgres) req/s, có vẻ chậm ~2 lần so với `docs/BENCHMARKS.md` (20/11). Thêm profile build `profiling`
+        (giữ symbol), chụp flamegraph, sửa chỗ nóng (nghi `modules/auth/src/access.rs:62-124` và middleware chung);
+        mục tiêu ≤ 0,5 ms CPU / request đã đăng nhập
+  - [ ] Tạo mới có `Idempotency-Key` xác thực người gọi hai lần (`crates/kernel/src/http/idempotency.rs:107-113` rồi
+        handler) → middleware cất `Principal` vào extensions, extractor dùng lại
+  - [ ] List `content` trả nguyên `body` từng dòng (54 KB / 50 dòng) → list trả bản tóm tắt, thân bài chỉ ở `GET
+        /entries/{id}` (phá vỡ — làm trước 1.0)
+  - [ ] `kernel/find` trên Postgres tụt ở 50 kết nối (pool đọc 10 cạn; `crates/kernel/src/ops/find.rs:373-389`) →
+        giới hạn module hỏi song song, kiểm quyền/module bật một lượt trong bộ nhớ
+  - [ ] Tìm kiếm `LIKE '%…%'` quét cả bảng (`crates/kernel/src/data/search.rs:69`) → tìm kiếm toàn văn sau một trait
+        (FTS5 / `tsvector` hay `pg_trgm`), test cả hai database, ghi quyết định
+  - [ ] SQLite: nhật ký request dùng chung bên ghi duy nhất → tuỳ chọn lấy mẫu (chỉ lệnh ghi và lỗi)
+  - [ ] Heap lúc rảnh ~163 MiB, RSS ~300 MiB → đo heap chứa gì trước khi tối ưu
+  - [ ] G9: chạy `load.yml` lần đầu để điền `docs/quality/load-baseline.json` (đang toàn `null`), thêm chỉ số "CPU ms /
+        request"; sửa xong thì cập nhật `docs/CAPACITY.md` EN+VI (đang cao hơn đo thực 3–4 lần)
+- [ ] Tài liệu cho người mới (thử 29/11: README → API đầu tiên ~1 phút, đạt mục tiêu < 5 phút):
+  - [ ] `GETTING-STARTED` / `DEPLOY` tả `main` nhưng lệnh tải cho bản 0.20.0 (dữ liệu mẫu demo, kiểm cổng trước, 404 có
+        gợi ý `/api/docs` chưa có trong bản phát hành) → phát hành 0.21 sớm, hoặc ghi "trang này theo `main`; bản đã phát
+        hành đọc ở tag" đầu trang (chủ dự án chọn)
+  - [ ] Biến `API` hai nghĩa: `GETTING-STARTED` đặt `…/api/v1`, các guide đặt gốc rồi viết `$API/api/v1/…` → thống
+        nhất kiểu của guide (EN+VI)
+  - [ ] README: demo Docker in "chạy lại để giữ dữ liệu" trong khi `--rm` không có volume mất dữ liệu; mục "Getting
+        started" (dựng từ mã nguồn) trùng tên với `docs/GETTING-STARTED`; "open … and sign in" (trang JSON, không có
+        form); mục "Status" nói quản trị viên chỉ tạo bằng dòng lệnh; README 651 dòng — chuyển phần tính năng sang `docs/`
+  - [ ] DEPLOY mục B+: `printf … >> /var/lib/autoxide/.env` bị từ chối quyền → `| sudo -u autoxide tee -a`; "migration
+        ~20 giây" đo được 2–7 giây
+  - [ ] Thông báo lỗi thiếu cách sửa: cổng bận ở `serve` (gợi ý `AUTOXIDE_HTTP_ADDRESS`); database chưa tạo báo
+        "cannot take the migration lock … at line 1021" (nói rõ database không tồn tại, gợi ý tạo); `AUTOXIDE_PORT`
+        gõ nhầm không gợi ý `AUTOXIDE_HTTP_ADDRESS`; `serve` lỗi để lại thư mục `data/` rỗng
 
 ## Giai đoạn A — Hợp đồng và nền lõi
 
