@@ -98,8 +98,10 @@ pub struct Tx<A> {
 
 /// A read-only view of the database as it was at one moment: every read through it sees the same state, even
 /// while other transactions write (Postgres `REPEATABLE READ READ ONLY`; SQLite: a read transaction). For
-/// checks that compare many rows with each other, such as verifying a hash chain. Opened on the read connection;
-/// end it with [`finish`](Snapshot::finish) (dropping it does the same).
+/// checks that compare many rows with each other, such as verifying a hash chain. `begin_snapshot` opens it on the
+/// read connection (`RelocationContext::source_snapshot` on a connection that sees every committed change); end it
+/// with [`finish`](Snapshot::finish) (dropping it does the same). Reads only: no `insert` / `update` / `delete`, and
+/// a time limit (`within`) is not available on it.
 pub struct Snapshot<A> {
     pub(crate) transaction: DatabaseTransaction,
     pub(crate) access: A,

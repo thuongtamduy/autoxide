@@ -97,10 +97,15 @@ pub enum Precision {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum TimeUnit {
+    /// Millionths of a second: the precision both databases store.
     Microsecond,
+    /// Thousandths of a second.
     Millisecond,
+    /// Whole seconds.
     Second,
+    /// Whole minutes.
     Minute,
+    /// Whole hours.
     Hour,
 }
 
