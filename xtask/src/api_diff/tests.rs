@@ -569,3 +569,47 @@ fn so_docs_mcp_tools_voi_chinh_no_khong_co_gi() {
     let report = diff_tools(&document, &document, today());
     assert!(report.findings.is_empty(), "{:?}", report.findings.first());
 }
+
+// Công tắc theo phiên bản (D-20261129-faster-pre-1-0): còn 0.x thì chỉ báo, từ 1.0 tự chặn lại.
+#[test]
+fn truoc_1_0_pha_vo_chi_bao_tu_1_0_chan_lai() {
+    use crate::semver::{Mode, mode};
+    assert_eq!(mode("0.20.0", "v0.19.0", false), Mode::Report);
+    assert_eq!(mode("0.20.0", "0123abcd", false), Mode::Report, "so với nhánh gốc của PR");
+    assert_eq!(mode("1.0.0", "v0.20.0", false), Mode::Report, "bản 1.0 được phá 0.x");
+    assert_eq!(mode("1.0.1", "v1.0.0", false), Mode::Deny);
+    assert_eq!(mode("1.3.0", "v1.2.0", false), Mode::Deny);
+}
+
+#[test]
+fn loi_ket_noi_ro_che_do() {
+    use crate::semver::Mode;
+    let report = verdict(Mode::Report, 2, "v0.19.0");
+    assert!(report.contains("reported only"), "{report}");
+    assert!(report.contains("upgrade.md"), "{report}");
+    let deny = verdict(Mode::Deny, 1, "v1.0.0");
+    assert!(deny.contains(ALLOW_FILE), "{deny}");
+    assert!(!deny.contains("reported only"), "{deny}");
+}
+
+#[test]
+fn tom_tat_job_liet_ke_moi_pha_vo() {
+    let old = doc(
+        "/api/v1/x",
+        "get",
+        returns(
+            json!({"type": "object", "properties": {"a": {"type": "string"}}, "required": ["a"]}),
+        ),
+        json!({}),
+    );
+    let new = doc("/api/v1/y", "get", returns(json!({"type": "object"})), json!({}));
+    let report = diff(&old, &new, today());
+    let breaking: Vec<&Finding> = report.breaking().collect();
+    assert!(!breaking.is_empty());
+    let text = summary(&breaking, "v0.19.0");
+    assert!(text.starts_with("## Breaking changes"), "{text}");
+    for finding in &breaking {
+        assert!(text.contains(finding.rule), "{text}");
+    }
+    assert_eq!(text.lines().filter(|line| line.starts_with("- ")).count(), breaking.len());
+}
