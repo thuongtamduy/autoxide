@@ -17,8 +17,10 @@
 //!    (`AUTOXIDE_FORMS_EXPORT_KEEP_HOURS`); xoá theo email và xoá form xoá luôn file xuất của
 //!    form đó — file chứa dữ liệu cá nhân.
 
+use autoxide_kernel::db::Queries as _;
+use autoxide_kernel::http::Schema;
+use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -26,19 +28,14 @@ use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler};
-use autoxide_kernel::rows;
 use autoxide_kernel::storage::{ByteStream, Storage as _, StoredFile};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
 use bytes::Bytes;
 use futures_util::StreamExt as _;
 use hmac::{Hmac, KeyInit, Mac};
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, EntityTrait, IntoActiveModel, QueryFilter, QueryOrder, Set,
-};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sha2::Sha256;
-use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::entity::{export, form};
@@ -68,7 +65,7 @@ impl Job for ExportJob {
 
 /// Where an export is: `pending` (asked for, waiting for the job), `running` (the file is being
 /// written), `ready` (get `download_url`) or `failed` (ask for a new one).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum ExportState {
     Pending,
@@ -110,7 +107,7 @@ pub(crate) struct ExportView {
 /// Bộ chạy job `forms.export_submissions`.
 pub(crate) struct Exporter(pub Arc<FormsService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for Exporter {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let tenant = job
@@ -135,43 +132,46 @@ impl FormsService {
     ) -> Result<ExportView, Error> {
         principal.require(&FORMS_EXPORT)?;
         self.check_form_id(tenant, principal, &FORMS_EXPORT, form_id).await?;
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         // Khoá dòng form tới hết transaction: hai yêu cầu cùng lúc cho một form xét lần lượt,
         // bên sau thấy bản của bên trước (Postgres chờ khoá; SQLite chỉ một bên ghi).
-        if rows::lock_one(&transaction, form::Entity::find_by_id(form_id).scoped(tenant))
+        if transaction
+            .find::<form::Model>()
+            .for_update()
+            .filter(form::Model::ID.eq(form_id))
+            .one()
             .await?
             .is_none()
         {
             return Err(form_not_found());
         }
-        let running = export::Entity::find()
-            .scoped(tenant)
-            .filter(export::Column::FormId.eq(form_id))
-            .filter(
-                export::Column::State
-                    .is_in([ExportState::Pending.as_str(), ExportState::Running.as_str()]),
-            )
-            .one(&transaction)
+        let running = transaction
+            .find::<export::Model>()
+            .filter(export::Model::FORM_ID.eq(form_id))
+            .filter(export::Model::STATE.is_in([
+                ExportState::Pending.as_str().to_owned(),
+                ExportState::Running.as_str().to_owned(),
+            ]))
+            .one()
             .await?;
         if let Some(running) = running {
             return Err(in_progress(running.id));
         }
-        let row = export::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            tenant_id: Set(tenant.id().as_uuid()),
-            form_id: Set(form_id),
-            requested_by: Set(Some(principal.user_id())),
-            status_filter: Set(status.map(|status| status.as_str().to_owned())),
-            state: Set(ExportState::Pending.as_str().to_owned()),
-            row_count: Set(None),
-            size: Set(None),
-            storage_key: Set(None),
-            created_at: Set(now()),
-            finished_at: Set(None),
-            expires_at: Set(None),
-        }
-        .insert(&transaction)
-        .await?;
+        let row = export::Model {
+            id: Uuid::now_v7(),
+            tenant_id: autoxide_kernel::db::TenantKey::new(tenant.id()),
+            form_id,
+            requested_by: Some(principal.user_id()),
+            status_filter: status.map(|status| status.as_str().to_owned()),
+            state: ExportState::Pending.as_str().to_owned(),
+            row_count: None,
+            size: None,
+            storage_key: None,
+            created_at: now(),
+            finished_at: None,
+            expires_at: None,
+        };
+        transaction.insert(row.clone()).exec().await?;
         let job_id = self
             .jobs
             .enqueue(
@@ -208,9 +208,12 @@ impl FormsService {
         id: Uuid,
     ) -> Result<ExportView, Error> {
         principal.require(&FORMS_EXPORT)?;
-        let row = export::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let row = tenant
+            .db()
+            .read()
+            .find::<export::Model>()
+            .filter(export::Model::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(export_not_found)?;
         self.check_form_id(tenant, principal, &FORMS_EXPORT, row.form_id).await.map_err(
@@ -227,7 +230,7 @@ impl FormsService {
             (ExportState::Ready, Some(kept)) if kept > now() => {
                 let minutes = i64::from(self.config.export_link_minutes);
                 // Link không sống lâu hơn file.
-                let expires = (now() + SignedDuration::from_mins(minutes)).min(kept);
+                let expires = (now() + Duration::from_mins(minutes)).min(kept);
                 let signature = self.signature(tenant, row.id, expires.as_unix_seconds()).await?;
                 let path = format!(
                     "/api/v1/forms/exports/{}/file?expires={}&signature={signature}",
@@ -286,9 +289,12 @@ impl FormsService {
         if expires < now().as_unix_seconds() {
             return Err(link_invalid());
         }
-        let row = export::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let row = tenant
+            .db()
+            .read()
+            .find::<export::Model>()
+            .filter(export::Model::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(export_not_found)?;
         let key = row.storage_key.as_deref().ok_or_else(export_not_found)?;
@@ -309,8 +315,13 @@ impl FormsService {
         tenant: &TenantContext,
         id: Uuid,
     ) -> Result<(), Error> {
-        let Some(row) =
-            export::Entity::find_by_id(id).scoped(tenant).one(tenant.database().read()).await?
+        let Some(row) = tenant
+            .db()
+            .read()
+            .find::<export::Model>()
+            .filter(export::Model::ID.eq(id))
+            .one()
+            .await?
         else {
             // Bản xuất đã bị xoá (form bị xoá, xoá theo email) trước khi job chạy.
             return Ok(());
@@ -318,22 +329,27 @@ impl FormsService {
         if matches!(ExportState::parse(&row.state)?, ExportState::Ready | ExportState::Failed) {
             return Ok(());
         }
-        let mut running = row.clone().into_active_model();
-        running.state = Set(ExportState::Running.as_str().to_owned());
-        running.update(tenant.database().write()).await?;
+        let transaction = tenant.db().begin_write().await?;
+        transaction
+            .update::<export::Model>()
+            .set(export::Model::STATE, ExportState::Running.as_str().to_owned())
+            .filter(export::Model::ID.eq(row.id))
+            .exec()
+            .await?;
+        transaction.commit().await?;
         let result = Self::write_export(service, tenant, &row).await;
         let finished = now();
-        let keep = SignedDuration::from_hours(i64::from(service.config.export_keep_hours));
-        let transaction = tenant.database().begin_write().await?;
-        let mut done = row.clone().into_active_model();
-        done.finished_at = Set(Some(finished));
-        done.expires_at = Set(Some(finished + keep));
+        let keep = Duration::from_hours(i64::from(service.config.export_keep_hours));
+        let transaction = tenant.db().begin_write().await?;
+        let mut done = row.clone();
+        done.finished_at = Some(finished);
+        done.expires_at = Some(finished + keep);
         match &result {
             Ok((count, size, key)) => {
-                done.state = Set(ExportState::Ready.as_str().to_owned());
-                done.row_count = Set(Some(i64::try_from(*count).map_err(Error::internal)?));
-                done.size = Set(Some(i64::try_from(*size).map_err(Error::internal)?));
-                done.storage_key = Set(Some(key.clone()));
+                done.state = ExportState::Ready.as_str().to_owned();
+                done.row_count = Some(i64::try_from(*count).map_err(Error::internal)?);
+                done.size = Some(i64::try_from(*size).map_err(Error::internal)?);
+                done.storage_key = Some(key.clone());
                 let change = Change {
                     before: None,
                     after: Some(json!({"export_id": row.id, "row_count": count})),
@@ -352,10 +368,20 @@ impl FormsService {
             }
             Err(error) => {
                 tracing::warn!(export_id = %row.id, error = %error, "forms export failed");
-                done.state = Set(ExportState::Failed.as_str().to_owned());
+                done.state = ExportState::Failed.as_str().to_owned();
             }
         }
-        done.update(&transaction).await?;
+        transaction
+            .update::<export::Model>()
+            .set(export::Model::STATE, done.state.clone())
+            .set(export::Model::ROW_COUNT, done.row_count)
+            .set(export::Model::SIZE, done.size)
+            .set(export::Model::STORAGE_KEY, done.storage_key.clone())
+            .set(export::Model::FINISHED_AT, done.finished_at)
+            .set(export::Model::EXPIRES_AT, done.expires_at)
+            .filter(export::Model::ID.eq(row.id))
+            .exec()
+            .await?;
         transaction.commit().await?;
         if let Ok((count, size, _)) = result {
             tracing::info!(export_id = %row.id, rows = count, bytes = size, "forms export ready");
@@ -397,11 +423,13 @@ impl FormsService {
                 tracing::warn!(export_id = %row.id, error = %error, "forms export file not deleted");
                 continue;
             }
-            purged += export::Entity::delete_by_id(row.id)
-                .scoped(tenant)
-                .exec(tenant.database().write())
-                .await?
-                .rows_affected;
+            let transaction = tenant.db().begin_write().await?;
+            purged += transaction
+                .delete::<export::Model>()
+                .filter(export::Model::ID.eq(row.id))
+                .exec()
+                .await?;
+            transaction.commit().await?;
         }
         Ok(purged)
     }
@@ -412,12 +440,14 @@ impl FormsService {
         tenant: &TenantContext,
         form_ids: Vec<Uuid>,
     ) -> Result<Vec<export::Model>, Error> {
-        Ok(export::Entity::find()
-            .scoped(tenant)
-            .filter(export::Column::FormId.is_in(form_ids))
-            .order_by_asc(export::Column::Id)
-            .all(tenant.database().read())
-            .await?)
+        tenant
+            .db()
+            .read()
+            .find::<export::Model>()
+            .filter(export::Model::FORM_ID.is_in(form_ids))
+            .order_asc(export::Model::ID)
+            .all()
+            .await
     }
 
     /// Bản xuất quá hạn giữ lúc `now`.
@@ -426,12 +456,14 @@ impl FormsService {
         tenant: &TenantContext,
         now: Timestamp,
     ) -> Result<Vec<export::Model>, Error> {
-        Ok(export::Entity::find()
-            .scoped(tenant)
-            .filter(export::Column::ExpiresAt.lt(now))
-            .order_by_asc(export::Column::Id)
-            .all(tenant.database().read())
-            .await?)
+        tenant
+            .db()
+            .read()
+            .find::<export::Model>()
+            .filter(export::Model::EXPIRES_AT.lt(Some(now)))
+            .order_asc(export::Model::ID)
+            .all()
+            .await
     }
 }
 

@@ -1,5 +1,5 @@
-//! Responses besides the envelopes of [`response`](crate::response): [`NoContent`], [`Download`], [`PublicCache`]
-//! and the [`NoStore`] wrapper.
+//! Responses besides the envelopes of [`response`](crate::response): [`NoContent`], [`Download`],
+//! [`DownloadStream`], [`PublicCache`] and the [`NoStore`] wrapper.
 
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
@@ -62,6 +62,52 @@ impl IntoResponse for Download {
         let mut response = (StatusCode::OK, self.bytes).into_response();
         let headers = response.headers_mut();
         headers.insert(header::CONTENT_TYPE, content_type);
+        if let Ok(value) = HeaderValue::from_str(&disposition) {
+            headers.insert(header::CONTENT_DISPOSITION, value);
+        }
+        response
+    }
+}
+
+/// A file to download read as a stream ([`StoredFile`](crate::storage::StoredFile) from storage): never held in
+/// memory in full. `Content-Length` is the stored size, `Content-Disposition: attachment` with `file_name`.
+pub struct DownloadStream {
+    file: crate::storage::StoredFile,
+    content_type: String,
+    file_name: String,
+}
+
+impl DownloadStream {
+    /// `file`, of type `content_type`, saved by the client as `file_name`.
+    pub fn new(
+        file: crate::storage::StoredFile,
+        content_type: impl Into<String>,
+        file_name: impl Into<String>,
+    ) -> Self {
+        DownloadStream { file, content_type: content_type.into(), file_name: file_name.into() }
+    }
+}
+
+impl std::fmt::Debug for DownloadStream {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DownloadStream")
+            .field("size", &self.file.size)
+            .field("content_type", &self.content_type)
+            .field("file_name", &self.file_name)
+            .finish_non_exhaustive()
+    }
+}
+
+impl IntoResponse for DownloadStream {
+    fn into_response(self) -> Response {
+        let content_type = HeaderValue::from_str(&self.content_type)
+            .unwrap_or(HeaderValue::from_static("application/octet-stream"));
+        let disposition = content_disposition(Disposition::Attachment, &self.file_name);
+        let size = self.file.size;
+        let mut response = axum::body::Body::from_stream(self.file.content).into_response();
+        let headers = response.headers_mut();
+        headers.insert(header::CONTENT_TYPE, content_type);
+        headers.insert(header::CONTENT_LENGTH, HeaderValue::from(size));
         if let Ok(value) = HeaderValue::from_str(&disposition) {
             headers.insert(header::CONTENT_DISPOSITION, value);
         }
@@ -149,5 +195,22 @@ mod tests {
             .into_response();
         assert!(response.headers().get(header::ETAG).is_none());
         assert_eq!(response.headers()[header::CACHE_CONTROL], "public, max-age=60");
+    }
+
+    #[tokio::test]
+    async fn tai_ve_dang_stream_co_do_dai_va_ten_tep() {
+        use axum::body::HttpBody as _;
+        let chunks: Vec<Result<bytes::Bytes, crate::error::Error>> =
+            vec![Ok(bytes::Bytes::from_static(b"a,b\n")), Ok(bytes::Bytes::from_static(b"1,2\n"))];
+        let file = crate::storage::StoredFile::new(8, Box::pin(futures_util::stream::iter(chunks)));
+        let response =
+            DownloadStream::new(file, "text/csv; charset=utf-8", "x.csv").into_response();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.headers()[header::CONTENT_LENGTH], "8");
+        assert_eq!(response.headers()[header::CONTENT_TYPE], "text/csv; charset=utf-8");
+        let disposition =
+            response.headers()[header::CONTENT_DISPOSITION].to_str().unwrap_or_default();
+        assert!(disposition.starts_with("attachment;"), "{disposition}");
+        assert_eq!(response.into_body().size_hint().lower(), 0);
     }
 }

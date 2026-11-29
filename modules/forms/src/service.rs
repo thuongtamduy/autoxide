@@ -17,7 +17,6 @@ use autoxide_kernel::public_url::PublicUrl;
 use autoxide_kernel::secret::SecretKey;
 use autoxide_kernel::storage::{Storage, TenantStorage};
 use autoxide_kernel::tenancy::{TenantContext, TenantSettings, parsed_setting};
-use sea_orm::{DbErr, SqlErr};
 
 use crate::config::FormsConfig;
 
@@ -92,9 +91,7 @@ pub(crate) fn now() -> Timestamp {
     Timestamp::now()
 }
 
-pub(crate) fn is_unique_violation(error: &DbErr) -> bool {
-    matches!(error.sql_err(), Some(SqlErr::UniqueConstraintViolation(_)))
-}
+pub(crate) use autoxide_kernel::db::is_unique_violation;
 
 /// Đọc cột JSON đã do chính module ghi; hỏng là lỗi nội bộ.
 pub(crate) fn from_json<T: serde::de::DeserializeOwned>(text: &str) -> Result<T, Error> {

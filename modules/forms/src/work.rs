@@ -5,10 +5,10 @@
 use std::collections::HashMap;
 
 use autoxide_kernel::access::{OrgTarget, Permission, Principal};
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::work::{Severity, WorkItem, WorkSource};
-use sea_orm::{ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder, QuerySelect};
 use uuid::Uuid;
 
 use crate::entity::{form, submission};
@@ -22,20 +22,17 @@ async fn visible_forms(
     tenant: &TenantContext,
     principal: &Principal,
 ) -> Result<HashMap<Uuid, String>, Error> {
-    let scope = principal.scope_condition(&FORMS_REVIEW, form::Column::OrgId, None)?;
-    let rows: Vec<(Uuid, String)> = form::Entity::find()
-        .filter(scope)
-        .scoped(tenant)
-        .select_only()
-        .column(form::Column::Id)
-        .column(form::Column::Name)
-        .into_tuple()
-        .all(tenant.database().read())
-        .await?;
-    Ok(rows.into_iter().collect())
+    let scope = principal.scope(
+        &FORMS_REVIEW,
+        form::Model::ORG_ID,
+        None::<autoxide_kernel::db::Col<form::Model, Uuid>>,
+    )?;
+    let rows: Vec<form::Model> =
+        tenant.db().read().find::<form::Model>().filter(scope).all().await?;
+    Ok(rows.into_iter().map(|row| (row.id, row.name)).collect())
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl WorkSource for NewSubmissions {
     fn id(&self) -> &'static str {
         "forms.new_submissions"
@@ -55,12 +52,15 @@ impl WorkSource for NewSubmissions {
         if forms.is_empty() {
             return Ok(0);
         }
-        Ok(submission::Entity::find()
-            .scoped(tenant)
-            .filter(submission::Column::FormId.is_in(forms.into_keys()))
-            .filter(submission::Column::Status.eq("new"))
-            .count(tenant.database().read())
-            .await?)
+        let count = tenant
+            .db()
+            .read()
+            .find::<submission::Model>()
+            .filter(submission::Model::FORM_ID.is_in(forms.into_keys()))
+            .filter(submission::Model::STATUS.eq("new".to_owned()))
+            .count()
+            .await?;
+        Ok(u64::try_from(count).unwrap_or_default())
     }
 
     async fn items(
@@ -74,13 +74,15 @@ impl WorkSource for NewSubmissions {
         if forms.is_empty() {
             return Ok(Vec::new());
         }
-        let rows = submission::Entity::find()
-            .scoped(tenant)
-            .filter(submission::Column::FormId.is_in(forms.keys().copied()))
-            .filter(submission::Column::Status.eq("new"))
-            .order_by_asc(submission::Column::Id)
+        let rows = tenant
+            .db()
+            .read()
+            .find::<submission::Model>()
+            .filter(submission::Model::FORM_ID.is_in(forms.keys().copied()))
+            .filter(submission::Model::STATUS.eq("new".to_owned()))
+            .order_asc(submission::Model::ID)
             .limit(u64::from(limit))
-            .all(tenant.database().read())
+            .all()
             .await?;
         Ok(rows
             .into_iter()
@@ -99,7 +101,7 @@ impl WorkSource for NewSubmissions {
 }
 
 /// Cùng câu đếm, làm số liệu tóm tắt (bước 51 P4).
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl autoxide_kernel::summary::SummaryMetric for NewSubmissions {
     fn info(&self) -> autoxide_kernel::summary::MetricInfo {
         autoxide_kernel::summary::MetricInfo::new(

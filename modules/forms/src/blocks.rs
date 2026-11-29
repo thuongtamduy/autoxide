@@ -41,7 +41,7 @@ fn key_of(item: &BlockRef) -> Option<&str> {
     item.props.get("key").and_then(Value::as_str).map(str::trim)
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl BlockData for FormBlocks {
     async fn resolve(
         &self,
