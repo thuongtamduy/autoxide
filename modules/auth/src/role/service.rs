@@ -33,7 +33,7 @@ pub(crate) use admins::*;
 pub(crate) use grants::*;
 pub(crate) use members::*;
 pub(crate) use principal::*;
-pub(crate) use scim_grants::forget_scim_grants;
+pub(crate) use scim_grants::{ScimLink, ScimTarget, forget_scim_grants, scim_link_changed};
 
 /// Role đã kiểm: tên, mô tả, permission cấp (kèm độ sâu) và permission cấm.
 type CheckedRole = (String, String, RoleRules);

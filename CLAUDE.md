@@ -311,6 +311,9 @@ SDK, mục lục quyết định); gate trên máy kiểm sớm bằng `cargo xt
   `Database::write()`; nhiều lệnh ghi đi cùng nhau thì `Database::begin_write()`
   (không tự gọi `begin()` trên kết nối). Kết nối đọc bị cấm ghi trên cả hai
   database. Transaction ghi phải ngắn: không gọi mạng, không hash mật khẩu bên trong.
+- **Migration mới không phá bản đang chạy** (gate `migration-safety`, D-20261128-migration-safety): không xoá / đổi
+  tên bảng hay cột, không thêm NOT NULL thiếu mặc định trong migration chưa phát hành — chia mở rộng rồi thu hẹp ở bản
+  sau; bước thu hẹp cố ý ghi `// migration-safety: <lý do>`.
 - **Migration đã commit thì không sửa** — thêm migration mới. Module khai migration
   qua `ModuleMigrations` (`autoxide_kernel::migration`); mọi bảng của module `x` tên
   là `x_…`, kể cả bảng lịch sử `x_migrations`. Migration phải có `down`.
