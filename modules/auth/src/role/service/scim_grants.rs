@@ -201,17 +201,13 @@ impl RoleService {
         }
         // `wanted` tính NGOÀI khoá dòng người dùng: người đó có thể vừa bị gỡ khỏi nhóm (lần đồng bộ của lần gỡ đã chạy
         // xong, không còn gì để gỡ), hay bị gỡ rồi được token khác thêm lại (dòng mới, chưa được duyệt). Dưới khoá, chỉ
-        // thêm cặp còn ít nhất một dòng thành viên làm căn cứ, nguyên như lúc xét (D-20261128-scim-owners).
+        // thêm cặp còn ít nhất một dòng thành viên làm căn cứ, nguyên như lúc xét, VÀ nhóm của dòng đó còn luật cấp cặp
+        // này — người quản trị có thể vừa bỏ luật (D-20261128-scim-owners, D-20261129-scim-link-vouch).
         let add = if kept_add.is_empty() {
             kept_add
         } else {
-            let live = live_basis(&transaction, tenant, user_id, basis).await?;
-            kept_add
-                .into_iter()
-                .filter(|pair| {
-                    basis.get(pair).is_some_and(|ids| ids.iter().any(|id| live.contains(id)))
-                })
-                .collect()
+            let live = live_pairs(&transaction, tenant, user_id, basis).await?;
+            kept_add.into_iter().filter(|pair| live.contains(pair)).collect()
         };
         let mut kept_remove = Vec::new();
         for row in remove {
@@ -324,22 +320,39 @@ pub(super) async fn forget_role<C: ConnectionTrait>(
     Ok(())
 }
 
-/// Các dòng thành viên nhóm của người `user_id` trong `basis` còn tồn tại (đọc trong `connection`).
-async fn live_basis<C: ConnectionTrait>(
+/// Các cặp (nút, role) trong `basis` còn căn cứ (đọc trong `connection`): một dòng thành viên nhóm của người `user_id`
+/// trong `basis` còn tồn tại, và nhóm của dòng đó còn luật ánh xạ cấp đúng cặp đó.
+async fn live_pairs<C: ConnectionTrait>(
     connection: &C,
     tenant: &TenantContext,
     user_id: Uuid,
     basis: &std::collections::BTreeMap<(Uuid, Uuid), Vec<Uuid>>,
-) -> Result<BTreeSet<Uuid>, Error> {
-    use crate::scim::entity::member;
+) -> Result<BTreeSet<(Uuid, Uuid)>, Error> {
+    use crate::scim::entity::{mapping, member};
     let ids: BTreeSet<Uuid> = basis.values().flatten().copied().collect();
-    Ok(member::Entity::find()
+    let rows: HashMap<Uuid, Uuid> = member::Entity::find()
         .filter(member::Column::Id.is_in(ids))
         .filter(member::Column::UserId.eq(user_id))
         .scoped(tenant)
         .all(connection)
         .await?
         .into_iter()
-        .map(|row| row.id)
+        .map(|row| (row.id, row.group_id))
+        .collect();
+    let groups: BTreeSet<Uuid> = rows.values().copied().collect();
+    let rules: BTreeSet<(Uuid, (Uuid, Uuid))> = mapping::Entity::find()
+        .filter(mapping::Column::GroupId.is_in(groups))
+        .scoped(tenant)
+        .all(connection)
+        .await?
+        .into_iter()
+        .map(|rule| (rule.group_id, (rule.org_id, rule.role_id)))
+        .collect();
+    Ok(basis
+        .iter()
+        .filter(|(pair, ids)| {
+            ids.iter().any(|id| rows.get(id).is_some_and(|group| rules.contains(&(*group, **pair))))
+        })
+        .map(|(pair, _)| *pair)
         .collect())
 }

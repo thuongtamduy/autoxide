@@ -145,3 +145,12 @@ pub(crate) fn member_not_found(group_id: Uuid, user_id: Uuid) -> Error {
     .with_param("group_id", group_id)
     .with_param("user_id", user_id)
 }
+
+pub(crate) fn member_email_changed(user_id: Uuid) -> Error {
+    Error::conflict(
+        "auth.scim_member_email_changed",
+        "The email of user `{user_id}` is not the one you approved: it changed. Look at the account \
+         again and approve with its current email if you vouch for it.",
+    )
+    .with_param("user_id", user_id)
+}

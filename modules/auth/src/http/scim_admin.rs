@@ -325,6 +325,16 @@ impl From<(Uuid, Error)> for ScimSyncFailure {
     }
 }
 
+/// Approving a member of a SCIM group.
+#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ApproveScimMemberRequest {
+    /// The account's email as you saw it when you decided to approve (`GET /api/v1/auth/users/{id}`):
+    /// you vouch for it.
+    #[validate(length(min = 1, max = 320))]
+    email: String,
+}
+
 /// A group member just approved.
 #[derive(Debug, Serialize, Deserialize, ToSchema)]
 pub(crate) struct ApprovedScimMemberResponse {
@@ -495,8 +505,10 @@ async fn delete_scim_group_mapping(
 /// when a rule is created). Approving makes you the one the rules judge this membership by — also for
 /// rules added later, as long as you can give their roles — and, when the account's voucher could not
 /// give the group's roles, makes you its voucher: its passwords, sessions, API keys and other ways in
-/// are revoked first, in the same step. Check the account's email before approving: you vouch for it.
-/// Safe to repeat.
+/// are revoked first, in the same step. Send the account's email as you saw it: you vouch for that
+/// email, and the approval is refused (`409`) if it changed since. Becoming the voucher counts for the
+/// account's other groups too: even approving it in a group with a low role lets rules give it any role
+/// you could give. Safe to repeat.
 #[utoipa::path(
     post,
     path = "/scim/groups/{id}/members/{user_id}/approve",
@@ -507,11 +519,14 @@ async fn delete_scim_group_mapping(
         ("id" = Uuid, Path, description = "Id of the SCIM group."),
         ("user_id" = Uuid, Path, description = "Id of the member."),
     ),
+    request_body = ApproveScimMemberRequest,
     responses(
         (status = 200, description = "The member is approved; `synced` says whether the roles were given.", body = Data<ApprovedScimMemberResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing permission `auth.scim.manage` (code `permission_denied`), or a rule of the group gives a role you cannot give (code `auth.role_beyond_you`).", body = Problem),
         (status = 404, description = "No SCIM group has this id (code `auth.scim_group_not_found`), or the user is not a member of it (code `auth.scim_member_not_found`).", body = Problem),
+        (status = 409, description = "The account's email is not the `email` you sent: it changed (code `auth.scim_member_email_changed`). Look at the account again.", body = Problem),
+        (status = 422, description = "`email` is missing; see `errors`.", body = Problem),
     )
 )]
 async fn approve_scim_group_member(
@@ -519,9 +534,11 @@ async fn approve_scim_group_member(
     tenant: TenantContext,
     principal: Principal,
     Path((group_id, user_id)): Path<(Uuid, Uuid)>,
+    ValidJson(input): ValidJson<ApproveScimMemberRequest>,
 ) -> Result<Data<ApprovedScimMemberResponse>, Error> {
     principal.require(&SCIM_MANAGE)?;
-    let report = state.scim.approve_member(&tenant, &principal, group_id, user_id).await?;
+    let report =
+        state.scim.approve_member(&tenant, &principal, group_id, user_id, &input.email).await?;
     let failure = report.failed.into_iter().next().map(ScimSyncFailure::from);
     Ok(Data {
         data: ApprovedScimMemberResponse {

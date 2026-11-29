@@ -120,26 +120,26 @@ async fn thanh_vien_do_token_quyen_thap_dua_vao_cho_duyet() {
 
         // Người quyền thấp không duyệt được (không cấp được `admin`); người lạ / nhóm lạ: 404.
         let approve = format!("/scim/groups/{group_id}/members/{x}/approve");
-        let (status, _, refused) = call(&app, "POST", &approve, Some(&low), None).await;
+        let (status, _, refused) = call(&app, "POST", &approve, Some(&low), Some(approval(&services, &approve).await)).await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
         assert_eq!(refused["code"], "auth.role_beyond_you", "{refused}");
         let stranger = uuid::Uuid::now_v7();
         let missing = format!("/scim/groups/{group_id}/members/{stranger}/approve");
-        let (status, _, body) = call(&app, "POST", &missing, Some(&admin), None).await;
+        let (status, _, body) = call(&app, "POST", &missing, Some(&admin), Some(approval(&services, &missing).await)).await;
         assert_eq!((status, body["code"].as_str()), (StatusCode::NOT_FOUND, Some("auth.scim_member_not_found")));
         let missing = format!("/scim/groups/{stranger}/members/{x}/approve");
-        let (status, _, body) = call(&app, "POST", &missing, Some(&admin), None).await;
+        let (status, _, body) = call(&app, "POST", &missing, Some(&admin), Some(approval(&services, &missing).await)).await;
         assert_eq!((status, body["code"].as_str()), (StatusCode::NOT_FOUND, Some("auth.scim_group_not_found")));
         assert!(can_sign_in(&app, "x@example.com").await, "chưa đổi gì");
 
         // Admin duyệt: X thành admin; tài khoản do token quyền thấp tạo nên mọi cách vào cũ bị thu hồi trước.
-        let (status, _, approved) = call(&app, "POST", &approve, Some(&admin), None).await;
+        let (status, _, approved) = call(&app, "POST", &approve, Some(&admin), Some(approval(&services, &approve).await)).await;
         assert_eq!(status, StatusCode::OK, "{approved}");
         assert_eq!(approved["data"]["synced"], true, "{approved}");
         assert!(is_admin(&services, &x).await);
         assert!(!can_sign_in(&app, "x@example.com").await, "mật khẩu đặt trước khi lên admin bị bỏ");
         // Duyệt lại: được, không đổi gì.
-        let (status, _, approved) = call(&app, "POST", &approve, Some(&admin), None).await;
+        let (status, _, approved) = call(&app, "POST", &approve, Some(&admin), Some(approval(&services, &approve).await)).await;
         assert_eq!(status, StatusCode::OK, "{approved}");
         assert!(is_admin(&services, &x).await);
     })
@@ -177,7 +177,7 @@ async fn nang_tai_khoan_len_cao_hon_nguoi_tao_lien_ket_thu_hoi_cua_vao_cu() {
         assert!(!is_admin(&services, &planted).await, "người bảo lãnh không cấp được admin: chờ duyệt");
         assert!(can_sign_in(&app, "planted@example.com").await, "chưa cấp gì, chưa thu hồi gì");
         let approve = format!("/scim/groups/{group_id}/members/{planted}/approve");
-        let (status, _, approved) = call(&app, "POST", &approve, Some(&admin), None).await;
+        let (status, _, approved) = call(&app, "POST", &approve, Some(&admin), Some(approval(&services, &approve).await)).await;
         assert_eq!(status, StatusCode::OK, "{approved}");
         assert!(is_admin(&services, &planted).await);
         assert!(!can_sign_in(&app, "planted@example.com").await);
@@ -272,7 +272,7 @@ async fn doi_email_xen_giua_luc_xet_thu_hoi_va_luc_cap_thi_khong_cap() {
         assert!(!is_admin(&services, &x).await, "email do token thấp đặt: không cấp admin");
         assert!(can_sign_in(&app, "attacker@evil.example").await);
         let approve = format!("/scim/groups/{group_id}/members/{x}/approve");
-        let (status, _, approved) = call(&app, "POST", &approve, Some(&admin), None).await;
+        let (status, _, approved) = call(&app, "POST", &approve, Some(&admin), Some(approval(&services, &approve).await)).await;
         assert_eq!(status, StatusCode::OK, "{approved}");
         assert!(is_admin(&services, &x).await);
         assert!(!can_sign_in(&app, "attacker@evil.example").await);
@@ -312,7 +312,7 @@ async fn du_lieu_cu_khong_biet_ai_thi_cho_duyet_va_thu_hoi() {
         assert!(can_sign_in(&app, "old@example.com").await);
 
         let approve = format!("/scim/groups/{group_id}/members/{x}/approve");
-        let (status, _, approved) = call(&app, "POST", &approve, Some(&admin), None).await;
+        let (status, _, approved) = call(&app, "POST", &approve, Some(&admin), Some(approval(&services, &approve).await)).await;
         assert_eq!(status, StatusCode::OK, "{approved}");
         assert!(is_admin(&services, &x).await);
         assert!(!can_sign_in(&app, "old@example.com").await, "người tạo liên kết không rõ: thu hồi");
@@ -336,7 +336,7 @@ async fn duyet_o_nhom_chua_co_luat_thi_chiu_trach_nhiem_ca_luat_dat_sau() {
 
         // Nhóm chưa có luật: duyệt được, chưa cấp gì.
         let approve = format!("/scim/groups/{group_id}/members/{x}/approve");
-        let (status, _, approved) = call(&app, "POST", &approve, Some(&admin), None).await;
+        let (status, _, approved) = call(&app, "POST", &approve, Some(&admin), Some(approval(&services, &approve).await)).await;
         assert_eq!(status, StatusCode::OK, "{approved}");
         assert_eq!(approved["data"]["synced"], true, "{approved}");
         assert!(!is_admin(&services, &x).await);
@@ -377,7 +377,13 @@ async fn duyet_dong_thoi_voi_go_thanh_vien_khong_de_lai_role() {
             });
             let approve = format!("/scim/groups/{group_id}/members/{x}/approve");
             let (approved, removed) = tokio::join!(
-                call(&app, "POST", &approve, Some(&admin), None),
+                call(
+                    &app,
+                    "POST",
+                    &approve,
+                    Some(&admin),
+                    Some(approval(&services, &approve).await)
+                ),
                 scim(&app, "PATCH", &path, &admin_token, Some(remove)),
             );
             assert_eq!(removed.0, StatusCode::OK, "{}", removed.1);
@@ -394,10 +400,12 @@ async fn duyet_dong_thoi_voi_go_thanh_vien_khong_de_lai_role() {
 }
 
 #[tokio::test]
-async fn cap_theo_thanh_vien_da_bi_go_hay_them_lai_thi_khong_cap() {
-    // Ép thứ tự: lần đồng bộ đã tính `wanted` (X ở nhóm admin, dòng thành viên D được duyệt) thì X bị gỡ khỏi nhóm
-    // — hay bị gỡ rồi token quyền thấp thêm lại (dòng mới D', chưa duyệt) — TRƯỚC lần cấp. Lần cấp kiểm lại căn cứ
-    // dưới khoá dòng người dùng: D không còn → không cấp.
+async fn cap_khi_can_cu_doi_giua_luc_xet_va_luc_cap_thi_khong_cap() {
+    // Ép thứ tự: lần đồng bộ đã tính `wanted` (X ở nhóm có luật admin, dòng thành viên D làm căn cứ) thì, TRƯỚC lần
+    // cấp, một trong các việc sau xảy ra: X bị gỡ khỏi nhóm; X bị gỡ rồi token quyền thấp thêm lại (dòng mới D', chưa
+    // duyệt); người quản trị bỏ luật của nhóm. Lần cấp kiểm lại căn cứ dưới khoá dòng người dùng: không cấp. Ca đối
+    // chứng (không đổi gì) thì cấp — bài test thật sự đi qua chỗ kiểm.
+    use super::entity::{mapping, member};
     use sea_orm::{
         ActiveModelTrait as _, ColumnTrait as _, EntityTrait as _, QueryFilter as _, Set,
     };
@@ -406,40 +414,53 @@ async fn cap_theo_thanh_vien_da_bi_go_hay_them_lai_thi_khong_cap() {
         let tenant = &services.tenant;
         let root = tenant.id().as_uuid();
         let boss = id_of(&services, "boss@example.com").await;
-        let low = {
-            let (_, _) = sync_operator(&app, &services, "it@example.com").await;
-            id_of(&services, "it@example.com").await
-        };
+        sync_operator(&app, &services, "it@example.com").await;
+        let low = id_of(&services, "it@example.com").await;
         let admin_role = uuid(&admin_role(&app, &admin).await);
-        let group = json!({"schemas": [GROUP_SCHEMA], "displayName": "Admins"});
-        let (_, group) = scim(&app, "POST", "/Groups", &admin_token, Some(group)).await;
-        let group_id = uuid(group["id"].as_str().unwrap());
         let authority = services.roles.principal(tenant, boss).await.unwrap();
-        for re_add in [false, true] {
-            let email = format!("x{re_add}@example.com");
+        let connection = tenant.database().write();
+        for case in ["removed", "re_added", "rule_removed", "unchanged"] {
+            let group = json!({"schemas": [GROUP_SCHEMA], "displayName": case});
+            let (_, group) = scim(&app, "POST", "/Groups", &admin_token, Some(group)).await;
+            let group_id = uuid(group["id"].as_str().unwrap());
+            let email = format!("{case}@example.com");
             let x = user_with_password(&app, &services, &admin_token, &email).await;
             let x_id = uuid(&x);
+            // X vào nhóm khi nhóm chưa có luật (chưa cấp gì); luật ghi thẳng vào bảng để không có lần đồng bộ nào chạy.
             let path = format!("/Groups/{group_id}");
             scim(&app, "PATCH", &path, &admin_token, Some(add_member(&x))).await;
-            let member = super::entity::member::Entity::find()
-                .filter(super::entity::member::Column::UserId.eq(x_id))
-                .one(tenant.database().write())
+            let rule = mapping::ActiveModel {
+                tenant_id: Set(root),
+                id: Set(uuid::Uuid::now_v7()),
+                group_id: Set(group_id),
+                org_id: Set(root),
+                role_id: Set(admin_role),
+                created_by: Set(boss),
+                created_at: Set(autoxide_kernel::time::Timestamp::now()),
+            }
+            .insert(connection)
+            .await
+            .unwrap();
+            let row = member::Entity::find()
+                .filter(member::Column::UserId.eq(x_id))
+                .one(connection)
                 .await
                 .unwrap()
                 .unwrap();
-            // `wanted` đã tính (trước khi có luật thì chưa cấp; đặt luật ở dưới cho rõ là cặp này hợp lệ).
+            // `wanted` đã tính.
             let pair = (root, admin_role);
-            let wanted = std::collections::BTreeSet::from([pair]);
-            let basis = std::collections::BTreeMap::from([(pair, vec![member.id])]);
+            let basis = std::collections::BTreeMap::from([(pair, vec![row.id])]);
             let seen = crate::role::ScimLink { created_by: Some(boss), email: email.clone() };
-            // Khe: gỡ khỏi nhóm (xoá dòng D), có khi thêm lại bằng token thấp (dòng mới).
-            super::entity::member::Entity::delete_many()
-                .filter(super::entity::member::Column::Id.eq(member.id))
-                .exec(tenant.database().write())
-                .await
-                .unwrap();
-            if re_add {
-                super::entity::member::ActiveModel {
+            // Khe giữa lúc xét và lúc cấp.
+            if matches!(case, "removed" | "re_added") {
+                member::Entity::delete_many()
+                    .filter(member::Column::Id.eq(row.id))
+                    .exec(connection)
+                    .await
+                    .unwrap();
+            }
+            if case == "re_added" {
+                member::ActiveModel {
                     tenant_id: Set(root),
                     id: Set(uuid::Uuid::now_v7()),
                     group_id: Set(group_id),
@@ -447,13 +468,20 @@ async fn cap_theo_thanh_vien_da_bi_go_hay_them_lai_thi_khong_cap() {
                     added_by: Set(Some(low)),
                     created_at: Set(autoxide_kernel::time::Timestamp::now()),
                 }
-                .insert(tenant.database().write())
+                .insert(connection)
                 .await
                 .unwrap();
             }
+            if case == "rule_removed" {
+                mapping::Entity::delete_many()
+                    .filter(mapping::Column::Id.eq(rule.id))
+                    .exec(connection)
+                    .await
+                    .unwrap();
+            }
             let waiting = std::collections::BTreeSet::new();
             let target = crate::role::ScimTarget {
-                wanted,
+                wanted: std::collections::BTreeSet::from([pair]),
                 waiting: &waiting,
                 basis: &basis,
                 link: Some(&seen),
@@ -463,9 +491,102 @@ async fn cap_theo_thanh_vien_da_bi_go_hay_them_lai_thi_khong_cap() {
                 .sync_scim_grants(tenant, Actor::system(), &authority, x_id, target)
                 .await
                 .unwrap();
-            assert!(!is_admin(&services, &x).await, "re_add = {re_add}");
+            assert_eq!(is_admin(&services, &x).await, case == "unchanged", "{case}");
         }
     })
     .await
     .unwrap();
+}
+
+#[tokio::test]
+async fn duyet_voi_email_cu_thi_409() {
+    // S2 của kiểm #653: token quyền thấp đổi email X ngay trước khi admin bấm duyệt — admin duyệt với email đã thấy
+    // thì bị từ chối (409), X không thành admin; duyệt lại với email hiện tại (đã xem lại) thì được.
+    TestDatabase::run(async |test| {
+        let (app, services, admin, admin_token) = setup(test).await;
+        let (_, low_token) = sync_operator(&app, &services, "it@example.com").await;
+        let root = services.tenant.id().as_uuid();
+        let x = user_with_password(&app, &services, &low_token, "seen@example.com").await;
+        let group = json!({"schemas": [GROUP_SCHEMA], "displayName": "Admins"});
+        let (_, group) = scim(&app, "POST", "/Groups", &admin_token, Some(group)).await;
+        let group_id = group["id"].as_str().unwrap().to_owned();
+        let rule = json!({"group_id": group_id, "org_id": root, "role_id": admin_role(&app, &admin).await});
+        call(&app, "POST", "/scim/group-mappings", Some(&admin), Some(rule)).await;
+        scim(&app, "PATCH", &format!("/Groups/{group_id}"), &admin_token, Some(add_member(&x))).await;
+        assert!(!is_admin(&services, &x).await, "token thấp bảo lãnh: chờ duyệt");
+        let email = json!({
+            "schemas": ["urn:ietf:params:scim:api:messages:2.0:PatchOp"],
+            "Operations": [{"op": "replace", "path": "emails[type eq \"work\"].value", "value": "attacker@evil.example"}],
+        });
+        let (status, body) = scim(&app, "PATCH", &format!("/Users/{x}"), &low_token, Some(email)).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let approve = format!("/scim/groups/{group_id}/members/{x}/approve");
+        let (status, _, refused) =
+            call(&app, "POST", &approve, Some(&admin), Some(json!({"email": "seen@example.com"}))).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{refused}");
+        assert_eq!(refused["code"], "auth.scim_member_email_changed", "{refused}");
+        assert!(!is_admin(&services, &x).await);
+        let (status, _, body) = call(&app, "POST", &approve, Some(&admin), Some(json!({}))).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+        let body = json!({"email": "Attacker@Evil.example"});
+        let (status, _, approved) = call(&app, "POST", &approve, Some(&admin), Some(body)).await;
+        assert_eq!(status, StatusCode::OK, "{approved}");
+        assert!(is_admin(&services, &x).await);
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn nhan_ve_tai_khoan_co_san_thi_khong_ai_bao_lanh() {
+    // S3 của kiểm #653: người có `auth.users.manage` tạo sẵn tài khoản mang email nhân viên với mật khẩu mình biết;
+    // token admin nhận về tài khoản đó theo email rồi đưa vào nhóm admin. Không ai bảo lãnh (mật khẩu cũ còn) → chờ
+    // duyệt; duyệt thì mật khẩu cũ chết rồi mới cấp.
+    TestDatabase::run(async |test| {
+        let (app, services, admin, admin_token) = setup(test).await;
+        let root = services.tenant.id().as_uuid();
+        let input = NewUser {
+            email: "staff@example.com".to_owned(),
+            name: "Staff".to_owned(),
+            password: Some(PASSWORD.to_owned()),
+        };
+        services.users.create(&services.tenant, Actor::system(), input).await.unwrap();
+        let (status, claimed) = scim(
+            &app,
+            "POST",
+            "/Users",
+            &admin_token,
+            Some(user_body("staff@example.com", "staff@example.com")),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{claimed}");
+        let x = claimed["id"].as_str().unwrap().to_owned();
+        let group = json!({"schemas": [GROUP_SCHEMA], "displayName": "Admins"});
+        let (_, group) = scim(&app, "POST", "/Groups", &admin_token, Some(group)).await;
+        let group_id = group["id"].as_str().unwrap().to_owned();
+        let rule = json!({"group_id": group_id, "org_id": root, "role_id": admin_role(&app, &admin).await});
+        call(&app, "POST", "/scim/group-mappings", Some(&admin), Some(rule)).await;
+        scim(&app, "PATCH", &format!("/Groups/{group_id}"), &admin_token, Some(add_member(&x))).await;
+        assert!(!is_admin(&services, &x).await, "tài khoản nhận về không ai bảo lãnh: chờ duyệt");
+        assert!(can_sign_in(&app, "staff@example.com").await);
+        let approve = format!("/scim/groups/{group_id}/members/{x}/approve");
+        let (status, _, approved) =
+            call(&app, "POST", &approve, Some(&admin), Some(approval(&services, &approve).await)).await;
+        assert_eq!(status, StatusCode::OK, "{approved}");
+        assert!(is_admin(&services, &x).await);
+        assert!(!can_sign_in(&app, "staff@example.com").await, "mật khẩu đặt trước khi nhận về bị bỏ");
+    })
+    .await
+    .unwrap();
+}
+
+/// Thân request duyệt cho đường dẫn `…/members/{user_id}/approve`: email HIỆN TẠI của người đó (như người duyệt vừa
+/// xem); người không có thì một email bất kỳ.
+async fn approval(services: &Services, path: &str) -> Value {
+    let user_id = path.trim_end_matches("/approve").rsplit('/').next().unwrap();
+    let email = match services.users.get(&services.tenant, uuid(user_id)).await.unwrap() {
+        Some(user) => user.email,
+        None => "nobody@example.com".to_owned(),
+    };
+    json!({"email": email})
 }

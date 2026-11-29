@@ -585,6 +585,7 @@ impl ScimService {
         principal: &autoxide_kernel::access::Principal,
         group_id: Uuid,
         user_id: Uuid,
+        email: &str,
     ) -> Result<super::group_sync::SyncReport, autoxide_kernel::error::Error> {
         let transaction = tenant.database().begin_write().await?;
         // Khoá dòng nhóm như khi ghi thành viên hay luật: mọi lần đổi của một nhóm nối đuôi nhau.
@@ -596,6 +597,20 @@ impl ScimService {
         if found.is_none() {
             transaction.rollback().await?;
             return Err(super::mappings::group_not_found(group_id));
+        }
+        // Khoá dòng người dùng NGAY sau dòng nhóm, trước mọi dòng khác của người đó (thứ tự khoá cố định, tránh
+        // deadlock với xoá tài khoản trên Postgres), rồi so email người duyệt đã thấy với email hiện tại: người duyệt
+        // bảo lãnh đúng email đó — token khác đổi email ngay trước khi duyệt thì từ chối (D-20261129-scim-link-vouch).
+        let account = autoxide_kernel::rows::lock_one(
+            &transaction,
+            user::Entity::find_by_id(user_id).scoped(tenant),
+        )
+        .await?;
+        if let Some(account) = &account
+            && !account.email.eq_ignore_ascii_case(email.trim())
+        {
+            transaction.rollback().await?;
+            return Err(super::owners::member_email_changed(user_id));
         }
         let Some(row) = member::Entity::find()
             .filter(member::Column::GroupId.eq(group_id))
@@ -659,7 +674,7 @@ impl ScimService {
 
     /// Khi duyệt người `user_id` cho các (nút, role) `pairs`: người bảo lãnh liên kết SCIM hiện tại không cấp được một
     /// cặp thì `principal` nhận bảo lãnh và mọi cửa vào cũ của tài khoản bị thu hồi (`lock_out_in`), trong
-    /// `transaction`, sau khi khoá dòng người dùng. Trả `true` khi đã chuyển bảo lãnh.
+    /// `transaction` (bên gọi đã khoá dòng người dùng). Trả `true` khi đã chuyển bảo lãnh.
     async fn take_vouch(
         &self,
         transaction: &DatabaseTransaction,
@@ -668,11 +683,7 @@ impl ScimService {
         user_id: Uuid,
         pairs: &[(Uuid, Uuid)],
     ) -> Result<bool, autoxide_kernel::error::Error> {
-        autoxide_kernel::rows::lock_one(
-            transaction,
-            user::Entity::find_by_id(user_id).scoped(tenant),
-        )
-        .await?;
+        // Dòng người dùng đã khoá ở `approve_member`.
         let Some(link) = scim_user::Entity::find_by_id((tenant.id().as_uuid(), user_id))
             .one(transaction)
             .await?
