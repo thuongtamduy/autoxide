@@ -105476,14 +105476,7 @@
             "$ref": "#/components/responses/TooManyRequests"
           },
           "default": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Any error, as RFC 9457 Problem Details. The `code` field identifies the problem."
+            "$ref": "#/components/responses/Problem"
           }
         },
         "summary": "API catalog of this server (RFC 9727).",
@@ -275960,14 +275953,7 @@
             "$ref": "#/components/responses/TooManyRequests"
           },
           "default": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Any error, as RFC 9457 Problem Details. The `code` field identifies the problem."
+            "$ref": "#/components/responses/Problem"
           }
         },
         "summary": "Everything an AI agent needs to know about this server, in one text.",
