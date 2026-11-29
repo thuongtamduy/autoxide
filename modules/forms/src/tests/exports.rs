@@ -339,3 +339,51 @@ async fn ban_xuat_cua_khach_khac_nam_rieng() {
     .await
     .unwrap();
 }
+
+/// Bản xuất bị xoá trong lúc job ghi file (xoá form, xoá dữ liệu theo email): job không báo xong,
+/// không ghi event `forms.submissions_exported`, và xoá file vừa ghi (có thể chứa bài đã bị xoá).
+#[tokio::test]
+async fn ban_xuat_bi_xoa_giua_chung_thi_khong_event_va_xoa_file() {
+    TestDatabase::run(async |test| {
+        let (service, database, storage) = exporting(test).await;
+        let tenant = autoxide_kernel::tenancy::TenantContext::default_on(database.clone());
+        let form = service.create_form(&tenant, &admin(), contact("contact")).await.unwrap();
+        let exporter = user(&["export"]);
+        let view = service.request_export(&tenant, &exporter, form.row.id, None).await.unwrap();
+        // File đã ghi xong ở nơi lưu, rồi dòng xuất bị xoá trước khi job ghi kết quả.
+        let key = storage_key(view.row.id);
+        let content = futures_util::stream::iter([Ok(Bytes::from_static(
+            b"a,b
+",
+        ))]);
+        autoxide_kernel::storage::Storage::put(&service.store(&tenant), &key, Box::pin(content))
+            .await
+            .unwrap();
+        assert!(storage.bytes(&key).is_some());
+        let transaction = tenant.db().begin_write().await.unwrap();
+        transaction
+            .delete::<crate::entity::export::Model>()
+            .filter(crate::entity::export::Model::ID.eq(view.row.id))
+            .exec()
+            .await
+            .unwrap();
+        transaction.commit().await.unwrap();
+
+        FormsService::finish_export(&service, &tenant, &view.row, Ok((1, 4, key.clone())))
+            .await
+            .unwrap();
+        assert!(storage.bytes(&key).is_none(), "the file written for a removed export is deleted");
+        assert!(
+            events(&database).await.iter().all(|(name, _)| name != "forms.submissions_exported"),
+            "no export event for a removed export"
+        );
+        assert_eq!(
+            service.get_export(&tenant, &exporter, view.row.id).await.unwrap_err().code(),
+            "forms.export_not_found"
+        );
+        // Chạy lại job sau khi bản xuất đã xoá: không làm gì.
+        FormsService::run_export(&service, &tenant, view.row.id).await.unwrap();
+    })
+    .await
+    .unwrap();
+}

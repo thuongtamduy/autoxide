@@ -330,14 +330,32 @@ impl FormsService {
             return Ok(());
         }
         let transaction = tenant.db().begin_write().await?;
-        transaction
+        let marked = transaction
             .update::<export::Model>()
             .set(export::Model::STATE, ExportState::Running.as_str().to_owned())
             .filter(export::Model::ID.eq(row.id))
             .exec()
             .await?;
+        if marked == 0 {
+            // Bản xuất vừa bị xoá giữa lúc đọc và lúc đánh dấu: không còn gì để làm.
+            transaction.rollback().await?;
+            return Ok(());
+        }
         transaction.commit().await?;
         let result = Self::write_export(service, tenant, &row).await;
+        Self::finish_export(service, tenant, &row, result).await
+    }
+
+    /// Ghi kết quả của job xuất `row`: trạng thái cuối, và event `forms.submissions_exported` khi
+    /// file đã ghi. Bản xuất bị xoá trong lúc ghi file (xoá form, xoá dữ liệu theo email) thì huỷ
+    /// transaction — không event, không báo thành công — và xoá luôn file vừa ghi: nó có thể chứa
+    /// bài vừa bị xoá theo email.
+    pub(crate) async fn finish_export(
+        service: &Arc<FormsService>,
+        tenant: &TenantContext,
+        row: &export::Model,
+        result: Result<(u64, u64, String), Error>,
+    ) -> Result<(), Error> {
         let finished = now();
         let keep = Duration::from_hours(i64::from(service.config.export_keep_hours));
         let transaction = tenant.db().begin_write().await?;
@@ -371,7 +389,7 @@ impl FormsService {
                 done.state = ExportState::Failed.as_str().to_owned();
             }
         }
-        transaction
+        let updated = transaction
             .update::<export::Model>()
             .set(export::Model::STATE, done.state.clone())
             .set(export::Model::ROW_COUNT, done.row_count)
@@ -382,6 +400,14 @@ impl FormsService {
             .filter(export::Model::ID.eq(row.id))
             .exec()
             .await?;
+        if updated == 0 {
+            transaction.rollback().await?;
+            if let Ok((_, _, key)) = &result {
+                service.store(tenant).delete(key).await?;
+            }
+            tracing::info!(export_id = %row.id, "forms export removed while it ran; file deleted");
+            return Ok(());
+        }
         transaction.commit().await?;
         if let Ok((count, size, _)) = result {
             tracing::info!(export_id = %row.id, rows = count, bytes = size, "forms export ready");

@@ -27,9 +27,15 @@ async fn visible_forms(
         form::Model::ORG_ID,
         None::<autoxide_kernel::db::Col<form::Model, Uuid>>,
     )?;
-    let rows: Vec<form::Model> =
-        tenant.db().read().find::<form::Model>().filter(scope).all().await?;
-    Ok(rows.into_iter().map(|row| (row.id, row.name)).collect())
+    let rows: Vec<(Uuid, String)> = tenant
+        .db()
+        .read()
+        .find::<form::Model>()
+        .filter(scope)
+        .select((form::Model::ID, form::Model::NAME))
+        .all()
+        .await?;
+    Ok(rows.into_iter().collect())
 }
 
 #[autoxide_kernel::async_trait]
