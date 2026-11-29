@@ -468,8 +468,10 @@ Route nằm trong `src/http.rs`, đăng ký bằng `OpenApiRouter::routes(routes
   tên (`….read` là `read`, còn lại `write`); khác thì đặt bằng
   `Permission::new(…).with_risk(Risk::Destructive)`.
 - Thay đổi phá vỡ: thêm endpoint mới và khai endpoint cũ trong `Module::deprecations`.
-  Gate (`cargo xtask api-diff`) so `docs/openapi.json` với bản phát hành gần nhất và từ chối
-  thay đổi phá vỡ, nêu từng chỗ và cách làm đúng.
+  Gate (`cargo xtask api-diff`) so `docs/openapi.json` với bản phát hành gần nhất và nêu từng
+  thay đổi phá vỡ cùng cách làm đúng. Trước 1.0 chỉ báo (được phá vỡ, mô tả trong một file mảnh
+  `changelog.d/<tên>.upgrade.md`); từ 1.0 từ chối — công tắc theo phiên bản của workspace, không
+  ai phải bật tay.
 - Tool MCP cũng là hợp đồng, nằm ở `docs/mcp-tools.json`
   (`cargo run -p autoxide -- mcp-manifest > docs/mcp-tools.json`). Thay đổi phá vỡ thì thêm
   tool mới (vd `create_note_v2`) và khai tool cũ bằng

@@ -1,6 +1,6 @@
 //! Công cụ cho người phát triển Autoxide. Chạy bằng `cargo xtask <lệnh>`.
 //!
-//! - `api-diff [--base <ref>]` — chặn thay đổi phá vỡ của `/api/v1` so với bản phát hành gần
+//! - `api-diff [--base <ref>]` — tìm thay đổi phá vỡ của `/api/v1` (còn 0.x chỉ báo, từ 1.0 chặn) so với bản phát hành gần
 //!   nhất (xem `api_diff.rs`). `./gate.sh` gọi lệnh này ở cả hai mức.
 //! - `semver [--base <rev>] [--changed <rev>] [--deny] [--markdown] [--shard k/n]` — báo thay đổi phá vỡ của hợp
 //!   đồng Rust (kernel, testkit, `autoxide`, module chính thức) bằng `cargo semver-checks`; chạy ở job

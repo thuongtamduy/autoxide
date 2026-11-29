@@ -42,7 +42,8 @@ Hợp đồng là `docs/openapi.json`, phục vụ ở `/api/v1/openapi.json`.
   coi giá trị enum lạ là "khác".
 - `/api/v2` (nếu có) chỉ xuất hiện ở bản major, và `/api/v1` vẫn chạy song song ít nhất thêm một bản
   major nữa.
-- `cargo xtask api-diff` trong gate so mọi thay đổi với bản phát hành trước và đỏ khi có phá vỡ.
+- `cargo xtask api-diff` trong gate so mọi thay đổi với bản phát hành trước và đỏ khi có phá vỡ. Trước
+  1.0 chỉ báo (log, tóm tắt job CI); tự đỏ lại khi phiên bản của workspace tới `1.0.0`.
 
 ### Mã lỗi
 
