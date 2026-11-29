@@ -61,7 +61,7 @@
   "baseline": {
     "kernel-values": 78,
     "kernel-access": 114,
-    "tax": null,
+    "tax": 72,
     "ledger-posting": 60,
     "promotions-engine": 97,
     "orders-lifecycle": 20

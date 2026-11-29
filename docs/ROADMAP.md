@@ -558,8 +558,9 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
       webhooks `Fanout`, media, files cleanup/uploads — trên SQLite giữ write lock thêm một lượt)
 - [ ] Mã hoá dữ liệu cá nhân và nhật ký kiểm toán khó sửa lén (thiết kế ở `docs/research/g13-field-encryption-audit.md`),
       cần kiểm độc lập
-- [ ] Mutation testing: lần chạy tuần đủ hai shard của `tax` rồi điền ngưỡng `tax` trong `docs/quality/mutation.json`;
-      đo bộ nhớ test các nhóm khác dưới trần 8 GiB (`prlimit`, #664)
+- [ ] Mutation testing: đo bộ nhớ test các nhóm khác dưới trần 8 GiB (`prlimit`, #664); `scripts/mutants-report.py` khi
+      chạy tay một nhóm (`unit=…`) báo các nhóm không chạy là THIẾU SHARD và đỏ — chỉ phán nhóm đã chạy; 72 mutant sống
+      của `tax` (ngưỡng đo ngày 29/11, lần chạy tay đủ hai shard) — viết thêm test để hạ ngưỡng
 - [ ] Test viết tay còn dùng `Statement::from_string` (vd `crates/kernel/tests/integration/multi_server.rs`, #661) → dựng
       bằng `autoxide_kernel::database::statement`
 
