@@ -4,18 +4,15 @@
 pub(crate) mod fields;
 
 use autoxide_kernel::access::{OrgTarget, Principal};
+use autoxide_kernel::db::{AcceptedBy, Col, Queries, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
-use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext, root_of};
+use autoxide_kernel::http::Schema;
+use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
 use autoxide_kernel::time::Timestamp;
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, IntoActiveModel, PaginatorTrait,
-    QueryFilter, Set,
-};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::entity::{form, form_version, submission};
@@ -35,7 +32,7 @@ const LIMIT_MAX: u32 = 100_000;
 const RETENTION_MAX: u32 = 36_500;
 
 /// Whether a form takes submissions.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum FormStatus {
     /// Takes submissions.
@@ -142,7 +139,7 @@ impl FormsService {
         let org_id = input.org_id;
         let blank = form::Model {
             id: Uuid::now_v7(),
-            tenant_id: tenant.id().as_uuid(),
+            tenant_id: autoxide_kernel::db::TenantKey::new(tenant.id()),
             org_id,
             key: String::new(),
             name: String::new(),
@@ -169,22 +166,22 @@ impl FormsService {
         if !problems.is_empty() {
             return Err(Error::validation(problems));
         }
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         // Form của nút: cần `forms.manage` ở nút đó (nút đang khoá thì từ chối); form của cả khách:
         // cần nó cho cả khách.
         let at = OrgTarget::new(org_id.map_or(root_of(tenant.id()), OrgId::from_uuid), None);
         principal.require_write_at(&transaction, &FORMS_MANAGE, at).await?;
-        if key_taken(&transaction, tenant, &candidate.row.key, None).await? {
+        if key_taken(&transaction, &candidate.row.key, None).await? {
             return Err(key_conflict(&candidate.row.key));
         }
-        let inserted = candidate.row.clone().into_active_model().insert(&transaction).await;
-        let row = match inserted {
-            Ok(row) => row,
+        let row = candidate.row.clone();
+        match transaction.insert(row.clone()).exec().await {
+            Ok(_) => {}
             Err(error) if is_unique_violation(&error) => {
                 return Err(key_conflict(&candidate.row.key));
             }
-            Err(error) => return Err(error.into()),
-        };
+            Err(error) => return Err(error),
+        }
         snapshot(&transaction, tenant, &row, now).await?;
         let created = Form::parse(row)?;
         let event = events::FormCreated(Change { before: None, after: Some(created.summary()) });
@@ -224,9 +221,12 @@ impl FormsService {
         permission: &autoxide_kernel::access::Permission,
         form_id: Uuid,
     ) -> Result<(), Error> {
-        let row = form::Entity::find_by_id(form_id)
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let row = tenant
+            .db()
+            .read()
+            .find::<form::Model>()
+            .filter(form::Model::ID.eq(form_id))
+            .one()
             .await?
             .ok_or_else(form_not_found)?;
         self.check_form(tenant, principal, permission, &row).await
@@ -241,7 +241,7 @@ impl FormsService {
         permission: &autoxide_kernel::access::Permission,
     ) -> Result<(), Error> {
         let at = OrgTarget::new(root_of(tenant.id()), None);
-        principal.require_at(tenant.database().read(), permission, at).await
+        principal.require_at(&tenant.db().read(), permission, at).await
     }
 
     /// `permission` phủ form `row`; không phủ → như không có form (404, không lộ form tồn tại).
@@ -252,17 +252,20 @@ impl FormsService {
         permission: &autoxide_kernel::access::Permission,
         row: &form::Model,
     ) -> Result<(), Error> {
-        let read = tenant.database().read();
-        match principal.require_at(read, permission, form_target(tenant, row)).await {
+        let read = tenant.db().read();
+        match principal.require_at(&read, permission, form_target(tenant, row)).await {
             Err(error) if error.code() == "org_out_of_scope" => Err(form_not_found()),
             other => other,
         }
     }
 
     pub(crate) async fn find_form(&self, tenant: &TenantContext, id: Uuid) -> Result<Form, Error> {
-        let row = form::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let row = tenant
+            .db()
+            .read()
+            .find::<form::Model>()
+            .filter(form::Model::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(form_not_found)?;
         Form::parse(row)
@@ -277,10 +280,12 @@ impl FormsService {
         if keys.is_empty() {
             return Ok(Vec::new());
         }
-        form::Entity::find()
-            .scoped(tenant)
-            .filter(form::Column::Key.is_in(keys.iter().cloned()))
-            .all(tenant.database().read())
+        tenant
+            .db()
+            .read()
+            .find::<form::Model>()
+            .filter(form::Model::KEY.is_in(keys.iter().cloned()))
+            .all()
             .await?
             .into_iter()
             .map(Form::parse)
@@ -293,10 +298,12 @@ impl FormsService {
         tenant: &TenantContext,
         key: &str,
     ) -> Result<Form, Error> {
-        let row = form::Entity::find()
-            .scoped(tenant)
-            .filter(form::Column::Key.eq(key.trim()))
-            .one(tenant.database().read())
+        let row = tenant
+            .db()
+            .read()
+            .find::<form::Model>()
+            .filter(form::Model::KEY.eq(key.trim().to_owned()))
+            .one()
             .await?
             .ok_or_else(form_not_found)?;
         Form::parse(row)
@@ -313,17 +320,17 @@ impl FormsService {
     ) -> Result<Page<Form>, Error> {
         principal.require(&FORMS_READ)?;
         // Form của cả khách (`org_id` NULL) chỉ hiện với người có quyền cho cả khách.
-        let scope = principal.scope_condition(&FORMS_READ, form::Column::OrgId, None)?;
-        let mut select = form::Entity::find().filter(scope).scoped(tenant);
+        let scope =
+            principal.scope(&FORMS_READ, form::Model::ORG_ID, None::<Col<form::Model, Uuid>>)?;
+        let read = tenant.db().read();
+        let mut select = read.find::<form::Model>().filter(scope);
         if let Some(org) = owner_org {
-            select = select.filter(form::Column::OrgId.eq(org));
+            select = select.filter(form::Model::ORG_ID.eq(Some(org)));
         }
         if let Some(status) = status {
-            select = select.filter(form::Column::Status.eq(status.as_str()));
+            select = select.filter(form::Model::STATUS.eq(status.as_str().to_owned()));
         }
-        let found =
-            fetch_page(select, form::Column::Id, |row| row.id, page, tenant.database().read())
-                .await?;
+        let found = select.page(form::Model::ID, page).await?;
         let Page { data, pagination } = found;
         let data = data.into_iter().map(Form::parse).collect::<Result<Vec<_>, _>>()?;
         Ok(Page { data, pagination })
@@ -366,44 +373,57 @@ impl FormsService {
             candidate.row.version = before.row.version + 1;
         }
         candidate.row.updated_at = now;
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         principal
             .require_write_at(&transaction, &FORMS_MANAGE, form_target(tenant, &before.row))
             .await?;
         if candidate.row.key != before.row.key
-            && key_taken(&transaction, tenant, &candidate.row.key, Some(id)).await?
+            && key_taken(&transaction, &candidate.row.key, Some(id)).await?
         {
             return Err(key_conflict(&candidate.row.key));
         }
-        let mut row = before.row.clone().into_active_model();
+        let mut row = before.row.clone();
         let next = candidate.row.clone();
-        row.key = Set(next.key);
-        row.name = Set(next.name);
-        row.status = Set(next.status);
-        row.fields = Set(next.fields);
-        row.version = Set(next.version);
-        row.allowed_origins = Set(next.allowed_origins);
-        row.success_message = Set(next.success_message);
-        row.notify_emails = Set(next.notify_emails);
-        row.reply_to_field = Set(next.reply_to_field);
-        row.ip_limit_per_hour = Set(next.ip_limit_per_hour);
-        row.email_limit_per_hour = Set(next.email_limit_per_hour);
-        row.retention_days = Set(next.retention_days);
-        row.updated_at = Set(now);
+        row.key = next.key;
+        row.name = next.name;
+        row.status = next.status;
+        row.fields = next.fields;
+        row.version = next.version;
+        row.allowed_origins = next.allowed_origins;
+        row.success_message = next.success_message;
+        row.notify_emails = next.notify_emails;
+        row.reply_to_field = next.reply_to_field;
+        row.ip_limit_per_hour = next.ip_limit_per_hour;
+        row.email_limit_per_hour = next.email_limit_per_hour;
+        row.retention_days = next.retention_days;
+        row.updated_at = now;
         // Phiên bản đã đọc (`If-Match`), hay ít nhất "chưa ai sửa từ lúc đọc ở trên".
-        let update = form::Entity::update(row)
-            .validate()?
-            .scoped(tenant)
-            .filter(form::Column::UpdatedAt.eq(expected.unwrap_or(before.row.updated_at)));
-        let after = match update.exec(&transaction).await {
-            Ok(after) => after,
-            Err(sea_orm::DbErr::RecordNotUpdated) => {
-                return Err(autoxide_kernel::version::changed());
-            }
+        use form::Model as M;
+        let updated = transaction
+            .update::<M>()
+            .set(M::KEY, row.key.clone())
+            .set(M::NAME, row.name.clone())
+            .set(M::STATUS, row.status.clone())
+            .set(M::FIELDS, row.fields.clone())
+            .set(M::VERSION, row.version)
+            .set(M::ALLOWED_ORIGINS, row.allowed_origins.clone())
+            .set(M::SUCCESS_MESSAGE, row.success_message.clone())
+            .set(M::NOTIFY_EMAILS, row.notify_emails.clone())
+            .set(M::REPLY_TO_FIELD, row.reply_to_field.clone())
+            .set(M::IP_LIMIT_PER_HOUR, row.ip_limit_per_hour)
+            .set(M::EMAIL_LIMIT_PER_HOUR, row.email_limit_per_hour)
+            .set(M::RETENTION_DAYS, row.retention_days)
+            .set(M::UPDATED_AT, row.updated_at)
+            .filter(M::ID.eq(row.id))
+            .filter(M::UPDATED_AT.eq(expected.unwrap_or(before.row.updated_at)))
+            .returning()
+            .await;
+        let after = match updated {
+            Ok(rows) => rows.into_iter().next().ok_or_else(autoxide_kernel::version::changed)?,
             Err(error) if is_unique_violation(&error) => {
                 return Err(key_conflict(&candidate.row.key));
             }
-            Err(error) => return Err(error.into()),
+            Err(error) => return Err(error),
         };
         if fields_changed {
             snapshot(&transaction, tenant, &after, now).await?;
@@ -464,7 +484,7 @@ impl FormsService {
 
     /// Key chưa dùng cho bản sao của form `key`: `<key>-copy`, rồi `-copy-2`, `-copy-3`…
     async fn free_copy_key(&self, tenant: &TenantContext, key: &str) -> Result<String, Error> {
-        let read = tenant.database().read();
+        let read = tenant.db().read();
         for n in 1..=100 {
             let suffix = if n == 1 { "-copy".to_owned() } else { format!("-copy-{n}") };
             // Cắt phần gốc cho vừa `KEY_MAX` (key chỉ có chữ ASCII nên cắt theo byte an toàn) và
@@ -472,7 +492,7 @@ impl FormsService {
             let room = KEY_MAX.saturating_sub(suffix.len());
             let base = key.get(..room.min(key.len())).unwrap_or(key).trim_end_matches('-');
             let candidate = format!("{base}{suffix}");
-            if !key_taken(read, tenant, &candidate, None).await? {
+            if !key_taken(&read, &candidate, None).await? {
                 return Ok(candidate);
             }
         }
@@ -493,39 +513,39 @@ impl FormsService {
         if expected.is_some_and(|expected| expected != before.row.updated_at) {
             return Err(autoxide_kernel::version::changed());
         }
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         principal
             .require_write_at(&transaction, &FORMS_MANAGE, form_target(tenant, &before.row))
             .await?;
-        let deleted = form::Entity::delete_many()
-            .scoped(tenant)
-            .filter(form::Column::Id.eq(id))
-            .filter(form::Column::UpdatedAt.eq(expected.unwrap_or(before.row.updated_at)))
-            .exec(&transaction)
+        let deleted = transaction
+            .delete::<form::Model>()
+            .filter(form::Model::ID.eq(id))
+            .filter(form::Model::UPDATED_AT.eq(expected.unwrap_or(before.row.updated_at)))
+            .exec()
             .await?;
-        if deleted.rows_affected == 0 {
+        if deleted == 0 {
             return Err(autoxide_kernel::version::changed());
         }
-        form_version::Entity::delete_many()
-            .scoped(tenant)
-            .filter(form_version::Column::FormId.eq(id))
-            .exec(&transaction)
+        transaction
+            .delete::<form_version::Model>()
+            .filter(form_version::Model::FORM_ID.eq(id))
+            .exec()
             .await?;
-        let submissions = submission::Entity::delete_many()
-            .scoped(tenant)
-            .filter(submission::Column::FormId.eq(id))
-            .exec(&transaction)
+        let submissions = transaction
+            .delete::<submission::Model>()
+            .filter(submission::Model::FORM_ID.eq(id))
+            .exec()
             .await?;
         let mut summary = before.summary();
         if let Some(object) = summary.as_object_mut() {
-            object.insert("submissions_deleted".to_owned(), json!(submissions.rows_affected));
+            object.insert("submissions_deleted".to_owned(), json!(submissions));
         }
         let event = events::FormDeleted(Change { before: Some(summary), after: None });
         self.outbox
             .record(&transaction, tenant, Actor::from(principal), events::form_subject(id), &event)
             .await?;
         transaction.commit().await?;
-        tracing::info!(form_id = %id, submissions = submissions.rows_affected, "form deleted");
+        tracing::info!(form_id = %id, submissions = submissions, "form deleted");
         // File xuất của form chứa bài vừa xoá (sau transaction: nơi lưu có thể ở xa).
         let exports = self.exports_of(tenant, vec![id]).await?;
         self.purge_exports(tenant, exports).await?;
@@ -686,37 +706,37 @@ impl FormsService {
 }
 
 /// Ghi ảnh chụp trường của phiên bản hiện hành của `row`.
-async fn snapshot<C: ConnectionTrait>(
-    connection: &C,
+async fn snapshot(
+    transaction: &TenantTx,
     tenant: &TenantContext,
     row: &form::Model,
     now: Timestamp,
 ) -> Result<(), Error> {
-    form_version::Model {
-        id: Uuid::now_v7(),
-        tenant_id: tenant.id().as_uuid(),
-        form_id: row.id,
-        version: row.version,
-        fields: row.fields.clone(),
-        created_at: now,
-    }
-    .into_active_model()
-    .insert(connection)
-    .await?;
+    transaction
+        .insert(form_version::Model {
+            id: Uuid::now_v7(),
+            tenant_id: autoxide_kernel::db::TenantKey::new(tenant.id()),
+            form_id: row.id,
+            version: row.version,
+            fields: row.fields.clone(),
+            created_at: now,
+        })
+        .exec()
+        .await?;
     Ok(())
 }
 
-async fn key_taken<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
-    key: &str,
-    except: Option<Uuid>,
-) -> Result<bool, Error> {
-    let mut select = form::Entity::find().scoped(tenant).filter(form::Column::Key.eq(key));
+/// Đã có form khác dùng `key` (trừ form `except`), đọc qua handle `db` của khách (đọc hay transaction ghi).
+async fn key_taken<H>(db: &H, key: &str, except: Option<Uuid>) -> Result<bool, Error>
+where
+    H: Queries,
+    autoxide_kernel::db::Tenant: AcceptedBy<H::Access>,
+{
+    let mut select = db.find::<form::Model>().filter(form::Model::KEY.eq(key.to_owned()));
     if let Some(id) = except {
-        select = select.filter(form::Column::Id.ne(id));
+        select = select.filter(form::Model::ID.ne(id));
     }
-    Ok(select.count(connection).await? > 0)
+    select.exists().await
 }
 
 fn key_conflict(key: &str) -> Error {

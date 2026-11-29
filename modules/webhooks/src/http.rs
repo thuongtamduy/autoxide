@@ -35,6 +35,8 @@ pub(crate) fn routes(service: Arc<WebhookService>) -> Routes {
         redeliver
     ]
     .with_state(service)
+    // Thân gửi tới endpoint của khách: phần `webhooks` của OpenAPI.
+    .webhook::<crate::payload::WebhookEvent>(crate::payload::webhook())
 }
 
 /// A kind of event that endpoints can subscribe to.

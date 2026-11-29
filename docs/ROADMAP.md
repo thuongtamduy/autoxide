@@ -204,18 +204,18 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
       thư viện đã có lớp
       - [ ] Cụm 1 (D-20261128-library-layer-plan mục 7). Kernel thêm `http::NoStore<T>`, `JobContext::all_tenants`
             (D-20261128-job-all-tenants), `Update::adjust` cho cột `i32`, `response::Accepted<T>`,
-            `UpgradeContext::all_tenants`, testkit `Reply` (header, độ trễ). Xong: `idempotency`, `esms`,
-            `einvoice_sepay`, `mail`, `ai`, `webhooks` (đọc "trên kết nối ghi" thành đọc trong `TenantTx`). Còn, chờ
-            phần kernel: `sepay`, `momo` (trait `BankFeed` /
-            `PaymentGateway::verify_webhook` nhận `axum::http::HeaderMap` — cần kiểu `http::Headers` của kernel);
-            `audit` (doctor đọc snapshot mọi khách mọi database, trait `RelocateTable` nhận
+            `UpgradeContext::all_tenants`, testkit `Reply` (header, độ trễ), `http::Headers` + `verify_signed` của
+            trait thanh toán (D-20261129-webhook-headers). Xong: `idempotency`, `esms`, `einvoice_sepay`, `mail`,
+            `ai`, `webhooks` (đọc "trên kết nối ghi" thành đọc trong `TenantTx`), `sepay`, `momo`. Còn, chờ phần
+            kernel: `audit` (doctor đọc snapshot mọi khách mọi database, trait `RelocateTable` nhận
             `sea_orm::DatabaseTransaction`, `write_with_retry`, `Timestamp::truncate(jiff::Unit)`); `files` (upload dạng
             stream + `Content-Type`, tải về dạng stream với 304/`ETag`, `BodyLimit::new(axum::http::Method)`, response
             200-hay-201)
       - Cụm 2 (D-20261128-library-layer-plan mục 7): `address` xong (kèm `db::Find::page_by`, `http::PublicCache`,
         `autoxide_testkit::control_plane`); `comments` xong (kèm `Find::page_tiers`/`page_keyed`, phép tính cột `i32`,
-        `Routes::allowed_while_read_only`, `BodyLimit::post`…, `version::MaybeTagged`); `media` xong (kèm
-        `http::Headers`, `http::RequestBody`, `http::Reply`, `response::CreatedOrOk`); còn `forms` (PR riêng)
+        `Routes::allowed_while_read_only`, `BodyLimit::post`…, `version::MaybeTagged`); `forms` xong (kèm
+        `http::DownloadStream`, `http::JsonSchema`); `media` xong (kèm extractor `http::Headers`, `http::RequestBody`,
+        `http::Reply`, `response::CreatedOrOk`) — cụm 2 xong
 - [ ] Nhịp và công cụ nâng thư viện: `cargo xtask upgrade` hỗ trợ bản lớn (chạy thử, báo chỗ vỡ), giảm crate trùng phiên
       bản trong `Cargo.lock`, theo dõi hai cảnh báo RUSTSEC đang bỏ qua của `webauthn_rp`
 
@@ -300,8 +300,9 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
       `components.responses.TooManyRequests`
 - [x] ETag: khác nhau khi nén khác nhau (hay dùng ETag yếu); `If-Match` nhận danh sách — hậu tố `-gzip` / `-br` cho ETag
       mạnh của bản nén (đọc lại như cùng phiên bản); danh sách so với phiên bản mới nhất được nêu
-- [ ] OpenAPI: bản mới nhất mà bộ sinh hỗ trợ (3.2), `info.license`, `webhooks` cho payload gửi đi, `components.responses`,
-      cách xác thực API key riêng
+- [x] OpenAPI: bản mới nhất mà bộ sinh hỗ trợ (3.2), `info.license`, `webhooks` cho payload gửi đi, `components.responses`,
+      cách xác thực API key riêng — scheme `apiKey` cạnh `bearer` trừ thao tác báo mã từ chối API key; `webhooks.event`
+      (schema `WebhookEvent`, cũng là kiểu dựng thân gửi đi); payload có kiểu theo từng event chờ D-20261126-contract-versioning
 - [ ] OpenTelemetry: tên thuộc tính theo semantic conventions, truyền `traceparent` khi gọi ra ngoài và qua job / event,
       xuất metrics và log qua OTLP — xong: semantic conventions (request, job, event, lời gọi nhà cung cấp,
       `service.version`), `traceparent` mọi lời gọi ra ngoài (`telemetry::propagate`); còn: `traceparent` qua job / event

@@ -667,25 +667,18 @@ dependencies = [
 name = "autoxide-forms"
 version = "0.20.0"
 dependencies = [
- "async-trait",
  "autoxide-kernel",
  "autoxide-testkit",
- "axum",
  "bytes",
  "futures-util",
  "hmac 0.13.0",
- "jiff",
  "proptest",
- "sea-orm",
  "serde",
  "serde_json",
  "sha2 0.11.1",
  "tokio",
  "tracing",
- "utoipa",
- "utoipa-axum",
  "uuid",
- "validator",
 ]
 
 [[package]]
@@ -947,10 +940,8 @@ dependencies = [
 name = "autoxide-momo"
 version = "0.20.0"
 dependencies = [
- "async-trait",
  "autoxide-kernel",
  "autoxide-testkit",
- "axum",
  "proptest",
  "reqwest",
  "serde_json",
@@ -1157,11 +1148,8 @@ dependencies = [
 name = "autoxide-sepay"
 version = "0.20.0"
 dependencies = [
- "async-trait",
  "autoxide-kernel",
  "autoxide-testkit",
- "axum",
- "jiff",
  "proptest",
  "reqwest",
  "serde",

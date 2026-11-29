@@ -235,7 +235,7 @@ pub(super) fn body_stream(body: RequestBody, max: u64) -> ByteStream {
 
 /// Header `Content-Type` của request.
 pub(super) fn content_type(headers: &Headers) -> Result<Option<&str>, Error> {
-    headers.get("content-type").transpose().map_err(|_| {
+    headers.value("content-type").transpose().map_err(|_| {
         Error::bad_request(
             "media.invalid_content_type",
             "The `Content-Type` header must be a media type like `image/png`.",

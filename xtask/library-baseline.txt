@@ -18,13 +18,11 @@ wrapped-libraries 7 modules/content/Cargo.toml
 wrapped-libraries 7 modules/conversations/Cargo.toml
 wrapped-libraries 7 modules/customers/Cargo.toml
 wrapped-libraries 7 modules/files/Cargo.toml
-wrapped-libraries 7 modules/forms/Cargo.toml
 wrapped-libraries 2 modules/ghn/Cargo.toml
 wrapped-libraries 7 modules/inventory/Cargo.toml
 wrapped-libraries 6 modules/invoices/Cargo.toml
 wrapped-libraries 7 modules/ledger/Cargo.toml
 wrapped-libraries 7 modules/menus/Cargo.toml
-wrapped-libraries 2 modules/momo/Cargo.toml
 wrapped-libraries 7 modules/newsletter/Cargo.toml
 wrapped-libraries 7 modules/notifications/Cargo.toml
 wrapped-libraries 7 modules/orders/Cargo.toml
@@ -32,7 +30,6 @@ wrapped-libraries 7 modules/organizations/Cargo.toml
 wrapped-libraries 7 modules/plans/Cargo.toml
 wrapped-libraries 7 modules/promotions/Cargo.toml
 wrapped-libraries 7 modules/reporting/Cargo.toml
-wrapped-libraries 3 modules/sepay/Cargo.toml
 wrapped-libraries 7 modules/shipping/Cargo.toml
 wrapped-libraries 7 modules/support/Cargo.toml
 wrapped-libraries 6 modules/tax/Cargo.toml
@@ -249,12 +246,6 @@ raw-database 4 modules/customers/src/wishlist_alerts/signals.rs
 raw-database 1 modules/files/src/cleanup.rs
 raw-database 8 modules/files/src/service.rs
 raw-database 5 modules/files/src/uploads.rs
-raw-database 11 modules/forms/src/forms.rs
-raw-database 2 modules/forms/src/retention.rs
-raw-database 9 modules/forms/src/submissions/exports.rs
-raw-database 13 modules/forms/src/submissions/inbox.rs
-raw-database 2 modules/forms/src/submissions/public.rs
-raw-database 3 modules/forms/src/work.rs
 raw-database 4 modules/inventory/src/alerts/mod.rs
 raw-database 4 modules/inventory/src/alerts/notify.rs
 raw-database 2 modules/inventory/src/alerts/privacy.rs

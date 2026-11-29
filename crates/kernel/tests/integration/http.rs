@@ -561,11 +561,20 @@ async fn tai_lieu_tu_gan_tag_ma_dinh_danh_va_loi_mac_dinh_cho_moi_endpoint() {
     assert_eq!(list["operationId"], "notes_list_notes");
     assert_eq!(list["summary"], "List notes.");
     // Endpoint nào cũng có response `default` trỏ tới Problem Details, dù module
-    // không tự khai.
+    // không tự khai: response dùng chung `components.responses.Problem`.
+    assert_eq!(list["responses"]["default"]["$ref"], "#/components/responses/Problem");
     assert_eq!(
-        list["responses"]["default"]["content"]["application/problem+json"]["schema"]["$ref"],
+        document["components"]["responses"]["Problem"]["content"]["application/problem+json"]["schema"]
+            ["$ref"],
         "#/components/schemas/Problem"
     );
+    // 429 dùng chung (giới hạn request), trừ health check.
+    assert_eq!(list["responses"]["429"]["$ref"], "#/components/responses/TooManyRequests");
+    // OpenAPI 3.2, giấy phép SPDX, API key là cách xác thực riêng bên cạnh bearer.
+    assert_eq!(document["openapi"], "3.2.0");
+    assert_eq!(document["info"]["license"]["identifier"], "MIT OR Apache-2.0");
+    let schemes = document["components"]["securitySchemes"].as_object().unwrap();
+    assert!(schemes.contains_key("bearer") && schemes.contains_key("apiKey"), "{schemes:?}");
     let schemas = document["components"]["schemas"].as_object().unwrap();
     assert!(schemas.contains_key("Problem") && schemas.contains_key("ProblemField"));
     // Response lỗi module tự khai thì được giữ nguyên.

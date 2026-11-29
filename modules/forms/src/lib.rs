@@ -26,22 +26,19 @@ mod tests;
 
 use std::sync::Arc;
 
-use autoxide_kernel::access::Permission;
 use autoxide_kernel::antispam::SpamGuard;
 use autoxide_kernel::config::{ConfigReader, Invalid};
+use autoxide_kernel::db::RecordInfo;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::event::{Event, EventInfo, Subscription};
+use autoxide_kernel::event::{Event, Subscription};
 use autoxide_kernel::http::BodyLimit;
 use autoxide_kernel::job::{JobRegistration, Schedule};
 use autoxide_kernel::mail::Mailer;
-use autoxide_kernel::mcp::Tool;
-use autoxide_kernel::migration::prelude::MigrationTrait;
-use autoxide_kernel::module::{Module, StartContext};
+use autoxide_kernel::module::{Manifest, Module, StartContext};
+use autoxide_kernel::privacy::PersonalData;
 use autoxide_kernel::public_url::PublicUrl;
 use autoxide_kernel::secret::SecretKey;
 use autoxide_kernel::storage::Storage;
-use axum::http::Method;
-use utoipa_axum::router::OpenApiRouter;
 
 use crate::config::FormsConfig;
 use crate::service::{FormsService, Parts};
@@ -56,58 +53,63 @@ pub fn module() -> impl Module {
 struct FormsModule {
     /// Có sau `configure`.
     config: Option<FormsConfig>,
-    /// Có sau `start`.
-    service: Option<Arc<FormsService>>,
-    /// Sổ database, có sau `start`: job dọn dẹp tra ngữ cảnh từng khách.
-    databases: Option<autoxide_kernel::tenancy::DatabaseRegistry>,
 }
 
+// Hợp đồng module (D-20261126-module-manifest): `manifest` khai mọi thứ tĩnh (đọc lại sau `configure`, nên
+// thời hạn lưu và giới hạn thân request lấy được từ cấu hình), `start` dựng service rồi đăng ký những gì cần service.
 impl Module for FormsModule {
-    fn navigation(&self) -> autoxide_kernel::module::navigation::Navigation {
+    fn manifest(&self) -> Manifest {
         use autoxide_kernel::module::navigation::{NavGroup, NavItem, Navigation};
-        Navigation::default().group(NavGroup::new("marketing", "Marketing", "megaphone", 40)).item(
-            NavItem::new("marketing.forms", "marketing", "Forms", 20)
-                .permissions(&[crate::permissions::FORMS_READ, crate::permissions::FORMS_EXPORT])
-                .counter("forms.new_submissions"),
-        )
-    }
-
-    fn name(&self) -> &'static str {
-        "forms"
-    }
-
-    // Module buộc phải có (`context.require::<…>()?` trong `start`); bật module này thì chúng được
-    // bật kèm (bước 70 P1). Thứ dùng "nếu có" (`.ok()`) không khai ở đây.
-    fn depends_on(&self) -> Vec<&'static str> {
-        vec!["mail", "files"]
-    }
-
-    // Tách / gộp khách (bước 38, D-20261118-step38-relocation).
-    fn relocation(&self) -> autoxide_kernel::tenancy::Relocation {
         use autoxide_kernel::tenancy::Relocation;
-        Relocation::new()
-            .by_org(&["forms_forms"])
-            .follow("forms_form_versions", "form_id", "forms_forms")
-            .follow("forms_submissions", "form_id", "forms_forms")
-            .follow("forms_exports", "form_id", "forms_forms")
-            .ephemeral(&["forms_throttle", "forms_antispam_nonces"])
-    }
-
-    fn description(&self) -> &'static str {
-        "Forms with typed fields, public submissions behind spam protection, an inbox, CSV \
-         export and retention."
-    }
-
-    fn migrations(&self) -> Vec<Box<dyn MigrationTrait>> {
-        migration::all()
-    }
-
-    fn permissions(&self) -> Vec<Permission> {
-        permissions::all()
-    }
-
-    fn events(&self) -> Vec<EventInfo> {
-        events::with_activity()
+        let navigation = Navigation::default()
+            .group(NavGroup::new("marketing", "Marketing", "megaphone", 40))
+            .item(
+                NavItem::new("marketing.forms", "marketing", "Forms", 20)
+                    .permissions(&[
+                        crate::permissions::FORMS_READ,
+                        crate::permissions::FORMS_EXPORT,
+                    ])
+                    .counter("forms.new_submissions"),
+            );
+        let max_body = self.config.as_ref().map_or(65_536, |config| config.max_submission_bytes);
+        Manifest::new(
+            "forms",
+            "Forms with typed fields, public submissions behind spam protection, an inbox, CSV \
+             export and retention.",
+        )
+        // Module buộc phải có (`context.require::<…>()?` trong `start`); bật module này thì chúng được
+        // bật kèm (bước 70 P1). Thứ dùng "nếu có" (`.ok()`) không khai ở đây.
+        .depends_on(["mail", "files"])
+        // Tách / gộp khách (bước 38, D-20261118-step38-relocation).
+        .relocation(
+            Relocation::new()
+                .by_org(&["forms_forms"])
+                .follow("forms_form_versions", "form_id", "forms_forms")
+                .follow("forms_submissions", "form_id", "forms_forms")
+                .follow("forms_exports", "form_id", "forms_forms")
+                .ephemeral(&["forms_throttle", "forms_antispam_nonces"]),
+        )
+        .migrations(migration::all)
+        .records([
+            RecordInfo::of::<entity::form::Model>(),
+            RecordInfo::of::<entity::form_version::Model>(),
+            RecordInfo::of::<entity::submission::Model>(),
+            RecordInfo::of::<entity::export::Model>(),
+        ])
+        .permissions(permissions::all())
+        .events(events::with_activity())
+        .retention(self.retention())
+        .translation("vi", include_str!("../locales/vi.json"))
+        // Khối cho trang dựng bằng khối (bước 67): hạng thử nghiệm, khai trong `unstable`.
+        .unstable(|unstable| unstable.blocks(blocks::all()))
+        .tenant_settings([config::TENANT_RETENTION_DAYS])
+        .schedules([Schedule::new(
+            retention::CLEANUP,
+            retention::CLEANUP,
+            std::time::Duration::from_secs(24 * 3600),
+        )])
+        .body_limits([BodyLimit::post("/public/{key}/submissions", max_body)])
+        .navigation(navigation)
     }
 
     fn configure(&mut self, reader: &mut ConfigReader<'_>) -> Result<(), Invalid> {
@@ -115,6 +117,66 @@ impl Module for FormsModule {
         Ok(())
     }
 
+    fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
+        let config = self
+            .config
+            .clone()
+            .ok_or_else(|| Error::internal("module `forms` started before it was configured"))?;
+        let parts = Parts {
+            outbox: context.kernel()?,
+            guard: context.require::<SpamGuard>()?,
+            secret: (*context.require::<SecretKey>()?).clone(),
+            mailer: context.require::<dyn Mailer>()?,
+            translations: context.translations().clone(),
+            storage: context.require::<dyn Storage>()?,
+            jobs: context.kernel()?,
+            public_url: context.require::<PublicUrl>()?,
+            settings: context.require::<dyn autoxide_kernel::tenancy::TenantSettings>()?,
+        };
+        let databases: autoxide_kernel::tenancy::DatabaseRegistry = context.kernel()?;
+        let service = Arc::new(FormsService::new(parts, config));
+        context.contribute::<dyn PersonalData>(service.clone())?;
+        context
+            .contribute::<dyn autoxide_kernel::work::WorkSource>(Arc::new(work::NewSubmissions))?;
+        context.contribute::<dyn autoxide_kernel::summary::SummaryMetric>(Arc::new(
+            work::NewSubmissions,
+        ))?;
+        // Khối `forms.embed` của trang dựng từ khối (bước 67).
+        context.block_data(blocks::EMBED.name, Arc::new(blocks::FormBlocks(service.clone())))?;
+        // Bài vào hộp thư: mail báo quản trị viên (`submissions/notify.rs`).
+        context.subscribe(Subscription::new(
+            events::SubmissionReceived::NAME,
+            Arc::new(submissions::notify::Notifier(service.clone())),
+        ))?;
+        // Tài khoản bị xoá: bỏ `created_by` (`privacy.rs`).
+        context.subscribe(Subscription::new(
+            autoxide_kernel::privacy::USER_DELETED,
+            service.clone(),
+        ))?;
+        context.job(JobRegistration::new(
+            retention::CLEANUP,
+            Arc::new(retention::Cleanup { service: service.clone(), databases }),
+        ))?;
+        context.job(JobRegistration::new(
+            submissions::exports::EXPORT,
+            Arc::new(submissions::exports::Exporter(service.clone())),
+        ))?;
+        context.tools(tools::all(&service))?;
+        context.routes(http::routes(service))
+    }
+
+    // Chế độ nghỉ (bước 70 P9): module tắt vẫn xuất form người dùng tạo và bỏ `created_by` khi tài
+    // khoản bị xoá — cùng hàm với lúc bật, không cần service (xem `privacy.rs`).
+    fn dormant(
+        &self,
+        context: &mut autoxide_kernel::module::DormantContext<'_>,
+    ) -> Result<(), Error> {
+        context.personal_data(Arc::new(privacy::DormantPrivacy))?;
+        context.on_user_deleted(Arc::new(privacy::DormantPrivacy))
+    }
+}
+
+impl FormsModule {
     // Thời hạn lưu dữ liệu cá nhân (bước 37 C5, D-360), đọc từ cấu hình đang có.
     fn retention(&self) -> Vec<autoxide_kernel::privacy::RetentionPolicy> {
         use autoxide_kernel::privacy::{DataCategory, Keep, RetentionPolicy};
@@ -148,103 +210,6 @@ impl Module for FormsModule {
             )
             .setting(config::IP_RETENTION_DAYS.name),
         ]
-    }
-
-    fn translations(&self) -> Vec<(&'static str, &'static str)> {
-        vec![("vi", include_str!("../locales/vi.json"))]
-    }
-
-    fn blocks(&self) -> Vec<autoxide_kernel::blocks::BlockType> {
-        blocks::all()
-    }
-
-    fn tenant_settings(&self) -> Vec<autoxide_kernel::tenancy::TenantSetting> {
-        vec![config::TENANT_RETENTION_DAYS]
-    }
-
-    fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
-        let config = self
-            .config
-            .clone()
-            .ok_or_else(|| Error::internal("module `forms` started before it was configured"))?;
-        let parts = Parts {
-            outbox: context.outbox()?,
-            guard: context.require::<SpamGuard>()?,
-            secret: (*context.require::<SecretKey>()?).clone(),
-            mailer: context.require::<dyn Mailer>()?,
-            translations: context.translations().clone(),
-            storage: context.require::<dyn Storage>()?,
-            jobs: context.jobs(),
-            public_url: context.require::<PublicUrl>()?,
-            settings: context.require::<dyn autoxide_kernel::tenancy::TenantSettings>()?,
-        };
-        let service = Arc::new(FormsService::new(parts, config));
-        context.personal_data(service.clone())?;
-        context.work_source(Arc::new(work::NewSubmissions))?;
-        context.summary_metric(Arc::new(work::NewSubmissions))?;
-        // Khối `forms.embed` của trang dựng từ khối (bước 67).
-        context.block_data(blocks::EMBED.name, Arc::new(blocks::FormBlocks(service.clone())))?;
-        self.service = Some(service);
-        self.databases = Some(context.tenancy());
-        Ok(())
-    }
-
-    // Chế độ nghỉ (bước 70 P9): module tắt vẫn xuất form người dùng tạo và bỏ `created_by` khi tài
-    // khoản bị xoá — cùng hàm với lúc bật, không cần service (xem `privacy.rs`).
-    fn dormant(
-        &self,
-        context: &mut autoxide_kernel::module::DormantContext<'_>,
-    ) -> Result<(), Error> {
-        context.personal_data(Arc::new(privacy::DormantPrivacy))?;
-        context.on_user_deleted(Arc::new(privacy::DormantPrivacy))
-    }
-
-    fn subscriptions(&self) -> Vec<Subscription> {
-        self.service.clone().map_or_else(Vec::new, |service| {
-            vec![
-                // Bài vào hộp thư: mail báo quản trị viên (`submissions/notify.rs`).
-                Subscription::new(
-                    events::SubmissionReceived::NAME,
-                    Arc::new(submissions::notify::Notifier(service.clone())),
-                ),
-                // Tài khoản bị xoá: bỏ `created_by` (`privacy.rs`).
-                Subscription::new(autoxide_kernel::privacy::USER_DELETED, service),
-            ]
-        })
-    }
-
-    fn jobs(&self) -> Vec<JobRegistration> {
-        match (self.service.clone(), self.databases.clone()) {
-            (Some(service), Some(databases)) => vec![
-                JobRegistration::new(
-                    retention::CLEANUP,
-                    Arc::new(retention::Cleanup { service: service.clone(), databases }),
-                ),
-                JobRegistration::new(
-                    submissions::exports::EXPORT,
-                    Arc::new(submissions::exports::Exporter(service)),
-                ),
-            ],
-            _ => Vec::new(),
-        }
-    }
-
-    fn schedules(&self) -> Vec<Schedule> {
-        let day = std::time::Duration::from_secs(24 * 3600);
-        vec![Schedule::new(retention::CLEANUP, retention::CLEANUP, day)]
-    }
-
-    fn body_limits(&self) -> Vec<BodyLimit> {
-        let max = self.config.as_ref().map_or(65_536, |config| config.max_submission_bytes);
-        vec![BodyLimit::new(Method::POST, "/public/{key}/submissions", max)]
-    }
-
-    fn routes(&self) -> OpenApiRouter {
-        self.service.clone().map_or_else(OpenApiRouter::new, http::routes)
-    }
-
-    fn tools(&self) -> Vec<Tool> {
-        self.service.as_ref().map_or_else(Vec::new, tools::all)
     }
 }
 

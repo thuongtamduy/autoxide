@@ -265,8 +265,8 @@ async fn serve(
     }
     let disposition =
         if is_raster_image(&content_type) { Disposition::Inline } else { Disposition::Attachment };
-    let range_header = request.get("range").and_then(Result::ok);
-    let if_range = request.get("if-range").and_then(Result::ok);
+    let range_header = request.get("range");
+    let if_range = request.get("if-range");
     let range = match requested_range(range_header, if_range, &etag, size) {
         Requested::Whole => None,
         Requested::Part(range) => Some(range),

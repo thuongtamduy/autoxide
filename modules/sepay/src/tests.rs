@@ -3,11 +3,12 @@
 //! `ledger` (địa chỉ webhook theo khách, khớp thanh toán VietQR) ở `crates/app/src/e2e/sepay.rs`.
 
 use autoxide_kernel::connections::ConnectionStatus;
+use autoxide_kernel::http::Headers;
 use autoxide_kernel::payment::{BankAccountRef, BankFeed};
 use autoxide_kernel::provider::{ProviderAccounts, hex, hmac_sha256};
 use autoxide_kernel::time::Timestamp;
+use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{FakeProviderServer, TestApp, TestDatabase};
-use axum::http::{HeaderMap, Method, StatusCode};
 use serde_json::{Value, json};
 
 use crate::config::SepayConfig;
@@ -42,7 +43,7 @@ async fn call(
     }
     let answer = request.send().await.unwrap();
     let body = if answer.body().is_empty() { Value::Null } else { answer.json() };
-    (answer.status(), body)
+    (answer.status_code(), body)
 }
 
 /// Khách `token` đặt một trường của tài khoản SePay qua API cài đặt.
@@ -87,12 +88,8 @@ fn feed(app: &TestApp, server: &FakeProviderServer) -> SepayFeed {
     SepayFeed::new(accounts, ConnectionStatus, config).unwrap()
 }
 
-fn headers(pairs: &[(&'static str, String)]) -> HeaderMap {
-    let mut headers = HeaderMap::new();
-    for (name, value) in pairs {
-        headers.insert(*name, value.parse().unwrap());
-    }
-    headers
+fn headers(pairs: &[(&'static str, String)]) -> Headers {
+    Headers::from_pairs(pairs.iter().map(|(name, value)| (*name, value.clone())))
 }
 
 #[tokio::test]
@@ -107,13 +104,13 @@ async fn xac_thuc_webhook_bang_secret_cua_dung_khach() {
 
         // Khách hai chưa đặt gì: không nhận webhook không xác thực, không dùng secret của khách một.
         let signed_by_one = headers(&signed("secret-of-one", now(), &body));
-        let missing = feed.verify_webhook(two.id(), &signed_by_one, &body).await.unwrap_err();
+        let missing = feed.verify_signed(two.id(), &signed_by_one, &body).await.unwrap_err();
         assert_eq!(missing.code(), "provider.not_configured");
         set(&app, "two", "webhook_api_key", "key-of-two").await;
 
         // Khách một dùng HMAC-SHA256: chữ ký đúng, còn hạn.
         let found = feed
-            .verify_webhook(one.id(), &headers(&signed("secret-of-one", now(), &body)), &body)
+            .verify_signed(one.id(), &headers(&signed("secret-of-one", now(), &body)), &body)
             .await
             .unwrap();
         assert_eq!(found.len(), 1);
@@ -131,28 +128,25 @@ async fn xac_thuc_webhook_bang_secret_cua_dung_khach() {
             ("ký bằng secret của khách khác", signed("secret-of-two", now(), &body)),
             ("API key không thay được chữ ký", api_key.clone()),
         ] {
-            let refused = feed.verify_webhook(one.id(), &headers(&pairs), &body).await.unwrap_err();
+            let refused = feed.verify_signed(one.id(), &headers(&pairs), &body).await.unwrap_err();
             assert_eq!(refused.code(), "payment.signature_invalid", "{case}");
         }
         // Thân bị sửa sau khi ký.
         let other = payload(92704, 9_000_000, "SEVN63DC8E5C chuyen tien", "FT24012345678");
         let tampered = headers(&signed("secret-of-one", now(), &body));
-        let refused = feed.verify_webhook(one.id(), &tampered, &other).await.unwrap_err();
+        let refused = feed.verify_signed(one.id(), &tampered, &other).await.unwrap_err();
         assert_eq!(refused.code(), "payment.signature_invalid");
 
         // Khách hai dùng API Key: đúng dạng `Authorization: Apikey <key>`.
-        assert_eq!(
-            feed.verify_webhook(two.id(), &headers(&api_key), &body).await.unwrap().len(),
-            1
-        );
+        assert_eq!(feed.verify_signed(two.id(), &headers(&api_key), &body).await.unwrap().len(), 1);
         for bad in ["Apikey secret-of-one", "Bearer key-of-two", "key-of-two", "Apikey "] {
             let pairs = vec![("authorization", bad.to_owned())];
-            let refused = feed.verify_webhook(two.id(), &headers(&pairs), &body).await.unwrap_err();
+            let refused = feed.verify_signed(two.id(), &headers(&pairs), &body).await.unwrap_err();
             assert_eq!(refused.code(), "payment.signature_invalid", "{bad}");
         }
         // Thân không phải JSON của tài liệu (webhook đặt định dạng form).
         let form = b"id=1&transferAmount=5";
-        let refused = feed.verify_webhook(two.id(), &headers(&api_key), form).await.unwrap_err();
+        let refused = feed.verify_signed(two.id(), &headers(&api_key), form).await.unwrap_err();
         assert_eq!(refused.code(), "payment.provider_rejected");
 
         // Địa chỉ webhook của khách có trong danh sách kết nối.

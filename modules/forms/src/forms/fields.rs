@@ -5,16 +5,16 @@
 //! Kiểu này vừa là dạng lưu trong cột JSON `fields` (và ảnh chụp ở `forms_form_versions`), vừa
 //! là dạng của API: đổi tên trường ở đây là đổi hợp đồng — chỉ thêm, không đổi.
 
+use autoxide_kernel::http::Schema;
 use autoxide_kernel::time::Date;
 use std::collections::HashSet;
 
 use autoxide_kernel::error::FieldError;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Number, Value};
-use utoipa::ToSchema;
 
 /// The kind of a field. The list is closed: anything else is refused.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum FieldType {
     /// One line of text.
@@ -60,7 +60,7 @@ impl FieldType {
 }
 
 /// A language of form texts.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, Schema)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum Locale {
     /// English (the default).
@@ -89,7 +89,7 @@ impl Locale {
 
 /// A text in English and Vietnamese; at least one is needed where the text is required. A
 /// missing language falls back to the other one.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Localized {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -138,7 +138,7 @@ impl Localized {
 }
 
 /// One choice of a `select`, `radio` or `checkbox` field.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct FieldOption {
     /// What is stored and sent: 1 to 200 characters, unique in the field.
@@ -149,7 +149,7 @@ pub(crate) struct FieldOption {
 }
 
 /// A field of a form.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Field {
     /// Stable name of the answer: a lower-case letter, then lower-case letters, digits or

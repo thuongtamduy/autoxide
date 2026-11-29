@@ -198,14 +198,24 @@ impl<S: Send + Sync> FromRequestParts<S> for IfMatch {
 /// The `ETag` of a compressed body (`"…-gzip"`, `"…-br"`) matches its uncompressed version too: both are the same
 /// content. A match means the client already has exactly this version: return 304.
 pub fn if_none_match(headers: &axum::http::HeaderMap, etag: &str) -> bool {
-    let wanted = strip_encoding(etag.trim_start_matches("W/")).into_owned();
-    headers.get_all(header::IF_NONE_MATCH).iter().filter_map(|value| value.to_str().ok()).any(
-        |value| {
-            list(value).any(|candidate| {
-                candidate == "*" || strip_encoding(candidate.trim_start_matches("W/")) == wanted
-            })
-        },
+    if_none_match_values(
+        headers.get_all(header::IF_NONE_MATCH).iter().filter_map(|value| value.to_str().ok()),
+        etag,
     )
+}
+
+// Cùng phép so của `if_none_match` trên các giá trị `If-None-Match` đã đọc thành chữ (dùng chung với
+// `http::Headers::if_none_match`, một cách so duy nhất).
+pub(crate) fn if_none_match_values<'a>(
+    values: impl IntoIterator<Item = &'a str>,
+    etag: &str,
+) -> bool {
+    let wanted = strip_encoding(etag.trim_start_matches("W/")).into_owned();
+    values.into_iter().any(|value| {
+        list(value).any(|candidate| {
+            candidate == "*" || strip_encoding(candidate.trim_start_matches("W/")) == wanted
+        })
+    })
 }
 
 /// 412 error: the record was edited since the caller read it.

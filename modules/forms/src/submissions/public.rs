@@ -10,21 +10,16 @@
 //! Câu trả lời cho nhận, giữ lại và bỏ đi GIỐNG HỆT (cùng mã 201, cùng hình dạng, ID cùng định
 //! dạng — bỏ đi thì ID giả): bot không phân biệt được.
 
-use jiff::SignedDuration;
 use std::time::Duration;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::antispam::{self, Claim, Limits, Submission as Check, Verdict};
+use autoxide_kernel::db::{Queries as _, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::http::ClientInfo;
-use autoxide_kernel::rows;
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::throttle::Throttle;
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, IntoActiveModel, PaginatorTrait,
-    QueryFilter,
-};
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
@@ -133,13 +128,15 @@ impl FormsService {
             fields::sender_email(&form.fields, form.row.reply_to_field.as_deref(), &answers.data)
                 .map(|email| autoxide_kernel::email::normalize(&email));
         let content_hash = antispam::content_hash(&data);
-        let since = now() - SignedDuration::from_hours(DUPLICATE_HOURS);
-        let duplicate = submission::Entity::find()
-            .scoped(tenant)
-            .filter(submission::Column::FormId.eq(form.row.id))
-            .filter(submission::Column::ContentHash.eq(content_hash.as_str()))
-            .filter(submission::Column::CreatedAt.gt(since))
-            .count(tenant.database().read())
+        let since = now() - autoxide_kernel::time::Duration::from_hours(DUPLICATE_HOURS);
+        let duplicate = tenant
+            .db()
+            .read()
+            .find::<submission::Model>()
+            .filter(submission::Model::FORM_ID.eq(form.row.id))
+            .filter(submission::Model::CONTENT_HASH.eq(content_hash.as_str().to_owned()))
+            .filter(submission::Model::CREATED_AT.gt(since))
+            .count()
             .await?
             > 0;
 
@@ -197,7 +194,7 @@ impl FormsService {
             });
         let row = submission::Model {
             id: Uuid::now_v7(),
-            tenant_id: tenant.id().as_uuid(),
+            tenant_id: autoxide_kernel::db::TenantKey::new(tenant.id()),
             form_id: form.row.id,
             form_version: form.row.version,
             data,
@@ -219,12 +216,12 @@ impl FormsService {
         // Pha hai: một transaction ngắn. Khoá dòng form trước (khoá dòng tới hết transaction
         // trên Postgres; SQLite chỉ có một bên ghi): form bị xoá giữa hai pha thì dừng ở đây,
         // không để lại bài mồ côi chứa dữ liệu cá nhân; xoá form chạy sau thì thấy và xoá cả bài này.
-        let transaction = tenant.database().begin_write().await?;
-        if !lock_form(&transaction, tenant, form.row.id).await? {
+        let transaction = tenant.db().begin_write().await?;
+        if !lock_form(&transaction, form.row.id).await? {
             transaction.rollback().await?;
             return Err(form_not_found());
         }
-        let row = row.into_active_model().insert(&transaction).await?;
+        transaction.insert(row.clone()).exec().await?;
         if status == SubmissionStatus::New {
             let actor = principal.map_or_else(Actor::public, Actor::from);
             let event = events::SubmissionReceived(Change {
@@ -267,12 +264,14 @@ impl FormsService {
 
 /// Khoá dòng form `id` tới hết transaction (`rows::lock_one`, D-181; không ghi gì nên ETag giữ
 /// nguyên). `false`: form không còn.
-async fn lock_form<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
-    id: Uuid,
-) -> Result<bool, Error> {
-    Ok(rows::lock_one(connection, form_row::Entity::find_by_id(id).scoped(tenant)).await?.is_some())
+async fn lock_form(transaction: &TenantTx, id: Uuid) -> Result<bool, Error> {
+    Ok(transaction
+        .find::<form_row::Model>()
+        .for_update()
+        .filter(form_row::Model::ID.eq(id))
+        .one()
+        .await?
+        .is_some())
 }
 
 /// Địa chỉ `http(s)` tuỳ chọn; sai thì thêm lỗi `field`.

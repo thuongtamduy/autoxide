@@ -5,19 +5,18 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::http::{Disposition, ValidJson, content_disposition};
+use autoxide_kernel::http::{
+    Download, JsonSchema, NoContent, NoStore, Params, Path, Query, Schema, State, ValidJson,
+    Validate, endpoint,
+};
 use autoxide_kernel::pagination::{Page, PageQuery};
 use autoxide_kernel::response::{Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::version::{IfMatch, Tagged};
-use axum::extract::{Path, Query, State};
-use axum::http::{HeaderValue, StatusCode, header};
-use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 use serde_json::{Map, Value};
-use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
-use validator::Validate;
 
 use super::{choice, page_request};
 use crate::forms::fields::{FieldOption, FieldType, Localized};
@@ -25,7 +24,7 @@ use crate::service::FormsService;
 use crate::submissions::inbox::{InboxFilter, Submission, SubmissionStatus};
 
 /// One answer, with the field as it was when the submission was sent.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 pub(crate) struct AnswerResponse {
     pub key: String,
     #[serde(rename = "type")]
@@ -45,19 +44,16 @@ pub(crate) struct AnswerResponse {
 
 /// Lược đồ của `value`: một trong bốn kiểu (thay cho "kiểu nào cũng được" của `Value`), để
 /// client sinh kiểu đúng — `string | number | string[] | boolean`.
-fn answer_value() -> utoipa::openapi::schema::Schema {
-    use utoipa::openapi::schema::{ArrayBuilder, ObjectBuilder, OneOfBuilder, Type};
-    let of = |kind: Type| ObjectBuilder::new().schema_type(kind).build();
-    OneOfBuilder::new()
-        .item(of(Type::String))
-        .item(of(Type::Number))
-        .item(ArrayBuilder::new().items(of(Type::String)).build())
-        .item(of(Type::Boolean))
-        .description(Some(
-            "A string; a number for `number`; an array of values for `checkbox`; `true` for `consent`.",
-        ))
-        .build()
-        .into()
+fn answer_value() -> JsonSchema {
+    JsonSchema::new(json!({
+        "oneOf": [
+            {"type": "string"},
+            {"type": "number"},
+            {"type": "array", "items": {"type": "string"}},
+            {"type": "boolean"},
+        ],
+        "description": "A string; a number for `number`; an array of values for `checkbox`; `true` for `consent`.",
+    }))
 }
 
 /// Các lựa chọn đã chọn của một câu trả lời, kèm nhãn của đúng phiên bản form lúc gửi.
@@ -83,7 +79,7 @@ fn chosen(field: &crate::forms::fields::Field, value: &Value) -> Option<Vec<Fiel
 }
 
 /// A submission.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 pub(crate) struct SubmissionResponse {
     pub id: Uuid,
     pub form_id: Uuid,
@@ -159,7 +155,7 @@ impl From<Submission> for SubmissionResponse {
 }
 
 /// Which submissions to list.
-#[derive(Debug, Default, Deserialize, IntoParams)]
+#[derive(Debug, Default, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct SubmissionsQuery {
     /// `new`, `read`, `archived` or `spam`; omitted: every status but `spam`.
@@ -184,12 +180,11 @@ pub(crate) const STATUSES: &str = "`new`, `read`, `archived`, `spam`";
 ///
 /// Requires `forms.read`. Newest first; follow `pagination.next_cursor` with the same filters
 /// for more. Each submission comes with the labels of the form version it was sent with.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/{id}/submissions",
-    extensions(("x-permissions" = json!(["forms.read"]))),
+    permission = "forms.read",
     operation_id = "list_form_submissions",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the form."), SubmissionsQuery, PageQuery),
     responses(
         (status = 200, description = "One page of submissions.", body = Page<SubmissionResponse>),
@@ -217,7 +212,7 @@ pub(crate) async fn list_submissions(
 }
 
 /// What to export.
-#[derive(Debug, Default, Deserialize, IntoParams)]
+#[derive(Debug, Default, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct ExportQuery {
     /// `csv` (the only format, and the default).
@@ -240,12 +235,11 @@ pub(crate) struct ExportQuery {
 /// UTF-8 with a byte order mark, CRLF line ends, every cell quoted. Cells starting with `=`,
 /// `+`, `-`, `@`, tab or carriage return get a leading `'` so spreadsheets do not run them as
 /// formulas.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/{id}/submissions/export",
-    extensions(("x-permissions" = json!(["forms.export"]))),
+    permission = "forms.export",
     operation_id = "export_form_submissions",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the form."), ExportQuery),
     responses(
         (status = 200, description = "The CSV file.", body = String, content_type = "text/csv", headers(("Content-Disposition" = String, description = "`attachment` with the file name `<key>-submissions.csv`."))),
@@ -261,7 +255,7 @@ pub(crate) async fn export_submissions(
     principal: Principal,
     Path(id): Path<Uuid>,
     Query(query): Query<ExportQuery>,
-) -> Result<Response, Error> {
+) -> Result<NoStore<Download>, Error> {
     let mut problems = Vec::new();
     if query.format.as_deref().is_some_and(|format| format.trim() != "csv") {
         problems.push(FieldError::new("format", "invalid", "must be `csv`"));
@@ -272,25 +266,17 @@ pub(crate) async fn export_submissions(
         return Err(Error::validation(problems));
     }
     let (name, text) = service.export_csv(&tenant, &principal, id, status, &ids).await?;
-    let mut response = text.into_response();
-    let headers = response.headers_mut();
-    headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("text/csv; charset=utf-8"));
-    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    if let Ok(value) = HeaderValue::from_str(&content_disposition(Disposition::Attachment, &name)) {
-        headers.insert(header::CONTENT_DISPOSITION, value);
-    }
-    Ok(response)
+    Ok(NoStore(Download::new(text.into_bytes(), "text/csv; charset=utf-8", name)))
 }
 
 /// Get a submission.
 ///
 /// Requires `forms.read`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/submissions/{id}",
-    extensions(("x-permissions" = json!(["forms.read"]))),
+    permission = "forms.read",
     operation_id = "get_form_submission",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the submission.")),
     responses(
         (status = 200, description = "The submission.", body = Data<SubmissionResponse>, headers(("ETag" = String, description = "Version of the submission; send it in `If-Match` to change its status."))),
@@ -310,7 +296,7 @@ pub(crate) async fn get_submission(
 }
 
 /// A new status for a submission.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct UpdateSubmissionRequest {
     /// `read`, `archived`, `spam`, or `new` (e.g. not spam after all).
@@ -321,12 +307,11 @@ pub(crate) struct UpdateSubmissionRequest {
 ///
 /// Requires `forms.review`. `If-Match` is required. Moving a submission out of `spam` sends
 /// the notification mail as for a new one (`forms.submission_received`).
-#[utoipa::path(
+#[endpoint(
     patch,
     path = "/submissions/{id}",
-    extensions(("x-permissions" = json!(["forms.review"]))),
+    permission = "forms.review",
     operation_id = "update_form_submission",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the submission."), ("If-Match" = String, Header, description = "Required: the `ETag` you read (or `*`).")),
     request_body = UpdateSubmissionRequest,
     responses(
@@ -356,12 +341,11 @@ pub(crate) async fn update_submission(
 /// Delete a submission.
 ///
 /// Requires `forms.review`.
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/submissions/{id}",
-    extensions(("x-permissions" = json!(["forms.review"]))),
+    permission = "forms.review",
     operation_id = "delete_form_submission",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the submission.")),
     responses(
         (status = 204, description = "Deleted."),
@@ -375,13 +359,13 @@ pub(crate) async fn delete_submission(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
-) -> Result<StatusCode, Error> {
+) -> Result<NoContent, Error> {
     service.delete_submission(&tenant, &principal, id).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(NoContent)
 }
 
 /// Whose data.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct EmailQuery {
     /// The email address of the person (any case).
@@ -398,7 +382,7 @@ impl EmailQuery {
 }
 
 /// Everything the forms hold about one email address.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 pub(crate) struct EmailDataResponse {
     /// The address, as matched (lower case).
     email: String,
@@ -407,7 +391,7 @@ pub(crate) struct EmailDataResponse {
 }
 
 /// Result of erasing an email address.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 pub(crate) struct ErasedResponse {
     /// Submissions deleted.
     deleted: u64,
@@ -417,12 +401,11 @@ pub(crate) struct ErasedResponse {
 ///
 /// Requires `forms.export`. For a request of the person the data is about (someone who sent
 /// forms, without an account): every submission sent with this address, in every form.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/data",
-    extensions(("x-permissions" = json!(["forms.export"]))),
+    permission = "forms.export",
     operation_id = "export_forms_email_data",
-    security(("bearer" = [])),
     params(EmailQuery),
     responses(
         (status = 200, description = "The data.", body = Data<EmailDataResponse>),
@@ -450,12 +433,11 @@ pub(crate) async fn get_email_data(
 /// Requires `forms.export`. Deletes for good every submission sent with this address, in
 /// every form (a request of the person the data is about). The event
 /// `forms.submissions_erased` does not carry the address.
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/data",
-    extensions(("x-permissions" = json!(["forms.export"]))),
+    permission = "forms.export",
     operation_id = "erase_forms_email_data",
-    security(("bearer" = [])),
     params(EmailQuery),
     responses(
         (status = 200, description = "How many submissions were deleted.", body = Data<ErasedResponse>),

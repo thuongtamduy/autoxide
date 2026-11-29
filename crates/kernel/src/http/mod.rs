@@ -49,10 +49,12 @@ mod disposition;
 mod endpoint;
 mod entitlement;
 mod extract;
+mod headers;
 mod health;
 mod home;
 mod idempotency;
 mod input;
+mod json_schema;
 mod language;
 mod llms;
 mod log;
@@ -74,6 +76,7 @@ mod server;
 pub(crate) mod stream;
 mod sync;
 pub(crate) mod tenant_rate_limit;
+mod webhook;
 pub(crate) mod ws;
 
 use std::time::Duration;
@@ -136,8 +139,10 @@ pub use disposition::{Disposition, content_disposition};
 pub use endpoint::{Endpoint, EndpointDoc, Routes};
 pub use extract::ValidJson;
 pub(crate) use extract::{contains_nul_escape, nul_refused, value_contains_nul};
+pub use headers::{Headers, NotText};
 pub use health::{Draining, Health, health_routes};
 pub use input::{Path, Query, State, Validate};
+pub use json_schema::JsonSchema;
 pub use llms::LLMS_PATH;
 pub(crate) use log::RequestSpan;
 pub use mcp::MCP_PATH;
@@ -149,12 +154,13 @@ pub(crate) use oauth::admit_audience;
 pub use oauth::{AUTHORIZATION_SERVER_PATH, PROTECTED_RESOURCE_PATH};
 pub(crate) use openapi::untranslated_text;
 pub use openapi::{BEARER_AUTH, DOCS_PATH, OPENAPI_PATH, lint};
-pub use output::{Download, NoContent, NoStore, PublicCache, Reply};
+pub use output::{Download, DownloadStream, NoContent, NoStore, PublicCache, Reply};
 pub use problem::StandardErrorBody;
-pub use request::{BodyFailure, Headers, NotText, RequestBody};
+pub use request::{BodyFailure, RequestBody};
 pub use request_id::REQUEST_ID_HEADER;
 pub use security_headers::{API_CSP, DOCS_CSP};
 pub use server::{Shutdown, serve, serve_with_limit, shutdown_signal};
+pub use webhook::Webhook;
 
 /// Prefix of every API route.
 pub const API_PREFIX: &str = "/api/v1";
@@ -404,7 +410,13 @@ pub fn build(
         router: std::sync::OnceLock::new(),
     });
     let mut sync_routes = Vec::new();
+    // Phần `webhooks` (thân module gửi ra ngoài) của tài liệu module: `merge` / `nest` của utoipa không mang nó theo,
+    // nên gom riêng rồi đặt vào tài liệu chung.
+    let mut webhooks = utoipa::openapi::Paths::new();
     for (name, mut routes) in modules {
+        if let Some(own) = routes.get_openapi_mut().webhooks.take() {
+            webhooks.paths.extend(own.paths);
+        }
         if name == crate::builtin::NAME {
             routes = routes.merge(sync::routes(sync_state.clone()));
         }
@@ -455,6 +467,9 @@ pub fn build(
         .merge(root)
         .nest(API_PREFIX, api)
         .split_for_parts();
+    if !webhooks.paths.is_empty() {
+        openapi.webhooks = Some(webhooks);
+    }
     openapi::finish(&mut openapi, extras.idempotency.is_some());
     let deprecated = Arc::new(deprecation::apply(&mut openapi, &extras.deprecations));
     deprecation::mark_experimental(&mut openapi, &extras.experimental);

@@ -1,16 +1,16 @@
 //! Bảng `forms_exports`: bản xuất CSV chạy bằng job.
 
+use autoxide_kernel::db::{Record, TenantKey};
 use autoxide_kernel::time::Timestamp;
-use sea_orm::entity::prelude::*;
+use uuid::Uuid;
 
-#[sea_orm::model]
-#[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-#[sea_orm(table_name = "forms_exports")]
-pub struct Model {
-    #[sea_orm(primary_key, auto_increment = false)]
+#[derive(Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "forms_exports", scope = tenant)]
+pub(crate) struct Model {
+    #[record(primary_key)]
     pub id: Uuid,
     /// Khách sở hữu dòng (bước 33).
-    pub tenant_id: Uuid,
+    pub tenant_id: TenantKey,
     pub form_id: Uuid,
     /// Người yêu cầu; tài khoản bị xoá thì `NULL`.
     pub requested_by: Option<Uuid>,
@@ -27,12 +27,4 @@ pub struct Model {
     pub finished_at: Option<Timestamp>,
     /// Sau lúc này job dọn dẹp xoá file và dòng.
     pub expires_at: Option<Timestamp>,
-}
-
-impl ActiveModelBehavior for ActiveModel {}
-
-impl autoxide_kernel::tenancy::TenantScoped for Entity {
-    fn tenant_column() -> Self::Column {
-        Column::TenantId
-    }
 }

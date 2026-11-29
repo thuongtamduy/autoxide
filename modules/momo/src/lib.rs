@@ -37,11 +37,11 @@ mod tests;
 use std::sync::Arc;
 
 use autoxide_kernel::config::{ConfigReader, Invalid};
+use autoxide_kernel::connections::ConnectionProbe;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::module::{Module, Stability, StartContext};
+use autoxide_kernel::module::{Manifest, Module, Stability, StartContext};
 use autoxide_kernel::payment::PaymentGateway;
 use autoxide_kernel::provider::{ProviderAccounts, WebhookEndpoint};
-use autoxide_kernel::tenancy::TenantSetting;
 
 use crate::account::MomoConfig;
 use crate::gateway::MomoGateway;
@@ -58,38 +58,29 @@ struct MomoModule {
     config: Option<MomoConfig>,
 }
 
+// Hợp đồng module (D-20261126-module-manifest): khai tĩnh trong `manifest`, đăng ký thứ cần service trong `start`.
 impl Module for MomoModule {
-    fn name(&self) -> &'static str {
-        api::PROVIDER
-    }
-
-    fn description(&self) -> &'static str {
-        "MoMo payment gateway (Vietnam) with one MoMo account per tenant: payment links, payment \
-         notifications, status checks and refunds. Written from the provider's public \
-         documentation; not yet verified against the live service."
-    }
-
-    fn stability(&self) -> Stability {
-        Stability::Experimental
-    }
-
-    fn tenant_settings(&self) -> Vec<TenantSetting> {
-        vec![
+    fn manifest(&self) -> Manifest {
+        Manifest::new(
+            api::PROVIDER,
+            "MoMo payment gateway (Vietnam) with one MoMo account per tenant: payment links, payment \
+             notifications, status checks and refunds. Written from the provider's public \
+             documentation; not yet verified against the live service.",
+        )
+        .stability(Stability::Experimental)
+        .tenant_settings([
             account::PARTNER_CODE,
             account::ACCESS_KEY,
             account::SECRET_KEY,
             account::ENVIRONMENT,
             account::RETURN_URL,
-        ]
+        ])
+        .translation("vi", include_str!("../locales/vi.json"))
     }
 
     fn configure(&mut self, reader: &mut ConfigReader<'_>) -> Result<(), Invalid> {
         self.config = Some(account::read(reader)?);
         Ok(())
-    }
-
-    fn translations(&self) -> Vec<(&'static str, &'static str)> {
-        vec![("vi", include_str!("../locales/vi.json"))]
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
@@ -106,9 +97,9 @@ impl Module for MomoModule {
              address with every payment it creates. The server must be reachable at \
              AUTOXIDE_HTTP_PUBLIC_URL.",
         ));
-        let gateway = Arc::new(MomoGateway::new(accounts, config, context.connection_status())?);
+        let gateway = Arc::new(MomoGateway::new(accounts, config, context.kernel()?)?);
         // Thử tài khoản từ trang cài đặt (`POST /kernel/settings/{name}/test`).
-        context.connection_probe(gateway.clone())?;
+        context.contribute::<dyn ConnectionProbe>(gateway.clone())?;
         context.contribute::<dyn PaymentGateway>(gateway)
     }
 }

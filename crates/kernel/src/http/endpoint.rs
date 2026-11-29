@@ -226,6 +226,13 @@ impl<S: Clone + Send + Sync + 'static> Routes<S> {
         Routes(routes)
     }
 
+    /// Declares a request this module sends out (a webhook) with body type `T` (a type with `#[derive(Schema)]`): it
+    /// appears in the OpenAPI document's `webhooks` section.
+    pub fn webhook<T: utoipa::ToSchema>(mut self, webhook: super::Webhook) -> Self {
+        webhook.document::<T>(self.0.get_openapi_mut());
+        self
+    }
+
     /// Marks every route added so far as callable while the tenant is read-only (`tenancy::ensure_writable`): links in
     /// mails that confirm an address or withdraw consent must keep working. Routes added after this call are not
     /// marked.
