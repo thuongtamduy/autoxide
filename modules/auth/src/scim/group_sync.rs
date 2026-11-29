@@ -111,26 +111,22 @@ impl ScimService {
         for user_id in users {
             let owners = &mut owners;
             let synced = async {
-                // Liên kết / email đổi giữa lúc xét thu hồi và lúc cấp (`auth.scim_link_changed`): xét lại từ đầu, vài
+                // Liên kết / email đổi giữa lúc xét và lúc cấp (`auth.scim_link_changed`): xét lại từ đầu, vài
                 // lần; vẫn đổi thì trả lỗi để hệ thống danh tính gửi lại.
                 let mut attempt = 0;
                 loop {
                     attempt += 1;
                     let wanted = self.wanted_grants(owners, tenant, *user_id).await?;
-                    let (id, give, waiting) = (*user_id, &wanted.give, &wanted.waiting);
-                    let link =
-                        self.guard_link_raise(owners, tenant, actor, authority, id, give).await;
-                    let result = match link {
-                        Ok(link) => {
-                            let target = crate::role::ScimTarget {
-                                wanted: wanted.give.clone(),
-                                waiting,
-                                link: link.as_ref(),
-                            };
-                            self.roles.sync_scim_grants(tenant, actor, authority, id, target).await
-                        }
-                        Err(error) => Err(error),
+                    let target = crate::role::ScimTarget {
+                        wanted: wanted.give.clone(),
+                        waiting: &wanted.waiting,
+                        basis: &wanted.basis,
+                        link: wanted.link.as_ref(),
                     };
+                    let result = self
+                        .roles
+                        .sync_scim_grants(tenant, actor, authority, *user_id, target)
+                        .await;
                     match result {
                         Ok(_) => break Ok::<_, autoxide_kernel::error::Error>(wanted.waiting),
                         Err(error)
