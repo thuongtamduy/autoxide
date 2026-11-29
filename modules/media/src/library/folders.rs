@@ -220,13 +220,20 @@ impl MediaService {
             row.parent_id = parent;
         }
         row.updated_at = now();
+        // Chỉ ghi cột lệnh này đổi (như `ActiveModel` cũ): lệnh chỉ đổi tên không giữ `lock_tree`,
+        // ghi lại `parent_id` đã đọc sẽ đè một lệnh chuyển vừa commit và có thể tạo vòng.
         let mut update = transaction
             .update::<FolderRow>()
-            .set(FolderRow::NAME, row.name.clone())
-            .set(FolderRow::NAME_KEY, row.name_key.clone())
-            .set(FolderRow::PARENT_ID, row.parent_id)
             .set(FolderRow::UPDATED_AT, row.updated_at)
             .filter(FolderRow::ID.eq(id));
+        if name.is_some() {
+            update = update
+                .set(FolderRow::NAME, row.name.clone())
+                .set(FolderRow::NAME_KEY, row.name_key.clone());
+        }
+        if changes.parent_id.is_some() {
+            update = update.set(FolderRow::PARENT_ID, row.parent_id);
+        }
         if let Some(expected) = expected {
             update = update.filter(FolderRow::UPDATED_AT.eq(expected));
         }

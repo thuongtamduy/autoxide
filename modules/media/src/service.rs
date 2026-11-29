@@ -491,18 +491,25 @@ impl MediaService {
         if before.trashed_at.is_some() {
             return Err(in_trash(id));
         }
-        let mut row = before.clone();
+        // Chỉ ghi cột lệnh này đổi (như `ActiveModel` cũ): hai PATCH không `If-Match` chạy cùng lúc
+        // không đè trường của nhau, và lệnh thay nội dung chạy cùng lúc không bị ghi đè.
+        let mut update = transaction
+            .update::<Item>()
+            .set(Item::UPDATED_AT, now())
+            .filter(Item::ID.eq(id))
+            .filter(Item::TRASHED_AT.is_null());
         if let Some(name) = name {
-            row.name_key = autoxide_kernel::search::fold(&name);
-            row.name = name;
+            update = update
+                .set(Item::NAME_KEY, autoxide_kernel::search::fold(&name))
+                .set(Item::NAME, name);
         }
         for (column, value) in [
-            (&mut row.alt, changes.alt),
-            (&mut row.title, changes.title),
-            (&mut row.caption, changes.caption),
+            (Item::ALT, changes.alt),
+            (Item::TITLE, changes.title),
+            (Item::CAPTION, changes.caption),
         ] {
             if let Some(value) = value {
-                *column = value.trim().to_owned();
+                update = update.set(column, value.trim().to_owned());
             }
         }
         if let Some(folder) = changes.folder_id {
@@ -510,33 +517,17 @@ impl MediaService {
             if folder != before.folder_id && !touch_folder(&transaction, folder).await? {
                 return Err(folder_gone("folder_id"));
             }
-            row.folder_id = folder;
+            update = update.set(Item::FOLDER_ID, folder);
         }
         if let Some(decorative) = changes.decorative {
-            row.decorative = decorative;
+            update = update.set(Item::DECORATIVE, decorative);
         }
         if let Some(assisted) = changes.alt_ai_assisted {
-            row.alt_ai_assisted = assisted;
+            update = update.set(Item::ALT_AI_ASSISTED, assisted);
         }
         if let Some(visibility) = changes.visibility {
-            row.visibility = visibility.as_str().to_owned();
+            update = update.set(Item::VISIBILITY, visibility.as_str().to_owned());
         }
-        row.updated_at = now();
-        // Chỉ các cột thông tin: lệnh thay nội dung chạy cùng lúc không bị ghi đè.
-        let mut update = transaction
-            .update::<Item>()
-            .set(Item::NAME, row.name.clone())
-            .set(Item::NAME_KEY, row.name_key.clone())
-            .set(Item::ALT, row.alt.clone())
-            .set(Item::TITLE, row.title.clone())
-            .set(Item::CAPTION, row.caption.clone())
-            .set(Item::FOLDER_ID, row.folder_id)
-            .set(Item::DECORATIVE, row.decorative)
-            .set(Item::ALT_AI_ASSISTED, row.alt_ai_assisted)
-            .set(Item::VISIBILITY, row.visibility.clone())
-            .set(Item::UPDATED_AT, row.updated_at)
-            .filter(Item::ID.eq(id))
-            .filter(Item::TRASHED_AT.is_null());
         if let Some(expected) = expected {
             // Kiểm phiên bản ngay trong câu `UPDATE`: người khác vừa sửa thì 0 dòng (D-084).
             update = update.filter(Item::UPDATED_AT.eq(expected));
