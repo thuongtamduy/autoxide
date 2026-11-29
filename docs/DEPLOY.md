@@ -1125,8 +1125,10 @@ every gate run.
 4. **Start and check**: `autoxide doctor`, then `autoxide serve`; `/health/ready` must answer `200`
    and an administrator must be able to sign in. Run `autoxide migrate up --all` first in
    multi-tenant mode.
-5. **Multi-tenant mode**: a backup holds one database. Restore each placement's database the same
-   way. To get back the data of a single tenant, restore the backup into a temporary installation
+5. **Multi-tenant mode**: `autoxide backup --all` also backs up every placement's database and its
+   own file storage into `placements/<name>/`. Restore the main database as above, and a placement
+   whose database or storage was lost with `autoxide restore --placement <name> <directory>` (its
+   database empty again at the same address); only the tenants on it wait meanwhile. To get back the data of a single tenant, restore the backup into a temporary installation
    and read or export that tenant's data from there; there is no command that restores one tenant
    into a live database.
 
@@ -1218,6 +1220,39 @@ Point-in-time recovery covers the database only. Files in S3 are not rolled back
 versioning of the bucket to get deleted or overwritten files back. In multi-tenant mode each
 placement is its own database and needs its own setup. Practise a restore before you need one, as
 for snapshots.
+
+## Recovery objectives (RPO and RTO)
+
+Two numbers describe what a disaster costs. **RPO** (recovery point objective): how much recent data you can lose —
+the time between the last copy and the failure. **RTO** (recovery time objective): how long the service is down
+until it answers again. They depend on how you deploy, not on Autoxide alone. The table gives what each setup in this
+guide reaches with its defaults and what to change for better; measure your own RTO by practising a restore.
+
+| Setup | What fails | RPO | RTO | Better with |
+| ----- | ---------- | --- | --- | ----------- |
+| B / C: one server, SQLite, scheduled backups | the disk or the machine | up to `AUTOXIDE_BACKUP_INTERVAL_HOURS` (default 24 h), plus files since the last copy | new machine + copy the backup + `autoxide restore` + start: minutes for a database of a few GB | a shorter interval (`1`), backups copied off the machine (encrypted) |
+| A: Docker Compose, PostgreSQL, scheduled backups only | the database volume | up to the backup interval | as above, restore into a new PostgreSQL | point-in-time recovery |
+| PostgreSQL with point-in-time recovery (managed, or pgBackRest) | a wrong bulk change, the database server | seconds to minutes (the WAL not yet archived; `archive_timeout`) | restore the base backup + replay WAL: from minutes to an hour, by size | a standby replica |
+| Several servers behind a load balancer, PostgreSQL with a standby | one app server | none (servers keep no state) | the load balancer's health check: seconds | — |
+| | the primary database | none with synchronous replication; else seconds | the failover of your PostgreSQL service (often 1–2 minutes); servers reconnect by themselves | — |
+| Multi-tenant, tenants on their own database (placement) | one placement's database or file storage | that placement's backups or point-in-time recovery | `autoxide restore --placement <name>`; only the tenants on it wait (`503 tenant_maintenance`), the others keep working | per-placement point-in-time recovery |
+| Files on S3 | deleted or overwritten files | none with bucket versioning; else the last copy of the bucket | restore the versions you need | versioning + replication to another region |
+
+Notes:
+
+- A scheduled backup lives on the same storage as the uploads: until it is copied elsewhere, losing that storage
+  loses both. The RPO above assumes the copy exists.
+- Restoring needs the same `AUTOXIDE_SECRET_KEY` as when the backup was taken; keep it apart from the backups, and
+  count the time to get it in your RTO.
+- Jobs and events that were waiting when the backup was taken are in it and run after the restore; work done after
+  the backup (mail sent, payments taken by a partner) happened outside and is not undone: check provider dashboards
+  after a restore that loses data.
+- **What the CI practises on every pull request**, on SQLite and PostgreSQL: a restore of the main database with its
+  files into an empty database, then sign-in and data checked through the API (`dien_tap_backup_restore_roi_khoi_dong`);
+  `backup --all` and `restore --placement` when a placement's database comes back empty
+  (`multi_backup_all_roi_restore_placement`); and a tenant on its own database **and** its own file storage, both lost,
+  brought back with `restore --placement`, its files byte for byte, while a tenant on the shared database keeps
+  working (`dien_tap_khoi_phuc_khach_co_database_va_kho_file_rieng`).
 
 ## Monitoring
 
