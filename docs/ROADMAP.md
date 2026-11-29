@@ -236,8 +236,10 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
         (D-20261128-upgrade-command); `doctor` báo có bản mới (d); compose và Kubernetes dùng `upgrade` làm một bước (e)
   - [x] Kiểu lỗi riêng cho "database mới hơn binary" (hiện chung với lỗi migration), để `upgrade` và `doctor` báo đúng
         cách sửa (chạy binary mới hơn hay `rollback`) — `migration::DatabaseNewer`, mã `kernel.database_newer`
-- [ ] `autoxide rollback --to X.Y.Z`: ghi phiên bản binary cạnh mỗi migration đã chạy; lùi theo bản phát hành qua mọi
-      module và mọi khách đúng thứ tự phụ thuộc; CI kiểm binary cũ chạy lại được sau khi lùi
+- [x] `autoxide rollback --to X.Y.Z`: ghi phiên bản binary cạnh mỗi migration đã chạy; lùi theo bản phát hành qua mọi
+      module và mọi khách đúng thứ tự phụ thuộc; CI kiểm binary cũ chạy lại được sau khi lùi — lệnh qua #586 (phiên bản
+      ghi ở bảng phát hành nhúng thay vì cạnh mỗi migration, D-20261126-upgrade-rollback); test nâng cấp của CI nâng
+      bằng `autoxide upgrade`, lùi bằng `rollback --to`, rồi chạy lại bản cũ và đọc lại dữ liệu
 - [ ] Ma trận test nâng cấp trong CI: từ bản trước và từ bản cũ nhất còn hỗ trợ, nhiều khách có database riêng, bản cũ và
       bản mới chạy song song sau migration mở rộng, lùi về bản trước
 - [x] Luật an toàn migration: `cargo xtask check` cảnh báo xoá cột / bảng, đổi tên, thêm cột NOT NULL không mặc định trong
@@ -246,6 +248,8 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
 - [ ] Ghi chú nâng cấp hạng nhất: mục changelog "cần làm khi nâng cấp", báo cáo semver nêu đúng item và cách sửa, hướng dẫn
       chuyển cho người viết module mỗi bản, `Setting::renamed_from` (tên cũ vẫn đọc được, có cảnh báo) như
       `docs/COMPATIBILITY.md` đã hứa
+  - [x] Mục changelog `upgrade` ("Upgrade notes", in đầu tiên) và `Setting::renamed_from` (D-20261129-upgrade-notes)
+  - [ ] Báo cáo semver nêu đúng item và cách sửa; hướng dẫn chuyển cho người viết module mỗi bản
 
 ### G4 — Chuẩn AI agent
 
@@ -298,8 +302,9 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
 
 ### G7 — Chuẩn giao thức còn thiếu
 
-- [ ] Header `RateLimit` / `RateLimit-Policy` (bản nháp IETF mới nhất) và 429 kèm `Retry-After` khai trong OpenAPI cho mọi
-      thao tác
+- [x] Header `RateLimit` / `RateLimit-Policy` (bản nháp IETF mới nhất) và 429 kèm `Retry-After` khai trong OpenAPI cho mọi
+      thao tác — bản nháp -12; chính sách `address` trên mọi response được đếm, `api-key` / `tenant` trên 429 của nó;
+      `components.responses.TooManyRequests`
 - [x] ETag: khác nhau khi nén khác nhau (hay dùng ETag yếu); `If-Match` nhận danh sách — hậu tố `-gzip` / `-br` cho ETag
       mạnh của bản nén (đọc lại như cùng phiên bản); danh sách so với phiên bản mới nhất được nêu
 - [ ] OpenAPI: bản mới nhất mà bộ sinh hỗ trợ (3.2), `info.license`, `webhooks` cho payload gửi đi, `components.responses`,

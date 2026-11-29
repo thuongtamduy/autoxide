@@ -83,7 +83,7 @@ Xác định key nào, rồi xoay nó. Đừng chờ chắc chắn mới làm.
 thực nhà cung cấp) và là khoá của hash địa chỉ IP khách truy cập.
 
 1. Đặt giá trị mới, và giá trị cũ vào `AUTOXIDE_SECRET_KEY_PREVIOUS`, trên mọi server; khởi động lại.
-2. Chạy `autoxide migrate up` một lần nếu vừa nâng cấp, rồi `autoxide secrets reseal`: nó mã hoá lại mọi secret đã lưu bằng key mới.
+2. Chạy `autoxide upgrade` một lần nếu vừa nâng cấp, rồi `autoxide secrets reseal`: nó mã hoá lại mọi secret đã lưu bằng key mới.
 3. Gỡ `AUTOXIDE_SECRET_KEY_PREVIOUS` khỏi mọi server và khởi động lại.
 4. Backup làm trước lần xoay vẫn mở được bằng key cũ: xoá chúng hoặc giữ an toàn như key đã từng. Nếu **database** (hay một
    backup) lộ cùng key thì các secret bên trong phải coi là đã lộ: yêu cầu các tenant xoay thông tin xác thực nhà cung cấp và

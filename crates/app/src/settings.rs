@@ -59,7 +59,8 @@ fn read_selected(
     let startup = StartupConfig::read(reader);
     // Luôn đọc qua `reader` để biến hiện ở `autoxide config` và `.env.example`.
     let configured = reader.get_with(&MODULES, Selection::parse);
-    let unset = source.get(MODULES.name).is_none();
+    // Tên cũ của biến (nếu sau này đổi tên) cũng tính là đã đặt.
+    let unset = source.get_setting(&MODULES).is_none();
     let selection = match choice {
         Choice::Everything => Ok(Selection::all()),
         #[cfg(test)]
@@ -151,7 +152,11 @@ pub fn load_everything() -> Result<Settings, ConfigErrors> {
 /// cổng mặc định), nên `config` và `serve` nói ra.
 pub fn unknown_variables() -> Vec<(String, Option<String>)> {
     let Ok(source) = ConfigSource::load(Path::new(DOTENV_FILE)) else { return Vec::new() };
-    let known: Vec<&'static str> = describe().iter().map(|value| value.setting.name).collect();
+    // Tên cũ của biến đã đổi tên (`Setting::renamed_from`) vẫn là biến hợp lệ: cảnh báo riêng của nó do `serve` ghi.
+    let known: Vec<&'static str> = describe()
+        .iter()
+        .flat_map(|value| std::iter::once(value.setting.name).chain(value.setting.old_name))
+        .collect();
     unknown_in(&source, &known)
 }
 
@@ -227,6 +232,20 @@ mod tests {
                 ("AUTOXIDE_PORT".to_owned(), None),
             ]
         );
+    }
+
+    #[test]
+    fn ten_cu_cua_bien_khong_trung_ten_dang_dung() {
+        let values = describe();
+        let names: Vec<&str> = values.iter().map(|value| value.setting.name).collect();
+        let mut old_names = std::collections::BTreeSet::new();
+        for value in &values {
+            if let Some(old) = value.setting.old_name {
+                assert_ne!(old, value.setting.name);
+                assert!(!names.contains(&old), "{old} is still the name of a setting");
+                assert!(old_names.insert(old), "{old} is the old name of two settings");
+            }
+        }
     }
 
     #[test]
