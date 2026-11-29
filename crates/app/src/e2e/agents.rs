@@ -131,7 +131,8 @@ async fn openapi_rieng_cua_module_khop_ban_chung_va_mcp_rieng() {
             for path in paths {
                 assert_eq!(document["paths"][path], full["paths"][path], "{name} {path}");
             }
-            // Mọi `$ref` trỏ tới schema có trong chính tài liệu, cùng nội dung như bản chung.
+            // Mọi `$ref` trỏ tới phần có trong chính tài liệu (schema, response, header dùng chung…), schema cùng
+            // nội dung như bản chung.
             let schemas = document["components"]["schemas"].as_object().unwrap();
             for (schema, value) in schemas {
                 assert_eq!(value, &full["components"]["schemas"][schema], "{name} {schema}");
@@ -139,8 +140,9 @@ async fn openapi_rieng_cua_module_khop_ban_chung_va_mcp_rieng() {
             let mut refs = Vec::new();
             collect_refs(&document, &mut refs);
             for reference in refs {
-                let target = reference.trim_start_matches("#/components/schemas/");
-                assert!(schemas.contains_key(target), "{name}: dangling {reference}");
+                let target =
+                    reference.strip_prefix('#').and_then(|pointer| document.pointer(pointer));
+                assert!(target.is_some(), "{name}: dangling {reference}");
             }
             documented += 1;
         }

@@ -119,6 +119,13 @@ impl ConfigSource {
     pub fn get(&self, name: &str) -> Option<&str> {
         self.values.get(name).map(|value| value.trim()).filter(|value| !value.is_empty())
     }
+
+    /// The value of `setting` as configured (no default): its name, or else its old name
+    /// ([`Setting::renamed_from`](super::Setting::renamed_from)). Use it instead of [`get`](Self::get) with
+    /// `setting.name`, which misses a value set under the old name.
+    pub fn get_setting(&self, setting: &super::Setting) -> Option<&str> {
+        self.get(setting.name).or_else(|| setting.old_name.and_then(|old| self.get(old)))
+    }
 }
 
 #[cfg(test)]

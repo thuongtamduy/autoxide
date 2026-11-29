@@ -86,7 +86,7 @@ Decide which key, then rotate it. Do not wait to be sure.
 secrets, provider credentials) and keys the hashes of visitors' IP addresses.
 
 1. Set the new value, and the old one in `AUTOXIDE_SECRET_KEY_PREVIOUS`, on every server; restart.
-2. Run `autoxide migrate up` once if you upgraded, then `autoxide secrets reseal`: it encrypts every stored secret again
+2. Run `autoxide upgrade` once if you upgraded, then `autoxide secrets reseal`: it encrypts every stored secret again
    with the new key.
 3. Remove `AUTOXIDE_SECRET_KEY_PREVIOUS` from every server and restart.
 4. Backups made before the rotation still open with the old key: delete them or keep them as safe as the key was. If

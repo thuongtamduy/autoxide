@@ -286,6 +286,7 @@ fn bao_cao_khong_chua_dia_chi_database() {
     for leaking in [
         "cannot connect to `postgres://u:***@db.internal:5432/t7`",
         "cannot connect: host=db password=secret",
+        "cannot connect: host=db port=5432 dbname=t7",
     ] {
         assert!(!clean(leaking).contains("db"), "{leaking}");
     }

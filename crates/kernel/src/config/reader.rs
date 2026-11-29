@@ -113,9 +113,34 @@ pub struct SettingValue {
     /// The raw effective value. Access it through [`display_value`](Self::display_value)
     /// so that secrets are not exposed.
     raw: Option<String>,
+    /// The old name of a renamed variable ([`Setting::renamed_from`]) is set: read from it, or ignored because the
+    /// new name is set too.
+    old_name: Option<OldName>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum OldName {
+    Read,
+    Ignored,
 }
 
 impl SettingValue {
+    /// The warning to give when the variable is set under its old name ([`Setting::renamed_from`]): read from it
+    /// (rename it), or ignored because the new name is set too (remove it). `None` otherwise.
+    pub fn rename_warning(&self) -> Option<String> {
+        let old = self.setting.old_name?;
+        let new = self.setting.name;
+        match self.old_name? {
+            OldName::Read => Some(format!(
+                "{old} is the old name of {new}: it still works, but rename it to {new} in your environment or \
+                 `.env` before the next major release"
+            )),
+            OldName::Ignored => Some(format!(
+                "{old} is the old name of {new} and is ignored because {new} is set too: remove {old}"
+            )),
+        }
+    }
+
     /// The value to print for readers: a secret set by the installer is masked.
     pub fn display_value(&self) -> &str {
         match (&self.raw, self.origin, self.setting.secret) {
@@ -228,11 +253,11 @@ impl<'a> ConfigReader<'a> {
         }
     }
 
-    /// The value of variable `name` as configured (no default), without recording it as read: for a
-    /// default that depends on a variable another part of the configuration reads and records (such as
-    /// HSTS turned on when `AUTOXIDE_HTTP_PUBLIC_URL` is `https`).
-    pub(crate) fn configured(&self, name: &str) -> Option<&'a str> {
-        self.source.get(name)
+    /// The value of `setting` as configured (its name or old name, no default), without recording it as read: for
+    /// a default that depends on a variable another part of the configuration reads and records (such as HSTS
+    /// turned on when `AUTOXIDE_HTTP_PUBLIC_URL` is `https`).
+    pub(crate) fn configured(&self, setting: &Setting) -> Option<&'a str> {
+        self.source.get_setting(setting)
     }
 
     /// The list of variables read so far, including when there are errors.
@@ -242,12 +267,26 @@ impl<'a> ConfigReader<'a> {
 
     /// Gets the raw value (set, or default) and records the variable in the list of variables read.
     fn read(&mut self, setting: &Setting, optional: bool) -> Option<String> {
-        let (raw, origin) = match (self.source.get(setting.name), setting.default) {
+        // Tên cũ của biến đã đổi tên: chỉ đọc khi tên mới không đặt (tên mới luôn thắng).
+        let old = setting.old_name.and_then(|old| self.source.get(old));
+        let new = self.source.get(setting.name);
+        let old_name = match (new, old) {
+            (Some(_), Some(_)) => Some(OldName::Ignored),
+            (None, Some(_)) => Some(OldName::Read),
+            _ => None,
+        };
+        let (raw, origin) = match (new.or(old), setting.default) {
             (Some(configured), _) => (Some(configured.to_owned()), Origin::Configured),
             (None, Some(default)) => (Some(default.to_owned()), Origin::Default),
             (None, None) => (None, Origin::Unset),
         };
-        self.values.push(SettingValue { setting: *setting, origin, optional, raw: raw.clone() });
+        self.values.push(SettingValue {
+            setting: *setting,
+            origin,
+            optional,
+            raw: raw.clone(),
+            old_name,
+        });
         raw
     }
 
@@ -267,7 +306,15 @@ impl<'a> ConfigReader<'a> {
     }
 
     fn fail<T>(&mut self, setting: &Setting, problem: String) -> Result<T, Invalid> {
-        self.errors.push(ConfigError { subject: setting.name.to_owned(), problem });
+        // Giá trị đọc từ tên cũ: nêu đúng tên người cài đã đặt, kèm tên mới.
+        let from_old = self.values.last().is_some_and(|value| {
+            value.setting.name == setting.name && value.old_name == Some(OldName::Read)
+        });
+        let subject = match setting.old_name {
+            Some(old) if from_old => format!("{old} (the old name of {})", setting.name),
+            _ => setting.name.to_owned(),
+        };
+        self.errors.push(ConfigError { subject, problem });
         Err(Invalid)
     }
 }
@@ -433,6 +480,35 @@ mod tests {
         assert_eq!((port, name.as_str()), (8080, "autoxide"));
         let names: Vec<&str> = values.iter().map(|value| value.setting.name).collect();
         assert_eq!(names, ["PORT", "NAME"]);
+    }
+
+    #[test]
+    fn ten_cu_cua_bien_da_doi_ten_van_doc_duoc_kem_canh_bao() {
+        const RENAMED: Setting = Setting::new("AUTOXIDE_NEW_LIMIT", "Limit.")
+            .with_default("5")
+            .renamed_from("AUTOXIDE_OLD_LIMIT");
+        let read = |pairs: &[(&str, &str)]| {
+            let source = source(pairs);
+            let mut reader = ConfigReader::new(&source);
+            let value: u32 = reader.get(&RENAMED).unwrap();
+            (value, reader.values()[0].rename_warning())
+        };
+        assert_eq!(read(&[]), (5, None));
+        assert_eq!(read(&[("AUTOXIDE_NEW_LIMIT", "7")]), (7, None));
+        let (value, warning) = read(&[("AUTOXIDE_OLD_LIMIT", "9")]);
+        assert_eq!(value, 9);
+        assert!(warning.unwrap().contains("rename it to AUTOXIDE_NEW_LIMIT"));
+        let (value, warning) = read(&[("AUTOXIDE_OLD_LIMIT", "9"), ("AUTOXIDE_NEW_LIMIT", "7")]);
+        assert_eq!(value, 7, "tên mới thắng");
+        assert!(warning.unwrap().contains("is ignored"));
+        // Giá trị sai đặt bằng tên cũ: lỗi nêu tên cũ mà người cài đã đặt.
+        let source = source(&[("AUTOXIDE_OLD_LIMIT", "abc")]);
+        let mut reader = ConfigReader::new(&source);
+        assert!(reader.get::<u32>(&RENAMED).is_err());
+        assert_eq!(
+            reader.problems()[0].subject,
+            "AUTOXIDE_OLD_LIMIT (the old name of AUTOXIDE_NEW_LIMIT)"
+        );
     }
 
     #[test]
