@@ -400,4 +400,5 @@ giải thích ngắn bằng tiếng Việt trong ngoặc.
 ## Phạm vi
 
 Làm theo thứ tự trong `docs/ROADMAP.md`. Không dựng thứ nằm ở bảng "Chưa làm, đã
-cân nhắc" của `STACK.md` (GraphQL, microservice, MySQL, MongoDB) khi chủ dự án chưa mở.
+cân nhắc" của `STACK.md` (microservice, MySQL, MongoDB) khi chủ dự án chưa mở. GraphQL chủ dự án đã mở, làm trước 1.0
+(D-20261129-graphql-before-1-0, mục G7 của lộ trình).

@@ -61,7 +61,8 @@
 #      avif                 clippy + test AVIF của `media` với `--features avif` (feature không bật mặc
 #                           định, D-20261121-avif-feature); phần riêng `--only avif`, CI chạy job riêng
 #   3. ranh giới workspace  cargo xtask check
-#   4. hợp đồng API         cargo xtask api-diff: không phá vỡ /api/v1 so với tag phát hành gần nhất;
+#   4. hợp đồng API         cargo xtask api-diff: phá vỡ /api/v1 so với tag phát hành gần nhất — còn 0.x chỉ báo,
+#                           từ 1.0.0 tự chặn (D-20261129-faster-pre-1-0);
 #                           cargo xtask sdk --check: SDK TypeScript khớp docs/openapi.json;
 #                           có Node thì `tsc --noEmit` trên SDK và ví dụ của docs/guides (gate nhanh: khi chúng đổi)
 #   5. thư viện             cargo deny check (license, lỗ hổng, nguồn)
