@@ -217,6 +217,23 @@ impl Database {
         }
     }
 
+    // Như `begin_snapshot`, nhưng luôn thấy mọi thay đổi đã commit: Postgres mở trên kết nối GHI (bản sao đọc có thể
+    // trễ), vẫn `READ ONLY` nên không ghi được; SQLite đọc qua kết nối đọc (cùng file, WAL) — không giữ kết nối ghi
+    // duy nhất, nên mở được cả khi một transaction ghi của cùng database đang mở (tách / gộp khách trên một database).
+    pub(crate) async fn begin_fresh_snapshot(&self) -> Result<DatabaseTransaction, DbErr> {
+        match self.backend {
+            DatabaseBackend::Postgres => {
+                self.write
+                    .begin_with_config(
+                        Some(IsolationLevel::RepeatableRead),
+                        Some(AccessMode::ReadOnly),
+                    )
+                    .await
+            }
+            _ => self.read.begin().await,
+        }
+    }
+
     /// Whether the database in use is SQLite or Postgres.
     pub fn backend(&self) -> DatabaseBackend {
         self.backend

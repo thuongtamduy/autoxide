@@ -133,7 +133,15 @@ impl Timestamp {
         DateTime::from_jiff(self.0.to_zoned_datetime(zone.jiff_zone().clone()).datetime())
     }
 
-    /// Truncates to unit `unit` (seconds, minutes…), without rounding up.
+    /// Cuts down to `unit` (`TimeUnit::Microsecond`, `TimeUnit::Hour`…), dropping everything smaller, without
+    /// rounding up: `10:59:59.9` to the hour is `10:00`. A value read from old SQLite data may carry nanoseconds;
+    /// cut it to microseconds before comparing it with a value from Postgres.
+    pub fn truncate_to(self, unit: super::TimeUnit) -> Self {
+        self.truncate(unit.to_jiff())
+    }
+
+    /// Old path: use [`truncate_to`](Self::truncate_to) (a kernel unit, not `jiff`'s). Truncates to unit `unit`
+    /// (seconds, minutes…), without rounding up.
     pub fn truncate(self, unit: Unit) -> Self {
         let round = TimestampRound::new().smallest(unit).mode(RoundMode::Trunc);
         // Làm tròn chỉ lỗi khi `unit` lớn hơn giờ hay kết quả ra ngoài khoảng: giữ nguyên giá trị khi đó.

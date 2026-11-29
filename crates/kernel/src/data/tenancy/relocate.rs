@@ -364,27 +364,57 @@ impl Relocation {
     }
 }
 
-/// What a module does itself for one table ([`TablePolicy::Custom`]). Every function is re-runnable: `copy`
-/// runs in a transaction at the target (on failure the target is as if not copied), `clean` in a transaction
-/// at the source and deletes only rows that already exist at the target.
+/// What a module does itself for one table ([`TablePolicy::Custom`]). Every function is re-runnable:
+/// [`copy_into`](Self::copy_into) runs in a transaction at the target (on failure the target is as if not
+/// copied), [`clean_from`](Self::clean_from) in a transaction at the source and deletes only rows that already
+/// exist at the target. Read the source with [`RelocationContext::source_snapshot`].
+///
+/// Implement `plan`, `copy_into` and `clean_from`. `copy` and `clean` are the old path (they take the database
+/// library's transaction): an implementation that still has them keeps working, because the default `copy_into`
+/// / `clean_from` call them (D-20261129-relocate-table-handles).
 //
 // `#[async_trait]`: gọi hàm `async` qua `dyn Trait`.
 #[async_trait::async_trait]
 pub trait RelocateTable: Send + Sync {
     /// Number of rows that will go, conflicts, warnings; changes nothing.
     async fn plan(&self, context: &RelocationContext) -> Result<TableReport, Error>;
-    /// Writes the table's part to the target (through `target`); returns the number of rows written.
+    /// Writes the table's part to the target through `target` (a transaction at the target database across
+    /// every tenant: rows are written with the receiving tenant's ID); returns the number of rows written.
+    async fn copy_into(
+        &self,
+        context: &RelocationContext,
+        target: &crate::db::AllTenantsTx,
+    ) -> Result<u64, Error> {
+        self.copy(context, &target.transaction).await
+    }
+
+    /// Deletes at the source, through `source` (a transaction at the source database across every tenant), the
+    /// part that has moved; returns the number of rows deleted.
+    async fn clean_from(
+        &self,
+        context: &RelocationContext,
+        source: &crate::db::AllTenantsTx,
+    ) -> Result<u64, Error> {
+        self.clean(context, &source.transaction).await
+    }
+
+    /// Old path: implement [`copy_into`](Self::copy_into). Not called when `copy_into` is implemented.
     async fn copy(
         &self,
-        context: &RelocationContext,
-        target: &DatabaseTransaction,
-    ) -> Result<u64, Error>;
-    /// Deletes at the source (through `source`) the part that has moved; returns the number of rows deleted.
+        _context: &RelocationContext,
+        _target: &DatabaseTransaction,
+    ) -> Result<u64, Error> {
+        Err(Error::internal("a relocation handler implements neither `copy_into` nor `copy`"))
+    }
+
+    /// Old path: implement [`clean_from`](Self::clean_from). Not called when `clean_from` is implemented.
     async fn clean(
         &self,
-        context: &RelocationContext,
-        source: &DatabaseTransaction,
-    ) -> Result<u64, Error>;
+        _context: &RelocationContext,
+        _source: &DatabaseTransaction,
+    ) -> Result<u64, Error> {
+        Err(Error::internal("a relocation handler implements neither `clean_from` nor `clean`"))
+    }
 }
 
 /// Plan of one `Custom` table.
@@ -401,6 +431,9 @@ impl TableReport {
         TableReport { rows, ..TableReport::default() }
     }
 }
+
+// Nhãn `module` của số đo `kernel_all_tenant_queries` cho các handle quét mọi khách mà việc tách / gộp mở.
+const RELOCATION_METRIC: &str = "relocation";
 
 /// What a `Custom` table needs to know about the split / merge run.
 #[derive(Clone)]
@@ -474,6 +507,28 @@ impl RelocationContext {
     /// Database of the target tenant.
     pub fn target(&self) -> &Database {
         &self.target
+    }
+
+    /// A read-only [`Snapshot`](crate::db::Snapshot) of the source database across every tenant that sees every
+    /// committed change (never a lagging read replica), the way the kernel reads the source when it copies the
+    /// tables it handles. It can be open while the target transaction is, even when source and target are the
+    /// same database. The source tenant takes no writes from the moment it is frozen, before the copy step.
+    /// Filter by [`source_tenant`](Self::source_tenant) yourself.
+    pub async fn source_snapshot(&self) -> Result<crate::db::AllTenantsSnapshot, Error> {
+        crate::db::AllTenants::counted(
+            &self.source,
+            RELOCATION_METRIC,
+            "read the source of a relocation",
+        )
+        .begin_fresh_snapshot()
+        .await
+    }
+
+    /// Opens the transaction the kernel hands to [`RelocateTable::copy_into`] / `clean_from` on `database`.
+    pub(crate) async fn begin_on(database: &Database) -> Result<crate::db::AllTenantsTx, Error> {
+        crate::db::AllTenants::counted(database, RELOCATION_METRIC, "copy or clean a relocation")
+            .begin_write()
+            .await
     }
 
     /// Split: the branch root node (= the new tenant's ID). Merge: the node of the receiving tenant under which
@@ -747,3 +802,7 @@ pub(crate) mod errors {
         .with_param("target", target)
     }
 }
+
+#[cfg(test)]
+#[path = "relocate/handler_tests.rs"]
+mod handler_tests;

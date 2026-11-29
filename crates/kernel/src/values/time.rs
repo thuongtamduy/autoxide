@@ -93,6 +93,34 @@ pub enum Precision {
     Auto,
 }
 
+/// A unit to cut a [`Timestamp`] down to ([`Timestamp::truncate_to`]): everything smaller is dropped.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum TimeUnit {
+    /// Millionths of a second: the precision both databases store.
+    Microsecond,
+    /// Thousandths of a second.
+    Millisecond,
+    /// Whole seconds.
+    Second,
+    /// Whole minutes.
+    Minute,
+    /// Whole hours.
+    Hour,
+}
+
+impl TimeUnit {
+    pub(crate) fn to_jiff(self) -> jiff::Unit {
+        match self {
+            TimeUnit::Microsecond => jiff::Unit::Microsecond,
+            TimeUnit::Millisecond => jiff::Unit::Millisecond,
+            TimeUnit::Second => jiff::Unit::Second,
+            TimeUnit::Minute => jiff::Unit::Minute,
+            TimeUnit::Hour => jiff::Unit::Hour,
+        }
+    }
+}
+
 /// A string that cannot be read as a point in time or a date.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ParseError {

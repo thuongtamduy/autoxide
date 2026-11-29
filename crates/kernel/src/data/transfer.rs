@@ -437,6 +437,12 @@ fn fresh(database: &Database) -> &sea_orm::DatabaseConnection {
 }
 
 impl TenantTables {
+    // Không bảng nào: cho test của kernel dựng `RelocationContext` mà không cần schema.
+    #[cfg(test)]
+    pub(crate) fn empty() -> Self {
+        TenantTables { tables: Vec::new() }
+    }
+
     /// The tenant-level tables of `modules` (except `control_plane`) that exist at `target`, with their
     /// columns at `source` and `target`. A table missing at the source or a missing column: the two
     /// databases do not have the same schema yet.

@@ -275,3 +275,25 @@ fn thoi_diem_theo_lich_utc() {
     assert!(Timestamp::from_utc(2026, 2, 30, 0, 0, 0).is_none());
     assert!(Timestamp::from_utc(2026, 1, 1, 24, 0, 0).is_none());
 }
+
+// `truncate_to` (đơn vị của kernel) cho đúng kết quả của đường cũ `truncate(jiff::Unit)`, kể cả giá trị nano giây
+// đọc từ dữ liệu SQLite cũ.
+#[test]
+fn cat_theo_don_vi_cua_kernel() {
+    use super::TimeUnit;
+    let at: Timestamp = "2026-11-16T18:30:05.123456789Z".parse().unwrap();
+    for (unit, old) in [
+        (TimeUnit::Microsecond, Unit::Microsecond),
+        (TimeUnit::Millisecond, Unit::Millisecond),
+        (TimeUnit::Second, Unit::Second),
+        (TimeUnit::Minute, Unit::Minute),
+        (TimeUnit::Hour, Unit::Hour),
+    ] {
+        assert_eq!(at.truncate_to(unit), at.truncate(old), "{unit:?}");
+    }
+    assert_eq!(
+        at.truncate_to(TimeUnit::Microsecond).to_json_string(),
+        "2026-11-16T18:30:05.123456Z"
+    );
+    assert_eq!(at.truncate_to(TimeUnit::Hour).to_json_string(), "2026-11-16T18:00:00Z");
+}

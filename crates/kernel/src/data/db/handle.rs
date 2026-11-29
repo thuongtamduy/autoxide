@@ -96,6 +96,17 @@ pub struct Tx<A> {
     pub(crate) access: A,
 }
 
+/// A read-only view of the database as it was at one moment: every read through it sees the same state, even
+/// while other transactions write (Postgres `REPEATABLE READ READ ONLY`; SQLite: a read transaction). For
+/// checks that compare many rows with each other, such as verifying a hash chain. `begin_snapshot` opens it on the
+/// read connection (`RelocationContext::source_snapshot` on a connection that sees every committed change); end it
+/// with [`finish`](Snapshot::finish) (dropping it does the same). Reads only: no `insert` / `update` / `delete`, and
+/// a time limit (`within`) is not available on it.
+pub struct Snapshot<A> {
+    pub(crate) transaction: DatabaseTransaction,
+    pub(crate) access: A,
+}
+
 /// Reads of one tenant.
 pub type TenantRead<'a> = Read<'a, InTenant>;
 /// A write transaction of one tenant.
@@ -108,10 +119,20 @@ pub type GlobalTx = Tx<ControlPlaneOnly>;
 pub type AllTenantsRead<'a> = Read<'a, EveryTenant>;
 /// A write transaction across every tenant.
 pub type AllTenantsTx = Tx<EveryTenant>;
+/// A snapshot of one tenant.
+pub type TenantSnapshot = Snapshot<InTenant>;
+/// A snapshot across every tenant.
+pub type AllTenantsSnapshot = Snapshot<EveryTenant>;
 
 impl<A> std::fmt::Debug for Read<'_, A> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Read").finish_non_exhaustive()
+    }
+}
+
+impl<A> std::fmt::Debug for Snapshot<A> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Snapshot").finish_non_exhaustive()
     }
 }
 
@@ -133,6 +154,7 @@ pub trait Handle: sealed::Sealed + Sync {
 
 impl<A: Access> sealed::Sealed for Read<'_, A> {}
 impl<A: Access> sealed::Sealed for Tx<A> {}
+impl<A: Access> sealed::Sealed for Snapshot<A> {}
 
 impl<A: Access> Handle for Read<'_, A> {
     type Access = A;
@@ -151,6 +173,24 @@ impl<A: Access> Handle for Tx<A> {
     }
     fn connection(&self) -> Connection<'_> {
         Connection(Inner::Write(&self.transaction), self.access.tenant())
+    }
+}
+
+// Snapshot chỉ có phần đọc (`Queries`): các hàm ghi (`insert`, `update`, `delete`) chỉ cài cho `Tx`.
+impl<A: Access> Handle for Snapshot<A> {
+    type Access = A;
+    fn access(&self) -> &A {
+        &self.access
+    }
+    fn connection(&self) -> Connection<'_> {
+        Connection(Inner::Write(&self.transaction), self.access.tenant())
+    }
+}
+
+impl<A: Access> Snapshot<A> {
+    /// Ends the snapshot.
+    pub async fn finish(self) -> Result<(), Error> {
+        Ok(self.transaction.rollback().await?)
     }
 }
 
@@ -269,6 +309,39 @@ impl<'a> TenantDb<'a> {
     pub async fn begin_write(&self) -> Result<TenantTx, Error> {
         Ok(Tx { transaction: self.database.begin_write().await?, access: InTenant(self.tenant) })
     }
+
+    /// Opens a [`Snapshot`] of this tenant (read connection).
+    pub async fn begin_snapshot(&self) -> Result<TenantSnapshot, Error> {
+        Ok(Snapshot {
+            transaction: self.database.begin_snapshot().await?,
+            access: InTenant(self.tenant),
+        })
+    }
+
+    /// Runs `work` — which opens its own transaction with [`begin_write`](Self::begin_write) and commits it — and
+    /// runs it again when the database reports a passing write conflict (Postgres deadlock or serialization
+    /// failure, SQLite busy), with short growing waits. **`work` must tolerate being rerun**: reread everything
+    /// inside it, and do nothing outside the database there (no mail, no network). Same rules as
+    /// [`Database::write_with_retry`](crate::database::Database::write_with_retry).
+    ///
+    /// ```ignore
+    /// // `move` + a reference: each run creates a new future borrowing the same data.
+    /// let db = tenant.db();
+    /// let order = &order;
+    /// db.write_with_retry(move || async move {
+    ///     let transaction = db.begin_write().await?;
+    ///     pay(&transaction, order).await?;
+    ///     transaction.commit().await
+    /// })
+    /// .await?;
+    /// ```
+    pub async fn write_with_retry<T, F, Work>(&self, work: F) -> Result<T, Error>
+    where
+        F: FnMut() -> Work,
+        Work: Future<Output = Result<T, Error>>,
+    {
+        self.database.write_with_retry(work).await
+    }
 }
 
 /// The control-plane handles of one module, from `StartContext::control_plane` (modules that own global
@@ -307,6 +380,18 @@ impl ControlPlane {
     pub fn all_tenants(&self, reason: &'static str) -> AllTenants<'_> {
         AllTenants::counted(&self.database, self.module, reason)
     }
+
+    /// Like [`all_tenants`](Self::all_tenants), on another database of the installation: a placement's own
+    /// database, from [`DatabaseRegistry::databases`](crate::tenancy::DatabaseRegistry::databases). For a check
+    /// or a sweep that must look at every database (`autoxide doctor` verifying every tenant's data). Counted in
+    /// the same metric under this module.
+    pub fn all_tenants_in<'d>(
+        &self,
+        database: &'d Database,
+        reason: &'static str,
+    ) -> AllTenants<'d> {
+        AllTenants::counted(database, self.module, reason)
+    }
 }
 
 /// See [`ControlPlane::all_tenants`].
@@ -331,6 +416,20 @@ impl<'a> AllTenants<'a> {
     /// A write transaction across every tenant.
     pub async fn begin_write(&self) -> Result<AllTenantsTx, Error> {
         Ok(Tx { transaction: self.database.begin_write().await?, access: EveryTenant })
+    }
+
+    /// A [`Snapshot`] across every tenant (read connection).
+    pub async fn begin_snapshot(&self) -> Result<AllTenantsSnapshot, Error> {
+        Ok(Snapshot { transaction: self.database.begin_snapshot().await?, access: EveryTenant })
+    }
+
+    // Snapshot luôn thấy dữ liệu mới nhất (`Database::begin_fresh_snapshot`): việc của kernel cần đọc đúng dữ liệu
+    // vừa commit, như đọc nguồn khi tách / gộp khách.
+    pub(crate) async fn begin_fresh_snapshot(&self) -> Result<AllTenantsSnapshot, Error> {
+        Ok(Snapshot {
+            transaction: self.database.begin_fresh_snapshot().await?,
+            access: EveryTenant,
+        })
     }
 }
 
