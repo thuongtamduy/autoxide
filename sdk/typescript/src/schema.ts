@@ -25804,8 +25804,8 @@ export type Page_Release = {
     /** Release day (`YYYY-MM-DD`); `null` for `unreleased`. */
     date?: string | null;
     /**
-     * The changes by kind, in the order of the changelog: `added`, `changed`, `deprecated`,
-     * `removed`, `fixed`, `security`. Each item is Markdown (in English).
+     * The changes by kind, in the order of the changelog: `upgrade` (what to do when upgrading),
+     * `added`, `changed`, `deprecated`, `removed`, `fixed`, `security`. Each item is Markdown (in English).
      */
     sections: ReleaseSection[];
     /** `0.14.0`, or `unreleased` for changes in this build that have no version yet. */
@@ -30160,8 +30160,8 @@ export type Release = {
   /** Release day (`YYYY-MM-DD`); `null` for `unreleased`. */
   date?: string | null;
   /**
-   * The changes by kind, in the order of the changelog: `added`, `changed`, `deprecated`,
-   * `removed`, `fixed`, `security`. Each item is Markdown (in English).
+   * The changes by kind, in the order of the changelog: `upgrade` (what to do when upgrading),
+   * `added`, `changed`, `deprecated`, `removed`, `fixed`, `security`. Each item is Markdown (in English).
    */
   sections: ReleaseSection[];
   /** `0.14.0`, or `unreleased` for changes in this build that have no version yet. */
@@ -30172,7 +30172,10 @@ export type Release = {
 export type ReleaseSection = {
   /** One Markdown paragraph per change. */
   items: string[];
-  /** `added`, `changed`, `deprecated`, `removed`, `fixed` or `security`. */
+  /**
+   * `upgrade` (the "Upgrade notes": what an operator must do when upgrading), `added`, `changed`,
+   * `deprecated`, `removed`, `fixed` or `security`; another title of the changelog, lowercased.
+   */
   kind: string;
 };
 
