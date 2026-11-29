@@ -120346,6 +120346,9 @@
             },
             "description": "No SCIM group has this id (code `auth.scim_group_not_found`), or the user is not a member of it (code `auth.scim_member_not_found`)."
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
           "default": {
             "content": {
               "application/problem+json": {
