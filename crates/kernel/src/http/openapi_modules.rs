@@ -71,6 +71,13 @@ fn module_document(document: &Value, module: &str) -> Option<Value> {
     let mut needed = BTreeSet::new();
     let mut pending: Vec<String> = Vec::new();
     collect_schema_refs(&Value::Object(paths.clone()), &mut pending);
+    // Response và header dùng chung (`components.responses` / `headers`) được chép nguyên: schema chúng dùng (vd
+    // `Problem`) cũng phải có mặt.
+    for shared in ["/components/responses", "/components/headers"] {
+        if let Some(node) = document.pointer(shared) {
+            collect_schema_refs(node, &mut pending);
+        }
+    }
     while let Some(name) = pending.pop() {
         if needed.insert(name.clone())
             && let Some(schema) = schemas.and_then(|schemas| schemas.get(&name))
@@ -230,7 +237,9 @@ mod tests {
                     "Note": {"properties": {"author": {"$ref": "#/components/schemas/Author"}}},
                     "Author": {"type": "object"},
                     "User": {"type": "object"},
+                    "Problem": {"type": "object"},
                 },
+                "responses": {"TooMany": {"content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}}}},
                 "securitySchemes": {"bearer": {"type": "http"}},
             },
         });
@@ -239,7 +248,11 @@ mod tests {
         assert_eq!(paths, ["/api/v1/notes", "/api/v1/notes/{id}"], "`notesx` là module khác");
         let schemas: Vec<&String> =
             part["components"]["schemas"].as_object().unwrap().keys().collect();
-        assert_eq!(schemas, ["Author", "Note", "Page"], "đi hết `$ref` lồng nhau, bỏ `User`");
+        assert_eq!(
+            schemas,
+            ["Author", "Note", "Page", "Problem"],
+            "đi hết `$ref` lồng nhau (cả response dùng chung), bỏ `User`"
+        );
         assert_eq!(
             part["components"]["securitySchemes"],
             document["components"]["securitySchemes"]
