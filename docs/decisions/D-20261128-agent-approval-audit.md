@@ -11,8 +11,9 @@ Quyết định:
   lệnh luật nêu tên (`RISKY_OPERATIONS`): sửa permission của role, bút toán tay vào sổ cái, duyệt chênh lệch tiền của ca
   thu ngân, và **mọi lệnh cấp quyền** của `auth` — mời người kèm role, ánh xạ nhóm SCIM sang role, duyệt thành viên nhóm
   SCIM, uỷ quyền xuống khách con, cho nhân viên nền tảng vào hỗ trợ, nới trần quyền của khách con, đặt mật khẩu đầu tiên
-  cho tài khoản, thêm / sửa nhà cung cấp đăng nhập OIDC. Tạo API key, token SCIM và duyệt client OAuth vốn chỉ phiên đăng
-  nhập làm được; tạo role mới không cấp quyền cho ai
+  cho tài khoản. Tạo API key, token SCIM, duyệt client OAuth và thêm / sửa nhà cung cấp đăng nhập OIDC vốn chỉ phiên đăng
+  nhập làm được (miễn có ghi trong file ngoại lệ); tạo role mới không cấp quyền cho ai; tạo tài khoản (`POST /auth/users`,
+  kể cả kèm mật khẩu) không cần duyệt vì tài khoản mới chưa có role nào — đăng nhập bằng nó không được thêm quyền gì
   mang `x-approval: "agent"` (bước 51 P12, D-365): agent gọi thì nhận 202 và yêu cầu duyệt. Tool MCP khai `destructive`
   thì khai `requires_approval_for_agent`; tool làm cùng việc với endpoint có duyệt (`invoices.issue`,
   `ledger.create_payout`, `newsletter.send_campaign`…) cũng khai, vì MCP không được làm điều REST cấm (luật 8).

@@ -292,17 +292,5 @@
     "rule": "tool.approval_added",
     "at": "auth.create_invitation",
     "decision": "D-20261128-agent-approval-audit"
-  },
-  {
-    "base": "v0.20.0",
-    "rule": "tool.approval_added",
-    "at": "auth.create_oidc_provider",
-    "decision": "D-20261128-agent-approval-audit"
-  },
-  {
-    "base": "v0.20.0",
-    "rule": "tool.approval_added",
-    "at": "auth.update_oidc_provider",
-    "decision": "D-20261128-agent-approval-audit"
   }
 ]

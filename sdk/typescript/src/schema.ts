@@ -35807,7 +35807,6 @@ export interface paths {
       requestBody: ProviderRequest;
       responses: {
         201: Data_ProviderResponse;
-        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         409: Problem;
@@ -35834,7 +35833,6 @@ export interface paths {
       requestBody: ProviderPatch;
       responses: {
         200: Data_ProviderResponse;
-        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         404: Problem;

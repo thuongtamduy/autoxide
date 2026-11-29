@@ -904,8 +904,7 @@ fn oidc(state: &Arc<HttpState>) -> Vec<Tool> {
                 }
             },
         )
-        .requires(OIDC_MANAGE)
-        .requires_approval_for_agent(),
+        .requires(OIDC_MANAGE),
         Tool::new(
             "update_oidc_provider",
             "Change a sign-in provider of this tenant (name, issuer, client, redirect pages, \
@@ -936,8 +935,7 @@ fn oidc(state: &Arc<HttpState>) -> Vec<Tool> {
                 }
             },
         )
-        .requires(OIDC_MANAGE)
-        .requires_approval_for_agent(),
+        .requires(OIDC_MANAGE),
         Tool::new(
             "delete_oidc_provider",
             "Remove a sign-in provider from this tenant, with every account link to it.",

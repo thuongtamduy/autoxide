@@ -992,7 +992,7 @@
       "annotations": {
         "destructive": false,
         "read_only": false,
-        "requires_approval_for_agent": true,
+        "requires_approval_for_agent": false,
         "returns_secret": false
       },
       "deprecation": null,
@@ -2129,7 +2129,7 @@
       "annotations": {
         "destructive": false,
         "read_only": false,
-        "requires_approval_for_agent": true,
+        "requires_approval_for_agent": false,
         "returns_secret": false
       },
       "deprecation": null,

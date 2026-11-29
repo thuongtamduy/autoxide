@@ -116929,7 +116929,7 @@
         ]
       },
       "post": {
-        "description": "Requires `auth.oidc.manage` and a signed-in session (not an API key). Register the application at the provider first and list the\ninterface's callback pages in `redirect_uris`. The client secret is stored encrypted and never\nshown again.\n\nAn AI agent's call waits for a person's approval (202, see `x-approval`).",
+        "description": "Requires `auth.oidc.manage` and a signed-in session (not an API key). Register the application at the provider first and list the\ninterface's callback pages in `redirect_uris`. The client secret is stored encrypted and never\nshown again.",
         "operationId": "auth_create_oidc_provider",
         "parameters": [
           {
@@ -116986,16 +116986,6 @@
                 }
               }
             }
-          },
-          "202": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "401": {
             "content": {
@@ -117057,7 +117047,6 @@
         "tags": [
           "auth"
         ],
-        "x-approval": "agent",
         "x-permissions": [
           "auth.oidc.manage"
         ]
@@ -117266,7 +117255,7 @@
         ]
       },
       "patch": {
-        "description": "Requires `auth.oidc.manage` and a signed-in session (not an API key). Fields left out stay as they are; `null` clears `issuer`,\n`allowed_email_domains`, `default_org_id` or `default_role_id`. `slug`, `kind` and `realm`\ncannot change.\n\nAn AI agent's call waits for a person's approval (202, see `x-approval`).",
+        "description": "Requires `auth.oidc.manage` and a signed-in session (not an API key). Fields left out stay as they are; `null` clears `issuer`,\n`allowed_email_domains`, `default_org_id` or `default_role_id`. `slug`, `kind` and `realm`\ncannot change.",
         "operationId": "auth_update_oidc_provider",
         "parameters": [
           {
@@ -117325,16 +117314,6 @@
               }
             },
             "description": "The changed provider."
-          },
-          "202": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "401": {
             "content": {
@@ -117396,7 +117375,6 @@
         "tags": [
           "auth"
         ],
-        "x-approval": "agent",
         "x-permissions": [
           "auth.oidc.manage"
         ]

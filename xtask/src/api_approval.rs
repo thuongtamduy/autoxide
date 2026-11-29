@@ -41,7 +41,8 @@ const RISKY_OPERATIONS: &[(&str, &str)] = &[
     ("put", "/api/v1/auth/guardrails/{tenant_id}"),
     // Đặt mật khẩu cho tài khoản chưa có: người đặt đăng nhập được thay chủ tài khoản.
     ("put", "/api/v1/auth/users/{id}/password"),
-    // Nhà cung cấp đăng nhập: role mặc định cho người đăng nhập qua nó, liên kết tài khoản theo email.
+    // Nhà cung cấp đăng nhập: role mặc định cho người đăng nhập qua nó, liên kết tài khoản theo email (hôm nay chỉ phiên
+    // đăng nhập làm được — miễn trong xtask/approval-allow.txt; giữ ở đây để bỏ chặn phiên thì gate đòi duyệt).
     ("post", "/api/v1/auth/oidc-providers"),
     ("patch", "/api/v1/auth/oidc-providers/{id}"),
     // Bút toán tay vào sổ cái.

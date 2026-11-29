@@ -628,12 +628,10 @@ async fn list_oidc_providers(
 /// Requires `auth.oidc.manage` and a signed-in session (not an API key). Register the application at the provider first and list the
 /// interface's callback pages in `redirect_uris`. The client secret is stored encrypted and never
 /// shown again.
-///
-/// An AI agent's call waits for a person's approval (202, see `x-approval`).
 #[utoipa::path(
     post,
     path = "/oidc-providers",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["auth.oidc.manage"]))),
+    extensions(("x-permissions" = json!(["auth.oidc.manage"]))),
     operation_id = "create_oidc_provider",
     security(("bearer" = [])),
     request_body = ProviderRequest,
@@ -690,12 +688,10 @@ async fn get_oidc_provider(
 /// Requires `auth.oidc.manage` and a signed-in session (not an API key). Fields left out stay as they are; `null` clears `issuer`,
 /// `allowed_email_domains`, `default_org_id` or `default_role_id`. `slug`, `kind` and `realm`
 /// cannot change.
-///
-/// An AI agent's call waits for a person's approval (202, see `x-approval`).
 #[utoipa::path(
     patch,
     path = "/oidc-providers/{id}",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["auth.oidc.manage"]))),
+    extensions(("x-permissions" = json!(["auth.oidc.manage"]))),
     operation_id = "update_oidc_provider",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the provider.")),

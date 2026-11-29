@@ -124,7 +124,6 @@ async fn agent_doi_quyen_nguoi_khac_phai_cho_duyet() {
                 "auth.support.grant",
                 "auth.guardrails.manage",
                 "auth.users.manage",
-                "auth.oidc.manage",
             ]
             .map(str::to_owned),
         )
@@ -152,8 +151,6 @@ async fn agent_doi_quyen_nguoi_khac_phai_cho_duyet() {
             ("POST", "/api/v1/auth/support-grants".to_owned()),
             ("PUT", format!("/api/v1/auth/guardrails/{id}")),
             ("PUT", format!("/api/v1/auth/users/{user}/password")),
-            ("POST", "/api/v1/auth/oidc-providers".to_owned()),
-            ("PATCH", format!("/api/v1/auth/oidc-providers/{id}")),
         ] {
             let body = json!({});
             let request = match method {
@@ -178,8 +175,6 @@ async fn agent_doi_quyen_nguoi_khac_phai_cho_duyet() {
                 json!({"id": Uuid::now_v7(), "name": "x", "description": "", "permissions": []}),
             ),
             ("auth.create_invitation", json!({"email": "x@example.com", "role_ids": []})),
-            ("auth.create_oidc_provider", json!({})),
-            ("auth.update_oidc_provider", json!({"id": Uuid::now_v7()})),
         ] {
             let refused = agent.call_tool(autoxide_testkit::tool(tool, arguments)).await.unwrap();
             assert_eq!(refused.structured_content.unwrap()["code"], "approval_required", "{tool}");

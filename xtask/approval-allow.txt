@@ -24,6 +24,8 @@ api-approval DELETE /api/v1/auth/me # xoá tài khoản: chỉ phiên đăng nh�
 api-approval DELETE /api/v1/auth/me/email # chỉ phiên đăng nhập
 api-approval DELETE /api/v1/auth/me/identities/{id} # chỉ phiên đăng nhập
 api-approval DELETE /api/v1/auth/me/passkeys/{id} # chỉ phiên đăng nhập
+api-approval POST /api/v1/auth/oidc-providers # chỉ phiên đăng nhập làm được (service gọi require_session)
+api-approval PATCH /api/v1/auth/oidc-providers/{id} # chỉ phiên đăng nhập làm được (service gọi require_session)
 
 # Dữ liệu nhỏ của chính người gọi, tạo lại được.
 api-approval POST /api/v1/conversations/me/threads/{id}/close # đóng hội thoại của mình; tin mới mở lại
