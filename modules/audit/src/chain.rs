@@ -384,4 +384,4 @@ impl Probe for ChainProbe {
 
 #[cfg(test)]
 #[path = "chain_tests.rs"]
-mod tests;
+pub(crate) mod tests;

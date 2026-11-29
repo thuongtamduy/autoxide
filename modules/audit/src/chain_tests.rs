@@ -81,6 +81,23 @@ async fn delete(database: &Database, id: Uuid) {
     tx.commit().await.unwrap();
 }
 
+/// Đổi `action` của mọi dòng của khách `tenant` — như người có quyền ghi database sửa audit log (dùng cả ở test HTTP).
+pub(crate) async fn forge_actions(tenant: &autoxide_kernel::tenancy::TenantContext) {
+    let tx = all_tenants(tenant.database()).begin_write().await.unwrap();
+    tx.sql("UPDATE audit_entry SET action = 'auth.forged' WHERE tenant_id = :tenant_id")
+        .bind("tenant_id", TenantKey::new(tenant.id()))
+        .execute()
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+}
+
+/// Bước kiểm chuỗi của doctor trên mọi database của `databases` (dùng cả ở test HTTP).
+pub(crate) fn probe(databases: autoxide_kernel::tenancy::DatabaseRegistry) -> ChainProbe {
+    let control = autoxide_testkit::control_plane(databases.default_tenant().database(), "audit");
+    ChainProbe { databases, control }
+}
+
 async fn verdict(database: &Database) -> Verdict {
     let tenant = TenantKey::new(autoxide_kernel::tenancy::DEFAULT_TENANT);
     verify(&all_tenants(database).read(), tenant).await.unwrap()
