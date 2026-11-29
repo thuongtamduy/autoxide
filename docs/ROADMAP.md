@@ -227,15 +227,20 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
       compose và Kubernetes dùng lệnh này làm một bước duy nhất
   - [x] (b) `autoxide backup` giữ nguyên schema nguồn (không cần migrate trước) và sao lưu cả mọi nơi đặt dữ liệu kèm kho
         file của chúng — xong qua #596
-  - [ ] (c) sao lưu nằm BÊN TRONG `autoxide upgrade` (tự gọi backup trước migrate, từ chối khi không có `--no-backup`)
-  - [ ] Kiểu lỗi riêng cho "database mới hơn binary" (hiện chung với lỗi migration), để `upgrade` và `doctor` báo đúng
-        cách sửa (chạy binary mới hơn hay `rollback`)
+  - [x] (c) sao lưu nằm BÊN TRONG `autoxide upgrade` (tự gọi backup trước migrate, từ chối khi không có `--no-backup`)
+        — lệnh `autoxide upgrade`: bảng tương thích, `--confirm`, sao lưu, migrate chính rồi placement, `doctor`, báo cáo
+        JSON, đường lui (D-20261128-upgrade-command)
+  - [ ] Còn của `upgrade`: lượt `kind = upgrade`, `--parallel`, sao lưu vào kho định kỳ / từng placement / `--backup=recent`
+        (D-20261128-upgrade-command); `doctor` báo có bản mới (d); compose và Kubernetes dùng `upgrade` làm một bước (e)
+  - [x] Kiểu lỗi riêng cho "database mới hơn binary" (hiện chung với lỗi migration), để `upgrade` và `doctor` báo đúng
+        cách sửa (chạy binary mới hơn hay `rollback`) — `migration::DatabaseNewer`, mã `kernel.database_newer`
 - [ ] `autoxide rollback --to X.Y.Z`: ghi phiên bản binary cạnh mỗi migration đã chạy; lùi theo bản phát hành qua mọi
       module và mọi khách đúng thứ tự phụ thuộc; CI kiểm binary cũ chạy lại được sau khi lùi
 - [ ] Ma trận test nâng cấp trong CI: từ bản trước và từ bản cũ nhất còn hỗ trợ, nhiều khách có database riêng, bản cũ và
       bản mới chạy song song sau migration mở rộng, lùi về bản trước
-- [ ] Luật an toàn migration: `cargo xtask check` cảnh báo xoá cột / bảng, đổi tên, thêm cột NOT NULL không mặc định trong
-      migration mới trừ khi ghi rõ là bước thu hẹp của mở rộng–thu hẹp
+- [x] Luật an toàn migration: `cargo xtask check` cảnh báo xoá cột / bảng, đổi tên, thêm cột NOT NULL không mặc định trong
+      migration mới trừ khi ghi rõ là bước thu hẹp của mở rộng–thu hẹp — luật `migration-safety` (chặn, đánh dấu
+      `// migration-safety: <lý do>`; D-20261128-migration-safety)
 - [ ] Ghi chú nâng cấp hạng nhất: mục changelog "cần làm khi nâng cấp", báo cáo semver nêu đúng item và cách sửa, hướng dẫn
       chuyển cho người viết module mỗi bản, `Setting::renamed_from` (tên cũ vẫn đọc được, có cảnh báo) như
       `docs/COMPATIBILITY.md` đã hứa
@@ -286,11 +291,15 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
 
 - [ ] Header `RateLimit` / `RateLimit-Policy` (bản nháp IETF mới nhất) và 429 kèm `Retry-After` khai trong OpenAPI cho mọi
       thao tác
-- [ ] ETag: khác nhau khi nén khác nhau (hay dùng ETag yếu); `If-Match` nhận danh sách
+- [x] ETag: khác nhau khi nén khác nhau (hay dùng ETag yếu); `If-Match` nhận danh sách — hậu tố `-gzip` / `-br` cho ETag
+      mạnh của bản nén (đọc lại như cùng phiên bản); danh sách so với phiên bản mới nhất được nêu
 - [ ] OpenAPI: bản mới nhất mà bộ sinh hỗ trợ (3.2), `info.license`, `webhooks` cho payload gửi đi, `components.responses`,
       cách xác thực API key riêng
 - [ ] OpenTelemetry: tên thuộc tính theo semantic conventions, truyền `traceparent` khi gọi ra ngoài và qua job / event,
-      xuất metrics và log qua OTLP
+      xuất metrics và log qua OTLP — xong: semantic conventions (request, job, event, lời gọi nhà cung cấp,
+      `service.version`), `traceparent` mọi lời gọi ra ngoài (`telemetry::propagate`); còn: `traceparent` qua job / event
+      (bảng `<module>_jobs` / `<module>_events` cần cột mới — mỗi module thêm một bước migration như
+      `outbox_access_migration`), xuất metrics và log qua OTLP (thêm thư viện, ghi STACK.md)
 - [x] Mật khẩu NIST + HSTS: chặn mật khẩu đã lộ theo NIST SP 800-63B-4; HSTS bật mặc định ở môi trường production — xong qua #600
   - [ ] **Sau 1.0** (#600): tra HIBP (k-anonymity) ngoài danh sách có sẵn; chặn từ theo ngữ cảnh (tên, email, tên cửa hàng);
         chuẩn hoá NFC trước khi hash
@@ -456,29 +465,37 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
       quy trình vá ngược; ghi vào `docs/COMPATIBILITY.md` và `SECURITY.md` (EN + VI) — quy trình vá ngược và bảng ở `COMPATIBILITY.md` / `SECURITY.md`
 - [x] Trang tài liệu có phiên bản: website tài liệu chính thức (hướng dẫn, tham chiếu API sinh từ OpenAPI, MCP, docs.rs),
       có tìm kiếm, mỗi bản phát hành một bộ tài liệu, EN + VI, tự dựng khi phát hành — mdBook, `scripts/build-docs-site.py`, workflow `docs-site.yml` (D-20261126-docs-site-mdbook); **chủ dự án bật GitHub Pages (nguồn: nhánh `gh-pages`)**
-- [ ] Chạy nhiều máy chủ cùng lúc: test trong CI 2–3 máy chủ song song không giao trùng việc nền / event, không mất lock
+- [x] Chạy nhiều máy chủ cùng lúc: test trong CI 2–3 máy chủ song song không giao trùng việc nền / event, không mất lock
       migration; tài liệu sức chứa (SQLite chịu tới đâu, khi nào chuyển Postgres, số khách mỗi máy chủ, cấu hình đề xuất)
+      — `crates/kernel/tests/integration/multi_server.rs` (ba máy chủ, job + lịch + `kernel_event_deliveries` + khoá
+      migration, cả hai database), `docs/CAPACITY.md` (D-20261128-multi-server-test)
 - [ ] Mô hình mối đe doạ của core (`docs/THREAT_MODEL.md`, EN + VI) làm đầu vào cho đợt kiểm thử bên ngoài; mã hoá ở mức
       trường cho dữ liệu cá nhân nhạy cảm (khoá quản lý được, xoay khoá); nhật ký kiểm toán khó sửa lén (chuỗi băm hay tương
       đương)
       — thiết kế: [`docs/research/g13-field-encryption-audit.md`](research/g13-field-encryption-audit.md) (code sau G1 PR 2–5)
-- [ ] Mục tiêu khôi phục sau sự cố: RPO / RTO ghi rõ cho từng cách triển khai; diễn tập khôi phục trong CI cả trường hợp
+- [x] Mục tiêu khôi phục sau sự cố: RPO / RTO ghi rõ cho từng cách triển khai; diễn tập khôi phục trong CI cả trường hợp
       nhiều khách có database riêng và kho file
+      — mục "Recovery objectives" của `DEPLOY.md`, test `restore_drill_tenants.rs` cùng hai diễn tập có sẵn
+      (D-20261128-recovery-objectives)
 - [x] Rà giấy phép thư viện: `cargo deny` chặn giấy phép không hợp MIT/Apache; danh sách giấy phép của bên thứ ba đi kèm
       mỗi bản phát hành (binary, image, SDK) — `cargo deny` (đã có) + `THIRD-PARTY-LICENSES.html` bằng cargo-about (D-20261126-third-party-licenses)
 
 ### G14 — Vận hành và cam kết nền (chủ dự án duyệt ngày 26/11/2026, D-20261126-operations-baseline)
 
-- [ ] Cam kết nền tảng: chính sách bản Postgres (các bản lớn còn được hãng hỗ trợ), bản SQLite tối thiểu, hệ điều hành và
+- [x] Cam kết nền tảng: chính sách bản Postgres (các bản lớn còn được hãng hỗ trợ), bản SQLite tối thiểu, hệ điều hành và
       kiến trúc CPU cho binary và image; CI chạy ma trận các bản Postgres được hỗ trợ (ít nhất bản cũ nhất và mới nhất); ghi
       vào `docs/COMPATIBILITY.md` (EN + VI); `doctor` cảnh báo khi chạy trên bản ngoài danh sách
+      — mục "Supported platforms" của `COMPATIBILITY.md`, bước `doctor` `database_version`; ma trận PostgreSQL 16 + 18 có
+      sẵn ở gate (D-20261128-platform-support)
 - [x] Bộ đồ nghề vận hành: sổ tay xử lý sự cố `docs/RUNBOOK.md` (EN + VI) cho các tình huống thường gặp (database đầy hay
       chậm, hàng đợi việc nền ứ, xoay khoá ký và khoá mã hoá khi lộ, thu hồi hàng loạt API key / phiên, khôi phục một khách
       từ sao lưu, khách báo mất dữ liệu); mẫu bảng theo dõi và luật cảnh báo dựng sẵn từ số đo OTLP / Prometheus của core;
       quy trình ứng phó lỗ hổng bảo mật (nhận báo, đánh giá, vá, công bố, xin mã CVE) ghi ở `SECURITY.md` — `docs/RUNBOOK.md`, thêm 3 luật cảnh báo vào `deploy/prometheus/autoxide-alerts.yml`, mục "How we handle a report" ở `SECURITY.md`
-- [ ] Thử hỏng có chủ đích trong CI trên cả hai database: mất kết nối database giữa transaction, đầy ổ đĩa, Postgres
+- [x] Thử hỏng có chủ đích trong CI trên cả hai database: mất kết nối database giữa transaction, đầy ổ đĩa, Postgres
       chuyển máy dự phòng / khởi động lại, tiến trình bị giết giữa việc nền, migration và sao lưu; hệ thống tự hồi phục,
       không mất hay nhân đôi event / job, không hỏng dữ liệu; kết quả ghi vào tài liệu sức chứa
+      — `crates/kernel/tests/integration/faults.rs`, `crates/app/src/e2e/faults.rs`, mục "Fault tests" của
+      `docs/CAPACITY.md` (D-20261128-fault-tests)
 - [ ] Mở rộng danh sách hợp đồng được cam kết (bổ sung G13): tên lệnh, tham số và mã thoát của CLI `autoxide`; định dạng
       file sao lưu và file xuất dữ liệu (bản 1.x đọc được file do mọi bản 1.y trước đó tạo, có số phiên bản định dạng trong
       file); test giữ hợp đồng như api-diff
@@ -713,11 +730,12 @@ thật (P7).
         — chặn (PT-9, D-20261126-no-self-grant): gán role và sửa role theo "chỉ cấp cái mình có", kể cả cho chính mình
   - [x] Luật cấp quyền (i): `require_covers` (xoá / khoá / đổi email / nhận về tài khoản) so cả phạm vi như
         `require_grantable` (D-20261128-ban-lift-scope)
-  - [ ] Các chỗ bất nhất còn lại của luật cấp quyền (chưa đổi hành vi):
+  - [x] Các chỗ bất nhất còn lại của luật cấp quyền (chưa đổi hành vi):
         (iii) cùng một luật ánh xạ: tạo vượt quyền trả 422, xoá vượt quyền trả 403; (iv) hạ quyền người khác bằng cách
         thu hẹp permission của role họ giữ không qua luật "gỡ được" như gỡ role (sửa role chỉ chặn thêm / nới / bỏ cấm)
         — (iv) xong: sửa role mà bỏ, thu hẹp hay cấm thêm permission phải có permission đó đủ rộng
-        (D-20261128-role-narrow-rule); còn (iii)
+        (D-20261128-role-narrow-rule); (iii) xong: cấp vượt quyền ở cả bốn đường (membership, lời mời, luật nhóm SCIM,
+        role mặc định OIDC) trả 403 `auth.role_beyond_you` như gỡ (D-20261128-grant-refusal-forbidden)
   - [x] `automations`: `run_as_limit` chỉ giới hạn theo TÊN permission (`Principal::only` giữ phạm vi hiện tại của chủ
         luật) — chụp cả phạm vi lúc tạo (D-20261126-automation-owner-revoked). Xong: `Principal::bounded_by`
         (D-20261128-bound-keeps-scope)
@@ -730,17 +748,24 @@ thật (P7).
         bằng đọc code, D-20261128-ban-lift-scope) — cần kernel cho biết lý do cấm (`outside_guardrail`) hay đưa rào vào
         `grantable`. Xong: `Principal::outside_guardrail` của kernel, `lifts_ban` coi
         permission ngoài rào là bỏ cấm không mở thêm gì (D-20261128-ban-lift-guardrail)
-  - [ ] Nhóm SCIM chưa có luật chứa "thành viên chờ": ai giữ token SCIM cũng đưa người vào được; admin đặt luật
+  - [x] Nhóm SCIM chưa có luật chứa "thành viên chờ": ai giữ token SCIM cũng đưa người vào được; admin đặt luật
         thì mọi thành viên nhận role (response tạo luật liệt kê ở `granted_user_ids`, hướng dẫn dặn xem trước —
         D-20261125-scim-grant-cover). Chặt hơn: ghi người đưa vào (`added_by`) ở thành viên nhóm và chỉ cấp cho
-        thành viên mà người đưa vào cấp được role, còn lại chờ duyệt — cần migration, để sau
+        thành viên mà người đưa vào cấp được role, còn lại chờ duyệt — cần migration, để sau. Xong: `added_by`,
+        `waiting_user_ids`, `POST …/scim/groups/{id}/members/{user_id}/approve` (D-20261128-scim-owners)
   - [x] Hạn mức số nhân sự: hai lần đổi role thật cho cùng một người chạy đồng thời có thể làm lệch chỗ (dùng chung
         mã giữ chỗ `auth.member:<id>`; có từ trước) — khoá dòng người dùng quanh giữ chỗ → đổi → xác nhận, hay job
         đối soát số nhân sự với `auth_user_role` (D-20261125-scim-sync-report) — đối chiếu với role thật tới khi ổn
         định, test đồng thời hai database (D-20261128-member-slot-settle)
-  - [ ] SCIM: khi đồng bộ đưa một tài khoản lên role cao hơn người đã tạo liên kết SCIM của nó (token quyền thấp tạo
+  - [x] SCIM: khi đồng bộ đưa một tài khoản lên role cao hơn người đã tạo liên kết SCIM của nó (token quyền thấp tạo
         tài khoản, token của admin cấp role cao), thu hồi mọi cách vào cũ như khi đổi email — cần ghi người tạo liên kết
-        ở `auth_scim_users` (migration) (D-20261125-scim-sync-report mục 7)
+        ở `auth_scim_users` (migration) (D-20261125-scim-sync-report mục 7). Xong: `created_by`, thu hồi trước lần cấp
+        (D-20261128-scim-owners)
+  - [ ] SCIM: tài khoản do token quyền thấp tạo với email của kẻ tấn công, hệ thống danh tính không bao giờ gửi email
+        (biến thể (i) của D-20261125-scim-sync-report mục 7): khi được nâng, cửa vào cũ bị thu hồi nhưng email vẫn của
+        kẻ tấn công — đặt lại mật khẩu / link đăng nhập qua email đó vẫn được. Cần chặn đặt lại mật khẩu và link đăng
+        nhập qua email mà người nâng chưa bảo lãnh (vd email do người tạo liên kết thấp hơn đặt) tới khi email được xác
+        nhận lại hay hệ thống danh tính gửi email (D-20261128-scim-owners)
   - [x] `automations`: luật chạy bằng quyền hiện tại của `run_as` — luật tạm dừng khi tài khoản bị cắt cửa vào
         (event `auth.access_revoked`) và không có hơn quyền lúc tạo (D-20261126-automation-owner-revoked)
 

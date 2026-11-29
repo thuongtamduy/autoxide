@@ -263,9 +263,8 @@ impl JobHandler for Sender {
         let secret = String::from_utf8(secret.to_vec())
             .map_err(|_| Error::internal("a stored webhook secret is not text"))?;
         let signature = signature::sign(&secret, &message_id, timestamp, &row.body)?;
-        let sent = self
-            .client
-            .post(&target.url)
+        // `traceparent` (không nằm trong phần ký của Standard Webhooks): bên nhận nối trace của họ vào lần gửi này.
+        let sent = autoxide_kernel::telemetry::propagate(self.client.post(&target.url))
             .header(reqwest::header::CONTENT_TYPE, "application/json")
             .header("webhook-id", &message_id)
             .header("webhook-timestamp", timestamp.to_string())

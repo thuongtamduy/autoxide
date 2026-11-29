@@ -65,13 +65,24 @@ fn span_duoc_gui_toi_collector_va_noi_vao_trace_cua_ben_goi() {
     // Request không mang header đó thì không có trace nào để nối vào.
     assert!(!remote_context(&HeaderMap::new()).span().span_context().is_valid());
 
-    tracing::subscriber::with_default(subscriber, || {
+    let outgoing = tracing::subscriber::with_default(subscriber, || {
         use tracing_opentelemetry::OpenTelemetrySpanExt;
-        let span = tracing::info_span!("checkout", "http.route" = "/api/v1/orders");
+        let span = tracing::info_span!(
+            "checkout",
+            "http.route" = "/api/v1/orders",
+            "otel.name" = "POST /api/v1/orders",
+        );
         span.set_parent(remote).unwrap();
         let _inside = span.enter();
         tracing::info!("inside the span");
+        // Gọi ra ngoài trong span này: `traceparent` mang cùng trace id, cha là span đang chạy.
+        let mut outgoing = HeaderMap::new();
+        autoxide_kernel::telemetry::inject(&mut outgoing);
+        outgoing
     });
+    let traceparent = outgoing["traceparent"].to_str().unwrap();
+    assert!(traceparent.starts_with(&format!("00-{trace_id}-")), "{traceparent}");
+    assert!(!traceparent.contains("00f067aa0ba902b7"), "parent is our span, not the caller's");
 
     // Tắt = đẩy nốt span còn trong hàng đợi. Sau lời gọi này collector phải nhận đủ.
     export.shutdown().unwrap();
@@ -81,7 +92,9 @@ fn span_duoc_gui_toi_collector_va_noi_vao_trace_cua_ben_goi() {
     let all: Vec<u8> = bodies.concat();
     // Thân là protobuf nhị phân; tên span, tên dịch vụ và thuộc tính nằm nguyên
     // dạng chữ bên trong.
-    assert!(contains(&all, b"checkout"));
+    // Tên span theo semantic conventions (`otel.name`) và phiên bản dịch vụ.
+    assert!(contains(&all, b"POST /api/v1/orders"));
+    assert!(contains(&all, b"service.version"));
     assert!(contains(&all, b"autoxide-test"));
     assert!(contains(&all, b"/api/v1/orders"));
     // Span mang trace id của bên gọi (16 byte nhị phân).
