@@ -95,8 +95,8 @@ pub(crate) fn parse(text: &str) -> Vec<Release> {
 }
 
 /// `1.2.3` into a tuple of numbers for comparison; `None` when the form is wrong.
-/// `kind` của một mục changelog: tiêu đề viết thường; "Upgrade notes" thành `upgrade` (cùng tên đuôi mảnh
-/// `changelog.d/<tên>.upgrade.md`).
+// `kind` của một mục changelog: tiêu đề viết thường; "Upgrade notes" thành `upgrade` (cùng tên đuôi mảnh
+// `changelog.d/<tên>.upgrade.md`).
 fn section_kind(title: &str) -> String {
     let kind = title.trim().to_lowercase();
     if kind == "upgrade notes" { "upgrade".to_owned() } else { kind }
