@@ -63,6 +63,66 @@ impl MigrationReleases {
     }
 }
 
+impl MigrationReleases {
+    /// Database đang ở bản nào, đoán từ `applied` (`<module>/<tên>` đã áp dụng của database đó) — `autoxide upgrade`
+    /// dùng để biết đang nâng từ bản nào. Hai cận, vì module có thể tắt qua vài bản rồi bật lại (thiếu migration của
+    /// các bản đó) hay nâng dở:
+    /// - `newest`: bản mới nhất có ít nhất một migration đã áp dụng — `rollback --to newest` gỡ đúng phần lượt nâng
+    ///   này thêm vào, và database không thể cũ hơn bản đó;
+    /// - `complete`: bản mới nhất mà mọi migration của nó đã có, chỉ xét module có migration đã áp dụng (module đang tắt
+    ///   hay chưa từng chạy không kéo bản xuống); `None` khi thiếu cả bản cũ nhất trong bảng. Bước tay tính từ cận này:
+    ///   hỏi thừa còn hơn bỏ sót.
+    pub(crate) fn installed<'a>(&self, applied: impl IntoIterator<Item = &'a str>) -> Installed {
+        let applied: std::collections::BTreeSet<&str> = applied.into_iter().collect();
+        if applied.is_empty() {
+            return Installed::Fresh;
+        }
+        let newest = applied
+            .iter()
+            .filter_map(|name| self.introduced.get(*name))
+            .max_by(|left, right| compare(left, right))
+            .cloned();
+        let Some(newest) = newest else { return Installed::Unknown };
+        let installed_modules: std::collections::BTreeSet<&str> = applied
+            .iter()
+            .filter_map(|name| name.split_once('/').map(|(module, _)| module))
+            .collect();
+        let complete_at = |release: &str| {
+            self.introduced.iter().all(|(name, first)| {
+                let module = name.split_once('/').map_or("", |(module, _)| module);
+                compare(first, release) == Ordering::Greater
+                    || !installed_modules.contains(module)
+                    || applied.contains(name.as_str())
+            })
+        };
+        let complete = self.releases.iter().rev().find(|release| complete_at(release)).cloned();
+        Installed::At { newest, complete }
+    }
+}
+
+/// Database đang ở bản nào (xem [`MigrationReleases::installed`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Installed {
+    /// Chưa có migration nào: cài mới.
+    Fresh,
+    /// Có migration nhưng không cái nào nằm trong bảng phát hành (cài từ trước bảng, hay chỉ có module ngoài).
+    Unknown,
+    At {
+        newest: String,
+        complete: Option<String>,
+    },
+}
+
+impl Installed {
+    /// Bản để báo và để lùi về (`newest`).
+    pub(crate) fn release(&self) -> Option<&str> {
+        match self {
+            Installed::At { newest, .. } => Some(newest),
+            Installed::Fresh | Installed::Unknown => None,
+        }
+    }
+}
+
 /// So hai phiên bản `X.Y.Z` hay `X.Y.Z-pre` theo SemVer (bản `-pre` đứng trước bản chính cùng số; hai bản `-pre`
 /// so theo chuỗi). Không so chuỗi trực tiếp: "0.9.0" > "0.10.0" khi so chuỗi.
 pub(crate) fn compare(left: &str, right: &str) -> Ordering {
@@ -115,6 +175,33 @@ mod tests {
             "run `cargo xtask migration-releases record`"
         );
         assert!(table.tracks_module("kernel") && !table.tracks_module("kerne"));
+    }
+
+    #[test]
+    fn doan_ban_dang_cai_tu_migration_da_ap_dung() {
+        let table: MigrationReleases = serde_json::from_str(
+            r#"{"releases": ["0.9.0", "0.10.0", "0.11.0"],
+                "introduced": {"shop/m0001": "0.9.0", "shop/m0002": "0.10.0", "blog/m0001": "0.10.0",
+                               "blog/m0002": "0.11.0", "shop/m0003": "0.11.0"}}"#,
+        )
+        .unwrap();
+        let at = |newest: &str, complete: Option<&str>| Installed::At {
+            newest: newest.to_owned(),
+            complete: complete.map(str::to_owned),
+        };
+        assert_eq!(table.installed([]), Installed::Fresh);
+        assert_eq!(table.installed(["own/m0001"]), Installed::Unknown);
+        assert_eq!(table.installed(["shop/m0001"]), at("0.9.0", Some("0.9.0")));
+        // `blog` chưa từng chạy: không kéo bản xuống.
+        assert_eq!(table.installed(["shop/m0001", "shop/m0002"]), at("0.10.0", Some("0.10.0")));
+        // `blog` tắt qua 0.11.0 rồi bật lại: cận trên vẫn là 0.11.0.
+        assert_eq!(
+            table.installed(["shop/m0001", "shop/m0002", "shop/m0003", "blog/m0001"]),
+            at("0.11.0", Some("0.10.0"))
+        );
+        assert_eq!(table.installed(["shop/m0002"]), at("0.10.0", None));
+        // Module ghép từ ngoài (không có trong bảng) không ảnh hưởng.
+        assert_eq!(table.installed(["shop/m0001", "own/m0001"]), at("0.9.0", Some("0.9.0")));
     }
 
     #[test]
