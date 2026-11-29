@@ -437,6 +437,15 @@ export type ApprovalRequest = {
   url: string;
 };
 
+/** Approving a member of a SCIM group. */
+export type ApproveScimMemberRequest = {
+  /**
+   * The account's email as you saw it when you decided to approve (`GET /api/v1/auth/users/{id}`):
+   * you vouch for it.
+   */
+  email: string;
+};
+
 /** Approval of a saved reply for automatic answers. */
 export type ApproveSupportMacroRequest = {
   /** `true`: you approve the exact text for automatic answers; `false`: stop using it. */
@@ -5607,9 +5616,10 @@ export type CreatedScimGroupMappingResponse = ScimGroupMappingResponse & {
    */
   granted_user_ids: string[];
   /**
-   * Members waiting for approval: the SCIM token that added them to the group (its creator, as of
-   * now) could not give this role, so the rule does not give it to them — e.g. members added by a
-   * low-rights token before the group had rules. Approve each one you vouch for with
+   * Members waiting for approval: the SCIM token that added them to the group, or the account's
+   * voucher (whoever's SCIM token created it or last changed its email), could not give this role,
+   * so the rule does not give it to them — e.g. accounts or members a low-rights token created or
+   * added. Approve each one you vouch for with
    * `POST /api/v1/auth/scim/groups/{group_id}/members/{user_id}/approve`.
    */
   waiting_user_ids: string[];
@@ -8474,9 +8484,10 @@ export type Data_CreatedScimGroupMappingResponse = {
      */
     granted_user_ids: string[];
     /**
-     * Members waiting for approval: the SCIM token that added them to the group (its creator, as of
-     * now) could not give this role, so the rule does not give it to them — e.g. members added by a
-     * low-rights token before the group had rules. Approve each one you vouch for with
+     * Members waiting for approval: the SCIM token that added them to the group, or the account's
+     * voucher (whoever's SCIM token created it or last changed its email), could not give this role,
+     * so the rule does not give it to them — e.g. accounts or members a low-rights token created or
+     * added. Approve each one you vouch for with
      * `POST /api/v1/auth/scim/groups/{group_id}/members/{user_id}/approve`.
      */
     waiting_user_ids: string[];
@@ -36256,11 +36267,14 @@ export interface paths {
     /** Approve a member of a SCIM group. */
     post: {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string; user_id: string }; };
+      requestBody: ApproveScimMemberRequest;
       responses: {
         200: Data_ApprovedScimMemberResponse;
         401: Problem;
         403: Problem;
         404: Problem;
+        409: Problem;
+        422: Problem;
         429: Problem;
         default: Problem;
       };

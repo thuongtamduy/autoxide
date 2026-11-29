@@ -770,11 +770,12 @@ thật (P7).
         tài khoản, token của admin cấp role cao), thu hồi mọi cách vào cũ như khi đổi email — cần ghi người tạo liên kết
         ở `auth_scim_users` (migration) (D-20261125-scim-sync-report mục 7). Xong: `created_by`, thu hồi trước lần cấp
         (D-20261128-scim-owners)
-  - [ ] SCIM: tài khoản do token quyền thấp tạo với email của kẻ tấn công, hệ thống danh tính không bao giờ gửi email
-        (biến thể (i) của D-20261125-scim-sync-report mục 7): khi được nâng, cửa vào cũ bị thu hồi nhưng email vẫn của
-        kẻ tấn công — đặt lại mật khẩu / link đăng nhập qua email đó vẫn được. Cần chặn đặt lại mật khẩu và link đăng
-        nhập qua email mà người nâng chưa bảo lãnh (vd email do người tạo liên kết thấp hơn đặt) tới khi email được xác
-        nhận lại hay hệ thống danh tính gửi email (D-20261128-scim-owners)
+  - [x] SCIM: tài khoản do token quyền thấp tạo với email của kẻ tấn công, hệ thống danh tính không bao giờ gửi email
+        (biến thể (i) của D-20261125-scim-sync-report mục 7, cũng là hậu quả còn lại của R1 ở kiểm độc lập #635): thu
+        hồi cửa vào cũ rồi cấp vẫn để email kẻ tấn công trên tài khoản admin — đặt lại mật khẩu qua email đó được. Mục
+        "thu hồi trước lần cấp" ở trên KHÔNG đóng trường hợp này. Xong: luật nhóm chỉ cấp role mà người bảo lãnh tài khoản
+        (người tạo / đổi email / duyệt liên kết SCIM) cấp được, còn lại chờ duyệt; duyệt chuyển bảo lãnh và thu hồi cửa
+        vào cũ trong cùng transaction (D-20261129-scim-link-vouch)
   - [x] `automations`: luật chạy bằng quyền hiện tại của `run_as` — luật tạm dừng khi tài khoản bị cắt cửa vào
         (event `auth.access_revoked`) và không có hơn quyền lúc tạo (D-20261126-automation-owner-revoked)
 

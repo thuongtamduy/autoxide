@@ -255,7 +255,7 @@ async fn bo_qua_phan_them_thi_tra_cho() {
         // (a) Người nằm trong nhóm có luật admin mà chưa có role (lần đồng bộ trước lỗi vì hết chỗ).
         // Token quyền thấp đưa họ vào nhóm khác: đồng bộ bỏ qua role admin, người đó không giữ role
         // nào — không được giữ chỗ trong hạn mức.
-        let waiting = user(&setup, &setup.low_token, "waiting@alpha.example").await;
+        let waiting = user(&setup, &setup.admin_token, "waiting@alpha.example").await;
         let admins = group(&setup, "Admins", &[&waiting]).await;
         setup.plan.set_max(setup.plan.used().len());
         let (status, mapped) = map(&setup, &admins, "admin").await;

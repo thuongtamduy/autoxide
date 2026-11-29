@@ -585,6 +585,7 @@ impl ScimService {
         principal: &autoxide_kernel::access::Principal,
         group_id: Uuid,
         user_id: Uuid,
+        email: &str,
     ) -> Result<super::group_sync::SyncReport, autoxide_kernel::error::Error> {
         let transaction = tenant.database().begin_write().await?;
         // Khoá dòng nhóm như khi ghi thành viên hay luật: mọi lần đổi của một nhóm nối đuôi nhau.
@@ -596,6 +597,20 @@ impl ScimService {
         if found.is_none() {
             transaction.rollback().await?;
             return Err(super::mappings::group_not_found(group_id));
+        }
+        // Khoá dòng người dùng NGAY sau dòng nhóm, trước mọi dòng khác của người đó (thứ tự khoá cố định, tránh
+        // deadlock với xoá tài khoản trên Postgres), rồi so email người duyệt đã thấy với email hiện tại: người duyệt
+        // bảo lãnh đúng email đó — token khác đổi email ngay trước khi duyệt thì từ chối (D-20261129-scim-link-vouch).
+        let account = autoxide_kernel::rows::lock_one(
+            &transaction,
+            user::Entity::find_by_id(user_id).scoped(tenant),
+        )
+        .await?;
+        if let Some(account) = &account
+            && !account.email.eq_ignore_ascii_case(email.trim())
+        {
+            transaction.rollback().await?;
+            return Err(super::owners::member_email_changed(user_id));
         }
         let Some(row) = member::Entity::find()
             .filter(member::Column::GroupId.eq(group_id))
@@ -627,11 +642,18 @@ impl ScimService {
             .scoped(tenant)
             .exec(&transaction)
             .await?;
+        // Người bảo lãnh tài khoản (và email của nó) cũ không cấp được role của nhóm: người duyệt nhận bảo lãnh, và mọi
+        // cửa vào cũ — kể cả do email người cũ đặt — bị thu hồi trong CÙNG transaction, dưới khoá dòng người dùng (đổi
+        // email qua SCIM cũng khoá dòng này) (D-20261129-scim-link-vouch).
+        let vouched = self.take_vouch(&transaction, tenant, principal, user_id, &pairs).await?;
         let event = events::ScimGroupUpdated {
             before: Some(json!({"member": user_id, "added_by": row.added_by})),
-            after: Some(
-                json!({"member": user_id, "added_by": principal.user_id(), "approved": true}),
-            ),
+            after: Some(json!({
+                "member": user_id,
+                "added_by": principal.user_id(),
+                "approved": true,
+                "vouched": vouched,
+            })),
         };
         self.outbox
             .record(
@@ -648,6 +670,50 @@ impl ScimService {
         Ok(self
             .sync_in(tenant, autoxide_kernel::event::Actor::from(principal), principal, &users)
             .await)
+    }
+
+    /// Khi duyệt người `user_id` cho các (nút, role) `pairs`: người bảo lãnh liên kết SCIM hiện tại không cấp được một
+    /// cặp thì `principal` nhận bảo lãnh và mọi cửa vào cũ của tài khoản bị thu hồi (`lock_out_in`), trong
+    /// `transaction` (bên gọi đã khoá dòng người dùng). Trả `true` khi đã chuyển bảo lãnh.
+    async fn take_vouch(
+        &self,
+        transaction: &DatabaseTransaction,
+        tenant: &TenantContext,
+        principal: &autoxide_kernel::access::Principal,
+        user_id: Uuid,
+        pairs: &[(Uuid, Uuid)],
+    ) -> Result<bool, autoxide_kernel::error::Error> {
+        // Dòng người dùng đã khoá ở `approve_member`.
+        let Some(link) = scim_user::Entity::find_by_id((tenant.id().as_uuid(), user_id))
+            .one(transaction)
+            .await?
+        else {
+            return Ok(false);
+        };
+        if link.created_by == Some(principal.user_id()) {
+            return Ok(false);
+        }
+        let voucher = self.authority_of(tenant, link.created_by).await?;
+        let mut covered = true;
+        for pair in pairs {
+            if !crate::role::grantable(transaction, tenant, &voucher, *pair, true).await? {
+                covered = false;
+                break;
+            }
+        }
+        if covered {
+            return Ok(false);
+        }
+        let actor = autoxide_kernel::event::Actor::from(principal);
+        self.users.lock_out_in(tenant, transaction, actor, user_id).await?;
+        scim_user::Entity::update_many()
+            .col_expr(scim_user::Column::CreatedBy, Expr::value(Some(principal.user_id())))
+            .filter(scim_user::Column::Id.eq(user_id))
+            .scoped(tenant)
+            .exec(transaction)
+            .await?;
+        tracing::warn!(%user_id, "SCIM approval vouches for an account: sign-in credentials revoked");
+        Ok(true)
     }
 }
 

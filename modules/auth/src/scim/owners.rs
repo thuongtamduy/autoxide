@@ -4,26 +4,26 @@
 //!   đã duyệt. Luật ánh xạ của nhóm chỉ cấp role cho thành viên mà người này cấp được role đó (quyền LÚC NÀY); còn
 //!   lại là "chờ duyệt" — token quyền thấp đưa người vào nhóm chưa có luật thì luật admin đặt sau không biến họ thành
 //!   admin. Thành viên chờ duyệt không bị gỡ role họ đã có (không đổi gì cho người đang giữ).
-//! - **Liên kết tài khoản** (`auth_scim_users.created_by`): người tạo token đã tạo hay nhận về liên kết. Đồng bộ sắp
-//!   đưa tài khoản lên role người này không cấp được thì mọi cách vào cũ của tài khoản bị thu hồi TRƯỚC (như đổi
-//!   email, D-20261125-scim-sync-report mục 7), rồi người chịu trách nhiệm cho lần nâng thành người tạo liên kết.
+//! - **Liên kết tài khoản** (`auth_scim_users.created_by`): người tạo token đã tạo hay nhận về liên kết, hay đã đổi
+//!   email của nó qua SCIM, hay đã duyệt tài khoản — người BẢO LÃNH tài khoản và email của nó. Luật nhóm chỉ cấp
+//!   (nút, role) mà người bảo lãnh cũng cấp được; còn lại chờ duyệt (D-20261129-scim-link-vouch). Duyệt chuyển bảo lãnh
+//!   sang người duyệt và thu hồi mọi cửa vào cũ khi người bảo lãnh cũ không cấp được role của nhóm.
 //!
 //! NULL (dòng trước m0049): không biết ai — không cấp được gì.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::database::Database;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::event::Actor;
 use autoxide_kernel::tenancy::{ScopeExt as _, TenantContext};
-use sea_orm::sea_query::Expr;
 use sea_orm::{ColumnTrait as _, EntityTrait as _, QueryFilter as _};
 use uuid::Uuid;
 
 use super::ScimService;
 use super::entity::{mapping, member, scim_user};
 use crate::role::ScimLink;
+use crate::user::entity as user;
 
 /// (Nút, role).
 pub(super) type Pair = (Uuid, Uuid);
@@ -73,11 +73,15 @@ impl<'a> Owners<'a> {
 }
 
 /// (Nút, role) một người phải giữ theo nhóm và luật ánh xạ: `give` — có ít nhất một nhóm mà người đưa họ vào cấp
-/// được; `waiting` — chỉ do nhóm mà người đưa vào không cấp được (chờ duyệt: không cấp, cũng không gỡ).
+/// được VÀ người bảo lãnh liên kết SCIM của họ cấp được; `waiting` — còn lại (chờ duyệt: không cấp, cũng không gỡ).
+/// `basis`: các dòng thành viên nhóm (id) làm căn cứ cho từng cặp của `give` — lần cấp kiểm lại dưới khoá dòng người
+/// dùng rằng một dòng căn cứ còn nguyên (gỡ rồi thêm lại là dòng mới, phải xét lại). `link`: liên kết đã xét.
 #[derive(Debug, Default)]
 pub(super) struct Wanted {
     pub give: BTreeSet<Pair>,
     pub waiting: BTreeSet<Pair>,
+    pub basis: BTreeMap<Pair, Vec<Uuid>>,
+    pub link: Option<ScimLink>,
 }
 
 impl ScimService {
@@ -104,11 +108,24 @@ impl ScimService {
             .all(connection)
             .await?;
         let mut wanted = Wanted::default();
+        let link =
+            scim_user::Entity::find_by_id((tenant.id().as_uuid(), user_id)).one(connection).await?;
+        let account = user::Entity::find_by_id(user_id).scoped(tenant).one(connection).await?;
+        let voucher = link.as_ref().and_then(|link| link.created_by);
+        if let (Some(_), Some(account)) = (&link, account) {
+            wanted.link = Some(ScimLink { created_by: voucher, email: account.email });
+        }
         for rule in rules {
             let pair = (rule.org_id, rule.role_id);
             for row in rows.iter().filter(|row| row.group_id == rule.group_id) {
-                if owners.can_give(row.added_by, pair).await? {
+                // Người đưa vào nhóm VÀ người bảo lãnh tài khoản (cùng email của nó) đều phải cấp được cặp này: token
+                // quyền thấp tạo tài khoản với email của mình rồi người khác đưa vào nhóm admin thì không cấp
+                // (biến thể (i), D-20261129-scim-link-vouch).
+                if owners.can_give(row.added_by, pair).await?
+                    && owners.can_give(voucher, pair).await?
+                {
                     wanted.give.insert(pair);
+                    wanted.basis.entry(pair).or_default().push(row.id);
                 } else {
                     wanted.waiting.insert(pair);
                 }
@@ -118,93 +135,6 @@ impl ScimService {
         wanted.waiting.retain(|pair| !give.contains(pair));
         Ok(wanted)
     }
-
-    /// Trước khi đồng bộ cấp `give` cho người `user_id` (do `authority` chịu trách nhiệm): (nút, role) MỚI mà
-    /// `authority` cấp được (phần lần đồng bộ sẽ thêm) nhưng người tạo liên kết SCIM của tài khoản không cấp được thì
-    /// thu hồi mọi cách vào cũ của tài khoản (`lock_out_in`) và ghi `authority` là người tạo liên kết, trong một
-    /// transaction riêng TRƯỚC lần cấp — không có lúc nào tài khoản vừa có role mới vừa giữ cửa vào cũ (vd kẻ cắm sẵn
-    /// tài khoản bằng token quyền thấp). Thu hồi rồi mà lần cấp lỗi thì vẫn an toàn (chỉ mất cửa vào cũ).
-    pub(super) async fn guard_link_raise(
-        &self,
-        owners: &mut Owners<'_>,
-        tenant: &TenantContext,
-        actor: Actor,
-        authority: &Principal,
-        user_id: Uuid,
-        give: &BTreeSet<Pair>,
-    ) -> Result<Option<ScimLink>, Error> {
-        use crate::role::entity::user_role;
-        use crate::user::entity as user;
-        let database = owners.database;
-        let connection = database.write();
-        let Some(link) =
-            scim_user::Entity::find_by_id((tenant.id().as_uuid(), user_id)).one(connection).await?
-        else {
-            return Ok(None);
-        };
-        let Some(account) =
-            user::Entity::find_by_id(user_id).scoped(tenant).one(connection).await?
-        else {
-            return Ok(None);
-        };
-        let seen = ScimLink { created_by: link.created_by, email: account.email };
-        let root = autoxide_kernel::tenancy::root_of(tenant.id()).as_uuid();
-        let held: BTreeSet<Pair> = user_role::Entity::find()
-            .filter(user_role::Column::UserId.eq(user_id))
-            .scoped(tenant)
-            .all(connection)
-            .await?
-            .into_iter()
-            .map(|row| (row.org_id.unwrap_or(root), row.role_id))
-            .collect();
-        let mut raises = false;
-        for pair in give.difference(&held) {
-            if link.created_by == Some(authority.user_id())
-                || !crate::role::grantable(connection, tenant, authority, *pair, true).await?
-            {
-                // Người tạo liên kết tự cấp, hay lần đồng bộ sẽ không cấp (vượt quyền `authority`): không nâng gì.
-                continue;
-            }
-            if !owners.can_give(link.created_by, *pair).await? {
-                raises = true;
-                break;
-            }
-        }
-        if !raises {
-            // Lần cấp kiểm lại `seen` dưới khoá dòng người dùng (R1 của kiểm độc lập #635).
-            return Ok(Some(seen));
-        }
-        let transaction = database.begin_write().await?;
-        // Khoá dòng người dùng (đổi email qua SCIM cũng khoá nó) rồi đọc lại: liên kết hay email đổi kể từ lúc xét
-        // thì không ghi người tạo mới — không thì `authority` "bảo lãnh" email kẻ khác vừa đặt; xét lại từ đầu.
-        let locked = autoxide_kernel::rows::lock_one(
-            &transaction,
-            user::Entity::find_by_id(user_id).scoped(tenant),
-        )
-        .await?;
-        let current = scim_user::Entity::find_by_id((tenant.id().as_uuid(), user_id))
-            .one(&transaction)
-            .await?;
-        let unchanged = locked.is_some_and(|row| row.email == seen.email)
-            && current.is_some_and(|row| row.created_by == seen.created_by);
-        if !unchanged {
-            transaction.rollback().await?;
-            return Err(crate::role::scim_link_changed());
-        }
-        self.users.lock_out_in(tenant, &transaction, actor, user_id).await?;
-        scim_user::Entity::update_many()
-            .col_expr(scim_user::Column::CreatedBy, Expr::value(Some(authority.user_id())))
-            .filter(scim_user::Column::Id.eq(user_id))
-            .scoped(tenant)
-            .exec(&transaction)
-            .await?;
-        transaction.commit().await?;
-        tracing::warn!(
-            user_id = %user_id,
-            "SCIM sync raised an account above its link creator: sign-in credentials revoked"
-        );
-        Ok(Some(ScimLink { created_by: Some(authority.user_id()), email: seen.email }))
-    }
 }
 
 pub(crate) fn member_not_found(group_id: Uuid, user_id: Uuid) -> Error {
@@ -213,5 +143,14 @@ pub(crate) fn member_not_found(group_id: Uuid, user_id: Uuid) -> Error {
         "User `{user_id}` is not a member of SCIM group `{group_id}`.",
     )
     .with_param("group_id", group_id)
+    .with_param("user_id", user_id)
+}
+
+pub(crate) fn member_email_changed(user_id: Uuid) -> Error {
+    Error::conflict(
+        "auth.scim_member_email_changed",
+        "The email of user `{user_id}` is not the one you approved: it changed. Look at the account \
+         again and approve with its current email if you vouch for it.",
+    )
     .with_param("user_id", user_id)
 }
