@@ -195,10 +195,19 @@ async fn route_cua_module_nam_duoi_api_v1_ten_module() {
     // Tài liệu OpenAPI ghi đúng đường dẫn mà router phục vụ.
     let api = api_with(&default_config());
     let paths: Vec<&str> = api.openapi.paths.paths.keys().map(String::as_str).collect();
-    // `/` (trang chủ), `/llms.txt` (bước 40 P2) và tài liệu theo module (D-20261118-module-contracts) luôn có.
+    // `/` (trang chủ), `/llms.txt` (bước 40 P2), tài liệu theo module (D-20261118-module-contracts), `/llms-full.txt`
+    // và danh mục RFC 9727 (D-20261128-machine-discovery) luôn có.
     assert_eq!(
         paths,
-        ["/", "/api/v1/notes", "/api/v1/notes/{id}", "/api/v1/openapi/{file}", "/llms.txt"]
+        [
+            "/",
+            "/.well-known/api-catalog",
+            "/api/v1/notes",
+            "/api/v1/notes/{id}",
+            "/api/v1/openapi/{file}",
+            "/llms-full.txt",
+            "/llms.txt"
+        ]
     );
     assert_eq!(api.openapi.info.title, "Autoxide API");
 }

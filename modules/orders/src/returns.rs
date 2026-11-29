@@ -480,6 +480,11 @@ impl OrdersService {
             }
             let amount = row.refund_minor.unwrap_or(0);
             if row.resolution == "refund" && amount > 0 {
+                // Bước này trả tiền qua đối tác: AI agent không làm được, phải là người
+                // (D-20261128-agent-approval-audit).
+                if principal.actor_kind() == autoxide_kernel::access::ActorKind::Agent {
+                    return Err(errors::agent_cannot_refund_return());
+                }
                 let request = RefundRequest {
                     order_id: row.order_id,
                     amount: autoxide_kernel::money::Money::from_columns(amount, &row.currency)?,

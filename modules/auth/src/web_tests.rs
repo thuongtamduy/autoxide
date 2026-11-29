@@ -106,3 +106,81 @@ async fn ten_nut_trong_membership_cua_toi_va_client_config() {
     .await
     .unwrap();
 }
+
+/// Agent không tự đổi quyền của người khác (D-20261128-agent-approval-audit): thay membership hay sửa permission của
+/// role chờ người duyệt (202) qua REST; tool MCP tương ứng trả `approval_required`.
+#[tokio::test]
+async fn agent_doi_quyen_nguoi_khac_phai_cho_duyet() {
+    TestDatabase::run(async |test| {
+        let services = crate::testing::services(test).await;
+        let mailer: Arc<dyn Mailer> = services.mails.clone();
+        let robot = Principal::new(
+            Uuid::from_u128(7),
+            [
+                "auth.roles.manage",
+                "auth.invitations.manage",
+                "auth.scim.manage",
+                "auth.delegations.manage",
+                "auth.support.grant",
+                "auth.guardrails.manage",
+                "auth.users.manage",
+            ]
+            .map(str::to_owned),
+        )
+        .via_api_key(Uuid::from_u128(70))
+        .with_actor_kind(autoxide_kernel::access::ActorKind::Agent);
+        let app = TestApp::builder(test)
+            .provide::<dyn Mailer>(mailer)
+            .provide::<dyn OrgDirectory>(Arc::new(Stores))
+            .principal("robot", robot)
+            .module(crate::module())
+            .build()
+            .await
+            .unwrap();
+        let user = Uuid::now_v7();
+        let id = Uuid::now_v7();
+        // Mọi lệnh cấp quyền (role, trần quyền, nhà cung cấp đăng nhập, mật khẩu đầu tiên): agent nhận 202 trước khi
+        // handler chạy, nên thân chỉ cần là JSON.
+        for (method, path) in [
+            ("PUT", format!("/api/v1/auth/users/{user}/memberships")),
+            ("PUT", format!("/api/v1/auth/roles/{id}")),
+            ("POST", "/api/v1/auth/invitations".to_owned()),
+            ("POST", "/api/v1/auth/scim/group-mappings".to_owned()),
+            ("POST", format!("/api/v1/auth/scim/groups/{id}/members/{user}/approve")),
+            ("POST", "/api/v1/auth/delegations".to_owned()),
+            ("POST", "/api/v1/auth/support-grants".to_owned()),
+            ("PUT", format!("/api/v1/auth/guardrails/{id}")),
+            ("PUT", format!("/api/v1/auth/users/{user}/password")),
+        ] {
+            let body = json!({});
+            let request = match method {
+                "PUT" => app.put(&path),
+                "PATCH" => app.patch(&path),
+                _ => app.post(&path),
+            };
+            let answer = request
+                .token("robot")
+                .header("Idempotency-Key", &Uuid::now_v7().to_string())
+                .json(body)
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(answer.status(), StatusCode::ACCEPTED, "{method} {path}: {}", answer.text());
+        }
+        let agent = app.mcp("robot").await.unwrap();
+        for (tool, arguments) in [
+            ("auth.set_memberships", json!({"user_id": user, "memberships": []})),
+            (
+                "auth.replace_role",
+                json!({"id": Uuid::now_v7(), "name": "x", "description": "", "permissions": []}),
+            ),
+            ("auth.create_invitation", json!({"email": "x@example.com", "role_ids": []})),
+        ] {
+            let refused = agent.call_tool(autoxide_testkit::tool(tool, arguments)).await.unwrap();
+            assert_eq!(refused.structured_content.unwrap()["code"], "approval_required", "{tool}");
+        }
+        agent.cancel().await.unwrap();
+    })
+    .await
+    .unwrap();
+}

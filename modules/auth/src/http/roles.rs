@@ -369,10 +369,12 @@ async fn get_role(
 /// Requires `auth.roles.manage`. You can only add a permission (or widen it, or lift a ban
 /// on it) that you have yourself at least as widely. Users with the role get the new
 /// permissions on their next request.
+///
+/// An AI agent's call waits for a person's approval (202, see `x-approval`).
 #[utoipa::path(
     put,
     path = "/roles/{id}",
-    extensions(("x-permissions" = json!(["auth.roles.manage"]))),
+    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["auth.roles.manage"]))),
     operation_id = "replace_role",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the role."), ("If-Match" = Option<String>, Header, description = "The `ETag` you read. When given, the change is made only if nobody changed the record since; otherwise `412`.")),
@@ -405,10 +407,12 @@ async fn replace_role(
 ///
 /// Requires `auth.roles.manage`. Users who had the role lose it, so you can only delete a role
 /// you could take away: you have its permissions as widely, and every permission it bans.
+///
+/// An AI agent's call waits for a person's approval (202, see `x-approval`).
 #[utoipa::path(
     delete,
     path = "/roles/{id}",
-    extensions(("x-permissions" = json!(["auth.roles.manage"]))),
+    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["auth.roles.manage"]))),
     operation_id = "delete_role",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the role.")),
@@ -467,10 +471,12 @@ async fn get_user_roles(
 /// Requires `auth.roles.manage`. You can only give or take away roles whose permissions you
 /// have yourself, at least as widely — for anyone, yourself included. Takes effect on the
 /// user's next request. The last user with the `admin` role cannot lose it.
+///
+/// An AI agent's call waits for a person's approval (202, see `x-approval`).
 #[utoipa::path(
     put,
     path = "/users/{id}/roles",
-    extensions(("x-permissions" = json!(["auth.roles.manage"]))),
+    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["auth.roles.manage"]))),
     operation_id = "replace_user_roles",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the user.")),

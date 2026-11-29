@@ -81,6 +81,12 @@ pub trait BulkAction: Send + Sync {
         principal: &Principal,
         id: &str,
     ) -> Result<BulkOutcome, Error>;
+    /// Whether an AI agent may not run this action (only a person may): it deletes, cancels or moves money for many
+    /// records at once. Defaults to `true` for the actions named `delete`, `purge`, `erase`, `void`, `refund` and
+    /// `cancel`; the one-by-one REST commands of these need a person's approval, so bulk must not be a way around them.
+    fn requires_person(&self) -> bool {
+        matches!(self.info().action, "delete" | "purge" | "erase" | "void" | "refund" | "cancel")
+    }
 }
 
 type Entry = (&'static str, Arc<dyn BulkAction>);
@@ -227,7 +233,7 @@ pub(crate) struct BulkState {
         (status = 200, description = "With `dry_run`: the records it would act on.", body = Data<BulkPreview>),
         (status = 201, description = "The job, queued.", body = Data<JobRunView>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing the permission of the action; code `permission_denied`.", body = Problem),
+        (status = 403, description = "Missing the permission of the action (code `permission_denied`), or an AI agent asked for an action that deletes or moves money for many records (code `kernel.bulk_requires_person`; `dry_run` is allowed).", body = Problem),
         (status = 404, description = "No such action on this list; code `kernel.bulk_action_not_found`.", body = Problem),
         (status = 409, description = "The records matching `filter` are not `expected_count` any more; code `kernel.bulk_count_changed`.", body = Problem),
         (status = 422, description = "Invalid request (both or neither of `ids` and `filter`, too many records, missing `Idempotency-Key`); see `errors`.", body = Problem),
@@ -288,6 +294,20 @@ async fn run_bulk_action(
         return Err(Error::validation(problems));
     }
     principal.require(&handler.permission())?;
+    // Lệnh xoá / chạm tiền hàng loạt: agent không chạy được (từng lệnh lẻ qua REST cần người duyệt), xem thử thì được
+    // (D-20261128-agent-approval-audit).
+    if !input.dry_run
+        && handler.requires_person()
+        && principal.actor_kind() == crate::access::ActorKind::Agent
+    {
+        return Err(Error::forbidden(
+            "kernel.bulk_requires_person",
+            "Bulk action `{action}` on `{resource}` cannot be run by an AI agent: ask a person to run it, or \
+             send the one-by-one command, which waits for a person's approval.",
+        )
+        .with_param("action", action.clone())
+        .with_param("resource", resource.clone()));
+    }
     let ids = match (input.ids, input.filter) {
         (Some(ids), _) => ids,
         (None, Some(filter)) => {

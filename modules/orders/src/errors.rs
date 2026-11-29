@@ -177,6 +177,25 @@ pub(crate) fn invalid_transition(
         .with_param("to", to)
 }
 
+/// AI agent không chuyển tiền trả lại qua bước chuyển trạng thái (D-20261128-agent-approval-audit).
+pub(crate) fn agent_cannot_refund() -> Error {
+    Error::forbidden(
+        "orders.agent_cannot_refund",
+        "This step pays money back, which an AI agent cannot do on its own: refund the order with `POST \
+         /api/v1/orders/<order id>/refunds` (it waits for a person's approval), or ask a person to do this step.",
+    )
+}
+
+/// AI agent không chạy bước `refund` của đổi trả khi còn tiền phải trả (D-20261128-agent-approval-audit). Không trỏ
+/// sang lệnh hoàn tiền của đơn: hoàn ở đó rồi người chạy bước `refund` sẽ là hoàn hai lần.
+pub(crate) fn agent_cannot_refund_return() -> Error {
+    Error::forbidden(
+        "orders.agent_cannot_refund_return",
+        "The `refund` step of a return pays money back, which an AI agent cannot do: ask a person with \
+         `orders.returns.manage` to run it.",
+    )
+}
+
 pub(crate) fn payment_token_invalid() -> Error {
     Error::not_found(
         "orders.payment_token_invalid",

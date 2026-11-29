@@ -54,6 +54,20 @@ async fn app(test: &TestDatabase) -> App {
         .user("writer", 3, &["newsletter.read", "newsletter.manage"])
         .user("website", 4, &["newsletter.subscribe"])
         .user("member", 5, &[])
+        // AI agent (API key loại `agent`) của người dùng 3.
+        .principal(
+            "robot",
+            autoxide_kernel::access::Principal::new(
+                uuid::Uuid::from_u128(3),
+                [
+                    "newsletter.read".to_owned(),
+                    "newsletter.manage".to_owned(),
+                    "newsletter.send".to_owned(),
+                ],
+            )
+            .via_api_key(uuid::Uuid::from_u128(30))
+            .with_actor_kind(autoxide_kernel::access::ActorKind::Agent),
+        )
         .provide::<dyn Mailer>(shared)
         .module(crate::module())
         .build()
@@ -699,6 +713,79 @@ async fn chan_hang_loat_nguoi_dang_ky() {
             "lần hai không làm lại: {}",
             jobs.json()
         );
+    })
+    .await
+    .unwrap();
+}
+
+/// Agent không đi vòng qua bulk hay hẹn giờ (D-20261128-agent-approval-audit): xoá hàng loạt bị từ chối (xem thử thì
+/// được, chặn hàng loạt thì được); xoá lẻ và hẹn giờ gửi chờ người duyệt (202).
+#[tokio::test]
+async fn agent_khong_xoa_hang_loat_va_hen_gio_phai_cho_duyet() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        let http = &app.http;
+        let list =
+            send(http, "POST", "/newsletter/lists", Some("admin"), &[], Some(list_body())).await;
+        assert_eq!(list.status(), StatusCode::CREATED, "{}", list.json());
+        let added = send(
+            http,
+            "POST",
+            "/newsletter/public/subscribe",
+            Some("website"),
+            &[],
+            Some(json!({"email": "a@example.com", "lists": ["weekly"]})),
+        )
+        .await;
+        assert_eq!(added.status(), StatusCode::ACCEPTED, "{}", added.json());
+        app.work().await;
+        let listed = send(http, "GET", "/newsletter/subscribers", Some("reader"), &[], None).await;
+        let id = listed.json()["data"][0]["id"].as_str().unwrap().to_owned();
+        let key = || uuid::Uuid::now_v7().to_string();
+        let delete = "/kernel/bulk/newsletter.list_newsletter_subscribers/delete";
+        let refused = send(
+            http,
+            "POST",
+            delete,
+            Some("robot"),
+            &[("idempotency-key", &key())],
+            Some(json!({"ids": [id]})),
+        )
+        .await;
+        assert_eq!(refused.status(), StatusCode::FORBIDDEN);
+        assert_eq!(refused.code().as_deref(), Some("kernel.bulk_requires_person"));
+        let preview = send(
+            http,
+            "POST",
+            delete,
+            Some("robot"),
+            &[],
+            Some(json!({"ids": [id], "dry_run": true})),
+        )
+        .await;
+        assert_eq!(preview.status(), StatusCode::OK, "{}", preview.json());
+        let block = "/kernel/bulk/newsletter.list_newsletter_subscribers/block";
+        let blocked = send(
+            http,
+            "POST",
+            block,
+            Some("robot"),
+            &[("idempotency-key", &key())],
+            Some(json!({"ids": [id]})),
+        )
+        .await;
+        assert_eq!(blocked.status(), StatusCode::CREATED, "{}", blocked.json());
+        let one = send(
+            http,
+            "DELETE",
+            &format!("/newsletter/subscribers/{id}"),
+            Some("robot"),
+            &[("idempotency-key", &key())],
+            None,
+        )
+        .await;
+        assert_eq!(one.status(), StatusCode::ACCEPTED, "{}", one.json());
+        assert_eq!(one.json()["data"]["status"], "pending");
     })
     .await
     .unwrap();

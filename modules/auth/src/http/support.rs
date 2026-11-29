@@ -292,10 +292,12 @@ async fn support_allowed(
 /// with their own credentials and the header `Autoxide-Tenant: <tenant id>`, with the role's
 /// permissions, until it expires or is revoked. The tenant sees the grant, each first use, and
 /// every change made, in its audit log.
+///
+/// An AI agent's call waits for a person's approval (202, see `x-approval`).
 #[utoipa::path(
     post,
     path = "/support-grants",
-    extensions(("x-permissions" = json!(["auth.support.grant"]))),
+    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["auth.support.grant"]))),
     operation_id = "grant_support_access",
     security(("bearer" = [])),
     request_body = SupportGrantRequest,

@@ -193,10 +193,12 @@ async fn get_user_memberships(
 /// yourself (and, to take one away, every permission it bans), in units you work in; the
 /// built-in `admin` role only at the root unit. Takes effect on the
 /// user's next request. The last user with the `admin` role cannot lose it.
+///
+/// An AI agent's call waits for a person's approval (202, see `x-approval`).
 #[utoipa::path(
     put,
     path = "/users/{id}/memberships",
-    extensions(("x-permissions" = json!(["auth.roles.manage"]))),
+    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["auth.roles.manage"]))),
     operation_id = "replace_user_memberships",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the user.")),

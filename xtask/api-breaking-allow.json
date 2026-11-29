@@ -142,5 +142,155 @@
     "rule": "tool.parameter_type_changed",
     "at": "auth.create_oidc_provider $.realm",
     "decision": "D-20261127-inline-field-docs"
+  },
+  {
+    "base": "v0.20.0",
+    "rule": "tool.approval_added",
+    "at": "auth.delete_oidc_provider",
+    "decision": "D-20261128-agent-approval-audit"
+  },
+  {
+    "base": "v0.20.0",
+    "rule": "tool.approval_added",
+    "at": "auth.delete_role",
+    "decision": "D-20261128-agent-approval-audit"
+  },
+  {
+    "base": "v0.20.0",
+    "rule": "tool.approval_added",
+    "at": "bookings.cancel_booking",
+    "decision": "D-20261128-agent-approval-audit"
+  },
+  {
+    "base": "v0.20.0",
+    "rule": "tool.approval_added",
+    "at": "catalog.delete_product",
+    "decision": "D-20261128-agent-approval-audit"
+  },
+  {
+    "base": "v0.20.0",
+    "rule": "tool.approval_added",
+    "at": "invoices.issue",
+    "decision": "D-20261128-agent-approval-audit"
+  },
+  {
+    "base": "v0.20.0",
+    "rule": "tool.approval_added",
+    "at": "kernel.delete_setting",
+    "decision": "D-20261128-agent-approval-audit"
+  },
+  {
+    "base": "v0.20.0",
+    "rule": "tool.approval_added",
+    "at": "kernel.move_tenant",
+    "decision": "D-20261128-agent-approval-audit"
+  },
+  {
+    "base": "v0.20.0",
+    "rule": "tool.approval_added",
+    "at": "ledger.create_payout",
+    "decision": "D-20261128-agent-approval-audit"
+  },
+  {
+    "base": "v0.20.0",
+    "rule": "tool.approval_added",
+    "at": "menus.delete_menu",
+    "decision": "D-20261128-agent-approval-audit"
+  },
+  {
+    "base": "v0.20.0",
+    "rule": "tool.approval_added",
+    "at": "newsletter.send_campaign",
+    "decision": "D-20261128-agent-approval-audit"
+  },
+  {
+    "base": "v0.20.0",
+    "rule": "tool.approval_added",
+    "at": "orders.refund_order",
+    "decision": "D-20261128-agent-approval-audit"
+  },
+  {
+    "base": "v0.20.0",
+    "rule": "tool.approval_added",
+    "at": "organizations.remove_group_member",
+    "decision": "D-20261128-agent-approval-audit"
+  },
+  {
+    "base": "v0.20.0",
+    "rule": "tool.approval_added",
+    "at": "plans.retire_plan",
+    "decision": "D-20261128-agent-approval-audit"
+  },
+  {
+    "base": "v0.20.0",
+    "rule": "tool.approval_added",
+    "at": "shipping.cancel_shipment",
+    "decision": "D-20261128-agent-approval-audit"
+  },
+  {
+    "base": "v0.20.0",
+    "rule": "response.property_optional",
+    "at": "POST /api/v1/auth/oauth/token 200 $.refresh_token",
+    "decision": "D-20261128-agent-token-exchange"
+  },
+  {
+    "base": "v0.20.0",
+    "rule": "tool.approval_added",
+    "at": "auth.set_user_roles",
+    "decision": "D-20261128-agent-approval-audit"
+  },
+  {
+    "base": "v0.20.0",
+    "rule": "tool.approval_added",
+    "at": "ledger.release_hold",
+    "decision": "D-20261128-agent-approval-audit"
+  },
+  {
+    "base": "v0.20.0",
+    "rule": "tool.approval_added",
+    "at": "newsletter.schedule_campaign",
+    "decision": "D-20261128-agent-approval-audit"
+  },
+  {
+    "base": "v0.20.0",
+    "rule": "tool.approval_added",
+    "at": "plans.change_subscription",
+    "decision": "D-20261128-agent-approval-audit"
+  },
+  {
+    "base": "v0.20.0",
+    "rule": "tool.approval_added",
+    "at": "promotions.grant_voucher",
+    "decision": "D-20261128-agent-approval-audit"
+  },
+  {
+    "base": "v0.20.0",
+    "rule": "tool.approval_added",
+    "at": "auth.replace_role",
+    "decision": "D-20261128-agent-approval-audit"
+  },
+  {
+    "base": "v0.20.0",
+    "rule": "tool.approval_added",
+    "at": "auth.set_memberships",
+    "decision": "D-20261128-agent-approval-audit"
+  },
+  {
+    "base": "v0.20.0",
+    "rule": "tool.approval_added",
+    "at": "kernel.promote_sandbox",
+    "decision": "D-20261128-agent-approval-audit"
+  },
+  {
+    "base": "v0.20.0",
+    "rule": "tool.approval_added",
+    "at": "ledger.post_entry",
+    "decision": "D-20261128-agent-approval-audit"
+  },
+  {
+    "base": "v0.20.0",
+    "rule": "tool.approval_added",
+    "at": "auth.create_invitation",
+    "decision": "D-20261128-agent-approval-audit"
   }
 ]

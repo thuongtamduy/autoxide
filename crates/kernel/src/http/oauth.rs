@@ -71,6 +71,11 @@ impl ProtectedResources {
         ProtectedResources { origin, server, mcp_modules }
     }
 
+    /// Whether OAuth sign-in is on (its discovery documents answer).
+    pub(crate) fn enabled(&self) -> bool {
+        self.issuer().is_some()
+    }
+
     /// OAuth is on: a module issues tokens and the public address is known: the issuer.
     fn issuer(&self) -> Option<&str> {
         self.server.as_ref().and(self.origin.as_deref())

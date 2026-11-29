@@ -1,0 +1,152 @@
+{
+  "arazzo": "1.0.1",
+  "info": {
+    "title": "Autoxide multi-step workflows",
+    "version": "1.0.0",
+    "summary": "How an AI agent does the tasks that take more than one call: get its own key, run a command that waits for a person, hand a narrower token to another agent.",
+    "description": "Every step names an operation of the Autoxide OpenAPI document by `operationId`. The `cargo xtask check` rule `arazzo` keeps these ids in step with `docs/openapi.json`."
+  },
+  "sourceDescriptions": [
+    {
+      "name": "autoxide",
+      "url": "/api/v1/openapi.json",
+      "type": "openapi"
+    }
+  ],
+  "workflows": [
+    {
+      "workflowId": "createAgentKey",
+      "summary": "A signed-in person creates an API key for an AI agent, with only the permissions it needs, and the agent checks who it is.",
+      "inputs": {
+        "type": "object",
+        "required": ["sessionToken", "name", "permissions"],
+        "properties": {
+          "sessionToken": {"type": "string", "description": "Access token of the person's own sign-in session."},
+          "name": {"type": "string", "description": "Name of the key, shown in the person's list of keys."},
+          "permissions": {"type": "array", "items": {"type": "string"}, "description": "Permissions of the key, a subset of the person's."}
+        }
+      },
+      "steps": [
+        {
+          "stepId": "createKey",
+          "description": "Create the key with kind `agent`, so commands that delete data, touch money or cannot be undone wait for the person's approval.",
+          "operationId": "auth_create_api_key",
+          "parameters": [
+            {"name": "Authorization", "in": "header", "value": "Bearer {$inputs.sessionToken}"},
+            {"name": "Idempotency-Key", "in": "header", "value": "{$workflow.id}-{$inputs.name}"}
+          ],
+          "requestBody": {
+            "contentType": "application/json",
+            "payload": {"name": "{$inputs.name}", "permissions": "{$inputs.permissions}", "kind": "agent"}
+          },
+          "successCriteria": [{"condition": "$statusCode == 201"}],
+          "outputs": {"key": "$response.body#/data/key", "keyId": "$response.body#/data/id"}
+        },
+        {
+          "stepId": "whoAmI",
+          "description": "The agent calls with its key and reads its permissions.",
+          "operationId": "auth_me",
+          "parameters": [{"name": "Authorization", "in": "header", "value": "Bearer {$steps.createKey.outputs.key}"}],
+          "successCriteria": [{"condition": "$statusCode == 200"}],
+          "outputs": {"permissions": "$response.body#/data/permissions"}
+        }
+      ],
+      "outputs": {"key": "$steps.createKey.outputs.key", "keyId": "$steps.createKey.outputs.keyId"}
+    },
+    {
+      "workflowId": "commandWithApproval",
+      "summary": "An AI agent runs a command that waits for a person's approval: here, refunding an order.",
+      "description": "Any operation with `x-approval: \"agent\"` works the same way: the first call answers 202 with an approval request; once a person approves it, the agent sends exactly the same request again with the same `Idempotency-Key` and the header `Autoxide-Approval`.",
+      "inputs": {
+        "type": "object",
+        "required": ["agentKey", "orderId", "refund", "idempotencyKey"],
+        "properties": {
+          "agentKey": {"type": "string", "description": "API key of kind `agent` (or an OAuth access token)."},
+          "orderId": {"type": "string", "format": "uuid"},
+          "refund": {"type": "object", "description": "Body of the refund (`OrdersRefundRequest`)."},
+          "idempotencyKey": {"type": "string", "description": "One key for the whole workflow: the resent request must carry the same."}
+        }
+      },
+      "steps": [
+        {
+          "stepId": "ask",
+          "description": "Send the command; an agent gets 202 and the approval request.",
+          "operationId": "orders_refund_order",
+          "parameters": [
+            {"name": "Authorization", "in": "header", "value": "Bearer {$inputs.agentKey}"},
+            {"name": "Idempotency-Key", "in": "header", "value": "{$inputs.idempotencyKey}"},
+            {"name": "id", "in": "path", "value": "{$inputs.orderId}"}
+          ],
+          "requestBody": {"contentType": "application/json", "payload": "{$inputs.refund}"},
+          "successCriteria": [{"condition": "$statusCode == 202"}],
+          "outputs": {"approvalId": "$response.body#/data/id"}
+        },
+        {
+          "stepId": "waitForPerson",
+          "description": "Read the request until a person decided (`approved` or `rejected`); poll slowly, or watch the event `kernel.approval_decided`.",
+          "operationId": "kernel_get_approval",
+          "parameters": [
+            {"name": "Authorization", "in": "header", "value": "Bearer {$inputs.agentKey}"},
+            {"name": "id", "in": "path", "value": "{$steps.ask.outputs.approvalId}"}
+          ],
+          "successCriteria": [
+            {"condition": "$statusCode == 200"},
+            {"context": "$response.body", "condition": "$.data.status == 'approved'", "type": "jsonpath"}
+          ],
+          "onFailure": [
+            {"name": "notYet", "type": "retry", "retryAfter": 60, "retryLimit": 1440,
+             "criteria": [{"context": "$response.body", "condition": "$.data.status == 'pending'", "type": "jsonpath"}]},
+            {"name": "rejected", "type": "end"}
+          ]
+        },
+        {
+          "stepId": "resend",
+          "description": "Send exactly the same request again with the approval: it runs once.",
+          "operationId": "orders_refund_order",
+          "parameters": [
+            {"name": "Authorization", "in": "header", "value": "Bearer {$inputs.agentKey}"},
+            {"name": "Idempotency-Key", "in": "header", "value": "{$inputs.idempotencyKey}"},
+            {"name": "Autoxide-Approval", "in": "header", "value": "{$steps.ask.outputs.approvalId}"},
+            {"name": "id", "in": "path", "value": "{$inputs.orderId}"}
+          ],
+          "requestBody": {"contentType": "application/json", "payload": "{$inputs.refund}"},
+          "successCriteria": [{"condition": "$statusCode == 201 || $statusCode == 200"}]
+        }
+      ]
+    },
+    {
+      "workflowId": "delegateToSubAgent",
+      "summary": "An MCP client signed in with OAuth hands a narrower, short-lived token to another agent (RFC 8693), and the person can see and revoke it.",
+      "inputs": {
+        "type": "object",
+        "required": ["accessToken", "clientId", "scope"],
+        "properties": {
+          "accessToken": {"type": "string", "description": "The client's OAuth access token (`axo1_…`)."},
+          "clientId": {"type": "string"},
+          "scope": {"type": "string", "description": "Space-separated permissions, a subset of the access token's."},
+          "actorName": {"type": "string", "description": "Name of the agent receiving the token."}
+        }
+      },
+      "steps": [
+        {
+          "stepId": "exchange",
+          "operationId": "auth_oauth_token",
+          "requestBody": {
+            "contentType": "application/x-www-form-urlencoded",
+            "payload": {
+              "grant_type": "urn:ietf:params:oauth:grant-type:token-exchange",
+              "subject_token": "{$inputs.accessToken}",
+              "subject_token_type": "urn:ietf:params:oauth:token-type:access_token",
+              "client_id": "{$inputs.clientId}",
+              "scope": "{$inputs.scope}",
+              "actor_name": "{$inputs.actorName}"
+            }
+          },
+          "successCriteria": [{"condition": "$statusCode == 200"}],
+          "outputs": {"childToken": "$response.body#/access_token", "expiresIn": "$response.body#/expires_in"}
+        }
+      ],
+      "outputs": {"childToken": "$steps.exchange.outputs.childToken"}
+    }
+  ]
+}

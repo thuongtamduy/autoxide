@@ -322,7 +322,8 @@ fn roles(state: &Arc<HttpState>) -> Vec<Tool> {
                 }
             },
         )
-        .requires(ROLES_MANAGE),
+        .requires(ROLES_MANAGE)
+        .requires_approval_for_agent(),
         Tool::new(
             "delete_role",
             "Delete a role; users who had it lose its permissions. You can only delete a role you \
@@ -337,7 +338,8 @@ fn roles(state: &Arc<HttpState>) -> Vec<Tool> {
             },
         )
         .requires(ROLES_MANAGE)
-        .destructive(),
+        .destructive()
+        .requires_approval_for_agent(),
         Tool::new(
             "get_user_roles",
             "List the roles of a user (`id` is the user's id), by name; follow \
@@ -373,7 +375,8 @@ fn roles(state: &Arc<HttpState>) -> Vec<Tool> {
                 }
             },
         )
-        .requires(ROLES_MANAGE),
+        .requires(ROLES_MANAGE)
+        .requires_approval_for_agent(),
     ]
 }
 
@@ -945,7 +948,8 @@ fn oidc(state: &Arc<HttpState>) -> Vec<Tool> {
             },
         )
         .requires(OIDC_MANAGE)
-        .destructive(),
+        .destructive()
+        .requires_approval_for_agent(),
         Tool::new(
             "list_my_identities",
             "List the outside sign-ins (Google, Microsoft, GitHub…) linked to your own account.",
@@ -994,7 +998,8 @@ fn invitations(state: &Arc<HttpState>) -> Vec<Tool> {
                 }
             },
         )
-        .requires(INVITATIONS_MANAGE),
+        .requires(INVITATIONS_MANAGE)
+        .requires_approval_for_agent(),
         Tool::new(
             "list_invitations",
             "List the invitations at units in your scope, newest first; filter by status.",
@@ -1097,6 +1102,7 @@ fn memberships(state: &Arc<HttpState>) -> Vec<Tool> {
                 }
             },
         )
-        .requires(ROLES_MANAGE),
+        .requires(ROLES_MANAGE)
+        .requires_approval_for_agent(),
     ]
 }

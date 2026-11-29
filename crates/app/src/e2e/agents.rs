@@ -285,6 +285,47 @@ async fn prompt_cua_module_theo_permission() {
     .unwrap();
 }
 
+/// `/llms-full.txt` và `/.well-known/api-catalog` (D-20261128-machine-discovery): bản đầy đủ nêu mọi endpoint với quyền và
+/// dấu duyệt, mọi tool; danh mục RFC 9727 trỏ tới đường có thật (không 404).
+#[tokio::test]
+async fn llms_full_va_api_catalog() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        let full = app.get("/llms-full.txt").send().await.unwrap();
+        assert_eq!(full.status(), StatusCode::OK);
+        let full = full.text();
+        let overview = app.get("/llms.txt").send().await.unwrap().text();
+        assert!(full.starts_with(&overview));
+        assert!(
+            full.contains(
+                "- `POST /api/v1/orders/{id}/refunds`: Refund an order. [`orders.refund`] [approval]"
+            ),
+            "{full}"
+        );
+        assert!(full.contains("- `orders.refund_order`: "), "{full}");
+
+        let catalog = app.get("/.well-known/api-catalog").send().await.unwrap();
+        assert_eq!(catalog.status(), StatusCode::OK);
+        assert!(catalog.header("content-type").starts_with("application/linkset+json"));
+        let catalog: Value = serde_json::from_slice(catalog.body()).unwrap();
+        let entries = catalog["linkset"].as_array().unwrap();
+        assert_eq!(entries[0]["anchor"], "/api/v1");
+        assert_eq!(entries[1]["anchor"], "/mcp");
+        for entry in entries {
+            for (relation, links) in entry.as_object().unwrap() {
+                if relation == "anchor" {
+                    continue;
+                }
+                let href = links[0]["href"].as_str().unwrap();
+                let status = app.get(href).send().await.unwrap().status();
+                assert_eq!(status, StatusCode::OK, "{relation} {href}");
+            }
+        }
+    })
+    .await
+    .unwrap();
+}
+
 /// Đối chiếu scheme `apiKey` của OpenAPI với hành vi thật (D-20261128-openapi-3-2): gọi MỌI thao tác có `apiKey` bằng một
 /// API key có đủ mọi permission (tham số đường dẫn là UUID rỗng, thân `{}`); không thao tác nào được trả một mã từ chối
 /// API key. Thao tác từ chối API key phải nêu mã đó trong tài liệu để kernel bỏ `apiKey` khỏi nó.

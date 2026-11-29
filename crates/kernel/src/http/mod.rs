@@ -45,6 +45,7 @@ mod compression;
 mod conditional;
 mod cors;
 mod deprecation;
+mod discovery;
 mod disposition;
 mod endpoint;
 mod entitlement;
@@ -135,6 +136,7 @@ pub(crate) use client::ClientIp;
 pub(crate) use client::ForwardedHost;
 pub(crate) use cors::OriginGrant;
 pub use deprecation::Deprecation;
+pub use discovery::{API_CATALOG_PATH, LLMS_FULL_PATH};
 pub use disposition::{Disposition, content_disposition};
 pub use endpoint::{Endpoint, EndpointDoc, Routes};
 pub use extract::ValidJson;
@@ -375,6 +377,21 @@ pub fn build(
         extras.authorization_server.clone(),
         mcp::endpoint_modules(&extras.tools, &resources, &extras.prompts).into_iter().collect(),
     ));
+    // `/llms-full.txt` và `/.well-known/api-catalog` (D-20261128-machine-discovery): bản đầy đủ điền sau khi có OpenAPI.
+    let discovery = discovery::Discovery {
+        full: Arc::default(),
+        catalog: axum::body::Bytes::from(
+            discovery::catalog(&discovery::CatalogInputs {
+                base: extras.public_url.as_deref().unwrap_or_default(),
+                api_docs: config.api_docs,
+                mcp: extras.authenticator.is_some(),
+                oauth: protected.enabled(),
+                health: root.get_openapi().paths.paths.contains_key("/health/ready"),
+            })
+            .to_string(),
+        ),
+    };
+    let llms_base = llms_text.clone();
     let module_documents = openapi_modules::ModuleDocuments::default();
     let mut root = root;
     if extras.authenticator.is_some() {
@@ -383,6 +400,7 @@ pub fn build(
     let root = root
         .merge(home::routes(config.api_docs, extras.authenticator.is_some()))
         .merge(llms::routes(llms_text))
+        .merge(discovery::routes(discovery.clone()))
         .merge(openapi_modules::routes(module_documents.clone()));
 
     let schema_conflicts = openapi::schema_conflicts(
@@ -480,6 +498,8 @@ pub fn build(
     let _ = openapi_slot.set(json.clone());
     if let Ok(value) = serde_json::from_str::<serde_json::Value>(&json) {
         let _ = module_documents.set(openapi_modules::split(&value, &documented));
+        let full = discovery::render_full(&llms_base, &value, &extras.tools);
+        let _ = discovery.full.set(full.into());
     }
     let document = axum::body::Bytes::from(json);
     let mut router = router.route(

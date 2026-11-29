@@ -192,7 +192,7 @@ async fn checked(
     if let Some(approval) = parts.headers.get(&APPROVAL_HEADER) {
         let id = approval.to_str().ok().and_then(|raw| raw.parse::<Uuid>().ok());
         let used = match id {
-            Some(id) => consume(&tenant, id, principal.user_id(), &hash).await?,
+            Some(id) => consume(&tenant, id, principal.user_id(), api_key, &hash).await?,
             None => false,
         };
         if !used {
@@ -243,20 +243,27 @@ async fn checked(
     Ok(response)
 }
 
-/// Uses approval `id` for the command with hash `hash` of `user_id`: once, within the deadline. `true` when it
-/// could be used (a conditional update: of two simultaneous sends only one gets through).
+/// Uses approval `id` for the command with hash `hash` of `user_id` through `credential`: once, within the
+/// deadline. `true` when it could be used (a conditional update: of two simultaneous sends only one gets through).
 async fn consume(
     tenant: &TenantContext,
     id: Uuid,
     user_id: Uuid,
+    credential: Option<Uuid>,
     hash: &str,
 ) -> Result<bool, Error> {
+    // Chỉ đúng credential đã xin (API key / grant OAuth): key agent khác của cùng người không dùng được bản đã duyệt.
+    let same_credential = match credential {
+        Some(id) => Expr::col(Alias::new("api_key_id")).eq(id),
+        None => Expr::col(Alias::new("api_key_id")).is_null(),
+    };
     let update = SqlQuery::update()
         .table(Alias::new(TABLE))
         .value(Alias::new("status"), "used")
         .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
         .and_where(Expr::col(Alias::new("id")).eq(id))
         .and_where(Expr::col(Alias::new("requested_by")).eq(user_id))
+        .and_where(same_credential)
         .and_where(Expr::col(Alias::new("body_hash")).eq(hash))
         .and_where(Expr::col(Alias::new("status")).eq("approved"))
         .and_where(Expr::col(Alias::new("expires_at")).gt(now()))
@@ -377,9 +384,17 @@ fn may_see(principal: &Principal, approval: &ApprovalView) -> bool {
 
 fn may_decide(principal: &Principal, approval: &ApprovalView) -> bool {
     // Duyệt là việc của người trong phiên đăng nhập: không API key, không client OAuth (D-20261126-mcp-oauth).
-    principal.is_session()
-        && matches!(principal.actor_kind(), ActorKind::Human | ActorKind::Support)
-        && approval.permissions.iter().any(|permission| principal.allows(permission))
+    if !principal.is_session()
+        || !matches!(principal.actor_kind(), ActorKind::Human | ActorKind::Support)
+    {
+        return false;
+    }
+    // Lệnh không đòi permission nào (việc của chính người gọi: huỷ đơn của mình, trả tiền đơn của mình…): người
+    // duyệt là chính chủ của agent, trong phiên đăng nhập của họ (D-20261128-agent-approval-audit).
+    if approval.permissions.is_empty() {
+        return approval.requested_by == principal.user_id();
+    }
+    approval.permissions.iter().any(|permission| principal.allows(permission))
 }
 
 /// Which approval requests.

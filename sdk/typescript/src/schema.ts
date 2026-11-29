@@ -10853,6 +10853,8 @@ export type Data_OAuthDecisionResult = {
 export type Data_OAuthGrant = {
   /** A person's approval of an MCP client. */
   data: {
+    /** Name the client gave the agent receiving an exchanged token (unverified); `null` for a person's approval. */
+    actor_name?: string | null;
     /** Host of `client_id`. */
     client_host: string;
     /** The client: for a metadata-document client, the URL of the document. */
@@ -10864,6 +10866,11 @@ export type Data_OAuthGrant = {
     id: string;
     /** Last time the client used it (to the minute); `null`: never. */
     last_used_at?: string | null;
+    /**
+     * The approval this one was exchanged from (RFC 8693 token exchange): an agent handed a narrower, short-lived
+     * token to another agent. `null`: a person approved this one. Revoking the parent revokes it too.
+     */
+    parent_grant_id?: string | null;
     /** The permissions granted; the client never has more than the person currently has. */
     permissions: string[];
     /** `cimd` or `dynamic`. */
@@ -19383,6 +19390,8 @@ export type OAuthErrorResponse = {
 
 /** A person's approval of an MCP client. */
 export type OAuthGrant = {
+  /** Name the client gave the agent receiving an exchanged token (unverified); `null` for a person's approval. */
+  actor_name?: string | null;
   /** Host of `client_id`. */
   client_host: string;
   /** The client: for a metadata-document client, the URL of the document. */
@@ -19394,6 +19403,11 @@ export type OAuthGrant = {
   id: string;
   /** Last time the client used it (to the minute); `null`: never. */
   last_used_at?: string | null;
+  /**
+   * The approval this one was exchanged from (RFC 8693 token exchange): an agent handed a narrower, short-lived
+   * token to another agent. `null`: a person approved this one. Revoking the parent revokes it too.
+   */
+  parent_grant_id?: string | null;
   /** The permissions granted; the client never has more than the person currently has. */
   permissions: string[];
   /** `cimd` or `dynamic`. */
@@ -19465,22 +19479,40 @@ export type OAuthRevokeRequest = {
 
 /** Thân `POST /oauth/token` (`application/x-www-form-urlencoded`, OAuth 2.1 §3.2.2). */
 export type OAuthTokenRequest = {
+  /**
+   * Name of the agent that receives the exchanged token, 1 to 100 characters, shown in the person's list of
+   * approvals and in logs; defaults to `agent` (token exchange; an Autoxide extension parameter).
+   */
+  actor_name?: string | null;
+  /** Not supported (token exchange); name the agent with `actor_name`. */
+  actor_token?: string | null;
+  /** Optional (token exchange): when sent, it must be the original token's resource, like `resource`. */
+  audience?: string | null;
   /** The client's `client_id`. */
   client_id?: string | null;
   /** The code from the redirect (`authorization_code`). */
   code?: string | null;
   /** The PKCE verifier of the request (`authorization_code`). */
   code_verifier?: string | null;
-  /** `authorization_code` or `refresh_token`. */
+  /** `authorization_code`, `refresh_token` or `urn:ietf:params:oauth:grant-type:token-exchange` (RFC 8693). */
   grant_type?: string | null;
   /** The same `redirect_uri` as in the authorization request (`authorization_code`). */
   redirect_uri?: string | null;
   /** The refresh token (`refresh_token`). */
   refresh_token?: string | null;
+  /** Optional; only `urn:ietf:params:oauth:token-type:access_token` (token exchange). */
+  requested_token_type?: string | null;
   /** The resource, as in the authorization request (RFC 8707). Optional; when sent it must match. */
   resource?: string | null;
-  /** Ignored when it lists only permissions of the approval; a token never carries more than was approved. */
+  /**
+   * Ignored when it lists only permissions of the approval; a token never carries more than was approved. Required
+   * for a token exchange: the permissions the new token carries, a subset of the `subject_token`'s.
+   */
   scope?: string | null;
+  /** The access token to exchange for a narrower one (token exchange). */
+  subject_token?: string | null;
+  /** Always `urn:ietf:params:oauth:token-type:access_token` (token exchange). */
+  subject_token_type?: string | null;
 };
 
 /** Successful token response (OAuth 2.1 §3.2.3). */
@@ -19489,8 +19521,13 @@ export type OAuthTokenResponse = {
   access_token: string;
   /** Seconds until the access token expires. */
   expires_in: number;
-  /** Use once with `grant_type=refresh_token` to get new tokens; every use returns a new one. */
-  refresh_token: string;
+  /** Token exchange only: `urn:ietf:params:oauth:token-type:access_token` (RFC 8693 §2.2.1). */
+  issued_token_type?: string | null;
+  /**
+   * Use once with `grant_type=refresh_token` to get new tokens; every use returns a new one. Not returned by a token
+   * exchange: an exchanged token cannot be refreshed.
+   */
+  refresh_token?: string | null;
   /** The permissions granted, space-separated. */
   scope: string;
   /** Always `Bearer`. */
@@ -24505,6 +24542,8 @@ export type Page_NotificationTemplateVersion = {
 export type Page_OAuthGrant = {
   /** The items of this page, in the requested order. */
   data: {
+    /** Name the client gave the agent receiving an exchanged token (unverified); `null` for a person's approval. */
+    actor_name?: string | null;
     /** Host of `client_id`. */
     client_host: string;
     /** The client: for a metadata-document client, the URL of the document. */
@@ -24516,6 +24555,11 @@ export type Page_OAuthGrant = {
     id: string;
     /** Last time the client used it (to the minute); `null`: never. */
     last_used_at?: string | null;
+    /**
+     * The approval this one was exchanged from (RFC 8693 token exchange): an agent handed a narrower, short-lived
+     * token to another agent. `null`: a person approved this one. Revoking the parent revokes it too.
+     */
+    parent_grant_id?: string | null;
     /** The permissions granted; the client never has more than the person currently has. */
     permissions: string[];
     /** `cimd` or `dynamic`. */
@@ -34508,6 +34552,17 @@ export interface paths {
       };
     };
   };
+  "/.well-known/api-catalog": {
+    /** API catalog of this server (RFC 9727). */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; };
+      responses: {
+        200: Record<string, unknown>;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
   "/.well-known/oauth-authorization-server": {
     /** Authorization server metadata. */
     get: {
@@ -34999,6 +35054,7 @@ export interface paths {
       requestBody: DelegationRequest;
       responses: {
         201: Data_DelegationResponse;
+        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         422: Problem;
@@ -35098,6 +35154,7 @@ export interface paths {
       requestBody: GuardrailRequest;
       responses: {
         200: Data_GuardrailResponse;
+        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         422: Problem;
@@ -35109,6 +35166,7 @@ export interface paths {
     delete: {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { tenant_id: string }; };
       responses: {
+        202: Record<string, unknown>;
         204: void;
         401: Problem;
         403: Problem;
@@ -35137,6 +35195,7 @@ export interface paths {
       requestBody: InvitationRequest;
       responses: {
         201: Data_InvitationResponse;
+        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         422: Problem;
@@ -35929,6 +35988,7 @@ export interface paths {
     delete: {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       responses: {
+        202: Record<string, unknown>;
         204: void;
         401: Problem;
         403: Problem;
@@ -36181,6 +36241,7 @@ export interface paths {
       requestBody: RoleRequest;
       responses: {
         200: Data_RoleResponse;
+        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         404: Problem;
@@ -36195,6 +36256,7 @@ export interface paths {
     delete: {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       responses: {
+        202: Record<string, unknown>;
         204: void;
         401: Problem;
         403: Problem;
@@ -36224,6 +36286,7 @@ export interface paths {
       requestBody: CreateScimGroupMappingRequest;
       responses: {
         201: Data_CreatedScimGroupMappingResponse;
+        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         404: Problem;
@@ -36239,6 +36302,7 @@ export interface paths {
     delete: {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       responses: {
+        202: Record<string, unknown>;
         204: void;
         401: Problem;
         403: Problem;
@@ -36270,6 +36334,7 @@ export interface paths {
       requestBody: ApproveScimMemberRequest;
       responses: {
         200: Data_ApprovedScimMemberResponse;
+        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         404: Problem;
@@ -36572,6 +36637,7 @@ export interface paths {
       requestBody: SupportGrantRequest;
       responses: {
         201: Data_SupportGrantResponse;
+        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         422: Problem;
@@ -36669,6 +36735,7 @@ export interface paths {
     delete: {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       responses: {
+        202: Record<string, unknown>;
         204: void;
         401: Problem;
         403: Problem;
@@ -36714,6 +36781,7 @@ export interface paths {
       requestBody: MembershipsRequest;
       responses: {
         200: Data_Vec_MembershipResponse;
+        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         404: Problem;
@@ -36729,6 +36797,7 @@ export interface paths {
     delete: {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       responses: {
+        202: Record<string, unknown>;
         204: void;
         401: Problem;
         403: Problem;
@@ -36756,6 +36825,7 @@ export interface paths {
     delete: {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       responses: {
+        202: Record<string, unknown>;
         204: void;
         401: Problem;
         403: Problem;
@@ -36770,6 +36840,7 @@ export interface paths {
     delete: {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string; passkey_id: string }; };
       responses: {
+        202: Record<string, unknown>;
         204: void;
         401: Problem;
         403: Problem;
@@ -36785,6 +36856,7 @@ export interface paths {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       requestBody: SetPasswordRequest;
       responses: {
+        202: Record<string, unknown>;
         204: void;
         401: Problem;
         403: Problem;
@@ -36816,6 +36888,7 @@ export interface paths {
       requestBody: UserRolesRequest;
       responses: {
         200: Data_Vec_RoleResponse;
+        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         404: Problem;
@@ -36913,6 +36986,7 @@ export interface paths {
     delete: {
       parameters: { header: { "If-Match"?: string | null; "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       responses: {
+        202: Record<string, unknown>;
         204: void;
         401: Problem;
         403: Problem;
@@ -37136,6 +37210,7 @@ export interface paths {
       requestBody: CancelBookingRequest;
       responses: {
         200: Data_BookingRecord;
+        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         404: Problem;
@@ -37257,6 +37332,7 @@ export interface paths {
     delete: {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       responses: {
+        202: Record<string, unknown>;
         204: void;
         401: Problem;
         403: Problem;
@@ -37617,6 +37693,7 @@ export interface paths {
     delete: {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       responses: {
+        202: Record<string, unknown>;
         204: void;
         401: Problem;
         403: Problem;
@@ -37760,6 +37837,7 @@ export interface paths {
     delete: {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       responses: {
+        202: Record<string, unknown>;
         204: void;
         401: Problem;
         403: Problem;
@@ -37804,6 +37882,7 @@ export interface paths {
     delete: {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       responses: {
+        202: Record<string, unknown>;
         204: void;
         401: Problem;
         403: Problem;
@@ -37996,6 +38075,7 @@ export interface paths {
     delete: {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       responses: {
+        202: Record<string, unknown>;
         204: void;
         401: Problem;
         403: Problem;
@@ -38245,6 +38325,7 @@ export interface paths {
     delete: {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       responses: {
+        202: Record<string, unknown>;
         204: void;
         401: Problem;
         403: Problem;
@@ -38334,6 +38415,7 @@ export interface paths {
     delete: {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string; document_id: string }; };
       responses: {
+        202: Record<string, unknown>;
         204: void;
         401: Problem;
         403: Problem;
@@ -38380,6 +38462,7 @@ export interface paths {
       parameters: { header: { "If-Match"?: string | null; "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string; media_id: string; locale: string }; };
       responses: {
         200: Data_CatalogProduct;
+        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         404: Problem;
@@ -38463,6 +38546,7 @@ export interface paths {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string; locale: string }; };
       responses: {
         200: Data_CatalogProduct;
+        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         404: Problem;
@@ -38803,6 +38887,7 @@ export interface paths {
     delete: {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       responses: {
+        202: Record<string, unknown>;
         204: void;
         401: Problem;
         403: Problem;
@@ -40037,6 +40122,7 @@ export interface paths {
     delete: {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; };
       responses: {
+        202: Record<string, unknown>;
         204: void;
         401: Problem;
         429: Problem;
@@ -40494,6 +40580,7 @@ export interface paths {
       requestBody: ComplianceSubjectRequestFulfil;
       responses: {
         200: Data_ComplianceSubjectRequestResult;
+        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         404: Problem;
@@ -40580,6 +40667,7 @@ export interface paths {
     delete: {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       responses: {
+        202: Record<string, unknown>;
         204: void;
         401: Problem;
         403: Problem;
@@ -40695,6 +40783,7 @@ export interface paths {
     delete: {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string; page_kind: string }; };
       responses: {
+        202: Record<string, unknown>;
         204: void;
         401: Problem;
         403: Problem;
@@ -40783,6 +40872,7 @@ export interface paths {
     delete: {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       responses: {
+        202: Record<string, unknown>;
         204: void;
         401: Problem;
         403: Problem;
@@ -40856,6 +40946,7 @@ export interface paths {
     delete: {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       responses: {
+        202: Record<string, unknown>;
         204: void;
         401: Problem;
         403: Problem;
@@ -41524,6 +41615,7 @@ export interface paths {
     delete: {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       responses: {
+        202: Record<string, unknown>;
         204: void;
         401: Problem;
         403: Problem;
@@ -41607,6 +41699,7 @@ export interface paths {
     delete: {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { key: string }; };
       responses: {
+        202: Record<string, unknown>;
         204: void;
         401: Problem;
         403: Problem;
@@ -41892,6 +41985,7 @@ export interface paths {
     delete: {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       responses: {
+        202: Record<string, unknown>;
         204: void;
         401: Problem;
         403: Problem;
@@ -41921,6 +42015,7 @@ export interface paths {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       responses: {
         200: Data_ScheduleResponse;
+        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         404: Problem;
@@ -42004,6 +42099,7 @@ export interface paths {
     delete: {
       parameters: { header: { "If-Match": string; "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       responses: {
+        202: Record<string, unknown>;
         204: void;
         401: Problem;
         403: Problem;
@@ -42199,6 +42295,7 @@ export interface paths {
     delete: {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       responses: {
+        202: Record<string, unknown>;
         204: void;
         401: Problem;
         403: Problem;
@@ -42286,6 +42383,7 @@ export interface paths {
     delete: {
       parameters: { header: { "If-Match": string; "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       responses: {
+        202: Record<string, unknown>;
         204: void;
         401: Problem;
         403: Problem;
@@ -42469,6 +42567,7 @@ export interface paths {
     delete: {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { key: string }; };
       responses: {
+        202: Record<string, unknown>;
         204: void;
         401: Problem;
         403: Problem;
@@ -42542,6 +42641,7 @@ export interface paths {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       responses: {
         200: Data_ConversationCall;
+        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         404: Problem;
@@ -43126,6 +43226,7 @@ export interface paths {
       requestBody: IssueGiftCardRequest;
       responses: {
         201: Data_GiftCard;
+        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         422: Problem;
@@ -43169,6 +43270,7 @@ export interface paths {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       responses: {
         200: Data_GiftCard;
+        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         404: Problem;
@@ -43238,6 +43340,7 @@ export interface paths {
     delete: {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       responses: {
+        202: Record<string, unknown>;
         204: void;
         401: Problem;
         403: Problem;
@@ -43265,6 +43368,7 @@ export interface paths {
     delete: {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string; profile_id: string }; };
       responses: {
+        202: Record<string, unknown>;
         204: void;
         401: Problem;
         403: Problem;
@@ -43781,6 +43885,7 @@ export interface paths {
       requestBody: AdjustPointsRequest;
       responses: {
         200: Data_CustomerPoints;
+        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         404: Problem;
@@ -43813,6 +43918,7 @@ export interface paths {
       requestBody: AdjustStoreCreditRequest;
       responses: {
         200: Data_StoreCredit;
+        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         404: Problem;
@@ -44538,6 +44644,7 @@ export interface paths {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       responses: {
         200: Data_InventoryPurchaseOrder;
+        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         404: Problem;
@@ -44878,6 +44985,7 @@ export interface paths {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       responses: {
         200: Data_InventoryTransfer;
+        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         404: Problem;
@@ -45005,6 +45113,7 @@ export interface paths {
     delete: {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       responses: {
+        202: Record<string, unknown>;
         204: void;
         401: Problem;
         403: Problem;
@@ -45023,6 +45132,7 @@ export interface paths {
       responses: {
         200: Data_InvoicesDocument;
         201: Data_InvoicesDocument;
+        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         404: Problem;
@@ -45040,6 +45150,7 @@ export interface paths {
       requestBody: InvoicesCancelRequest;
       responses: {
         200: Data_InvoicesDocument;
+        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         404: Problem;
@@ -45073,6 +45184,7 @@ export interface paths {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       responses: {
         200: Data_InvoicesDocument;
+        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         404: Problem;
@@ -45121,6 +45233,7 @@ export interface paths {
       responses: {
         200: Data_InvoicesDocument;
         201: Data_InvoicesDocument;
+        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         404: Problem;
@@ -45392,6 +45505,7 @@ export interface paths {
     delete: {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       responses: {
+        202: Record<string, unknown>;
         204: void;
         401: Problem;
         403: Problem;
@@ -45592,6 +45706,7 @@ export interface paths {
     delete: {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       responses: {
+        202: Record<string, unknown>;
         204: void;
         401: Problem;
         403: Problem;
@@ -45690,6 +45805,7 @@ export interface paths {
     delete: {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       responses: {
+        202: Record<string, unknown>;
         204: void;
         401: Problem;
         403: Problem;
@@ -46085,6 +46201,7 @@ export interface paths {
     delete: {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { kind: string; id: string; note_id: string }; };
       responses: {
+        202: Record<string, unknown>;
         204: void;
         401: Problem;
         404: Problem;
@@ -46132,6 +46249,7 @@ export interface paths {
       responses: {
         200: Data_RelocationPlan;
         201: Data_TenantRelocation;
+        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         404: Problem;
@@ -46205,6 +46323,7 @@ export interface paths {
     delete: {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       responses: {
+        202: Record<string, unknown>;
         204: void;
         401: Problem;
         403: Problem;
@@ -46235,6 +46354,7 @@ export interface paths {
       requestBody: PromoteInput;
       responses: {
         200: Data_PromoteResult;
+        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         404: Problem;
@@ -46276,6 +46396,7 @@ export interface paths {
     delete: {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { name: string }; };
       responses: {
+        202: Record<string, unknown>;
         204: void;
         401: Problem;
         403: Problem;
@@ -46398,6 +46519,7 @@ export interface paths {
     delete: {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       responses: {
+        202: Record<string, unknown>;
         204: void;
         401: Problem;
         403: Problem;
@@ -46430,6 +46552,7 @@ export interface paths {
       requestBody: MergeTag;
       responses: {
         200: Data_TagView;
+        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         404: Problem;
@@ -46545,6 +46668,7 @@ export interface paths {
       requestBody: EraseRequest;
       responses: {
         200: Data_TenantErasure;
+        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         404: Problem;
@@ -46634,6 +46758,7 @@ export interface paths {
       responses: {
         200: Data_TenantMovePlan;
         201: Data_TenantMove;
+        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         404: Problem;
@@ -46723,6 +46848,7 @@ export interface paths {
     delete: {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string; name: string }; };
       responses: {
+        202: Record<string, unknown>;
         204: void;
         401: Problem;
         403: Problem;
@@ -46767,6 +46893,7 @@ export interface paths {
     delete: {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { locale: string; key: string }; };
       responses: {
+        202: Record<string, unknown>;
         204: void;
         401: Problem;
         403: Problem;
@@ -47081,6 +47208,7 @@ export interface paths {
       responses: {
         200: Data_LedgerEntry;
         201: Data_LedgerEntry;
+        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         404: Problem;
@@ -47113,6 +47241,7 @@ export interface paths {
       responses: {
         200: Data_LedgerEntry;
         201: Data_LedgerEntry;
+        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         404: Problem;
@@ -47260,6 +47389,7 @@ export interface paths {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       responses: {
         200: Data_LedgerHold;
+        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         404: Problem;
@@ -47337,6 +47467,7 @@ export interface paths {
       responses: {
         200: Data_LedgerRefund;
         201: Data_LedgerRefund;
+        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         404: Problem;
@@ -47385,6 +47516,7 @@ export interface paths {
       responses: {
         200: Data_LedgerPayout;
         201: Data_LedgerPayout;
+        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         409: Problem;
@@ -47430,6 +47562,7 @@ export interface paths {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       responses: {
         200: Data_LedgerPeriodResponse;
+        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         404: Problem;
@@ -48260,6 +48393,7 @@ export interface paths {
     delete: {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       responses: {
+        202: Record<string, unknown>;
         204: void;
         401: Problem;
         403: Problem;
@@ -48345,6 +48479,7 @@ export interface paths {
     delete: {
       parameters: { header: { "If-Match": string; "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       responses: {
+        202: Record<string, unknown>;
         204: void;
         401: Problem;
         403: Problem;
@@ -48428,6 +48563,7 @@ export interface paths {
       requestBody: NewsletterScheduleRequest;
       responses: {
         200: Data_CampaignResponse;
+        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         404: Problem;
@@ -48447,6 +48583,7 @@ export interface paths {
       parameters: { header: { "If-Match": string; "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       responses: {
         200: Data_CampaignResponse;
+        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         404: Problem;
@@ -48494,6 +48631,7 @@ export interface paths {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; query: { email?: string }; };
       responses: {
         200: Data_NewsletterErased;
+        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         422: Problem;
@@ -48564,6 +48702,7 @@ export interface paths {
     delete: {
       parameters: { header: { "If-Match": string; "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       responses: {
+        202: Record<string, unknown>;
         204: void;
         401: Problem;
         403: Problem;
@@ -48734,6 +48873,7 @@ export interface paths {
     delete: {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       responses: {
+        202: Record<string, unknown>;
         204: void;
         401: Problem;
         403: Problem;
@@ -48775,6 +48915,7 @@ export interface paths {
     delete: {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       responses: {
+        202: Record<string, unknown>;
         204: void;
         401: Problem;
         403: Problem;
@@ -49089,6 +49230,7 @@ export interface paths {
     delete: {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { kind: string; channel: string; locale: string }; };
       responses: {
+        202: Record<string, unknown>;
         204: void;
         401: Problem;
         403: Problem;
@@ -49130,6 +49272,7 @@ export interface paths {
     delete: {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { kind: string; channel: string; locale: string }; };
       responses: {
+        202: Record<string, unknown>;
         204: void;
         401: Problem;
         403: Problem;
@@ -49176,6 +49319,7 @@ export interface paths {
     delete: {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { kind: string; channel: string; locale: string }; };
       responses: {
+        202: Record<string, unknown>;
         204: void;
         401: Problem;
         403: Problem;
@@ -49499,6 +49643,7 @@ export interface paths {
       requestBody: CancelMyOrderRequest;
       responses: {
         200: Data_OrdersOrder;
+        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         404: Problem;
@@ -49609,6 +49754,7 @@ export interface paths {
       parameters: { header: { "Accept-Language"?: string }; path: { id: string }; };
       responses: {
         200: Data_OrdersPaymentAction;
+        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         404: Problem;
@@ -49769,6 +49915,7 @@ export interface paths {
       parameters: { header: { "Accept-Language"?: string }; path: { id: string }; };
       responses: {
         200: Data_OrdersPosShift;
+        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         404: Problem;
@@ -50228,6 +50375,7 @@ export interface paths {
       parameters: { header: { "Accept-Language"?: string }; path: { id: string }; };
       responses: {
         200: Data_OrdersCodBlock;
+        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         404: Problem;
@@ -50269,6 +50417,7 @@ export interface paths {
       parameters: { header: { "Accept-Language"?: string }; path: { id: string }; };
       responses: {
         200: Data_OrdersCodRule;
+        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         404: Problem;
@@ -50440,6 +50589,7 @@ export interface paths {
       responses: {
         200: Data_OrdersRefund;
         201: Data_OrdersRefund;
+        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         404: Problem;
@@ -50547,6 +50697,7 @@ export interface paths {
     delete: {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       responses: {
+        202: Record<string, unknown>;
         204: void;
         401: Problem;
         403: Problem;
@@ -50590,6 +50741,7 @@ export interface paths {
     delete: {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string; org_id: string }; };
       responses: {
+        202: Record<string, unknown>;
         204: void;
         401: Problem;
         403: Problem;
@@ -50698,6 +50850,7 @@ export interface paths {
     delete: {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { code: string }; };
       responses: {
+        202: Record<string, unknown>;
         204: void;
         401: Problem;
         403: Problem;
@@ -50862,6 +51015,7 @@ export interface paths {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string; key: string }; };
       responses: {
         200: Data_UnitSettingResponse;
+        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         404: Problem;
@@ -50922,6 +51076,7 @@ export interface paths {
       requestBody: MarkPaidRequest;
       responses: {
         200: Data_BillingPeriodResponse;
+        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         404: Problem;
@@ -50938,6 +51093,7 @@ export interface paths {
       requestBody: PayRequest;
       responses: {
         200: Data_PayResponse;
+        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         404: Problem;
@@ -50955,6 +51111,7 @@ export interface paths {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       responses: {
         200: Data_BillingPeriodResponse;
+        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         404: Problem;
@@ -51107,6 +51264,7 @@ export interface paths {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       responses: {
         200: Data_PlanResponse;
+        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         404: Problem;
@@ -51290,6 +51448,7 @@ export interface paths {
     delete: {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { store: string; product_id: string }; };
       responses: {
+        202: Record<string, unknown>;
         204: void;
         401: Problem;
         403: Problem;
@@ -51350,6 +51509,7 @@ export interface paths {
       requestBody: CancelRequest;
       responses: {
         200: Data_PlanSubscription;
+        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         404: Problem;
@@ -51366,6 +51526,7 @@ export interface paths {
       requestBody: ChangeRequest;
       responses: {
         200: Data_PlanSubscription;
+        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         404: Problem;
@@ -51479,6 +51640,7 @@ export interface paths {
     delete: {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { tenant_id: string; id: string }; };
       responses: {
+        202: Record<string, unknown>;
         204: void;
         401: Problem;
         403: Problem;
@@ -51523,6 +51685,7 @@ export interface paths {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { tenant_id: string }; };
       responses: {
         200: Data_PlanSubscription;
+        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         404: Problem;
@@ -51538,6 +51701,7 @@ export interface paths {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { tenant_id: string }; };
       requestBody: SuspendRequest;
       responses: {
+        202: Record<string, unknown>;
         204: void;
         401: Problem;
         403: Problem;
@@ -51723,6 +51887,7 @@ export interface paths {
     delete: {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       responses: {
+        202: Record<string, unknown>;
         204: void;
         401: Problem;
         403: Problem;
@@ -52077,6 +52242,7 @@ export interface paths {
       responses: {
         200: Data_PromotionsVoucher;
         201: Data_PromotionsVoucher;
+        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         404: Problem;
@@ -52365,6 +52531,7 @@ export interface paths {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string; day: string }; };
       responses: {
         200: Data_ShippingCalendar;
+        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         404: Problem;
@@ -52663,6 +52830,7 @@ export interface paths {
     delete: {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       responses: {
+        202: Record<string, unknown>;
         204: void;
         401: Problem;
         403: Problem;
@@ -52801,6 +52969,7 @@ export interface paths {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       responses: {
         200: Data_ShippingShipment;
+        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         404: Problem;
@@ -52967,6 +53136,7 @@ export interface paths {
     delete: {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       responses: {
+        202: Record<string, unknown>;
         204: void;
         401: Problem;
         403: Problem;
@@ -53067,6 +53237,7 @@ export interface paths {
     delete: {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       responses: {
+        202: Record<string, unknown>;
         204: void;
         401: Problem;
         403: Problem;
@@ -53230,6 +53401,7 @@ export interface paths {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { org_id: string }; };
       responses: {
         200: Data_SupportPolicyInForce;
+        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         429: Problem;
@@ -53388,6 +53560,7 @@ export interface paths {
     delete: {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       responses: {
+        202: Record<string, unknown>;
         204: void;
         401: Problem;
         403: Problem;
@@ -53442,6 +53615,7 @@ export interface paths {
     delete: {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       responses: {
+        202: Record<string, unknown>;
         204: void;
         401: Problem;
         403: Problem;
@@ -53470,6 +53644,7 @@ export interface paths {
     delete: {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string; user_id: string }; };
       responses: {
+        202: Record<string, unknown>;
         204: void;
         401: Problem;
         403: Problem;
@@ -53576,6 +53751,7 @@ export interface paths {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string; target: string }; };
       responses: {
         200: Data_Vec_String;
+        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         404: Problem;
@@ -53989,6 +54165,17 @@ export interface paths {
       responses: {
         200: Data_Health;
         503: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/llms-full.txt": {
+    /** Everything an AI agent needs to know about this server, in one text. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; };
+      responses: {
+        200: string;
+        429: Problem;
         default: Problem;
       };
     };

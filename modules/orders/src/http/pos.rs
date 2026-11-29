@@ -180,10 +180,12 @@ pub(crate) async fn close_shift(
 /// Approve the cash difference of a shift.
 ///
 /// Requires `orders.pos.shift` at the store, and being someone else than who closed the shift.
+///
+/// An AI agent's call waits for a person's approval (202, see `x-approval`).
 #[utoipa::path(
     post,
     path = "/pos/shifts/{id}/approve",
-    extensions(("x-permissions" = json!(["orders.pos.shift"]))),
+    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["orders.pos.shift"]))),
     operation_id = "approve_pos_shift",
     params(("id" = Uuid, Path, description = "Id of the shift.")),
     responses(

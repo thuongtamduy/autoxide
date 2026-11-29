@@ -210,10 +210,12 @@ async fn list_child_tenants(
 /// `Autoxide-Tenant: <child id>`; they get the role's permissions at the given unit of the
 /// child. Every change they make there is recorded with the delegation as the way in.
 /// Revoking takes effect at their next request.
+///
+/// An AI agent's call waits for a person's approval (202, see `x-approval`).
 #[utoipa::path(
     post,
     path = "/delegations",
-    extensions(("x-permissions" = json!(["auth.delegations.manage"]))),
+    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["auth.delegations.manage"]))),
     operation_id = "grant_delegation",
     security(("bearer" = [])),
     request_body = DelegationRequest,
