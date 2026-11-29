@@ -98,6 +98,33 @@ macro_rules! integer_sort_keys {
 
 integer_sort_keys!(i16, i32, i64);
 
+/// A NOT NULL whole-number column type [`Update::adjust`](super::Update::adjust) can add to: `i32` (a counter of
+/// attempts, strikes) or `i64` (a stock, a balance). Sealed: only the kernel implements it.
+pub trait Integer: Settable + integer::Sealed {
+    /// The smallest value of the column type.
+    #[doc(hidden)]
+    const MIN: i64;
+    /// The largest value of the column type.
+    #[doc(hidden)]
+    const MAX: i64;
+}
+
+mod integer {
+    pub trait Sealed {}
+}
+
+impl integer::Sealed for i32 {}
+impl Integer for i32 {
+    const MIN: i64 = i32::MIN as i64;
+    const MAX: i64 = i32::MAX as i64;
+}
+
+impl integer::Sealed for i64 {}
+impl Integer for i64 {
+    const MIN: i64 = i64::MIN;
+    const MAX: i64 = i64::MAX;
+}
+
 impl sort_key::Sealed for String {}
 impl SortKey for String {
     fn into_sort_value(self) -> crate::pagination::SortValue {

@@ -8,7 +8,7 @@ pub(crate) struct Migration;
 
 impl MigrationName for Migration {
     fn name(&self) -> &str {
-        "m0049_oauth_exchange"
+        "m0050_oauth_exchange"
     }
 }
 
