@@ -296,4 +296,11 @@ fn cat_theo_don_vi_cua_kernel() {
         "2026-11-16T18:30:05.123456Z"
     );
     assert_eq!(at.truncate_to(TimeUnit::Hour).to_json_string(), "2026-11-16T18:00:00Z");
+    // Trước 1970: cắt về phía 0 như đường cũ (`jiff`), không làm tròn xuống.
+    let early: Timestamp = "1969-12-31T23:59:59.999999999Z".parse().unwrap();
+    for (unit, old) in
+        [(TimeUnit::Microsecond, Unit::Microsecond), (TimeUnit::Second, Unit::Second)]
+    {
+        assert_eq!(early.truncate_to(unit), early.truncate(old), "{unit:?}");
+    }
 }

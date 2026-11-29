@@ -19,6 +19,8 @@ struct Old;
 struct New;
 struct Neither;
 
+// Bảng viết theo hợp đồng cũ (chỉ `copy` / `clean`, nay deprecated): vẫn chạy qua mặc định của hàm mới.
+#[allow(deprecated)]
 #[async_trait::async_trait]
 impl RelocateTable for Old {
     async fn plan(&self, _context: &RelocationContext) -> Result<TableReport, Error> {
@@ -94,6 +96,61 @@ async fn ham_moi_ham_cu_va_khong_cai_ham_nao() {
                     assert!(format!("{:?}", cleaned.unwrap_err()).contains("clean_from"));
                 }
             }
+        }
+    })
+    .await
+    .unwrap();
+}
+
+// Pool ghi chỉ một kết nối, transaction ở đích đang giữ nó: snapshot của nguồn vẫn mở được ngay (không giành kết nối
+// ghi). Postgres có bản sao đọc thì snapshot phải qua pool ghi: báo lỗi rõ ngay, không chờ tới hết thời gian chờ.
+#[tokio::test]
+async fn snapshot_nguon_khi_pool_ghi_mot_ket_noi() {
+    TestDatabase::run(async |test| {
+        let open = async |pairs: Vec<(&str, String)>| {
+            let source = ConfigSource::from_pairs(pairs);
+            let mut reader = ConfigReader::new(&source);
+            let config = DatabaseConfig::read(&mut reader);
+            Database::connect(&reader.finish(config).unwrap().0).await.unwrap()
+        };
+        let one = ("AUTOXIDE_DATABASE_WRITE_CONNECTIONS", "1".to_owned());
+        let database = open(vec![("DATABASE_URL", test.url().to_owned()), one.clone()]).await;
+        let context = context(&database);
+        let target = RelocationContext::begin_on(&database).await.unwrap();
+        let wait = std::time::Duration::from_secs(5);
+        let snapshot = tokio::time::timeout(wait, context.source_snapshot()).await;
+        let snapshot = snapshot.expect("the snapshot must not wait for the write pool").unwrap();
+        let rows: Vec<(i64,)> = snapshot.sql("SELECT CAST(1 AS BIGINT)").all().await.unwrap();
+        assert_eq!(rows.len(), 1);
+        snapshot.finish().await.unwrap();
+        target.rollback().await.unwrap();
+
+        if database.backend() == crate::config::DatabaseBackend::Postgres {
+            let replica = open(vec![
+                ("DATABASE_URL", test.url().to_owned()),
+                ("DATABASE_READ_URL", test.url().to_owned()),
+                one,
+            ])
+            .await;
+            let context = super::RelocationContext::new(
+                Uuid::now_v7(),
+                RelocationKind::Merge,
+                TenantId::from_uuid(Uuid::now_v7()),
+                TenantId::from_uuid(Uuid::now_v7()),
+                replica.clone(),
+                replica.clone(),
+                OrgId::from_uuid(Uuid::now_v7()),
+                HashSet::new(),
+                crate::transfer::TenantTables::empty(),
+            );
+            let target = RelocationContext::begin_on(&replica).await.unwrap();
+            let refused = tokio::time::timeout(wait, context.source_snapshot()).await;
+            let error = refused.expect("refused at once, not after the pool timeout").unwrap_err();
+            assert!(
+                format!("{error:?}").contains("AUTOXIDE_DATABASE_WRITE_CONNECTIONS"),
+                "{error:?}"
+            );
+            target.rollback().await.unwrap();
         }
     })
     .await

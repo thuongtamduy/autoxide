@@ -11,7 +11,7 @@
 use std::sync::Arc;
 
 use sea_orm::sea_query::{Alias, Condition, Expr, ExprTrait as _, Value};
-use sea_orm::{ColumnTrait, DatabaseTransaction, EntityTrait, QueryFilter};
+use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 use uuid::Uuid;
 
 use super::{RelocateTable, Relocation, RelocationContext, RelocationKind, TableReport};
@@ -78,11 +78,13 @@ impl RelocateTable for OrgTreeTables {
         Ok(TableReport::rows(self.units(context).await?.len() as u64))
     }
 
-    async fn copy(
+    async fn copy_into(
         &self,
         context: &RelocationContext,
-        target: &DatabaseTransaction,
+        target: &crate::db::AllTenantsTx,
     ) -> Result<u64, Error> {
+        // Câu của kernel chạy trên transaction bên trong handle (cùng transaction kernel mở cho mọi bảng).
+        let target = &target.transaction;
         let to = context.target_tenant().as_uuid();
         let units = self.units(context).await?;
         let mut closures = closure::Entity::find()
@@ -170,11 +172,12 @@ impl RelocateTable for OrgTreeTables {
         Ok(written)
     }
 
-    async fn clean(
+    async fn clean_from(
         &self,
         context: &RelocationContext,
-        source: &DatabaseTransaction,
+        source: &crate::db::AllTenantsTx,
     ) -> Result<u64, Error> {
+        let source = &source.transaction;
         let from = context.source_tenant().as_uuid();
         let ids: Vec<Uuid> = match context.kind() {
             RelocationKind::Merge => Vec::new(),
@@ -277,11 +280,13 @@ impl RelocateTable for Sequences {
         Ok(TableReport::rows(self.scopes(context, context.source().write()).await?.len() as u64))
     }
 
-    async fn copy(
+    async fn copy_into(
         &self,
         context: &RelocationContext,
-        target: &DatabaseTransaction,
+        target: &crate::db::AllTenantsTx,
     ) -> Result<u64, Error> {
+        // Câu của kernel chạy trên transaction bên trong handle (cùng transaction kernel mở cho mọi bảng).
+        let target = &target.transaction;
         let mut written = 0;
         let to = context.target_tenant().as_uuid();
         for chunk in self.scopes(context, context.source().write()).await?.chunks(200) {
@@ -302,11 +307,12 @@ impl RelocateTable for Sequences {
         Ok(written)
     }
 
-    async fn clean(
+    async fn clean_from(
         &self,
         context: &RelocationContext,
-        source: &DatabaseTransaction,
+        source: &crate::db::AllTenantsTx,
     ) -> Result<u64, Error> {
+        let source = &source.transaction;
         let mut deleted = 0;
         for chunk in self.scopes(context, source).await?.chunks(200) {
             deleted += context

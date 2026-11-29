@@ -385,6 +385,8 @@ pub trait RelocateTable: Send + Sync {
         context: &RelocationContext,
         target: &crate::db::AllTenantsTx,
     ) -> Result<u64, Error> {
+        // Cầu sang hàm cũ cho bảng viết ngoài repo chưa chuyển (D-20261129-relocate-table-handles).
+        #[allow(deprecated)]
         self.copy(context, &target.transaction).await
     }
 
@@ -395,10 +397,14 @@ pub trait RelocateTable: Send + Sync {
         context: &RelocationContext,
         source: &crate::db::AllTenantsTx,
     ) -> Result<u64, Error> {
+        #[allow(deprecated)]
         self.clean(context, &source.transaction).await
     }
 
     /// Old path: implement [`copy_into`](Self::copy_into). Not called when `copy_into` is implemented.
+    #[deprecated(
+        note = "implement `copy_into` (a `db::AllTenantsTx`); see D-20261129-relocate-table-handles"
+    )]
     async fn copy(
         &self,
         _context: &RelocationContext,
@@ -408,6 +414,9 @@ pub trait RelocateTable: Send + Sync {
     }
 
     /// Old path: implement [`clean_from`](Self::clean_from). Not called when `clean_from` is implemented.
+    #[deprecated(
+        note = "implement `clean_from` (a `db::AllTenantsTx`); see D-20261129-relocate-table-handles"
+    )]
     async fn clean(
         &self,
         _context: &RelocationContext,
