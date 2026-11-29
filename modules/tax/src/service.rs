@@ -188,6 +188,63 @@ pub(crate) fn describe_profile(row: &profile::Model) -> TaxProfile {
     }
 }
 
+/// Ngày của `at` theo quy tắc [`TIME_ZONE_RULE`] của vùng `jurisdiction` trong `tables` (xem
+/// [`TaxService::jurisdiction_date`]). Tách khỏi service để test không cần database.
+fn jurisdiction_date_in(tables: &Tables, jurisdiction: &str, at: Timestamp) -> Option<Date> {
+    // Tìm quy tắc theo ngày UTC: múi giờ của một vùng không đổi sát ranh giới ngày.
+    let day = at.date_utc().format("%Y-%m-%d").to_string();
+    tables
+        .rules
+        .iter()
+        .filter(|rule| {
+            rule.jurisdiction == jurisdiction
+                && rule.code == TIME_ZONE_RULE
+                && in_force(&rule.effective_from, rule.effective_to.as_deref(), &day)
+        })
+        .find_map(|rule| rule_date(&rule.value, at))
+}
+
+/// Mã các vùng thuế trong `tables` không có múi giờ đang hiệu lực lúc `at`, theo thứ tự đã nhập.
+fn without_time_zone(tables: &Tables, at: Timestamp) -> Vec<String> {
+    tables
+        .jurisdictions
+        .iter()
+        .filter(|found| jurisdiction_date_in(tables, &found.code, at).is_none())
+        .map(|found| found.code.clone())
+        .collect()
+}
+
+/// Thuế suất kết thúc trong (`today`, `today` + `warning_days`] mà không có bản nối tiếp (xem
+/// [`TaxService::expiring_rates`]); sắp xếp theo chữ. `None`: chưa có thuế suất nào.
+fn expiring(rates: &[rate::Model], today: Date, warning_days: i64) -> Option<Vec<String>> {
+    if rates.is_empty() {
+        return None;
+    }
+    let start = today.format("%Y-%m-%d").to_string();
+    let limit = today.checked_add_days(warning_days).unwrap_or(today).format("%Y-%m-%d");
+    let mut found = Vec::new();
+    for rate in rates {
+        let Some(end) = rate.effective_to.as_deref() else { continue };
+        if end <= start.as_str() || end > limit.as_str() {
+            continue;
+        }
+        let followed = rates.iter().any(|next| {
+            next.jurisdiction == rate.jurisdiction
+                && next.category_code == rate.category_code
+                && next.stage == rate.stage
+                && next.effective_from.as_str() == end
+        });
+        if !followed {
+            found.push(format!(
+                "{} {} ({}%) ends on {end}",
+                rate.jurisdiction, rate.category_code, rate.rate_percent
+            ));
+        }
+    }
+    found.sort();
+    Some(found)
+}
+
 impl TaxService {
     /// Bảng thuế (bộ nhớ đệm, đọc lại sau [`TTL`]).
     pub(crate) async fn tables(&self) -> Result<Arc<Tables>, Error> {
@@ -585,17 +642,7 @@ impl TaxService {
         at: Timestamp,
     ) -> Result<Option<Date>, Error> {
         let tables = self.tables().await?;
-        // Tìm quy tắc theo ngày UTC: múi giờ của một vùng không đổi sát ranh giới ngày.
-        let day = at.date_utc().format("%Y-%m-%d").to_string();
-        Ok(tables
-            .rules
-            .iter()
-            .filter(|rule| {
-                rule.jurisdiction == jurisdiction
-                    && rule.code == TIME_ZONE_RULE
-                    && in_force(&rule.effective_from, rule.effective_to.as_deref(), &day)
-            })
-            .find_map(|rule| rule_date(&rule.value, at)))
+        Ok(jurisdiction_date_in(&tables, jurisdiction, at))
     }
 
     /// Vùng thuế đã nhập không có quy tắc [`TIME_ZONE_RULE`] đang hiệu lực vào lúc `at`.
@@ -603,47 +650,14 @@ impl TaxService {
         &self,
         at: Timestamp,
     ) -> Result<Vec<String>, Error> {
-        let codes: Vec<String> =
-            self.tables().await?.jurisdictions.iter().map(|found| found.code.clone()).collect();
-        let mut missing = Vec::new();
-        for code in codes {
-            if self.jurisdiction_date(&code, at).await?.is_none() {
-                missing.push(code);
-            }
-        }
-        Ok(missing)
+        let tables = self.tables().await?;
+        Ok(without_time_zone(&tables, at))
     }
 
     /// Thuế suất hết hạn trong `warning_days` ngày tính từ `today` mà không có thuế suất nối tiếp
     /// (cùng vùng, nhóm, tầng, bắt đầu đúng ngày hết hạn). `None`: chưa nhập gói nào.
     pub(crate) async fn expiring_rates(&self, today: Date) -> Result<Option<Vec<String>>, Error> {
-        let tables = self.tables().await?;
-        if tables.rates.is_empty() {
-            return Ok(None);
-        }
-        let start = today.format("%Y-%m-%d").to_string();
-        let limit = today.checked_add_days(self.warning_days).unwrap_or(today).format("%Y-%m-%d");
-        let mut found = Vec::new();
-        for rate in &tables.rates {
-            let Some(end) = rate.effective_to.as_deref() else { continue };
-            if end <= start.as_str() || end > limit.as_str() {
-                continue;
-            }
-            let followed = tables.rates.iter().any(|next| {
-                next.jurisdiction == rate.jurisdiction
-                    && next.category_code == rate.category_code
-                    && next.stage == rate.stage
-                    && next.effective_from.as_str() == end
-            });
-            if !followed {
-                found.push(format!(
-                    "{} {} ({}%) ends on {end}",
-                    rate.jurisdiction, rate.category_code, rate.rate_percent
-                ));
-            }
-        }
-        found.sort();
-        Ok(Some(found))
+        Ok(expiring(&self.tables().await?.rates, today, self.warning_days))
     }
 
     // ---- Hồ sơ thuế (REST) ----------------------------------------------------------------
@@ -841,24 +855,4 @@ impl TaxService {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn ma_so_thue_10_12_13_so() {
-        for good in ["0101234567", "001234567890", "0101234567001", "0101234567-001"] {
-            assert!(valid_tax_code(good), "{good}");
-        }
-        for bad in ["010123456", "01012345678", "0101234567_001", "01012a4567"] {
-            assert!(!valid_tax_code(bad), "{bad}");
-        }
-    }
-
-    #[test]
-    fn hieu_luc_nua_mo() {
-        assert!(in_force("2025-07-01", Some("2027-01-01"), "2026-12-31"));
-        assert!(!in_force("2025-07-01", Some("2027-01-01"), "2027-01-01"));
-        assert!(in_force("2027-01-01", None, "2027-01-01"));
-        assert!(!in_force("2027-01-01", None, "2026-12-31"));
-    }
-}
+mod tests;

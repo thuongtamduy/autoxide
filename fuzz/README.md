@@ -23,6 +23,10 @@ cargo +nightly fuzz run page_query -- -max_total_time=60
 cargo +nightly fuzz list          # all targets
 ```
 
+cargo-fuzz builds for the target it was itself compiled for. A prebuilt binary (`cargo binstall`, CI install
+actions) is a static musl build, so pass `--target x86_64-unknown-linux-gnu` (or your host triple) to `build` and `run`;
+the sanitizer cannot link against a static libc.
+
 A crash is saved under `fuzz/artifacts/<target>/`. Reproduce with `cargo +nightly fuzz run <target> <that file>`, then
 copy the input into a regular unit test next to the function, fix the bug, and keep the test.
 CI runs every target weekly (`.github/workflows/fuzz.yml`) and opens an issue when one fails.
