@@ -202,15 +202,16 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
             `SignedDuration`/`zone`/`from_local`/`parse_clock` còn tới khi module cuối chuyển)
 - [ ] Chuyển 39 module sang lớp của kernel theo cụm; `cargo xtask check` và `check-module` chặn phụ thuộc trực tiếp vào
       thư viện đã có lớp
-      - [ ] Cụm 1 (D-20261128-library-layer-plan mục 7). Kernel thêm `http::NoStore<T>`, `JobContext::all_tenants`
+      - [x] Cụm 1 (D-20261128-library-layer-plan mục 7). Kernel thêm `http::NoStore<T>`, `JobContext::all_tenants`
             (D-20261128-job-all-tenants), `Update::adjust` cho cột `i32`, `response::Accepted<T>`,
             `UpgradeContext::all_tenants`, testkit `Reply` (header, độ trễ), `http::Headers` + `verify_signed` của
             trait thanh toán (D-20261129-webhook-headers), `http::Upload` / `StreamedDownload` (upload và tải về dạng
             stream), `Headers` làm extractor, `version::none_match`, `response::Saved<T>` (201 khi tạo, 200 khi đã
-            có), testkit `TestRequest::chunks`. Xong: `idempotency`, `esms`, `einvoice_sepay`, `mail`, `ai`,
-            `webhooks` (đọc "trên kết nối ghi" thành đọc trong `TenantTx`), `sepay`, `momo`, `files`. Còn, chờ phần
-            kernel: `audit` (doctor đọc snapshot mọi khách mọi database, trait `RelocateTable` nhận
-            `sea_orm::DatabaseTransaction`, `write_with_retry`, `Timestamp::truncate(jiff::Unit)`)
+            có), testkit `TestRequest::chunks`, `RelocateTable::copy_into` / `clean_from` trên handle của `db` +
+            `RelocationContext::source_snapshot`, `db::Snapshot`, `ControlPlane::all_tenants_in`,
+            `TenantDb::write_with_retry`, `time::TimeUnit` (D-20261129-relocate-table-handles). Xong cả cụm:
+            `idempotency`, `esms`, `einvoice_sepay`, `mail`, `ai`, `webhooks` (đọc "trên kết nối ghi" thành đọc trong
+            `TenantTx`), `sepay`, `momo`, `files`, `audit`
       - Cụm 2 (D-20261128-library-layer-plan mục 7): `address` xong (kèm `db::Find::page_by`, `http::PublicCache`,
         `autoxide_testkit::control_plane`); `comments` xong (kèm `Find::page_tiers`/`page_keyed`, phép tính cột `i32`,
         `Routes::allowed_while_read_only`, `BodyLimit::post`…, `version::MaybeTagged`); `forms` xong (kèm

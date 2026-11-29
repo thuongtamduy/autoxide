@@ -134,7 +134,8 @@ impl Timestamp {
     }
 
     /// Cuts down to `unit` (`TimeUnit::Microsecond`, `TimeUnit::Hour`…), dropping everything smaller, without
-    /// rounding up: `10:59:59.9` to the hour is `10:00`. A value read from old SQLite data may carry nanoseconds;
+    /// rounding up: `10:59:59.9` to the hour is `10:00`. Before 1970 the cut goes toward 1970 (`23:59:58.5` on
+    /// 1969-12-31 to the second is `23:59:59`), as `truncate` does. A value read from old SQLite data may carry nanoseconds;
     /// cut it to microseconds before comparing it with a value from Postgres.
     pub fn truncate_to(self, unit: super::TimeUnit) -> Self {
         self.truncate(unit.to_jiff())

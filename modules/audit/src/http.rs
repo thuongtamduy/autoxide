@@ -5,18 +5,16 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::{Permission, Principal};
 use autoxide_kernel::error::Error;
+use autoxide_kernel::http::{Params, Path, Query, Routes, Schema, State, endpoint};
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
 use autoxide_kernel::response::{Data, Problem};
+use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
-use axum::extract::{Path, Query, State};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use utoipa::{IntoParams, ToSchema};
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 use uuid::Uuid;
 
-use crate::entity;
+use crate::entity::AuditEntry;
 use crate::service::{AuditService, Filter};
 
 pub(crate) const AUDIT_READ: Permission = Permission::new(
@@ -26,16 +24,12 @@ pub(crate) const AUDIT_READ: Permission = Permission::new(
          names and emails), so this amounts to reading everything.",
 );
 
-pub(crate) fn routes(service: Arc<AuditService>) -> OpenApiRouter {
-    OpenApiRouter::new()
-        .routes(routes!(list_entries))
-        .routes(routes!(list_activity))
-        .routes(routes!(get_entry))
-        .with_state(service)
+pub(crate) fn routes(service: Arc<AuditService>) -> Routes {
+    routes![list_entries, list_activity, get_entry].with_state(service)
 }
 
 /// One change, as recorded in the audit log.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct AuditEntryResponse {
     /// Id of the event that recorded the change; ids sort by time.
     id: Uuid,
@@ -75,8 +69,8 @@ pub(crate) struct AuditEntryResponse {
     recorded_at: Timestamp,
 }
 
-impl From<entity::Model> for AuditEntryResponse {
-    fn from(row: entity::Model) -> Self {
+impl From<AuditEntry> for AuditEntryResponse {
+    fn from(row: AuditEntry) -> Self {
         let json = |text: Option<String>| text.and_then(|text| serde_json::from_str(&text).ok());
         AuditEntryResponse {
             id: row.id,
@@ -100,7 +94,7 @@ impl From<entity::Model> for AuditEntryResponse {
 }
 
 /// Narrow the audit log. Filters combine with AND.
-#[derive(Debug, Default, Deserialize, IntoParams)]
+#[derive(Debug, Default, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct AuditFilter {
     /// Only changes made by this user.
@@ -121,14 +115,14 @@ pub(crate) struct AuditFilter {
 }
 
 /// Extra data to add to each entry.
-#[derive(Debug, Clone, Copy, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Copy, Deserialize, Schema)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum AuditInclude {
     Actor,
 }
 
 /// One line of recent activity.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct ActivityResponse {
     /// Id of the audit entry.
     id: Uuid,
@@ -151,12 +145,11 @@ pub(crate) struct ActivityResponse {
 /// published entries need `content.read`). Unlike `GET /api/v1/audit` it needs no `audit.read`
 /// and shows no before / after values. Paged with `limit` / `cursor`; `order=asc` for oldest
 /// first.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/activity",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "list_activity",
-    security(("bearer" = [])),
     params(PageQuery),
     responses(
         (status = 200, description = "One page of recent activity, newest first.", body = Page<ActivityResponse>),
@@ -187,12 +180,11 @@ async fn list_activity(
 ///
 /// Requires `audit.read`. Newest first unless `order=asc`. Changes appear a moment
 /// after they happen. With `include=actor`, each entry carries the name of who made it.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/",
-    extensions(("x-permissions" = json!(["audit.read"]))),
+    permission = "audit.read",
     operation_id = "list_entries",
-    security(("bearer" = [])),
     params(AuditFilter, PageQuery),
     responses(
         (status = 200, description = "One page of audit entries.", body = Page<AuditEntryResponse>),
@@ -251,12 +243,11 @@ async fn list_entries(
 /// Get one audit entry.
 ///
 /// Requires `audit.read`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/{id}",
-    extensions(("x-permissions" = json!(["audit.read"]))),
+    permission = "audit.read",
     operation_id = "get_entry",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the entry.")),
     responses(
         (status = 200, description = "The entry.", body = Data<AuditEntryResponse>),
@@ -278,11 +269,10 @@ async fn get_entry(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use autoxide_kernel::database::Database;
+    use autoxide_kernel::db::Queries as _;
     use autoxide_kernel::event::{Actor, Delivered, EventHandler};
+    use autoxide_testkit::http::StatusCode;
     use autoxide_testkit::{TestApp, TestDatabase};
-    use axum::http::StatusCode;
-    use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
     use serde_json::json;
 
     /// `Bearer auditor` có `audit.read`; `Bearer nobody` không có gì.
@@ -298,9 +288,9 @@ mod tests {
         (app, recorder)
     }
 
-    fn event(database: &Database, name: &str, actor: Uuid, subject: &str) -> Delivered {
+    fn event(app: &TestApp, name: &str, actor: Uuid, subject: &str) -> Delivered {
         Delivered::new(
-            autoxide_kernel::tenancy::DatabaseRegistry::single(database.clone()).default_tenant(),
+            app.default_tenant(),
             "auth",
             name.to_owned(),
             json!({"before": {"name": "a"}, "after": {"name": "b"}}),
@@ -312,7 +302,7 @@ mod tests {
 
     async fn get(app: &TestApp, uri: &str, as_who: &str) -> (StatusCode, Value) {
         let answer = app.get(uri).token(as_who).send().await.unwrap();
-        (answer.status(), serde_json::from_slice(answer.body()).unwrap())
+        (answer.status_code(), serde_json::from_slice(answer.body()).unwrap())
     }
 
     #[tokio::test]
@@ -320,16 +310,10 @@ mod tests {
         TestDatabase::run(async |test| {
             let (app, recorder) = setup(test).await;
             let (ada, bob) = (Uuid::now_v7(), Uuid::now_v7());
-            let first = event(app.database(), "auth.user_updated", ada, "auth.user:1");
+            let first = event(&app, "auth.user_updated", ada, "auth.user:1");
             recorder.handle(&first).await.unwrap();
-            recorder
-                .handle(&event(app.database(), "auth.role_created", ada, "auth.role:1"))
-                .await
-                .unwrap();
-            recorder
-                .handle(&event(app.database(), "auth.user_updated", bob, "auth.user:2"))
-                .await
-                .unwrap();
+            recorder.handle(&event(&app, "auth.role_created", ada, "auth.role:1")).await.unwrap();
+            recorder.handle(&event(&app, "auth.user_updated", bob, "auth.user:2")).await.unwrap();
 
             let (status, all) = get(&app, "/api/v1/audit?order=asc", "auditor").await;
             assert_eq!(status, StatusCode::OK, "{all}");
@@ -384,7 +368,7 @@ mod tests {
 
     struct Names(Uuid);
 
-    #[async_trait::async_trait]
+    #[autoxide_kernel::async_trait]
     impl autoxide_kernel::resource::ResourceResolver for Names {
         async fn resolve(
             &self,
@@ -422,14 +406,8 @@ mod tests {
                 .unwrap();
             let recorder = crate::recorder::Recorder;
             let gone = Uuid::now_v7();
-            recorder
-                .handle(&event(app.database(), "auth.user_updated", ada, "auth.user:1"))
-                .await
-                .unwrap();
-            recorder
-                .handle(&event(app.database(), "auth.user_updated", gone, "auth.user:2"))
-                .await
-                .unwrap();
+            recorder.handle(&event(&app, "auth.user_updated", ada, "auth.user:1")).await.unwrap();
+            recorder.handle(&event(&app, "auth.user_updated", gone, "auth.user:2")).await.unwrap();
 
             let (status, page) =
                 get(&app, "/api/v1/audit?include=actor&order=asc", "auditor").await;
@@ -481,11 +459,7 @@ mod tests {
                 crate::recorder::Recorder.handle(&event).await.unwrap();
             }
             for (tenant, expected) in [(&a, 2), (&b, 1)] {
-                let rows = crate::entity::Entity::find()
-                    .filter(crate::entity::Column::TenantId.eq(tenant.id().as_uuid()))
-                    .all(tenant.database().read())
-                    .await
-                    .unwrap();
+                let rows = tenant.db().read().find::<AuditEntry>().all().await.unwrap();
                 let mut sequences: Vec<_> = rows.iter().filter_map(|row| row.sequence).collect();
                 sequences.sort_unstable();
                 assert_eq!(
@@ -494,7 +468,7 @@ mod tests {
                     "each tenant counts from 1"
                 );
             }
-            let probe = crate::chain::ChainProbe { databases: app.registry().clone() };
+            let probe = crate::chain::tests::probe(app.registry().clone());
             let finding = probe.probe().await;
             assert_eq!(finding.status, Status::Ok, "{finding:?}");
             assert!(finding.message.contains("3 entries"), "{finding:?}");
@@ -507,15 +481,7 @@ mod tests {
             assert_eq!(violations, Vec::<String>::new());
 
             // Sửa một dòng của `a`: doctor báo đúng khách.
-            crate::entity::Entity::update_many()
-                .col_expr(
-                    crate::entity::Column::Action,
-                    sea_orm::sea_query::Expr::value("auth.forged"),
-                )
-                .filter(crate::entity::Column::TenantId.eq(a.id().as_uuid()))
-                .exec(a.database().write())
-                .await
-                .unwrap();
+            crate::chain::tests::forge_actions(&a).await;
             let finding = probe.probe().await;
             assert_eq!(finding.status, Status::Failed);
             assert!(finding.message.contains(&a.id().as_uuid().to_string()), "{finding:?}");
@@ -565,8 +531,7 @@ mod tests {
             let actor = Uuid::now_v7();
             for name in ["shop.item_added", "shop.item_viewed"] {
                 let delivered = Delivered::new(
-                    autoxide_kernel::tenancy::DatabaseRegistry::single(app.database().clone())
-                        .default_tenant(),
+                    app.default_tenant(),
                     "shop",
                     name.to_owned(),
                     json!({"after": {"name": "Ấm trà"}}),
@@ -609,8 +574,7 @@ mod tests {
             for index in 0..7 {
                 let name = if index % 2 == 0 { "shop.item_added" } else { "shop.item_viewed" };
                 let delivered = Delivered::new(
-                    autoxide_kernel::tenancy::DatabaseRegistry::single(app.database().clone())
-                        .default_tenant(),
+                    app.default_tenant(),
                     "shop",
                     name.to_owned(),
                     json!({"after": {"name": format!("item {index}")}}),
@@ -668,7 +632,7 @@ mod tests {
             for (name, subject) in
                 [("auth.user_updated", "auth.user:1"), ("auth.role_created", "auth.role:1")]
             {
-                recorder.handle(&event(app.database(), name, ada, subject)).await.unwrap();
+                recorder.handle(&event(&app, name, ada, subject)).await.unwrap();
             }
             let (status, body) =
                 get(&app, "/api/v1/kernel/devtools/events?object=auth.user:1", "dev").await;
@@ -691,7 +655,7 @@ mod tests {
             // Phân trang keyset trong audit (D-20261125-list-pages): theo `next_cursor` tới hết không trùng
             // không sót, mới nhất trước; `order=asc` ngược lại; đối tượng sai và `limit` sai báo chung một lỗi.
             for _ in 0..4 {
-                recorder.handle(&event(app.database(), "auth.user_updated", ada, "auth.user:1")).await.unwrap();
+                recorder.handle(&event(&app, "auth.user_updated", ada, "auth.user:1")).await.unwrap();
             }
             let (_, all) =
                 get(&app, "/api/v1/kernel/devtools/events?object=auth.user:1&limit=200", "dev").await;
@@ -736,14 +700,13 @@ mod tests {
                 ("auth.role_created", "auth.role:1"),
                 ("auth.user_disabled", "auth.user:1"),
             ] {
-                recorder.handle(&event(app.database(), name, ada, subject)).await.unwrap();
+                recorder.handle(&event(&app, name, ada, subject)).await.unwrap();
             }
             let history = app
                 .modules()
                 .api::<dyn autoxide_kernel::resource::RecordHistory>()
                 .expect("audit công bố RecordHistory");
-            let tenant = autoxide_kernel::tenancy::DatabaseRegistry::single(app.database().clone())
-                .default_tenant();
+            let tenant = app.default_tenant();
             let lines = history
                 .history(&tenant, "auth.user:1", 10, autoxide_kernel::i18n::Language::En)
                 .await

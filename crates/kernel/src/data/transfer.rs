@@ -420,9 +420,10 @@ impl TablePlan {
 /// - Leaves out `<module>_migrations` tables and control-plane tables (only the control database holds data).
 /// - Every other table must have a `tenant_id` column (the tenant-level table rule, D-253); if missing it
 ///   is an error instead of copying the whole table.
-/// - The tenant's rows are read through a connection that always sees the latest data ([`fresh`]): SQLite
-///   reads through the read pool (not holding the shared database's single write connection), Postgres
-///   through the write pool (the read pool may be a lagging read replica).
+/// - The tenant's rows are read through a connection that always sees the latest data ([`fresh`]): the read pool
+///   (on SQLite it does not hold the single write connection; on Postgres without a read replica it reaches the
+///   main database without taking a write connection), or the write pool when the read pool is a Postgres read
+///   replica that may lag.
 #[derive(Debug, Clone)]
 pub struct TenantTables {
     tables: Vec<TablePlan>,
@@ -430,10 +431,7 @@ pub struct TenantTables {
 
 /// A connection that sees every committed change of `database` (see [`TenantTables`]).
 fn fresh(database: &Database) -> &sea_orm::DatabaseConnection {
-    match database.backend() {
-        crate::config::DatabaseBackend::Sqlite => database.read(),
-        crate::config::DatabaseBackend::Postgres => database.write(),
-    }
+    database.fresh_connection()
 }
 
 impl TenantTables {

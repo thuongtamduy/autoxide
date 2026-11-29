@@ -7,16 +7,13 @@
 //! không gãy. Gộp: mọi dòng của khách bị gộp được ghi lại vào chuỗi của khách nhận, trừ dòng mà khách
 //! nhận đã có (cùng `id` — bản đã ghi lại khi tách: cùng một lịch sử).
 
+use autoxide_kernel::db::{AllTenantsTx, Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::tenancy::{RelocateTable, RelocationContext, RelocationKind, TableReport};
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, DatabaseTransaction, EntityTrait, IntoActiveModel, QueryFilter,
-    QueryOrder, Set,
-};
 use uuid::Uuid;
 
 use crate::chain::{self, Link};
-use crate::entity;
+use crate::entity::AuditEntry;
 
 /// Chính sách tách / gộp của các bảng của `audit`.
 pub(crate) fn relocation() -> autoxide_kernel::tenancy::Relocation {
@@ -45,13 +42,18 @@ fn uuids_in(text: &str) -> Vec<Uuid> {
 
 impl AuditRelocation {
     /// Dòng của khách nguồn về thứ đi theo, theo thứ tự trong chuỗi.
-    async fn entries(&self, context: &RelocationContext) -> Result<Vec<entity::Model>, Error> {
-        let rows = entity::Entity::find()
-            .filter(entity::Column::TenantId.eq(context.source_tenant().as_uuid()))
-            .order_by_asc(entity::Column::Sequence)
-            .order_by_asc(entity::Column::Id)
-            .all(context.source().write())
+    async fn entries(&self, context: &RelocationContext) -> Result<Vec<AuditEntry>, Error> {
+        // Snapshot của nguồn trên kết nối luôn thấy dữ liệu mới nhất (cách kernel đọc nguồn khi dời khách); lọc
+        // theo khách nguồn ở câu.
+        let snapshot = context.source_snapshot().await?;
+        let rows = snapshot
+            .find::<AuditEntry>()
+            .filter(AuditEntry::TENANT_ID.eq(TenantKey::new(context.source_tenant())))
+            .order_asc(AuditEntry::SEQUENCE)
+            .order_asc(AuditEntry::ID)
+            .all()
             .await?;
+        snapshot.finish().await?;
         Ok(match context.kind() {
             RelocationKind::Merge => rows,
             RelocationKind::Split => rows
@@ -66,25 +68,25 @@ impl AuditRelocation {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl RelocateTable for AuditRelocation {
     async fn plan(&self, context: &RelocationContext) -> Result<TableReport, Error> {
         Ok(TableReport::rows(self.entries(context).await?.len() as u64))
     }
 
-    async fn copy(
+    async fn copy_into(
         &self,
         context: &RelocationContext,
-        target: &DatabaseTransaction,
+        target: &AllTenantsTx,
     ) -> Result<u64, Error> {
-        let tenant = context.target_tenant().as_uuid();
+        let tenant = TenantKey::new(context.target_tenant());
         chain::seed_head(target, tenant).await?;
         let mut head = chain::lock_head(target, tenant).await?;
         let mut written = 0;
         for row in self.entries(context).await? {
             // Khoá chính chỉ là `id`: dòng đã có ở đích (ghi lại khi tách) là cùng một lịch sử.
             // tenant-scope: khoá chính `id` duy nhất mọi khách; tra ở database đích khi dời khách.
-            if entity::Entity::find_by_id(row.id).one(target).await?.is_some() {
+            if target.find::<AuditEntry>().filter(AuditEntry::ID.eq(row.id)).exists().await? {
                 continue;
             }
             let payload = match &row.payload_hash {
@@ -96,13 +98,17 @@ impl RelocateTable for AuditRelocation {
                 ),
             };
             let sequence = head.sequence + 1;
-            let moved = entity::Model { tenant_id: tenant, ..row };
+            let moved = AuditEntry { tenant_id: tenant, ..row };
             let hash = chain::chain_hash(&head.hash, &Link::of(&moved, sequence, &payload));
-            let mut active = moved.into_active_model();
-            active.sequence = Set(Some(sequence));
-            active.payload_hash = Set(Some(payload));
-            active.chain_hash = Set(Some(hash.clone()));
-            active.insert(target).await?;
+            target
+                .insert(AuditEntry {
+                    sequence: Some(sequence),
+                    payload_hash: Some(payload),
+                    chain_hash: Some(hash.clone()),
+                    ..moved
+                })
+                .exec()
+                .await?;
             head.sequence = sequence;
             head.hash = hash;
             written += 1;
@@ -111,10 +117,10 @@ impl RelocateTable for AuditRelocation {
         Ok(written)
     }
 
-    async fn clean(
+    async fn clean_from(
         &self,
         _context: &RelocationContext,
-        _source: &DatabaseTransaction,
+        _source: &AllTenantsTx,
     ) -> Result<u64, Error> {
         // Dòng gốc ở lại nguồn: chuỗi của nguồn không gãy (Luật Kế toán, D-183).
         Ok(0)

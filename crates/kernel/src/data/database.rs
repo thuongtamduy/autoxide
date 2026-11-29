@@ -51,6 +51,8 @@ pub struct Database {
     read: DatabaseConnection,
     write: DatabaseConnection,
     backend: DatabaseBackend,
+    // Pool đọc trỏ tới bản sao đọc (`DATABASE_READ_URL`, Postgres): đọc qua đó có thể thấy dữ liệu trễ.
+    replica: bool,
 }
 
 impl Database {
@@ -77,7 +79,7 @@ impl Database {
         let read_url = config.read_url.as_ref().unwrap_or(&config.url);
         let read = open(read_options(config, read_url), read_url).await?;
 
-        Ok(Database { read, write, backend })
+        Ok(Database { read, write, backend, replica: config.read_url.is_some() })
     }
 
     /// A database that connects nowhere: every query fails. Only for kernel unit tests that need a
@@ -88,6 +90,7 @@ impl Database {
             read: DatabaseConnection::default(),
             write: DatabaseConnection::default(),
             backend: DatabaseBackend::Sqlite,
+            replica: false,
         }
     }
 
@@ -217,13 +220,24 @@ impl Database {
         }
     }
 
-    // Như `begin_snapshot`, nhưng luôn thấy mọi thay đổi đã commit: Postgres mở trên kết nối GHI (bản sao đọc có thể
-    // trễ), vẫn `READ ONLY` nên không ghi được; SQLite đọc qua kết nối đọc (cùng file, WAL) — không giữ kết nối ghi
-    // duy nhất, nên mở được cả khi một transaction ghi của cùng database đang mở (tách / gộp khách trên một database).
+    // Kết nối luôn thấy mọi thay đổi đã commit, KHÔNG lấy từ pool ghi khi tránh được (D-20261129-fresh-read-pool).
+    // SQLite: pool đọc (cùng file, WAL; pool ghi chỉ có một kết nối). Postgres không có bản sao đọc: pool đọc trỏ vào
+    // chính database chính. Postgres có bản sao đọc: buộc dùng pool ghi (bản sao có thể trễ); việc tách / gộp khách
+    // không bao giờ chạy trên cùng một database (`tenancy.relocation_same_database`), nên transaction ở đích không
+    // giữ kết nối của pool ghi này.
+    pub(crate) fn fresh_connection(&self) -> &DatabaseConnection {
+        match (self.backend, self.replica) {
+            (DatabaseBackend::Postgres, true) => &self.write,
+            _ => &self.read,
+        }
+    }
+
+    // Như `begin_snapshot`, trên `fresh_connection`: thấy mọi thay đổi đã commit, chỉ đọc (Postgres `REPEATABLE READ
+    // READ ONLY`), mở được trong lúc một transaction ghi của cùng database đang mở.
     pub(crate) async fn begin_fresh_snapshot(&self) -> Result<DatabaseTransaction, DbErr> {
         match self.backend {
             DatabaseBackend::Postgres => {
-                self.write
+                self.fresh_connection()
                     .begin_with_config(
                         Some(IsolationLevel::RepeatableRead),
                         Some(AccessMode::ReadOnly),
