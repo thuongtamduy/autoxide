@@ -355,6 +355,8 @@ example_needed() {
 if runs example && example_needed; then
   step "module outside the repository: rules (cargo xtask check-module)"
   cargo xtask check-module examples/external-module/bookmarks
+  # Khuôn của `new-module --minimal` (bước 71 G6): cùng luật như module sinh ra từ nó.
+  cargo xtask check-module examples/external-module/hello
   step "module outside the repository: examples/external-module/check.sh"
   POSTGRES_URL="${GATE_POSTGRES_URL:-}" ./examples/external-module/check.sh
   # Khung `cargo xtask new-module --external` sinh ra (D-20261122-external-template): sinh vào thư mục tạm, trỏ

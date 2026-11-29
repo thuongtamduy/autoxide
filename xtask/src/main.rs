@@ -109,6 +109,7 @@ const USAGE: &str = "usage: cargo xtask check
        cargo xtask sdk [--check | --extract-examples <dir>]
        cargo xtask upgrade-test [--from <tag>] [--image <image>] [--database sqlite|postgres|both]
        cargo xtask new-module <module> <entity>   e.g. new-module bookmarks bookmark
+       cargo xtask new-module --minimal <module>  the smallest module that runs (one endpoint, no table)
        cargo xtask new-module --external <dir> <module> <entity> [--core-path <autoxide checkout>]
                                                    a workspace of your own, outside this repository
        cargo xtask test-affected [--base <ref>]   default base: the last green run, else origin/main
@@ -165,6 +166,7 @@ fn main() -> ExitCode {
         ["sdk", "--check"] => sdk(true),
         ["sdk", "--extract-examples", dir] => sdk_examples(dir),
         ["upgrade-test", rest @ ..] => upgrade_test(rest),
+        ["new-module", "--minimal", module] => new_minimal_module(module),
         ["new-module", module, entity] => new_module(module, entity),
         ["new-module", "--external", dir, module, entity] => {
             new_external(dir, module, entity, None)
@@ -574,6 +576,35 @@ fn new_external(dir: &str, module: &str, entity: &str, core_path: Option<&str>) 
             );
             println!("  4. cargo xtask check-module {dir}/{module}   (from this repository)");
             println!("  5. Push: .github/workflows/ci.yml runs check.sh on SQLite and PostgreSQL.");
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            eprintln!("xtask new-module: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn new_minimal_module(module: &str) -> ExitCode {
+    let result = workspace::load()
+        .map_err(|error| error.to_string())
+        .and_then(|workspace| scaffold::new_minimal(&workspace.root, module));
+    match result {
+        Ok(written) => {
+            println!(
+                "Created modules/{module} ({} files): one public endpoint, GET /api/v1/{module}.",
+                written.len()
+            );
+            println!();
+            println!("Next (docs/guides/first-module.md):");
+            println!("  1. cargo test -p autoxide-{module}");
+            println!("  2. Register it (docs/MODULE_GUIDE.md, step 1):");
+            println!(
+                "       Cargo.toml:            autoxide-{module} = {{ path = \"modules/{module}\", version = \"=<workspace version>\" }}"
+            );
+            println!("       crates/app/Cargo.toml: autoxide-{module}.workspace = true");
+            println!("       crates/app/src/modules.rs: Box::new(autoxide_{module}::module()),");
+            println!("  3. Add one part at a time: docs/guides/module-recipes.md");
             ExitCode::SUCCESS
         }
         Err(error) => {

@@ -36,5 +36,7 @@ Ví dụ `curl` gửi JSON bằng `--json '…'`, cần curl 7.82 trở lên (`c
 
 Cho lập trình viên mở rộng core:
 
+- [Module đầu tiên](first-module.vi.md): `cargo xtask new-module --minimal`, một endpoint dưới 50 dòng, rồi thêm từng phần
+- [Sổ công thức cho module](module-recipes.vi.md): thêm trường, danh sách, permission, việc nền, tool MCP — mỗi công thức trỏ tới code thật
 - [Viết module ở repo riêng của bạn](writing-a-module.vi.md): module và máy chủ của bạn bên cạnh các module chính thức, test trên cả hai database, không cần fork
 - [Lỗi biên dịch Rust hay gặp khi viết module](rust-errors.vi.md): chín lỗi của tuần đầu, nghĩa của chúng ở đây và cách sửa (cho người phát triển)
