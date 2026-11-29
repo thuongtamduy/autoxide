@@ -663,10 +663,18 @@ async fn nang_cap_tu_ban_phat_hanh_truoc_giu_nguyen_du_lieu() {
         let logs = || text(&Command::new("docker").args(["logs", &container.0]).output().unwrap());
         api.wait_ready(logs).await;
         let (access, _) = api.login().await;
-        for path in &paths {
+        // Cùng nội dung như trước khi nâng; trừ bài viết bản mới đã sửa (lùi bản không lùi dữ liệu): nó mang tiêu đề mới.
+        let mut problems = Vec::new();
+        for (path, old) in paths.iter().zip(&before) {
             let answer = api.get(path, &access).await;
             assert_eq!(answer.status, 200, "old GET {path} after the rollback: {}", answer.body);
+            if *path == entry {
+                assert_eq!(answer.body["data"]["title"], "Published, then upgraded", "{path}");
+            } else {
+                contained(old, &answer.body, path, &mut problems);
+            }
         }
+        assert!(problems.is_empty(), "{} difference(s) after the rollback:\n{}", problems.len(), problems.join("\n"));
         drop(container);
     })
     .await

@@ -94,7 +94,6 @@ pub(crate) fn parse(text: &str) -> Vec<Release> {
     releases
 }
 
-/// `1.2.3` into a tuple of numbers for comparison; `None` when the form is wrong.
 // `kind` của một mục changelog: tiêu đề viết thường; "Upgrade notes" thành `upgrade` (cùng tên đuôi mảnh
 // `changelog.d/<tên>.upgrade.md`).
 fn section_kind(title: &str) -> String {
@@ -102,6 +101,7 @@ fn section_kind(title: &str) -> String {
     if kind == "upgrade notes" { "upgrade".to_owned() } else { kind }
 }
 
+/// `1.2.3` into a tuple of numbers for comparison; `None` when the form is wrong.
 fn version_key(version: &str) -> Option<(u64, u64, u64)> {
     let mut parts = version.trim().trim_start_matches('v').split('.');
     let mut next = || parts.next()?.parse::<u64>().ok();
