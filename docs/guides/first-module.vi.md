@@ -11,7 +11,7 @@ Trong một bản checkout của repo này:
 
 ```bash
 cargo xtask new-module --minimal greetings
-cargo test -p autoxide-greetings      # dựng server thật kèm module rồi gọi endpoint
+cargo test -p autoxide-greetings      # starts a real server with the module and calls the endpoint
 ```
 
 Bạn có `modules/greetings`: `Cargo.toml`, `src/lib.rs` và `src/tests.rs`. Khuôn là
@@ -34,7 +34,7 @@ và test nó, nên thứ được sinh ra chắc chắn chạy.
 Đăng ký module ở ba chỗ (generator in sẵn các dòng này):
 
 ```toml
-# Cargo.toml (gốc), [workspace.dependencies]
+# Cargo.toml (root), [workspace.dependencies]
 autoxide-greetings = { path = "modules/greetings", version = "=<workspace version>" }
 # crates/app/Cargo.toml, [dependencies]
 autoxide-greetings.workspace = true
