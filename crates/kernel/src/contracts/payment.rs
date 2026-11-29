@@ -366,13 +366,29 @@ pub trait PaymentGateway: Send + Sync {
     /// Verifies the signature over the **raw body** (constant-time comparison) and the replay-protection time
     /// window, and only then reads the content. Failure → [`signature_invalid`]. `async` so the connector can
     /// read the secret of tenant `tenant` (per-tenant config store) — never verify with another tenant's
-    /// secret.
+    /// secret. A connector implements this one (the kernel's [`Headers`](crate::http::Headers)), not
+    /// [`verify_webhook`](Self::verify_webhook) (D-20261129-webhook-headers).
+    async fn verify_signed(
+        &self,
+        tenant: TenantId,
+        headers: &crate::http::Headers,
+        body: &[u8],
+    ) -> Result<GatewayNotification, Error> {
+        let _ = (tenant, headers, body);
+        Err(not_verifying(self.provider()))
+    }
+
+    /// Old path, kept while connectors move: callers still call it, and by default it reads the headers into
+    /// [`Headers`](crate::http::Headers) and calls [`verify_signed`](Self::verify_signed). A connector written
+    /// before may still implement this instead; new connectors implement `verify_signed`.
     async fn verify_webhook(
         &self,
         tenant: TenantId,
         headers: &axum::http::HeaderMap,
         body: &[u8],
-    ) -> Result<GatewayNotification, Error>;
+    ) -> Result<GatewayNotification, Error> {
+        self.verify_signed(tenant, &crate::http::Headers::from_map(headers), body).await
+    }
 
     /// The response the partner expects once the webhook is received; `None`: the standard `{"data": …}` envelope.
     fn webhook_ack(&self) -> Option<crate::provider::WebhookAck> {
@@ -570,13 +586,30 @@ pub trait BankFeed: Send + Sync {
     fn provider(&self) -> &'static str;
 
     /// Push style: verifies the signature over the **raw body** and only then reads it. Failure →
-    /// [`signature_invalid`]. `async` so the connector can read the secret of tenant `tenant`.
+    /// [`signature_invalid`]. `async` so the connector can read the secret of tenant `tenant`. A connector
+    /// implements this one (the kernel's [`Headers`](crate::http::Headers)), not
+    /// [`verify_webhook`](Self::verify_webhook) (D-20261129-webhook-headers).
+    async fn verify_signed(
+        &self,
+        tenant: TenantId,
+        headers: &crate::http::Headers,
+        body: &[u8],
+    ) -> Result<Vec<BankTransaction>, Error> {
+        let _ = (tenant, headers, body);
+        Err(not_verifying(self.provider()))
+    }
+
+    /// Old path, kept while connectors move: callers still call it, and by default it reads the headers into
+    /// [`Headers`](crate::http::Headers) and calls [`verify_signed`](Self::verify_signed). A connector written
+    /// before may still implement this instead; new connectors implement `verify_signed`.
     async fn verify_webhook(
         &self,
         tenant: TenantId,
         headers: &axum::http::HeaderMap,
         body: &[u8],
-    ) -> Result<Vec<BankTransaction>, Error>;
+    ) -> Result<Vec<BankTransaction>, Error> {
+        self.verify_signed(tenant, &crate::http::Headers::from_map(headers), body).await
+    }
 
     /// The response the movement source expects once the webhook is received; `None`: the standard envelope.
     fn webhook_ack(&self) -> Option<crate::provider::WebhookAck> {
@@ -664,4 +697,110 @@ pub fn not_supported(provider: &str) -> Error {
         "The partner `{provider}` does not support this.",
     )
     .with_param("provider", provider)
+}
+
+// Connector chưa cài hàm kiểm webhook nào (cả `verify_signed` lẫn `verify_webhook` cũ): lỗi nội bộ nêu tên, không vòng gọi.
+fn not_verifying(provider: &str) -> Error {
+    Error::internal(format!(
+        "connector `{provider}` implements neither `verify_signed` nor `verify_webhook`; implement `verify_signed`"
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Bộ nối giả: `New` cài `verify_signed`, `Old` cài `verify_webhook` cũ, `Neither` không cài gì.
+    struct New;
+    struct Old;
+    struct Neither;
+
+    fn batch() -> Result<BankBatch, Error> {
+        Ok(BankBatch { transactions: Vec::new(), next_cursor: None, has_more: false })
+    }
+
+    #[async_trait::async_trait]
+    impl BankFeed for New {
+        fn provider(&self) -> &'static str {
+            "new"
+        }
+        async fn verify_signed(
+            &self,
+            _: TenantId,
+            headers: &crate::http::Headers,
+            _: &[u8],
+        ) -> Result<Vec<BankTransaction>, Error> {
+            match headers.get("x-key") {
+                Some("good") => Ok(Vec::new()),
+                _ => Err(signature_invalid()),
+            }
+        }
+        async fn fetch(
+            &self,
+            _: TenantId,
+            _: &BankAccountRef,
+            _: Option<String>,
+        ) -> Result<BankBatch, Error> {
+            batch()
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl BankFeed for Old {
+        fn provider(&self) -> &'static str {
+            "old"
+        }
+        async fn verify_webhook(
+            &self,
+            _: TenantId,
+            headers: &axum::http::HeaderMap,
+            _: &[u8],
+        ) -> Result<Vec<BankTransaction>, Error> {
+            match headers.get("x-key").map(|value| value.as_bytes()) {
+                Some(b"good") => Ok(Vec::new()),
+                _ => Err(signature_invalid()),
+            }
+        }
+        async fn fetch(
+            &self,
+            _: TenantId,
+            _: &BankAccountRef,
+            _: Option<String>,
+        ) -> Result<BankBatch, Error> {
+            batch()
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl BankFeed for Neither {
+        fn provider(&self) -> &'static str {
+            "neither"
+        }
+        async fn fetch(
+            &self,
+            _: TenantId,
+            _: &BankAccountRef,
+            _: Option<String>,
+        ) -> Result<BankBatch, Error> {
+            batch()
+        }
+    }
+
+    // Đường chuyển (D-20261129-webhook-headers): bên gọi vẫn gọi `verify_webhook`; bộ nối mới chỉ cài `verify_signed`
+    // vẫn được gọi tới (header đọc sang kiểu của kernel), bộ nối cũ chạy như trước, bộ nối không cài gì báo lỗi rõ
+    // chứ không gọi vòng.
+    #[tokio::test]
+    async fn ham_cu_goi_sang_ham_moi_khong_vong() {
+        let tenant = TenantId::from_uuid(Uuid::now_v7());
+        let mut good = axum::http::HeaderMap::new();
+        good.insert("X-Key", axum::http::HeaderValue::from_static("good"));
+        let bad = axum::http::HeaderMap::new();
+        for feed in [&New as &dyn BankFeed, &Old] {
+            assert!(feed.verify_webhook(tenant, &good, b"{}").await.is_ok());
+            let refused = feed.verify_webhook(tenant, &bad, b"{}").await.unwrap_err();
+            assert_eq!(refused.code(), signature_invalid().code());
+        }
+        let missing = Neither.verify_webhook(tenant, &good, b"{}").await.unwrap_err();
+        assert!(missing.to_string().contains("verify_signed"), "{missing}");
+    }
 }

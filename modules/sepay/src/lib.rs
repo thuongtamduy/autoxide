@@ -32,11 +32,11 @@ mod tests;
 use std::sync::Arc;
 
 use autoxide_kernel::config::{ConfigReader, Invalid};
+use autoxide_kernel::connections::ConnectionProbe;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::module::{Module, StartContext};
+use autoxide_kernel::module::{Manifest, Module, Stability, StartContext};
 use autoxide_kernel::payment::BankFeed;
 use autoxide_kernel::provider::{ProviderAccounts, WebhookEndpoint};
-use autoxide_kernel::tenancy::TenantSetting;
 
 /// Kết nối của bộ nối (`<module>.connection.<loại>`).
 pub(crate) const CONNECTION: &str = "sepay.connection.bank";
@@ -59,25 +59,19 @@ pub fn module() -> impl Module {
     SepayModule::default()
 }
 
+// Hợp đồng module (D-20261126-module-manifest): khai tĩnh trong `manifest`, đăng ký thứ cần service trong `start`.
 impl Module for SepayModule {
-    fn name(&self) -> &'static str {
-        "sepay"
-    }
-
-    fn description(&self) -> &'static str {
-        "Confirms VietQR bank transfers from SePay's bank transaction notifications, with one \
-         SePay account per tenant (experimental: written from the provider's public \
-         documentation; not yet verified against the live service)."
-    }
-
-    // Thử nghiệm (bước 70 P3): viết theo tài liệu công khai, chưa chạy với dịch vụ thật — chỉ chạy khi
-    // được bật rõ trong `AUTOXIDE_MODULES`.
-    fn stability(&self) -> autoxide_kernel::module::Stability {
-        autoxide_kernel::module::Stability::Experimental
-    }
-
-    fn tenant_settings(&self) -> Vec<TenantSetting> {
-        settings::all()
+    fn manifest(&self) -> Manifest {
+        Manifest::new(
+            "sepay",
+            "Confirms VietQR bank transfers from SePay's bank transaction notifications, with one \
+             SePay account per tenant (experimental: written from the provider's public \
+             documentation; not yet verified against the live service).",
+        )
+        // Thử nghiệm (bước 70 P3): viết theo tài liệu công khai, chưa chạy với dịch vụ thật — chỉ chạy khi
+        // được bật rõ trong `AUTOXIDE_MODULES`.
+        .stability(Stability::Experimental)
+        .tenant_settings(settings::all())
     }
 
     fn configure(&mut self, reader: &mut ConfigReader<'_>) -> Result<(), Invalid> {
@@ -89,12 +83,9 @@ impl Module for SepayModule {
         // `require` trả `Arc<ProviderAccounts>`; bản thân `ProviderAccounts` clone rẻ (bọc `Arc`).
         let accounts: ProviderAccounts = (*context.require::<ProviderAccounts>()?).clone();
         accounts.register_webhook(WEBHOOK);
-        let feed = Arc::new(feed::SepayFeed::new(
-            accounts,
-            context.connection_status(),
-            self.config.clone(),
-        )?);
-        context.connection_probe(feed.clone())?;
+        let feed =
+            Arc::new(feed::SepayFeed::new(accounts, context.kernel()?, self.config.clone())?);
+        context.contribute::<dyn ConnectionProbe>(feed.clone())?;
         context.contribute::<dyn BankFeed>(feed)
     }
 }
