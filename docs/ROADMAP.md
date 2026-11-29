@@ -300,8 +300,9 @@ Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm 
       tải mã nguồn core
 - [x] Rào chắn cho AI: `AGENTS.md` tiếng Anh, luật cho Cursor / Copilot ở gốc repo và trong module sinh ra, skill đi kèm;
       hướng dẫn xử lý các lỗi biên dịch thường gặp
-- [ ] Mỗi vi phạm của `xtask check` / `check-module` có một dòng "cách sửa"; lệnh kiểm môi trường cài đặt cho người phát
-      triển
+- [x] Mỗi vi phạm của `xtask check` / `check-module` có một dòng "cách sửa"; lệnh kiểm môi trường cài đặt cho người phát
+      triển — `xtask/src/hints.rs` (test chặn luật thiếu dòng cách sửa), `cargo xtask doctor` (công cụ, toolchain ghim,
+      PostgreSQL tuỳ chọn cho test, đĩa trống; ghi trong CONTRIBUTING)
 
 ### G7 — Chuẩn giao thức còn thiếu
 
