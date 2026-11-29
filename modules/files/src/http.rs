@@ -141,9 +141,8 @@ async fn upload_file(
     upload: Upload,
 ) -> Result<Created<FileResponse>, Error> {
     // `Content-Type` có mà không đọc được thành chữ (không phải ASCII) thì báo, như trước.
-    let has_type = headers.iter().any(|(name, _)| name.eq_ignore_ascii_case("content-type"));
     let content_type = headers.get("content-type");
-    if has_type && content_type.is_none() {
+    if content_type.is_none() && headers.contains("content-type") {
         return Err(Error::bad_request(
             "files.invalid_content_type",
             "The `Content-Type` header must be a media type like `application/pdf`.",
@@ -422,6 +421,23 @@ mod tests {
             assert_eq!(headers.header("content-security-policy"), autoxide_kernel::http::API_CSP);
             let disposition = headers.header("content-disposition");
             assert!(disposition.ends_with("filename*=UTF-8''b%C3%A1o.txt"), "{disposition}");
+
+            // Tải lại với `If-None-Match` đúng bản đang có: 304, không gửi lại nội dung.
+            assert_eq!(headers.header("cache-control"), "private, no-cache");
+            let etag = headers.header("etag").to_owned();
+            assert!(!etag.is_empty());
+            let request = app
+                .get(&format!("/api/v1/files/{id}/content"))
+                .token("ada")
+                .header("if-none-match", &etag);
+            let (status, _, content) = send(request).await;
+            assert_eq!((status, content.len()), (StatusCode::NOT_MODIFIED, 0));
+
+            // `Content-Type` không đọc được thành chữ: báo lỗi, không coi như không gửi.
+            let (status, _, body) =
+                send(upload(&app, "a.txt", "text/plain; name=b\u{e1}o", "hello")).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST);
+            assert_eq!(json(&body)["code"], "files.invalid_content_type");
 
             // Người không có permission.
             let request = app.get(&format!("/api/v1/files/{id}")).token("nobody");

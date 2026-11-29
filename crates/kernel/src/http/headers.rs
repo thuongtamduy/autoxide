@@ -43,6 +43,13 @@ impl Headers {
             .and_then(|(_, value)| value.as_deref())
     }
 
+    /// Whether there is a header named `name` (compared case-insensitively), even one whose value is not visible
+    /// ASCII and so reads as absent through [`get`](Self::get): a handler can then reject an unreadable value
+    /// instead of acting as if the header were missing.
+    pub fn contains(&self, name: &str) -> bool {
+        self.0.iter().any(|(candidate, _)| candidate.eq_ignore_ascii_case(name))
+    }
+
     /// Every `(name, value)` pair whose value is text, in order.
     pub fn iter(&self) -> impl Iterator<Item = (&str, &str)> {
         self.0.iter().filter_map(|(name, value)| Some((name.as_str(), value.as_deref()?)))
@@ -124,5 +131,18 @@ mod tests {
             Headers::from_pairs([("Authorization", "Bearer secret"), ("X-Signature", "abc")]);
         let printed = format!("{headers:?}");
         assert_eq!(printed, r#"Headers(["Authorization", "X-Signature"])"#);
+    }
+
+    #[test]
+    fn contains_thay_ca_gia_tri_khong_doc_duoc() {
+        let mut map = axum::http::HeaderMap::new();
+        map.insert(
+            axum::http::header::CONTENT_TYPE,
+            axum::http::HeaderValue::from_bytes(b"text/plain; name=\xff").unwrap(),
+        );
+        let headers = Headers::from_map(&map);
+        assert!(headers.contains("Content-Type"));
+        assert_eq!(headers.get("content-type"), None);
+        assert!(!headers.contains("x-missing"));
     }
 }

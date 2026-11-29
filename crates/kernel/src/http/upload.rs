@@ -144,27 +144,33 @@ impl IntoResponse for StreamedDownload {
         else {
             return StatusCode::NOT_MODIFIED.into_response();
         };
-        let mut response = axum::body::Body::from_stream(content).into_response();
-        let headers = response.headers_mut();
-        // Giá trị do module đưa (loại, tên, ETag) hiếm khi sai cú pháp; sai thì loại chung, bỏ header đó.
-        headers.insert(
-            header::CONTENT_TYPE,
-            HeaderValue::from_str(&content_type)
-                .unwrap_or(HeaderValue::from_static("application/octet-stream")),
-        );
-        if let Ok(value) =
-            HeaderValue::from_str(&content_disposition(Disposition::Attachment, &file_name))
-        {
-            headers.insert(header::CONTENT_DISPOSITION, value);
-        }
+        // Giá trị do module đưa (loại, tên, ETag, Cache-Control) sai cú pháp header thì trả lỗi nội bộ (500), không
+        // gửi file thiếu header hay đoán loại khác.
+        let value = |text: &str| HeaderValue::from_str(text).map_err(Error::internal);
+        let mut headers = vec![
+            (header::CONTENT_TYPE, value(&content_type)),
+            (
+                header::CONTENT_DISPOSITION,
+                value(&content_disposition(Disposition::Attachment, &file_name)),
+            ),
+        ];
         if let Some(length) = length {
-            headers.insert(header::CONTENT_LENGTH, HeaderValue::from(length));
+            headers.push((header::CONTENT_LENGTH, Ok(HeaderValue::from(length))));
         }
-        if let Some(value) = etag.and_then(|etag| HeaderValue::from_str(&etag).ok()) {
-            headers.insert(header::ETAG, value);
+        if let Some(etag) = etag {
+            headers.push((header::ETAG, value(&etag)));
         }
-        if let Some(value) = cache_control {
-            headers.insert(header::CACHE_CONTROL, HeaderValue::from_static(value));
+        if let Some(cache_control) = cache_control {
+            headers.push((header::CACHE_CONTROL, value(cache_control)));
+        }
+        let mut response = axum::body::Body::from_stream(content).into_response();
+        for (name, value) in headers {
+            match value {
+                Ok(value) => {
+                    response.headers_mut().insert(name, value);
+                }
+                Err(error) => return error.into_response(),
+            }
         }
         response
     }
@@ -199,5 +205,9 @@ mod tests {
         assert_eq!(body.as_ref(), b"abc");
         let response = StreamedDownload::not_modified().into_response();
         assert_eq!(response.status(), StatusCode::NOT_MODIFIED);
+        // Loại do module đưa sai cú pháp header: lỗi nội bộ, không gửi file.
+        let empty = futures_util::stream::iter(Vec::<Result<bytes::Bytes, Error>>::new()).boxed();
+        let response = StreamedDownload::new(empty, "text/plain\n", "a.txt").into_response();
+        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
     }
 }
