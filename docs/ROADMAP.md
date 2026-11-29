@@ -527,10 +527,12 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
 - [ ] `ledger` sandbox (theo sau #594): lệnh giả lập thua khi gọi đồng thời vẫn trả 200 → đổi thành 409 và siết test; đọc
       kết quả cuối qua `write()`; `outcome: failed` kèm `amount` bị bỏ qua lặng lẽ (phải báo lỗi); webhook gửi từ sandbox
       thêm header `Autoxide-Sandbox: true`; gom ba bản `parse_bool` về `autoxide_kernel::config`
-- [ ] `content` tìm kiếm (theo sau #573): `.max(2)` ở `public_limits.rs` — pool đọc cỡ 1–3 vẫn bị chiếm gần hết, trái
-      DEPLOY "pool trừ 2"; câu lấy trang của danh sách có `q` và gợi ý chưa nằm trong hạn 2 s; `Database::read_pool_size`
-      có thể panic với `Database::detached()`; changelog thiếu `TenantContext::read_pool_size()`; log khi trần tự hạ;
-      test hai nhánh mới của `words.rs`
+- [x] `content` tìm kiếm (theo sau #573): `.max(2)` ở `public_limits.rs` — pool đọc cỡ 1–3 vẫn bị chiếm gần hết, trái
+      DEPLOY "pool trừ 2"; `Database::read_pool_size` có thể panic với `Database::detached()`; changelog thiếu
+      `TenantContext::read_pool_size()`; log khi trần tự hạ — pool 2–3 cho một lượt tìm (gợi ý 0 chỗ), pool 1 một lượt;
+      `read_pool_size` trả 0 khi không có pool; log một lần mỗi database
+  - [ ] Câu lấy trang của danh sách có `q` và câu của gợi ý (sau `matching_ids`, còn qua SeaORM) chưa nằm trong hạn 2 s;
+        test hai nhánh mới của `words.rs`
 - [ ] CI nhanh hơn (chủ dự án đồng ý, làm ngay sau 0.20.0): đo thời gian từng bước; PR chỉ test crate bị sửa (bộ đủ ở
       `main` và lúc phát hành); bỏ lần chạy thừa; cân lại shard; chỉ dùng runner miễn phí
 

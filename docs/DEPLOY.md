@@ -1379,7 +1379,8 @@ mass revocation, restoring one tenant, lost data) are in [`RUNBOOK.md`](RUNBOOK.
   that many, so keep the total under the server's `max_connections`. SQLite has one write connection
   by design. Public text search (content posts with `q`, `/public/search`, suggestions) never takes
   more than the read pool minus 2 per database (`AUTOXIDE_CONTENT_PUBLIC_SEARCH_CONCURRENCY`, lowered
-  automatically), and gives up after 2 seconds, waiting for a connection included.
+  automatically and logged once; a read pool of 2 or 3 allows a single search, a pool of 1 keeps nothing free, so give
+  the read pool at least 4 connections when public search matters), and gives up after 2 seconds, waiting for a connection included.
 
 ### Database full
 

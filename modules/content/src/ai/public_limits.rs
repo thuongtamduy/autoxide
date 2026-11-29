@@ -12,14 +12,14 @@
 //!
 //! Đếm trong bộ nhớ là đủ cho mục đích này (giữ máy chủ không nghẽn); nhiều tiến trình thì mỗi tiến trình một chốt.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::net::IpAddr;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use autoxide_kernel::error::Error;
-use autoxide_kernel::tenancy::PlacementId;
+use autoxide_kernel::tenancy::{PlacementId, TenantContext};
 use autoxide_kernel::throttle::address_key;
 
 /// Trần thời gian trả lời một lượt tìm công khai.
@@ -40,6 +40,8 @@ pub(crate) struct PublicLimits {
     running: Mutex<HashMap<PlacementId, Arc<AtomicU32>>>,
     // `Mutex` của thư viện chuẩn: giữ khoá rất ngắn, không có `await` bên trong.
     by_address: Mutex<Counts>,
+    /// Database đã ghi log "trần tự hạ" (mỗi database một lần mỗi tiến trình, không mỗi lượt).
+    lowered: Mutex<HashSet<PlacementId>>,
 }
 
 #[derive(Default)]
@@ -91,6 +93,11 @@ impl PublicLimits {
         Ok(slot)
     }
 
+    /// `true` lần đầu gọi cho database `placement` (để ghi log trần tự hạ đúng một lần), `false` các lần sau.
+    pub(crate) fn first_lowered(&self, placement: PlacementId) -> bool {
+        self.lowered.lock().is_ok_and(|mut lowered| lowered.insert(placement))
+    }
+
     fn count(&self, key: &str, limit: u32) -> Result<(), Error> {
         let now = Instant::now();
         let Ok(mut counts) = self.by_address.lock() else { return Ok(()) };
@@ -126,13 +133,73 @@ impl PublicLimits {
 /// chừng này.
 const READ_RESERVE: u32 = 2;
 
-/// Số lượt cùng lúc trên một database có pool đọc `pool` kết nối, cho (tìm kiếm, gợi ý): một trần chung
-/// `min(concurrency, pool − READ_RESERVE)` (ít nhất 2), gợi ý được một phần tư (ít nhất 1), tìm kiếm phần còn lại. Hai
-/// bên không lấy chỗ của nhau, và cộng lại luôn để dành kết nối cho các câu đọc khác.
+/// Số lượt cùng lúc trên một database có pool đọc `pool` kết nối, cho (tìm kiếm, gợi ý). Trần chung là
+/// `min(concurrency, pool − READ_RESERVE)`; pool nhỏ (2–3 kết nối) vẫn để dành ít nhất một kết nối, nên trần chung là 1;
+/// pool một kết nối (hay không rõ, 0) không để dành được gì, trần là 1. Trần chung từ 2 thì gợi ý được một phần tư
+/// (ít nhất 1), tìm kiếm phần còn lại; trần chung 1 thì cho tìm kiếm, gợi ý 0 chỗ (bộ gợi ý bỏ bài viết và trang).
+/// Hai bên không lấy chỗ của nhau.
 pub(crate) fn capacities(concurrency: u32, pool: u32) -> (u32, u32) {
-    let total = concurrency.min(pool.saturating_sub(READ_RESERVE)).max(2);
+    // Để dành `READ_RESERVE`, nhưng không quá `pool − 1`: luôn còn ít nhất một chỗ cho tìm kiếm.
+    let reserve = READ_RESERVE.min(pool.saturating_sub(1));
+    let total = concurrency.min(pool.saturating_sub(reserve)).max(1);
+    if total == 1 {
+        return (1, 0);
+    }
     let suggest = (total / 4).max(1);
     (total - suggest, suggest)
+}
+
+// Ba hàm giữ chỗ của `ContentService` đặt ở đây (cạnh `capacities`), không trong `semantic.rs` đã chạm trần độ dài.
+impl crate::service::ContentService {
+    /// Số chỗ (tìm kiếm, gợi ý) trên database của khách `tenant` theo
+    /// [`capacities`](capacities); trần cấu hình bị hạ theo pool đọc thì ghi log một lần cho
+    /// database đó (người vận hành thấy vì sao có 429 sớm hơn cấu hình).
+    fn public_capacities(&self, tenant: &TenantContext) -> (u32, u32) {
+        let configured = self.config.public_search_concurrency;
+        let read_pool = tenant.read_pool_size();
+        let (search, suggest) = capacities(configured, read_pool);
+        if search + suggest < configured
+            && self.search_cache.public_limits.first_lowered(tenant.placement())
+        {
+            tracing::info!(
+                configured,
+                read_pool,
+                search,
+                suggest,
+                "public content search concurrency lowered to fit the read pool"
+            );
+        }
+        (search, suggest)
+    }
+
+    /// Giữ một chỗ của tìm công khai trên database của khách `tenant` cho người đọc ở địa chỉ `ip` (không biết địa chỉ:
+    /// chỉ tính số lượt cùng lúc): 429 khi vượt. Dùng cho `GET /public/search` và danh sách bài có `q`. Số chỗ theo
+    /// [`capacities`](capacities): dưới pool đọc của database đó.
+    pub(crate) fn admit_public_search(
+        &self,
+        tenant: &TenantContext,
+        ip: Option<std::net::IpAddr>,
+    ) -> Result<Slot, Error> {
+        let (search, _) = self.public_capacities(tenant);
+        self.search_cache.public_limits.admit(
+            tenant.placement(),
+            ip,
+            self.config.public_search_per_address,
+            search,
+        )
+    }
+
+    /// Giữ một chỗ của gợi ý tìm công khai trên database của khách `tenant` (phần riêng của gợi ý trong
+    /// [`capacities`](capacities), không đếm theo địa chỉ): 429 khi hết chỗ.
+    pub(crate) fn admit_public_suggest(&self, tenant: &TenantContext) -> Result<Slot, Error> {
+        let (_, suggest) = self.public_capacities(tenant);
+        self.search_cache.suggest_limits.admit(
+            tenant.placement(),
+            None,
+            self.config.public_search_per_address,
+            suggest,
+        )
+    }
 }
 
 /// Lỗi khi một lượt tìm công khai vượt [`TIMEOUT`].
@@ -162,13 +229,49 @@ mod tests {
         assert_eq!(capacities(8, 4), (1, 1));
         // Trần cấu hình nhỏ hơn pool: theo cấu hình.
         assert_eq!(capacities(4, 50), (3, 1));
+        // Trần chung từ 2 (pool từ 4, cấu hình từ 2): hai bên đều có chỗ, cộng lại để dành `READ_RESERVE`.
         for pool in 4..=200 {
-            for concurrency in 1..=1000 {
+            for concurrency in 2..=1000 {
                 let (search, suggest) = capacities(concurrency, pool);
                 assert!(search >= 1 && suggest >= 1);
                 assert!(search + suggest <= pool - READ_RESERVE, "{concurrency} {pool}");
             }
         }
+    }
+
+    #[test]
+    fn pool_nho_van_de_danh_ket_noi() {
+        // Pool 3 hay 2: một lượt tìm, gợi ý không có chỗ — còn ít nhất một kết nối cho phần còn lại.
+        for pool in 2..=3 {
+            for concurrency in 1..=100 {
+                let (search, suggest) = capacities(concurrency, pool);
+                assert_eq!((search, suggest), (1, 0), "{concurrency} {pool}");
+                assert!(search + suggest < pool);
+            }
+        }
+        // Pool một kết nối hay không rõ (0): không để dành được, vẫn một lượt tìm để tìm kiếm không bị tắt hẳn.
+        assert_eq!(capacities(8, 1), (1, 0));
+        assert_eq!(capacities(8, 0), (1, 0));
+        // Trần cấu hình 1: một lượt tìm, không gợi ý.
+        assert_eq!(capacities(1, 50), (1, 0));
+    }
+
+    #[test]
+    fn khong_cho_nao_thi_luon_429() {
+        let limits = PublicLimits::default();
+        assert_eq!(
+            limits.admit(MAIN, None, 100, 0).err().unwrap().code(),
+            "content.public_search_busy"
+        );
+    }
+
+    #[test]
+    fn ghi_log_mot_lan_khi_tran_tu_ha() {
+        let limits = PublicLimits::default();
+        let other = PlacementId::from_uuid(uuid::Uuid::from_u128(7));
+        assert!(limits.first_lowered(MAIN));
+        assert!(!limits.first_lowered(MAIN));
+        assert!(limits.first_lowered(other));
     }
 
     #[test]
