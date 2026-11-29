@@ -33,6 +33,10 @@ Trên máy Linux x86_64 mới (ví dụ phiên agent trên cloud) chạy `script
 cài toolchain ghim cùng `cargo-deny`, `gitleaks` và `cargo-nextest` từ bản phát hành dựng sẵn, kiểm SHA-256 đã ghim.
 Chạy lại nhiều lần được.
 
+Chạy `cargo xtask doctor` để kiểm máy: lệnh báo từng công cụ còn thiếu kèm lệnh cài, phiên bản Rust có khớp
+`rust-toolchain.toml` không, PostgreSQL tuỳ chọn cho test (`TEST_DATABASE_URL`) có trả lời không, và dung lượng đĩa
+còn trống. Lệnh chỉ đọc, không cài gì.
+
 Rồi:
 
 ```bash

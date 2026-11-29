@@ -36,6 +36,10 @@ On a fresh Linux x86_64 machine (for example a cloud agent session) run `scripts
 instead of installing by hand: it installs the pinned toolchain and `cargo-deny`, `gitleaks` and
 `cargo-nextest` from prebuilt releases, checking pinned SHA-256 checksums. It is safe to run again.
 
+Run `cargo xtask doctor` to check your machine: it reports each missing tool with the command that installs it,
+whether the Rust version matches `rust-toolchain.toml`, whether the optional PostgreSQL for tests
+(`TEST_DATABASE_URL`) answers, and the free disk space. It only reads; it installs nothing.
+
 Then:
 
 ```bash
