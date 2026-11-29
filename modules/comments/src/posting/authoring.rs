@@ -325,7 +325,8 @@ impl CommentsService {
 /// Câu `UPDATE` ghi các cột của bình luận `row` (cột không đổi được ghi lại đúng giá trị cũ), lọc theo `id`; bên gọi
 /// thêm điều kiện nếu cần. KHÔNG ghi khoá, `created_at` và hai cột đếm (`reply_count`, `report_count`): chúng chỉ đổi
 /// bằng `n = n + k` trong câu lệnh (`shift_counts`, báo cáo) mà không đổi `updated_at`, nên ghi lại giá trị đã đọc sẽ
-/// xoá mất phần một request khác vừa cộng.
+/// xoá mất phần một request khác vừa cộng. Thêm cột vào bảng thì cập nhật hàm này (test
+/// `cot_cua_binh_luan_khop_danh_sach_ghi` nhắc).
 fn write_comment<'t>(
     transaction: &'t TenantTx,
     row: &comment::Model,

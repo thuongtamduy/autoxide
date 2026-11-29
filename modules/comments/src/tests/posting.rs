@@ -1008,3 +1008,48 @@ async fn ghi_ban_cu_khong_xoa_so_tra_loi_vua_cong() {
     .await
     .unwrap();
 }
+
+/// Danh sách cột của `comments_comments` mà `write_comment` (ghi cả dòng) dựa vào: thêm cột mới thì test này đỏ, nhắc
+/// quyết định cột đó được ghi cả dòng hay chỉ đổi bằng `n = n + k` (như `reply_count`, `report_count` — không được ghi
+/// từ bản đã đọc), rồi cập nhật `write_comment` và danh sách dưới đây.
+#[test]
+fn cot_cua_binh_luan_khop_danh_sach_ghi() {
+    use autoxide_kernel::db::Record as _;
+    assert_eq!(
+        comment::Model::COLUMNS,
+        [
+            "id",
+            "tenant_id",
+            "target_type",
+            "target_id",
+            "root_id",
+            "parent_id",
+            "reply_to_id",
+            "depth",
+            "author_kind",
+            "user_id",
+            "author_name",
+            "author_email",
+            "email_verified",
+            "body",
+            "format",
+            "status",
+            "hold_reason",
+            "edit_token_hash",
+            "edited_at",
+            "published_at",
+            "ip_fingerprint",
+            "locale",
+            "content_hash",
+            "search_key",
+            "match_key",
+            "badges",
+            "reply_count",
+            "report_count",
+            "reports_held_at",
+            "restricted_status",
+            "created_at",
+            "updated_at"
+        ]
+    );
+}

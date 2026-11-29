@@ -62,6 +62,7 @@ permission-audit = []
 testing = []
 
 [dev-dependencies]
+opentelemetry_sdk.workspace = true
 proptest.workspace = true
 # Benchmark vi mô của đường nóng (benches/hot_paths.rs, chạy hằng tuần ở load.yml); không vào binary.
 divan.workspace = true
