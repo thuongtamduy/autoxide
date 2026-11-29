@@ -1178,6 +1178,20 @@
         ],
         "type": "object"
       },
+      "ApproveScimMemberRequest": {
+        "additionalProperties": false,
+        "description": "Approving a member of a SCIM group.",
+        "properties": {
+          "email": {
+            "description": "The account's email as you saw it when you decided to approve (`GET /api/v1/auth/users/{id}`):\nyou vouch for it.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "email"
+        ],
+        "type": "object"
+      },
       "ApproveSupportMacroRequest": {
         "additionalProperties": false,
         "description": "Approval of a saved reply for automatic answers.",
@@ -119722,7 +119736,7 @@
     },
     "/api/v1/auth/scim/groups/{id}/members/{user_id}/approve": {
       "post": {
-        "description": "Requires `auth.scim.manage`, and you must be able to give every role the group's rules give\n(`auth.role_beyond_you` otherwise). A group's rules give a role only when both the SCIM token that\nadded the member (its creator, as of now) and the account's voucher (whoever's SCIM token created\nit, last changed its email, or approved it) could give it; the others wait (`waiting_user_ids`\nwhen a rule is created). Approving makes you the one the rules judge this membership by — also for\nrules added later, as long as you can give their roles — and, when the account's voucher could not\ngive the group's roles, makes you its voucher: its passwords, sessions, API keys and other ways in\nare revoked first, in the same step. Check the account's email before approving: you vouch for it.\nSafe to repeat.",
+        "description": "Requires `auth.scim.manage`, and you must be able to give every role the group's rules give\n(`auth.role_beyond_you` otherwise). A group's rules give a role only when both the SCIM token that\nadded the member (its creator, as of now) and the account's voucher (whoever's SCIM token created\nit, last changed its email, or approved it) could give it; the others wait (`waiting_user_ids`\nwhen a rule is created). Approving makes you the one the rules judge this membership by — also for\nrules added later, as long as you can give their roles — and, when the account's voucher could not\ngive the group's roles, makes you its voucher: its passwords, sessions, API keys and other ways in\nare revoked first, in the same step. Send the account's email as you saw it: you vouch for that\nemail, and the approval is refused (`409`) if it changed since. Becoming the voucher counts for the\naccount's other groups too: even approving it in a group with a low role lets rules give it any role\nyou could give. Safe to repeat.",
         "operationId": "auth_approve_scim_group_member",
         "parameters": [
           {
@@ -119771,6 +119785,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApproveScimMemberRequest"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
@@ -119811,6 +119835,26 @@
               }
             },
             "description": "No SCIM group has this id (code `auth.scim_group_not_found`), or the user is not a member of it (code `auth.scim_member_not_found`)."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The account's email is not the `email` you sent: it changed (code `auth.scim_member_email_changed`). Look at the account again."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`email` is missing; see `errors`."
           },
           "default": {
             "content": {

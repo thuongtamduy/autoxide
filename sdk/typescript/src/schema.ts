@@ -437,6 +437,15 @@ export type ApprovalRequest = {
   url: string;
 };
 
+/** Approving a member of a SCIM group. */
+export type ApproveScimMemberRequest = {
+  /**
+   * The account's email as you saw it when you decided to approve (`GET /api/v1/auth/users/{id}`):
+   * you vouch for it.
+   */
+  email: string;
+};
+
 /** Approval of a saved reply for automatic answers. */
 export type ApproveSupportMacroRequest = {
   /** `true`: you approve the exact text for automatic answers; `false`: stop using it. */
@@ -36106,11 +36115,14 @@ export interface paths {
     /** Approve a member of a SCIM group. */
     post: {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string; user_id: string }; };
+      requestBody: ApproveScimMemberRequest;
       responses: {
         200: Data_ApprovedScimMemberResponse;
         401: Problem;
         403: Problem;
         404: Problem;
+        409: Problem;
+        422: Problem;
         default: Problem;
       };
     };
