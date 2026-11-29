@@ -34508,6 +34508,7 @@ export interface paths {
       parameters: { header: { "Accept-Language"?: string }; };
       responses: {
         200: Record<string, unknown>;
+        429: Problem;
         default: Problem;
       };
     };
@@ -54121,6 +54122,7 @@ export interface paths {
       parameters: { header: { "Accept-Language"?: string }; };
       responses: {
         200: string;
+        429: Problem;
         default: Problem;
       };
     };

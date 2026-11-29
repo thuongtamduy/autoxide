@@ -105369,6 +105369,9 @@
             },
             "description": "The catalog, as `application/linkset+json`."
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
           "default": {
             "content": {
               "application/problem+json": {
@@ -281763,6 +281766,9 @@
               }
             },
             "description": "The full overview, as Markdown text."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           },
           "default": {
             "content": {
