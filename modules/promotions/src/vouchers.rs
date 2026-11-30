@@ -8,7 +8,6 @@
 //! nhân: ví có trong bản xuất; xoá tài khoản thì voucher chưa dùng bị thu hồi, voucher đã dùng giữ
 //! cho chứng từ nhưng bỏ liên kết người.
 
-use jiff::SignedDuration;
 use std::time::Duration;
 
 use autoxide_kernel::access::Principal;
@@ -240,7 +239,10 @@ impl PromotionsService {
         }
         let valid_from = std::cmp::max(program.starts_at, at);
         let expires_at = program.voucher_valid_days.map_or(program.ends_at, |days| {
-            std::cmp::min(at + SignedDuration::from_hours(24 * (i64::from(days))), program.ends_at)
+            std::cmp::min(
+                at + autoxide_kernel::time::Duration::from_hours(24 * (i64::from(days))),
+                program.ends_at,
+            )
         });
         let id = Uuid::now_v7();
         let inserted = voucher::ActiveModel {
@@ -465,7 +467,7 @@ impl PromotionsService {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl PersonalData for PromotionsPrivacy {
     async fn export(&self, tenant: &TenantContext, user_id: Uuid) -> Result<Value, Error> {
         let vouchers = wallet(tenant, user_id, None).await?;
@@ -488,7 +490,7 @@ impl PersonalData for PromotionsPrivacy {
 /// cá nhân; chỉ cần database của khách nên dùng được cả khi module đang tắt (chế độ "nghỉ").
 pub(crate) struct PromotionsPrivacy;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl EventHandler for PromotionsPrivacy {
     async fn handle(&self, event: &Delivered) -> Result<(), Error> {
         let Some(user_id) = deleted_user(event) else {

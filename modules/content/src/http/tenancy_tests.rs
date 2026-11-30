@@ -9,8 +9,8 @@ use std::sync::Arc;
 use autoxide_kernel::ai::{Embedder, TextModel};
 use autoxide_media::api::Media;
 use autoxide_testkit::ai::{FakeEmbedder, FakeTextModel};
+use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase, TestResponse};
-use axum::http::{Method, StatusCode, header};
 use serde_json::{Value, json};
 
 use crate::testing::FakeMedia;
@@ -68,7 +68,7 @@ async fn send(
 /// Tạo (201) và trả `data`.
 async fn create(app: &TestApp, who: &str, uri: &str, body: Value) -> Value {
     let answer = send(app, Method::POST, uri, Some(who), &[], Some(body)).await;
-    assert_eq!(answer.status(), StatusCode::CREATED, "{uri}: {}", answer.json());
+    assert_eq!(answer.status_code(), StatusCode::CREATED, "{uri}: {}", answer.json());
     answer.json()["data"].clone()
 }
 
@@ -77,10 +77,10 @@ async fn publish_post(app: &TestApp, who: &str, title: &str, excerpt: &str) -> S
     let body = json!({"kind": "post", "title": title, "slug": "hello", "excerpt": excerpt});
     let id = create(app, who, "/entries", body).await["id"].as_str().unwrap().to_owned();
     let read = send(app, Method::GET, &format!("/entries/{id}"), Some(who), &[], None).await;
-    let etag = read.header(header::ETAG).to_owned();
+    let etag = read.header("etag").to_owned();
     let uri = format!("/entries/{id}/publish");
     let published = send(app, Method::POST, &uri, Some(who), &[("if-match", &etag)], None).await;
-    assert_eq!(published.status(), StatusCode::OK, "{}", published.json());
+    assert_eq!(published.status_code(), StatusCode::OK, "{}", published.json());
     id
 }
 
@@ -98,13 +98,13 @@ async fn trang_cong_khai_theo_host() {
         for (slug, id, excerpt) in [("a", &a, "Body A"), ("b", &b, "Body B")] {
             let found =
                 send(&app, Method::GET, path, None, &[("autoxide-tenant", slug)], None).await;
-            assert_eq!(found.status(), StatusCode::OK, "{}", found.json());
+            assert_eq!(found.status_code(), StatusCode::OK, "{}", found.json());
             let entry = &found.json()["data"]["entry"];
             assert_eq!(
                 (entry["id"].as_str(), entry["excerpt"].as_str()),
                 (Some(id.as_str()), Some(excerpt))
             );
-            etags.push(found.header(header::ETAG).to_owned());
+            etags.push(found.header("etag").to_owned());
             let posts = send(
                 &app,
                 Method::GET,
@@ -137,7 +137,7 @@ async fn trang_cong_khai_theo_host() {
             None,
         )
         .await;
-        assert_eq!(cross.status(), StatusCode::OK, "the ETag of `a` is no 304 in `b`");
+        assert_eq!(cross.status_code(), StatusCode::OK, "the ETag of `a` is no 304 in `b`");
         let same = send(
             &app,
             Method::GET,
@@ -147,16 +147,16 @@ async fn trang_cong_khai_theo_host() {
             None,
         )
         .await;
-        assert_eq!(same.status(), StatusCode::NOT_MODIFIED);
+        assert_eq!(same.status_code(), StatusCode::NOT_MODIFIED);
         // Tên miền riêng của `b`, không header: cùng bài của `b`, cùng `ETag`.
         let by_host = send(&app, Method::GET, path, None, &[("host", "shop-b.test")], None).await;
         assert_eq!(
-            (by_host.status(), by_host.json()["data"]["entry"]["excerpt"].as_str()),
+            (by_host.status_code(), by_host.json()["data"]["entry"]["excerpt"].as_str()),
             (StatusCode::OK, Some("Body B")),
             "{}",
             by_host.json()
         );
-        assert_eq!(by_host.header(header::ETAG), etags[1]);
+        assert_eq!(by_host.header("etag"), etags[1]);
         // Người của `a` gửi tới tên miền của `b`: từ chối, không lẫn khách.
         let mismatch =
             send(&app, Method::GET, path, Some("admin-a"), &[("host", "shop-b.test")], None).await;
@@ -169,7 +169,7 @@ async fn trang_cong_khai_theo_host() {
         let preview = format!("/public/preview?token={token}");
         let opened = send(&app, Method::GET, &preview, None, &[], None).await;
         assert_eq!(
-            (opened.status(), opened.json()["data"]["excerpt"].as_str()),
+            (opened.status_code(), opened.json()["data"]["excerpt"].as_str()),
             (StatusCode::OK, Some("Body B")),
             "{}",
             opened.json()
@@ -219,11 +219,11 @@ async fn khong_ro_ri_giua_khach() {
             create(&app, "admin-a", "/entries", body).await["id"].as_str().unwrap().to_owned();
         let read =
             send(&app, Method::GET, &format!("/entries/{entry}"), Some("admin-a"), &[], None).await;
-        let etag = read.header(header::ETAG).to_owned();
+        let etag = read.header("etag").to_owned();
         let uri = format!("/entries/{entry}/publish");
         let published =
             send(&app, Method::POST, &uri, Some("admin-a"), &[("if-match", &etag)], None).await;
-        assert_eq!(published.status(), StatusCode::OK, "{}", published.json());
+        assert_eq!(published.status_code(), StatusCode::OK, "{}", published.json());
         let author =
             create(&app, "admin-a", "/authors", json!({"display_name": marker, "slug": marker}))
                 .await;
@@ -247,7 +247,7 @@ async fn khong_ro_ri_giua_khach() {
             Some(menu),
         )
         .await;
-        assert_eq!(put.status(), StatusCode::OK, "{}", put.json());
+        assert_eq!(put.status_code(), StatusCode::OK, "{}", put.json());
         // Khách `a` thấy dữ liệu của mình (bài rò rỉ không đạt vì lý do khác).
         let own = send(&app, Method::GET, "/public/sitemap", Some("admin-a"), &[], None).await;
         assert!(own.text().contains(&entry), "{}", own.text());

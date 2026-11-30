@@ -34,7 +34,7 @@ fn uuids(ids: &[String]) -> Vec<Uuid> {
 // Không cần service: mọi thứ đọc từ database của khách được hỏi.
 pub(crate) struct EntryResolver;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl ResourceResolver for EntryResolver {
     async fn resolve(&self, tenant: &TenantContext, id: &str) -> Result<Option<Resource>, Error> {
         Ok(self.resolve_many(tenant, &[id.to_owned()], None).await?.remove(id))
@@ -94,7 +94,7 @@ impl ResourceResolver for EntryResolver {
 
 pub(crate) struct TermResolver(pub Arc<ContentService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl ResourceResolver for TermResolver {
     async fn resolve(&self, tenant: &TenantContext, id: &str) -> Result<Option<Resource>, Error> {
         Ok(self.resolve_many(tenant, &[id.to_owned()], None).await?.remove(id))

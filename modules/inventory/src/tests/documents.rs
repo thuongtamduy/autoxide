@@ -2,10 +2,10 @@
 //! dòng sổ có lý do, kiểm kê khi đang bán, nhập CSV).
 
 use super::CatalogExt as _;
+use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
+use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestDatabase, tool};
-use axum::http::StatusCode;
-use jiff::SignedDuration;
 use serde_json::json;
 use uuid::Uuid;
 
@@ -25,7 +25,7 @@ async fn chuyen_kho_dang_di_duong_nhan_mot_phan() {
         let hold = ReserveRequest::new(
             Uuid::now_v7(),
             shop.tree.a,
-            Timestamp::now() + SignedDuration::from_mins(30),
+            Timestamp::now() + Duration::from_mins(30),
             vec![ReserveLine::new("1", item, 4)],
         );
         api.reserve(&tenant, &hold).await.unwrap();
@@ -137,7 +137,7 @@ async fn kiem_ke_lech_thanh_dieu_chinh_co_ly_do_va_khi_dang_ban() {
         let hold = ReserveRequest::new(
             order,
             shop.tree.a,
-            Timestamp::now() + SignedDuration::from_mins(30),
+            Timestamp::now() + Duration::from_mins(30),
             vec![ReserveLine::new("1", shirt, 3)],
         );
         api.reserve(&tenant, &hold).await.unwrap();

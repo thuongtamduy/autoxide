@@ -18,7 +18,7 @@ pub(crate) const NOTE_ADDED: &str = "kernel.record_note_added";
 
 pub(crate) struct KernelListener(pub Arc<NotificationsService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl EventHandler for KernelListener {
     async fn handle(&self, event: &Delivered) -> Result<(), Error> {
         let payload = &event.payload;

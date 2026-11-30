@@ -2,18 +2,17 @@
 //! Chỉ cần đăng nhập; mỗi người chỉ thấy và sửa phần của mình.
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use sea_orm::sea_query::{Expr, OnConflict};
-use sea_orm::{ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter, Set};
+use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::tenancy::TenantContext;
 use serde_json::json;
 use uuid::Uuid;
 
 use crate::api::{Category, Channel};
 use crate::delivery::{DEVICE_TOKEN_PURPOSE, PUSH_AUTH_PURPOSE};
-use crate::entity::{device_token, inbox, preference, push_subscription};
+use crate::entity::{DeviceToken, Inbox, Preference, PushSubscription};
 use crate::events;
 use crate::service::{NotificationsService, now};
 
@@ -93,14 +92,14 @@ impl NotificationsService {
         principal: &Principal,
         unread_only: bool,
         page: &PageRequest,
-    ) -> Result<Page<inbox::Model>, Error> {
-        let mut select = inbox::Entity::find()
-            .scoped(tenant)
-            .filter(inbox::Column::UserId.eq(principal.user_id()));
+    ) -> Result<Page<Inbox>, Error> {
+        let db = tenant.db();
+        let read = db.read();
+        let mut select = read.find::<Inbox>().filter(Inbox::USER_ID.eq(principal.user_id()));
         if unread_only {
-            select = select.filter(inbox::Column::ReadAt.is_null());
+            select = select.filter(Inbox::READ_AT.is_null());
         }
-        fetch_page(select, inbox::Column::Id, |row| row.id, page, tenant.database().read()).await
+        select.page(Inbox::ID, page).await
     }
 
     pub(crate) async fn unread_count(
@@ -108,12 +107,15 @@ impl NotificationsService {
         tenant: &TenantContext,
         principal: &Principal,
     ) -> Result<u64, Error> {
-        Ok(inbox::Entity::find()
-            .scoped(tenant)
-            .filter(inbox::Column::UserId.eq(principal.user_id()))
-            .filter(inbox::Column::ReadAt.is_null())
-            .count(tenant.database().read())
-            .await?)
+        let count = tenant
+            .db()
+            .read()
+            .find::<Inbox>()
+            .filter(Inbox::USER_ID.eq(principal.user_id()))
+            .filter(Inbox::READ_AT.is_null())
+            .count()
+            .await?;
+        Ok(u64::try_from(count).unwrap_or_default())
     }
 
     /// Đánh dấu đã đọc (gọi lại vô hại); trả dòng sau khi đổi.
@@ -122,22 +124,24 @@ impl NotificationsService {
         tenant: &TenantContext,
         principal: &Principal,
         id: Uuid,
-    ) -> Result<inbox::Model, Error> {
-        let write = tenant.database().write();
-        inbox::Entity::update_many()
-            .col_expr(inbox::Column::ReadAt, Expr::value(Some(now())))
-            .filter(inbox::Column::Id.eq(id))
-            .filter(inbox::Column::UserId.eq(principal.user_id()))
-            .filter(inbox::Column::ReadAt.is_null())
-            .scoped(tenant)
-            .exec(write)
+    ) -> Result<Inbox, Error> {
+        let transaction = tenant.db().begin_write().await?;
+        transaction
+            .update::<Inbox>()
+            .set(Inbox::READ_AT, Some(now()))
+            .filter(Inbox::ID.eq(id))
+            .filter(Inbox::USER_ID.eq(principal.user_id()))
+            .filter(Inbox::READ_AT.is_null())
+            .exec()
             .await?;
-        inbox::Entity::find_by_id(id)
-            .scoped(tenant)
-            .filter(inbox::Column::UserId.eq(principal.user_id()))
-            .one(write)
-            .await?
-            .ok_or_else(inbox_not_found)
+        let row = transaction
+            .find::<Inbox>()
+            .filter(Inbox::ID.eq(id))
+            .filter(Inbox::USER_ID.eq(principal.user_id()))
+            .one()
+            .await?;
+        transaction.commit().await?;
+        row.ok_or_else(inbox_not_found)
     }
 
     pub(crate) async fn mark_all_read(
@@ -145,14 +149,16 @@ impl NotificationsService {
         tenant: &TenantContext,
         principal: &Principal,
     ) -> Result<u64, Error> {
-        Ok(inbox::Entity::update_many()
-            .col_expr(inbox::Column::ReadAt, Expr::value(Some(now())))
-            .filter(inbox::Column::UserId.eq(principal.user_id()))
-            .filter(inbox::Column::ReadAt.is_null())
-            .scoped(tenant)
-            .exec(tenant.database().write())
-            .await?
-            .rows_affected)
+        let transaction = tenant.db().begin_write().await?;
+        let changed = transaction
+            .update::<Inbox>()
+            .set(Inbox::READ_AT, Some(now()))
+            .filter(Inbox::USER_ID.eq(principal.user_id()))
+            .filter(Inbox::READ_AT.is_null())
+            .exec()
+            .await?;
+        transaction.commit().await?;
+        Ok(changed)
     }
 
     // ---- Tuỳ chọn nhận ---------------------------------------------------------------------------
@@ -161,12 +167,14 @@ impl NotificationsService {
         &self,
         tenant: &TenantContext,
         principal: &Principal,
-    ) -> Result<Vec<preference::Model>, Error> {
-        Ok(preference::Entity::find()
-            .scoped(tenant)
-            .filter(preference::Column::UserId.eq(principal.user_id()))
-            .all(tenant.database().read())
-            .await?)
+    ) -> Result<Vec<Preference>, Error> {
+        tenant
+            .db()
+            .read()
+            .find::<Preference>()
+            .filter(Preference::USER_ID.eq(principal.user_id()))
+            .all()
+            .await
     }
 
     /// Đổi tuỳ chọn nhận; mọi lỗi của đầu vào báo một lần. Tắt thông báo bảo mật →
@@ -176,7 +184,7 @@ impl NotificationsService {
         tenant: &TenantContext,
         principal: &Principal,
         changes: Vec<PreferenceChange>,
-    ) -> Result<Vec<preference::Model>, Error> {
+    ) -> Result<Vec<Preference>, Error> {
         let mut problems = Vec::new();
         let mut locked = false;
         if changes.is_empty() || changes.len() > 200 {
@@ -211,29 +219,29 @@ impl NotificationsService {
         if locked {
             return Err(preference_locked());
         }
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         let at = now();
         for change in &changes {
-            preference::Entity::insert(preference::ActiveModel {
-                tenant_id: Set(tenant.id().as_uuid()),
-                user_id: Set(principal.user_id()),
-                target: Set(change.target.clone()),
-                channel: Set(change.channel.clone()),
-                enabled: Set(change.enabled),
-                updated_at: Set(at),
-            })
-            .on_conflict(
-                OnConflict::columns([
-                    preference::Column::TenantId,
-                    preference::Column::UserId,
-                    preference::Column::Target,
-                    preference::Column::Channel,
-                ])
-                .update_columns([preference::Column::Enabled, preference::Column::UpdatedAt])
-                .to_owned(),
-            )
-            .exec_without_returning(&transaction)
-            .await?;
+            transaction
+                .insert(Preference {
+                    tenant_id: TenantKey::new(tenant.id()),
+                    user_id: principal.user_id(),
+                    target: change.target.clone(),
+                    channel: change.channel.clone(),
+                    enabled: change.enabled,
+                    updated_at: at,
+                })
+                .on_conflict_update(
+                    [
+                        Preference::TENANT_ID.key(),
+                        Preference::USER_ID.key(),
+                        Preference::TARGET.key(),
+                        Preference::CHANNEL.key(),
+                    ],
+                    [Preference::ENABLED.updated(), Preference::UPDATED_AT.updated()],
+                )
+                .exec()
+                .await?;
         }
         let event = events::PreferencesUpdated(
             json!({"user_id": principal.user_id(), "changes": changes.len()}),
@@ -258,7 +266,7 @@ impl NotificationsService {
         tenant: &TenantContext,
         principal: &Principal,
         input: NewPushSubscription,
-    ) -> Result<push_subscription::Model, Error> {
+    ) -> Result<PushSubscription, Error> {
         let endpoint = input.endpoint.trim().to_owned();
         // Địa chỉ do trình duyệt (tức người dùng) gửi; bộ gửi sẽ gọi tới nó: chỉ nhận máy chủ công khai
         // (PT-10) — không `localhost`, IP nội bộ, link-local (metadata của cloud).
@@ -276,11 +284,11 @@ impl NotificationsService {
         let sealer = secret.sealer().await?;
         let key = autoxide_kernel::secret::sha256(&endpoint);
         let user_agent = input.user_agent.map(|agent| agent.chars().take(300).collect::<String>());
-        let transaction = tenant.database().begin_write().await?;
-        let existing = push_subscription::Entity::find()
-            .scoped(tenant)
-            .filter(push_subscription::Column::EndpointKey.eq(key.as_str()))
-            .one(&transaction)
+        let transaction = tenant.db().begin_write().await?;
+        let existing = transaction
+            .find::<PushSubscription>()
+            .filter(PushSubscription::ENDPOINT_KEY.eq(key.clone()))
+            .one()
             .await?;
         let candidate = existing.as_ref().map_or_else(Uuid::now_v7, |row| row.id);
         let sealed = sealer.seal(
@@ -291,47 +299,43 @@ impl NotificationsService {
         )?;
         let at = now();
         // Cùng trình duyệt đăng ký lại (có thể bởi người khác trên cùng máy): cập nhật dòng cũ.
-        push_subscription::Entity::insert(push_subscription::ActiveModel {
-            id: Set(candidate),
-            tenant_id: Set(tenant.id().as_uuid()),
-            user_id: Set(principal.user_id()),
-            endpoint: Set(endpoint),
-            endpoint_key: Set(key.clone()),
-            p256dh: Set(input.p256dh),
-            auth_secret: Set(sealed),
-            user_agent: Set(user_agent),
-            failures: Set(0),
-            created_at: Set(at),
-            last_used_at: Set(None),
-        })
-        .on_conflict(
-            OnConflict::columns([
-                push_subscription::Column::TenantId,
-                push_subscription::Column::EndpointKey,
-            ])
-            .update_columns([
-                push_subscription::Column::UserId,
-                push_subscription::Column::P256dh,
-                push_subscription::Column::AuthSecret,
-                push_subscription::Column::UserAgent,
-                push_subscription::Column::Failures,
-            ])
-            .to_owned(),
-        )
-        .exec_without_returning(&transaction)
-        .await?;
+        transaction
+            .insert(PushSubscription {
+                id: candidate,
+                tenant_id: TenantKey::new(tenant.id()),
+                user_id: principal.user_id(),
+                endpoint,
+                endpoint_key: key.clone(),
+                p256dh: input.p256dh,
+                auth_secret: sealed,
+                user_agent,
+                failures: 0,
+                created_at: at,
+                last_used_at: None,
+            })
+            .on_conflict_update(
+                [PushSubscription::TENANT_ID.key(), PushSubscription::ENDPOINT_KEY.key()],
+                [
+                    PushSubscription::USER_ID.updated(),
+                    PushSubscription::P256DH.updated(),
+                    PushSubscription::AUTH_SECRET.updated(),
+                    PushSubscription::USER_AGENT.updated(),
+                    PushSubscription::FAILURES.updated(),
+                ],
+            )
+            .exec()
+            .await?;
         // Dòng thật của endpoint này (D-181). Hai lần đăng ký cùng trình duyệt chạy cùng lúc đều
         // thấy "chưa có", mỗi bên sinh một ID; trên Postgres bên sau rơi vào nhánh cập nhật của dòng
         // bên trước — dòng giữ ID bên trước nhưng bản mã gắn ID bên sau, gửi push hỏng mãi. Bản mã
         // gắn ID nên niêm lại theo ID của dòng.
-        let row = autoxide_kernel::rows::lock_one(
-            &transaction,
-            push_subscription::Entity::find()
-                .scoped(tenant)
-                .filter(push_subscription::Column::EndpointKey.eq(key.as_str())),
-        )
-        .await?
-        .ok_or_else(|| Error::internal("a push subscription vanished"))?;
+        let row = transaction
+            .find::<PushSubscription>()
+            .filter(PushSubscription::ENDPOINT_KEY.eq(key.clone()))
+            .for_update()
+            .one()
+            .await?
+            .ok_or_else(|| Error::internal("a push subscription vanished"))?;
         let id = row.id;
         if id != candidate {
             let sealed = sealer.seal(
@@ -340,11 +344,11 @@ impl NotificationsService {
                 &id.to_string(),
                 input.auth.as_bytes(),
             )?;
-            push_subscription::Entity::update_many()
-                .col_expr(push_subscription::Column::AuthSecret, Expr::value(sealed))
-                .filter(push_subscription::Column::Id.eq(id))
-                .scoped(tenant)
-                .exec(&transaction)
+            transaction
+                .update::<PushSubscription>()
+                .set(PushSubscription::AUTH_SECRET, sealed)
+                .filter(PushSubscription::ID.eq(id))
+                .exec()
                 .await?;
         }
         let event = events::PushSubscriptionAdded(
@@ -359,9 +363,10 @@ impl NotificationsService {
                 &event,
             )
             .await?;
-        let saved = push_subscription::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(&transaction)
+        let saved = transaction
+            .find::<PushSubscription>()
+            .filter(PushSubscription::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| Error::internal("a push subscription vanished"))?;
         transaction.commit().await?;
@@ -377,14 +382,13 @@ impl NotificationsService {
         user: Uuid,
         reason: &str,
     ) -> Result<bool, Error> {
-        let transaction = tenant.database().begin_write().await?;
-        let deleted = push_subscription::Entity::delete_many()
-            .filter(push_subscription::Column::Id.eq(id))
-            .filter(push_subscription::Column::UserId.eq(user))
-            .scoped(tenant)
-            .exec(&transaction)
-            .await?
-            .rows_affected;
+        let transaction = tenant.db().begin_write().await?;
+        let deleted = transaction
+            .delete::<PushSubscription>()
+            .filter(PushSubscription::ID.eq(id))
+            .filter(PushSubscription::USER_ID.eq(user))
+            .exec()
+            .await?;
         if deleted > 0 {
             let event = events::PushSubscriptionRemoved(
                 json!({"id": id, "user_id": user, "channel": Channel::WebPush.as_str(), "reason": reason}),
@@ -410,7 +414,7 @@ impl NotificationsService {
         tenant: &TenantContext,
         principal: &Principal,
         input: NewDeviceToken,
-    ) -> Result<device_token::Model, Error> {
+    ) -> Result<DeviceToken, Error> {
         let mut problems = Vec::new();
         if !["ios", "android"].contains(&input.platform.as_str()) {
             problems.push(FieldError::new("platform", "invalid", "must be `ios` or `android`"));
@@ -443,11 +447,11 @@ impl NotificationsService {
             .ok_or_else(autoxide_kernel::unstable::push::mobile_push_disabled)?;
         let sealer = secret.sealer().await?;
         let key = autoxide_kernel::secret::sha256(&input.token);
-        let transaction = tenant.database().begin_write().await?;
-        let existing = device_token::Entity::find()
-            .scoped(tenant)
-            .filter(device_token::Column::TokenKey.eq(key.as_str()))
-            .one(&transaction)
+        let transaction = tenant.db().begin_write().await?;
+        let existing = transaction
+            .find::<DeviceToken>()
+            .filter(DeviceToken::TOKEN_KEY.eq(key.clone()))
+            .one()
             .await?;
         let candidate = existing.as_ref().map_or_else(Uuid::now_v7, |row| row.id);
         let sealed = sealer.seal(
@@ -456,43 +460,42 @@ impl NotificationsService {
             &candidate.to_string(),
             input.token.as_bytes(),
         )?;
-        device_token::Entity::insert(device_token::ActiveModel {
-            id: Set(candidate),
-            tenant_id: Set(tenant.id().as_uuid()),
-            user_id: Set(principal.user_id()),
-            platform: Set(input.platform),
-            token: Set(sealed),
-            token_key: Set(key.clone()),
-            app_id: Set(input.app_id),
-            locale: Set(locale),
-            failures: Set(0),
-            created_at: Set(now()),
-            last_used_at: Set(None),
-        })
-        .on_conflict(
-            OnConflict::columns([device_token::Column::TenantId, device_token::Column::TokenKey])
-                .update_columns([
-                    device_token::Column::UserId,
-                    device_token::Column::Platform,
-                    device_token::Column::Token,
-                    device_token::Column::AppId,
-                    device_token::Column::Locale,
-                    device_token::Column::Failures,
-                ])
-                .to_owned(),
-        )
-        .exec_without_returning(&transaction)
-        .await?;
+        transaction
+            .insert(DeviceToken {
+                id: candidate,
+                tenant_id: TenantKey::new(tenant.id()),
+                user_id: principal.user_id(),
+                platform: input.platform,
+                token: sealed,
+                token_key: key.clone(),
+                app_id: input.app_id,
+                locale,
+                failures: 0,
+                created_at: now(),
+                last_used_at: None,
+            })
+            .on_conflict_update(
+                [DeviceToken::TENANT_ID.key(), DeviceToken::TOKEN_KEY.key()],
+                [
+                    DeviceToken::USER_ID.updated(),
+                    DeviceToken::PLATFORM.updated(),
+                    DeviceToken::TOKEN.updated(),
+                    DeviceToken::APP_ID.updated(),
+                    DeviceToken::LOCALE.updated(),
+                    DeviceToken::FAILURES.updated(),
+                ],
+            )
+            .exec()
+            .await?;
         // Dòng thật của token này: như đăng ký web push ở trên, hai lần đăng ký cùng lúc thì bản
         // mã phải gắn ID của dòng, không phải ID bên này đã sinh.
-        let row = autoxide_kernel::rows::lock_one(
-            &transaction,
-            device_token::Entity::find()
-                .scoped(tenant)
-                .filter(device_token::Column::TokenKey.eq(key.as_str())),
-        )
-        .await?
-        .ok_or_else(|| Error::internal("a device token vanished"))?;
+        let row = transaction
+            .find::<DeviceToken>()
+            .filter(DeviceToken::TOKEN_KEY.eq(key.clone()))
+            .for_update()
+            .one()
+            .await?
+            .ok_or_else(|| Error::internal("a device token vanished"))?;
         let id = row.id;
         if id != candidate {
             let sealed = sealer.seal(
@@ -501,11 +504,11 @@ impl NotificationsService {
                 &id.to_string(),
                 input.token.as_bytes(),
             )?;
-            device_token::Entity::update_many()
-                .col_expr(device_token::Column::Token, Expr::value(sealed))
-                .filter(device_token::Column::Id.eq(id))
-                .scoped(tenant)
-                .exec(&transaction)
+            transaction
+                .update::<DeviceToken>()
+                .set(DeviceToken::TOKEN, sealed)
+                .filter(DeviceToken::ID.eq(id))
+                .exec()
                 .await?;
         }
         let event = events::PushSubscriptionAdded(
@@ -520,9 +523,10 @@ impl NotificationsService {
                 &event,
             )
             .await?;
-        let saved = device_token::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(&transaction)
+        let saved = transaction
+            .find::<DeviceToken>()
+            .filter(DeviceToken::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| Error::internal("a device token vanished"))?;
         transaction.commit().await?;
@@ -534,21 +538,17 @@ impl NotificationsService {
         &self,
         tenant: &TenantContext,
         principal: &Principal,
-        page: &autoxide_kernel::pagination::PageRequest,
-    ) -> Result<autoxide_kernel::pagination::Page<device_token::Model>, Error> {
+        page: &PageRequest,
+    ) -> Result<Page<DeviceToken>, Error> {
         // Một trang theo id (mới trước mặc định), keyset trong database (index
         // `notifications_device_tokens_user_page_idx`).
-        let select = device_token::Entity::find()
-            .scoped(tenant)
-            .filter(device_token::Column::UserId.eq(principal.user_id()));
-        autoxide_kernel::pagination::fetch_page(
-            select,
-            device_token::Column::Id,
-            |row| row.id,
-            page,
-            tenant.database().read(),
-        )
-        .await
+        tenant
+            .db()
+            .read()
+            .find::<DeviceToken>()
+            .filter(DeviceToken::USER_ID.eq(principal.user_id()))
+            .page(DeviceToken::ID, page)
+            .await
     }
 
     pub(crate) async fn remove_device_token(
@@ -559,14 +559,13 @@ impl NotificationsService {
         user: Uuid,
         reason: &str,
     ) -> Result<bool, Error> {
-        let transaction = tenant.database().begin_write().await?;
-        let deleted = device_token::Entity::delete_many()
-            .filter(device_token::Column::Id.eq(id))
-            .filter(device_token::Column::UserId.eq(user))
-            .scoped(tenant)
-            .exec(&transaction)
-            .await?
-            .rows_affected;
+        let transaction = tenant.db().begin_write().await?;
+        let deleted = transaction
+            .delete::<DeviceToken>()
+            .filter(DeviceToken::ID.eq(id))
+            .filter(DeviceToken::USER_ID.eq(user))
+            .exec()
+            .await?;
         if deleted > 0 {
             let event = events::PushSubscriptionRemoved(
                 json!({"id": id, "user_id": user, "channel": Channel::MobilePush.as_str(), "reason": reason}),

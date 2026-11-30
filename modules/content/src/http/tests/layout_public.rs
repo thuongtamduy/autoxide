@@ -14,8 +14,8 @@ use autoxide_kernel::unstable::blocks::{
 };
 use autoxide_media::api::Media;
 use autoxide_testkit::ai::{FakeEmbedder, FakeTextModel};
+use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::{StatusCode, header};
 use sea_orm::ConnectionTrait;
 use serde_json::{Value, json};
 
@@ -31,7 +31,7 @@ struct Grid {
     price: Arc<AtomicI64>,
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl BlockData for Grid {
     async fn resolve(
         &self,
@@ -152,7 +152,7 @@ async fn doc_cong_khai_tra_du_lieu_khoi_theo_lo() {
         let id = created.json()["data"]["id"].as_str().unwrap().to_owned();
         let etag = send(&app, "GET", &format!("/entries/{id}"), Some("admin"), &[], None)
             .await
-            .header(header::ETAG)
+            .header("etag")
             .to_owned();
         let saved = send(
             &app,
@@ -163,8 +163,8 @@ async fn doc_cong_khai_tra_du_lieu_khoi_theo_lo() {
             Some(fifty_blocks()),
         )
         .await;
-        assert_eq!(saved.status(), StatusCode::OK, "{}", saved.json());
-        let etag = saved.header(header::ETAG).to_owned();
+        assert_eq!(saved.status_code(), StatusCode::OK, "{}", saved.json());
+        let etag = saved.header("etag").to_owned();
         let published = send(
             &app,
             "POST",
@@ -174,13 +174,13 @@ async fn doc_cong_khai_tra_du_lieu_khoi_theo_lo() {
             None,
         )
         .await;
-        assert_eq!(published.status(), StatusCode::OK, "{}", published.json());
+        assert_eq!(published.status_code(), StatusCode::OK, "{}", published.json());
 
         // Hai mươi khối lưới: MỘT lần gọi `BlockData`.
         let path = "/public/resolve?locale=en&path=/sale";
         calls.store(0, Ordering::SeqCst);
         let found = send(&app, "GET", path, None, &[], None).await;
-        assert_eq!(found.status(), StatusCode::OK, "{}", found.json());
+        assert_eq!(found.status_code(), StatusCode::OK, "{}", found.json());
         assert_eq!(calls.load(Ordering::SeqCst), 1);
         let data = found.json()["data"]["entry"]["blocks_data"].clone();
         assert_eq!(data.as_object().unwrap().len(), 20);
@@ -188,12 +188,12 @@ async fn doc_cong_khai_tra_du_lieu_khoi_theo_lo() {
         assert!(data.get("h0").is_none(), "headings carry no data");
 
         // ETag theo cả dữ liệu khối: giá đổi thì ETag đổi, không đổi thì 304.
-        let first = found.header(header::ETAG).to_owned();
+        let first = found.header("etag").to_owned();
         let same = send(&app, "GET", path, None, &[("if-none-match", &first)], None).await;
-        assert_eq!(same.status(), StatusCode::NOT_MODIFIED);
+        assert_eq!(same.status_code(), StatusCode::NOT_MODIFIED);
         price.store(90_000, Ordering::SeqCst);
         let cheaper = send(&app, "GET", path, None, &[("if-none-match", &first)], None).await;
-        assert_eq!(cheaper.status(), StatusCode::OK);
+        assert_eq!(cheaper.status_code(), StatusCode::OK);
         assert_eq!(cheaper.json()["data"]["entry"]["blocks_data"]["g0-0"]["price"], 90_000);
 
         // Đo p99 của trang 50 khối (ghi vào D-20261122-layout-public; không chặn theo máy).
@@ -202,7 +202,7 @@ async fn doc_cong_khai_tra_du_lieu_khoi_theo_lo() {
             let started = Instant::now();
             let answer = send(&app, "GET", path, None, &[], None).await;
             times.push(started.elapsed());
-            assert_eq!(answer.status(), StatusCode::OK);
+            assert_eq!(answer.status_code(), StatusCode::OK);
         }
         times.sort();
         let p99 = times[197];
@@ -231,7 +231,7 @@ async fn khoi_loi_khong_lam_hong_trang() {
         let id = created.json()["data"]["id"].as_str().unwrap().to_owned();
         let etag = send(&app, "GET", &format!("/entries/{id}"), Some("admin"), &[], None)
             .await
-            .header(header::ETAG)
+            .header("etag")
             .to_owned();
         let layout = json!({"layout": {"type": "layout", "schema": 1, "sections": [
             {"id": "ok", "block": "shop.grid", "props": {"limit": 2}},
@@ -247,7 +247,7 @@ async fn khoi_loi_khong_lam_hong_trang() {
             Some(layout),
         )
         .await;
-        assert_eq!(saved.status(), StatusCode::OK, "{}", saved.json());
+        assert_eq!(saved.status_code(), StatusCode::OK, "{}", saved.json());
 
         // Xem trước bản nháp: cùng dữ liệu khối như trang công khai.
         let token =
@@ -259,7 +259,7 @@ async fn khoi_loi_khong_lam_hong_trang() {
             send(&app, "GET", &format!("/public/preview?token={token}"), None, &[], None).await;
         assert_eq!(preview.json()["data"]["blocks_data"]["ok"]["limit"], 2);
 
-        let etag = saved.header(header::ETAG).to_owned();
+        let etag = saved.header("etag").to_owned();
         send(
             &app,
             "POST",
@@ -270,7 +270,7 @@ async fn khoi_loi_khong_lam_hong_trang() {
         )
         .await;
         let found = send(&app, "GET", "/public/resolve?locale=en&path=/mix", None, &[], None).await;
-        assert_eq!(found.status(), StatusCode::OK, "{}", found.json());
+        assert_eq!(found.status_code(), StatusCode::OK, "{}", found.json());
         let entry = &found.json()["data"]["entry"];
         assert_eq!(entry["blocks_data"]["ok"]["limit"], 2);
         assert_eq!(entry["blocks_data"]["down"], Value::Null);

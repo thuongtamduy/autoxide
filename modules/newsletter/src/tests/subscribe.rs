@@ -322,9 +322,10 @@ async fn dang_ky_lai_sau_khi_huy_phai_xac_nhan() {
         subscribe(&h, "ada@example.com", &["deals"], "203.0.113.9").await.unwrap();
         let row = subscriptions(&h.database).await.remove(0);
         assert_eq!(row.status, "confirmed");
+        let transaction = h.tenant.db().begin_write().await.unwrap();
         h.service
             .unsubscribe_in(
-                h.database.write(),
+                &transaction,
                 &h.tenant,
                 Actor::system(),
                 row.subscriber_id,
@@ -333,6 +334,7 @@ async fn dang_ky_lai_sau_khi_huy_phai_xac_nhan() {
             )
             .await
             .unwrap();
+        transaction.commit().await.unwrap();
 
         subscribe(&h, "ada@example.com", &["deals"], "203.0.113.10").await.unwrap();
         assert_eq!(subscriptions(&h.database).await[0].status, "unconfirmed");
@@ -357,9 +359,10 @@ async fn dang_ky_lai_sau_khi_huy_phai_xac_nhan() {
         };
         subscribe(&bare, "bob@example.com", &["promo"], "203.0.113.12").await.unwrap();
         let row = of_promo().await;
+        let transaction = bare.tenant.db().begin_write().await.unwrap();
         bare.service
             .unsubscribe_in(
-                bare.database.write(),
+                &transaction,
                 &bare.tenant,
                 Actor::system(),
                 row.subscriber_id,
@@ -368,6 +371,7 @@ async fn dang_ky_lai_sau_khi_huy_phai_xac_nhan() {
             )
             .await
             .unwrap();
+        transaction.commit().await.unwrap();
         subscribe(&bare, "bob@example.com", &["promo"], "203.0.113.13").await.unwrap();
         assert_eq!(of_promo().await.status, "unconfirmed");
         assert!(bare.mailer.sent().is_empty());
@@ -463,7 +467,7 @@ async fn xac_nhan_va_huy_cung_luc_van_la_da_huy() {
                 .unwrap();
             let confirm = h.service.confirm(Some(&h.tenant), &token);
             let unsubscribe = async {
-                let transaction = h.database.begin_write().await.unwrap();
+                let transaction = h.tenant.db().begin_write().await.unwrap();
                 h.service
                     .unsubscribe_in(
                         &transaction,

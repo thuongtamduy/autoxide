@@ -5,20 +5,19 @@
 //! định theo i18n.
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::{Cond, Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::i18n::Language;
 use autoxide_kernel::mail::Mail;
 use autoxide_kernel::template::{Output, TemplateSchema, Variable};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use sea_orm::sea_query::{Expr, OnConflict};
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, Set};
+use autoxide_kernel::tenancy::TenantContext;
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
 use crate::api::{Category, Channel, NotificationKind};
 use crate::delivery::UNSUBSCRIBE_FOOTER;
-use crate::entity::{inbox, template_draft, template_live, template_version};
+use crate::entity::{Inbox, Message, TemplateDraft, TemplateLive, TemplateVersion};
 use crate::events;
 use crate::layout::{escape, mail_html, text_to_html};
 use crate::permissions::{TEMPLATES_MANAGE, TEMPLATES_READ};
@@ -90,8 +89,8 @@ pub(crate) struct Content {
     pub zns_template_id: Option<String>,
 }
 
-impl From<&template_draft::Model> for Content {
-    fn from(row: &template_draft::Model) -> Self {
+impl From<&TemplateDraft> for Content {
+    fn from(row: &TemplateDraft) -> Self {
         Content {
             subject: row.subject.clone(),
             body_text: row.body_text.clone(),
@@ -102,8 +101,8 @@ impl From<&template_draft::Model> for Content {
     }
 }
 
-impl From<&template_version::Model> for Content {
-    fn from(row: &template_version::Model) -> Self {
+impl From<&TemplateVersion> for Content {
+    fn from(row: &TemplateVersion) -> Self {
         Content {
             subject: row.subject.clone(),
             body_text: row.body_text.clone(),
@@ -134,7 +133,7 @@ pub(crate) struct Preview {
 
 /// Danh sách bản đã xuất bản và bản đang dùng.
 pub(crate) struct Versions {
-    pub items: autoxide_kernel::pagination::Page<template_version::Model>,
+    pub items: autoxide_kernel::pagination::Page<TemplateVersion>,
     pub live: Option<i32>,
 }
 
@@ -228,13 +227,26 @@ pub(crate) fn send_context(params: &str, link: Option<&str>) -> Value {
     Value::Object(map)
 }
 
-fn key_of(
-    tenant: &TenantContext,
-    kind: &NotificationKind,
-    channel: Channel,
-    locale: &str,
-) -> (Uuid, String, String, String) {
-    (tenant.id().as_uuid(), kind.key().to_owned(), channel.as_str().to_owned(), locale.to_owned())
+// Một mẫu là (loại, kênh, ngôn ngữ) trong khách; khách do handle `tenant.db()` lọc. Ba bảng mẫu cùng ba cột đó.
+fn draft_key(kind: &str, channel: &str, locale: &str) -> Cond<TemplateDraft> {
+    Cond::all()
+        .with(TemplateDraft::KIND.eq(kind.to_owned()))
+        .with(TemplateDraft::CHANNEL.eq(channel.to_owned()))
+        .with(TemplateDraft::LOCALE.eq(locale.to_owned()))
+}
+
+fn live_key(kind: &str, channel: &str, locale: &str) -> Cond<TemplateLive> {
+    Cond::all()
+        .with(TemplateLive::KIND.eq(kind.to_owned()))
+        .with(TemplateLive::CHANNEL.eq(channel.to_owned()))
+        .with(TemplateLive::LOCALE.eq(locale.to_owned()))
+}
+
+fn version_key(kind: &str, channel: &str, locale: &str) -> Cond<TemplateVersion> {
+    Cond::all()
+        .with(TemplateVersion::KIND.eq(kind.to_owned()))
+        .with(TemplateVersion::CHANNEL.eq(channel.to_owned()))
+        .with(TemplateVersion::LOCALE.eq(locale.to_owned()))
 }
 
 impl NotificationsService {
@@ -374,25 +386,18 @@ impl NotificationsService {
         channel: &str,
         locale: &str,
     ) -> Result<Option<Content>, Error> {
-        let read = tenant.database().read();
-        let Some(live) = template_live::Entity::find_by_id((
-            tenant.id().as_uuid(),
-            kind.to_owned(),
-            channel.to_owned(),
-            locale.to_owned(),
-        ))
-        .one(read)
-        .await?
+        let db = tenant.db();
+        let read = db.read();
+        let Some(live) =
+            read.find::<TemplateLive>().filter(live_key(kind, channel, locale)).one().await?
         else {
             return Ok(None);
         };
-        let version = template_version::Entity::find()
-            .scoped(tenant)
-            .filter(template_version::Column::Kind.eq(kind))
-            .filter(template_version::Column::Channel.eq(channel))
-            .filter(template_version::Column::Locale.eq(locale))
-            .filter(template_version::Column::Version.eq(live.version))
-            .one(read)
+        let version = read
+            .find::<TemplateVersion>()
+            .filter(version_key(kind, channel, locale))
+            .filter(TemplateVersion::VERSION.eq(live.version))
+            .one()
             .await?;
         Ok(version.as_ref().map(Content::from))
     }
@@ -402,11 +407,15 @@ impl NotificationsService {
         tenant: &TenantContext,
         principal: &Principal,
         target: (&str, &str, &str),
-    ) -> Result<template_draft::Model, Error> {
+    ) -> Result<TemplateDraft, Error> {
         require_read(principal)?;
         let (kind, channel, locale) = self.template_target(target.0, target.1, target.2)?;
-        template_draft::Entity::find_by_id(key_of(tenant, &kind, channel, locale))
-            .one(tenant.database().read())
+        tenant
+            .db()
+            .read()
+            .find::<TemplateDraft>()
+            .filter(draft_key(kind.key(), channel.as_str(), locale))
+            .one()
             .await?
             .ok_or_else(draft_not_found)
     }
@@ -417,44 +426,44 @@ impl NotificationsService {
         principal: &Principal,
         target: (&str, &str, &str),
         content: Content,
-    ) -> Result<template_draft::Model, Error> {
+    ) -> Result<TemplateDraft, Error> {
         principal.require(&TEMPLATES_MANAGE)?;
         let (kind, channel, locale) = self.template_target(target.0, target.1, target.2)?;
         self.check_content(&kind, channel, &content)?;
-        let transaction = tenant.database().begin_write().await?;
-        template_draft::Entity::insert(template_draft::ActiveModel {
-            tenant_id: Set(tenant.id().as_uuid()),
-            kind: Set(kind.key().to_owned()),
-            channel: Set(channel.as_str().to_owned()),
-            locale: Set(locale.to_owned()),
-            subject: Set(content.subject),
-            body_text: Set(content.body_text),
-            body_html: Set(content.body_html),
-            short: Set(content.short),
-            zns_template_id: Set(content.zns_template_id),
-            updated_by: Set(Some(principal.user_id())),
-            updated_at: Set(now()),
-        })
-        .on_conflict(
-            OnConflict::columns([
-                template_draft::Column::TenantId,
-                template_draft::Column::Kind,
-                template_draft::Column::Channel,
-                template_draft::Column::Locale,
-            ])
-            .update_columns([
-                template_draft::Column::Subject,
-                template_draft::Column::BodyText,
-                template_draft::Column::BodyHtml,
-                template_draft::Column::Short,
-                template_draft::Column::ZnsTemplateId,
-                template_draft::Column::UpdatedBy,
-                template_draft::Column::UpdatedAt,
-            ])
-            .to_owned(),
-        )
-        .exec_without_returning(&transaction)
-        .await?;
+        let transaction = tenant.db().begin_write().await?;
+        transaction
+            .insert(TemplateDraft {
+                tenant_id: TenantKey::new(tenant.id()),
+                kind: kind.key().to_owned(),
+                channel: channel.as_str().to_owned(),
+                locale: locale.to_owned(),
+                subject: content.subject,
+                body_text: content.body_text,
+                body_html: content.body_html,
+                short: content.short,
+                zns_template_id: content.zns_template_id,
+                updated_by: Some(principal.user_id()),
+                updated_at: now(),
+            })
+            .on_conflict_update(
+                [
+                    TemplateDraft::TENANT_ID.key(),
+                    TemplateDraft::KIND.key(),
+                    TemplateDraft::CHANNEL.key(),
+                    TemplateDraft::LOCALE.key(),
+                ],
+                [
+                    TemplateDraft::SUBJECT.updated(),
+                    TemplateDraft::BODY_TEXT.updated(),
+                    TemplateDraft::BODY_HTML.updated(),
+                    TemplateDraft::SHORT.updated(),
+                    TemplateDraft::ZNS_TEMPLATE_ID.updated(),
+                    TemplateDraft::UPDATED_BY.updated(),
+                    TemplateDraft::UPDATED_AT.updated(),
+                ],
+            )
+            .exec()
+            .await?;
         let payload = json!({"kind": kind.key(), "channel": channel.as_str(), "locale": locale, "draft": true});
         self.outbox
             .record(
@@ -465,8 +474,10 @@ impl NotificationsService {
                 &events::TemplateUpdated(payload),
             )
             .await?;
-        let saved = template_draft::Entity::find_by_id(key_of(tenant, &kind, channel, locale))
-            .one(&transaction)
+        let saved = transaction
+            .find::<TemplateDraft>()
+            .filter(draft_key(kind.key(), channel.as_str(), locale))
+            .one()
             .await?
             .ok_or_else(|| Error::internal("a template draft vanished"))?;
         transaction.commit().await?;
@@ -481,10 +492,13 @@ impl NotificationsService {
     ) -> Result<(), Error> {
         principal.require(&TEMPLATES_MANAGE)?;
         let (kind, channel, locale) = self.template_target(target.0, target.1, target.2)?;
-        let deleted = template_draft::Entity::delete_by_id(key_of(tenant, &kind, channel, locale))
-            .exec(tenant.database().write())
-            .await?
-            .rows_affected;
+        let transaction = tenant.db().begin_write().await?;
+        let deleted = transaction
+            .delete::<TemplateDraft>()
+            .filter(draft_key(kind.key(), channel.as_str(), locale))
+            .exec()
+            .await?;
+        transaction.commit().await?;
         if deleted == 0 { Err(draft_not_found()) } else { Ok(()) }
     }
 
@@ -494,34 +508,33 @@ impl NotificationsService {
         tenant: &TenantContext,
         principal: &Principal,
         target: (&str, &str, &str),
-    ) -> Result<template_version::Model, Error> {
+    ) -> Result<TemplateVersion, Error> {
         principal.require(&TEMPLATES_MANAGE)?;
         let (kind, channel, locale) = self.template_target(target.0, target.1, target.2)?;
-        let key = key_of(tenant, &kind, channel, locale);
-        let transaction = tenant.database().begin_write().await?;
-        let draft = template_draft::Entity::find_by_id(key.clone())
-            .scoped(tenant)
-            .one(&transaction)
+        let (key, channel_key) = (kind.key(), channel.as_str());
+        let transaction = tenant.db().begin_write().await?;
+        let draft = transaction
+            .find::<TemplateDraft>()
+            .filter(draft_key(key, channel_key, locale))
+            .one()
             .await?
             .ok_or_else(draft_not_found)?;
         // Kiểm lại: loại có thể đã đổi schema từ lúc lưu nháp.
         self.check_content(&kind, channel, &Content::from(&draft))?;
-        let latest = template_version::Entity::find()
-            .scoped(tenant)
-            .filter(template_version::Column::Kind.eq(kind.key()))
-            .filter(template_version::Column::Channel.eq(channel.as_str()))
-            .filter(template_version::Column::Locale.eq(locale))
-            .order_by_desc(template_version::Column::Version)
-            .one(&transaction)
+        let latest = transaction
+            .find::<TemplateVersion>()
+            .filter(version_key(key, channel_key, locale))
+            .order_desc(TemplateVersion::VERSION)
+            .one()
             .await?
             .map_or(0, |row| row.version);
         let at = now();
-        let version = template_version::Model {
+        let version = TemplateVersion {
             id: Uuid::now_v7(),
-            tenant_id: key.0,
-            kind: key.1.clone(),
-            channel: key.2.clone(),
-            locale: key.3.clone(),
+            tenant_id: TenantKey::new(tenant.id()),
+            kind: key.to_owned(),
+            channel: channel_key.to_owned(),
+            locale: locale.to_owned(),
             version: latest + 1,
             subject: draft.subject,
             body_text: draft.body_text,
@@ -531,18 +544,19 @@ impl NotificationsService {
             published_by: Some(principal.user_id()),
             published_at: at,
         };
-        template_version::Entity::insert(template_version::ActiveModel::from(version.clone()))
-            .exec_without_returning(&transaction)
+        transaction.insert(version.clone()).exec().await?;
+        set_live(&transaction, tenant, principal, (key, channel_key, locale), version.version)
             .await?;
-        self.set_live(&transaction, tenant, principal, &key, version.version).await?;
-        template_draft::Entity::delete_by_id(key.clone()).scoped(tenant).exec(&transaction).await?;
-        template_version::Entity::delete_many()
-            .filter(template_version::Column::Kind.eq(kind.key()))
-            .filter(template_version::Column::Channel.eq(channel.as_str()))
-            .filter(template_version::Column::Locale.eq(locale))
-            .filter(template_version::Column::Version.lte(version.version - KEEP_VERSIONS))
-            .scoped(tenant)
-            .exec(&transaction)
+        transaction
+            .delete::<TemplateDraft>()
+            .filter(draft_key(key, channel_key, locale))
+            .exec()
+            .await?;
+        transaction
+            .delete::<TemplateVersion>()
+            .filter(version_key(key, channel_key, locale))
+            .filter(TemplateVersion::VERSION.lte(version.version - KEEP_VERSIONS))
+            .exec()
             .await?;
         let payload = json!({"kind": kind.key(), "channel": channel.as_str(), "locale": locale, "version": version.version});
         self.outbox
@@ -558,42 +572,6 @@ impl NotificationsService {
         Ok(version)
     }
 
-    async fn set_live(
-        &self,
-        transaction: &sea_orm::DatabaseTransaction,
-        _tenant: &TenantContext,
-        principal: &Principal,
-        key: &(Uuid, String, String, String),
-        version: i32,
-    ) -> Result<(), Error> {
-        template_live::Entity::insert(template_live::ActiveModel {
-            tenant_id: Set(key.0),
-            kind: Set(key.1.clone()),
-            channel: Set(key.2.clone()),
-            locale: Set(key.3.clone()),
-            version: Set(version),
-            updated_by: Set(Some(principal.user_id())),
-            updated_at: Set(now()),
-        })
-        .on_conflict(
-            OnConflict::columns([
-                template_live::Column::TenantId,
-                template_live::Column::Kind,
-                template_live::Column::Channel,
-                template_live::Column::Locale,
-            ])
-            .update_columns([
-                template_live::Column::Version,
-                template_live::Column::UpdatedBy,
-                template_live::Column::UpdatedAt,
-            ])
-            .to_owned(),
-        )
-        .exec_without_returning(transaction)
-        .await?;
-        Ok(())
-    }
-
     /// Dùng lại một bản đã xuất bản (bản đó không đổi; không tạo phiên bản mới).
     pub(crate) async fn rollback_template(
         &self,
@@ -601,21 +579,19 @@ impl NotificationsService {
         principal: &Principal,
         target: (&str, &str, &str),
         version: i32,
-    ) -> Result<template_version::Model, Error> {
+    ) -> Result<TemplateVersion, Error> {
         principal.require(&TEMPLATES_MANAGE)?;
         let (kind, channel, locale) = self.template_target(target.0, target.1, target.2)?;
-        let key = key_of(tenant, &kind, channel, locale);
-        let transaction = tenant.database().begin_write().await?;
-        let found = template_version::Entity::find()
-            .scoped(tenant)
-            .filter(template_version::Column::Kind.eq(kind.key()))
-            .filter(template_version::Column::Channel.eq(channel.as_str()))
-            .filter(template_version::Column::Locale.eq(locale))
-            .filter(template_version::Column::Version.eq(version))
-            .one(&transaction)
+        let transaction = tenant.db().begin_write().await?;
+        let found = transaction
+            .find::<TemplateVersion>()
+            .filter(version_key(kind.key(), channel.as_str(), locale))
+            .filter(TemplateVersion::VERSION.eq(version))
+            .one()
             .await?
             .ok_or_else(version_not_found)?;
-        self.set_live(&transaction, tenant, principal, &key, version).await?;
+        set_live(&transaction, tenant, principal, (kind.key(), channel.as_str(), locale), version)
+            .await?;
         let payload = json!({"kind": kind.key(), "channel": channel.as_str(), "locale": locale, "version": version});
         self.outbox
             .record(
@@ -640,11 +616,12 @@ impl NotificationsService {
     ) -> Result<(), Error> {
         principal.require(&TEMPLATES_MANAGE)?;
         let (kind, channel, locale) = self.template_target(target.0, target.1, target.2)?;
-        let transaction = tenant.database().begin_write().await?;
-        let deleted = template_live::Entity::delete_by_id(key_of(tenant, &kind, channel, locale))
-            .exec(&transaction)
-            .await?
-            .rows_affected;
+        let transaction = tenant.db().begin_write().await?;
+        let deleted = transaction
+            .delete::<TemplateLive>()
+            .filter(live_key(kind.key(), channel.as_str(), locale))
+            .exec()
+            .await?;
         if deleted == 0 {
             return Err(not_published());
         }
@@ -671,26 +648,19 @@ impl NotificationsService {
     ) -> Result<Versions, Error> {
         require_read(principal)?;
         let (kind, channel, locale) = self.template_target(target.0, target.1, target.2)?;
-        let read = tenant.database().read();
-        let select = template_version::Entity::find()
-            .scoped(tenant)
-            .filter(template_version::Column::Kind.eq(kind.key()))
-            .filter(template_version::Column::Channel.eq(channel.as_str()))
-            .filter(template_version::Column::Locale.eq(locale));
+        let db = tenant.db();
+        let read = db.read();
         // Theo số phiên bản (duy nhất trong một mẫu) rồi id, keyset trong database (index duy nhất
         // `notifications_template_versions_key_idx`).
-        let items = autoxide_kernel::pagination::fetch_page_by(
-            select,
-            template_version::Column::Version,
-            |row| autoxide_kernel::pagination::SortValue::Integer(i64::from(row.version)),
-            template_version::Column::Id,
-            |row| row.id,
-            page,
-            read,
-        )
-        .await?;
-        let live = template_live::Entity::find_by_id(key_of(tenant, &kind, channel, locale))
-            .one(read)
+        let items = read
+            .find::<TemplateVersion>()
+            .filter(version_key(kind.key(), channel.as_str(), locale))
+            .page_by(TemplateVersion::VERSION, |row| row.version, TemplateVersion::ID, page)
+            .await?;
+        let live = read
+            .find::<TemplateLive>()
+            .filter(live_key(kind.key(), channel.as_str(), locale))
+            .one()
             .await?
             .map(|row| row.version);
         Ok(Versions { items, live })
@@ -705,27 +675,26 @@ impl NotificationsService {
         locale: &str,
         source: Source,
     ) -> Result<Content, Error> {
-        let read = tenant.database().read();
+        let db = tenant.db();
+        let read = db.read();
         match source {
-            Source::Draft => {
-                template_draft::Entity::find_by_id(key_of(tenant, kind, channel, locale))
-                    .one(read)
-                    .await?
-                    .as_ref()
-                    .map(Content::from)
-                    .ok_or_else(draft_not_found)
-            }
+            Source::Draft => read
+                .find::<TemplateDraft>()
+                .filter(draft_key(kind.key(), channel.as_str(), locale))
+                .one()
+                .await?
+                .as_ref()
+                .map(Content::from)
+                .ok_or_else(draft_not_found),
             Source::Published => self
                 .live_content(tenant, kind.key(), channel.as_str(), locale)
                 .await?
                 .ok_or_else(not_published),
-            Source::Version(version) => template_version::Entity::find()
-                .scoped(tenant)
-                .filter(template_version::Column::Kind.eq(kind.key()))
-                .filter(template_version::Column::Channel.eq(channel.as_str()))
-                .filter(template_version::Column::Locale.eq(locale))
-                .filter(template_version::Column::Version.eq(version))
-                .one(read)
+            Source::Version(version) => read
+                .find::<TemplateVersion>()
+                .filter(version_key(kind.key(), channel.as_str(), locale))
+                .filter(TemplateVersion::VERSION.eq(version))
+                .one()
                 .await?
                 .as_ref()
                 .map(Content::from)
@@ -821,20 +790,23 @@ impl NotificationsService {
                 mailer.send(tenant, mail).await?;
             }
             None => {
-                inbox::Entity::insert(inbox::ActiveModel {
-                    id: Set(Uuid::now_v7()),
-                    tenant_id: Set(tenant.id().as_uuid()),
-                    user_id: Set(user),
-                    kind: Set(kind.key().to_owned()),
-                    category: Set(kind.category.as_str().to_owned()),
-                    title: Set(subject.chars().take(300).collect()),
-                    body: Set(rendered.text),
-                    link: Set(None),
-                    read_at: Set(None),
-                    created_at: Set(now()),
-                })
-                .exec_without_returning(tenant.database().write())
-                .await?;
+                let transaction = tenant.db().begin_write().await?;
+                transaction
+                    .insert(Inbox {
+                        id: Uuid::now_v7(),
+                        tenant_id: TenantKey::new(tenant.id()),
+                        user_id: user,
+                        kind: kind.key().to_owned(),
+                        category: kind.category.as_str().to_owned(),
+                        title: subject.chars().take(300).collect(),
+                        body: rendered.text,
+                        link: None,
+                        read_at: None,
+                        created_at: now(),
+                    })
+                    .exec()
+                    .await?;
+                transaction.commit().await?;
             }
         }
         tracing::info!(
@@ -851,17 +823,51 @@ impl NotificationsService {
         tenant: &TenantContext,
         id: Uuid,
     ) -> Result<(), Error> {
-        crate::entity::message::Entity::update_many()
-            .col_expr(
-                crate::entity::message::Column::ErrorCode,
-                Expr::value(Some("template_fallback")),
-            )
-            .filter(crate::entity::message::Column::Id.eq(id))
-            .scoped(tenant)
-            .exec(tenant.database().write())
+        let transaction = tenant.db().begin_write().await?;
+        transaction
+            .update::<Message>()
+            .set(Message::ERROR_CODE, Some("template_fallback".to_owned()))
+            .filter(Message::ID.eq(id))
+            .exec()
             .await?;
-        Ok(())
+        transaction.commit().await
     }
+}
+
+/// Đặt bản đang dùng của mẫu `key` (loại, kênh, ngôn ngữ) là phiên bản `version`.
+async fn set_live(
+    transaction: &TenantTx,
+    tenant: &TenantContext,
+    principal: &Principal,
+    key: (&str, &str, &str),
+    version: i32,
+) -> Result<(), Error> {
+    transaction
+        .insert(TemplateLive {
+            tenant_id: TenantKey::new(tenant.id()),
+            kind: key.0.to_owned(),
+            channel: key.1.to_owned(),
+            locale: key.2.to_owned(),
+            version,
+            updated_by: Some(principal.user_id()),
+            updated_at: now(),
+        })
+        .on_conflict_update(
+            [
+                TemplateLive::TENANT_ID.key(),
+                TemplateLive::KIND.key(),
+                TemplateLive::CHANNEL.key(),
+                TemplateLive::LOCALE.key(),
+            ],
+            [
+                TemplateLive::VERSION.updated(),
+                TemplateLive::UPDATED_BY.updated(),
+                TemplateLive::UPDATED_AT.updated(),
+            ],
+        )
+        .exec()
+        .await?;
+    Ok(())
 }
 
 /// Xem mẫu: `notifications.templates.read` hay `notifications.templates.manage`.

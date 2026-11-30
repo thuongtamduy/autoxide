@@ -1,16 +1,15 @@
 //! Dữ liệu cá nhân module giữ (Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15 — cần đối chiếu): xuất cho
 //! chủ tài khoản, xoá khi tài khoản bị xoá (event `auth.user_deleted`, nhận lại vô hại).
 
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Delivered, EventHandler};
 use autoxide_kernel::privacy::{PersonalData, deleted_user};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use sea_orm::sea_query::Expr;
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
+use autoxide_kernel::tenancy::TenantContext;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::entity::{device_token, inbox, message, preference, push_subscription};
+use crate::entity::{DeviceToken, Inbox, Message, Preference, PushSubscription};
 use crate::service::NotificationsService;
 
 /// Số dòng tối đa mỗi phần trong bản xuất (mới nhất trước).
@@ -18,38 +17,33 @@ const EXPORT_LIMIT: u64 = 1000;
 
 pub(crate) struct NotificationsPersonalData;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl PersonalData for NotificationsPersonalData {
     async fn export(&self, tenant: &TenantContext, user_id: Uuid) -> Result<Value, Error> {
-        let read = tenant.database().read();
-        let inbox = inbox::Entity::find()
-            .scoped(tenant)
-            .filter(inbox::Column::UserId.eq(user_id))
-            .order_by_desc(inbox::Column::Id)
+        let db = tenant.db();
+        let read = db.read();
+        let inbox = read
+            .find::<Inbox>()
+            .filter(Inbox::USER_ID.eq(user_id))
+            .order_desc(Inbox::ID)
             .limit(EXPORT_LIMIT)
-            .all(read)
+            .all()
             .await?;
-        let preferences = preference::Entity::find()
-            .scoped(tenant)
-            .filter(preference::Column::UserId.eq(user_id))
-            .all(read)
+        let preferences =
+            read.find::<Preference>().filter(Preference::USER_ID.eq(user_id)).all().await?;
+        let browsers = read
+            .find::<PushSubscription>()
+            .filter(PushSubscription::USER_ID.eq(user_id))
+            .all()
             .await?;
-        let browsers = push_subscription::Entity::find()
-            .scoped(tenant)
-            .filter(push_subscription::Column::UserId.eq(user_id))
-            .all(read)
-            .await?;
-        let devices = device_token::Entity::find()
-            .scoped(tenant)
-            .filter(device_token::Column::UserId.eq(user_id))
-            .all(read)
-            .await?;
-        let messages = message::Entity::find()
-            .scoped(tenant)
-            .filter(message::Column::UserId.eq(user_id))
-            .order_by_desc(message::Column::Id)
+        let devices =
+            read.find::<DeviceToken>().filter(DeviceToken::USER_ID.eq(user_id)).all().await?;
+        let messages = read
+            .find::<Message>()
+            .filter(Message::USER_ID.eq(Some(user_id)))
+            .order_desc(Message::ID)
             .limit(EXPORT_LIMIT)
-            .all(read)
+            .all()
             .await?;
         // Không xuất secret: khoá `auth` của trình duyệt và token thiết bị.
         Ok(json!({
@@ -79,42 +73,30 @@ impl NotificationsService {
     /// dòng (thống kê) nhưng bỏ địa chỉ và giá trị. Gọi lại vô hại.
     // Không dùng `self`: module đang tắt (chế độ "nghỉ", bước 70 P9) gọi được mà không có service.
     pub(crate) async fn erase_user(tenant: &TenantContext, user: Uuid) -> Result<(), Error> {
-        let transaction = tenant.database().begin_write().await?;
-        inbox::Entity::delete_many()
-            .filter(inbox::Column::UserId.eq(user))
-            .scoped(tenant)
-            .exec(&transaction)
+        let transaction = tenant.db().begin_write().await?;
+        transaction.delete::<Inbox>().filter(Inbox::USER_ID.eq(user)).exec().await?;
+        transaction.delete::<Preference>().filter(Preference::USER_ID.eq(user)).exec().await?;
+        transaction
+            .delete::<PushSubscription>()
+            .filter(PushSubscription::USER_ID.eq(user))
+            .exec()
             .await?;
-        preference::Entity::delete_many()
-            .filter(preference::Column::UserId.eq(user))
-            .scoped(tenant)
-            .exec(&transaction)
+        transaction.delete::<DeviceToken>().filter(DeviceToken::USER_ID.eq(user)).exec().await?;
+        transaction
+            .update::<Message>()
+            .set(Message::ADDRESS, None)
+            .set(Message::PARAMS, "{}".to_owned())
+            .set(Message::STATUS, "canceled".to_owned())
+            .filter(Message::USER_ID.eq(Some(user)))
+            .filter(Message::STATUS.is_in(["queued".to_owned(), "deferred".to_owned()]))
+            .exec()
             .await?;
-        push_subscription::Entity::delete_many()
-            .filter(push_subscription::Column::UserId.eq(user))
-            .scoped(tenant)
-            .exec(&transaction)
-            .await?;
-        device_token::Entity::delete_many()
-            .filter(device_token::Column::UserId.eq(user))
-            .scoped(tenant)
-            .exec(&transaction)
-            .await?;
-        message::Entity::update_many()
-            .col_expr(message::Column::Address, Expr::value(Option::<String>::None))
-            .col_expr(message::Column::Params, Expr::value("{}"))
-            .col_expr(message::Column::Status, Expr::value("canceled"))
-            .filter(message::Column::UserId.eq(user))
-            .filter(message::Column::Status.is_in(["queued", "deferred"]))
-            .scoped(tenant)
-            .exec(&transaction)
-            .await?;
-        message::Entity::update_many()
-            .col_expr(message::Column::Address, Expr::value(Option::<String>::None))
-            .col_expr(message::Column::Params, Expr::value("{}"))
-            .filter(message::Column::UserId.eq(user))
-            .scoped(tenant)
-            .exec(&transaction)
+        transaction
+            .update::<Message>()
+            .set(Message::ADDRESS, None)
+            .set(Message::PARAMS, "{}".to_owned())
+            .filter(Message::USER_ID.eq(Some(user)))
+            .exec()
             .await?;
         transaction.commit().await?;
         Ok(())
@@ -124,7 +106,7 @@ impl NotificationsService {
 /// Nghe `auth.user_deleted` — cả khi module đang tắt.
 pub(crate) struct UserDeletedListener;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl EventHandler for UserDeletedListener {
     async fn handle(&self, event: &Delivered) -> Result<(), Error> {
         match deleted_user(event) {

@@ -3,8 +3,7 @@
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::event::{Delivered, EventHandler};
-use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
+use autoxide_kernel::time::{Duration, Timestamp};
 use sea_orm::EntityTrait;
 
 use super::*;
@@ -41,7 +40,7 @@ async fn go_va_luu_tru_huy_lich_dang() {
         let (content, _, database) = service(test, config(&[])).await;
         let tenant = TenantContext::default_on(database.clone());
         let ada = editor();
-        let at = Timestamp::now() + SignedDuration::from_hours(1);
+        let at = Timestamp::now() + Duration::from_hours(1);
 
         let entry = content.create(&tenant, &ada, post("Taken down")).await.unwrap();
         content.publish(&tenant, &ada, entry.id, None, None, false).await.unwrap();
@@ -137,7 +136,7 @@ async fn publish_own_bi_gioi_han() {
         content.publish(&tenant, &ada, mine.id, None, None, false).await.unwrap();
 
         let dated = content.create(&tenant, &bot, post("Dated")).await.unwrap();
-        let when = Some(Timestamp::now() + SignedDuration::from_hours(24 * 30));
+        let when = Some(Timestamp::now() + Duration::from_hours(24 * 30));
         let error = content.publish(&tenant, &bot, dated.id, None, when, false).await.unwrap_err();
         assert_eq!(error.code(), "validation_failed");
         assert_eq!(field_codes(&error), [("published_at".into(), "not_allowed".into())]);
