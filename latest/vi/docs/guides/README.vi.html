@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Hướng dẫn - Tài liệu Autoxide v0.20.0</title>
+        <title>Hướng dẫn - Tài liệu Autoxide v0.21.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-7bb75c3b.js";
+            window.path_to_searchindex_js = "../../searchindex-4ee1abc1.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../../toc-d5f8d92e.js"></script>
+        <script src="../../toc-d9142395.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Tài liệu Autoxide v0.20.0</h1>
+                    <h1 class="menu-title">Tài liệu Autoxide v0.21.0</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -179,11 +179,12 @@
                     <main>
                         <h1 id="hướng-dẫn"><a class="header" href="#hướng-dẫn">Hướng dẫn</a></h1>
 <p>Hướng dẫn theo tình huống cho API của Autoxide. Mỗi hướng dẫn có ví dụ <code>curl</code>, chạy như test với mỗi bản build,
-và ví dụ TypeScript dùng SDK ở <a href="https://github.com/thuongtamduy/autoxide/tree/v0.20.0/sdk/typescript"><code>sdk/typescript</code></a>.</p>
+và ví dụ TypeScript dùng SDK ở <a href="https://github.com/thuongtamduy/autoxide/tree/v0.21.0/sdk/typescript"><code>sdk/typescript</code></a>.</p>
 <p>Tiếng Anh: <a href="README.html"><code>README.md</code></a>.</p>
 <p>Ví dụ <code>curl</code> gửi JSON bằng <code>--json '…'</code>, cần curl 7.82 trở lên (<code>curl --version</code>). Với curl cũ hơn, thay
 <code>--json '…'</code> bằng <code>-H 'Content-Type: application/json' -H 'Accept: application/json' -d '…'</code>.</p>
 <ul>
+<li><a href="web-app.vi.html">Dựng ứng dụng web</a>: CORS, client TypeScript, token và refresh, permission, <code>ETag</code>, lỗi, tải ảnh, việc nào gọi endpoint nào, cả file <code>api.ts</code></li>
 <li><a href="website.vi.html">Hiện bài viết và ảnh trên website</a>: endpoint công khai, <code>srcset</code> và WebP, ETag và 304</li>
 <li><a href="shop.vi.html">Mở một cửa hàng: đơn đầu tiên từ sản phẩm tới hoá đơn điện tử</a>: bật bộ nối, tài khoản nhà cung cấp, sản phẩm, giỏ vãng lai, MoMo, GHN, eSMS, SePay eInvoice</li>
 <li><a href="storefront.vi.html">Dựng trang chủ của cửa hàng từ API</a>: vị trí và banner, bộ sưu tập, thương hiệu và liên hệ, cache</li>
@@ -211,8 +212,10 @@ và ví dụ TypeScript dùng SDK ở <a href="https://github.com/thuongtamduy/a
 </ul>
 <p>Cho lập trình viên mở rộng core:</p>
 <ul>
+<li><a href="first-module.vi.html">Module đầu tiên</a>: <code>cargo xtask new-module --minimal</code>, một endpoint dưới 50 dòng, rồi thêm từng phần</li>
+<li><a href="module-recipes.vi.html">Sổ công thức cho module</a>: thêm trường, danh sách, permission, việc nền, tool MCP — mỗi công thức trỏ tới code thật</li>
 <li><a href="writing-a-module.vi.html">Viết module ở repo riêng của bạn</a>: module và máy chủ của bạn bên cạnh các module chính thức, test trên cả hai database, không cần fork</li>
-<li><a href="rust-errors.vi.html">Lỗi biên dịch Rust hay gặp khi viết module</a>: bảy lỗi của tuần đầu, nghĩa của chúng ở đây và cách sửa (cho người phát triển)</li>
+<li><a href="rust-errors.vi.html">Lỗi biên dịch Rust hay gặp khi viết module</a>: chín lỗi của tuần đầu, nghĩa của chúng ở đây và cách sửa (cho người phát triển)</li>
 </ul>
 
                     </main>

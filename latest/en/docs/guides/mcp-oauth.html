@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Connecting MCP clients with OAuth sign-in - Autoxide documentation v0.20.0</title>
+        <title>Connecting MCP clients with OAuth sign-in - Autoxide documentation v0.21.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-62521c5e.js";
+            window.path_to_searchindex_js = "../../searchindex-292890f8.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../../toc-7f73b88f.js"></script>
+        <script src="../../toc-48d77afb.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.20.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.21.0</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -295,7 +295,29 @@ curl -sS https://api.example.com/.well-known/oauth-authorization-server
 <li>Automatically: locking, disabling or deleting the account, account recovery, a password change that signs out other sessions, and “sign out everywhere” revoke every approval of the person. Automation rules created through a client pause when its approval is revoked.</li>
 </ul>
 <p>Every approval and revocation is an event in the audit log (<code>auth.oauth_granted</code>, <code>auth.oauth_revoked</code>), and every change made through a client records which client acted for whom.</p>
-<h2 id="6-common-problems"><a class="header" href="#6-common-problems">6. Common problems</a></h2>
+<h2 id="6-handing-a-narrower-token-to-another-agent-token-exchange"><a class="header" href="#6-handing-a-narrower-token-to-another-agent-token-exchange">6. Handing a narrower token to another agent (token exchange)</a></h2>
+<p>A client holding an access token can mint a <strong>narrower, short-lived</strong> token for another agent it starts (a sub-agent,
+a background worker) instead of sharing its own — OAuth 2.0 Token Exchange (RFC 8693):</p>
+<pre><code class="language-bash">curl -sS https://api.example.com/api/v1/auth/oauth/token \
+  -d grant_type=urn:ietf:params:oauth:grant-type:token-exchange \
+  -d subject_token=axo1_… \
+  -d subject_token_type=urn:ietf:params:oauth:token-type:access_token \
+  -d client_id="$CLIENT_ID" \
+  -d scope="content.read" \
+  -d actor_name="Research helper"
+</code></pre>
+<ul>
+<li><code>scope</code> is required and must be a subset of the original token’s permissions; the new token never carries more,
+and on each request it is still cut to what the person can do right now.</li>
+<li>The answer has <code>access_token</code>, <code>expires_in</code> and <code>issued_token_type</code>, but <strong>no refresh token</strong>: the token lives as long
+as a normal access token (never past the original approval) and cannot be exchanged again.</li>
+<li>It is a separate approval, linked to the original one (<code>parent_grant_id</code>) and named after <code>actor_name</code> in
+<code>GET /api/v1/auth/me/oauth-grants</code>: the person sees which agent acts for them and can revoke it alone. Revoking the
+original approval revokes every token exchanged from it. Each token has its own rate limit and appears in the audit
+log under its own approval id, so “which agent did this, for whom” is always answerable.</li>
+<li>At most 20 exchanged tokens of one approval are alive at once.</li>
+</ul>
+<h2 id="7-common-problems"><a class="header" href="#7-common-problems">7. Common problems</a></h2>
 <div class="table-wrapper">
 <table>
 <thead>

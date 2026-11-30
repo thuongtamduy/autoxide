@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Getting started - Autoxide documentation v0.20.0</title>
+        <title>Getting started - Autoxide documentation v0.21.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-62521c5e.js";
+            window.path_to_searchindex_js = "../searchindex-292890f8.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-7f73b88f.js"></script>
+        <script src="../toc-48d77afb.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.20.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.21.0</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -183,7 +183,8 @@ the OpenAPI document, the MCP endpoint for AI agents, and an administrator accou
 <h2 id="1-the-demo-about-two-minutes"><a class="header" href="#1-the-demo-about-two-minutes">1. The demo (about two minutes)</a></h2>
 <p><code>autoxide demo</code> is a throw-away server for looking around. It needs no settings. On first start it
 creates the folder <code>autoxide-demo</code> (change it with <code>--dir</code>) with a SQLite database, random secrets, an
-administrator <code>admin@example.com</code> and the reference data (addresses, taxes, promotion limits). It prints
+administrator <code>admin@example.com</code>, the reference data (addresses, taxes, promotion limits) and sample data
+(a website menu <code>main</code>, at <code>GET /api/v1/menus</code>). It prints
 the password on screen. Run it again and it continues with the same data. Stop it with Ctrl+C.</p>
 <p>With Docker:</p>
 <pre><code class="language-bash">docker run --rm -it -p 127.0.0.1:8080:8080 ghcr.io/thuongtamduy/autoxide:latest demo
@@ -203,10 +204,49 @@ or Microsoft certificate, so the system may warn the first time:</p>
 </ul>
 <p>Then open <code>http://127.0.0.1:8080/api/docs</code> for the API reference and sign in with the printed
 administrator account (<code>POST /api/v1/auth/login</code>).</p>
+<h3 id="your-first-requests"><a class="header" href="#your-first-requests">Your first requests</a></h3>
+<p>Sign in, keep the token, create a post and list the posts again (<code>jq</code> is only used to pick the token out; <code>--json</code>
+needs curl 7.82 or newer). Use the password the demo printed:</p>
+<pre><code class="language-bash">API=http://127.0.0.1:8080/api/v1
+TOKEN=$(curl -sS $API/auth/login --json '{"email":"admin@example.com","password":"&lt;printed password&gt;"}' | jq -r .data.access_token)
+
+curl -sS $API/content/entries -H "Authorization: Bearer $TOKEN" --json '{
+  "kind": "post",
+  "title": "Hello from Autoxide",
+  "body": {"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"My first post."}]}]}
+}'
+
+curl -sS "$API/content/entries?kind=post" -H "Authorization: Bearer $TOKEN"
+</code></pre>
+<p>The new post is a draft (<code>status: draft</code>) and shows up in the list. Every endpoint, with its fields and the permission it
+needs, is in the API reference at <code>/api/docs</code>. The sample module <code>notes</code> (a teaching example for module authors) is
+not part of the release files or the Docker image: the website module here is <code>content</code>.</p>
+<h3 id="if-the-port-is-busy"><a class="header" href="#if-the-port-is-busy">If the port is busy</a></h3>
+<p>The demo checks the port before it prints anything. If <code>127.0.0.1:8080</code> is taken, it stops with an error that names the
+fix: <code>AUTOXIDE_HTTP_ADDRESS=127.0.0.1:8081 ./autoxide demo</code> (the variable name is exactly that; there is no
+<code>AUTOXIDE_PORT</code>). With Docker, publish another host port instead: <code>-p 127.0.0.1:8081:8080</code>.</p>
 <p>The demo always uses its own SQLite file in the demo folder: it ignores <code>DATABASE_URL</code> from your environment and <code>.env</code>, so it cannot touch a real database. <code>--database-url &lt;url&gt;</code> points it at another database on purpose.</p>
 <p>The demo also turns off outside services from your environment (SMTP mail, S3 file storage, OpenTelemetry, AI providers, provider modules): mail is written to files and uploads stay in the demo folder. <code>--keep-external-services</code> keeps them on purpose.</p>
 <p>Not for production: the secrets sit in a plain file in the demo folder, and the API reference page
 loads its viewer script from a public CDN.</p>
+<h3 id="calling-the-api-from-a-browser-cors"><a class="header" href="#calling-the-api-from-a-browser-cors">Calling the API from a browser (CORS)</a></h3>
+<p>A web app on another origin — <code>http://localhost:5173</code> from Vite, <code>http://localhost:3000</code> from Next.js — is
+blocked by the browser (“blocked by CORS policy”) until the server allows that origin. List the origins in
+<code>AUTOXIDE_HTTP_CORS_ORIGINS</code>, separated by commas (exact scheme, host and port, no trailing slash):</p>
+<pre><code class="language-bash">AUTOXIDE_HTTP_CORS_ORIGINS=http://localhost:5173,http://localhost:3000 ./autoxide demo
+</code></pre>
+<p>With Docker: <code>docker run --rm -it -p 127.0.0.1:8080:8080 -e AUTOXIDE_HTTP_CORS_ORIGINS=http://localhost:5173 ghcr.io/thuongtamduy/autoxide:latest demo</code>. <code>*</code> allows any origin; keep it for trying things out.</p>
+<ul>
+<li>The browser may send <code>Authorization</code>, <code>Content-Type</code>, <code>Accept-Language</code>, <code>If-Match</code>, <code>If-None-Match</code>,
+<code>Idempotency-Key</code>, <code>Autoxide-Tenant</code> and <code>X-Request-Id</code>, with <code>GET</code>, <code>POST</code>, <code>PUT</code>, <code>PATCH</code> and <code>DELETE</code>.</li>
+<li>JavaScript may read these headers of an answer: <code>ETag</code>, <code>Location</code>, <code>Retry-After</code>, <code>X-Request-Id</code>,
+<code>Idempotent-Replayed</code>, <code>Content-Disposition</code>, <code>Content-Range</code>, <code>Accept-Ranges</code>, <code>Link</code>, <code>Deprecation</code>,
+<code>Sunset</code> and <code>Mcp-Session-Id</code>.</li>
+<li>Sign-in uses bearer tokens in the <code>Authorization</code> header, not cookies: do not set
+<code>credentials: "include"</code>.</li>
+</ul>
+<p>Next: <a href="guides/web-app.html">Building a web app with Autoxide</a> — the TypeScript client, signing in and
+staying signed in, <code>ETag</code>, errors, uploads and public pages, with a whole <code>api.ts</code> to copy.</p>
 <h2 id="2-the-quickstart-a-real-single-server-install"><a class="header" href="#2-the-quickstart-a-real-single-server-install">2. The quickstart (a real single-server install)</a></h2>
 <p>Docker Compose, a volume for the data, secrets of your own: see the Quickstart in the
 <a href="../README.html#quickstart">README</a>. For PostgreSQL, several servers and HTTPS: <a href="DEPLOY.html"><code>DEPLOY.md</code></a>.</p>
@@ -217,7 +257,7 @@ check what is missing:</p>
 ./gate.sh --quick       # what "done" means before a commit
 </code></pre>
 <p>When <code>cargo xtask check</code> reports a violation it prints a <code>how to fix:</code> line under it. Rules for
-contributors and AI agents: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/AGENTS.md"><code>AGENTS.md</code></a> and <a href="../CONTRIBUTING.html"><code>CONTRIBUTING.md</code></a>.</p>
+contributors and AI agents: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/AGENTS.md"><code>AGENTS.md</code></a> and <a href="../CONTRIBUTING.html"><code>CONTRIBUTING.md</code></a>.</p>
 
                     </main>
 

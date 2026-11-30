@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Threat model of the core - Autoxide documentation v0.20.0</title>
+        <title>Threat model of the core - Autoxide documentation v0.21.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-62521c5e.js";
+            window.path_to_searchindex_js = "../searchindex-292890f8.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-7f73b88f.js"></script>
+        <script src="../toc-48d77afb.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.20.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.21.0</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -187,8 +187,8 @@ Autoxide is free of vulnerabilities. To report a problem, follow <a href="../SEC
 </blockquote>
 <ul>
 <li><strong>Date:</strong> 2026-11-26, <code>main</code> of the <code>0.x</code> series before 1.0</li>
-<li><strong>Roadmap item:</strong> step 71, G13 (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/docs/ROADMAP.md"><code>docs/ROADMAP.md</code></a>)</li>
-<li><strong>Builds on:</strong> the <a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/docs/security/review-2026-11.md">November 2026 review</a> (code review and black-box test) and the
+<li><strong>Roadmap item:</strong> step 71, G13 (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/docs/ROADMAP.md"><code>docs/ROADMAP.md</code></a>)</li>
+<li><strong>Builds on:</strong> the <a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/docs/security/review-2026-11.md">November 2026 review</a> (code review and black-box test) and the
 <a href="security/pentest-2026-11/README.html">November 2026 security and performance test</a> (29,566 cases on both databases)</li>
 <li><strong>Method:</strong> <a href="https://learn.microsoft.com/en-us/azure/security/develop/threat-modeling-tool-threats">STRIDE</a> per
 trust boundary — <strong>S</strong>poofing, <strong>T</strong>ampering, <strong>R</strong>epudiation, <strong>I</strong>nformation disclosure, <strong>D</strong>enial of service,
@@ -201,7 +201,7 @@ trust boundary — <strong>S</strong>poofing, <strong>T</strong>ampering, <stron
 <li><strong>Entry points</strong> — where data crosses it.</li>
 <li><strong>Trust assumptions</strong> — what the design takes for granted. A test that breaks an assumption is a finding.</li>
 <li><strong>STRIDE table</strong> — threat → existing control → residual risk or open item. A control names where it lives: a code
-path (relative to the repository root), a decision ID (<code>D-…</code> in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/docs/DECISIONS.md"><code>docs/DECISIONS.md</code></a> or
+path (relative to the repository root), a decision ID (<code>D-…</code> in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/docs/DECISIONS.md"><code>docs/DECISIONS.md</code></a> or
 <code>docs/decisions/D-….md</code>) or a gate rule of <code>cargo xtask check</code>. A control marked <strong>(to verify)</strong> is described by
 the design or the documentation but was not traced end to end in the code for this document; the list is at the
 end, in <a href="#controls-to-verify">Controls to verify</a>.</li>
@@ -367,7 +367,7 @@ settings API.</li>
 <tr><td>S</td><td>SMS one-time codes guessed or flooded</td><td>Per-number, per-client-block and shared caps (PT-4, PT-7, D-20261125-otp-wrong-by-block)</td><td>The shared cap still lets a stranger lock a number out of SMS sign-in for a while (PT-7 follow-up, P17)</td></tr>
 <tr><td>S</td><td>One-time tokens (reset, verify, sign-in link) reused or moved between tenants</td><td>32 random bytes, SHA-256 stored, purpose- and tenant-scoped, consumed atomically (<code>security/tokens.rs</code>, D-117); link tokens carry the tenant (<code>data/tenancy/link_token.rs</code>, D-281)</td><td>—</td></tr>
 <tr><td>S</td><td>API keys used from elsewhere</td><td>Key = scope ∩ owner’s current rights, hashed with SHA-256 at rest, optional IP / CIDR fence, rotation (<code>modules/auth/src/api_key/</code>, <code>access.rs</code>); keys cannot create keys, SCIM tokens or sign-in providers (P-1, <code>auth.session_required</code>); a key lists and revokes only itself, over REST and MCP alike, and revoking someone else’s key needs covering its owner’s permissions (UT-2, #572)</td><td>Until #572 is merged, a key can list and revoke the other keys of its owner (found by the user-trial round)</td></tr>
-<tr><td>T</td><td>Tamper with sessions or roles to gain rights</td><td>“Only grant what you hold”, also to oneself (PT-9, D-20261126-no-self-grant); SCIM changes judged by the token creator’s rights (PT-1..3, D-20261125-scim-grant-cover)</td><td>Several grant-rule inconsistencies (scope vs. name comparison, 422 vs. 403, narrowing another person’s role) are listed under P16</td></tr>
+<tr><td>T</td><td>Tamper with sessions or roles to gain rights</td><td>“Only grant what you hold”, also to oneself (PT-9, D-20261126-no-self-grant); SCIM changes judged by the token creator’s rights (PT-1..3, D-20261125-scim-grant-cover)</td><td>The grant-rule inconsistencies listed under P16 are closed: scope compared everywhere (D-20261128-ban-lift-scope), one 403 code for giving and taking away (D-20261128-grant-refusal-forbidden), narrowing another person’s role checked (D-20261128-role-narrow-rule); SCIM group members wait for approval and a raised account loses its old ways in (D-20261128-scim-owners)</td></tr>
 <tr><td>T</td><td>Decide on an organization unit that is not in the tenant</td><td><code>OrgTree::contains</code> / <code>ensure_exists</code> (PT-8, D-20261125-org-must-exist); closure table (<code>data/tenancy/org_tree.rs</code>)</td><td>Older rows pointing at unknown units need a clean-up command (P17)</td></tr>
 <tr><td>T</td><td>Jobs or events processed twice or by two workers</td><td>Jobs claimed with <code>SKIP LOCKED</code> (PostgreSQL) or one atomic statement (SQLite) behind the <code>Claim</code> trait (<code>job/claim.rs</code>, D-009); events written in the business transaction and claimed with a conditional update (<code>event/outbox.rs</code>, <code>event/dispatcher.rs</code>, D-054); subscribers must tolerate redelivery</td><td>Multi-server CI test is a separate G13 item</td></tr>
 <tr><td>T</td><td>Change configuration at runtime</td><td>Settings declared once with <code>Setting</code> and read through <code>ConfigReader</code>; no direct <code>std::env::var</code> (gate <code>env-access</code>); per-tenant secret settings write-only and sealed (<code>contracts/provider.rs</code>, <code>data/tenancy/settings.rs</code>)</td><td>—</td></tr>
@@ -571,7 +571,7 @@ system, the container runtime, DNS of tenants’ domains.</li>
 <li>Legal compliance as such (see <a href="COMPLIANCE.html"><code>docs/COMPLIANCE.md</code></a>); this model covers its technical controls only.</li>
 </ul>
 <h2 id="known-open-items"><a class="header" href="#known-open-items">Known open items</a></h2>
-<p>Status lives in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/docs/ROADMAP.md"><code>docs/ROADMAP.md</code></a>, step 70, items <strong>P16</strong> (follow-ups of the November 2026 review) and
+<p>Status lives in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/docs/ROADMAP.md"><code>docs/ROADMAP.md</code></a>, step 70, items <strong>P16</strong> (follow-ups of the November 2026 review) and
 <strong>P17</strong> (fixes from the November 2026 test), and in the status table of
 <a href="security/pentest-2026-11/README.html#status-of-the-findings"><code>docs/security/pentest-2026-11/README.md</code></a>. At the time
 of writing, the open classes are:</p>
@@ -601,7 +601,7 @@ of writing, the open classes are:</p>
 <h2 id="how-to-use-this-for-the-external-test"><a class="header" href="#how-to-use-this-for-the-external-test">How to use this for the external test</a></h2>
 <p><strong>Set-up.</strong> Use <code>AUTOXIDE_TENANCY_MODE=multi</code>, at least two tenants plus the platform tenant, an organization tree
 with unit-scoped staff, and both databases. The scripts of the November 2026 round
-(<a href="https://github.com/thuongtamduy/autoxide/tree/v0.20.0/docs/security/pentest-2026-11/scripts"><code>docs/security/pentest-2026-11/scripts/</code></a>) build such a set-up and a case
+(<a href="https://github.com/thuongtamduy/autoxide/tree/v0.21.0/docs/security/pentest-2026-11/scripts"><code>docs/security/pentest-2026-11/scripts/</code></a>) build such a set-up and a case
 matrix; reuse them as a baseline rather than repeating the generated groups. Point every provider at a local fake or
 a sandbox account you own; test only your own installation.</p>
 <p><strong>Suggested focus, most value first:</strong></p>
@@ -624,7 +624,7 @@ and promotion path; races on both databases.</li>
 a client would render unsafely or that misleads a reviewer.</li>
 <li><strong>Each control marked (to verify)</strong> below.</li>
 </ol>
-<p><strong>Reporting.</strong> Use the severity scale of the <a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/docs/security/review-2026-11.md#severity">November 2026 review</a> and the
+<p><strong>Reporting.</strong> Use the severity scale of the <a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/docs/security/review-2026-11.md#severity">November 2026 review</a> and the
 private channel in <a href="../SECURITY.html"><code>SECURITY.md</code></a>. Name the boundary and STRIDE category from this document.</p>
 <h2 id="controls-to-verify"><a class="header" href="#controls-to-verify">Controls to verify</a></h2>
 <p>Controls described by the design or documentation but not traced end to end in the code for this document:</p>

@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Cài đặt và deploy Autoxide - Tài liệu Autoxide v0.20.0</title>
+        <title>Cài đặt và deploy Autoxide - Tài liệu Autoxide v0.21.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-7bb75c3b.js";
+            window.path_to_searchindex_js = "../searchindex-4ee1abc1.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-d5f8d92e.js"></script>
+        <script src="../toc-d9142395.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Tài liệu Autoxide v0.20.0</h1>
+                    <h1 class="menu-title">Tài liệu Autoxide v0.21.0</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -305,7 +305,7 @@ công bố dải địa chỉ của họ; nhớ cập nhật danh sách khi dả
 <p>Log lúc khởi động cũng cảnh báo khi chưa đặt <code>AUTOXIDE_SECRET_KEY</code> (xem bảng dưới): hãy đặt nó
 trước khi chạy thật.</p>
 <p>Các biến cấu hình khác thêm cùng cách: mọi biến được liệt kê kèm giá trị mặc định trong
-<a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/.env.example"><code>.env.example</code></a>. Biến nào <code>compose.yml</code> chưa chuyển vào thì thêm dưới
+<a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/.env.example"><code>.env.example</code></a>. Biến nào <code>compose.yml</code> chưa chuyển vào thì thêm dưới
 <code>environment:</code> của khối <code>x-autoxide</code>.</p>
 <h3 id="5-cập-nhật"><a class="header" href="#5-cập-nhật">5. Cập nhật</a></h3>
 <pre><code class="language-bash">git pull
@@ -336,8 +336,18 @@ docker compose up -d
 </code></pre>
 <p>Chỉ khôi phục bản backup do chính bạn tạo.</p>
 <h2 id="b-một-binary-với-sqlite"><a class="header" href="#b-một-binary-với-sqlite">B. Một binary với SQLite</a></h2>
-<h3 id="1-build"><a class="header" href="#1-build">1. Build</a></h3>
-<p>Cài Rust từ <a href="https://rustup.rs">rustup.rs</a> (đúng phiên bản được chọn theo
+<h3 id="1-lấy-binary"><a class="header" href="#1-lấy-binary">1. Lấy binary</a></h3>
+<p><strong>Cách 1: binary dựng sẵn từ trang Release.</strong> Tải file đúng máy bạn từ
+<a href="https://github.com/thuongtamduy/autoxide/releases">trang Releases</a> (Linux: <code>autoxide-X.Y.Z-x86_64-unknown-linux-gnu.tar.gz</code>
+hoặc <code>…-aarch64-…</code>) cùng <code>SHA256SUMS</code>, rồi kiểm, giải nén và cài (thay <code>X.Y.Z</code>; muốn kiểm cả chữ ký, xem
+<a href="VERIFYING.vi.html">VERIFYING.vi.md</a>):</p>
+<pre><code class="language-bash">sha256sum --check --ignore-missing SHA256SUMS      # phải in OK cho file của bạn
+tar -xzf autoxide-X.Y.Z-x86_64-unknown-linux-gnu.tar.gz
+sudo install -m 755 autoxide-X.Y.Z-x86_64-unknown-linux-gnu/autoxide /usr/local/bin/autoxide
+autoxide --version
+</code></pre>
+<p>Nếu <code>autoxide --version</code> báo <code>GLIBC_2.… not found</code>, hệ thống của bạn cũ hơn máy dựng: dùng cách 2 hoặc bộ Docker (C).</p>
+<p><strong>Cách 2: tự build.</strong> Cài Rust từ <a href="https://rustup.rs">rustup.rs</a> (đúng phiên bản được chọn theo
 <code>rust-toolchain.toml</code>) và một trình biên dịch C — SQLite và libwebp được biên dịch vào binary
 (trên Debian hay Ubuntu: <code>sudo apt install build-essential</code>) — rồi:</p>
 <pre><code class="language-bash">cargo build --release --locked -p autoxide
@@ -379,6 +389,8 @@ sudo -u autoxide autoxide serve                      # nghe ở 127.0.0.1:8080
 <pre><code class="language-bash">curl http://127.0.0.1:8080/health/ready
 curl "http://127.0.0.1:8080/api/v1/address/provinces?limit=2"    # dữ liệu thật, không cần đăng nhập
 </code></pre>
+<p>Trang tra cứu API tương tác ở <code>/api/docs</code> mặc định tắt (trả 404 kèm gợi ý); thêm <code>AUTOXIDE_HTTP_API_DOCS=true</code>
+vào <code>.env</code> rồi khởi động lại để bật. Hợp đồng thô luôn có ở <code>/api/v1/openapi.json</code>.</p>
 <p>Đổi cổng hay địa chỉ: <code>AUTOXIDE_HTTP_ADDRESS=0.0.0.0:9000</code> trong <code>.env</code> (tên đúng là vậy: không có
 <code>AUTOXIDE_PORT</code>). Biến <code>AUTOXIDE_…</code> gõ sai tên bị bỏ qua, nhưng <code>autoxide config</code> và log khởi động giờ nêu tên
 nó và gợi ý tên đúng.</p>
@@ -412,10 +424,11 @@ curl http://127.0.0.1:8080/health/ready
 <p>Đặt reverse proxy phía trước như ở <a href="#4-đưa-lên-internet">A.4</a> và đặt
 <code>AUTOXIDE_HTTP_CLIENT_IP_HEADER</code> trong <code>.env</code>.</p>
 <h3 id="5-cập-nhật-1"><a class="header" href="#5-cập-nhật-1">5. Cập nhật</a></h3>
-<p>Build phiên bản mới, dừng service, chạy migration, khởi động:</p>
+<p>Build phiên bản mới, dừng service, nâng cấp (sao lưu, migration, kiểm — xem “Nâng cấp bằng một
+lệnh”), khởi động:</p>
 <pre><code class="language-bash">sudo systemctl stop autoxide
 sudo install -m 755 target/release/autoxide /usr/local/bin/autoxide
-(cd /var/lib/autoxide &amp;&amp; sudo -u autoxide autoxide migrate up)
+(cd /var/lib/autoxide &amp;&amp; sudo -u autoxide autoxide upgrade)
 sudo systemctl start autoxide
 </code></pre>
 <h3 id="6-backup-và-khôi-phục-1"><a class="header" href="#6-backup-và-khôi-phục-1">6. Backup và khôi phục</a></h3>
@@ -454,7 +467,7 @@ người dùng, rồi đặt URL vào <code>.env</code> thay cho file SQLite:</p
   -c "CREATE DATABASE autoxide OWNER autoxide"
 printf 'DATABASE_URL=postgres://autoxide:chon-mat-khau-dai@127.0.0.1:5432/autoxide\n' &gt;&gt; /var/lib/autoxide/.env
 </code></pre>
-<p>Rồi làm các bước 3, 3b và 4 của B như đã viết (<code>migrate up</code>, tạo quản trị viên, <code>serve</code>). Nếu máy chủ không kết nối
+<p>Thêm cả <code>AUTOXIDE_HTTP_API_DOCS=true</code> vào <code>.env</code> nếu muốn trang tra cứu API ở <code>/api/docs</code>. Rồi làm các bước 3, 3b và 4 của B như đã viết (<code>migrate up</code>, tạo quản trị viên, <code>serve</code>). Nếu máy chủ không kết nối
 được, lỗi giờ nói lý do (ví dụ “connection refused” khi sai cổng) cạnh thông báo của pool; <code>autoxide doctor</code> kiểm
 kết nối và nói cần sửa gì.</p>
 <h2 id="c-một-container-với-sqlite"><a class="header" href="#c-một-container-với-sqlite">C. Một container với SQLite</a></h2>
@@ -959,14 +972,15 @@ gửi cơ quan có hạn <strong>72 giờ kể từ khi phát hiện</strong>. G
 dùng chung database (và S3 cho file), và job nền được nhận sao cho mỗi job chạy đúng một
 lần. Đặt cùng <code>AUTOXIDE_AUTH_TOKEN_SECRET</code> ở mọi nơi. Muốn tăng API và việc nền riêng
 rẽ, chạy vài tiến trình với <code>AUTOXIDE_PROCESS_ROLE=api</code> và ít nhất một tiến trình
-<code>worker</code>. SQLite chỉ cho một tiến trình máy chủ.</p>
+<code>worker</code>. SQLite chỉ cho một tiến trình máy chủ. Một máy chủ chịu được bao nhiêu, chứa bao
+nhiêu khách và đã test gì với nhiều máy chủ: <a href="CAPACITY.vi.html"><code>CAPACITY.vi.md</code></a>.</p>
 <p>Mặc định giới hạn request đếm theo từng tiến trình: với N máy chủ, một địa chỉ hay một API key
 được tới N lần giới hạn. Muốn các máy chủ chia chung giới hạn theo API key, đặt
 <code>AUTOXIDE_HTTP_RATE_LIMIT_STORE=database</code>: mọi máy chủ đếm trong database, lấy lượt theo lô nhỏ
 (một phần tư <code>AUTOXIDE_HTTP_RATE_LIMIT_API_KEY_BURST</code>), nên mỗi phút một key được vượt giới hạn
 nhiều nhất một lô cho mỗi máy chủ. Giới hạn theo địa chỉ vẫn đếm theo từng tiến trình.</p>
 <h2 id="kubernetes"><a class="header" href="#kubernetes">Kubernetes</a></h2>
-<p><a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/deploy/kubernetes/autoxide.yaml"><code>deploy/kubernetes/autoxide.yaml</code></a> là một ví dụ tối thiểu, có chú
+<p><a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/deploy/kubernetes/autoxide.yaml"><code>deploy/kubernetes/autoxide.yaml</code></a> là một ví dụ tối thiểu, có chú
 thích: một <code>Job</code> chạy migration, một <code>Deployment</code> hai pod, một <code>Service</code> và một <code>Ingress</code> có HTTPS. Nó theo
 đúng các luật ở <a href="#chạy-nhiều-máy-chủ">Chạy nhiều máy chủ</a>:</p>
 <ul>
@@ -1053,8 +1067,8 @@ có chuyên môn pháp lý.)</li>
 trên đĩa cho nó.</li>
 </ul>
 <h3 id="khôi-phục-từng-bước"><a class="header" href="#khôi-phục-từng-bước">Khôi phục từng bước</a></h3>
-<p>Tập trước khi cần: test <code>dien_tap_backup_restore_roi_khoi_dong</code> làm đúng các bước này ở mỗi lần chạy
-gate.</p>
+<p>Tập trước khi cần: test <code>dien_tap_backup_restore_roi_khoi_dong</code> làm đúng các bước này ở mỗi lần
+push vào <code>main</code> và mỗi pull request chạm sao lưu hay khôi phục.</p>
 <ol>
 <li><strong>Lấy thư mục backup.</strong> Bản backup theo lịch: chép <code>kernel/backups/&lt;database&gt;/&lt;id&gt;/</code> ra khỏi nơi lưu
 file (S3: <code>aws s3 cp --recursive s3://&lt;bucket&gt;/kernel/backups/main/&lt;id&gt;/ ./restore/</code>; thư mục:
@@ -1069,8 +1083,10 @@ hình nơi lưu file của đích. Lệnh áp dụng migration của phiên bả
 chối database đã có bảng của Autoxide.</li>
 <li><strong>Khởi động và kiểm</strong>: <code>autoxide doctor</code>, rồi <code>autoxide serve</code>; <code>/health/ready</code> phải trả <code>200</code> và quản
 trị viên phải đăng nhập được. Ở chế độ nhiều khách, chạy <code>autoxide migrate up --all</code> trước.</li>
-<li><strong>Chế độ nhiều khách</strong>: một bản backup chứa một database. Khôi phục database của từng placement theo
-cùng cách. Muốn lấy lại dữ liệu của riêng một khách: khôi phục bản backup vào một bản cài tạm rồi đọc
+<li><strong>Chế độ nhiều khách</strong>: <code>autoxide backup --all</code> chép thêm database và kho file riêng của từng placement
+vào <code>placements/&lt;tên&gt;/</code>. Khôi phục database chính như trên, và placement bị mất database hay kho file bằng
+<code>autoxide restore --placement &lt;tên&gt; &lt;thư mục&gt;</code> (database của nó trống lại ở đúng địa chỉ); trong lúc đó chỉ
+khách trên placement đó phải chờ. Muốn lấy lại dữ liệu của riêng một khách: khôi phục bản backup vào một bản cài tạm rồi đọc
 hay xuất dữ liệu của khách đó từ đó; chưa có lệnh khôi phục một khách vào database đang chạy.</li>
 </ol>
 <h2 id="backup-mã-hoá-ở-nơi-khác-và-khôi-phục-về-một-thời-điểm"><a class="header" href="#backup-mã-hoá-ở-nơi-khác-và-khôi-phục-về-một-thời-điểm">Backup mã hoá ở nơi khác và khôi phục về một thời điểm</a></h2>
@@ -1144,6 +1160,43 @@ pgbackrest --stanza=autoxide --type=diff backup   # hằng ngày, từ cron
 <p>Khôi phục về thời điểm chỉ áp cho database. File trên S3 không quay lui theo: bật versioning của bucket để
 lấy lại file đã xoá hay bị ghi đè. Ở chế độ nhiều khách, mỗi placement là một database riêng và cần cài
 riêng. Tập khôi phục trước khi cần, như với ảnh chụp.</p>
+<h2 id="mục-tiêu-khôi-phục-sau-sự-cố-rpo-và-rto"><a class="header" href="#mục-tiêu-khôi-phục-sau-sự-cố-rpo-và-rto">Mục tiêu khôi phục sau sự cố (RPO và RTO)</a></h2>
+<p>Hai con số cho biết một sự cố tốn gì. <strong>RPO</strong> (recovery point objective): mất tối đa bao nhiêu dữ liệu gần nhất —
+khoảng thời gian từ bản sao cuối tới lúc hỏng. <strong>RTO</strong> (recovery time objective): dịch vụ ngừng bao lâu cho tới khi
+trả lời lại. Chúng phụ thuộc cách triển khai, không chỉ ở Autoxide. Bảng dưới nêu mỗi cách triển khai trong hướng dẫn
+này đạt được gì với giá trị mặc định và đổi gì để tốt hơn; RTO của bạn thì tự đo bằng cách tập restore.</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Cách triển khai</th><th>Hỏng gì</th><th>RPO</th><th>RTO</th><th>Tốt hơn nhờ</th></tr>
+</thead>
+<tbody>
+<tr><td>B / C: một máy chủ, SQLite, backup theo lịch</td><td>ổ đĩa hay cả máy</td><td>tới <code>AUTOXIDE_BACKUP_INTERVAL_HOURS</code> (mặc định 24 giờ), cộng file từ lần chép cuối</td><td>máy mới + chép bản backup + <code>autoxide restore</code> + khởi động: vài phút với database vài GB</td><td>chu kỳ ngắn hơn (<code>1</code>), bản backup chép ra khỏi máy (đã mã hoá)</td></tr>
+<tr><td>A: Docker Compose, PostgreSQL, chỉ backup theo lịch</td><td>volume của database</td><td>tới chu kỳ backup</td><td>như trên, restore vào một PostgreSQL mới</td><td>khôi phục về một thời điểm</td></tr>
+<tr><td>PostgreSQL có khôi phục về một thời điểm (dịch vụ quản lý, hay pgBackRest)</td><td>một thay đổi hàng loạt sai, máy chủ database</td><td>vài giây tới vài phút (phần WAL chưa kịp lưu; <code>archive_timeout</code>)</td><td>restore bản nền + chạy lại WAL: từ vài phút tới một giờ, tuỳ cỡ</td><td>một replica dự phòng</td></tr>
+<tr><td>Nhiều máy chủ sau load balancer, PostgreSQL có máy dự phòng</td><td>một máy chủ ứng dụng</td><td>không mất gì (máy chủ không giữ trạng thái)</td><td>health check của load balancer: vài giây</td><td>—</td></tr>
+<tr><td></td><td>database chính</td><td>không mất gì khi nhân bản đồng bộ; nếu không thì vài giây</td><td>thời gian chuyển máy dự phòng của dịch vụ PostgreSQL (thường 1–2 phút); máy chủ tự kết nối lại</td><td>—</td></tr>
+<tr><td>Nhiều khách, khách ở database riêng (placement)</td><td>database hay kho file của một placement</td><td>theo backup hay khôi phục về một thời điểm của placement đó</td><td><code>autoxide restore --placement &lt;tên&gt;</code>; chỉ khách trên đó phải chờ (<code>503 tenant_maintenance</code>), khách khác vẫn chạy</td><td>khôi phục về một thời điểm cho từng placement</td></tr>
+<tr><td>File trên S3</td><td>file bị xoá hay ghi đè</td><td>không mất gì khi bật versioning của bucket; nếu không thì theo bản chép cuối của bucket</td><td>lấy lại các phiên bản cần</td><td>versioning + nhân bản sang vùng khác</td></tr>
+</tbody>
+</table>
+</div>
+<p>Ghi chú:</p>
+<ul>
+<li>Bản backup theo lịch nằm cùng kho với file tải lên: chưa chép đi nơi khác thì mất kho là mất cả hai. RPO ở trên giả
+định đã có bản chép đó.</li>
+<li>Restore cần đúng <code>AUTOXIDE_SECRET_KEY</code> lúc tạo bản backup; giữ khoá tách khỏi bản backup, và tính thời gian lấy khoá
+vào RTO.</li>
+<li>Job và event đang chờ lúc backup nằm trong bản backup và chạy sau khi restore; việc đã xảy ra sau lần backup (mail đã
+gửi, tiền đối tác đã thu) nằm ở bên ngoài và không bị huỷ: sau một lần restore có mất dữ liệu, đối chiếu trang quản
+lý của nhà cung cấp.</li>
+<li><strong>CI diễn tập</strong> ở mỗi lần push vào <code>main</code>, trước mỗi bản phát hành và ở mỗi pull request chạm sao lưu, khôi phục,
+lưu trữ file, migration hay thư viện, trên SQLite và PostgreSQL: restore database chính kèm file vào một database trống,
+rồi đăng nhập và kiểm dữ liệu qua API (<code>dien_tap_backup_restore_roi_khoi_dong</code>); <code>backup --all</code> và
+<code>restore --placement</code> khi database của một placement trống lại (<code>multi_backup_all_roi_restore_placement</code>); và một
+khách ở database riêng <strong>cùng</strong> kho file riêng, mất cả hai, được đưa về bằng <code>restore --placement</code>, file khớp từng
+byte, trong khi khách ở database chung vẫn chạy (<code>dien_tap_khoi_phuc_khach_co_database_va_kho_file_rieng</code>).</li>
+</ul>
 <h2 id="theo-dõi-monitoring"><a class="header" href="#theo-dõi-monitoring">Theo dõi (monitoring)</a></h2>
 <p>Bật <code>AUTOXIDE_HTTP_METRICS=true</code>. <code>/metrics</code> không có xác thực, nên cho nó port riêng bằng
 <code>AUTOXIDE_HTTP_METRICS_ADDRESS</code> — <code>127.0.0.1:9090</code> trên một máy, <code>0.0.0.0:9090</code> trong container hay pod
@@ -1161,7 +1214,7 @@ trình chạy việc nền (<code>AUTOXIDE_PROCESS_ROLE</code> là <code>all</co
 <tr><td><code>jobs_pending</code></td><td>Job chưa xong, kể cả job hẹn giờ</td></tr>
 <tr><td><code>jobs_oldest_pending_seconds</code></td><td>Job tới hạn chờ lâu nhất đã chờ bao lâu (0 khi không có)</td></tr>
 <tr><td><code>jobs_dead</code></td><td>Job trong dead-letter queue (<code>autoxide jobs failed</code>)</td></tr>
-<tr><td><code>events_pending</code>, <code>events_oldest_pending_seconds</code>, <code>events_dead</code></td><td>Như trên, cho event đang chờ giao tới bên nhận</td></tr>
+<tr><td><code>events_pending</code>, <code>events_oldest_pending_seconds</code>, <code>events_dead</code></td><td>Như trên, cho event đang chờ giao tới bên nhận, đếm cả từng module nhận còn chờ thử lại</td></tr>
 <tr><td><code>database_connections{pool,state}</code>, <code>database_connections_max{pool}</code></td><td>Kết nối của pool <code>read</code> và <code>write</code>, <code>in_use</code> hay <code>idle</code>, và số tối đa</td></tr>
 </tbody>
 </table>
@@ -1177,6 +1230,14 @@ không giới hạn). Để xem một khách:</p>
 (<code>mcp_tool</code>) cũng vậy; khi đặt <code>OTEL_EXPORTER_OTLP_ENDPOINT</code>, trace mang cùng thuộc tính <code>tenant_id</code>.
 Lọc theo nó: <code>jq 'select(.span.tenant_id == "&lt;id&gt;")'</code>, hay <code>tenant_id="&lt;id&gt;"</code> trong công cụ tìm
 log / trace.</li>
+<li><strong>Tên và liên kết trace.</strong> Span theo semantic conventions của OpenTelemetry: request là
+<code>&lt;METHOD&gt; &lt;route&gt;</code> (<code>http.request.method</code>, <code>http.route</code>, <code>http.response.status_code</code>, <code>error.type</code> khi 5xx),
+job và lượt giao event là <code>process &lt;loại hay tên event&gt;</code> (<code>messaging.*</code>), lời gọi nhà cung cấp là span client
+(<code>server.address</code>, không bao giờ ghi URL). Mọi lời gọi ra ngoài (nhà cung cấp, AI, object storage, nhà cung
+cấp danh tính, webhook) mang <code>traceparent</code>, nên dịch vụ có ghi trace nối vào cùng trace. Resource mang
+<code>service.name</code> và <code>service.version</code>.
+<code>traceparent</code> chỉ chứa id ngẫu nhiên của trace và span, không chứa dữ liệu; nó cũng tới địa chỉ do khách chọn
+(đích webhook, metadata của client OAuth), đúng như W3C Trace Context định.</li>
 <li><strong>Lượng dùng.</strong> <code>GET /api/v1/plans/tenants/{tenant_id}/usage</code> (module <code>plans</code>) cho biết khách dùng
 mỗi hạn mức tới đâu.</li>
 <li><strong>Tồn đọng.</strong> <code>GET /api/v1/kernel/ops/backlog</code> (nhân sự nền tảng, <code>kernel.ops.read</code>) đếm job và event
@@ -1184,11 +1245,11 @@ mỗi hạn mức tới đâu.</li>
 </ul>
 <p>Repo có sẵn hai file:</p>
 <ul>
-<li><a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/deploy/prometheus/autoxide-alerts.yml"><code>deploy/prometheus/autoxide-alerts.yml</code></a>: luật cảnh báo —
+<li><a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/deploy/prometheus/autoxide-alerts.yml"><code>deploy/prometheus/autoxide-alerts.yml</code></a>: luật cảnh báo —
 lỗi máy chủ trên 2%, p95 chậm, job chờ quá 10 phút, job vào dead-letter queue, event chưa giao quá 5
 phút, pool kết nối dùng 90%. Mỗi luật có chú thích <code>action</code> nói phải làm gì; các bước nằm trong sổ
 tay bên dưới. Thêm file vào <code>rule_files</code> trong <code>prometheus.yml</code> và chuyển cảnh báo qua Alertmanager.</li>
-<li><a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/deploy/grafana/autoxide-dashboard.json"><code>deploy/grafana/autoxide-dashboard.json</code></a>: dashboard
+<li><a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/deploy/grafana/autoxide-dashboard.json"><code>deploy/grafana/autoxide-dashboard.json</code></a>: dashboard
 Grafana (Dashboards › New › Import) có request, lỗi, p95 theo route, tồn đọng, dead-letter queue và kết
 nối, lọc theo database.</li>
 </ul>
@@ -1255,7 +1316,9 @@ vòng phân tải, đúng điều mong muốn khi máy đang đầy.</li>
 <code>AUTOXIDE_DATABASE_READ_CONNECTIONS</code> / <code>AUTOXIDE_DATABASE_WRITE_CONNECTIONS</code> — mỗi tiến trình mở chừng
 ấy kết nối, nên giữ tổng dưới <code>max_connections</code> của máy chủ database. SQLite theo thiết kế chỉ có một
 kết nối ghi. Tìm chữ công khai (bài có <code>q</code>, <code>/public/search</code>, gợi ý) không bao giờ dùng quá pool đọc trừ 2
-trên mỗi database (<code>AUTOXIDE_CONTENT_PUBLIC_SEARCH_CONCURRENCY</code>, tự hạ), và bỏ sau 2 giây, kể cả thời gian
+trên mỗi database (<code>AUTOXIDE_CONTENT_PUBLIC_SEARCH_CONCURRENCY</code>, tự hạ và ghi log một lần; pool đọc 2 hay 3 kết
+nối chỉ cho một lượt tìm, pool 1 kết nối không để dành được gì, nên cho pool đọc ít nhất 4 kết nối khi cần tìm kiếm
+công khai), và bỏ sau 2 giây, kể cả thời gian
 chờ kết nối.</li>
 </ul>
 <h3 id="database-đầy"><a class="header" href="#database-đầy">Database đầy</a></h3>
@@ -1322,6 +1385,48 @@ cả dạng cũ lẫn dạng mới. Bản cũ vẫn chạy: nó không biết c�
 (database chính rồi mọi database riêng của khách; ở chế độ một khách giống <code>migrate up</code>) trước khi
 bật máy chủ mới, rồi thay máy chủ cũ như mục “Cập nhật không làm rơi
 request”.</p>
+<h3 id="nâng-cấp-bằng-một-lệnh"><a class="header" href="#nâng-cấp-bằng-một-lệnh">Nâng cấp bằng một lệnh</a></h3>
+<p><code>autoxide upgrade</code> chạy bằng binary của bản mới, ngay trước khi bật máy chủ của bản đó. Lệnh làm
+trọn việc nâng cấp:</p>
+<ol>
+<li>Kiểm database nâng được không. Lệnh suy ra bản đang cài từ các migration đã áp dụng, rồi:
+<ul>
+<li>từ chối bản cũ hơn bản cũ nhất nó nâng được (0.14.0; nâng lên bản đó trước);</li>
+<li>liệt kê các bước tay của những bản ở giữa. Làm xong từng bước rồi chạy lại, kèm
+<code>--confirm &lt;id&gt;</code> cho mỗi bước;</li>
+<li>từ chối database đã được một bản mới hơn migrate (lỗi <code>kernel.database_newer</code>).</li>
+</ul>
+</li>
+<li>Sao lưu database chính, mọi database của khách và kho file của chúng (như <code>autoxide backup --all</code>)
+trước migration đầu tiên, vào <code>--backup-dir</code>. Mặc định là <code>backups/upgrade-&lt;từ&gt;-to-&lt;đến&gt;-&lt;giờ&gt;</code> ở
+thư mục hiện tại; chạy trong container thì gắn thư mục đó vào volume. Sao lưu hỏng thì không
+migrate gì. <code>--no-backup</code> bỏ bước này: chỉ dùng khi có đường lui khác (khôi phục theo thời điểm,
+snapshot của volume). Bản cài mới không có gì để sao lưu. Database của khách không đọc được, hay
+trống, thì không sao lưu được, nên lệnh từ chối và nêu tên database đó. Database trống thường do
+địa chỉ sai hay volume chưa gắn: database của khách thêm từ trước đã được migrate lúc thêm. Module
+đang tắt mà còn dữ liệu cũng làm bước sao lưu từ chối (xem <code>autoxide doctor</code>); khi đó tự sao lưu
+theo cách của mình rồi nâng với <code>--no-backup</code>.</li>
+<li>Áp dụng migration của database chính, rồi của từng database của khách. Một database của khách hỏng
+không chặn các database khác.</li>
+<li>Chạy các bước kiểm của <code>autoxide doctor</code> và in báo cáo, kèm cách lùi lại: <code>rollback --to</code> về bản cũ,
+hay khôi phục bản sao lưu.</li>
+</ol>
+<p><code>--dry-run</code> chỉ in việc sẽ làm. Nó chỉ đọc: máy chủ của bản hiện tại vẫn phục vụ mọi khách trong
+lúc đó. <code>--json</code> in báo cáo dạng JSON cho script:</p>
+<ul>
+<li><code>outcome</code> là một trong <code>up_to_date</code>, <code>planned</code>, <code>done</code>, <code>partial</code>, <code>failed</code>, <code>refused</code>;</li>
+<li>các trường khác: <code>from</code>, <code>to</code>, <code>backup</code>, <code>databases</code> (mỗi database có <code>pending</code>, <code>applied</code>,
+<code>error</code>), <code>doctor_failed</code>, <code>rollback</code>.</li>
+</ul>
+<p>Mã thoát:</p>
+<ul>
+<li>0: xong, hay không có gì làm;</li>
+<li>1: bị từ chối trước khi đổi gì, hay database chính không nâng được;</li>
+<li>2: cấu hình sai;</li>
+<li>3: database chính đã nâng nhưng vài database của khách hỏng.</li>
+</ul>
+<p>Chạy lại thì làm tiếp phần còn dở, phần đã áp dụng được bỏ qua. Lần chạy lại vẫn sao lưu bản mới nếu
+còn migration chờ.</p>
 <h3 id="lùi-về-một-bản-trước"><a class="header" href="#lùi-về-một-bản-trước">Lùi về một bản trước</a></h3>
 <p><code>autoxide rollback --to X.Y.Z</code> đưa database chính và mọi database của khách về đúng các migration của
 bản <code>X.Y.Z</code> (từ 0.14.0 trở đi), để máy chủ của bản đó chạy lại được. Chạy bằng binary của bản đang rời

@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Nối AI agent qua MCP - Tài liệu Autoxide v0.20.0</title>
+        <title>Nối AI agent qua MCP - Tài liệu Autoxide v0.21.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-7bb75c3b.js";
+            window.path_to_searchindex_js = "../../searchindex-4ee1abc1.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../../toc-d5f8d92e.js"></script>
+        <script src="../../toc-d9142395.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Tài liệu Autoxide v0.20.0</h1>
+                    <h1 class="menu-title">Tài liệu Autoxide v0.21.0</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -549,6 +549,16 @@
 </table>
 </div>
 <!-- tools:end -->
+<h3 id="lệnh-chờ-người-duyệt"><a class="header" href="#lệnh-chờ-người-duyệt">Lệnh chờ người duyệt</a></h3>
+<p>Khi AI agent (API key loại <code>agent</code>, hay client MCP / OAuth) gọi lệnh xoá dữ liệu, chạm tiền hay không hoàn tác được —
+hoàn tiền, chi trả, phát hành hoá đơn điện tử, gửi chiến dịch newsletter, xoá khách, mọi lệnh <code>DELETE</code> — chưa có gì
+chạy. REST trả <code>202</code> kèm một yêu cầu duyệt (<code>x-approval: "agent"</code> trong tài liệu OpenAPI đánh dấu các lệnh này); tool MCP
+trả <code>approval_required</code> và chỉ tới endpoint REST đó. Một người duyệt hay từ chối trong hộp việc của họ
+(<code>POST /api/v1/kernel/approvals/{id}/approve</code> | <code>/reject</code>); rồi agent gửi lại đúng request cũ, cùng <code>Idempotency-Key</code>,
+kèm header <code>Autoxide-Approval: &lt;id&gt;</code>.</p>
+<p>Ai duyệt: người có một trong các permission của lệnh, trong phiên đăng nhập của chính họ. Lệnh không đòi permission nào
+(huỷ hay trả tiền đơn của chính mình) do chính chủ của agent duyệt. Agent không bao giờ tự duyệt yêu cầu của mình. Thu
+hồi credential và sửa dữ liệu nhỏ của chính người gọi (ghim, bộ lọc đã lưu, danh sách yêu thích) không phải chờ.</p>
 <h2 id="4-resource-và-prompt"><a class="header" href="#4-resource-và-prompt">4. Resource và prompt</a></h2>
 <p>Ngoài tool, <code>/mcp</code> có <strong>resource</strong> (tài liệu chỉ đọc: <code>resources/list</code>, <code>resources/read</code>) và <strong>prompt</strong> (mẫu lời nhắc cho việc hay làm: <code>prompts/list</code>, <code>prompts/get</code>). Cả hai theo permission như tool: resource chỉ hiện với người gọi có permission của nó, prompt chỉ hiện với người gọi được mọi tool mà prompt dẫn tới. Resource hay prompt người gọi không được dùng trả lời y hệt cái không tồn tại.</p>
 <p>Ai đăng nhập cũng đọc được <code>autoxide://kernel/llms.txt</code> (cùng nội dung với <code>/llms.txt</code>) và <code>autoxide://kernel/openapi.json</code> (hợp đồng REST). Prompt không tự gọi gì: nó trả tin nhắn nói mô hình nên gọi tool nào, và đối số của người dùng nằm trong thẻ như <code>&lt;topic&gt;…&lt;/topic&gt;</code>, được đánh dấu là dữ liệu.</p>
@@ -590,6 +600,11 @@
 <!-- example: module-openapi -->
 <pre><code class="language-bash">curl -sS "$API/api/v1/openapi/content.json"
 </code></pre>
+<p><code>/llms-full.txt</code> là cùng trang đó, thêm mọi endpoint (kèm permission cần có, và <code>[approval]</code> khi agent gọi phải chờ người
+duyệt) và mọi tool MCP — một file để đọc khi agent cần biết toàn bộ bề mặt. <code>/.well-known/api-catalog</code> (RFC 9727) là điểm
+vào cho máy: một linkset trỏ tới tài liệu OpenAPI, trang tổng quan này, trang tài liệu API, health và endpoint MCP. Việc
+nhiều bước (tạo key cho agent, lệnh chờ người duyệt, giao token hẹp hơn cho agent con) được mô tả bằng Arazzo ở
+<code>docs/arazzo.json</code> trong repo.</p>
 <h2 id="6-từ-chạy-nhanh-tới-một-agent-làm-việc-thật"><a class="header" href="#6-từ-chạy-nhanh-tới-một-agent-làm-việc-thật">6. Từ chạy nhanh tới một agent làm việc thật</a></h2>
 <p>Làm trọn trên máy của bạn, từ một thư mục trống tới một trợ lý trả lời được câu hỏi về tồn kho và doanh số. Bắt đầu từ mục <a href="../../README.vi.html#chạy-nhanh">Chạy nhanh</a> (<code>compose.quickstart.yml</code>), nên máy chủ ở <code>http://127.0.0.1:8080</code>.</p>
 <p><strong>1. Đăng nhập và tạo key cho trợ lý.</strong> Dùng mật khẩu của quản trị viên trong file máy chủ đã ghi (<code>docker compose -f compose.quickstart.yml exec autoxide autoxide initial-password</code>). Chỉ cho key đúng thứ trợ lý cần — ở đây là đọc tồn kho, sản phẩm, giá, báo cáo và soạn hoá đơn nháp:</p>

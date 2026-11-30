@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>AI features - Autoxide documentation v0.20.0</title>
+        <title>AI features - Autoxide documentation v0.21.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-62521c5e.js";
+            window.path_to_searchindex_js = "../searchindex-292890f8.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-7f73b88f.js"></script>
+        <script src="../toc-48d77afb.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.20.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.21.0</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -199,7 +199,7 @@
 configure a provider. Suggestions never save anything: a person (or an agent) reviews them
 and saves with the usual <code>PATCH</code>. Translations are written as <strong>drafts</strong> and never published
 automatically.</p>
-<p>Every endpoint and its error codes are in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/docs/openapi.json"><code>openapi.json</code></a> (and at <code>/api/docs</code>
+<p>Every endpoint and its error codes are in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/docs/openapi.json"><code>openapi.json</code></a> (and at <code>/api/docs</code>
 when <code>AUTOXIDE_HTTP_API_DOCS=true</code>). The same features are MCP tools for AI agents:
 <code>ai.status</code>, <code>content.seo_check</code>, <code>content.suggest_seo</code>, <code>content.translate</code>,
 <code>content.get_translation_request</code>, <code>content.search</code>, <code>media.suggest_alt</code>.</p>
@@ -258,7 +258,7 @@ models of 3072 dimensions use three times the memory.</p>
 job indexes what is missing — after you turn embeddings on or change the model or the
 dimensions (which rebuilds the whole index). Search keeps the vectors of a language in memory:
 about 41 MB per 10 000 passages at 1024 dimensions (a 1 500-word post is 5–6 passages);
-<a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/docs/BENCHMARKS.md"><code>BENCHMARKS.md</code></a> has the measured search times.</p>
+<a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/docs/BENCHMARKS.md"><code>BENCHMARKS.md</code></a> has the measured search times.</p>
 <p>Search combines meaning and words (accents and case ignored): each result says how it matched
 (<code>matched_by</code>) and gives the best passage. With embeddings off, search matches words only.
 <code>/api/v1/content/public/search</code> (for anonymous readers) is off unless
@@ -378,7 +378,7 @@ records the facts; it does not give legal advice.</p>
 </table>
 </div>
 <h2 id="settings"><a class="header" href="#settings">Settings</a></h2>
-<p>Every setting, with its default, is in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/.env.example"><code>.env.example</code></a>: <code>AUTOXIDE_AI_*</code>,
+<p>Every setting, with its default, is in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/.env.example"><code>.env.example</code></a>: <code>AUTOXIDE_AI_*</code>,
 <code>AUTOXIDE_EMBEDDING_*</code>, <code>AUTOXIDE_MEDIA_AI_SEND_PRIVATE</code>,
 <code>AUTOXIDE_CONTENT_TRANSLATE_BATCH_TOKENS</code>, <code>AUTOXIDE_CONTENT_PUBLIC_SEMANTIC_SEARCH</code>,
 <code>AUTOXIDE_CONTENT_PUBLIC_SEARCH_PER_MINUTE</code>, <code>AUTOXIDE_HTTP_RATE_LIMIT_API_KEY_*</code>.</p>

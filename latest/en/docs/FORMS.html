@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Forms - Autoxide documentation v0.20.0</title>
+        <title>Forms - Autoxide documentation v0.21.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-62521c5e.js";
+            window.path_to_searchindex_js = "../searchindex-292890f8.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-7f73b88f.js"></script>
+        <script src="../toc-48d77afb.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.20.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.21.0</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -183,7 +183,7 @@
 sign-ups for a consultation, simple surveys), checks every answer on the server, keeps them
 in an admin inbox, mails the people in charge, and exports or erases them. It is API only:
 the website shows the form and sends it; the admin screens are a separate project. It lives
-under <code>/api/v1/forms</code>. The full contract is in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/docs/openapi.json"><code>openapi.json</code></a>.</p>
+under <code>/api/v1/forms</code>. The full contract is in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/docs/openapi.json"><code>openapi.json</code></a>.</p>
 <p>No third-party account is needed: spam is stopped by the core’s shared anti-spam layer (a
 hidden trap field, a signed form token, rate limits, duplicate detection; an optional
 self-hosted proof-of-work challenge).</p>
@@ -376,7 +376,7 @@ use REST) and no tool to send a form.</p>
 </div>
 <p>A form may set its own <code>ip_limit_per_hour</code>, <code>email_limit_per_hour</code> and <code>retention_days</code>. The
 anti-spam layer itself (<code>AUTOXIDE_ANTISPAM_*</code>) is shared by every module. All are described in
-<a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/.env.example"><code>.env.example</code></a>.</p>
+<a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/.env.example"><code>.env.example</code></a>.</p>
 <p>With several tenants, a tenant can replace <code>AUTOXIDE_FORMS_RETENTION_DAYS</code> with its own
 <code>forms.retention_days</code> (<code>0</code> to <code>36500</code>; its administrator with
 <code>PUT /api/v1/kernel/settings/forms.retention_days</code>, permission <code>kernel.settings.manage</code>; platform

@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Nhận event theo thời gian thực - Tài liệu Autoxide v0.20.0</title>
+        <title>Nhận event theo thời gian thực - Tài liệu Autoxide v0.21.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-7bb75c3b.js";
+            window.path_to_searchindex_js = "../../searchindex-4ee1abc1.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../../toc-d5f8d92e.js"></script>
+        <script src="../../toc-d9142395.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Tài liệu Autoxide v0.20.0</h1>
+                    <h1 class="menu-title">Tài liệu Autoxide v0.21.0</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -214,7 +214,7 @@ data: {"id":"0193f1c2-5a7e-7c3d-8e21-4b6f0a9d2c11","name":"content.entry_publish
 <p>Event được giao <strong>ít nhất một lần</strong>. Khi mất kết nối, nối lại với header <code>Last-Event-ID</code> là <code>id</code> cuối cùng bạn nhận — <code>EventSource</code> của trình duyệt tự làm việc này — hay với <code>last_event_id=</code> trong query khi không đặt được header. Bạn nhận phần đã lỡ, và có thể nhận lại vài event: bỏ qua <code>id</code> đã có.</p>
 <p>Event được giữ 7 ngày. Khi <code>id</code> cuối cũ hơn, stream gửi <code>event: reset</code> trước: tải lại dữ liệu qua REST rồi nghe tiếp. Máy chủ cũng đóng mỗi stream sau 30 phút (để permission bị thu hồi có hiệu lực) và khi tắt; nối lại cùng cách. Nhiều máy chủ sau bộ cân bằng tải vẫn đúng: máy chủ nào cũng đọc event từ database, nên nối lại vào máy nào cũng được.</p>
 <h2 id="hai-chiều-websocket"><a class="header" href="#hai-chiều-websocket">Hai chiều: WebSocket</a></h2>
-<p>App còn gửi tín hiệu tức thời (“đang gõ”, “online”) — chat, màn hình vị trí người giao hàng — dùng <code>GET /api/v1/kernel/events/ws</code>: cùng event, cùng quyền, cùng cách nối lại và giới hạn qua WebSocket, thêm lệnh điều khiển từ app. Ghi dữ liệu vẫn qua REST. Xem <a href="mobile.vi.html#7-event-thời-gian-thực-và-tín-hiệu-tức-thời">Làm app điện thoại hay app máy tính</a>.</p>
+<p>App còn gửi tín hiệu tức thời (“đang gõ”, “online”) — chat, màn hình vị trí người giao hàng — dùng <code>GET /api/v1/kernel/events/ws</code>: cùng event, cùng quyền, cùng cách nối lại và giới hạn qua WebSocket, thêm lệnh điều khiển từ app. Ghi dữ liệu vẫn qua REST. Trang trên trình duyệt chỉ mở được từ origin có trong <code>AUTOXIDE_HTTP_CORS_ORIGINS</code> hoặc từ tên miền đã xác minh của khách; trang khác nhận 403 <code>kernel.ws_origin_not_allowed</code> (app không gửi <code>Origin</code> thì không bị ảnh hưởng). Xem <a href="mobile.vi.html#7-event-thời-gian-thực-và-tín-hiệu-tức-thời">Làm app điện thoại hay app máy tính</a>.</p>
 <h2 id="giới-hạn"><a class="header" href="#giới-hạn">Giới hạn</a></h2>
 <p>Mỗi máy chủ giữ tối đa <code>AUTOXIDE_EVENTS_STREAM_MAX_PER_USER</code> stream mỗi người dùng (mặc định 5), <code>AUTOXIDE_EVENTS_STREAM_MAX_PER_TENANT</code> mỗi khách (200) và <code>AUTOXIDE_EVENTS_STREAM_MAX_CONNECTIONS</code> tổng cộng (1000); vượt thì nhận <code>429 kernel.stream_too_many</code>. Mỗi màn hình mở một stream với mọi tên event nó cần, không phải mỗi event một stream. Sau Nginx, response đã có <code>X-Accel-Buffering: no</code>; proxy khác không được đệm <code>text/event-stream</code>.</p>
 <h2 id="với-sdk"><a class="header" href="#với-sdk">Với SDK</a></h2>

@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Compatibility policy - Autoxide documentation v0.20.0</title>
+        <title>Compatibility policy - Autoxide documentation v0.21.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-62521c5e.js";
+            window.path_to_searchindex_js = "../searchindex-292890f8.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-7f73b88f.js"></script>
+        <script src="../toc-48d77afb.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.20.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.21.0</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -182,7 +182,7 @@
 <p>This page says what you can rely on when you upgrade Autoxide, and what may change. It applies from
 version <strong>1.0.0</strong>. Before 1.0 (<code>0.x</code>) a minor release (<code>0.18</code> → <code>0.19</code>) may break any of the
 contracts below, the HTTP API included; every break is listed under <strong>Changed</strong> or <strong>Removed</strong> in
-<a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/CHANGELOG.md"><code>CHANGELOG.md</code></a> with what to do instead. From 1.0.0 the rules below apply in
+<a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/CHANGELOG.md"><code>CHANGELOG.md</code></a> with what to do instead. From 1.0.0 the rules below apply in
 full: nothing in <code>/api/v1</code> breaks.</p>
 <p>Autoxide uses <a href="https://semver.org">Semantic Versioning</a>: one version number for the server, the
 Rust crates and the TypeScript SDK.</p>
@@ -221,7 +221,8 @@ know and treat an unknown enum value as “other”.</li>
 <li>A new <code>/api/v2</code> would only appear in a major release, and <code>/api/v1</code> would keep running alongside it
 for at least one more major release.</li>
 <li><code>cargo xtask api-diff</code> checks every change against the last release in the gate, and fails on a
-break.</li>
+break. Before 1.0 it only reports breaks (log, CI job summary); it fails again by itself once the
+workspace version reaches <code>1.0.0</code>.</li>
 </ul>
 <h3 id="error-codes"><a class="header" href="#error-codes">Error codes</a></h3>
 <p>The <code>code</code> field of an error (<code>notes.title_taken</code>, <code>validation_failed</code>…) is a contract for programs.</p>
@@ -288,17 +289,58 @@ contract is the public Rust API of:</p>
 required trait method without a default, …) happens only in a <strong>major</strong> release.</li>
 <li>Before it is removed, an item is marked <code>#[deprecated]</code> with a note naming the replacement, for at
 least one minor release.</li>
-<li>New features for modules arrive as new trait methods <strong>with a default implementation</strong>, so existing
-modules compile unchanged.</li>
+<li>New features for modules arrive as new builder functions of <code>Manifest</code> or new registration functions
+of <code>StartContext</code> (see <a href="MODULE_GUIDE.html#declaring-a-module">Declaring a module</a>), so existing modules
+compile unchanged.</li>
 <li><code>cargo-semver-checks</code> compares these crates with the previous release on every pull request that
 touches them and on every release pull request; from 1.0 a break fails the check.</li>
-<li>The libraries whose types appear in this API (<code>axum</code>, <code>sea-orm</code>, <code>utoipa</code>, <code>tokio</code>, <code>serde</code>… —
-the table in <a href="MODULE_GUIDE.html#stability-of-the-module-contract"><code>docs/MODULE_GUIDE.md</code></a>) are part
-of it: moving one of them to a new major version is a breaking change, so it waits for a major
-release.</li>
+<li>A new major version of a third-party library does <strong>not</strong> force a major release of Autoxide, and
+does not force modules to change their code. Modules reach the database, HTTP, OpenAPI, input
+checks, migrations and time through the kernel’s own layers (<code>autoxide_kernel::db</code>, <code>http</code>,
+<code>migration</code>, <code>time</code>…), and the stable public API of the kernel and the test kit carries no type of
+the libraries under those layers (<code>sea-orm</code>, <code>sea-query</code>, <code>sqlx</code>, <code>axum</code>, <code>http</code>, <code>tower</code>, <code>utoipa</code>,
+<code>validator</code>, <code>jiff</code>, <code>async-trait</code>). When one of them moves to a new major version, only the kernel
+changes. Only the small set of <em>vocabulary</em> libraries (<code>serde</code>, <code>serde_json</code>, <code>uuid</code>, <code>tokio</code>,
+<code>tracing</code>, <code>futures-core</code>, <code>bytes</code>) may appear in the contract; a new major version of one of those
+(rare: <code>serde</code> 2) is the only library change that is a breaking change. The table is in
+<a href="MODULE_GUIDE.html#stability-of-the-module-contract"><code>docs/MODULE_GUIDE.md</code></a>.</li>
+<li>Until 1.0, modules are being moved onto those layers and the old paths still exist; <code>cargo xtask check</code> (and <code>check-module</code> for a module in its own repository) stops a module from depending
+directly on a library the kernel wraps, except the modules still listed as waiting to move. 1.0 is
+released only once every module has moved.</li>
 <li>The minimum supported Rust version follows recent stable Rust (<code>rust-toolchain.toml</code>). Raising it
 happens only in a minor release, never in a patch release, and is listed in the changelog.</li>
 </ul>
+<h4 id="contract-tiers-of-the-rust-api"><a class="header" href="#contract-tiers-of-the-rust-api">Contract tiers of the Rust API</a></h4>
+<p>The public Rust API has three tiers (D-20261126-contract-tiers). Only the first is covered by the rules above.</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Tier</th><th>Where</th><th>Promise</th></tr>
+</thead>
+<tbody>
+<tr><td><strong>Stable</strong></td><td><code>autoxide_kernel::&lt;module&gt;</code>, <code>autoxide_testkit</code>, <code>autoxide::Autoxide</code>, <code>api</code> of core and official modules</td><td>Semantic Versioning from 1.0: breaks only in a major release, <code>#[deprecated]</code> for at least one minor release first</td></tr>
+<tr><td><strong>Experimental</strong></td><td><code>autoxide_kernel::unstable::&lt;module&gt;</code>, behind the kernel Cargo feature <code>unstable</code> (off by default)</td><td>May change in any minor release; every change is in the changelog. A module that uses it turns the feature on, so it is plain what it relies on</td></tr>
+<tr><td><strong>Internal</strong></td><td>The <code>autoxide-host</code> crate: what only the <code>autoxide</code> binary uses (logging setup, the Prometheus exporter and <code>/metrics</code>, trace export; backup, transfer and the kernel routes join it once the kernel itself no longer calls them, D-20261128-host-crate)</td><td>None: modules may not depend on it</td></tr>
+</tbody>
+</table>
+</div>
+<p>The experimental tier holds the contracts of provider connectors (<code>einvoice</code>, <code>zns</code>, <code>voice</code>, <code>sms</code>, <code>push</code>,
+<code>payment</code>), features whose shape is still settling (<code>blocks</code>, <code>analytics</code>, <code>report</code>, <code>automation</code>,
+<code>custom_fields</code>, <code>sync</code>, the operations helpers such as <code>find</code>, <code>suggest</code>, <code>summary</code>, <code>work</code>, <code>tags</code>, <code>bulk</code>…)
+and the advanced multi-tenant parts (<code>tenancy::{sandbox, distribution, moves, domains, site, link_token}</code>). The
+full list is in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/docs/research/kernel-contract-1-0.md#21-phân-loại-70-mô-đun-hiện-có"><code>docs/research/kernel-contract-1-0.md</code></a>
+(§2.1); moving an item to the stable tier is a recorded decision. In a <a href="MODULE_GUIDE.html#declaring-a-module"><code>Manifest</code></a>
+the experimental concepts are declared through <code>Manifest::unstable</code>.</p>
+<p>Before 1.0 these items still live at their current paths; they move to <code>unstable::</code> (and <code>bench_seed</code> to the
+testkit) in one release before 1.0, listed under <strong>Breaking (Rust)</strong> in the changelog. Until then, treat the items
+in the list above as experimental wherever they are.</p>
+<p>The tier of a <strong>module</strong> (<code>official</code> / <code>experimental</code>, <a href="MODULES.html"><code>docs/MODULES.md</code></a>) is separate from the tier of
+the kernel API: an official module may use experimental kernel items inside, but its <code>api</code> never exposes them.</p>
+<p>Public enums and structs of the stable tier that are expected to grow are <code>#[non_exhaustive]</code> (build structs with
+their constructor, add a <code>_ =&gt;</code> arm when matching enums); adding a variant or a field to them is not a break. Today
+this is done for the module contract (<code>Stability</code>, <code>SelectionError</code>, <code>InactiveModule</code>, <code>DormantModule</code>; <code>Manifest</code>
+has no public fields) and for some operations types; the rest of the stable tier gets it, with a check in
+<code>cargo xtask check</code>, before 1.0.</p>
 <h3 id="typescript-sdk"><a class="header" href="#typescript-sdk">TypeScript SDK</a></h3>
 <p>The SDK (<code>sdk/typescript</code>) is generated from <code>docs/openapi.json</code> and carries the same version. It
 follows the REST rules: a minor release adds methods and optional fields; a method or type disappears
@@ -312,6 +354,8 @@ changes included. Every change is in the changelog, and moving their data to a n
 described in the upgrade notes when it needs a manual step.</li>
 <li>Anything marked <strong>experimental</strong> elsewhere: OpenAPI operations with <code>"x-stability": "experimental"</code>, MCP tools with <code>"stability": "experimental"</code>, and features whose documentation
 says “experimental”.</li>
+<li>The experimental and internal tiers of the Rust API (see <a href="#contract-tiers-of-the-rust-api">Contract tiers of the Rust
+API</a>).</li>
 <li>Rust items that are not public: <code>pub(crate)</code> and private items, <code>#[doc(hidden)]</code> items, and
 everything in a module crate outside <code>api</code> and <code>module(…)</code>. The sample module <code>notes</code> and the
 <code>xtask</code> crate are not part of the contract at all.</li>
@@ -321,6 +365,54 @@ are not frozen.</li>
 without <code>--json</code>.</li>
 <li>Database tables, columns and indexes (see above), the order of items where the API does not
 promise one, and performance figures.</li>
+</ul>
+<h2 id="supported-platforms"><a class="header" href="#supported-platforms">Supported platforms</a></h2>
+<p>What the project builds, tests and fixes bugs for. Outside this list Autoxide may work, but the CI does not test it
+and a problem that only shows there may not be fixed. <code>autoxide doctor</code> reports the database version it finds
+(check <code>database_version</code>) and warns when it is outside the list; the server still starts.</p>
+<h3 id="databases"><a class="header" href="#databases">Databases</a></h3>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Database</th><th>Supported</th><th>Tested by the CI</th></tr>
+</thead>
+<tbody>
+<tr><td>PostgreSQL</td><td>16, 17, 18 — the majors the PostgreSQL project still maintains, from 16 up</td><td>16 on every pull request; 16 and 18 on <code>main</code> and before every release</td></tr>
+<tr><td>SQLite</td><td>3.45 or newer</td><td>the SQLite bundled in the binary (3.54)</td></tr>
+</tbody>
+</table>
+</div>
+<ul>
+<li><strong>PostgreSQL policy.</strong> A new PostgreSQL major is added in a minor release once the full gate passes on it, and the
+CI then tests the oldest and the newest supported major. A major is dropped only after the
+<a href="https://www.postgresql.org/support/versioning/">PostgreSQL project</a> stops maintaining it (PostgreSQL 16: November
+2028), announced in the changelog one minor release ahead; <code>doctor</code> warns from that date. Upgrading PostgreSQL itself
+(<code>pg_upgrade</code>, dump and restore) needs nothing from Autoxide.</li>
+<li><strong>SQLite.</strong> The official binaries and the image bundle SQLite, so the version does not depend on the operating
+system. Only a build that you link to the system SQLite can be older; such a build is not tested.</li>
+<li>Managed PostgreSQL services (and PostgreSQL-compatible proxies such as PgBouncer in session mode) work when they speak
+the PostgreSQL protocol of a supported major; products that only resemble PostgreSQL are not supported.</li>
+</ul>
+<h3 id="operating-systems-and-cpu-architectures"><a class="header" href="#operating-systems-and-cpu-architectures">Operating systems and CPU architectures</a></h3>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Artifact</th><th>Platforms</th></tr>
+</thead>
+<tbody>
+<tr><td>Docker image</td><td><code>linux/amd64</code>, <code>linux/arm64</code> (Debian 13 base, distroless)</td></tr>
+<tr><td>Linux binary</td><td><code>x86_64</code> and <code>aarch64</code> (<code>*-unknown-linux-gnu</code>), glibc 2.41 or newer (Debian 13, Ubuntu 25.04 and later)</td></tr>
+<tr><td>macOS binary</td><td>Apple silicon (<code>aarch64-apple-darwin</code>) and Intel (<code>x86_64-apple-darwin</code>), macOS 11 or newer</td></tr>
+<tr><td>Windows binary</td><td><code>x86_64-pc-windows-msvc</code>, Windows 10 / Server 2016 or newer; not signed</td></tr>
+<tr><td>Build from source</td><td>any target that the <a href="#minimum-supported-rust-version-msrv">MSRV</a> supports at Rust tier 1 or 2 with <code>std</code></td></tr>
+</tbody>
+</table>
+</div>
+<ul>
+<li>Production servers: the image, or the Linux binary. The macOS and Windows binaries are for development and trying
+Autoxide; the release CI builds them, but the test suite runs on Linux.</li>
+<li>On an older Linux (glibc below 2.41) use the image, or build from source on that system.</li>
+<li>A platform is removed only in a minor release announced in the changelog one minor release ahead.</li>
 </ul>
 <h2 id="building-from-source"><a class="header" href="#building-from-source">Building from source</a></h2>
 <h3 id="minimum-supported-rust-version-msrv"><a class="header" href="#minimum-supported-rust-version-msrv">Minimum supported Rust version (MSRV)</a></h3>
@@ -390,7 +482,7 @@ fix, and runs the full gate on both databases first. A patch release never conta
 settings or contract changes, so it is safe to install on its own.</li>
 <li>Compatibility between versions of the <strong>database</strong> (which version you can upgrade from, manual steps) is stated in
 the changelog of each release.
-How releases are made is in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/docs/RELEASING.md"><code>docs/RELEASING.md</code></a> (in Vietnamese).</li>
+How releases are made is in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/docs/RELEASING.md"><code>docs/RELEASING.md</code></a> (in Vietnamese).</li>
 </ul>
 
                     </main>

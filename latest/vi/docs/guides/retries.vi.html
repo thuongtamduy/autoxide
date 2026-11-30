@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Gọi lại an toàn - Tài liệu Autoxide v0.20.0</title>
+        <title>Gọi lại an toàn - Tài liệu Autoxide v0.21.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-7bb75c3b.js";
+            window.path_to_searchindex_js = "../../searchindex-4ee1abc1.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../../toc-d5f8d92e.js"></script>
+        <script src="../../toc-d9142395.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Tài liệu Autoxide v0.20.0</h1>
+                    <h1 class="menu-title">Tài liệu Autoxide v0.21.0</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -213,6 +213,13 @@
 <li>Kết quả chứa secret chỉ hiện một lần (API key mới) không được giữ: gửi lại trả <code>409 idempotency_result_not_kept</code>. Xem danh sách key để biết nó đã được tạo chưa.</li>
 <li>Lệnh nghiệp vụ chuyển hàng hay tiền còn nhận mã tham chiếu của riêng bạn (<code>reference</code>), duy nhất cho mỗi thao tác, để cả lần gọi lại sau 24 giờ cũng không chạy hai lần.</li>
 </ul>
+<h2 id="giới-hạn-request-rate-limit"><a class="header" href="#giới-hạn-request-rate-limit">Giới hạn request (rate limit)</a></h2>
+<p>Request bị giới hạn theo địa chỉ client, theo API key và theo khách (theo gói). Khi giới hạn đang bật, response mang hai header theo bản nháp IETF <code>draft-ietf-httpapi-ratelimit-headers-12</code>:</p>
+<ul>
+<li><code>RateLimit-Policy: "address";q=60;w=6</code> — chính sách: <code>q</code> request trong mỗi cửa sổ <code>w</code> giây.</li>
+<li><code>RateLimit: "address";a=59;w=1</code> — còn lại bao nhiêu: <code>a</code> request dùng được ngay, đầy lại hạn mức sau <code>w</code> giây.</li>
+</ul>
+<p>Gửi chậm lại khi <code>a</code> xuống thấp. Quá giới hạn thì trả <code>429</code> (code <code>rate_limited</code> hay <code>tenant_rate_limited</code>) kèm <code>Retry-After</code>: chờ chừng ấy giây rồi gọi lại; lúc đó <code>RateLimit</code> nêu chính sách đã từ chối (<code>address</code>, <code>api-key</code> hay <code>tenant</code>) với <code>a=0</code>. Health check (<code>/health/…</code>) không bao giờ bị đếm.</p>
 <h2 id="với-sdk"><a class="header" href="#với-sdk">Với SDK</a></h2>
 <pre><code class="language-ts">import { AutoxideError, createClient } from "@autoxide/sdk";
 

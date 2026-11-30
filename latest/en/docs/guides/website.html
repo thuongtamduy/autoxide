@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Showing posts and pictures on a website - Autoxide documentation v0.20.0</title>
+        <title>Showing posts and pictures on a website - Autoxide documentation v0.21.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-62521c5e.js";
+            window.path_to_searchindex_js = "../../searchindex-292890f8.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../../toc-7f73b88f.js"></script>
+        <script src="../../toc-48d77afb.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.20.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.21.0</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -240,6 +240,26 @@
 <pre><code class="language-bash">curl -sS "$API/api/v1/content/public/resolve?locale=en&amp;path=/blog/hello-world" -H "If-None-Match: $PAGE_ETAG"
 # expect: 304
 </code></pre>
+<h2 id="cache-and-seeing-a-post-you-just-published"><a class="header" href="#cache-and-seeing-a-post-you-just-published">Cache, and seeing a post you just published</a></h2>
+<p>Anonymous public reads (posts, pages, categories, the site frame, sitemap, feed) answer
+<code>Cache-Control: public, max-age=0, s-maxage=60, stale-while-revalidate=300</code>:</p>
+<ul>
+<li><strong>browsers</strong> keep a copy but ask the server again every time (<code>max-age=0</code>), cheaply with <code>ETag</code> / <code>304</code>;</li>
+<li><strong>shared caches</strong> — a CDN, a reverse proxy, your framework’s server cache — may serve their copy for
+60 seconds (<code>s-maxage</code>, set with <code>AUTOXIDE_HTTP_PUBLIC_CACHE_SECONDS</code>), and an older copy for 5 more
+minutes while they fetch a fresh one in the background (<code>stale-while-revalidate</code>).</li>
+</ul>
+<p>So behind a cache, the first reload after you publish or change a post can still show the old version; the
+next one shows the new one. Requests with an <code>Authorization</code> header are never kept by shared caches.</p>
+<p>To see a change at once — a “preview” button in your admin, right after publishing:</p>
+<ul>
+<li>call from the browser with <code>fetch(url, { cache: "no-cache" })</code>: the browser asks the server again and
+sends its <code>ETag</code> itself;</li>
+<li>or send the request with your access token: signed-in answers are <code>private</code> and skip shared caches;</li>
+<li>or, with the SDK, keep the <code>ETag</code> you got and send it as <code>ifNoneMatch</code>: <code>304</code> means your copy is current.</li>
+</ul>
+<p>Drafts are not public at all: show a draft with the signed-in endpoints (<code>GET /api/v1/content/entries/{id}</code>)
+or a preview link (<code>POST /api/v1/content/entries/{id}/preview-token</code>, read with <code>GET /api/v1/content/public/preview</code>).</p>
 <h2 id="with-the-sdk"><a class="header" href="#with-the-sdk">With the SDK</a></h2>
 <pre><code class="language-ts">import { createClient } from "@autoxide/sdk";
 
@@ -267,7 +287,7 @@ if ("notModified" in answer) {
 
                     <nav class="nav-wrapper" aria-label="Page navigation">
                         <!-- Mobile navigation buttons -->
-                            <a rel="prev" href="../../docs/guides/storefront.html" class="mobile-nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                            <a rel="prev" href="../../docs/guides/web-app.html" class="mobile-nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
                                 <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                             </a>
 
@@ -281,7 +301,7 @@ if ("notModified" in answer) {
             </div>
 
             <nav class="nav-wide-wrapper" aria-label="Page navigation">
-                    <a rel="prev" href="../../docs/guides/storefront.html" class="nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                    <a rel="prev" href="../../docs/guides/web-app.html" class="nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
                         <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                     </a>
 

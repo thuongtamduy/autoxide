@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Writing a module in your own repository - Autoxide documentation v0.20.0</title>
+        <title>Writing a module in your own repository - Autoxide documentation v0.21.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-62521c5e.js";
+            window.path_to_searchindex_js = "../../searchindex-292890f8.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../../toc-7f73b88f.js"></script>
+        <script src="../../toc-48d77afb.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.20.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.21.0</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -180,7 +180,7 @@
                         <h1 id="writing-a-module-in-your-own-repository"><a class="header" href="#writing-a-module-in-your-own-repository">Writing a module in your own repository</a></h1>
 <p>Vietnamese: <a href="writing-a-module.vi.html"><code>writing-a-module.vi.md</code></a>.</p>
 <p>Autoxide is a core that modules plug into. Your module does not have to live in the Autoxide repository, and you do not fork anything: you keep a repository of your own with <strong>your module</strong> (a library crate) and <strong>your server</strong> (a five-line binary that runs the official modules plus yours). Your module gets everything a built-in module gets: settings, migrations, permissions, events, background jobs, REST routes in the OpenAPI document, MCP tools for AI agents, and translations.</p>
-<p>This guide goes from an empty directory to a module that runs, has tests on SQLite and PostgreSQL, and is part of a server. Everything shown here is the example in <a href="https://github.com/thuongtamduy/autoxide/tree/v0.20.0/examples/external-module"><code>examples/external-module</code></a>, which CI builds and tests on every change — when in doubt, read the file there. The reference for each part of the module contract is <a href="../MODULE_GUIDE.html"><code>docs/MODULE_GUIDE.md</code></a>.</p>
+<p>This guide goes from an empty directory to a module that runs, has tests on SQLite and PostgreSQL, and is part of a server. Everything shown here is the example in <a href="https://github.com/thuongtamduy/autoxide/tree/v0.21.0/examples/external-module"><code>examples/external-module</code></a>, which CI builds and tests on every change — when in doubt, read the file there. The reference for each part of the module contract is <a href="../MODULE_GUIDE.html"><code>docs/MODULE_GUIDE.md</code></a>.</p>
 <h2 id="what-you-need"><a class="header" href="#what-you-need">What you need</a></h2>
 <ul>
 <li>Rust, in the version of the Autoxide release you build on (its <code>rust-toolchain.toml</code>) or newer; <code>rustup</code> installs it.</li>
@@ -229,10 +229,10 @@ validator = { version = "0.21", features = ["derive"] }
 <p>Three things to know:</p>
 <ul>
 <li><strong>All three core crates use the same tag.</strong> Cargo then builds one copy of the kernel; two tags would give two kernels whose types do not match.</li>
-<li><strong>The libraries below the core are part of the module contract</strong> (<code>axum</code>, <code>sea-orm</code>, <code>utoipa</code>…): keep the major versions of the release you build on — the table “Stability of the module contract” in <a href="../MODULE_GUIDE.html"><code>MODULE_GUIDE.md</code></a> lists them. The core turns on the features it needs (database drivers, the async runtime); you add only what your code uses. For <code>sea-orm</code>, turn the default features off as above.</li>
+<li><strong>Libraries under the core are not part of the module contract.</strong> A new major version of <code>sea-orm</code>, <code>axum</code>, <code>utoipa</code>… changes the kernel, not your module: modules reach them through the kernel’s layers (<code>autoxide_kernel::db</code>, <code>autoxide_kernel::http</code>, <code>autoxide_kernel::time</code> — see “Stability of the module contract” in <a href="../MODULE_GUIDE.html"><code>MODULE_GUIDE.md</code></a>). Only the vocabulary libraries (<code>serde</code>, <code>serde_json</code>, <code>uuid</code>, <code>tokio</code>, <code>tracing</code>…) are shared with the core; keep their major versions. Until 1.0 this example still declares some wrapped libraries (it predates the layers and moves with the official modules); keep their major versions too while you use them, and write new code against the kernel layers. The core turns on the features it needs (database drivers, the async runtime); you add only what your code uses. For <code>sea-orm</code>, turn the default features off as above.</li>
 <li><strong>Library versions.</strong> A git dependency does not bring the core’s <code>Cargo.lock</code>: cargo picks the newest compatible version of every library. To start from exactly the versions the release was tested with, copy the <code>Cargo.lock</code> of the tag into your repository before the first build (cargo trims what you do not use). Commit your <code>Cargo.lock</code>.</li>
 </ul>
-<p><a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/examples/external-module/Cargo.toml">The example’s <code>Cargo.toml</code></a> also sets the lints of the core (no <code>unsafe</code>, no <code>unwrap</code> outside tests) and a build profile that keeps test programs small; copy both, with <a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/examples/external-module/clippy.toml"><code>clippy.toml</code></a>.</p>
+<p><a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/examples/external-module/Cargo.toml">The example’s <code>Cargo.toml</code></a> also sets the lints of the core (no <code>unsafe</code>, no <code>unwrap</code> outside tests) and a build profile that keeps test programs small; copy both, with <a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/examples/external-module/clippy.toml"><code>clippy.toml</code></a>.</p>
 <h2 id="2-the-module-crate"><a class="header" href="#2-the-module-crate">2. The module crate</a></h2>
 <p><code>bookmarks/Cargo.toml</code> lists what the module’s code uses; the test kit is a dev-dependency:</p>
 <pre><code class="language-toml">[package]
@@ -265,19 +265,19 @@ tokio.workspace = true
 <tr><th>File</th><th>What it holds</th></tr>
 </thead>
 <tbody>
-<tr><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/examples/external-module/bookmarks/src/lib.rs"><code>src/lib.rs</code></a></td><td>the <code>Module</code> implementation: what the module declares to the core</td></tr>
-<tr><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/examples/external-module/bookmarks/src/api.rs"><code>src/api.rs</code></a></td><td>the contract for other modules</td></tr>
-<tr><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/examples/external-module/bookmarks/src/config.rs"><code>src/config.rs</code></a></td><td>settings</td></tr>
-<tr><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/examples/external-module/bookmarks/src/migration/mod.rs"><code>src/migration/</code></a></td><td>tables</td></tr>
-<tr><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/examples/external-module/bookmarks/src/entity.rs"><code>src/entity.rs</code></a></td><td>the SeaORM entity of each table</td></tr>
-<tr><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/examples/external-module/bookmarks/src/permissions.rs"><code>src/permissions.rs</code></a></td><td>permissions</td></tr>
-<tr><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/examples/external-module/bookmarks/src/events.rs"><code>src/events.rs</code></a></td><td>events</td></tr>
-<tr><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/examples/external-module/bookmarks/src/service.rs"><code>src/service.rs</code></a></td><td>all the logic</td></tr>
-<tr><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/examples/external-module/bookmarks/src/http.rs"><code>src/http.rs</code></a></td><td>REST handlers</td></tr>
-<tr><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/examples/external-module/bookmarks/src/tools.rs"><code>src/tools.rs</code></a></td><td>MCP tools</td></tr>
-<tr><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/examples/external-module/bookmarks/src/retention.rs"><code>src/retention.rs</code></a></td><td>a scheduled background job</td></tr>
-<tr><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/examples/external-module/bookmarks/locales/vi.json"><code>locales/vi.json</code></a></td><td>Vietnamese texts</td></tr>
-<tr><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/examples/external-module/bookmarks/src/tests.rs"><code>src/tests.rs</code></a></td><td>tests</td></tr>
+<tr><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/examples/external-module/bookmarks/src/lib.rs"><code>src/lib.rs</code></a></td><td>the <code>Module</code> implementation: what the module declares to the core</td></tr>
+<tr><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/examples/external-module/bookmarks/src/api.rs"><code>src/api.rs</code></a></td><td>the contract for other modules</td></tr>
+<tr><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/examples/external-module/bookmarks/src/config.rs"><code>src/config.rs</code></a></td><td>settings</td></tr>
+<tr><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/examples/external-module/bookmarks/src/migration/mod.rs"><code>src/migration/</code></a></td><td>tables</td></tr>
+<tr><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/examples/external-module/bookmarks/src/entity.rs"><code>src/entity.rs</code></a></td><td>the SeaORM entity of each table</td></tr>
+<tr><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/examples/external-module/bookmarks/src/permissions.rs"><code>src/permissions.rs</code></a></td><td>permissions</td></tr>
+<tr><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/examples/external-module/bookmarks/src/events.rs"><code>src/events.rs</code></a></td><td>events</td></tr>
+<tr><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/examples/external-module/bookmarks/src/service.rs"><code>src/service.rs</code></a></td><td>all the logic</td></tr>
+<tr><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/examples/external-module/bookmarks/src/http.rs"><code>src/http.rs</code></a></td><td>REST handlers</td></tr>
+<tr><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/examples/external-module/bookmarks/src/tools.rs"><code>src/tools.rs</code></a></td><td>MCP tools</td></tr>
+<tr><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/examples/external-module/bookmarks/src/retention.rs"><code>src/retention.rs</code></a></td><td>a scheduled background job</td></tr>
+<tr><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/examples/external-module/bookmarks/locales/vi.json"><code>locales/vi.json</code></a></td><td>Vietnamese texts</td></tr>
+<tr><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/examples/external-module/bookmarks/src/tests.rs"><code>src/tests.rs</code></a></td><td>tests</td></tr>
 </tbody>
 </table>
 </div>
@@ -406,7 +406,7 @@ curl -sS "$API/api/v1/bookmarks" -H "Authorization: Bearer $TOKEN"
 </code></pre>
 <p>Your routes are in the API document at <code>$API/api/v1/openapi.json</code> (also <code>acme openapi</code>), your tools in <code>acme mcp-manifest</code> and at the MCP endpoint, and everything the module declares is listed at <code>GET /api/v1/kernel/modules</code>.</p>
 <h2 id="5-tests-on-both-databases"><a class="header" href="#5-tests-on-both-databases">5. Tests on both databases</a></h2>
-<p>Tests get an empty database each from <code>TestDatabase::run</code>; <code>TestApp</code> builds your module the way the server does and calls it over REST and with a real MCP client:</p>
+<p>Tests get an empty database each from <code>TestDatabase::run</code>; <code>TestApp</code> builds your module the way the server does and calls it over REST and with a real MCP client. Status codes and methods come from <code>autoxide_testkit::http</code>, so tests do not declare <code>axum</code> or <code>http</code>:</p>
 <pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
 </span><span class="boring">fn main() {
 </span>#[tokio::test]
@@ -425,7 +425,7 @@ async fn a_bookmark_can_be_created() {
             .send()
             .await
             .unwrap();
-        assert_eq!(answer.status(), StatusCode::CREATED);
+        assert_eq!(answer.status_code(), StatusCode::CREATED);
     })
     .await
     .unwrap();
@@ -436,7 +436,7 @@ async fn a_bookmark_can_be_created() {
 TEST_DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5432/postgres \
   cargo test --workspace -- --test-threads=4
 </code></pre>
-<p><a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/examples/external-module/bookmarks/src/tests.rs"><code>src/tests.rs</code></a> of the example shows the tests a module should have: REST and MCP give the same result, permissions are checked, a concurrent write (two requests keeping the same link) lets one through, two tenants never see each other (<code>leak_check</code>), the tables follow the rules (<code>schema_ownership_violations</code>, <code>schema_tenancy_violations</code>), the job and the settings work. <a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/examples/external-module/server/tests/cli.rs"><code>server/tests/cli.rs</code></a> runs the real binary: <code>migrate up</code>, <code>openapi</code> and <code>mcp-manifest</code> include the module. <a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/examples/external-module/check.sh"><code>check.sh</code></a> runs format, lints and both test runs; keep a script like it and run it in CI.</p>
+<p><a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/examples/external-module/bookmarks/src/tests.rs"><code>src/tests.rs</code></a> of the example shows the tests a module should have: REST and MCP give the same result, permissions are checked, a concurrent write (two requests keeping the same link) lets one through, two tenants never see each other (<code>leak_check</code>), the tables follow the rules (<code>schema_ownership_violations</code>, <code>schema_tenancy_violations</code>), the job and the settings work. <a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/examples/external-module/server/tests/cli.rs"><code>server/tests/cli.rs</code></a> runs the real binary: <code>migrate up</code>, <code>openapi</code> and <code>mcp-manifest</code> include the module. <a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/examples/external-module/check.sh"><code>check.sh</code></a> runs format, lints and both test runs; keep a script like it and run it in CI.</p>
 <h3 id="fakes-of-other-modules"><a class="header" href="#fakes-of-other-modules">Fakes of other modules</a></h3>
 <p>When your module calls a trait another module publishes, test it against that module’s fake instead of copying one. A module ships its fakes in <code>api::testing</code> behind the <code>testing</code> feature; enable it only for tests:</p>
 <pre><code class="language-toml">[dev-dependencies]
@@ -459,7 +459,7 @@ autoxide-ledger = { git = "https://github.com/thuongtamduy/autoxide", tag = "vX.
 <li>Change the tag in your workspace <code>Cargo.toml</code> (all three core crates) and build: cargo updates <code>Cargo.lock</code> for the core crates. Run your tests on both databases.</li>
 <li>On each server: <code>acme migrate up</code>, then start the new binary — as for the official server (<a href="../DEPLOY.html"><code>docs/DEPLOY.md</code></a>).</li>
 </ol>
-<p>What the core promises: while its version is <code>0.x</code>, a breaking change to the module contract comes only in a minor release (<code>0.17</code> → <code>0.18</code>), never in a patch release; an item that is going away is <code>#[deprecated]</code> for at least one minor release first; the <code>Module</code> trait only grows by functions with a default body. From <code>1.0</code> the contract follows Semantic Versioning. The full statement is in <a href="../MODULE_GUIDE.html"><code>MODULE_GUIDE.md</code></a>, “Stability of the module contract”.</p>
+<p>What the core promises: while its version is <code>0.x</code>, a breaking change to the module contract comes only in a minor release (<code>0.17</code> → <code>0.18</code>), never in a patch release; an item that is going away is <code>#[deprecated]</code> for at least one minor release first; the module contract only grows by new builder functions of <code>Manifest</code> and new registration functions of <code>StartContext</code>. From <code>1.0</code> the contract follows Semantic Versioning. The full statement is in <a href="../MODULE_GUIDE.html"><code>MODULE_GUIDE.md</code></a>, “Stability of the module contract”.</p>
 <p>The core crates are not on crates.io yet; until they are, the git tag is the way to depend on them.</p>
 <h2 id="checklist"><a class="header" href="#checklist">Checklist</a></h2>
 <ul>

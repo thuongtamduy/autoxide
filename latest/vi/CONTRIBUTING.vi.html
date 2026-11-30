@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Đóng góp cho Autoxide - Tài liệu Autoxide v0.20.0</title>
+        <title>Đóng góp cho Autoxide - Tài liệu Autoxide v0.21.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-7bb75c3b.js";
+            window.path_to_searchindex_js = "searchindex-4ee1abc1.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="toc-d5f8d92e.js"></script>
+        <script src="toc-d9142395.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Tài liệu Autoxide v0.20.0</h1>
+                    <h1 class="menu-title">Tài liệu Autoxide v0.21.0</h1>
 
                     <div class="right-buttons">
                         <a href="print.html" title="Print this book" aria-label="Print this book">
@@ -180,7 +180,7 @@
                         <h1 id="đóng-góp-cho-autoxide"><a class="header" href="#đóng-góp-cho-autoxide">Đóng góp cho Autoxide</a></h1>
 <p><a href="CONTRIBUTING.html">English</a> · <strong>Tiếng Việt</strong></p>
 <p>Cảm ơn bạn đã giúp. Hướng dẫn này dành cho người; nếu bạn làm cùng một AI agent viết code,
-hãy trỏ nó tới <a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/CLAUDE.md"><code>CLAUDE.md</code></a> (bản tiếng Anh ngắn: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/AGENTS.md"><code>AGENTS.md</code></a>), nơi ghi đầy đủ luật agent
+hãy trỏ nó tới <a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/CLAUDE.md"><code>CLAUDE.md</code></a> (bản tiếng Anh ngắn: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/AGENTS.md"><code>AGENTS.md</code></a>), nơi ghi đầy đủ luật agent
 làm theo. Luật dưới đây là cùng luật đó, chỉ ngắn hơn. Mọi người tham gia đều theo
 <a href="CODE_OF_CONDUCT.vi.html">quy tắc ứng xử</a>.</p>
 <h2 id="trước-khi-bắt-đầu"><a class="header" href="#trước-khi-bắt-đầu">Trước khi bắt đầu</a></h2>
@@ -189,7 +189,7 @@ làm theo. Luật dưới đây là cùng luật đó, chỉ ngắn hơn. Mọi 
 <li><strong>Vấn đề bảo mật</strong>: đừng mở issue; làm theo <a href="SECURITY.vi.html"><code>SECURITY.vi.md</code></a>.</li>
 <li><strong>Tính năng mới</strong>: mở issue trước và mô tả vấn đề bạn muốn giải. Core giữ trung lập với
 nghiệp vụ (không có đơn hàng, kho hay bệnh nhân trong core — những thứ đó thuộc về module),
-và thứ tự công việc theo <a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/docs/ROADMAP.md"><code>docs/ROADMAP.md</code></a>, nên trao đổi ngắn trước
+và thứ tự công việc theo <a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/docs/ROADMAP.md"><code>docs/ROADMAP.md</code></a>, nên trao đổi ngắn trước
 giúp bạn khỏi viết code không merge được.</li>
 </ul>
 <h2 id="chuẩn-bị-máy"><a class="header" href="#chuẩn-bị-máy">Chuẩn bị máy</a></h2>
@@ -207,6 +207,9 @@ trong Docker).</li>
 <p>Trên máy Linux x86_64 mới (ví dụ phiên agent trên cloud) chạy <code>scripts/cloud-setup.sh</code> thay vì cài tay: script
 cài toolchain ghim cùng <code>cargo-deny</code>, <code>gitleaks</code> và <code>cargo-nextest</code> từ bản phát hành dựng sẵn, kiểm SHA-256 đã ghim.
 Chạy lại nhiều lần được.</p>
+<p>Chạy <code>cargo xtask doctor</code> để kiểm máy: lệnh báo từng công cụ còn thiếu kèm lệnh cài, phiên bản Rust có khớp
+<code>rust-toolchain.toml</code> không, PostgreSQL tuỳ chọn cho test (<code>TEST_DATABASE_URL</code>) có trả lời không, và dung lượng đĩa
+còn trống. Lệnh chỉ đọc, không cài gì.</p>
 <p>Rồi:</p>
 <pre><code class="language-bash">git clone https://github.com/thuongtamduy/autoxide.git autoxide
 cd autoxide
@@ -224,9 +227,10 @@ không cần Docker và thường mất một hai phút.</p>
 <pre><code class="language-bash">./gate.sh
 </code></pre>
 <p>Trước khi mở pull request: mọi thứ ở trên, và mọi test trên <strong>cả SQLite và PostgreSQL</strong>
-(gate tự dựng container Docker dùng xong bỏ). Một thay đổi chỉ được merge khi gate này xanh.</p>
+(gate tự dựng container Docker dùng xong bỏ). Một thay đổi chỉ được merge khi gate này xanh. Trên GitHub, pull request
+merge được khi check <code>ci-ok</code> xanh (nó gộp kết quả mọi job CI).</p>
 <p>Gate đỏ thì sửa code. Đừng nới gate, tắt lint hay bỏ qua test.</p>
-<p>Thay đổi chỉ chạm file có trong <a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/scripts/rust-free-paths.txt"><code>scripts/rust-free-paths.txt</code></a> (tài liệu, SDK
+<p>Thay đổi chỉ chạm file có trong <a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/scripts/rust-free-paths.txt"><code>scripts/rust-free-paths.txt</code></a> (tài liệu, SDK
 TypeScript, file mảnh changelog, quyết định) không thể đổi kết quả Rust nào: <code>--quick</code> bỏ Clippy, và ở pull request CI
 bỏ phần biên dịch và test Rust (các job vẫn báo xanh). File không có trong danh sách thì chạy đủ.</p>
 <h2 id="những-luật-quan-trọng-nhất"><a class="header" href="#những-luật-quan-trọng-nhất">Những luật quan trọng nhất</a></h2>
@@ -248,7 +252,8 @@ Việt trong <code>locales/vi.json</code> của crate.</li>
 <code>cargo xtask regen</code>: một lệnh sinh lại mọi file tự động (<code>docs/openapi.json</code>, <code>docs/mcp-tools.json</code>,
 <code>.env.example</code>, schema SDK TypeScript). Gate trên máy kiểm chúng sớm (<code>cargo xtask regen --check</code>, chỉ chạy trên máy; CI do các test giữ tài liệu khớp code kiểm) và in
 đúng lệnh này khi có file lệch.
-Không đổi hành vi của endpoint <code>/api/v1</code> đã có theo cách phá vỡ; làm endpoint mới và đánh
+Trước 1.0, được đổi phá vỡ tại chỗ: thêm file mảnh <code>changelog.d/&lt;tên&gt;.upgrade.md</code> nói đổi gì và cách sửa theo.
+Từ 1.0, không đổi hành vi của endpoint <code>/api/v1</code> đã có theo cách phá vỡ; làm endpoint mới và đánh
 dấu endpoint cũ là deprecated.</li>
 <li><strong>Test.</strong> Code mới đi kèm test. Test chạm database dùng <code>autoxide_testkit::TestDatabase</code>,
 mỗi test nhận một database trống trên SQLite hay PostgreSQL tuỳ gate đang chạy bên nào.</li>
@@ -259,14 +264,14 @@ này) có bản tiếng Anh và bản tiếng Việt (<code>*.vi.md</code>) cùn
 một commit. Tài liệu nội bộ (<code>CLAUDE.md</code>, <code>STACK.md</code>, <code>docs/ROADMAP.md</code>,
 <code>docs/DECISIONS.md</code>) và comment trong code được viết tiếng Việt.</li>
 </ul>
-<p>Danh sách đầy đủ, kèm lý do của từng luật, ở <a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/CLAUDE.md"><code>CLAUDE.md</code></a>; các quyết định đã
+<p>Danh sách đầy đủ, kèm lý do của từng luật, ở <a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/CLAUDE.md"><code>CLAUDE.md</code></a>; các quyết định đã
 chốt có mục lục theo chủ đề ở <code>docs/decisions/INDEX.md</code>; file này sinh tự động, không commit:
 chạy <code>cargo xtask decisions</code> để tạo.</p>
 <h2 id="commit-và-pull-request"><a class="header" href="#commit-và-pull-request">Commit và pull request</a></h2>
 <ul>
 <li>Một pull request chỉ làm một thay đổi. Tách các thay đổi không liên quan.</li>
 <li>Với mọi thứ người dùng Autoxide sẽ thấy, thêm một file nhỏ vào
-<a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/changelog.d/README.md"><code>changelog.d/</code></a> thay vì sửa <code>CHANGELOG.md</code>: đặt tên
+<a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/changelog.d/README.md"><code>changelog.d/</code></a> thay vì sửa <code>CHANGELOG.md</code>: đặt tên
 <code>&lt;tên&gt;.&lt;mục&gt;.md</code> (<code>added</code>, <code>changed</code>, <code>deprecated</code>, <code>removed</code>, <code>fixed</code> hoặc <code>security</code>) và viết các gạch đầu dòng
 tiếng Anh đúng như sẽ hiện trong changelog. Chúng được gộp vào <code>CHANGELOG.md</code> lúc phát hành, nên các pull request
 song song không xung đột ở đó.</li>
@@ -290,7 +295,7 @@ Signed-off-by: Tên Của Bạn &lt;ban@example.com&gt;
 <li>Tiêu đề pull request được dùng làm tiêu đề squash-merge, nên theo cùng dạng.</li>
 </ul>
 <h3 id="ký-commit-dco"><a class="header" href="#ký-commit-dco">Ký commit (DCO)</a></h3>
-<p>Autoxide dùng <a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/DCO">Developer Certificate of Origin</a> (DCO) thay cho thoả thuận cấp phép của người đóng góp. Thêm dòng
+<p>Autoxide dùng <a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/DCO">Developer Certificate of Origin</a> (DCO) thay cho thoả thuận cấp phép của người đóng góp. Thêm dòng
 <code>Signed-off-by</code> nghĩa là bạn cam đoan mình viết thay đổi đó hoặc có quyền gửi nó theo license của dự án. Thêm bằng <code>-s</code>:</p>
 <pre><code class="language-bash">git commit -s -m "fix(notes): reject empty titles"
 </code></pre>
@@ -300,7 +305,7 @@ rebase hơn là gộp <code>main</code> vào nhánh của bạn). Pull request d
 (login có trong <code>.github/CODEOWNERS</code> của nhánh mà pull request nhắm tới, không phải của pull request; GitHub xác thực login) được miễn, kể cả commit do phiên agent của họ viết: người
 duy trì là bên cấp license và chịu trách nhiệm về những gì họ đưa vào.</p>
 <h3 id="đóng-góp-có-ai-hỗ-trợ"><a class="header" href="#đóng-góp-có-ai-hỗ-trợ">Đóng góp có AI hỗ trợ</a></h3>
-<p>Bản thân Autoxide được xây bằng AI agent (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/CLAUDE.md"><code>CLAUDE.md</code></a>), nên đóng góp có AI hỗ trợ được chào đón. Các luật này
+<p>Bản thân Autoxide được xây bằng AI agent (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/CLAUDE.md"><code>CLAUDE.md</code></a>), nên đóng góp có AI hỗ trợ được chào đón. Các luật này
 để luôn có một người chịu trách nhiệm và để gánh nặng review công bằng:</p>
 <ul>
 <li><strong>Nói rõ.</strong> Ghi trong mô tả pull request công cụ nào đã giúp và giúp việc gì. Thêm trailer như

@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Làm app điện thoại hay app máy tính - Tài liệu Autoxide v0.20.0</title>
+        <title>Làm app điện thoại hay app máy tính - Tài liệu Autoxide v0.21.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-7bb75c3b.js";
+            window.path_to_searchindex_js = "../../searchindex-4ee1abc1.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../../toc-d5f8d92e.js"></script>
+        <script src="../../toc-d9142395.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Tài liệu Autoxide v0.20.0</h1>
+                    <h1 class="menu-title">Tài liệu Autoxide v0.21.0</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -181,7 +181,7 @@
 <p>Tiếng Anh: <a href="mobile.html"><code>mobile.md</code></a>. Ví dụ dùng <code>curl</code> với <code>API</code> là địa chỉ máy chủ của bạn (<code>export API=https://api.example.com</code>). Các ví dụ chạy như test ở mỗi bản build, nên luôn khớp với máy chủ của phiên bản này.</p>
 <p>Autoxide chỉ có API: app điện thoại, app máy tính hay máy bán hàng tại quầy gọi đúng các endpoint mà website gọi. Hướng dẫn này đi qua những gì một app như vậy cần, theo thứ tự thường làm, và chỉ tới hướng dẫn chi tiết của từng phần.</p>
 <h2 id="1-chọn-sdk"><a class="header" href="#1-chọn-sdk">1. Chọn SDK</a></h2>
-<p>SDK TypeScript (<a href="https://github.com/thuongtamduy/autoxide/tree/v0.20.0/sdk/typescript"><code>sdk/typescript</code></a>) sinh từ hợp đồng API (<code>docs/openapi.json</code>), nên luôn khớp với máy chủ cùng phiên bản. Dùng cho web, React Native và Node. Không có SDK Swift, Kotlin hay Dart chính thức (quyết định D-20261121-drop-mobile-sdk): app native hoặc Flutter thì tự sinh client từ <code>docs/openapi.json</code> (cũng phục vụ ở <code>/api/v1/openapi.json</code>) bằng công cụ sinh OpenAPI của nền tảng đó, hoặc gọi thẳng các endpoint REST. Client nào cũng theo ba luật cho mọi lệnh gọi:</p>
+<p>SDK TypeScript (<a href="https://github.com/thuongtamduy/autoxide/tree/v0.21.0/sdk/typescript"><code>sdk/typescript</code></a>) sinh từ hợp đồng API (<code>docs/openapi.json</code>), nên luôn khớp với máy chủ cùng phiên bản. Dùng cho web, React Native và Node. Không có SDK Swift, Kotlin hay Dart chính thức (quyết định D-20261121-drop-mobile-sdk): app native hoặc Flutter thì tự sinh client từ <code>docs/openapi.json</code> (cũng phục vụ ở <code>/api/v1/openapi.json</code>) bằng công cụ sinh OpenAPI của nền tảng đó, hoặc gọi thẳng các endpoint REST. Client nào cũng theo ba luật cho mọi lệnh gọi:</p>
 <ul>
 <li>Gửi access token trong <code>Authorization: Bearer …</code>.</li>
 <li>Lệnh ghi gửi header <code>Idempotency-Key</code> (một UUID ngẫu nhiên mới cho mỗi hành động, giữ nguyên khi gửi lại): mạng điện thoại chập chờn nên app hay gửi lại — xem <a href="retries.vi.html">Gửi lại an toàn</a>.</li>
@@ -230,7 +230,7 @@
 <li>Tin nào tới điện thoại theo cài đặt thông báo của người dùng (<code>/api/v1/notifications/me/preferences</code>); cũng các tin đó nằm trong hộp thư trong app (<code>/api/v1/notifications/me/inbox</code>). Gửi được cần máy chủ cài nhà cung cấp đẩy (FCM, APNs); chưa có thì máy vẫn đăng ký được.</li>
 </ul>
 <h2 id="5-tải-ảnh-thẳng-lên-nơi-lưu"><a class="header" href="#5-tải-ảnh-thẳng-lên-nơi-lưu">5. Tải ảnh thẳng lên nơi lưu</a></h2>
-<p>Đừng gửi ảnh lớn qua máy chủ API. Xin link tải lên đã ký, gửi dữ liệu từ điện thoại thẳng lên S3, rồi hoàn tất — xem <a href="direct-uploads.vi.html">Tải file lớn thẳng lên nơi lưu</a>. Tính <code>size</code> và <code>sha256</code> của đúng dữ liệu sẽ gửi (sau khi thu nhỏ trên điện thoại). Máy chủ này lưu file trên đĩa của nó nên trả <code>409 media.direct_upload_unavailable</code>: khi đó app tải lên qua <code>POST /api/v1/media</code> (multipart).</p>
+<p>Đừng gửi ảnh lớn qua máy chủ API. Xin link tải lên đã ký, gửi dữ liệu từ điện thoại thẳng lên S3, rồi hoàn tất — xem <a href="direct-uploads.vi.html">Tải file lớn thẳng lên nơi lưu</a>. Tính <code>size</code> và <code>sha256</code> của đúng dữ liệu sẽ gửi (sau khi thu nhỏ trên điện thoại). Máy chủ này lưu file trên đĩa của nó nên trả <code>409 media.direct_upload_unavailable</code>: khi đó app tải lên qua <code>POST /api/v1/media?name=…</code>, với chính file làm thân request và loại của nó trong <code>Content-Type</code> (không phải form multipart — bị từ chối với <code>415</code>).</p>
 <!-- example: start-upload -->
 <pre><code class="language-bash">curl -sS "$API/api/v1/media/uploads" -H "Authorization: Bearer $TOKEN" \
   -H 'Idempotency-Key: 0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11' \
@@ -323,7 +323,7 @@
                                 <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                             </a>
 
-                            <a rel="next prefetch" href="../../docs/guides/oidc.vi.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                            <a rel="next prefetch" href="../../docs/guides/module-recipes.vi.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
                                 <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
                             </a>
 
@@ -337,7 +337,7 @@
                         <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                     </a>
 
-                    <a rel="next prefetch" href="../../docs/guides/oidc.vi.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                    <a rel="next prefetch" href="../../docs/guides/module-recipes.vi.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
                         <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
                     </a>
             </nav>

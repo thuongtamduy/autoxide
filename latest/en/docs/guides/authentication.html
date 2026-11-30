@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Signing in and staying signed in - Autoxide documentation v0.20.0</title>
+        <title>Signing in and staying signed in - Autoxide documentation v0.21.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-62521c5e.js";
+            window.path_to_searchindex_js = "../../searchindex-292890f8.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../../toc-7f73b88f.js"></script>
+        <script src="../../toc-48d77afb.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.20.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.21.0</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -180,7 +180,7 @@
                         <h1 id="signing-in-and-staying-signed-in"><a class="header" href="#signing-in-and-staying-signed-in">Signing in and staying signed in</a></h1>
 <p>Vietnamese: <a href="authentication.vi.html"><code>authentication.vi.md</code></a>. Examples use <code>curl</code> with <code>API</code> set to your server (<code>export API=https://api.example.com</code>), and the TypeScript SDK (<code>sdk/typescript</code>). They run as tests against every build, so they match the server of this version.</p>
 <h2 id="sign-in"><a class="header" href="#sign-in">Sign in</a></h2>
-<p>Send the email and password. The answer holds a short-lived <strong>access token</strong> (send it with every request) and a <strong>refresh token</strong> (to get the next pair). An account with two-step sign-in answers <code>202</code> with a <code>challenge_id</code> instead; finish with <code>POST /api/v1/auth/login/mfa</code> and the code.</p>
+<p>Send the email and password. The answer holds a short-lived <strong>access token</strong> (send it with every request) and a <strong>refresh token</strong> (to get the next pair). An account with two-step sign-in answers <code>202</code> with an <code>mfa_token</code> instead (and <code>methods</code>, <code>expires_in</code>); finish with <code>POST /api/v1/auth/login/mfa</code> and <code>{"mfa_token": …, "code": …}</code>, where <code>code</code> is the 6-digit code of the authenticator app or an unused recovery code. The <code>mfa_token</code> allows a few tries within <code>expires_in</code> seconds and ends when a code is accepted; afterwards it answers <code>401 auth.invalid_mfa_token</code> (sign in again). A wrong code answers <code>401 auth.invalid_mfa_code</code>. A code that was accepted once cannot be used again within its 30-second window, nor an older one — signing in twice in a row, wait for the next code. (<code>challenge_id</code> belongs to signing in with a phone number, below.)</p>
 <p>On a server that hosts several tenants, sign in on the tenant’s domain or with the <code>Autoxide-Tenant</code> header. The tokens you get name their tenant, so the requests that follow — with the access token, <code>/refresh</code>, <code>/logout</code>, <code>/login/mfa</code>, and the links in password-reset and verification mails — need neither the header nor the domain. Sending a token together with a header (or domain) of another tenant is refused.</p>
 <!-- example: sign-in -->
 <pre><code class="language-bash">curl -sS "$API/api/v1/auth/login" \
@@ -287,6 +287,25 @@ console.log(me.email, me.permissions);
 
 const next = await api.post("/api/v1/auth/refresh", { body: { refresh_token: tokens.refresh } });
 tokens = { access: next.access_token, refresh: next.refresh_token };
+</code></pre>
+<p>Or let the client refresh by itself: with a <code>refresh</code> function, a request that gets <code>401 auth.token_expired</code>
+waits for one refresh — shared by every request that failed at the same time, since a refresh token works
+once — and is sent again. <a href="web-app.html">Building a web app</a> has the whole setup, with storage and several tabs.</p>
+<pre><code class="language-ts">import { createClient } from "@autoxide/sdk";
+
+let tokens = { access: "", refresh: "" };
+const signIn = createClient({ baseUrl: "https://api.example.com" });
+const api = createClient({
+  baseUrl: "https://api.example.com",
+  token: () =&gt; tokens.access,
+  refresh: async () =&gt; {
+    const next = await signIn.post("/api/v1/auth/refresh", { body: { refresh_token: tokens.refresh } });
+    tokens = { access: next.access_token, refresh: next.refresh_token };
+  },
+});
+
+const me = await api.get("/api/v1/auth/me");
+console.log(me.all_permissions || me.permissions.includes("content.write"));
 </code></pre>
 
                     </main>

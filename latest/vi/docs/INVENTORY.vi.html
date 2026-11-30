@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Kho (inventory) - Tài liệu Autoxide v0.20.0</title>
+        <title>Kho (inventory) - Tài liệu Autoxide v0.21.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-7bb75c3b.js";
+            window.path_to_searchindex_js = "../searchindex-4ee1abc1.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-d5f8d92e.js"></script>
+        <script src="../toc-d9142395.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Tài liệu Autoxide v0.20.0</h1>
+                    <h1 class="menu-title">Tài liệu Autoxide v0.21.0</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -260,9 +260,8 @@ theo dõi tồn, hay bị từ chối) thì <code>inventory</code> ghi cảnh b�
 (<code>POST /api/v1/inventory/reservations/{id}/release</code>; chỗ giữ do nhân viên trả không bao giờ xuất lại, nên event
 sau của đơn — như ghi serial sau — không trừ kho lần hai), rồi ghi số đã bán bằng lệnh điều chỉnh
 (<code>POST /api/v1/inventory/adjustments</code>, số âm, lý do <code>data_entry_fix</code>).
-Nâng cấp từ bản trước: đơn đã giao trước bản này giữ chỗ <code>confirmed</code> mãi (đơn vị vẫn <code>reserved</code>). Liệt kê bằng
-<code>GET /api/v1/inventory/reservations?status=confirmed</code> và đối soát từng đơn đã giao như trên (trả chỗ giữ, rồi
-điều chỉnh).</li>
+Nâng cấp từ bản trước 0.20.0: đơn đã giao trước bản đó giữ chỗ <code>confirmed</code> mãi (đơn vị vẫn <code>reserved</code>); xem mục
+“Hàng đã giao mà tồn không giảm” bên dưới.</li>
 </ul>
 </li>
 <li><code>release</code> — trả phần chưa xuất (huỷ đơn, thanh toán lỗi…). Trả hai lần chỉ cộng lại một lần.</li>
@@ -270,6 +269,38 @@ Nâng cấp từ bản trước: đơn đã giao trước bản này giữ chỗ
 </ol>
 <p>Chỗ giữ chưa xác nhận quá <code>expires_at</code> được job <code>inventory.expire_reservations</code> (mỗi phút) trả lại. Mỗi phần giữ trừ
 tồn bằng một câu <code>UPDATE</code> có điều kiện, theo thứ tự cố định, nên 100 người cùng mua cái cuối chỉ đúng một người được.</p>
+<h3 id="hàng-đã-giao-mà-tồn-không-giảm"><a class="header" href="#hàng-đã-giao-mà-tồn-không-giảm">Hàng đã giao mà tồn không giảm</a></h3>
+<p><code>inventory</code> áp event của đơn sau khi đơn đã đổi, nên khi một event không áp được thì đơn không bị lùi lại: người
+vận hành đối soát tồn. Ba số đo báo việc đó (không có nhãn khách; dòng log cảnh báo mang <code>order_id</code>, tên event và
+<code>code</code> của lỗi):</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Số đo</th><th>Nghĩa là</th></tr>
+</thead>
+<tbody>
+<tr><td><code>inventory_delivery_unissued_total{reason}</code></td><td>hàng đã giao nhưng không xuất kho (<code>no_reservation</code>, <code>rejected</code>)</td></tr>
+<tr><td><code>inventory_order_event_unapplied_total{event}</code></td><td>event khác của đơn (xác nhận, huỷ, trả hàng, huỷ đặt trước) bị từ chối</td></tr>
+<tr><td><code>inventory_delivery_after_manual_release_total</code></td><td>hàng giao sau khi nhân viên trả chỗ giữ: không xuất gì</td></tr>
+</tbody>
+</table>
+</div>
+<p>Luật cảnh báo <code>AutoxideStockNotIssued</code> trong
+<a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/deploy/prometheus/autoxide-alerts.yml"><code>deploy/prometheus/autoxide-alerts.yml</code></a> báo khi một trong ba số tăng.
+Với mỗi đơn có trong log:</p>
+<ol>
+<li><code>GET /api/v1/inventory/reservations?order_id=&lt;order_id&gt;</code> và <code>GET /api/v1/orders/&lt;order_id&gt;</code> (đã giao gì, từng
+dòng).</li>
+<li>Chỗ giữ vẫn <code>held</code> hay <code>confirmed</code> trong khi hàng đã giao: trả chỗ giữ
+(<code>POST /api/v1/inventory/reservations/{id}/release</code>), rồi ghi số đã giao bằng lệnh điều chỉnh
+(<code>POST /api/v1/inventory/adjustments</code>, số âm, lý do <code>data_entry_fix</code>) ở đúng kho đã giữ từng dòng.</li>
+<li>Chỗ giữ đã do nhân viên trả (số đo thứ ba): tìm lệnh điều chỉnh
+(<code>GET /api/v1/inventory/movements?variant_id=&lt;id&gt;&amp;kind=adjustment</code>); thiếu thì ghi. Nhân viên đã trả thì là
+xong, event sau của đơn không bao giờ trừ kho lần hai.</li>
+<li>Không có chỗ giữ (<code>no_reservation</code>) cho hàng theo dõi tồn: chỉ ghi lệnh điều chỉnh.</li>
+</ol>
+<p>Đơn đã giao trước bản 0.20.0 giữ chỗ <code>confirmed</code> mãi. Tìm bằng <code>GET /api/v1/orders?status=delivered</code> và
+<code>?status=completed</code>, tra từng đơn như bước 1, rồi đối soát các đơn còn chỗ giữ <code>confirmed</code> như bước 2.</p>
 <h3 id="hàng-đặt-trước"><a class="header" href="#hàng-đặt-trước">Hàng đặt trước</a></h3>
 <p>Biến thể bán theo <code>preorder</code> giữ chỗ được trước khi có hàng. Khi biến thể có <code>preorder_limit</code> (khai ở <code>catalog</code>), tổng
 đặt trước đang giữ và đã xác nhận không bao giờ vượt giới hạn, kể cả khi nhiều người đặt cùng lúc: người đặt thừa nhận

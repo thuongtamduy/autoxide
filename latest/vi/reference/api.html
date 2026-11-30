@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Tham chiếu REST API - Tài liệu Autoxide v0.20.0</title>
+        <title>Tham chiếu REST API - Tài liệu Autoxide v0.21.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-7bb75c3b.js";
+            window.path_to_searchindex_js = "../searchindex-4ee1abc1.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-d5f8d92e.js"></script>
+        <script src="../toc-d9142395.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Tài liệu Autoxide v0.20.0</h1>
+                    <h1 class="menu-title">Tài liệu Autoxide v0.21.0</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -178,7 +178,7 @@
                 <div id="mdbook-content" class="content">
                     <main>
                         <h1 id="tham-chiếu-rest-api"><a class="header" href="#tham-chiếu-rest-api">Tham chiếu REST API</a></h1>
-<p>Sinh từ <code>docs/openapi.json</code> (OpenAPI 3.1.0, phiên bản 0.20.0). Hợp đồng đầy đủ cho máy được phục vụ ở <code>/api/v1/openapi.json</code>. Mô tả endpoint bằng tiếng Anh.</p>
+<p>Sinh từ <code>docs/openapi.json</code> (OpenAPI 3.2.0, phiên bản 0.21.0). Hợp đồng đầy đủ cho máy được phục vụ ở <code>/api/v1/openapi.json</code>. Mô tả endpoint bằng tiếng Anh.</p>
 <h2 id="address"><a class="header" href="#address">address</a></h2>
 <ul>
 <li><strong><code>GET /api/v1/address/provinces</code></strong>: List the provinces.</li>
@@ -315,6 +315,7 @@
 <li><strong><code>POST /api/v1/auth/scim/group-mappings</code></strong>: Map a SCIM group to a role at a unit.</li>
 <li><strong><code>DELETE /api/v1/auth/scim/group-mappings/{id}</code></strong>: Remove a mapping rule.</li>
 <li><strong><code>GET /api/v1/auth/scim/groups</code></strong>: List the groups the identity provider pushed.</li>
+<li><strong><code>POST /api/v1/auth/scim/groups/{id}/members/{user_id}/approve</code></strong>: Approve a member of a SCIM group.</li>
 <li><strong><code>GET /api/v1/auth/scim/tokens</code></strong>: List the SCIM tokens of the tenant.</li>
 <li><strong><code>POST /api/v1/auth/scim/tokens</code></strong>: Create a SCIM token for the tenant’s identity provider.</li>
 <li><strong><code>DELETE /api/v1/auth/scim/tokens/{id}</code></strong>: Revoke a SCIM token.</li>
@@ -569,6 +570,7 @@
 <li><strong><code>POST /api/v1/compliance/kyc/profiles</code></strong>: Open the identity verification profile of a unit (a seller).</li>
 <li><strong><code>GET /api/v1/compliance/kyc/profiles/{id}</code></strong>: Get an identity verification profile.</li>
 <li><strong><code>POST /api/v1/compliance/kyc/profiles/{id}/approve</code></strong>: Approve a profile.</li>
+<li><strong><code>PUT /api/v1/compliance/kyc/profiles/{id}/details</code></strong>: Record seller details of a profile.</li>
 <li><strong><code>POST /api/v1/compliance/kyc/profiles/{id}/documents</code></strong>: Send documents for a manual review.</li>
 <li><strong><code>POST /api/v1/compliance/kyc/profiles/{id}/reject</code></strong>: Refuse a profile.</li>
 <li><strong><code>POST /api/v1/compliance/kyc/profiles/{id}/request-info</code></strong>: Ask for more information.</li>
@@ -892,6 +894,7 @@
 <h2 id="health"><a class="header" href="#health">health</a></h2>
 <ul>
 <li><strong><code>GET /</code></strong>: Where to start: name, version and links to the API description.</li>
+<li><strong><code>GET /.well-known/api-catalog</code></strong>: API catalog of this server (RFC 9727).</li>
 <li><strong><code>GET /.well-known/oauth-authorization-server</code></strong>: Authorization server metadata.</li>
 <li><strong><code>GET /.well-known/oauth-protected-resource/api/v1</code></strong>: Protected resource metadata of the REST API.</li>
 <li><strong><code>GET /.well-known/oauth-protected-resource/mcp</code></strong>: Protected resource metadata of the MCP endpoint.</li>
@@ -899,6 +902,7 @@
 <li><strong><code>GET /api/v1/openapi/{file}</code></strong>: OpenAPI document of one module.</li>
 <li><strong><code>GET /health/live</code></strong>: Liveness probe: is the process running?</li>
 <li><strong><code>GET /health/ready</code></strong>: Readiness probe: can the service handle requests?</li>
+<li><strong><code>GET /llms-full.txt</code></strong>: Everything an AI agent needs to know about this server, in one text.</li>
 <li><strong><code>GET /llms.txt</code></strong>: Overview of this server for AI agents.</li>
 </ul>
 <h2 id="inventory"><a class="header" href="#inventory">inventory</a></h2>

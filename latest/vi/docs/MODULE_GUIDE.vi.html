@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Viết một module - Tài liệu Autoxide v0.20.0</title>
+        <title>Viết một module - Tài liệu Autoxide v0.21.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-7bb75c3b.js";
+            window.path_to_searchindex_js = "../searchindex-4ee1abc1.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-d5f8d92e.js"></script>
+        <script src="../toc-d9142395.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Tài liệu Autoxide v0.20.0</h1>
+                    <h1 class="menu-title">Tài liệu Autoxide v0.21.0</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -182,7 +182,7 @@
 <p>Tính năng nghiệp vụ nằm trong module, không nằm trong core. Một module là một crate
 ở <code>modules/&lt;tên&gt;</code>, sở hữu các bảng của mình, khai với core những gì nó cần qua trait
 <code>Module</code>, và được đăng ký ở đúng một chỗ. Module mẫu
-<a href="https://github.com/thuongtamduy/autoxide/tree/v0.20.0/modules/notes"><code>modules/notes</code></a> dùng mọi phần của hợp đồng;
+<a href="https://github.com/thuongtamduy/autoxide/tree/v0.21.0/modules/notes"><code>modules/notes</code></a> dùng mọi phần của hợp đồng;
 <code>cargo xtask new-module</code> tạo module mới từ nó.</p>
 <h2 id="những-luật-gate-kiểm"><a class="header" href="#những-luật-gate-kiểm">Những luật gate kiểm</a></h2>
 <ul>
@@ -201,6 +201,106 @@ chặn handler hay tool mở kết nối.</li>
 tiếng Việt trong <code>locales/vi.json</code>.</li>
 </ul>
 <p><code>./gate.sh</code> kiểm tất cả; module xong khi gate xanh.</p>
+<h2 id="khai-báo-module"><a class="header" href="#khai-báo-module">Khai báo module</a></h2>
+<p>Module khai về mình cho core ở hai chỗ, mỗi khái niệm một đường (D-20261126-module-manifest):</p>
+<ul>
+<li><strong><code>Module::manifest</code></strong> trả một <code>Manifest</code>: mọi thứ biết được trước khi module khởi động — tên, mô tả, migration,
+record, permission, event, cài đặt, bản dịch, hạn mức, phụ thuộc, hạng. Đó là dữ liệu thuần, nên core đọc được mà
+không phải khởi động gì (migration, <code>.env.example</code>, chọn module, tài liệu).</li>
+<li><strong><code>Module::start</code></strong> dựng service của module và đăng ký trên <code>StartContext</code> những gì cần service: route, tool MCP,
+đăng ký nhận event, job, task, phép kiểm của doctor, trait cho module khác. Handle của kernel lấy bằng
+<code>context.kernel::&lt;Handle&gt;()</code> (<code>Outbox</code>, <code>SyncLog</code>, <code>EntitlementsHandle</code>, <code>JobQueue</code>…); module cắm vào các điểm mở
+rộng của kernel bằng <code>context.contribute::&lt;dyn Trait&gt;(…)</code> (bảng dưới).</li>
+</ul>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>impl Module for NotesModule {
+    fn manifest(&amp;self) -&gt; Manifest {
+        Manifest::new("notes", "Sample module: personal notes.")
+            .migrations(migration::all)
+            .records([RecordInfo::of::&lt;entity::Note&gt;()])
+            .permissions(permissions::all())
+            .events(events::all())
+            .translation("vi", include_str!("../locales/vi.json"))
+            .limits([service::NOTES_LIMIT])
+            .unstable(|unstable| unstable.sync_resources([service::NOTES_SYNC]))
+    }
+
+    fn start(&amp;mut self, context: &amp;mut StartContext&lt;'_&gt;) -&gt; Result&lt;(), Error&gt; {
+        let service = Arc::new(NoteService::new(context.kernel()?, context.kernel()?, context.kernel()?));
+        context.subscribe(Subscription::new(USER_DELETED, service.clone()))?;
+        context.routes(http::routes(service.clone()))?;
+        context.tools(tools::all(&amp;service))?;
+        context.provide::&lt;dyn api::Notes&gt;(service)
+    }
+}
+<span class="boring">}</span></code></pre>
+<p><code>configure</code> (đọc cấu hình của module) và <code>dormant</code> (nghĩa vụ dữ liệu cá nhân của module đang tắt) giữ nguyên. Khái
+niệm thuộc hạng thử nghiệm (<a href="COMPATIBILITY.vi.html#các-hạng-hợp-đồng-của-rust-api">tương thích</a>) khai qua
+<code>Manifest::unstable</code>.</p>
+<p>Các hàm khác của trait <code>Module</code> (<code>name</code>, <code>permissions</code>, <code>routes</code>, <code>tools</code>, <code>subscriptions</code>…) là đường cũ, giữ tới khi
+mọi module trong repo đã chuyển. Module đã cài <code>manifest</code> thì không cài hàm cũ nào: <code>cargo xtask check</code> (luật
+<code>module-contract-mixed</code>) và lúc khởi động đều từ chối, và module theo đường cũ không đăng ký được trên <code>StartContext</code>.
+Module còn theo đường cũ nằm trong <code>xtask/module-contract-legacy.txt</code>. Các bước dưới đây còn nhắc vài hàm cũ; bảng này
+cho đường mới của từng hàm:</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Hàm cũ của <code>Module</code></th><th>Đường mới</th></tr>
+</thead>
+<tbody>
+<tr><td><code>name</code>, <code>description</code></td><td><code>Manifest::new(name, description)</code></td></tr>
+<tr><td><code>stability</code>, <code>essential</code>, <code>always_enabled</code>, <code>depends_on</code>, <code>migrations</code>, <code>upgrades</code>, <code>records</code>, <code>tenant_settings</code>, <code>org_settings</code>, <code>retained_tables</code>, <code>retention</code>, <code>control_plane_tables</code>, <code>features</code>, <code>limits</code>, <code>permissions</code>, <code>events</code>, <code>resource_events</code>, <code>schedules</code>, <code>deprecations</code>, <code>body_limits</code>, <code>navigation</code>, <code>reason_lists</code>, <code>overridable_texts</code>, <code>relocation</code></td><td>hàm cùng tên của <code>Manifest</code></td></tr>
+<tr><td><code>translations</code></td><td><code>Manifest::translation</code> (mỗi ngôn ngữ một lần gọi)</td></tr>
+<tr><td><code>custom_field_targets</code></td><td><code>UnstableManifest::custom_field_targets</code> (trong <code>Manifest::unstable</code>)</td></tr>
+<tr><td><code>facts</code></td><td><code>UnstableManifest::facts</code> (trong <code>Manifest::unstable</code>)</td></tr>
+<tr><td><code>analytics_events</code></td><td><code>UnstableManifest::analytics_events</code> (trong <code>Manifest::unstable</code>)</td></tr>
+<tr><td><code>funnels</code></td><td><code>UnstableManifest::funnels</code> (trong <code>Manifest::unstable</code>)</td></tr>
+<tr><td><code>automation_templates</code></td><td><code>UnstableManifest::automation_templates</code> (trong <code>Manifest::unstable</code>)</td></tr>
+<tr><td><code>promotable</code></td><td><code>UnstableManifest::promotable</code> (trong <code>Manifest::unstable</code>)</td></tr>
+<tr><td><code>sync_resources</code></td><td><code>UnstableManifest::sync_resources</code> (trong <code>Manifest::unstable</code>)</td></tr>
+<tr><td><code>blocks</code></td><td><code>UnstableManifest::blocks</code> (trong <code>Manifest::unstable</code>)</td></tr>
+<tr><td><code>subscriptions</code></td><td><code>StartContext::subscribe</code> (mỗi đăng ký một lần gọi)</td></tr>
+<tr><td><code>routes</code>, <code>endpoints</code></td><td><code>StartContext::routes</code></td></tr>
+<tr><td><code>tools</code></td><td><code>StartContext::tools</code></td></tr>
+<tr><td><code>jobs</code></td><td><code>StartContext::job</code> (mỗi thứ một lần gọi)</td></tr>
+<tr><td><code>tasks</code></td><td><code>StartContext::task</code> (mỗi thứ một lần gọi)</td></tr>
+<tr><td><code>checks</code></td><td><code>StartContext::check</code> (mỗi thứ một lần gọi)</td></tr>
+<tr><td><code>prompts</code></td><td><code>StartContext::prompt</code> (mỗi thứ một lần gọi)</td></tr>
+<tr><td><code>mcp_resources</code></td><td><code>StartContext::mcp_resource</code> (mỗi thứ một lần gọi)</td></tr>
+<tr><td><code>client_config</code></td><td><code>StartContext::client_config</code></td></tr>
+<tr><td><code>seed_tenant</code></td><td><code>context.contribute::&lt;dyn TenantSeed&gt;(…)</code></td></tr>
+<tr><td><code>sample_data</code></td><td><code>context.contribute::&lt;dyn SampleData&gt;(…)</code> (<code>tenancy::SampleData</code>)</td></tr>
+<tr><td><code>sandbox_copy</code></td><td><code>context.contribute::&lt;dyn SandboxCopy&gt;(…)</code> (thử nghiệm)</td></tr>
+</tbody>
+</table>
+</div>
+<p><strong>Điểm mở rộng của kernel: <code>contribute</code></strong> (D-20261128-contribute). Mọi khái niệm “nhiều module cắm một cài đặt” của
+kernel dùng chung một lệnh, <code>context.contribute::&lt;dyn Trait&gt;(Arc::new(…))?</code>; kernel nhận ra trait và đăng ký vào đúng chỗ
+mà hàm riêng cũ đăng ký:</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Đóng góp <code>dyn …</code></th><th>Thay <code>StartContext::…</code></th></tr>
+</thead>
+<tbody>
+<tr><td><code>tenancy::TenantSeed</code>, <code>tenancy::SampleData</code>, <code>tenancy::sandbox::SandboxCopy</code></td><td><code>Module::seed_tenant</code>, <code>sample_data</code>, <code>sandbox_copy</code></td></tr>
+<tr><td><code>tenancy::SwitchHook</code></td><td><code>Relocation::on_switch</code></td></tr>
+<tr><td><code>privacy::PersonalData</code></td><td><code>personal_data</code></td></tr>
+<tr><td><code>access::PostingVerifier</code></td><td><code>posting_verifier</code></td></tr>
+<tr><td><code>ops::work::WorkSource</code>, <code>ops::find::FinderSource</code>, <code>ops::suggest::SuggestSource</code></td><td><code>work_source</code>, <code>finder_source</code>, <code>suggest_source</code></td></tr>
+<tr><td><code>ops::summary::SummaryMetric</code>, <code>ops::list_exports::ExportSource</code>, <code>ops::bulk::BulkAction</code></td><td><code>summary_metric</code>, <code>export_source</code>, <code>bulk_action</code></td></tr>
+<tr><td><code>ops::resolve::CodeResolver</code>, <code>ops::setup::SetupStep</code>, <code>ops::connections::ConnectionProbe</code>, <code>ops::usages::ReferenceSource</code></td><td><code>code_resolver</code>, <code>setup_step</code>, <code>connection_probe</code>, <code>reference_source</code></td></tr>
+</tbody>
+</table>
+</div>
+<p>Luôn ghi rõ trait: <code>contribute(Arc::new(x))</code> thiếu <code>::&lt;dyn Trait&gt;</code> là đóng góp kiểu cụ thể, không ai đọc, và lỗi khi
+khởi động. Hook của bước chuyển đóng góp chạy sau hook khai bằng <code>Relocation::on_switch</code>; module đang nghỉ không khởi động
+nên không có hook đóng góp (D-20261128-contributed-switch-hooks).</p>
+<p>Đăng ký gắn một khoá với cài đặt giữ lệnh riêng: <code>resource_type</code>, <code>badge_source</code>, <code>block_data</code>, <code>taggable</code>,
+<code>usage_counter</code>, <code>search_documents</code>, <code>search_backend</code>. Getter cũ (<code>outbox()</code>, <code>sync_log()</code>, <code>entitlements()</code>…) và các hàm
+đăng ký cũ ở trên vẫn chạy trong lúc chuyển; code mới dùng <code>context.kernel::&lt;H&gt;()</code> và <code>contribute</code>, <code>cargo xtask check</code>
+đếm chỗ gọi cũ (<code>start-context-legacy</code>).</p>
 <h2 id="từng-bước"><a class="header" href="#từng-bước">Từng bước</a></h2>
 <h3 id="1-tạo-crate"><a class="header" href="#1-tạo-crate">1. Tạo crate</a></h3>
 <p>Sinh nó từ module mẫu:</p>
@@ -243,9 +343,13 @@ tại bằng một lời gọi,
 <code>migrations.extend(autoxide_kernel::migration::helper_tables("&lt;module&gt;", &amp;[HelperTable::Events, HelperTable::Jobs]))</code>,
 thay vì liệt kê từng bước lịch sử như các module có sẵn.</li>
 </ul>
-<p>Entity dùng SeaORM (<code>src/entity.rs</code>). Đọc bằng <code>Database::read()</code>, ghi bằng
-<code>Database::write()</code>, nhiều lệnh ghi đi cùng nhau thì <code>Database::begin_write()</code>. Giữ
-transaction ghi ngắn: không gọi mạng, không hash mật khẩu bên trong.</p>
+<p>Bản ghi khai bằng <code>#[derive(Record)]</code> và truy vấn qua <code>autoxide_kernel::db</code> (<code>src/entity.rs</code> và
+<code>src/service.rs</code> của <code>modules/notes</code>): đọc bằng <code>tenant.db().read()</code>, nhiều lệnh ghi đi cùng nhau
+thì <code>tenant.db().begin_write()</code>. Handle tự lọc mọi bản ghi cấp khách theo khách, nên quên lọc là
+không biên dịch được. Giữ transaction ghi ngắn: không gọi mạng, không hash mật khẩu bên trong. Phần
+lớn module có sẵn còn dùng entity SeaORM và <code>Database::read()</code> / <code>write()</code> / <code>begin_write()</code>; đường
+đó còn tới khi chúng chuyển xong, nhưng module mới không dùng (nó kéo theo phụ thuộc vào thư viện
+kernel đã bọc; xem <a href="#độ-ổn-định-của-hợp-đồng-module">Độ ổn định của hợp đồng module</a>).</p>
 <h3 id="đa-khách-phân-loại-mọi-bảng-lọc-mọi-truy-vấn"><a class="header" href="#đa-khách-phân-loại-mọi-bảng-lọc-mọi-truy-vấn">Đa khách: phân loại mọi bảng, lọc mọi truy vấn</a></h3>
 <p>Một bản cài phục vụ nhiều khách hàng (tenant) mà dữ liệu không bao giờ được lẫn nhau. Dữ liệu
 của một khách có thể nằm ở database chính (chung với khách khác) hay ở database riêng; code của
@@ -303,7 +407,8 @@ tự đặt <code>tenant_id</code>. Hàm của trait trong <code>api</code> đ�
 job vào hàng đợi bằng <code>JobQueue::enqueue(…, tenant, …)</code> trong transaction của thay đổi; việc dọn
 dẹp quét mọi khách dùng <code>enqueue_database</code> và một index <code>_sweep_idx</code>.</p>
 <p><strong>Khách mới bắt đầu với gì.</strong> Dữ liệu khách cần trước request đầu tiên (role <code>admin</code>, dòng khoá,
-bộ đếm) do <code>Module::seed_tenant</code> tạo — một <code>TenantSeed</code> chạy khi tạo khách. Nó phải chạy lại được:
+bộ đếm) do một <code>TenantSeed</code> module đóng góp trong <code>start</code> tạo (<code>context.contribute::&lt;dyn TenantSeed&gt;(…)</code>), chạy khi tạo
+khách. Nó phải chạy lại được:
 <code>autoxide tenant provision</code> làm lại lần tạo khách hỏng giữa chừng.</p>
 <p><strong>Khi khách bị xoá hẳn.</strong> Xoá hẳn một khách (<code>POST /api/v1/kernel/tenants/{id}/erase</code>, hay khi thuê
 bao hết thời hạn lưu) xoá mọi dòng của khách trong mọi bảng cấp khách hàng, cùng file của khách.
@@ -428,14 +533,12 @@ tới đối tác: nó nhận kết quả giả cố định (mã bắt đầu b
 sandbox. Đừng rẽ nhánh theo <code>TenantContext::is_sandbox()</code> trong code nghiệp vụ; hợp đồng đối tác do
 chính module định nghĩa (như hãng vận chuyển của <code>shipping</code>) thì đổi sang bản giả cho sandbox ở đúng một
 chỗ.</p>
-<p><strong>Sao cấu hình</strong> bằng <code>Module::sandbox_copy</code>. Kernel gọi một lần, theo thứ tự đăng ký, khi tạo sandbox
-và trước khi ai vào được:</p>
+<p><strong>Sao cấu hình</strong> bằng một <code>SandboxCopy</code> đóng góp trong <code>start</code>. Kernel gọi một lần, theo thứ tự đăng ký, khi
+tạo sandbox và trước khi ai vào được:</p>
 <pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
 </span><span class="boring">fn main() {
-</span>fn sandbox_copy(&amp;self) -&gt; Option&lt;Arc&lt;dyn autoxide_kernel::tenancy::sandbox::SandboxCopy&gt;&gt; {
-    let service = self.service.clone()?;
-    Some(Arc::new(ShopCopy { service }))
-}
+</span>// Trong `Module::start`:
+context.contribute::&lt;dyn SandboxCopy&gt;(Arc::new(ShopCopy { service: service.clone() }))?;
 
 #[async_trait::async_trait]
 impl SandboxCopy for ShopCopy {
@@ -530,8 +633,10 @@ hoặc <code>.requires(…)</code> một permission, hoặc khai <code>.for_any_
 tên (<code>….read</code> là <code>read</code>, còn lại <code>write</code>); khác thì đặt bằng
 <code>Permission::new(…).with_risk(Risk::Destructive)</code>.</li>
 <li>Thay đổi phá vỡ: thêm endpoint mới và khai endpoint cũ trong <code>Module::deprecations</code>.
-Gate (<code>cargo xtask api-diff</code>) so <code>docs/openapi.json</code> với bản phát hành gần nhất và từ chối
-thay đổi phá vỡ, nêu từng chỗ và cách làm đúng.</li>
+Gate (<code>cargo xtask api-diff</code>) so <code>docs/openapi.json</code> với bản phát hành gần nhất và nêu từng
+thay đổi phá vỡ cùng cách làm đúng. Trước 1.0 chỉ báo (được phá vỡ, mô tả trong một file mảnh
+<code>changelog.d/&lt;tên&gt;.upgrade.md</code>); từ 1.0 từ chối — công tắc theo phiên bản của workspace, không
+ai phải bật tay.</li>
 <li>Tool MCP cũng là hợp đồng, nằm ở <code>docs/mcp-tools.json</code>
 (<code>cargo run -p autoxide -- mcp-manifest &gt; docs/mcp-tools.json</code>). Thay đổi phá vỡ thì thêm
 tool mới (vd <code>create_note_v2</code>) và khai tool cũ bằng
@@ -543,6 +648,10 @@ trong <code>Module::deprecations</code>: agent thấy điều đó trong <code>t
 <code>{"before": …, "after": …}</code> (bỏ phần không có) và không bao giờ chứa secret. Module
 <code>audit</code> ghi mọi event; module khác đăng ký nhận qua <code>Module::subscriptions</code> và phải chịu
 được việc nhận lại cùng một event.
+Mỗi module nhận event một cách riêng: handler của bạn trả lỗi, panic hay chạy quá 50 giây thì
+các module sau bạn vẫn nhận event, và chỉ module của bạn được thử lại (cách nhau 2, 4, 8… giây,
+tối đa một giờ; sau 10 lần thì lần giao đó vào dead-letter, trừ <code>privacy::USER_DELETED</code> được thử
+lại mỗi giờ tới khi xong). Nhiều đăng ký của cùng một module cho cùng event được thử lại cùng nhau.
 Event về dữ liệu của một đơn vị trong cây tổ chức mang đơn vị đó ở <code>org_id</code> — ngay đầu payload
 hoặc trong <code>after</code> / <code>before</code> (ảnh chụp dòng có cột <code>org_id</code> là đủ). Bên nhận đọc bằng
 <code>Delivered::org_id()</code>: luật tự động hoá của một nhánh chỉ chạy với event của nhánh đó, nên event
@@ -625,8 +734,8 @@ nghĩa là <code>ResourceChange::Closed</code> (không nhận thêm gì) hay <co
 <li><code>context.badge_source(kind, &amp;["seller"], resolver)</code> tính nhãn của tác giả trên bản ghi của loại bất
 kỳ, vd <code>seller</code> cho người quản lý sản phẩm. Mỗi nhãn của một loại do một module tính; nhãn là mã ổn
 định, không phải câu chữ.</li>
-<li><code>context.posting_verifier(…)</code> (một module trong cả chương trình) trả lời tài khoản đã xác thực để
-đăng nội dung chưa (số điện thoại hay định danh); <code>context.posting_verification()</code> để hỏi. Chưa ai
+<li><code>context.contribute::&lt;dyn PostingVerifier&gt;(…)</code> (một module trong cả chương trình) trả lời tài khoản đã xác thực để
+đăng nội dung chưa (số điện thoại hay định danh); <code>context.kernel::&lt;PostingVerification&gt;()</code> để hỏi. Chưa ai
 đăng ký thì mọi tài khoản đăng nhập tính là đã xác thực.</li>
 </ul>
 <h3 id="dữ-liệu-cá-nhân"><a class="header" href="#dữ-liệu-cá-nhân">Dữ liệu cá nhân</a></h3>
@@ -634,7 +743,7 @@ kỳ, vd <code>seller</code> cho người quản lý sản phẩm. Mỗi nhãn c
 <code>autoxide_kernel::privacy</code>):</p>
 <ul>
 <li>cài <code>PersonalData</code> (trả dữ liệu của người dùng dạng JSON, không có secret) và đăng ký
-trong <code>Module::start</code> bằng <code>context.personal_data(…)</code>; phần đó có mặt trong
+trong <code>Module::start</code> bằng <code>context.contribute::&lt;dyn PersonalData&gt;(…)</code>; phần đó có mặt trong
 <code>GET /api/v1/auth/me/export</code> dưới tên module;</li>
 <li>đăng ký nhận <code>privacy::USER_DELETED</code> trong <code>Module::subscriptions</code> và xoá các dòng của
 người đó khi nhận (<code>privacy::deleted_user(event)</code> cho id). Có thể nhận hai lần;</li>
@@ -816,11 +925,11 @@ của nó (bước 51). Mọi mục dưới đây đều tuỳ chọn (mặc đ�
 <ul>
 <li><strong>Menu</strong>: <code>Module::navigation</code> — nhóm và mục kèm permission, tính năng của gói, bộ đếm việc. Nhãn
 viết tiếng Anh, dịch qua khoá <code>text:</code> của module.</li>
-<li><strong>Hộp việc</strong>: <code>context.work_source(…)</code> — một <code>WorkSource</code> tính việc từ dữ liệu (không có cờ “đã
+<li><strong>Hộp việc</strong>: <code>context.contribute::&lt;dyn WorkSource&gt;(…)</code> — một <code>WorkSource</code> tính việc từ dữ liệu (không có cờ “đã
 xong”), kèm số đếm cho menu. Mỗi việc có khoá ổn định <code>&lt;nguồn&gt;:&lt;id bản ghi&gt;</code>, nên người dùng hoãn
 và giao được.</li>
-<li><strong>Tìm và mã</strong>: <code>context.finder_source(…)</code> (một <code>FinderSource</code>; <code>fields</code> và <code>scoped</code> khi nó hiểu
-<code>trường:giá trị</code> và <code>scope=</code>) và <code>context.code_resolver(…)</code> (số đơn, đường dẫn trang… cho
+<li><strong>Tìm và mã</strong>: <code>context.contribute::&lt;dyn FinderSource&gt;(…)</code> (một <code>FinderSource</code>; <code>fields</code> và <code>scoped</code> khi nó hiểu
+<code>trường:giá trị</code> và <code>scope=</code>) và <code>context.contribute::&lt;dyn CodeResolver&gt;(…)</code> (số đơn, đường dẫn trang… cho
 <code>GET /api/v1/kernel/resolve</code>).</li>
 <li><strong>Chỉ mục tìm kiếm</strong> (bảng lớn, bước 40 P7): <code>context.search_documents(kind, source)</code> khai một loại
 tài liệu tìm được (<code>SearchKind</code>: trường kèm trọng số, bộ lọc so bằng, permission để đọc) và một
@@ -831,13 +940,13 @@ bằng <code>SearchIndex::search</code> — kết quả giới hạn theo khách
 máy. Bộ máy mặc định là database; module khác thêm bộ máy bằng <code>context.search_backend(name, …)</code>,
 chọn bằng <code>AUTOXIDE_SEARCH_BACKEND</code>, không module nào phải sửa. <code>autoxide task kernel.reindex</code>
 dựng lại chỉ mục.</li>
-<li><strong>Số liệu và thiết lập</strong>: <code>context.summary_metric(…)</code> (<code>MetricInfo</code> luôn kèm câu định nghĩa) và
-<code>context.setup_step(…)</code> (xong hay chưa tính từ dữ liệu).</li>
+<li><strong>Số liệu và thiết lập</strong>: <code>context.contribute::&lt;dyn SummaryMetric&gt;(…)</code> (<code>MetricInfo</code> luôn kèm câu định nghĩa) và
+<code>context.contribute::&lt;dyn SetupStep&gt;(…)</code> (xong hay chưa tính từ dữ liệu).</li>
 <li><strong>Hoạt động</strong>: <code>EventInfo::activity(…)</code> cho event một câu đọc được; ghi chú và lịch sử của mọi bản
 ghi trong sổ đối tượng do kernel lo.</li>
 <li><strong>Danh sách</strong>: mọi endpoint danh sách (<code>GET</code> có <code>cursor</code>) tự có <code>x-autoxide-filters</code> từ chính
-tham số query của nó — giữ chúng trong một struct <code>IntoParams</code>. Xuất: <code>context.export_source(…)</code>
-với id của danh sách. Thao tác hàng loạt: <code>context.bulk_action(…)</code>; hành động phải chịu được việc
+tham số query của nó — giữ chúng trong một struct <code>IntoParams</code>. Xuất: <code>context.contribute::&lt;dyn ExportSource&gt;(…)</code>
+với id của danh sách. Thao tác hàng loạt: <code>context.contribute::&lt;dyn BulkAction&gt;(…)</code>; hành động phải chịu được việc
 làm lại.</li>
 <li><strong>Lệnh rủi ro</strong>: thêm <code>("x-approval" = json!("agent"))</code> vào <code>extensions</code> của route; tool MCP làm
 cùng việc gọi <code>.requires_approval_for_agent()</code>.</li>
@@ -848,7 +957,7 @@ cho trường tự định nghĩa. Module nhận trường tự định nghĩa l
 bằng <code>CustomFields::validate</code>, thêm <code>custom_fields::index_migration</code> và ghi index bằng
 <code>CustomFields::write_index</code> trong cùng transaction với bản ghi.</li>
 <li><strong>Kết nối đối tác</strong>: cấu hình tên <code>&lt;module&gt;.connection.&lt;loại&gt;.&lt;trường&gt;</code>;
-<code>context.connection_probe(…)</code> để thử, <code>ConnectionStatus::record</code> sau mỗi lần dùng.</li>
+<code>context.contribute::&lt;dyn ConnectionProbe&gt;(…)</code> để thử, <code>ConnectionStatus::record</code> sau mỗi lần dùng.</li>
 <li><strong>Khối của trang</strong> (bước 67): <code>Module::blocks</code> khai khối module cung cấp cho trang dựng từ khối —
 <code>BlockType::new("&lt;module&gt;.&lt;khối&gt;", nhóm, nhãn, gợi_ý_cho_AI, schema_props)</code>, kèm <code>.with_data()</code>,
 <code>.with_children()</code>, <code>.requires(tính_năng)</code>. Schema props là phần con JSON Schema của
@@ -882,7 +991,8 @@ mọi lớp HTTP của core — rồi gọi nó:</p>
     .unwrap();
 
 let answer = app.post("/api/v1/notes").token("ada").json(json!({"title": "Hi"})).send().await.unwrap();
-assert_eq!(answer.status(), StatusCode::CREATED);
+// `StatusCode` và `Method` lấy từ `autoxide_testkit::http`, nên test không cần khai `axum` / `http`
+assert_eq!(answer.status_code(), StatusCode::CREATED);
 
 let client = app.mcp("ada").await.unwrap();             // một client MCP thật
 let result = client.call_tool(tool("notes.list_notes", json!({}))).await.unwrap();
@@ -910,10 +1020,10 @@ autoxide-kernel = { git = "https://github.com/thuongtamduy/autoxide", tag = "vX.
 autoxide-testkit = { git = "https://github.com/thuongtamduy/autoxide", tag = "vX.Y.Z" }
 </code></pre>
 <p><a href="guides/writing-a-module.vi.html"><code>docs/guides/writing-a-module.vi.md</code></a> đi từng bước từ repo trống
-tới module chạy được, có test; <a href="https://github.com/thuongtamduy/autoxide/tree/v0.20.0/examples/external-module"><code>examples/external-module</code></a> chính là
+tới module chạy được, có test; <a href="https://github.com/thuongtamduy/autoxide/tree/v0.21.0/examples/external-module"><code>examples/external-module</code></a> chính là
 module đó và máy chủ của nó, được CI build và test trên cả hai database.</p>
 <p>Dùng phiên bản Rust của bản phát hành đó (<code>rust-toolchain.toml</code>) hoặc mới hơn, và cùng
-phiên bản lớn của các thư viện công khai (bảng bên dưới), nếu không trình biên dịch báo
+phiên bản lớn của các thư viện từ vựng (bảng bên dưới), nếu không trình biên dịch báo
 hai bản của cùng một kiểu.</p>
 <p><code>cargo xtask check-module &lt;thư mục&gt;</code> (chạy từ một bản checkout của repo này) áp các luật đọc mã
 nguồn module của <code>cargo xtask check</code> cho một crate ở bất cứ đâu: hai thứ công khai, mọi route
@@ -923,40 +1033,41 @@ khác, <code>tenant_id</code> đứng đầu mọi index — do test của testk
 <code>schema_tenancy_violations</code>, <code>leak_check</code>): hãy giữ chúng, và chạy test trên cả hai database.</p>
 <h2 id="độ-ổn-định-của-hợp-đồng-module"><a class="header" href="#độ-ổn-định-của-hợp-đồng-module">Độ ổn định của hợp đồng module</a></h2>
 <p>Thứ module dựa vào là <strong>hợp đồng module</strong>: các thứ công khai của <code>autoxide-kernel</code> và
-<code>autoxide-testkit</code>, điểm vào <code>autoxide::Autoxide</code>, <code>api</code> của các module chính thức
-(<code>autoxide_&lt;tên&gt;::api</code>), cùng các thư viện có kiểu xuất hiện trong đó.</p>
+<code>autoxide-testkit</code>, điểm vào <code>autoxide::Autoxide</code>, và <code>api</code> của các module chính thức
+(<code>autoxide_&lt;tên&gt;::api</code>). Module không phụ thuộc vào các thư viện kernel dùng bên dưới: một thư
+viện đó lên phiên bản lớn mới thì kernel sửa, module của bạn không phải sửa, và Autoxide không vì
+thế mà ra bản major.</p>
+<p>Hai loại thư viện:</p>
 <div class="table-wrapper">
 <table>
 <thead>
-<tr><th>Thư viện</th><th>Phiên bản</th><th>Gặp ở</th></tr>
+<tr><th>Loại</th><th>Thư viện</th><th>Module…</th></tr>
 </thead>
 <tbody>
-<tr><td><code>axum</code></td><td>0.8</td><td>handler, extractor</td></tr>
-<tr><td><code>sea-orm</code>, <code>sea-orm-migration</code></td><td>2</td><td>entity, <code>Database</code>, <code>Module::migrations</code></td></tr>
-<tr><td><code>utoipa</code></td><td>6</td><td><code>ToSchema</code>, <code>#[utoipa::path]</code></td></tr>
-<tr><td><code>utoipa-axum</code></td><td>0.3</td><td><code>Module::routes</code> (<code>OpenApiRouter</code>)</td></tr>
-<tr><td><code>tokio</code></td><td>1</td><td>runtime async</td></tr>
-<tr><td><code>serde</code>, <code>serde_json</code></td><td>1</td><td>thân request, event, tham số tool</td></tr>
-<tr><td><code>uuid</code></td><td>1 (v7)</td><td>ID</td></tr>
-<tr><td><code>jiff</code></td><td>1</td><td>khoảng thời gian và múi giờ (thời điểm là <code>autoxide_kernel::time::Timestamp</code>)</td></tr>
-<tr><td><code>async-trait</code></td><td>0.1</td><td>trait gọi qua <code>dyn</code></td></tr>
-<tr><td><code>validator</code></td><td>0.21</td><td><code>ValidJson&lt;T&gt;</code></td></tr>
+<tr><td>Từ vựng — thuộc hợp đồng</td><td><code>serde</code>, <code>serde_json</code> 1, <code>uuid</code> 1 (v7), <code>tokio</code> 1, <code>tracing</code> 0.1, <code>futures-core</code>, <code>bytes</code> 1</td><td>khai trực tiếp; được xuất hiện trong chữ ký của kernel (không có kiểu nào của <code>tokio</code>)</td></tr>
+<tr><td>Nằm sau lớp của kernel — không thuộc hợp đồng</td><td><code>sea-orm</code>, <code>sea-query</code>, <code>sqlx</code> → <code>autoxide_kernel::db</code>, <code>migration</code>; <code>axum</code>, <code>axum-core</code>, <code>http</code>, <code>matchit</code>, <code>tower</code>, <code>utoipa</code>, <code>utoipa-axum</code>, <code>validator</code> → <code>autoxide_kernel::http</code> (<code>#[endpoint]</code>, <code>routes!</code>, <code>Schema</code>, <code>Params</code>, <code>Validate</code>, <code>Path</code>, <code>Query</code>, <code>State</code>); <code>jiff</code> → <code>autoxide_kernel::time</code>; <code>async-trait</code> → <code>autoxide_kernel::async_trait</code></td><td><strong>không</strong> khai (<code>cargo xtask check</code> / <code>check-module</code>: luật <code>wrapped-libraries</code>); <code>tower</code> được ở <code>[dev-dependencies]</code></td></tr>
 </tbody>
 </table>
 </div>
+<p>Thư viện khác (<code>reqwest</code>, <code>image</code>, <code>argon2</code>…) là việc riêng của module: module tự khai, tự nâng, và
+không để kiểu của chúng lọt ra <code>api</code>. Danh sách thư viện đã bọc nằm ở một file,
+<code>xtask/wrapped-libraries.txt</code>. Tới 1.0 vài thứ của kernel còn lộ kiểu của thư viện đã bọc
+(<code>Database::read()</code> cũ, <code>Module::routes</code>, kiểu <code>http</code> của testkit…) trong lúc các module chuyển sang
+lớp mới; mỗi thứ đều có cái thay thế hay kế hoạch, và 1.0 chỉ phát hành khi chúng đã ra khỏi phần
+công khai hạng ổn định.</p>
 <p>Luật core tự giữ:</p>
 <ul>
 <li>Khi phiên bản còn <code>0.x</code>, thay đổi phá vỡ hợp đồng chỉ đến ở bản minor (<code>0.7</code> → <code>0.8</code>)
 và được ghi ở mục <strong>Changed</strong> hoặc <strong>Removed</strong> của <code>CHANGELOG.md</code>, phần Rust ở mục
-<code>### Breaking (Rust)</code>. Bản patch (<code>0.8.0</code> → <code>0.8.1</code>) không bao giờ phá vỡ hợp đồng. Một thư
-viện trong bảng lên phiên bản lớn mới, hay phiên bản Rust tối thiểu mới hơn, là một thay đổi
-như vậy.</li>
+<code>### Breaking (Rust)</code>. Bản patch (<code>0.8.0</code> → <code>0.8.1</code>) không bao giờ phá vỡ hợp đồng. Phiên bản
+Rust tối thiểu mới hơn là một thay đổi như vậy; thư viện đã bọc lên phiên bản lớn mới thì không.</li>
 <li>Từ <code>1.0</code> hợp đồng theo Semantic Versioning: thay đổi phá vỡ chỉ đến ở bản major, và
-<code>cargo semver-checks</code> chặn bản phát hành lỡ phá vỡ nó. Khi đó, thư viện trong bảng lên phiên
-bản lớn mới phải chờ bản major của Autoxide; phiên bản Rust tối thiểu mới hơn chỉ đến ở bản
-minor, không bao giờ ở bản patch. Toàn bộ chính sách, cả cho HTTP API, ở
+<code>cargo semver-checks</code> chặn bản phát hành lỡ phá vỡ nó. Chỉ thư viện từ vựng lên phiên bản lớn
+mới mới phải chờ bản major của Autoxide; phiên bản Rust tối thiểu mới hơn chỉ đến ở bản minor,
+không bao giờ ở bản patch. Toàn bộ chính sách, cả cho HTTP API, ở
 <a href="COMPATIBILITY.vi.html"><code>docs/COMPATIBILITY.vi.md</code></a>.</li>
-<li><code>Module</code> chỉ lớn thêm bằng hàm có thân mặc định: module viết cho bản cũ vẫn biên dịch.</li>
+<li>Hợp đồng module chỉ lớn thêm bằng hàm builder mới của <code>Manifest</code> và hàm đăng ký mới của <code>StartContext</code>:
+module viết cho bản cũ vẫn biên dịch.</li>
 <li>Kiểu công khai sẽ còn lớn thêm được đánh dấu <code>#[non_exhaustive]</code>: dựng chúng bằng hàm
 tạo, không bằng struct literal, và <code>match</code> enum của chúng có nhánh <code>_</code>.</li>
 <li>Thứ công khai sắp bỏ được đánh dấu <code>#[deprecated]</code> (nói dùng gì thay) ít nhất một bản

@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Writing a module - Autoxide documentation v0.20.0</title>
+        <title>Writing a module - Autoxide documentation v0.21.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-62521c5e.js";
+            window.path_to_searchindex_js = "../searchindex-292890f8.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-7f73b88f.js"></script>
+        <script src="../toc-48d77afb.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.20.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.21.0</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -182,7 +182,7 @@
 <p>Business features live in modules, not in the core. A module is one crate under
 <code>modules/&lt;name&gt;</code> that owns its tables, declares what it needs from the core through the
 <code>Module</code> trait, and is registered in exactly one place. The sample module
-<a href="https://github.com/thuongtamduy/autoxide/tree/v0.20.0/modules/notes"><code>modules/notes</code></a> uses every part of the contract;
+<a href="https://github.com/thuongtamduy/autoxide/tree/v0.21.0/modules/notes"><code>modules/notes</code></a> uses every part of the contract;
 <code>cargo xtask new-module</code> starts a new module from it.</p>
 <h2 id="rules-that-the-gate-enforces"><a class="header" href="#rules-that-the-gate-enforces">Rules that the gate enforces</a></h2>
 <ul>
@@ -201,6 +201,106 @@ database: <code>cargo xtask check</code> stops a handler or tool that opens a co
 Vietnamese translation in <code>locales/vi.json</code>.</li>
 </ul>
 <p><code>./gate.sh</code> checks all of this; a module is done when the gate is green.</p>
+<h2 id="declaring-a-module"><a class="header" href="#declaring-a-module">Declaring a module</a></h2>
+<p>A module tells the core about itself in two places, one way for each concept (D-20261126-module-manifest):</p>
+<ul>
+<li><strong><code>Module::manifest</code></strong> returns a <code>Manifest</code>: everything known before the module starts — name, description,
+migrations, records, permissions, events, settings, translations, quotas, dependencies, tier. It is plain data,
+so the core can read it without starting anything (migrations, <code>.env.example</code>, module selection, docs).</li>
+<li><strong><code>Module::start</code></strong> builds the module’s services and registers on <code>StartContext</code> what needs them: routes, MCP
+tools, event subscriptions, jobs, tasks, doctor checks, traits for other modules. Kernel handles come from
+<code>context.kernel::&lt;Handle&gt;()</code> (<code>Outbox</code>, <code>SyncLog</code>, <code>EntitlementsHandle</code>, <code>JobQueue</code>…); the module plugs into the
+kernel’s extension points with <code>context.contribute::&lt;dyn Trait&gt;(…)</code> (table below).</li>
+</ul>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>impl Module for NotesModule {
+    fn manifest(&amp;self) -&gt; Manifest {
+        Manifest::new("notes", "Sample module: personal notes.")
+            .migrations(migration::all)
+            .records([RecordInfo::of::&lt;entity::Note&gt;()])
+            .permissions(permissions::all())
+            .events(events::all())
+            .translation("vi", include_str!("../locales/vi.json"))
+            .limits([service::NOTES_LIMIT])
+            .unstable(|unstable| unstable.sync_resources([service::NOTES_SYNC]))
+    }
+
+    fn start(&amp;mut self, context: &amp;mut StartContext&lt;'_&gt;) -&gt; Result&lt;(), Error&gt; {
+        let service = Arc::new(NoteService::new(context.kernel()?, context.kernel()?, context.kernel()?));
+        context.subscribe(Subscription::new(USER_DELETED, service.clone()))?;
+        context.routes(http::routes(service.clone()))?;
+        context.tools(tools::all(&amp;service))?;
+        context.provide::&lt;dyn api::Notes&gt;(service)
+    }
+}
+<span class="boring">}</span></code></pre>
+<p><code>configure</code> (read the module’s settings) and <code>dormant</code> (personal-data duties of a turned-off module) stay as
+they are. Concepts of the experimental tier (<a href="COMPATIBILITY.html#contract-tiers-of-the-rust-api">compatibility</a>)
+go through <code>Manifest::unstable</code>.</p>
+<p>The other functions of the <code>Module</code> trait (<code>name</code>, <code>permissions</code>, <code>routes</code>, <code>tools</code>, <code>subscriptions</code>…) are the
+old way, kept until every module in this repository has moved. A module that implements <code>manifest</code> implements none of
+them: <code>cargo xtask check</code> (rule <code>module-contract-mixed</code>) and startup refuse it, and a module on the old way cannot
+register on <code>StartContext</code>. Modules still on the old way are listed in <code>xtask/module-contract-legacy.txt</code>. The steps
+below still name some old functions; this table gives the new way for each:</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Old <code>Module</code> function</th><th>New way</th></tr>
+</thead>
+<tbody>
+<tr><td><code>name</code>, <code>description</code></td><td><code>Manifest::new(name, description)</code></td></tr>
+<tr><td><code>stability</code>, <code>essential</code>, <code>always_enabled</code>, <code>depends_on</code>, <code>migrations</code>, <code>upgrades</code>, <code>records</code>, <code>tenant_settings</code>, <code>org_settings</code>, <code>retained_tables</code>, <code>retention</code>, <code>control_plane_tables</code>, <code>features</code>, <code>limits</code>, <code>permissions</code>, <code>events</code>, <code>resource_events</code>, <code>schedules</code>, <code>deprecations</code>, <code>body_limits</code>, <code>navigation</code>, <code>reason_lists</code>, <code>overridable_texts</code>, <code>relocation</code></td><td>the <code>Manifest</code> function of the same name</td></tr>
+<tr><td><code>translations</code></td><td><code>Manifest::translation</code> (one call per language)</td></tr>
+<tr><td><code>custom_field_targets</code></td><td><code>UnstableManifest::custom_field_targets</code> (inside <code>Manifest::unstable</code>)</td></tr>
+<tr><td><code>facts</code></td><td><code>UnstableManifest::facts</code> (inside <code>Manifest::unstable</code>)</td></tr>
+<tr><td><code>analytics_events</code></td><td><code>UnstableManifest::analytics_events</code> (inside <code>Manifest::unstable</code>)</td></tr>
+<tr><td><code>funnels</code></td><td><code>UnstableManifest::funnels</code> (inside <code>Manifest::unstable</code>)</td></tr>
+<tr><td><code>automation_templates</code></td><td><code>UnstableManifest::automation_templates</code> (inside <code>Manifest::unstable</code>)</td></tr>
+<tr><td><code>promotable</code></td><td><code>UnstableManifest::promotable</code> (inside <code>Manifest::unstable</code>)</td></tr>
+<tr><td><code>sync_resources</code></td><td><code>UnstableManifest::sync_resources</code> (inside <code>Manifest::unstable</code>)</td></tr>
+<tr><td><code>blocks</code></td><td><code>UnstableManifest::blocks</code> (inside <code>Manifest::unstable</code>)</td></tr>
+<tr><td><code>subscriptions</code></td><td><code>StartContext::subscribe</code> (one call per subscription)</td></tr>
+<tr><td><code>routes</code>, <code>endpoints</code></td><td><code>StartContext::routes</code></td></tr>
+<tr><td><code>tools</code></td><td><code>StartContext::tools</code></td></tr>
+<tr><td><code>jobs</code></td><td><code>StartContext::job</code> (one call each)</td></tr>
+<tr><td><code>tasks</code></td><td><code>StartContext::task</code> (one call each)</td></tr>
+<tr><td><code>checks</code></td><td><code>StartContext::check</code> (one call each)</td></tr>
+<tr><td><code>prompts</code></td><td><code>StartContext::prompt</code> (one call each)</td></tr>
+<tr><td><code>mcp_resources</code></td><td><code>StartContext::mcp_resource</code> (one call each)</td></tr>
+<tr><td><code>client_config</code></td><td><code>StartContext::client_config</code></td></tr>
+<tr><td><code>seed_tenant</code></td><td><code>context.contribute::&lt;dyn TenantSeed&gt;(…)</code></td></tr>
+<tr><td><code>sample_data</code></td><td><code>context.contribute::&lt;dyn SampleData&gt;(…)</code> (<code>tenancy::SampleData</code>)</td></tr>
+<tr><td><code>sandbox_copy</code></td><td><code>context.contribute::&lt;dyn SandboxCopy&gt;(…)</code> (experimental)</td></tr>
+</tbody>
+</table>
+</div>
+<p><strong>Kernel extension points: <code>contribute</code></strong> (D-20261128-contribute). Every “many modules plug in an implementation”
+concept of the kernel takes the same call, <code>context.contribute::&lt;dyn Trait&gt;(Arc::new(…))?</code>; the kernel recognises the
+trait and registers it where the older one-function-per-concept call did:</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Contribute <code>dyn …</code></th><th>Replaces <code>StartContext::…</code></th></tr>
+</thead>
+<tbody>
+<tr><td><code>tenancy::TenantSeed</code>, <code>tenancy::SampleData</code>, <code>tenancy::sandbox::SandboxCopy</code></td><td><code>Module::seed_tenant</code>, <code>sample_data</code>, <code>sandbox_copy</code></td></tr>
+<tr><td><code>tenancy::SwitchHook</code></td><td><code>Relocation::on_switch</code></td></tr>
+<tr><td><code>privacy::PersonalData</code></td><td><code>personal_data</code></td></tr>
+<tr><td><code>access::PostingVerifier</code></td><td><code>posting_verifier</code></td></tr>
+<tr><td><code>ops::work::WorkSource</code>, <code>ops::find::FinderSource</code>, <code>ops::suggest::SuggestSource</code></td><td><code>work_source</code>, <code>finder_source</code>, <code>suggest_source</code></td></tr>
+<tr><td><code>ops::summary::SummaryMetric</code>, <code>ops::list_exports::ExportSource</code>, <code>ops::bulk::BulkAction</code></td><td><code>summary_metric</code>, <code>export_source</code>, <code>bulk_action</code></td></tr>
+<tr><td><code>ops::resolve::CodeResolver</code>, <code>ops::setup::SetupStep</code>, <code>ops::connections::ConnectionProbe</code>, <code>ops::usages::ReferenceSource</code></td><td><code>code_resolver</code>, <code>setup_step</code>, <code>connection_probe</code>, <code>reference_source</code></td></tr>
+</tbody>
+</table>
+</div>
+<p>Name the trait every time: <code>contribute(Arc::new(x))</code> without <code>::&lt;dyn Trait&gt;</code> contributes the concrete type, which nobody
+reads, and fails at start. Contributed switch hooks run after the hooks declared with <code>Relocation::on_switch</code>; a dormant
+module does not start, so it contributes no hook (D-20261128-contributed-switch-hooks).</p>
+<p>Registrations that bind a key to an implementation keep their own call: <code>resource_type</code>, <code>badge_source</code>, <code>block_data</code>,
+<code>taggable</code>, <code>usage_counter</code>, <code>search_documents</code>, <code>search_backend</code>. The old getters (<code>outbox()</code>, <code>sync_log()</code>,
+<code>entitlements()</code>…) and the old registrations above keep working during the transition; new code uses
+<code>context.kernel::&lt;H&gt;()</code> and <code>contribute</code>, and <code>cargo xtask check</code> counts the old calls (<code>start-context-legacy</code>).</p>
 <h2 id="step-by-step"><a class="header" href="#step-by-step">Step by step</a></h2>
 <h3 id="1-create-the-crate"><a class="header" href="#1-create-the-crate">1. Create the crate</a></h3>
 <p>Generate it from the sample module:</p>
@@ -242,9 +342,14 @@ tables in their current shape with one call,
 <code>migrations.extend(autoxide_kernel::migration::helper_tables("&lt;module&gt;", &amp;[HelperTable::Events, HelperTable::Jobs]))</code>,
 instead of listing each historical step as the existing modules do.</li>
 </ul>
-<p>Entities use SeaORM (<code>src/entity.rs</code>). Read with <code>Database::read()</code>, write with
-<code>Database::write()</code>, and group writes in <code>Database::begin_write()</code>. Keep write
-transactions short: no network calls, no password hashing inside.</p>
+<p>Records are declared with <code>#[derive(Record)]</code> and queried through <code>autoxide_kernel::db</code>
+(<code>src/entity.rs</code> and <code>src/service.rs</code> of <code>modules/notes</code>): <code>tenant.db().read()</code> for reads,
+<code>tenant.db().begin_write()</code> for writes that go together. The handle filters every tenant record by
+the tenant, so a forgotten filter cannot compile. Keep write transactions short: no network calls,
+no password hashing inside. Most existing modules still use SeaORM entities and
+<code>Database::read()</code> / <code>write()</code> / <code>begin_write()</code>; that path stays until they have moved, but a new
+module does not use it (it would depend on a library the kernel wraps; see
+<a href="#stability-of-the-module-contract">Stability of the module contract</a>).</p>
 <h3 id="tenants-classify-every-table-filter-every-query"><a class="header" href="#tenants-classify-every-table-filter-every-query">Tenants: classify every table, filter every query</a></h3>
 <p>One installation serves many customers (tenants) whose data must never mix. Data of a tenant
 may live in the main database (shared with other tenants) or in a database of its own; the
@@ -303,7 +408,8 @@ set <code>tenant_id</code> yourself. Trait methods of <code>api</code> that read
 <code>&amp;TenantContext</code> too. Enqueue jobs with <code>JobQueue::enqueue(…, tenant, …)</code> in the transaction of the
 change; a clean-up that sweeps every tenant uses <code>enqueue_database</code> and a <code>_sweep_idx</code> index.</p>
 <p><strong>What a new tenant starts with.</strong> Data a tenant needs before its first request (an <code>admin</code>
-role, a lock row, a counter) is created by <code>Module::seed_tenant</code>, a <code>TenantSeed</code> that runs when
+role, a lock row, a counter) is created by a <code>TenantSeed</code> the module contributes in <code>start</code>
+(<code>context.contribute::&lt;dyn TenantSeed&gt;(…)</code>), which runs when
 the tenant is created. It must be safe to run again: <code>autoxide tenant provision</code> repeats a
 creation that stopped half-way.</p>
 <p><strong>What happens when a tenant is deleted.</strong> Deleting a tenant for good (<code>POST /api/v1/kernel/tenants/{id}/erase</code>, or when its subscription ends its retention period) deletes
@@ -433,14 +539,12 @@ sandbox never reaches the partner: it gets a fixed simulated result (references 
 <code>SANDBOX-</code>) and is listed in the sandbox message box. Do not branch on <code>TenantContext::is_sandbox()</code>
 in business code; a partner contract that your module defines itself (like the carriers of
 <code>shipping</code>) must swap in its simulated implementation for a sandbox in one place.</p>
-<p><strong>Copy your configuration</strong> with <code>Module::sandbox_copy</code>. The kernel calls it once, in registration
-order, while the sandbox is created and before anyone can enter it:</p>
+<p><strong>Copy your configuration</strong> with a <code>SandboxCopy</code> contributed in <code>start</code>. The kernel calls it once, in
+registration order, while the sandbox is created and before anyone can enter it:</p>
 <pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
 </span><span class="boring">fn main() {
-</span>fn sandbox_copy(&amp;self) -&gt; Option&lt;Arc&lt;dyn autoxide_kernel::tenancy::sandbox::SandboxCopy&gt;&gt; {
-    let service = self.service.clone()?;
-    Some(Arc::new(ShopCopy { service }))
-}
+</span>// In `Module::start`:
+context.contribute::&lt;dyn SandboxCopy&gt;(Arc::new(ShopCopy { service: service.clone() }))?;
 
 #[async_trait::async_trait]
 impl SandboxCopy for ShopCopy {
@@ -537,7 +641,9 @@ its name (<code>….read</code> is <code>read</code>, others <code>write</code>)
 <code>Permission::new(…).with_risk(Risk::Destructive)</code>.</li>
 <li>Breaking change: add a new endpoint and declare the old one in <code>Module::deprecations</code>.
 The gate (<code>cargo xtask api-diff</code>) compares <code>docs/openapi.json</code> with the last release and
-refuses breaking changes, naming each one and the way to do it right.</li>
+names each breaking change and the way to do it right. Before 1.0 it only reports them (a
+breaking change is allowed, described in a <code>changelog.d/&lt;name&gt;.upgrade.md</code> fragment); from
+1.0 it refuses them — the switch follows the workspace version, nobody turns it on by hand.</li>
 <li>MCP tools are a contract too, kept in <code>docs/mcp-tools.json</code>
 (<code>cargo run -p autoxide -- mcp-manifest &gt; docs/mcp-tools.json</code>). For a breaking change add
 a new tool (e.g. <code>create_note_v2</code>) and declare the old one with
@@ -549,6 +655,11 @@ in <code>Module::deprecations</code>: agents see it in <code>tools/list</code> a
 <code>{"before": …, "after": …}</code> (omit what does not apply) and never contains secrets. The
 <code>audit</code> module records every event; other modules subscribe through
 <code>Module::subscriptions</code> and must accept receiving the same event twice.
+Each subscribing module gets the event on its own: when your handler returns an error, panics or
+runs past 50 seconds, the modules after yours still receive the event, and only your module is
+retried (2, 4, 8… seconds, at most an hour apart; after 10 attempts its delivery goes to the
+dead-letter queue, except <code>privacy::USER_DELETED</code>, which is retried every hour until it succeeds).
+Several subscriptions of one module to the same event are retried together.
 An event about data of one organization unit carries that unit as <code>org_id</code> - at the top of the
 payload or inside <code>after</code> / <code>before</code> (a row snapshot with its <code>org_id</code> column is enough).
 Receivers read it with <code>Delivered::org_id()</code>: an automation rule of a branch only starts for
@@ -632,8 +743,8 @@ and lists sub-items in <code>children</code>. All three have defaults, so older 
 <li><code>context.badge_source(kind, &amp;["seller"], resolver)</code> computes badges of an author on a record of
 any kind, e.g. <code>seller</code> for someone who manages a product. Each badge of a kind comes from one
 module; badges are stable codes, never sentences.</li>
-<li><code>context.posting_verifier(…)</code> (one module in the whole program) answers whether an account is
-verified to post content (phone or identity); <code>context.posting_verification()</code> asks it. With no
+<li><code>context.contribute::&lt;dyn PostingVerifier&gt;(…)</code> (one module in the whole program) answers whether an account is
+verified to post content (phone or identity); <code>context.kernel::&lt;PostingVerification&gt;()</code> asks it. With no
 verifier registered every signed-in account counts as verified.</li>
 </ul>
 <h3 id="personal-data"><a class="header" href="#personal-data">Personal data</a></h3>
@@ -641,7 +752,7 @@ verifier registered every signed-in account counts as verified.</li>
 (see <code>autoxide_kernel::privacy</code>):</p>
 <ul>
 <li>implement <code>PersonalData</code> (return the user’s data as JSON, without secrets) and register
-it in <code>Module::start</code> with <code>context.personal_data(…)</code>; it then appears in
+it in <code>Module::start</code> with <code>context.contribute::&lt;dyn PersonalData&gt;(…)</code>; it then appears in
 <code>GET /api/v1/auth/me/export</code> under the module’s name;</li>
 <li>subscribe to <code>privacy::USER_DELETED</code> in <code>Module::subscriptions</code> and delete the user’s
 rows when it arrives (<code>privacy::deleted_user(event)</code> gives the id). It may arrive twice;</li>
@@ -830,11 +941,11 @@ once, next to its code (step 51). Every one of these is optional (default: nothi
 <ul>
 <li><strong>Menu</strong>: <code>Module::navigation</code> — groups and items with permissions, plan features and a
 work counter. Labels are English, translated through the module’s <code>text:</code> keys.</li>
-<li><strong>Work inbox</strong>: <code>context.work_source(…)</code> — a <code>WorkSource</code> computes the work from data (no “done”
+<li><strong>Work inbox</strong>: <code>context.contribute::&lt;dyn WorkSource&gt;(…)</code> — a <code>WorkSource</code> computes the work from data (no “done”
 flag), with a count for the menu. Items have a stable key <code>&lt;source&gt;:&lt;record id&gt;</code>, so people
 snooze and assign them.</li>
-<li><strong>Search and codes</strong>: <code>context.finder_source(…)</code> (a <code>FinderSource</code>; <code>fields</code> and <code>scoped</code> when
-it understands <code>field:value</code> and <code>scope=</code>) and <code>context.code_resolver(…)</code> (order numbers, page
+<li><strong>Search and codes</strong>: <code>context.contribute::&lt;dyn FinderSource&gt;(…)</code> (a <code>FinderSource</code>; <code>fields</code> and <code>scoped</code> when
+it understands <code>field:value</code> and <code>scope=</code>) and <code>context.contribute::&lt;dyn CodeResolver&gt;(…)</code> (order numbers, page
 addresses… for <code>GET /api/v1/kernel/resolve</code>).</li>
 <li><strong>Search index</strong> (large tables, step 40 P7): <code>context.search_documents(kind, source)</code> declares a
 searchable kind (<code>SearchKind</code>: fields with weights, equality filters, read permission) and a
@@ -845,13 +956,13 @@ records. Search with <code>SearchIndex::search</code> — results are limited to
 units inside the engine. The engine is the database by default; a module adds another with
 <code>context.search_backend(name, …)</code>, chosen by <code>AUTOXIDE_SEARCH_BACKEND</code>, without changes to other
 modules. <code>autoxide task kernel.reindex</code> rebuilds the index.</li>
-<li><strong>Figures and setup</strong>: <code>context.summary_metric(…)</code> (a <code>MetricInfo</code> always carries its
-definition) and <code>context.setup_step(…)</code> (done is computed from data).</li>
+<li><strong>Figures and setup</strong>: <code>context.contribute::&lt;dyn SummaryMetric&gt;(…)</code> (a <code>MetricInfo</code> always carries its
+definition) and <code>context.contribute::&lt;dyn SetupStep&gt;(…)</code> (done is computed from data).</li>
 <li><strong>Activity</strong>: <code>EventInfo::activity(…)</code> gives an event a readable sentence; notes and history of
 any record of the resource directory come from the kernel.</li>
 <li><strong>Lists</strong>: every list endpoint (a <code>GET</code> with <code>cursor</code>) gets <code>x-autoxide-filters</code> from its own
-query parameters — keep them in one <code>IntoParams</code> struct. Exports: <code>context.export_source(…)</code> with
-the list’s id. Bulk actions: <code>context.bulk_action(…)</code>; the action must be safe to repeat.</li>
+query parameters — keep them in one <code>IntoParams</code> struct. Exports: <code>context.contribute::&lt;dyn ExportSource&gt;(…)</code> with
+the list’s id. Bulk actions: <code>context.contribute::&lt;dyn BulkAction&gt;(…)</code>; the action must be safe to repeat.</li>
 <li><strong>Risky commands</strong>: add <code>("x-approval" = json!("agent"))</code> to the route’s <code>extensions</code>; an MCP
 tool doing the same calls <code>.requires_approval_for_agent()</code>.</li>
 <li><strong>Tenant choices</strong>: <code>Module::reason_lists</code> (codes with English labels; legal ones stay on),
@@ -862,7 +973,7 @@ tool doing the same calls <code>.requires_approval_for_agent()</code>.</li>
 <code>custom_fields::index_migration</code> and writes the index with <code>CustomFields::write_index</code> in the
 same transaction as the record.</li>
 <li><strong>Connections to partners</strong>: settings named <code>&lt;module&gt;.connection.&lt;kind&gt;.&lt;field&gt;</code>;
-<code>context.connection_probe(…)</code> to test one, <code>ConnectionStatus::record</code> after each use.</li>
+<code>context.contribute::&lt;dyn ConnectionProbe&gt;(…)</code> to test one, <code>ConnectionStatus::record</code> after each use.</li>
 <li><strong>Page blocks</strong> (step 67): <code>Module::blocks</code> declares the blocks the module offers to pages built
 from blocks — <code>BlockType::new("&lt;module&gt;.&lt;block&gt;", category, label, ai_hint, props_schema)</code>, with
 <code>.with_data()</code>, <code>.with_children()</code>, <code>.requires(feature)</code>. The props schema is the JSON Schema
@@ -898,7 +1009,8 @@ on <code>TEST_DATABASE_URL</code>, and the gate runs both.</p>
     .unwrap();
 
 let answer = app.post("/api/v1/notes").token("ada").json(json!({"title": "Hi"})).send().await.unwrap();
-assert_eq!(answer.status(), StatusCode::CREATED);
+// `StatusCode` and `Method` come from `autoxide_testkit::http`, so tests need no `axum` / `http`
+assert_eq!(answer.status_code(), StatusCode::CREATED);
 
 let client = app.mcp("ada").await.unwrap();             // a real MCP client
 let result = client.call_tool(tool("notes.list_notes", json!({}))).await.unwrap();
@@ -926,10 +1038,10 @@ autoxide-kernel = { git = "https://github.com/thuongtamduy/autoxide", tag = "vX.
 autoxide-testkit = { git = "https://github.com/thuongtamduy/autoxide", tag = "vX.Y.Z" }
 </code></pre>
 <p><a href="guides/writing-a-module.html"><code>docs/guides/writing-a-module.md</code></a> goes from an empty repository to
-a running, tested module step by step; <a href="https://github.com/thuongtamduy/autoxide/tree/v0.20.0/examples/external-module"><code>examples/external-module</code></a>
+a running, tested module step by step; <a href="https://github.com/thuongtamduy/autoxide/tree/v0.21.0/examples/external-module"><code>examples/external-module</code></a>
 is that module and its server, built and tested by CI on both databases.</p>
 <p>Use the Rust version of that release (<code>rust-toolchain.toml</code>) or newer, and the same
-major versions of the public dependencies (table below), or the compiler reports two
+major versions of the vocabulary libraries (table below), or the compiler reports two
 copies of the same type.</p>
 <p><code>cargo xtask check-module &lt;dir&gt;</code> (run from a checkout of this repository) applies the rules of
 <code>cargo xtask check</code> that read a module’s source to a crate anywhere: the two public items, every
@@ -940,41 +1052,42 @@ of the test kit (<code>schema_ownership_violations</code>, <code>schema_tenancy_
 them, and run your tests on both databases.</p>
 <h2 id="stability-of-the-module-contract"><a class="header" href="#stability-of-the-module-contract">Stability of the module contract</a></h2>
 <p>What a module builds on is the <strong>module contract</strong>: the public items of
-<code>autoxide-kernel</code> and <code>autoxide-testkit</code>, the entry point <code>autoxide::Autoxide</code>, the <code>api</code> of the
-official modules (<code>autoxide_&lt;name&gt;::api</code>), and the libraries whose types appear in them.</p>
+<code>autoxide-kernel</code> and <code>autoxide-testkit</code>, the entry point <code>autoxide::Autoxide</code>, and the <code>api</code> of
+the official modules (<code>autoxide_&lt;name&gt;::api</code>). A module does not depend on the libraries the kernel
+uses underneath: a new major version of one of them changes the kernel, not your module, and does
+not make a major release of Autoxide.</p>
+<p>Two kinds of libraries:</p>
 <div class="table-wrapper">
 <table>
 <thead>
-<tr><th>Library</th><th>Version</th><th>Seen in</th></tr>
+<tr><th>Kind</th><th>Libraries</th><th>A module…</th></tr>
 </thead>
 <tbody>
-<tr><td><code>axum</code></td><td>0.8</td><td>handlers, extractors</td></tr>
-<tr><td><code>sea-orm</code>, <code>sea-orm-migration</code></td><td>2</td><td>entities, <code>Database</code>, <code>Module::migrations</code></td></tr>
-<tr><td><code>utoipa</code></td><td>6</td><td><code>ToSchema</code>, <code>#[utoipa::path]</code></td></tr>
-<tr><td><code>utoipa-axum</code></td><td>0.3</td><td><code>Module::routes</code> (<code>OpenApiRouter</code>)</td></tr>
-<tr><td><code>tokio</code></td><td>1</td><td>async runtime</td></tr>
-<tr><td><code>serde</code>, <code>serde_json</code></td><td>1</td><td>bodies, events, tool arguments</td></tr>
-<tr><td><code>uuid</code></td><td>1 (v7)</td><td>ids</td></tr>
-<tr><td><code>jiff</code></td><td>1</td><td>durations and time zones (times themselves are <code>autoxide_kernel::time::Timestamp</code>)</td></tr>
-<tr><td><code>async-trait</code></td><td>0.1</td><td>traits called through <code>dyn</code></td></tr>
-<tr><td><code>validator</code></td><td>0.21</td><td><code>ValidJson&lt;T&gt;</code></td></tr>
+<tr><td>Vocabulary — part of the contract</td><td><code>serde</code>, <code>serde_json</code> 1, <code>uuid</code> 1 (v7), <code>tokio</code> 1, <code>tracing</code> 0.1, <code>futures-core</code>, <code>bytes</code> 1</td><td>declares them directly; they may appear in kernel signatures (no <code>tokio</code> type does)</td></tr>
+<tr><td>Behind a kernel layer — not part of the contract</td><td><code>sea-orm</code>, <code>sea-query</code>, <code>sqlx</code> → <code>autoxide_kernel::db</code>, <code>migration</code>; <code>axum</code>, <code>axum-core</code>, <code>http</code>, <code>matchit</code>, <code>tower</code>, <code>utoipa</code>, <code>utoipa-axum</code>, <code>validator</code> → <code>autoxide_kernel::http</code> (<code>#[endpoint]</code>, <code>routes!</code>, <code>Schema</code>, <code>Params</code>, <code>Validate</code>, <code>Path</code>, <code>Query</code>, <code>State</code>); <code>jiff</code> → <code>autoxide_kernel::time</code>; <code>async-trait</code> → <code>autoxide_kernel::async_trait</code></td><td>does <strong>not</strong> declare them (<code>cargo xtask check</code> / <code>check-module</code>: rule <code>wrapped-libraries</code>); <code>tower</code> is allowed in <code>[dev-dependencies]</code></td></tr>
 </tbody>
 </table>
 </div>
+<p>Any other library (<code>reqwest</code>, <code>image</code>, <code>argon2</code>…) is the module’s own business: it declares and
+upgrades it, and keeps its types out of its <code>api</code>. The list of wrapped libraries lives in one file,
+<code>xtask/wrapped-libraries.txt</code>. Until 1.0 some kernel items still show a wrapped library’s type
+(the old <code>Database::read()</code>, <code>Module::routes</code>, the <code>http</code> types of the test kit…) while modules move
+onto the layers; each of them has a replacement or a plan, and 1.0 is released only once they are
+gone from the stable API.</p>
 <p>Rules the core follows:</p>
 <ul>
 <li>While the version is <code>0.x</code>, a breaking change to the contract comes only in a minor
 release (<code>0.7</code> → <code>0.8</code>) and is listed under <strong>Changed</strong> or <strong>Removed</strong> in
 <code>CHANGELOG.md</code>, with the Rust items under <code>### Breaking (Rust)</code>. A patch release (<code>0.8.0</code> →
-<code>0.8.1</code>) never breaks the contract. A new major version of a library in the table, or a newer
-minimum Rust version, is such a change.</li>
+<code>0.8.1</code>) never breaks the contract. A newer minimum Rust version is such a change; a new major
+version of a wrapped library is not.</li>
 <li>From <code>1.0</code> the contract follows Semantic Versioning: a breaking change comes only in a major
-release, and <code>cargo semver-checks</code> stops a release that breaks it by accident. A new major
-version of a library in the table then waits for a major release of Autoxide; a newer minimum
-Rust version comes only in a minor release, never in a patch release. The whole policy, for the
-HTTP API too, is in <a href="COMPATIBILITY.html"><code>docs/COMPATIBILITY.md</code></a>.</li>
-<li><code>Module</code> only grows by functions with a default body: a module written for an older
-release keeps compiling.</li>
+release, and <code>cargo semver-checks</code> stops a release that breaks it by accident. Only a new major
+version of a vocabulary library waits for a major release of Autoxide; a newer minimum Rust
+version comes only in a minor release, never in a patch release. The whole policy, for the HTTP
+API too, is in <a href="COMPATIBILITY.html"><code>docs/COMPATIBILITY.md</code></a>.</li>
+<li>The module contract only grows by new builder functions of <code>Manifest</code> and new registration functions
+of <code>StartContext</code>: a module written for an older release keeps compiling.</li>
 <li>Public types that will grow are <code>#[non_exhaustive]</code>: build them with their
 constructor, not a struct literal, and match their enums with a <code>_</code> arm.</li>
 <li>A public item that is going away is <code>#[deprecated]</code> (with what to use instead) for at

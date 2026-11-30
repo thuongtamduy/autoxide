@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Money, ledger and accounting documents - Autoxide documentation v0.20.0</title>
+        <title>Money, ledger and accounting documents - Autoxide documentation v0.21.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-62521c5e.js";
+            window.path_to_searchindex_js = "../searchindex-292890f8.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-7f73b88f.js"></script>
+        <script src="../toc-48d77afb.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.20.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.21.0</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -256,6 +256,16 @@ statement-reading service, by webhook or by polling) reports incoming transfers;
 right code and amount marks the payment paid, anything else (wrong amount, no code, paid twice, late)
 goes to the exceptions queue. Only a fake bank feed ships today: a real connector needs a contract
 with the bank or service.</p>
+<h3 id="a-payment-in-another-currency"><a class="header" href="#a-payment-in-another-currency">A payment in another currency</a></h3>
+<p>A payment of an order that the ledger reports as received in another currency than the order (for example a
+foreign-currency transfer accepted while resolving an exception) is <strong>not</strong> counted towards the order: <code>orders</code>
+never records units of one currency as another. The order stays waiting for payment (and expires as usual), the
+error log line names <code>order_id</code> and <code>payment_id</code>, the counter <code>orders_payment_currency_mismatch_total</code> goes up (once per delivery attempt of the event, so one
+payment can count several times) and
+the alert <code>AutoxidePaymentCurrencyMismatch</code> fires. The event <code>ledger.payment_succeeded</code> keeps the error code
+<code>orders.payment_received_currency_mismatch</code> and goes to the dead-letter queue after its last retry (delivering it
+again cannot change the currency). To handle it: refund the payment (<code>POST /api/v1/ledger/payments/{id}/refunds</code>),
+then ask the buyer to pay again in the order’s currency, or cancel the order.</p>
 <h2 id="accounting-documents"><a class="header" href="#accounting-documents">Accounting documents</a></h2>
 <p><code>invoices</code> keeps documents of these kinds: <code>vat_invoice</code>, <code>sales_invoice</code>, <code>cash_register_invoice</code>,
 <code>retail_receipt</code>, <code>delivery_note</code>, <code>goods_receipt</code>, <code>cash_receipt</code>, <code>cash_payment</code>,

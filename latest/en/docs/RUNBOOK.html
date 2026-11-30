@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Runbook - Autoxide documentation v0.20.0</title>
+        <title>Runbook - Autoxide documentation v0.21.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-62521c5e.js";
+            window.path_to_searchindex_js = "../searchindex-292890f8.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-7f73b88f.js"></script>
+        <script src="../toc-48d77afb.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.20.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.21.0</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -199,8 +199,8 @@ names, and <code>jq</code> is installed.</p>
 <h2 id="before-an-incident"><a class="header" href="#before-an-incident">Before an incident</a></h2>
 <ul>
 <li>Prometheus scrapes <code>/metrics</code> (<code>AUTOXIDE_HTTP_METRICS=true</code>, own port) and loads
-<a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/deploy/prometheus/autoxide-alerts.yml"><code>deploy/prometheus/autoxide-alerts.yml</code></a>; the Grafana dashboard
-<a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/deploy/grafana/autoxide-dashboard.json"><code>deploy/grafana/autoxide-dashboard.json</code></a> is imported.</li>
+<a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/deploy/prometheus/autoxide-alerts.yml"><code>deploy/prometheus/autoxide-alerts.yml</code></a>; the Grafana dashboard
+<a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/deploy/grafana/autoxide-dashboard.json"><code>deploy/grafana/autoxide-dashboard.json</code></a> is imported.</li>
 <li>Scheduled backups run (<code>autoxide doctor</code> warns when not), are copied off the storage they sit on, and a restore was
 practised on a spare machine (<a href="DEPLOY.html#restoring-step-by-step"><code>DEPLOY.md</code></a>).</li>
 <li>At least two people can sign in as platform staff, and at least one can run <code>autoxide</code> on the server
@@ -231,6 +231,14 @@ staff with <code>kernel.ops.read</code>: <code>curl -H "Authorization: Bearer $T
 <code>autoxide migrate up --all</code> finish.</li>
 <li>Jobs that gave up: <code>autoxide jobs failed [--module &lt;module&gt;] [--limit &lt;n&gt;]</code> lists them with the last error. Fix the cause
 (a wrong SMTP password, a partner down) <strong>before</strong> <code>autoxide jobs retry &lt;module&gt; &lt;id&gt;</code>; a job retried too early only fails again.</li>
+<li>Events that gave up: a module that kept failing on one event is retried alone, so the other modules already have
+it. Each row of <code>kernel_event_deliveries</code> with <code>failed_at</code> set is one module (<code>subscriber</code>) that never received one
+event (<code>module</code>, <code>event_id</code>), with <code>last_error</code>. Fix the cause, then run
+<code>UPDATE kernel_event_deliveries SET failed_at = NULL, attempts = 0 WHERE id = '&lt;id&gt;';</code> to retry that module only.
+A row of <code>&lt;module&gt;_events</code> with <code>failed_at</code> set could not be read at all (damaged payload, tenant gone).
+Before <code>autoxide rollback</code> to a release older than the <code>kernel_event_deliveries</code> table, let <code>events_pending</code> reach 0:
+the rollback drops that table, so waiting per-module retries are lost and the older release, which sees those
+events as delivered, does not send them again.</li>
 <li>Still behind with a healthy worker: raise <code>AUTOXIDE_JOBS_CONCURRENCY</code> or start more worker processes.</li>
 </ol>
 <h2 id="a-key-leaked"><a class="header" href="#a-key-leaked">A key leaked</a></h2>
@@ -247,7 +255,7 @@ refresh tokens may be stolen too, also sign users out: see <a href="#mass-revoca
 secrets, provider credentials) and keys the hashes of visitors’ IP addresses.</p>
 <ol>
 <li>Set the new value, and the old one in <code>AUTOXIDE_SECRET_KEY_PREVIOUS</code>, on every server; restart.</li>
-<li>Run <code>autoxide migrate up</code> once if you upgraded, then <code>autoxide secrets reseal</code>: it encrypts every stored secret again
+<li>Run <code>autoxide upgrade</code> once if you upgraded, then <code>autoxide secrets reseal</code>: it encrypts every stored secret again
 with the new key.</li>
 <li>Remove <code>AUTOXIDE_SECRET_KEY_PREVIOUS</code> from every server and restart.</li>
 <li>Backups made before the rotation still open with the old key: delete them or keep them as safe as the key was. If
@@ -330,6 +338,26 @@ an item in the trash (<code>POST /api/v1/media/{id}/restore</code>), CSV imports
 (everything changed after the backup).</p>
 </li>
 </ul>
+<h2 id="an-upgrade-failed-or-went-wrong"><a class="header" href="#an-upgrade-failed-or-went-wrong">An upgrade failed or went wrong</a></h2>
+<p><code>autoxide upgrade</code> (see <a href="DEPLOY.html#upgrading-with-one-command"><code>DEPLOY.md</code>, “Upgrading with one command”</a>) prints what
+it did. With <code>--json</code>, the <code>outcome</code> field tells you which case you are in, and <code>rollback</code> lists the way back. Its exit
+code is 0 done, 1 refused or failed, 2 invalid configuration, 3 partial.</p>
+<ul>
+<li><strong><code>refused</code></strong> (exit 1): nothing was changed. The message says why: a release too old, a manual step to confirm with
+<code>--confirm</code>, a database migrated by a newer release (<code>kernel.database_newer</code>), or a backup that failed. Fix that, then
+run the same command again. The servers of the current release keep working meanwhile.</li>
+<li><strong><code>failed</code></strong> (exit 1): the main database could not be upgraded. Each migration runs in its own transaction, so the
+ones before the failed one stay applied. Keep the servers of the earlier release stopped. Fix the cause the message
+names, then run <code>autoxide upgrade</code> again: what is applied is skipped. Or go back with the steps under <code>rollback</code>.</li>
+<li><strong><code>partial</code></strong> (exit 3): the main database is upgraded, but the tenant databases marked with an <code>error</code> are not. Their
+tenants get <code>503 tenant_maintenance</code>; the others work. Fix the cause and run <code>autoxide upgrade</code> again.</li>
+<li><strong>The upgrade is done, but the new release misbehaves:</strong> stop the servers, then with the new binary run
+<code>autoxide rollback --to &lt;earlier release&gt; --dry-run</code>, then <code>--yes</code>
+(<a href="DEPLOY.html#rolling-back-to-an-earlier-release"><code>DEPLOY.md</code></a>). Data written since the upgrade is kept. When the
+rollback refuses (a migration that cannot be reverted), restore the backup the upgrade took (<code>backup</code> in the report),
+or your own backup if you ran it with <code>--no-backup</code>.</li>
+<li>Full error texts, including database addresses that the report leaves out, are in the log of the command.</li>
+</ul>
 <h2 id="a-customer-reports-lost-data"><a class="header" href="#a-customer-reports-lost-data">A customer reports lost data</a></h2>
 <ol>
 <li><strong>Do not change anything yet.</strong> Note the tenant, the record, the time the customer last saw it, and who can act in the
@@ -369,6 +397,8 @@ label by design; look a tenant up in logs and traces).</p>
 <tr><td><code>http_rate_limited_total</code>, <code>http_api_key_rate_limited_total</code>, <code>http_tenant_rate_limited_total</code></td><td>near 0</td><td><code>AutoxideRateLimitedClients</code> above 1/s for 15 min</td><td>“Mass revocation”</td></tr>
 <tr><td><code>webhooks_failed_total</code> vs <code>webhooks_delivered_total</code></td><td>under 5% failing</td><td><code>AutoxideWebhooksFailing</code> above 20% for 30 min</td><td>the receivers’ owners</td></tr>
 <tr><td><code>mail_bounces_total{kind="hard"}</code></td><td>few</td><td><code>AutoxideMailHardBounces</code> above 20 per hour</td><td><code>DEPLOY.md</code> “Mail that bounces”</td></tr>
+<tr><td><code>inventory_delivery_unissued_total</code>, <code>inventory_order_event_unapplied_total</code>, <code>inventory_delivery_after_manual_release_total</code></td><td>0</td><td><code>AutoxideStockNotIssued</code></td><td><code>INVENTORY.md</code> “Stock that did not leave with a delivery”</td></tr>
+<tr><td><code>orders_payment_currency_mismatch_total</code></td><td>0</td><td><code>AutoxidePaymentCurrencyMismatch</code></td><td><code>MONEY.md</code> “A payment in another currency”</td></tr>
 </tbody>
 </table>
 </div>

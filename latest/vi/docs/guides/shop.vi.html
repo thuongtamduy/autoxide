@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Mở một cửa hàng: đơn đầu tiên từ sản phẩm tới hoá đơn điện tử - Tài liệu Autoxide v0.20.0</title>
+        <title>Mở một cửa hàng: đơn đầu tiên từ sản phẩm tới hoá đơn điện tử - Tài liệu Autoxide v0.21.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-7bb75c3b.js";
+            window.path_to_searchindex_js = "../../searchindex-4ee1abc1.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../../toc-d5f8d92e.js"></script>
+        <script src="../../toc-d9142395.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Tài liệu Autoxide v0.20.0</h1>
+                    <h1 class="menu-title">Tài liệu Autoxide v0.21.0</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -244,6 +244,10 @@ sang trang của người khác:</p>
   -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   -d '{"value": "https://shop.example.com"}'
 </code></pre>
+<p>Xác minh danh tính người bán hay nhân viên theo cùng luật: <code>return_url</code> của
+<code>POST /api/v1/compliance/kyc/profiles/{id}/sessions</code> (và <code>/me/kyc/sessions</code>) phải là <code>https://</code> trên tên miền đã xác
+minh hoặc origin khai ở cấu hình <code>compliance.kyc.return_origins</code> (cùng dạng, vd <code>https://shop.example.com</code>); không thì
+lời gọi trả 422 <code>compliance.return_url_not_allowed</code>.</p>
 <p><strong>eSMS</strong> — tin SMS gửi người mua. Chưa đặt thì thông báo SMS được bỏ qua với lý do <code>channel_disabled</code> (không thử
 lại, không báo lỗi):</p>
 <pre><code class="language-bash">for pair in api_key=&lt;ApiKey&gt; secret_key=&lt;SecretKey&gt; brandname=&lt;Brandname&gt;; do

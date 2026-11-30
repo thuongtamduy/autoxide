@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Contributing to Autoxide - Autoxide documentation v0.20.0</title>
+        <title>Contributing to Autoxide - Autoxide documentation v0.21.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-62521c5e.js";
+            window.path_to_searchindex_js = "searchindex-292890f8.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="toc-7f73b88f.js"></script>
+        <script src="toc-48d77afb.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.20.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.21.0</h1>
 
                     <div class="right-buttons">
                         <a href="print.html" title="Print this book" aria-label="Print this book">
@@ -180,7 +180,7 @@
                         <h1 id="contributing-to-autoxide"><a class="header" href="#contributing-to-autoxide">Contributing to Autoxide</a></h1>
 <p><strong>English</strong> · <a href="CONTRIBUTING.vi.html">Tiếng Việt</a></p>
 <p>Thank you for helping. This guide is for people; if you work with an AI coding agent, point
-it at <a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/AGENTS.md"><code>AGENTS.md</code></a> (short, in English; the full internal rules are in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/CLAUDE.md"><code>CLAUDE.md</code></a>), which holds the rules the
+it at <a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/AGENTS.md"><code>AGENTS.md</code></a> (short, in English; the full internal rules are in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/CLAUDE.md"><code>CLAUDE.md</code></a>), which holds the rules the
 agent follows. The rules below are the same, only shorter. Everyone taking part follows the
 <a href="CODE_OF_CONDUCT.html">code of conduct</a>.</p>
 <h2 id="before-you-start"><a class="header" href="#before-you-start">Before you start</a></h2>
@@ -191,7 +191,7 @@ steps that reproduce it.</li>
 <li><strong>New features</strong>: open an issue first and describe the problem you want to solve. The
 core stays neutral about business domains (no orders, stock or patients in the core —
 those belong in modules), and the order of work follows
-<a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/docs/ROADMAP.md"><code>docs/ROADMAP.md</code></a>, so a short discussion saves you from writing code
+<a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/docs/ROADMAP.md"><code>docs/ROADMAP.md</code></a>, so a short discussion saves you from writing code
 that cannot be merged.</li>
 </ul>
 <h2 id="set-up-your-machine"><a class="header" href="#set-up-your-machine">Set up your machine</a></h2>
@@ -210,6 +210,9 @@ otherwise).</li>
 <p>On a fresh Linux x86_64 machine (for example a cloud agent session) run <code>scripts/cloud-setup.sh</code>
 instead of installing by hand: it installs the pinned toolchain and <code>cargo-deny</code>, <code>gitleaks</code> and
 <code>cargo-nextest</code> from prebuilt releases, checking pinned SHA-256 checksums. It is safe to run again.</p>
+<p>Run <code>cargo xtask doctor</code> to check your machine: it reports each missing tool with the command that installs it,
+whether the Rust version matches <code>rust-toolchain.toml</code>, whether the optional PostgreSQL for tests
+(<code>TEST_DATABASE_URL</code>) answers, and the free disk space. It only reads; it installs nothing.</p>
 <p>Then:</p>
 <pre><code class="language-bash">git clone https://github.com/thuongtamduy/autoxide.git autoxide
 cd autoxide
@@ -228,9 +231,9 @@ on SQLite only. It needs no Docker for the tests and usually takes a minute or t
 </code></pre>
 <p>Before you open a pull request: everything above, and every test on <strong>both SQLite and
 PostgreSQL</strong> (the gate starts throwaway Docker containers). A change is merged only when
-this gate is green.</p>
+this gate is green. On GitHub, a pull request can be merged when the <code>ci-ok</code> check is green (it sums up every CI job).</p>
 <p>When the gate is red, fix the code. Do not loosen the gate, turn off a lint or skip a test.</p>
-<p>A change that only touches files listed in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/scripts/rust-free-paths.txt"><code>scripts/rust-free-paths.txt</code></a>
+<p>A change that only touches files listed in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/scripts/rust-free-paths.txt"><code>scripts/rust-free-paths.txt</code></a>
 (documentation, the TypeScript SDK, changelog fragments, decisions) cannot change any Rust result: <code>--quick</code> skips
 Clippy for it, and on a pull request CI skips the Rust build and tests (the jobs still report success). Anything not
 in that list runs everything.</p>
@@ -253,8 +256,9 @@ crate’s <code>locales/vi.json</code>.</li>
 <li><strong>The API contract stays in sync.</strong> Every route is documented in OpenAPI. When you change
 the API or a setting, run <code>cargo xtask regen</code>: it regenerates every generated file in one go
 (<code>docs/openapi.json</code>, <code>docs/mcp-tools.json</code>, <code>.env.example</code>, the TypeScript SDK schema). The
-the gate on your machine checks them early (<code>cargo xtask regen --check</code>) and prints this command when one is stale (this step runs only locally; on CI the tests that keep the documents in sync with the code check them). Never change the behaviour
-of an existing <code>/api/v1</code> endpoint in a breaking way; add a new one and deprecate the old.</li>
+the gate on your machine checks them early (<code>cargo xtask regen --check</code>) and prints this command when one is stale (this step runs only locally; on CI the tests that keep the documents in sync with the code check them). Before 1.0, breaking
+changes are allowed in place: add a <code>changelog.d/&lt;name&gt;.upgrade.md</code> fragment saying what changed and how to adapt.
+From 1.0, never change the behaviour of an existing <code>/api/v1</code> endpoint in a breaking way; add a new one and deprecate the old.</li>
 <li><strong>Tests.</strong> New code comes with tests. Tests that touch the database use
 <code>autoxide_testkit::TestDatabase</code>, which gives each test an empty database on whichever
 of SQLite or PostgreSQL the gate is running.</li>
@@ -265,14 +269,14 @@ this file) have an English version and a Vietnamese one (<code>*.vi.md</code>) w
 content: change both in the same commit. Internal documents (<code>CLAUDE.md</code>, <code>STACK.md</code>,
 <code>docs/ROADMAP.md</code>, <code>docs/DECISIONS.md</code>) and code comments may be in Vietnamese.</li>
 </ul>
-<p>The full list, with the reasons behind each rule, is in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/CLAUDE.md"><code>CLAUDE.md</code></a>; past
+<p>The full list, with the reasons behind each rule, is in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/CLAUDE.md"><code>CLAUDE.md</code></a>; past
 decisions are indexed by topic in <code>docs/decisions/INDEX.md</code>, which is generated and not committed:
 run <code>cargo xtask decisions</code> to create it.</p>
 <h2 id="commits-and-pull-requests"><a class="header" href="#commits-and-pull-requests">Commits and pull requests</a></h2>
 <ul>
 <li>Keep a pull request to one change. Split unrelated changes.</li>
 <li>For anything a user of Autoxide would notice, add a small file to
-<a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/changelog.d/README.md"><code>changelog.d/</code></a> instead of editing <code>CHANGELOG.md</code>: name it
+<a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/changelog.d/README.md"><code>changelog.d/</code></a> instead of editing <code>CHANGELOG.md</code>: name it
 <code>&lt;name&gt;.&lt;section&gt;.md</code> (<code>added</code>, <code>changed</code>, <code>deprecated</code>, <code>removed</code>, <code>fixed</code> or <code>security</code>) and write
 the English bullet points as they will appear in the changelog. They are folded into <code>CHANGELOG.md</code>
 at release time, so parallel pull requests never conflict there.</li>
@@ -296,7 +300,7 @@ changes of the stable contract tier follow <a href="docs/COMPATIBILITY.html"><co
 <li>The pull request title is used as the squash-merge subject, so it follows the same form.</li>
 </ul>
 <h3 id="sign-your-commits-dco"><a class="header" href="#sign-your-commits-dco">Sign your commits (DCO)</a></h3>
-<p>Autoxide uses the <a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/DCO">Developer Certificate of Origin</a> (DCO) instead of a contributor license agreement. By adding
+<p>Autoxide uses the <a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/DCO">Developer Certificate of Origin</a> (DCO) instead of a contributor license agreement. By adding
 a <code>Signed-off-by</code> line you certify that you wrote the change or have the right to submit it under the project license.
 Add it with <code>-s</code>:</p>
 <pre><code class="language-bash">git commit -s -m "fix(notes): reject empty titles"
@@ -307,7 +311,7 @@ checked, so prefer rebasing over merging <code>main</code> into your branch). A 
 opened by a maintainer (a login listed in <code>.github/CODEOWNERS</code> on the branch the pull request targets, not in the pull request; GitHub authenticates the login) is exempt, including
 commits written by their agent sessions: maintainers are the licensors and answer for what they submit.</p>
 <h3 id="contributions-written-with-ai-assistance"><a class="header" href="#contributions-written-with-ai-assistance">Contributions written with AI assistance</a></h3>
-<p>Autoxide is itself built with AI agents (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/CLAUDE.md"><code>CLAUDE.md</code></a>), so AI-assisted contributions are welcome. The rules
+<p>Autoxide is itself built with AI agents (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/CLAUDE.md"><code>CLAUDE.md</code></a>), so AI-assisted contributions are welcome. The rules
 exist to keep a person accountable and the review load fair:</p>
 <ul>
 <li><strong>Say so.</strong> Tell us in the pull request description which tool helped and for what. Add a trailer such as

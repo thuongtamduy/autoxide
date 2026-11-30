@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Đọc lỗi - Tài liệu Autoxide v0.20.0</title>
+        <title>Đọc lỗi - Tài liệu Autoxide v0.21.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-7bb75c3b.js";
+            window.path_to_searchindex_js = "../../searchindex-4ee1abc1.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../../toc-d5f8d92e.js"></script>
+        <script src="../../toc-d9142395.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Tài liệu Autoxide v0.20.0</h1>
+                    <h1 class="menu-title">Tài liệu Autoxide v0.21.0</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -217,6 +217,7 @@
 </code></pre>
 <h2 id="sửa-một-bản-ghi-if-match-428-và-412"><a class="header" href="#sửa-một-bản-ghi-if-match-428-và-412">Sửa một bản ghi: <code>If-Match</code>, <code>428</code> và <code>412</code></a></h2>
 <p>Đọc một bản ghi trả phiên bản của nó trong header <code>ETag</code>. Endpoint sửa bản ghi nhận lại giá trị đó trong <code>If-Match</code>, để hai người không ghi đè lên nhau. Endpoint có mô tả ghi <code>If-Match</code> là bắt buộc trả <code>428</code> (mã <code>precondition_required</code>) khi thiếu; phiên bản không còn mới nhất thì nhận <code>412</code> (mã <code>precondition_failed</code>): đọc lại bản ghi, áp thay đổi của bạn lên bản vừa đọc rồi gửi <code>ETag</code> mới.</p>
+<p>Câu trả lời đã nén là một biểu diễn khác, nên <code>ETag</code> của nó mang tên cách nén (<code>"1732…-gzip"</code>, <code>"1732…-br"</code>); gửi lại đúng <code>ETag</code> bạn nhận được — máy chủ coi chúng là cùng một phiên bản. <code>If-Match</code> cũng nhận danh sách (<code>"a", "b"</code>), so với phiên bản mới nhất trong danh sách; <code>ETag</code> yếu (<code>W/…</code>) không bao giờ khớp <code>If-Match</code>.</p>
 <!-- example: create-entry -->
 <pre><code class="language-bash">curl -sS "$API/api/v1/content/entries" -H "Authorization: Bearer $TOKEN" \
   --json '{"kind":"post","title":"First title"}'
@@ -242,6 +243,44 @@
   -H "If-Match: $ENTRY_ETAG" --json '{"title":"Third title"}'
 # expect: 412
 </code></pre>
+<h2 id="ứng-dụng-nên-làm-gì"><a class="header" href="#ứng-dụng-nên-làm-gì">Ứng dụng nên làm gì</a></h2>
+<p>Các mã ứng dụng web hay di động hay gặp nhất, và cách xử lý từng mã. Rẽ nhánh theo <code>code</code>; hiện <code>detail</code> cho
+người dùng (đã đúng ngôn ngữ của họ). Mã của module bắt đầu bằng tên module (<code>content.not_found</code>,
+<code>auth.email_taken</code>): không có cách xử lý riêng thì xử lý theo status.</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Status</th><th><code>code</code></th><th>Nghĩa là</th><th>Ứng dụng làm gì</th></tr>
+</thead>
+<tbody>
+<tr><td>401</td><td><code>auth.token_expired</code></td><td>Access token đã hết hạn</td><td>Refresh một lần (<code>POST /api/v1/auth/refresh</code>) rồi gửi lại request; SDK tự làm khi có tuỳ chọn <code>refresh</code></td></tr>
+<tr><td>401</td><td><code>auth.missing_token</code>, <code>auth.invalid_token</code>, <code>auth.session_ended</code></td><td>Không có token, token hỏng, hoặc phiên đã kết thúc (đăng xuất, đổi mật khẩu, bị thu hồi)</td><td>Quên token, hiện trang đăng nhập</td></tr>
+<tr><td>401</td><td><code>auth.invalid_refresh_token</code>, <code>auth.refresh_token_reused</code></td><td>Từ <code>/auth/refresh</code>: refresh token không có, hết hạn, hoặc đã dùng rồi (phiên giờ đã kết thúc)</td><td>Đăng nhập lại. Không bao giờ refresh hai lần cùng lúc</td></tr>
+<tr><td>401</td><td><code>auth.invalid_credentials</code></td><td>Từ <code>/auth/login</code>: sai email hoặc mật khẩu</td><td>Báo sai, không nói sai cái nào</td></tr>
+<tr><td>401</td><td><code>auth.invalid_mfa_code</code>, <code>auth.invalid_mfa_token</code></td><td>Từ <code>/auth/login/mfa</code>: mã sai hoặc đã dùng; lượt đăng nhập hết hạn hay hết số lần thử</td><td>Hỏi mã kế tiếp; với <code>auth.invalid_mfa_token</code> thì bắt đầu lại từ mật khẩu</td></tr>
+<tr><td>401</td><td><code>step_up_required</code></td><td>Thao tác nhạy cảm cần xác nhận lại là chính bạn</td><td>Hỏi mật khẩu hay mã, gọi <code>POST /api/v1/auth/me/reauth</code>, rồi gửi lại</td></tr>
+<tr><td>403</td><td><code>permission_denied</code></td><td>Người dùng thiếu permission (<code>detail</code> nêu tên)</td><td>Ẩn thao tác; gợi ý xin quản trị viên</td></tr>
+<tr><td>403</td><td><code>auth.user_disabled</code></td><td>Tài khoản bị khoá</td><td>Báo người dùng; không gửi lại</td></tr>
+<tr><td>404</td><td><code>not_found</code>, <code>&lt;module&gt;.…_not_found</code></td><td>Đã mất, chưa từng có (hoặc thuộc khách khác)</td><td>Tải lại danh sách hoặc quay lại</td></tr>
+<tr><td>409</td><td><code>idempotency_key_in_progress</code></td><td>Request đầu tiên với key này vẫn đang chạy</td><td>Chờ <code>Retry-After</code> (1 giây) rồi gửi lại đúng request với <strong>cùng</strong> key</td></tr>
+<tr><td>409</td><td><code>&lt;module&gt;.…_taken</code>, <code>conflict</code></td><td>Giá trị duy nhất đã có người dùng, hoặc trạng thái không cho phép</td><td>Hiện <code>detail</code> cạnh trường</td></tr>
+<tr><td>412</td><td><code>precondition_failed</code></td><td>Có người đã sửa bản ghi sau khi bạn đọc</td><td>Đọc lại, hiện bản mới, áp lại thay đổi</td></tr>
+<tr><td>413</td><td><code>payload_too_large</code></td><td>Thân request hay file lớn hơn máy chủ nhận</td><td>Báo giới hạn; file lớn thì <a href="direct-uploads.vi.html">tải thẳng lên nơi lưu</a></td></tr>
+<tr><td>422</td><td><code>validation_failed</code></td><td>Đầu vào sai; <strong>mọi</strong> trường sai nằm trong <code>errors[]</code></td><td>Hiện từng <code>errors[].detail</code> cạnh <code>errors[].field</code> của nó</td></tr>
+<tr><td>422</td><td><code>invalid_body</code></td><td>Trường lạ hay viết sai, sai kiểu JSON</td><td>Lỗi của ứng dụng: sửa request</td></tr>
+<tr><td>422</td><td><code>idempotency_key_reused</code></td><td>Cùng key gửi với một request khác</td><td>Lỗi của ứng dụng: mỗi thao tác một key mới</td></tr>
+<tr><td>428</td><td><code>precondition_required</code></td><td>Endpoint cần <code>If-Match</code></td><td>Đọc bản ghi, gửi <code>ETag</code> của nó trong <code>If-Match</code></td></tr>
+<tr><td>429</td><td><code>rate_limited</code></td><td>Quá nhiều request từ địa chỉ client này (hoặc với API key này)</td><td>Chờ <code>Retry-After</code> giây, rồi gửi thưa hơn</td></tr>
+<tr><td>429</td><td><code>tenant_rate_limited</code></td><td>Cả khách (mọi người dùng và key cộng lại) vượt giới hạn</td><td>Chờ <code>Retry-After</code> giây</td></tr>
+<tr><td>429</td><td><code>auth.login_throttled</code></td><td>Quá nhiều lần đăng nhập sai với email này (từ địa chỉ này, hoặc từ mọi nơi)</td><td><strong>Không tự gửi lại.</strong> Bảo người dùng chờ <code>Retry-After</code> giây (thường là vài phút); tới lúc đó đúng mật khẩu cũng bị từ chối</td></tr>
+<tr><td>503</td><td><code>request_timeout</code>, <code>shutting_down</code></td><td>Request chạy quá lâu, hoặc máy chủ đang khởi động lại</td><td>Chờ <code>Retry-After</code> (hoặc vài giây) rồi gửi lại; lệnh ghi kèm <code>Idempotency-Key</code></td></tr>
+</tbody>
+</table>
+</div>
+<p>Hai loại <code>429</code> hay gặp đếm riêng: <code>rate_limited</code> đếm <strong>request</strong> theo địa chỉ client (mọi endpoint,
+<code>AUTOXIDE_HTTP_RATE_LIMIT_PER_MINUTE</code>), còn <code>auth.login_throttled</code> đếm <strong>lần đăng nhập sai</strong> theo email
+(<code>AUTOXIDE_AUTH_LOGIN_MAX_FAILURES</code> trong <code>AUTOXIDE_AUTH_LOGIN_LOCK_MINUTES</code>). Form đăng nhập không bao giờ được
+tự gửi lại.</p>
 <h2 id="với-sdk"><a class="header" href="#với-sdk">Với SDK</a></h2>
 <p>Lỗi ném ra <code>AutoxideError</code>:</p>
 <pre><code class="language-ts">import { AutoxideError, createClient } from "@autoxide/sdk";
@@ -273,7 +312,7 @@ try {
                                 <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                             </a>
 
-                            <a rel="next prefetch" href="../../docs/guides/list-pages-upgrade.vi.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                            <a rel="next prefetch" href="../../docs/guides/first-module.vi.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
                                 <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
                             </a>
 
@@ -287,7 +326,7 @@ try {
                         <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                     </a>
 
-                    <a rel="next prefetch" href="../../docs/guides/list-pages-upgrade.vi.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                    <a rel="next prefetch" href="../../docs/guides/first-module.vi.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
                         <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
                     </a>
             </nav>

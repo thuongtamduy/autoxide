@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Lỗi biên dịch Rust hay gặp khi viết module - Tài liệu Autoxide v0.20.0</title>
+        <title>Lỗi biên dịch Rust hay gặp khi viết module - Tài liệu Autoxide v0.21.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-7bb75c3b.js";
+            window.path_to_searchindex_js = "../../searchindex-4ee1abc1.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../../toc-d5f8d92e.js"></script>
+        <script src="../../toc-d9142395.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Tài liệu Autoxide v0.20.0</h1>
+                    <h1 class="menu-title">Tài liệu Autoxide v0.21.0</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -178,7 +178,7 @@
                 <div id="mdbook-content" class="content">
                     <main>
                         <h1 id="lỗi-biên-dịch-rust-hay-gặp-khi-viết-module"><a class="header" href="#lỗi-biên-dịch-rust-hay-gặp-khi-viết-module">Lỗi biên dịch Rust hay gặp khi viết module</a></h1>
-<p>Bảy lỗi mà gần như ai cũng gặp trong tuần đầu, kèm dòng cần tìm, vì sao nó xảy ra trong một module Autoxide
+<p>Chín lỗi mà gần như ai cũng gặp trong tuần đầu, kèm dòng cần tìm, vì sao nó xảy ra trong một module Autoxide
 và cách sửa. Thông báo là kết quả thật của toolchain đã ghim. Lỗi không có ở đây thì chạy
 <code>rustc --explain E0xxx</code> (mã ở dòng đầu) và đọc các dòng “help:”: chúng thường đúng.</p>
 <h2 id="1-no-field--on-type-impl-future-e0609"><a class="header" href="#1-no-field--on-type-impl-future-e0609">1. <code>no field … on type impl Future</code> (E0609)</a></h2>
@@ -227,6 +227,20 @@ help: … perhaps you want to import it: use crate::api::Notes;
 <p>Method của trait cần import trait. Với service của module khác thì <code>use autoxide_&lt;tên&gt;::api::&lt;Trait&gt;;</code>. Cũng vậy với
 <code>ScopeExt</code> (<code>.scoped(&amp;tenant)</code>) và các trait của <code>sea_orm</code> (<code>EntityTrait</code>, <code>QueryFilter</code>) trong API dựa trên SeaORM hiện
 tại.</p>
+<h2 id="8-the-trait-bound--record-is-not-satisfied-e0277"><a class="header" href="#8-the-trait-bound--record-is-not-satisfied-e0277">8. <code>the trait bound … Record is not satisfied</code> (E0277)</a></h2>
+<pre><code class="language-text">error[E0277]: the trait bound `Note: Record` is not satisfied
+</code></pre>
+<p><code>tenant.db()</code> và các lời gọi <code>db</code> khác của kernel chỉ nhận kiểu có <code>derive(Record)</code>. Thêm
+<code>#[derive(Record, Clone, Debug, PartialEq, Eq)]</code> vào struct entity (xem <code>modules/notes/src/entity.rs</code>). Đã có derive mà
+vẫn lỗi thường do một trường có kiểu derive không biết: dùng kiểu của kernel (<code>Uuid</code>, <code>Timestamp</code>, số nguyên đơn vị nhỏ
+nhất cho tiền), không dùng <code>f64</code> hay kiểu riêng của một database.</p>
+<h2 id="9-missing-lifetime-specifier--borrowed-value-does-not-live-long-enough-e0106-e0597"><a class="header" href="#9-missing-lifetime-specifier--borrowed-value-does-not-live-long-enough-e0106-e0597">9. <code>missing lifetime specifier</code> / <code>borrowed value does not live long enough</code> (E0106, E0597)</a></h2>
+<pre><code class="language-text">error[E0106]: missing lifetime specifier
+error[E0597]: `title` does not live long enough
+</code></pre>
+<p>Struct hay giá trị trả về giữ <code>&amp;str</code> thì cần lifetime, và vay mượn không được sống lâu hơn chủ sở hữu. Trong code
+module, cách sửa đơn giản gần như luôn là sở hữu dữ liệu: dùng <code>String</code> / <code>Vec&lt;T&gt;</code> trong kiểu request và response,
+clone ở ranh giới. Chỉ dùng lifetime ở đường nóng đã đo.</p>
 <h2 id="lỗi-từ-các-bước-kiểm-của-repo"><a class="header" href="#lỗi-từ-các-bước-kiểm-của-repo">Lỗi từ các bước kiểm của repo</a></h2>
 <p><code>cargo xtask check</code> và <code>cargo xtask check-module</code> in <code>how to fix:</code> dưới mỗi vi phạm. Bắt đầu từ đó.</p>
 

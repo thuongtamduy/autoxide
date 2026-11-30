@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Kiểm một bản phát hành - Tài liệu Autoxide v0.20.0</title>
+        <title>Kiểm một bản phát hành - Tài liệu Autoxide v0.21.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-7bb75c3b.js";
+            window.path_to_searchindex_js = "../searchindex-4ee1abc1.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-d5f8d92e.js"></script>
+        <script src="../toc-d9142395.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Tài liệu Autoxide v0.20.0</h1>
+                    <h1 class="menu-title">Tài liệu Autoxide v0.21.0</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -233,6 +233,15 @@ không có lỗi.</p>
 sha256sum --check --ignore-missing SHA256SUMS
 </code></pre>
 <p>Cả hai lệnh phải thành công. <code>sha256sum</code> in <code>OK</code> cho từng file bạn đã tải.</p>
+<h3 id="gh-attestation-verify-thành-công-trông-thế-nào"><a class="header" href="#gh-attestation-verify-thành-công-trông-thế-nào"><code>gh attestation verify</code> thành công trông thế nào</a></h3>
+<p>Trong terminal tương tác, lệnh in <code>✓ Verification succeeded!</code> kèm attestation khớp. Khi đầu ra không phải terminal
+(script, CI, pipe, một số terminal của trình soạn thảo), lệnh có thể <strong>không in gì cả</strong>: câu trả lời là exit code.
+Thành công thoát với <code>0</code>; thất bại in lỗi ra stderr và thoát với mã khác 0. Để thấy kết quả trong mọi trường hợp:</p>
+<pre><code class="language-sh">gh attestation verify autoxide-X.Y.Z-x86_64-unknown-linux-gnu.tar.gz --repo thuongtamduy/autoxide \
+  &amp;&amp; echo "VERIFIED" || echo "FAILED: do not run this file"
+# hoặc in attestation đã xác minh dạng JSON (rỗng khi thất bại):
+gh attestation verify autoxide-X.Y.Z-x86_64-unknown-linux-gnu.tar.gz --repo thuongtamduy/autoxide --format json
+</code></pre>
 <h2 id="binary-linux"><a class="header" href="#binary-linux">Binary Linux</a></h2>
 <p><code>autoxide-X.Y.Z-x86_64-unknown-linux-gnu.tar.gz</code> (Intel và AMD 64-bit) và
 <code>autoxide-X.Y.Z-aarch64-unknown-linux-gnu.tar.gz</code> (ARM 64-bit) chứa đúng chương trình <code>autoxide</code> trong image Docker,

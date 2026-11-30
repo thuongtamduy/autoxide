@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Tuân thủ pháp luật (Việt Nam) - Tài liệu Autoxide v0.20.0</title>
+        <title>Tuân thủ pháp luật (Việt Nam) - Tài liệu Autoxide v0.21.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-7bb75c3b.js";
+            window.path_to_searchindex_js = "../searchindex-4ee1abc1.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-d5f8d92e.js"></script>
+        <script src="../toc-d9142395.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Tài liệu Autoxide v0.20.0</h1>
+                    <h1 class="menu-title">Tài liệu Autoxide v0.21.0</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -377,14 +377,21 @@ Người bán là nút sở hữu hay một nút phía trên nó, dưới nút g
 đã định danh là đủ. Người bán chưa định danh nhận <code>compliance.kyc_required</code> (403); hàng của nút gốc và khách tự bán
 hàng của mình không bị hỏi. Module <code>compliance</code> bị tắt (vd <code>AUTOXIDE_MODULES=official,-compliance</code>) thì không kiểm
 được định danh, nên trên sàn hàng của người bán không mở bán được (<code>catalog.seller_verification_unavailable</code>, 403).
-Chỉ bước chuyển sang <code>active</code> được kiểm: hàng đang bán vẫn bán khi khách chuyển thành sàn, quy tắc bắt đầu áp dụng
-hay định danh của người bán hết hạn / bị thu hồi — tự dừng chúng (<code>POST /api/v1/catalog/products/{id}/status</code>).
-Sàn cho mỗi người bán một khách con thay vì một nút thì không được kiểm theo cách này: mỗi khách con tự bán hàng của
-mình. Còn mở: luồng livestream và tiếp thị liên kết (chưa có module), và hồ sơ chưa ghi đủ mọi mục Điều 18
-nêu — cá nhân: họ tên, ngày sinh, số định danh cá nhân (một nguồn thêm địa chỉ cư trú); tổ chức, hộ kinh doanh:
-tên, trụ sở, số định danh, người đại diện theo pháp luật; cá nhân nước ngoài: số hộ chiếu (hay giấy tờ tương
-đương) và nước cấp, còn hiệu lực ít nhất 6 tháng lúc xét duyệt. Hồ sơ giữ tên đã xác thực, mã băm và 4 số cuối của
-giấy tờ; các mục còn lại nằm ở nhà cung cấp eKYC. Cần đối chiếu văn bản gốc trước khi dựa vào.</li>
+Hàng đang bán được kiểm lại: khi định danh của người bán hết hạn hay bị thu hồi (<code>compliance.kyc_expired</code>,
+<code>compliance.kyc_revoked</code>), khi một nút đổi chỗ trong cây, và mỗi ngày (job <code>catalog.seller_kyc_sweep</code>: khách vừa
+thành sàn, quy tắc bắt đầu áp dụng). Hàng của người bán không còn qua được chuyển <code>inactive</code> (event
+<code>catalog.product_status_changed</code>); định danh lại xong người bán tự mở bán lại. Sàn cho mỗi người bán một khách con
+thay vì một nút thì không được kiểm theo cách này: mỗi khách con tự bán hàng của mình. Từ 01/01/2027 (quy tắc
+<code>kyc.required_activities</code> phiên bản 2) người bán còn phải có trong hồ sơ các mục Điều 18 mới được bán — cá nhân:
+ngày sinh (họ tên và số định danh đã có); tổ chức, hộ kinh doanh: trụ sở và người đại diện theo pháp luật; hộ chiếu
+còn hạn ít nhất 6 tháng tính từ ngày xác thực, kèm nước cấp. Thiếu mục thì nhận <code>compliance.kyc_required</code> với
+<code>profile_status</code> là <code>incomplete</code> và tên mục thiếu ở <code>missing</code>. Nhà cung cấp eKYC trả các mục này, hay người duyệt
+ghi bằng <code>PUT /api/v1/compliance/kyc/profiles/{id}/details</code> (<code>compliance.kyc.review</code>); hồ sơ không còn hiệu lực
+sau ngày hết hạn của giấy tờ. <strong>Trước 01/01/2027</strong>, trên sàn: chưa nhà cung cấp eKYC đi kèm nào trả các mục này,
+nên người bán định danh từ trước thiếu mục và job quét hằng ngày sẽ dừng hàng của họ từ ngày đó — cho người duyệt
+ghi mục trước (liệt kê hồ sơ đã định danh bằng <code>GET /api/v1/compliance/kyc/profiles?status=verified</code> và xem các
+trường mới). Còn mở: luồng livestream và tiếp thị liên kết (chưa có module). Cần đối chiếu văn
+bản gốc trước khi dựa vào.</li>
 <li><strong>Dữ liệu cá nhân của trẻ em.</strong> Luật 91/2025/QH15 có quy định riêng cho trẻ em và người được giám hộ (đồng ý của
 cha mẹ / người giám hộ; từ đủ 7 tuổi thêm đồng ý của trẻ — điều luật và độ tuổi cần đối chiếu). Core không có ngày
 sinh, kiểm tuổi hay đồng ý của người giám hộ: dịch vụ hướng tới trẻ em phải tự thu và lưu đồng ý của người giám hộ.
@@ -433,9 +440,11 @@ cơ quan được ghi sổ để không bị sót:</p>
 <li><code>POST /subject-requests</code> với <code>kind</code> (<code>access</code>, <code>erasure</code>, <code>rectification</code>, <code>objection</code>, <code>restriction</code>,
 <code>withdrawal</code>), <code>channel</code> (<code>email</code>, <code>post</code>, <code>phone</code>, <code>authority</code>, <code>other</code>), <code>subject</code> (ID người dùng, địa chỉ
 email hay số điện thoại) và <code>received_at</code>. <code>due_at</code> lấy từ quy tắc <code>privacy.subject_requests</code> hiệu lực lúc
-nhận: 72 giờ, chặt hơn hạn trả lời 2 ngày làm việc của NĐ 356/2025/NĐ-CP Điều 5 (thay NĐ 13/2023/NĐ-CP). Phiên
-bản 2 của quy tắc ghi thêm số ngày thực hiện theo loại (<code>fulfil_within_days</code>, theo nguồn thứ cấp) để tham khảo;
-Autoxide chưa tính hạn thứ hai này — cần đối chiếu văn bản gốc.</li>
+nhận: 72 giờ, chặt hơn hạn trả lời 2 ngày làm việc của NĐ 356/2025/NĐ-CP Điều 5 (thay NĐ 13/2023/NĐ-CP).
+<code>fulfil_due_at</code> là hạn thực hiện: <code>fulfil_within_days</code> của loại trong quy tắc (phiên bản 3: rút đồng ý, hạn chế,
+phản đối 15 ngày; xem, sửa 10 ngày; xoá 20 ngày — theo nguồn thứ cấp), tính theo ngày thường (<code>fulfil_unit</code>) vì
+nguồn chưa nói rõ ngày làm việc; hạn dài hơn khi có bên xử lý thứ ba chưa áp dụng. Yêu cầu quá hạn khi còn
+<code>received</code> mà qua <code>due_at</code>, hay chưa xong mà qua <code>fulfil_due_at</code> — cần đối chiếu văn bản gốc.</li>
 <li><code>POST /subject-requests/{id}/fulfil</code>: <code>access</code> của người dùng trả dữ liệu cá nhân của mọi module (gửi cho
 người đó; không lưu lại); <code>erasure</code> / <code>withdrawal</code> của email hay số điện thoại xoá giá trị đó khỏi sổ đồng ý
 (khoá băm và bản ghi giữ làm bằng chứng, để không gửi lại). Xoá cả tài khoản là <code>DELETE /api/v1/auth/users/{id}</code>.</li>

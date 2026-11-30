@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Đồng bộ nhân viên từ hệ thống danh tính (SCIM 2.0) - Tài liệu Autoxide v0.20.0</title>
+        <title>Đồng bộ nhân viên từ hệ thống danh tính (SCIM 2.0) - Tài liệu Autoxide v0.21.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-7bb75c3b.js";
+            window.path_to_searchindex_js = "../../searchindex-4ee1abc1.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../../toc-d5f8d92e.js"></script>
+        <script src="../../toc-d9142395.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Tài liệu Autoxide v0.20.0</h1>
+                    <h1 class="menu-title">Tài liệu Autoxide v0.21.0</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -241,8 +241,8 @@
 <p>Hệ thống danh tính cũng đẩy được nhóm của nó (<code>/Groups</code>; Okta: <em>Push Groups</em>, Entra ID: gán nhóm cho ứng dụng). Nhóm tự nó không cho gì: khách quyết định ý nghĩa của nó bằng <strong>luật ánh xạ</strong> — “thành viên nhóm X giữ role R ở nút N”.</p>
 <ol>
 <li>Để hệ thống danh tính đẩy nhóm sang, rồi tìm id của nó bằng <code>GET /api/v1/auth/scim/groups</code> (số thành viên, số luật). Nhóm chưa có luật cũng hiện trong hộp việc (<code>auth.scim_unmapped_groups</code>).</li>
-<li>Thêm luật bằng <code>POST /api/v1/auth/scim/group-mappings</code> với <code>{"group_id": "…", "org_id": "…", "role_id": "…"}</code> (<code>org_id</code> là id của khách cho nút gốc). Bạn phải tự gán được role đó ở nút đó. Thành viên hiện có nhận role ngay; response liệt kê người đang giữ role ở <code>granted_user_ids</code>, và người không nhận được (vd gói đã hết chỗ nhân sự) ở <code>failed</code> kèm mã lỗi — họ nhận role ở lần đồng bộ thành công sau. <strong>Xem thành viên của nhóm trước khi ánh xạ nó tới role mạnh:</strong> khi nhóm chưa có luật, ai giữ token SCIM cũng thêm được người vào nhóm.</li>
-<li>Từ đó, người được thêm vào hay bỏ khỏi nhóm có hay mất role ngay — nếu người tạo token SCIM cấp được role đó; không thì thay đổi bị từ chối (<code>403</code>) và không có gì được ghi. Role ai đó được gán tay không bao giờ bị SCIM gỡ, và role hai nhóm cùng cấp vẫn còn khi người đó còn ở một trong hai nhóm.</li>
+<li>Thêm luật bằng <code>POST /api/v1/auth/scim/group-mappings</code> với <code>{"group_id": "…", "org_id": "…", "role_id": "…"}</code> (<code>org_id</code> là id của khách cho nút gốc). Bạn phải tự gán được role đó ở nút đó. Thành viên hiện có nhận role ngay nếu token SCIM đã đưa họ vào nhóm cũng cấp được role đó; response liệt kê người đang giữ role ở <code>granted_user_ids</code>, người không nhận được (vd gói đã hết chỗ nhân sự) ở <code>failed</code> kèm mã lỗi — họ nhận role ở lần đồng bộ thành công sau — và người <strong>chờ duyệt</strong> ở <code>waiting_user_ids</code>. Khi nhóm chưa có luật, ai giữ token SCIM cũng thêm được người vào nhóm; luật bạn đặt sau không nâng quyền những người do token quyền thấp đưa vào. Duyệt từng người chờ bạn bảo đảm được bằng <code>POST /api/v1/auth/scim/groups/{group_id}/members/{user_id}/approve</code> (bạn phải cấp được mọi role mà luật của nhóm cấp). Thành viên được thêm trước khi có kiểm này cũng tính là chờ duyệt.</li>
+<li>Từ đó, người được thêm vào hay bỏ khỏi nhóm có hay mất role ngay — nếu người tạo token SCIM cấp được role đó; không thì thay đổi bị từ chối (<code>403</code>) và không có gì được ghi. Role ai đó được gán tay không bao giờ bị SCIM gỡ, và role hai nhóm cùng cấp vẫn còn khi người đó còn ở một trong hai nhóm. Mỗi tài khoản có một <strong>người bảo lãnh</strong>: người có token SCIM đã tạo nó, hay đổi email của nó qua SCIM gần nhất, hay đã duyệt nó. Tài khoản có sẵn được SCIM nhận về theo email thì không có người bảo lãnh, vì mật khẩu và phiên cũ của nó vẫn còn: role mới qua SCIM phải chờ duyệt. Luật của nhóm chỉ cấp role khi cả token đã đưa người đó vào nhóm lẫn người bảo lãnh tài khoản đều cấp được role đó; không thì người đó chờ duyệt. Vì vậy token quyền thấp không tạo được tài khoản mang email và mật khẩu của nó rồi chờ token của quản trị viên nâng lên — tài khoản đó phải chờ duyệt. Duyệt nó (<code>POST /api/v1/auth/scim/groups/{group_id}/members/{user_id}/approve</code>) làm bạn thành người bảo lãnh khi người cũ không cấp được role của nhóm, rồi mọi cách vào cũ của tài khoản bị thu hồi trước — mật khẩu, phiên, API key, passkey, xác thực hai bước, link đăng nhập: gửi email của tài khoản đúng như bạn đã thấy trong thân request (<code>{"email": "…"}</code>): bạn bảo lãnh cho email đó, và lần duyệt bị từ chối với <code>409</code> (<code>auth.scim_member_email_changed</code>) nếu nó đã đổi. Trở thành người bảo lãnh có hiệu lực với mọi nhóm của tài khoản: duyệt ở nhóm role thấp cũng cho luật nhóm khác cấp mọi role bạn cấp được. Hệ thống danh tính gửi email của tài khoản bằng token của quản trị viên thì người tạo token đó thành người bảo lãnh ngay (đổi email cũng thu hồi các cách vào cũ). <strong>Sau khi nâng cấp:</strong> tài khoản liên kết từ trước khi có kiểm này không rõ người bảo lãnh, nên role SCIM cấp cho chúng từ nay phải chờ duyệt (role đang giữ vẫn còn). Nếu email hay liên kết của tài khoản đổi trong lúc đồng bộ, lần đồng bộ làm lại từ đầu; vẫn đổi mãi thì hệ thống danh tính nhận <code>409</code> (<code>auth.scim_link_changed</code>) và gửi lại request.</li>
 </ol>
 <p>Gỡ luật bằng <code>DELETE /api/v1/auth/scim/group-mappings/{id}</code> (bạn phải tự cấp được role của luật, không thì <code>auth.role_beyond_you</code>); xoá nhóm ở hệ thống danh tính thì luật của nó và role nó đã cấp cũng bị gỡ.</p>
 <h2 id="5-hỗ-trợ-những-gì"><a class="header" href="#5-hỗ-trợ-những-gì">5. Hỗ trợ những gì</a></h2>

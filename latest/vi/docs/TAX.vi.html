@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Thuế - Tài liệu Autoxide v0.20.0</title>
+        <title>Thuế - Tài liệu Autoxide v0.21.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-7bb75c3b.js";
+            window.path_to_searchindex_js = "../searchindex-4ee1abc1.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-d5f8d92e.js"></script>
+        <script src="../toc-d9142395.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Tài liệu Autoxide v0.20.0</h1>
+                    <h1 class="menu-title">Tài liệu Autoxide v0.21.0</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -203,7 +203,8 @@ Hãy nhờ người có chuyên môn kiểm trước khi dùng thật.</p>
 </tbody>
 </table>
 </div>
-<p>Sàn có chức năng thanh toán khấu trừ thay cho hộ kinh doanh (NĐ 117/2025/NĐ-CP): hàng hoá 1% GTGT +
+<p>Sàn có chức năng thanh toán khấu trừ thay cho hộ kinh doanh (NĐ 117/2025/NĐ-CP; NĐ 68/2026/NĐ-CP Điều 11 — tỉ lệ
+năm 2026 các nguồn không thống nhất, cần đối chiếu văn bản gốc): hàng hoá 1% GTGT +
 0,5% TNCN, dịch vụ 5% + 2%, sản xuất – vận tải 3% + 1,5%. Doanh nghiệp tự kê khai: không khấu trừ. Core hiện làm:
 tính số tiền (<code>POST /api/v1/tax/withholding</code>) và ghi sổ khi một lần quyết toán yêu cầu (<code>ledger</code>, bút toán
 <code>TaxWithheld</code>). Core <strong>chưa</strong> làm (cùng module sàn, sau 1.0): tự khấu trừ ở mỗi lần chi trả cho người bán là hộ kinh
@@ -255,7 +256,15 @@ hay số định danh cá nhân 12 số), chế độ thuế, ngành nghề, doa
 cấp trên gần nhất. Chế độ thuế quyết định loại hoá đơn: <code>vat_credit</code> → hoá đơn GTGT; <code>vat_direct</code>,
 <code>household</code> → hoá đơn bán hàng, không tách GTGT trên dòng; <code>exempt</code> → không thuế. Hộ kinh doanh có
 doanh thu từ 1 tỷ đ/năm phải dùng hoá đơn khởi tạo từ máy tính tiền (<code>TaxEngine::invoice_requirements</code>,
-NĐ 70/2025/NĐ-CP — cần đối chiếu lộ trình mới nhất).</p>
+NĐ 70/2025/NĐ-CP và NĐ 68/2026/NĐ-CP — cần đối chiếu văn bản gốc).</p>
+<p>Hộ kinh doanh theo NĐ 68/2026/NĐ-CP (gói <code>vn</code> bản 4; cần đối chiếu văn bản gốc): doanh thu tới 500 triệu đ/năm
+không nộp GTGT, TNCN (quy tắc <code>household.tax_free_revenue</code>, tính một lần cho cả hộ), và dưới 500 triệu đ không bắt
+buộc hoá đơn điện tử (quy tắc <code>einvoice.not_required_below</code>, từ 05/3/2026). <code>TaxEngine::invoice_advice</code> đổi hồ sơ
+thuế và các quy tắc này thành việc cần làm cho một lần bán; <code>orders</code> làm theo: không tự lập hoá đơn điện tử khi
+không bắt buộc (người bán vẫn lập tay được), hoá đơn bán hàng cho người bán không theo phương pháp khấu trừ, hoá đơn
+máy tính tiền khi bán tại quầy mà luật buộc, còn lại theo mặc định của nó (tại quầy → máy tính tiền, nơi khác →
+<code>orders.invoice_kind</code>). Khoảng 500 triệu – 1 tỷ đ các nguồn khác nhau nên coi là bắt buộc; doanh thu chưa khai cũng
+vậy.</p>
 <h2 id="đọc-dữ-liệu"><a class="header" href="#đọc-dữ-liệu">Đọc dữ liệu</a></h2>
 <p><code>GET /api/v1/tax/jurisdictions</code>, <code>/categories</code>, <code>/rates?on=YYYY-MM-DD</code>, <code>/withholding-rates</code>, <code>/rules</code>,
 <code>/packs</code> (<code>tax.read</code>).</p>

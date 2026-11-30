@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Comments - Autoxide documentation v0.20.0</title>
+        <title>Comments - Autoxide documentation v0.21.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-62521c5e.js";
+            window.path_to_searchindex_js = "../searchindex-292890f8.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-7f73b88f.js"></script>
+        <script src="../toc-48d77afb.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.20.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.21.0</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -187,7 +187,7 @@ of checks and, by default, guests wait for approval. People can report comments,
 approve, reject, mark as spam, ban and close targets, and authors may change their comment for
 a short while and delete it at any time. It is API only: the website shows the comment box;
 the admin screens are a separate project. It lives under <code>/api/v1/comments</code>. The full contract
-is in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/docs/openapi.json"><code>openapi.json</code></a>.</p>
+is in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/docs/openapi.json"><code>openapi.json</code></a>.</p>
 <p>No third-party account is needed: spam is stopped by the core’s shared anti-spam layer (a
 hidden trap field, a signed form token, rate limits, duplicate detection; an optional
 self-hosted proof-of-work challenge) plus the module’s own word lists and link limit.</p>
@@ -460,7 +460,7 @@ website) and no tool to delete a comment for good (use REST).</p>
 </table>
 </div>
 <p>The anti-spam layer (<code>AUTOXIDE_ANTISPAM_*</code>) is shared by every module. All are described in
-<a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/.env.example"><code>.env.example</code></a>.</p>
+<a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/.env.example"><code>.env.example</code></a>.</p>
 <h3 id="per-tenant"><a class="header" href="#per-tenant">Per tenant</a></h3>
 <p>With several tenants, the settings above are the default of every tenant. A tenant can replace
 some of them with its own (its administrator with <code>PUT /api/v1/kernel/settings/{name}</code>,

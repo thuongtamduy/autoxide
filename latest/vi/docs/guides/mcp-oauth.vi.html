@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Kết nối client MCP bằng đăng nhập OAuth - Tài liệu Autoxide v0.20.0</title>
+        <title>Kết nối client MCP bằng đăng nhập OAuth - Tài liệu Autoxide v0.21.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-7bb75c3b.js";
+            window.path_to_searchindex_js = "../../searchindex-4ee1abc1.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../../toc-d5f8d92e.js"></script>
+        <script src="../../toc-d9142395.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Tài liệu Autoxide v0.20.0</h1>
+                    <h1 class="menu-title">Tài liệu Autoxide v0.21.0</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -295,7 +295,29 @@ curl -sS https://api.example.com/.well-known/oauth-authorization-server
 <li>Tự động: khoá, vô hiệu hay xoá tài khoản, lấy lại tài khoản, đổi mật khẩu kèm đăng xuất các phiên khác, và “đăng xuất khắp nơi” thu hồi mọi lần duyệt của người đó. Luật tự động tạo qua một client tạm dừng khi lần duyệt của client đó bị thu hồi.</li>
 </ul>
 <p>Mỗi lần duyệt và thu hồi là một event trong audit log (<code>auth.oauth_granted</code>, <code>auth.oauth_revoked</code>), và mọi thay đổi làm qua client ghi lại client nào làm thay ai.</p>
-<h2 id="6-lỗi-thường-gặp"><a class="header" href="#6-lỗi-thường-gặp">6. Lỗi thường gặp</a></h2>
+<h2 id="6-giao-token-hẹp-hơn-cho-agent-khác-đổi-token"><a class="header" href="#6-giao-token-hẹp-hơn-cho-agent-khác-đổi-token">6. Giao token hẹp hơn cho agent khác (đổi token)</a></h2>
+<p>Client đang giữ access token có thể tạo một token <strong>hẹp hơn, sống ngắn</strong> cho agent khác mà nó khởi chạy (agent con, việc
+chạy nền) thay vì đưa token của chính mình — OAuth 2.0 Token Exchange (RFC 8693):</p>
+<pre><code class="language-bash">curl -sS https://api.example.com/api/v1/auth/oauth/token \
+  -d grant_type=urn:ietf:params:oauth:grant-type:token-exchange \
+  -d subject_token=axo1_… \
+  -d subject_token_type=urn:ietf:params:oauth:token-type:access_token \
+  -d client_id="$CLIENT_ID" \
+  -d scope="content.read" \
+  -d actor_name="Research helper"
+</code></pre>
+<ul>
+<li><code>scope</code> bắt buộc và phải là tập con các permission của token gốc; token mới không bao giờ mang nhiều hơn, và ở mỗi
+request vẫn bị cắt theo những gì người đó đang làm được.</li>
+<li>Câu trả lời có <code>access_token</code>, <code>expires_in</code> và <code>issued_token_type</code>, <strong>không có refresh token</strong>: token sống bằng một
+access token thường (không quá hạn của lần duyệt gốc) và không đổi tiếp được.</li>
+<li>Đây là một lần duyệt riêng, nối với lần duyệt gốc (<code>parent_grant_id</code>) và mang tên <code>actor_name</code> trong
+<code>GET /api/v1/auth/me/oauth-grants</code>: người dùng thấy agent nào đang làm thay mình và thu hồi riêng được. Thu hồi lần
+duyệt gốc thì mọi token đổi từ nó cũng bị thu hồi. Mỗi token có giới hạn tốc độ riêng và hiện trong nhật ký audit
+dưới id lần duyệt của nó, nên luôn trả lời được “agent nào làm việc này, thay ai”.</li>
+<li>Một lần duyệt có tối đa 20 token đổi còn sống cùng lúc.</li>
+</ul>
+<h2 id="7-lỗi-thường-gặp"><a class="header" href="#7-lỗi-thường-gặp">7. Lỗi thường gặp</a></h2>
 <div class="table-wrapper">
 <table>
 <thead>

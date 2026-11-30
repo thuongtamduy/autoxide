@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Đăng nhập và giữ phiên đăng nhập - Tài liệu Autoxide v0.20.0</title>
+        <title>Đăng nhập và giữ phiên đăng nhập - Tài liệu Autoxide v0.21.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-7bb75c3b.js";
+            window.path_to_searchindex_js = "../../searchindex-4ee1abc1.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../../toc-d5f8d92e.js"></script>
+        <script src="../../toc-d9142395.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Tài liệu Autoxide v0.20.0</h1>
+                    <h1 class="menu-title">Tài liệu Autoxide v0.21.0</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -180,7 +180,7 @@
                         <h1 id="đăng-nhập-và-giữ-phiên-đăng-nhập"><a class="header" href="#đăng-nhập-và-giữ-phiên-đăng-nhập">Đăng nhập và giữ phiên đăng nhập</a></h1>
 <p>Tiếng Anh: <a href="authentication.html"><code>authentication.md</code></a>. Ví dụ dùng <code>curl</code> với biến <code>API</code> là địa chỉ máy chủ của bạn (<code>export API=https://api.example.com</code>), và SDK TypeScript (<code>sdk/typescript</code>). Chúng chạy như test với mỗi bản build, nên khớp máy chủ của phiên bản này.</p>
 <h2 id="đăng-nhập"><a class="header" href="#đăng-nhập">Đăng nhập</a></h2>
-<p>Gửi email và mật khẩu. Câu trả lời có <strong>access token</strong> sống ngắn (gửi kèm mọi request) và <strong>refresh token</strong> (để lấy cặp kế tiếp). Tài khoản bật xác thực hai bước thì trả <code>202</code> kèm <code>challenge_id</code>; hoàn tất bằng <code>POST /api/v1/auth/login/mfa</code> với mã.</p>
+<p>Gửi email và mật khẩu. Câu trả lời có <strong>access token</strong> sống ngắn (gửi kèm mọi request) và <strong>refresh token</strong> (để lấy cặp kế tiếp). Tài khoản bật xác thực hai bước thì trả <code>202</code> kèm <code>mfa_token</code> (cùng <code>methods</code>, <code>expires_in</code>); hoàn tất bằng <code>POST /api/v1/auth/login/mfa</code> với <code>{"mfa_token": …, "code": …}</code>, trong đó <code>code</code> là mã 6 số của ứng dụng xác thực hoặc một recovery code chưa dùng. <code>mfa_token</code> cho thử vài lần trong <code>expires_in</code> giây và hết hiệu lực khi một mã được nhận; sau đó nó trả <code>401 auth.invalid_mfa_token</code> (đăng nhập lại). Mã sai trả <code>401 auth.invalid_mfa_code</code>. Mã đã được nhận một lần thì không dùng lại được trong cửa sổ 30 giây của nó, mã cũ hơn cũng vậy — đăng nhập hai lần liền nhau thì chờ mã kế tiếp. (<code>challenge_id</code> là của đăng nhập bằng số điện thoại, bên dưới.)</p>
 <p>Trên máy chủ phục vụ nhiều khách, đăng nhập trên tên miền của khách hoặc kèm header <code>Autoxide-Tenant</code>. Token nhận được ghi sẵn khách của nó, nên các request sau — bằng access token, <code>/refresh</code>, <code>/logout</code>, <code>/login/mfa</code>, và link trong mail đặt lại mật khẩu hay xác minh email — không cần header hay tên miền nữa. Gửi token kèm header (hay tên miền) của khách khác thì bị từ chối.</p>
 <!-- example: sign-in -->
 <pre><code class="language-bash">curl -sS "$API/api/v1/auth/login" \
@@ -285,6 +285,25 @@ console.log(me.email, me.permissions);
 
 const next = await api.post("/api/v1/auth/refresh", { body: { refresh_token: tokens.refresh } });
 tokens = { access: next.access_token, refresh: next.refresh_token };
+</code></pre>
+<p>Hoặc để client tự refresh: có hàm <code>refresh</code>, request gặp <code>401 auth.token_expired</code> sẽ chờ một lần refresh — dùng
+chung cho mọi request lỗi cùng lúc, vì refresh token chỉ dùng được một lần — rồi được gửi lại.
+<a href="web-app.vi.html">Dựng ứng dụng web</a> có cách làm đầy đủ, gồm cả lưu token và nhiều tab.</p>
+<pre><code class="language-ts">import { createClient } from "@autoxide/sdk";
+
+let tokens = { access: "", refresh: "" };
+const signIn = createClient({ baseUrl: "https://api.example.com" });
+const api = createClient({
+  baseUrl: "https://api.example.com",
+  token: () =&gt; tokens.access,
+  refresh: async () =&gt; {
+    const next = await signIn.post("/api/v1/auth/refresh", { body: { refresh_token: tokens.refresh } });
+    tokens = { access: next.access_token, refresh: next.refresh_token };
+  },
+});
+
+const me = await api.get("/api/v1/auth/me");
+console.log(me.all_permissions || me.permissions.includes("content.write"));
 </code></pre>
 
                     </main>

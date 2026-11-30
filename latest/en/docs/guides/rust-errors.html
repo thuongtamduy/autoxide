@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Common Rust compiler errors when writing a module - Autoxide documentation v0.20.0</title>
+        <title>Common Rust compiler errors when writing a module - Autoxide documentation v0.21.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-62521c5e.js";
+            window.path_to_searchindex_js = "../../searchindex-292890f8.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../../toc-7f73b88f.js"></script>
+        <script src="../../toc-48d77afb.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.20.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.21.0</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -178,7 +178,7 @@
                 <div id="mdbook-content" class="content">
                     <main>
                         <h1 id="common-rust-compiler-errors-when-writing-a-module"><a class="header" href="#common-rust-compiler-errors-when-writing-a-module">Common Rust compiler errors when writing a module</a></h1>
-<p>Seven errors that almost everyone meets in the first week, with the line to look for, why it happens in an
+<p>Nine errors that almost everyone meets in the first week, with the line to look for, why it happens in an
 Autoxide module, and the fix. The messages are real output of the pinned toolchain. When the error is not
 here, run <code>rustc --explain E0xxx</code> (the code in the first line) and read the “help:” lines: they are usually right.</p>
 <h2 id="1-no-field--on-type-impl-future-e0609"><a class="header" href="#1-no-field--on-type-impl-future-e0609">1. <code>no field … on type impl Future</code> (E0609)</a></h2>
@@ -229,6 +229,20 @@ help: … perhaps you want to import it: use crate::api::Notes;
 <p>Trait methods need the trait imported. For another module’s service that is <code>use autoxide_&lt;name&gt;::api::&lt;Trait&gt;;</code>.
 Same for <code>ScopeExt</code> (<code>.scoped(&amp;tenant)</code>) and the <code>sea_orm</code> traits (<code>EntityTrait</code>, <code>QueryFilter</code>) in the current
 SeaORM-based API.</p>
+<h2 id="8-the-trait-bound--record-is-not-satisfied-e0277"><a class="header" href="#8-the-trait-bound--record-is-not-satisfied-e0277">8. <code>the trait bound … Record is not satisfied</code> (E0277)</a></h2>
+<pre><code class="language-text">error[E0277]: the trait bound `Note: Record` is not satisfied
+</code></pre>
+<p><code>tenant.db()</code> and the other kernel <code>db</code> calls only accept a type that derives <code>Record</code>. Add
+<code>#[derive(Record, Clone, Debug, PartialEq, Eq)]</code> to the entity struct (see <code>modules/notes/src/entity.rs</code>). If the
+derive is there, the error is usually a field type the derive does not know: use the kernel types (<code>Uuid</code>,
+<code>Timestamp</code>, integer minor units for money), not <code>f64</code> or a database-specific type.</p>
+<h2 id="9-missing-lifetime-specifier--borrowed-value-does-not-live-long-enough-e0106-e0597"><a class="header" href="#9-missing-lifetime-specifier--borrowed-value-does-not-live-long-enough-e0106-e0597">9. <code>missing lifetime specifier</code> / <code>borrowed value does not live long enough</code> (E0106, E0597)</a></h2>
+<pre><code class="language-text">error[E0106]: missing lifetime specifier
+error[E0597]: `title` does not live long enough
+</code></pre>
+<p>A struct or return value that holds a <code>&amp;str</code> needs a lifetime, and the borrow must not outlive its owner. In
+module code the simple fix is almost always to own the data: use <code>String</code> / <code>Vec&lt;T&gt;</code> in request and response
+types and clone at the boundary. Reach for lifetimes only on a hot path you have measured.</p>
 <h2 id="errors-from-the-repositorys-own-checks"><a class="header" href="#errors-from-the-repositorys-own-checks">Errors from the repository’s own checks</a></h2>
 <p><code>cargo xtask check</code> and <code>cargo xtask check-module</code> print <code>how to fix:</code> under every violation. Start there.</p>
 

@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Connecting an AI agent over MCP - Autoxide documentation v0.20.0</title>
+        <title>Connecting an AI agent over MCP - Autoxide documentation v0.21.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-62521c5e.js";
+            window.path_to_searchindex_js = "../../searchindex-292890f8.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../../toc-7f73b88f.js"></script>
+        <script src="../../toc-48d77afb.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.20.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.21.0</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -549,6 +549,16 @@
 </table>
 </div>
 <!-- tools:end -->
+<h3 id="commands-that-wait-for-a-person"><a class="header" href="#commands-that-wait-for-a-person">Commands that wait for a person</a></h3>
+<p>When an AI agent (an API key of kind <code>agent</code>, or an MCP / OAuth client) calls a command that deletes data, touches
+money or cannot be undone — refunds, payouts, issuing an e-invoice, sending a newsletter campaign, erasing a tenant,
+any <code>DELETE</code> — nothing runs yet. REST answers <code>202</code> with an approval request (<code>x-approval: "agent"</code> in the OpenAPI
+document marks these operations); the MCP tool answers <code>approval_required</code> and points to that REST endpoint. A person
+approves or rejects it from their work inbox (<code>POST /api/v1/kernel/approvals/{id}/approve</code> | <code>/reject</code>); then the
+agent sends exactly the same request again, with the same <code>Idempotency-Key</code> and the header <code>Autoxide-Approval: &lt;id&gt;</code>.</p>
+<p>Who approves: a person holding one of the command’s permissions, in their own signed-in session. A command that needs
+no permission (cancelling or paying one’s own order) is approved by the agent’s owner. An agent never approves its
+own requests. Revoking a credential and editing the caller’s own small data (pins, saved views, wishlist) do not wait.</p>
 <h2 id="4-resources-and-prompts"><a class="header" href="#4-resources-and-prompts">4. Resources and prompts</a></h2>
 <p>Besides tools, <code>/mcp</code> offers <strong>resources</strong> (read-only documents: <code>resources/list</code>, <code>resources/read</code>) and <strong>prompts</strong> (templates for common jobs: <code>prompts/list</code>, <code>prompts/get</code>). Both follow permissions like tools: a resource is listed only to callers with its permission, and a prompt only to callers who may call every tool it leads to. A resource or prompt the caller may not use answers exactly like one that does not exist.</p>
 <p>Every signed-in caller can read <code>autoxide://kernel/llms.txt</code> (the same text as <code>/llms.txt</code>) and <code>autoxide://kernel/openapi.json</code> (the REST contract). Prompts never call anything by themselves: they return messages that tell the model which tools to call, and the user’s arguments come inside tags such as <code>&lt;topic&gt;…&lt;/topic&gt;</code>, marked as data.</p>
@@ -590,6 +600,12 @@
 <!-- example: module-openapi -->
 <pre><code class="language-bash">curl -sS "$API/api/v1/openapi/content.json"
 </code></pre>
+<p><code>/llms-full.txt</code> is the same page followed by every endpoint (with the permission it needs, and <code>[approval]</code> when an
+agent’s call waits for a person) and every MCP tool — one file to read when the agent needs the whole surface.
+<code>/.well-known/api-catalog</code> (RFC 9727) is the machine-readable entry point: a linkset naming the OpenAPI document, this
+overview, the API reference, the health probe and the MCP endpoint. Multi-step tasks (creating an agent key, a command
+that waits for approval, handing a narrower token to a sub-agent) are described in Arazzo in <code>docs/arazzo.json</code> of the
+repository.</p>
 <h2 id="6-from-the-quickstart-to-a-working-agent"><a class="header" href="#6-from-the-quickstart-to-a-working-agent">6. From the quickstart to a working agent</a></h2>
 <p>A walk-through on your own machine, from an empty directory to an assistant that answers questions about stock and sales. It starts from the <a href="../../README.html#quickstart">Quickstart</a> (<code>compose.quickstart.yml</code>), so the server is at <code>http://127.0.0.1:8080</code>.</p>
 <p><strong>1. Sign in and make a key for the assistant.</strong> Use the administrator’s password from the file the server wrote (<code>docker compose -f compose.quickstart.yml exec autoxide autoxide initial-password</code>). Give the key only what the assistant needs — here, reading stock, products, prices and reports, and drafting invoices:</p>

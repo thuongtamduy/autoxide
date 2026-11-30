@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Runbook vận hành - Tài liệu Autoxide v0.20.0</title>
+        <title>Runbook vận hành - Tài liệu Autoxide v0.21.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-7bb75c3b.js";
+            window.path_to_searchindex_js = "../searchindex-4ee1abc1.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-d5f8d92e.js"></script>
+        <script src="../toc-d9142395.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Tài liệu Autoxide v0.20.0</h1>
+                    <h1 class="menu-title">Tài liệu Autoxide v0.21.0</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -198,8 +198,8 @@ sai và sửa thế nào.</li>
 <h2 id="trước-khi-có-sự-cố"><a class="header" href="#trước-khi-có-sự-cố">Trước khi có sự cố</a></h2>
 <ul>
 <li>Prometheus lấy <code>/metrics</code> (<code>AUTOXIDE_HTTP_METRICS=true</code>, port riêng) và nạp
-<a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/deploy/prometheus/autoxide-alerts.yml"><code>deploy/prometheus/autoxide-alerts.yml</code></a>; dashboard Grafana
-<a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/deploy/grafana/autoxide-dashboard.json"><code>deploy/grafana/autoxide-dashboard.json</code></a> đã được nhập.</li>
+<a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/deploy/prometheus/autoxide-alerts.yml"><code>deploy/prometheus/autoxide-alerts.yml</code></a>; dashboard Grafana
+<a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/deploy/grafana/autoxide-dashboard.json"><code>deploy/grafana/autoxide-dashboard.json</code></a> đã được nhập.</li>
 <li>Backup theo lịch chạy (<code>autoxide doctor</code> cảnh báo khi không), được sao ra khỏi nơi lưu chúng, và đã diễn tập restore trên
 một máy dự phòng (<a href="DEPLOY.vi.html#khôi-phục-từng-bước"><code>DEPLOY.vi.md</code></a>).</li>
 <li>Có ít nhất hai người đăng nhập được với tư cách platform staff, và ít nhất một người chạy được <code>autoxide</code> trên server
@@ -229,6 +229,13 @@ staff có <code>kernel.ops.read</code>: <code>curl -H "Authorization: Bearer $TO
 <li>Nhiều khách: database đang migrate trả <code>503 tenant_maintenance</code> và việc của nó chờ; để <code>autoxide migrate up --all</code> chạy xong.</li>
 <li>Job đã bỏ cuộc: <code>autoxide jobs failed [--module &lt;module&gt;] [--limit &lt;n&gt;]</code> liệt kê chúng kèm lỗi cuối. Sửa nguyên nhân (mật
 khẩu SMTP sai, đối tác sập) <strong>trước</strong> <code>autoxide jobs retry &lt;module&gt; &lt;id&gt;</code>; job retry quá sớm chỉ lại thất bại.</li>
+<li>Event đã bỏ cuộc: module cứ lỗi với một event thì được thử lại riêng, nên các module khác đã nhận event đó. Mỗi
+dòng của <code>kernel_event_deliveries</code> có <code>failed_at</code> là một module (<code>subscriber</code>) chưa bao giờ nhận một event (<code>module</code>,
+<code>event_id</code>), kèm <code>last_error</code>. Sửa nguyên nhân, rồi chạy
+<code>UPDATE kernel_event_deliveries SET failed_at = NULL, attempts = 0 WHERE id = '&lt;id&gt;';</code> để chỉ thử lại module đó.
+Dòng của <code>&lt;module&gt;_events</code> có <code>failed_at</code> là dòng không đọc được (payload hỏng, khách không còn).
+Trước khi <code>autoxide rollback</code> về bản cũ hơn bảng <code>kernel_event_deliveries</code>, chờ <code>events_pending</code> về 0: lùi bản xoá
+bảng đó, nên các lần thử lại đang chờ của từng module mất, và bản cũ thấy các event đó đã giao nên không gửi lại.</li>
 <li>Vẫn trễ dù worker khoẻ: tăng <code>AUTOXIDE_JOBS_CONCURRENCY</code> hay chạy thêm worker process.</li>
 </ol>
 <h2 id="lộ-key"><a class="header" href="#lộ-key">Lộ key</a></h2>
@@ -245,7 +252,7 @@ thể bị lấy, hãy đăng xuất cả người dùng: xem <a href="#thu-hồ
 thực nhà cung cấp) và là khoá của hash địa chỉ IP khách truy cập.</p>
 <ol>
 <li>Đặt giá trị mới, và giá trị cũ vào <code>AUTOXIDE_SECRET_KEY_PREVIOUS</code>, trên mọi server; khởi động lại.</li>
-<li>Chạy <code>autoxide migrate up</code> một lần nếu vừa nâng cấp, rồi <code>autoxide secrets reseal</code>: nó mã hoá lại mọi secret đã lưu bằng key mới.</li>
+<li>Chạy <code>autoxide upgrade</code> một lần nếu vừa nâng cấp, rồi <code>autoxide secrets reseal</code>: nó mã hoá lại mọi secret đã lưu bằng key mới.</li>
 <li>Gỡ <code>AUTOXIDE_SECRET_KEY_PREVIOUS</code> khỏi mọi server và khởi động lại.</li>
 <li>Backup làm trước lần xoay vẫn mở được bằng key cũ: xoá chúng hoặc giữ an toàn như key đã từng. Nếu <strong>database</strong> (hay một
 backup) lộ cùng key thì các secret bên trong phải coi là đã lộ: yêu cầu các tenant xoay thông tin xác thực nhà cung cấp và
@@ -325,6 +332,25 @@ sang placement riêng (<code>autoxide tenant move … --dry-run</code> trước)
 <code>autoxide task catalog.rebuild_storefront tenant=&lt;slug&gt;</code>) và báo tenant đã khôi phục gì và mất gì (mọi thay đổi sau backup).</p>
 </li>
 </ul>
+<h2 id="nâng-cấp-hỏng-hay-chạy-sai"><a class="header" href="#nâng-cấp-hỏng-hay-chạy-sai">Nâng cấp hỏng hay chạy sai</a></h2>
+<p><code>autoxide upgrade</code> (xem <a href="DEPLOY.vi.html#nâng-cấp-bằng-một-lệnh"><code>DEPLOY.vi.md</code>, “Nâng cấp bằng một lệnh”</a>) in ra những gì
+nó đã làm. Với <code>--json</code>, trường <code>outcome</code> cho biết đang ở trường hợp nào, và <code>rollback</code> liệt kê cách lùi lại. Mã thoát:
+0 xong, 1 bị từ chối hay hỏng, 2 cấu hình sai, 3 xong một phần.</p>
+<ul>
+<li><strong><code>refused</code></strong> (mã thoát 1): chưa đổi gì. Lời báo nêu lý do: bản quá cũ, bước tay chưa xác nhận bằng <code>--confirm</code>,
+database đã được bản mới hơn migrate (<code>kernel.database_newer</code>), hay sao lưu hỏng. Sửa xong thì chạy lại đúng lệnh đó.
+Máy chủ của bản hiện tại vẫn chạy bình thường trong lúc này.</li>
+<li><strong><code>failed</code></strong> (mã thoát 1): database chính không nâng được. Mỗi migration chạy trong transaction riêng, nên các
+migration trước cái hỏng vẫn đã áp dụng. Giữ máy chủ của bản cũ ở trạng thái dừng. Sửa nguyên nhân mà lời báo nêu,
+rồi chạy lại <code>autoxide upgrade</code> (phần đã áp dụng được bỏ qua), hay lùi lại theo các bước ở <code>rollback</code>.</li>
+<li><strong><code>partial</code></strong> (mã thoát 3): database chính đã nâng, nhưng database của khách có <code>error</code> thì chưa. Khách trên đó nhận
+<code>503 tenant_maintenance</code>; khách khác chạy bình thường. Sửa nguyên nhân rồi chạy lại <code>autoxide upgrade</code>.</li>
+<li><strong>Nâng xong nhưng bản mới chạy sai:</strong> dừng máy chủ, dùng binary mới chạy <code>autoxide rollback --to &lt;bản cũ&gt; --dry-run</code>
+rồi <code>--yes</code> (<a href="DEPLOY.vi.html#lùi-về-một-bản-trước"><code>DEPLOY.vi.md</code></a>). Dữ liệu ghi sau khi nâng được giữ. Khi <code>rollback</code>
+từ chối (gặp migration không lùi được), khôi phục bản sao lưu mà lệnh nâng cấp đã làm (<code>backup</code> trong báo cáo), hay bản
+sao lưu của riêng bạn nếu đã chạy với <code>--no-backup</code>.</li>
+<li>Lời lỗi đầy đủ, kể cả địa chỉ database mà báo cáo bỏ ra, nằm trong log của lệnh.</li>
+</ul>
 <h2 id="khách-báo-mất-dữ-liệu"><a class="header" href="#khách-báo-mất-dữ-liệu">Khách báo mất dữ liệu</a></h2>
 <ol>
 <li><strong>Chưa đổi gì vội.</strong> Ghi tenant, bản ghi, lần cuối khách thấy nó, và ai thao tác được trong tenant.</li>
@@ -363,6 +389,8 @@ thiết kế; tra một tenant trong log và trace).</p>
 <tr><td><code>http_rate_limited_total</code>, <code>http_api_key_rate_limited_total</code>, <code>http_tenant_rate_limited_total</code></td><td>gần 0</td><td><code>AutoxideRateLimitedClients</code> trên 1/s trong 15 phút</td><td>“Thu hồi hàng loạt”</td></tr>
 <tr><td><code>webhooks_failed_total</code> so với <code>webhooks_delivered_total</code></td><td>dưới 5% lỗi</td><td><code>AutoxideWebhooksFailing</code> trên 20% trong 30 phút</td><td>chủ của các bên nhận</td></tr>
 <tr><td><code>mail_bounces_total{kind="hard"}</code></td><td>ít</td><td><code>AutoxideMailHardBounces</code> trên 20 mỗi giờ</td><td><code>DEPLOY.vi.md</code> “Thư bị dội”</td></tr>
+<tr><td><code>inventory_delivery_unissued_total</code>, <code>inventory_order_event_unapplied_total</code>, <code>inventory_delivery_after_manual_release_total</code></td><td>0</td><td><code>AutoxideStockNotIssued</code></td><td><code>INVENTORY.vi.md</code> “Hàng đã giao mà tồn không giảm”</td></tr>
+<tr><td><code>orders_payment_currency_mismatch_total</code></td><td>0</td><td><code>AutoxidePaymentCurrencyMismatch</code></td><td><code>MONEY.vi.md</code> “Khoản thanh toán khác tiền tệ”</td></tr>
 </tbody>
 </table>
 </div>

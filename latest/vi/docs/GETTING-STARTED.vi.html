@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Bắt đầu - Tài liệu Autoxide v0.20.0</title>
+        <title>Bắt đầu - Tài liệu Autoxide v0.21.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-7bb75c3b.js";
+            window.path_to_searchindex_js = "../searchindex-4ee1abc1.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-d5f8d92e.js"></script>
+        <script src="../toc-d9142395.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Tài liệu Autoxide v0.20.0</h1>
+                    <h1 class="menu-title">Tài liệu Autoxide v0.21.0</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -183,7 +183,8 @@ OpenAPI, endpoint MCP cho AI agent và một tài khoản quản trị.</p>
 <h2 id="1-demo-khoảng-hai-phút"><a class="header" href="#1-demo-khoảng-hai-phút">1. Demo (khoảng hai phút)</a></h2>
 <p><code>autoxide demo</code> là máy chủ dùng xong bỏ để xem thử, không cần cấu hình gì. Lần đầu nó tạo thư mục
 <code>autoxide-demo</code> (đổi bằng <code>--dir</code>) với database SQLite, secret ngẫu nhiên, quản trị viên
-<code>admin@example.com</code> và dữ liệu tham chiếu (địa chỉ, thuế, giới hạn khuyến mãi), rồi in mật khẩu ra màn
+<code>admin@example.com</code>, dữ liệu tham chiếu (địa chỉ, thuế, giới hạn khuyến mãi) và dữ liệu mẫu (menu website
+<code>main</code>, ở <code>GET /api/v1/menus</code>), rồi in mật khẩu ra màn
 hình. Chạy lại thì tiếp tục với dữ liệu cũ. Dừng bằng Ctrl+C.</p>
 <p>Bằng Docker:</p>
 <pre><code class="language-bash">docker run --rm -it -p 127.0.0.1:8080:8080 ghcr.io/thuongtamduy/autoxide:latest demo
@@ -202,10 +203,49 @@ Apple hay Microsoft, nên hệ điều hành có thể cảnh báo lần đầu:
 </ul>
 <p>Rồi mở <code>http://127.0.0.1:8080/api/docs</code> xem tài liệu API và đăng nhập bằng tài khoản quản trị đã in
 (<code>POST /api/v1/auth/login</code>).</p>
+<h3 id="các-request-đầu-tiên"><a class="header" href="#các-request-đầu-tiên">Các request đầu tiên</a></h3>
+<p>Đăng nhập, giữ token, tạo một bài viết rồi liệt kê lại (<code>jq</code> chỉ để lấy token ra; <code>--json</code> cần curl 7.82 trở lên).
+Dùng mật khẩu demo đã in:</p>
+<pre><code class="language-bash">API=http://127.0.0.1:8080/api/v1
+TOKEN=$(curl -sS $API/auth/login --json '{"email":"admin@example.com","password":"&lt;mật khẩu đã in&gt;"}' | jq -r .data.access_token)
+
+curl -sS $API/content/entries -H "Authorization: Bearer $TOKEN" --json '{
+  "kind": "post",
+  "title": "Hello from Autoxide",
+  "body": {"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"My first post."}]}]}
+}'
+
+curl -sS "$API/content/entries?kind=post" -H "Authorization: Bearer $TOKEN"
+</code></pre>
+<p>Bài mới là bản nháp (<code>status: draft</code>) và hiện trong danh sách. Mọi endpoint, kèm trường và permission cần có, nằm ở
+trang tra cứu API <code>/api/docs</code>. Module mẫu <code>notes</code> (ví dụ dạy cho người viết module) không có trong file phát hành hay
+image Docker: module cho website ở đây là <code>content</code>.</p>
+<h3 id="khi-cổng-đang-bận"><a class="header" href="#khi-cổng-đang-bận">Khi cổng đang bận</a></h3>
+<p>Demo kiểm cổng trước khi in bất cứ gì. Nếu <code>127.0.0.1:8080</code> đã bị chiếm, nó dừng với lỗi nêu cách sửa:
+<code>AUTOXIDE_HTTP_ADDRESS=127.0.0.1:8081 ./autoxide demo</code> (tên biến đúng là vậy; không có <code>AUTOXIDE_PORT</code>). Với Docker thì
+publish cổng khác của máy chủ: <code>-p 127.0.0.1:8081:8080</code>.</p>
 <p>Demo luôn dùng file SQLite riêng trong thư mục demo: nó bỏ qua <code>DATABASE_URL</code> trong môi trường và <code>.env</code>, nên không thể chạm vào database thật. <code>--database-url &lt;url&gt;</code> trỏ nó tới database khác khi bạn chủ ý.</p>
 <p>Demo cũng tắt các dịch vụ bên ngoài lấy từ môi trường (mail SMTP, kho file S3, OpenTelemetry, nhà cung cấp AI, module bộ nối): thư được ghi ra file và file tải lên nằm trong thư mục demo. <code>--keep-external-services</code> giữ chúng khi bạn chủ ý.</p>
 <p>Không dùng cho production: secret nằm trong một file thường ở thư mục demo, và trang tài liệu API nạp
 script xem từ một CDN công cộng.</p>
+<h3 id="gọi-api-từ-trình-duyệt-cors"><a class="header" href="#gọi-api-từ-trình-duyệt-cors">Gọi API từ trình duyệt (CORS)</a></h3>
+<p>Ứng dụng web ở origin khác — <code>http://localhost:5173</code> của Vite, <code>http://localhost:3000</code> của Next.js — bị trình
+duyệt chặn (“blocked by CORS policy”) cho tới khi máy chủ cho phép origin đó. Liệt kê các origin trong
+<code>AUTOXIDE_HTTP_CORS_ORIGINS</code>, ngăn cách bằng dấu phẩy (đúng scheme, host và port, không có <code>/</code> ở cuối):</p>
+<pre><code class="language-bash">AUTOXIDE_HTTP_CORS_ORIGINS=http://localhost:5173,http://localhost:3000 ./autoxide demo
+</code></pre>
+<p>Với Docker: <code>docker run --rm -it -p 127.0.0.1:8080:8080 -e AUTOXIDE_HTTP_CORS_ORIGINS=http://localhost:5173 ghcr.io/thuongtamduy/autoxide:latest demo</code>. <code>*</code> cho phép mọi origin; chỉ dùng để thử.</p>
+<ul>
+<li>Trình duyệt được gửi <code>Authorization</code>, <code>Content-Type</code>, <code>Accept-Language</code>, <code>If-Match</code>, <code>If-None-Match</code>,
+<code>Idempotency-Key</code>, <code>Autoxide-Tenant</code> và <code>X-Request-Id</code>, với <code>GET</code>, <code>POST</code>, <code>PUT</code>, <code>PATCH</code> và <code>DELETE</code>.</li>
+<li>JavaScript đọc được các header sau của câu trả lời: <code>ETag</code>, <code>Location</code>, <code>Retry-After</code>, <code>X-Request-Id</code>,
+<code>Idempotent-Replayed</code>, <code>Content-Disposition</code>, <code>Content-Range</code>, <code>Accept-Ranges</code>, <code>Link</code>, <code>Deprecation</code>,
+<code>Sunset</code> và <code>Mcp-Session-Id</code>.</li>
+<li>Đăng nhập dùng bearer token trong header <code>Authorization</code>, không dùng cookie: đừng đặt
+<code>credentials: "include"</code>.</li>
+</ul>
+<p>Tiếp theo: <a href="guides/web-app.vi.html">Dựng ứng dụng web với Autoxide</a> — client TypeScript, đăng nhập và giữ phiên,
+<code>ETag</code>, lỗi, tải ảnh và trang công khai, kèm cả file <code>api.ts</code> để chép.</p>
 <h2 id="2-quickstart-bản-cài-một-máy-chủ-thật"><a class="header" href="#2-quickstart-bản-cài-một-máy-chủ-thật">2. Quickstart (bản cài một máy chủ thật)</a></h2>
 <p>Docker Compose, volume cho dữ liệu, secret của riêng bạn: xem mục Chạy nhanh trong
 <a href="../README.vi.html#chạy-nhanh">README</a>. PostgreSQL, nhiều máy chủ và HTTPS: <a href="DEPLOY.vi.html"><code>DEPLOY.vi.md</code></a>.</p>
@@ -215,7 +255,7 @@ script xem từ một CDN công cộng.</p>
 ./gate.sh --quick       # "xong" nghĩa là gì trước mỗi commit
 </code></pre>
 <p>Khi <code>cargo xtask check</code> báo vi phạm, nó in thêm một dòng <code>how to fix:</code> dưới đó. Luật cho người đóng góp và
-AI agent: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/AGENTS.md"><code>AGENTS.md</code></a> và <a href="../CONTRIBUTING.vi.html"><code>CONTRIBUTING.vi.md</code></a>.</p>
+AI agent: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/AGENTS.md"><code>AGENTS.md</code></a> và <a href="../CONTRIBUTING.vi.html"><code>CONTRIBUTING.vi.md</code></a>.</p>
 
                     </main>
 

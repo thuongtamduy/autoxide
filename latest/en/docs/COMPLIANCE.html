@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Compliance (Vietnam) - Autoxide documentation v0.20.0</title>
+        <title>Compliance (Vietnam) - Autoxide documentation v0.21.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-62521c5e.js";
+            window.path_to_searchindex_js = "../searchindex-292890f8.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-7f73b88f.js"></script>
+        <script src="../toc-48d77afb.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.20.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.21.0</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -386,17 +386,23 @@ than the tenant’s root) goes <code>active</code>. The seller is the owning bra
 (marketplace → seller → store): one verified branch in that chain is enough. An unverified seller gets
 <code>compliance.kyc_required</code> (403); goods of the root and tenants that sell their own goods are not asked. If module
 <code>compliance</code> is turned off (for example <code>AUTOXIDE_MODULES=official,-compliance</code>), identity cannot be checked, so
-goods of a seller cannot go on sale on a marketplace (<code>catalog.seller_verification_unavailable</code>, 403). Only the
-change to <code>active</code> is checked: goods already on sale stay on sale when the tenant becomes a marketplace, the rule
-starts to apply or a seller’s verification expires or is revoked — stop them yourself
-(<code>POST /api/v1/catalog/products/{id}/status</code>). A marketplace that gives each seller its own child tenant instead
-of a branch is not checked this way: each child tenant sells its own goods. Still open: livestream and affiliate flows (no module
-yet), and the profile does not record every item Article 18 lists — individuals: full name, date of birth,
-personal identification number (one source adds residential address); organisations and household businesses:
-name, head office, identification number, legal representative; foreign individuals: passport (or equivalent)
-number and issuing country, valid at least 6 more months at review. The profile keeps the verified name and a
-hash and last 4 digits of the document; the other items stay with the eKYC provider. Check the originals before
-relying on this.</li>
+goods of a seller cannot go on sale on a marketplace (<code>catalog.seller_verification_unavailable</code>, 403). Goods
+already on sale are checked again: when a seller’s verification expires or is revoked (<code>compliance.kyc_expired</code>,
+<code>compliance.kyc_revoked</code>), when a branch moves in the tree, and every day (job <code>catalog.seller_kyc_sweep</code>: the
+tenant became a marketplace, the rule started to apply). Goods of a seller who no longer passes go <code>inactive</code>
+(event <code>catalog.product_status_changed</code>); after verifying again the seller puts them on sale again. A marketplace
+that gives each seller its own child tenant instead of a branch is not checked this way: each child tenant sells
+its own goods. From 1 January 2027 (rule <code>kyc.required_activities</code> version 2) a seller must also have the items
+of Article 18 on the profile to sell — individuals: date of birth (name and personal identification number are
+already kept); organisations and household businesses: head office and legal representative; a passport must be
+valid at least 6 more months counted from the verification, with its issuing country. Missing items give
+<code>compliance.kyc_required</code> with <code>profile_status</code> <code>incomplete</code> and the missing names in <code>missing</code>. The eKYC
+provider returns them, or a reviewer records them with <code>PUT /api/v1/compliance/kyc/profiles/{id}/details</code>
+(<code>compliance.kyc.review</code>); a profile never stays verified past the document’s end date. <strong>Before 1 January
+2027</strong>, on a marketplace: no bundled eKYC provider returns these items yet, so sellers verified earlier lack them
+and the daily sweep will pause their goods from that day — have a reviewer record them first (list verified
+profiles with <code>GET /api/v1/compliance/kyc/profiles?status=verified</code> and look at the new fields). Still open: livestream
+and affiliate flows (no module yet). Check the originals before relying on this.</li>
 <li><strong>Personal data of children.</strong> Law 91/2025/QH15 sets special rules for children and persons under guardianship
 (consent of a parent or guardian; from age 7 also the child’s — the article and ages need checking). Core has no
 birth date, age check or guardian consent: a service aimed at children must collect and keep the guardian’s
@@ -453,9 +459,12 @@ phone or from an authority is recorded so it is not lost:</p>
 <code>withdrawal</code>), <code>channel</code> (<code>email</code>, <code>post</code>, <code>phone</code>, <code>authority</code>, <code>other</code>), <code>subject</code> (a user id, an email
 address or a phone number) and <code>received_at</code>. <code>due_at</code> comes from the legal rule <code>privacy.subject_requests</code>
 in force when it was received: 72 hours, stricter than the 2 working days to answer of Decree 356/2025/ND-CP
-Article 5 (which replaced Decree 13/2023/ND-CP). Version 2 of the rule also lists the days to carry the
-request out by kind (<code>fulfil_within_days</code>, from secondary sources) for reference; Autoxide does not track
-that second deadline yet — check the original texts.</li>
+Article 5 (which replaced Decree 13/2023/ND-CP). <code>fulfil_due_at</code> is the deadline to carry the request out:
+<code>fulfil_within_days</code> of the kind in the rule (version 3: 15 days for withdrawal, restriction, objection; 10 for
+access, rectification; 20 for erasure — from secondary sources), counted in calendar days (<code>fulfil_unit</code>) since
+the sources do not say whether working days are meant; the longer deadline with a third-party processor is not
+applied. A request is overdue while still <code>received</code> past <code>due_at</code>, or not done past <code>fulfil_due_at</code> — check the
+original texts.</li>
 <li><code>POST /subject-requests/{id}/fulfil</code>: <code>access</code> of a user returns the personal data of every module (send
 it to the person; it is not stored); <code>erasure</code> / <code>withdrawal</code> of an email or phone number empties it from
 the consent ledger (the hashed key and the records stay as proof, so nothing is sent again). Erasing a

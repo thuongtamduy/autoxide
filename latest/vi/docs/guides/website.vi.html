@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Hiện bài viết và ảnh trên website - Tài liệu Autoxide v0.20.0</title>
+        <title>Hiện bài viết và ảnh trên website - Tài liệu Autoxide v0.21.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-7bb75c3b.js";
+            window.path_to_searchindex_js = "../../searchindex-4ee1abc1.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../../toc-d5f8d92e.js"></script>
+        <script src="../../toc-d9142395.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Tài liệu Autoxide v0.20.0</h1>
+                    <h1 class="menu-title">Tài liệu Autoxide v0.21.0</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -240,6 +240,25 @@
 <pre><code class="language-bash">curl -sS "$API/api/v1/content/public/resolve?locale=en&amp;path=/blog/hello-world" -H "If-None-Match: $PAGE_ETAG"
 # expect: 304
 </code></pre>
+<h2 id="cache-và-xem-bài-vừa-đăng"><a class="header" href="#cache-và-xem-bài-vừa-đăng">Cache, và xem bài vừa đăng</a></h2>
+<p>Đọc công khai không đăng nhập (bài viết, trang, chuyên mục, khung trang, sitemap, feed) trả
+<code>Cache-Control: public, max-age=0, s-maxage=60, stale-while-revalidate=300</code>:</p>
+<ul>
+<li><strong>trình duyệt</strong> giữ một bản nhưng lần nào cũng hỏi lại máy chủ (<code>max-age=0</code>), rẻ nhờ <code>ETag</code> / <code>304</code>;</li>
+<li><strong>cache dùng chung</strong> — CDN, reverse proxy, cache phía máy chủ của framework — được trả bản của nó trong 60 giây
+(<code>s-maxage</code>, đặt bằng <code>AUTOXIDE_HTTP_PUBLIC_CACHE_SECONDS</code>), và trả bản cũ hơn thêm 5 phút trong lúc lấy bản mới
+ở nền (<code>stale-while-revalidate</code>).</li>
+</ul>
+<p>Vì vậy khi có cache đứng trước, lần tải lại đầu tiên sau khi đăng hay sửa bài vẫn có thể thấy bản cũ; lần sau
+mới thấy bản mới. Request có header <code>Authorization</code> không bao giờ được cache dùng chung giữ lại.</p>
+<p>Muốn thấy thay đổi ngay — nút “xem trước” trong trang quản trị, ngay sau khi đăng:</p>
+<ul>
+<li>gọi từ trình duyệt bằng <code>fetch(url, { cache: "no-cache" })</code>: trình duyệt hỏi lại máy chủ và tự gửi <code>ETag</code>;</li>
+<li>hoặc gửi request kèm access token: câu trả lời khi đã đăng nhập là <code>private</code> và không qua cache dùng chung;</li>
+<li>hoặc, với SDK, giữ <code>ETag</code> đã nhận và gửi lại bằng <code>ifNoneMatch</code>: <code>304</code> nghĩa là bản của bạn đang mới nhất.</li>
+</ul>
+<p>Bản nháp hoàn toàn không công khai: hiện bản nháp bằng endpoint cần đăng nhập (<code>GET /api/v1/content/entries/{id}</code>)
+hoặc link xem trước (<code>POST /api/v1/content/entries/{id}/preview-token</code>, đọc bằng <code>GET /api/v1/content/public/preview</code>).</p>
 <h2 id="với-sdk"><a class="header" href="#với-sdk">Với SDK</a></h2>
 <pre><code class="language-ts">import { createClient } from "@autoxide/sdk";
 
@@ -267,7 +286,7 @@ if ("notModified" in answer) {
 
                     <nav class="nav-wrapper" aria-label="Page navigation">
                         <!-- Mobile navigation buttons -->
-                            <a rel="prev" href="../../docs/guides/storefront.vi.html" class="mobile-nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                            <a rel="prev" href="../../docs/guides/web-app.vi.html" class="mobile-nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
                                 <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                             </a>
 
@@ -281,7 +300,7 @@ if ("notModified" in answer) {
             </div>
 
             <nav class="nav-wide-wrapper" aria-label="Page navigation">
-                    <a rel="prev" href="../../docs/guides/storefront.vi.html" class="nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                    <a rel="prev" href="../../docs/guides/web-app.vi.html" class="nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
                         <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                     </a>
 

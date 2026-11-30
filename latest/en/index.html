@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Autoxide - Autoxide documentation v0.20.0</title>
+        <title>Autoxide - Autoxide documentation v0.21.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-62521c5e.js";
+            window.path_to_searchindex_js = "searchindex-292890f8.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="toc-7f73b88f.js"></script>
+        <script src="toc-48d77afb.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.20.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.21.0</h1>
 
                     <div class="right-buttons">
                         <a href="print.html" title="Print this book" aria-label="Print this book">
@@ -193,14 +193,14 @@ Payment, SMS, shipping and e-invoice providers sit behind interfaces that ship t
 simulated providers only: connecting a real provider is still to be done.</p>
 <h2 id="try-it-in-one-command"><a class="header" href="#try-it-in-one-command">Try it in one command</a></h2>
 <p>Just looking around? <code>autoxide demo</code> needs no setup: it creates a folder, a SQLite database, random
-secrets and an administrator, loads the reference data, and prints the administrator’s password on
+secrets and an administrator, loads the reference data and a little sample data, and prints the administrator’s password on
 screen. The API reference opens at <code>/api/docs</code>. Not for production.</p>
 <pre><code class="language-bash"># With Docker (nothing to install or compile):
 docker run --rm -it -p 127.0.0.1:8080:8080 ghcr.io/thuongtamduy/autoxide:latest demo
 # Or with a downloaded binary (Linux, macOS, Windows: see the release page):
 ./autoxide demo
 </code></pre>
-<p>Needs a release made after 0.19.0. <a href="docs/GETTING-STARTED.html"><code>docs/GETTING-STARTED.md</code></a> has the
+<p><a href="docs/GETTING-STARTED.html"><code>docs/GETTING-STARTED.md</code></a> has the
 downloads, keeping the demo data, and the next steps.</p>
 <h2 id="quickstart"><a class="header" href="#quickstart">Quickstart</a></h2>
 <p>One command, nothing to compile: SQLite in a Docker volume, the tables created, a first
@@ -239,8 +239,8 @@ again to turn it on.</p>
 <code>-H 'Content-Type: application/json' -d '…'</code> instead.</p>
 <p>To choose them yourself, add <code>AUTOXIDE_BOOTSTRAP_ADMIN_EMAIL=…</code> and
 <code>AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD=…</code> to <code>.env</code> before the first start. Next: connect an AI agent
-over MCP (<a href="docs/guides/mcp.html#6-from-the-quickstart-to-a-working-agent"><code>docs/guides/mcp.md</code></a>). The
-quickstart needs a release made after 0.16.0; for PostgreSQL, several servers and HTTPS, see
+over MCP (<a href="docs/guides/mcp.html#6-from-the-quickstart-to-a-working-agent"><code>docs/guides/mcp.md</code></a>). For
+PostgreSQL, several servers and HTTPS, see
 <a href="docs/DEPLOY.html"><code>docs/DEPLOY.md</code></a>.</p>
 <h3 id="what-the-quickstart-contains"><a class="header" href="#what-the-quickstart-contains">What the quickstart contains</a></h3>
 <p>The released image contains every module of the <code>autoxide</code> binary (all of <code>modules/</code> except the
@@ -318,7 +318,7 @@ goes out through SMTP from the job queue (password reset, email verification). F
 are stored on local disk or in S3. AI agents call the system as tools over MCP at
 <code>/mcp</code>, read its resources (module guides, JSON Schemas) and prompts, and find their way from
 <code>/llms.txt</code>, a page generated from the code.</p>
-<p>What the core contains, in build order (see <a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/docs/ROADMAP.md"><code>docs/ROADMAP.md</code></a>):</p>
+<p>What the core contains, in build order (see <a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/docs/ROADMAP.md"><code>docs/ROADMAP.md</code></a>):</p>
 <ol>
 <li>Foundation: configuration, database access, migrations per module, the module
 contract, one error type, HTTP under <code>/api/v1</code>, OpenAPI, health checks, logs,
@@ -367,7 +367,7 @@ printf 'AUTOXIDE_AUTH_TOKEN_SECRET=%s\nAUTOXIDE_SECRET_KEY=%s\n' \
   "$(openssl rand -base64 48 | tr -d '\n')" "$(openssl rand -base64 48 | tr -d '\n')" &gt; autoxide.env
 chmod 600 autoxide.env
 
-IMAGE=ghcr.io/thuongtamduy/autoxide:0.20.0   # a release from the GitHub Releases page
+IMAGE=ghcr.io/thuongtamduy/autoxide:0.21.0   # a release from the GitHub Releases page
 RUN="docker run --rm --env-file autoxide.env -v autoxide-data:/var/lib/autoxide/data"
 
 # 1. Create the tables (the server will not start before this, and again after every update)
@@ -493,7 +493,7 @@ look at your account:</p>
 curl -s http://127.0.0.1:8080/api/v1/auth/me -H 'Authorization: Bearer &lt;access_token&gt;'
 </code></pre>
 <p>The API contract is an OpenAPI document generated from the code. It is committed
-as <a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/docs/openapi.json"><code>docs/openapi.json</code></a>, printed by <code>autoxide openapi</code>, and
+as <a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/docs/openapi.json"><code>docs/openapi.json</code></a>, printed by <code>autoxide openapi</code>, and
 served by the running server at <code>/api/v1/openapi.json</code>. Its description lists the
 conventions every endpoint follows (response envelope, RFC 9457 errors with a
 stable <code>code</code>, cursor pagination, request ids).</p>
@@ -517,7 +517,7 @@ cargo run -p autoxide -- restore backups/2026-11-11
 everything into a new, empty database; it gets every migration first:</p>
 <pre><code class="language-bash">printf '%s' 'postgres://user:password@host:5432/autoxide' | cargo run -p autoxide -- copy --to-stdin
 </code></pre>
-<p><a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/.env.example"><code>.env.example</code></a> lists every setting with its description and
+<p><a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/.env.example"><code>.env.example</code></a> lists every setting with its description and
 default. It is generated from the code, so it cannot go out of date. An invalid
 configuration is reported in full — every problem at once, each saying what to
 fix — and the command exits with status 2. Secrets are never printed.</p>
@@ -639,20 +639,20 @@ S3 emulator (<a href="https://github.com/getmoto/moto">moto</a>) in Docker for t
 never share foreign keys. These rules are checked automatically by the gate.</p>
 <h2 id="documentation"><a class="header" href="#documentation">Documentation</a></h2>
 <ul>
-<li><a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/STACK.md"><code>STACK.md</code></a> — which libraries are used and why</li>
-<li><a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/docs/ROADMAP.md"><code>docs/ROADMAP.md</code></a> — what is built, in what order</li>
-<li><code>docs/decisions/</code> — the decision log (the old entries are in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/docs/DECISIONS.md"><code>docs/DECISIONS.md</code></a>, new
+<li><a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/STACK.md"><code>STACK.md</code></a> — which libraries are used and why</li>
+<li><a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/docs/ROADMAP.md"><code>docs/ROADMAP.md</code></a> — what is built, in what order</li>
+<li><code>docs/decisions/</code> — the decision log (the old entries are in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/docs/DECISIONS.md"><code>docs/DECISIONS.md</code></a>, new
 ones one file each here); <code>cargo xtask decisions</code> generates a by-topic index, <code>INDEX.md</code>, that is not committed</li>
-<li><a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/CLAUDE.md"><code>CLAUDE.md</code></a> — the rules for contributors, human or AI agent</li>
-<li><a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/CHANGELOG.md"><code>CHANGELOG.md</code></a> — what changed in each release; released Docker images
+<li><a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/CLAUDE.md"><code>CLAUDE.md</code></a> — the rules for contributors, human or AI agent</li>
+<li><a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/CHANGELOG.md"><code>CHANGELOG.md</code></a> — what changed in each release; released Docker images
 are at <code>ghcr.io/&lt;owner&gt;/autoxide</code></li>
 <li><a href="docs/COMPATIBILITY.html"><code>docs/COMPATIBILITY.md</code></a> — what stays stable from 1.0 (API, error codes,
 settings, migrations, the Rust API for modules) and what may change</li>
 <li><a href="docs/guides/README.html"><code>docs/guides/</code></a> — task-by-task guides to the API, with <code>curl</code> and
 TypeScript examples that run as tests: a website, signing in, API keys, retries,
 pagination, errors, connecting an AI agent over MCP</li>
-<li><a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/sdk/typescript/README.md"><code>sdk/typescript/</code></a> — a typed TypeScript client generated from
-<code>docs/openapi.json</code>; <a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/docs/mcp-tools.json"><code>docs/mcp-tools.json</code></a> — the contract of every MCP tool</li>
+<li><a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/sdk/typescript/README.md"><code>sdk/typescript/</code></a> — a typed TypeScript client generated from
+<code>docs/openapi.json</code> (building a web app with it: <a href="docs/guides/web-app.html"><code>docs/guides/web-app.md</code></a>); <a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/docs/mcp-tools.json"><code>docs/mcp-tools.json</code></a> — the contract of every MCP tool</li>
 <li><a href="docs/DEPLOY.html"><code>docs/DEPLOY.md</code></a> — installing and deploying: Docker Compose with
 PostgreSQL or one binary with SQLite, reverse proxy, updates, backups</li>
 <li><a href="docs/MEDIA.html"><code>docs/MEDIA.md</code></a> — using the media library: upload, folders, public
@@ -690,7 +690,7 @@ documents, exchange rates, printing, accounting exports, keeping records 10 year
 <li><a href="docs/NOTIFICATIONS.html"><code>docs/NOTIFICATIONS.md</code></a> — notifications: kinds and categories, channels,
 consent and allowed hours for advertising, inbox and preferences, declaring a kind in a module</li>
 <li><a href="docs/MODULE_GUIDE.html"><code>docs/MODULE_GUIDE.md</code></a> — how to write a module, starting
-from the sample module <a href="https://github.com/thuongtamduy/autoxide/tree/v0.20.0/modules/notes"><code>modules/notes</code></a> (not registered by default)</li>
+from the sample module <a href="https://github.com/thuongtamduy/autoxide/tree/v0.21.0/modules/notes"><code>modules/notes</code></a> (not registered by default)</li>
 </ul>
 <p>The first four documents steer the project and are written in Vietnamese, with
 technical terms kept in English. User-facing documentation (this README, the
@@ -703,7 +703,7 @@ change is merged, run the full <code>./gate.sh</code>; a change is accepted only
 green on both SQLite and PostgreSQL. Never commit secrets — only <code>.env.example</code>
 belongs in Git, never <code>.env</code>. <a href="CONTRIBUTING.html"><code>CONTRIBUTING.md</code></a> explains how to set up
 your machine, the rules that matter most and how to send a change.</p>
-<p>Every commit carries a <code>Signed-off-by</code> line (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/DCO">DCO</a>, <code>git commit -s</code>). Questions: <a href="SUPPORT.html"><code>SUPPORT.md</code></a>. How
+<p>Every commit carries a <code>Signed-off-by</code> line (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/DCO">DCO</a>, <code>git commit -s</code>). Questions: <a href="SUPPORT.html"><code>SUPPORT.md</code></a>. How
 decisions are made and how to propose a change: <a href="GOVERNANCE.html"><code>GOVERNANCE.md</code></a>. Where the project is going:
 <a href="docs/ROADMAP.public.html"><code>docs/ROADMAP.public.md</code></a>. Building and listing your own module:
 <a href="docs/MODULE_ECOSYSTEM.html"><code>docs/MODULE_ECOSYSTEM.md</code></a>. Using the name: <a href="TRADEMARK.html"><code>TRADEMARK.md</code></a>.</p>
@@ -715,8 +715,8 @@ the controls at each one and what is still open.</p>
 <h2 id="license"><a class="header" href="#license">License</a></h2>
 <p>Licensed under either of</p>
 <ul>
-<li>Apache License, Version 2.0 (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/LICENSE-APACHE">LICENSE-APACHE</a>)</li>
-<li>MIT license (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/LICENSE-MIT">LICENSE-MIT</a>)</li>
+<li>Apache License, Version 2.0 (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/LICENSE-APACHE">LICENSE-APACHE</a>)</li>
+<li>MIT license (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/LICENSE-MIT">LICENSE-MIT</a>)</li>
 </ul>
 <p>at your option.</p>
 <p>Unless you explicitly state otherwise, any contribution intentionally submitted

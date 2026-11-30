@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Inventory (inventory) - Autoxide documentation v0.20.0</title>
+        <title>Inventory (inventory) - Autoxide documentation v0.21.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-62521c5e.js";
+            window.path_to_searchindex_js = "../searchindex-292890f8.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-7f73b88f.js"></script>
+        <script src="../toc-48d77afb.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.20.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.21.0</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -265,9 +265,8 @@ the hold (<code>POST /api/v1/inventory/reservations/{id}/release</code>; a reser
 again, so later events for the order, such as serials recorded afterwards, do not take the stock a second
 time), then record the units sold with an adjustment (<code>POST /api/v1/inventory/adjustments</code>, negative
 quantity, reason <code>data_entry_fix</code>).
-Upgrading from an earlier version: orders delivered before this version keep their reservation <code>confirmed</code>
-(their units stay <code>reserved</code>). List them with <code>GET /api/v1/inventory/reservations?status=confirmed</code> and
-reconcile each order already delivered the same way (release, then adjustment).</li>
+Upgrading from a version before 0.20.0: orders delivered before it keep their reservation <code>confirmed</code> (their
+units stay <code>reserved</code>); see “Stock that did not leave with a delivery” below.</li>
 </ul>
 </li>
 <li><code>release</code> — give back what was not shipped (cancelled, payment failed…). Releasing twice adds back once.</li>
@@ -276,6 +275,40 @@ reconcile each order already delivered the same way (release, then adjustment).<
 <p>Unconfirmed reservations past <code>expires_at</code> are released by the job <code>inventory.expire_reservations</code> (every minute).
 Each reservation takes stock with one conditional <code>UPDATE</code> per line, in a fixed order, so 100 buyers of the last
 unit get exactly one success.</p>
+<h3 id="stock-that-did-not-leave-with-a-delivery"><a class="header" href="#stock-that-did-not-leave-with-a-delivery">Stock that did not leave with a delivery</a></h3>
+<p><code>inventory</code> applies order events after the order changed, so when one cannot be applied the order is not
+rolled back: the stock level is reconciled by a person. Three counters say it happened (no tenant label;
+the warning log line carries <code>order_id</code>, the event and the error <code>code</code>):</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Counter</th><th>Means</th></tr>
+</thead>
+<tbody>
+<tr><td><code>inventory_delivery_unissued_total{reason}</code></td><td>delivered goods were not taken from stock (<code>no_reservation</code>, <code>rejected</code>)</td></tr>
+<tr><td><code>inventory_order_event_unapplied_total{event}</code></td><td>another order event (confirmation, cancellation, return, pre-order cancellation) was refused</td></tr>
+<tr><td><code>inventory_delivery_after_manual_release_total</code></td><td>goods were delivered after staff released the reservation: nothing was issued</td></tr>
+</tbody>
+</table>
+</div>
+<p>The alert <code>AutoxideStockNotIssued</code> in
+<a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/deploy/prometheus/autoxide-alerts.yml"><code>deploy/prometheus/autoxide-alerts.yml</code></a> fires on any of them. For
+each order named in the log:</p>
+<ol>
+<li><code>GET /api/v1/inventory/reservations?order_id=&lt;order_id&gt;</code> and <code>GET /api/v1/orders/&lt;order_id&gt;</code> (what was
+delivered, line by line).</li>
+<li>Reservation still <code>held</code> or <code>confirmed</code> while the goods are delivered: release it
+(<code>POST /api/v1/inventory/reservations/{id}/release</code>), then record the delivered units with an adjustment
+(<code>POST /api/v1/inventory/adjustments</code>, negative quantity, reason <code>data_entry_fix</code>) in the warehouse each line
+was reserved in.</li>
+<li>Reservation already released by staff (the third counter): look for the adjustment
+(<code>GET /api/v1/inventory/movements?variant_id=&lt;id&gt;&amp;kind=adjustment</code>); record it if it is missing. A staff
+release is final, so later events of the order never take the stock a second time.</li>
+<li>No reservation (<code>no_reservation</code>) for goods that track stock: record the adjustment only.</li>
+</ol>
+<p>Orders delivered before 0.20.0 kept their reservation <code>confirmed</code>. Find them with
+<code>GET /api/v1/orders?status=delivered</code> and <code>?status=completed</code>, look each one up as in step 1, and reconcile
+the ones whose reservation is still <code>confirmed</code> as in step 2.</p>
 <h3 id="pre-orders"><a class="header" href="#pre-orders">Pre-orders</a></h3>
 <p>A variant sold as <code>preorder</code> may be reserved before stock exists. When the variant has a <code>preorder_limit</code> (set in
 <code>catalog</code>), held and confirmed pre-orders never exceed it, even when many buyers order at the same moment: the extra

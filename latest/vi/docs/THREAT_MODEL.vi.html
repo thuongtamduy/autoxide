@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Mô hình mối đe doạ của core - Tài liệu Autoxide v0.20.0</title>
+        <title>Mô hình mối đe doạ của core - Tài liệu Autoxide v0.21.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-7bb75c3b.js";
+            window.path_to_searchindex_js = "../searchindex-4ee1abc1.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-d5f8d92e.js"></script>
+        <script src="../toc-d9142395.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Tài liệu Autoxide v0.20.0</h1>
+                    <h1 class="menu-title">Tài liệu Autoxide v0.21.0</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -188,8 +188,8 @@ phải kiểm toán và không khẳng định Autoxide không có lỗ hổng. 
 </blockquote>
 <ul>
 <li><strong>Ngày:</strong> 2026-11-26, <code>main</code> của loạt <code>0.x</code> trước 1.0</li>
-<li><strong>Mục lộ trình:</strong> bước 71, G13 (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/docs/ROADMAP.md"><code>docs/ROADMAP.md</code></a>)</li>
-<li><strong>Dựa trên:</strong> <a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/docs/security/review-2026-11.md">đợt rà soát tháng 11/2026</a> (rà code và test hộp đen) và
+<li><strong>Mục lộ trình:</strong> bước 71, G13 (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/docs/ROADMAP.md"><code>docs/ROADMAP.md</code></a>)</li>
+<li><strong>Dựa trên:</strong> <a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/docs/security/review-2026-11.md">đợt rà soát tháng 11/2026</a> (rà code và test hộp đen) và
 <a href="security/pentest-2026-11/README.vi.html">đợt test bảo mật và hiệu năng tháng 11/2026</a> (29.566 case trên cả hai
 database)</li>
 <li><strong>Cách làm:</strong> <a href="https://learn.microsoft.com/en-us/azure/security/develop/threat-modeling-tool-threats">STRIDE</a> theo
@@ -204,7 +204,7 @@ bỏ), <strong>I</strong>nformation disclosure (lộ thông tin), <strong>D</str
 <li><strong>Điểm vào</strong> — nơi dữ liệu đi qua ranh giới.</li>
 <li><strong>Giả định tin cậy</strong> — điều thiết kế coi là đúng. Một bài test phá được giả định là một phát hiện.</li>
 <li><strong>Bảng STRIDE</strong> — mối đe doạ → control đang có → rủi ro còn lại hay việc còn mở. Control ghi nơi nó nằm: đường dẫn
-code (tính từ gốc repo), mã quyết định (<code>D-…</code> trong <a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/docs/DECISIONS.md"><code>docs/DECISIONS.md</code></a> hay
+code (tính từ gốc repo), mã quyết định (<code>D-…</code> trong <a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/docs/DECISIONS.md"><code>docs/DECISIONS.md</code></a> hay
 <code>docs/decisions/D-….md</code>) hoặc một luật gate của <code>cargo xtask check</code>. Control ghi <strong>(cần kiểm chứng)</strong> là control do
 thiết kế hay tài liệu mô tả, nhưng chưa được lần theo trọn trong code khi viết tài liệu này; danh sách ở cuối, mục
 <a href="#control-cần-kiểm-chứng">Control cần kiểm chứng</a>.</li>
@@ -367,7 +367,7 @@ tag…); job nền và bộ phát event; cấu hình tiến trình.</p>
 <tr><td>S</td><td>Mã SMS dùng một lần bị đoán hay bị dội</td><td>Trần theo số, theo khối client và trần chung (PT-4, PT-7, D-20261125-otp-wrong-by-block)</td><td>Trần chung vẫn để người lạ khoá đăng nhập SMS của một số trong một thời gian (việc tiếp theo của PT-7, P17)</td></tr>
 <tr><td>S</td><td>Token dùng một lần (đặt lại, xác minh, link đăng nhập) dùng lại hay chuyển sang khách khác</td><td>32 byte ngẫu nhiên, lưu SHA-256, gắn mục đích và khách, tiêu thụ nguyên tử (<code>security/tokens.rs</code>, D-117); token trong link mang khách (<code>data/tenancy/link_token.rs</code>, D-281)</td><td>—</td></tr>
 <tr><td>S</td><td>API key bị dùng từ nơi khác</td><td>Key = phạm vi ∩ quyền hiện tại của chủ key, lưu SHA-256, có thể rào IP / CIDR, xoay key (<code>modules/auth/src/api_key/</code>, <code>access.rs</code>); key không tạo được key, token SCIM hay nhà cung cấp đăng nhập (P-1, <code>auth.session_required</code>); key chỉ xem và thu hồi được chính nó, qua REST cũng như MCP, và thu hồi key của người khác cần bao trùm quyền của chủ key (UT-2, #572)</td><td>Tới khi #572 được merge, key xem và thu hồi được các key khác của cùng chủ (đợt dùng thử phát hiện)</td></tr>
-<tr><td>T</td><td>Sửa phiên hay role để có thêm quyền</td><td>“Chỉ cấp cái mình có”, kể cả cho chính mình (PT-9, D-20261126-no-self-grant); thay đổi qua SCIM xét theo quyền người tạo token (PT-1..3, D-20261125-scim-grant-cover)</td><td>Vài chỗ bất nhất của luật cấp quyền (so theo tên hay theo phạm vi, mã trạng thái 422 hay 403, thu hẹp role người khác đang giữ) ghi ở P16</td></tr>
+<tr><td>T</td><td>Sửa phiên hay role để có thêm quyền</td><td>“Chỉ cấp cái mình có”, kể cả cho chính mình (PT-9, D-20261126-no-self-grant); thay đổi qua SCIM xét theo quyền người tạo token (PT-1..3, D-20261125-scim-grant-cover)</td><td>Các chỗ bất nhất của luật cấp quyền ghi ở P16 đã đóng: so phạm vi ở mọi chỗ (D-20261128-ban-lift-scope), một mã 403 cho cấp và gỡ (D-20261128-grant-refusal-forbidden), thu hẹp role người khác đang giữ có kiểm (D-20261128-role-narrow-rule); thành viên nhóm SCIM chờ duyệt và tài khoản bị nâng mất cửa vào cũ (D-20261128-scim-owners)</td></tr>
 <tr><td>T</td><td>Quyết định trên một nút tổ chức không thuộc khách</td><td><code>OrgTree::contains</code> / <code>ensure_exists</code> (PT-8, D-20261125-org-must-exist); bảng closure (<code>data/tenancy/org_tree.rs</code>)</td><td>Dòng cũ trỏ tới nút không có cần lệnh dọn (P17)</td></tr>
 <tr><td>T</td><td>Job hay event bị xử lý hai lần hay bởi hai worker</td><td>Job được nhận bằng <code>SKIP LOCKED</code> (PostgreSQL) hay một câu nguyên tử (SQLite) sau trait <code>Claim</code> (<code>job/claim.rs</code>, D-009); event ghi trong cùng transaction nghiệp vụ, nhận bằng câu cập nhật có điều kiện (<code>event/outbox.rs</code>, <code>event/dispatcher.rs</code>, D-054); bên nhận phải chịu được nhận lại</td><td>Test CI nhiều máy chủ là một mục riêng của G13</td></tr>
 <tr><td>T</td><td>Đổi cấu hình lúc đang chạy</td><td>Biến khai một lần bằng <code>Setting</code>, đọc qua <code>ConfigReader</code>; không gọi thẳng <code>std::env::var</code> (gate <code>env-access</code>); cài đặt secret theo khách chỉ ghi được, đã seal (<code>contracts/provider.rs</code>, <code>data/tenancy/settings.rs</code>)</td><td>—</td></tr>
@@ -572,7 +572,7 @@ cung cấp AI; bảo mật của chính họ.</li>
 kỹ thuật của nó.</li>
 </ul>
 <h2 id="việc-còn-mở-đã-biết"><a class="header" href="#việc-còn-mở-đã-biết">Việc còn mở đã biết</a></h2>
-<p>Trạng thái nằm ở <a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/docs/ROADMAP.md"><code>docs/ROADMAP.md</code></a>, bước 70, mục <strong>P16</strong> (việc tiếp theo của đợt rà soát tháng 11/2026)
+<p>Trạng thái nằm ở <a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/docs/ROADMAP.md"><code>docs/ROADMAP.md</code></a>, bước 70, mục <strong>P16</strong> (việc tiếp theo của đợt rà soát tháng 11/2026)
 và <strong>P17</strong> (sửa lỗi của đợt test tháng 11/2026), và ở bảng trạng thái của
 <a href="security/pentest-2026-11/README.vi.html"><code>docs/security/pentest-2026-11/README.vi.md</code></a>. Lúc viết, các lớp còn mở là:</p>
 <div class="table-wrapper">
@@ -601,7 +601,7 @@ và <strong>P17</strong> (sửa lỗi của đợt test tháng 11/2026), và ở
 <h2 id="dùng-tài-liệu-này-cho-đợt-kiểm-thử-bên-ngoài"><a class="header" href="#dùng-tài-liệu-này-cho-đợt-kiểm-thử-bên-ngoài">Dùng tài liệu này cho đợt kiểm thử bên ngoài</a></h2>
 <p><strong>Chuẩn bị.</strong> Dùng <code>AUTOXIDE_TENANCY_MODE=multi</code>, ít nhất hai khách cộng khách nền tảng, một cây tổ chức có nhân
 viên giới hạn theo nút, và cả hai database. Script của đợt tháng 11/2026
-(<a href="https://github.com/thuongtamduy/autoxide/tree/v0.20.0/docs/security/pentest-2026-11/scripts"><code>docs/security/pentest-2026-11/scripts/</code></a>) dựng sẵn bộ như vậy và một ma trận
+(<a href="https://github.com/thuongtamduy/autoxide/tree/v0.21.0/docs/security/pentest-2026-11/scripts"><code>docs/security/pentest-2026-11/scripts/</code></a>) dựng sẵn bộ như vậy và một ma trận
 case; dùng lại làm nền thay vì chạy lại các nhóm sinh tự động. Trỏ mọi nhà cung cấp tới bản giả trên máy hay tài khoản
 sandbox của chính bạn; chỉ test trên bản cài của chính bạn.</p>
 <p><strong>Trọng tâm đề xuất, giá trị cao nhất trước:</strong></p>
@@ -624,7 +624,7 @@ và khuyến mãi; race trên cả hai database.</li>
 client hiển thị không an toàn hay đánh lừa người duyệt không.</li>
 <li><strong>Từng control ghi (cần kiểm chứng)</strong> ở dưới.</li>
 </ol>
-<p><strong>Báo cáo.</strong> Dùng thang mức độ của <a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/docs/security/review-2026-11.md#severity">đợt rà soát tháng 11/2026</a> và kênh riêng
+<p><strong>Báo cáo.</strong> Dùng thang mức độ của <a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/docs/security/review-2026-11.md#severity">đợt rà soát tháng 11/2026</a> và kênh riêng
 trong <a href="../SECURITY.vi.html"><code>SECURITY.vi.md</code></a>. Ghi ranh giới và loại STRIDE theo tài liệu này.</p>
 <h2 id="control-cần-kiểm-chứng"><a class="header" href="#control-cần-kiểm-chứng">Control cần kiểm chứng</a></h2>
 <p>Các control do thiết kế hay tài liệu mô tả nhưng chưa được lần theo trọn trong code khi viết tài liệu này:</p>

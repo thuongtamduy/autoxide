@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>MCP tools - Autoxide documentation v0.20.0</title>
+        <title>MCP tools - Autoxide documentation v0.21.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-62521c5e.js";
+            window.path_to_searchindex_js = "../searchindex-292890f8.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-7f73b88f.js"></script>
+        <script src="../toc-48d77afb.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.20.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.21.0</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -194,8 +194,8 @@
 <li><strong><code>auth.count_memberships</code></strong> (read-only): Count the people of every organization unit: <code>direct</code> (memberships on the unit) and <code>total</code> (on the unit or a unit above it).</li>
 <li><strong><code>auth.count_role_members</code></strong> (read-only): Count the people holding each role (at any unit, each person once).</li>
 <li><strong><code>auth.create_api_key</code></strong> (changes data): Create an API key that acts as you, limited to the listed permissions. Needs your current password and a password session: an API key cannot create keys. The result carries the key, shown only once.</li>
-<li><strong><code>auth.create_invitation</code></strong> (changes data): Invite someone by email to work at an organization unit with given roles; the mail goes out shortly and the link can be used once.</li>
-<li><strong><code>auth.create_oidc_provider</code></strong> (changes data): Add a sign-in provider to this tenant; register the application at the provider first. The client secret is stored encrypted and never shown again.</li>
+<li><strong><code>auth.create_invitation</code></strong> (changes data): Invite someone by email to work at an organization unit with given roles; the mail goes out shortly and the link can be used once. You can only invite with roles whose permissions you have as widely (<code>auth.role_beyond_you</code>).</li>
+<li><strong><code>auth.create_oidc_provider</code></strong> (changes data): Add a sign-in provider to this tenant; register the application at the provider first. The client secret is stored encrypted and never shown again. A default role must be one you could give yourself (<code>auth.role_beyond_you</code>).</li>
 <li><strong><code>auth.create_role</code></strong> (changes data): Create a role that grants the listed permissions (see <code>list_permissions</code>).</li>
 <li><strong><code>auth.delete_oidc_provider</code></strong> (destructive): Remove a sign-in provider from this tenant, with every account link to it.</li>
 <li><strong><code>auth.delete_role</code></strong> (destructive): Delete a role; users who had it lose its permissions. You can only delete a role you could take away: you have its permissions as widely, and every permission it bans (<code>auth.role_beyond_you</code>). The built-in <code>admin</code> role cannot be deleted.</li>
@@ -209,13 +209,13 @@
 <li><strong><code>auth.list_permissions</code></strong> (read-only): List every permission that roles can grant, with what each allows, by name; follow <code>pagination.next_cursor</code> for more.</li>
 <li><strong><code>auth.list_roles</code></strong> (read-only): List roles with the permissions they grant; follow <code>pagination.next_cursor</code> for more.</li>
 <li><strong><code>auth.list_users</code></strong> (read-only): List user accounts, newest first; <code>search</code> finds users by email or name. Follow <code>pagination.next_cursor</code> for more.</li>
-<li><strong><code>auth.replace_role</code></strong> (changes data): Replace the name, description and permissions of a role. You cannot add, widen or unban a permission you do not have as widely (<code>auth.permission_beyond_you</code>), nor turn off <code>requires_mfa</code> of a role you could not give (<code>auth.role_beyond_you</code>). The built-in <code>admin</code> role only changes <code>requires_mfa</code>.</li>
+<li><strong><code>auth.replace_role</code></strong> (changes data): Replace the name, description and permissions of a role. You cannot add, widen, unban, remove, narrow or ban a permission you do not have as widely (<code>auth.permission_beyond_you</code>), nor turn off <code>requires_mfa</code> of a role you could not give (<code>auth.role_beyond_you</code>). The built-in <code>admin</code> role only changes <code>requires_mfa</code>.</li>
 <li><strong><code>auth.revoke_api_key</code></strong> (destructive): Revoke one of your API keys; it stops working at once. Called with an API key, only that same key can be revoked; an OAuth token revokes none.</li>
 <li><strong><code>auth.revoke_invitation</code></strong> (changes data): Revoke an invitation: its link stops working.</li>
 <li><strong><code>auth.rotate_api_key</code></strong> (changes data): Replace one of your API keys with a new one that has the same name, permissions, unit, allowed addresses and kind. The old key keeps working for <code>overlap_hours</code> (24 by default) so programs can switch. Needs your current password and a password session. The result carries the new key, shown only once.</li>
-<li><strong><code>auth.set_memberships</code></strong> (changes data): Replace every organization unit a user works in and the roles there. You can only give or take away roles whose permissions you have, in units you work in, and only take away a role whose banned permissions you all have (<code>auth.role_beyond_you</code>).</li>
+<li><strong><code>auth.set_memberships</code></strong> (changes data): Replace every organization unit a user works in and the roles there. You can only give or take away roles whose permissions you have as widely, in units you work in, and only take away a role whose banned permissions you all have; otherwise the call is refused with <code>auth.role_beyond_you</code> (its <code>errors</code> name a role you tried to give).</li>
 <li><strong><code>auth.set_user_roles</code></strong> (changes data): Replace every role of a user with <code>role_ids</code>. You can only give or take away roles whose permissions you have yourself, as widely, and only take away a role whose banned permissions you all have (<code>auth.role_beyond_you</code>). The last administrator cannot lose the <code>admin</code> role.</li>
-<li><strong><code>auth.update_oidc_provider</code></strong> (changes data): Change a sign-in provider of this tenant (name, issuer, client, redirect pages, allowed email domains, sign-up, default role, enabled).</li>
+<li><strong><code>auth.update_oidc_provider</code></strong> (changes data): Change a sign-in provider of this tenant (name, issuer, client, redirect pages, allowed email domains, sign-up, default role, enabled). Its default role must be one you could give yourself (<code>auth.role_beyond_you</code>).</li>
 <li><strong><code>auth.update_user</code></strong> (changes data): Rename, disable or enable a user account. Disabling signs the user out everywhere; the last active administrator cannot be disabled.</li>
 <li><strong><code>auth.whoami</code></strong> (read-only): Get the calling user (id, email, name) and the permissions they hold. Start here to learn what you may do.</li>
 <li><strong><code>automations.create_rule</code></strong> (changes data): Create a “when … then …” automation rule. <code>trigger</code>: <code>{"type": "event", "event": "&lt;module&gt;.&lt;event&gt;"}</code>, <code>{"type": "schedule", "every": "day", "hour": 9}</code>, <code>{"type": "manual"}</code> or <code>{"type": "metric", …}</code>; <code>conditions</code>: a tree of <code>all</code> / <code>any</code> / <code>not</code> over <code>{"field": "event.total", "op": "gt", "value": 5000000}</code>; <code>actions</code>: <code>[{"tool": "&lt;module&gt;.&lt;tool&gt;", "arguments": {…}}]</code>, values may use <code>{{ event.… }}</code>; see <code>GET /api/v1/automations/catalog</code> for the triggers and tools. Rules you create as an agent wait until a person enables them; try a rule with <code>automations.test_rule</code>.</li>
@@ -268,7 +268,7 @@
 <li><strong><code>compliance.restrict_case_target</code></strong> (changes data): Hide the target of an open case while it is handled (the owning module hides it, e.g. a page answers 451). Deciding the case needs a person through REST.</li>
 <li><strong><code>compliance.retention</code></strong> (read-only): How long each kind of personal data is kept, compared with the limits of the legal rule <code>privacy.retention_limits</code> (<code>ok</code>, <code>exceeds_limit</code>, <code>forever_not_allowed</code>), by module and name; follow <code>pagination.next_cursor</code> for more.</li>
 <li><strong><code>compliance.set_website_status</code></strong> (changes data): Record what happened with a website’s file at the Ministry of Industry and Trade (submitted, notified, registered…). <code>notified</code> / <code>registered</code> need the logo code the ministry gave.</li>
-<li><strong><code>compliance.subject_requests</code></strong> (read-only): List the requests of data subjects received by email, post, phone or from an authority, with their due date (<code>overdue</code> for those late).</li>
+<li><strong><code>compliance.subject_requests</code></strong> (read-only): List the requests of data subjects received by email, post, phone or from an authority, with their deadlines to answer (<code>due_at</code>) and to carry out (<code>fulfil_due_at</code>); <code>overdue</code> for those late.</li>
 <li><strong><code>compliance.tracking_tags</code></strong> (changes data): List the advertising and analytics tracking tags of the websites in your scope (GA4, GTM, Google Ads, Meta, TikTok, Zalo); they load only after visitor consent.</li>
 <li><strong><code>compliance.unlock_phone</code></strong> (changes data): Unlock sign-in codes for a phone number locked after too many wrong codes in a row, so its owner can sign in with a code again; a number that is not locked is left as it is. Write numbers outside Vietnam as + and the country code. Check who asks first; the audit log records who unlocked it.</li>
 <li><strong><code>compliance.verification_status</code></strong> (read-only): Your identity verification (KYC) status: <code>none</code>, <code>pending</code>, <code>in_review</code>, <code>info_requested</code>, <code>verified</code>, <code>rejected</code>, <code>expired</code> or <code>revoked</code>.</li>
@@ -426,14 +426,14 @@
 <li><strong><code>notifications.preview_template</code></strong> (read-only): Render a notification template (the draft by default, or the published or an older version) with the sample data of the kind or your <code>data</code>. Nothing is sent.</li>
 <li><strong><code>notifications.send_notification</code></strong> (changes data): Send a notification of a declared kind to one recipient (user, email, phone or every admin). Advertising needs <code>notifications.send_marketing</code> and is only sent to people who consented. Always pass a <code>dedupe_key</code>: retrying with it sends nothing new.</li>
 <li><strong><code>notifications.update_template_draft</code></strong> (changes data): Save the draft of a notification template (template engine syntax: <code>{{ name }}</code>, <code>{% if %}</code>, <code>{% for %}</code>). Checked against the variables of the kind; every problem is reported at once. A draft is not used until a person publishes it over REST.</li>
-<li><strong><code>orders.decide_return</code></strong> (destructive): Move a return forward: <code>approve</code> or <code>reject</code> (with a reason code of <code>orders.return_rejected</code>) the request, <code>receive</code> the items, <code>refund</code> the computed amount, or <code>close</code> it. Returns the return with its photos (<code>media_ids</code>).</li>
+<li><strong><code>orders.decide_return</code></strong> (destructive): Move a return forward: <code>approve</code> or <code>reject</code> (with a reason code of <code>orders.return_rejected</code>) the request, <code>receive</code> the items, <code>refund</code> the computed amount, or <code>close</code> it. Returns the return with its photos (<code>media_ids</code>). An AI agent cannot <code>refund</code> when money is due back (<code>orders.agent_cannot_refund_return</code>): a person does that step.</li>
 <li><strong><code>orders.get_order</code></strong> (read-only): Read an order with its lines, totals and payment status.</li>
 <li><strong><code>orders.list_orders</code></strong> (read-only): List orders of shops in your scope, newest first; follow <code>pagination.next_cursor</code> for more.</li>
 <li><strong><code>orders.list_returns</code></strong> (read-only): List return requests of shops in your scope, newest first, with lines, photos (<code>media_ids</code>) and the refund once computed; follow <code>pagination.next_cursor</code> for more.</li>
 <li><strong><code>orders.lookup_warranty</code></strong> (changes data): Find warranties of shops in your scope by <code>serial</code> or buyer <code>phone</code> (either matches): product, order line, start, end and <code>active</code> / <code>expired</code>. Newest first; follow <code>pagination.next_cursor</code> for more.</li>
 <li><strong><code>orders.refund_order</code></strong> (destructive): Refund part or all of an order: through the payment partner when the payment came through it, otherwise recorded as paid back by the shop (cash). Never more than was paid; the same <code>reference</code> returns the same refund.</li>
 <li><strong><code>orders.request_shipment</code></strong> (changes data): Ask the shipping module for a shipment of an order’s items (accepting the order first when it is confirmed); cash-on-delivery orders carry the amount to collect.</li>
-<li><strong><code>orders.transition_order</code></strong> (destructive): Move an order through its lifecycle: accept it (<code>preparing</code>), mark it shipping, delivered or failed, or cancel it (a paid order is refunded through the payment partner).</li>
+<li><strong><code>orders.transition_order</code></strong> (destructive): Move an order through its lifecycle: accept it (<code>preparing</code>), mark it shipping, delivered or failed, or cancel it (a paid order is refunded through the payment partner). An AI agent cannot cancel an order that still holds money (<code>orders.agent_cannot_refund</code>): refund it first with <code>orders.refund_order</code>.</li>
 <li><strong><code>orders.update_warranty_claim</code></strong> (changes data): Move a warranty claim on: <code>received</code> → <code>inspecting</code> / <code>rejected</code>; <code>inspecting</code> → <code>repairing</code> / <code>replacing</code> / <code>rejected</code>; <code>repairing</code> / <code>replacing</code> → <code>ready</code>; <code>ready</code> → <code>returned</code>. Optionally record what was done in <code>resolution</code>.</li>
 <li><strong><code>organizations.add_group_members</code></strong> (changes data): Add units of the tenant (any branch) to a unit group; units already in it are skipped.</li>
 <li><strong><code>organizations.change_unit_status</code></strong> (destructive): Approve, suspend, archive or reactivate an organization unit. While a unit is not active, nothing can be written to it or to the units below it.</li>

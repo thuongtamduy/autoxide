@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Reading errors - Autoxide documentation v0.20.0</title>
+        <title>Reading errors - Autoxide documentation v0.21.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-62521c5e.js";
+            window.path_to_searchindex_js = "../../searchindex-292890f8.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../../toc-7f73b88f.js"></script>
+        <script src="../../toc-48d77afb.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.20.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.21.0</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -217,6 +217,7 @@
 </code></pre>
 <h2 id="changing-a-record-if-match-428-and-412"><a class="header" href="#changing-a-record-if-match-428-and-412">Changing a record: <code>If-Match</code>, <code>428</code> and <code>412</code></a></h2>
 <p>Reading one record returns its version in the <code>ETag</code> header. Endpoints that change a record take it back in <code>If-Match</code>, so two people never overwrite each other. Endpoints whose description says <code>If-Match</code> is required answer <code>428</code> (code <code>precondition_required</code>) without it; a version that is no longer current gets <code>412</code> (code <code>precondition_failed</code>): read the record again, apply your change to what you read, and send the new <code>ETag</code>.</p>
+<p>A compressed answer is another representation, so its <code>ETag</code> names the encoding (<code>"1732…-gzip"</code>, <code>"1732…-br"</code>); send whichever <code>ETag</code> you received — the server reads them all as the same version. <code>If-Match</code> also takes a list (<code>"a", "b"</code>), compared with the newest version listed; weak <code>ETag</code>s (<code>W/…</code>) never match <code>If-Match</code>.</p>
 <!-- example: create-entry -->
 <pre><code class="language-bash">curl -sS "$API/api/v1/content/entries" -H "Authorization: Bearer $TOKEN" \
   --json '{"kind":"post","title":"First title"}'
@@ -242,6 +243,44 @@
   -H "If-Match: $ENTRY_ETAG" --json '{"title":"Third title"}'
 # expect: 412
 </code></pre>
+<h2 id="what-your-app-should-do"><a class="header" href="#what-your-app-should-do">What your app should do</a></h2>
+<p>The codes a web or mobile app meets most, and what to do with each. Branch on <code>code</code>; show <code>detail</code> to the
+user (it is already in their language). Codes of a module start with its name (<code>content.not_found</code>,
+<code>auth.email_taken</code>): treat them by their status when you have no special case.</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Status</th><th><code>code</code></th><th>What it means</th><th>What the app does</th></tr>
+</thead>
+<tbody>
+<tr><td>401</td><td><code>auth.token_expired</code></td><td>The access token expired</td><td>Refresh once (<code>POST /api/v1/auth/refresh</code>) and send the request again; the SDK does it with the <code>refresh</code> option</td></tr>
+<tr><td>401</td><td><code>auth.missing_token</code>, <code>auth.invalid_token</code>, <code>auth.session_ended</code></td><td>No token, a broken one, or the session was signed out (logout, password change, revoked)</td><td>Forget the tokens, show the sign-in page</td></tr>
+<tr><td>401</td><td><code>auth.invalid_refresh_token</code>, <code>auth.refresh_token_reused</code></td><td>From <code>/auth/refresh</code>: the refresh token is unknown, expired, or was already used (the session is now ended)</td><td>Sign in again. Never refresh twice at the same time</td></tr>
+<tr><td>401</td><td><code>auth.invalid_credentials</code></td><td>From <code>/auth/login</code>: wrong email or password</td><td>Say so, without telling which one</td></tr>
+<tr><td>401</td><td><code>auth.invalid_mfa_code</code>, <code>auth.invalid_mfa_token</code></td><td>From <code>/auth/login/mfa</code>: wrong or already used code; the sign-in attempt expired or ran out of tries</td><td>Ask for the next code; for <code>auth.invalid_mfa_token</code> start again with the password</td></tr>
+<tr><td>401</td><td><code>step_up_required</code></td><td>A sensitive action needs a fresh proof that it is you</td><td>Ask for the password or code, call <code>POST /api/v1/auth/me/reauth</code>, retry</td></tr>
+<tr><td>403</td><td><code>permission_denied</code></td><td>The user lacks the permission (the <code>detail</code> names it)</td><td>Hide the action; offer to ask an administrator</td></tr>
+<tr><td>403</td><td><code>auth.user_disabled</code></td><td>The account is disabled</td><td>Tell the user; do not retry</td></tr>
+<tr><td>404</td><td><code>not_found</code>, <code>&lt;module&gt;.…_not_found</code></td><td>Gone, or never existed (or in another tenant)</td><td>Refresh the list or go back</td></tr>
+<tr><td>409</td><td><code>idempotency_key_in_progress</code></td><td>The first request with this key is still running</td><td>Wait <code>Retry-After</code> (1 s) and send the same request with the <strong>same</strong> key</td></tr>
+<tr><td>409</td><td><code>&lt;module&gt;.…_taken</code>, <code>conflict</code></td><td>A unique value is taken, or the state does not allow it</td><td>Show <code>detail</code> next to the field</td></tr>
+<tr><td>412</td><td><code>precondition_failed</code></td><td>Someone changed the record since you read it</td><td>Read it again, show the new version, apply the change again</td></tr>
+<tr><td>413</td><td><code>payload_too_large</code></td><td>The body or file is larger than the server accepts</td><td>Tell the user the limit; upload big files <a href="direct-uploads.html">straight to storage</a></td></tr>
+<tr><td>422</td><td><code>validation_failed</code></td><td>Invalid input; <strong>every</strong> invalid field is in <code>errors[]</code></td><td>Show each <code>errors[].detail</code> next to its <code>errors[].field</code></td></tr>
+<tr><td>422</td><td><code>invalid_body</code></td><td>Unknown or misspelt field, wrong JSON type</td><td>A bug in the app: fix the request</td></tr>
+<tr><td>422</td><td><code>idempotency_key_reused</code></td><td>The same key was sent with a different request</td><td>A bug in the app: one new key per user action</td></tr>
+<tr><td>428</td><td><code>precondition_required</code></td><td>The endpoint needs <code>If-Match</code></td><td>Read the record, send its <code>ETag</code> in <code>If-Match</code></td></tr>
+<tr><td>429</td><td><code>rate_limited</code></td><td>Too many requests from this client address (or with this API key)</td><td>Wait <code>Retry-After</code> seconds, then send fewer requests</td></tr>
+<tr><td>429</td><td><code>tenant_rate_limited</code></td><td>The whole tenant (every user and key together) is over its limit</td><td>Wait <code>Retry-After</code> seconds</td></tr>
+<tr><td>429</td><td><code>auth.login_throttled</code></td><td>Too many failed sign-ins for this email (from this address, or from everywhere)</td><td><strong>Do not retry by yourself.</strong> Tell the user to wait <code>Retry-After</code> seconds (often several minutes); signing in with the right password is refused too until then</td></tr>
+<tr><td>503</td><td><code>request_timeout</code>, <code>shutting_down</code></td><td>The request took too long, or the server is restarting</td><td>Wait <code>Retry-After</code> (or a few seconds) and retry; send writes with an <code>Idempotency-Key</code></td></tr>
+</tbody>
+</table>
+</div>
+<p>The two common <code>429</code>s are counted apart: <code>rate_limited</code> counts <strong>requests</strong> per client address (every
+endpoint, <code>AUTOXIDE_HTTP_RATE_LIMIT_PER_MINUTE</code>), while <code>auth.login_throttled</code> counts <strong>failed sign-ins</strong>
+per email (<code>AUTOXIDE_AUTH_LOGIN_MAX_FAILURES</code> within <code>AUTOXIDE_AUTH_LOGIN_LOCK_MINUTES</code>). A sign-in form
+must never retry by itself.</p>
 <h2 id="with-the-sdk"><a class="header" href="#with-the-sdk">With the SDK</a></h2>
 <p>Errors throw an <code>AutoxideError</code>:</p>
 <pre><code class="language-ts">import { AutoxideError, createClient } from "@autoxide/sdk";
@@ -273,7 +312,7 @@ try {
                                 <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                             </a>
 
-                            <a rel="next prefetch" href="../../docs/guides/list-pages-upgrade.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                            <a rel="next prefetch" href="../../docs/guides/first-module.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
                                 <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
                             </a>
 
@@ -287,7 +326,7 @@ try {
                         <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                     </a>
 
-                    <a rel="next prefetch" href="../../docs/guides/list-pages-upgrade.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                    <a rel="next prefetch" href="../../docs/guides/first-module.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
                         <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
                     </a>
             </nav>

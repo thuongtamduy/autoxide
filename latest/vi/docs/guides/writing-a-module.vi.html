@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Viết module ở repo riêng của bạn - Tài liệu Autoxide v0.20.0</title>
+        <title>Viết module ở repo riêng của bạn - Tài liệu Autoxide v0.21.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-7bb75c3b.js";
+            window.path_to_searchindex_js = "../../searchindex-4ee1abc1.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../../toc-d5f8d92e.js"></script>
+        <script src="../../toc-d9142395.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Tài liệu Autoxide v0.20.0</h1>
+                    <h1 class="menu-title">Tài liệu Autoxide v0.21.0</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -180,7 +180,7 @@
                         <h1 id="viết-module-ở-repo-riêng-của-bạn"><a class="header" href="#viết-module-ở-repo-riêng-của-bạn">Viết module ở repo riêng của bạn</a></h1>
 <p>English: <a href="writing-a-module.html"><code>writing-a-module.md</code></a>.</p>
 <p>Autoxide là một lõi để module cắm vào. Module của bạn không cần nằm trong repo Autoxide, và bạn không phải fork gì: bạn giữ một repo riêng gồm <strong>module của bạn</strong> (một crate thư viện) và <strong>máy chủ của bạn</strong> (một binary năm dòng chạy các module chính thức cộng module của bạn). Module của bạn có mọi thứ một module có sẵn có: cấu hình, migration, permission, event, job nền, route REST trong tài liệu OpenAPI, tool MCP cho AI agent, và bản dịch.</p>
-<p>Hướng dẫn này đi từ một thư mục trống tới một module chạy được, có test trên SQLite và PostgreSQL, và nằm trong một máy chủ. Mọi thứ ở đây chính là ví dụ ở <a href="https://github.com/thuongtamduy/autoxide/tree/v0.20.0/examples/external-module"><code>examples/external-module</code></a>, được CI build và test ở mỗi thay đổi — khi phân vân, hãy đọc file ở đó. Tài liệu tra cứu cho từng phần của hợp đồng module là <a href="../MODULE_GUIDE.vi.html"><code>docs/MODULE_GUIDE.vi.md</code></a>.</p>
+<p>Hướng dẫn này đi từ một thư mục trống tới một module chạy được, có test trên SQLite và PostgreSQL, và nằm trong một máy chủ. Mọi thứ ở đây chính là ví dụ ở <a href="https://github.com/thuongtamduy/autoxide/tree/v0.21.0/examples/external-module"><code>examples/external-module</code></a>, được CI build và test ở mỗi thay đổi — khi phân vân, hãy đọc file ở đó. Tài liệu tra cứu cho từng phần của hợp đồng module là <a href="../MODULE_GUIDE.vi.html"><code>docs/MODULE_GUIDE.vi.md</code></a>.</p>
 <h2 id="bạn-cần-gì"><a class="header" href="#bạn-cần-gì">Bạn cần gì</a></h2>
 <ul>
 <li>Rust, đúng phiên bản của bản phát hành Autoxide bạn dựa vào (file <code>rust-toolchain.toml</code> của nó) hoặc mới hơn; <code>rustup</code> tự cài.</li>
@@ -229,10 +229,10 @@ validator = { version = "0.21", features = ["derive"] }
 <p>Ba điều cần biết:</p>
 <ul>
 <li><strong>Cả ba crate của core dùng cùng một tag.</strong> Khi đó cargo build một bản kernel; hai tag khác nhau cho ra hai kernel có kiểu không khớp nhau.</li>
-<li><strong>Các thư viện bên dưới core là một phần của hợp đồng module</strong> (<code>axum</code>, <code>sea-orm</code>, <code>utoipa</code>…): giữ đúng phiên bản lớn của bản phát hành bạn dựa vào — bảng “Độ ổn định của hợp đồng module” trong <a href="../MODULE_GUIDE.vi.html"><code>MODULE_GUIDE.vi.md</code></a> liệt kê chúng. Core đã bật các feature nó cần (driver database, runtime async); bạn chỉ thêm thứ code của bạn dùng. Với <code>sea-orm</code>, tắt feature mặc định như trên.</li>
+<li><strong>Thư viện bên dưới core không thuộc hợp đồng module.</strong> <code>sea-orm</code>, <code>axum</code>, <code>utoipa</code>… lên phiên bản lớn mới thì kernel sửa, module của bạn không phải sửa: module chạm chúng qua các lớp của kernel (<code>autoxide_kernel::db</code>, <code>autoxide_kernel::http</code>, <code>autoxide_kernel::time</code> — xem “Độ ổn định của hợp đồng module” trong <a href="../MODULE_GUIDE.vi.html"><code>MODULE_GUIDE.vi.md</code></a>). Chỉ các thư viện từ vựng (<code>serde</code>, <code>serde_json</code>, <code>uuid</code>, <code>tokio</code>, <code>tracing</code>…) là dùng chung với core; giữ đúng phiên bản lớn của chúng. Tới 1.0 ví dụ này còn khai vài thư viện đã bọc (nó có trước các lớp đó và chuyển cùng các module chính thức); trong lúc còn dùng thì giữ đúng phiên bản lớn của chúng, và viết code mới theo các lớp của kernel. Core đã bật các feature nó cần (driver database, runtime async); bạn chỉ thêm thứ code của bạn dùng. Với <code>sea-orm</code>, tắt feature mặc định như trên.</li>
 <li><strong>Phiên bản thư viện.</strong> Phụ thuộc bằng git không mang theo <code>Cargo.lock</code> của core: cargo chọn bản tương thích mới nhất của từng thư viện. Để bắt đầu từ đúng các phiên bản mà bản phát hành đã được kiểm, chép <code>Cargo.lock</code> của tag đó vào repo của bạn trước lần build đầu (cargo tự bỏ phần bạn không dùng). Hãy commit <code>Cargo.lock</code> của bạn.</li>
 </ul>
-<p><a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/examples/external-module/Cargo.toml"><code>Cargo.toml</code> của ví dụ</a> còn đặt các lint của core (không <code>unsafe</code>, không <code>unwrap</code> ngoài test) và một profile build giữ cho chương trình test nhỏ; hãy chép cả hai, cùng <a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/examples/external-module/clippy.toml"><code>clippy.toml</code></a>.</p>
+<p><a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/examples/external-module/Cargo.toml"><code>Cargo.toml</code> của ví dụ</a> còn đặt các lint của core (không <code>unsafe</code>, không <code>unwrap</code> ngoài test) và một profile build giữ cho chương trình test nhỏ; hãy chép cả hai, cùng <a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/examples/external-module/clippy.toml"><code>clippy.toml</code></a>.</p>
 <h2 id="2-crate-của-module"><a class="header" href="#2-crate-của-module">2. Crate của module</a></h2>
 <p><code>bookmarks/Cargo.toml</code> liệt kê thứ code của module dùng; testkit là dev-dependency:</p>
 <pre><code class="language-toml">[package]
@@ -265,19 +265,19 @@ tokio.workspace = true
 <tr><th>File</th><th>Chứa gì</th></tr>
 </thead>
 <tbody>
-<tr><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/examples/external-module/bookmarks/src/lib.rs"><code>src/lib.rs</code></a></td><td>phần cài <code>Module</code>: những gì module khai với core</td></tr>
-<tr><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/examples/external-module/bookmarks/src/api.rs"><code>src/api.rs</code></a></td><td>hợp đồng cho module khác</td></tr>
-<tr><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/examples/external-module/bookmarks/src/config.rs"><code>src/config.rs</code></a></td><td>cấu hình</td></tr>
-<tr><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/examples/external-module/bookmarks/src/migration/mod.rs"><code>src/migration/</code></a></td><td>bảng</td></tr>
-<tr><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/examples/external-module/bookmarks/src/entity.rs"><code>src/entity.rs</code></a></td><td>entity SeaORM của từng bảng</td></tr>
-<tr><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/examples/external-module/bookmarks/src/permissions.rs"><code>src/permissions.rs</code></a></td><td>permission</td></tr>
-<tr><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/examples/external-module/bookmarks/src/events.rs"><code>src/events.rs</code></a></td><td>event</td></tr>
-<tr><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/examples/external-module/bookmarks/src/service.rs"><code>src/service.rs</code></a></td><td>toàn bộ logic</td></tr>
-<tr><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/examples/external-module/bookmarks/src/http.rs"><code>src/http.rs</code></a></td><td>handler REST</td></tr>
-<tr><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/examples/external-module/bookmarks/src/tools.rs"><code>src/tools.rs</code></a></td><td>tool MCP</td></tr>
-<tr><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/examples/external-module/bookmarks/src/retention.rs"><code>src/retention.rs</code></a></td><td>một job nền chạy theo lịch</td></tr>
-<tr><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/examples/external-module/bookmarks/locales/vi.json"><code>locales/vi.json</code></a></td><td>câu chữ tiếng Việt</td></tr>
-<tr><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/examples/external-module/bookmarks/src/tests.rs"><code>src/tests.rs</code></a></td><td>test</td></tr>
+<tr><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/examples/external-module/bookmarks/src/lib.rs"><code>src/lib.rs</code></a></td><td>phần cài <code>Module</code>: những gì module khai với core</td></tr>
+<tr><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/examples/external-module/bookmarks/src/api.rs"><code>src/api.rs</code></a></td><td>hợp đồng cho module khác</td></tr>
+<tr><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/examples/external-module/bookmarks/src/config.rs"><code>src/config.rs</code></a></td><td>cấu hình</td></tr>
+<tr><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/examples/external-module/bookmarks/src/migration/mod.rs"><code>src/migration/</code></a></td><td>bảng</td></tr>
+<tr><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/examples/external-module/bookmarks/src/entity.rs"><code>src/entity.rs</code></a></td><td>entity SeaORM của từng bảng</td></tr>
+<tr><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/examples/external-module/bookmarks/src/permissions.rs"><code>src/permissions.rs</code></a></td><td>permission</td></tr>
+<tr><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/examples/external-module/bookmarks/src/events.rs"><code>src/events.rs</code></a></td><td>event</td></tr>
+<tr><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/examples/external-module/bookmarks/src/service.rs"><code>src/service.rs</code></a></td><td>toàn bộ logic</td></tr>
+<tr><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/examples/external-module/bookmarks/src/http.rs"><code>src/http.rs</code></a></td><td>handler REST</td></tr>
+<tr><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/examples/external-module/bookmarks/src/tools.rs"><code>src/tools.rs</code></a></td><td>tool MCP</td></tr>
+<tr><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/examples/external-module/bookmarks/src/retention.rs"><code>src/retention.rs</code></a></td><td>một job nền chạy theo lịch</td></tr>
+<tr><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/examples/external-module/bookmarks/locales/vi.json"><code>locales/vi.json</code></a></td><td>câu chữ tiếng Việt</td></tr>
+<tr><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/examples/external-module/bookmarks/src/tests.rs"><code>src/tests.rs</code></a></td><td>test</td></tr>
 </tbody>
 </table>
 </div>
@@ -406,7 +406,7 @@ curl -sS "$API/api/v1/bookmarks" -H "Authorization: Bearer $TOKEN"
 </code></pre>
 <p>Route của bạn nằm trong tài liệu API ở <code>$API/api/v1/openapi.json</code> (cũng in được bằng <code>acme openapi</code>), tool của bạn nằm trong <code>acme mcp-manifest</code> và ở MCP endpoint, và mọi thứ module khai được liệt kê ở <code>GET /api/v1/kernel/modules</code>.</p>
 <h2 id="5-test-trên-cả-hai-database"><a class="header" href="#5-test-trên-cả-hai-database">5. Test trên cả hai database</a></h2>
-<p>Mỗi test nhận một database trống từ <code>TestDatabase::run</code>; <code>TestApp</code> dựng module của bạn như máy chủ dựng, rồi gọi nó qua REST và bằng một client MCP thật:</p>
+<p>Mỗi test nhận một database trống từ <code>TestDatabase::run</code>; <code>TestApp</code> dựng module của bạn như máy chủ dựng, rồi gọi nó qua REST và bằng một client MCP thật. Mã trạng thái và method lấy từ <code>autoxide_testkit::http</code>, nên test không khai <code>axum</code> hay <code>http</code>:</p>
 <pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
 </span><span class="boring">fn main() {
 </span>#[tokio::test]
@@ -425,7 +425,7 @@ async fn a_bookmark_can_be_created() {
             .send()
             .await
             .unwrap();
-        assert_eq!(answer.status(), StatusCode::CREATED);
+        assert_eq!(answer.status_code(), StatusCode::CREATED);
     })
     .await
     .unwrap();
@@ -436,7 +436,7 @@ async fn a_bookmark_can_be_created() {
 TEST_DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5432/postgres \
   cargo test --workspace -- --test-threads=4
 </code></pre>
-<p><a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/examples/external-module/bookmarks/src/tests.rs"><code>src/tests.rs</code></a> của ví dụ cho thấy những test một module nên có: REST và MCP cho cùng kết quả, permission được kiểm, ghi đồng thời (hai request lưu cùng một liên kết) chỉ một bên qua, hai khách không bao giờ thấy nhau (<code>leak_check</code>), bảng theo đúng luật (<code>schema_ownership_violations</code>, <code>schema_tenancy_violations</code>), job và cấu hình chạy đúng. <a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/examples/external-module/server/tests/cli.rs"><code>server/tests/cli.rs</code></a> chạy binary thật: <code>migrate up</code>, <code>openapi</code> và <code>mcp-manifest</code> có module. <a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/examples/external-module/check.sh"><code>check.sh</code></a> chạy định dạng, lint và cả hai lượt test; hãy giữ một script như vậy và chạy nó trong CI.</p>
+<p><a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/examples/external-module/bookmarks/src/tests.rs"><code>src/tests.rs</code></a> của ví dụ cho thấy những test một module nên có: REST và MCP cho cùng kết quả, permission được kiểm, ghi đồng thời (hai request lưu cùng một liên kết) chỉ một bên qua, hai khách không bao giờ thấy nhau (<code>leak_check</code>), bảng theo đúng luật (<code>schema_ownership_violations</code>, <code>schema_tenancy_violations</code>), job và cấu hình chạy đúng. <a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/examples/external-module/server/tests/cli.rs"><code>server/tests/cli.rs</code></a> chạy binary thật: <code>migrate up</code>, <code>openapi</code> và <code>mcp-manifest</code> có module. <a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/examples/external-module/check.sh"><code>check.sh</code></a> chạy định dạng, lint và cả hai lượt test; hãy giữ một script như vậy và chạy nó trong CI.</p>
 <h3 id="bản-giả-của-module-khác"><a class="header" href="#bản-giả-của-module-khác">Bản giả của module khác</a></h3>
 <p>Module của bạn gọi trait mà module khác công bố thì test với bản giả của module đó thay vì tự chép. Module để bản giả ở <code>api::testing</code>, sau feature <code>testing</code>; chỉ bật cho test:</p>
 <pre><code class="language-toml">[dev-dependencies]
@@ -459,7 +459,7 @@ autoxide-ledger = { git = "https://github.com/thuongtamduy/autoxide", tag = "vX.
 <li>Đổi tag trong <code>Cargo.toml</code> của workspace (cả ba crate của core) rồi build: cargo cập nhật <code>Cargo.lock</code> cho các crate của core. Chạy test trên cả hai database.</li>
 <li>Trên từng máy chủ: <code>acme migrate up</code>, rồi khởi động binary mới — như với máy chủ chính thức (<a href="../DEPLOY.vi.html"><code>docs/DEPLOY.vi.md</code></a>).</li>
 </ol>
-<p>Điều core cam kết: khi phiên bản còn <code>0.x</code>, thay đổi phá vỡ hợp đồng module chỉ đến ở bản minor (<code>0.17</code> → <code>0.18</code>), không bao giờ ở bản patch; thứ sắp bỏ được đánh dấu <code>#[deprecated]</code> ít nhất một bản minor trước; trait <code>Module</code> chỉ lớn thêm bằng hàm có thân mặc định. Từ <code>1.0</code> hợp đồng theo Semantic Versioning. Bản đầy đủ ở <a href="../MODULE_GUIDE.vi.html"><code>MODULE_GUIDE.vi.md</code></a>, mục “Độ ổn định của hợp đồng module”.</p>
+<p>Điều core cam kết: khi phiên bản còn <code>0.x</code>, thay đổi phá vỡ hợp đồng module chỉ đến ở bản minor (<code>0.17</code> → <code>0.18</code>), không bao giờ ở bản patch; thứ sắp bỏ được đánh dấu <code>#[deprecated]</code> ít nhất một bản minor trước; hợp đồng module chỉ lớn thêm bằng hàm builder mới của <code>Manifest</code> và hàm đăng ký mới của <code>StartContext</code>. Từ <code>1.0</code> hợp đồng theo Semantic Versioning. Bản đầy đủ ở <a href="../MODULE_GUIDE.vi.html"><code>MODULE_GUIDE.vi.md</code></a>, mục “Độ ổn định của hợp đồng module”.</p>
 <p>Các crate của core chưa có trên crates.io; cho tới khi có, git tag là cách phụ thuộc vào chúng.</p>
 <h2 id="danh-sách-kiểm"><a class="header" href="#danh-sách-kiểm">Danh sách kiểm</a></h2>
 <ul>

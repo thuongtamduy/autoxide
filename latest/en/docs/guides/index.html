@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Guides - Autoxide documentation v0.20.0</title>
+        <title>Guides - Autoxide documentation v0.21.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-62521c5e.js";
+            window.path_to_searchindex_js = "../../searchindex-292890f8.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../../toc-7f73b88f.js"></script>
+        <script src="../../toc-48d77afb.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.20.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.21.0</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -179,11 +179,12 @@
                     <main>
                         <h1 id="guides"><a class="header" href="#guides">Guides</a></h1>
 <p>Task-by-task guides to the Autoxide API. Each has <code>curl</code> examples, which run as tests against every build,
-and TypeScript examples with the SDK in <a href="https://github.com/thuongtamduy/autoxide/tree/v0.20.0/sdk/typescript"><code>sdk/typescript</code></a>.</p>
+and TypeScript examples with the SDK in <a href="https://github.com/thuongtamduy/autoxide/tree/v0.21.0/sdk/typescript"><code>sdk/typescript</code></a>.</p>
 <p>Vietnamese: <a href="README.vi.html"><code>README.vi.md</code></a>.</p>
 <p>The <code>curl</code> examples send JSON with <code>--json '…'</code>, which needs curl 7.82 or newer (<code>curl --version</code>). With an
 older curl, replace <code>--json '…'</code> with <code>-H 'Content-Type: application/json' -H 'Accept: application/json' -d '…'</code>.</p>
 <ul>
+<li><a href="web-app.html">Building a web app</a>: CORS, the TypeScript client, tokens and refreshing, permissions, <code>ETag</code>, errors, uploads, which endpoint for which task, a whole <code>api.ts</code></li>
 <li><a href="website.html">Showing posts and pictures on a website</a>: public endpoints, <code>srcset</code> and WebP, ETag and 304</li>
 <li><a href="shop.html">Opening a shop: your first order from product to e-invoice</a>: connectors on, provider accounts, product, guest cart, MoMo, GHN, eSMS, SePay eInvoice</li>
 <li><a href="storefront.html">Building a shop’s home page from the API</a>: placements and banners, collections, brand and contact details, cache</li>
@@ -211,8 +212,10 @@ older curl, replace <code>--json '…'</code> with <code>-H 'Content-Type: appli
 </ul>
 <p>For developers who extend the core:</p>
 <ul>
+<li><a href="first-module.html">Your first module</a>: <code>cargo xtask new-module --minimal</code>, one endpoint in under 50 lines, then one part at a time</li>
+<li><a href="module-recipes.html">Module recipes</a>: add a field, a list, a permission, a background job, an MCP tool — each pointing to real code</li>
 <li><a href="writing-a-module.html">Writing a module in your own repository</a>: your module and your server next to the official modules, tests on both databases, no fork</li>
-<li><a href="rust-errors.html">Common Rust compiler errors when writing a module</a>: seven errors from the first week, what they mean here, how to fix them (for developers)</li>
+<li><a href="rust-errors.html">Common Rust compiler errors when writing a module</a>: nine errors from the first week, what they mean here, how to fix them (for developers)</li>
 </ul>
 
                     </main>

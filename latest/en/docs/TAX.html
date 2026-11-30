@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Taxes - Autoxide documentation v0.20.0</title>
+        <title>Taxes - Autoxide documentation v0.21.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-62521c5e.js";
+            window.path_to_searchindex_js = "../searchindex-292890f8.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-7f73b88f.js"></script>
+        <script src="../toc-48d77afb.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.20.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.21.0</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -203,7 +203,8 @@ original document”. Check them with someone qualified before using them in pro
 </tbody>
 </table>
 </div>
-<p>Withholding by marketplaces with payment (Decree 117/2025/ND-CP) for household businesses: goods 1% VAT</p>
+<p>Withholding by marketplaces with payment (Decree 117/2025/ND-CP; Decree 68/2026/ND-CP Article 11 — the 2026
+rates differ between sources, check the originals) for household businesses: goods 1% VAT</p>
 <ul>
 <li>0.5% PIT, services 5% + 2%, production and transport 3% + 1.5%. Businesses declare themselves:
 nothing is withheld. What core does today: computes the amount (<code>POST /api/v1/tax/withholding</code>) and books it
@@ -262,7 +263,15 @@ address: <code>PUT /api/v1/tax/profiles/{org_id}</code> (<code>tax.profiles_mana
 profile uses the nearest one above it. The regime decides the invoice: <code>vat_credit</code> → VAT invoice;
 <code>vat_direct</code>, <code>household</code> → sales invoice without VAT per line; <code>exempt</code> → no tax. A household business
 with revenue from 1 billion VND a year must issue cash register invoices
-(<code>TaxEngine::invoice_requirements</code>, Decree 70/2025/ND-CP — check the latest schedule).</p>
+(<code>TaxEngine::invoice_requirements</code>, Decree 70/2025/ND-CP and Decree 68/2026/ND-CP — check the originals).</p>
+<p>Household businesses under Decree 68/2026/ND-CP (pack <code>vn</code> version 4; check the originals): revenue up to
+500 million VND a year pays no VAT or personal income tax (rule <code>household.tax_free_revenue</code>, counted once per
+household), and under 500 million VND e-invoices are not mandatory (rule <code>einvoice.not_required_below</code>, from
+2026-03-05). <code>TaxEngine::invoice_advice</code> turns the profile and these rules into what to issue for a sale;
+<code>orders</code> follows it: no automatic e-invoice when not required (the seller may still issue one by hand), a sales
+invoice for a seller outside the VAT credit method, a cash register invoice at the counter when required, and
+otherwise its own default (cash register invoice at the counter, <code>orders.invoice_kind</code> elsewhere). Between 500
+million and 1 billion VND the sources differ, so e-invoices count as required; unknown revenue too.</p>
 <h2 id="read-the-data"><a class="header" href="#read-the-data">Read the data</a></h2>
 <p><code>GET /api/v1/tax/jurisdictions</code>, <code>/categories</code>, <code>/rates?on=YYYY-MM-DD</code>, <code>/withholding-rates</code>, <code>/rules</code>,
 <code>/packs</code> (<code>tax.read</code>).</p>

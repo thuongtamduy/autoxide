@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Chính sách tương thích - Tài liệu Autoxide v0.20.0</title>
+        <title>Chính sách tương thích - Tài liệu Autoxide v0.21.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-7bb75c3b.js";
+            window.path_to_searchindex_js = "../searchindex-4ee1abc1.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-d5f8d92e.js"></script>
+        <script src="../toc-d9142395.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Tài liệu Autoxide v0.20.0</h1>
+                    <h1 class="menu-title">Tài liệu Autoxide v0.21.0</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -182,7 +182,7 @@
 <p>Trang này nói bạn dựa vào được gì khi nâng cấp Autoxide, và cái gì có thể đổi. Áp dụng từ bản
 <strong>1.0.0</strong>. Trước 1.0 (<code>0.x</code>), một bản minor (<code>0.18</code> → <code>0.19</code>) được phép phá vỡ mọi hợp đồng dưới
 đây, kể cả HTTP API; mỗi chỗ phá vỡ được ghi ở mục <strong>Changed</strong> hay <strong>Removed</strong> của
-<a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/CHANGELOG.md"><code>CHANGELOG.md</code></a> kèm việc cần làm thay thế. Từ 1.0.0 các luật dưới đây áp trọn
+<a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/CHANGELOG.md"><code>CHANGELOG.md</code></a> kèm việc cần làm thay thế. Từ 1.0.0 các luật dưới đây áp trọn
 vẹn: không gì trong <code>/api/v1</code> bị phá vỡ.</p>
 <p>Autoxide đánh số theo <a href="https://semver.org">Semantic Versioning</a>: một số phiên bản chung cho máy chủ,
 các crate Rust và SDK TypeScript.</p>
@@ -219,7 +219,8 @@ header, và giá trị mới trong enum của response. Client phải bỏ qua t
 coi giá trị enum lạ là “khác”.</li>
 <li><code>/api/v2</code> (nếu có) chỉ xuất hiện ở bản major, và <code>/api/v1</code> vẫn chạy song song ít nhất thêm một bản
 major nữa.</li>
-<li><code>cargo xtask api-diff</code> trong gate so mọi thay đổi với bản phát hành trước và đỏ khi có phá vỡ.</li>
+<li><code>cargo xtask api-diff</code> trong gate so mọi thay đổi với bản phát hành trước và đỏ khi có phá vỡ. Trước
+1.0 chỉ báo (log, tóm tắt job CI); tự đỏ lại khi phiên bản của workspace tới <code>1.0.0</code>.</li>
 </ul>
 <h3 id="mã-lỗi"><a class="header" href="#mã-lỗi">Mã lỗi</a></h3>
 <p>Trường <code>code</code> của lỗi (<code>notes.title_taken</code>, <code>validation_failed</code>…) là hợp đồng với chương trình.</p>
@@ -283,16 +284,57 @@ Rust công khai của:</p>
 không có mặc định, …) chỉ có ở bản <strong>major</strong>.</li>
 <li>Trước khi bị bỏ, một thứ được đánh dấu <code>#[deprecated]</code> kèm ghi chú nêu thứ thay thế, ít nhất một bản
 minor.</li>
-<li>Tính năng mới cho module đến dưới dạng method mới của trait <strong>có cài đặt mặc định</strong>, nên module sẵn
-có biên dịch được mà không phải sửa.</li>
+<li>Tính năng mới cho module đến dưới dạng hàm builder mới của <code>Manifest</code> hay hàm đăng ký mới của
+<code>StartContext</code> (xem <a href="MODULE_GUIDE.vi.html#khai-báo-module">Khai báo module</a>), nên module sẵn có biên dịch
+được mà không phải sửa.</li>
 <li><code>cargo-semver-checks</code> so các crate này với bản phát hành trước ở mọi pull request chạm vào chúng và
 ở mọi pull request phát hành; từ 1.0, có phá vỡ thì kiểm tra đỏ.</li>
-<li>Các thư viện có kiểu lộ ra trong API này (<code>axum</code>, <code>sea-orm</code>, <code>utoipa</code>, <code>tokio</code>, <code>serde</code>… — bảng ở
-<a href="MODULE_GUIDE.vi.html#độ-ổn-định-của-hợp-đồng-module"><code>docs/MODULE_GUIDE.vi.md</code></a>) là một phần của
-nó: đưa một thư viện trong đó lên phiên bản lớn mới là thay đổi phá vỡ, nên phải chờ bản major.</li>
+<li>Thư viện bên thứ ba ra phiên bản lớn mới <strong>không</strong> buộc Autoxide ra bản major, và không buộc
+module phải sửa code. Module chạm database, HTTP, OpenAPI, kiểm đầu vào, migration và thời gian qua
+các lớp riêng của kernel (<code>autoxide_kernel::db</code>, <code>http</code>, <code>migration</code>, <code>time</code>…), và phần công khai
+hạng ổn định của kernel và testkit không có kiểu nào của các thư viện nằm dưới các lớp đó
+(<code>sea-orm</code>, <code>sea-query</code>, <code>sqlx</code>, <code>axum</code>, <code>http</code>, <code>tower</code>, <code>utoipa</code>, <code>validator</code>, <code>jiff</code>,
+<code>async-trait</code>). Một trong số đó lên phiên bản lớn mới thì chỉ kernel sửa. Chỉ nhóm nhỏ thư viện
+<em>từ vựng</em> (<code>serde</code>, <code>serde_json</code>, <code>uuid</code>, <code>tokio</code>, <code>tracing</code>, <code>futures-core</code>, <code>bytes</code>) được xuất
+hiện trong hợp đồng; một trong số đó lên phiên bản lớn mới (hiếm: <code>serde</code> 2) là thay đổi thư viện
+duy nhất tính là phá vỡ. Bảng ở
+<a href="MODULE_GUIDE.vi.html#độ-ổn-định-của-hợp-đồng-module"><code>docs/MODULE_GUIDE.vi.md</code></a>.</li>
+<li>Tới 1.0, các module đang được chuyển sang các lớp đó và đường cũ vẫn còn; <code>cargo xtask check</code> (và
+<code>check-module</code> cho module ở repo riêng) chặn module phụ thuộc thẳng vào thư viện kernel đã bọc, trừ
+các module còn trong danh sách chờ chuyển. 1.0 chỉ phát hành khi mọi module đã chuyển xong.</li>
 <li>Phiên bản Rust tối thiểu theo bản Rust ổn định gần đây (<code>rust-toolchain.toml</code>). Nâng nó chỉ ở bản
 minor, không bao giờ ở bản patch, và có ghi trong changelog.</li>
 </ul>
+<h4 id="các-hạng-hợp-đồng-của-rust-api"><a class="header" href="#các-hạng-hợp-đồng-của-rust-api">Các hạng hợp đồng của Rust API</a></h4>
+<p>Phần Rust công khai chia ba hạng (D-20261126-contract-tiers). Chỉ hạng đầu chịu các luật ở trên.</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Hạng</th><th>Ở đâu</th><th>Cam kết</th></tr>
+</thead>
+<tbody>
+<tr><td><strong>Ổn định</strong></td><td><code>autoxide_kernel::&lt;mô-đun&gt;</code>, <code>autoxide_testkit</code>, <code>autoxide::Autoxide</code>, <code>api</code> của module core và official</td><td>Semantic Versioning từ 1.0: chỉ phá vỡ ở bản major, có <code>#[deprecated]</code> trước ít nhất một bản minor</td></tr>
+<tr><td><strong>Thử nghiệm</strong></td><td><code>autoxide_kernel::unstable::&lt;mô-đun&gt;</code>, sau Cargo feature <code>unstable</code> của kernel (tắt mặc định)</td><td>Đổi được ở bất kỳ bản minor nào; mọi thay đổi có trong changelog. Module dùng nó phải bật feature, nên thấy rõ mình dựa vào gì</td></tr>
+<tr><td><strong>Nội bộ</strong></td><td>Crate <code>autoxide-host</code>: thứ chỉ binary <code>autoxide</code> dùng (cài đặt log, bộ thu Prometheus và <code>/metrics</code>, xuất trace; backup, transfer và route của kernel chuyển sang khi chính kernel không còn gọi chúng, D-20261128-host-crate)</td><td>Không cam kết: module không được phụ thuộc</td></tr>
+</tbody>
+</table>
+</div>
+<p>Hạng thử nghiệm gồm hợp đồng của bộ nối nhà cung cấp (<code>einvoice</code>, <code>zns</code>, <code>voice</code>, <code>sms</code>, <code>push</code>, <code>payment</code>), tính
+năng chưa chốt hình dạng (<code>blocks</code>, <code>analytics</code>, <code>report</code>, <code>automation</code>, <code>custom_fields</code>, <code>sync</code>, các công cụ vận hành như
+<code>find</code>, <code>suggest</code>, <code>summary</code>, <code>work</code>, <code>tags</code>, <code>bulk</code>…) và phần đa khách mở rộng
+(<code>tenancy::{sandbox, distribution, moves, domains, site, link_token}</code>). Danh sách đủ ở
+<a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/docs/research/kernel-contract-1-0.md#21-phân-loại-70-mô-đun-hiện-có"><code>docs/research/kernel-contract-1-0.md</code></a> (§2.1); đưa
+một mục lên hạng ổn định là một quyết định có ghi lại. Trong <a href="MODULE_GUIDE.vi.html#khai-báo-module"><code>Manifest</code></a>, khái niệm
+thử nghiệm khai qua <code>Manifest::unstable</code>.</p>
+<p>Trước 1.0 các mục này còn ở đường dẫn hiện tại; chúng chuyển sang <code>unstable::</code> (và <code>bench_seed</code> sang testkit) trong một
+bản phát hành trước 1.0, ghi ở <strong>Breaking (Rust)</strong> của changelog. Tới lúc đó, coi các mục trong danh sách trên là thử
+nghiệm dù đang ở đâu.</p>
+<p>Hạng của <strong>module</strong> (<code>official</code> / <code>experimental</code>, <a href="MODULES.vi.html"><code>docs/MODULES.vi.md</code></a>) tách khỏi hạng của API kernel:
+module official được dùng phần thử nghiệm của kernel bên trong, nhưng <code>api</code> của nó không bao giờ lộ chúng.</p>
+<p>Enum và struct công khai của hạng ổn định có thể còn lớn thêm mang <code>#[non_exhaustive]</code> (dựng struct bằng hàm dựng, thêm
+nhánh <code>_ =&gt;</code> khi <code>match</code> enum); thêm biến thể hay trường cho chúng không phải phá vỡ. Hiện đã làm cho hợp đồng module
+(<code>Stability</code>, <code>SelectionError</code>, <code>InactiveModule</code>, <code>DormantModule</code>; <code>Manifest</code> không có trường công khai) và một số kiểu
+vận hành; phần còn lại của hạng ổn định được gắn, kèm phép kiểm trong <code>cargo xtask check</code>, trước 1.0.</p>
 <h3 id="sdk-typescript"><a class="header" href="#sdk-typescript">SDK TypeScript</a></h3>
 <p>SDK (<code>sdk/typescript</code>) sinh từ <code>docs/openapi.json</code> và mang cùng số phiên bản. Nó theo luật của REST:
 bản minor thêm method và trường tuỳ chọn; method hay kiểu chỉ biến mất ở bản major. Endpoint
@@ -306,6 +348,8 @@ thay đổi phá vỡ. Mọi thay đổi đều có trong changelog, và việc 
 được mô tả trong ghi chú nâng cấp khi cần làm tay.</li>
 <li>Thứ được đánh dấu <strong>experimental</strong> ở chỗ khác: operation OpenAPI có <code>"x-stability": "experimental"</code>, tool MCP có <code>"stability": "experimental"</code>, và tính năng mà tài liệu ghi
 “experimental”.</li>
+<li>Hạng thử nghiệm và hạng nội bộ của Rust API (xem <a href="#các-hạng-hợp-đồng-của-rust-api">Các hạng hợp đồng của Rust
+API</a>).</li>
 <li>Phần Rust không công khai: <code>pub(crate)</code> và thứ riêng tư, thứ có <code>#[doc(hidden)]</code>, và mọi thứ trong
 crate module ngoài <code>api</code> và <code>module(…)</code>. Module mẫu <code>notes</code> và crate <code>xtask</code> hoàn toàn không thuộc
 hợp đồng.</li>
@@ -315,6 +359,54 @@ nhưng không bị đóng băng.</li>
 <code>--json</code>.</li>
 <li>Bảng, cột và index của database (xem trên), thứ tự phần tử ở chỗ API không hứa thứ tự, và số đo
 hiệu năng.</li>
+</ul>
+<h2 id="nền-tảng-được-hỗ-trợ"><a class="header" href="#nền-tảng-được-hỗ-trợ">Nền tảng được hỗ trợ</a></h2>
+<p>Những thứ dự án build, test và sửa lỗi cho. Ngoài danh sách này Autoxide có thể vẫn chạy, nhưng CI không test và lỗi
+chỉ xảy ra ở đó có thể không được sửa. <code>autoxide doctor</code> báo bản database nó thấy (bước <code>database_version</code>) và cảnh
+báo khi bản đó ngoài danh sách; máy chủ vẫn khởi động.</p>
+<h3 id="database"><a class="header" href="#database">Database</a></h3>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Database</th><th>Được hỗ trợ</th><th>CI test</th></tr>
+</thead>
+<tbody>
+<tr><td>PostgreSQL</td><td>16, 17, 18 — các bản major dự án PostgreSQL còn bảo trì, từ 16 trở lên</td><td>16 ở mọi pull request; 16 và 18 trên <code>main</code> và trước mỗi bản phát hành</td></tr>
+<tr><td>SQLite</td><td>3.45 trở lên</td><td>SQLite nhúng sẵn trong binary (3.54)</td></tr>
+</tbody>
+</table>
+</div>
+<ul>
+<li><strong>Chính sách PostgreSQL.</strong> Bản major mới của PostgreSQL được thêm ở một bản minor khi gate đầy đủ xanh trên nó; CI
+khi đó test bản cũ nhất và bản mới nhất được hỗ trợ. Một bản major chỉ bị bỏ sau khi
+<a href="https://www.postgresql.org/support/versioning/">dự án PostgreSQL</a> ngừng bảo trì nó (PostgreSQL 16: tháng 11/2028),
+báo trước trong changelog một bản minor; <code>doctor</code> cảnh báo từ ngày đó. Tự nâng PostgreSQL (<code>pg_upgrade</code>, dump rồi
+restore) không cần Autoxide làm gì.</li>
+<li><strong>SQLite.</strong> Binary và image chính thức nhúng sẵn SQLite, nên bản SQLite không phụ thuộc hệ điều hành. Chỉ bản bạn tự
+build nối với SQLite của hệ điều hành mới có thể cũ hơn; bản build đó không được test.</li>
+<li>Dịch vụ PostgreSQL được quản lý (và proxy tương thích như PgBouncer ở chế độ session) chạy được khi nói giao thức
+PostgreSQL của một bản major được hỗ trợ; sản phẩm chỉ giống PostgreSQL thì không được hỗ trợ.</li>
+</ul>
+<h3 id="hệ-điều-hành-và-kiến-trúc-cpu"><a class="header" href="#hệ-điều-hành-và-kiến-trúc-cpu">Hệ điều hành và kiến trúc CPU</a></h3>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Sản phẩm</th><th>Nền tảng</th></tr>
+</thead>
+<tbody>
+<tr><td>Image Docker</td><td><code>linux/amd64</code>, <code>linux/arm64</code> (nền Debian 13, distroless)</td></tr>
+<tr><td>Binary Linux</td><td><code>x86_64</code> và <code>aarch64</code> (<code>*-unknown-linux-gnu</code>), glibc 2.41 trở lên (Debian 13, Ubuntu 25.04 trở lên)</td></tr>
+<tr><td>Binary macOS</td><td>Apple silicon (<code>aarch64-apple-darwin</code>) và Intel (<code>x86_64-apple-darwin</code>), macOS 11 trở lên</td></tr>
+<tr><td>Binary Windows</td><td><code>x86_64-pc-windows-msvc</code>, Windows 10 / Server 2016 trở lên; chưa ký số</td></tr>
+<tr><td>Build từ mã nguồn</td><td>mọi target mà <a href="#phiên-bản-rust-tối-thiểu-msrv">MSRV</a> hỗ trợ ở Rust tier 1 hoặc 2 có <code>std</code></td></tr>
+</tbody>
+</table>
+</div>
+<ul>
+<li>Máy chủ production: dùng image hoặc binary Linux. Binary macOS và Windows dành cho phát triển và dùng thử; CI phát
+hành build chúng, nhưng bộ test chạy trên Linux.</li>
+<li>Linux cũ hơn (glibc dưới 2.41) thì dùng image, hoặc build từ mã nguồn trên chính máy đó.</li>
+<li>Một nền tảng chỉ bị bỏ ở một bản minor, báo trước trong changelog một bản minor.</li>
 </ul>
 <h2 id="build-từ-mã-nguồn"><a class="header" href="#build-từ-mã-nguồn">Build từ mã nguồn</a></h2>
 <h3 id="phiên-bản-rust-tối-thiểu-msrv"><a class="header" href="#phiên-bản-rust-tối-thiểu-msrv">Phiên bản Rust tối thiểu (MSRV)</a></h3>
@@ -382,7 +474,7 @@ bản major mới, bản minor cuối của major trước nhận vá bảo mậ
 hay thay đổi hợp đồng, nên cài riêng được an toàn.</li>
 <li>Tương thích <strong>database</strong> giữa các phiên bản (nâng từ bản nào được, bước tay nào cần) ghi trong changelog của từng bản
 phát hành.
-Cách phát hành ghi ở <a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/docs/RELEASING.md"><code>docs/RELEASING.md</code></a>.</li>
+Cách phát hành ghi ở <a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/docs/RELEASING.md"><code>docs/RELEASING.md</code></a>.</li>
 </ul>
 
                     </main>

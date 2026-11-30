@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Building a mobile or desktop app - Autoxide documentation v0.20.0</title>
+        <title>Building a mobile or desktop app - Autoxide documentation v0.21.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-62521c5e.js";
+            window.path_to_searchindex_js = "../../searchindex-292890f8.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../../toc-7f73b88f.js"></script>
+        <script src="../../toc-48d77afb.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.20.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.21.0</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -181,7 +181,7 @@
 <p>Vietnamese: <a href="mobile.vi.html"><code>mobile.vi.md</code></a>. Examples use <code>curl</code> with <code>API</code> set to your server (<code>export API=https://api.example.com</code>). They run as tests against every build, so they match the server of this version.</p>
 <p>Autoxide is an API only: a phone app, a desktop app or a point-of-sale terminal calls the same endpoints as a website. This guide walks through what such an app needs, in the order you usually build it, and points to the guide with the details of each part.</p>
 <h2 id="1-pick-an-sdk"><a class="header" href="#1-pick-an-sdk">1. Pick an SDK</a></h2>
-<p>The TypeScript SDK (<a href="https://github.com/thuongtamduy/autoxide/tree/v0.20.0/sdk/typescript"><code>sdk/typescript</code></a>) is generated from the API contract (<code>docs/openapi.json</code>), so it always matches the server of the same version. Use it for web, React Native and Node. There are no official Swift, Kotlin or Dart SDKs (decision D-20261121-drop-mobile-sdk): for a native or Flutter app, generate a client from <code>docs/openapi.json</code> (also served at <code>/api/v1/openapi.json</code>) with the OpenAPI generator of your platform, or call the REST endpoints directly. Whatever the client, three rules hold for every call:</p>
+<p>The TypeScript SDK (<a href="https://github.com/thuongtamduy/autoxide/tree/v0.21.0/sdk/typescript"><code>sdk/typescript</code></a>) is generated from the API contract (<code>docs/openapi.json</code>), so it always matches the server of the same version. Use it for web, React Native and Node. There are no official Swift, Kotlin or Dart SDKs (decision D-20261121-drop-mobile-sdk): for a native or Flutter app, generate a client from <code>docs/openapi.json</code> (also served at <code>/api/v1/openapi.json</code>) with the OpenAPI generator of your platform, or call the REST endpoints directly. Whatever the client, three rules hold for every call:</p>
 <ul>
 <li>Send the access token in <code>Authorization: Bearer …</code>.</li>
 <li>Send an <code>Idempotency-Key</code> header (a new random UUID per action, kept across retries) on writes: phones retry on bad networks — see <a href="retries.html">Retrying safely</a>.</li>
@@ -230,7 +230,7 @@
 <li>Which messages reach the phone follows the user’s notification preferences (<code>/api/v1/notifications/me/preferences</code>); the same messages are in the in-app inbox (<code>/api/v1/notifications/me/inbox</code>). Sending needs a push provider (FCM, APNs) set up on the server; without one, devices are still registered.</li>
 </ul>
 <h2 id="5-upload-photos-straight-to-storage"><a class="header" href="#5-upload-photos-straight-to-storage">5. Upload photos straight to storage</a></h2>
-<p>Do not send large photos through the API server. Ask for a signed upload link, send the bytes from the phone straight to S3, then complete the upload — see <a href="direct-uploads.html">Uploading large files straight to storage</a>. Compute <code>size</code> and <code>sha256</code> of the exact bytes you will send (after resizing on the phone). This server keeps files on its own disk, so it answers <code>409 media.direct_upload_unavailable</code>: the app then uploads through <code>POST /api/v1/media</code> (multipart) instead.</p>
+<p>Do not send large photos through the API server. Ask for a signed upload link, send the bytes from the phone straight to S3, then complete the upload — see <a href="direct-uploads.html">Uploading large files straight to storage</a>. Compute <code>size</code> and <code>sha256</code> of the exact bytes you will send (after resizing on the phone). This server keeps files on its own disk, so it answers <code>409 media.direct_upload_unavailable</code>: the app then uploads through <code>POST /api/v1/media?name=…</code> instead, with the file itself as the body and its type in <code>Content-Type</code> (not a multipart form, which is refused with <code>415</code>).</p>
 <!-- example: start-upload -->
 <pre><code class="language-bash">curl -sS "$API/api/v1/media/uploads" -H "Authorization: Bearer $TOKEN" \
   -H 'Idempotency-Key: 0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11' \
@@ -323,7 +323,7 @@
                                 <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                             </a>
 
-                            <a rel="next prefetch" href="../../docs/guides/oidc.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                            <a rel="next prefetch" href="../../docs/guides/module-recipes.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
                                 <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
                             </a>
 
@@ -337,7 +337,7 @@
                         <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                     </a>
 
-                    <a rel="next prefetch" href="../../docs/guides/oidc.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                    <a rel="next prefetch" href="../../docs/guides/module-recipes.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
                         <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
                     </a>
             </nav>

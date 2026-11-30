@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Autoxide - Tài liệu Autoxide v0.20.0</title>
+        <title>Autoxide - Tài liệu Autoxide v0.21.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-7bb75c3b.js";
+            window.path_to_searchindex_js = "searchindex-4ee1abc1.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="toc-d5f8d92e.js"></script>
+        <script src="toc-d9142395.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Tài liệu Autoxide v0.20.0</h1>
+                    <h1 class="menu-title">Tài liệu Autoxide v0.21.0</h1>
 
                     <div class="right-buttons">
                         <a href="print.html" title="Print this book" aria-label="Print this book">
@@ -193,14 +193,14 @@ vận chuyển và hoá đơn điện tử nằm sau các interface hiện mới
 thật vẫn chưa làm.</p>
 <h2 id="chạy-thử-bằng-một-lệnh"><a class="header" href="#chạy-thử-bằng-một-lệnh">Chạy thử bằng một lệnh</a></h2>
 <p>Chỉ muốn xem thử? <code>autoxide demo</code> không cần cài đặt gì: tự tạo một thư mục, database SQLite, secret ngẫu
-nhiên và một quản trị viên, nạp dữ liệu tham chiếu, rồi in mật khẩu quản trị ra màn hình. Trang xem API mở
+nhiên và một quản trị viên, nạp dữ liệu tham chiếu cùng chút dữ liệu mẫu, rồi in mật khẩu quản trị ra màn hình. Trang xem API mở
 ở <code>/api/docs</code>. Không dùng cho production.</p>
 <pre><code class="language-bash"># Bằng Docker (không phải cài hay biên dịch gì):
 docker run --rm -it -p 127.0.0.1:8080:8080 ghcr.io/thuongtamduy/autoxide:latest demo
 # Hoặc bằng binary tải về (Linux, macOS, Windows: xem trang phát hành):
 ./autoxide demo
 </code></pre>
-<p>Cần bản phát hành sau 0.19.0. <a href="docs/GETTING-STARTED.vi.html"><code>docs/GETTING-STARTED.vi.md</code></a> có đường tải về, cách
+<p><a href="docs/GETTING-STARTED.vi.html"><code>docs/GETTING-STARTED.vi.md</code></a> có đường tải về, cách
 giữ dữ liệu demo và các bước tiếp theo.</p>
 <h2 id="chạy-nhanh"><a class="header" href="#chạy-nhanh">Chạy nhanh</a></h2>
 <p>Một lệnh, không phải biên dịch gì: SQLite trong một Docker volume, bảng được tạo, có quản trị viên
@@ -235,8 +235,8 @@ rồi chạy lại <code>docker compose -f compose.quickstart.yml up -d</code> �
 <code>-H 'Content-Type: application/json' -d '…'</code> thay vào.</p>
 <p>Muốn tự chọn thì thêm <code>AUTOXIDE_BOOTSTRAP_ADMIN_EMAIL=…</code> và <code>AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD=…</code>
 vào <code>.env</code> trước lần chạy đầu. Tiếp theo: nối một AI agent qua MCP
-(<a href="docs/guides/mcp.vi.html#6-từ-chạy-nhanh-tới-một-agent-làm-việc-thật"><code>docs/guides/mcp.vi.md</code></a>). Chạy nhanh
-cần bản phát hành sau 0.16.0; với PostgreSQL, nhiều máy chủ và HTTPS, xem
+(<a href="docs/guides/mcp.vi.html#6-từ-chạy-nhanh-tới-một-agent-làm-việc-thật"><code>docs/guides/mcp.vi.md</code></a>). Với
+PostgreSQL, nhiều máy chủ và HTTPS, xem
 <a href="docs/DEPLOY.vi.html"><code>docs/DEPLOY.vi.md</code></a>.</p>
 <h3 id="bản-chạy-nhanh-có-những-gì"><a class="header" href="#bản-chạy-nhanh-có-những-gì">Bản chạy nhanh có những gì</a></h3>
 <p>Image phát hành chứa mọi module của binary <code>autoxide</code> (mọi thư mục trong <code>modules/</code> trừ module mẫu
@@ -310,7 +310,7 @@ secret chỉ trả một lần, như API key mới, vốn không bao giờ đư�
 SMTP từ job queue (đặt lại mật khẩu, xác minh email). File lưu trên ổ đĩa hoặc S3. AI
 agent gọi hệ thống như công cụ qua MCP ở <code>/mcp</code>, đọc resource (hướng dẫn của module, JSON
 Schema) và prompt của nó, và tự tìm đường từ <code>/llms.txt</code>, trang sinh từ code.</p>
-<p>Core gồm những gì, theo thứ tự dựng (xem <a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/docs/ROADMAP.md"><code>docs/ROADMAP.md</code></a>):</p>
+<p>Core gồm những gì, theo thứ tự dựng (xem <a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/docs/ROADMAP.md"><code>docs/ROADMAP.md</code></a>):</p>
 <ol>
 <li>Nền: cấu hình, truy cập database, migration theo module, hợp đồng module, một
 kiểu lỗi chung, HTTP dưới <code>/api/v1</code>, OpenAPI, health check, log, metrics,
@@ -359,7 +359,7 @@ printf 'AUTOXIDE_AUTH_TOKEN_SECRET=%s\nAUTOXIDE_SECRET_KEY=%s\n' \
   "$(openssl rand -base64 48 | tr -d '\n')" "$(openssl rand -base64 48 | tr -d '\n')" &gt; autoxide.env
 chmod 600 autoxide.env
 
-IMAGE=ghcr.io/thuongtamduy/autoxide:0.20.0   # một bản phát hành ở trang GitHub Releases
+IMAGE=ghcr.io/thuongtamduy/autoxide:0.21.0   # một bản phát hành ở trang GitHub Releases
 RUN="docker run --rm --env-file autoxide.env -v autoxide-data:/var/lib/autoxide/data"
 
 # 1. Tạo bảng (máy chủ không khởi động được nếu chưa làm bước này; làm lại sau mỗi lần cập nhật)
@@ -487,7 +487,7 @@ xem tài khoản của mình:</p>
 curl -s http://127.0.0.1:8080/api/v1/auth/me -H 'Authorization: Bearer &lt;access_token&gt;'
 </code></pre>
 <p>Hợp đồng của API là một tài liệu OpenAPI sinh ra từ code. Nó nằm trong repo ở
-<a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/docs/openapi.json"><code>docs/openapi.json</code></a>, in ra được bằng <code>autoxide openapi</code>, và máy
+<a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/docs/openapi.json"><code>docs/openapi.json</code></a>, in ra được bằng <code>autoxide openapi</code>, và máy
 chủ đang chạy phục vụ nó ở <code>/api/v1/openapi.json</code>. Phần mô tả của tài liệu liệt kê
 các quy ước mọi endpoint tuân theo (envelope của response, lỗi theo RFC 9457 với
 <code>code</code> ổn định, pagination theo con trỏ, request id).</p>
@@ -512,7 +512,7 @@ chủ.</p>
 mọi thứ sang một database mới, trống; database đó được áp dụng mọi migration trước:</p>
 <pre><code class="language-bash">printf '%s' 'postgres://user:password@host:5432/autoxide' | cargo run -p autoxide -- copy --to-stdin
 </code></pre>
-<p><a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/.env.example"><code>.env.example</code></a> liệt kê mọi biến kèm mô tả và giá trị mặc định. File
+<p><a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/.env.example"><code>.env.example</code></a> liệt kê mọi biến kèm mô tả và giá trị mặc định. File
 này sinh ra từ code nên không thể lỗi thời. Cấu hình sai được báo đầy đủ — mọi vấn
 đề cùng một lượt, mỗi vấn đề nói rõ phải sửa gì — và lệnh thoát với mã 2. Secret
 không bao giờ bị in ra.</p>
@@ -631,20 +631,20 @@ S3 có bucket tên <code>autoxide-test</code>. Gate tự dựng một máy chủ
 dùng foreign key xuyên module. Gate tự động kiểm các luật này.</p>
 <h2 id="tài-liệu"><a class="header" href="#tài-liệu">Tài liệu</a></h2>
 <ul>
-<li><a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/STACK.md"><code>STACK.md</code></a> — dùng thư viện nào và vì sao</li>
-<li><a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/docs/ROADMAP.md"><code>docs/ROADMAP.md</code></a> — dựng gì, theo thứ tự nào</li>
-<li><code>docs/decisions/</code> — nhật ký quyết định (mục cũ ở <a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/docs/DECISIONS.md"><code>docs/DECISIONS.md</code></a>, mục mới mỗi mục
+<li><a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/STACK.md"><code>STACK.md</code></a> — dùng thư viện nào và vì sao</li>
+<li><a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/docs/ROADMAP.md"><code>docs/ROADMAP.md</code></a> — dựng gì, theo thứ tự nào</li>
+<li><code>docs/decisions/</code> — nhật ký quyết định (mục cũ ở <a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/docs/DECISIONS.md"><code>docs/DECISIONS.md</code></a>, mục mới mỗi mục
 một file ở đây); <code>cargo xtask decisions</code> sinh mục lục theo chủ đề <code>INDEX.md</code>, file này không commit</li>
-<li><a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/CLAUDE.md"><code>CLAUDE.md</code></a> — luật cho người đóng góp, là người hay AI agent</li>
-<li><a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/CHANGELOG.md"><code>CHANGELOG.md</code></a> — thay đổi của từng bản phát hành (tiếng Anh); image
+<li><a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/CLAUDE.md"><code>CLAUDE.md</code></a> — luật cho người đóng góp, là người hay AI agent</li>
+<li><a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/CHANGELOG.md"><code>CHANGELOG.md</code></a> — thay đổi của từng bản phát hành (tiếng Anh); image
 Docker đã phát hành ở <code>ghcr.io/&lt;owner&gt;/autoxide</code></li>
 <li><a href="docs/COMPATIBILITY.vi.html"><code>docs/COMPATIBILITY.vi.md</code></a> — thứ giữ ổn định từ 1.0 (API, mã lỗi, cấu hình,
 migration, Rust API cho module) và thứ có thể đổi</li>
 <li><a href="docs/guides/README.vi.html"><code>docs/guides/</code></a> — hướng dẫn API theo tình huống, có ví dụ <code>curl</code> và
 TypeScript chạy như test: website, đăng nhập, API key, gọi lại an toàn, pagination, lỗi,
 nối AI agent qua MCP</li>
-<li><a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/sdk/typescript/README.vi.md"><code>sdk/typescript/</code></a> — client TypeScript có kiểu, sinh từ
-<code>docs/openapi.json</code>; <a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/docs/mcp-tools.json"><code>docs/mcp-tools.json</code></a> — hợp đồng của mọi tool MCP</li>
+<li><a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/sdk/typescript/README.vi.md"><code>sdk/typescript/</code></a> — client TypeScript có kiểu, sinh từ
+<code>docs/openapi.json</code> (dựng ứng dụng web với nó: <a href="docs/guides/web-app.vi.html"><code>docs/guides/web-app.vi.md</code></a>); <a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/docs/mcp-tools.json"><code>docs/mcp-tools.json</code></a> — hợp đồng của mọi tool MCP</li>
 <li><a href="docs/DEPLOY.vi.html"><code>docs/DEPLOY.vi.md</code></a> — cài đặt và deploy: Docker Compose với
 PostgreSQL hoặc một binary với SQLite, reverse proxy, cập nhật, backup</li>
 <li><a href="docs/MEDIA.vi.html"><code>docs/MEDIA.vi.md</code></a> — dùng thư viện media: tải lên, thư mục, link
@@ -682,7 +682,7 @@ toán, tỉ giá, in chứng từ, xuất dữ liệu kế toán, lưu chứng t
 <li><a href="docs/NOTIFICATIONS.vi.html"><code>docs/NOTIFICATIONS.vi.md</code></a> — thông báo: loại và nhóm, kênh, đồng ý và
 khung giờ của tin quảng cáo, hộp thư và tuỳ chọn, khai một loại trong module</li>
 <li><a href="docs/MODULE_GUIDE.vi.html"><code>docs/MODULE_GUIDE.vi.md</code></a> — cách viết một module, bắt đầu
-từ module mẫu <a href="https://github.com/thuongtamduy/autoxide/tree/v0.20.0/modules/notes"><code>modules/notes</code></a> (mặc định không đăng ký)</li>
+từ module mẫu <a href="https://github.com/thuongtamduy/autoxide/tree/v0.21.0/modules/notes"><code>modules/notes</code></a> (mặc định không đăng ký)</li>
 </ul>
 <p>Bốn tài liệu đầu điều hành dự án và được viết bằng tiếng Việt, thuật ngữ kỹ thuật
 giữ nguyên tiếng Anh. Tài liệu cho người dùng (README này, hướng dẫn cài đặt và sử
@@ -694,7 +694,7 @@ merge, chạy <code>./gate.sh</code> đầy đủ; một thay đổi chỉ đư�
 SQLite và PostgreSQL. Không bao giờ commit secret — chỉ <code>.env.example</code> được nằm
 trong Git, <code>.env</code> thì không. <a href="CONTRIBUTING.vi.html"><code>CONTRIBUTING.vi.md</code></a> hướng dẫn chuẩn
 bị máy, những luật quan trọng nhất và cách gửi thay đổi.</p>
-<p>Mỗi commit có một dòng <code>Signed-off-by</code> (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/DCO">DCO</a>, <code>git commit -s</code>). Câu hỏi: <a href="SUPPORT.vi.html"><code>SUPPORT.vi.md</code></a>. Quyết
+<p>Mỗi commit có một dòng <code>Signed-off-by</code> (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/DCO">DCO</a>, <code>git commit -s</code>). Câu hỏi: <a href="SUPPORT.vi.html"><code>SUPPORT.vi.md</code></a>. Quyết
 định được đưa ra thế nào và cách đề xuất thay đổi: <a href="GOVERNANCE.vi.html"><code>GOVERNANCE.vi.md</code></a>. Dự án đang đi đâu (tiếng Anh):
 <a href="docs/ROADMAP.public.html"><code>docs/ROADMAP.public.md</code></a>. Xây và đăng module của riêng bạn:
 <a href="docs/MODULE_ECOSYSTEM.vi.html"><code>docs/MODULE_ECOSYSTEM.vi.md</code></a>. Dùng tên dự án: <a href="TRADEMARK.vi.html"><code>TRADEMARK.vi.md</code></a>.</p>
@@ -706,8 +706,8 @@ ranh giới và những gì còn mở.</p>
 <h2 id="license"><a class="header" href="#license">License</a></h2>
 <p>Phát hành theo một trong hai license, bạn tự chọn:</p>
 <ul>
-<li>Apache License, phiên bản 2.0 (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/LICENSE-APACHE">LICENSE-APACHE</a>)</li>
-<li>MIT license (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.20.0/LICENSE-MIT">LICENSE-MIT</a>)</li>
+<li>Apache License, phiên bản 2.0 (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/LICENSE-APACHE">LICENSE-APACHE</a>)</li>
+<li>MIT license (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.21.0/LICENSE-MIT">LICENSE-MIT</a>)</li>
 </ul>
 <p>Trừ khi bạn nêu rõ điều ngược lại, mọi đóng góp bạn chủ ý gửi để đưa vào dự án này,
 theo định nghĩa trong license Apache-2.0, sẽ được cấp phép kép như trên, không kèm

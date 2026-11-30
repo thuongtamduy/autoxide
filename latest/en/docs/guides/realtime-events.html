@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Receiving events in real time - Autoxide documentation v0.20.0</title>
+        <title>Receiving events in real time - Autoxide documentation v0.21.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-62521c5e.js";
+            window.path_to_searchindex_js = "../../searchindex-292890f8.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../../toc-7f73b88f.js"></script>
+        <script src="../../toc-48d77afb.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.20.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.21.0</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -214,7 +214,7 @@ data: {"id":"0193f1c2-5a7e-7c3d-8e21-4b6f0a9d2c11","name":"content.entry_publish
 <p>Delivery is <strong>at least once</strong>. When the connection drops, reconnect with the <code>Last-Event-ID</code> header set to the last <code>id</code> you received — the browser’s <code>EventSource</code> does this for you — or with <code>last_event_id=</code> in the query when you cannot set headers. You then receive what you missed, and possibly a few events again: skip ids you already have.</p>
 <p>Events are kept 7 days. When your last id is older, the stream sends <code>event: reset</code> first: reload your data over REST, then keep listening. The server also closes each stream after 30 minutes (so a removed permission takes effect) and when it shuts down; reconnect the same way. Several servers behind a load balancer are fine: every server reads events from the database, so you may reconnect to any of them.</p>
 <h2 id="two-way-websocket"><a class="header" href="#two-way-websocket">Two-way: WebSocket</a></h2>
-<p>Apps that also send live signals (“typing”, “online”) — chat, a courier’s position screen — use <code>GET /api/v1/kernel/events/ws</code> instead: the same events, permissions, resuming and limits over a WebSocket, plus control messages from the app. Data is still written over REST. See <a href="mobile.html#7-real-time-events-and-live-signals">Building a mobile or desktop app</a>.</p>
+<p>Apps that also send live signals (“typing”, “online”) — chat, a courier’s position screen — use <code>GET /api/v1/kernel/events/ws</code> instead: the same events, permissions, resuming and limits over a WebSocket, plus control messages from the app. Data is still written over REST. A browser page may open it only from an origin listed in <code>AUTOXIDE_HTTP_CORS_ORIGINS</code> or from a tenant’s verified domain; other pages get 403 <code>kernel.ws_origin_not_allowed</code> (apps that send no <code>Origin</code> are not affected). See <a href="mobile.html#7-real-time-events-and-live-signals">Building a mobile or desktop app</a>.</p>
 <h2 id="limits"><a class="header" href="#limits">Limits</a></h2>
 <p>Each server keeps at most <code>AUTOXIDE_EVENTS_STREAM_MAX_PER_USER</code> streams per user (default 5), <code>AUTOXIDE_EVENTS_STREAM_MAX_PER_TENANT</code> per tenant (200) and <code>AUTOXIDE_EVENTS_STREAM_MAX_CONNECTIONS</code> in all (1000); more answer <code>429 kernel.stream_too_many</code>. Open one stream per screen with every event name it needs, not one per event. Behind Nginx, the response already carries <code>X-Accel-Buffering: no</code>; other proxies must not buffer <code>text/event-stream</code>.</p>
 <h2 id="with-the-sdk"><a class="header" href="#with-the-sdk">With the SDK</a></h2>

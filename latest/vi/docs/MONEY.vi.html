@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Tiền, sổ cái và chứng từ kế toán - Tài liệu Autoxide v0.20.0</title>
+        <title>Tiền, sổ cái và chứng từ kế toán - Tài liệu Autoxide v0.21.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-7bb75c3b.js";
+            window.path_to_searchindex_js = "../searchindex-4ee1abc1.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-d5f8d92e.js"></script>
+        <script src="../toc-d9142395.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Tài liệu Autoxide v0.20.0</h1>
+                    <h1 class="menu-title">Tài liệu Autoxide v0.21.0</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -252,6 +252,14 @@ một mã ngắn. Tiền vào <strong>thẳng tài khoản ngân hàng của nú
 hàng hay dịch vụ đọc sao kê, qua webhook hay hỏi định kỳ) báo tiền vào; đúng mã và đúng số tiền thì
 thanh toán thành đã thu, còn lại (sai số tiền, không mã, trả hai lần, trả muộn) vào hàng chờ. Hiện chỉ
 có nguồn giả: bộ nối thật cần hợp đồng với ngân hàng hay dịch vụ.</p>
+<h3 id="khoản-thanh-toán-khác-tiền-tệ"><a class="header" href="#khoản-thanh-toán-khác-tiền-tệ">Khoản thanh toán khác tiền tệ</a></h3>
+<p>Khoản thanh toán của đơn mà sổ cái báo đã nhận bằng tiền khác tiền của đơn (vd một khoản chuyển ngoại tệ được chấp
+nhận khi xử lý hàng chờ đối soát) <strong>không</strong> được tính vào đơn: <code>orders</code> không bao giờ ghi đơn vị nhỏ của tiền này
+thành tiền kia. Đơn vẫn chờ thanh toán (và hết hạn như thường), dòng log lỗi nêu <code>order_id</code> và <code>payment_id</code>, số đo
+<code>orders_payment_currency_mismatch_total</code> tăng (mỗi lần giao event một lần, nên một khoản có thể đếm nhiều lần) và luật cảnh báo <code>AutoxidePaymentCurrencyMismatch</code> báo. Event
+<code>ledger.payment_succeeded</code> giữ mã lỗi <code>orders.payment_received_currency_mismatch</code> và vào dead-letter sau lần thử
+cuối (giao lại không đổi được tiền tệ). Cách xử lý: hoàn khoản đó (<code>POST /api/v1/ledger/payments/{id}/refunds</code>),
+rồi đề nghị người mua trả lại bằng tiền của đơn, hoặc huỷ đơn.</p>
 <h2 id="chứng-từ-kế-toán"><a class="header" href="#chứng-từ-kế-toán">Chứng từ kế toán</a></h2>
 <p><code>invoices</code> giữ các loại chứng từ: <code>vat_invoice</code>, <code>sales_invoice</code>, <code>cash_register_invoice</code>,
 <code>retail_receipt</code>, <code>delivery_note</code>, <code>goods_receipt</code>, <code>cash_receipt</code>, <code>cash_payment</code>,

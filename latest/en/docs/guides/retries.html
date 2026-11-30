@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Retrying safely - Autoxide documentation v0.20.0</title>
+        <title>Retrying safely - Autoxide documentation v0.21.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-62521c5e.js";
+            window.path_to_searchindex_js = "../../searchindex-292890f8.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../../toc-7f73b88f.js"></script>
+        <script src="../../toc-48d77afb.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.20.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.21.0</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -213,6 +213,13 @@
 <li>A result that holds a secret shown once (a new API key) is not kept: a repeat answers <code>409 idempotency_result_not_kept</code>. Read the key list to see whether it was created.</li>
 <li>Business commands that move goods or money also take a reference of your own (<code>reference</code>), unique per operation, so even a retry after 24 hours is not done twice.</li>
 </ul>
+<h2 id="rate-limits"><a class="header" href="#rate-limits">Rate limits</a></h2>
+<p>Requests are limited per client address, per API key and per tenant (from its plan). While limits are on, responses carry two headers from the IETF draft <code>draft-ietf-httpapi-ratelimit-headers-12</code>:</p>
+<ul>
+<li><code>RateLimit-Policy: "address";q=60;w=6</code> — the policy: <code>q</code> requests per window of <code>w</code> seconds.</li>
+<li><code>RateLimit: "address";a=59;w=1</code> — what is left: <code>a</code> requests available now, the whole quota back in <code>w</code> seconds.</li>
+</ul>
+<p>Slow down when <code>a</code> gets low. Past the limit the answer is <code>429</code> (code <code>rate_limited</code> or <code>tenant_rate_limited</code>) with <code>Retry-After</code>: wait that many seconds before retrying; <code>RateLimit</code> then names the policy that refused you (<code>address</code>, <code>api-key</code> or <code>tenant</code>) with <code>a=0</code>. Health checks (<code>/health/…</code>) are never counted.</p>
 <h2 id="with-the-sdk"><a class="header" href="#with-the-sdk">With the SDK</a></h2>
 <pre><code class="language-ts">import { AutoxideError, createClient } from "@autoxide/sdk";
 
