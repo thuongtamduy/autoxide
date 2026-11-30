@@ -19,6 +19,7 @@ One repository, two crates: the module and the server. To get this whole layout 
 acme/
 ├── Cargo.toml          the workspace
 ├── rust-toolchain.toml
+├── .cargo/config.toml  build flag for the bundled SQLite
 ├── clippy.toml
 ├── check.sh            format, lints, tests on both databases
 ├── README.md, README.vi.md
@@ -64,7 +65,7 @@ Three things to know:
 - **Libraries under the core are not part of the module contract.** A new major version of `sea-orm`, `axum`, `utoipa`… changes the kernel, not your module: modules reach them through the kernel's layers (`autoxide_kernel::db`, `autoxide_kernel::http`, `autoxide_kernel::time` — see "Stability of the module contract" in [`MODULE_GUIDE.md`](../MODULE_GUIDE.md)). Only the vocabulary libraries (`serde`, `serde_json`, `uuid`, `tokio`, `tracing`…) are shared with the core; keep their major versions. Until 1.0 this example still declares some wrapped libraries (it predates the layers and moves with the official modules); keep their major versions too while you use them, and write new code against the kernel layers. The core turns on the features it needs (database drivers, the async runtime); you add only what your code uses. For `sea-orm`, turn the default features off as above.
 - **Library versions.** A git dependency does not bring the core's `Cargo.lock`: cargo picks the newest compatible version of every library. To start from exactly the versions the release was tested with, copy the `Cargo.lock` of the tag into your repository before the first build (cargo trims what you do not use). Commit your `Cargo.lock`.
 
-[The example's `Cargo.toml`](../../examples/external-module/Cargo.toml) also sets the lints of the core (no `unsafe`, no `unwrap` outside tests) and a build profile that keeps test programs small; copy both, with [`clippy.toml`](../../examples/external-module/clippy.toml).
+[The example's `Cargo.toml`](../../examples/external-module/Cargo.toml) also sets the lints of the core (no `unsafe`, no `unwrap` outside tests) and a build profile that keeps test programs small; copy both, with [`clippy.toml`](../../examples/external-module/clippy.toml) and [`.cargo/config.toml`](../../examples/external-module/.cargo/config.toml): it builds the bundled SQLite with `SQLITE_ENABLE_QPSG`, without which SQLite re-compiles most statements on every run (about twice the CPU per request; `autoxide doctor` warns).
 
 ## 2. The module crate
 

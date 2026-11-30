@@ -299,7 +299,9 @@ Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm 
 ### G6 — Mọi trình độ dùng được (người mới, người code bằng AI)
 
 - [x] `autoxide demo` và một dòng `docker run`: có dữ liệu mẫu, in mật khẩu quản trị ra màn hình, bật trang xem API
-- [ ] Binary dựng sẵn cho Linux, macOS, Windows; cấu hình `.devcontainer` / Codespaces
+- [x] Binary dựng sẵn cho Linux, macOS, Windows; cấu hình `.devcontainer` / Codespaces — #685 (workflow dùng lại được + chạy
+      thử không cần tag, D-20261130-native-binaries-dry-run; devcontainer có PostgreSQL). Còn: ký macOS/Windows bằng chứng
+      chỉ Apple/Microsoft (cần chứng chỉ của chủ dự án), Windows aarch64, dựng thử devcontainer thật trong Codespaces
 - [x] `new-module --minimal` và hướng dẫn "module đầu tiên" dưới 50 dòng, thêm từng phần sau; sổ công thức (thêm trường,
       thêm danh sách, thêm quyền, thêm việc nền, thêm tool MCP)
 - [ ] Công cụ dòng lệnh độc lập (`autoxide new`, `autoxide check`, cài bằng `cargo install`): tạo và kiểm module không cần
@@ -573,7 +575,8 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
 - [ ] Test viết tay còn dùng `Statement::from_string` (vd `crates/kernel/tests/integration/multi_server.rs`, #661) → dựng
       bằng `autoxide_kernel::database::statement`
 - [ ] Hiệu năng (đo 29/11 trên `main` db820ccb, máy cloud 4 CPU dùng chung; không N+1, không lỗi):
-  - [ ] Mỗi request đã đăng nhập tốn ~2 ms CPU — **nguyên nhân đã tìm (flamegraph 30/11)**: SQLite biên dịch lại câu SQL
+  - [x] Mỗi request đã đăng nhập tốn ~2 ms CPU — **xong qua #691** (SQLite build với QPSG, D-20261130-sqlite-qpsg; `auth/me`
+        1,79 → 0,99 ms CPU, 1 786 → 3 156 req/s trên máy cloud 4 vCPU). **Nguyên nhân đã tìm (flamegraph 30/11)**: SQLite biên dịch lại câu SQL
         ở mọi lần chạy (~32% CPU, ≈0,7 ms/request): SQLite 3.54.1 (`libsqlite3-sys` 0.40, nâng 21/11, commit `13600c80`)
         đánh dấu câu `cột = ?` "biên dịch lại khi bind", và sqlx 0.9.1 gọi `sqlite3_clear_bindings` trước mỗi lần chạy
         (`sqlx-sqlite-0.9.1/src/connection/execute.rs:86`, `src/statement/virtual.rs:137`) làm SQLite bỏ bản đã biên dịch;
@@ -629,6 +632,17 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
 - [ ] Test chập chờn: `commands::backup::tests::multi_backup_all_roi_restore_placement` đỏ một lần trên Postgres khi máy
       bận (chạy riêng xanh)
 - [ ] Bản dịch `bench_seed_refused` (testkit) chưa được nạp lúc chạy — CLI `autoxide task …` in tiếng Anh
+- [x] CodeQL: file test `tests_*.rs` đổi thành `*_tests.rs` (17 file) — #688
+- [ ] `organizations` `delete_type` đếm nút dùng loại rồi xoá loại mà không giữ `OrgTree::lock` → trên Postgres có thể có
+      nút mang loại đã xoá (có từ trước; kiểm độc lập #686)
+- [ ] Thêm vào mục G16 "đọc trên kết nối chính": `invoices/documents.rs` (~570) và `ledger/simulate.rs` (~190) dùng
+      `begin_write` + `rollback` chỉ để đọc (kiểm độc lập #690)
+- [ ] Gom ~12 bản đọc `true`/`false` viết tại chỗ về `autoxide_kernel::config::parse_bool` (`auth` ×4, `media` ×2,
+      `comments`, `content`, `customers`, `analytics`, kernel `backup/scheduled.rs`, `event/stream.rs`)
+- [ ] Webhook gửi từ sandbox: cờ `sandbox` trong thân đã ký (header `Autoxide-Sandbox` hiện không nằm trong phần ký)
+- [ ] Chuyển module sang lớp kernel không còn theo thứ tự cụm (D-20261130-cluster-order-relaxed; khảo sát
+      `docs/research/clusters-4-7.md`): PR kernel K1 (tổng hợp theo nhóm) và K2 (biểu thức, upsert cộng dồn, tìm chuỗi
+      nguyên văn, `TimeZone::fixed`) trước các module cần chúng
 
 ## Giai đoạn A — Hợp đồng và nền lõi
 
