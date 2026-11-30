@@ -73,7 +73,7 @@ impl FakePaymentGateway {
         self.lost_refund_answers.store(count, Ordering::SeqCst);
     }
 
-    /// The gateway stops supporting refunds (`with_refunds(false)`).
+    /// The gateway stops supporting refunds (no `with_refunds`).
     pub fn without_refunds(&self, without: bool) {
         self.no_refunds.store(without, Ordering::SeqCst);
     }
@@ -154,9 +154,10 @@ impl PaymentGateway for FakePaymentGateway {
     }
 
     fn capabilities(&self) -> GatewayCapabilities {
-        let basic = GatewayCapabilities::new(&["card", "wallet", "vietqr"])
-            .with_refunds(!self.no_refunds.load(Ordering::SeqCst))
-            .with_statements();
+        let mut basic = GatewayCapabilities::new(&["card", "wallet", "vietqr"]).with_statements();
+        if !self.no_refunds.load(Ordering::SeqCst) {
+            basic = basic.with_refunds(true);
+        }
         if self.limited.load(Ordering::SeqCst) {
             basic
         } else {

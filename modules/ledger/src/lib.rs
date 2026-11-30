@@ -44,6 +44,8 @@ mod payments_tests;
 #[cfg(test)]
 mod provider_webhooks_tests;
 #[cfg(test)]
+mod refund_followup_tests;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod vietqr_tests;

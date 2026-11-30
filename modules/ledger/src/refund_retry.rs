@@ -152,7 +152,8 @@ impl LedgerService {
         let mut active: refund::ActiveModel = row.into();
         active.status = Set("unknown".to_owned());
         active.updated_at = Set(now());
-        refund::Entity::update(active).exec(&transaction).await?;
+        // Lọc khách cả khi cập nhật theo khoá chính (chốt chặn lúc chạy của handle, D-20261128-tenant-runtime-guard).
+        refund::Entity::update(active).validate()?.scoped(tenant).exec(&transaction).await?;
         crate::reconcile::insert_exception(
             &transaction,
             tenant,
