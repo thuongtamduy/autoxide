@@ -252,20 +252,34 @@ pub struct Updated<R> {
 }
 
 impl<R: Record> Col<R, String> {
-    /// Contains `text`, ignoring case (`LOWER(column) LIKE '%text%'`), with `%`, `_` and `\` in `text` matched
-    /// literally. Both databases compare lowercased values (SQLite's `LIKE` alone ignores ASCII case, Postgres'
-    /// does not, so the kernel lowers both sides). SQLite's `LOWER` folds only ASCII letters: for text with
-    /// accents, search a column stored folded (`autoxide_kernel::search::fold`), which both databases treat alike.
+    /// Contains `text`, ignoring case, with `%`, `_` and `\` in `text` matched literally. What "ignoring case"
+    /// covers depends on the database's `LOWER`: on Postgres every letter (`ưu` finds `Ưu đãi`); on SQLite, whose
+    /// `LOWER` folds only ASCII, ASCII letters ignore case and other letters match as typed (`Ưu` finds `Ưu đãi`,
+    /// `ưu` does not). For the same result on both, search a column stored folded
+    /// (`autoxide_kernel::search::fold`) with [`contains_verbatim`](Self::contains_verbatim).
     pub fn contains(self, text: &str) -> Cond<R> {
-        let pattern = format!("%{}%", crate::search::escape_like(&text.to_lowercase()));
-        Cond::wrap(lowered(self.sq()).like(LikeExpr::new(pattern).escape('\\')))
+        self.lowered_like(text, |text| format!("%{text}%"))
     }
 
     /// Starts with `prefix`, ignoring case like [`contains`](Self::contains), matched literally. `LOWER(column)`
     /// does not use a plain index on the column: on a large table, search a column stored folded and indexed.
     pub fn starts_with(self, prefix: &str) -> Cond<R> {
-        let pattern = format!("{}%", crate::search::escape_like(&prefix.to_lowercase()));
-        Cond::wrap(lowered(self.sq()).like(LikeExpr::new(pattern).escape('\\')))
+        self.lowered_like(prefix, |prefix| format!("{prefix}%"))
+    }
+
+    // `LOWER(cột) LIKE <mẫu hạ hết> OR LOWER(cột) LIKE <mẫu chỉ hạ ASCII>`: vế đầu khớp trên Postgres (`LOWER` hạ mọi
+    // chữ), vế sau khớp trên SQLite (`LOWER` chỉ hạ ASCII, nên chữ có dấu phải giữ nguyên như người dùng gõ). Mẫu
+    // không có chữ ngoài ASCII thì hai vế như nhau, chỉ gửi một.
+    fn lowered_like(self, text: &str, shape: impl Fn(&str) -> String) -> Cond<R> {
+        let like = |text: &str| {
+            let pattern = shape(&crate::search::escape_like(text));
+            lowered(self.sq()).like(LikeExpr::new(pattern).escape('\\'))
+        };
+        let (full, ascii) = (text.to_lowercase(), text.to_ascii_lowercase());
+        if full == ascii {
+            return Cond::wrap(like(&full));
+        }
+        Cond::from_condition(sea_query::Condition::any().add(like(&full)).add(like(&ascii)))
     }
 }
 
