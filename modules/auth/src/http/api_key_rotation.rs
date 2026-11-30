@@ -5,16 +5,12 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{Path, Routes, Schema, State, ValidJson, Validate, endpoint};
 use autoxide_kernel::response::{Created, Data, Problem};
+use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
-use axum::extract::{Path, State};
 use serde::Deserialize;
-use utoipa::ToSchema;
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 use uuid::Uuid;
-use validator::Validate;
 
 use super::HttpState;
 use super::api_keys::CreatedApiKeyResponse;
@@ -23,12 +19,12 @@ use crate::api_key::{Reauth, Rotation};
 /// Số giờ key cũ còn chạy khi không nêu.
 pub(crate) const DEFAULT_OVERLAP_HOURS: u32 = 24;
 
-pub(super) fn routes() -> OpenApiRouter<Arc<HttpState>> {
-    OpenApiRouter::new().routes(routes!(rotate_api_key))
+pub(super) fn routes() -> Routes<Arc<HttpState>> {
+    routes![rotate_api_key]
 }
 
 /// How to replace a key.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RotateApiKeyRequest {
     /// Hours the old key keeps working, 0 to 72 (24 by default): time to switch every program
@@ -80,12 +76,11 @@ impl From<RotateApiKeyRequest> for Rotation {
 /// default), then expires: switch your programs to the new key in that time. Confirm it is you
 /// like when creating a key. Signed in with a password session only: an API key cannot rotate
 /// keys. The response carries the new key, shown only once.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/api-keys/{id}/rotate",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "rotate_api_key",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the key to replace.")),
     request_body = RotateApiKeyRequest,
     responses(

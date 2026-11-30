@@ -4,14 +4,13 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
+use autoxide_kernel::http::{Schema, Validate};
 use autoxide_kernel::mcp::{PageInput, Tool};
 use autoxide_kernel::pagination::Page;
 use autoxide_kernel::tenancy::TenantContext;
 use serde::Deserialize;
 use serde_json::Value;
-use utoipa::ToSchema;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::api::Notification;
 use crate::custom::Source;
@@ -25,7 +24,7 @@ use crate::permissions::{MESSAGES_READ, SEND, TEMPLATES_MANAGE, TEMPLATES_READ};
 use crate::service::NotificationsService;
 
 /// A notification to send (flat fields: give exactly one recipient).
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SendInput {
     /// Key of a declared kind (see `list_kinds`).
@@ -52,7 +51,7 @@ pub(crate) struct SendInput {
 }
 
 /// One page of a list (same parameters as REST).
-#[derive(Debug, Default, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Default, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = NotificationsPageInput)]
 pub(crate) struct ListPage {
@@ -67,7 +66,7 @@ pub(crate) struct ListPage {
 }
 
 /// Which messages.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct MessagesInput {
     kind: Option<String>,
@@ -85,7 +84,7 @@ pub(crate) struct MessagesInput {
 }
 
 /// Which inbox page.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct InboxInput {
     /// `true`: only unread notifications.
@@ -100,7 +99,7 @@ pub(crate) struct InboxInput {
 }
 
 /// Which notification to mark read.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ReadInput {
     /// Id of one notification of your inbox; omit to mark all as read.
@@ -108,7 +107,7 @@ pub(crate) struct ReadInput {
 }
 
 /// Which template (kind, channel, language).
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SchemaInput {
     /// Key of a declared kind (see `list_kinds`).
@@ -116,7 +115,7 @@ pub(crate) struct SchemaInput {
 }
 
 /// A template to preview.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct PreviewInput {
     kind: String,
@@ -134,7 +133,7 @@ pub(crate) struct PreviewInput {
 }
 
 /// A template draft to save.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct DraftInput {
     kind: String,

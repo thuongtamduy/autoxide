@@ -13,8 +13,8 @@ use autoxide_kernel::unstable::blocks::{
 };
 use autoxide_media::api::Media;
 use autoxide_testkit::ai::{FakeEmbedder, FakeTextModel};
+use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::{StatusCode, header};
 use serde_json::{Value, json};
 
 use super::send;
@@ -27,7 +27,7 @@ struct Compliance {
 
 struct Footer(Arc<AtomicUsize>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl BlockData for Footer {
     async fn resolve(
         &self,
@@ -106,10 +106,10 @@ async fn page(app: &TestApp, title: &str) -> (String, String) {
         Some(json!({"kind": "page", "title": title})),
     )
     .await;
-    assert_eq!(created.status(), StatusCode::CREATED, "{}", created.json());
+    assert_eq!(created.status_code(), StatusCode::CREATED, "{}", created.json());
     let id = created.json()["data"]["id"].as_str().unwrap().to_owned();
     let read = send(app, "GET", &format!("/entries/{id}"), Some("admin"), &[], None).await;
-    (id, read.header(header::ETAG).to_owned())
+    (id, read.header("etag").to_owned())
 }
 
 fn codes(body: &Value) -> Vec<(String, String)> {
@@ -159,8 +159,8 @@ async fn khoi_nen_luu_duoc_va_luat_rieng_cua_khoi() {
             ]}
         ]));
         let saved = send(&app, "PUT", &uri, Some("admin"), &[("if-match", &etag)], Some(good)).await;
-        assert_eq!(saved.status(), StatusCode::OK, "{}", saved.json());
-        let etag = saved.header(header::ETAG).to_owned();
+        assert_eq!(saved.status_code(), StatusCode::OK, "{}", saved.json());
+        let etag = saved.header("etag").to_owned();
         assert!(saved.json()["data"]["plain_text"].as_str().is_none_or(|text| !text.contains("<")));
 
         // Luật riêng, mọi lỗi một lần.
@@ -173,7 +173,7 @@ async fn khoi_nen_luu_duoc_va_luat_rieng_cua_khoi() {
             {"id": "lf", "block": "compliance.legal_footer"}
         ]));
         let refused = send(&app, "PUT", &uri, Some("admin"), &[("if-match", &etag)], Some(bad)).await;
-        assert_eq!(refused.status(), StatusCode::UNPROCESSABLE_ENTITY, "{}", refused.json());
+        assert_eq!(refused.status_code(), StatusCode::UNPROCESSABLE_ENTITY, "{}", refused.json());
         let found = codes(&refused.json());
         for (field, code) in [
             ("body.sections[0].props.embed_url", "host_not_allowed"),
@@ -190,7 +190,7 @@ async fn khoi_nen_luu_duoc_va_luat_rieng_cua_khoi() {
         // Bản ghi nhúng: loại không có trong sổ đối tượng bị từ chối như node `embed` của thân `rich`.
         let embed = layout(json!([{"id": "e", "block": "content.embed", "props": {"kind": "nope.thing", "id": "1"}}]));
         let refused = send(&app, "PUT", &uri, Some("admin"), &[("if-match", &etag)], Some(embed)).await;
-        assert_eq!(refused.status(), StatusCode::UNPROCESSABLE_ENTITY, "{}", refused.json());
+        assert_eq!(refused.status_code(), StatusCode::UNPROCESSABLE_ENTITY, "{}", refused.json());
     })
     .await
     .unwrap();
@@ -202,10 +202,10 @@ async fn vung_banner_va_chan_trang_phap_ly_khi_doc_cong_khai() {
         let calls = Arc::new(AtomicUsize::new(0));
         let app = app(test, &calls).await;
         let presets = send(&app, "POST", "/placements/presets", Some("admin"), &[], None).await;
-        assert_eq!(presets.status(), StatusCode::OK, "{}", presets.json());
+        assert_eq!(presets.status_code(), StatusCode::OK, "{}", presets.json());
         let banner = json!({"placement": "top_strip", "kind": "text", "title": "Sale hè", "status": "active", "link": {"url": "/sale"}});
         let created = send(&app, "POST", "/banners", Some("admin"), &[], Some(banner)).await;
-        assert_eq!(created.status(), StatusCode::CREATED, "{}", created.json());
+        assert_eq!(created.status_code(), StatusCode::CREATED, "{}", created.json());
 
         let (id, etag) = page(&app, "Khuyến mại").await;
         let body = layout(json!([
@@ -214,13 +214,13 @@ async fn vung_banner_va_chan_trang_phap_ly_khi_doc_cong_khai() {
             {"id": "none", "block": "content.placement", "props": {"key": "missing_key"}}
         ]));
         let saved = send(&app, "PUT", &format!("/entries/{id}/layout"), Some("admin"), &[("if-match", &etag)], Some(body)).await;
-        assert_eq!(saved.status(), StatusCode::OK, "{}", saved.json());
-        let etag = saved.header(header::ETAG).to_owned();
+        assert_eq!(saved.status_code(), StatusCode::OK, "{}", saved.json());
+        let etag = saved.header("etag").to_owned();
         let published = send(&app, "POST", &format!("/entries/{id}/publish"), Some("admin"), &[("if-match", &etag)], None).await;
-        assert_eq!(published.status(), StatusCode::OK, "{}", published.json());
+        assert_eq!(published.status_code(), StatusCode::OK, "{}", published.json());
 
         let read = send(&app, "GET", "/public/resolve?locale=en&path=/khuyen-mai", None, &[], None).await;
-        assert_eq!(read.status(), StatusCode::OK, "{}", read.json());
+        assert_eq!(read.status_code(), StatusCode::OK, "{}", read.json());
         let entry = &read.json()["data"]["entry"];
         assert_eq!(entry["blocks_data"]["top"]["banners"][0]["title"], "Sale hè", "{entry}");
         assert_eq!(entry["blocks_data"]["again"], entry["blocks_data"]["top"]);

@@ -22,7 +22,7 @@ fn waiting(
     Ok(Entity::find().filter(scope).scoped(tenant).filter(Column::ReviewRequestedAt.is_not_null()))
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl WorkSource for Review {
     fn id(&self) -> &'static str {
         "content.review"
@@ -70,7 +70,7 @@ impl WorkSource for Review {
 }
 
 /// Cùng câu đếm, làm số liệu tóm tắt (bước 51 P4).
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl autoxide_kernel::unstable::summary::SummaryMetric for Review {
     fn info(&self) -> autoxide_kernel::unstable::summary::MetricInfo {
         autoxide_kernel::unstable::summary::MetricInfo::new(

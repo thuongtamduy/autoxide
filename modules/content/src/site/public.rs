@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use autoxide_kernel::error::Error;
 use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use autoxide_kernel::time::{SignedDuration, Timestamp};
+use autoxide_kernel::time::{Duration, Timestamp};
 use autoxide_kernel::unstable::blocks::{BlockRef, BlockRequest};
 use autoxide_kernel::unstable::tenancy::Site;
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
@@ -116,8 +116,7 @@ impl ContentService {
         // Đời của cache đọc TRƯỚC khi tính: sửa xen giữa lúc tính thì bản này không được dùng lại.
         let generation = self.site_cache.generation.load(Ordering::SeqCst);
         let computed = Arc::new(self.compute_site(tenant, site, locale, now).await?);
-        let mut expires_at =
-            now.checked_add(SignedDuration::from_secs(CACHE_SECONDS)).unwrap_or(now);
+        let mut expires_at = now.checked_add(Duration::from_secs(CACHE_SECONDS)).unwrap_or(now);
         if let Some(next) = computed.next_change_at {
             expires_at = expires_at.min(next);
         }

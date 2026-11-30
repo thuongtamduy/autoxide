@@ -2,18 +2,18 @@
 //! gửi của cả khách). Câu đếm dùng index `(tenant_id, id)` của hai bảng.
 
 use autoxide_kernel::access::{OrgTarget, Permission, Principal};
+use autoxide_kernel::db::Queries;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::summary::{MetricInfo, MetricValue, SummaryMetric};
-use sea_orm::{ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter};
 
-use crate::entity::{subscriber, suppression};
+use crate::entity::{SubscriberRow, SuppressionRow};
 use crate::permissions::NEWSLETTER_READ;
 
 /// `newsletter.subscribers`: người đăng ký không bị chặn.
 pub(crate) struct Subscribers;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl SummaryMetric for Subscribers {
     fn info(&self) -> MetricInfo {
         MetricInfo::new(
@@ -34,19 +34,21 @@ impl SummaryMetric for Subscribers {
         _: &Principal,
         _: OrgTarget,
     ) -> Result<MetricValue, Error> {
-        let count = subscriber::Entity::find()
-            .scoped(tenant)
-            .filter(subscriber::Column::Status.ne("blocked"))
-            .count(tenant.database().read())
+        let count = tenant
+            .db()
+            .read()
+            .find::<SubscriberRow>()
+            .filter(SubscriberRow::STATUS.ne("blocked".to_owned()))
+            .count()
             .await?;
-        Ok(MetricValue::Count(count))
+        Ok(MetricValue::Count(u64::try_from(count).unwrap_or_default()))
     }
 }
 
 /// `newsletter.suppressed`: địa chỉ không bao giờ gửi (huỷ, dội, khiếu nại, chặn tay).
 pub(crate) struct Suppressed;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl SummaryMetric for Suppressed {
     fn info(&self) -> MetricInfo {
         MetricInfo::new(
@@ -67,8 +69,7 @@ impl SummaryMetric for Suppressed {
         _: &Principal,
         _: OrgTarget,
     ) -> Result<MetricValue, Error> {
-        Ok(MetricValue::Count(
-            suppression::Entity::find().scoped(tenant).count(tenant.database().read()).await?,
-        ))
+        let count = tenant.db().read().find::<SuppressionRow>().count().await?;
+        Ok(MetricValue::Count(u64::try_from(count).unwrap_or_default()))
     }
 }

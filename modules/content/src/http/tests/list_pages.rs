@@ -10,7 +10,7 @@ async fn walk(app: &TestApp, first: &str, who: Option<&str>, field: &str) -> Vec
     let mut uri = first.to_owned();
     loop {
         let answer = send(app, "GET", &uri, who, &[], None).await;
-        assert_eq!(answer.status(), StatusCode::OK, "{uri}: {}", answer.json());
+        assert_eq!(answer.status_code(), StatusCode::OK, "{uri}: {}", answer.json());
         let body = answer.json();
         seen.extend(
             body["data"]
@@ -41,7 +41,7 @@ async fn menu_vi_tri_va_mau_trang_phan_trang_theo_khoa() {
             let uri = format!("/menus/{key}?locale=en");
             let put =
                 send(&app, "PUT", &uri, Some("admin"), &[("if-match", "*")], Some(menu)).await;
-            assert_eq!(put.status(), StatusCode::OK, "{}", put.json());
+            assert_eq!(put.status_code(), StatusCode::OK, "{}", put.json());
             keys.push(key.to_owned());
         }
         keys.sort();
@@ -52,7 +52,7 @@ async fn menu_vi_tri_va_mau_trang_phan_trang_theo_khoa() {
         );
 
         let presets = send(&app, "POST", "/placements/presets", Some("admin"), &[], None).await;
-        assert_eq!(presets.status(), StatusCode::OK, "{}", presets.json());
+        assert_eq!(presets.status_code(), StatusCode::OK, "{}", presets.json());
         let placements = walk(&app, "/placements?limit=2", Some("admin"), "key").await;
         let mut sorted = placements.clone();
         sorted.sort();
@@ -69,7 +69,7 @@ async fn menu_vi_tri_va_mau_trang_phan_trang_theo_khoa() {
         assert!(templates.len() > 3);
         assert_eq!(templates, sorted);
         let wrong = send(&app, "GET", "/templates?cursor=nope", Some("reader"), &[], None).await;
-        assert_eq!(wrong.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(wrong.status_code(), StatusCode::UNPROCESSABLE_ENTITY);
     })
     .await
     .unwrap();
@@ -120,8 +120,10 @@ async fn lich_cua_muc_va_feed_phan_trang() {
         )
         .await;
         let id = created.json()["data"]["id"].as_str().unwrap().to_owned();
-        let run_at =
-            json!(autoxide_kernel::time::Timestamp::now() + jiff::SignedDuration::from_hours(48));
+        let run_at = json!(
+            autoxide_kernel::time::Timestamp::now()
+                + autoxide_kernel::time::Duration::from_hours(48)
+        );
         let mut schedules = Vec::new();
         // Mỗi hành động chỉ một lịch chờ: tạo rồi huỷ để có nhiều lịch.
         for _ in 0..5 {
@@ -129,12 +131,12 @@ async fn lich_cua_muc_va_feed_phan_trang() {
             let uri = format!("/entries/{id}/schedules");
             let made =
                 send(&app, "POST", &uri, Some("admin"), &[("if-match", "*")], Some(body)).await;
-            assert_eq!(made.status(), StatusCode::CREATED, "{}", made.json());
+            assert_eq!(made.status_code(), StatusCode::CREATED, "{}", made.json());
             let schedule = made.json()["data"]["id"].as_str().unwrap().to_owned();
             let canceled =
                 send(&app, "DELETE", &format!("/schedules/{schedule}"), Some("admin"), &[], None)
                     .await;
-            assert_eq!(canceled.status(), StatusCode::OK, "{}", canceled.json());
+            assert_eq!(canceled.status_code(), StatusCode::OK, "{}", canceled.json());
             schedules.push(schedule);
         }
         let newest_first = reversed(&schedules);
@@ -158,7 +160,7 @@ async fn lich_cua_muc_va_feed_phan_trang() {
             let uri = format!("/entries/{post}/publish");
             let published =
                 send(&app, "POST", &uri, Some("admin"), &[("if-match", "*")], None).await;
-            assert_eq!(published.status(), StatusCode::OK, "{}", published.json());
+            assert_eq!(published.status_code(), StatusCode::OK, "{}", published.json());
             posts.push(post);
         }
         let feed = walk(&app, "/public/feed?locale=en&limit=2", None, "id").await;
@@ -167,7 +169,7 @@ async fn lich_cua_muc_va_feed_phan_trang() {
         assert_eq!(feed, posts);
         // Lỗi tham số trang và lỗi `locale` báo một lần (D-083).
         let both = send(&app, "GET", "/public/feed?locale=fr&limit=0", None, &[], None).await;
-        assert_eq!(both.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(both.status_code(), StatusCode::UNPROCESSABLE_ENTITY);
         let problem = both.json();
         let fields: Vec<&str> = problem["errors"]
             .as_array()

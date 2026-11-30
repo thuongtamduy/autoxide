@@ -1,7 +1,7 @@
 //! Cấu hình của module `ledger`. Cấu hình theo khách (cổng thanh toán, chế độ dòng tiền) là dữ liệu
 //! trong bảng, không phải biến môi trường.
 
-use autoxide_kernel::config::{ConfigReader, Invalid, Setting, parse_in_range};
+use autoxide_kernel::config::{ConfigReader, Invalid, Setting, parse_bool, parse_in_range};
 
 pub(crate) const PAYMENT_EXPIRY_MINUTES: Setting = Setting::new(
     "AUTOXIDE_LEDGER_PAYMENT_EXPIRY_MINUTES",
@@ -60,12 +60,4 @@ pub(crate) fn read(reader: &mut ConfigReader<'_>) -> Result<LedgerConfig, Invali
             .get_with(&BANK_FEED_POLL_SECONDS, |raw| parse_in_range(raw, 10u64, 86_400))?,
         sandbox_simulation: reader.get_with(&SANDBOX_SIMULATION, parse_bool)?,
     })
-}
-
-fn parse_bool(raw: &str) -> Result<bool, String> {
-    match raw.trim() {
-        "true" => Ok(true),
-        "false" => Ok(false),
-        _ => Err("must be `true` or `false`".to_owned()),
-    }
 }

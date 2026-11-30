@@ -1,7 +1,7 @@
 //! Danh sách, nhập, xuất / xoá theo email, dọn dẹp, bài mới, tài khoản bị xoá.
 
+use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
 use std::sync::Arc;
 
 use autoxide_kernel::database::Database;
@@ -264,20 +264,21 @@ async fn don_dang_ky_chua_xac_nhan() {
         subscribe(&h, "ada@example.com", &["weekly"], "203.0.113.9").await.unwrap();
         import(&h, weekly.row.id, &["bob@example.com".to_owned()]).await;
         let registry = autoxide_kernel::tenancy::DatabaseRegistry::single(h.database.clone());
+        let all = || autoxide_testkit::all_tenants(&h.database);
         assert_eq!(
             h.service
-                .cleanup(&registry, &h.database, Timestamp::now())
+                .cleanup(&registry, &h.database, all(), Timestamp::now())
                 .await
                 .unwrap()
                 .subscriptions,
             0
         );
-        let later = Timestamp::now() + SignedDuration::from_hours(24 * 31);
-        let cleaned = h.service.cleanup(&registry, &h.database, later).await.unwrap();
+        let later = Timestamp::now() + Duration::from_hours(24 * 31);
+        let cleaned = h.service.cleanup(&registry, &h.database, all(), later).await.unwrap();
         assert_eq!((cleaned.subscriptions, cleaned.subscribers), (1, 1));
         assert_eq!(subscribers(&h.database).await, 1);
         assert_eq!(
-            h.service.cleanup(&registry, &h.database, later).await.unwrap(),
+            h.service.cleanup(&registry, &h.database, all(), later).await.unwrap(),
             crate::retention::Cleaned::default()
         );
     })
@@ -288,7 +289,7 @@ async fn don_dang_ky_chua_xac_nhan() {
 /// Bộ tra giả cho `content.entry`.
 struct Entries;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl ResourceResolver for Entries {
     async fn resolve(&self, _tenant: &TenantContext, id: &str) -> Result<Option<Resource>, Error> {
         Ok(Some(

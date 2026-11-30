@@ -14,7 +14,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -27,8 +26,8 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgId, OrgTree, TenantContext, root_of};
 use autoxide_promotions::api::{Cart, CartLine, Promotions};
+use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -80,7 +79,7 @@ impl FakeCatalog {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl Catalog for FakeCatalog {
     async fn variants(
         &self,
@@ -156,8 +155,8 @@ async fn call(app: &TestApp, method: Method, uri: &str, body: Option<Value>) -> 
 async fn running(app: &TestApp, org: OrgId, index: usize, targets: &[Uuid]) {
     let body = json!({
         "org_id": org, "kind": "percent_off", "currency": "VND", "value_bp": 1000,
-        "starts_at": Timestamp::now() - SignedDuration::from_hours(1),
-        "ends_at": Timestamp::now() + SignedDuration::from_hours(24 * 7),
+        "starts_at": Timestamp::now() - autoxide_kernel::time::Duration::from_hours(1),
+        "ends_at": Timestamp::now() + autoxide_kernel::time::Duration::from_hours(24 * 7),
         "priority": index % 7, "locale": "vi", "title": format!("Chương trình {index}"),
         "terms": "Áp dụng cho sản phẩm được chọn",
     });
@@ -208,7 +207,7 @@ fn main() {
             let catalog = Arc::new(FakeCatalog {
                 org: store,
                 currency,
-                since: Timestamp::now() - SignedDuration::from_hours(24 * 30),
+                since: Timestamp::now() - autoxide_kernel::time::Duration::from_hours(24 * 30),
             });
             let staff = STAFF.map(|name| (name, Scope::Tenant));
             let app = TestApp::builder(test)

@@ -59,7 +59,7 @@ fn promotion_of(item: &BlockRef) -> Option<Uuid> {
     item.props.get("promotion_id").and_then(Value::as_str).and_then(|id| Uuid::parse_str(id).ok())
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl BlockData for PromotionBlocks {
     async fn resolve(
         &self,

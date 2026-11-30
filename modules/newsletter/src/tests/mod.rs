@@ -17,10 +17,9 @@ use autoxide_kernel::time::Timestamp;
 use std::net::IpAddr;
 
 use autoxide_kernel::database::Database;
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::http::ClientInfo;
-use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Order, Query};
-use sea_orm::{ConnectionTrait, EntityTrait, PaginatorTrait, Statement};
 use serde_json::Value;
 use uuid::Uuid;
 
@@ -28,7 +27,7 @@ use crate::audience::lists::{List, ListInput};
 use crate::audience::subscribers::{ImportInput, ImportPerson};
 use crate::campaigns::sending::{PREPARE, PrepareJob, SEND, SendJob};
 use crate::campaigns::{Action, Campaign, CampaignInput};
-use crate::entity::{subscriber, subscription};
+use crate::entity::{SubscriberRow, SubscriptionRow};
 use crate::public::{SCOPE, SUBSCRIBE, SubscribeJob, SubscribeRequest};
 use crate::testing::{FakeMailer, Harness, admin};
 use crate::text::Localized;
@@ -76,29 +75,37 @@ pub(crate) async fn subscribe(
 pub(crate) async fn store_subscriptions(h: &Harness) -> usize {
     let mut ran = 0;
     loop {
-        let select = Query::select()
-            .columns([Alias::new("id"), Alias::new("payload")])
-            .from(Alias::new("newsletter_jobs"))
-            .and_where(Expr::col(Alias::new("kind")).eq(SUBSCRIBE))
-            .and_where(Expr::col(Alias::new("completed_at")).is_null())
-            .order_by(Alias::new("id"), Order::Asc)
-            .limit(1)
-            .to_owned();
-        let Some(row) = h.database.read().query_one(&select).await.unwrap() else {
+        let rows = autoxide_testkit::all_tenants(&h.database)
+            .read()
+            .sql(
+                "SELECT id, payload FROM newsletter_jobs WHERE kind = :kind \
+                 AND completed_at IS NULL ORDER BY id LIMIT 1",
+            )
+            .bind("kind", SUBSCRIBE.to_owned())
+            .all::<(Uuid, String)>()
+            .await
+            .unwrap();
+        let Some((id, payload)) = rows.into_iter().next() else {
             return ran;
         };
-        let id: Uuid = row.try_get("", "id").unwrap();
-        let payload: String = row.try_get("", "payload").unwrap();
         let job: SubscribeJob = serde_json::from_str(&payload).unwrap();
         h.service.apply_subscription(&h.tenant, &job).await.unwrap();
-        let done = Query::update()
-            .table(Alias::new("newsletter_jobs"))
-            .value(Alias::new("completed_at"), Timestamp::now())
-            .and_where(Expr::col(Alias::new("id")).eq(id))
-            .to_owned();
-        h.database.write().execute(&done).await.unwrap();
+        complete_job(&h.database, id).await;
         ran += 1;
     }
+}
+
+/// Đánh dấu job `id` đã xong.
+async fn complete_job(database: &Database, id: Uuid) {
+    let transaction = autoxide_testkit::all_tenants(database).begin_write().await.unwrap();
+    transaction
+        .sql("UPDATE newsletter_jobs SET completed_at = :now WHERE id = :id")
+        .bind("now", Timestamp::now())
+        .bind("id", id)
+        .execute()
+        .await
+        .unwrap();
+    transaction.commit().await.unwrap();
 }
 
 /// Nhập `emails` vào danh sách `list_id` (đã xác nhận).
@@ -139,24 +146,17 @@ pub(crate) async fn send(h: &Harness, id: Uuid) -> Campaign {
 
 /// Một job chưa chạy của module (bỏ qua `run_at` nếu `any_time`).
 pub(crate) async fn next_job(database: &Database, any_time: bool) -> Option<(Uuid, String, Value)> {
-    let mut select = Query::select();
-    select
-        .columns([Alias::new("id"), Alias::new("kind"), Alias::new("payload")])
-        .from(Alias::new("newsletter_jobs"))
-        .and_where(Expr::col(Alias::new("completed_at")).is_null())
-        .order_by(Alias::new("run_at"), Order::Asc)
-        .order_by(Alias::new("id"), Order::Asc)
-        .limit(1);
-    if !any_time {
-        select.and_where(Expr::col(Alias::new("run_at")).lte(Timestamp::now()));
-    }
-    let row = database.read().query_one(&select).await.unwrap()?;
-    let payload: String = row.try_get("", "payload").unwrap();
-    Some((
-        row.try_get("", "id").unwrap(),
-        row.try_get("", "kind").unwrap(),
-        serde_json::from_str(&payload).unwrap(),
-    ))
+    let due = if any_time { "" } else { "AND run_at <= :now " };
+    let all = autoxide_testkit::all_tenants(database);
+    let read = all.read();
+    let select = read.sql(&format!(
+        "SELECT id, kind, payload FROM newsletter_jobs WHERE completed_at IS NULL {due}\
+         ORDER BY run_at, id LIMIT 1"
+    ));
+    let select = if any_time { select } else { select.bind("now", Timestamp::now()) };
+    let (id, kind, payload) =
+        select.all::<(Uuid, String, String)>().await.unwrap().into_iter().next()?;
+    Some((id, kind, serde_json::from_str(&payload).unwrap()))
 }
 
 /// Chạy một job như worker (không có lease): theo loại, rồi đánh dấu xong.
@@ -177,26 +177,20 @@ pub(crate) async fn run_job(harness: &Harness, any_time: bool) -> Option<String>
         }
         _ => {}
     }
-    let done = Query::update()
-        .table(Alias::new("newsletter_jobs"))
-        .value(Alias::new("completed_at"), Timestamp::now())
-        .and_where(Expr::col(Alias::new("id")).eq(id))
-        .to_owned();
-    harness.database.write().execute(&done).await.unwrap();
+    complete_job(&harness.database, id).await;
     Some(kind)
 }
 
 /// Số job loại `kind` chưa chạy của module.
 pub(crate) async fn next_jobs(database: &Database, kind: &str) -> usize {
-    let select = Query::select()
-        .expr(Expr::col(Alias::new("id")).count())
-        .from(Alias::new("newsletter_jobs"))
-        .and_where(Expr::col(Alias::new("kind")).eq(kind))
-        .and_where(Expr::col(Alias::new("completed_at")).is_null())
-        .to_owned();
-    let row = database.read().query_one(&select).await.unwrap().unwrap();
-    let count: i64 = row.try_get_by_index(0).unwrap();
-    usize::try_from(count).unwrap()
+    let rows = autoxide_testkit::all_tenants(database)
+        .read()
+        .sql("SELECT COUNT(id) FROM newsletter_jobs WHERE kind = :kind AND completed_at IS NULL")
+        .bind("kind", kind.to_owned())
+        .all::<(i64,)>()
+        .await
+        .unwrap();
+    usize::try_from(rows[0].0).unwrap()
 }
 
 /// Chạy mọi job (bỏ qua `run_at`) tới khi hết. Trả số job đã chạy.
@@ -211,23 +205,12 @@ pub(crate) async fn drain(harness: &Harness) -> usize {
 
 /// (tên, payload) của mọi event đã ghi, theo thứ tự.
 pub(crate) async fn events(database: &Database) -> Vec<(String, String)> {
-    let backend = database.read().get_database_backend();
-    let rows = database
+    autoxide_testkit::all_tenants(database)
         .read()
-        .query_all_raw(Statement::from_string(
-            backend,
-            "SELECT name, payload FROM newsletter_events ORDER BY id",
-        ))
+        .sql("SELECT name, payload FROM newsletter_events ORDER BY id")
+        .all::<(String, String)>()
         .await
-        .unwrap();
-    rows.into_iter()
-        .map(|row| {
-            (
-                row.try_get::<String>("", "name").unwrap(),
-                row.try_get::<String>("", "payload").unwrap(),
-            )
-        })
-        .collect()
+        .unwrap()
 }
 
 pub(crate) async fn count_events(database: &Database, name: &str) -> usize {
@@ -235,11 +218,17 @@ pub(crate) async fn count_events(database: &Database, name: &str) -> usize {
 }
 
 pub(crate) async fn subscribers(database: &Database) -> u64 {
-    subscriber::Entity::find().count(database.read()).await.unwrap()
+    let count = autoxide_testkit::all_tenants(database)
+        .read()
+        .find::<SubscriberRow>()
+        .count()
+        .await
+        .unwrap();
+    u64::try_from(count).unwrap()
 }
 
-pub(crate) async fn subscriptions(database: &Database) -> Vec<subscription::Model> {
-    subscription::Entity::find().all(database.read()).await.unwrap()
+pub(crate) async fn subscriptions(database: &Database) -> Vec<SubscriptionRow> {
+    autoxide_testkit::all_tenants(database).read().find::<SubscriptionRow>().all().await.unwrap()
 }
 
 /// Token trong link của mail (`…?token=<token>`).

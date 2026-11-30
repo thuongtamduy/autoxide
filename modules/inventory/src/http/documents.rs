@@ -5,42 +5,42 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{
+    Params, Path, Query, Routes, Schema, State, ValidJson, Validate, endpoint,
+};
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
 use autoxide_kernel::response::{Created, Data, Problem};
+use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
-use axum::extract::{Path, Query, State};
 use serde::{Deserialize, Serialize};
-use utoipa::{IntoParams, ToSchema};
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::counts::{Count, CountedLine};
 use crate::permissions::{ADJUST, COUNT, READ, TRANSFER};
 use crate::service::InventoryService;
 use crate::transfers::{NewTransfer, ReceiveLine, Transfer, TransferLineInput};
 
-pub(crate) fn routes(service: Arc<InventoryService>) -> OpenApiRouter {
-    OpenApiRouter::new()
-        .routes(routes!(list_transfers, create_transfer))
-        .routes(routes!(get_transfer))
-        .routes(routes!(ship_transfer))
-        .routes(routes!(receive_transfer))
-        .routes(routes!(close_transfer))
-        .routes(routes!(cancel_transfer))
-        .routes(routes!(list_counts, open_count))
-        .routes(routes!(get_count))
-        .routes(routes!(put_count_lines))
-        .routes(routes!(import_count))
-        .routes(routes!(apply_count))
-        .routes(routes!(cancel_count))
-        .with_state(service)
+pub(crate) fn routes() -> Routes<Arc<InventoryService>> {
+    routes![
+        list_transfers,
+        create_transfer,
+        get_transfer,
+        ship_transfer,
+        receive_transfer,
+        close_transfer,
+        cancel_transfer,
+        list_counts,
+        open_count,
+        get_count,
+        put_count_lines,
+        import_count,
+        apply_count,
+        cancel_count,
+    ]
 }
 
 /// One line of a stock transfer.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 #[schema(as = InventoryTransferLine)]
 pub(crate) struct TransferLineResponse {
     pub variant_id: Uuid,
@@ -51,7 +51,7 @@ pub(crate) struct TransferLineResponse {
 }
 
 /// A stock transfer between two warehouses.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 #[schema(as = InventoryTransfer)]
 pub(crate) struct TransferResponse {
     pub id: Uuid,
@@ -103,7 +103,7 @@ impl From<Transfer> for TransferResponse {
 }
 
 /// A variant and a quantity.
-#[derive(Debug, Clone, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Deserialize, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = InventoryQuantityLine)]
 pub(crate) struct QuantityLine {
@@ -113,7 +113,7 @@ pub(crate) struct QuantityLine {
 }
 
 /// One line of a transfer to create.
-#[derive(Debug, Clone, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Deserialize, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = InventoryTransferLineRequest)]
 pub(crate) struct TransferLineRequest {
@@ -126,7 +126,7 @@ pub(crate) struct TransferLineRequest {
 }
 
 /// A stock transfer to create (as a draft).
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = InventoryTransferRequest)]
 pub(crate) struct TransferRequest {
@@ -143,7 +143,7 @@ pub(crate) struct TransferRequest {
 }
 
 /// Units received now; no lines receives everything still in transit.
-#[derive(Debug, Default, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Default, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = InventoryReceiveRequest)]
 pub(crate) struct ReceiveRequest {
@@ -152,7 +152,7 @@ pub(crate) struct ReceiveRequest {
 }
 
 /// Filters of the transfer list.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 pub(crate) struct TransfersQuery {
     /// `draft`, `in_transit`, `partially_received`, `received`, `closed` or `cancelled`.
     pub status: Option<String>,
@@ -163,12 +163,11 @@ pub(crate) struct TransfersQuery {
 /// List stock transfers from or to warehouses in your scope.
 ///
 /// Requires `inventory.read`. Newest first unless `order=asc`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/transfers",
-    extensions(("x-permissions" = json!(["inventory.read"]))),
+    permission = "inventory.read",
     operation_id = "list_inventory_transfers",
-    security(("bearer" = [])),
     params(TransfersQuery, PageQuery),
     responses(
         (status = 200, description = "One page of transfers.", body = Page<TransferResponse>),
@@ -197,12 +196,11 @@ async fn list_transfers(
 /// Requires `inventory.transfer` covering the source warehouse and the plan feature
 /// `inventory.transfers`. Nothing moves until `POST /transfers/{id}/ship`. Retry safely with an
 /// `Idempotency-Key` header.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/transfers",
-    extensions(("x-permissions" = json!(["inventory.transfer"]))),
+    permission = "inventory.transfer",
     operation_id = "create_inventory_transfer",
-    security(("bearer" = [])),
     request_body = TransferRequest,
     responses(
         (status = 201, description = "The draft transfer.", body = Data<TransferResponse>, headers(("Location" = String, description = "Path of the transfer."))),
@@ -242,12 +240,11 @@ async fn create_transfer(
 /// Get a stock transfer.
 ///
 /// Requires `inventory.read` covering the source or the destination.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/transfers/{id}",
-    extensions(("x-permissions" = json!(["inventory.read"]))),
+    permission = "inventory.read",
     operation_id = "get_inventory_transfer",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the transfer.")),
     responses(
         (status = 200, description = "The transfer.", body = Data<TransferResponse>),
@@ -270,12 +267,11 @@ async fn get_transfer(
 ///
 /// Requires `inventory.transfer` covering the source. Takes only stock not reserved for orders;
 /// adds the units to `incoming` at the destination.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/transfers/{id}/ship",
-    extensions(("x-permissions" = json!(["inventory.transfer"]))),
+    permission = "inventory.transfer",
     operation_id = "ship_inventory_transfer",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the transfer.")),
     responses(
         (status = 200, description = "The transfer, now `in_transit`.", body = Data<TransferResponse>),
@@ -299,12 +295,11 @@ async fn ship_transfer(
 ///
 /// Requires `inventory.transfer` covering the destination. Without lines, everything still in
 /// transit is received. The destination's average cost uses the cost at the source.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/transfers/{id}/receive",
-    extensions(("x-permissions" = json!(["inventory.transfer"]))),
+    permission = "inventory.transfer",
     operation_id = "receive_inventory_transfer",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the transfer.")),
     request_body = ReceiveRequest,
     responses(
@@ -338,12 +333,12 @@ async fn receive_transfer(
 /// needed.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/transfers/{id}/close",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["inventory.transfer"]))),
+    permission = "inventory.transfer",
+    approval = "agent",
     operation_id = "close_inventory_transfer",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the transfer.")),
     responses(
         (status = 200, description = "The transfer, now `closed`.", body = Data<TransferResponse>),
@@ -366,12 +361,11 @@ async fn close_transfer(
 /// Cancel a draft transfer.
 ///
 /// Requires `inventory.transfer` covering the source.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/transfers/{id}/cancel",
-    extensions(("x-permissions" = json!(["inventory.transfer"]))),
+    permission = "inventory.transfer",
     operation_id = "cancel_inventory_transfer",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the transfer.")),
     responses(
         (status = 200, description = "The transfer, now `cancelled`.", body = Data<TransferResponse>),
@@ -392,7 +386,7 @@ async fn cancel_transfer(
 }
 
 /// One counted line of a stock count.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 #[schema(as = InventoryCountLine)]
 pub(crate) struct CountLineResponse {
     pub variant_id: Uuid,
@@ -404,7 +398,7 @@ pub(crate) struct CountLineResponse {
 }
 
 /// A stock count of one warehouse.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 #[schema(as = InventoryCount)]
 pub(crate) struct CountResponse {
     pub id: Uuid,
@@ -446,7 +440,7 @@ impl From<Count> for CountResponse {
 }
 
 /// A stock count to open.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = InventoryCountRequest)]
 pub(crate) struct CountRequest {
@@ -457,7 +451,7 @@ pub(crate) struct CountRequest {
 }
 
 /// One counted quantity.
-#[derive(Debug, Clone, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Deserialize, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = InventoryCountedLine)]
 pub(crate) struct CountedLineRequest {
@@ -469,7 +463,7 @@ pub(crate) struct CountedLineRequest {
 }
 
 /// Counted quantities to record (replacing earlier counts of the same variants).
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = InventoryCountLinesRequest)]
 pub(crate) struct CountLinesRequest {
@@ -478,7 +472,7 @@ pub(crate) struct CountLinesRequest {
 }
 
 /// Counted quantities as CSV text.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = InventoryCountImportRequest)]
 pub(crate) struct CountImportRequest {
@@ -488,7 +482,7 @@ pub(crate) struct CountImportRequest {
 }
 
 /// Filters of the stock count list.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 pub(crate) struct CountsQuery {
     /// Only counts of this warehouse or store.
     pub org_id: Option<Uuid>,
@@ -499,12 +493,11 @@ pub(crate) struct CountsQuery {
 /// List stock counts in your scope.
 ///
 /// Requires `inventory.count`. Newest first unless `order=asc`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/counts",
-    extensions(("x-permissions" = json!(["inventory.count"]))),
+    permission = "inventory.count",
     operation_id = "list_inventory_counts",
-    security(("bearer" = [])),
     params(CountsQuery, PageQuery),
     responses(
         (status = 200, description = "One page of stock counts.", body = Page<CountResponse>),
@@ -532,12 +525,11 @@ async fn list_counts(
 ///
 /// Requires `inventory.count` covering the warehouse. Selling goes on while counting: each line
 /// keeps the on-hand quantity at the moment it was counted.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/counts",
-    extensions(("x-permissions" = json!(["inventory.count"]))),
+    permission = "inventory.count",
     operation_id = "open_inventory_count",
-    security(("bearer" = [])),
     request_body = CountRequest,
     responses(
         (status = 201, description = "The open stock count.", body = Data<CountResponse>, headers(("Location" = String, description = "Path of the stock count."))),
@@ -562,12 +554,11 @@ async fn open_count(
 /// Get a stock count with its lines.
 ///
 /// Requires `inventory.read` or `inventory.count` covering the warehouse.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/counts/{id}",
-    extensions(("x-permissions" = json!(["inventory.count", "inventory.read"]))),
+    permission = ["inventory.count", "inventory.read"],
     operation_id = "get_inventory_count",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the stock count.")),
     responses(
         (status = 200, description = "The stock count.", body = Data<CountResponse>),
@@ -592,12 +583,11 @@ async fn get_count(
 ///
 /// Requires `inventory.count` covering the warehouse. Counting a variant again replaces its line
 /// (and its on-hand snapshot).
-#[utoipa::path(
+#[endpoint(
     put,
     path = "/counts/{id}/lines",
-    extensions(("x-permissions" = json!(["inventory.count"]))),
+    permission = "inventory.count",
     operation_id = "put_inventory_count_lines",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the stock count.")),
     request_body = CountLinesRequest,
     responses(
@@ -634,12 +624,11 @@ async fn put_count_lines(
 /// Requires `inventory.count` covering the warehouse. Columns: `sku` (or barcode), `counted`,
 /// optional `reason_code`. Errors name the CSV line; nothing is recorded unless every line is
 /// valid.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/counts/{id}/import",
-    extensions(("x-permissions" = json!(["inventory.count"]))),
+    permission = "inventory.count",
     operation_id = "import_inventory_count",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the stock count.")),
     request_body = CountImportRequest,
     responses(
@@ -667,12 +656,11 @@ async fn import_count(
 /// Requires `inventory.adjust` covering the warehouse. The difference `counted −
 /// expected_at_count` is added to the current on-hand quantity, so sales between counting and
 /// applying are not counted twice.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/counts/{id}/apply",
-    extensions(("x-permissions" = json!(["inventory.adjust"]))),
+    permission = "inventory.adjust",
     operation_id = "apply_inventory_count",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the stock count.")),
     responses(
         (status = 200, description = "The stock count, now `applied`.", body = Data<CountResponse>),
@@ -695,12 +683,11 @@ async fn apply_count(
 /// Cancel an open stock count.
 ///
 /// Requires `inventory.count` covering the warehouse.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/counts/{id}/cancel",
-    extensions(("x-permissions" = json!(["inventory.count"]))),
+    permission = "inventory.count",
     operation_id = "cancel_inventory_count",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the stock count.")),
     responses(
         (status = 200, description = "The stock count, now `cancelled`.", body = Data<CountResponse>),

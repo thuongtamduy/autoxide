@@ -5,22 +5,19 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{Params, Path, Query, Schema, State, ValidJson, Validate, endpoint};
 use autoxide_kernel::pagination::{NaturalOrderPageQuery, Page, PageRequest};
 use autoxide_kernel::response::{Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::version::{IfMatch, Tagged};
-use axum::extract::{Path, Query, State};
 use serde::{Deserialize, Serialize};
-use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::service::ContentService;
 use crate::taxonomy::menus::{ItemInput, Menu, Node};
 
 /// A navigation menu.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 pub(crate) struct MenuResponse {
     id: Uuid,
     #[schema(example = "main")]
@@ -32,7 +29,7 @@ pub(crate) struct MenuResponse {
 }
 
 /// A menu item: points to an entry, a term or an address.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 pub(crate) struct MenuItemResponse {
     id: Uuid,
     label: String,
@@ -69,7 +66,7 @@ fn menu_response(menu: Menu, nodes: Vec<Node>) -> MenuResponse {
 }
 
 /// A menu item to set. Give exactly one of `entry_id`, `term_id` and `url`.
-#[derive(Debug, Clone, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Deserialize, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct MenuItemInput {
     /// 1 to 200 characters.
@@ -99,7 +96,7 @@ impl From<MenuItemInput> for ItemInput {
 }
 
 /// The whole item tree of a menu.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct PutMenuRequest {
     /// At most 200 items in all.
@@ -107,7 +104,7 @@ pub(crate) struct PutMenuRequest {
 }
 
 /// The language of a menu.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct MenuQuery {
     /// Language of the menu, e.g. `vi`. Omitted: the default language.
@@ -115,7 +112,7 @@ pub(crate) struct MenuQuery {
 }
 
 /// A menu in the list.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 pub(crate) struct MenuSummary {
     id: Uuid,
     key: String,
@@ -127,12 +124,11 @@ pub(crate) struct MenuSummary {
 ///
 /// Requires `content.read`. Every menu in every language, by key (A→Z unless `order=desc`; the
 /// languages of one key in the order they were made); paged with `limit` / `cursor`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/menus",
-    extensions(("x-permissions" = json!(["content.read"]))),
+    permission = "content.read",
     operation_id = "list_content_menus",
-    security(("bearer" = [])),
     params(NaturalOrderPageQuery),
     responses(
         (status = 200, description = "One page of the menus, by key.", body = Page<MenuSummary>),
@@ -162,12 +158,11 @@ pub(crate) async fn list_menus(
 /// Get a menu.
 ///
 /// Requires `content.read`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/menus/{key}",
-    extensions(("x-permissions" = json!(["content.read"]))),
+    permission = "content.read",
     operation_id = "get_content_menu",
-    security(("bearer" = [])),
     params(("key" = String, Path, description = "Key of the menu, e.g. `main`."), MenuQuery),
     responses(
         (status = 200, description = "The menu.", body = Data<MenuResponse>, headers(("ETag" = String, description = "Version of the menu: send it in `If-Match` when replacing it."))),
@@ -192,12 +187,11 @@ pub(crate) async fn get_menu(
 ///
 /// Requires `content.manage`. Replaces the whole item tree. `If-Match` is required: the
 /// menu's `ETag`, or `*` (needed to create a new menu).
-#[utoipa::path(
+#[endpoint(
     put,
     path = "/menus/{key}",
-    extensions(("x-permissions" = json!(["content.manage"]))),
+    permission = "content.manage",
     operation_id = "put_content_menu",
-    security(("bearer" = [])),
     params(("key" = String, Path, description = "Key of the menu: 1 to 64 lower-case letters, digits, `-` or `_`."), MenuQuery, ("If-Match" = String, Header, description = "Required: the `ETag` you read, or `*`.")),
     request_body = PutMenuRequest,
     responses(

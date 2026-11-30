@@ -2,8 +2,8 @@
 //! trước — nhận lại nhiều lần vẫn chỉ áp một lần.
 
 use super::CatalogExt as _;
+use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
 use std::sync::Arc;
 
 use autoxide_kernel::event::Outbox;
@@ -48,7 +48,7 @@ async fn nhan_lai_event_xac_nhan_huy_va_tra_hang() {
         let api = shop.api::<dyn Inventory>().unwrap();
         let tenant = shop.default_tenant();
         let reserve = |order: Uuid| {
-            ReserveRequest::new(order, shop.tree.a, Timestamp::now() + SignedDuration::from_mins(30), vec![ReserveLine::new("1", item, 3)])
+            ReserveRequest::new(order, shop.tree.a, Timestamp::now() + Duration::from_mins(30), vec![ReserveLine::new("1", item, 3)])
         };
         let (kept, dropped) = (Uuid::now_v7(), Uuid::now_v7());
         api.reserve(&tenant, &reserve(kept)).await.unwrap();
@@ -134,7 +134,7 @@ async fn huy_rieng_phan_dat_truoc_tra_suat_dung_mot_lan() {
         let request = ReserveRequest::new(
             order,
             shop.tree.a,
-            Timestamp::now() + SignedDuration::from_mins(30),
+            Timestamp::now() + Duration::from_mins(30),
             vec![ReserveLine::new("ready", ready, 2), ReserveLine::new("pre", pre, 4)],
         );
         api.reserve(&tenant, &request).await.unwrap();
@@ -144,7 +144,7 @@ async fn huy_rieng_phan_dat_truoc_tra_suat_dung_mot_lan() {
             ReserveRequest::new(
                 Uuid::now_v7(),
                 shop.tree.a,
-                Timestamp::now() + SignedDuration::from_mins(30),
+                Timestamp::now() + Duration::from_mins(30),
                 vec![ReserveLine::new("pre", pre, quantity)],
             )
         };
@@ -208,7 +208,7 @@ async fn giao_hang_xuat_kho_mot_lan_du_nhan_lai_event() {
         let request = ReserveRequest::new(
             order,
             shop.tree.a,
-            Timestamp::now() + SignedDuration::from_mins(30),
+            Timestamp::now() + Duration::from_mins(30),
             vec![ReserveLine::new("1", item, 3)],
         );
         api.reserve(&tenant, &request).await.unwrap();

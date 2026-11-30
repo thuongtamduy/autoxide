@@ -8,6 +8,7 @@
 //! Kiểu đầu vào riêng cho MCP (không dùng lại kiểu của REST): JSON Schema của tool phải tự
 //! đủ, không `$ref` — thân bài khai là object chung (máy chủ vẫn kiểm đầy đủ).
 
+use autoxide_kernel::http::{Schema, Validate};
 use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 
@@ -19,9 +20,7 @@ use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::version::{IfMatch, etag};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use utoipa::ToSchema;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::entries::{Entry, EntryFields, Kind, NewEntry};
 use crate::http::{
@@ -62,7 +61,7 @@ fn expected(version: &str) -> Result<Option<Timestamp>, Error> {
 }
 
 /// Filters and paging of the entry list; omitted fields do not filter.
-#[derive(Debug, Default, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Default, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ListEntriesInput {
     /// `post` or `page`.
@@ -91,7 +90,7 @@ pub(crate) struct ListEntriesInput {
 }
 
 /// An entry to read.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct EntryId {
     /// Id of the entry.
@@ -99,7 +98,7 @@ pub(crate) struct EntryId {
 }
 
 /// A new post or page, created as a draft.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CreateDraftInput {
     /// `post` or `page`.
@@ -128,7 +127,7 @@ pub(crate) struct CreateDraftInput {
 }
 
 /// Changes to the draft of an entry; omitted fields stay as they are.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct UpdateDraftInput {
     /// Id of the entry.
@@ -190,7 +189,7 @@ impl UpdateDraftInput {
 }
 
 /// An entry to publish or take down.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ChangeStateInput {
     /// Id of the entry.
@@ -201,7 +200,7 @@ pub(crate) struct ChangeStateInput {
 }
 
 /// Revisions of an entry.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ListRevisionsInput {
     /// Id of the entry.
@@ -216,7 +215,7 @@ pub(crate) struct ListRevisionsInput {
 }
 
 /// A revision to copy back into the draft.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RestoreInput {
     /// Id of the entry.
@@ -228,7 +227,7 @@ pub(crate) struct RestoreInput {
 }
 
 /// What to search for.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SearchInput {
     /// Words or a question, 1 to 200 characters.
@@ -240,7 +239,7 @@ pub(crate) struct SearchInput {
 }
 
 /// An entry to translate.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct TranslateInput {
     /// Id of the entry to translate.
@@ -250,7 +249,7 @@ pub(crate) struct TranslateInput {
 }
 
 /// An address to look up.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ResolveInput {
     /// Language of the address, e.g. `vi`.
@@ -262,7 +261,7 @@ pub(crate) struct ResolveInput {
 }
 
 /// A draft page to make from a mandatory page template.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct TemplateDraftInput {
     /// Key of the template (see `content.legal_templates`), e.g. `return_policy`.
@@ -278,7 +277,7 @@ pub(crate) struct TemplateDraftInput {
 }
 
 /// Paging of the template list.
-#[derive(Debug, Default, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Default, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct LegalTemplatesInput {
     /// Maximum number of items to return, 1 to 200. Defaults to 50.

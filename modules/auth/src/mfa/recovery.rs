@@ -4,16 +4,12 @@
 //! base32 chữ thường chia nhóm (`abcd-efgh-ijkl-mnop`). Database chỉ lưu SHA-256 của
 //! mã: 80 bit ngẫu nhiên thì băm nhanh vẫn không đoán ngược được.
 
+use autoxide_kernel::db::{Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::Error;
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
 use autoxide_kernel::time::Timestamp;
-use sea_orm::sea_query::Expr;
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, PaginatorTrait, QueryFilter, Set,
-};
 use uuid::Uuid;
 
-use super::entity::recovery_code::{self, Column, Entity};
+use super::entity::RecoveryCodeRow;
 use crate::token;
 
 /// Số mã mỗi bộ.
@@ -23,26 +19,27 @@ const CODE_BYTES: usize = 10;
 const ALPHABET: &[u8; 32] = b"abcdefghijklmnopqrstuvwxyz234567";
 
 /// Thay bộ mã của `user_id` bằng [`COUNT`] mã mới; trả về các mã (chỉ lần này).
-pub(crate) async fn replace<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
+pub(crate) async fn replace(
+    transaction: &TenantTx,
+    tenant: TenantKey,
     user_id: Uuid,
     now: Timestamp,
 ) -> Result<Vec<String>, Error> {
-    remove(connection, tenant, user_id).await?;
+    remove(transaction, user_id).await?;
     let mut codes = Vec::with_capacity(COUNT);
     for _ in 0..COUNT {
         let code = generate()?;
-        recovery_code::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            tenant_id: Set(tenant.id().as_uuid()),
-            user_id: Set(user_id),
-            code_hash: Set(hash(&code)),
-            used_at: Set(None),
-            created_at: Set(now),
-        }
-        .insert(connection)
-        .await?;
+        transaction
+            .insert(RecoveryCodeRow {
+                id: Uuid::now_v7(),
+                tenant_id: tenant,
+                user_id,
+                code_hash: hash(&code),
+                used_at: None,
+                created_at: now,
+            })
+            .exec()
+            .await?;
         codes.push(code);
     }
     Ok(codes)
@@ -50,9 +47,8 @@ pub(crate) async fn replace<C: ConnectionTrait>(
 
 /// Dùng mã `code` của `user_id`: `true` nếu mã đúng và chưa dùng. Có điều kiện trong
 /// một câu `UPDATE`: hai request dùng cùng mã thì chỉ một bên được nhận.
-pub(crate) async fn redeem<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
+pub(crate) async fn redeem(
+    transaction: &TenantTx,
     user_id: Uuid,
     code: &str,
     now: Timestamp,
@@ -60,40 +56,33 @@ pub(crate) async fn redeem<C: ConnectionTrait>(
     let Some(normalized) = normalize(code) else {
         return Ok(false);
     };
-    let used = Entity::update_many()
-        .col_expr(Column::UsedAt, Expr::value(Some(now)))
-        .filter(Column::UserId.eq(user_id))
-        .filter(Column::CodeHash.eq(hash(&normalized)))
-        .filter(Column::UsedAt.is_null())
-        .scoped(tenant)
-        .exec(connection)
+    let used = transaction
+        .update::<RecoveryCodeRow>()
+        .set(RecoveryCodeRow::USED_AT, Some(now))
+        .filter(RecoveryCodeRow::USER_ID.eq(user_id))
+        .filter(RecoveryCodeRow::CODE_HASH.eq(hash(&normalized)))
+        .filter(RecoveryCodeRow::USED_AT.is_null())
+        .exec()
         .await?;
-    Ok(used.rows_affected == 1)
+    Ok(used == 1)
 }
 
 /// Số mã chưa dùng của `user_id`.
-pub(crate) async fn remaining<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
-    user_id: Uuid,
-) -> Result<u64, Error> {
-    Ok(Entity::find()
-        .filter(Column::UserId.eq(user_id))
-        .filter(Column::UsedAt.is_null())
-        .scoped(tenant)
-        .count(connection)
-        .await?)
+pub(crate) async fn remaining(transaction: &TenantTx, user_id: Uuid) -> Result<u64, Error> {
+    let count = transaction
+        .find::<RecoveryCodeRow>()
+        .filter(RecoveryCodeRow::USER_ID.eq(user_id))
+        .filter(RecoveryCodeRow::USED_AT.is_null())
+        .count()
+        .await?;
+    Ok(u64::try_from(count).unwrap_or(0))
 }
 
-pub(crate) async fn remove<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
-    user_id: Uuid,
-) -> Result<(), Error> {
-    Entity::delete_many()
-        .filter(Column::UserId.eq(user_id))
-        .scoped(tenant)
-        .exec(connection)
+pub(crate) async fn remove(transaction: &TenantTx, user_id: Uuid) -> Result<(), Error> {
+    transaction
+        .delete::<RecoveryCodeRow>()
+        .filter(RecoveryCodeRow::USER_ID.eq(user_id))
+        .exec()
         .await?;
     Ok(())
 }

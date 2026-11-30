@@ -2,50 +2,46 @@
 
 use std::collections::BTreeMap;
 
+use autoxide_kernel::db::{Cond, Find, Queries, TenantRead};
 use autoxide_kernel::error::Error;
-use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::usages::{KeyedReferrer, ReferenceSource, Referrer};
-use sea_orm::{ColumnTrait, Condition, EntityTrait, QueryFilter, QueryOrder, QuerySelect, Select};
 
-use crate::entity::{item, menu};
+use crate::entity::item::Item;
+use crate::entity::menu::Menu;
 
 pub(crate) struct Menus;
 
 /// Mục menu trỏ tới `kind` / `id`: đích của mục hay ô gợi ý. Mỗi nhánh của `OR` có index (tenant_id, cột
 /// loại, cột id, id) — m0009.
-fn pointing(tenant: &TenantContext, kind: &str, id: &str) -> Select<item::Entity> {
-    item::Entity::find()
-        .filter(
-            Condition::any()
-                .add(
-                    Condition::all()
-                        .add(item::Column::RefKind.eq(kind))
-                        .add(item::Column::RefId.eq(id)),
-                )
-                .add(
-                    Condition::all()
-                        .add(item::Column::FeatureKind.eq(kind))
-                        .add(item::Column::FeatureId.eq(id)),
-                ),
-        )
-        .scoped(tenant)
+fn pointing<'h>(read: &'h TenantRead<'_>, kind: &str, id: &str) -> Find<'h, TenantRead<'h>, Item> {
+    let (kind, id) = (Some(kind.to_owned()), Some(id.to_owned()));
+    read.find::<Item>().filter(
+        Cond::any()
+            .with(
+                Cond::all().with(Item::REF_KIND.eq(kind.clone())).with(Item::REF_ID.eq(id.clone())),
+            )
+            .with(Cond::all().with(Item::FEATURE_KIND.eq(kind)).with(Item::FEATURE_ID.eq(id))),
+    )
 }
 
 /// Mỗi mục thành một dòng "đang dùng" (menu của nó, nhãn của mục), giữ thứ tự của `items`.
 async fn referrers_of(
     tenant: &TenantContext,
     id: &str,
-    items: Vec<item::Model>,
+    items: Vec<Item>,
 ) -> Result<Vec<KeyedReferrer>, Error> {
     if items.is_empty() {
         return Ok(Vec::new());
     }
     let ids: Vec<uuid::Uuid> = items.iter().map(|item| item.menu_id).collect();
-    let menus: BTreeMap<uuid::Uuid, menu::Model> = menu::Entity::find()
-        .filter(menu::Column::Id.is_in(ids))
-        .scoped(tenant)
-        .all(tenant.database().read())
+    let menus: BTreeMap<uuid::Uuid, Menu> = tenant
+        .db()
+        .read()
+        .find::<Menu>()
+        .filter(Menu::ID.is_in(ids))
+        .all()
         .await?
         .into_iter()
         .map(|menu| (menu.id, menu))
@@ -69,7 +65,7 @@ async fn referrers_of(
         .collect())
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl ReferenceSource for Menus {
     async fn referrers(
         &self,
@@ -78,10 +74,11 @@ impl ReferenceSource for Menus {
         id: &str,
         limit: usize,
     ) -> Result<Vec<Referrer>, Error> {
-        let items = pointing(tenant, kind, id)
-            .order_by_desc(item::Column::Id)
+        let read = tenant.db().read();
+        let items = pointing(&read, kind, id)
+            .order_desc(Item::ID)
             .limit(u64::try_from(limit).unwrap_or(u64::MAX))
-            .all(tenant.database().read())
+            .all()
             .await?;
         Ok(referrers_of(tenant, id, items).await?.into_iter().map(|row| row.referrer).collect())
     }
@@ -94,10 +91,8 @@ impl ReferenceSource for Menus {
         id: &str,
         page: &PageRequest,
     ) -> Result<Page<KeyedReferrer>, Error> {
-        let read = tenant.database().read();
-        let items =
-            fetch_page(pointing(tenant, kind, id), item::Column::Id, |row| row.id, page, read)
-                .await?;
+        let read = tenant.db().read();
+        let items = pointing(&read, kind, id).page(Item::ID, page).await?;
         let referrers = referrers_of(tenant, id, items.data).await?;
         // Mục không còn menu thì bị bỏ — không xảy ra trong thực tế: xoá menu xoá mục của nó trong cùng
         // transaction (service.rs), nên trang vẫn là `limit` mục đầu sau con trỏ như bản gộp cần.

@@ -5,17 +5,15 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{
+    Params, Path, Query, Routes, Schema, State, ValidJson, Validate, endpoint,
+};
 use autoxide_kernel::pagination::{NaturalOrderPageQuery, Page, PageQuery, PageRequest};
 use autoxide_kernel::response::{Data, Problem};
+use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
-use axum::extract::{Path, Query, State};
 use serde::Deserialize;
-use utoipa::{IntoParams, ToSchema};
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::api::Cart;
 use crate::http::dto::PromotionListItem;
@@ -25,17 +23,12 @@ use crate::permissions::READ;
 use crate::programs::PromotionFilter;
 use crate::service::PromotionsService;
 
-pub(crate) fn routes(service: Arc<PromotionsService>) -> OpenApiRouter {
-    OpenApiRouter::new()
-        .routes(routes!(simulate))
-        .routes(routes!(conflicts))
-        .routes(routes!(calendar))
-        .routes(routes!(stats))
-        .with_state(service)
+pub(crate) fn routes(service: Arc<PromotionsService>) -> Routes {
+    routes![simulate, conflicts, calendar, stats,].with_state(service)
 }
 
 /// Carts to compute with and without the promotion.
-#[derive(Debug, Deserialize, ToSchema)]
+#[derive(Debug, Deserialize, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = PromotionsSimulateRequest)]
 pub(crate) struct SimulateRequest {
@@ -45,7 +38,7 @@ pub(crate) struct SimulateRequest {
 
 // Service kiểm giỏ và số giỏ (gom lỗi một lần, D-083).
 impl Validate for SimulateRequest {
-    fn validate(&self) -> Result<(), validator::ValidationErrors> {
+    fn check(&self) -> Result<(), Error> {
         Ok(())
     }
 }
@@ -54,12 +47,11 @@ impl Validate for SimulateRequest {
 ///
 /// Requires `promotions.read`. Each cart is computed with the promotion (even while it is a
 /// draft or paused) and without it. Nothing is written or held.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/promotions/{id}/simulate",
-    extensions(("x-permissions" = json!(["promotions.read"]))),
+    permission = "promotions.read",
     operation_id = "simulate_promotion",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the promotion.")),
     request_body = SimulateRequest,
     responses(
@@ -87,12 +79,11 @@ async fn simulate(
 /// targets and in the same class, where one side is exclusive: only one of them applies to a
 /// line. A warning, never a block (`activate` returns it in `warnings`). Newest first unless
 /// `order=asc`; paged with `limit` / `cursor`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/promotions/{id}/conflicts",
-    extensions(("x-permissions" = json!(["promotions.read"]))),
+    permission = "promotions.read",
     operation_id = "list_promotion_conflicts",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the promotion."), PageQuery),
     responses(
         (status = 200, description = "One page of the clashing promotions (empty when none).", body = Page<Conflict>),
@@ -115,7 +106,7 @@ async fn conflicts(
 }
 
 /// A range of days (Vietnam dates, both included).
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 pub(crate) struct RangeQuery {
     /// First day, `YYYY-MM-DD`.
     pub from: Date,
@@ -124,7 +115,7 @@ pub(crate) struct RangeQuery {
 }
 
 /// Days and unit of the calendar.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 pub(crate) struct CalendarQuery {
     /// First day, `YYYY-MM-DD` (Vietnam date).
     pub from: Date,
@@ -139,12 +130,11 @@ pub(crate) struct CalendarQuery {
 /// Requires `promotions.read`. Promotions in your scope whose time overlaps the days, scheduled,
 /// running, paused or ended (not drafts or cancelled ones). Oldest first; follow
 /// `pagination.next_cursor` for more.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/promotions/calendar",
-    extensions(("x-permissions" = json!(["promotions.read"]))),
+    permission = "promotions.read",
     operation_id = "promotion_calendar",
-    security(("bearer" = [])),
     params(CalendarQuery, PageQuery),
     responses(
         (status = 200, description = "One page of promotions.", body = Page<PromotionListItem>),
@@ -188,12 +178,11 @@ async fn calendar(
 /// Requires `promotions.read`. Confirmed uses, discount given, order value and who paid, per
 /// Vietnam date; days without use are left out. Counts only, no buyer data. Oldest day first
 /// unless `order=desc`; paged with `limit` / `cursor`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/promotions/{id}/stats",
-    extensions(("x-permissions" = json!(["promotions.read"]))),
+    permission = "promotions.read",
     operation_id = "get_promotion_stats",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the promotion."), RangeQuery, NaturalOrderPageQuery),
     responses(
         (status = 200, description = "One page of the counts, by day.", body = Page<DailyStats>),

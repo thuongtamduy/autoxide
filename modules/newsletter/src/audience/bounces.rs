@@ -10,26 +10,25 @@
 use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::{Expr, Queries, TenantKey, TenantTx};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, Delivered, EventHandler};
-use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use sea_orm::sea_query::{Expr, ExprTrait as _, OnConflict};
-use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, Set};
+use autoxide_kernel::http::Schema;
+use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::tenancy::TenantContext;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::campaigns::sending::DeliveryStatus;
-use crate::entity::{delivery, subscriber, suppression};
+use crate::entity::{DeliveryRow, SubscriberRow, SuppressionRow};
 use crate::events::{self, Change};
 use crate::permissions::{NEWSLETTER_MANAGE, NEWSLETTER_READ};
 use crate::service::{NewsletterService, now, suppression_not_found};
 use crate::text;
 
 /// Why an address is suppressed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum SuppressionReason {
     /// The receiving server refused the address for good.
@@ -54,7 +53,7 @@ impl SuppressionReason {
 }
 
 /// Kind of a bounce report.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum BounceKind {
     /// Refused for good (unknown mailbox…): suppressed at once.
@@ -73,7 +72,7 @@ pub(crate) struct SuppressionFilter {
 }
 
 /// What a bounce report did.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Schema)]
 pub(crate) struct BounceOutcome {
     /// The address is (now or already) suppressed.
     pub suppressed: bool,
@@ -87,17 +86,17 @@ impl NewsletterService {
         principal: &Principal,
         filter: &SuppressionFilter,
         page: &PageRequest,
-    ) -> Result<Page<suppression::Model>, Error> {
+    ) -> Result<Page<SuppressionRow>, Error> {
         principal.require(&NEWSLETTER_READ)?;
-        let mut select = suppression::Entity::find().scoped(tenant);
+        let read = tenant.db().read();
+        let mut select = read.find::<SuppressionRow>();
         if let Some(email) =
             filter.email.as_deref().map(str::trim).filter(|email| !email.is_empty())
         {
-            select =
-                select.filter(autoxide_kernel::search::contains(suppression::Column::Email, email));
+            select = select
+                .filter(SuppressionRow::EMAIL.contains(&autoxide_kernel::search::fold(email)));
         }
-        fetch_page(select, suppression::Column::Id, |row| row.id, page, tenant.database().read())
-            .await
+        select.page(SuppressionRow::ID, page).await
     }
 
     /// Chặn `email` bằng tay. Đã có thì trả dòng cũ. Cần `newsletter.manage`.
@@ -107,7 +106,7 @@ impl NewsletterService {
         principal: &Principal,
         email: &str,
         note: Option<&str>,
-    ) -> Result<suppression::Model, Error> {
+    ) -> Result<SuppressionRow, Error> {
         principal.require(&NEWSLETTER_MANAGE)?;
         let mut problems = Vec::new();
         let email = autoxide_kernel::email::checked(email, "email", &mut problems);
@@ -115,7 +114,7 @@ impl NewsletterService {
         let Some(email) = email.filter(|_| problems.is_empty()) else {
             return Err(Error::validation(problems));
         };
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         let row = self
             .suppress(
                 &transaction,
@@ -138,18 +137,19 @@ impl NewsletterService {
         id: Uuid,
     ) -> Result<(), Error> {
         principal.require(&NEWSLETTER_MANAGE)?;
-        let transaction = tenant.database().begin_write().await?;
-        let row = suppression::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(&transaction)
+        let transaction = tenant.db().begin_write().await?;
+        let row = transaction
+            .find::<SuppressionRow>()
+            .filter(SuppressionRow::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| suppression_not_found(id))?;
-        suppression::Entity::delete_by_id(id).scoped(tenant).exec(&transaction).await?;
-        subscriber::Entity::update_many()
-            .scoped(tenant)
-            .col_expr(subscriber::Column::SoftBounces, Expr::value(0))
-            .filter(subscriber::Column::Email.eq(row.email.as_str()))
-            .exec(&transaction)
+        transaction.delete::<SuppressionRow>().filter(SuppressionRow::ID.eq(id)).exec().await?;
+        transaction
+            .update::<SubscriberRow>()
+            .set(SubscriberRow::SOFT_BOUNCES, 0)
+            .filter(SubscriberRow::EMAIL.eq(row.email.clone()))
+            .exec()
             .await?;
         let event = events::SuppressionRemoved(Change {
             before: Some(json!({"id": row.id, "reason": row.reason})),
@@ -197,24 +197,24 @@ impl NewsletterService {
         kind: BounceKind,
         note: Option<String>,
     ) -> Result<BounceOutcome, Error> {
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         let reason = match kind {
             BounceKind::Hard => Some(SuppressionReason::HardBounce),
             BounceKind::Complaint => Some(SuppressionReason::Complaint),
             BounceKind::Soft => {
-                subscriber::Entity::update_many()
-                    .scoped(tenant)
-                    .col_expr(
-                        subscriber::Column::SoftBounces,
-                        Expr::col(subscriber::Column::SoftBounces).add(1),
+                transaction
+                    .update::<SubscriberRow>()
+                    .set_expr(
+                        SubscriberRow::SOFT_BOUNCES,
+                        SubscriberRow::SOFT_BOUNCES.expr() + Expr::value(1),
                     )
-                    .filter(subscriber::Column::Email.eq(email))
-                    .exec(&transaction)
+                    .filter(SubscriberRow::EMAIL.eq(email.to_owned()))
+                    .exec()
                     .await?;
-                let count = subscriber::Entity::find()
-                    .scoped(tenant)
-                    .filter(subscriber::Column::Email.eq(email))
-                    .one(&transaction)
+                let count = transaction
+                    .find::<SubscriberRow>()
+                    .filter(SubscriberRow::EMAIL.eq(email.to_owned()))
+                    .one()
                     .await?
                     .map_or(0, |row| row.soft_bounces);
                 let limit = i32::try_from(self.config.soft_bounce_limit).unwrap_or(i32::MAX);
@@ -224,46 +224,42 @@ impl NewsletterService {
         if let Some(reason) = reason {
             self.suppress(&transaction, tenant, actor, email, reason, note).await?;
         }
-        let suppressed = suppression::Entity::find()
-            .scoped(tenant)
-            .filter(suppression::Column::Email.eq(email))
-            .one(&transaction)
-            .await?
-            .is_some();
+        let suppressed = transaction
+            .find::<SuppressionRow>()
+            .filter(SuppressionRow::EMAIL.eq(email.to_owned()))
+            .exists()
+            .await?;
         transaction.commit().await?;
         Ok(BounceOutcome { suppressed })
     }
 
     /// Thêm `email` vào danh sách chặn (đã có thì giữ dòng cũ), kèm event khi thêm mới.
-    async fn suppress<C: ConnectionTrait>(
+    async fn suppress(
         &self,
-        connection: &C,
+        transaction: &TenantTx,
         tenant: &TenantContext,
         actor: Actor,
         email: &str,
         reason: SuppressionReason,
         note: Option<String>,
-    ) -> Result<suppression::Model, Error> {
-        let fresh = suppression::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            tenant_id: Set(tenant.id().as_uuid()),
-            email: Set(email.to_owned()),
-            reason: Set(reason.as_str().to_owned()),
-            note: Set(note),
-            created_at: Set(now()),
+    ) -> Result<SuppressionRow, Error> {
+        let fresh = SuppressionRow {
+            id: Uuid::now_v7(),
+            tenant_id: TenantKey::new(tenant.id()),
+            email: email.to_owned(),
+            reason: reason.as_str().to_owned(),
+            note,
+            created_at: now(),
         };
-        let inserted = suppression::Entity::insert(fresh)
-            .on_conflict(
-                OnConflict::columns([suppression::Column::TenantId, suppression::Column::Email])
-                    .do_nothing()
-                    .to_owned(),
-            )
-            .exec_without_returning(connection)
+        let inserted = transaction
+            .insert(fresh)
+            .on_conflict_do_nothing([SuppressionRow::TENANT_ID.key(), SuppressionRow::EMAIL.key()])
+            .exec()
             .await?;
-        let row = suppression::Entity::find()
-            .scoped(tenant)
-            .filter(suppression::Column::Email.eq(email))
-            .one(connection)
+        let row = transaction
+            .find::<SuppressionRow>()
+            .filter(SuppressionRow::EMAIL.eq(email.to_owned()))
+            .one()
             .await?
             .ok_or_else(|| Error::internal("suppression row vanished"))?;
         if inserted > 0 {
@@ -272,7 +268,7 @@ impl NewsletterService {
                 after: Some(json!({"id": row.id, "reason": row.reason})),
             });
             self.outbox
-                .record(connection, tenant, actor, events::suppression_subject(row.id), &event)
+                .record(transaction, tenant, actor, events::suppression_subject(row.id), &event)
                 .await?;
             tracing::info!(suppression_id = %row.id, reason = reason.as_str(), "address suppressed");
         }
@@ -285,7 +281,7 @@ impl NewsletterService {
 /// không đổi gì thêm.
 pub(crate) struct DeliveryFailures(pub Arc<NewsletterService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl EventHandler for DeliveryFailures {
     async fn handle(&self, event: &Delivered) -> Result<(), Error> {
         if event.name != autoxide_kernel::mail::DELIVERY_FAILED {
@@ -313,23 +309,26 @@ impl EventHandler for DeliveryFailures {
             .and_then(|key| key.strip_prefix("newsletter.delivery:"))
             .and_then(|id| id.parse::<Uuid>().ok());
         if let Some(id) = delivery_id {
-            delivery::Entity::update_many()
-                .scoped(tenant)
-                .col_expr(delivery::Column::Status, Expr::value(DeliveryStatus::Failed.as_str()))
-                .col_expr(
-                    delivery::Column::Error,
-                    Expr::value(Some(if hard { "hard_bounce" } else { "rejected" })),
+            let transaction = tenant.db().begin_write().await?;
+            transaction
+                .update::<DeliveryRow>()
+                .set(DeliveryRow::STATUS, DeliveryStatus::Failed.as_str().to_owned())
+                .set(
+                    DeliveryRow::ERROR,
+                    Some(if hard { "hard_bounce" } else { "rejected" }.to_owned()),
                 )
-                .filter(delivery::Column::Id.eq(id))
-                .exec(tenant.database().write())
+                .filter(DeliveryRow::ID.eq(id))
+                .exec()
                 .await?;
+            transaction.commit().await?;
         }
-        let known = subscriber::Entity::find()
-            .scoped(tenant)
-            .filter(subscriber::Column::Email.eq(email.as_str()))
-            .one(tenant.database().read())
-            .await?
-            .is_some();
+        let known = tenant
+            .db()
+            .read()
+            .find::<SubscriberRow>()
+            .filter(SubscriberRow::EMAIL.eq(email.clone()))
+            .exists()
+            .await?;
         if hard && (delivery_id.is_some() || known) && autoxide_kernel::email::is_valid(&email) {
             let note = code.map(|code| format!("smtp {code}"));
             service.bounce(tenant, Actor::system(), &email, BounceKind::Hard, note).await?;

@@ -6,17 +6,15 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{
+    NoContent, Params, Path, Query, Schema, State, ValidJson, Validate, endpoint,
+};
 use autoxide_kernel::pagination::{Page, PageQuery};
 use autoxide_kernel::response::{Created, Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::version::{IfMatch, Tagged};
-use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
-use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
-use validator::Validate;
 
 use super::{choice, page_request, present};
 use crate::service::ContentService;
@@ -24,7 +22,7 @@ use crate::taxonomy::authors::{Author, AuthorInput};
 use crate::taxonomy::terms::{Taxonomy, TermInput, TermWithTexts};
 
 /// The name of a term in one language.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 pub(crate) struct TermName {
     #[schema(example = "vi")]
     locale: String,
@@ -37,7 +35,7 @@ pub(crate) struct TermName {
 }
 
 /// A category or tag, with its names in every language.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 pub(crate) struct TermResponse {
     id: Uuid,
     taxonomy: Taxonomy,
@@ -81,7 +79,7 @@ impl From<TermWithTexts> for TermResponse {
 }
 
 /// The name of a term in one language, and its parent. Omitted fields stay as they are.
-#[derive(Debug, Clone, Default, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Clone, Default, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct TermFields {
     /// The language of `name`, `slug`, `description` and the meta fields; omitted: the
@@ -115,7 +113,7 @@ impl From<TermFields> for TermInput {
 }
 
 /// A new category or tag.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 pub(crate) struct CreateTermRequest {
     taxonomy: Taxonomy,
     #[serde(flatten)]
@@ -123,7 +121,7 @@ pub(crate) struct CreateTermRequest {
 }
 
 /// Which terms to list.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct TermsQuery {
     /// `category` or `tag`.
@@ -136,12 +134,11 @@ pub(crate) struct TermsQuery {
 /// List categories and tags.
 ///
 /// Requires `content.read`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/terms",
-    extensions(("x-permissions" = json!(["content.read"]))),
+    permission = "content.read",
     operation_id = "list_content_terms",
-    security(("bearer" = [])),
     params(TermsQuery, PageQuery),
     responses(
         (status = 200, description = "One page of terms.", body = Page<TermResponse>),
@@ -174,12 +171,11 @@ pub(crate) async fn list_terms(
 ///
 /// Requires `content.manage`. Give its name in one language; add other languages with
 /// `PATCH`. Retry safely with an `Idempotency-Key` header.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/terms",
-    extensions(("x-permissions" = json!(["content.manage"]))),
+    permission = "content.manage",
     operation_id = "create_content_term",
-    security(("bearer" = [])),
     request_body = CreateTermRequest,
     responses(
         (status = 201, description = "Created.", body = Data<TermResponse>),
@@ -203,12 +199,11 @@ pub(crate) async fn create_term(
 /// Get a category or tag.
 ///
 /// Requires `content.read`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/terms/{id}",
-    extensions(("x-permissions" = json!(["content.read"]))),
+    permission = "content.read",
     operation_id = "get_content_term",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the term.")),
     responses(
         (status = 200, description = "The term.", body = Data<TermResponse>, headers(("ETag" = String, description = "Version of the term."))),
@@ -231,12 +226,11 @@ pub(crate) async fn get_term(
 ///
 /// Requires `content.manage`. Sets its name in one language (adding the language if new)
 /// and its parent. `If-Match` is required.
-#[utoipa::path(
+#[endpoint(
     patch,
     path = "/terms/{id}",
-    extensions(("x-permissions" = json!(["content.manage"]))),
+    permission = "content.manage",
     operation_id = "update_content_term",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the term."), ("If-Match" = String, Header, description = "Required: the `ETag` you read (or `*`).")),
     request_body = TermFields,
     responses(
@@ -269,12 +263,12 @@ pub(crate) async fn update_term(
 /// subcategories cannot be deleted.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/terms/{id}",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["content.manage"]))),
+    approval = "agent",
+    permission = "content.manage",
     operation_id = "delete_content_term",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the term.")),
     responses(
         (status = 204, description = "Deleted."),
@@ -289,13 +283,13 @@ pub(crate) async fn delete_term(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
-) -> Result<StatusCode, Error> {
+) -> Result<NoContent, Error> {
     service.delete_term(&tenant, &principal, id).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(NoContent)
 }
 
 /// An author profile.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 pub(crate) struct AuthorResponse {
     id: Uuid,
     /// The user account behind the profile, if any.
@@ -333,7 +327,7 @@ impl From<Author> for AuthorResponse {
 }
 
 /// Fields of an author profile. Omitted fields stay as they are.
-#[derive(Debug, Clone, Default, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Clone, Default, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct AuthorFields {
     /// Link the profile to a user account; `null` unlinks it.
@@ -370,12 +364,11 @@ impl From<AuthorFields> for AuthorInput {
 /// List author profiles.
 ///
 /// Requires `content.read`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/authors",
-    extensions(("x-permissions" = json!(["content.read"]))),
+    permission = "content.read",
     operation_id = "list_content_authors",
-    security(("bearer" = [])),
     params(AuthorsQuery, PageQuery),
     responses(
         (status = 200, description = "One page of authors.", body = Page<AuthorResponse>),
@@ -402,7 +395,7 @@ pub(crate) async fn list_authors(
 }
 
 /// Which author profiles to list.
-#[derive(Debug, Clone, Default, Deserialize, IntoParams)]
+#[derive(Debug, Clone, Default, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct AuthorsQuery {
     /// Only profiles whose display name contains this text, ignoring case and accents.
@@ -412,12 +405,11 @@ pub(crate) struct AuthorsQuery {
 /// Create an author profile.
 ///
 /// Requires `content.manage`. Retry safely with an `Idempotency-Key` header.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/authors",
-    extensions(("x-permissions" = json!(["content.manage"]))),
+    permission = "content.manage",
     operation_id = "create_content_author",
-    security(("bearer" = [])),
     request_body = AuthorFields,
     responses(
         (status = 201, description = "Created.", body = Data<AuthorResponse>),
@@ -440,12 +432,11 @@ pub(crate) async fn create_author(
 /// Get an author profile.
 ///
 /// Requires `content.read`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/authors/{id}",
-    extensions(("x-permissions" = json!(["content.read"]))),
+    permission = "content.read",
     operation_id = "get_content_author",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the author.")),
     responses(
         (status = 200, description = "The author.", body = Data<AuthorResponse>, headers(("ETag" = String, description = "Version of the profile."))),
@@ -467,12 +458,11 @@ pub(crate) async fn get_author(
 /// Change an author profile.
 ///
 /// Requires `content.manage`. `If-Match` is required.
-#[utoipa::path(
+#[endpoint(
     patch,
     path = "/authors/{id}",
-    extensions(("x-permissions" = json!(["content.manage"]))),
+    permission = "content.manage",
     operation_id = "update_content_author",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the author."), ("If-Match" = String, Header, description = "Required: the `ETag` you read (or `*`).")),
     request_body = AuthorFields,
     responses(
@@ -504,12 +494,12 @@ pub(crate) async fn update_author(
 /// Requires `content.manage`. It is removed from every entry; the entries stay.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/authors/{id}",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["content.manage"]))),
+    approval = "agent",
+    permission = "content.manage",
     operation_id = "delete_content_author",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the author.")),
     responses(
         (status = 204, description = "Deleted."),
@@ -523,7 +513,7 @@ pub(crate) async fn delete_author(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
-) -> Result<StatusCode, Error> {
+) -> Result<NoContent, Error> {
     service.delete_author(&tenant, &principal, id).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(NoContent)
 }

@@ -3,10 +3,10 @@
 
 use super::CatalogExt as _;
 use autoxide_catalog::api::FloorAction;
+use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
+use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestDatabase, tool};
-use axum::http::StatusCode;
-use jiff::SignedDuration;
 use serde_json::json;
 use uuid::Uuid;
 
@@ -48,7 +48,7 @@ async fn cat_ve_tran_khi_tinh_va_san_gia() {
         assert!(result.lines[0].capped_by_floor);
         // Sản phẩm mới chưa có giá trước khuyến mại: giữ lại khoản giảm, có lý do.
         let fresh = setup.catalog.add(setup.tree.a, 100_000, &[category]);
-        setup.catalog.set_price_history(fresh, vec![(Timestamp::now() - SignedDuration::from_mins(5), money(100_000))]);
+        setup.catalog.set_price_history(fresh, vec![(Timestamp::now() - Duration::from_mins(5), money(100_000))]);
         let result = promotions.evaluate(&tenant, &setup.cart(&[(fresh, 1)])).await.unwrap();
         assert!(result.lines.is_empty());
         assert_eq!(result.withheld[0].reason.code, "promotions.reason.no_reference_price");
@@ -223,7 +223,7 @@ async fn ma_cong_khai_cho_trang_san_pham() {
                 setup.tree.a.as_uuid()
             )
         };
-        let answer = setup.app.request(axum::http::Method::GET, &uri(product)).send().await.unwrap();
+        let answer = setup.app.request(autoxide_testkit::http::Method::GET, &uri(product)).send().await.unwrap();
         assert_eq!(answer.status(), StatusCode::OK, "{}", answer.text());
         let found: serde_json::Value = serde_json::from_slice(answer.body()).unwrap();
         let rows = found["data"].as_array().unwrap();
@@ -234,7 +234,7 @@ async fn ma_cong_khai_cho_trang_san_pham() {
 
         // Biến thể không thuộc sản phẩm: 404.
         let answer =
-            setup.app.request(axum::http::Method::GET, &uri(Uuid::now_v7())).send().await.unwrap();
+            setup.app.request(autoxide_testkit::http::Method::GET, &uri(Uuid::now_v7())).send().await.unwrap();
         assert_eq!(answer.status(), StatusCode::NOT_FOUND);
     })
     .await
