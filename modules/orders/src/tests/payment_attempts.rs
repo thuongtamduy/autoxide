@@ -337,7 +337,8 @@ async fn hoan_luot_cu_gap_409_thi_thu_lai() {
         // lặp tiếp khi còn việc — trên máy CI chậm vòng sau bắt đầu quá 2 giây thì event đã được thử lại và hoàn
         // xong trước khi kiểm, bài đỏ dù code đúng (run 46086567838).
         shop.modules().dispatcher().unwrap().run_once().await.unwrap();
-        assert!(shop.ledger.refunds().is_empty());
+        // `ledger` đã giữ chỗ lượt hoàn (`pending`) trước khi đối tác trả 409: chưa hoàn xong.
+        assert!(shop.ledger.refunds().iter().all(|refund| refund.status == "pending"));
         assert_eq!(undelivered(shop).await, 1, "409 is retried, not dropped");
         assert_eq!(superseded_events(shop).await, 1);
         // Lần thử lại (cho tới hạn ngay thay vì chờ backoff) hoàn lượt cũ đúng một lần.
