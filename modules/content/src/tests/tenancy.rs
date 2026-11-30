@@ -48,14 +48,12 @@ async fn two_tenants(
 
 /// Tên các event `content` của khách `tenant` (trong database của khách đó), theo thứ tự.
 async fn events_of(tenant: &TenantContext) -> Vec<String> {
-    let database = tenant.database();
-    let backend = database.read().get_database_backend();
     let sql = "SELECT name, tenant_id FROM content_events ORDER BY id";
-    let rows = database.read().query_all_raw(Statement::from_string(backend, sql)).await;
-    rows.unwrap()
-        .iter()
-        .filter(|row| row.try_get::<Uuid>("", "tenant_id").unwrap() == tenant.id().as_uuid())
-        .map(|row| row.try_get("", "name").unwrap())
+    let rows: Vec<(String, Uuid)> =
+        autoxide_testkit::all_tenants(tenant.database()).read().sql(sql).all().await.unwrap();
+    rows.into_iter()
+        .filter(|(_, owner)| *owner == tenant.id().as_uuid())
+        .map(|(name, _)| name)
         .collect()
 }
 

@@ -10,12 +10,10 @@ use autoxide_media::api::Media;
 use autoxide_testkit::ai::{FakeEmbedder, FakeTextModel};
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
-use sea_orm::EntityTrait;
-use sea_orm::sea_query::Expr;
 use serde_json::json;
 
 use super::send;
-use crate::entity::edit_lock;
+use crate::entity::edit_lock::EditLockRow;
 use crate::testing::FakeMedia;
 
 const EDITORS: [&str; 6] = ["ann", "bob", "cid", "dan", "eve", "fay"];
@@ -58,11 +56,9 @@ async fn page(app: &TestApp) -> String {
 async fn expire(app: &TestApp) {
     let past = Timestamp::now() - Duration::from_secs(1);
     // tenant-scope: test đẩy mọi khoá của database test về quá khứ.
-    edit_lock::Entity::update_many()
-        .col_expr(edit_lock::Column::ExpiresAt, Expr::value(past))
-        .exec(app.database().write())
-        .await
-        .unwrap();
+    let transaction = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+    transaction.update::<EditLockRow>().set(EditLockRow::EXPIRES_AT, past).exec().await.unwrap();
+    transaction.commit().await.unwrap();
 }
 
 #[tokio::test]

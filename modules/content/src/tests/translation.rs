@@ -5,7 +5,6 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::ai::{Part, Prompt};
-use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
 use autoxide_testkit::ai::{FakeEmbedder, FakeTextModel};
 

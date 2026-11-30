@@ -2,6 +2,7 @@
 //! nháp, cache (`Cache-Control`, `ETag`, 304), `If-Match` bắt buộc, link xem trước, tool MCP
 //! với tham số `version`. Gate chạy trên cả SQLite và Postgres.
 
+use autoxide_kernel::db::Queries as _;
 use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
@@ -440,13 +441,8 @@ fn embed_body(items: &[(&str, &str)]) -> Value {
 
 /// Số event `content` đang nằm trong outbox (chưa giao: test không chạy bộ phát).
 async fn outbox_count(app: &TestApp) -> i64 {
-    use sea_orm::ConnectionTrait;
-    let database = app.database().read();
     let sql = "SELECT COUNT(*) AS n FROM content_events";
-    let row = database
-        .query_one_raw(sea_orm::Statement::from_string(database.get_database_backend(), sql))
-        .await
-        .unwrap()
-        .unwrap();
-    row.try_get("", "n").unwrap()
+    let rows: Vec<(i64,)> =
+        autoxide_testkit::all_tenants(app.database()).read().sql(sql).all().await.unwrap();
+    rows[0].0
 }
