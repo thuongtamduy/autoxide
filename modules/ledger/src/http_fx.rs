@@ -7,33 +7,24 @@ use std::sync::Arc;
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::decimal::DecimalString;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{Params, Query, Routes, Schema, State, ValidJson, Validate, endpoint};
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
 use autoxide_kernel::reference::Submitted;
-use autoxide_kernel::response::{Created, Data, Problem};
+use autoxide_kernel::response::{Created, Data, Problem, Saved};
+use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
-use axum::extract::{Query, State};
-use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
-use utoipa::{IntoParams, ToSchema};
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
-use validator::Validate;
 
 use crate::api::ExchangeRate;
 use crate::fx::RateInput;
 use crate::service::LedgerService;
 
-pub(crate) fn routes(service: Arc<LedgerService>) -> OpenApiRouter {
-    OpenApiRouter::new()
-        .routes(routes!(list_rates, record_rate))
-        .routes(routes!(effective_rate))
-        .routes(routes!(fetch_rates))
-        .with_state(service)
+pub(crate) fn routes(service: Arc<LedgerService>) -> Routes {
+    routes![list_rates, record_rate, effective_rate, fetch_rates,].with_state(service)
 }
 
 /// Which rates.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct RatesQuery {
     /// Only rates of this base currency, e.g. `USD`.
@@ -45,12 +36,11 @@ pub(crate) struct RatesQuery {
 /// List recorded exchange rates.
 ///
 /// Requires `ledger.read`. Oldest first by default (`order=desc` for newest first).
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/exchange-rates",
-    extensions(("x-permissions" = json!(["ledger.read"]))),
+    permission = "ledger.read",
     operation_id = "list_ledger_exchange_rates",
-    security(("bearer" = [])),
     params(RatesQuery, PageQuery),
     responses(
         (status = 200, description = "One page of exchange rates.", body = Page<ExchangeRate>),
@@ -73,7 +63,7 @@ async fn list_rates(
 }
 
 /// An exchange rate to record.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = LedgerExchangeRateRequest)]
 pub(crate) struct RateRequest {
@@ -96,12 +86,11 @@ pub(crate) struct RateRequest {
 /// is used from `effective_date` until a later rate of the same pair. Recorded rates are never
 /// changed: documents and entries keep the rate they used. Sending the same rate again returns it
 /// (200); a different rate for the same pair and day is refused.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/exchange-rates",
-    extensions(("x-permissions" = json!(["ledger.settings_manage"]))),
+    permission = "ledger.settings_manage",
     operation_id = "record_ledger_exchange_rate",
-    security(("bearer" = [])),
     request_body = RateRequest,
     responses(
         (status = 200, description = "The same rate was recorded before.", body = Data<ExchangeRate>),
@@ -117,7 +106,7 @@ async fn record_rate(
     tenant: TenantContext,
     principal: Principal,
     ValidJson(input): ValidJson<RateRequest>,
-) -> Result<Response, Error> {
+) -> Result<Saved<ExchangeRate>, Error> {
     let outcome = service
         .record_rate(
             &tenant,
@@ -132,14 +121,14 @@ async fn record_rate(
         .await?;
     Ok(match outcome {
         Submitted::Created(rate) => {
-            Created::new("/ledger/exchange-rates".to_owned(), rate).into_response()
+            Saved::Created(Created::new("/ledger/exchange-rates".to_owned(), rate))
         }
-        Submitted::Replayed(rate) => Data { data: rate }.into_response(),
+        Submitted::Replayed(rate) => Saved::Existing(rate),
     })
 }
 
 /// The pair and day of a rate.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct EffectiveQuery {
     /// e.g. `USD`.
@@ -155,12 +144,11 @@ pub(crate) struct EffectiveQuery {
 /// Requires `ledger.read`. The rate with the latest `effective_date` on or before `on`; on the same
 /// day a rate entered by hand wins over a fetched one. This is the rate foreign-currency documents
 /// and entries of that day use (they keep a copy of it).
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/exchange-rates/effective",
-    extensions(("x-permissions" = json!(["ledger.read"]))),
+    permission = "ledger.read",
     operation_id = "get_ledger_effective_exchange_rate",
-    security(("bearer" = [])),
     params(EffectiveQuery),
     responses(
         (status = 200, description = "The rate in force.", body = Data<ExchangeRate>),
@@ -182,7 +170,7 @@ async fn effective_rate(
 }
 
 /// Rates to fetch from a rate source.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = LedgerExchangeRateFetch)]
 pub(crate) struct FetchRequest {
@@ -199,12 +187,11 @@ pub(crate) struct FetchRequest {
 ///
 /// Requires `ledger.settings_manage` for the whole tenant. Asks the source for the rates of `base`
 /// on that day and records them (source `provider:<name>`); rates already recorded are kept.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/exchange-rates/fetch",
-    extensions(("x-permissions" = json!(["ledger.settings_manage"]))),
+    permission = "ledger.settings_manage",
     operation_id = "fetch_ledger_exchange_rates",
-    security(("bearer" = [])),
     request_body = FetchRequest,
     responses(
         (status = 200, description = "The rates recorded from the source.", body = Data<Vec<ExchangeRate>>),

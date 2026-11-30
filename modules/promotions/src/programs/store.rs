@@ -1,12 +1,10 @@
 //! Đọc / ghi bảng của chương trình. Chỉ dùng trong `programs` và bộ nạp `compiled`.
 
+use autoxide_kernel::db::{AcceptedBy, Queries, Tenant, TenantKey, TenantTx};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::money::{Currency, Money};
-use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext};
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QueryOrder, Set,
-};
+use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -26,15 +24,20 @@ use crate::model::{
 use crate::service::{micros, now};
 
 /// Đọc một chương trình kèm phần con.
-pub(crate) async fn load<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
+// `H: Queries`: handle đọc hay transaction ghi của khách — handle tự lọc theo khách.
+pub(crate) async fn load<H: Queries>(
+    connection: &H,
     id: Uuid,
-) -> Result<Option<PromotionView>, Error> {
-    let Some(row) = promotion::Entity::find_by_id(id).scoped(tenant).one(connection).await? else {
+) -> Result<Option<PromotionView>, Error>
+where
+    Tenant: AcceptedBy<H::Access>,
+{
+    let Some(row) =
+        connection.find::<promotion::Model>().filter(promotion::Model::ID.eq(id)).one().await?
+    else {
         return Ok(None);
     };
-    let mut views = load_children(connection, tenant, vec![row]).await?;
+    let mut views = load_children(connection, vec![row]).await?;
     Ok(views.pop())
 }
 
@@ -42,37 +45,39 @@ pub(crate) async fn load<C: ConnectionTrait>(
 /// lần đổi trạng thái cùng lúc (tạm dừng và kết thúc, hai lần kích hoạt) nối đuôi nhau trên
 /// Postgres — bên sau thấy trạng thái bên trước vừa ghi, không cùng xuất phát từ trạng thái cũ rồi
 /// phát event / nhả suất hạn mức cho bước chuyển không xảy ra. SQLite vốn một bên ghi mỗi lúc.
-pub(crate) async fn load_locked<C: ConnectionTrait>(
-    transaction: &C,
-    tenant: &TenantContext,
+pub(crate) async fn load_locked(
+    transaction: &TenantTx,
     id: Uuid,
 ) -> Result<Option<PromotionView>, Error> {
-    let Some(row) = autoxide_kernel::rows::lock_one(
-        transaction,
-        promotion::Entity::find_by_id(id).scoped(tenant),
-    )
-    .await?
+    let Some(row) = transaction
+        .find::<promotion::Model>()
+        .filter(promotion::Model::ID.eq(id))
+        .for_update()
+        .one()
+        .await?
     else {
         return Ok(None);
     };
-    let mut views = load_children(transaction, tenant, vec![row]).await?;
+    let mut views = load_children(transaction, vec![row]).await?;
     Ok(views.pop())
 }
 
 /// Đọc phần con của nhiều chương trình một lượt (vài câu query, không phụ thuộc số chương trình).
-pub(crate) async fn load_children<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
+pub(crate) async fn load_children<H: Queries>(
+    connection: &H,
     rows: Vec<promotion::Model>,
-) -> Result<Vec<PromotionView>, Error> {
+) -> Result<Vec<PromotionView>, Error>
+where
+    Tenant: AcceptedBy<H::Access>,
+{
     let ids: Vec<Uuid> = rows.iter().map(|row| row.id).collect();
     macro_rules! children {
         ($module:ident) => {
-            $module::Entity::find()
-                .filter($module::Column::PromotionId.is_in(ids.clone()))
-                .scoped(tenant)
-                .order_by_asc($module::Column::Id)
-                .all(connection)
+            connection
+                .find::<$module::Model>()
+                .filter($module::Model::PROMOTION_ID.is_in(ids.clone()))
+                .order_asc($module::Model::ID)
+                .all()
                 .await?
         };
     }
@@ -269,8 +274,8 @@ pub(crate) fn check_running_change(
 }
 
 /// Ghi chương trình mới (dòng chính, bản dịch, phần con).
-pub(crate) async fn insert_promotion<C: ConnectionTrait>(
-    transaction: &C,
+pub(crate) async fn insert_promotion(
+    transaction: &TenantTx,
     tenant: &TenantContext,
     id: Uuid,
     org: OrgId,
@@ -279,94 +284,228 @@ pub(crate) async fn insert_promotion<C: ConnectionTrait>(
     actor: &Actor,
 ) -> Result<(), Error> {
     let at = now();
-    let mut row = promotion::ActiveModel {
-        id: Set(id),
-        tenant_id: Set(tenant.id().as_uuid()),
-        org_id: Set(org.as_uuid()),
-        status: Set("draft".to_owned()),
-        usage_count: Set(0),
-        budget_used_minor: Set(0),
-        issued_count: Set(0),
-        version: Set(0),
-        created_by: Set(actor.user_id),
-        created_at: Set(at),
-        updated_at: Set(at),
-        activated_at: Set(None),
-        ..Default::default()
+    let fields = Fields::of(currency, input);
+    let row = promotion::Model {
+        id,
+        tenant_id: TenantKey::new(tenant.id()),
+        org_id: org.as_uuid(),
+        kind: fields.kind,
+        scope: fields.scope,
+        trigger: fields.trigger,
+        status: "draft".to_owned(),
+        currency: fields.currency,
+        value_bp: fields.value_bp,
+        value_minor: fields.value_minor,
+        min_order_minor: fields.min_order_minor,
+        min_quantity: fields.min_quantity,
+        max_discount_minor: fields.max_discount_minor,
+        buy_quantity: fields.buy_quantity,
+        get_quantity: fields.get_quantity,
+        reward_selection: fields.reward_selection,
+        reward_value_bp: fields.reward_value_bp,
+        max_applications: fields.max_applications,
+        bundle_quantity: fields.bundle_quantity,
+        bundle_price_minor: fields.bundle_price_minor,
+        max_add_on_quantity: fields.max_add_on_quantity,
+        gift_quantity: fields.gift_quantity,
+        first_order_only: fields.first_order_only,
+        starts_at: fields.starts_at,
+        ends_at: fields.ends_at,
+        priority: fields.priority,
+        exclusivity: fields.exclusivity,
+        combines_with: fields.combines_with,
+        stop_after: fields.stop_after,
+        usage_limit: fields.usage_limit,
+        usage_count: 0,
+        per_customer_limit: fields.per_customer_limit,
+        per_customer_period: fields.per_customer_period,
+        daily_usage_limit: fields.daily_usage_limit,
+        budget_minor: fields.budget_minor,
+        budget_used_minor: 0,
+        return_usage_on_cancel: fields.return_usage_on_cancel,
+        gift_return_policy: fields.gift_return_policy,
+        program_kind: fields.program_kind,
+        voucher_quota: fields.voucher_quota,
+        issued_count: 0,
+        per_user_claim_limit: fields.per_user_claim_limit,
+        voucher_valid_days: fields.voucher_valid_days,
+        claimable: fields.claimable,
+        claim_requires_verified_phone: fields.claim_requires_verified_phone,
+        public: fields.public,
+        version: 0,
+        created_by: actor.user_id,
+        created_at: at,
+        updated_at: at,
+        activated_at: None,
     };
-    fill(&mut row, currency, input);
-    row.insert(transaction).await?;
-    translation::ActiveModel {
-        id: Set(Uuid::now_v7()),
-        tenant_id: Set(tenant.id().as_uuid()),
-        promotion_id: Set(id),
-        locale: Set(autoxide_kernel::i18n::canonical_locale(&input.locale).unwrap_or_default()),
-        title: Set(input.title.trim().to_owned()),
-        terms: Set(input.terms.clone()),
-    }
-    .insert(transaction)
-    .await?;
+    transaction.insert(row).exec().await?;
+    transaction
+        .insert(translation::Model {
+            id: Uuid::now_v7(),
+            tenant_id: TenantKey::new(tenant.id()),
+            promotion_id: id,
+            locale: autoxide_kernel::i18n::canonical_locale(&input.locale).unwrap_or_default(),
+            title: input.title.trim().to_owned(),
+            terms: input.terms.clone(),
+        })
+        .exec()
+        .await?;
     replace_children(transaction, tenant, id, org, input).await
 }
 
-/// Chép các cột lấy từ đầu vào.
-fn fill(row: &mut promotion::ActiveModel, currency: Currency, input: &PromotionInput) {
-    let minor = |value: &Option<Money>| value.map(Money::minor);
-    row.kind = Set(input.kind.as_str().to_owned());
-    row.scope = Set(input.scope().as_str().to_owned());
-    row.trigger = Set(input.trigger().as_str().to_owned());
-    row.currency = Set(currency.code().to_owned());
-    row.value_bp = Set(input.value_bp);
-    row.value_minor = Set(minor(&input.value));
-    row.min_order_minor = Set(minor(&input.min_order));
-    row.min_quantity = Set(input.min_quantity);
-    row.max_discount_minor = Set(minor(&input.max_discount));
-    row.buy_quantity = Set(input.buy_quantity);
-    row.get_quantity = Set(input.get_quantity);
-    row.reward_selection = Set(input.reward_selection.map(|found| found.as_str().to_owned()));
-    row.reward_value_bp = Set(input.reward_value_bp);
-    row.max_applications = Set(input.max_applications);
-    row.bundle_quantity = Set(input.bundle_quantity);
-    row.bundle_price_minor = Set(minor(&input.bundle_price));
-    row.max_add_on_quantity = Set(input.max_add_on_quantity);
-    row.gift_quantity = Set(input.gift_quantity);
-    row.first_order_only = Set(input.first_order_only);
-    row.starts_at = Set(micros(input.starts_at));
-    row.ends_at = Set(micros(input.ends_at));
-    row.priority = Set(input.priority);
-    row.exclusivity = Set(input.exclusivity.unwrap_or(Exclusivity::None).as_str().to_owned());
-    row.combines_with = Set(input.combines_with());
-    row.stop_after = Set(input.stop_after);
-    row.usage_limit = Set(input.usage_limit);
-    row.per_customer_limit = Set(input.per_customer_limit);
-    row.per_customer_period =
-        Set(input.per_customer_period.unwrap_or(Period::Lifetime).as_str().to_owned());
-    row.daily_usage_limit = Set(input.daily_usage_limit);
-    row.budget_minor = Set(minor(&input.budget));
-    row.return_usage_on_cancel = Set(input.return_usage_on_cancel.unwrap_or(true));
-    row.gift_return_policy =
-        Set(input.gift_return_policy.unwrap_or(GiftPolicy::ReturnGift).as_str().to_owned());
-    row.program_kind = Set(input.program_kind.unwrap_or(ProgramKind::Regular).as_str().to_owned());
-    row.voucher_quota = Set(input.voucher_quota);
-    row.per_user_claim_limit = Set(input.per_user_claim_limit);
-    row.voucher_valid_days = Set(input.voucher_valid_days);
-    row.claimable = Set(input.claimable);
-    row.claim_requires_verified_phone = Set(input.claim_requires_verified_phone);
-    row.public = Set(input.public);
+/// Các cột lấy từ đầu vào (tạo và sửa ghi cùng một bộ).
+struct Fields {
+    kind: String,
+    scope: String,
+    trigger: String,
+    currency: String,
+    value_bp: Option<i32>,
+    value_minor: Option<i64>,
+    min_order_minor: Option<i64>,
+    min_quantity: Option<i32>,
+    max_discount_minor: Option<i64>,
+    buy_quantity: Option<i32>,
+    get_quantity: Option<i32>,
+    reward_selection: Option<String>,
+    reward_value_bp: Option<i32>,
+    max_applications: Option<i32>,
+    bundle_quantity: Option<i32>,
+    bundle_price_minor: Option<i64>,
+    max_add_on_quantity: Option<i32>,
+    gift_quantity: Option<i32>,
+    first_order_only: bool,
+    starts_at: autoxide_kernel::time::Timestamp,
+    ends_at: autoxide_kernel::time::Timestamp,
+    priority: i32,
+    exclusivity: String,
+    combines_with: String,
+    stop_after: bool,
+    usage_limit: Option<i64>,
+    per_customer_limit: Option<i64>,
+    per_customer_period: String,
+    daily_usage_limit: Option<i64>,
+    budget_minor: Option<i64>,
+    return_usage_on_cancel: bool,
+    gift_return_policy: String,
+    program_kind: String,
+    voucher_quota: Option<i64>,
+    per_user_claim_limit: Option<i32>,
+    voucher_valid_days: Option<i32>,
+    claimable: bool,
+    claim_requires_verified_phone: bool,
+    public: bool,
+}
+
+impl Fields {
+    fn of(currency: Currency, input: &PromotionInput) -> Self {
+        let minor = |value: &Option<Money>| value.map(Money::minor);
+        Fields {
+            kind: input.kind.as_str().to_owned(),
+            scope: input.scope().as_str().to_owned(),
+            trigger: input.trigger().as_str().to_owned(),
+            currency: currency.code().to_owned(),
+            value_bp: input.value_bp,
+            value_minor: minor(&input.value),
+            min_order_minor: minor(&input.min_order),
+            min_quantity: input.min_quantity,
+            max_discount_minor: minor(&input.max_discount),
+            buy_quantity: input.buy_quantity,
+            get_quantity: input.get_quantity,
+            reward_selection: input.reward_selection.map(|found| found.as_str().to_owned()),
+            reward_value_bp: input.reward_value_bp,
+            max_applications: input.max_applications,
+            bundle_quantity: input.bundle_quantity,
+            bundle_price_minor: minor(&input.bundle_price),
+            max_add_on_quantity: input.max_add_on_quantity,
+            gift_quantity: input.gift_quantity,
+            first_order_only: input.first_order_only,
+            starts_at: micros(input.starts_at),
+            ends_at: micros(input.ends_at),
+            priority: input.priority,
+            exclusivity: input.exclusivity.unwrap_or(Exclusivity::None).as_str().to_owned(),
+            combines_with: input.combines_with(),
+            stop_after: input.stop_after,
+            usage_limit: input.usage_limit,
+            per_customer_limit: input.per_customer_limit,
+            per_customer_period: input
+                .per_customer_period
+                .unwrap_or(Period::Lifetime)
+                .as_str()
+                .to_owned(),
+            daily_usage_limit: input.daily_usage_limit,
+            budget_minor: minor(&input.budget),
+            return_usage_on_cancel: input.return_usage_on_cancel.unwrap_or(true),
+            gift_return_policy: input
+                .gift_return_policy
+                .unwrap_or(GiftPolicy::ReturnGift)
+                .as_str()
+                .to_owned(),
+            program_kind: input.program_kind.unwrap_or(ProgramKind::Regular).as_str().to_owned(),
+            voucher_quota: input.voucher_quota,
+            per_user_claim_limit: input.per_user_claim_limit,
+            voucher_valid_days: input.voucher_valid_days,
+            claimable: input.claimable,
+            claim_requires_verified_phone: input.claim_requires_verified_phone,
+            public: input.public,
+        }
+    }
 }
 
 /// Sửa dòng chính và thay phần con theo đầu vào mới.
-pub(crate) async fn update_promotion<C: ConnectionTrait>(
-    transaction: &C,
+pub(crate) async fn update_promotion(
+    transaction: &TenantTx,
     tenant: &TenantContext,
     before: &PromotionView,
     currency: Currency,
     input: &PromotionInput,
 ) -> Result<(), Error> {
-    let mut row: promotion::ActiveModel = before.row.clone().into();
-    fill(&mut row, currency, input);
-    row.updated_at = Set(now());
-    row.update(transaction).await?;
+    use promotion::Model as P;
+    let fields = Fields::of(currency, input);
+    transaction
+        .update::<P>()
+        .set(P::KIND, fields.kind)
+        .set(P::SCOPE, fields.scope)
+        .set(P::TRIGGER, fields.trigger)
+        .set(P::CURRENCY, fields.currency)
+        .set(P::VALUE_BP, fields.value_bp)
+        .set(P::VALUE_MINOR, fields.value_minor)
+        .set(P::MIN_ORDER_MINOR, fields.min_order_minor)
+        .set(P::MIN_QUANTITY, fields.min_quantity)
+        .set(P::MAX_DISCOUNT_MINOR, fields.max_discount_minor)
+        .set(P::BUY_QUANTITY, fields.buy_quantity)
+        .set(P::GET_QUANTITY, fields.get_quantity)
+        .set(P::REWARD_SELECTION, fields.reward_selection)
+        .set(P::REWARD_VALUE_BP, fields.reward_value_bp)
+        .set(P::MAX_APPLICATIONS, fields.max_applications)
+        .set(P::BUNDLE_QUANTITY, fields.bundle_quantity)
+        .set(P::BUNDLE_PRICE_MINOR, fields.bundle_price_minor)
+        .set(P::MAX_ADD_ON_QUANTITY, fields.max_add_on_quantity)
+        .set(P::GIFT_QUANTITY, fields.gift_quantity)
+        .set(P::FIRST_ORDER_ONLY, fields.first_order_only)
+        .set(P::STARTS_AT, fields.starts_at)
+        .set(P::ENDS_AT, fields.ends_at)
+        .set(P::PRIORITY, fields.priority)
+        .set(P::EXCLUSIVITY, fields.exclusivity)
+        .set(P::COMBINES_WITH, fields.combines_with)
+        .set(P::STOP_AFTER, fields.stop_after)
+        .set(P::USAGE_LIMIT, fields.usage_limit)
+        .set(P::PER_CUSTOMER_LIMIT, fields.per_customer_limit)
+        .set(P::PER_CUSTOMER_PERIOD, fields.per_customer_period)
+        .set(P::DAILY_USAGE_LIMIT, fields.daily_usage_limit)
+        .set(P::BUDGET_MINOR, fields.budget_minor)
+        .set(P::RETURN_USAGE_ON_CANCEL, fields.return_usage_on_cancel)
+        .set(P::GIFT_RETURN_POLICY, fields.gift_return_policy)
+        .set(P::PROGRAM_KIND, fields.program_kind)
+        .set(P::VOUCHER_QUOTA, fields.voucher_quota)
+        .set(P::PER_USER_CLAIM_LIMIT, fields.per_user_claim_limit)
+        .set(P::VOUCHER_VALID_DAYS, fields.voucher_valid_days)
+        .set(P::CLAIMABLE, fields.claimable)
+        .set(P::CLAIM_REQUIRES_VERIFIED_PHONE, fields.claim_requires_verified_phone)
+        .set(P::PUBLIC, fields.public)
+        .set(P::UPDATED_AT, now())
+        .filter(P::ID.eq(before.row.id))
+        .exec()
+        .await?;
     let locale = autoxide_kernel::i18n::canonical_locale(&input.locale).unwrap_or_default();
     put_translation(transaction, tenant, before, &locale, input.title.trim(), &input.terms).await?;
     replace_children(transaction, tenant, before.row.id, OrgId::from_uuid(before.row.org_id), input)
@@ -374,20 +513,20 @@ pub(crate) async fn update_promotion<C: ConnectionTrait>(
 }
 
 /// Thay nhóm khách, kênh, điều kiện, khung giờ, bậc, quà, người trả tiền.
-async fn replace_children<C: ConnectionTrait>(
-    transaction: &C,
+async fn replace_children(
+    transaction: &TenantTx,
     tenant: &TenantContext,
     id: Uuid,
     org: OrgId,
     input: &PromotionInput,
 ) -> Result<(), Error> {
-    let tenant_id = tenant.id().as_uuid();
+    let tenant_id = TenantKey::new(tenant.id());
     macro_rules! clear {
         ($module:ident) => {
-            $module::Entity::delete_many()
-                .filter($module::Column::PromotionId.eq(id))
-                .scoped(tenant)
-                .exec(transaction)
+            transaction
+                .delete::<$module::Model>()
+                .filter($module::Model::PROMOTION_ID.eq(id))
+                .exec()
                 .await?;
         };
     }
@@ -398,86 +537,92 @@ async fn replace_children<C: ConnectionTrait>(
     clear!(tier);
     clear!(funding);
     // Quà: giữ số đã dùng của quà còn trong danh sách.
-    let used: Vec<gift_option::Model> = gift_option::Entity::find()
-        .filter(gift_option::Column::PromotionId.eq(id))
-        .scoped(tenant)
-        .all(transaction)
+    let used: Vec<gift_option::Model> = transaction
+        .find::<gift_option::Model>()
+        .filter(gift_option::Model::PROMOTION_ID.eq(id))
+        .all()
         .await?;
     clear!(gift_option);
     let groups: std::collections::BTreeSet<Uuid> = input.customer_groups.iter().copied().collect();
     for group in groups {
-        customer_group::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            tenant_id: Set(tenant_id),
-            promotion_id: Set(id),
-            group_id: Set(group),
-        }
-        .insert(transaction)
-        .await?;
+        transaction
+            .insert(customer_group::Model {
+                id: Uuid::now_v7(),
+                tenant_id,
+                promotion_id: id,
+                group_id: group,
+            })
+            .exec()
+            .await?;
     }
     let channels: std::collections::BTreeSet<&String> = input.channels.iter().collect();
     for name in channels {
-        channel::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            tenant_id: Set(tenant_id),
-            promotion_id: Set(id),
-            channel: Set(name.clone()),
-        }
-        .insert(transaction)
-        .await?;
+        transaction
+            .insert(channel::Model {
+                id: Uuid::now_v7(),
+                tenant_id,
+                promotion_id: id,
+                channel: name.clone(),
+            })
+            .exec()
+            .await?;
     }
     for found in &input.conditions {
-        condition::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            tenant_id: Set(tenant_id),
-            promotion_id: Set(id),
-            kind: Set(found.kind.as_str().to_owned()),
-            operator: Set(found.operator.as_str().to_owned()),
-            values: Set(serde_json::to_string(&found.values).unwrap_or_else(|_| "[]".to_owned())),
-        }
-        .insert(transaction)
-        .await?;
+        transaction
+            .insert(condition::Model {
+                id: Uuid::now_v7(),
+                tenant_id,
+                promotion_id: id,
+                kind: found.kind.as_str().to_owned(),
+                operator: found.operator.as_str().to_owned(),
+                values: serde_json::to_string(&found.values).unwrap_or_else(|_| "[]".to_owned()),
+            })
+            .exec()
+            .await?;
     }
     for window in &input.schedules {
-        schedule::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            tenant_id: Set(tenant_id),
-            promotion_id: Set(id),
-            weekdays: Set(weekday_mask(&window.weekdays)),
-            start_minute: Set(window.start_minute),
-            end_minute: Set(window.end_minute),
-        }
-        .insert(transaction)
-        .await?;
+        transaction
+            .insert(schedule::Model {
+                id: Uuid::now_v7(),
+                tenant_id,
+                promotion_id: id,
+                weekdays: weekday_mask(&window.weekdays),
+                start_minute: window.start_minute,
+                end_minute: window.end_minute,
+            })
+            .exec()
+            .await?;
     }
     for found in &input.tiers {
-        tier::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            tenant_id: Set(tenant_id),
-            promotion_id: Set(id),
-            threshold_kind: Set(found.threshold_kind.as_str().to_owned()),
-            threshold: Set(found.threshold),
-            value_bp: Set(found.value_bp),
-            value_minor: Set(found.value.map(Money::minor)),
-        }
-        .insert(transaction)
-        .await?;
+        transaction
+            .insert(tier::Model {
+                id: Uuid::now_v7(),
+                tenant_id,
+                promotion_id: id,
+                threshold_kind: found.threshold_kind.as_str().to_owned(),
+                threshold: found.threshold,
+                value_bp: found.value_bp,
+                value_minor: found.value.map(Money::minor),
+            })
+            .exec()
+            .await?;
     }
     for gift in &input.gift_options {
         let used = used
             .iter()
             .find(|found| found.variant_id == gift.variant_id)
             .map_or(0, |found| found.quantity_used);
-        gift_option::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            tenant_id: Set(tenant_id),
-            promotion_id: Set(id),
-            variant_id: Set(gift.variant_id),
-            stock_limit: Set(gift.stock_limit),
-            quantity_used: Set(used),
-        }
-        .insert(transaction)
-        .await?;
+        transaction
+            .insert(gift_option::Model {
+                id: Uuid::now_v7(),
+                tenant_id,
+                promotion_id: id,
+                variant_id: gift.variant_id,
+                stock_limit: gift.stock_limit,
+                quantity_used: used,
+            })
+            .exec()
+            .await?;
     }
     // Mặc định: nút chạy chương trình trả 100%.
     let shares = if input.funding.is_empty() {
@@ -490,32 +635,29 @@ async fn replace_children<C: ConnectionTrait>(
         input.funding.clone()
     };
     for share in shares {
-        funding::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            tenant_id: Set(tenant_id),
-            promotion_id: Set(id),
-            payer_kind: Set(share.payer_kind.as_str().to_owned()),
-            payer_org_id: Set(share.payer_org_id),
-            share_bp: Set(share.share_bp),
-        }
-        .insert(transaction)
-        .await?;
+        transaction
+            .insert(funding::Model {
+                id: Uuid::now_v7(),
+                tenant_id,
+                promotion_id: id,
+                payer_kind: share.payer_kind.as_str().to_owned(),
+                payer_org_id: share.payer_org_id,
+                share_bp: share.share_bp,
+            })
+            .exec()
+            .await?;
     }
     Ok(())
 }
 
 /// Xoá chương trình `draft` và mọi phần con.
-pub(crate) async fn delete_promotion<C: ConnectionTrait>(
-    transaction: &C,
-    tenant: &TenantContext,
-    id: Uuid,
-) -> Result<(), Error> {
+pub(crate) async fn delete_promotion(transaction: &TenantTx, id: Uuid) -> Result<(), Error> {
     macro_rules! clear {
         ($module:ident) => {
-            $module::Entity::delete_many()
-                .filter($module::Column::PromotionId.eq(id))
-                .scoped(tenant)
-                .exec(transaction)
+            transaction
+                .delete::<$module::Model>()
+                .filter($module::Model::PROMOTION_ID.eq(id))
+                .exec()
                 .await?;
         };
     }
@@ -531,17 +673,13 @@ pub(crate) async fn delete_promotion<C: ConnectionTrait>(
     clear!(funding);
     use crate::entity::code;
     clear!(code);
-    promotion::Entity::delete_many()
-        .filter(promotion::Column::Id.eq(id))
-        .scoped(tenant)
-        .exec(transaction)
-        .await?;
+    transaction.delete::<promotion::Model>().filter(promotion::Model::ID.eq(id)).exec().await?;
     Ok(())
 }
 
 /// Đặt bản dịch của `locale`.
-pub(crate) async fn put_translation<C: ConnectionTrait>(
-    transaction: &C,
+pub(crate) async fn put_translation(
+    transaction: &TenantTx,
     tenant: &TenantContext,
     view: &PromotionView,
     locale: &str,
@@ -550,38 +688,42 @@ pub(crate) async fn put_translation<C: ConnectionTrait>(
 ) -> Result<(), Error> {
     match view.texts.iter().find(|text| text.locale == locale) {
         Some(found) => {
-            let mut row: translation::ActiveModel = found.clone().into();
-            row.title = Set(title.to_owned());
-            row.terms = Set(terms.to_owned());
-            row.update(transaction).await?;
+            transaction
+                .update::<translation::Model>()
+                .set(translation::Model::TITLE, title.to_owned())
+                .set(translation::Model::TERMS, terms.to_owned())
+                .filter(translation::Model::ID.eq(found.id))
+                .exec()
+                .await?;
         }
         None => {
-            translation::ActiveModel {
-                id: Set(Uuid::now_v7()),
-                tenant_id: Set(tenant.id().as_uuid()),
-                promotion_id: Set(view.row.id),
-                locale: Set(locale.to_owned()),
-                title: Set(title.to_owned()),
-                terms: Set(terms.to_owned()),
-            }
-            .insert(transaction)
-            .await?;
+            transaction
+                .insert(translation::Model {
+                    id: Uuid::now_v7(),
+                    tenant_id: TenantKey::new(tenant.id()),
+                    promotion_id: view.row.id,
+                    locale: locale.to_owned(),
+                    title: title.to_owned(),
+                    terms: terms.to_owned(),
+                })
+                .exec()
+                .await?;
         }
     }
     Ok(())
 }
 
 /// Thay mục tiêu.
-pub(crate) async fn put_targets<C: ConnectionTrait>(
-    transaction: &C,
+pub(crate) async fn put_targets(
+    transaction: &TenantTx,
     tenant: &TenantContext,
     view: &PromotionView,
     targets: &[TargetInput],
 ) -> Result<(), Error> {
-    target::Entity::delete_many()
-        .filter(target::Column::PromotionId.eq(view.row.id))
-        .scoped(tenant)
-        .exec(transaction)
+    transaction
+        .delete::<target::Model>()
+        .filter(target::Model::PROMOTION_ID.eq(view.row.id))
+        .exec()
         .await?;
     let mut seen = std::collections::BTreeSet::new();
     for found in targets {
@@ -589,50 +731,52 @@ pub(crate) async fn put_targets<C: ConnectionTrait>(
         if !seen.insert((found.target_type, found.target_id, role)) {
             continue;
         }
-        target::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            tenant_id: Set(tenant.id().as_uuid()),
-            promotion_id: Set(view.row.id),
-            target_type: Set(found.target_type.as_str().to_owned()),
-            target_id: Set(found.target_id),
-            role: Set(role.as_str().to_owned()),
-        }
-        .insert(transaction)
-        .await?;
+        transaction
+            .insert(target::Model {
+                id: Uuid::now_v7(),
+                tenant_id: TenantKey::new(tenant.id()),
+                promotion_id: view.row.id,
+                target_type: found.target_type.as_str().to_owned(),
+                target_id: found.target_id,
+                role: role.as_str().to_owned(),
+            })
+            .exec()
+            .await?;
     }
     Ok(())
 }
 
 /// Thay giá flash sale / giá mua kèm.
-pub(crate) async fn put_flash_items<C: ConnectionTrait>(
-    transaction: &C,
+pub(crate) async fn put_flash_items(
+    transaction: &TenantTx,
     tenant: &TenantContext,
     view: &PromotionView,
     items: &[FlashItemInput],
 ) -> Result<(), Error> {
-    flash_item::Entity::delete_many()
-        .filter(flash_item::Column::PromotionId.eq(view.row.id))
-        .scoped(tenant)
-        .exec(transaction)
+    transaction
+        .delete::<flash_item::Model>()
+        .filter(flash_item::Model::PROMOTION_ID.eq(view.row.id))
+        .exec()
         .await?;
     let mut seen = std::collections::BTreeSet::new();
     for item in items {
         if !seen.insert(item.variant_id) {
             continue;
         }
-        flash_item::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            tenant_id: Set(tenant.id().as_uuid()),
-            promotion_id: Set(view.row.id),
-            variant_id: Set(item.variant_id),
-            sale_price_minor: Set(item.sale_price_minor),
-            value_bp: Set(item.value_bp),
-            quantity_limit: Set(item.quantity_limit),
-            quantity_used: Set(0),
-            per_customer_quantity_limit: Set(item.per_customer_quantity_limit),
-        }
-        .insert(transaction)
-        .await?;
+        transaction
+            .insert(flash_item::Model {
+                id: Uuid::now_v7(),
+                tenant_id: TenantKey::new(tenant.id()),
+                promotion_id: view.row.id,
+                variant_id: item.variant_id,
+                sale_price_minor: item.sale_price_minor,
+                value_bp: item.value_bp,
+                quantity_limit: item.quantity_limit,
+                quantity_used: 0,
+                per_customer_quantity_limit: item.per_customer_quantity_limit,
+            })
+            .exec()
+            .await?;
     }
     Ok(())
 }

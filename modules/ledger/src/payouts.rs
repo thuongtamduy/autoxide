@@ -7,8 +7,8 @@
 //! Đối tác không trả lời → giữ `pending`: gửi lại cùng `reference`, hoặc lịch `ledger.check_payouts`
 //! gửi lại (đối tác chống trùng theo ID lượt chi) và hỏi trạng thái lượt `sent`.
 
+use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
 use std::sync::Arc;
 
 use autoxide_kernel::access::{OrgTarget, Principal};
@@ -368,7 +368,7 @@ impl LedgerService {
         &self,
         database: &autoxide_kernel::database::Database,
     ) -> Result<u64, Error> {
-        let stale = Timestamp::now() - SignedDuration::from_mins(1);
+        let stale = Timestamp::now() - Duration::from_mins(1);
         let due: Vec<(Uuid, Uuid)> = payout::Entity::find()
             .select_only()
             .column(payout::Column::TenantId)
@@ -428,7 +428,7 @@ impl LedgerService {
 /// Lịch `ledger.check_payouts` (5 phút, mọi database).
 pub(crate) struct CheckPayoutsJob(pub Arc<LedgerService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for CheckPayoutsJob {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         self.0.check_payouts(&job.database).await.map(|_| ())

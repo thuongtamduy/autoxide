@@ -61,12 +61,12 @@ where
     // Đọc thân một lần để từ chối ký tự NUL trước khi đọc thành `T` (D-157); rồi để `Json`
     // của axum làm phần còn lại như cũ (kiểm `content-type`, lỗi cú pháp, lỗi dữ liệu).
     let (parts, body) = request.into_parts();
+    let applied = parts.extensions.get::<super::body_limit::AppliedLimit>().copied();
     let bytes = axum::body::Bytes::from_request(Request::from_parts(parts.clone(), body), state)
         .await
         .map_err(|rejection| {
             if rejection.status().as_u16() == 413 {
-                Error::new(ErrorKind::PayloadTooLarge, "payload_too_large", "{detail}")
-                    .with_param("detail", rejection.body_text())
+                super::body_limit::too_large_while_reading(applied, rejection.body_text())
             } else {
                 Error::new(ErrorKind::BadRequest, "bad_request", "{detail}")
                     .with_param("detail", rejection.body_text())

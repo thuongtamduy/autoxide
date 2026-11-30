@@ -6,12 +6,12 @@ use autoxide_kernel::time::Timestamp;
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::money::Money;
 use autoxide_kernel::reference::Submitted;
-use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext};
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
+use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use uuid::Uuid;
 
 use crate::api::{
@@ -43,23 +43,23 @@ impl PromotionsService {
         base.voucher_ids.clear();
         let baseline = self.evaluate_cart(tenant, &base, &Options::default()).await?.evaluation;
         // Ứng viên: coupon `public` của chương trình `code` đang chạy, voucher trong ví.
-        let read = tenant.database().read();
-        let programs = promotion::Entity::find()
-            .filter(promotion::Column::Status.eq(Status::Active.as_str()))
-            .filter(promotion::Column::Public.eq(true))
-            .filter(promotion::Column::Trigger.eq(Trigger::Code.as_str()))
-            .scoped(tenant)
-            .all(read)
+        let read = tenant.db().read();
+        let programs = read
+            .find::<promotion::Model>()
+            .filter(promotion::Model::STATUS.eq(Status::Active.as_str().to_owned()))
+            .filter(promotion::Model::PUBLIC.eq(true))
+            .filter(promotion::Model::TRIGGER.eq(Trigger::Code.as_str().to_owned()))
+            .all()
             .await?;
         let mut candidates: Vec<(Option<String>, Option<Uuid>)> = Vec::new();
         for program in &programs {
-            let codes = code::Entity::find()
-                .filter(code::Column::PromotionId.eq(program.id))
-                .filter(code::Column::Purpose.eq(Purpose::Redeem.as_str()))
-                .scoped(tenant)
-                .order_by_asc(code::Column::Id)
+            let codes = read
+                .find::<code::Model>()
+                .filter(code::Model::PROMOTION_ID.eq(program.id))
+                .filter(code::Model::PURPOSE.eq(Purpose::Redeem.as_str().to_owned()))
+                .order_asc(code::Model::ID)
                 .limit(CODES_PER_PROGRAM)
-                .all(read)
+                .all()
                 .await?;
             candidates.extend(codes.into_iter().map(|found| (Some(found.code), None)));
         }
@@ -166,19 +166,20 @@ impl PromotionsService {
         code_text: Option<&str>,
         voucher_id: Option<Uuid>,
     ) -> Result<Option<Uuid>, Error> {
-        let read = tenant.database().read();
+        let read = tenant.db().read();
         if let Some(text) = code_text {
-            return Ok(code::Entity::find()
-                .filter(code::Column::CodeKey.eq(crate::evaluate::code_key(text)))
-                .scoped(tenant)
-                .one(read)
+            return Ok(read
+                .find::<code::Model>()
+                .filter(code::Model::CODE_KEY.eq(crate::evaluate::code_key(text)))
+                .one()
                 .await?
                 .map(|found| found.promotion_id));
         }
         match voucher_id {
-            Some(id) => Ok(crate::entity::voucher::Entity::find_by_id(id)
-                .scoped(tenant)
-                .one(read)
+            Some(id) => Ok(read
+                .find::<crate::entity::voucher::Model>()
+                .filter(crate::entity::voucher::Model::ID.eq(id))
+                .one()
                 .await?
                 .map(|found| found.promotion_id)),
             None => Ok(None),
@@ -198,13 +199,13 @@ impl PromotionsService {
             .map(|offer| offer.promotion_id)
             .chain(ineligible.iter().map(|found| found.offer.promotion_id))
             .collect();
-        let read = tenant.database().read();
-        let rows = promotion::Entity::find()
-            .filter(promotion::Column::Id.is_in(ids.iter().copied().collect::<Vec<_>>()))
-            .scoped(tenant)
-            .all(read)
+        let read = tenant.db().read();
+        let rows = read
+            .find::<promotion::Model>()
+            .filter(promotion::Model::ID.is_in(ids.iter().copied().collect::<Vec<_>>()))
+            .all()
             .await?;
-        let views = crate::programs::load_children(read, tenant, rows).await?;
+        let views = crate::programs::load_children(&read, rows).await?;
         let programs: HashMap<Uuid, crate::model::Program> =
             views.iter().map(|view| (view.row.id, crate::compiled::program_of(view))).collect();
         let fill = |offer: &mut Offer| {
