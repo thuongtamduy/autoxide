@@ -355,30 +355,64 @@ fn so_chi_them_va_ton_chi_doi_bang_adjust() {
     let mut files = Vec::new();
     sources(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut files);
     assert!(files.len() > 5);
+    // Tên của record `table` trong một file: đường `table::Model` và mọi bí danh `table::Model as X`.
+    fn names(compact: &str, table: &str) -> Vec<String> {
+        let path = format!("{table}::Model");
+        let mut found = vec![path.clone()];
+        let marker = format!("{path}as");
+        for (at, _) in compact.match_indices(&marker) {
+            let alias: String = compact[at + marker.len()..]
+                .chars()
+                .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+                .collect();
+            if !alias.is_empty() {
+                found.push(alias);
+            }
+        }
+        found
+    }
     for (path, text) in &files {
-        for banned in ["update::<movement::Model>", "delete::<movement::Model>"] {
-            assert!(
-                !text.contains(banned),
-                "{path}: `{banned}` — the movement ledger is append-only"
-            );
+        // Bỏ mọi khoảng trắng: câu viết trên nhiều dòng (sau `cargo fmt`) vẫn khớp.
+        let compact: String = text.chars().filter(|c| !c.is_whitespace()).collect();
+        for name in names(&compact, "movement") {
+            for banned in [format!("update::<{name}>"), format!("delete::<{name}>")] {
+                assert!(
+                    !compact.contains(&banned),
+                    "{path}: `{banned}` — the movement ledger is append-only"
+                );
+            }
         }
         if path.ends_with("stock.rs") {
             continue;
         }
-        // Dòng tồn chỉ được tạo (từ 0) và đổi `on_hand` / `available` trong `stock.rs`.
-        for banned in [
-            "level::Model {",
-            "set(level::Model::ON_HAND",
-            "set(level::Model::AVAILABLE",
-            "set_expr(level::Model::ON_HAND",
-            "set_expr(level::Model::AVAILABLE",
-            "adjust(level::Model::ON_HAND",
-            "adjust(level::Model::AVAILABLE",
-        ] {
-            assert!(
-                !text.contains(banned),
-                "{path}: `{banned}` — change on hand / available only through `stock.rs` (`adjust`)"
-            );
+        // Tồn (`on_hand` / `available`) của dòng tồn và của lô chỉ đổi trong `stock.rs` (`adjust`); dòng tồn chỉ
+        // được tạo ở đó, lô tạo ở nơi khác thì bắt đầu từ 0.
+        for table in ["level", "lot"] {
+            for name in names(&compact, table) {
+                for column in ["ON_HAND", "AVAILABLE"] {
+                    for banned in [
+                        format!("set({name}::{column},"),
+                        format!("set_expr({name}::{column},"),
+                        format!("adjust({name}::{column},"),
+                        format!("{name}::{column}.updated()"),
+                        format!("{name}::{column}.set_to("),
+                    ] {
+                        assert!(
+                            !compact.contains(&banned),
+                            "{path}: `{banned}` — change on hand / available only through `stock.rs` (`adjust`)"
+                        );
+                    }
+                }
+                let literal = format!("{name}{{");
+                for (at, _) in compact.match_indices(&literal) {
+                    let body = &compact[at..];
+                    let body = &body[..body.find('}').unwrap_or(body.len())];
+                    assert!(
+                        table == "lot" && body.contains("on_hand:0,"),
+                        "{path}: `{name} {{ … }}` — stock levels are created only in `stock.rs`, lots start at 0"
+                    );
+                }
+            }
         }
     }
 }
