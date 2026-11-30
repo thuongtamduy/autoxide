@@ -41,6 +41,7 @@ pub trait Queries: Handle + Sized {
             joined: Vec::new(),
             error,
             within: None,
+            shaped: false,
             _marker: PhantomData,
         }
     }
@@ -100,6 +101,9 @@ pub struct Find<'h, H, R> {
     joined: Vec<&'static str>,
     pub(super) error: Option<Error>,
     pub(super) within: Option<std::time::Duration>,
+    // Câu đã có ORDER BY hay LIMIT (từ `order_*` / `limit`): `Grouped::page_ranked` tự sắp và tự đặt trần nên từ
+    // chối câu đã có — thứ tự cũ đứng trước sẽ quyết trang và con trỏ bỏ nhóm âm thầm.
+    pub(super) shaped: bool,
     _marker: PhantomData<fn() -> R>,
 }
 
@@ -152,6 +156,7 @@ impl<'h, H: Handle, R: Record> Find<'h, H, R> {
     #[must_use]
     pub fn order_asc<T: DbValue>(mut self, column: Col<R, T>) -> Self {
         self.statement.order_by_expr(column.sq(), sea_query::Order::Asc);
+        self.shaped = true;
         self
     }
 
@@ -159,6 +164,7 @@ impl<'h, H: Handle, R: Record> Find<'h, H, R> {
     #[must_use]
     pub fn order_desc<T: DbValue>(mut self, column: Col<R, T>) -> Self {
         self.statement.order_by_expr(column.sq(), sea_query::Order::Desc);
+        self.shaped = true;
         self
     }
 
@@ -166,6 +172,7 @@ impl<'h, H: Handle, R: Record> Find<'h, H, R> {
     #[must_use]
     pub fn limit(mut self, limit: u64) -> Self {
         self.statement.limit(limit);
+        self.shaped = true;
         self
     }
 

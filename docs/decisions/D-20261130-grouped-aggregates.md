@@ -13,8 +13,9 @@ sách K1 của `docs/research/clusters-4-7.md` mục 5.1. Các lựa chọn:
   mặc định `asc`). Keyset qua `HAVING (tổng < n) OR (tổng = n AND khoá > k)`, lấy `limit + 1` nhóm; `total` là
   `count_groups`. Kernel tự nối `rank` và `tie` vào CUỐI danh sách chọn và đọc chúng ở hai chỉ số đó (kiểu `Out`
   của người gọi không đổi, số thứ tự của các mục cũ cho `GROUP BY 2` cũng không), nên người gọi không thể đọc nhầm
-  cột khi dựng con trỏ. `tie` phải là cột đã `group_by`, câu chưa có order/limit — sai thì `Error::internal` trước khi
-  chạy (cột ngoài `GROUP BY` thì SQLite vẫn chạy, Postgres lỗi: chặn chung để hai bên như nhau). Con trỏ là
+  cột khi dựng con trỏ. Câu phải nhóm theo đúng MỘT cột và `tie` là cột đó (không thêm cột hay `group_by_expr`: khoá
+  phụ phải duy nhất theo nhóm), và chưa có order/limit — kể cả đặt trên `Find` trước `select` (cờ `shaped` của
+  `Find` chuyển sang `Grouped`) — sai thì `Error::internal` trước khi chạy (cột ngoài `GROUP BY` thì SQLite vẫn chạy, Postgres lỗi: chặn chung để hai bên như nhau). Con trỏ là
   `text_key_cursor("rank:<cột khoá>:<chiều>:<16 hex đầu SHA-256 của biểu thức tổng>", "[tổng, giá trị khoá]")`: con
   trỏ của bảng xếp hạng khác, hay chiều khác, là 422; khoá sai kiểu hay chữ chứa NUL cũng 422 (D-157). Khoá nhóm là
   `GroupKey` (sealed: mọi `SortKey` cộng `Uuid`, không `Option` — `NULL` làm keyset sai trên một bên). Nhóm theo biểu
@@ -36,3 +37,7 @@ nhầm cột thì con trỏ sai và nhóm bị bỏ im lặng — nối vào cu�
 giữ closure); đặt bí danh cho
 mọi mục chọn để `GROUP BY <bí danh>` (Postgres ưu tiên tên cột đầu vào khi trùng tên — dễ sai âm thầm); `Uuid` thành
 `SortKey` (mở thêm `page_by` theo UUID, trùng `page`).
+
+Ghi thêm: giá trị gắn trong biểu thức `rank` nằm trong tên con trỏ, nên giá trị theo request (khoảng thời gian) đặt ở
+`filter`, không ở `rank`. `count_groups` không `group_by` đếm cả danh sách chọn là một nhóm, như SQL (1 kể cả khi bảng
+rỗng).

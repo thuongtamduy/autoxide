@@ -251,6 +251,18 @@ async fn count_groups_va_tong_rong() {
         let empty: Vec<(i64, i64)> =
             read.find::<Sale>().select((sum(Sale::AMOUNT_MINOR), count())).all().await.unwrap();
         assert_eq!(empty, vec![(0, 0)]);
+        // Không `group_by`: cả danh sách chọn là một nhóm (như SQL) — 1 kể cả khi bảng rỗng; `having` loại thì 0.
+        let one =
+            read.find::<Sale>().select((sum(Sale::AMOUNT_MINOR),)).count_groups().await.unwrap();
+        assert_eq!(one, 1);
+        let rejected = read
+            .find::<Sale>()
+            .select((sum(Sale::AMOUNT_MINOR),))
+            .having(sum(Sale::AMOUNT_MINOR).gt(0))
+            .count_groups()
+            .await
+            .unwrap();
+        assert_eq!(rejected, 0);
 
         seed(&a, &b).await;
         // `limit` không đổi số nhóm.
@@ -548,6 +560,38 @@ async fn page_ranked_tu_choi_cau_dung_sai() {
         let loose =
             grouped().page_ranked(sum(Sale::AMOUNT_MINOR), Sale::CHANNEL, &page).await.unwrap_err();
         assert!(loose.to_string().contains("group_by"), "{loose:?}");
+        // Thứ tự / trần đặt trên `find` TRƯỚC `select` cũng bị từ chối (ca kiểm độc lập tìm ra: trước đây trả
+        // `[P7, P6]` và con trỏ bỏ qua P1–P5).
+        for shaped in [
+            read.find::<Sale>().order_desc(Sale::PRODUCT_ID),
+            read.find::<Sale>().order_asc(Sale::AMOUNT_MINOR),
+            read.find::<Sale>().limit(5),
+        ] {
+            let error = shaped
+                .select((Sale::PRODUCT_ID, sum(Sale::AMOUNT_MINOR)))
+                .group_by(Sale::PRODUCT_ID)
+                .page_ranked(sum(Sale::AMOUNT_MINOR), Sale::PRODUCT_ID, &page)
+                .await
+                .unwrap_err();
+            assert!(error.to_string().contains("page_ranked"), "{error:?}");
+        }
+        // Nhóm theo hơn một khoá (thêm cột, hay thêm biểu thức): khoá phụ không còn duy nhất theo nhóm — từ chối.
+        let two_keys = grouped()
+            .group_by(Sale::CHANNEL)
+            .page_ranked(sum(Sale::AMOUNT_MINOR), Sale::PRODUCT_ID, &page)
+            .await
+            .unwrap_err();
+        assert!(two_keys.to_string().contains("exactly"), "{two_keys:?}");
+        let with_expression = grouped()
+            .group_by_expr(Expr::case_when(
+                Sale::CHANNEL.eq("web".into()),
+                Expr::value(1_i64),
+                Expr::value(0_i64),
+            ))
+            .page_ranked(sum(Sale::AMOUNT_MINOR), Sale::PRODUCT_ID, &page)
+            .await
+            .unwrap_err();
+        assert!(with_expression.to_string().contains("exactly"), "{with_expression:?}");
         // `Out` của người gọi không cần chứa tổng hay khoá: kernel tự đọc ở cuối dòng.
         let ids_only = read
             .find::<Sale>()

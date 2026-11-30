@@ -23,21 +23,22 @@ pub struct Grouped<'h, H, R, Out> {
     find: Find<'h, H, R>,
     // Các biểu thức đã chọn, theo thứ tự: `group_by_expr` nhóm theo vị trí của biểu thức trong danh sách này.
     selected: Vec<sea_query::Expr>,
-    // Cột đã `group_by`, và câu đã có ORDER BY / LIMIT chưa: `page_ranked` kiểm trước khi chạy.
+    // Cột đã `group_by`, có nhóm theo biểu thức không, và câu đã có ORDER BY / LIMIT chưa (cả từ `Find` trước
+    // `select`): `page_ranked` kiểm trước khi chạy.
     grouped: Vec<&'static str>,
-    ordered: bool,
-    limited: bool,
+    by_expression: bool,
+    shaped: bool,
     _marker: PhantomData<fn() -> Out>,
 }
 
 impl<'h, H, R, Out> Grouped<'h, H, R, Out> {
     pub(super) fn new(find: Find<'h, H, R>, selected: Vec<sea_query::Expr>) -> Self {
         Grouped {
+            shaped: find.shaped,
             find,
             selected,
             grouped: Vec::new(),
-            ordered: false,
-            limited: false,
+            by_expression: false,
             _marker: PhantomData,
         }
     }
@@ -67,6 +68,7 @@ impl<H: Handle, R: Record, Out: FromRow> Grouped<'_, H, R, Out> {
             None => expression.inner,
         };
         self.find.statement.add_group_by([grouped]);
+        self.by_expression = true;
         self
     }
 
@@ -82,7 +84,7 @@ impl<H: Handle, R: Record, Out: FromRow> Grouped<'_, H, R, Out> {
     #[must_use]
     pub fn order_asc<T: DbValue>(mut self, column: Col<R, T>) -> Self {
         self.find.statement.order_by_expr(column.expr().inner, sea_query::Order::Asc);
-        self.ordered = true;
+        self.shaped = true;
         self
     }
 
@@ -90,7 +92,7 @@ impl<H: Handle, R: Record, Out: FromRow> Grouped<'_, H, R, Out> {
     #[must_use]
     pub fn order_desc<T: DbValue>(mut self, column: Col<R, T>) -> Self {
         self.find.statement.order_by_expr(column.expr().inner, sea_query::Order::Desc);
-        self.ordered = true;
+        self.shaped = true;
         self
     }
 
@@ -111,7 +113,7 @@ impl<H: Handle, R: Record, Out: FromRow> Grouped<'_, H, R, Out> {
     fn order_by_agg<T>(mut self, aggregate: Agg<R, T>, direction: sea_query::Order) -> Self {
         self.find.check(&aggregate.subs);
         self.find.statement.order_by_expr(aggregate.inner, direction);
-        self.ordered = true;
+        self.shaped = true;
         self
     }
 
@@ -120,7 +122,7 @@ impl<H: Handle, R: Record, Out: FromRow> Grouped<'_, H, R, Out> {
     #[must_use]
     pub fn limit(mut self, limit: u64) -> Self {
         self.find.statement.limit(limit);
-        self.limited = true;
+        self.shaped = true;
         self
     }
 
@@ -133,7 +135,8 @@ impl<H: Handle, R: Record, Out: FromRow> Grouped<'_, H, R, Out> {
     }
 
     /// The number of groups (rows `all` would return without `limit`): `SELECT COUNT(*) FROM (<this query>)`.
-    /// 0 when no row matches.
+    /// With `group_by`, 0 when no row matches. Without `group_by` the whole selection is one group, as in SQL: 1
+    /// even on an empty table (`sum` reads 0), or 0 when `having` rejects it.
     pub async fn count_groups(self) -> Result<i64, Error> {
         if let Some(error) = self.find.error {
             return Err(error);
@@ -153,9 +156,12 @@ impl<H: Handle, R: Record, Out: FromRow> Grouped<'_, H, R, Out> {
     /// rows read as `Out` all the same. A cursor of another ranking (another total, another `tie`, another
     /// `order`) is a 422 on `cursor`.
     ///
-    /// `tie` must be a column the query groups by ([`group_by`](Self::group_by)), unique per group and never
-    /// `NULL` (`Option` does not compile); the query must not already have an order or a limit. Either mistake is
-    /// an internal error before anything runs. A total that changes while a client pages may move a group across
+    /// The query must group by exactly one column ([`group_by`](Self::group_by)), and `tie` is that column — so
+    /// it is unique per group; never `NULL` (`Option` does not compile). It must not already have an order or a
+    /// limit, neither on the [`Find`](super::Find) before `select` nor here. Any of these mistakes is an internal
+    /// error before anything runs. Bound values inside `rank` are part of the cursor's name: keep `rank` the same
+    /// from page to page (put a time window or any value that comes with the request in `filter`, not in `rank`),
+    /// or the next page's cursor is a 422. A total that changes while a client pages may move a group across
     /// the cursor: it can repeat or be skipped, as in any list ordered by a changing value.
     pub async fn page_ranked<K: GroupKey>(
         self,
@@ -163,19 +169,22 @@ impl<H: Handle, R: Record, Out: FromRow> Grouped<'_, H, R, Out> {
         tie: Col<R, K>,
         request: &PageRequest,
     ) -> Result<Page<Out>, Error> {
-        let Grouped { mut find, selected, grouped, ordered, limited, .. } = self;
+        let Grouped { mut find, selected, grouped, by_expression, shaped, .. } = self;
         find.check(&rank.subs);
         if let Some(error) = find.error {
             return Err(error);
         }
-        if ordered || limited {
+        if shaped {
             return Err(Error::internal(
-                "page_ranked orders and limits the query itself: remove order_*/limit before it",
+                "page_ranked orders and limits the query itself: remove order_*/limit before it \
+                 (on the find or on the grouped query)",
             ));
         }
-        if !grouped.contains(&tie.name()) {
+        // Khoá phụ phải xác định đúng một nhóm: nhóm theo đúng MỘT cột, và đó là `tie`. Nhóm theo thêm cột hay biểu
+        // thức thì hai nhóm có thể trùng (tổng, khoá) và con trỏ bỏ qua nhóm thứ hai.
+        if by_expression || grouped.as_slice() != [tie.name()] {
             return Err(Error::internal(format!(
-                "page_ranked breaks ties by `{}`, which the query does not group_by",
+                "page_ranked breaks ties by `{}`: the query must group_by exactly that column, and nothing else",
                 tie.name()
             )));
         }
