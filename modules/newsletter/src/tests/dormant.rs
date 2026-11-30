@@ -1,13 +1,13 @@
 //! Chế độ nghỉ (bước 70 P9): `newsletter` có trong chương trình nhưng đang tắt vẫn góp phần vào bản xuất dữ
 //! liệu cá nhân và vẫn bỏ người tạo danh sách khi tài khoản bị xoá — bảng của nó còn từ hồi module chạy.
 
+use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::event::{Delivered, EventHandler};
 use autoxide_kernel::module::Modules;
 use autoxide_kernel::privacy::USER_DELETED;
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
 use autoxide_testkit::{TestApp, TestDatabase};
-use sea_orm::{ActiveModelTrait, EntityTrait, IntoActiveModel};
 use serde_json::json;
 use uuid::Uuid;
 
@@ -52,9 +52,9 @@ async fn module_tat_van_xuat_va_xoa_du_lieu_ca_nhan() {
         let user = Uuid::now_v7();
         let now = Timestamp::now();
         let id = Uuid::now_v7();
-        crate::entity::list::Model {
+        let row = crate::entity::ListRow {
             id,
-            tenant_id: tenant.id().as_uuid(),
+            tenant_id: TenantKey::new(tenant.id()),
             key: "weekly".into(),
             name: "{}".into(),
             description: "{}".into(),
@@ -65,11 +65,10 @@ async fn module_tat_van_xuat_va_xoa_du_lieu_ca_nhan() {
             created_by: Some(user),
             created_at: now,
             updated_at: now,
-        }
-        .into_active_model()
-        .insert(app.database().write())
-        .await
-        .unwrap();
+        };
+        let transaction = tenant.db().begin_write().await.unwrap();
+        transaction.insert(row).exec().await.unwrap();
+        transaction.commit().await.unwrap();
 
         let exported = app.modules().personal_data().export(&tenant, user).await.unwrap();
         assert_eq!(exported["newsletter"]["lists"][0]["key"], "weekly", "{exported:?}");
@@ -78,9 +77,12 @@ async fn module_tat_van_xuat_va_xoa_du_lieu_ca_nhan() {
         let deleted = user_deleted(&tenant, user);
         crate::privacy::DormantPrivacy.handle(&deleted).await.unwrap();
         crate::privacy::DormantPrivacy.handle(&deleted).await.unwrap();
-        let list = crate::entity::list::Entity::find_by_id(id)
-            .scoped(&tenant)
-            .one(app.database().read())
+        let list = tenant
+            .db()
+            .read()
+            .find::<crate::entity::ListRow>()
+            .filter(crate::entity::ListRow::ID.eq(id))
+            .one()
             .await
             .unwrap()
             .unwrap();

@@ -928,21 +928,15 @@ dependencies = [
 name = "autoxide-newsletter"
 version = "0.21.0"
 dependencies = [
- "async-trait",
  "autoxide-compliance",
  "autoxide-kernel",
  "autoxide-testkit",
- "axum",
- "jiff",
- "sea-orm",
+ "bytes",
  "serde",
  "serde_json",
  "tokio",
  "tracing",
- "utoipa",
- "utoipa-axum",
  "uuid",
- "validator",
 ]
 
 [[package]]
