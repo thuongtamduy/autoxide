@@ -260,10 +260,10 @@ impl ClientDirectory {
         let Ok(mut hosts) = self.hosts.lock() else { return };
         let now = Instant::now();
         if hosts.len() >= MAX_CACHED {
-            hosts.retain(|_, (_, since)| now.duration_since(*since) < HOST_WINDOW);
+            hosts.retain(|_, (_, since)| now - *since < HOST_WINDOW);
         }
         let entry = hosts.entry(host.to_owned()).or_insert((0, now));
-        if now.duration_since(entry.1) >= HOST_WINDOW {
+        if now - entry.1 >= HOST_WINDOW {
             *entry = (0, now);
         }
         entry.0 += 1;

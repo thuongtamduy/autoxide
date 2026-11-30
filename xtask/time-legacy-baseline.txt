@@ -34,15 +34,11 @@ time-legacy 2 modules/auth/src/bench_seed.rs
 time-legacy 5 modules/auth/src/cleanup.rs
 time-legacy 4 modules/auth/src/email_report.rs
 time-legacy 5 modules/auth/src/invitation.rs
-time-legacy 8 modules/auth/src/lib.rs
+time-legacy 6 modules/auth/src/lib.rs
 time-legacy 3 modules/auth/src/login_link.rs
 time-legacy 2 modules/auth/src/login_policy_tests.rs
 time-legacy 2 modules/auth/src/migration/m0019_move_tokens.rs
 time-legacy 2 modules/auth/src/migration/m0038_api_key_networks.rs
-time-legacy 3 modules/auth/src/oauth/clients.rs
-time-legacy 5 modules/auth/src/oauth/consent.rs
-time-legacy 2 modules/auth/src/oauth/mod.rs
-time-legacy 3 modules/auth/src/oauth/tokens.rs
 time-legacy 2 modules/auth/src/oidc/mod.rs
 time-legacy 2 modules/auth/src/phone_tests.rs
 time-legacy 4 modules/auth/src/policy.rs
