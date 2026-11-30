@@ -2,44 +2,45 @@
 //! service (service kiểm permission) → trả envelope. Mọi route đăng ký qua `routes!` để có tài
 //! liệu OpenAPI (luật kiến trúc 6).
 
-use autoxide_kernel::time::Timestamp;
 use std::collections::HashMap;
 use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{
+    NoContent, Params, Path, PublicCache, Query, Routes, Schema, State, ValidJson, Validate,
+    endpoint,
+};
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
 use autoxide_kernel::response::{Created, Data, Problem};
+use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::tenancy::{Site, SiteQuery};
 use autoxide_kernel::version::{IfMatch, Tagged};
-use axum::extract::{Path, Query, State};
-use axum::http::{HeaderValue, StatusCode, header};
-use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
-use utoipa::{IntoParams, ToSchema};
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::items::{BadgeInput, ItemInput, Node, RefInput};
 use crate::public::PublicSiteMenu;
 use crate::service::{Menu, MenuService, NewMenu};
 
-pub(crate) fn routes(service: Arc<MenuService>) -> OpenApiRouter {
-    OpenApiRouter::new()
-        .routes(routes!(list_menus, create_menu))
-        .routes(routes!(get_menu, replace_menu, delete_menu))
-        .routes(routes!(get_public_menu))
-        .routes(routes!(import_content_menus))
-        .with_state(service)
+pub(crate) fn routes(service: Arc<MenuService>) -> Routes {
+    routes![
+        list_menus,
+        create_menu,
+        get_menu,
+        replace_menu,
+        delete_menu,
+        get_public_menu,
+        import_content_menus,
+    ]
+    .with_state(service)
 }
 
 /// An object of a module, as a resource type (`<module>.<type>`, e.g. `content.entry`,
 /// `content.term`) and its id.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct MenuTarget {
     #[schema(example = "content.term")]
@@ -48,7 +49,7 @@ pub(crate) struct MenuTarget {
 }
 
 /// A small label on an item, e.g. "-50%" or "New".
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct MenuBadge {
     /// 1 to 20 characters, in the menu's language.
@@ -65,7 +66,7 @@ pub(crate) struct MenuBadge {
 
 /// A menu item to save. It links to at most one of `url` and `ref`; with neither it is a
 /// heading that groups its sub-items (e.g. a column of a mega menu).
-#[derive(Debug, Clone, Default, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Default, Deserialize, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SiteMenuItemInput {
     /// The item's id from the menu as read, to keep it across this save (the response of
@@ -131,7 +132,7 @@ impl From<SiteMenuItemInput> for ItemInput {
 }
 
 /// A new menu.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CreateSiteMenuRequest {
     /// 1 to 64 lower-case letters, digits, `-` or `_`; unique per language. The website asks
@@ -160,7 +161,7 @@ impl From<CreateSiteMenuRequest> for NewMenu {
 }
 
 /// The whole item tree of a menu.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ReplaceSiteMenuItemsRequest {
     items: Vec<SiteMenuItemInput>,
@@ -173,7 +174,7 @@ impl ReplaceSiteMenuItemsRequest {
 }
 
 /// A website menu as saved.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 pub(crate) struct SiteMenu {
     id: Uuid,
     /// The website (organization unit) of the menu; the id of the tenant for the whole tenant.
@@ -188,7 +189,7 @@ pub(crate) struct SiteMenu {
 }
 
 /// The object a saved item links to. With `include=targets`, also how it stands now.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 pub(crate) struct SavedMenuTarget {
     #[schema(example = "content.term")]
     kind: String,
@@ -210,7 +211,7 @@ pub(crate) struct SavedMenuTarget {
 pub(crate) use crate::public::TargetState;
 
 /// A menu item as saved.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 pub(crate) struct SiteMenuItem {
     id: Uuid,
     /// Empty when the item shows the title of its `ref`.
@@ -276,7 +277,7 @@ pub(crate) fn menu_response(menu: Menu, nodes: Vec<Node>) -> SiteMenu {
 fn menu_response_with(menu: Menu, nodes: Vec<Node>, targets: &Targets) -> SiteMenu {
     SiteMenu {
         id: menu.id,
-        org_id: menu.org_id.unwrap_or(menu.tenant_id),
+        org_id: menu.org_id.unwrap_or(menu.tenant_id.as_uuid()),
         key: menu.key,
         locale: menu.locale,
         items: items(nodes, targets),
@@ -286,7 +287,7 @@ fn menu_response_with(menu: Menu, nodes: Vec<Node>, targets: &Targets) -> SiteMe
 }
 
 /// A menu in the list.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 pub(crate) struct SiteMenuSummary {
     id: Uuid,
     /// The website (organization unit) of the menu.
@@ -309,7 +310,7 @@ impl SiteMenuSummary {
     pub(crate) fn new(menu: Menu, item_count: u64) -> Self {
         SiteMenuSummary {
             id: menu.id,
-            org_id: menu.org_id.unwrap_or(menu.tenant_id),
+            org_id: menu.org_id.unwrap_or(menu.tenant_id.as_uuid()),
             key: menu.key,
             locale: menu.locale,
             item_count,
@@ -324,12 +325,11 @@ impl SiteMenuSummary {
 ///
 /// Requires `menus.read`. Every menu in every language, newest first by default; follow
 /// `pagination.next_cursor` for more.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/",
-    extensions(("x-permissions" = json!(["menus.read"]))),
+    permission = "menus.read",
     operation_id = "list_menus",
-    security(("bearer" = [])),
     params(MenusQuery, PageQuery),
     responses(
         (status = 200, description = "One page of menus.", body = Page<SiteMenuSummary>),
@@ -357,12 +357,11 @@ async fn list_menus(
 /// Requires `menus.manage`. One menu per key and language: the website shows the menu `main`
 /// in Vietnamese from the menu with key `main` and locale `vi`. All problems with the items
 /// are reported at once, each with its place (e.g. `items[0].children[1].ref.id`).
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/",
-    extensions(("x-permissions" = json!(["menus.manage"]))),
+    permission = "menus.manage",
     operation_id = "create_menu",
-    security(("bearer" = [])),
     request_body = CreateSiteMenuRequest,
     responses(
         (status = 201, description = "Created; `Location` is the new menu.", body = Data<SiteMenu>, headers(("ETag" = String, description = "Version of the record: send it back in `If-Match` when changing it."))),
@@ -388,12 +387,11 @@ async fn create_menu(
 /// Requires `menus.read`. The items as saved. With `include=targets`, each `ref` and `feature`
 /// also says whether its object is shown on the website, with the title and path of public ones
 /// (see `GET /api/v1/menus/public/{key}` for the menu exactly as the website shows it).
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/{id}",
-    extensions(("x-permissions" = json!(["menus.read"]))),
+    permission = "menus.read",
     operation_id = "get_menu",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the menu."), MenuInclude),
     responses(
         (status = 200, description = "The menu.", body = Data<SiteMenu>, headers(("ETag" = String, description = "Version of the menu: send it in `If-Match` when replacing its items."))),
@@ -425,7 +423,7 @@ async fn get_menu(
 }
 
 /// What to add to a menu.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct MenuInclude {
     /// `targets`: how the object of each `ref` and `feature` stands now (`state`, and `title`,
@@ -438,12 +436,11 @@ pub(crate) struct MenuInclude {
 /// Requires `menus.manage`. Replaces the whole item tree. `If-Match` is required: the menu's
 /// `ETag` (or `*` to replace it whatever its version). If someone changed the menu since you
 /// read it, nothing is saved and the answer is 412.
-#[utoipa::path(
+#[endpoint(
     put,
     path = "/{id}",
-    extensions(("x-permissions" = json!(["menus.manage"]))),
+    permission = "menus.manage",
     operation_id = "replace_menu_items",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the menu."), ("If-Match" = String, Header, description = "Required: the `ETag` you read, or `*`.")),
     request_body = ReplaceSiteMenuItemsRequest,
     responses(
@@ -475,12 +472,12 @@ async fn replace_menu(
 /// Requires `menus.manage`. Deletes the menu and all its items; it cannot be restored.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/{id}",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["menus.manage"]))),
+    permission = "menus.manage",
+    approval = "agent",
     operation_id = "delete_menu",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the menu.")),
     responses(
         (status = 204, description = "Deleted."),
@@ -494,13 +491,13 @@ async fn delete_menu(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
-) -> Result<StatusCode, Error> {
+) -> Result<NoContent, Error> {
     service.delete(&tenant, &principal, id).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(NoContent)
 }
 
 /// Which menus to list.
-#[derive(Debug, Default, Deserialize, IntoParams)]
+#[derive(Debug, Default, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct MenusQuery {
     /// Only the menus of this website (organization unit).
@@ -508,7 +505,7 @@ pub(crate) struct MenusQuery {
 }
 
 /// The language of a public menu.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct PublicQuery {
     /// Omitted: the default language. A menu missing in this language falls back to the
@@ -524,10 +521,10 @@ pub(crate) struct PublicQuery {
 /// nothing left under them are left out, `auto_children` are filled in, and badges show only
 /// in their date range. Best sellers of a category are not part of the menu: call the
 /// product list of the catalog with the item's `ref`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/public/{key}",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "get_public_menu",
     security((), ("bearer" = [])),
     params(("key" = String, Path, description = "Key of the menu, e.g. `main`."), PublicQuery, SiteQuery),
@@ -544,25 +541,17 @@ async fn get_public_menu(
     site: Site,
     Path(key): Path<String>,
     Query(query): Query<PublicQuery>,
-) -> Result<Response, Error> {
+) -> Result<PublicCache<Data<PublicSiteMenu>>, Error> {
     let now = Timestamp::now();
     let ready = service.public_menu(&tenant, &site, &key, query.locale.as_deref(), now).await?;
-    let seconds = (ready.expires_at - now).as_secs();
-    let cache =
-        if seconds > 0 { format!("public, max-age={seconds}") } else { "no-cache".to_owned() };
-    let mut response = Data { data: &ready.menu }.into_response();
-    let headers = response.headers_mut();
-    if let Ok(value) = HeaderValue::from_str(&ready.etag) {
-        headers.insert(header::ETAG, value);
-    }
-    if let Ok(value) = HeaderValue::from_str(&cache) {
-        headers.insert(header::CACHE_CONTROL, value);
-    }
-    Ok(response)
+    // Thời hạn còn lại của bản cache (rút ngắn tới mốc nhãn nổi bật kế tiếp), tính bằng giây.
+    let seconds = u32::try_from((ready.expires_at - now).as_secs().max(0)).unwrap_or(u32::MAX);
+    Ok(PublicCache::new(Data { data: ready.menu.clone() }, seconds)
+        .with_etag(Some(ready.etag.clone())))
 }
 
 /// What to do when importing the old menus.
-#[derive(Debug, Default, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Default, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ImportContentMenusRequest {
     /// `true`: only say what would be imported; nothing is saved. Defaults to `false`.
@@ -571,7 +560,7 @@ pub(crate) struct ImportContentMenusRequest {
 }
 
 /// A menu of the import, by key and language.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 pub(crate) struct ImportedMenu {
     #[schema(example = "main")]
     key: String,
@@ -580,7 +569,7 @@ pub(crate) struct ImportedMenu {
 }
 
 /// A menu that could not be imported, and why.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 pub(crate) struct FailedMenu {
     key: String,
     locale: String,
@@ -589,7 +578,7 @@ pub(crate) struct FailedMenu {
 }
 
 /// What the import did (or, with `dry_run`, would do).
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 pub(crate) struct ImportContentMenusReport {
     dry_run: bool,
     /// Imported (with `dry_run`: would be imported).
@@ -607,12 +596,11 @@ pub(crate) struct ImportContentMenusReport {
 /// the same key and language is left as it is, so running it again is safe. Try it first with
 /// `dry_run`: nothing is saved, and the answer lists what would be imported. When a dry run
 /// imports nothing and skips everything, the import was already done.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/import-content",
-    extensions(("x-permissions" = json!(["menus.manage"]))),
+    permission = "menus.manage",
     operation_id = "import_content_menus",
-    security(("bearer" = [])),
     request_body = ImportContentMenusRequest,
     responses(
         (status = 200, description = "What was imported (or would be, with `dry_run`).", body = Data<ImportContentMenusReport>),

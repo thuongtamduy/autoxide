@@ -89,7 +89,7 @@ impl MigrationName for CreateStock {
 const STOCK_TABLES: [&str; 3] =
     ["inventory_levels", "inventory_movements", "inventory_adjustments"];
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl MigrationTrait for CreateStock {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         // Tồn theo biến thể × kho. `on_hand`, `available` chỉ đổi bằng `rows::adjust`;
@@ -194,7 +194,7 @@ const RESERVATION_TABLES: [&str; 6] = [
     "inventory_restocks",
 ];
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl MigrationTrait for CreateReservations {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         // Cài đặt theo nút: cách cửa hàng chọn kho, và tỉnh / nhận tại cửa hàng của nút (chép từ
@@ -355,7 +355,7 @@ const DOCUMENT_TABLES: [&str; 4] = [
     "inventory_count_lines",
 ];
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl MigrationTrait for CreateDocuments {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         // Phiếu chuyển kho. Số chứng từ `CK-<năm>-<số>` cấp bằng `numbering` theo khách và năm.
@@ -461,7 +461,7 @@ impl MigrationName for CreateLots {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl MigrationTrait for CreateLots {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         // Lô của một dòng tồn. `expiry_state` không lưu: tính lúc đọc từ `expires_on`.
@@ -574,7 +574,7 @@ fn ledger_columns(table: &mut TableCreateStatement) {
         .col(schema::string_len_null("ledger_error_code", 100));
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl MigrationTrait for CreatePurchasing {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         // Nhà cung cấp, thuộc một nút (đơn vị mua hàng — sổ cái ghi công nợ ở nút đó).
@@ -754,7 +754,7 @@ impl MigrationName for CreatePreorders {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl MigrationTrait for CreatePreorders {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         // Suất đặt trước theo biến thể (D-204). `preorder_limit` chép từ `catalog` mỗi lần giữ.

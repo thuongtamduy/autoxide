@@ -6,9 +6,8 @@
 use autoxide_kernel::access::{OrgTarget, Permission, Principal};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use autoxide_kernel::time::{Date, Timestamp};
+use autoxide_kernel::time::{Date, Duration, Timestamp};
 use autoxide_kernel::unstable::find::{FinderSource, Found, SearchFilter, SearchOp, SearchQuery};
-use jiff::SignedDuration;
 use sea_orm::sea_query::{Condition, Expr, ExprTrait, SimpleExpr};
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
 
@@ -17,7 +16,7 @@ use crate::permissions::CONTENT_READ;
 
 pub(crate) struct Entries;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl FinderSource for Entries {
     fn kind(&self) -> &'static str {
         "content.entry"
@@ -101,7 +100,7 @@ fn condition(filter: &SearchFilter) -> Option<Condition> {
                 return Some(
                     Condition::all()
                         .add(column.gte(from))
-                        .add(column.lt(from + SignedDuration::from_hours(24))),
+                        .add(column.lt(from + Duration::from_hours(24))),
                 );
             }
             SearchOp::Gt(value) => column.gt(at(value)?),
@@ -145,7 +144,7 @@ fn instant(value: &str) -> Option<Timestamp> {
 /// (`/blog/duong-den-da-lat`, phần cuối là slug), trong phạm vi `content.read` của người gọi.
 pub(crate) struct BySlug;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl autoxide_kernel::unstable::resolve::CodeResolver for BySlug {
     fn kind(&self) -> &'static str {
         "content.entry"

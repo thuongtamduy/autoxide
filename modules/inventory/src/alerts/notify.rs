@@ -78,7 +78,7 @@ fn available(side: &Value) -> Option<i64> {
     side.get("available").and_then(Value::as_i64)
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl EventHandler for Levels {
     async fn handle(&self, event: &Delivered) -> Result<(), Error> {
         let (Some(before), Some(after)) =

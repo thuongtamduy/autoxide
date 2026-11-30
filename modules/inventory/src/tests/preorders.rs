@@ -2,8 +2,8 @@
 //! trả lại suất.
 
 use super::CatalogExt as _;
+use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
 use std::sync::Arc;
 
 use autoxide_catalog::api::SaleMode;
@@ -26,7 +26,7 @@ fn request(org: OrgId, variant: Uuid, quantity: i64) -> ReserveRequest {
     ReserveRequest::new(
         Uuid::now_v7(),
         org,
-        Timestamp::now() + SignedDuration::from_mins(30),
+        Timestamp::now() + Duration::from_mins(30),
         vec![ReserveLine::new("1", variant, quantity)],
     )
 }

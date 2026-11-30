@@ -4,26 +4,22 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{NoContent, Path, Query, Schema, State, ValidJson, Validate, endpoint};
 use autoxide_kernel::pagination::{Page, PageQuery};
 use autoxide_kernel::response::{Created, Problem};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::version::{IfMatch, Tagged};
-use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use utoipa::ToSchema;
 use uuid::Uuid;
-use validator::Validate;
 
 use super::page_request;
 use crate::service::ContentService;
 use crate::shared::{SectionInput, SharedSection};
 
 /// A shared section: blocks placed on many pages with the block `content.shared_section`.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 pub(crate) struct SharedSectionResponse {
     id: Uuid,
     /// The organization unit that owns it (the root unit: the whole tenant).
@@ -56,7 +52,7 @@ fn tagged(row: SharedSection) -> Tagged<SharedSectionResponse> {
 }
 
 /// A shared section to create or replace.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SharedSectionRequest {
     /// Name shown to editors, 1 to 120 characters.
@@ -78,12 +74,11 @@ impl From<SharedSectionRequest> for SectionInput {
 /// List shared sections.
 ///
 /// Requires `content.read`; only sections of units in your reach. Paged by `id`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/shared-sections",
-    extensions(("x-permissions" = json!(["content.read"]))),
+    permission = "content.read",
     operation_id = "list_content_shared_sections",
-    security(("bearer" = [])),
     params(PageQuery),
     responses(
         (status = 200, description = "A page of shared sections.", body = Page<SharedSectionResponse>),
@@ -106,12 +101,11 @@ pub(crate) async fn list_shared_sections(
 ///
 /// Requires `content.write` at the owning unit. Place it on pages with the block
 /// `content.shared_section {"id": …}`.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/shared-sections",
-    extensions(("x-permissions" = json!(["content.write"]))),
+    permission = "content.write",
     operation_id = "create_content_shared_section",
-    security(("bearer" = [])),
     request_body = SharedSectionRequest,
     responses(
         (status = 201, description = "Created.", body = autoxide_kernel::response::Data<SharedSectionResponse>, headers(("Location" = String, description = "Address of the new section."))),
@@ -134,12 +128,11 @@ pub(crate) async fn create_shared_section(
 /// Get a shared section.
 ///
 /// Requires `content.read` at its unit.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/shared-sections/{id}",
-    extensions(("x-permissions" = json!(["content.read"]))),
+    permission = "content.read",
     operation_id = "get_content_shared_section",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the shared section.")),
     responses(
         (status = 200, description = "The section.", body = autoxide_kernel::response::Data<SharedSectionResponse>, headers(("ETag" = String, description = "Version: send it back in `If-Match` when changing it."))),
@@ -161,12 +154,11 @@ pub(crate) async fn get_shared_section(
 ///
 /// Requires `content.write` at its unit; `If-Match` is required. Every page using the section shows
 /// the new blocks at once (no need to publish the pages again). `org_id` is ignored.
-#[utoipa::path(
+#[endpoint(
     put,
     path = "/shared-sections/{id}",
-    extensions(("x-permissions" = json!(["content.write"]))),
+    permission = "content.write",
     operation_id = "put_content_shared_section",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the shared section."), ("If-Match" = String, Header, description = "Required: the `ETag` you read (or `*`). Otherwise `412`.")),
     request_body = SharedSectionRequest,
     responses(
@@ -197,12 +189,12 @@ pub(crate) async fn put_shared_section(
 /// (its draft or its published version) is not deleted: `409` with the number of pages.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/shared-sections/{id}",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["content.write"]))),
+    approval = "agent",
+    permission = "content.write",
     operation_id = "delete_content_shared_section",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the shared section."), ("If-Match" = String, Header, description = "Required: the `ETag` you read (or `*`).")),
     responses(
         (status = 204, description = "Deleted."),
@@ -220,8 +212,8 @@ pub(crate) async fn delete_shared_section(
     principal: Principal,
     Path(id): Path<Uuid>,
     if_match: IfMatch,
-) -> Result<StatusCode, Error> {
+) -> Result<NoContent, Error> {
     let expected = if_match.required()?;
     service.delete_shared_section(&tenant, &principal, id, expected).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(NoContent)
 }

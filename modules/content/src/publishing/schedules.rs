@@ -10,6 +10,7 @@
 //! - Bản công khai đã được đăng SAU lúc đặt lịch thì lịch thất bại với
 //!   `content.schedule_outdated`, không ghi đè.
 
+use autoxide_kernel::http::Schema;
 use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 
@@ -38,7 +39,7 @@ pub(crate) const RUN: &str = "content.run_schedule";
 pub(crate) type Schedule = schedule::Model;
 
 /// What a schedule does: `publish` or `unpublish`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum Action {
     /// Publish the draft as it was when the schedule was made.
@@ -76,7 +77,7 @@ impl Job for RunSchedule {
 
 pub(crate) struct Runner(pub Arc<ContentService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for Runner {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         // Lịch xếp job cho khách của nó: lịch chạy (và event ghi) đúng khách đó.

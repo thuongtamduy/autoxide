@@ -4,12 +4,14 @@
 //! Một mục có đúng một trong ba kiểu đích: địa chỉ (`url`), đối tượng của sổ đối tượng (`ref`),
 //! hoặc không có đích (nhóm tiêu đề, vd một cột của bảng xổ). Kiểm đối tượng có thật nằm ở
 //! `service.rs` (cần sổ đối tượng, gọi ngoài transaction).
-use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::db::TenantKey;
+use autoxide_kernel::tenancy::TenantId;
+use autoxide_kernel::time::{TimeUnit, Timestamp};
 use uuid::Uuid;
 
 use autoxide_kernel::error::FieldError;
 
-use crate::entity::item;
+use crate::entity::item::Item;
 
 /// Số mục tối đa của một menu (kể cả mục con).
 pub(crate) const MAX_ITEMS: usize = 200;
@@ -68,7 +70,7 @@ pub(crate) struct ItemInput {
 
 /// Một dòng đã kiểm, kèm vị trí trong JSON (vd `items[0].children[1]`) để báo lỗi đúng chỗ.
 pub(crate) struct Flat {
-    pub row: item::Model,
+    pub row: Item,
     pub path: String,
     /// Id do người gọi gửi (giữ id của mục đã lưu).
     pub kept: bool,
@@ -77,14 +79,18 @@ pub(crate) struct Flat {
 /// Một mục kèm các mục con.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Node {
-    pub item: item::Model,
+    pub item: Item,
     pub children: Vec<Node>,
 }
 
 /// Dàn cây thành danh sách (cha trước con, theo thứ tự), kiểm từng mục; lỗi ghi vào `problems`.
-pub(crate) fn flatten(items: &[ItemInput], problems: &mut Vec<FieldError>) -> Vec<Flat> {
+pub(crate) fn flatten(
+    items: &[ItemInput],
+    tenant: TenantId,
+    problems: &mut Vec<FieldError>,
+) -> Vec<Flat> {
     let mut flat = Vec::new();
-    walk(items, None, 1, "items", &mut flat, problems);
+    walk(items, tenant, None, 1, "items", &mut flat, problems);
     let mut seen = std::collections::HashSet::new();
     for entry in flat.iter().filter(|entry| entry.kept) {
         if !seen.insert(entry.row.id) {
@@ -109,6 +115,7 @@ pub(crate) fn flatten(items: &[ItemInput], problems: &mut Vec<FieldError>) -> Ve
 
 fn walk(
     items: &[ItemInput],
+    tenant: TenantId,
     parent: Option<Uuid>,
     depth: usize,
     path: &str,
@@ -124,24 +131,33 @@ fn walk(
             );
             continue;
         }
-        let mut row = check(input, depth, &here, problems);
+        let mut row = check(input, tenant, depth, &here, problems);
         row.parent_id = parent;
         if let Some(kept) = input.id {
             row.id = kept;
         }
         let id = row.id;
         flat.push(Flat { row, path: here.clone(), kept: input.id.is_some() });
-        walk(&input.children, Some(id), depth + 1, &format!("{here}.children"), flat, problems);
+        walk(
+            &input.children,
+            tenant,
+            Some(id),
+            depth + 1,
+            &format!("{here}.children"),
+            flat,
+            problems,
+        );
     }
 }
 
 /// Kiểm một mục (không hỏi module khác) và dựng dòng để lưu.
 fn check(
     input: &ItemInput,
+    tenant: TenantId,
     depth: usize,
     here: &str,
     problems: &mut Vec<FieldError>,
-) -> item::Model {
+) -> Item {
     let label = input.label.as_deref().map(str::trim).unwrap_or_default();
     let url = input.url.as_deref().map(str::trim).filter(|url| !url.is_empty());
     let target = input.target.as_ref();
@@ -269,10 +285,10 @@ fn check(
             ));
         }
     }
-    item::Model {
+    Item {
         id: Uuid::now_v7(),
-        // Khách và menu: service điền lúc ghi.
-        tenant_id: Uuid::nil(),
+        tenant_id: TenantKey::new(tenant),
+        // Menu: service điền lúc ghi.
         menu_id: Uuid::nil(),
         parent_id: None,
         position: 0,
@@ -337,12 +353,12 @@ pub(crate) fn is_link(url: &str) -> bool {
 
 /// Thời điểm cắt tới micro giây: hai database lưu cùng một giá trị.
 pub(crate) fn micros(at: Timestamp) -> Timestamp {
-    at.truncate(jiff::Unit::Microsecond)
+    at.truncate_to(TimeUnit::Microsecond)
 }
 
 /// Dựng cây từ danh sách mục đã theo thứ tự.
-pub(crate) fn tree(items: Vec<item::Model>) -> Vec<Node> {
-    fn children(parent: Option<Uuid>, items: &[item::Model]) -> Vec<Node> {
+pub(crate) fn tree(items: Vec<Item>) -> Vec<Node> {
+    fn children(parent: Option<Uuid>, items: &[Item]) -> Vec<Node> {
         items
             .iter()
             .filter(|item| item.parent_id == parent)
@@ -355,7 +371,11 @@ pub(crate) fn tree(items: Vec<item::Model>) -> Vec<Node> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use jiff::SignedDuration;
+    use autoxide_kernel::time::Duration;
+
+    fn tenant() -> TenantId {
+        TenantId::from_uuid(Uuid::nil())
+    }
 
     fn link(label: &str, url: &str) -> ItemInput {
         ItemInput { label: Some(label.into()), url: Some(url.into()), ..ItemInput::default() }
@@ -390,13 +410,13 @@ mod tests {
                     text: String::new(),
                     tone: "red".into(),
                     from: Some(Timestamp::now()),
-                    until: Some(Timestamp::now() - SignedDuration::from_hours(1)),
+                    until: Some(Timestamp::now() - Duration::from_hours(1)),
                 }),
                 ..ItemInput::default()
             },
         ];
         let mut problems = Vec::new();
-        let flat = flatten(&items, &mut problems);
+        let flat = flatten(&items, tenant(), &mut problems);
         let fields: Vec<&str> = problems.iter().map(|problem| problem.field.as_str()).collect();
         assert_eq!(
             fields,
@@ -427,7 +447,7 @@ mod tests {
         let ok =
             ItemInput { target: Some(target.clone()), auto_children: true, ..ItemInput::default() };
         let mut problems = Vec::new();
-        let flat = flatten(&[ok], &mut problems);
+        let flat = flatten(&[ok], tenant(), &mut problems);
         assert!(problems.is_empty(), "{problems:?}");
         assert_eq!(flat[0].row.auto_children_limit, Some(DEFAULT_AUTO_CHILDREN));
         assert_eq!(flat[0].row.label, "", "label may be empty with a ref");
@@ -448,7 +468,7 @@ mod tests {
             },
         ];
         let mut problems = Vec::new();
-        flatten(&bad, &mut problems);
+        flatten(&bad, tenant(), &mut problems);
         let fields: Vec<&str> = problems.iter().map(|problem| problem.field.as_str()).collect();
         assert_eq!(
             fields,
@@ -463,7 +483,7 @@ mod tests {
 
         let many: Vec<ItemInput> = (0..=MAX_ITEMS).map(|_| link("x", "/x")).collect();
         let mut problems = Vec::new();
-        flatten(&many, &mut problems);
+        flatten(&many, tenant(), &mut problems);
         assert_eq!(problems.last().unwrap().field, "items");
     }
 }

@@ -9,44 +9,41 @@ use std::sync::Arc;
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{
+    Headers, NoContent, Path, Query, Routes, Schema, State, ValidJson, Validate, endpoint,
+};
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
 use autoxide_kernel::response::{Created, Data, Problem};
+use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
-use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use utoipa::ToSchema;
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 use uuid::Uuid;
-use validator::Validate;
 
 use super::session::TokenResponse;
 use super::{HttpState, require_session};
 use crate::passkey::{Ceremony, Passkey};
 use crate::permissions::PASSKEYS_MANAGE;
 
-pub(super) fn routes() -> OpenApiRouter<Arc<HttpState>> {
-    OpenApiRouter::new()
-        .routes(routes!(start_registration))
-        .routes(routes!(list_passkeys, add_passkey))
-        .routes(routes!(delete_passkey))
-        .routes(routes!(list_user_passkeys, remove_user_passkeys))
-        .routes(routes!(remove_user_passkey))
+pub(super) fn routes() -> Routes<Arc<HttpState>> {
+    routes![
+        start_registration,
+        list_passkeys,
+        add_passkey,
+        delete_passkey,
+        list_user_passkeys,
+        remove_user_passkeys,
+        remove_user_passkey
+    ]
 }
 
 /// Đăng nhập bằng passkey: vẫn được khi khách chỉ đọc (A-3.11).
-pub(super) fn login_routes() -> OpenApiRouter<Arc<HttpState>> {
-    OpenApiRouter::new()
-        .routes(routes!(start_login))
-        .routes(routes!(login))
-        .layer(autoxide_kernel::tenancy::allowed_while_read_only())
+pub(super) fn login_routes() -> Routes<Arc<HttpState>> {
+    routes![start_login, login].allowed_while_read_only()
 }
 
 /// A passkey ceremony in progress.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct CeremonyResponse {
     /// Send this back with the authenticator's answer, within 5 minutes. Works once.
     ceremony_id: Uuid,
@@ -65,7 +62,7 @@ impl From<Ceremony> for CeremonyResponse {
 }
 
 /// A passkey of the signed-in user. Holds no secret.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct PasskeyResponse {
     id: Uuid,
     /// Name the user gave it, e.g. the device.
@@ -100,7 +97,7 @@ impl From<Passkey> for PasskeyResponse {
 }
 
 /// Proof that you are the account owner.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct StartPasskeyRegistrationRequest {
     /// Your current password: a stolen access token alone must not add a passkey.
@@ -113,7 +110,7 @@ pub(crate) struct StartPasskeyRegistrationRequest {
 }
 
 /// The authenticator's answer to an add-passkey ceremony.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct AddPasskeyRequest {
     /// The `ceremony_id` from `POST /api/v1/auth/me/passkeys/registration`.
@@ -127,7 +124,7 @@ pub(crate) struct AddPasskeyRequest {
 }
 
 /// The authenticator's answer to a sign-in ceremony.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct PasskeyLoginRequest {
     /// The `ceremony_id` from `POST /api/v1/auth/login/passkey/options`.
@@ -141,12 +138,11 @@ pub(crate) struct PasskeyLoginRequest {
 ///
 /// Needs your current password and a session signed in with a password (an API key cannot do this). Answers 403
 /// with code `auth.passkeys_disabled` when the server has passkeys off.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/me/passkeys/registration",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "start_passkey_registration",
-    security(("bearer" = [])),
     request_body = StartPasskeyRegistrationRequest,
     responses(
         (status = 200, description = "Options for the browser, and the ceremony to finish with `POST /api/v1/auth/me/passkeys`.", body = Data<CeremonyResponse>),
@@ -178,12 +174,11 @@ async fn start_registration(
 ///
 /// Needs a session signed in with a password. Afterwards the passkey signs in with
 /// `POST /api/v1/auth/login/passkey`.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/me/passkeys",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "add_passkey",
-    security(("bearer" = [])),
     request_body = AddPasskeyRequest,
     responses(
         (status = 201, description = "The passkey was added.", body = Data<PasskeyResponse>),
@@ -217,12 +212,11 @@ async fn add_passkey(
 /// List your passkeys.
 ///
 /// Newest first unless `order=asc`. Signed in with a password session only.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/me/passkeys",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "list_passkeys",
-    security(("bearer" = [])),
     params(PageQuery),
     responses(
         (status = 200, description = "One page of your passkeys.", body = Page<PasskeyResponse>),
@@ -248,12 +242,11 @@ async fn list_passkeys(
 ///
 /// Needs a session signed in with a password. The passkey stops working at once; also
 /// delete it from the device.
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/me/passkeys/{id}",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "delete_passkey",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the passkey.")),
     responses(
         (status = 204, description = "Removed."),
@@ -267,10 +260,10 @@ async fn delete_passkey(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
-) -> Result<StatusCode, Error> {
+) -> Result<NoContent, Error> {
     require_session(&principal)?;
     state.passkeys.delete(&tenant, principal.user_id(), id).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(NoContent)
 }
 
 /// Checks for the administrator endpoints: permission, the user exists, and the user has no
@@ -291,12 +284,11 @@ async fn check_admin(
 /// Requires `auth.passkeys.manage`, and that the user has no permission you lack. The same
 /// fields as `GET /api/v1/auth/me/passkeys`: no key material. Newest first unless
 /// `order=asc`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/users/{id}/passkeys",
-    extensions(("x-permissions" = json!(["auth.passkeys.manage"]))),
+    permission = "auth.passkeys.manage",
     operation_id = "list_user_passkeys",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the user."), PageQuery),
     responses(
         (status = 200, description = "One page of the user's passkeys.", body = Page<PasskeyResponse>),
@@ -327,12 +319,11 @@ async fn list_user_passkeys(
 /// `auth.passkey_removed` records `by_administrator`.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/users/{id}/passkeys/{passkey_id}",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["auth.passkeys.manage"]))),
+    permission = "auth.passkeys.manage", approval = "agent",
     operation_id = "remove_user_passkey",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the user."), ("passkey_id" = Uuid, Path, description = "Id of the passkey.")),
     responses(
         (status = 204, description = "Removed."),
@@ -346,10 +337,10 @@ async fn remove_user_passkey(
     tenant: TenantContext,
     principal: Principal,
     Path((id, passkey_id)): Path<(Uuid, Uuid)>,
-) -> Result<StatusCode, Error> {
+) -> Result<NoContent, Error> {
     check_admin(&state, &tenant, &principal, id).await?;
     state.passkeys.remove_for(&tenant, Actor::from(&principal), id, passkey_id).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(NoContent)
 }
 
 /// Remove every passkey of a user who lost their devices.
@@ -359,12 +350,11 @@ async fn remove_user_passkey(
 /// are. Answers 204 also when the user had none.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/users/{id}/passkeys",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["auth.passkeys.manage"]))),
+    permission = "auth.passkeys.manage", approval = "agent",
     operation_id = "remove_user_passkeys",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the user.")),
     responses(
         (status = 204, description = "Every passkey of the user is removed."),
@@ -378,19 +368,19 @@ async fn remove_user_passkeys(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
-) -> Result<StatusCode, Error> {
+) -> Result<NoContent, Error> {
     check_admin(&state, &tenant, &principal, id).await?;
     state.passkeys.remove_all_for(&tenant, Actor::from(&principal), id).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(NoContent)
 }
 
 /// Start signing in with a passkey.
 ///
 /// Needs no email: the browser lets the user pick one of their passkeys for this site.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/login/passkey/options",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "start_passkey_login",
     responses(
         (status = 200, description = "Options for the browser, and the ceremony to finish with `POST /api/v1/auth/login/passkey`.", body = Data<CeremonyResponse>),
@@ -408,10 +398,10 @@ async fn start_login(
 ///
 /// Returns the same tokens as `POST /api/v1/auth/login`. A passkey verifies the user
 /// itself, so no two-step code is asked for.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/login/passkey",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "passkey_login",
     request_body = PasskeyLoginRequest,
     responses(
@@ -425,15 +415,15 @@ async fn start_login(
 async fn login(
     State(state): State<Arc<HttpState>>,
     tenant: TenantContext,
-    headers: axum::http::HeaderMap,
+    headers: Headers,
     ValidJson(input): ValidJson<PasskeyLoginRequest>,
 ) -> Result<Data<TokenResponse>, Error> {
-    let user_agent = super::user_agent(&headers);
+    let user_agent = super::user_agent_of(&headers);
     let tokens = state
         .passkeys
         .finish_login(&tenant, input.ceremony_id, &input.credential, user_agent)
         .await?;
-    super::note_country(&state, &tenant, &headers, tokens.session_id).await;
+    super::note_country_of(&state, &tenant, &headers, tokens.session_id).await;
     Ok(Data { data: tokens.into() })
 }
 

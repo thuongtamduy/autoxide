@@ -11,7 +11,7 @@ use autoxide_kernel::mail::{Mail, MailTemplate};
 
 use crate::audience::lists::List;
 use crate::campaigns::CampaignFormat;
-use crate::entity::campaign;
+use crate::entity::CampaignRow;
 use crate::service::NewsletterService;
 use crate::text::{Locale, token_link};
 
@@ -65,7 +65,7 @@ impl NewsletterService {
     /// riêng cho người nhận này bằng bộ dựng mẫu của kernel.
     pub(crate) async fn campaign_mail(
         &self,
-        row: &campaign::Model,
+        row: &CampaignRow,
         list: &List,
         (to, name): (&str, Option<&str>),
         pages: &crate::tenant_config::CampaignPages,

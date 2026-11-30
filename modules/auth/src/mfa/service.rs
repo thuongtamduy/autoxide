@@ -5,22 +5,19 @@
 //! mã chỉ nhận một lần: lưu bước của mã vừa dùng, chỉ nhận bước lớn hơn — kẻ nhìn
 //! trộm một mã không dùng lại được nó (RFC 6238 mục 5.2).
 
+use autoxide_kernel::db::{Cond, Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::time::Timestamp;
-use sea_orm::sea_query::Expr;
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, Condition, DatabaseTransaction, EntityTrait, QueryFilter, Set,
-};
 use totp_rs::{Algorithm, Builder, Secret, Totp};
 use uuid::Uuid;
 
-use super::entity::totp::{self, Column, Entity};
+use super::entity::TotpRow;
 use super::recovery;
 use crate::events;
 use crate::session::LoginThrottle;
 use autoxide_kernel::event::{Actor, Outbox};
 use autoxide_kernel::secret::SecretKey;
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
 use serde_json::json;
 
 /// Độ dài secret: 160 bit, như RFC 4226 khuyến nghị cho HMAC-SHA1.
@@ -138,8 +135,11 @@ impl MfaService {
         tenant: &TenantContext,
         user_id: Uuid,
     ) -> Result<MfaStatus, Error> {
-        let row = self.row(tenant, user_id).await?;
-        let remaining = recovery::remaining(tenant.database().write(), tenant, user_id).await?;
+        // Transaction ghi ngắn (chỉ đọc): vừa bật xong mà đọc từ read replica chậm thì như chưa bật.
+        let transaction = tenant.db().begin_write().await?;
+        let row = totp_of(&transaction, user_id).await?;
+        let remaining = recovery::remaining(&transaction, user_id).await?;
+        transaction.rollback().await?;
         Ok(MfaStatus {
             totp_enabled: row.is_some_and(|row| row.confirmed_at.is_some()),
             recovery_codes_remaining: remaining,
@@ -170,34 +170,27 @@ impl MfaService {
         let sealer = self.secrets.sealer().await?;
         let sealed =
             sealer.seal(tenant.id(), SECRET_PURPOSE, &id.to_string(), secret.as_bytes())?;
-        let transaction = tenant.database().begin_write().await?;
-        let existing = Entity::find()
-            .filter(Column::UserId.eq(user_id))
-            .scoped(tenant)
-            .one(&transaction)
-            .await?;
+        let transaction = tenant.db().begin_write().await?;
+        let existing = totp_of(&transaction, user_id).await?;
         if existing.as_ref().is_some_and(|row| row.confirmed_at.is_some()) {
             return Err(Error::conflict(
                 "auth.mfa_already_enabled",
                 "Two-step sign-in is already on. Turn it off first to set up a new device.",
             ));
         }
-        Entity::delete_many()
-            .filter(Column::UserId.eq(user_id))
-            .scoped(tenant)
-            .exec(&transaction)
+        transaction.delete::<TotpRow>().filter(TotpRow::USER_ID.eq(user_id)).exec().await?;
+        transaction
+            .insert(TotpRow {
+                id,
+                tenant_id: TenantKey::new(tenant.id()),
+                user_id,
+                secret: sealed,
+                confirmed_at: None,
+                last_used_step: None,
+                created_at: now(),
+            })
+            .exec()
             .await?;
-        totp::ActiveModel {
-            id: Set(id),
-            tenant_id: Set(tenant.id().as_uuid()),
-            user_id: Set(user_id),
-            secret: Set(sealed),
-            confirmed_at: Set(None),
-            last_used_step: Set(None),
-            created_at: Set(now()),
-        }
-        .insert(&transaction)
-        .await?;
         transaction.commit().await?;
         Ok(TotpSetup { secret, otpauth_url })
     }
@@ -220,21 +213,22 @@ impl MfaService {
         let step =
             self.matching_step(tenant, &row, code, unix_now()).await?.ok_or_else(invalid_code)?;
         let now = now();
-        let transaction = tenant.database().begin_write().await?;
-        let confirmed = Entity::update_many()
-            .col_expr(Column::ConfirmedAt, Expr::value(Some(now)))
-            .col_expr(Column::LastUsedStep, Expr::value(Some(step)))
-            .filter(Column::Id.eq(row.id))
-            .filter(Column::ConfirmedAt.is_null())
-            .scoped(tenant)
-            .exec(&transaction)
+        let transaction = tenant.db().begin_write().await?;
+        let confirmed = transaction
+            .update::<TotpRow>()
+            .set(TotpRow::CONFIRMED_AT, Some(now))
+            .set(TotpRow::LAST_USED_STEP, Some(step))
+            .filter(TotpRow::ID.eq(row.id))
+            .filter(TotpRow::CONFIRMED_AT.is_null())
+            .exec()
             .await?;
-        if confirmed.rows_affected == 0 {
+        if confirmed == 0 {
             // Một request khác vừa xác nhận (hay bắt đầu lại) cùng lúc.
             transaction.rollback().await?;
             return Err(setup_not_started());
         }
-        let codes = recovery::replace(&transaction, tenant, user_id, now).await?;
+        let codes =
+            recovery::replace(&transaction, TenantKey::new(tenant.id()), user_id, now).await?;
         let event = events::MfaEnabled { before: None, after: Some(json!({"method": "totp"})) };
         let subject = events::user_subject(user_id);
         self.outbox.record(&transaction, tenant, Actor::user(user_id), subject, &event).await?;
@@ -255,8 +249,9 @@ impl MfaService {
             return Ok(false);
         }
         if recovery::looks_like_code(code) {
-            let write = tenant.database().write();
-            let used = recovery::redeem(write, tenant, user_id, code, now()).await?;
+            let transaction = tenant.db().begin_write().await?;
+            let used = recovery::redeem(&transaction, user_id, code, now()).await?;
+            transaction.commit().await?;
             if used {
                 tracing::warn!(user_id = %user_id, "recovery code used");
             }
@@ -277,8 +272,9 @@ impl MfaService {
             return Err(not_enabled());
         }
         self.check_code_limited(tenant, user_id, code, false).await?;
-        let transaction = tenant.database().begin_write().await?;
-        let codes = recovery::replace(&transaction, tenant, user_id, now()).await?;
+        let transaction = tenant.db().begin_write().await?;
+        let codes =
+            recovery::replace(&transaction, TenantKey::new(tenant.id()), user_id, now()).await?;
         let event = events::RecoveryCodesReplaced::default();
         let subject = events::user_subject(user_id);
         self.outbox.record(&transaction, tenant, Actor::user(user_id), subject, &event).await?;
@@ -313,18 +309,20 @@ impl MfaService {
             return Ok(false);
         };
         // Có điều kiện: hai request cùng gửi một mã thì chỉ một bên được nhận.
-        let used = Entity::update_many()
-            .col_expr(Column::LastUsedStep, Expr::value(Some(step)))
-            .filter(Column::Id.eq(row.id))
+        let transaction = tenant.db().begin_write().await?;
+        let used = transaction
+            .update::<TotpRow>()
+            .set(TotpRow::LAST_USED_STEP, Some(step))
+            .filter(TotpRow::ID.eq(row.id))
             .filter(
-                Condition::any()
-                    .add(Column::LastUsedStep.is_null())
-                    .add(Column::LastUsedStep.lt(step)),
+                Cond::any()
+                    .with(TotpRow::LAST_USED_STEP.is_null())
+                    .with(TotpRow::LAST_USED_STEP.lt(Some(step))),
             )
-            .scoped(tenant)
-            .exec(tenant.database().write())
+            .exec()
             .await?;
-        Ok(used.rows_affected == 1)
+        transaction.commit().await?;
+        Ok(used == 1)
     }
 
     /// Tắt TOTP, sau khi kiểm một mã TOTP hoặc recovery code. Dùng cho chính người dùng.
@@ -359,31 +357,34 @@ impl MfaService {
         user_id: Uuid,
         by_admin: bool,
     ) -> Result<(), Error> {
-        let transaction = tenant.database().begin_write().await?;
-        remove_in(&transaction, tenant, &self.outbox, actor, user_id, by_admin).await?;
+        let transaction = tenant.db().begin_write().await?;
+        let removed =
+            transaction.delete::<TotpRow>().filter(TotpRow::USER_ID.eq(user_id)).exec().await?;
+        recovery::remove(&transaction, user_id).await?;
+        // Chưa bật thì không có gì thay đổi: không ghi event.
+        if removed > 0 {
+            let event = super::legacy::disabled(by_admin);
+            let subject = events::user_subject(user_id);
+            self.outbox.record(&transaction, tenant, actor, subject, &event).await?;
+        }
         transaction.commit().await?;
         tracing::info!(user_id = %user_id, "two-step sign-in turned off");
         Ok(())
     }
 
-    async fn row(
-        &self,
-        tenant: &TenantContext,
-        user_id: Uuid,
-    ) -> Result<Option<totp::Model>, Error> {
-        // Kết nối ghi: vừa bật xong mà đọc từ read replica chậm thì như chưa bật.
-        Ok(Entity::find()
-            .filter(Column::UserId.eq(user_id))
-            .scoped(tenant)
-            .one(tenant.database().write())
-            .await?)
+    async fn row(&self, tenant: &TenantContext, user_id: Uuid) -> Result<Option<TotpRow>, Error> {
+        // Transaction ghi ngắn (chỉ đọc): vừa bật xong mà đọc từ read replica chậm thì như chưa bật.
+        let transaction = tenant.db().begin_write().await?;
+        let row = totp_of(&transaction, user_id).await?;
+        transaction.rollback().await?;
+        Ok(row)
     }
 
     /// Bước thời gian khớp với `code`, nếu có. Secret chỉ được mở (giải mã) ở đây.
     async fn matching_step(
         &self,
         tenant: &TenantContext,
-        row: &totp::Model,
+        row: &TotpRow,
         code: &str,
         now: u64,
     ) -> Result<Option<i64>, Error> {
@@ -421,32 +422,9 @@ impl MfaService {
     }
 }
 
-/// Tắt TOTP và xoá recovery code của `user_id` trong `transaction` (kèm event
-/// `auth.mfa_disabled` khi đã bật). Dùng chung cho tắt MFA và cho báo "không phải tôi" khi đổi
-/// email (`email_report.rs`).
-pub(crate) async fn remove_in(
-    transaction: &DatabaseTransaction,
-    tenant: &TenantContext,
-    outbox: &Outbox,
-    actor: Actor,
-    user_id: Uuid,
-    by_admin: bool,
-) -> Result<(), Error> {
-    let removed = Entity::delete_many()
-        .filter(Column::UserId.eq(user_id))
-        .scoped(tenant)
-        .exec(transaction)
-        .await?;
-    recovery::remove(transaction, tenant, user_id).await?;
-    // Chưa bật thì không có gì thay đổi: không ghi event.
-    if removed.rows_affected > 0 {
-        let event = events::MfaDisabled {
-            before: Some(json!({"method": "totp"})),
-            after: Some(json!({"by_administrator": by_admin})),
-        };
-        outbox.record(transaction, tenant, actor, events::user_subject(user_id), &event).await?;
-    }
-    Ok(())
+/// Dòng TOTP của `user_id` (đang bật hay bật dở), trong `transaction`.
+async fn totp_of(transaction: &TenantTx, user_id: Uuid) -> Result<Option<TotpRow>, Error> {
+    transaction.find::<TotpRow>().filter(TotpRow::USER_ID.eq(user_id)).one().await
 }
 
 fn unix_now() -> u64 {

@@ -2,13 +2,13 @@
 //! đặt trước hiện `preorder`, combo tính từ thành phần.
 
 use super::CatalogExt as _;
+use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
 use std::sync::Arc;
 
 use autoxide_catalog::api::SaleMode;
+use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -27,7 +27,7 @@ async fn availability(
         request = request.header("if-none-match", etag);
     }
     let answer = request.send().await.unwrap();
-    let status = answer.status();
+    let status = answer.status_code();
     let tag =
         answer.headers().get("etag").map(|v| v.to_str().unwrap().to_owned()).unwrap_or_default();
     let body = if answer.body().is_empty() { Value::Null } else { answer.json() };
@@ -90,7 +90,7 @@ async fn tinh_trang_cong_khai_khong_lo_so_lon() {
         let request = ReserveRequest::new(
             Uuid::now_v7(),
             shop.tree.store,
-            Timestamp::now() + SignedDuration::from_mins(30),
+            Timestamp::now() + Duration::from_mins(30),
             vec![ReserveLine::new("1", item, 97)],
         );
         api.reserve(&shop.default_tenant(), &request).await.unwrap();

@@ -313,7 +313,7 @@ impl ReleaseReason {
 //
 // `#[async_trait]`: Rust chưa cho gọi hàm `async` của trait qua `dyn Trait`; macro này đổi hàm
 // `async` thành hàm trả về `Box<dyn Future>` để gọi được.
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 pub trait Inventory: Send + Sync {
     /// Stock of the variants at each warehouse serving `selling_org_id` (in warehouse-selection order), at most
     /// [`MAX_IDS`] variants. A variant with no stock at any warehouse is absent.

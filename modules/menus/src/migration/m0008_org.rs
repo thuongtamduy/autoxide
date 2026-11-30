@@ -26,7 +26,7 @@ fn drop_unique() -> IndexDropStatement {
     Index::drop().name("menus_menus_key_locale_unique").table("menus_menus").to_owned()
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl MigrationTrait for Migration {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         manager

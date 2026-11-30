@@ -6,20 +6,18 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{
+    NoContent, Params, Path, Query, Schema, State, ValidJson, Validate, endpoint,
+};
 use autoxide_kernel::pagination::{Page, PageQuery, Pagination};
 use autoxide_kernel::response::{Created, Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::tenancy::Site;
 use autoxide_kernel::version::{IfMatch, Tagged};
-use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
-use validator::Validate;
 
 use super::page_request;
 use crate::service::{ContentService, now};
@@ -28,7 +26,7 @@ use crate::theme::variants::{Variant, VariantInput, overrides_of};
 use crate::theme::{SiteTheme, presets};
 
 /// A theme variant: part of a website's theme swapped in on a schedule (a holiday, a season, an hour).
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 pub(crate) struct ThemeVariantResponse {
     id: Uuid,
     /// The website (organization unit). Variants of a unit also apply to the websites below it.
@@ -79,7 +77,7 @@ fn tagged(row: Variant) -> Tagged<ThemeVariantResponse> {
 }
 
 /// A theme variant to create or replace.
-#[derive(Debug, Default, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Default, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ThemeVariantRequest {
     /// The website (create only); left out: the whole tenant.
@@ -121,7 +119,7 @@ impl From<ThemeVariantRequest> for VariantInput {
 }
 
 /// Which website.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct OrgQuery {
     /// The website (organization unit); left out: the whole tenant.
@@ -132,12 +130,11 @@ pub(crate) struct OrgQuery {
 ///
 /// Requires `content.themes.manage` at the unit. Variants of units above it apply too but are listed
 /// at their own unit.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/theme-variants",
-    extensions(("x-permissions" = json!(["content.themes.manage"]))),
+    permission = "content.themes.manage",
     operation_id = "list_content_theme_variants",
-    security(("bearer" = [])),
     params(OrgQuery, PageQuery),
     responses(
         (status = 200, description = "A page of variants.", body = Page<ThemeVariantResponse>),
@@ -165,12 +162,11 @@ pub(crate) async fn list_theme_variants(
 /// Requires `content.themes.manage` at the unit. Turn it on with `POST /theme-variants/{id}/activate`.
 /// Start from a preset with `preset_key` (and `year` for its dates). Every invalid value is listed at
 /// once; at most `AUTOXIDE_CONTENT_THEME_VARIANTS_MAX` variants per website.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/theme-variants",
-    extensions(("x-permissions" = json!(["content.themes.manage"]))),
+    permission = "content.themes.manage",
     operation_id = "create_content_theme_variant",
-    security(("bearer" = [])),
     request_body = ThemeVariantRequest,
     responses(
         (status = 201, description = "Created as a draft.", body = Data<ThemeVariantResponse>, headers(("Location" = String, description = "Address of the new variant."))),
@@ -195,12 +191,11 @@ pub(crate) async fn create_theme_variant(
 /// Get a theme variant.
 ///
 /// Requires `content.themes.manage` at its unit.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/theme-variants/{id}",
-    extensions(("x-permissions" = json!(["content.themes.manage"]))),
+    permission = "content.themes.manage",
     operation_id = "get_content_theme_variant",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the variant.")),
     responses(
         (status = 200, description = "The variant.", body = Data<ThemeVariantResponse>, headers(("ETag" = String, description = "Version: send it back in `If-Match` when changing it."))),
@@ -222,12 +217,11 @@ pub(crate) async fn get_theme_variant(
 ///
 /// Requires `content.themes.manage` at its unit; `If-Match` is required. Keeps its status; `org_id`
 /// and `preset_key` are ignored.
-#[utoipa::path(
+#[endpoint(
     put,
     path = "/theme-variants/{id}",
-    extensions(("x-permissions" = json!(["content.themes.manage"]))),
+    permission = "content.themes.manage",
     operation_id = "put_content_theme_variant",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the variant."), ("If-Match" = String, Header, description = "Required: the `ETag` you read (or `*`). Otherwise `412`.")),
     request_body = ThemeVariantRequest,
     responses(
@@ -259,12 +253,12 @@ pub(crate) async fn put_theme_variant(
 /// first (`409`).
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/theme-variants/{id}",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["content.themes.manage"]))),
+    approval = "agent",
+    permission = "content.themes.manage",
     operation_id = "delete_content_theme_variant",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the variant."), ("If-Match" = String, Header, description = "Required: the `ETag` you read (or `*`).")),
     responses(
         (status = 204, description = "Deleted."),
@@ -282,10 +276,10 @@ pub(crate) async fn delete_theme_variant(
     principal: Principal,
     Path(id): Path<Uuid>,
     if_match: IfMatch,
-) -> Result<StatusCode, Error> {
+) -> Result<NoContent, Error> {
     let expected = if_match.required()?;
     service.delete_variant(&tenant, &principal, id, expected).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(NoContent)
 }
 
 macro_rules! status_route {
@@ -293,12 +287,11 @@ macro_rules! status_route {
         #[doc = $summary]
         ///
         /// Requires `content.themes.manage` at its unit; `If-Match` is required.
-        #[utoipa::path(
+        #[endpoint(
             post,
             path = $path,
-            extensions(("x-permissions" = json!(["content.themes.manage"]))),
+            permission = "content.themes.manage",
             operation_id = $operation,
-            security(("bearer" = [])),
             params(("id" = Uuid, Path, description = "Id of the variant."), ("If-Match" = String, Header, description = "Required: the `ETag` you read (or `*`).")),
             responses(
                 (status = 200, description = "The variant after the change.", body = Data<ThemeVariantResponse>, headers(("ETag" = String, description = "New version."))),
@@ -338,7 +331,7 @@ status_route!(
 );
 
 /// A copy with a new schedule.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CopyVariantRequest {
     /// The copy's schedule (see `ThemeVariantResponse.schedule`).
@@ -350,12 +343,11 @@ pub(crate) struct CopyVariantRequest {
 ///
 /// Requires `content.themes.manage` at its unit. The copy is a draft with the same overrides,
 /// effect and priority.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/theme-variants/{id}/copy",
-    extensions(("x-permissions" = json!(["content.themes.manage"]))),
+    permission = "content.themes.manage",
     operation_id = "copy_content_theme_variant",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the variant to copy.")),
     request_body = CopyVariantRequest,
     responses(
@@ -380,7 +372,7 @@ pub(crate) async fn copy_theme_variant(
 }
 
 /// A ready-made theme variant shipped with the server.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 pub(crate) struct ThemePresetResponse {
     /// Stable id of the preset in this list (for paging).
     id: Uuid,
@@ -406,12 +398,11 @@ pub(crate) struct ThemePresetResponse {
 ///
 /// Requires `content.themes.manage`. Lunar holidays (Lunar New Year, Mid-Autumn) move every year; their dates
 /// are data that ships with each release.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/theme-presets",
-    extensions(("x-permissions" = json!(["content.themes.manage"]))),
+    permission = "content.themes.manage",
     operation_id = "list_content_theme_presets",
-    security(("bearer" = [])),
     params(PageQuery),
     responses(
         (status = 200, description = "A page of presets.", body = Page<ThemePresetResponse>),
@@ -464,7 +455,7 @@ pub(crate) async fn list_theme_presets(
 }
 
 /// The look of a website at a moment.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 pub(crate) struct SiteThemeResponse {
     /// Every token the website uses at that moment: its theme, then the running variant's overrides.
     #[schema(value_type = Object)]
@@ -492,7 +483,7 @@ pub(crate) fn site_theme_response(theme: SiteTheme) -> SiteThemeResponse {
 }
 
 /// When to preview.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct PreviewQuery {
     /// The moment to show (RFC 3339); default: now.
@@ -506,12 +497,11 @@ pub(crate) struct PreviewQuery {
 ///
 /// Requires `content.themes.manage` at the unit. Shows which variant would run at `at` and the tokens
 /// the website would use, optionally with one more variant (a draft) as if it were on.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/site/{org_id}/preview",
-    extensions(("x-permissions" = json!(["content.themes.manage"]))),
+    permission = "content.themes.manage",
     operation_id = "preview_content_site_theme",
-    security(("bearer" = [])),
     params(("org_id" = Uuid, Path, description = "The website (organization unit)."), PreviewQuery),
     responses(
         (status = 200, description = "The look at that moment.", body = Data<SiteThemeResponse>),
