@@ -433,7 +433,7 @@ async fn anh_cua_ban_cong_khai_theo_ngon_ngu_cua_bai() {
                 .unwrap()
                 .unwrap();
             assert_eq!(row.locale, if id == english.id { "en" } else { "vi" });
-            rows.push(row);
+            rows.push(row.into());
         }
         let views = content.public_views(&tenant, rows).await.unwrap();
         let alts: Vec<String> = views

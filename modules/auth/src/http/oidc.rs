@@ -6,20 +6,16 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::{Principal, Realm};
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{
+    Headers, NoContent, Path, Query, Routes, Schema, State, ValidJson, Validate, endpoint,
+};
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
-use autoxide_kernel::response::{Created, Data, Problem};
+use autoxide_kernel::response::{Created, Data, Problem, WithStatus};
+use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::tenancy::OptionalTenant;
-use axum::extract::{Path, Query, State};
-use axum::http::{HeaderMap, StatusCode};
-use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 use uuid::Uuid;
-use validator::Validate;
 
 use super::HttpState;
 use super::session::{MfaChallengeResponse, TokenResponse};
@@ -28,21 +24,25 @@ use crate::oidc::{LinkedIdentity, Started};
 use crate::permissions::{OIDC_MANAGE, OIDC_READ};
 use crate::session::LoginOutcome;
 
-pub(super) fn routes() -> OpenApiRouter<Arc<HttpState>> {
-    OpenApiRouter::new()
-        .routes(routes!(list_public_providers))
-        .routes(routes!(start_oidc))
-        .routes(routes!(finish_oidc))
-        .routes(routes!(list_my_identities))
-        .routes(routes!(start_identity_link))
-        .routes(routes!(finish_identity_link))
-        .routes(routes!(delete_my_identity))
-        .routes(routes!(list_oidc_providers, create_oidc_provider))
-        .routes(routes!(get_oidc_provider, update_oidc_provider, delete_oidc_provider))
+pub(super) fn routes() -> Routes<Arc<HttpState>> {
+    routes![
+        list_public_providers,
+        start_oidc,
+        finish_oidc,
+        list_my_identities,
+        start_identity_link,
+        finish_identity_link,
+        delete_my_identity,
+        list_oidc_providers,
+        create_oidc_provider,
+        get_oidc_provider,
+        update_oidc_provider,
+        delete_oidc_provider
+    ]
 }
 
 /// A sign-in provider people of this tenant can use.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct PublicProviderResponse {
     id: Uuid,
     /// Name in the sign-in paths, e.g. `google` in `/api/v1/auth/oidc/google/start`.
@@ -54,7 +54,7 @@ pub(crate) struct PublicProviderResponse {
 }
 
 /// Where the interface wants the provider to send the browser back.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct StartRequest {
     /// A page of the interface, exactly as listed in the provider's `redirect_uris`.
@@ -69,7 +69,7 @@ pub(crate) struct StartRequest {
 }
 
 /// Where to send the browser.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct StartResponse {
     /// Open this address in the browser. The provider comes back to `redirect_uri` with `code`
     /// and `state` in the query.
@@ -92,7 +92,7 @@ impl From<Started> for StartResponse {
 }
 
 /// What the provider sent back to `redirect_uri`.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CallbackRequest {
     /// The `code` query parameter.
@@ -107,7 +107,7 @@ pub(crate) struct CallbackRequest {
 }
 
 /// Start linking a provider to your account; proves it is you first.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct LinkStartRequest {
     /// A page of the interface, exactly as listed in the provider's `redirect_uris`.
@@ -125,7 +125,7 @@ pub(crate) struct LinkStartRequest {
 }
 
 /// A sign-in with an outside provider linked to your account.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct IdentityResponse {
     id: Uuid,
     provider_id: Uuid,
@@ -160,7 +160,7 @@ impl From<LinkedIdentity> for IdentityResponse {
 }
 
 /// A sign-in provider of the tenant, as administrators see it. The client secret is never shown.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct ProviderResponse {
     id: Uuid,
     slug: String,
@@ -216,7 +216,7 @@ impl From<Provider> for ProviderResponse {
 }
 
 /// A new sign-in provider. `realm` is `staff` (default) or `customer`.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ProviderRequest {
     /// Unique in the tenant: lowercase letters, digits and `-`, starting with a letter.
@@ -277,7 +277,7 @@ where
 }
 
 /// Changes to a sign-in provider; fields left out stay as they are, `null` clears.
-#[derive(Debug, Default, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Default, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ProviderPatch {
     name: Option<String>,
@@ -346,10 +346,10 @@ impl ProviderPatch {
 /// No sign-in needed. Lists the enabled providers for "Sign in with …" buttons; start with
 /// `POST /api/v1/auth/oidc/{slug}/start`. Off unless the server turns it on (`AUTOXIDE_AUTH_OIDC`).
 /// Newest first unless `order=asc`; paged with `limit` / `cursor`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/oidc/providers",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "list_public_oidc_providers",
     params(PageQuery),
     responses(
@@ -378,10 +378,10 @@ async fn list_public_providers(
 /// No sign-in needed. Returns the provider's address to open in the browser (with PKCE, `state`
 /// and `nonce` kept on the server for 10 minutes). The provider comes back to `redirect_uri`
 /// with `code` and `state`; finish with `POST /api/v1/auth/oidc/{slug}/callback`.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/oidc/{slug}/start",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "start_oidc_sign_in",
     params(("slug" = String, Path, description = "Slug of the provider.")),
     request_body = StartRequest,
@@ -408,10 +408,10 @@ async fn start_oidc(
 /// No sign-in needed; the `state` names the tenant. The `state` works once. Answers like
 /// `POST /api/v1/auth/login`: tokens, or 202 with an `mfa_token` when two-step sign-in is on. An
 /// existing account is linked only when both it and the provider have verified the email.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/oidc/{slug}/callback",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "finish_oidc_sign_in",
     params(("slug" = String, Path, description = "Slug of the provider.")),
     request_body = CallbackRequest,
@@ -431,10 +431,10 @@ async fn finish_oidc(
     State(state): State<Arc<HttpState>>,
     OptionalTenant(tenant): OptionalTenant,
     Path(slug): Path<String>,
-    headers: HeaderMap,
+    headers: Headers,
     ValidJson(input): ValidJson<CallbackRequest>,
-) -> Result<Response, Error> {
-    let user_agent = super::user_agent(&headers);
+) -> Result<WithStatus, Error> {
+    let user_agent = super::user_agent_of(&headers);
     let secret = input.browser_secret.as_deref();
     let (tenant, outcome) = state
         .oidc
@@ -442,12 +442,12 @@ async fn finish_oidc(
         .await?;
     Ok(match outcome {
         LoginOutcome::Tokens(tokens) => {
-            super::note_country(&state, &tenant, &headers, tokens.session_id).await;
-            Data { data: TokenResponse::from(tokens) }.into_response()
+            super::note_country_of(&state, &tenant, &headers, tokens.session_id).await;
+            WithStatus::data(200, &TokenResponse::from(tokens))
         }
         LoginOutcome::MfaRequired { mfa_token, expires_in } => {
             let data = MfaChallengeResponse::new(mfa_token, expires_in);
-            (StatusCode::ACCEPTED, Data { data }).into_response()
+            WithStatus::data(202, &data)
         }
     })
 }
@@ -456,12 +456,11 @@ async fn finish_oidc(
 ///
 /// Any signed-in user, for their own account. Newest first unless `order=asc`; paged with
 /// `limit` / `cursor`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/me/identities",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "list_my_identities",
-    security(("bearer" = [])),
     params(PageQuery),
     responses(
         (status = 200, description = "One page of your linked sign-ins, newest first.", body = Page<IdentityResponse>),
@@ -484,12 +483,11 @@ async fn list_my_identities(
 ///
 /// Needs a session (not an API key) and your current password or a `reauth_token`. Then open
 /// `authorization_url` and finish with `POST /api/v1/auth/me/identities/{slug}/callback`.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/me/identities/{slug}/start",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "start_identity_link",
-    security(("bearer" = [])),
     params(("slug" = String, Path, description = "Slug of the provider.")),
     request_body = LinkStartRequest,
     responses(
@@ -523,12 +521,11 @@ async fn start_identity_link(
 /// Finish linking a provider to your account.
 ///
 /// Needs the same session that started it. The `state` works once.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/me/identities/{slug}/callback",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "finish_identity_link",
-    security(("bearer" = [])),
     params(("slug" = String, Path, description = "Slug of the provider.")),
     request_body = CallbackRequest,
     responses(
@@ -568,12 +565,11 @@ async fn finish_identity_link(
 ///
 /// Needs a session (not an API key). Your last way to sign in cannot be removed: set a password
 /// or add a passkey first.
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/me/identities/{id}",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "delete_my_identity",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the linked sign-in.")),
     responses(
         (status = 204, description = "Removed."),
@@ -588,22 +584,21 @@ async fn delete_my_identity(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
-) -> Result<StatusCode, Error> {
+) -> Result<NoContent, Error> {
     super::require_session(&principal)?;
     state.oidc.unlink(&tenant, principal.user_id(), id).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(NoContent)
 }
 
 /// List the sign-in providers of this tenant, for administrators.
 ///
 /// Requires `auth.oidc.read`. Includes disabled providers; never the client secrets. Newest first
 /// unless `order=asc`; paged with `limit` / `cursor`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/oidc-providers",
-    extensions(("x-permissions" = json!(["auth.oidc.read"]))),
+    permission = "auth.oidc.read",
     operation_id = "list_oidc_providers",
-    security(("bearer" = [])),
     params(PageQuery),
     responses(
         (status = 200, description = "One page of providers, newest first.", body = Page<ProviderResponse>),
@@ -629,12 +624,11 @@ async fn list_oidc_providers(
 /// Requires `auth.oidc.manage` and a signed-in session (not an API key). Register the application at the provider first and list the
 /// interface's callback pages in `redirect_uris`. The client secret is stored encrypted and never
 /// shown again.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/oidc-providers",
-    extensions(("x-permissions" = json!(["auth.oidc.manage"]))),
+    permission = "auth.oidc.manage",
     operation_id = "create_oidc_provider",
-    security(("bearer" = [])),
     request_body = ProviderRequest,
     responses(
         (status = 201, description = "The provider was added.", body = Data<ProviderResponse>),
@@ -660,12 +654,11 @@ async fn create_oidc_provider(
 /// Get a sign-in provider of this tenant.
 ///
 /// Requires `auth.oidc.read`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/oidc-providers/{id}",
-    extensions(("x-permissions" = json!(["auth.oidc.read"]))),
+    permission = "auth.oidc.read",
     operation_id = "get_oidc_provider",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the provider.")),
     responses(
         (status = 200, description = "The provider.", body = Data<ProviderResponse>),
@@ -689,12 +682,11 @@ async fn get_oidc_provider(
 /// Requires `auth.oidc.manage` and a signed-in session (not an API key). Fields left out stay as they are; `null` clears `issuer`,
 /// `allowed_email_domains`, `default_org_id` or `default_role_id`. `slug`, `kind` and `realm`
 /// cannot change.
-#[utoipa::path(
+#[endpoint(
     patch,
     path = "/oidc-providers/{id}",
-    extensions(("x-permissions" = json!(["auth.oidc.manage"]))),
+    permission = "auth.oidc.manage",
     operation_id = "update_oidc_provider",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the provider.")),
     request_body = ProviderPatch,
     responses(
@@ -725,12 +717,11 @@ async fn update_oidc_provider(
 /// with it reset their password by email.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/oidc-providers/{id}",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["auth.oidc.manage"]))),
+    permission = "auth.oidc.manage", approval = "agent",
     operation_id = "delete_oidc_provider",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the provider.")),
     responses(
         (status = 204, description = "Removed."),
@@ -744,8 +735,8 @@ async fn delete_oidc_provider(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
-) -> Result<StatusCode, Error> {
+) -> Result<NoContent, Error> {
     principal.require(&OIDC_MANAGE)?;
     state.oidc.providers.delete(&tenant, &principal, id).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(NoContent)
 }

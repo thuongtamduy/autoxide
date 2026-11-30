@@ -32,9 +32,8 @@ impl ContentService {
         permissions::require_org(principal, tenant, &entry, permissions::Need::Write).await?;
         crate::publishing::check_version(&entry, expected)?;
         let now = now();
-        let transaction = tenant.database().begin_write().await?;
-        let current =
-            self.reload(tenant, &transaction, id, expected.unwrap_or(entry.updated_at)).await?;
+        let transaction = tenant.db().begin_write().await?;
+        let current = self.reload(&transaction, id, expected.unwrap_or(entry.updated_at)).await?;
         let mut after = current.clone();
         if withdraw {
             after.review_requested_at = None;
@@ -44,7 +43,7 @@ impl ContentService {
             after.review_requested_by = Some(principal.user_id());
         }
         after.updated_at = now;
-        let after = self.save_state(tenant, &transaction, &current, &after).await?;
+        let after = self.save_state(&transaction, &current, &after).await?;
         let mut before_summary = summary(&current);
         let mut after_summary = summary(&after);
         for (value, row) in [(&mut before_summary, &current), (&mut after_summary, &after)] {

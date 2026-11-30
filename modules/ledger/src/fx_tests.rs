@@ -10,8 +10,8 @@ use autoxide_kernel::event::Actor;
 use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgTree, root_of};
 use autoxide_kernel::unstable::payment::ExchangeRateSource;
+use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{FakeExchangeRateSource, TestApp, TestDatabase, tool};
-use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 
 use crate::api::{AccountKey, JournalQuery, Ledger, LineAccount, NewEntry, NewLine, NewReversal};
@@ -46,14 +46,14 @@ async fn call(
     who: &str,
     body: Option<Value>,
 ) -> (StatusCode, Value) {
-    let method = Method::from_bytes(method.as_bytes()).unwrap();
+    let method = Method::from_name(method).unwrap();
     let mut request = app.request(method, &format!("/api/v1/ledger{uri}")).token(who);
     if let Some(body) = body {
         request = request.json(body);
     }
     let answer = request.send().await.unwrap();
     let body = if answer.body().is_empty() { Value::Null } else { answer.json() };
-    (answer.status(), body)
+    (answer.status_code(), body)
 }
 
 fn rate(base: &str, quote: &str, rate: &str, on: &str) -> Value {

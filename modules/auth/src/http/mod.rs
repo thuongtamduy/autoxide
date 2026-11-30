@@ -29,8 +29,6 @@ pub(crate) mod users;
 
 use std::sync::Arc;
 
-use utoipa_axum::router::OpenApiRouter;
-
 use crate::api_key::ApiKeyService;
 use crate::mfa::MfaService;
 use crate::reset::PasswordResets;
@@ -82,15 +80,23 @@ pub(crate) struct HttpState {
     pub country_header: Option<axum::http::HeaderName>,
 }
 
-pub(crate) fn routes(state: HttpState) -> OpenApiRouter {
+/// Mọi endpoint của module (`#[endpoint]` của kernel). Response của `auth` hay chứa secret chỉ trả một lần (token,
+/// API key mới, secret TOTP, mã khôi phục): không ai được lưu lại — proxy, trình duyệt, lớp idempotency (RFC 6749
+/// §5.1, D-149) — nên mọi response, kể cả lỗi, mang `Cache-Control: no-store`.
+pub(crate) fn endpoints(state: HttpState) -> autoxide_kernel::http::Routes {
     session::routes()
         .merge(account::routes())
         .merge(roles::routes())
         .merge(memberships::routes())
         .merge(users::routes())
+        .merge(api_keys::routes())
+        .merge(api_key_rotation::routes())
         .merge(guardrails::routes())
+        .merge(mfa::routes())
         .merge(reset::routes())
         .merge(email::routes())
+        .merge(passkeys::routes())
+        .merge(passkeys::login_routes())
         .merge(sessions::routes())
         .merge(reauth::routes())
         .merge(customers::routes())
@@ -105,30 +111,7 @@ pub(crate) fn routes(state: HttpState) -> OpenApiRouter {
         .merge(scim_groups::routes())
         .merge(oauth::routes())
         .with_state(Arc::new(state))
-        // Response của `auth` hay chứa secret chỉ trả một lần (token, API key mới, secret TOTP,
-        // mã khôi phục): không ai được lưu lại — proxy, trình duyệt, lớp idempotency (RFC 6749
-        // §5.1, D-149).
-        .layer(axum::middleware::map_response(no_store))
-}
-
-/// Endpoint đã chuyển sang `#[endpoint]` của kernel (bước 71 G2; phần còn lại ở [`routes`] tới khi chuyển hết). Cùng
-/// trạng thái và cùng `Cache-Control: no-store` cho mọi response như [`routes`].
-pub(crate) fn endpoints(state: HttpState) -> autoxide_kernel::http::Routes {
-    api_keys::routes()
-        .merge(api_key_rotation::routes())
-        .merge(mfa::routes())
-        .merge(passkeys::routes())
-        .merge(passkeys::login_routes())
-        .with_state(Arc::new(state))
         .no_store()
-}
-
-async fn no_store(mut response: axum::response::Response) -> axum::response::Response {
-    response.headers_mut().insert(
-        axum::http::header::CACHE_CONTROL,
-        axum::http::HeaderValue::from_static("no-store"),
-    );
-    response
 }
 
 /// Việc chỉ làm được trong phiên đăng nhập bằng mật khẩu, không bằng API key (vd đổi
@@ -140,11 +123,6 @@ fn require_session(
 }
 
 /// Header `User-Agent` của request, để người dùng nhận ra thiết bị trong danh sách phiên.
-pub(super) fn user_agent(headers: &axum::http::HeaderMap) -> Option<&str> {
-    headers.get(axum::http::header::USER_AGENT).and_then(|value| value.to_str().ok())
-}
-
-/// Như [`user_agent`], từ [`Headers`](autoxide_kernel::http::Headers) của kernel (endpoint đã chuyển).
 pub(super) fn user_agent_of(headers: &autoxide_kernel::http::Headers) -> Option<&str> {
     headers.get("user-agent")
 }
@@ -152,20 +130,6 @@ pub(super) fn user_agent_of(headers: &autoxide_kernel::http::Headers) -> Option<
 /// Ghi quốc gia gần đúng của phiên vừa mở, lấy từ header của proxy tin cậy (D-272). Chỉ nhận mã
 /// hai chữ ISO 3166-1 (`XX`, `T1` — "không biết", "Tor" của Cloudflare — bị bỏ). Chỉ là thông tin
 /// để người dùng nhận ra phiên: ghi lỗi thì ghi log rồi bỏ qua, không làm hỏng lần đăng nhập.
-pub(super) async fn note_country(
-    state: &HttpState,
-    tenant: &autoxide_kernel::tenancy::TenantContext,
-    headers: &axum::http::HeaderMap,
-    session_id: uuid::Uuid,
-) {
-    let Some(name) = &state.country_header else {
-        return;
-    };
-    let raw = headers.get(name).and_then(|value| value.to_str().ok());
-    record_country(state, tenant, raw, session_id).await;
-}
-
-/// Như [`note_country`], từ [`Headers`](autoxide_kernel::http::Headers) của kernel (endpoint đã chuyển).
 pub(super) async fn note_country_of(
     state: &HttpState,
     tenant: &autoxide_kernel::tenancy::TenantContext,

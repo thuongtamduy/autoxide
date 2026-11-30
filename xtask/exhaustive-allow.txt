@@ -12,6 +12,7 @@ crates/kernel/src/http/extract.rs ValidJson # single-field wrapper or extractor:
 crates/kernel/src/http/input.rs Path # single-field wrapper or extractor: the field is the value (pattern `Name(x)`), closed by nature
 crates/kernel/src/http/input.rs Query # single-field wrapper or extractor: the field is the value (pattern `Name(x)`), closed by nature
 crates/kernel/src/http/input.rs State # single-field wrapper or extractor: the field is the value (pattern `Name(x)`), closed by nature
+crates/kernel/src/http/input.rs Body # single-field wrapper or extractor: the field is the value (pattern `Name(x)`), closed by nature
 crates/kernel/src/http/output.rs NoStore # single-field wrapper or extractor: the field is the value (pattern `Name(x)`), closed by nature
 crates/kernel/src/response.rs Accepted # single-field wrapper or extractor: the field is the value (pattern `Name(x)`), closed by nature
 crates/kernel/src/values/decimal.rs DecimalString # single-field wrapper or extractor: the field is the value (pattern `Name(x)`), closed by nature

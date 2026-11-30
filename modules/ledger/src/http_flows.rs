@@ -6,22 +6,18 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{
+    Headers, Params, Path, Query, RawBody, Routes, Schema, State, ValidJson, Validate, endpoint,
+};
 use autoxide_kernel::money::Money;
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
+use autoxide_kernel::provider::WebhookReply;
 use autoxide_kernel::reference::Submitted;
-use autoxide_kernel::response::{Created, Data, Problem};
+use autoxide_kernel::response::{Created, Data, Problem, Saved};
+use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
-use axum::body::Bytes;
-use axum::extract::{Path, Query, State};
-use axum::http::HeaderMap;
-use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
-use utoipa::{IntoParams, ToSchema};
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::api::{FlowSettings, Hold, NewPayout, NewTransferPayment, Payment, Payout};
 use crate::bank::{BankAccountChange, NewBankAccount};
@@ -31,38 +27,39 @@ use crate::http::present;
 use crate::payouts::{PayoutFilter, describe_payout};
 use crate::service::LedgerService;
 
-pub(crate) fn routes(service: Arc<LedgerService>) -> OpenApiRouter {
-    OpenApiRouter::new()
-        .routes(routes!(get_flow_settings, put_flow_settings))
-        .routes(routes!(list_holds))
-        .routes(routes!(release_hold))
-        .routes(routes!(list_payouts, create_payout))
-        .routes(routes!(get_payout))
-        .routes(routes!(list_bank_accounts, create_bank_account))
-        .routes(routes!(update_bank_account))
-        .routes(routes!(preview_vietqr))
-        .routes(routes!(create_vietqr_payment))
-        .routes(routes!(receive_bank_feed))
-        .routes(routes!(receive_tenant_bank_feed))
-        .routes(routes!(seal_status))
-        .routes(routes!(verify_book))
-        .with_state(service)
+pub(crate) fn routes(service: Arc<LedgerService>) -> Routes {
+    routes![
+        get_flow_settings,
+        put_flow_settings,
+        list_holds,
+        release_hold,
+        list_payouts,
+        create_payout,
+        get_payout,
+        list_bank_accounts,
+        create_bank_account,
+        update_bank_account,
+        preview_vietqr,
+        create_vietqr_payment,
+        receive_bank_feed,
+        receive_tenant_bank_feed,
+        seal_status,
+        verify_book,
+    ]
+    .with_state(service)
 }
 
-fn submitted<T: Serialize + ToSchema>(
-    outcome: Submitted<T>,
-    path: impl FnOnce(&T) -> String,
-) -> Response {
+fn submitted<T>(outcome: Submitted<T>, path: impl FnOnce(&T) -> String) -> Saved<T> {
     match outcome {
-        Submitted::Created(value) => Created::new(path(&value), value).into_response(),
-        Submitted::Replayed(value) => Data { data: value }.into_response(),
+        Submitted::Created(value) => Saved::Created(Created::new(path(&value), value)),
+        Submitted::Replayed(value) => Saved::Existing(value),
     }
 }
 
 // ---- Cài đặt dòng tiền ------------------------------------------------------------------------
 
 /// Money-flow settings to set on a unit.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = LedgerFlowSettingsRequest)]
 pub(crate) struct FlowSettingsRequest {
@@ -83,12 +80,11 @@ pub(crate) struct FlowSettingsRequest {
 ///
 /// Requires `ledger.read` on the unit. Settings are inherited from the nearest unit above that has
 /// them; with none set, the unit collects its own money (`self_collect`).
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/flow-settings/{org_id}",
-    extensions(("x-permissions" = json!(["ledger.read"]))),
+    permission = "ledger.read",
     operation_id = "get_ledger_flow_settings",
-    security(("bearer" = [])),
     params(("org_id" = Uuid, Path, description = "Id of the unit.")),
     responses(
         (status = 200, description = "The settings in force.", body = Data<FlowSettings>),
@@ -112,12 +108,11 @@ async fn get_flow_settings(
 /// licensed partner collects for the marketplace (this unit's book) and pays sellers out after the
 /// hold; in `split_at_gateway` the partner splits each payment. The platform itself never holds the
 /// money.
-#[utoipa::path(
+#[endpoint(
     put,
     path = "/flow-settings/{org_id}",
-    extensions(("x-permissions" = json!(["ledger.settings_manage"]))),
+    permission = "ledger.settings_manage",
     operation_id = "set_ledger_flow_settings",
-    security(("bearer" = [])),
     params(("org_id" = Uuid, Path, description = "Id of the unit.")),
     request_body = FlowSettingsRequest,
     responses(
@@ -149,7 +144,7 @@ async fn put_flow_settings(
 // ---- Tạm giữ ------------------------------------------------------------------------------------
 
 /// Which held amounts.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct HoldsQuery {
     /// `held` or `released`.
@@ -165,12 +160,11 @@ pub(crate) struct HoldsQuery {
 /// List seller money held until the return window ends.
 ///
 /// Requires `ledger.read`; shows the holds in the books of your scope.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/holds",
-    extensions(("x-permissions" = json!(["ledger.read"]))),
+    permission = "ledger.read",
     operation_id = "list_ledger_holds",
-    security(("bearer" = [])),
     params(HoldsQuery, PageQuery),
     responses(
         (status = 200, description = "One page of held amounts.", body = Page<Hold>),
@@ -208,12 +202,12 @@ async fn list_holds(
 /// returns it unchanged.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/holds/{id}/release",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["ledger.holds_release"]))),
+    permission = "ledger.holds_release",
+    approval = "agent",
     operation_id = "release_ledger_hold",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the hold.")),
     responses(
         (status = 200, description = "The hold after the release.", body = Data<Hold>),
@@ -236,7 +230,7 @@ async fn release_hold(
 // ---- Chi trả ------------------------------------------------------------------------------------
 
 /// A payout to make.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = LedgerPayoutRequest)]
 pub(crate) struct PayoutRequest {
@@ -252,7 +246,7 @@ pub(crate) struct PayoutRequest {
 }
 
 /// Which payouts.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct PayoutsQuery {
     /// `pending`, `sent`, `succeeded` or `failed`.
@@ -269,12 +263,12 @@ pub(crate) struct PayoutsQuery {
 /// the available balance, even when sent at the same time.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/payouts",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["ledger.payouts_create"]))),
+    permission = "ledger.payouts_create",
+    approval = "agent",
     operation_id = "create_ledger_payout",
-    security(("bearer" = [])),
     request_body = PayoutRequest,
     responses(
         (status = 200, description = "The payout was made before with this `reference` and content.", body = Data<Payout>),
@@ -291,7 +285,7 @@ async fn create_payout(
     tenant: TenantContext,
     principal: Principal,
     ValidJson(input): ValidJson<PayoutRequest>,
-) -> Result<Response, Error> {
+) -> Result<Saved<Payout>, Error> {
     let payout = NewPayout::new(
         OrgId::from_uuid(input.payee_org_id),
         input.amount,
@@ -305,12 +299,11 @@ async fn create_payout(
 /// List payouts in your scope.
 ///
 /// Requires `ledger.read`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/payouts",
-    extensions(("x-permissions" = json!(["ledger.read"]))),
+    permission = "ledger.read",
     operation_id = "list_ledger_payouts",
-    security(("bearer" = [])),
     params(PayoutsQuery, PageQuery),
     responses(
         (status = 200, description = "One page of payouts.", body = Page<Payout>),
@@ -339,12 +332,11 @@ async fn list_payouts(
 /// Get a payout.
 ///
 /// Requires `ledger.read` on the book's unit.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/payouts/{id}",
-    extensions(("x-permissions" = json!(["ledger.read"]))),
+    permission = "ledger.read",
     operation_id = "get_ledger_payout",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the payout.")),
     responses(
         (status = 200, description = "The payout.", body = Data<Payout>),
@@ -366,7 +358,7 @@ async fn get_payout(
 // ---- Tài khoản ngân hàng, VietQR -----------------------------------------------------------------
 
 /// A bank account money is transferred into (the unit's own account, never the platform's).
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = LedgerBankAccount)]
 pub(crate) struct BankAccountResponse {
     id: Uuid,
@@ -400,7 +392,7 @@ impl From<bank_account::Model> for BankAccountResponse {
 }
 
 /// A bank account to register.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = LedgerBankAccountRequest)]
 pub(crate) struct BankAccountRequest {
@@ -420,12 +412,11 @@ pub(crate) struct BankAccountRequest {
 /// List the bank accounts in your scope.
 ///
 /// Requires `ledger.read`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/bank-accounts",
-    extensions(("x-permissions" = json!(["ledger.read"]))),
+    permission = "ledger.read",
     operation_id = "list_ledger_bank_accounts",
-    security(("bearer" = [])),
     params(PageQuery),
     responses(
         (status = 200, description = "One page of bank accounts.", body = Page<BankAccountResponse>),
@@ -451,12 +442,11 @@ async fn list_bank_accounts(
 ///
 /// Requires `ledger.settings_manage` on the unit. Buyers transfer straight into this account; the
 /// bank feed reports the transfers so payments are matched automatically.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/bank-accounts",
-    extensions(("x-permissions" = json!(["ledger.settings_manage"]))),
+    permission = "ledger.settings_manage",
     operation_id = "create_ledger_bank_account",
-    security(("bearer" = [])),
     request_body = BankAccountRequest,
     responses(
         (status = 201, description = "The bank account.", body = Data<BankAccountResponse>, headers(("Location" = String, description = "Path of the bank accounts."))),
@@ -485,7 +475,7 @@ async fn create_bank_account(
 }
 
 /// Changes to a bank account. Fields left out stay as they are.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = LedgerBankAccountChangeRequest)]
 pub(crate) struct BankAccountChangeRequest {
@@ -505,12 +495,11 @@ pub(crate) struct BankAccountChangeRequest {
 ///
 /// Requires `ledger.settings_manage` on the account's unit. The bank and the account number never
 /// change: register the other account instead, then disable this one.
-#[utoipa::path(
+#[endpoint(
     patch,
     path = "/bank-accounts/{id}",
-    extensions(("x-permissions" = json!(["ledger.settings_manage"]))),
+    permission = "ledger.settings_manage",
     operation_id = "update_ledger_bank_account",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the bank account.")),
     request_body = BankAccountChangeRequest,
     responses(
@@ -538,7 +527,7 @@ async fn update_bank_account(
 }
 
 /// What to put in a sample VietQR code.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = LedgerVietqrPreviewRequest)]
 pub(crate) struct VietqrPreviewRequest {
@@ -550,7 +539,7 @@ pub(crate) struct VietqrPreviewRequest {
 }
 
 /// A sample VietQR code for a bank account.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = LedgerVietqrPreview)]
 pub(crate) struct VietqrPreviewResponse {
     /// The VietQR (EMVCo) text to draw as a QR code.
@@ -567,12 +556,11 @@ pub(crate) struct VietqrPreviewResponse {
 /// Requires `ledger.read` on the account's unit. Nothing is stored: scan the code with a banking app
 /// to check that it shows the right bank, account number and name before taking real payments —
 /// do not complete the transfer, it would not be matched to any payment.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/bank-accounts/{id}/vietqr-preview",
-    extensions(("x-permissions" = json!(["ledger.read"]))),
+    permission = "ledger.read",
     operation_id = "preview_ledger_vietqr",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the bank account.")),
     request_body = VietqrPreviewRequest,
     responses(
@@ -602,7 +590,7 @@ async fn preview_vietqr(
 }
 
 /// A VietQR payment to create.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = LedgerVietqrPaymentRequest)]
 pub(crate) struct VietqrPaymentRequest {
@@ -627,12 +615,11 @@ pub(crate) struct VietqrPaymentRequest {
 /// a transfer with the code and the exact amount, the payment succeeds; another amount, an unknown
 /// code or a second transfer goes to `GET /exceptions`. The money goes straight to the unit's bank
 /// account. The payment expires like every payment (`expires_at`).
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/payments/vietqr",
-    extensions(("x-permissions" = json!(["ledger.payments_create"]))),
+    permission = "ledger.payments_create",
     operation_id = "create_ledger_vietqr_payment",
-    security(("bearer" = [])),
     request_body = VietqrPaymentRequest,
     responses(
         (status = 200, description = "The payment was created before with this `reference` and content.", body = Data<Payment>),
@@ -648,7 +635,7 @@ async fn create_vietqr_payment(
     tenant: TenantContext,
     principal: Principal,
     ValidJson(input): ValidJson<VietqrPaymentRequest>,
-) -> Result<Response, Error> {
+) -> Result<Saved<Payment>, Error> {
     let org = input.org_id.map_or_else(|| root_of(tenant.id()), OrgId::from_uuid);
     let mut payment =
         NewTransferPayment::new(org, input.amount, input.description, "ledger", input.reference);
@@ -659,7 +646,7 @@ async fn create_vietqr_payment(
 }
 
 /// Receipt of a bank feed notification.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = LedgerBankFeedReceipt)]
 pub(crate) struct BankFeedReceipt {
     /// Transactions stored now (ones sent before are not counted).
@@ -671,10 +658,10 @@ pub(crate) struct BankFeedReceipt {
 /// No sign-in: the bank feed signs every notification and the signature is checked on the raw body
 /// before anything is stored. A transaction sent again is stored once; matching runs in the
 /// background. Point the bank feed's webhook setting at this URL.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/bank-feeds/{provider}",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "receive_ledger_bank_feed",
     params(("provider" = String, Path, description = "Bank feed name.")),
     request_body(content = String, description = "The bank feed's notification, as it sends it.", content_type = "application/json"),
@@ -689,8 +676,8 @@ async fn receive_bank_feed(
     State(service): State<Arc<LedgerService>>,
     tenant: TenantContext,
     Path(provider): Path<String>,
-    headers: HeaderMap,
-    body: Bytes,
+    headers: Headers,
+    body: RawBody,
 ) -> Result<Data<BankFeedReceipt>, Error> {
     let stored = service.receive_bank_feed(&tenant, &provider, &headers, &body).await?;
     Ok(Data { data: BankFeedReceipt { stored } })
@@ -703,10 +690,10 @@ async fn receive_bank_feed(
 /// secret at the bank feed before anything is stored. A transaction sent again is stored once;
 /// matching runs in the background. The answer is the one the bank feed expects (its documented
 /// acknowledgement), or the standard envelope when it expects nothing special.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/bank-feeds/{provider}/{hook}",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "receive_ledger_tenant_bank_feed",
     params(
         ("provider" = String, Path, description = "Bank feed name, e.g. `sepay`."),
@@ -725,21 +712,19 @@ async fn receive_bank_feed(
 async fn receive_tenant_bank_feed(
     State(service): State<Arc<LedgerService>>,
     Path((provider, hook)): Path<(String, String)>,
-    headers: HeaderMap,
-    body: Bytes,
-) -> Result<Response, Error> {
+    headers: Headers,
+    body: RawBody,
+) -> Result<WebhookReply<BankFeedReceipt>, Error> {
     let tenant = service.webhook_tenant("bank-feeds", &provider, &hook).await?;
     let stored = service.receive_bank_feed(&tenant, &provider, &headers, &body).await?;
-    Ok(match service.bank_feed(&provider)?.webhook_ack() {
-        Some(ack) => ack.into_response(),
-        None => Data { data: BankFeedReceipt { stored } }.into_response(),
-    })
+    let ack = service.bank_feed(&provider)?.webhook_ack();
+    Ok(WebhookReply::new(ack, BankFeedReceipt { stored }))
 }
 
 // ---- Niêm phong ----------------------------------------------------------------------------------
 
 /// How many entries of a book are in its hash chain.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = LedgerSealStatus)]
 pub(crate) struct SealStatusResponse {
     book_id: Uuid,
@@ -752,7 +737,7 @@ pub(crate) struct SealStatusResponse {
 }
 
 /// The result of checking a book's hash chain.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = LedgerChainCheck)]
 pub(crate) struct ChainCheckResponse {
     book_id: Uuid,
@@ -766,7 +751,7 @@ pub(crate) struct ChainCheckResponse {
 }
 
 /// The first place a hash chain breaks.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = LedgerChainBreak)]
 pub(crate) struct ChainBreak {
     /// Sequence number in the chain where the check failed.
@@ -784,12 +769,11 @@ pub(crate) struct ChainBreak {
 /// means someone changed or deleted entries outside the API — keep the database as it is and
 /// investigate. Only reads; takes longer the more entries the book has. Entries not yet sealed are
 /// not checked (see `seal-status`).
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/books/{id}/integrity",
-    extensions(("x-permissions" = json!(["ledger.read"]))),
+    permission = "ledger.read",
     operation_id = "check_ledger_integrity",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the book.")),
     responses(
         (status = 200, description = "The result of the check.", body = Data<ChainCheckResponse>),
@@ -823,7 +807,7 @@ async fn verify_book(
 }
 
 /// Which period.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct SealQuery {
     /// Count only the entries of this period.
@@ -834,12 +818,11 @@ pub(crate) struct SealQuery {
 ///
 /// Requires `ledger.read` on the book's unit. Shows how many entries are sealed into the book's hash
 /// chain (tamper evidence) and the oldest one still waiting.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/books/{id}/seal-status",
-    extensions(("x-permissions" = json!(["ledger.read"]))),
+    permission = "ledger.read",
     operation_id = "get_ledger_seal_status",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the book."), SealQuery),
     responses(
         (status = 200, description = "The counts.", body = Data<SealStatusResponse>),

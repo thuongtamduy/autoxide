@@ -246,18 +246,19 @@ pub(crate) async fn drain(app: &TestApp) {
 /// Cho lượt giữ của đơn `order` quá hạn rồi chạy job `promotions.expire_holds`; `true` khi job đã
 /// đổi nó sang `expired`.
 pub(crate) async fn expire_now(setup: &Setup, order: Uuid) -> bool {
-    use sea_orm::sea_query::Expr;
-    use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
-    crate::entity::redemption::Entity::update_many()
-        .col_expr(
-            crate::entity::redemption::Column::ExpiresAt,
-            Expr::value(Some(Timestamp::now() - Duration::from_secs(1))),
-        )
-        .filter(crate::entity::redemption::Column::OrderId.eq(order))
-        .filter(crate::entity::redemption::Column::Status.eq("held"))
-        .exec(setup.app.database().write())
+    use crate::entity::redemption;
+    use autoxide_kernel::db::Queries as _;
+    let tenant = setup.tenant();
+    let write = tenant.db().begin_write().await.unwrap();
+    write
+        .update::<redemption::Model>()
+        .set(redemption::Model::EXPIRES_AT, Some(Timestamp::now() - Duration::from_secs(1)))
+        .filter(redemption::Model::ORDER_ID.eq(order))
+        .filter(redemption::Model::STATUS.eq("held".to_owned()))
+        .exec()
         .await
         .unwrap();
+    write.commit().await.unwrap();
     autoxide_kernel::job::JobQueue::new("promotions")
         .enqueue_database(
             setup.app.database().write(),
@@ -267,9 +268,12 @@ pub(crate) async fn expire_now(setup: &Setup, order: Uuid) -> bool {
         .await
         .unwrap();
     drain(&setup.app).await;
-    let row = crate::entity::redemption::Entity::find()
-        .filter(crate::entity::redemption::Column::OrderId.eq(order))
-        .one(setup.app.database().read())
+    let row = tenant
+        .db()
+        .read()
+        .find::<redemption::Model>()
+        .filter(redemption::Model::ORDER_ID.eq(order))
+        .one()
         .await
         .unwrap()
         .unwrap();

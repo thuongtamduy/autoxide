@@ -7,7 +7,7 @@
 //! biến động để ghi sổ, không giữ tiền. Bút toán khi khớp: Nợ `cash.bank[tài khoản]` / Có
 //! `receivable.customer`.
 
-use jiff::SignedDuration;
+use autoxide_kernel::time::Duration;
 use std::sync::Arc;
 
 use autoxide_kernel::access::{OrgTarget, Principal};
@@ -386,7 +386,7 @@ impl LedgerService {
                 "must be 1 to 100 visible ASCII characters",
             ));
         }
-        let expiry = SignedDuration::from_mins(self.config.payment_expiry_minutes);
+        let expiry = Duration::from_mins(self.config.payment_expiry_minutes);
         let deadline =
             crate::service::payment_deadline(now() + expiry, input.expires_by, &mut problems);
         if !problems.is_empty() {
@@ -506,11 +506,18 @@ impl LedgerService {
         &self,
         tenant: &TenantContext,
         provider: &str,
-        headers: &axum::http::HeaderMap,
+        headers: &autoxide_kernel::http::Headers,
         body: &[u8],
     ) -> Result<u64, Error> {
         let feed = self.bank_feed(provider)?;
-        let transactions = match feed.verify_webhook(tenant.id(), headers, body).await {
+        // Qua `verify_webhook` (cầu nối của kernel): bộ nối chỉ cài hàm cũ vẫn nhận được (D-20261129-webhook-headers).
+        let verified = autoxide_kernel::unstable::payment::verify_bank_feed_webhook(
+            feed.as_ref(),
+            tenant.id(),
+            headers,
+            body,
+        );
+        let transactions = match verified.await {
             Ok(found) => found,
             Err(error) => {
                 metrics::counter!("ledger_bank_feed_rejected_total", "provider" => feed.provider())
@@ -826,7 +833,7 @@ impl LedgerService {
 /// Job `ledger.match_bank_transaction`.
 pub(crate) struct MatchBankTransactionJob(pub Arc<LedgerService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for MatchBankTransactionJob {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let payload: MatchBankTransaction =
@@ -842,7 +849,7 @@ impl JobHandler for MatchBankTransactionJob {
 /// Lịch `ledger.poll_bank_feed` (mọi database).
 pub(crate) struct PollBankFeedJob(pub Arc<LedgerService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for PollBankFeedJob {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         self.0.poll_bank_feeds(&job.database).await.map(|_| ())

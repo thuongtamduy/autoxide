@@ -131,6 +131,7 @@
 
 mod bounded;
 mod check;
+mod grouped;
 mod guard;
 mod handle;
 mod query;
@@ -149,6 +150,7 @@ pub(crate) use check::register_control_plane;
 #[cfg(feature = "testing")]
 #[doc(hidden)]
 pub use check::register_control_plane_for_tests;
+pub use grouped::{GroupKey, Grouped, Having};
 #[cfg(feature = "testing")]
 #[doc(hidden)]
 pub use guard::register_tenant_tables_for_tests;
@@ -164,7 +166,7 @@ pub use handle::{
 #[cfg(feature = "testing")]
 #[doc(hidden)]
 pub use handle::{all_tenants_for_tests, control_plane_for_tests};
-pub use query::{Find, Grouped, HasId, Queries, Sub};
+pub use query::{Find, HasId, Queries, Sub};
 pub(crate) use record::scope_kernel_sub;
 pub use record::{
     Agg, Assignment, Col, ColName, Comparable, Cond, Expr, Fallback, Global, On, Record, Scope,

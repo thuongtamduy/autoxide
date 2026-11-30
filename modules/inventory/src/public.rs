@@ -12,10 +12,10 @@
 use std::collections::{BTreeMap, HashMap};
 
 use autoxide_catalog::api::{ProductKind, ProductStatus, SaleMode, VariantSnapshot};
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::http::Schema;
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect};
+use autoxide_kernel::tenancy::TenantContext;
 use serde::Serialize;
 use uuid::Uuid;
 
@@ -93,20 +93,20 @@ impl InventoryService {
                     .with_param("max", MAX_PUBLIC_VARIANTS),
             ]));
         }
-        let read = tenant.database().read();
+        let db = tenant.db();
         let stores: Vec<Uuid> = match store {
             Some(store) => vec![store],
-            None => {
-                settings::Entity::find()
-                    .select_only()
-                    .column(settings::Column::OrgId)
-                    .filter(settings::Column::Pickup.eq(true))
-                    .scoped(tenant)
-                    .limit(MAX_STORES)
-                    .into_tuple()
-                    .all(read)
-                    .await?
-            }
+            None => db
+                .read()
+                .find::<settings::Model>()
+                .filter(settings::Model::PICKUP.eq(true))
+                .limit(MAX_STORES)
+                .select((settings::Model::ORG_ID,))
+                .all()
+                .await?
+                .into_iter()
+                .map(|(org,)| org)
+                .collect(),
         };
         self.levels_at(tenant, variant_ids, &stores).await
     }
@@ -118,7 +118,8 @@ impl InventoryService {
         variant_ids: &[Uuid],
         stores: &[Uuid],
     ) -> Result<Vec<PublicAvailability>, Error> {
-        let read = tenant.database().read();
+        let db = tenant.db();
+        let read = db.read();
         let mut ids = variant_ids.to_vec();
         ids.sort_unstable();
         ids.dedup();
@@ -165,16 +166,16 @@ impl InventoryService {
                 self.candidates(tenant, store, None, None).await.unwrap_or_default();
             let mut per_warehouse: BTreeMap<(Uuid, Uuid), i64> = BTreeMap::new();
             if !warehouses.is_empty() && !tracked.is_empty() {
-                let rows: Vec<(Uuid, Uuid, i64)> = level::Entity::find()
-                    .select_only()
-                    .column(level::Column::OrgId)
-                    .column(level::Column::VariantId)
-                    .column(level::Column::Available)
-                    .filter(level::Column::OrgId.is_in(warehouses.clone()))
-                    .filter(level::Column::VariantId.is_in(tracked.clone()))
-                    .scoped(tenant)
-                    .into_tuple()
-                    .all(read)
+                let rows: Vec<(Uuid, Uuid, i64)> = read
+                    .find::<level::Model>()
+                    .filter(level::Model::ORG_ID.is_in(warehouses.clone()))
+                    .filter(level::Model::VARIANT_ID.is_in(tracked.clone()))
+                    .select((
+                        level::Model::ORG_ID,
+                        level::Model::VARIANT_ID,
+                        level::Model::AVAILABLE,
+                    ))
+                    .all()
                     .await?;
                 for (org, variant, available) in rows {
                     per_warehouse.insert((org, variant), available.max(0));

@@ -7,13 +7,13 @@ use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 
 use autoxide_catalog::api::SaleMode;
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::job::{EnqueueOptions, Job, JobQueue};
 use autoxide_kernel::reference::Submitted;
 use autoxide_kernel::tenancy::OrgId;
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
 use futures_util::future::join_all;
-use sea_orm::{ConnectionTrait, Statement};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
@@ -164,20 +164,15 @@ pub(super) async fn expire_now(app: &TestApp) {
 
 /// Đẩy hạn của mọi chỗ giữ về quá khứ.
 pub(super) async fn age_holds(app: &TestApp) {
-    let write = app.database().write();
-    let backend = write.get_database_backend();
-    let past = (Timestamp::now() - Duration::from_mins(1)).to_rfc3339();
-    let sql = match backend {
-        sea_orm::DatabaseBackend::Postgres => {
-            format!(
-                "UPDATE inventory_reservations SET expires_at = '{past}'::timestamptz WHERE status = 'held'"
-            )
-        }
-        _ => {
-            format!("UPDATE inventory_reservations SET expires_at = '{past}' WHERE status = 'held'")
-        }
-    };
-    write.execute_raw(Statement::from_string(backend, sql)).await.unwrap();
+    let all = autoxide_testkit::all_tenants(app.database());
+    let transaction = all.begin_write().await.unwrap();
+    transaction
+        .sql("UPDATE inventory_reservations SET expires_at = :past WHERE status = 'held'")
+        .bind("past", Timestamp::now() - Duration::from_mins(1))
+        .execute()
+        .await
+        .unwrap();
+    transaction.commit().await.unwrap();
 }
 
 #[tokio::test]

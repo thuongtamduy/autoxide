@@ -5,22 +5,18 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{
+    Headers, Params, Path, Query, RawBody, Routes, Schema, State, ValidJson, Validate, endpoint,
+};
 use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
+use autoxide_kernel::provider::WebhookReply;
 use autoxide_kernel::reference::Submitted;
-use autoxide_kernel::response::{Created, Data, Problem};
+use autoxide_kernel::response::{Created, Data, Problem, Saved};
+use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
-use axum::body::Bytes;
-use axum::extract::{Path, Query, State};
-use axum::http::HeaderMap;
-use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
-use utoipa::{IntoParams, ToSchema};
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::api::{NewPayment, NewRefund, Payment, Refund};
 use crate::entity::{exception, reconciliation};
@@ -29,34 +25,34 @@ use crate::permissions::READ;
 use crate::reconcile::Resolution;
 use crate::service::LedgerService;
 
-pub(crate) fn routes(service: Arc<LedgerService>) -> OpenApiRouter {
-    OpenApiRouter::new()
-        .routes(routes!(list_payments, create_payment))
-        .routes(routes!(get_payment))
-        .routes(routes!(create_refund))
-        .routes(routes!(simulate_payment))
-        .routes(routes!(receive_webhook))
-        .routes(routes!(receive_tenant_webhook))
-        .routes(routes!(list_exceptions))
-        .routes(routes!(resolve_exception))
-        .routes(routes!(list_reconciliations, run_reconciliation))
-        .with_state(service)
+pub(crate) fn routes(service: Arc<LedgerService>) -> Routes {
+    routes![
+        list_payments,
+        create_payment,
+        get_payment,
+        create_refund,
+        simulate_payment,
+        receive_webhook,
+        receive_tenant_webhook,
+        list_exceptions,
+        resolve_exception,
+        list_reconciliations,
+        run_reconciliation,
+    ]
+    .with_state(service)
 }
 
-fn submitted<T: Serialize + ToSchema>(
-    outcome: Submitted<T>,
-    path: impl FnOnce(&T) -> String,
-) -> Response {
+fn submitted<T>(outcome: Submitted<T>, path: impl FnOnce(&T) -> String) -> Saved<T> {
     match outcome {
-        Submitted::Created(value) => Created::new(path(&value), value).into_response(),
-        Submitted::Replayed(value) => Data { data: value }.into_response(),
+        Submitted::Created(value) => Saved::Created(Created::new(path(&value), value)),
+        Submitted::Replayed(value) => Saved::Existing(value),
     }
 }
 
 // ---- Thanh toán -----------------------------------------------------------------------------------
 
 /// A payment to create.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = LedgerPaymentRequest)]
 pub(crate) struct PaymentRequest {
@@ -81,7 +77,7 @@ pub(crate) struct PaymentRequest {
 }
 
 /// A payment with its refunds.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = LedgerPaymentDetail)]
 pub(crate) struct PaymentDetail {
     #[serde(flatten)]
@@ -90,7 +86,7 @@ pub(crate) struct PaymentDetail {
 }
 
 /// Which payments.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct PaymentsQuery {
     /// Only payments with this status.
@@ -116,12 +112,11 @@ pub(crate) struct PaymentsQuery {
 /// server; the answer has the partner's `checkout_url` (or `qr_payload`) for the buyer. When the
 /// partner reports the payment, the book gets the entry and the event `ledger.payment_succeeded`
 /// is sent. If the partner does not answer (`503`), send the same request again.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/payments",
-    extensions(("x-permissions" = json!(["ledger.payments_create"]))),
+    permission = "ledger.payments_create",
     operation_id = "create_ledger_payment",
-    security(("bearer" = [])),
     request_body = PaymentRequest,
     responses(
         (status = 200, description = "The payment was created before with this `reference` and content.", body = Data<Payment>),
@@ -137,7 +132,7 @@ async fn create_payment(
     tenant: TenantContext,
     principal: Principal,
     ValidJson(input): ValidJson<PaymentRequest>,
-) -> Result<Response, Error> {
+) -> Result<Saved<Payment>, Error> {
     let org = input.org_id.map_or_else(|| root_of(tenant.id()), OrgId::from_uuid);
     let mut payment = NewPayment::new(
         org,
@@ -157,12 +152,11 @@ async fn create_payment(
 /// List payments in your scope.
 ///
 /// Requires `ledger.read`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/payments",
-    extensions(("x-permissions" = json!(["ledger.read"]))),
+    permission = "ledger.read",
     operation_id = "list_ledger_payments",
-    security(("bearer" = [])),
     params(PaymentsQuery, PageQuery),
     responses(
         (status = 200, description = "One page of payments.", body = Page<Payment>),
@@ -233,12 +227,11 @@ async fn list_payments(
 /// amount collected: the order goes on if it is still waiting for payment; after the order's payment
 /// deadline the order is already cancelled and the amount is refunded through the partner on its own.
 /// `refunded_outside` or `ignore` close the item and leave the payment unpaid.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/payments/{id}",
-    extensions(("x-permissions" = json!(["ledger.read"]))),
+    permission = "ledger.read",
     operation_id = "get_ledger_payment",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the payment.")),
     responses(
         (status = 200, description = "The payment.", body = Data<PaymentDetail>),
@@ -264,7 +257,7 @@ async fn get_payment(
 }
 
 /// The partner's answer to simulate.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = LedgerSimulatePaymentRequest)]
 pub(crate) struct SimulatePaymentRequest {
@@ -286,12 +279,11 @@ pub(crate) struct SimulatePaymentRequest {
 /// (or `failed`, or `needs_review` for another amount), the entry is posted and the module that asked
 /// for the payment is told (an order becomes `confirmed` a moment later). No money moves. Bank transfer
 /// (VietQR) payments are not supported yet. Send an `Idempotency-Key` to retry safely.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/payments/{id}/simulate",
-    extensions(("x-permissions" = json!(["ledger.reconcile"]))),
+    permission = "ledger.reconcile",
     operation_id = "simulate_ledger_payment",
-    security(("bearer" = [])),
     params(
         ("id" = Uuid, Path, description = "Id of the payment: for an order, find it with `GET /api/v1/ledger/payments?source_module=orders&source_id=<order id>`."),
         ("Idempotency-Key" = Option<String>, Header, description = "Key of this attempt; resend the same key when retrying."),
@@ -326,7 +318,7 @@ async fn simulate_payment(
 }
 
 /// A refund to make.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = LedgerRefundRequest)]
 pub(crate) struct RefundRequest {
@@ -345,12 +337,12 @@ pub(crate) struct RefundRequest {
 /// payment, even when sent at the same time.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/payments/{id}/refunds",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["ledger.refunds_create"]))),
+    permission = "ledger.refunds_create",
+    approval = "agent",
     operation_id = "create_ledger_refund",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the payment.")),
     request_body = RefundRequest,
     responses(
@@ -370,7 +362,7 @@ async fn create_refund(
     principal: Principal,
     Path(id): Path<Uuid>,
     ValidJson(input): ValidJson<RefundRequest>,
-) -> Result<Response, Error> {
+) -> Result<Saved<Refund>, Error> {
     let refund = NewRefund::new(id, input.amount, input.reason, input.reference);
     let outcome = service.refund_manual(&tenant, &principal, refund).await?;
     Ok(submitted(outcome, |refund| format!("/ledger/payments/{}", refund.payment_id)))
@@ -379,7 +371,7 @@ async fn create_refund(
 // ---- Webhook ----------------------------------------------------------------------------------------
 
 /// Receipt of a partner notification.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = LedgerWebhookReceipt)]
 pub(crate) struct WebhookReceipt {
     received: bool,
@@ -390,10 +382,10 @@ pub(crate) struct WebhookReceipt {
 /// No sign-in: the partner signs every notification and the signature is checked on the raw body
 /// before anything is stored. A notification sent again is stored once; it is processed in the
 /// background. Point the partner's webhook setting at this URL.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/webhooks/{provider}",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "receive_ledger_webhook",
     params(("provider" = String, Path, description = "Partner name, e.g. `vnpay`.")),
     request_body(content = String, description = "The partner's notification, as the partner sends it.", content_type = "application/json"),
@@ -408,8 +400,8 @@ async fn receive_webhook(
     State(service): State<Arc<LedgerService>>,
     tenant: TenantContext,
     Path(provider): Path<String>,
-    headers: HeaderMap,
-    body: Bytes,
+    headers: Headers,
+    body: RawBody,
 ) -> Result<Data<WebhookReceipt>, Error> {
     service.receive_webhook(&tenant, &provider, &headers, &body).await?;
     Ok(Data { data: WebhookReceipt { received: true } })
@@ -422,10 +414,10 @@ async fn receive_webhook(
 /// secret at the partner before anything is stored. A notification sent again is stored once; it
 /// is processed in the background. The answer is the one the partner expects (its documented
 /// acknowledgement), or the standard envelope when the partner expects nothing special.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/webhooks/{provider}/{hook}",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "receive_ledger_tenant_webhook",
     params(
         ("provider" = String, Path, description = "Partner name, e.g. `momo`."),
@@ -444,21 +436,19 @@ async fn receive_webhook(
 async fn receive_tenant_webhook(
     State(service): State<Arc<LedgerService>>,
     Path((provider, hook)): Path<(String, String)>,
-    headers: HeaderMap,
-    body: Bytes,
-) -> Result<Response, Error> {
+    headers: Headers,
+    body: RawBody,
+) -> Result<WebhookReply<WebhookReceipt>, Error> {
     let tenant = service.webhook_tenant("webhooks", &provider, &hook).await?;
     service.receive_webhook(&tenant, &provider, &headers, &body).await?;
-    Ok(match service.gateway(Some(&provider))?.webhook_ack() {
-        Some(ack) => ack.into_response(),
-        None => Data { data: WebhookReceipt { received: true } }.into_response(),
-    })
+    let ack = service.gateway(Some(&provider))?.webhook_ack();
+    Ok(WebhookReply::new(ack, WebhookReceipt { received: true }))
 }
 
 // ---- Hàng chờ, đối soát ------------------------------------------------------------------------------
 
 /// A difference waiting for a person.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = LedgerExceptionResponse)]
 pub(crate) struct ExceptionResponse {
     id: Uuid,
@@ -503,7 +493,7 @@ impl From<exception::Model> for ExceptionResponse {
 }
 
 /// Which items.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct ExceptionsQuery {
     /// `open`, `resolved` or `ignored`.
@@ -513,12 +503,11 @@ pub(crate) struct ExceptionsQuery {
 /// List the differences waiting for a person.
 ///
 /// Requires `ledger.read` covering the whole tenant.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/exceptions",
-    extensions(("x-permissions" = json!(["ledger.read"]))),
+    permission = "ledger.read",
     operation_id = "list_ledger_exceptions",
-    security(("bearer" = [])),
     params(ExceptionsQuery, PageQuery),
     responses(
         (status = 200, description = "One page of items.", body = Page<ExceptionResponse>),
@@ -543,7 +532,7 @@ async fn list_exceptions(
 }
 
 /// How to resolve an item.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = LedgerResolveRequest)]
 pub(crate) struct ResolveRequest {
@@ -564,12 +553,11 @@ pub(crate) struct ResolveRequest {
 /// (same path as a partner notification) and is refused when that amount differs from the amount
 /// due; `accept_received` records the amount collected anyway, after a person checked it.
 /// Resolving a resolved item returns it unchanged.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/exceptions/{id}/resolve",
-    extensions(("x-permissions" = json!(["ledger.reconcile"]))),
+    permission = "ledger.reconcile",
     operation_id = "resolve_ledger_exception",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the item.")),
     request_body = ResolveRequest,
     responses(
@@ -614,7 +602,7 @@ async fn resolve_exception(
 }
 
 /// A reconciliation run.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = LedgerReconciliationResponse)]
 pub(crate) struct ReconciliationResponse {
     id: Uuid,
@@ -650,7 +638,7 @@ impl From<reconciliation::Model> for ReconciliationResponse {
 }
 
 /// A reconciliation to run.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = LedgerReconciliationRequest)]
 pub(crate) struct ReconciliationRequest {
@@ -663,12 +651,11 @@ pub(crate) struct ReconciliationRequest {
 /// List reconciliation runs.
 ///
 /// Requires `ledger.reconcile`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/reconciliations",
-    extensions(("x-permissions" = json!(["ledger.reconcile"]))),
+    permission = "ledger.reconcile",
     operation_id = "list_ledger_reconciliations",
-    security(("bearer" = [])),
     params(PageQuery),
     responses(
         (status = 200, description = "One page of runs.", body = Page<ReconciliationResponse>),
@@ -695,12 +682,11 @@ async fn list_reconciliations(
 /// Requires `ledger.reconcile`. Reads the partner statement for the day and matches it with the
 /// book; differences go to `GET /exceptions`. A day is also reconciled every night. Running a day
 /// again adds no duplicate lines or items.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/reconciliations",
-    extensions(("x-permissions" = json!(["ledger.reconcile"]))),
+    permission = "ledger.reconcile",
     operation_id = "run_ledger_reconciliation",
-    security(("bearer" = [])),
     request_body = ReconciliationRequest,
     responses(
         (status = 201, description = "The run.", body = Data<ReconciliationResponse>, headers(("Location" = String, description = "Path of the runs."))),
