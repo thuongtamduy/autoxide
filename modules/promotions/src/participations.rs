@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
+use autoxide_kernel::http::Schema;
 use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
 use autoxide_kernel::reference::Submitted;
 use autoxide_kernel::rows;
@@ -19,7 +20,6 @@ use sea_orm::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::entity::{flash_item, participation, promotion};
@@ -33,7 +33,7 @@ use crate::service::{PromotionsService, bump_revision, now, readable, writable};
 const MAX_ITEMS: usize = 500;
 
 /// One product a seller puts into a platform promotion.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = PromotionsParticipationItem)]
 pub(crate) struct ParticipationItem {
@@ -49,7 +49,7 @@ pub(crate) struct ParticipationItem {
 }
 
 /// A seller's application to join a platform promotion.
-#[derive(Debug, Deserialize, ToSchema)]
+#[derive(Debug, Deserialize, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = PromotionsParticipationRequest)]
 pub(crate) struct ParticipationRequest {
@@ -60,7 +60,7 @@ pub(crate) struct ParticipationRequest {
 }
 
 /// A seller's application, as it stands.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = PromotionsParticipation)]
 pub(crate) struct ParticipationView {
     pub id: Uuid,

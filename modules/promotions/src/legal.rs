@@ -553,7 +553,7 @@ pub(crate) fn task(service: Arc<PromotionsService>) -> Task {
 
 struct LoadTask(Arc<PromotionsService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl TaskRun for LoadTask {
     async fn run(&self, args: &TaskArgs) -> Result<String, Error> {
         let read = |path: &str| {
@@ -601,7 +601,7 @@ impl TaskRun for LoadTask {
 /// 30 ngày mà chưa có dòng kế tiếp.
 pub(crate) struct LegalCheck(pub Arc<PromotionsService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl autoxide_kernel::doctor::Probe for LegalCheck {
     async fn probe(&self) -> autoxide_kernel::doctor::Finding {
         use autoxide_kernel::doctor::Finding;

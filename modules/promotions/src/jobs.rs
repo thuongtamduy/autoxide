@@ -76,7 +76,7 @@ impl PromotionsService {
 
 struct Tick(Arc<PromotionsService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for Tick {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let at = now();
@@ -110,7 +110,7 @@ impl JobHandler for Tick {
 
 struct ExpireHolds(Arc<PromotionsService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for ExpireHolds {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let rows: Vec<Uuid> = redemption::Entity::find()
@@ -134,7 +134,7 @@ impl JobHandler for ExpireHolds {
 
 struct ExpireVouchers(Arc<PromotionsService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for ExpireVouchers {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let rows: Vec<Uuid> = voucher::Entity::find()
@@ -158,7 +158,7 @@ impl JobHandler for ExpireVouchers {
 
 struct SendReminders(Arc<PromotionsService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for SendReminders {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let rows: Vec<Uuid> = reminder::Entity::find()

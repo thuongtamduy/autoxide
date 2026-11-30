@@ -2,8 +2,8 @@
 //! Postgres): không vượt giới hạn, không giữ hai lần, trả đúng bộ đếm đã giữ.
 
 use super::CatalogExt as _;
+use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
 use std::sync::Arc;
 
 use autoxide_kernel::reference::Submitted;
@@ -17,7 +17,7 @@ use crate::api::{
 };
 
 fn hold(cart: Cart) -> ReserveRequest {
-    ReserveRequest::new(Uuid::now_v7(), cart, Timestamp::now() + SignedDuration::from_hours(1))
+    ReserveRequest::new(Uuid::now_v7(), cart, Timestamp::now() + Duration::from_hours(1))
 }
 
 /// Chạy `count` lần `reserve` đồng thời; trả số lần thành công và mã lỗi của các lần còn lại.
@@ -344,12 +344,16 @@ async fn nhan_vien_tra_luot_giu_bang_tay() {
         let (status, released) =
             call(&setup.app, "POST", &format!("/redemptions/{}/release", held.id), "boss", None)
                 .await;
-        assert_eq!(status, axum::http::StatusCode::OK, "{released}");
+        assert_eq!(status, autoxide_testkit::http::StatusCode::OK, "{released}");
         assert_eq!(released["data"]["status"], "released");
         let (status, _) =
             call(&setup.app, "POST", &format!("/redemptions/{}/release", held.id), "store_b", None)
                 .await;
-        assert_eq!(status, axum::http::StatusCode::NOT_FOUND, "another store does not see it");
+        assert_eq!(
+            status,
+            autoxide_testkit::http::StatusCode::NOT_FOUND,
+            "another store does not see it"
+        );
         assert!(promotion(&setup, id).await["id"].is_string());
     })
     .await

@@ -1078,25 +1078,19 @@ dependencies = [
 name = "autoxide-promotions"
 version = "0.21.0"
 dependencies = [
- "async-trait",
  "autoxide-catalog",
  "autoxide-compliance",
  "autoxide-kernel",
  "autoxide-notifications",
  "autoxide-organizations",
  "autoxide-testkit",
- "axum",
- "jiff",
  "proptest",
  "sea-orm",
  "serde",
  "serde_json",
  "tokio",
  "tracing",
- "utoipa",
- "utoipa-axum",
  "uuid",
- "validator",
 ]
 
 [[package]]

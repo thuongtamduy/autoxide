@@ -1,10 +1,10 @@
-//! Hình dạng dữ liệu của REST. Doc comment `///` của kiểu có `ToSchema` vào tài liệu OpenAPI:
+//! Hình dạng dữ liệu của REST. Doc comment `///` của kiểu có `Schema` vào tài liệu OpenAPI:
 //! viết tiếng Anh cho người gọi API.
 
+use autoxide_kernel::http::Schema;
 use autoxide_kernel::money::Money;
 use autoxide_kernel::time::Timestamp;
 use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::entity::{code, flash_item, legal_limit, notice_rule, version};
@@ -12,7 +12,7 @@ use crate::model::{Kind, Status};
 use crate::programs::{PromotionInput, PromotionView, TargetInput};
 
 /// Title and terms of a promotion in one language.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = PromotionsText)]
 pub(crate) struct TextDto {
     pub locale: String,
@@ -21,7 +21,7 @@ pub(crate) struct TextDto {
 }
 
 /// The sale price of a variant in a flash sale, with the units sold.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 #[schema(as = PromotionsFlashItem)]
 pub(crate) struct FlashItemDto {
     pub variant_id: Uuid,
@@ -47,7 +47,7 @@ impl From<&flash_item::Model> for FlashItemDto {
 }
 
 /// A promotion with its rule, counters and texts.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 #[schema(as = PromotionsPromotion)]
 pub(crate) struct PromotionResponse {
     pub id: Uuid,
@@ -112,7 +112,7 @@ impl From<&PromotionView> for PromotionResponse {
 }
 
 /// A promotion in a list.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 #[schema(as = PromotionsPromotionListItem)]
 pub(crate) struct PromotionListItem {
     pub id: Uuid,
@@ -126,7 +126,7 @@ pub(crate) struct PromotionListItem {
 }
 
 /// A coupon or claim code.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 #[schema(as = PromotionsCode)]
 pub(crate) struct CodeDto {
     pub id: Uuid,
@@ -152,7 +152,7 @@ impl From<&code::Model> for CodeDto {
 }
 
 /// Codes added: listed when created at once, counted when generated in the background.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 #[schema(as = PromotionsCodesAdded)]
 pub(crate) struct CodesAdded {
     pub codes: Vec<CodeDto>,
@@ -161,7 +161,7 @@ pub(crate) struct CodesAdded {
 }
 
 /// One entry of a promotion's audit trail.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 #[schema(as = PromotionsVersion)]
 pub(crate) struct VersionDto {
     pub version: i32,
@@ -187,7 +187,7 @@ impl From<&version::Model> for VersionDto {
 }
 
 /// A legal limit on promotions in force on a date (shared legal data).
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 #[schema(as = PromotionsLegalLimit)]
 pub(crate) struct LegalLimitDto {
     pub jurisdiction: String,
@@ -226,7 +226,7 @@ impl From<&legal_limit::Model> for LegalLimitDto {
 }
 
 /// A promotion notice rule in force on a date (shared legal data).
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 #[schema(as = PromotionsNoticeRule)]
 pub(crate) struct NoticeRuleDto {
     pub jurisdiction: String,

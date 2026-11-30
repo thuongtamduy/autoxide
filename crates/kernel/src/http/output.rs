@@ -76,18 +76,28 @@ impl IntoResponse for Download {
 ///
 /// The handler picks `max_age` itself, so `AUTOXIDE_HTTP_PUBLIC_CACHE_SECONDS` does not apply and no
 /// `Vary: Accept-Language` is added: use it only for bodies that do not depend on the language and that may be
-/// kept that long. Content that can change at any time uses the `public, no-cache` convention of the cache layer.
+/// kept that long. Content that can change at any time uses [`PublicCache::revalidate`] instead.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PublicCache<T> {
     body: T,
     etag: Option<String>,
-    max_age: u32,
+    // `None`: `public, no-cache` (hàm `revalidate`) — lớp cache của kernel đổi thành chính sách CDN đã cấu hình.
+    max_age: Option<u32>,
 }
 
 impl<T> PublicCache<T> {
     /// `body`, cacheable for `max_age` seconds.
     pub fn new(body: T, max_age: u32) -> Self {
-        PublicCache { body, etag: None, max_age }
+        PublicCache { body, etag: None, max_age: Some(max_age) }
+    }
+
+    /// `body` for a public read whose content can change at any time: `Cache-Control: public, no-cache`. For an
+    /// anonymous request the kernel's cache layer turns it into its configured public policy
+    /// (`AUTOXIDE_HTTP_PUBLIC_CACHE_SECONDS` for a CDN, browsers always revalidate) and adds
+    /// `Vary: Accept-Language, Accept-Encoding`; give an `ETag` with [`with_etag`](Self::with_etag) so a client
+    /// that has the same body gets `304`.
+    pub fn revalidate(body: T) -> Self {
+        PublicCache { body, etag: None, max_age: None }
     }
 
     /// With the `ETag` header `etag` (a quoted string such as `"abc123"`); `None` sends none. A value that is not
@@ -107,7 +117,11 @@ impl<T: IntoResponse> IntoResponse for PublicCache<T> {
         if let Some(value) = self.etag.and_then(|etag| HeaderValue::from_str(&etag).ok()) {
             headers.insert(header::ETAG, value);
         }
-        if let Ok(value) = HeaderValue::from_str(&format!("public, max-age={}", self.max_age)) {
+        let cache_control = match self.max_age {
+            Some(seconds) => format!("public, max-age={seconds}"),
+            None => "public, no-cache".to_owned(),
+        };
+        if let Ok(value) = HeaderValue::from_str(&cache_control) {
             headers.insert(header::CACHE_CONTROL, value);
         }
         response
@@ -149,5 +163,10 @@ mod tests {
             .into_response();
         assert!(response.headers().get(header::ETAG).is_none());
         assert_eq!(response.headers()[header::CACHE_CONTROL], "public, max-age=60");
+        let response = PublicCache::revalidate(NoContent)
+            .with_etag(Some("\"abc\"".to_owned()))
+            .into_response();
+        assert_eq!(response.headers()[header::ETAG], "\"abc\"");
+        assert_eq!(response.headers()[header::CACHE_CONTROL], "public, no-cache");
     }
 }

@@ -6,13 +6,14 @@
 use autoxide_compliance::api::{ConsentEvidence, ConsentKey, ConsentSubject};
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
+use autoxide_kernel::http::Schema;
 use autoxide_kernel::reference::Submitted;
 use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
 use autoxide_notifications::api::{
     Category, Channel, Notification, NotificationKind, NotificationTemplate, Recipient,
 };
-use jiff::SignedDuration;
 use sea_orm::QuerySelect;
 use sea_orm::sea_query::{Expr, OnConflict};
 use sea_orm::{
@@ -20,7 +21,6 @@ use sea_orm::{
 };
 use serde::Serialize;
 use serde_json::json;
-use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::entity::{promotion, reminder, translation};
@@ -47,7 +47,7 @@ pub(crate) const FLASH_SALE_STARTING: NotificationKind = NotificationKind::new(
 );
 
 /// A reminder of a flash sale.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = PromotionsReminder)]
 pub(crate) struct ReminderView {
     pub promotion_id: Uuid,
@@ -129,8 +129,7 @@ impl PromotionsService {
             ),
             None => None,
         };
-        let remind_at =
-            (program.starts_at - SignedDuration::from_mins(REMINDER_LEAD_MINUTES)).max(at);
+        let remind_at = (program.starts_at - Duration::from_mins(REMINDER_LEAD_MINUTES)).max(at);
         // Hai lần bấm cùng lúc: khoá duy nhất (khách, chương trình, người) giữ một dòng.
         reminder::Entity::insert(reminder::ActiveModel {
             id: Set(Uuid::now_v7()),
