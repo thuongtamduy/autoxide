@@ -84,7 +84,7 @@ pub(crate) fn invoicing_unavailable() -> Error {
 
 impl PlansService {
     /// Khách vận hành (bên bán thuê bao).
-    fn operator(&self) -> TenantContext {
+    pub(crate) fn operator(&self) -> TenantContext {
         self.databases.default_tenant()
     }
 
@@ -469,32 +469,60 @@ impl EventHandler for PaymentListener {
             _ => None,
         };
         let payment = event.payload["payment_id"].as_str().and_then(|id| id.parse::<Uuid>().ok());
-        let counted = match self
+        let outcome = match self
             .0
-            .mark_paid(Actor::system(), period, reference.clone(), None, received)
+            .mark_paid(Actor::system(), period, reference, None, received, payment)
             .await
         {
-            Ok(_) => true,
-            // Thu thiếu: kỳ vẫn mở (khách trả nốt hay nhà vận hành thu tay); ghi lại để đối soát. Không báo giữ:
-            // mục `late_payment` (nếu có) còn mở cho người vận hành.
+            Ok(_) => Claim::Counted,
+            // Thu thiếu: kỳ vẫn mở (khách trả lại đủ, hay nhà vận hành thu tay); khoản thiếu không được tính
+            // nên hoàn — không để tiền nằm im (D-20261130-unclaimed-payments).
             Err(error) if error.code() == "plans.billing_period_underpaid" => {
-                tracing::warn!(billing_period_id = %period, "payment does not cover the billing period");
-                false
+                tracing::warn!(billing_period_id = %period, "payment does not cover the billing period; refunding it");
+                Claim::Unclaimed("underpaid")
             }
-            // Đã trả / đã huỷ (event đến lại): chỉ báo giữ khi chính khoản này đã trả kỳ (lần trước có thể lỗi ở
-            // bước báo giữ); kỳ đã huỷ hay trả bằng khoản khác thì để mục cho người vận hành.
-            Err(error) if error.code() == "plans.billing_period_not_payable" => {
-                self.0.paid_with(period, &reference).await?
+            // Kỳ không còn mở: chính khoản này đã trả kỳ (event đến lại) thì báo giữ lại; kỳ đã huỷ, hay đã trả
+            // bằng khoản khác / trả tay thì khoản này không được tính — hoàn.
+            Err(error) if error.code() == "plans.billing_period_not_payable" => match payment {
+                Some(payment) if self.0.paid_with(period, payment).await? => Claim::Counted,
+                _ => Claim::Unclaimed("not_payable"),
+            },
+            Err(error) if error.code() == "plans.billing_period_not_found" => {
+                Claim::Unclaimed("period_not_found")
             }
-            Err(error) if error.code() == "plans.billing_period_not_found" => false,
             Err(error) => return Err(error),
         };
-        // Một luật "muộn" như `orders` (rà #591 C1): `plans` đã tính khoản vào kỳ thì báo `ledger` giữ — mục
-        // `late_payment` (tiền về sau hạn của lượt thu, hay sau khi đối tác báo hỏng) đóng `kept`, không ai hoàn tay
-        // tiền của kỳ đã trả. Lỗi thì event thử lại (`not_payable` + `paid_with` gọi lại).
-        if counted && let (Some(ledger), Some(payment)) = (&self.0.ledger, payment) {
-            ledger.keep_late_payment(&event.tenant, payment).await?;
+        let (Some(ledger), Some(payment)) = (&self.0.ledger, payment) else {
+            return Ok(());
+        };
+        match outcome {
+            // Một luật "muộn" như `orders` (rà #591 C1): `plans` đã tính khoản vào kỳ thì báo `ledger` giữ — mục
+            // `late_payment` (tiền về sau hạn của lượt thu, hay sau khi đối tác báo hỏng) đóng `kept`. Lỗi thì event
+            // thử lại.
+            Claim::Counted => ledger.keep_late_payment(&event.tenant, payment).await,
+            Claim::Unclaimed(why) => {
+                let amount = match received {
+                    Some(amount) => amount,
+                    None => match ledger.payment(&event.tenant, payment).await? {
+                        Some(found) => found.amount,
+                        None => return Ok(()),
+                    },
+                };
+                tracing::warn!(billing_period_id = %period, payment_id = %payment, reason = why, "payment not counted; refunding it");
+                let refund = autoxide_ledger::api::NewRefund::new(
+                    payment,
+                    amount,
+                    "Subscription payment not counted",
+                    format!("plans:{period}:unclaimed:{payment}"),
+                );
+                autoxide_ledger::api::refund_unclaimed(ledger.as_ref(), &event.tenant, refund).await
+            }
         }
-        Ok(())
     }
+}
+
+/// Khoản `ledger` báo đã thu cho một kỳ: tính vào kỳ, hay không (lý do).
+enum Claim {
+    Counted,
+    Unclaimed(&'static str),
 }

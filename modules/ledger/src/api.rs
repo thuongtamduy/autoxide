@@ -471,6 +471,32 @@ pub fn refund_refused(error: &Error) -> bool {
     kind.status() < 500 && !matches!(kind, ErrorKind::Conflict | ErrorKind::TooManyRequests)
 }
 
+/// Refunds a payment its source module did not count (a voided billing period, a booking already paid by another
+/// payment…): the one way every source module handles such money, so it never sits unreconciled. `refund.reference`
+/// must be fixed for that payment (e.g. `<module>:<id>:unclaimed:<payment>`), so a redelivered event never refunds
+/// twice. When no partner can refund it, the ledger opens a `refund_failed` reconciliation item and this returns `Ok`;
+/// a passing error (409, 429, 5xx) is returned so the caller's event is retried.
+pub async fn refund_unclaimed(
+    ledger: &dyn Ledger,
+    tenant: &TenantContext,
+    refund: NewRefund,
+) -> Result<(), Error> {
+    let payment = refund.payment;
+    match ledger.refund(tenant, Actor::system(), refund).await {
+        Ok(_) => Ok(()),
+        Err(error) if refund_refused(&error) => {
+            // Không hoàn được qua đối tác: `ledger` đã mở mục `refund_failed` cho người vận hành.
+            tracing::warn!(
+                payment_id = %payment,
+                code = error.code(),
+                "unclaimed payment refund refused; left to the reconciliation queue"
+            );
+            Ok(())
+        }
+        Err(error) => Err(error),
+    }
+}
+
 /// A refund. `reference` is unique per payment.
 #[derive(Debug, Clone)]
 #[non_exhaustive]
@@ -976,6 +1002,23 @@ pub trait Ledger: Send + Sync {
     async fn keep_late_payment(&self, tenant: &TenantContext, payment: Uuid) -> Result<(), Error> {
         // Mặc định không làm gì: giữ tương thích cho bên ngoài tự cài `Ledger` (thêm hàm không phá vỡ).
         let _ = (tenant, payment);
+        Ok(())
+    }
+
+    /// The source module no longer wants the payments it asked for `source_module` / `source_id` (for example a
+    /// billing period was voided): every one still `pending` becomes `failed` (reason `reason`, at most 64
+    /// characters) and `ledger.payment_failed` is emitted. Money that still arrives for such a payment is late:
+    /// the ledger opens a `late_payment` reconciliation item, and the source module refunds it. Payments in another
+    /// status are left as they are; calling it again does nothing more.
+    async fn cancel_payments(
+        &self,
+        tenant: &TenantContext,
+        source_module: &str,
+        source_id: &str,
+        reason: &str,
+    ) -> Result<(), Error> {
+        // Mặc định không làm gì: giữ tương thích cho bên ngoài tự cài `Ledger` (thêm hàm không phá vỡ).
+        let _ = (tenant, source_module, source_id, reason);
         Ok(())
     }
 

@@ -136,11 +136,75 @@ async fn ky_da_tinh_khoan_thi_bao_ledger_giu() {
         assert_eq!(renewal(&app).await["status"], "paid");
         assert_eq!(ledger.kept(), vec![paid]);
 
-        // Event đến lại của khoản đã trả kỳ: báo giữ lại; khoản khác đến sau: không.
+        // Thu thiếu trước đó: không tính, hoàn đúng số đã thu (D-20261130-unclaimed-payments).
+        assert_eq!(ledger.refunded(short), 150_000);
+        assert_eq!(ledger.refunded(paid), 0);
+
+        // Event đến lại của khoản đã trả kỳ: báo giữ lại, không hoàn. Khoản khác đến sau — kể cả cùng mã của đối tác
+        // với khoản đã trả (L2: so theo id lượt thu, không theo mã đối tác): không tính, hoàn; đến lại không hoàn lần
+        // hai.
         succeed_payment(&ledger, &operator, id, paid, full).await;
-        succeed_payment(&ledger, &operator, id, Uuid::now_v7(), full).await;
+        let twice = Uuid::now_v7();
+        let same_reference = json!({
+            "payment_id": twice, "source_module": "plans", "source_id": id.to_string(),
+            "provider_ref": format!("ref-{paid}"), "amount": full,
+        });
+        ledger.record_payment_succeeded(&operator, same_reference.clone()).await.unwrap();
+        ledger.record_payment_succeeded(&operator, same_reference).await.unwrap();
         deliver(&app).await;
         assert_eq!(ledger.kept(), vec![paid, paid]);
+        assert_eq!(ledger.refunded(paid), 0);
+        assert_eq!(ledger.refunded(twice), 199_000);
+        let refund =
+            ledger.refunds().into_iter().find(|refund| refund.payment_id == twice).unwrap();
+        assert_eq!(refund.reference, format!("plans:{id}:unclaimed:{twice}"));
+    })
+    .await
+    .unwrap();
+}
+
+/// D-20261130-unclaimed-payments: huỷ kỳ thì lượt thu còn chờ của kỳ thôi chờ (`cancel_payments`); tiền vẫn về cho kỳ
+/// đã huỷ (link còn hạn) thì không tính và được hoàn — không nằm im ở tài khoản người bán. Đối tác từ chối hoàn:
+/// không lỗi (mục `refund_failed` của `ledger`), event không thử lại tới dead-letter.
+#[tokio::test]
+async fn huy_ky_thi_huy_luot_thu_va_hoan_tien_ve_sau() {
+    TestDatabase::run(async |test| {
+        let ledger = Arc::new(FakeLedger::new());
+        let app = app(test, ledger.module()).await;
+        let pro = priced(&app, "pro", 199_000, 0).await;
+        let tenant = app.tenant("acme").await.unwrap().id();
+        let body = json!({"plan_id": pro.0, "price_id": pro.1, "trial": false});
+        let uri = format!("/plans/tenants/{tenant}/subscription");
+        ok(&app, Method::PUT, &uri, "ops", Some(body)).await;
+        sql(&app, "UPDATE plans_subscription SET current_period_end = '2000-01-01T00:00:00Z'")
+            .await;
+        tick(&app).await;
+        let id: Uuid = renewal(&app).await["id"].as_str().unwrap().parse().unwrap();
+        let operator = app.default_tenant();
+
+        let void = format!("/plans/billing-periods/{id}/void");
+        let voided = ok(&app, Method::POST, &void, "ops", None).await;
+        assert_eq!(voided["data"]["status"], "void", "{voided}");
+        assert_eq!(
+            ledger.cancelled(),
+            vec![("plans".to_owned(), id.to_string(), "period_voided".to_owned())]
+        );
+
+        let late = Uuid::now_v7();
+        let full = Money::parse("199000", "VND").unwrap();
+        succeed_payment(&ledger, &operator, id, late, full).await;
+        succeed_payment(&ledger, &operator, id, late, full).await;
+        deliver(&app).await;
+        assert_eq!(renewal(&app).await["status"], "void");
+        assert_eq!(ledger.refunded(late), 199_000, "hoàn một lần dù event đến hai lần");
+        assert!(ledger.kept().is_empty());
+
+        // Đối tác không hoàn được: không lỗi — `ledger` để lại mục `refund_failed` cho người vận hành.
+        ledger.refuse_next_refunds(1);
+        let refused = Uuid::now_v7();
+        succeed_payment(&ledger, &operator, id, refused, full).await;
+        deliver(&app).await;
+        assert_eq!(ledger.refunded(refused), 0);
     })
     .await
     .unwrap();

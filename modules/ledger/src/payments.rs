@@ -867,6 +867,38 @@ impl LedgerService {
             .await
     }
 
+    /// `dyn Ledger::cancel_payments`: mọi lượt thu `pending` của nguồn (`source_module`, `source_id`) → `failed` (lý do
+    /// `reason`), qua đúng đường của thông báo "hỏng" (khoá dòng, chỉ đi tới, event `ledger.payment_failed`). Tiền
+    /// vẫn về sau đó thì là tiền về muộn: mục `late_payment` mở, module nguồn hoàn (D-20261130-unclaimed-payments).
+    pub(crate) async fn cancel_payments(
+        &self,
+        tenant: &TenantContext,
+        source_module: &str,
+        source_id: &str,
+        reason: &str,
+    ) -> Result<(), Error> {
+        let reason: String = reason.chars().take(64).collect();
+        // Nguồn có vài lượt thu (mỗi lần thử một lượt): danh sách nhỏ, không cần chia trang. Đọc qua đường ghi
+        // (transaction ngắn, handle `tenant.db()`): lượt vừa tạo có thể chưa tới read replica.
+        let transaction = tenant.db().begin_write().await?;
+        let pending: Vec<Uuid> = payment::Entity::find()
+            .select_only()
+            .column(payment::Column::Id)
+            .filter(payment::Column::SourceModule.eq(source_module))
+            .filter(payment::Column::SourceId.eq(source_id))
+            .filter(payment::Column::Status.eq("pending"))
+            .scoped(tenant)
+            .limit(500)
+            .into_tuple()
+            .all(&transaction)
+            .await?;
+        transaction.rollback().await?;
+        for id in pending {
+            self.fail_payment(tenant, id, &reason).await?;
+        }
+        Ok(())
+    }
+
     /// Thanh toán `pending` quá hạn trên `database` → `expired` (job mỗi phút). Trả số đã đổi.
     pub(crate) async fn expire_payments(
         &self,

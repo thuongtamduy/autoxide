@@ -710,3 +710,59 @@ async fn giu_khoan_ve_muon_dong_muc_tru_khi_dang_hoan() {
     .await
     .unwrap();
 }
+
+/// D-20261130-unclaimed-payments: `cancel_payments` đưa mọi lượt thu `pending` của một nguồn về `failed` (lượt của
+/// nguồn khác, lượt đã thu giữ nguyên; gọi lại vô hại); tiền vẫn về cho lượt đã huỷ thì là tiền về muộn — mục
+/// `late_payment` mở, như thông báo hỏng đến trước.
+#[tokio::test]
+async fn huy_luot_thu_cua_nguon_tien_ve_sau_la_ve_muon() {
+    TestDatabase::run(async |test| {
+        let (app, gateway) = app(test).await;
+        let tenant = app.default_tenant();
+        let of_source = |reference: &str, source: &str| {
+            NewPayment::new(
+                root_of(DEFAULT_TENANT),
+                "card",
+                vnd(100_000),
+                "Period",
+                "demo",
+                reference,
+            )
+            .source_id(source.to_owned())
+        };
+        let mut made = Vec::new();
+        for (reference, source) in [("C-1", "period-1"), ("C-2", "period-1"), ("C-3", "period-2")] {
+            let payment = ledger(&app)
+                .create_payment(&tenant, Actor::system(), of_source(reference, source))
+                .await
+                .unwrap()
+                .into_inner();
+            made.push(payment);
+        }
+        // Lượt thứ hai đã thu: không đổi.
+        let paid = gateway.paid(made[1].id, vnd(100_000), "evt-c2");
+        assert_eq!(webhook(&app, paid).await, StatusCode::OK);
+        drain(&app).await;
+        for _ in 0..2 {
+            ledger(&app)
+                .cancel_payments(&tenant, "demo", "period-1", "period_voided")
+                .await
+                .unwrap();
+        }
+        assert_eq!(status(&app, made[0].id).await, "failed");
+        assert_eq!(status(&app, made[1].id).await, "succeeded");
+        assert_eq!(status(&app, made[2].id).await, "pending");
+        assert!(exceptions(&app).await.is_empty());
+
+        // Đối tác vẫn thu lượt đã huỷ: tiền về muộn, mục `late_payment` cho người vận hành (module nguồn hoàn).
+        let late = gateway.paid(made[0].id, vnd(100_000), "evt-c1");
+        assert_eq!(webhook(&app, late).await, StatusCode::OK);
+        drain(&app).await;
+        let open = exceptions(&app).await;
+        assert_eq!(open.len(), 1, "{open:?}");
+        assert_eq!(open[0]["kind"], "late_payment");
+        assert_eq!(open[0]["subject"], format!("ledger.payment:{}", made[0].id));
+    })
+    .await
+    .unwrap();
+}

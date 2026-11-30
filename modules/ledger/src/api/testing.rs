@@ -101,6 +101,8 @@ struct State {
     busy_refunds: usize,
     /// Payments the source module kept with `keep_late_payment`, in order.
     kept: Vec<Uuid>,
+    /// `(source_module, source_id, reason)` of each `cancel_payments` call, in order.
+    cancelled: Vec<(String, String, String)>,
     /// The `return_url` the caller sent for each payment through the gateway, in order.
     return_urls: Vec<Option<String>>,
 }
@@ -247,6 +249,12 @@ impl FakeLedger {
     /// The payments the source module kept with [`Ledger::keep_late_payment`], in order of the calls.
     pub fn kept(&self) -> Vec<Uuid> {
         lock(&self.state).kept.clone()
+    }
+
+    /// `(source_module, source_id, reason)` of each [`Ledger::cancel_payments`] call, in order. The payments still
+    /// `pending` of that source were marked `failed`.
+    pub fn cancelled(&self) -> Vec<(String, String, String)> {
+        lock(&self.state).cancelled.clone()
     }
 
     /// The partner collected `payment`: marks it `succeeded` as the real `ledger` does before it emits
@@ -576,6 +584,26 @@ impl Ledger for FakeLedger {
 
     async fn keep_late_payment(&self, _: &TenantContext, payment: Uuid) -> Result<(), Error> {
         lock(&self.state).kept.push(payment);
+        Ok(())
+    }
+
+    async fn cancel_payments(
+        &self,
+        _: &TenantContext,
+        source_module: &str,
+        source_id: &str,
+        reason: &str,
+    ) -> Result<(), Error> {
+        let mut state = lock(&self.state);
+        for payment in state.payments.iter_mut().filter(|payment| {
+            payment.status == "pending"
+                && payment.source_module == source_module
+                && payment.source_id.as_deref() == Some(source_id)
+        }) {
+            payment.status = "failed".to_owned();
+            payment.updated_at = Timestamp::now();
+        }
+        state.cancelled.push((source_module.to_owned(), source_id.to_owned(), reason.to_owned()));
         Ok(())
     }
 
