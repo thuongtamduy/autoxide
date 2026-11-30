@@ -30,12 +30,12 @@ English: [`shop.md`](shop.md).
 
 ## 1. Bật các bộ nối
 
-Quickstart chỉ chạy module chính thức. Thêm các dòng sau vào `.env` cạnh `compose.quickstart.yml`, rồi khởi
+Quickstart chạy module chính thức cùng thuế, sổ, chứng từ và module thương mại. Thêm các dòng sau vào `.env` cạnh `compose.quickstart.yml`, rồi khởi
 động lại:
 
 ```bash
 cat >> .env <<'EOF'
-AUTOXIDE_MODULES=official,momo,ghn,esms,einvoice_sepay
+AUTOXIDE_MODULES=official,tax,ledger,invoices,catalog,inventory,shipping,promotions,orders,customers,momo,ghn,esms,einvoice_sepay
 AUTOXIDE_HTTP_PUBLIC_URL=https://shop-api.example.com
 EOF
 docker compose -f compose.quickstart.yml up -d

@@ -265,20 +265,21 @@ fn probe_renamed(values: &[autoxide_kernel::config::SettingValue]) -> Option<Fin
     })
 }
 
-/// Module đang tắt mà database còn dữ liệu của nó (bước 70 P3): người nâng cấp từ bản mà mọi
-/// module đều chạy phải thấy điều này. Tự đặt `AUTOXIDE_MODULES` thì chỉ là thông tin; đang theo
-/// mặc định thì là cảnh báo. Không có module nào như vậy thì không có bước này.
-async fn probe_dormant(modules: &Modules, database: &Database) -> Option<Finding> {
+/// Module đang tắt mà database còn dữ liệu của nó (bước 70 P3): người nâng cấp phải thấy điều này. Tắt có chủ ý
+/// (`-tên` trong `AUTOXIDE_MODULES`) thì chỉ là thông tin; không ai nói mà module không được chọn (vd vì bản mới đổi
+/// hạng nó sang thử nghiệm) thì là LỖI, như lúc `serve` khởi động (D-20261130-module-tiers-1-0). Không có module nào
+/// như vậy thì không có bước này.
+pub(crate) async fn probe_dormant(modules: &Modules, database: &Database) -> Option<Finding> {
     match crate::modules::dormant_with_data(modules, database).await {
         Ok(dormant) if dormant.is_empty() => None,
         Ok(dormant) => {
-            let (message, hint) = crate::modules::dormant_notice(modules, &dormant);
-            let finding = if modules.selection_is_explicit() {
-                Finding::ok(message)
-            } else {
-                Finding::warning(message)
-            };
-            Some(finding.with_hint(hint))
+            let (on_purpose, silent) = crate::modules::split_dormant(modules, dormant);
+            if silent.is_empty() {
+                let (message, hint) = crate::modules::dormant_notice(modules, &on_purpose);
+                return Some(Finding::ok(message).with_hint(hint));
+            }
+            let (message, hint) = crate::modules::silent_dormant_error(modules, &silent);
+            Some(Finding::failed(message).with_hint(hint))
         }
         Err(error) => Some(Finding::warning(format!(
             "cannot check for data of modules that are turned off: {error}"

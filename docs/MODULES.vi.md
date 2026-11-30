@@ -44,9 +44,9 @@ và giữ kho qua `inventory`), và chỉ làm được ít hơn khi module đó
 | `organizations` | official | — | Cây tổ chức trong mỗi khách (trụ sở, vùng, cửa hàng, người bán…), loại nút, vòng đời và cài đặt. |
 | `audit` | official | — | Audit log chỉ ghi thêm: ai đổi gì, trên bản ghi nào, khi nào, trước và sau. |
 | `webhooks` | official | — | Webhook có chữ ký (Standard Webhooks) gửi event của module ra hệ thống khác, có retry và lịch sử gửi. |
-| `tax` | official | — | Bộ máy thuế: nhóm thuế và thuế suất là dữ liệu có ngày hiệu lực, hồ sơ thuế theo nút, khấu trừ và yêu cầu hoá đơn. |
-| `ledger` | official | — | Sổ cái kép theo nút tổ chức: tài khoản, bút toán chỉ ghi thêm, số dư, tạm giữ, chi trả và thanh toán qua đối tác có giấy phép. |
-| `invoices` | official | `tax`, `ledger` | Chứng từ kế toán và hoá đơn điện tử: nháp, phát hành có số, điều chỉnh, thay thế và huỷ. |
+| `tax` | experimental | — | Bộ máy thuế: nhóm thuế và thuế suất là dữ liệu có ngày hiệu lực, hồ sơ thuế theo nút, khấu trừ và yêu cầu hoá đơn. |
+| `ledger` | experimental | — | Sổ cái kép theo nút tổ chức: tài khoản, bút toán chỉ ghi thêm, số dư, tạm giữ, chi trả và thanh toán qua đối tác có giấy phép. |
+| `invoices` | experimental | `tax`, `ledger` | Chứng từ kế toán và hoá đơn điện tử: nháp, phát hành có số, điều chỉnh, thay thế và huỷ. |
 | `compliance` | official | — | Nền tuân thủ pháp luật Việt Nam: định danh, văn bản pháp lý và chấp thuận, đăng ký website, yêu cầu về dữ liệu cá nhân và sự cố. |
 | `notifications` | official | — | Thông báo tới người dùng qua email, SMS, Zalo ZNS, web push, mobile push và hộp thư trong ứng dụng, có mẫu và tuỳ chọn nhận. |
 | `plans` | official | — | Gói bán module, tính năng và hạn mức theo khách, có add-on, ngoại lệ, thuê bao và mức dùng. |
@@ -54,12 +54,12 @@ và giữ kho qua `inventory`), và chỉ làm được ít hơn khi module đó
 | `content` | official | `ai`, `media` | Bài viết và trang của website bằng nhiều ngôn ngữ: nháp, phiên bản, hẹn giờ, chuyên mục, thẻ, tác giả và chuyển hướng. |
 | `forms` | official | `mail`, `files` | Biểu mẫu có trường định kiểu, nhận bài gửi công khai sau lớp chống spam, hộp thư, xuất CSV và thời hạn lưu. |
 | `menus` | official | `media` | Menu của website (thanh trên, mega menu, chân trang), mục trỏ tới địa chỉ hoặc bản ghi của bất kỳ module nào. |
-| `catalog` | official | — | Sản phẩm, biến thể, cây danh mục, bảng giá có lịch sử và giá sàn: danh mục sản phẩm mọi module thương mại đọc. |
-| `inventory` | official | `catalog` | Tồn kho theo biến thể và kho với sổ biến động chỉ ghi thêm, giữ chỗ không bán quá, chuyển kho, kiểm kê, lô, serial và mua hàng. |
-| `shipping` | official | — | Vận chuyển: sổ địa chỉ người mua, phí ship do từng shop đặt, hãng vận chuyển cắm vào dạng bộ nối, vận đơn có kiện và theo dõi, đối soát COD. |
-| `promotions` | official | `catalog` | Khuyến mại dạng luật: giảm tự động, mã giảm giá và voucher, flash sale, bậc, combo và quà tặng, cộng dồn theo ba lớp, giữ lượt dùng cho đơn và hạn mức pháp lý là dữ liệu có ngày. |
-| `orders` | official | `catalog` | Đơn hàng: giỏ cho người mua và khách vãng lai, đặt hàng có giữ kho và khuyến mại theo thời hạn, đơn có số tuần tự và vòng đời, thanh toán qua đối tác có giấy phép, trả hàng và hoàn tiền, hoá đơn điện tử, bán tại quầy, đánh giá sản phẩm. |
-| `customers` | official | — | Hồ sơ khách hàng theo tài khoản hoặc số điện thoại, lịch sử mua từ đơn hàng, thông tin liên hệ được che và xem có audit, nhóm khách thủ công hoặc theo luật cho bảng giá và khuyến mại. |
+| `catalog` | experimental | — | Sản phẩm, biến thể, cây danh mục, bảng giá có lịch sử và giá sàn: danh mục sản phẩm mọi module thương mại đọc. |
+| `inventory` | experimental | `catalog` | Tồn kho theo biến thể và kho với sổ biến động chỉ ghi thêm, giữ chỗ không bán quá, chuyển kho, kiểm kê, lô, serial và mua hàng. |
+| `shipping` | experimental | — | Vận chuyển: sổ địa chỉ người mua, phí ship do từng shop đặt, hãng vận chuyển cắm vào dạng bộ nối, vận đơn có kiện và theo dõi, đối soát COD. |
+| `promotions` | experimental | `catalog` | Khuyến mại dạng luật: giảm tự động, mã giảm giá và voucher, flash sale, bậc, combo và quà tặng, cộng dồn theo ba lớp, giữ lượt dùng cho đơn và hạn mức pháp lý là dữ liệu có ngày. |
+| `orders` | experimental | `catalog` | Đơn hàng: giỏ cho người mua và khách vãng lai, đặt hàng có giữ kho và khuyến mại theo thời hạn, đơn có số tuần tự và vòng đời, thanh toán qua đối tác có giấy phép, trả hàng và hoàn tiền, hoá đơn điện tử, bán tại quầy, đánh giá sản phẩm. |
+| `customers` | experimental | — | Hồ sơ khách hàng theo tài khoản hoặc số điện thoại, lịch sử mua từ đơn hàng, thông tin liên hệ được che và xem có audit, nhóm khách thủ công hoặc theo luật cho bảng giá và khuyến mại. |
 | `sepay` | experimental | — | Xác nhận chuyển khoản VietQR từ thông báo biến động số dư của SePay, mỗi khách một tài khoản SePay (thử nghiệm: viết theo tài liệu công khai của nhà cung cấp, chưa kiểm với dịch vụ thật). |
 | `momo` | experimental | — | Cổng thanh toán MoMo, mỗi khách một tài khoản MoMo riêng: link thanh toán, thông báo kết quả, truy vấn trạng thái và hoàn tiền. Viết theo tài liệu công khai của nhà cung cấp, chưa kiểm với dịch vụ thật. Xem [hướng dẫn MoMo](guides/providers/momo.vi.md). |
 | `einvoice_sepay` | experimental | — | Gửi hoá đơn điện tử tới cơ quan thuế Việt Nam qua SePay eInvoice, mỗi khách một tài khoản SePay eInvoice (thử nghiệm: viết theo tài liệu công khai của nhà cung cấp, chưa kiểm với dịch vụ thật). |
@@ -101,19 +101,22 @@ AUTOXIDE_MODULES=official
 # Module chính thức cộng hai module thử nghiệm.
 AUTOXIDE_MODULES=official,bookings,support
 
+# Một cửa hàng: module chính thức cộng thuế, sổ, chứng từ và các module thương mại (thử nghiệm).
+AUTOXIDE_MODULES=official,tax,ledger,invoices,catalog,inventory,shipping,promotions,orders,customers
+
 # Backend cho một website: đăng nhập, trang và bài viết, media, biểu mẫu, menu. `media`, `files`,
 # `ai` và `mail` đi kèm vì `content`, `forms` và `menus` cần chúng.
 AUTOXIDE_MODULES=content,forms,menus
 
-# Mọi module chính thức trừ gói và các module thương mại không dùng ở đây.
-AUTOXIDE_MODULES=official,-plans,-customers,-orders
+# Mọi module chính thức trừ gói và module biểu mẫu.
+AUTOXIDE_MODULES=official,-plans,-forms
 ```
 
 Viết sai thì mọi lệnh báo ngay lúc khởi động, kèm cách viết đúng:
 
 - tên không phải module: liệt kê các tên hợp lệ;
 - `-tên` với một module mà module đang bật cần: nêu các module phải bỏ cùng
-  (`official,-catalog` trả lời: bỏ thêm `-inventory,-orders,-promotions`, hoặc xoá `-catalog`);
+  (`all,-catalog` trả lời: bỏ thêm `-inventory,-orders,-promotions`, hoặc xoá `-catalog`);
 - `-auth` hay module core khác: bị từ chối.
 
 `autoxide doctor` in module nào đang chạy và module nào tắt (dòng đầu của log `autoxide serve`
@@ -168,10 +171,15 @@ không tool MCP, không job, không nhận event khác, nhưng:
 
 Để dữ liệu đó không mất vì sơ ý:
 
-- `autoxide serve` ghi cảnh báo vào log lúc khởi động, và `autoxide doctor` báo
-  `modules_turned_off`, khi database còn dòng của một module đang tắt — kèm đúng dòng
-  `AUTOXIDE_MODULES=…` để bật lại. (Khi bạn tự đặt `AUTOXIDE_MODULES` thì câu này chỉ là thông
-  tin: bạn đã chọn.)
+- Không bao giờ lặng lẽ tắt một module đang có dữ liệu. Khi database còn dòng của một module không
+  được chọn, `autoxide serve` **từ chối khởi động** và `autoxide doctor` báo `modules_turned_off` là
+  lỗi — kèm đúng dòng `AUTOXIDE_MODULES=…` để bật lại, và dòng để tắt có chủ ý. Chuyện này xảy ra,
+  ví dụ, sau khi nâng cấp lên bản đổi module đó sang thử nghiệm. Tự viết `official` hay `core` không
+  tính là tắt: nêu tên module kèm dấu trừ (`AUTOXIDE_MODULES=official,-catalog`). Khi đó máy chủ khởi
+  động, module tắt ở chế độ nghỉ (ở trên), log khởi động và `doctor` chỉ nhắc tới nó.
+  Nếu `autoxide serve` không xem được (lỗi database, hay không kết nối được database của một
+  placement) thì cũng không khởi động: nêu dấu trừ cho mọi module không chọn để khởi động mà không
+  cần xem.
 - `autoxide copy`, `autoxide backup` và `autoxide restore` từ chối chạy khi còn dữ
   liệu như vậy, vì chúng chỉ xử lý module đang bật. Chạy chúng với module đó bật, hoặc với
   `AUTOXIDE_MODULES=all`.
@@ -183,6 +191,23 @@ module đang tắt (lệnh này xoá bảng của nó — backup trước). `aut
 tắt theo kịp bản mới ở nơi đã có bảng, và không bao giờ tạo bảng ở nơi khác. `migrate down` không có `--all`:
 nó chỉ chạy trên database chính, nên bảng của module ở database của placement còn lại (và `migrate up --all` vẫn
 cập nhật chúng) cho tới khi bạn chạy nó trên database đó.
+
+## Nâng cấp lên bản đổi thương mại, thuế, sổ và chứng từ sang thử nghiệm
+
+Trước 1.0, các module chưa có người dùng thật, hay có quy định còn chờ rà pháp lý, chuyển sang **thử
+nghiệm**: `catalog`, `inventory`, `promotions`, `shipping`, `orders`, `customers`, `tax`, `ledger` và
+`invoices`. Khi không đặt `AUTOXIDE_MODULES` (hay đặt `official`) chúng không chạy nữa.
+
+1. Nếu bạn dùng module nào trong số đó, thêm vào `AUTOXIDE_MODULES` trước khi cập nhật. Dòng giữ
+   mọi thứ đã chạy trước đây là `AUTOXIDE_MODULES=official,tax,ledger,invoices,catalog,inventory,shipping,promotions,orders,customers` (thêm các module thử nghiệm
+   bạn đã nêu từ trước). `compose.yml`, `compose.quickstart.yml` và `autoxide demo` đã dùng dòng này.
+2. Quên cũng không mất gì: `autoxide serve` từ chối khởi động và in dòng cần thêm, `autoxide doctor`
+   báo nó ở `modules_turned_off`.
+3. Không có `ledger` và `invoices`, `plans` vẫn bán gói và chạy thuê bao, nhưng kỳ thanh toán không có
+   hoá đơn và không trả trực tuyến được (trả tiền cần cả hai module: tiền thu phải có hoá đơn):
+   `POST /api/v1/plans/billing-periods/{id}/pay` trả `409` với mã `plans.invoicing_unavailable` (thay
+   `plans.payments_unavailable`); gọi lại không giúp. Kỳ đã có hoá đơn không huỷ được khi `invoices` tắt
+   (cùng mã).
 
 ## Nâng cấp từ 0.17 trở về trước
 

@@ -670,6 +670,11 @@ impl PlansService {
         if period.status != "open" {
             return Err(billing_period_not_payable());
         }
+        // Kỳ đã có hoá đơn mà `invoices` tắt: từ chối TRƯỚC khi ghi — huỷ kỳ mà để hoá đơn còn hiệu lực là sai chứng
+        // từ, và bật lại module cũng không ai xử lý (D-20261130-module-tiers-1-0).
+        if period.invoice_id.is_some() && self.invoices.is_none() {
+            return Err(crate::billing::invoicing_unavailable());
+        }
         let tenant = period.tenant_id;
         let mut row: billing_period::ActiveModel = period.into();
         row.status = Set("void".to_owned());

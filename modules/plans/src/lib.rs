@@ -199,6 +199,16 @@ impl Module for PlansModule {
         if let Some(notifier) = &service.notifier {
             notices::declare(notifier.as_ref())?;
         }
+        // `invoices` / `ledger` là module thử nghiệm (bước 71 G1), không bật mặc định: nói rõ phần thu phí nào
+        // không chạy thay vì để người vận hành tự đoán.
+        if service.invoices.is_none() || service.ledger.is_none() {
+            tracing::info!(
+                invoices = service.invoices.is_some(),
+                ledger = service.ledger.is_some(),
+                "plans: billing periods get no invoice and cannot be paid online while the `invoices` \
+                 and `ledger` modules are off; add `tax,ledger,invoices` to AUTOXIDE_MODULES to turn them on"
+            );
+        }
         self.service = Some(service.clone());
         context.provide::<dyn api::Provisioning>(Arc::new(provisioning::Provisioner(
             service.clone(),

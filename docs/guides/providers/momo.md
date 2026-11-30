@@ -15,7 +15,7 @@ store are encrypted and never shown again.
 
 ## Before you start
 
-- The server operator turns the module on: `AUTOXIDE_MODULES=official,momo` (see
+- The server operator turns the module on: `AUTOXIDE_MODULES=official,tax,ledger,invoices,momo` (see
   [`docs/MODULES.md`](../../MODULES.md)).
 - The server operator sets `AUTOXIDE_HTTP_PUBLIC_URL` to the address at which the internet reaches the
   API (`https://…`). MoMo sends payment results to that address.

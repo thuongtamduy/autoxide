@@ -51,8 +51,9 @@ fn enabled(settings: &Settings) -> Vec<&'static str> {
         .collect()
 }
 
-/// Danh sách hạng đã chốt (D-20261121-module-selection). Đổi hạng một module là đổi hành vi mặc
-/// định của mọi bản cài: bài này buộc việc đó phải cố ý, và `docs/MODULES.md` phải theo.
+/// Danh sách hạng đã chốt (D-20261121-module-selection, D-20261130-module-tiers-1-0). Đổi hạng một
+/// module là đổi hành vi mặc định của mọi bản cài: bài này buộc việc đó phải cố ý, và
+/// `docs/MODULES.md` phải theo.
 #[test]
 fn hang_cua_tung_module_dung_nhu_da_chot() {
     let experimental: Vec<&str> = crate::modules::all()
@@ -63,9 +64,12 @@ fn hang_cua_tung_module_dung_nhu_da_chot() {
     assert_eq!(
         experimental,
         [
+            "tax",
             "sepay",
             "momo",
+            "ledger",
             "einvoice_sepay",
+            "invoices",
             "esms",
             "bookings",
             "newsletter",
@@ -73,7 +77,13 @@ fn hang_cua_tung_module_dung_nhu_da_chot() {
             "support",
             "conversations",
             "analytics",
+            "catalog",
+            "inventory",
+            "shipping",
             "ghn",
+            "promotions",
+            "orders",
+            "customers",
             "reporting",
             "automations"
         ]
@@ -137,7 +147,7 @@ fn go_sai_ten_hay_tat_thieu_phu_thuoc_bao_loi_ro() {
     assert!(error.contains("orders"), "{error}");
 
     // `orders` cần `catalog`: tắt `catalog` mà còn `orders` thì nói rõ phải làm gì.
-    let error = installed(url, Some("official,-catalog")).err().unwrap();
+    let error = installed(url, Some("all,-catalog")).err().unwrap();
     assert!(
         error.contains(
             "`-catalog` turns off a module that `inventory`, `orders`, `promotions` depend on; \
@@ -239,8 +249,9 @@ async fn tap_toi_thieu_migrate_khoi_dong_va_phuc_vu() {
 }
 
 /// Người nâng cấp từ bản mà mọi module đều chạy: database có bảng và dữ liệu của module thử
-/// nghiệm, bản mới mặc định tắt chúng. Chương trình vẫn khởi động, không migration nào "còn thiếu",
-/// dữ liệu còn nguyên, và người cài được báo đúng dòng cấu hình cần thêm; bật lại là dùng tiếp.
+/// nghiệm, bản mới mặc định tắt chúng. Runtime vẫn dựng được, không migration nào "còn thiếu", dữ liệu
+/// còn nguyên; `serve` từ chối khởi động với đúng dòng cấu hình cần thêm (D-20261130-module-tiers-1-0),
+/// tắt có chủ ý bằng `-tên` thì chạy; bật lại là dùng tiếp.
 #[tokio::test]
 async fn database_co_du_lieu_cua_module_tat_van_khoi_dong_va_con_nguyen() {
     TestDatabase::run(async |test| {
@@ -263,13 +274,14 @@ async fn database_co_du_lieu_cua_module_tat_van_khoi_dong_va_con_nguyen() {
         let official = operation("/api/v1/auth/roles");
         let extensions = serde_json::to_value(&official.extensions).unwrap();
         assert!(extensions.get("x-stability").is_none(), "{extensions}");
+        let experimental_modules: Vec<&str> = crate::modules::all()
+            .iter()
+            .filter(|module| module.stability() == Stability::Experimental)
+            .map(|module| module.name())
+            .collect();
         for tool in old.modules.tools().unwrap() {
-            let expected = tool.name().starts_with("newsletter.") || {
-                let module = tool.name().split('.').next().unwrap();
-                ["bookings", "comments", "support", "conversations", "analytics", "reporting"]
-                    .contains(&module)
-                    || module == "automations"
-            };
+            let module = tool.name().split('.').next().unwrap();
+            let expected = experimental_modules.contains(&module);
             assert_eq!(tool.is_experimental(), expected, "{}", tool.name());
         }
 
@@ -316,12 +328,32 @@ async fn database_co_du_lieu_cua_module_tat_van_khoi_dong_va_con_nguyen() {
         let (message, hint) = crate::modules::dormant_notice(&new.modules, &with_data);
         assert!(message.contains("newsletter (1 table(s) with rows)"), "{message}");
         assert!(hint.contains("`AUTOXIDE_MODULES=official,newsletter`"), "{hint}");
+        // Không chọn `newsletter` mà cũng không nêu `-newsletter`: `serve` không khởi động (D-20261130-module-tiers-1-0)
+        // và câu lỗi cho đúng dòng bật lại, rồi dòng tắt hẳn.
+        let refused =
+            crate::modules::check_at_start(&new.modules, &new.database).await.unwrap_err();
+        assert!(refused.contains("newsletter (1 table(s) with rows)"), "{refused}");
+        assert!(refused.contains("`AUTOXIDE_MODULES=official,newsletter`"), "{refused}");
+        assert!(refused.contains("`AUTOXIDE_MODULES=official,-newsletter`"), "{refused}");
         // Lệnh chép dữ liệu từ chối bỏ sót dữ liệu đó.
         let refused =
             crate::modules::refuse_dormant_data(&new.modules, &new.database, "copy").await;
         assert!(refused.unwrap_err().contains("AUTOXIDE_MODULES=official,newsletter"));
         new.dispatcher.run_once().await.unwrap();
         new.database.close().await.unwrap();
+
+        // Tắt CÓ CHỦ Ý (`-newsletter`): khởi động được, chỉ ghi log; `doctor` báo `ok`.
+        let quiet = runtime::start(
+            installed(test.url(), Some("official,-newsletter")).unwrap(),
+            Migrations::RequireApplied,
+        )
+        .await
+        .unwrap();
+        crate::modules::check_at_start(&quiet.modules, &quiet.database).await.unwrap();
+        let finding =
+            crate::commands::doctor::probe_dormant(&quiet.modules, &quiet.database).await.unwrap();
+        assert_eq!(finding.status, autoxide_kernel::doctor::Status::Ok, "{finding:?}");
+        quiet.database.close().await.unwrap();
 
         // Bật lại theo đúng dòng được gợi ý: dữ liệu còn nguyên.
         let again = serve(test.url(), Some("official,newsletter")).await;
@@ -382,6 +414,79 @@ async fn module_tat_van_xuat_va_xoa_du_lieu_ca_nhan_nhu_khi_bat() {
         }
         every.database.close().await.unwrap();
         core.database.close().await.unwrap();
+    })
+    .await
+    .unwrap();
+}
+
+/// Ca nâng cấp của bước 71 G1 (D-20261130-module-tiers-1-0): `catalog` từng là module chính thức, bản mới đổi nó sang
+/// thử nghiệm nên không bật mặc định. Database có sản phẩm, người cài không đặt `AUTOXIDE_MODULES`: `serve` và
+/// `doctor` báo LỖI kèm đúng dòng cần thêm, không tắt trong im lặng; thêm đúng dòng đó thì sản phẩm còn nguyên.
+#[tokio::test]
+async fn catalog_co_du_lieu_ma_ban_moi_khong_chon_thi_bao_loi_va_khong_mat_du_lieu() {
+    TestDatabase::run(async |test| {
+        // Bản cũ: `catalog` và các module thương mại chạy như module chính thức.
+        let old = serve(test.url(), Some(crate::modules::SAMPLE_MODULES)).await;
+        let token = admin_token(&old, "root@example.com").await;
+        let auth = format!("Bearer {token}");
+        let headers = [("authorization", auth.as_str()), ("content-type", "application/json")];
+        let product = json!({"kind": "physical", "tax_category": "vat.standard", "locale": "vi", "text": {"name": "Ấm trà"},
+            "variant": {"sku": "TEA-1"}});
+        let (status, _, created) = call(
+            &old,
+            "POST",
+            "/api/v1/catalog/products",
+            &headers,
+            product.to_string().into_bytes(),
+        )
+        .await;
+        assert_eq!(status, 201, "{created}");
+        let id = created["data"]["id"].as_str().unwrap().to_owned();
+        old.database.close().await.unwrap();
+
+        // Bản mới, không đặt `AUTOXIDE_MODULES`: `catalog` không được chọn.
+        let new = runtime::start(installed(test.url(), None).unwrap(), Migrations::RequireApplied)
+            .await
+            .unwrap();
+        assert!(!new.modules.names().contains(&"catalog"));
+        let refused =
+            crate::modules::check_at_start(&new.modules, &new.database).await.unwrap_err();
+        assert!(refused.contains("catalog ("), "{refused}");
+        let finding =
+            crate::commands::doctor::probe_dormant(&new.modules, &new.database).await.unwrap();
+        assert_eq!(finding.status, autoxide_kernel::doctor::Status::Failed, "{finding:?}");
+        assert!(finding.message.contains("catalog ("), "{finding:?}");
+        let hint = finding.hint.clone().unwrap();
+        // Dòng đầu tiên trong gợi ý là dòng bật lại; nó phải chứa `catalog`.
+        let line = hint
+            .split("`AUTOXIDE_MODULES=")
+            .nth(1)
+            .and_then(|rest| rest.split('`').next())
+            .unwrap()
+            .to_owned();
+        assert!(line.split(',').any(|entry| entry == "catalog"), "{line}");
+        assert!(refused.contains(&format!("`AUTOXIDE_MODULES={line}`")), "{refused}");
+        // Không xem được database (ở đây: đã đóng kết nối) thì cũng không khởi động — không biết thì không tắt.
+        new.database.clone().close().await.unwrap();
+        let blind =
+            crate::modules::check_at_start(&new.modules, &new.database).await.unwrap_err();
+        assert!(blind.contains("cannot check whether the database holds data"), "{blind}");
+        assert!(blind.contains("-catalog"), "{blind}");
+
+        // Đường thật của `autoxide serve` (`serve::prepare`): từ chối khởi động, cùng câu lỗi.
+        let served = crate::commands::serve::serve(installed(test.url(), None).unwrap(), async {})
+            .await
+            .unwrap_err();
+        assert!(served.contains(&format!("`AUTOXIDE_MODULES={line}`")), "{served}");
+
+        // Thêm đúng dòng được gợi ý: khởi động được, sản phẩm còn nguyên.
+        let again = serve(test.url(), Some(&line)).await;
+        crate::modules::check_at_start(&again.modules, &again.database).await.unwrap();
+        let uri = format!("/api/v1/catalog/products/{id}");
+        let (status, _, found) = call(&again, "GET", &uri, &headers, Vec::new()).await;
+        assert_eq!(status, 200, "{found}");
+        assert_eq!(found["data"]["id"], id.as_str());
+        again.database.close().await.unwrap();
     })
     .await
     .unwrap();

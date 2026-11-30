@@ -74,7 +74,11 @@ async fn prepare(settings: Settings) -> Result<(Runtime, Listeners), String> {
             return Err(error);
         }
     };
-    crate::modules::log_at_start(&runtime.modules, &runtime.database).await;
+    if let Err(error) = crate::modules::check_at_start(&runtime.modules, &runtime.database).await {
+        startup::release(prepared).await;
+        let _ = runtime.database.close().await;
+        return Err(error);
+    }
     if let Err(error) = startup::after_start(&runtime, &startup, prepared).await {
         let _ = runtime.database.close().await;
         return Err(error);

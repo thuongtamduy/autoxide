@@ -133,6 +133,13 @@ pub fn all() -> Vec<Box<dyn Module>> {
     ]
 }
 
+/// Bộ module của cấu hình mẫu (`autoxide demo`, `compose.yml`, `compose.quickstart.yml`): module chính thức cộng
+/// thuế, sổ, chứng từ và module thương mại — thử nghiệm từ bước 71 G1 (D-20261130-module-tiers-1-0), nhưng người
+/// mới chạy thử không được mất tính năng, và dữ liệu tham chiếu nạp lúc khởi động (`tax.import_pack`,
+/// `promotions.load_legal_data`) cần chúng.
+pub const SAMPLE_MODULES: &str =
+    "official,tax,ledger,invoices,catalog,inventory,shipping,promotions,orders,customers";
+
 /// Hai module nội bộ của kernel luôn chạy; không liệt kê cho người cài.
 const BUILT_IN: [&str; 2] = ["kernel", "antispam"];
 
@@ -157,34 +164,60 @@ pub fn summary(modules: &Modules) -> String {
     text
 }
 
-/// Module đang tắt mà `database` còn DỮ LIỆU của nó (bảng có dòng). Bảng trống không tính: bản
-/// cài trước 0.18 tạo bảng cho mọi module, kể cả module chưa ai dùng.
+/// Module đang tắt mà `database` còn DỮ LIỆU của nó (bảng có dòng), cùng các placement không kết nối được (chưa xem
+/// được). Bảng trống không tính: bản cài trước 0.18 tạo bảng cho mọi module, kể cả module chưa ai dùng.
+async fn dormant_and_unreachable(
+    modules: &Modules,
+    database: &Database,
+) -> Result<(Vec<DormantModule>, Vec<String>), String> {
+    // Đã khởi động thì xem cả database của từng placement (khách có database riêng); chưa thì chỉ
+    // có database điều khiển để xem.
+    let (dormant, unreachable) = if modules.tenancy().is_some() {
+        modules.dormant_everywhere().await.map_err(|error| format!("database: {error}"))?
+    } else {
+        (modules.dormant(database).await.map_err(|error| format!("database: {error}"))?, Vec::new())
+    };
+    let dormant =
+        dormant.into_iter().filter(|module| !module.tables_with_data.is_empty()).collect();
+    Ok((dormant, unreachable))
+}
+
+/// Như [`dormant_and_unreachable`], placement không kết nối được chỉ ghi cảnh báo (cho `doctor`, `copy`, `backup`).
 pub async fn dormant_with_data(
     modules: &Modules,
     database: &Database,
 ) -> Result<Vec<DormantModule>, String> {
-    // Đã khởi động thì xem cả database của từng placement (khách có database riêng); chưa thì chỉ
-    // có database điều khiển để xem.
-    let dormant = if modules.tenancy().is_some() {
-        let (dormant, unreachable) =
-            modules.dormant_everywhere().await.map_err(|error| format!("database: {error}"))?;
-        if !unreachable.is_empty() {
-            tracing::warn!(
-                placements = %unreachable.join(", "),
-                "cannot reach these placements to check for data of modules that are turned off"
-            );
-        }
-        dormant
-    } else {
-        modules.dormant(database).await.map_err(|error| format!("database: {error}"))?
-    };
-    Ok(dormant.into_iter().filter(|module| !module.tables_with_data.is_empty()).collect())
+    let (dormant, unreachable) = dormant_and_unreachable(modules, database).await?;
+    if !unreachable.is_empty() {
+        tracing::warn!(
+            placements = %unreachable.join(", "),
+            "cannot reach these placements to check for data of modules that are turned off"
+        );
+    }
+    Ok(dormant)
 }
 
-/// Câu nói module nào tắt mà còn dữ liệu, và dòng cấu hình bật lại chúng.
-pub fn dormant_notice(modules: &Modules, dormant: &[DormantModule]) -> (String, String) {
-    let names: Vec<&str> = dormant.iter().map(|module| module.name).collect();
-    let listed: Vec<String> = dormant
+/// Người cài đã tắt module `name` CÓ CHỦ Ý: nêu `-name` trong `AUTOXIDE_MODULES` (D-20261130-module-tiers-1-0).
+/// Không nêu (kể cả khi tự viết `official` hay `core`) thì module có thể vừa bị tắt vì đổi hạng lúc nâng cấp.
+fn turned_off_on_purpose(modules: &Modules, name: &str) -> bool {
+    modules.selection_text().is_some_and(|text| {
+        text.split(',')
+            .filter_map(|entry| entry.trim().strip_prefix('-'))
+            .any(|off| off.trim() == name)
+    })
+}
+
+/// Chia module tắt mà còn dữ liệu thành `(tắt có chủ ý, tắt không ai nói)`.
+pub fn split_dormant(
+    modules: &Modules,
+    dormant: Vec<DormantModule>,
+) -> (Vec<DormantModule>, Vec<DormantModule>) {
+    dormant.into_iter().partition(|module| turned_off_on_purpose(modules, module.name))
+}
+
+/// Liệt kê module và số bảng có dòng, cho câu báo.
+fn listed(dormant: &[DormantModule]) -> String {
+    dormant
         .iter()
         .map(|module| {
             let mut text =
@@ -195,38 +228,111 @@ pub fn dormant_notice(modules: &Modules, dormant: &[DormantModule]) -> (String, 
             text.push(')');
             text
         })
-        .collect();
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// Câu nói module nào tắt (có chủ ý) mà còn dữ liệu, và dòng cấu hình bật lại chúng.
+pub fn dormant_notice(modules: &Modules, dormant: &[DormantModule]) -> (String, String) {
+    let names: Vec<&str> = dormant.iter().map(|module| module.name).collect();
     let message = format!(
         "The database holds data of modules that are turned off: {}. Their endpoints, MCP tools, \
          jobs and events do not run; the data is kept untouched.",
-        listed.join(", ")
+        listed(dormant)
     );
     let hint = format!(
-        "To keep using them, set `{}` and restart (experimental modules are no longer on by \
-         default; see docs/MODULES.md).",
+        "To keep using them, set `{}` and restart (experimental modules are not on by default; \
+         see docs/MODULES.md).",
         modules.setting_enabling(&names)
     );
     (message, hint)
 }
 
-/// Ghi vào log lúc `serve` khởi động: module nào chạy, module nào tắt, và — điều người nâng cấp
-/// không được bỏ lỡ — module tắt mà database còn dữ liệu của nó, kèm đúng dòng cấu hình cần thêm.
-pub async fn log_at_start(modules: &Modules, database: &Database) {
-    tracing::info!(summary = %summary(modules), "modules");
-    match dormant_with_data(modules, database).await {
-        Ok(dormant) if dormant.is_empty() => {}
-        Ok(dormant) => {
-            let (message, hint) = dormant_notice(modules, &dormant);
-            // Người cài tự viết `AUTOXIDE_MODULES` thì đã chọn; mặc định thì có thể họ chưa biết.
-            if modules.selection_is_explicit() {
-                tracing::info!(hint, "{message}");
-            } else {
-                tracing::warn!(hint, "{message}");
-            }
+/// Câu LỖI cho module còn dữ liệu mà không được chọn và cũng không bị tắt có chủ ý (`-tên`): thường vì bản mới đổi
+/// hạng module sang thử nghiệm (không bật mặc định). Gợi ý có đúng dòng `AUTOXIDE_MODULES=…` bật lại, rồi dòng tắt
+/// hẳn. Câu chính không chứa `AUTOXIDE_MODULES=`, để dòng đầu tiên người đọc (và script) gặp là dòng bật lại.
+pub fn silent_dormant_error(modules: &Modules, dormant: &[DormantModule]) -> (String, String) {
+    let names: Vec<&str> = dormant.iter().map(|module| module.name).collect();
+    let message = format!(
+        "The database holds data of modules that are not selected in AUTOXIDE_MODULES: {}. \
+         Autoxide does not turn off a module that holds data unless you say so (an upgrade may \
+         have made it experimental, and experimental modules are not on by default). Nothing was \
+         changed; the data is untouched.",
+        listed(dormant)
+    );
+    let hint = format!(
+        "To keep using them, set `{}` and restart. To turn them off on purpose (the data stays), \
+         set `{}` instead. See docs/MODULES.md.",
+        modules.setting_enabling(&names),
+        setting_disabling(modules.selection_text(), &names)
+    );
+    (message, hint)
+}
+
+/// Dòng cấu hình nêu rõ `-tên` cho mỗi module trong `names`, giữ nguyên phần người cài đã viết.
+fn setting_disabling(configured: Option<&str>, names: &[&str]) -> String {
+    let mut entries: Vec<String> = configured
+        .unwrap_or("official")
+        .split(',')
+        .map(str::trim)
+        .filter(|entry| !entry.is_empty() && !names.contains(entry))
+        .map(str::to_owned)
+        .collect();
+    for name in names {
+        let off = format!("-{name}");
+        if !entries.contains(&off) {
+            entries.push(off);
         }
-        // Không đọc được catalog (vd quyền): không chặn khởi động vì một câu nhắc.
-        Err(error) => tracing::warn!(error, "cannot check for data of modules that are turned off"),
     }
+    format!("{}={}", autoxide_kernel::module::MODULES.name, entries.join(","))
+}
+
+/// Kiểm lúc `serve` khởi động và ghi log: module nào chạy, module nào tắt. Module tắt mà database còn dữ liệu của
+/// nó: người cài nêu `-tên` thì chỉ ghi log; không nêu thì là LỖI, không khởi động — không bao giờ lặng lẽ tắt một
+/// tính năng đang có dữ liệu (D-20261130-module-tiers-1-0). Không xem được (lỗi đọc, placement không kết nối) cũng là
+/// lỗi: không biết thì không tắt. Lối thoát là khai rõ: nêu `-tên` cho mọi module không chọn thì không cần xem gì.
+pub async fn check_at_start(modules: &Modules, database: &Database) -> Result<(), String> {
+    tracing::info!(summary = %summary(modules), "modules");
+    let unchecked: Vec<&str> = modules
+        .inactive()
+        .iter()
+        .map(|module| module.name)
+        .filter(|name| !turned_off_on_purpose(modules, name))
+        .collect();
+    if unchecked.is_empty() {
+        return Ok(());
+    }
+    let way_out = || {
+        format!(
+            "or turn the modules that are not selected off on purpose: `{}`",
+            setting_disabling(modules.selection_text(), &unchecked)
+        )
+    };
+    let (dormant, unreachable) = dormant_and_unreachable(modules, database).await.map_err(|error| {
+        format!(
+            "modules: cannot check whether the database holds data of modules that are not selected \
+             ({error}). Fix the database, {}.",
+            way_out()
+        )
+    })?;
+    if !unreachable.is_empty() {
+        return Err(format!(
+            "modules: cannot reach placement(s) {} to check whether they hold data of modules that \
+             are not selected. Make them reachable, {}.",
+            unreachable.join(", "),
+            way_out()
+        ));
+    }
+    let (on_purpose, silent) = split_dormant(modules, dormant);
+    if !on_purpose.is_empty() {
+        let (message, hint) = dormant_notice(modules, &on_purpose);
+        tracing::info!(hint, "{message}");
+    }
+    if silent.is_empty() {
+        return Ok(());
+    }
+    let (message, hint) = silent_dormant_error(modules, &silent);
+    Err(format!("modules: {message} {hint}"))
 }
 
 /// Lỗi nếu `database` còn dữ liệu của module đang tắt: lệnh chép dữ liệu (`copy`, `backup`) chỉ

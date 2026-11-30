@@ -33,10 +33,13 @@ pub const MODULES: Setting = Setting::new(
      module name to add it, `-name` to leave it out. A module that an enabled module depends on \
      is enabled with it. A module that is left out serves no routes, MCP tools, jobs or events; \
      its migrations run only on a database that already has its tables, and it still exports and \
-     deletes a person's data there. See docs/MODULES.md for the list of modules.",
+     deletes a person's data there. Experimental modules (commerce, tax, ledger and invoices \
+     among them) run only when named, e.g. `official,tax,ledger,invoices`. A module whose tables \
+     hold rows must be selected or left out with `-name`, or the server refuses to start. See \
+     docs/MODULES.md for the list of modules.",
 )
 .with_default("official")
-.with_example("official,bookings,-plans");
+.with_example("official,tax,ledger,invoices,-plans");
 
 const CORE: &str = "core";
 const OFFICIAL: &str = "official";
@@ -511,19 +514,39 @@ impl Modules {
 
     /// The configuration line that enables the extra modules `names` beyond the current selection - so the
     /// message gives exactly what the installer needs to add to `.env`.
+    ///
+    /// A `-name` entry for one of `names`, or for a module they need (directly or not), is dropped: otherwise the
+    /// line would turn on a module while leaving out one it depends on, which the selection rejects.
     pub fn setting_enabling(&self, names: &[&str]) -> String {
-        setting_enabling(self.selection_text.as_deref(), names)
+        // Phụ thuộc (bắc cầu) của các module sắp bật mà hiện cũng đang tắt: bỏ luôn `-tên` của chúng.
+        let mut needed: Vec<&str> = names.to_vec();
+        let mut index = 0;
+        while index < needed.len() {
+            let name = needed[index];
+            if let Some(module) = self.dormant.iter().find(|module| module.name() == name) {
+                for dependency in module.depends_on() {
+                    if !needed.contains(&dependency) {
+                        needed.push(dependency);
+                    }
+                }
+            }
+            index += 1;
+        }
+        setting_enabling(self.selection_text.as_deref(), names, &needed)
     }
 }
 
-fn setting_enabling(configured: Option<&str>, names: &[&str]) -> String {
+/// `unremoved`: modules whose `-name` entries are dropped (`names` and what they need).
+fn setting_enabling(configured: Option<&str>, names: &[&str], unremoved: &[&str]) -> String {
     let mut entries: Vec<&str> = configured
         .unwrap_or(OFFICIAL)
         .split(',')
         .map(str::trim)
         .filter(|entry| {
             !entry.is_empty()
-                && entry.strip_prefix('-').is_none_or(|removed| !names.contains(&removed.trim()))
+                && entry
+                    .strip_prefix('-')
+                    .is_none_or(|removed| !unremoved.contains(&removed.trim()))
         })
         .collect();
     for name in names {
@@ -657,13 +680,26 @@ mod tests {
 
     #[test]
     fn dong_cau_hinh_goi_y_them_module() {
+        let names = ["bookings", "support"];
         assert_eq!(
-            setting_enabling(None, &["bookings", "support"]),
+            setting_enabling(None, &names, &names),
             "AUTOXIDE_MODULES=official,bookings,support"
         );
         assert_eq!(
-            setting_enabling(Some("core, content,-support"), &["support"]),
+            setting_enabling(Some("core, content,-support"), &["support"], &["support"]),
             "AUTOXIDE_MODULES=core,content,support"
         );
+    }
+
+    // Dòng gợi ý bật lại phải là một lựa chọn HỢP LỆ (kiểm độc lập #681, điểm 7): `-tên` của module mà module sắp
+    // bật cần (kể cả gián tiếp) cũng được gỡ, nếu không lựa chọn bị từ chối vì bật module mà tắt phụ thuộc của nó.
+    #[test]
+    fn dong_goi_y_bat_lai_go_ca_phu_thuoc_dang_bi_tat() {
+        let selection = Selection::parse("official,-catalog,-orders").unwrap();
+        let registered = Modules::select(modules(), &selection).unwrap();
+        let line = registered.setting_enabling(&["support"]);
+        assert_eq!(line, "AUTOXIDE_MODULES=official,support");
+        let value = line.strip_prefix("AUTOXIDE_MODULES=").unwrap();
+        assert_eq!(enabled(value).unwrap(), ["mail", "auth", "catalog", "orders", "support"]);
     }
 }

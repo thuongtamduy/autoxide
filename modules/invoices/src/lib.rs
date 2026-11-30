@@ -61,6 +61,12 @@ impl Module for InvoicesModule {
         "invoices"
     }
 
+    // Thử nghiệm từ bước 71 G1 (D-20261130-module-tiers-1-0): chưa có người dùng thật; quy định thuế, hoá đơn, kế toán còn chờ rà pháp lý (71-G12). Chỉ chạy khi
+    // `AUTOXIDE_MODULES` nêu tên.
+    fn stability(&self) -> autoxide_kernel::module::Stability {
+        autoxide_kernel::module::Stability::Experimental
+    }
+
     // Module buộc phải có (`context.require::<…>()?` trong `start`); bật module này thì chúng được
     // bật kèm (bước 70 P1). Thứ dùng "nếu có" (`.ok()`) không khai ở đây.
     fn depends_on(&self) -> Vec<&'static str> {

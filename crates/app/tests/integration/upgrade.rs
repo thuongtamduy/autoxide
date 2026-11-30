@@ -515,8 +515,17 @@ async fn nang_cap_tu_ban_phat_hanh_truoc_giu_nguyen_du_lieu() {
         // --- backup trước khi nâng (D-20261126-upgrade-rollback) ---
         // Binary mới backup database còn ở bản cũ: không đòi migrate trước, giữ đúng schema nguồn. Bản cũ phải
         // restore được bản backup đó vào một database trống — đường quay về khi nâng cấp hỏng.
-        // Cùng bộ module như bản cũ (bản mới tắt `newsletter` mặc định và từ chối backup khi module tắt còn dữ liệu).
-        let backup = current(directory.path(), &old_environment, &["backup", "data/before-upgrade"]);
+        // Cùng bộ module như bản cũ chạy (bản mới tắt `newsletter` mặc định và từ chối backup khi module tắt còn dữ
+        // liệu). Từ bước 71 G1 thuế, sổ, chứng từ và module thương mại là thử nghiệm (D-20261130-module-tiers-1-0):
+        // `official` của bản mới không còn gồm chúng, nên nêu tên.
+        let mut new_like_old: Vec<(String, String)> =
+            environment.iter().filter(|(key, _)| key != "AUTOXIDE_MODULES").cloned().collect();
+        new_like_old.push((
+            "AUTOXIDE_MODULES".to_owned(),
+            "official,tax,ledger,invoices,catalog,inventory,shipping,promotions,orders,customers,newsletter"
+                .to_owned(),
+        ));
+        let backup = current(directory.path(), &new_like_old, &["backup", "data/before-upgrade"]);
         assert!(backup.status.success(), "new `backup` before migrating: {}", text(&backup));
         let restored_url = match test.backend() {
             DbBackend::Sqlite => "sqlite://data/restored.sqlite?mode=rwc".to_owned(),
@@ -555,16 +564,34 @@ async fn nang_cap_tu_ban_phat_hanh_truoc_giu_nguyen_du_lieu() {
         // --- bản hiện tại, cùng database ---
         // Không đặt `AUTOXIDE_MODULES` thì module hạng thử nghiệm không chạy nữa
         // (D-20261121-module-selection). Bản cũ đã ghi dữ liệu vào một module như vậy (`newsletter`):
-        // người nâng cấp không được mất chức năng trong im lặng — `doctor` phải nêu tên module và
-        // đúng dòng cấu hình cần thêm. Test làm như người nâng cấp: thêm đúng dòng đó rồi chạy tiếp.
+        // người nâng cấp không được mất chức năng trong im lặng — `doctor` THẤT BẠI ở `modules_turned_off`
+        // (D-20261130-module-tiers-1-0; `serve` cũng từ chối khởi động), nêu tên module và đúng dòng cấu hình cần
+        // thêm. Test làm như người nâng cấp: thêm đúng dòng đó rồi chạy tiếp, `doctor` xanh.
         // Nâng bằng `autoxide upgrade` (bước 71 G3). `--no-backup`: bản sao lưu đã làm ở trên, và với module đang tắt
         // còn dữ liệu (`newsletter`) bước sao lưu của lệnh từ chối — đúng trường hợp DEPLOY ghi.
         let upgraded = current(directory.path(), &environment, &["upgrade", "--no-backup", "--json"]);
         assert!(upgraded.status.success(), "new `upgrade`: {}", text(&upgraded));
         let upgraded: Value = serde_json::from_slice(&upgraded.stdout).unwrap();
         assert!(matches!(upgraded["outcome"].as_str(), Some("done" | "up_to_date")), "{upgraded}");
-        let doctor = current(directory.path(), &environment, &["doctor"]);
-        assert!(doctor.status.success(), "new `doctor`: {}", text(&doctor));
+        let doctor = current(directory.path(), &environment, &["doctor", "--json"]);
+        assert!(!doctor.status.success(), "new `doctor` must fail: {}", text(&doctor));
+        let checks: Value = serde_json::from_slice(&doctor.stdout).unwrap();
+        let turned_off = checks["checks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|check| check["name"] == "modules_turned_off")
+            .cloned()
+            .unwrap_or_else(|| panic!("doctor must report the modules: {checks}"));
+        assert_eq!(turned_off["status"], "failed", "{turned_off}");
+        // `doctor` là bước duy nhất hỏng (`autoxide upgrade` liệt kê nó sau khi nâng).
+        let failed: Vec<&Value> = checks["checks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|check| check["status"] == "failed")
+            .collect();
+        assert_eq!(failed.len(), 1, "{checks}");
         let report = text(&current(directory.path(), &environment, &["doctor"]));
         assert!(report.contains("modules_turned_off"), "doctor must report the modules: {report}");
         let setting = report

@@ -203,7 +203,7 @@ async fn huy_ky_dung_luc_phat_hanh_hoa_don_thi_huy_ca_hoa_don() {
 /// `invoices` giả của nơi luật cấm huỷ hoá đơn điện tử đã gửi: `cancel` từ chối, `adjust` chống trùng theo
 /// `reference`; lần phát hành điều chỉnh đầu tiên xong việc rồi mới báo lỗi (như lỗi sau commit).
 #[derive(Default)]
-struct NoCancelInvoices {
+pub(super) struct NoCancelInvoices {
     documents: Mutex<Vec<Document>>,
     /// (`reference`, dòng) của mỗi điều chỉnh đã lập.
     adjustments: Mutex<Vec<(String, Vec<NewDocumentLine>)>>,
@@ -415,6 +415,111 @@ async fn huy_ky_dieu_chinh_giam_mot_lan_du_chay_lai() {
             .filter(|found| found.related_document_id.is_some() && found.status != "issued")
             .count();
         assert_eq!(open, 0, "điều chỉnh đã phát hành");
+    })
+    .await
+    .unwrap();
+}
+
+/// Kỳ thanh toán đang mở của `acme` (gói có giá, hết kỳ → job gia hạn mở kỳ mới), trên app không có `invoices`.
+async fn open_period_without_invoices(app: &TestApp) -> String {
+    let pro = priced(app, "pro", 199_000, 0).await;
+    let acme = app.tenant("acme").await.unwrap().id();
+    let body = json!({"plan_id": pro.0, "price_id": pro.1, "trial": false});
+    ok(app, Method::PUT, &format!("/plans/tenants/{acme}/subscription"), "ops", Some(body)).await;
+    sql(app, "UPDATE plans_subscription SET current_period_end = '2000-01-01T00:00:00Z'").await;
+    run_jobs(app).await;
+    let periods = ok(app, Method::GET, "/plans/billing-periods", "owner", None).await;
+    let period = periods["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|period| period["status"] == "open" && period["kind"] == "renewal")
+        .cloned()
+        .unwrap_or_else(|| panic!("an open renewal period: {periods}"));
+    assert!(period["invoice_id"].is_null(), "no invoice without `invoices`: {period}");
+    period["id"].as_str().unwrap().to_owned()
+}
+
+async fn app_without_invoices(test: &TestDatabase) -> TestApp {
+    TestApp::builder(test)
+        .setting("AUTOXIDE_PLANS_CACHE_SECONDS", "0")
+        .module(crate::module())
+        .tenant("acme")
+        .user("ops", 1, &OPS)
+        .user_in("acme", "owner", 2, &["plans.billing.read", "plans.billing.manage"])
+        .build()
+        .await
+        .unwrap()
+}
+
+/// Bước 71 G1 (D-20261130-module-tiers-1-0): kỳ đã có hoá đơn (lập lúc `invoices` còn bật) mà nay `invoices` tắt
+/// thì không huỷ được — `409 plans.invoicing_unavailable`, kỳ vẫn mở; huỷ kỳ mà để hoá đơn còn hiệu lực là sai chứng
+/// từ. Cả SQLite và Postgres.
+#[tokio::test]
+async fn huy_ky_co_hoa_don_khi_invoices_tat_thi_tu_choi_truoc_khi_ghi() {
+    TestDatabase::run(async |test| {
+        let app = app_without_invoices(test).await;
+        let id = open_period_without_invoices(&app).await;
+        // Như một kỳ được lập hoá đơn lúc `invoices` còn bật.
+        let control = app.registry().control().write();
+        let backend = sea_orm::ConnectionTrait::get_database_backend(control);
+        let period: Uuid = id.parse().unwrap();
+        let changed = sea_orm::ConnectionTrait::execute_raw(
+            control,
+            autoxide_kernel::database::statement(
+                backend,
+                "UPDATE plans_billing_period SET invoice_id = $1 WHERE id = $2",
+                [Uuid::now_v7().into(), period.into()],
+            ),
+        )
+        .await
+        .unwrap();
+        assert_eq!(changed.rows_affected(), 1);
+        let uri = format!("/plans/billing-periods/{id}/void");
+        let (status, answer) = super::lifecycle::call(&app, Method::POST, &uri, "ops", None).await;
+        assert_eq!(status, axum::http::StatusCode::CONFLICT, "{answer}");
+        assert_eq!(answer["code"], "plans.invoicing_unavailable", "{answer}");
+        let period =
+            ok(&app, Method::GET, &format!("/plans/billing-periods/{id}"), "owner", None).await;
+        assert_eq!(period["data"]["status"], "open", "{period}");
+    })
+    .await
+    .unwrap();
+}
+
+/// Job lập hoá đơn xếp lúc `invoices` còn bật mà chạy khi nó đã tắt: lỗi (thử lại rồi vào dead-letter), không bao
+/// giờ coi là xong khi kỳ chưa có hoá đơn. Cả SQLite và Postgres.
+#[tokio::test]
+async fn job_hoa_don_khi_invoices_tat_thi_loi_khong_coi_la_xong() {
+    TestDatabase::run(async |test| {
+        let app = app_without_invoices(test).await;
+        let id: Uuid = open_period_without_invoices(&app).await.parse().unwrap();
+        let control = app.registry().control().write();
+        autoxide_kernel::job::JobQueue::new("plans")
+            .enqueue_database(
+                control,
+                &crate::billing::InvoicePeriod { period_id: id },
+                autoxide_kernel::job::EnqueueOptions::default(),
+            )
+            .await
+            .unwrap();
+        let worker = app.modules().worker(4).unwrap();
+        assert_eq!(worker.run_once().await.unwrap(), 1);
+        let backend = sea_orm::ConnectionTrait::get_database_backend(control);
+        let row = sea_orm::ConnectionTrait::query_one_raw(
+            control,
+            autoxide_kernel::database::statement(
+                backend,
+                "SELECT COUNT(*) AS n FROM plans_jobs WHERE kind = 'plans.invoice_period' \
+                 AND completed_at IS NULL AND attempts > 0",
+                [],
+            ),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        let waiting: i64 = row.try_get("", "n").unwrap();
+        assert_eq!(waiting, 1, "the job must stay open to be retried");
     })
     .await
     .unwrap();

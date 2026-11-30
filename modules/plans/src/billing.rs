@@ -68,10 +68,16 @@ pub(crate) fn billing_profile_required() -> Error {
     )
 }
 
-pub(crate) fn payments_unavailable() -> Error {
-    Error::unavailable(
-        "plans.payments_unavailable",
-        "Online payment is not set up on this server. Pay by bank transfer as agreed with the \
+/// Thao tác cần hoá đơn / sổ (`invoices`, `ledger`) mà hai module đó đang tắt (`AUTOXIDE_MODULES`). Từ bước 71
+/// G1 cả hai là module thử nghiệm, không bật mặc định, còn `plans` vẫn chính thức: `plans` giảm tính năng rõ ràng
+/// thay vì lỗi lạ, và câu báo nói đúng cách bật.
+// 409, không 503: đây là cấu hình lâu dài của máy chủ, gọi lại không giúp (agent hay thử lại khi gặp 503).
+pub(crate) fn invoicing_unavailable() -> Error {
+    Error::conflict(
+        "plans.invoicing_unavailable",
+        "Billing needs the `invoices` and `ledger` modules, which are turned off on this server; \
+         retrying does not help. The operator turns them on by adding `tax,ledger,invoices` to \
+         `AUTOXIDE_MODULES` and restarting; until then, pay by bank transfer as agreed with the \
          operator.",
     )
 }
@@ -91,7 +97,8 @@ impl PlansService {
         period_id: Uuid,
     ) -> Result<(), Error> {
         if self.invoices.is_none() {
-            return Ok(());
+            // `void_period` đã từ chối trước khi ghi; tới đây là lỗi lập trình — không bỏ qua hoá đơn trong im lặng.
+            return Err(invoicing_unavailable());
         }
         self.jobs
             .enqueue_database(
@@ -125,14 +132,22 @@ impl PlansService {
     /// Lập và phát hành hoá đơn cho kỳ `period_id` (job). Chạy lại vô hại: `reference` của chứng từ
     /// là `plans:{period_id}`, phát hành lại trả cùng số.
     pub(crate) async fn invoice_period(&self, period_id: Uuid) -> Result<(), Error> {
-        let Some(invoices) = &self.invoices else { return Ok(()) };
         let control = self.databases.control();
         let Some(period) =
             billing_period::Entity::find_by_id(period_id).one(control.write()).await?
         else {
             return Ok(());
         };
-        if period.status == "void" && period.invoice_id.is_some() {
+        let to_cancel = period.status == "void" && period.invoice_id.is_some();
+        let to_issue =
+            period.invoice_id.is_none() && period.status != "void" && period.amount_minor > 0;
+        if !to_cancel && !to_issue {
+            return Ok(());
+        }
+        // Job xếp lúc `invoices` còn bật mà nay tắt: báo lỗi để job thử lại rồi vào dead-letter — không bao giờ coi là
+        // xong khi hoá đơn chưa lập hay chưa huỷ (D-20261130-module-tiers-1-0).
+        let Some(invoices) = &self.invoices else { return Err(invoicing_unavailable()) };
+        if to_cancel {
             // Lượt trước gắn hoá đơn vào kỳ vừa bị huỷ nhưng chưa huỷ xong hoá đơn (lỗi giữa
             // chừng): huỷ lại — `cancel` của `invoices` gọi lại vô hại.
             return self.cancel_invoice(&period).await;
@@ -248,7 +263,10 @@ impl PlansService {
         if period.status != "open" {
             return Err(crate::lifecycle::billing_period_not_payable());
         }
-        let Some(ledger) = &self.ledger else { return Err(payments_unavailable()) };
+        // Thu tiền cần `ledger`, và tiền thu phải có hoá đơn (`invoices`): thiếu một trong hai thì không nhận tiền.
+        let (Some(ledger), Some(_)) = (&self.ledger, &self.invoices) else {
+            return Err(invoicing_unavailable());
+        };
         let profile =
             self.billing_profile(tenant.id()).await?.ok_or_else(billing_profile_required)?;
         if profile.legal_name.trim().is_empty() || profile.email.trim().is_empty() {
@@ -307,9 +325,9 @@ impl PlansService {
 
     /// Huỷ hoá đơn của kỳ vừa huỷ (nếu có).
     pub(crate) async fn cancel_invoice(&self, period: &billing_period::Model) -> Result<(), Error> {
-        let (Some(invoices), Some(document)) = (&self.invoices, period.invoice_id) else {
-            return Ok(());
-        };
+        let Some(document) = period.invoice_id else { return Ok(()) };
+        // Kỳ có hoá đơn mà `invoices` tắt: lỗi (job thử lại), không bỏ hoá đơn còn hiệu lực.
+        let Some(invoices) = &self.invoices else { return Err(invoicing_unavailable()) };
         let operator = self.operator();
         match invoices
             .cancel(&operator, Actor::system(), document, "Billing period voided".to_owned())

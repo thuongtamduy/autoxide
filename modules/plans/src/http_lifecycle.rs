@@ -63,7 +63,8 @@ pub(crate) struct BillingPeriodResponse {
     /// The payment provider's reference (or the bank transfer's), when paid.
     provider_reference: Option<String>,
     /// The operator's invoice for the period (`GET /api/v1/invoices/documents/{id}` for the
-    /// operator), and its series and number.
+    /// operator), and its series and number. Always `null` while the `invoices` module is turned off
+    /// (it is experimental and off by default): periods opened then get no invoice.
     invoice_id: Option<Uuid>,
     invoice_number: Option<String>,
     created_at: Timestamp,
@@ -470,6 +471,7 @@ async fn mark_paid(
 /// Platform staff with `plans.subscriptions.manage`. When the period already has an invoice, it is cancelled
 /// afterwards by a background job, not within this request: an e-invoice the tax rules no longer let cancel
 /// (Vietnam since 2025-06-01) gets a full decrease adjustment instead. Read the invoice later to see the result.
+/// A period that has an invoice cannot be voided while the `invoices` module is turned off.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
 #[utoipa::path(
@@ -484,7 +486,7 @@ async fn mark_paid(
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Not platform staff (`tenant_platform_only`) or missing `plans.subscriptions.manage` (`permission_denied`).", body = Problem),
         (status = 404, description = "No such billing period; code `plans.billing_period_not_found`.", body = Problem),
-        (status = 409, description = "Already paid or void; code `plans.billing_period_not_payable`.", body = Problem),
+        (status = 409, description = "Already paid or void (`plans.billing_period_not_payable`), or the period has an invoice and the `invoices` module is turned off on this server (`plans.invoicing_unavailable`; retrying does not help, the operator must turn it on).", body = Problem),
     )
 )]
 async fn void_period(
@@ -513,6 +515,10 @@ pub(crate) struct PayRequest {
 /// the payment. Calling again returns the payment still waiting, or starts a new one when the last
 /// one expired.
 ///
+/// Depends on the `ledger` and `invoices` modules (money taken must be invoiced), both experimental and
+/// off by default: when either is off this answers 409 `plans.invoicing_unavailable`, and retrying does
+/// not help; the operator turns them on with `tax,ledger,invoices` in `AUTOXIDE_MODULES`.
+///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
 #[utoipa::path(
     post,
@@ -527,9 +533,9 @@ pub(crate) struct PayRequest {
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing `plans.billing.manage`; code `permission_denied`.", body = Problem),
         (status = 404, description = "No such billing period of your tenant; code `plans.billing_period_not_found`.", body = Problem),
-        (status = 409, description = "Already paid or void (`plans.billing_period_not_payable`), or no billing profile (`plans.billing_profile_required`).", body = Problem),
+        (status = 409, description = "Already paid or void (`plans.billing_period_not_payable`), no billing profile (`plans.billing_profile_required`), or the `ledger` / `invoices` modules are turned off on this server (`plans.invoicing_unavailable`; retrying does not help, the operator must turn them on).", body = Problem),
         (status = 422, description = "The method is not supported (`validation_failed`) or the partner refused (`payment.provider_rejected`).", body = Problem),
-        (status = 503, description = "Online payment is not set up (`plans.payments_unavailable`) or the partner did not answer (`payment.provider_unavailable`).", body = Problem),
+        (status = 503, description = "The payment partner did not answer (`payment.provider_unavailable`).", body = Problem),
     )
 )]
 async fn pay_period(
