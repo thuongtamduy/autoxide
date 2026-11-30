@@ -141,3 +141,42 @@ async fn tool_dat_bo_va_liet_ke_webhook() {
     .await
     .unwrap();
 }
+
+/// Thân webhook vượt `AUTOXIDE_LEDGER_WEBHOOK_MAX_BYTES`: 413 với problem chuẩn `payload_too_large` nêu giới hạn,
+/// cả khi có `Content-Length` (từ chối ngay) lẫn khi gửi từng khúc không báo cỡ (đếm dần lúc đọc), và không lưu gì.
+#[tokio::test]
+async fn webhook_qua_gioi_han_than_bi_tu_choi_413() {
+    TestDatabase::run(async |test| {
+        let app = TestApp::builder(test)
+            .setting("AUTOXIDE_LEDGER_WEBHOOK_MAX_BYTES", "1024")
+            .contribute::<dyn BankFeed>(Arc::new(FakeBankFeed::new()))
+            .module(crate::module())
+            .build()
+            .await
+            .unwrap();
+        let big = vec![b' '; 2048];
+        let announced = app
+            .request(Method::POST, "/api/v1/ledger/bank-feeds/fake")
+            .bytes(big.clone())
+            .header("content-type", "application/json")
+            .header("content-length", "2048");
+        let chunked = app
+            .request(Method::POST, "/api/v1/ledger/bank-feeds/fake")
+            .chunks(big.chunks(512).map(<[u8]>::to_vec))
+            .header("content-type", "application/json");
+        for (name, request) in [("content-length", announced), ("chunked", chunked)] {
+            let answer = request.send().await.unwrap();
+            assert_eq!(
+                answer.status_code(),
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "{name}: {}",
+                answer.text()
+            );
+            let problem = answer.json();
+            assert_eq!(problem["code"], "payload_too_large", "{name}: {problem}");
+            assert!(problem.to_string().contains("1024"), "{name}: {problem}");
+        }
+    })
+    .await
+    .unwrap();
+}

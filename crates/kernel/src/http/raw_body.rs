@@ -51,13 +51,14 @@ impl<S: Send + Sync> FromRequest<S> for RawBody {
     type Rejection = Error;
 
     async fn from_request(request: Request, state: &S) -> Result<Self, Self::Rejection> {
+        let applied = request.extensions().get::<super::body_limit::AppliedLimit>().copied();
         axum::body::Bytes::from_request(request, state).await.map(RawBody).map_err(|rejection| {
-            let (kind, code) = if rejection.status().as_u16() == 413 {
-                (ErrorKind::PayloadTooLarge, "payload_too_large")
+            if rejection.status().as_u16() == 413 {
+                super::body_limit::too_large_while_reading(applied, rejection.body_text())
             } else {
-                (ErrorKind::BadRequest, "bad_request")
-            };
-            Error::new(kind, code, "{detail}").with_param("detail", rejection.body_text())
+                Error::new(ErrorKind::BadRequest, "bad_request", "{detail}")
+                    .with_param("detail", rejection.body_text())
+            }
         })
     }
 }
@@ -79,5 +80,12 @@ mod tests {
         let request = Request::new(Body::new(Limited::new(Body::from("0123456789"), 4)));
         let error = RawBody::from_request(request, &()).await.unwrap_err();
         assert_eq!(error.code(), "payload_too_large");
+
+        // Lớp giới hạn thân ghi con số: lỗi điền `{limit}` (bản dịch dùng nó).
+        let mut request = Request::new(Body::new(Limited::new(Body::from("0123456789"), 4)));
+        request.extensions_mut().insert(super::super::body_limit::AppliedLimit(4));
+        let error = RawBody::from_request(request, &()).await.unwrap_err();
+        assert_eq!(error.code(), "payload_too_large");
+        assert!(error.to_string().contains('4'), "{error}");
     }
 }
