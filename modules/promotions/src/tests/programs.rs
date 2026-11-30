@@ -305,17 +305,18 @@ async fn ro_ri_giua_hai_cua_hang_anh_em() {
 
 /// Payload của mọi event `promotions.automatic_prices_changed` đã ghi, cũ trước.
 async fn price_events(setup: &super::Setup) -> Vec<serde_json::Value> {
-    use sea_orm::{ConnectionTrait, Statement};
-    let read = setup.app.database().read();
-    let sql = "SELECT payload FROM promotions_events \
-               WHERE name = 'promotions.automatic_prices_changed' ORDER BY id";
-    let rows =
-        read.query_all_raw(Statement::from_string(read.get_database_backend(), sql)).await.unwrap();
-    rows.iter()
-        .map(|row| {
-            let payload: String = row.try_get("", "payload").unwrap();
-            serde_json::from_str(&payload).unwrap()
-        })
+    use autoxide_kernel::db::Queries as _;
+    autoxide_testkit::all_tenants(setup.app.database())
+        .read()
+        .sql(
+            "SELECT payload FROM promotions_events \
+             WHERE name = 'promotions.automatic_prices_changed' ORDER BY id",
+        )
+        .all::<(String,)>()
+        .await
+        .unwrap()
+        .iter()
+        .map(|(payload,)| serde_json::from_str(payload).unwrap())
         .collect()
 }
 
@@ -544,16 +545,15 @@ async fn nhac_khi_flash_sale_bat_dau_gui_mot_lan_kem_dong_y_rieng() {
 
         // Tới hạn: job gửi đúng một lần, chạy lại không gửi thêm.
         {
-            use sea_orm::sea_query::Expr;
-            use sea_orm::EntityTrait;
-            crate::entity::reminder::Entity::update_many()
-                .col_expr(
-                    crate::entity::reminder::Column::RemindAt,
-                    Expr::value(Timestamp::now() - Duration::from_secs(1)),
-                )
-                .exec(setup.app.database().write())
+            let tenant = setup.tenant();
+            let write = tenant.db().begin_write().await.unwrap();
+            write
+                .update::<crate::entity::reminder::Model>()
+                .set(crate::entity::reminder::Model::REMIND_AT, Timestamp::now() - Duration::from_secs(1))
+                .exec()
                 .await
                 .unwrap();
+            write.commit().await.unwrap();
         }
         for _ in 0..2 {
             autoxide_kernel::job::JobQueue::new("promotions")
@@ -611,9 +611,8 @@ async fn bam_nhac_toi_dong_thoi_chi_mot_loi_nhac() {
             statuses.push(task.await.unwrap());
         }
         assert!(statuses.iter().all(|status| status.is_success()), "{statuses:?}");
-        use sea_orm::{EntityTrait, PaginatorTrait};
-        let rows = crate::entity::reminder::Entity::find()
-            .count(setup.app.database().read())
+        use autoxide_kernel::db::Queries as _;
+        let rows = setup.tenant().db().read().find::<crate::entity::reminder::Model>().count()
             .await
             .unwrap();
         assert_eq!(rows, 1);

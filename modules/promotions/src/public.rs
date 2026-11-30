@@ -2,14 +2,14 @@
 //! ràng). Mỗi chương trình kèm số tiếp nhận thông báo đã ghi nhận với Sở Công Thương và mức giảm
 //! tối đa theo luật đang áp hôm nay (dữ liệu có ngày hiệu lực, luật số hai).
 
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::http::Schema;
-use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::tenancy::Site;
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder};
 use serde::Serialize;
 use uuid::Uuid;
 
@@ -122,16 +122,17 @@ impl PromotionsService {
         locale: &str,
         page: &PageRequest,
     ) -> Result<Page<PublicPromotion>, Error> {
-        let read = tenant.database().read();
+        let read = tenant.db().read();
         let now = crate::service::now();
-        let select = promotion::Entity::find()
-            .filter(promotion::Column::Status.eq(Status::Active.as_str()))
-            .filter(promotion::Column::Public.eq(true))
-            .filter(promotion::Column::OrgId.is_in(site.lineage_ids()))
-            .filter(promotion::Column::StartsAt.lte(now))
-            .filter(promotion::Column::EndsAt.gt(now))
-            .scoped(tenant);
-        let found = fetch_page(select, promotion::Column::Id, |row| row.id, page, read).await?;
+        let found = read
+            .find::<promotion::Model>()
+            .filter(promotion::Model::STATUS.eq(Status::Active.as_str().to_owned()))
+            .filter(promotion::Model::PUBLIC.eq(true))
+            .filter(promotion::Model::ORG_ID.is_in(site.lineage_ids()))
+            .filter(promotion::Model::STARTS_AT.lte(now))
+            .filter(promotion::Model::ENDS_AT.gt(now))
+            .page(promotion::Model::ID, page)
+            .await?;
         let Page { data, pagination } = found;
         let data = self.promotion_views(tenant, locale, data, now).await?;
         Ok(Page { data, pagination })
@@ -147,15 +148,17 @@ impl PromotionsService {
         ids: &[Uuid],
     ) -> Result<Vec<PublicPromotion>, Error> {
         let now = crate::service::now();
-        let rows = promotion::Entity::find()
-            .filter(promotion::Column::Id.is_in(ids.to_vec()))
-            .filter(promotion::Column::Status.eq(Status::Active.as_str()))
-            .filter(promotion::Column::Public.eq(true))
-            .filter(promotion::Column::OrgId.is_in(site.lineage_ids()))
-            .filter(promotion::Column::StartsAt.lte(now))
-            .filter(promotion::Column::EndsAt.gt(now))
-            .scoped(tenant)
-            .all(tenant.database().read())
+        let rows = tenant
+            .db()
+            .read()
+            .find::<promotion::Model>()
+            .filter(promotion::Model::ID.is_in(ids.to_vec()))
+            .filter(promotion::Model::STATUS.eq(Status::Active.as_str().to_owned()))
+            .filter(promotion::Model::PUBLIC.eq(true))
+            .filter(promotion::Model::ORG_ID.is_in(site.lineage_ids()))
+            .filter(promotion::Model::STARTS_AT.lte(now))
+            .filter(promotion::Model::ENDS_AT.gt(now))
+            .all()
             .await?;
         self.promotion_views(tenant, locale, rows, now).await
     }
@@ -168,20 +171,20 @@ impl PromotionsService {
         rows: Vec<promotion::Model>,
         now: Timestamp,
     ) -> Result<Vec<PublicPromotion>, Error> {
-        let read = tenant.database().read();
+        let read = tenant.db().read();
         let ids: Vec<Uuid> = rows.iter().map(|row| row.id).collect();
-        let texts = translation::Entity::find()
-            .filter(translation::Column::PromotionId.is_in(ids.clone()))
-            .scoped(tenant)
-            .order_by_asc(translation::Column::Id)
-            .all(read)
+        let texts = read
+            .find::<translation::Model>()
+            .filter(translation::Model::PROMOTION_ID.is_in(ids.clone()))
+            .order_asc(translation::Model::ID)
+            .all()
             .await?;
-        let notices = notice::Entity::find()
-            .filter(notice::Column::PromotionId.is_in(ids))
-            .filter(notice::Column::Status.eq("submitted"))
-            .scoped(tenant)
-            .order_by_asc(notice::Column::AuthorityCode)
-            .all(read)
+        let notices = read
+            .find::<notice::Model>()
+            .filter(notice::Model::PROMOTION_ID.is_in(ids))
+            .filter(notice::Model::STATUS.eq("submitted".to_owned()))
+            .order_asc(notice::Model::AUTHORITY_CODE)
+            .all()
             .await?;
         // Loại theo luật cần chương trình đã biên dịch: lấy từ bộ nhớ (chương trình đang chạy luôn
         // có ở đó), không đọc lại phần con.
@@ -253,21 +256,21 @@ impl PromotionsService {
         locale: &str,
         page: &PageRequest,
     ) -> Result<Page<PublicFlashSale>, Error> {
-        let read = tenant.database().read();
+        let read = tenant.db().read();
         let now = crate::service::now();
         let horizon = now + Duration::from_hours(FLASH_SALE_HORIZON_HOURS);
-        let select = promotion::Entity::find()
-            .filter(promotion::Column::Kind.eq(Kind::FlashSale.as_str()))
-            .filter(
-                promotion::Column::Status
-                    .is_in([Status::Active.as_str(), Status::Scheduled.as_str()]),
-            )
-            .filter(promotion::Column::Public.eq(true))
-            .filter(promotion::Column::OrgId.is_in(site.lineage_ids()))
-            .filter(promotion::Column::StartsAt.lt(horizon))
-            .filter(promotion::Column::EndsAt.gt(now))
-            .scoped(tenant);
-        let found = fetch_page(select, promotion::Column::Id, |row| row.id, page, read).await?;
+        let found = read
+            .find::<promotion::Model>()
+            .filter(promotion::Model::KIND.eq(Kind::FlashSale.as_str().to_owned()))
+            .filter(promotion::Model::STATUS.is_in(
+                [Status::Active, Status::Scheduled].map(|status| status.as_str().to_owned()),
+            ))
+            .filter(promotion::Model::PUBLIC.eq(true))
+            .filter(promotion::Model::ORG_ID.is_in(site.lineage_ids()))
+            .filter(promotion::Model::STARTS_AT.lt(horizon))
+            .filter(promotion::Model::ENDS_AT.gt(now))
+            .page(promotion::Model::ID, page)
+            .await?;
         let Page { data, pagination } = found;
         let data = self.flash_sale_views(tenant, locale, data, now).await?;
         Ok(Page { data, pagination })
@@ -284,18 +287,19 @@ impl PromotionsService {
         ids: &[Uuid],
     ) -> Result<Vec<PublicFlashSale>, Error> {
         let now = crate::service::now();
-        let rows = promotion::Entity::find()
-            .filter(promotion::Column::Id.is_in(ids.to_vec()))
-            .filter(promotion::Column::Kind.eq(Kind::FlashSale.as_str()))
-            .filter(
-                promotion::Column::Status
-                    .is_in([Status::Active.as_str(), Status::Scheduled.as_str()]),
-            )
-            .filter(promotion::Column::Public.eq(true))
-            .filter(promotion::Column::OrgId.is_in(site.lineage_ids()))
-            .filter(promotion::Column::EndsAt.gt(now))
-            .scoped(tenant)
-            .all(tenant.database().read())
+        let rows = tenant
+            .db()
+            .read()
+            .find::<promotion::Model>()
+            .filter(promotion::Model::ID.is_in(ids.to_vec()))
+            .filter(promotion::Model::KIND.eq(Kind::FlashSale.as_str().to_owned()))
+            .filter(promotion::Model::STATUS.is_in(
+                [Status::Active, Status::Scheduled].map(|status| status.as_str().to_owned()),
+            ))
+            .filter(promotion::Model::PUBLIC.eq(true))
+            .filter(promotion::Model::ORG_ID.is_in(site.lineage_ids()))
+            .filter(promotion::Model::ENDS_AT.gt(now))
+            .all()
             .await?;
         self.flash_sale_views(tenant, locale, rows, now).await
     }
@@ -308,19 +312,19 @@ impl PromotionsService {
         rows: Vec<promotion::Model>,
         now: Timestamp,
     ) -> Result<Vec<PublicFlashSale>, Error> {
-        let read = tenant.database().read();
+        let read = tenant.db().read();
         let ids: Vec<Uuid> = rows.iter().map(|row| row.id).collect();
-        let texts = translation::Entity::find()
-            .filter(translation::Column::PromotionId.is_in(ids.clone()))
-            .scoped(tenant)
-            .order_by_asc(translation::Column::Id)
-            .all(read)
+        let texts = read
+            .find::<translation::Model>()
+            .filter(translation::Model::PROMOTION_ID.is_in(ids.clone()))
+            .order_asc(translation::Model::ID)
+            .all()
             .await?;
-        let items = flash_item::Entity::find()
-            .filter(flash_item::Column::PromotionId.is_in(ids))
-            .scoped(tenant)
-            .order_by_asc(flash_item::Column::Id)
-            .all(read)
+        let items = read
+            .find::<flash_item::Model>()
+            .filter(flash_item::Model::PROMOTION_ID.is_in(ids))
+            .order_asc(flash_item::Model::ID)
+            .all()
             .await?;
         Ok(rows
             .into_iter()

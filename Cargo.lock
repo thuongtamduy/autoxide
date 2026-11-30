@@ -1085,7 +1085,6 @@ dependencies = [
  "autoxide-organizations",
  "autoxide-testkit",
  "proptest",
- "sea-orm",
  "serde",
  "serde_json",
  "tokio",
