@@ -3,8 +3,7 @@
 
 use autoxide_kernel::config::IpRange;
 use autoxide_kernel::error::FieldError;
-use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
+use autoxide_kernel::time::{Duration, Timestamp};
 
 /// Số dải IP tối đa của một key.
 pub(super) const MAX_NETWORKS: usize = 50;
@@ -16,7 +15,7 @@ pub(super) fn expiry(
     now: Timestamp,
     max_days: i64,
 ) -> Result<Timestamp, FieldError> {
-    let latest = now + SignedDuration::from_hours(24 * max_days);
+    let latest = now + Duration::from_days(max_days);
     match requested {
         None => Ok(latest),
         Some(at) if at <= now => {
@@ -84,11 +83,11 @@ mod tests {
     #[test]
     fn han_mac_dinh_va_tran() {
         let now = Timestamp::now();
-        assert_eq!(expiry(None, now, 30).unwrap(), now + SignedDuration::from_hours(24 * 30));
-        let soon = now + SignedDuration::from_hours(24 * 3);
+        assert_eq!(expiry(None, now, 30).unwrap(), now + Duration::from_days(30));
+        let soon = now + Duration::from_days(3);
         assert_eq!(expiry(Some(soon), now, 30).unwrap(), soon);
         assert_eq!(expiry(Some(now), now, 30).unwrap_err().code, "past");
-        let far = now + SignedDuration::from_hours(24 * 31);
+        let far = now + Duration::from_days(31);
         assert_eq!(expiry(Some(far), now, 30).unwrap_err().code, "too_far");
     }
 

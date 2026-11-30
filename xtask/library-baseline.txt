@@ -35,9 +35,6 @@ raw-database 3 modules/analytics/src/privacy.rs
 raw-database 5 modules/analytics/src/reports.rs
 raw-database 3 modules/analytics/src/rollup.rs
 raw-database 3 modules/analytics/src/shared.rs
-raw-database 2 modules/auth/src/api_key/approval.rs
-raw-database 1 modules/auth/src/api_key/rotate.rs
-raw-database 10 modules/auth/src/api_key/service.rs
 raw-database 2 modules/auth/src/bench_seed.rs
 raw-database 6 modules/auth/src/delegation.rs
 raw-database 1 modules/auth/src/doctor.rs

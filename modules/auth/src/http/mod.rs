@@ -88,8 +88,6 @@ pub(crate) fn routes(state: HttpState) -> OpenApiRouter {
         .merge(roles::routes())
         .merge(memberships::routes())
         .merge(users::routes())
-        .merge(api_keys::routes())
-        .merge(api_key_rotation::routes())
         .merge(guardrails::routes())
         .merge(mfa::routes())
         .merge(reset::routes())
@@ -114,6 +112,12 @@ pub(crate) fn routes(state: HttpState) -> OpenApiRouter {
         // mã khôi phục): không ai được lưu lại — proxy, trình duyệt, lớp idempotency (RFC 6749
         // §5.1, D-149).
         .layer(axum::middleware::map_response(no_store))
+}
+
+/// Endpoint đã chuyển sang `#[endpoint]` của kernel (bước 71 G2; phần còn lại ở [`routes`] tới khi chuyển hết). Cùng
+/// trạng thái và cùng `Cache-Control: no-store` cho mọi response như [`routes`].
+pub(crate) fn endpoints(state: HttpState) -> autoxide_kernel::http::Routes {
+    api_keys::routes().merge(api_key_rotation::routes()).with_state(Arc::new(state)).no_store()
 }
 
 async fn no_store(mut response: axum::response::Response) -> axum::response::Response {
