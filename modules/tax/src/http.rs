@@ -176,7 +176,7 @@ fn in_force_on(from: &str, to: Option<&String>, on: Option<Date>) -> bool {
     get,
     path = "/jurisdictions",
     permission = "tax.read",
-        operation_id = "list_tax_jurisdictions",
+    operation_id = "list_tax_jurisdictions",
     params(NaturalOrderPageQuery),
     responses(
         (status = 200, description = "One page of the jurisdictions, by code.", body = Page<JurisdictionResponse>),
@@ -214,7 +214,7 @@ async fn list_jurisdictions(
     get,
     path = "/categories",
     permission = "tax.read",
-        operation_id = "list_tax_categories",
+    operation_id = "list_tax_categories",
     params(DataQuery, NaturalOrderPageQuery),
     responses(
         (status = 200, description = "One page of the categories, by jurisdiction and code.", body = Page<CategoryResponse>),
@@ -254,7 +254,7 @@ async fn list_categories(
     get,
     path = "/rates",
     permission = "tax.read",
-        operation_id = "list_tax_rates",
+    operation_id = "list_tax_rates",
     params(DataQuery, NaturalOrderPageQuery),
     responses(
         (status = 200, description = "One page of the rates, by jurisdiction, category, stage and start date.", body = Page<RateResponse>),
@@ -321,7 +321,7 @@ pub(crate) fn rate_sort_key(
     get,
     path = "/withholding-rates",
     permission = "tax.read",
-        operation_id = "list_tax_withholding_rates",
+    operation_id = "list_tax_withholding_rates",
     params(DataQuery, NaturalOrderPageQuery),
     responses(
         (status = 200, description = "One page of the withholding rates, by payer kind, payee regime, business line, tax kind and start date.", body = Page<WithholdingRateResponse>),
@@ -382,7 +382,7 @@ async fn list_withholding_rates(
     get,
     path = "/rules",
     permission = "tax.read",
-        operation_id = "list_tax_rules",
+    operation_id = "list_tax_rules",
     params(DataQuery, NaturalOrderPageQuery),
     responses(
         (status = 200, description = "One page of the rules, by code and start date.", body = Page<RuleResponse>),
@@ -451,7 +451,7 @@ pub(crate) struct QuoteRequest {
     post,
     path = "/quote",
     permission = "tax.read",
-        operation_id = "quote_taxes",
+    operation_id = "quote_taxes",
     request_body = QuoteRequest,
     responses(
         (status = 200, description = "The taxes per line and per rate.", body = Data<TaxQuote>),
@@ -511,7 +511,7 @@ pub(crate) struct WithholdingInput {
     post,
     path = "/withholding",
     permission = "tax.read",
-        operation_id = "quote_withholding",
+    operation_id = "quote_withholding",
     request_body = WithholdingInput,
     responses(
         (status = 200, description = "The taxes to withhold (empty when none applies).", body = Data<WithholdingQuote>),
@@ -591,7 +591,7 @@ pub(crate) struct ProfileRequest {
     get,
     path = "/profiles",
     permission = "tax.read",
-        operation_id = "list_tax_profiles",
+    operation_id = "list_tax_profiles",
     params(PageQuery),
     responses(
         (status = 200, description = "One page of profiles.", body = Page<ProfileResponse>),
@@ -620,7 +620,7 @@ async fn list_profiles(
     get,
     path = "/profiles/{org_id}",
     permission = "tax.read",
-        operation_id = "get_tax_profile",
+    operation_id = "get_tax_profile",
     params(("org_id" = Uuid, Path, description = "Id of the organization unit.")),
     responses(
         (status = 200, description = "The profile that applies.", body = Data<ProfileResponse>, headers(("ETag" = String, description = "Version of the profile: send it back in `If-Match` when changing it."))),
@@ -648,7 +648,7 @@ async fn get_profile(
     put,
     path = "/profiles/{org_id}",
     permission = "tax.profiles_manage",
-        operation_id = "set_tax_profile",
+    operation_id = "set_tax_profile",
     params(("org_id" = Uuid, Path, description = "Id of the organization unit."), ("If-Match" = Option<String>, Header, description = "The `ETag` you read. When given, the change is made only if nobody changed the profile since; otherwise `412`.")),
     request_body = ProfileRequest,
     responses(
@@ -733,7 +733,7 @@ pub(crate) struct PackRequest {
     get,
     path = "/packs",
     permission = "tax.read",
-        operation_id = "list_tax_packs",
+    operation_id = "list_tax_packs",
     params(PageQuery),
     responses(
         (status = 200, description = "One page of the imported packs, most recently imported first.", body = Page<PackResponse>),
@@ -761,7 +761,7 @@ async fn list_packs(
     post,
     path = "/packs",
     permission = "tax.packs_manage",
-        operation_id = "import_tax_pack",
+    operation_id = "import_tax_pack",
     request_body = PackRequest,
     responses(
         (status = 200, description = "The pack in use for this code after the import.", body = Data<PackResponse>),

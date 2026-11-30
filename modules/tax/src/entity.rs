@@ -107,6 +107,8 @@ pub(crate) struct Rule {
 }
 
 /// Hồ sơ thuế của một nút; khoá chính (`tenant_id`, `org_id`).
+// Không ghi `#[record(primary_key)]`: khoá chính ghép hai cột, `Record` chỉ nhận một cột khoá (như các bảng khoá
+// ghép của `organizations`); upsert nêu rõ hai cột ở `on_conflict_update`.
 #[derive(Record, Clone, Debug, PartialEq, Eq)]
 #[record(table = "tax_profiles", scope = tenant)]
 pub(crate) struct Profile {

@@ -3,6 +3,7 @@
 //! sàn, hồ sơ thuế kế thừa theo cây và theo phạm vi, chế độ hộ kinh doanh, gói cũ bị từ chối, doctor.
 
 mod pages;
+mod tenants;
 
 use autoxide_kernel::access::Scope;
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgId, OrgTree};
