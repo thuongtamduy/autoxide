@@ -48,7 +48,7 @@ pub fn check(workspace: &Workspace) -> Result<Vec<Violation>, String> {
                 }
                 // Thân hàm không thuộc hợp đồng: chỉ xét chữ ký, kiểu, `pub use`.
                 let signature = outside_bodies.get(index).map_or("", String::as_str);
-                if is_stable && in_api && signature.contains("unstable::") {
+                if is_stable && in_api && names_unstable(signature) {
                     violations.push(Violation {
                         rule: "module-api-tier",
                         location,
@@ -73,6 +73,17 @@ pub fn check(workspace: &Workspace) -> Result<Vec<Violation>, String> {
         }
     }
     Ok(violations)
+}
+
+/// Dòng mã nhắc từ `unstable` đứng riêng: `unstable::…`, cả bí danh (`use autoxide_kernel::unstable as k;`,
+/// `use autoxide_kernel::{unstable as k}`) — rồi `k::…` ở dòng khác vẫn bị bắt ở chính dòng `use` đó.
+fn names_unstable(code: &str) -> bool {
+    let is_ident = |c: char| c.is_alphanumeric() || c == '_';
+    code.match_indices("unstable").any(|(at, word)| {
+        let before = code[..at].chars().next_back();
+        let after = code[at + word.len()..].chars().next();
+        !before.is_some_and(is_ident) && !after.is_some_and(is_ident)
+    })
 }
 
 /// Từng dòng của `text`, bỏ phần nằm trong thân `fn` (thay bằng chuỗi rỗng); dòng mở thân giữ phần trước `{`.
@@ -141,6 +152,16 @@ mod tests {
         let hits: Vec<usize> =
             (0..lines.len()).filter(|i| lines[*i].contains("unstable::")).collect();
         assert_eq!(hits, [1, 8]);
+    }
+
+    #[test]
+    fn bat_ca_bi_danh() {
+        assert!(names_unstable("pub use autoxide_kernel::unstable::blocks::BlockRequest;"));
+        assert!(names_unstable("use autoxide_kernel::unstable as k;"));
+        assert!(names_unstable("use autoxide_kernel::{error::Error, unstable as k};"));
+        assert!(names_unstable("pub fn f(x: unstable::X) {"));
+        assert!(!names_unstable("pub struct UnstableThing;"));
+        assert!(!names_unstable("pub fn is_unstable_release() -> bool;"));
     }
 
     #[test]

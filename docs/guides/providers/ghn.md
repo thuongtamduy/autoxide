@@ -22,6 +22,9 @@ AUTOXIDE_MODULES=official,ghn
 | `AUTOXIDE_GHN_API_URL` | `https://online-gateway.ghn.vn` | GHN API for live accounts |
 | `AUTOXIDE_GHN_SANDBOX_API_URL` | `https://dev-online-gateway.ghn.vn` | GHN staging API, for accounts marked `sandbox` |
 
+Every API address must be `https://`; plain `http://` is accepted only for `localhost`, `127.0.0.1` or `::1` (a local
+mock provider), and the server refuses to start otherwise.
+
 There is no setting for a GHN token: every tenant uses its own account. If your GHN token has an allowed-IP list,
 add the public IP of this server to it.
 

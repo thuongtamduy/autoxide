@@ -22,6 +22,9 @@ AUTOXIDE_MODULES=official,ghn
 | `AUTOXIDE_GHN_API_URL` | `https://online-gateway.ghn.vn` | API của GHN cho tài khoản thật |
 | `AUTOXIDE_GHN_SANDBOX_API_URL` | `https://dev-online-gateway.ghn.vn` | API staging của GHN, cho tài khoản đánh dấu `sandbox` |
 
+Mọi địa chỉ API phải là `https://`; `http://` chỉ được nhận cho `localhost`, `127.0.0.1` hay `::1` (máy giả lập chạy
+trên máy), khác đi thì máy chủ không khởi động.
+
 Không có cấu hình nào cho token GHN: mỗi khách dùng tài khoản của mình. Nếu token GHN có danh sách IP được phép, thêm
 IP public của máy chủ này vào đó.
 

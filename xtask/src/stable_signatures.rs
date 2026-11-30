@@ -122,18 +122,31 @@ pub fn check(
         let mut found = BTreeSet::new();
         references(item.get("inner").unwrap_or(&Value::Null), &mut found);
         for reference in found {
-            if let Some(problem) = doc.problem(&reference, &reachable.ids, libraries, unstable) {
-                violations.push(Violation {
-                    rule: "stable-signatures",
-                    location: location(item),
-                    message: format!("`{}` {problem}", doc.name(item)),
-                });
-            }
+            // Hai luật, đếm riêng ở baseline: gỡ một chỗ lộ thư viện không được chừa chỗ cho một chỗ lộ kiểu thử nghiệm.
+            let (rule, problem) = match doc.problem(&reference, &reachable.ids, libraries, unstable)
+            {
+                Some(Problem::Library(problem)) => ("stable-signatures", problem),
+                Some(Problem::Experimental(problem)) => ("stable-signatures-unstable", problem),
+                None => continue,
+            };
+            violations.push(Violation {
+                rule,
+                location: location(item),
+                message: format!("`{}` {problem}", doc.name(item)),
+            });
         }
     }
     violations.sort_by(|a, b| (&a.location, &a.message).cmp(&(&b.location, &b.message)));
     violations.dedup();
     Ok(violations)
+}
+
+/// Loại vi phạm (mỗi loại một tên luật) kèm câu mô tả.
+enum Problem {
+    /// Kiểu của thư viện kernel bọc.
+    Library(String),
+    /// Kiểu thử nghiệm (`unstable::`).
+    Experimental(String),
 }
 
 /// Một kiểu được nhắc trong chữ ký: id trong rustdoc và đường dẫn như viết trong mã.
@@ -294,7 +307,7 @@ impl<'a> Doc<'a> {
         reachable: &HashSet<String>,
         libraries: &HashSet<String>,
         unstable: &[String],
-    ) -> Option<String> {
+    ) -> Option<Problem> {
         let summary = self.paths.get(&reference.id)?;
         let krate = summary.get("crate_id").and_then(id_of)?;
         let full = summary
@@ -310,17 +323,17 @@ impl<'a> Doc<'a> {
                 .iter()
                 .any(|prefix| full == *prefix || full.starts_with(&format!("{prefix}::")));
         if experimental {
-            return Some(format!(
+            return Some(Problem::Experimental(format!(
                 "exposes `{full}`, which is experimental (`autoxide_kernel::unstable::…`, feature `unstable`)"
-            ));
+            )));
         }
         if krate == "0" {
             return None;
         }
         let name = self.crates.get(&krate)?.get("name")?.as_str()?;
-        libraries
-            .contains(name)
-            .then(|| format!("exposes `{full}` from the wrapped library `{name}`"))
+        libraries.contains(name).then(|| {
+            Problem::Library(format!("exposes `{full}` from the wrapped library `{name}`"))
+        })
     }
 
     fn name(&self, item: &Value) -> String {
@@ -446,6 +459,12 @@ mod tests {
         assert_eq!(found.len(), 2, "{messages:?}");
         assert!(messages.iter().any(|m| m.starts_with("`open`") && m.contains("k::x::Hidden")));
         assert!(messages.iter().any(|m| m.starts_with("`conn`") && m.contains("sea_orm")));
+        // Mỗi loại một tên luật, đếm riêng ở baseline.
+        let rule = |name: &str| found.iter().find(|v| v.message.starts_with(name)).unwrap().rule;
+        assert_eq!(
+            (rule("`open`"), rule("`conn`")),
+            ("stable-signatures-unstable", "stable-signatures")
+        );
         assert_eq!(found[0].location, "src/lib.rs:3");
     }
 

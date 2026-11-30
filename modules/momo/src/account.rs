@@ -69,14 +69,16 @@ fn check_return_url(raw: &str) -> Result<(), FieldError> {
 pub(crate) const API_URL: Setting = Setting::new(
     "AUTOXIDE_MOMO_API_URL",
     "Address of MoMo's production payment API, without a trailing slash. Change it only to point \
-     the MoMo adapter at a test double.",
+     the MoMo adapter at a test double. \
+    Must be `https://`; `http://` only for localhost, 127.0.0.1 or ::1 (a local mock provider).",
 )
 .with_default("https://payment.momo.vn");
 
 pub(crate) const SANDBOX_API_URL: Setting = Setting::new(
     "AUTOXIDE_MOMO_SANDBOX_API_URL",
     "Address of MoMo's sandbox payment API, used for tenants whose MoMo account is set to the \
-     `sandbox` environment. Without a trailing slash.",
+     `sandbox` environment. Without a trailing slash. \
+    Must be `https://`; `http://` only for localhost, 127.0.0.1 or ::1 (a local mock provider).",
 )
 .with_default("https://test-payment.momo.vn");
 
@@ -95,6 +97,9 @@ pub(crate) fn base_url(raw: &str) -> Result<String, String> {
 pub(crate) fn read(reader: &mut ConfigReader<'_>) -> Result<MomoConfig, Invalid> {
     Ok(MomoConfig {
         api_url: reader.get_with(&API_URL, base_url)?,
-        sandbox_api_url: reader.get_with(&SANDBOX_API_URL, base_url)?,
+        // Ví dụ trong lỗi là địa chỉ sandbox, để không dán nhầm địa chỉ production vào biến sandbox.
+        sandbox_api_url: reader.get_with(&SANDBOX_API_URL, |raw| {
+            autoxide_kernel::provider::api_base_url(raw, "https://test-payment.momo.vn")
+        })?,
     })
 }

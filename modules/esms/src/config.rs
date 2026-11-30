@@ -6,7 +6,8 @@ use autoxide_kernel::config::{ConfigReader, Invalid, Setting};
 pub(crate) const API_URL: Setting = Setting::new(
     "AUTOXIDE_ESMS_API_URL",
     "Address of the eSMS API. Change it only to point at a test server; every tenant's eSMS \
-     account (API key, secret key, brandname) is a tenant setting, not an environment variable.",
+     account (API key, secret key, brandname) is a tenant setting, not an environment variable. \
+    Must be `https://`; `http://` only for localhost, 127.0.0.1 or ::1 (a local mock provider).",
 )
 .with_default("https://rest.esms.vn");
 

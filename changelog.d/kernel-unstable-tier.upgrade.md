@@ -12,6 +12,9 @@
   phone number value type has a stable path, `autoxide_kernel::phone::PhoneNumber` (was `autoxide_kernel::sms::PhoneNumber`).
   `Manifest::unstable`, `Manifest::reason_lists`, `Manifest::overridable_texts`, `Modules::blocks`, `Modules::use_dns`
   and `Modules::sync_resources` need the feature too.
+  Declare the feature yourself even when your module is built together with `autoxide` (whose binary turns
+  `unstable` on, so Cargo's feature unification makes the build pass anyway): built on its own, or with another
+  binary, a module that relies on unification stops compiling.
   The testkit fakes of these contracts (`FakeSmsSender`, `FakePaymentGateway`, `FakeEInvoiceProvider`,
   `FakeVoiceProvider`, the push and store fakes) and `TestApp::blocks` need the testkit feature `unstable`.
 - Rust API: `autoxide_kernel::bench_seed` moved to `autoxide_testkit::bench_seed`; a module's benchmark seed command

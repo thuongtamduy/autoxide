@@ -5,3 +5,6 @@
   message requests can no longer be sent unencrypted because of a mistyped setting. A server that set one of them to
   `http://` on another host refuses to start with a message naming the setting. New kernel helper
   `autoxide_kernel::provider::api_base_url` for connectors.
+  To upgrade: change such a setting to the provider's `https://` address, or run the mock provider on
+  `localhost` / `127.0.0.1`. An address with a user name, password, `?query` or `#fragment` is refused too, and a
+  password in any invalid URL setting is masked (`***`) in the startup error.

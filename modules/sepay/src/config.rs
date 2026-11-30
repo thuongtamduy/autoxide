@@ -7,7 +7,8 @@ pub(crate) const API_URL: Setting = Setting::new(
     "AUTOXIDE_SEPAY_API_URL",
     "Address of the SePay API (v2) that the `sepay` adapter calls, without a trailing `/`. \
      Change it only to point at a SePay sandbox or a test server; each tenant's SePay account is \
-     a tenant setting (`sepay.connection.bank.*`), not an environment variable.",
+     a tenant setting (`sepay.connection.bank.*`), not an environment variable. \
+    Must be `https://`; `http://` only for localhost, 127.0.0.1 or ::1 (a local mock provider).",
 )
 .with_default("https://userapi.sepay.vn/v2");
 

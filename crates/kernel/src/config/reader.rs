@@ -301,7 +301,9 @@ impl<'a> ConfigReader<'a> {
             // Không bao giờ chép giá trị của secret vào thông báo lỗi: thông báo
             // đi vào log và màn hình.
             Err(reason) if setting.secret => self.fail(setting, reason),
-            Err(reason) => self.fail(setting, format!("{reason} (got `{raw}`)")),
+            Err(reason) => {
+                self.fail(setting, format!("{reason} (got `{}`)", without_userinfo(raw)))
+            }
         }
     }
 
@@ -328,6 +330,19 @@ where
     match raw.parse::<T>() {
         Ok(value) if value >= min && value <= max => Ok(value),
         _ => Err(format!("must be a whole number between {min} and {max}")),
+    }
+}
+
+/// `raw` with the user name and password of a URL (`scheme://user:pw@host…`) replaced by `***`, so an invalid address
+/// setting never prints a password in an error.
+fn without_userinfo(raw: &str) -> std::borrow::Cow<'_, str> {
+    // Phần thông tin đăng nhập nằm giữa `://` và `@` đầu tiên trước dấu `/`, `?`, `#` kế tiếp.
+    let Some(start) = raw.find("://").map(|at| at + 3) else { return raw.into() };
+    let rest = &raw[start..];
+    let authority_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    match rest[..authority_end].rfind('@') {
+        Some(at) => format!("{}***{}", &raw[..start], &rest[at..]).into(),
+        None => raw.into(),
     }
 }
 
@@ -429,6 +444,14 @@ mod tests {
         let subjects: Vec<&str> = errors.errors().iter().map(|e| e.subject.as_str()).collect();
         assert_eq!(subjects, ["PORT", "NAME", "TOKEN"]);
         assert!(errors.to_string().starts_with("invalid configuration (3 problems):"));
+    }
+
+    #[test]
+    fn mat_khau_trong_url_khong_bi_in_ra() {
+        assert_eq!(without_userinfo("https://user:pw@host/x"), "https://***@host/x");
+        assert_eq!(without_userinfo("http://a@b@evil.com"), "http://***@evil.com");
+        assert_eq!(without_userinfo("https://host/a@b"), "https://host/a@b");
+        assert_eq!(without_userinfo("eighty"), "eighty");
     }
 
     #[test]

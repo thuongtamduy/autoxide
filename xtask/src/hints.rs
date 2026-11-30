@@ -177,7 +177,11 @@ const FIXES: &[(&str, &str)] = &[
     ),
     (
         "stable-signatures",
-        "Do not use a wrapped library's type (xtask/wrapped-libraries.txt) or an `unstable::` type in a stable public item: use the kernel's own type, gate the item with `#[cfg(feature = \"unstable\")]`, or move it under `unstable::`; an old entry in xtask/stable-signatures-baseline.txt may only go down.",
+        "Do not use a wrapped library's type (xtask/wrapped-libraries.txt) in a stable public item: use the kernel's own type (or a kernel wrapper); an old entry in xtask/stable-signatures-baseline.txt may only go down.",
+    ),
+    (
+        "stable-signatures-unstable",
+        "Do not take or return an `unstable::` type in a stable public item: gate the item with `#[cfg(feature = \"unstable\")]`, move it under `unstable::`, or give the type a stable path by a recorded decision; an old entry in xtask/stable-signatures-baseline.txt may only go down.",
     ),
     (
         "start-context-legacy",

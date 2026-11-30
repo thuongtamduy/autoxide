@@ -33,7 +33,8 @@ AUTOXIDE_MODULES=official,esms
 ```
 
 `AUTOXIDE_ESMS_API_URL` (default `https://rest.esms.vn`) only needs changing to point at a test
-server. There is no server-wide eSMS account.
+server. There is no server-wide eSMS account. Every API address must be `https://`; plain `http://` is accepted only for `localhost`, `127.0.0.1` or `::1` (a local
+mock provider), and the server refuses to start otherwise.
 
 When the module is on, every tenant sends SMS through its own eSMS account; a tenant that has not
 set one gets the error `provider.not_configured` where an SMS would be sent.
