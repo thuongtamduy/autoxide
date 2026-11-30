@@ -20,7 +20,7 @@ use sea_orm::{ConnectionTrait, DbBackend, DbErr, Statement, TransactionTrait};
 
 use super::super::manager::{self, SchemaManager};
 use super::super::{Entry, ModuleMigrations};
-use super::LostData;
+use super::{LostData, RollbackStep};
 use crate::database::Database;
 
 /// How the dry run of a rollback measures. On Postgres it runs the schema `down`s inside a transaction that is
@@ -66,10 +66,10 @@ pub(super) async fn measure(
     database: &Database,
     steps: &[(&ModuleMigrations, Entry)],
     limits: DryRunLimits,
-) -> Result<Vec<LostData>, DbErr> {
+) -> Result<(Vec<LostData>, Vec<RollbackStep>), DbErr> {
     let modules: Vec<&str> = steps.iter().map(|(set, _)| set.module).collect();
     let backend = database.write().get_database_backend();
-    let (before, after, shrunk) = match backend {
+    let (before, after, shrunk, unmeasured) = match backend {
         DbBackend::Sqlite if limits.servers_stopped => {
             // Máy chủ đã dừng: đo thẳng trong transaction rồi huỷ, không chép lại database.
             let transaction = database.write().begin().await?;
@@ -128,10 +128,10 @@ pub(super) async fn measure(
             lost.push(LostData { table, column: None, rows, dropped: false });
         }
     }
-    Ok(lost)
+    Ok((lost, unmeasured))
 }
 
-type Measured = (Shape, Shape, Vec<(String, u64)>);
+type Measured = (Shape, Shape, Vec<(String, u64)>, Vec<RollbackStep>);
 
 async fn on_sqlite_copy(
     database: &Database,
@@ -244,14 +244,41 @@ async fn run_downs(
         counts.push((table.clone(), count(connection, backend, table, None).await?));
     }
     let oids_before = oids(connection).await?;
+    // Module có data upgrade đã bỏ qua (chạy thử không chạy data upgrade): `down` schema sau đó của module có thể dựa
+    // vào việc data upgrade đã lùi (vd `webhooks/m0007_widen_secret` thu cột về 100 ký tự sau khi `u0001` giải mã
+    // secret). Hỏng ở đó VÌ DỮ LIỆU (giá trị quá dài, trùng khoá…) thì không phải dữ liệu mất: huỷ savepoint, ghi là
+    // "không đo được", đo tiếp. Hỏng vì schema (bảng / cột không có) thì vẫn là lỗi: lùi thật cũng sẽ hỏng.
+    let mut skipped_upgrade: Vec<&str> = Vec::new();
+    let mut unmeasured = Vec::new();
     for (set, entry) in steps {
         let Entry::Schema(migration) = entry else {
+            skipped_upgrade.push(set.module);
             continue;
         };
         let nested = connection.begin().await?;
-        migration.down(&SchemaManager::new(&nested)).await?;
-        manager::forget(&nested, &set.history_table(), migration.name()).await?;
-        nested.commit().await?;
+        let outcome = async {
+            migration.down(&SchemaManager::new(&nested)).await?;
+            manager::forget(&nested, &set.history_table(), migration.name()).await
+        }
+        .await;
+        match outcome {
+            Ok(()) => nested.commit().await?,
+            Err(error) if skipped_upgrade.contains(&set.module) && about_data(&error) => {
+                nested.rollback().await?;
+                tracing::info!(
+                    module = set.module,
+                    migration = migration.name(),
+                    %error,
+                    "rollback dry run: this revert needs a data upgrade reverted first; not measured"
+                );
+                unmeasured.push(RollbackStep {
+                    module: set.module,
+                    name: migration.name().to_owned(),
+                    upgrade: false,
+                });
+            }
+            Err(error) => return Err(error),
+        }
     }
     let after = shape(connection).await?;
     // Postgres: chỉ đếm lại bảng mà transaction này đã xoá dòng (`n_tup_del`) hay đã bỏ rồi tạo lại (oid đổi) — không
@@ -267,7 +294,7 @@ async fn run_downs(
             }
         }
     }
-    Ok((before, after, shrunk))
+    Ok((before, after, shrunk, unmeasured))
 }
 
 fn explain_timeout(error: DbErr) -> DbErr {
@@ -393,4 +420,14 @@ fn is_volatile(default: &str) -> bool {
     ["nextval(", "now(", "current_timestamp", "random(", "gen_random_uuid(", "clock_timestamp("]
         .iter()
         .any(|call| lower.contains(call))
+}
+
+// Lỗi do DỮ LIỆU (không phải do schema): Postgres SQLSTATE lớp 22 (data exception: giá trị quá dài, sai kiểu) và 23 (vi
+// phạm ràng buộc: trùng khoá, NOT NULL, CHECK); SQLite nhóm `SQLITE_CONSTRAINT` (19, kể cả mã mở rộng: mã % 256 = 19).
+fn about_data(error: &DbErr) -> bool {
+    let Some(code) = crate::database::database_code(error) else { return false };
+    if code.starts_with("22") || code.starts_with("23") {
+        return code.len() == 5;
+    }
+    code.parse::<u32>().is_ok_and(|number| number % 256 == 19)
 }

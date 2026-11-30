@@ -10,7 +10,7 @@
 // `running` của người khác thì người đó đã chết giữa chừng: đánh dấu `failed` (phần đã áp dụng vẫn còn, chạy lại
 // sẽ bỏ qua). Dòng `pending` là job đã xếp mà chưa chạy: để yên, trừ khi quá [`STALE_PENDING_SECONDS`] (job đã mất).
 
-use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, Set};
+use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, Set};
 use uuid::Uuid;
 
 use super::entity::{self, Column, Entity};
@@ -134,8 +134,11 @@ async fn try_insert_direct(
     kind: RunKind<'_>,
 ) -> Result<Option<Uuid>, Error> {
     let at = now();
+    let id = Uuid::now_v7();
+    // `Entity::insert(…).exec` chỉ trả khoá chính (không đọc lại mọi cột như `ActiveModel::insert`); cột `backup` (m0045)
+    // không nằm trong entity mà ghi riêng: sổ lượt vẫn dùng được trên database đã lùi qua m0045.
     let row = entity::ActiveModel {
-        id: Set(Uuid::now_v7()),
+        id: Set(id),
         placement: Set(placement.map(str::to_owned)),
         status: Set("running".to_owned()),
         requested_by: Set(None),
@@ -147,18 +150,30 @@ async fn try_insert_direct(
         kind: Set(kind.name.to_owned()),
         from_version: Set(kind.from.map(str::to_owned)),
         to_version: Set(kind.to.map(str::to_owned)),
-        backup: Set(kind.backup.map(str::to_owned)),
-    }
-    .insert(control.write())
-    .await
-    .map_err(|error| {
+    };
+    Entity::insert(row).exec(control.write()).await.map_err(|error| {
         if matches!(error.sql_err(), Some(sea_orm::SqlErr::UniqueConstraintViolation(_))) {
             busy(Uuid::nil())
         } else {
             Error::from(error)
         }
     })?;
-    Ok(Some(row.id))
+    if let Some(backup) = kind.backup {
+        set_backup(control, id, backup).await?;
+    }
+    Ok(Some(id))
+}
+
+// Cột `backup` của lượt `id` (chỉ lượt `upgrade` có, và chỉ khi database chính đã có m0045).
+async fn set_backup(control: &Database, id: Uuid, backup: &str) -> Result<(), Error> {
+    use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Query};
+    let update = Query::update()
+        .table(Alias::new("kernel_migration_runs"))
+        .value(Alias::new("backup"), backup)
+        .and_where(Expr::col(Alias::new("id")).eq(id))
+        .to_owned();
+    sea_orm::ConnectionTrait::execute(control.write(), &update).await?;
+    Ok(())
 }
 
 // Đang giữ khoá: kết thúc lượt `active` bỏ dở (trừ lượt `keep`), trả lượt `active` còn lại.
@@ -195,23 +210,26 @@ async fn running(
     scope: Option<Option<String>>,
     kind: Option<RunKind<'_>>,
 ) -> Result<Uuid, Error> {
-    let mut active = entity::ActiveModel {
-        id: Set(id),
-        status: Set("running".to_owned()),
-        updated_at: Set(now()),
-        active_key: Set(Some(ACTIVE.to_owned())),
-        ..Default::default()
-    };
+    use sea_orm::sea_query::Expr;
+    // `UPDATE` không đọc lại dòng (như `finish`): chạy được cả khi database đã lùi qua cột mới hơn của sổ lượt.
+    let mut update = Entity::update_many()
+        .col_expr(Column::Status, Expr::value("running"))
+        .col_expr(Column::UpdatedAt, Expr::value(now()))
+        .col_expr(Column::ActiveKey, Expr::value(Some(ACTIVE.to_owned())))
+        .filter(Column::Id.eq(id));
     if let Some(scope) = scope {
-        active.placement = Set(scope);
+        update = update.col_expr(Column::Placement, Expr::value(scope));
     }
     if let Some(kind) = kind {
-        active.kind = Set(kind.name.to_owned());
-        active.from_version = Set(kind.from.map(str::to_owned));
-        active.to_version = Set(kind.to.map(str::to_owned));
-        active.backup = Set(kind.backup.map(str::to_owned));
+        update = update
+            .col_expr(Column::Kind, Expr::value(kind.name))
+            .col_expr(Column::FromVersion, Expr::value(kind.from.map(str::to_owned)))
+            .col_expr(Column::ToVersion, Expr::value(kind.to.map(str::to_owned)));
     }
-    active.update(control.write()).await?;
+    update.exec(control.write()).await?;
+    if let Some(backup) = kind.and_then(|kind| kind.backup) {
+        set_backup(control, id, backup).await?;
+    }
     Ok(id)
 }
 

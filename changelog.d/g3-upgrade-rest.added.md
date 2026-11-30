@@ -12,4 +12,6 @@
   GitHub page, at most 3 seconds, sending nothing about the installation. Turn it off with
   `AUTOXIDE_UPDATE_CHECK=false`.
 - `autoxide rollback --to` a release from before multi-tenancy (0.14) no longer refuses because of scheduled jobs: rows
-  that belong to the whole database (`NO_TENANT`) are kept when the tenant column is removed.
+  that belong to the whole database (`NO_TENANT`) are kept when the tenant column is removed, except a copy that repeats
+  a unique key of the default tenant's row (the same scheduled job twice), which is dropped; when other tables refer to
+  such a row the rollback refuses instead.

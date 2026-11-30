@@ -45,6 +45,9 @@ pub struct RollbackPlan {
     pub steps: Vec<RollbackStep>,
     /// Tables and columns that disappear, with the data they hold.
     pub data_loss: Vec<LostData>,
+    /// Schema reverts the dry run could not run: they need a data upgrade of their module reverted first, which the
+    /// dry run does not run. Their data loss is not in [`data_loss`](Self::data_loss).
+    pub unmeasured: Vec<RollbackStep>,
 }
 
 impl RollbackPlan {
@@ -77,10 +80,13 @@ impl Migrator {
         if plan_steps.is_empty() {
             return Ok(RollbackPlan::default());
         }
-        let data_loss = loss::measure(database, &steps, limits).await.map_err(|error| {
-            MigrationError::new(format!("cannot measure the data the rollback removes: {error}"))
-        })?;
-        Ok(RollbackPlan { steps: plan_steps, data_loss })
+        let (data_loss, unmeasured) =
+            loss::measure(database, &steps, limits).await.map_err(|error| {
+                MigrationError::new(format!(
+                    "cannot measure the data the rollback removes: {error}"
+                ))
+            })?;
+        Ok(RollbackPlan { steps: plan_steps, data_loss, unmeasured })
     }
 
     /// Reverts what [`rollback_plan`](Self::rollback_plan) lists, one migration per transaction, newest first.

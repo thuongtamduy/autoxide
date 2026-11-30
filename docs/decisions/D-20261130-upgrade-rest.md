@@ -49,6 +49,12 @@ manifest), lượt `placements` đang chờ làm `upgrade` báo `busy` sau khi m
 cùng database chạy song song (→ làn), bản đi sai khi chạy lại (→ lượt dở), test gọi GitHub (→ tắt), mất kết quả nhóm khi
 lỗi, lặt vặt (`requires`, đọc dễ dãi, file dài).
 
+Kiểm lại độc lập (30/11/2026): chạy lại có sao lưu không được đè chỗ sao lưu của lần đầu trong sổ lượt (bản mới có
+database chính đã ở bản mới, binary bản cũ không khôi phục được) — sổ giữ `earlier_backup`, bước lùi trỏ vào nó. Cột
+`backup` không nằm trong entity của `kernel_migration_runs`: mở, nhận, dọn, đóng lượt chỉ dùng câu không đọc lại mọi cột
+(`Entity::insert(…).exec`, `update_many`), cột `backup` ghi / đọc riêng theo tên — sổ lượt vẫn dùng được trên database đã
+lùi qua m0045 (chạy lại `rollback --to` sau một lần dở). `down` của `adopt` đổi theo D-20261130-adopt-down-no-tenant.
+
 Đã cân nhắc:
 
 - Gọi API GitHub (`api.github.com/…/releases/latest`): thân JSON lớn (ghi chú phát hành, asset), giới hạn 60 lần/giờ mỗi

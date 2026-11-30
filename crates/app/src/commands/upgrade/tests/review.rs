@@ -400,12 +400,22 @@ async fn chay_lai_sau_partial_giu_ban_di_va_ban_sao_luu() {
         let first =
             run(Arguments { backup_dir: Some(backup.clone()), ..Arguments::default() }).await;
         assert_eq!(first.outcome, Outcome::Partial, "{first:?}");
-        let again = run(Arguments { no_backup: true, ..Arguments::default() }).await;
-        assert_eq!(again.outcome, Outcome::Partial, "{again:?}");
-        assert_eq!(again.from, first.from, "bản đi của lượt dở");
+        // Chạy lại CÓ sao lưu (mặc định): bản sao lưu mới có database chính đã ở bản mới, nên đường lui vẫn là bản của
+        // lần đầu — cả ở lần chạy lại thứ hai (sổ lượt không bị bản mới đè).
         let expected = std::path::absolute(&backup).unwrap().display().to_string();
-        assert_eq!(again.earlier_backup.as_deref(), Some(expected.as_str()), "{again:?}");
-        assert!(again.rollback.iter().any(|step| step.contains(&expected)), "{again:?}");
+        for (round, name) in ["second-backup", "third-backup"].into_iter().enumerate() {
+            let again =
+                run(Arguments { backup_dir: Some(dir.join(name)), ..Arguments::default() }).await;
+            assert_eq!(again.outcome, Outcome::Partial, "round {round}: {again:?}");
+            assert_eq!(again.from, first.from, "bản đi của lượt dở");
+            assert_eq!(again.earlier_backup.as_deref(), Some(expected.as_str()), "{again:?}");
+            let restore: Vec<&String> =
+                again.rollback.iter().filter(|step| step.contains("restore")).collect();
+            assert!(
+                restore.iter().all(|step| step.contains(&expected) && !step.contains(name)),
+                "{again:?}"
+            );
+        }
         let _ = std::fs::remove_dir_all(dir);
     })
     .await

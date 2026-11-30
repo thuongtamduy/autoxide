@@ -224,3 +224,135 @@ async fn tu_choi_khi_bo_giua_chung_hay_khong_lui_duoc() {
     .await
     .unwrap();
 }
+
+// Module `seal`: m0001 tạo bảng có unique index trên `v`; m0002 bỏ index đó (`down` tạo lại); upgrade `u0001` (sau
+// m0002) làm mọi `v` trùng nhau, `down` trả lại giá trị riêng. Như `webhooks`: `m0007` mở rộng cột, `u0001` mã hoá
+// secret (dài hơn), `down` của `m0007` chỉ chạy được khi `u0001` đã lùi.
+struct SealTable;
+
+impl MigrationName for SealTable {
+    fn name(&self) -> &str {
+        "m0001_create_seal"
+    }
+}
+
+#[async_trait::async_trait]
+impl MigrationTrait for SealTable {
+    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+        manager
+            .create_table(
+                Table::create()
+                    .table("seal_t")
+                    .col(schema::pk_uuid("id"))
+                    .col(schema::string_len("v", 64))
+                    .to_owned(),
+            )
+            .await?;
+        manager
+            .create_index(
+                Index::create()
+                    .name("seal_t_v_unique")
+                    .table("seal_t")
+                    .col("v")
+                    .unique()
+                    .to_owned(),
+            )
+            .await
+    }
+
+    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+        manager.drop_table(Table::drop().table("seal_t").to_owned()).await
+    }
+}
+
+struct LooseIndex;
+
+impl MigrationName for LooseIndex {
+    fn name(&self) -> &str {
+        "m0002_loose"
+    }
+}
+
+#[async_trait::async_trait]
+impl MigrationTrait for LooseIndex {
+    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+        manager.drop_index(Index::drop().name("seal_t_v_unique").table("seal_t").to_owned()).await
+    }
+
+    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+        manager
+            .create_index(
+                Index::create()
+                    .name("seal_t_v_unique")
+                    .table("seal_t")
+                    .col("v")
+                    .unique()
+                    .to_owned(),
+            )
+            .await
+    }
+}
+
+struct Blur;
+
+#[async_trait::async_trait]
+impl autoxide_kernel::migration::DataUpgrade for Blur {
+    fn name(&self) -> &'static str {
+        "u0001_blur"
+    }
+
+    fn after(&self) -> &'static str {
+        "m0002_loose"
+    }
+
+    async fn up(
+        &self,
+        context: &autoxide_kernel::migration::UpgradeContext,
+    ) -> Result<(), autoxide_kernel::error::Error> {
+        run(context.database(), "UPDATE seal_t SET v = 'same'").await;
+        Ok(())
+    }
+
+    async fn down(
+        &self,
+        context: &autoxide_kernel::migration::UpgradeContext,
+    ) -> Result<(), autoxide_kernel::error::Error> {
+        run(context.database(), "UPDATE seal_t SET v = CAST(id AS TEXT)").await;
+        Ok(())
+    }
+}
+
+/// `down` schema cần một data upgrade đã lùi trước (chạy thử không chạy data upgrade): chạy thử không hỏng mà ghi bước
+/// đó là "không đo được"; lùi thật chạy data upgrade trước nên `down` thành công (ma trận nâng cấp: `rollback --to
+/// 0.14.0` từng hỏng ở `webhooks/m0007_widen_secret` trên Postgres).
+#[tokio::test]
+async fn chay_thu_khong_do_duoc_buoc_can_data_upgrade_lui_truoc() {
+    TestDatabase::run(async |test| {
+        let db = connect(test).await;
+        let migrator = Migrator::new(vec![
+            ModuleMigrations::new("seal", vec![Box::new(SealTable), Box::new(LooseIndex)])
+                .with_upgrades(vec![Box::new(Blur)]),
+        ])
+        .unwrap();
+        migrator.up(&db).await.unwrap();
+        run(&db, "INSERT INTO seal_t (id, v) VALUES ('00000000-0000-7000-8000-000000000001', 'a')")
+            .await;
+        run(&db, "INSERT INTO seal_t (id, v) VALUES ('00000000-0000-7000-8000-000000000002', 'b')")
+            .await;
+        run(&db, "UPDATE seal_t SET v = 'same'").await;
+        let keep = |module: &str, name: &str| module == "seal" && name == "m0001_create_seal";
+
+        let plan = migrator.rollback_plan(&db, &keep, DryRunLimits::default()).await.unwrap();
+        let steps: Vec<String> = plan.steps.iter().map(|step| step.name.clone()).collect();
+        assert_eq!(steps, ["u0001_blur", "m0002_loose"]);
+        let unmeasured: Vec<&str> = plan.unmeasured.iter().map(|step| step.name.as_str()).collect();
+        assert_eq!(unmeasured, ["m0002_loose"]);
+        assert!(migrator.pending(&db).await.unwrap().is_empty(), "chạy thử không đổi gì");
+
+        let reverted = migrator.rollback(&db, &keep).await.unwrap();
+        assert_eq!(reverted.len(), 2);
+        db.close().await.unwrap();
+    })
+    .await
+    .unwrap();
+}

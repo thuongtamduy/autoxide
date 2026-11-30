@@ -354,7 +354,13 @@ async fn locked(
     // Chạy lại sau một lần tới cùng bản chưa xong: database chính đã ở bản mới, nên bản đi và chỗ sao lưu lấy từ lượt
     // `upgrade` dở đó (kiểm độc lập #687). Database chính chưa có cột của lượt thì chưa từng có lượt như vậy.
     let earlier = if applied.iter().any(|name| name == UPGRADE_RECORDS) {
-        context.placements.unfinished_upgrade(current).await.ok().flatten()
+        match context.placements.unfinished_upgrade(current).await {
+            Ok(earlier) => earlier,
+            Err(error) => {
+                tracing::warn!(error = %error, "upgrade: cannot read the earlier upgrade run");
+                None
+            }
+        }
     } else {
         None
     };
@@ -460,7 +466,7 @@ async fn locked(
         Err(error) => {
             // Mỗi migration chạy trong transaction riêng: các migration trước cái hỏng đã áp dụng, nên vẫn cần đường lui.
             report.outcome = Outcome::Failed;
-            report.message = Some(clean(&error.to_string()));
+            add_message(&mut report, clean(&error.to_string()));
             report.rollback = rollback_plan(&report);
             return Ok(report);
         }
@@ -476,7 +482,9 @@ async fn locked(
     });
     let run = UpgradeRun::new(from.clone(), current)
         .parallel(report.parallel)
-        .backup(backup.or_else(|| report.earlier_backup.clone()));
+        // Bản sao lưu TRƯỚC khi nâng là của lần chạy đầu; lần chạy lại sao lưu database chính đã ở bản mới, không khôi
+        // phục được bằng binary bản cũ — giữ bản của lần đầu trong sổ.
+        .backup(report.earlier_backup.clone().or(backup));
     match context.placements.upgrade_report(main_lock, &run).await {
         Ok(migrated) => {
             for done in migrated.done.iter().filter(|done| done.name != "main") {
@@ -498,10 +506,13 @@ async fn locked(
         }
         Err(error) => {
             report.outcome = Outcome::Partial;
-            report.message = Some(format!(
-                "the main database is upgraded, but the tenant databases could not be migrated: {}",
-                clean(&super::describe_error(&error))
-            ));
+            add_message(
+                &mut report,
+                format!(
+                    "the main database is upgraded, but the tenant databases could not be migrated: {}",
+                    clean(&super::describe_error(&error))
+                ),
+            );
         }
     }
     report.rollback = rollback_plan(&report);
@@ -597,6 +608,14 @@ async fn missing_manifests(
     .await;
     let _ = runtime.database.close().await;
     result
+}
+
+/// Thêm `text` vào lời báo của báo cáo, không đè lời đã có (vd cảnh báo không ghim được bản sao lưu).
+fn add_message(report: &mut Report, text: String) {
+    report.message = Some(match report.message.take() {
+        Some(earlier) => format!("{text}. Also: {earlier}"),
+        None => text,
+    });
 }
 
 /// Ghim các bản định kỳ của `report.recent_backups` `PIN_DAYS` ngày. Không ghim được thì nói trong báo cáo (đường lui
@@ -738,25 +757,25 @@ fn rollback_plan(report: &Report) -> Vec<String> {
              `autoxide rollback --to {from} --yes`, and start the servers of {from}."
         ));
     }
-    match backup {
-        Some(backup) => steps.push(format!(
+    // Chạy lại: bản sao lưu của lần chạy đầu (trước khi nâng) là đường lui; bản của lần này có database chính đã ở bản mới.
+    match (report.earlier_backup.as_deref(), backup) {
+        (Some(earlier), _) => steps.push(format!(
+            "Or restore the backup the first run of this upgrade took before it migrated anything ({earlier}) \
+             into new, empty databases with the binary of the earlier release (`autoxide restore`, \
+             docs/DEPLOY.md, \"Restoring, step by step\")."
+        )),
+        (None, Some(backup)) => steps.push(format!(
             "Or restore the backup into new, empty databases with the binary of the earlier release: \
              `autoxide restore {backup}` (and `--placement <name>` for each tenant database)."
         )),
-        None if report.earlier_backup.is_some() => steps.push(format!(
-            "Or restore the backup the earlier run of this upgrade took before it migrated anything ({}) into \
-             new, empty databases with the binary of the earlier release (`autoxide restore`, docs/DEPLOY.md, \
-             \"Restoring, step by step\").",
-            report.earlier_backup.as_deref().unwrap_or_default()
-        )),
-        None if !report.recent_backups.is_empty() => steps.push(
+        (None, None) if !report.recent_backups.is_empty() => steps.push(
             "Or restore the scheduled backups listed in `recent_backups` (taken before the upgrade, kept for 30 \
              days whatever AUTOXIDE_BACKUP_KEEP says) into new, empty databases with the binary of the earlier \
              release: copy each `storage_prefix` folder out of the file storage, then `autoxide restore <directory>` (and `--placement <name>` for each tenant \
              database); see docs/DEPLOY.md, \"Restoring, step by step\"."
                 .to_owned(),
         ),
-        None => steps.push(
+        (None, None) => steps.push(
             "No backup was taken by this command: if `rollback --to` refuses (a migration that cannot be \
              reverted), go back with your own backup or point-in-time recovery of every database, taken before \
              the upgrade."
@@ -799,7 +818,13 @@ fn render(report: &Report) -> String {
     }
     match report.outcome {
         Outcome::Planned => out.push_str("Dry run: nothing was changed.\n"),
-        Outcome::Done => out.push_str("Done.\n"),
+        Outcome::Done => {
+            out.push_str("Done.\n");
+            // Cảnh báo (vd không ghim được bản sao lưu định kỳ) — không đổi kết quả.
+            if let Some(message) = &report.message {
+                out.push_str(&format!("Warning: {message}\n"));
+            }
+        }
         Outcome::Partial => {
             if let Some(message) = &report.message {
                 out.push_str(&format!("{message}\n"));
