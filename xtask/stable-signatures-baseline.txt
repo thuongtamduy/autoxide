@@ -39,7 +39,6 @@ stable-signatures 2 crates/kernel/src/module/selection.rs # sea_orm
 stable-signatures 1 crates/kernel/src/ops/client_config.rs # utoipa
 stable-signatures 2 crates/kernel/src/ops/telemetry.rs # http
 stable-signatures 2 crates/kernel/src/security/access/decision.rs # sea_orm, sea_query
-stable-signatures 1 crates/kernel/src/security/access/step_up.rs # jiff
 stable-signatures 4 crates/kernel/src/values/time.rs # jiff
 stable-signatures 2 crates/kernel/src/values/time/date.rs # jiff
 stable-signatures 2 crates/kernel/src/values/time/sql.rs # sea_query

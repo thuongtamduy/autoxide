@@ -87,7 +87,7 @@ mod tests {
 
     #[test]
     fn mot_trong_cac_quyen_van_doi_xac_nhan_lai_cho_viec_nhay_cam() {
-        let window = SignedDuration::from_mins(15);
+        let window = crate::time::Duration::from_mins(15);
         let stale = StepUp {
             authenticated_at: Some(Timestamp::now() - SignedDuration::from_mins(16)),
             window,
