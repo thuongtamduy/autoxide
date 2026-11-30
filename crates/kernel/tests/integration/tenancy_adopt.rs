@@ -386,8 +386,18 @@ async fn adopt_down_giu_dong_cua_ca_database() {
             ],
         )
         .await;
+        // Cùng khoá với dòng của khách mặc định (`demo_kv.key`, unique khi bỏ `tenant_id`): bản `NO_TENANT` bị bỏ, bản
+        // của khách mặc định giữ nguyên.
+        run(
+            &database,
+            "INSERT INTO demo_kv (tenant_id, key, value) VALUES (?, ?, ?)",
+            vec![autoxide_kernel::tenancy::NO_TENANT.as_uuid().into(), "k".into(), "twin".into()],
+        )
+        .await;
         full().down(&database, "demo", 1).await.unwrap();
         assert_eq!(count(&database, "SELECT COUNT(*) FROM demo_parent").await, 2);
+        assert_eq!(count(&database, "SELECT COUNT(*) FROM demo_kv").await, 1);
+        assert_eq!(count(&database, "SELECT COUNT(*) FROM demo_kv WHERE value = 'v'").await, 1);
     })
     .await
     .unwrap();
