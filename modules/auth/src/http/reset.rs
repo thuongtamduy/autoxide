@@ -3,9 +3,9 @@
 use std::sync::Arc;
 
 use autoxide_kernel::error::Error;
+use autoxide_kernel::http::Queued;
 use autoxide_kernel::http::{NoContent, Routes, Schema, State, ValidJson, Validate, endpoint};
 use autoxide_kernel::i18n::Language;
-use autoxide_kernel::http::Queued;
 use autoxide_kernel::response::Problem;
 use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
