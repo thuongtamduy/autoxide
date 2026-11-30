@@ -41,7 +41,6 @@ time-legacy 2 modules/auth/src/migration/m0019_move_tokens.rs
 time-legacy 2 modules/auth/src/migration/m0038_api_key_networks.rs
 time-legacy 2 modules/auth/src/oidc/mod.rs
 time-legacy 2 modules/auth/src/phone_tests.rs
-time-legacy 4 modules/auth/src/policy.rs
 time-legacy 2 modules/auth/src/reauth.rs
 time-legacy 5 modules/auth/src/reset.rs
 time-legacy 2 modules/auth/src/scim/token.rs

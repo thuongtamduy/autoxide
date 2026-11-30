@@ -12,16 +12,15 @@ use autoxide_kernel::access::ActorKind;
 use autoxide_kernel::access::{Credential, Principal};
 use autoxide_kernel::db::{Cond, Handle, Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
-use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter};
 use uuid::Uuid;
 
-use super::entity::{KeyPermissionRow, KeyRow, legacy};
+use super::entity::{KeyPermissionRow, KeyRow};
 use crate::events;
 use crate::role::RoleService;
 use crate::token;
 use autoxide_kernel::event::{Actor, Outbox};
 use autoxide_kernel::tenancy::{
-    DEFAULT_TENANT, OrgId, OrgTree, ScopeExt, TenantContext, TenantId, root_of,
+    DEFAULT_TENANT, OrgId, OrgTree, TenantContext, TenantId, root_of,
 };
 use serde_json::json;
 use uuid::fmt::Simple;
@@ -284,7 +283,7 @@ impl ApiKeyService {
         // Mật khẩu vừa kiểm phải còn là mật khẩu hiện tại: đặt lại mật khẩu xen giữa thì không
         // tạo key (D-156).
         let verified = verified_hash.as_deref();
-        if !crate::session::lock_grant_in(&transaction, user_id, verified).await? {
+        if !crate::session::lock_grant(&transaction, user_id, verified).await? {
             transaction.rollback().await?;
             return Err(crate::user::invalid_credentials());
         }
@@ -717,28 +716,21 @@ async fn delete_key(transaction: &TenantTx, id: Uuid) -> Result<(), Error> {
     Ok(())
 }
 
-/// Thu hồi mọi API key của người dùng `user_id` trong `connection` (transaction của bên gọi, vd
-/// đặt lại mật khẩu). Mỗi key một event. Trả số key đã thu hồi.
-///
-/// Đường cũ (SeaORM): mọi bên gọi (đặt lại mật khẩu, khoá tài khoản, SCIM, link đăng nhập) còn truyền transaction
-/// SeaORM; chuyển sang `&TenantTx` cùng lúc với chúng.
-pub(crate) async fn revoke_all_in<C: ConnectionTrait>(
-    connection: &C,
+/// Thu hồi mọi API key của người dùng `user_id` trong `transaction` (của bên gọi, vd đặt lại mật khẩu). Mỗi key một
+/// event. Trả số key đã thu hồi.
+pub(crate) async fn revoke_all_in(
+    transaction: &TenantTx,
     tenant: &TenantContext,
     outbox: &Outbox,
     actor: Actor,
     user_id: Uuid,
 ) -> Result<u64, Error> {
-    let rows = legacy::Entity::find()
-        .filter(legacy::Column::UserId.eq(user_id))
-        .scoped(tenant)
-        .all(connection)
-        .await?;
+    let rows = transaction.find::<KeyRow>().filter(KeyRow::USER_ID.eq(user_id)).all().await?;
     for row in &rows {
-        legacy::Entity::delete_by_id(row.id).scoped(tenant).exec(connection).await?;
+        delete_key(transaction, row.id).await?;
         let before = json!({"user_id": user_id, "name": row.name, "prefix": row.prefix});
         let event = events::ApiKeyRevoked { before: Some(before), after: None };
-        outbox.record(connection, tenant, actor, key_subject(row.id), &event).await?;
+        outbox.record(transaction, tenant, actor, key_subject(row.id), &event).await?;
     }
     Ok(rows.len() as u64)
 }

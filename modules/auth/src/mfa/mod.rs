@@ -3,8 +3,9 @@
 //! thiết bị.
 
 pub(crate) mod entity;
-pub(crate) mod legacy;
+mod cascade;
 mod recovery;
 pub(crate) mod service;
 
+pub(crate) use cascade::remove_in;
 pub(crate) use service::{MfaService, MfaStatus, TotpSetup};

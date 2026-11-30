@@ -194,6 +194,7 @@ async fn tach_khach_dang_bi_rao_khach_moi_van_bi_rao() {
         // Kernel ghi `kernel.relocation_started` khi tách `child` thành `spinoff` (khách gốc mới).
         let guardrails = crate::guardrail::GuardrailService::new(
             app.modules().tenancy().unwrap(),
+            autoxide_testkit::control_plane(control, "auth"),
             services.roles.catalog().clone(),
             autoxide_kernel::event::Outbox::standalone("auth"),
         );

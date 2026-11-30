@@ -7,6 +7,6 @@ mod service;
 mod throttle;
 
 pub(crate) use service::{
-    LoginOutcome, Session, SessionService, Tokens, bearer_token, lock_grant_in,
+    LoginOutcome, Session, SessionService, Tokens, bearer_token, lock_grant,
 };
 pub(crate) use throttle::LoginThrottle;

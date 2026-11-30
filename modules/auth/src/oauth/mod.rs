@@ -17,7 +17,6 @@ mod consent;
 pub(crate) mod entity;
 pub(crate) mod exchange;
 mod grants;
-mod legacy;
 #[cfg(test)]
 mod tests;
 mod tokens;
@@ -38,7 +37,7 @@ pub(crate) use self::clients::{
 };
 pub(crate) use self::consent::{AuthorizeQuery, Decision, DecisionResult, RequestView};
 pub(crate) use self::grants::GrantView;
-pub(crate) use self::legacy::revoke_user_grants_in;
+pub(crate) use self::grants::revoke_user_grants_in;
 pub(crate) use self::tokens::{ACCESS_PREFIX, RevokeForm, TokenForm, TokenResponse};
 use crate::guardrail::GuardrailService;
 use crate::role::RoleService;

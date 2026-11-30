@@ -8,7 +8,7 @@ use std::sync::Arc;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_organizations::api::OrgDirectory;
-use jiff::SignedDuration;
+use autoxide_kernel::time::Duration;
 
 use crate::settings;
 
@@ -45,15 +45,15 @@ impl TenantPolicy {
     pub(crate) async fn session_ttl(
         &self,
         tenant: &TenantContext,
-        server: SignedDuration,
-    ) -> Result<SignedDuration, Error> {
+        server: Duration,
+    ) -> Result<Duration, Error> {
         let set = settings::value(self.orgs.as_ref(), tenant, &settings::SESSION_DAYS).await?;
         // Kẹp vào 1..=365 dù giá trị lưu đi đường khác (chuyển dữ liệu) không qua kiểm lúc ghi: nhân không tràn.
         let days = set
             .and_then(|value| value.as_i64())
             .filter(|days| *days >= 1)
             .map(|days| days.min(365));
-        Ok(days.map_or(server, |days| server.min(SignedDuration::from_hours(days * 24))))
+        Ok(days.map_or(server, |days| server.min(Duration::from_days(days))))
     }
 
     /// Tên trong app xác thực ở khách `tenant`: `auth.totp_issuer`, không thì `server`.

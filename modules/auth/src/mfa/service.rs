@@ -363,7 +363,7 @@ impl MfaService {
         recovery::remove(&transaction, user_id).await?;
         // Chưa bật thì không có gì thay đổi: không ghi event.
         if removed > 0 {
-            let event = super::legacy::disabled(by_admin);
+            let event = super::cascade::disabled(by_admin);
             let subject = events::user_subject(user_id);
             self.outbox.record(&transaction, tenant, actor, subject, &event).await?;
         }
