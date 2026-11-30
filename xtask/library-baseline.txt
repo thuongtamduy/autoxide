@@ -29,7 +29,6 @@ wrapped-libraries 7 modules/promotions/Cargo.toml
 wrapped-libraries 7 modules/reporting/Cargo.toml
 wrapped-libraries 7 modules/shipping/Cargo.toml
 wrapped-libraries 7 modules/support/Cargo.toml
-wrapped-libraries 6 modules/tax/Cargo.toml
 raw-database 6 modules/analytics/src/ingest.rs
 raw-database 3 modules/analytics/src/privacy.rs
 raw-database 5 modules/analytics/src/reports.rs
@@ -383,4 +382,3 @@ raw-database 1 modules/support/src/service.rs
 raw-database 6 modules/support/src/sla.rs
 raw-database 15 modules/support/src/teams.rs
 raw-database 9 modules/support/src/tickets.rs
-raw-database 5 modules/tax/src/service.rs

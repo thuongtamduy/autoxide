@@ -6,41 +6,42 @@ use std::sync::Arc;
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{
+    Params, Path, Query, Routes, Schema, State, ValidJson, Validate, endpoint,
+};
 use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::pagination::{NaturalOrderPageQuery, Page, PageQuery, PageRequest, page_of};
 use autoxide_kernel::response::{Data, Problem};
+use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::{OrgId, TenantContext, require_platform, root_of};
 use autoxide_kernel::version::{IfMatch, Tagged};
-use axum::extract::{Path, Query, State};
 use serde::{Deserialize, Serialize};
-use utoipa::{IntoParams, ToSchema};
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::api::{
     BuyerKind, PriceMode, TaxProfile, TaxQuote, TaxQuoteRequest, TaxableLine, WithholdingQuote,
     WithholdingRequest,
 };
-use crate::entity::{pack, profile};
+use crate::entity::{Pack as PackRow, Profile};
 use crate::permissions::{PACKS_MANAGE, READ};
 use crate::service::{ProfileInput, TaxService, describe_profile};
 
-pub(crate) fn routes(service: Arc<TaxService>) -> OpenApiRouter {
-    OpenApiRouter::new()
-        .routes(routes!(list_jurisdictions))
-        .routes(routes!(list_categories))
-        .routes(routes!(list_rates))
-        .routes(routes!(list_withholding_rates))
-        .routes(routes!(list_rules))
-        .routes(routes!(quote))
-        .routes(routes!(withholding))
-        .routes(routes!(list_profiles))
-        .routes(routes!(get_profile, put_profile))
-        .routes(routes!(list_packs, import_pack))
-        .with_state(service)
+pub(crate) fn routes(service: Arc<TaxService>) -> Routes {
+    routes![
+        list_jurisdictions,
+        list_categories,
+        list_rates,
+        list_withholding_rates,
+        list_rules,
+        quote,
+        withholding,
+        list_profiles,
+        get_profile,
+        put_profile,
+        list_packs,
+        import_pack,
+    ]
+    .with_state(service)
 }
 
 /// `tax.read` ở bất kỳ nút nào (dữ liệu luật, không thuộc nút nào).
@@ -65,7 +66,7 @@ fn stage_key(stage: i32) -> String {
 // ---- Dữ liệu luật -----------------------------------------------------------------------------
 
 /// A tax jurisdiction.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = TaxJurisdictionResponse)]
 pub(crate) struct JurisdictionResponse {
     #[schema(example = "VN")]
@@ -79,7 +80,7 @@ pub(crate) struct JurisdictionResponse {
 }
 
 /// A tax category.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = TaxCategoryResponse)]
 pub(crate) struct CategoryResponse {
     jurisdiction: String,
@@ -92,7 +93,7 @@ pub(crate) struct CategoryResponse {
 }
 
 /// A tax rate with its dates.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = TaxRateResponse)]
 pub(crate) struct RateResponse {
     id: Uuid,
@@ -116,7 +117,7 @@ pub(crate) struct RateResponse {
 }
 
 /// A rate a platform withholds from payments to sellers.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = TaxWithholdingRateResponse)]
 pub(crate) struct WithholdingRateResponse {
     id: Uuid,
@@ -135,7 +136,7 @@ pub(crate) struct WithholdingRateResponse {
 }
 
 /// A tax rule with its dates (e.g. when cash register invoices are required).
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = TaxRuleResponse)]
 pub(crate) struct RuleResponse {
     id: Uuid,
@@ -150,7 +151,7 @@ pub(crate) struct RuleResponse {
 }
 
 /// Filters of tax data lists.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct DataQuery {
     /// Only this jurisdiction, e.g. `VN`.
@@ -171,12 +172,11 @@ fn in_force_on(from: &str, to: Option<&String>, on: Option<Date>) -> bool {
 /// List the tax jurisdictions.
 ///
 /// Requires `tax.read`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/jurisdictions",
-    extensions(("x-permissions" = json!(["tax.read"]))),
-    operation_id = "list_tax_jurisdictions",
-    security(("bearer" = [])),
+    permission = "tax.read",
+        operation_id = "list_tax_jurisdictions",
     params(NaturalOrderPageQuery),
     responses(
         (status = 200, description = "One page of the jurisdictions, by code.", body = Page<JurisdictionResponse>),
@@ -210,12 +210,11 @@ async fn list_jurisdictions(
 /// List the tax categories.
 ///
 /// Requires `tax.read`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/categories",
-    extensions(("x-permissions" = json!(["tax.read"]))),
-    operation_id = "list_tax_categories",
-    security(("bearer" = [])),
+    permission = "tax.read",
+        operation_id = "list_tax_categories",
     params(DataQuery, NaturalOrderPageQuery),
     responses(
         (status = 200, description = "One page of the categories, by jurisdiction and code.", body = Page<CategoryResponse>),
@@ -251,12 +250,11 @@ async fn list_categories(
 /// List the tax rates with their dates.
 ///
 /// Requires `tax.read`. With `on`, only the rates in force that day.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/rates",
-    extensions(("x-permissions" = json!(["tax.read"]))),
-    operation_id = "list_tax_rates",
-    security(("bearer" = [])),
+    permission = "tax.read",
+        operation_id = "list_tax_rates",
     params(DataQuery, NaturalOrderPageQuery),
     responses(
         (status = 200, description = "One page of the rates, by jurisdiction, category, stage and start date.", body = Page<RateResponse>),
@@ -319,12 +317,11 @@ pub(crate) fn rate_sort_key(
 /// List the withholding rates for platforms.
 ///
 /// Requires `tax.read`. With `on`, only those in force that day.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/withholding-rates",
-    extensions(("x-permissions" = json!(["tax.read"]))),
-    operation_id = "list_tax_withholding_rates",
-    security(("bearer" = [])),
+    permission = "tax.read",
+        operation_id = "list_tax_withholding_rates",
     params(DataQuery, NaturalOrderPageQuery),
     responses(
         (status = 200, description = "One page of the withholding rates, by payer kind, payee regime, business line, tax kind and start date.", body = Page<WithholdingRateResponse>),
@@ -381,12 +378,11 @@ async fn list_withholding_rates(
 /// List the tax rules with their dates.
 ///
 /// Requires `tax.read`. With `on`, only those in force that day.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/rules",
-    extensions(("x-permissions" = json!(["tax.read"]))),
-    operation_id = "list_tax_rules",
-    security(("bearer" = [])),
+    permission = "tax.read",
+        operation_id = "list_tax_rules",
     params(DataQuery, NaturalOrderPageQuery),
     responses(
         (status = 200, description = "One page of the rules, by code and start date.", body = Page<RuleResponse>),
@@ -426,7 +422,7 @@ async fn list_rules(
 // ---- Tính thuế ---------------------------------------------------------------------------------
 
 /// A document to tax.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = TaxQuoteRequest)]
 pub(crate) struct QuoteRequest {
@@ -451,12 +447,11 @@ pub(crate) struct QuoteRequest {
 ///
 /// Requires `tax.read` on the selling unit. Only computes. Taxes are rounded once per rate on the
 /// whole document, then shared between the lines, so the lines always add up to the totals.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/quote",
-    extensions(("x-permissions" = json!(["tax.read"]))),
-    operation_id = "quote_taxes",
-    security(("bearer" = [])),
+    permission = "tax.read",
+        operation_id = "quote_taxes",
     request_body = QuoteRequest,
     responses(
         (status = 200, description = "The taxes per line and per rate.", body = Data<TaxQuote>),
@@ -489,7 +484,7 @@ async fn quote(
 }
 
 /// Tax a platform withholds.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = TaxWithholdingInput)]
 pub(crate) struct WithholdingInput {
@@ -512,12 +507,11 @@ pub(crate) struct WithholdingInput {
 /// Compute the taxes a platform withholds from a payment.
 ///
 /// Requires `tax.read`. Only computes.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/withholding",
-    extensions(("x-permissions" = json!(["tax.read"]))),
-    operation_id = "quote_withholding",
-    security(("bearer" = [])),
+    permission = "tax.read",
+        operation_id = "quote_withholding",
     request_body = WithholdingInput,
     responses(
         (status = 200, description = "The taxes to withhold (empty when none applies).", body = Data<WithholdingQuote>),
@@ -546,7 +540,7 @@ async fn withholding(
 // ---- Hồ sơ thuế ------------------------------------------------------------------------------
 
 /// The tax profile that applies to a unit.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = TaxProfileResponse)]
 pub(crate) struct ProfileResponse {
     #[serde(flatten)]
@@ -557,7 +551,7 @@ pub(crate) struct ProfileResponse {
     updated_at: Timestamp,
 }
 
-fn respond(row: &profile::Model, asked: Option<OrgId>) -> ProfileResponse {
+fn respond(row: &Profile, asked: Option<OrgId>) -> ProfileResponse {
     ProfileResponse {
         profile: describe_profile(row),
         own: asked.is_none_or(|org| org.as_uuid() == row.org_id),
@@ -567,7 +561,7 @@ fn respond(row: &profile::Model, asked: Option<OrgId>) -> ProfileResponse {
 }
 
 /// The whole tax profile of a unit.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = TaxProfileRequest)]
 pub(crate) struct ProfileRequest {
@@ -593,12 +587,11 @@ pub(crate) struct ProfileRequest {
 /// List the tax profiles in your scope.
 ///
 /// Requires `tax.read`. Only profiles set on a unit (not inherited ones).
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/profiles",
-    extensions(("x-permissions" = json!(["tax.read"]))),
-    operation_id = "list_tax_profiles",
-    security(("bearer" = [])),
+    permission = "tax.read",
+        operation_id = "list_tax_profiles",
     params(PageQuery),
     responses(
         (status = 200, description = "One page of profiles.", body = Page<ProfileResponse>),
@@ -623,12 +616,11 @@ async fn list_profiles(
 ///
 /// Requires `tax.read` on the unit. A unit without its own profile gets the nearest one above it
 /// (`own: false`).
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/profiles/{org_id}",
-    extensions(("x-permissions" = json!(["tax.read"]))),
-    operation_id = "get_tax_profile",
-    security(("bearer" = [])),
+    permission = "tax.read",
+        operation_id = "get_tax_profile",
     params(("org_id" = Uuid, Path, description = "Id of the organization unit.")),
     responses(
         (status = 200, description = "The profile that applies.", body = Data<ProfileResponse>, headers(("ETag" = String, description = "Version of the profile: send it back in `If-Match` when changing it."))),
@@ -652,12 +644,11 @@ async fn get_profile(
 ///
 /// Requires `tax.profiles_manage` on the unit. The body replaces the unit's own profile (units
 /// below without their own profile inherit it).
-#[utoipa::path(
+#[endpoint(
     put,
     path = "/profiles/{org_id}",
-    extensions(("x-permissions" = json!(["tax.profiles_manage"]))),
-    operation_id = "set_tax_profile",
-    security(("bearer" = [])),
+    permission = "tax.profiles_manage",
+        operation_id = "set_tax_profile",
     params(("org_id" = Uuid, Path, description = "Id of the organization unit."), ("If-Match" = Option<String>, Header, description = "The `ETag` you read. When given, the change is made only if nobody changed the profile since; otherwise `412`.")),
     request_body = ProfileRequest,
     responses(
@@ -693,7 +684,7 @@ async fn put_profile(
 // ---- Gói dữ liệu ------------------------------------------------------------------------------
 
 /// An imported tax data pack.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = TaxPackResponse)]
 pub(crate) struct PackResponse {
     id: Uuid,
@@ -708,8 +699,8 @@ pub(crate) struct PackResponse {
     imported_at: Timestamp,
 }
 
-impl From<pack::Model> for PackResponse {
-    fn from(row: pack::Model) -> Self {
+impl From<PackRow> for PackResponse {
+    fn from(row: PackRow) -> Self {
         PackResponse {
             id: row.id,
             code: row.code,
@@ -724,7 +715,7 @@ impl From<pack::Model> for PackResponse {
 }
 
 /// A tax data pack to import.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = TaxPackRequest)]
 pub(crate) struct PackRequest {
@@ -738,12 +729,11 @@ pub(crate) struct PackRequest {
 ///
 /// Requires `tax.read`. Most recently imported first (a higher version of a pack is always
 /// imported after the lower one) unless `order=asc`; paged with `limit` / `cursor`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/packs",
-    extensions(("x-permissions" = json!(["tax.read"]))),
-    operation_id = "list_tax_packs",
-    security(("bearer" = [])),
+    permission = "tax.read",
+        operation_id = "list_tax_packs",
     params(PageQuery),
     responses(
         (status = 200, description = "One page of the imported packs, most recently imported first.", body = Page<PackResponse>),
@@ -767,12 +757,11 @@ async fn list_packs(
 /// Platform staff with `tax.packs_manage`. Replaces the data of the jurisdictions the pack lists,
 /// for every tenant. Only a higher version than the one imported is accepted; the same pack again
 /// changes nothing.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/packs",
-    extensions(("x-permissions" = json!(["tax.packs_manage"]))),
-    operation_id = "import_tax_pack",
-    security(("bearer" = [])),
+    permission = "tax.packs_manage",
+        operation_id = "import_tax_pack",
     request_body = PackRequest,
     responses(
         (status = 200, description = "The pack in use for this code after the import.", body = Data<PackResponse>),
