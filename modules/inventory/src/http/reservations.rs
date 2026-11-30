@@ -5,34 +5,34 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{
+    Params, Path, Query, Routes, Schema, State, ValidJson, Validate, endpoint,
+};
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
 use autoxide_kernel::response::{Data, Problem};
+use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
-use axum::extract::{Path, Query, State};
 use serde::{Deserialize, Serialize};
-use utoipa::{IntoParams, ToSchema};
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::api::{Reservation, ReservationStatus};
 use crate::permissions::{ADJUST, RESERVATIONS_READ, SETTINGS_MANAGE};
 use crate::service::InventoryService;
 use crate::settings::{SourceInput, StoreSettings};
 
-pub(crate) fn routes(service: Arc<InventoryService>) -> OpenApiRouter {
-    OpenApiRouter::new()
-        .routes(routes!(list_reservations))
-        .routes(routes!(release_reservation))
-        .routes(routes!(get_sources, put_sources))
-        .routes(routes!(get_settings, put_settings))
-        .with_state(service)
+pub(crate) fn routes() -> Routes<Arc<InventoryService>> {
+    routes![
+        list_reservations,
+        release_reservation,
+        get_sources,
+        put_sources,
+        get_settings,
+        put_settings,
+    ]
 }
 
 /// Status of a stock reservation.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[serde(rename_all = "snake_case")]
 #[schema(as = InventoryReservationStatus)]
 pub(crate) enum StatusDto {
@@ -56,7 +56,7 @@ impl From<StatusDto> for ReservationStatus {
 }
 
 /// Part of an order line reserved in one warehouse.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 #[schema(as = InventoryReservedLine)]
 pub(crate) struct ReservedLineResponse {
     /// The order's line key.
@@ -76,7 +76,7 @@ pub(crate) struct ReservedLineResponse {
 }
 
 /// Stock held for one order.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 #[schema(as = InventoryReservation)]
 pub(crate) struct ReservationResponse {
     pub id: Uuid,
@@ -117,7 +117,7 @@ impl From<Reservation> for ReservationResponse {
 }
 
 /// Filters of the reservation list.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 pub(crate) struct ReservationsQuery {
     /// Only the reservation of this order.
     pub order_id: Option<Uuid>,
@@ -130,12 +130,11 @@ pub(crate) struct ReservationsQuery {
 ///
 /// Requires `inventory.reservations.read`; its scope applies to the selling unit. Newest first
 /// unless `order=asc`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/reservations",
-    extensions(("x-permissions" = json!(["inventory.reservations.read"]))),
+    permission = "inventory.reservations.read",
     operation_id = "list_inventory_reservations",
-    security(("bearer" = [])),
     params(ReservationsQuery, PageQuery),
     responses(
         (status = 200, description = "One page of reservations.", body = Page<ReservationResponse>),
@@ -164,12 +163,11 @@ async fn list_reservations(
 /// Requires `inventory.adjust` covering the selling unit. Units not shipped yet go back to the
 /// available stock; the release is recorded (`inventory.reservation_released` with your user
 /// id, reason `manual`). Releasing again returns the reservation as it is.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/reservations/{id}/release",
-    extensions(("x-permissions" = json!(["inventory.adjust"]))),
+    permission = "inventory.adjust",
     operation_id = "release_inventory_reservation",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the reservation.")),
     responses(
         (status = 200, description = "The reservation after the release.", body = Data<ReservationResponse>),
@@ -190,7 +188,7 @@ async fn release_reservation(
 }
 
 /// One warehouse serving a store or channel.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = InventorySource)]
 pub(crate) struct SourceDto {
@@ -203,7 +201,7 @@ pub(crate) struct SourceDto {
 }
 
 /// The warehouses serving a store, replacing the current list.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = InventorySourcesRequest)]
 pub(crate) struct SourcesRequest {
@@ -212,7 +210,7 @@ pub(crate) struct SourcesRequest {
 }
 
 /// Warehouses serving a store.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 #[schema(as = InventorySources)]
 pub(crate) struct SourcesResponse {
     pub sources: Vec<SourceDto>,
@@ -222,12 +220,11 @@ pub(crate) struct SourcesResponse {
 ///
 /// Requires `inventory.settings.manage` covering the selling unit. Without rows the store sells
 /// its own stock (when it is a warehouse or store).
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/sources/{selling_org_id}",
-    extensions(("x-permissions" = json!(["inventory.settings.manage"]))),
+    permission = "inventory.settings.manage",
     operation_id = "get_inventory_sources",
-    security(("bearer" = [])),
     params(("selling_org_id" = Uuid, Path, description = "The selling unit.")),
     responses(
         (status = 200, description = "The warehouses.", body = Data<SourcesResponse>),
@@ -263,12 +260,11 @@ fn present_sources(sources: Vec<SourceInput>) -> SourcesResponse {
 ///
 /// Requires `inventory.settings.manage` covering the selling unit. Every warehouse must be a
 /// warehouse or store.
-#[utoipa::path(
+#[endpoint(
     put,
     path = "/sources/{selling_org_id}",
-    extensions(("x-permissions" = json!(["inventory.settings.manage"]))),
+    permission = "inventory.settings.manage",
     operation_id = "put_inventory_sources",
-    security(("bearer" = [])),
     params(("selling_org_id" = Uuid, Path, description = "The selling unit.")),
     request_body = SourcesRequest,
     responses(
@@ -300,7 +296,7 @@ async fn put_sources(
 }
 
 /// How a store picks warehouses.
-#[derive(Debug, Clone, Serialize, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = InventoryStoreSettings)]
 pub(crate) struct SettingsDto {
@@ -320,12 +316,11 @@ impl From<StoreSettings> for SettingsDto {
 /// Get how a store picks warehouses.
 ///
 /// Requires `inventory.settings.manage` covering the unit.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/settings/{org_id}",
-    extensions(("x-permissions" = json!(["inventory.settings.manage"]))),
+    permission = "inventory.settings.manage",
     operation_id = "get_inventory_settings",
-    security(("bearer" = [])),
     params(("org_id" = Uuid, Path, description = "The selling unit.")),
     responses(
         (status = 200, description = "The settings (defaults when never set).", body = Data<SettingsDto>),
@@ -346,12 +341,11 @@ async fn get_settings(
 /// Change how a store picks warehouses.
 ///
 /// Requires `inventory.settings.manage` covering the unit.
-#[utoipa::path(
+#[endpoint(
     put,
     path = "/settings/{org_id}",
-    extensions(("x-permissions" = json!(["inventory.settings.manage"]))),
+    permission = "inventory.settings.manage",
     operation_id = "put_inventory_settings",
-    security(("bearer" = [])),
     params(("org_id" = Uuid, Path, description = "The selling unit.")),
     request_body = SettingsDto,
     responses(

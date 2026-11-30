@@ -720,26 +720,20 @@ dependencies = [
 name = "autoxide-inventory"
 version = "0.21.0"
 dependencies = [
- "async-trait",
  "autoxide-catalog",
  "autoxide-kernel",
  "autoxide-ledger",
  "autoxide-notifications",
  "autoxide-organizations",
  "autoxide-testkit",
- "axum",
  "futures-util",
- "jiff",
  "metrics",
  "sea-orm",
  "serde",
  "serde_json",
  "tokio",
  "tracing",
- "utoipa",
- "utoipa-axum",
  "uuid",
- "validator",
 ]
 
 [[package]]
