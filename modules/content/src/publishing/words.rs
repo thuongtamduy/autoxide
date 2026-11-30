@@ -14,15 +14,13 @@ use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
 use autoxide_kernel::db::{
-    Cond, QUERY_TIMEOUT, Queries as _, Record, TenantKey, TenantRead, is_query_timeout,
+    Cond, QUERY_TIMEOUT, Queries as _, Record, TenantKey, TenantRead, TenantTx, is_query_timeout,
 };
 use autoxide_kernel::error::Error;
-use autoxide_kernel::tenancy::{ScopeExt as _, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
-use sea_orm::{ColumnTrait as _, ConnectionTrait, EntityTrait as _, QueryFilter as _, Set};
 use uuid::Uuid;
 
-use crate::entity::published_word;
 
 /// Số ID tối đa một lần tìm trả về (mới đăng trước): kết quả tìm chữ phủ chừng này bài khớp mới nhất.
 pub(crate) const MATCH_CAP: u64 = 1_000;
@@ -507,43 +505,35 @@ impl Search<'_> {
 }
 /// Ghi lại chỉ mục của bài `entry_id` (ngôn ngữ `locale`) theo `search_key` của bản đăng — cùng transaction với bản
 /// đăng: xoá dòng cũ của bài rồi chèn các từ mới.
-pub(crate) async fn write<C: ConnectionTrait>(
-    connection: &C,
+pub(crate) async fn write(
+    transaction: &TenantTx,
     tenant: &TenantContext,
     entry_id: Uuid,
     locale: &str,
     search_key: &str,
 ) -> Result<(), Error> {
-    remove(connection, tenant, entry_id).await?;
-    let rows: Vec<published_word::ActiveModel> = words(search_key)
+    remove(transaction, entry_id).await?;
+    let rows: Vec<IndexedWord> = words(search_key)
         .into_iter()
-        .map(|word| published_word::ActiveModel {
-            tenant_id: Set(tenant.id().as_uuid()),
-            entry_id: Set(entry_id),
-            word: Set(word),
-            locale: Set(locale.to_owned()),
+        .map(|word| IndexedWord {
+            tenant_id: tenant.id().into(),
+            entry_id,
+            word,
+            locale: locale.to_owned(),
         })
         .collect();
     // Chia câu theo `INSERT_ROWS`: một bài tới `DISTINCT_WORDS_MAX` từ, mỗi từ 4 tham số bind.
     let mut rows = rows.into_iter().peekable();
     while rows.peek().is_some() {
         let chunk: Vec<_> = rows.by_ref().take(INSERT_ROWS).collect();
-        published_word::Entity::insert_many(chunk).exec_without_returning(connection).await?;
+        transaction.insert_many(chunk).exec().await?;
     }
     Ok(())
 }
 
 /// Bỏ chỉ mục của bài `entry_id` (gỡ, xoá bài).
-pub(crate) async fn remove<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
-    entry_id: Uuid,
-) -> Result<(), Error> {
-    published_word::Entity::delete_many()
-        .filter(published_word::Column::EntryId.eq(entry_id))
-        .scoped(tenant)
-        .exec(connection)
-        .await?;
+pub(crate) async fn remove(transaction: &TenantTx, entry_id: Uuid) -> Result<(), Error> {
+    transaction.delete::<IndexedWord>().filter(IndexedWord::ENTRY_ID.eq(entry_id)).exec().await?;
     Ok(())
 }
 

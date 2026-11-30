@@ -191,10 +191,12 @@ async fn website_khac_nhieu_bai_khop_khong_lap_ket_qua() {
         for chunk in rows.chunks(200) {
             published::Entity::insert_many(chunk.to_vec()).exec(database.write()).await.unwrap();
         }
+        let transaction = tenant.db().begin_write().await.unwrap();
         for row in &rows {
             let entry = row.entry_id.clone().unwrap();
-            words::write(database.write(), &tenant, entry, "en", "pho ga").await.unwrap();
+            words::write(&transaction, &tenant, entry, "en", "pho ga").await.unwrap();
         }
+        transaction.commit().await.unwrap();
 
         let query = WordQuery::parse("pho ga");
         let site_a = [shop_a, root[0]];

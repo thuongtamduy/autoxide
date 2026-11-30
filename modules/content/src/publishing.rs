@@ -641,9 +641,9 @@ impl ContentService {
             .with_param("count", children));
         }
         transaction.delete::<Published>().filter(Published::ENTRY_ID.eq(entry.id)).exec().await?;
-        words::remove(transaction, tenant, entry.id).await?;
+        words::remove(transaction, entry.id).await?;
         if old.type_id.is_some() {
-            crate::types::public::remove_published_index(transaction, tenant, entry.id).await?;
+            self.remove_published_index(transaction, tenant, entry.id).await?;
         }
         if gone {
             let row = Generated {
