@@ -4,7 +4,7 @@
 //! đã cấp — không bao giờ bị đụng.
 
 use super::*;
-use crate::scim::entity::{grant, scim_user};
+use crate::scim::entity::{ScimGrantRow, ScimMappingRow, ScimMemberRow, ScimUserRow};
 
 /// Trạng thái liên kết SCIM của một tài khoản mà lần đồng bộ đã xét khi quyết có thu hồi cửa vào cũ hay không
 /// (`ScimService::guard_link_raise`, D-20261128-scim-owners): người tạo liên kết và email. Lần cấp kiểm lại nó DƯỚI
@@ -56,18 +56,11 @@ impl RoleService {
         target: ScimTarget<'_>,
     ) -> Result<bool, Error> {
         let ScimTarget { wanted, waiting, basis, link } = target;
-        // Kết nối GHI: chạy ngay sau commit nhóm / luật (read replica có thể trễ).
-        let read = tenant.database().write();
-        let grants = grant::Entity::find()
-            .filter(grant::Column::UserId.eq(user_id))
-            .scoped(tenant)
-            .all(read)
-            .await?;
-        let rows = user_role::Entity::find()
-            .filter(user_role::Column::UserId.eq(user_id))
-            .scoped(tenant)
-            .all(read)
-            .await?;
+        // Transaction ghi ngắn chỉ đọc: chạy ngay sau commit nhóm / luật (read replica có thể trễ).
+        let read = tenant.db().begin_write().await?;
+        let grants =
+            read.find::<ScimGrantRow>().filter(ScimGrantRow::USER_ID.eq(user_id)).all().await?;
+        let rows = read.find::<UserRoleRow>().filter(UserRoleRow::USER_ID.eq(user_id)).all().await?;
         // Còn giữ role nào sau lần này không (cho hạn mức số nhân sự), tính theo phần lần đồng bộ
         // SẼ áp được — không theo `wanted`: phần `authority` không cấp / gỡ được thì để nguyên
         // (D-20261125-scim-sync-report). Giữ khi: có membership không do SCIM tạo; hay một role muốn
@@ -88,14 +81,15 @@ impl RoleService {
                 break;
             }
             will_hold =
-                live.contains(pair) || grantable(read, tenant, authority, *pair, true).await?;
+                live.contains(pair) || grantable(&read, tenant, authority, *pair, true).await?;
         }
         for pair in live.iter().filter(|pair| !wanted.contains(pair) && !waiting.contains(pair)) {
             if will_hold {
                 break;
             }
-            will_hold = !grantable(read, tenant, authority, *pair, false).await?;
+            will_hold = !grantable(&read, tenant, authority, *pair, false).await?;
         }
+        read.rollback().await?;
         let change = async {
             let changed = self
                 .write_scim_grants(
@@ -121,22 +115,24 @@ impl RoleService {
     ) -> Result<bool, Error> {
         let ScimTarget { wanted, waiting, basis, link } = target;
         let root = root_of(tenant.id()).as_uuid();
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         // Khoá dòng người dùng trước, role toàn quyền sau (cùng thứ tự với `set_memberships`).
-        let locked = autoxide_kernel::rows::lock_one(
-            &transaction,
-            user::Entity::find_by_id(user_id)
-                .filter(user::Column::Realm.eq("staff"))
-                .scoped(tenant),
-        )
-        .await?;
+        let locked = transaction
+            .find::<UserRow>()
+            .filter(UserRow::ID.eq(user_id))
+            .filter(UserRow::REALM.eq("staff".to_owned()))
+            .for_update()
+            .one()
+            .await?;
         let Some(account) = locked else {
             transaction.rollback().await?;
             return Ok(false);
         };
         if let Some(expected) = link {
-            let current = scim_user::Entity::find_by_id((tenant.id().as_uuid(), user_id))
-                .one(&transaction)
+            let current = transaction
+                .find::<ScimUserRow>()
+                .filter(ScimUserRow::ID.eq(user_id))
+                .one()
                 .await?;
             let seen = ScimLink {
                 created_by: current.and_then(|row| row.created_by),
@@ -148,22 +144,22 @@ impl RoleService {
                 return Err(scim_link_changed());
             }
         }
-        let held: HashMap<Uuid, (Uuid, Uuid)> = user_role::Entity::find()
-            .filter(user_role::Column::UserId.eq(user_id))
-            .scoped(tenant)
-            .all(&transaction)
+        let held: HashMap<Uuid, (Uuid, Uuid)> = transaction
+            .find::<UserRoleRow>()
+            .filter(UserRoleRow::USER_ID.eq(user_id))
+            .all()
             .await?
             .into_iter()
             .map(|row| (row.id, (row.org_id.unwrap_or(root), row.role_id)))
             .collect();
-        let grants = grant::Entity::find()
-            .filter(grant::Column::UserId.eq(user_id))
-            .scoped(tenant)
-            .all(&transaction)
+        let grants = transaction
+            .find::<ScimGrantRow>()
+            .filter(ScimGrantRow::USER_ID.eq(user_id))
+            .all()
             .await?;
         // Dấu còn hiệu lực: dòng membership SCIM tạo vẫn còn. Dòng đã bị gỡ hay thay bằng tay thì
         // dấu hết hiệu lực — SCIM không gỡ thứ người khác đã đặt lại.
-        let (live, stale): (Vec<&grant::Model>, Vec<&grant::Model>) =
+        let (live, stale): (Vec<&ScimGrantRow>, Vec<&ScimGrantRow>) =
             grants.iter().partition(|row| held.contains_key(&row.user_role_id));
         let granted: BTreeSet<(Uuid, Uuid)> =
             live.iter().map(|row| (row.org_id, row.role_id)).collect();
@@ -175,7 +171,7 @@ impl RoleService {
             .filter(|pair| !granted.contains(pair) && !held_pairs.contains(pair))
             .copied()
             .collect();
-        let remove: Vec<&grant::Model> = live
+        let remove: Vec<&ScimGrantRow> = live
             .iter()
             .copied()
             .filter(|row| {
@@ -206,7 +202,7 @@ impl RoleService {
         let add = if kept_add.is_empty() {
             kept_add
         } else {
-            let live = live_pairs(&transaction, tenant, user_id, basis).await?;
+            let live = live_pairs(&transaction, user_id, basis).await?;
             kept_add.into_iter().filter(|pair| live.contains(pair)).collect()
         };
         let mut kept_remove = Vec::new();
@@ -222,53 +218,48 @@ impl RoleService {
             transaction.rollback().await?;
             return Ok(false);
         }
-        let admins_before = count_active_admins(&transaction, tenant).await?;
+        let admins_before = count_active_admins(&transaction).await?;
         let before = memberships_json(&memberships_of(&transaction, tenant, user_id).await?);
         let now = now();
+        let tenant_key = TenantKey::new(tenant.id());
         for row in &stale {
-            grant::Entity::delete_many()
-                .filter(grant::Column::Id.eq(row.id))
-                .scoped(tenant)
-                .exec(&transaction)
-                .await?;
+            transaction.delete::<ScimGrantRow>().filter(ScimGrantRow::ID.eq(row.id)).exec().await?;
         }
         for (org_id, role_id) in &add {
             let membership = Uuid::now_v7();
-            user_role::ActiveModel {
-                id: Set(membership),
-                tenant_id: Set(tenant.id().as_uuid()),
-                user_id: Set(user_id),
-                role_id: Set(*role_id),
-                org_id: Set(Some(*org_id)),
-                created_at: Set(now),
-            }
-            .insert(&transaction)
-            .await?;
-            grant::ActiveModel {
-                tenant_id: Set(tenant.id().as_uuid()),
-                id: Set(Uuid::now_v7()),
-                user_role_id: Set(membership),
-                user_id: Set(user_id),
-                org_id: Set(*org_id),
-                role_id: Set(*role_id),
-                created_at: Set(now),
-            }
-            .insert(&transaction)
-            .await?;
+            transaction
+                .insert(UserRoleRow {
+                    id: membership,
+                    tenant_id: tenant_key,
+                    user_id,
+                    role_id: *role_id,
+                    org_id: Some(*org_id),
+                    created_at: now,
+                })
+                .exec()
+                .await?;
+            transaction
+                .insert(ScimGrantRow {
+                    tenant_id: tenant_key,
+                    id: Uuid::now_v7(),
+                    user_role_id: membership,
+                    user_id,
+                    org_id: *org_id,
+                    role_id: *role_id,
+                    created_at: now,
+                })
+                .exec()
+                .await?;
         }
         for row in &remove {
-            user_role::Entity::delete_many()
-                .filter(user_role::Column::Id.eq(row.user_role_id))
-                .scoped(tenant)
-                .exec(&transaction)
+            transaction
+                .delete::<UserRoleRow>()
+                .filter(UserRoleRow::ID.eq(row.user_role_id))
+                .exec()
                 .await?;
-            grant::Entity::delete_many()
-                .filter(grant::Column::Id.eq(row.id))
-                .scoped(tenant)
-                .exec(&transaction)
-                .await?;
+            transaction.delete::<ScimGrantRow>().filter(ScimGrantRow::ID.eq(row.id)).exec().await?;
         }
-        if admins_before > 0 && count_active_admins(&transaction, tenant).await? == 0 {
+        if admins_before > 0 && count_active_admins(&transaction).await? == 0 {
             transaction.rollback().await?;
             return Err(last_admin());
         }
@@ -287,63 +278,44 @@ impl RoleService {
 }
 
 /// Xoá dấu "do SCIM cấp" của người `user_id` (xoá tài khoản; membership xoá theo foreign key).
-pub(crate) async fn forget_scim_grants<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
-    user_id: Uuid,
-) -> Result<(), Error> {
-    grant::Entity::delete_many()
-        .filter(grant::Column::UserId.eq(user_id))
-        .scoped(tenant)
-        .exec(connection)
-        .await?;
+pub(crate) async fn forget_scim_grants(transaction: &TenantTx, user_id: Uuid) -> Result<(), Error> {
+    transaction.delete::<ScimGrantRow>().filter(ScimGrantRow::USER_ID.eq(user_id)).exec().await?;
     Ok(())
 }
 
 /// Xoá luật ánh xạ nhóm SCIM trỏ tới role `role_id` và dấu "do SCIM cấp" của nó (xoá role).
-pub(super) async fn forget_role<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
+pub(super) async fn forget_role(
+    transaction: &TenantTx,
+    _tenant: &TenantContext,
     role_id: Uuid,
 ) -> Result<(), Error> {
-    use crate::scim::entity::mapping;
-    mapping::Entity::delete_many()
-        .filter(mapping::Column::RoleId.eq(role_id))
-        .scoped(tenant)
-        .exec(connection)
-        .await?;
-    grant::Entity::delete_many()
-        .filter(grant::Column::RoleId.eq(role_id))
-        .scoped(tenant)
-        .exec(connection)
-        .await?;
+    transaction.delete::<ScimMappingRow>().filter(ScimMappingRow::ROLE_ID.eq(role_id)).exec().await?;
+    transaction.delete::<ScimGrantRow>().filter(ScimGrantRow::ROLE_ID.eq(role_id)).exec().await?;
     Ok(())
 }
 
 /// Các cặp (nút, role) trong `basis` còn căn cứ (đọc trong `connection`): một dòng thành viên nhóm của người `user_id`
 /// trong `basis` còn tồn tại, và nhóm của dòng đó còn luật ánh xạ cấp đúng cặp đó.
-async fn live_pairs<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
+async fn live_pairs<H: Handle<Access = InTenant>>(
+    connection: &H,
     user_id: Uuid,
     basis: &std::collections::BTreeMap<(Uuid, Uuid), Vec<Uuid>>,
 ) -> Result<BTreeSet<(Uuid, Uuid)>, Error> {
-    use crate::scim::entity::{mapping, member};
     let ids: BTreeSet<Uuid> = basis.values().flatten().copied().collect();
-    let rows: HashMap<Uuid, Uuid> = member::Entity::find()
-        .filter(member::Column::Id.is_in(ids))
-        .filter(member::Column::UserId.eq(user_id))
-        .scoped(tenant)
-        .all(connection)
+    let rows: HashMap<Uuid, Uuid> = connection
+        .find::<ScimMemberRow>()
+        .filter(ScimMemberRow::ID.is_in(ids))
+        .filter(ScimMemberRow::USER_ID.eq(user_id))
+        .all()
         .await?
         .into_iter()
         .map(|row| (row.id, row.group_id))
         .collect();
     let groups: BTreeSet<Uuid> = rows.values().copied().collect();
-    let rules: BTreeSet<(Uuid, (Uuid, Uuid))> = mapping::Entity::find()
-        .filter(mapping::Column::GroupId.is_in(groups))
-        .scoped(tenant)
-        .all(connection)
+    let rules: BTreeSet<(Uuid, (Uuid, Uuid))> = connection
+        .find::<ScimMappingRow>()
+        .filter(ScimMappingRow::GROUP_ID.is_in(groups))
+        .all()
         .await?
         .into_iter()
         .map(|rule| (rule.group_id, (rule.org_id, rule.role_id)))

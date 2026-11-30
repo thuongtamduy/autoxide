@@ -6,22 +6,18 @@ use std::collections::{BTreeSet, HashMap};
 
 use autoxide_kernel::access::{Grant, PermissionCatalog, Principal, Scope};
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::pagination::{
-    Order, Page, PageRequest, Pagination, SortValue, fetch_page, fetch_page_by, text_key_cursor,
+use autoxide_kernel::db::{
+    Cond, Handle, InTenant, Queries as _, TenantKey, TenantTx, count_distinct, is_unique_violation,
 };
-use sea_orm::sea_query::{Expr, ExprTrait as _, Query};
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, ConnectionTrait, DatabaseTransaction, EntityTrait,
-    PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, Set, SqlErr,
-};
+use autoxide_kernel::pagination::{Order, Page, PageRequest, Pagination, SortValue};
 use uuid::Uuid;
 
-use super::entity::{role, role_permission, user_role};
+use super::entity::{RolePermissionRow, RoleRow, UserRoleRow};
 use crate::api::User;
 use crate::events;
-use crate::user::entity as user;
+use crate::user::entity::UserRow;
 use autoxide_kernel::event::{Actor, Outbox};
-use autoxide_kernel::tenancy::{OrgId, OrgTree, ScopeExt, TenantContext, root_of};
+use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext, root_of};
 use serde_json::json;
 
 mod admins;
@@ -147,12 +143,14 @@ pub(crate) async fn has_membership(tenant: &TenantContext, user_id: Uuid) -> Res
     // Đọc qua kết nối GHI, không qua `read()`: kết quả quyết định giữ hay trả chỗ trong hạn mức số
     // nhân sự ngay sau một lần ghi; kết nối đọc có thể là read replica trễ hơn bản chính — đọc ở đó
     // thì vừa gán role xong vẫn thấy "chưa giữ" và trả chỗ (gói bị vượt hạn mức).
-    let found = user_role::Entity::find()
-        .filter(user_role::Column::UserId.eq(user_id))
-        .filter(user_role::Column::TenantId.eq(tenant.id().as_uuid()))
-        .one(tenant.database().write())
+    let transaction = tenant.db().begin_write().await?;
+    let found = transaction
+        .find::<UserRoleRow>()
+        .filter(UserRoleRow::USER_ID.eq(user_id))
+        .exists()
         .await?;
-    Ok(found.is_some())
+    transaction.rollback().await?;
+    Ok(found)
 }
 
 /// Người dùng `user_id` có giữ một trong các role `roles` ở khách `tenant` không (ở nút nào cũng được).
@@ -164,13 +162,14 @@ pub(crate) async fn holds_any_role(
     if roles.is_empty() {
         return Ok(false);
     }
-    let found = user_role::Entity::find()
-        .filter(user_role::Column::UserId.eq(user_id))
-        .filter(user_role::Column::RoleId.is_in(roles.iter().copied()))
-        .scoped(tenant)
-        .one(tenant.database().read())
-        .await?;
-    Ok(found.is_some())
+    tenant
+        .db()
+        .read()
+        .find::<UserRoleRow>()
+        .filter(UserRoleRow::USER_ID.eq(user_id))
+        .filter(UserRoleRow::ROLE_ID.is_in(roles.iter().copied()))
+        .exists()
+        .await
 }
 
 /// Bộ đếm thật cho job đối soát của `plans`: số người khác nhau giữ role ở khách.
@@ -179,14 +178,15 @@ pub(crate) struct MemberCounter;
 #[async_trait::async_trait]
 impl autoxide_kernel::entitlement::UsageCounter for MemberCounter {
     async fn count(&self, tenant: &TenantContext) -> Result<i64, Error> {
-        let users: BTreeSet<Uuid> = user_role::Entity::find()
-            .select_only()
-            .column(user_role::Column::UserId)
-            .filter(user_role::Column::TenantId.eq(tenant.id().as_uuid()))
-            .into_tuple::<Uuid>()
-            .all(tenant.database().read())
+        let users: BTreeSet<Uuid> = tenant
+            .db()
+            .read()
+            .find::<UserRoleRow>()
+            .select((UserRoleRow::USER_ID,))
+            .all()
             .await?
             .into_iter()
+            .map(|(user_id,)| user_id)
             .collect();
         Ok(i64::try_from(users.len()).unwrap_or(i64::MAX))
     }
@@ -342,11 +342,9 @@ impl RoleService {
         tenant: &TenantContext,
         page: &PageRequest,
     ) -> Result<Page<Role>, Error> {
-        let connection = tenant.database().read();
-        let select = role::Entity::find().scoped(tenant);
-        let page = fetch_page(select, role::Column::Id, |row| row.id, page, connection).await?;
-        let mut permissions =
-            permissions_of(connection, tenant, page.data.iter().map(|r| r.id)).await?;
+        let read = tenant.db().read();
+        let page = read.find::<RoleRow>().page(RoleRow::ID, page).await?;
+        let mut permissions = permissions_of(&read, page.data.iter().map(|r| r.id)).await?;
         Ok(page.map(|row| {
             let granted = permissions.remove(&row.id).unwrap_or_default();
             to_role(row, granted)
@@ -354,13 +352,14 @@ impl RoleService {
     }
 
     pub(crate) async fn get(&self, tenant: &TenantContext, id: Uuid) -> Result<Role, Error> {
-        let connection = tenant.database().read();
-        let row = role::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(connection)
+        let read = tenant.db().read();
+        let row = read
+            .find::<RoleRow>()
+            .filter(RoleRow::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| role_not_found(id))?;
-        let mut permissions = permissions_of(connection, tenant, [id]).await?;
+        let mut permissions = permissions_of(&read, [id]).await?;
         Ok(to_role(row, permissions.remove(&id).unwrap_or_default()))
     }
 
@@ -374,20 +373,21 @@ impl RoleService {
         let (name, description, permissions) = self.check(input)?;
         let now = now();
         let id = Uuid::now_v7();
-        let transaction = tenant.database().begin_write().await?;
-        role::ActiveModel {
-            id: Set(id),
-            tenant_id: Set(tenant.id().as_uuid()),
-            name: Set(name.clone()),
-            description: Set(description.clone()),
-            all_permissions: Set(false),
-            requires_mfa: Set(requires_mfa),
-            created_at: Set(now),
-            updated_at: Set(now),
-        }
-        .insert(&transaction)
-        .await
-        .map_err(|error| name_taken_or(error, &name))?;
+        let transaction = tenant.db().begin_write().await?;
+        transaction
+            .insert(RoleRow {
+                id,
+                tenant_id: TenantKey::new(tenant.id()),
+                name: name.clone(),
+                description: description.clone(),
+                all_permissions: false,
+                requires_mfa,
+                created_at: now,
+                updated_at: now,
+            })
+            .exec()
+            .await
+            .map_err(|error| name_taken_or(error, &name))?;
         insert_permissions(&transaction, tenant, id, &permissions).await?;
         let mut after = role_json(&name, &description, &permissions);
         after["requires_mfa"] = json!(requires_mfa);
@@ -438,10 +438,11 @@ impl RoleService {
     ) -> Result<Role, Error> {
         let requires_mfa = input.requires_mfa;
         let (name, description, permissions) = self.check(input)?;
-        let transaction = tenant.database().begin_write().await?;
-        let current = role::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(&transaction)
+        let transaction = tenant.db().begin_write().await?;
+        let current = transaction
+            .find::<RoleRow>()
+            .filter(RoleRow::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| role_not_found(id))?;
         // Role `admin` dựng sẵn: chỉ đổi được `requires_mfa` (tên, mô tả giữ nguyên, không
@@ -472,7 +473,7 @@ impl RoleService {
             return Err(role_beyond_you(root_of(tenant.id()).as_uuid(), id));
         }
         if let Some(authority) = authority {
-            let mut rules = permissions_of(&transaction, tenant, [id]).await?;
+            let mut rules = permissions_of(&transaction, [id]).await?;
             let held = rules.remove(&id).unwrap_or_default();
             if let Some(permission) =
                 grants::rules_beyond(authority, root_of(tenant.id()), &held, &permissions)
@@ -482,38 +483,37 @@ impl RoleService {
                 return Err(grants::permission_beyond_you(&permission));
             }
         }
-        let before = role_snapshot(&transaction, tenant, &current).await?;
+        let before = role_snapshot(&transaction, &current).await?;
         // Thêm permission cấm cho role đang được quản trị viên cuối cùng giữ thì không còn ai đủ
         // mọi permission (bước 54): chặn như bỏ role `admin` của họ.
         let admins_before = if permissions.denies.is_empty() {
             0
         } else {
-            count_active_admins(&transaction, tenant).await?
+            count_active_admins(&transaction).await?
         };
-        let mut update = role::Entity::update_many()
-            .col_expr(role::Column::RequiresMfa, Expr::value(requires_mfa))
-            .col_expr(role::Column::Name, Expr::value(name.clone()))
-            .col_expr(role::Column::Description, Expr::value(description.clone()))
-            .col_expr(role::Column::UpdatedAt, Expr::value(now()))
-            .filter(role::Column::Id.eq(id))
-            .scoped(tenant);
+        let mut update = transaction
+            .update::<RoleRow>()
+            .set(RoleRow::REQUIRES_MFA, requires_mfa)
+            .set(RoleRow::NAME, name.clone())
+            .set(RoleRow::DESCRIPTION, description.clone())
+            .set(RoleRow::UPDATED_AT, now())
+            .filter(RoleRow::ID.eq(id));
         if let Some(expected) = expected {
             // Kiểm phiên bản ngay trong câu `UPDATE` (D-084).
-            update = update.filter(role::Column::UpdatedAt.eq(expected));
+            update = update.filter(RoleRow::UPDATED_AT.eq(expected));
         }
-        let updated =
-            update.exec(&transaction).await.map_err(|error| name_taken_or(error, &name))?;
-        if updated.rows_affected == 0 {
+        let updated = update.exec().await.map_err(|error| name_taken_or(error, &name))?;
+        if updated == 0 {
             transaction.rollback().await?;
             return Err(autoxide_kernel::version::changed());
         }
-        role_permission::Entity::delete_many()
-            .filter(role_permission::Column::RoleId.eq(id))
-            .scoped(tenant)
-            .exec(&transaction)
+        transaction
+            .delete::<RolePermissionRow>()
+            .filter(RolePermissionRow::ROLE_ID.eq(id))
+            .exec()
             .await?;
         insert_permissions(&transaction, tenant, id, &permissions).await?;
-        if admins_before > 0 && count_active_admins(&transaction, tenant).await? == 0 {
+        if admins_before > 0 && count_active_admins(&transaction).await? == 0 {
             transaction.rollback().await?;
             return Err(last_admin());
         }
@@ -556,10 +556,11 @@ impl RoleService {
         authority: Option<&Principal>,
         id: Uuid,
     ) -> Result<(), Error> {
-        let transaction = tenant.database().begin_write().await?;
-        let current = role::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(&transaction)
+        let transaction = tenant.db().begin_write().await?;
+        let current = transaction
+            .find::<RoleRow>()
+            .filter(RoleRow::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| role_not_found(id))?;
         if current.all_permissions {
@@ -573,8 +574,8 @@ impl RoleService {
                 return Err(error);
             }
         }
-        let before = role_snapshot(&transaction, tenant, &current).await?;
-        role::Entity::delete_by_id(id).scoped(tenant).exec(&transaction).await?;
+        let before = role_snapshot(&transaction, &current).await?;
+        transaction.delete::<RoleRow>().filter(RoleRow::ID.eq(id)).exec().await?;
         // Luật ánh xạ nhóm SCIM trỏ tới role này và dấu "do SCIM cấp" của nó (bước 66): không có
         // foreign key, xoá cùng transaction (membership xoá theo foreign key của `auth_user_role`).
         scim_grants::forget_role(&transaction, tenant, id).await?;
@@ -596,31 +597,24 @@ impl RoleService {
         if user_ids.is_empty() {
             return Ok(by_user);
         }
-        let select = Query::select()
-            .column((user_role::Entity, user_role::Column::UserId))
-            .column((role::Entity, role::Column::Id))
-            .column((role::Entity, role::Column::Name))
-            .from(user_role::Entity)
-            .inner_join(
-                role::Entity,
-                Expr::col((role::Entity, role::Column::Id))
-                    .equals((user_role::Entity, user_role::Column::RoleId)),
-            )
-            .and_where(
-                Expr::col((user_role::Entity, user_role::Column::UserId))
-                    .is_in(user_ids.iter().copied()),
-            )
-            .and_where(
-                Expr::col((user_role::Entity, user_role::Column::TenantId))
-                    .eq(tenant.id().as_uuid()),
-            )
-            .order_by((role::Entity, role::Column::Name), sea_orm::sea_query::Order::Asc)
-            .to_owned();
-        for row in tenant.database().read().query_all(&select).await? {
-            let user_id: Uuid = row.try_get("", "user_id")?;
-            let role_id: Uuid = row.try_get("", "id")?;
-            let name: String = row.try_get("", "name")?;
-            by_user.entry(user_id).or_default().push((role_id, name));
+        // Hai câu cho cả trang (không theo từng người): membership của những người này, rồi tên các role đó.
+        let read = tenant.db().read();
+        let held = read
+            .find::<UserRoleRow>()
+            .filter(UserRoleRow::USER_ID.is_in(user_ids.iter().copied()))
+            .all()
+            .await?;
+        let role_ids: BTreeSet<Uuid> = held.iter().map(|row| row.role_id).collect();
+        let roles = read
+            .find::<RoleRow>()
+            .filter(RoleRow::ID.is_in(role_ids))
+            .order_asc(RoleRow::NAME)
+            .all()
+            .await?;
+        for role in &roles {
+            for row in held.iter().filter(|row| row.role_id == role.id) {
+                by_user.entry(row.user_id).or_default().push((role.id, role.name.clone()));
+            }
         }
         Ok(by_user)
     }
@@ -749,38 +743,33 @@ pub(crate) struct AdminRoleSeed;
 #[async_trait::async_trait]
 impl autoxide_kernel::tenancy::TenantSeed for AdminRoleSeed {
     async fn seed(&self, tenant: &TenantContext) -> Result<(), Error> {
-        let write = tenant.database().write();
-        let existing = role::Entity::find()
-            .filter(role::Column::AllPermissions.eq(true))
-            .scoped(tenant)
-            .one(write)
+        let transaction = tenant.db().begin_write().await?;
+        let existing = transaction
+            .find::<RoleRow>()
+            .filter(RoleRow::ALL_PERMISSIONS.eq(true))
+            .exists()
             .await?;
-        if existing.is_some() {
+        if existing {
+            transaction.rollback().await?;
             return Ok(());
         }
         let now = now();
-        let row = role::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            tenant_id: Set(tenant.id().as_uuid()),
-            name: Set("admin".to_owned()),
-            description: Set(ADMIN_DESCRIPTION.to_owned()),
-            all_permissions: Set(true),
-            requires_mfa: Set(false),
-            created_at: Set(now),
-            updated_at: Set(now),
+        let row = RoleRow {
+            id: Uuid::now_v7(),
+            tenant_id: TenantKey::new(tenant.id()),
+            name: "admin".to_owned(),
+            description: ADMIN_DESCRIPTION.to_owned(),
+            all_permissions: true,
+            requires_mfa: false,
+            created_at: now,
+            updated_at: now,
         };
-        role::Entity::insert(row)
-            .on_conflict(
-                sea_orm::sea_query::OnConflict::columns([
-                    role::Column::TenantId,
-                    role::Column::Name,
-                ])
-                .do_nothing()
-                .to_owned(),
-            )
-            .exec_without_returning(write)
+        transaction
+            .insert(row)
+            .on_conflict_do_nothing([RoleRow::TENANT_ID.key(), RoleRow::NAME.key()])
+            .exec()
             .await?;
-        Ok(())
+        transaction.commit().await
     }
 }
 
@@ -790,12 +779,11 @@ fn role_subject(id: Uuid) -> Option<String> {
 }
 
 /// Ảnh chụp một role cho audit: tên, mô tả, permission.
-async fn role_snapshot<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
-    row: &role::Model,
+async fn role_snapshot(
+    transaction: &TenantTx,
+    row: &RoleRow,
 ) -> Result<serde_json::Value, Error> {
-    let mut permissions = permissions_of(connection, tenant, [row.id]).await?;
+    let mut permissions = permissions_of(transaction, [row.id]).await?;
     let granted = permissions.remove(&row.id).unwrap_or_default();
     let mut snapshot = role_json(&row.name, &row.description, &granted);
     snapshot["requires_mfa"] = json!(row.requires_mfa);
@@ -832,7 +820,7 @@ fn is_role_name(name: &str) -> bool {
 }
 
 async fn insert_permissions(
-    transaction: &DatabaseTransaction,
+    transaction: &TenantTx,
     tenant: &TenantContext,
     role_id: Uuid,
     rules: &RoleRules,
@@ -840,21 +828,22 @@ async fn insert_permissions(
     let allows = rules.grants.iter().map(|(permission, scope)| (permission, *scope, ALLOW));
     let denies = rules.denies.iter().map(|permission| (permission, Scope::Tenant, DENY));
     for (permission, scope, effect) in allows.chain(denies) {
-        role_permission::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            tenant_id: Set(tenant.id().as_uuid()),
-            role_id: Set(role_id),
-            permission: Set(permission.clone()),
-            scope: Set(scope.as_str().to_owned()),
-            effect: Set(effect.to_owned()),
-        }
-        .insert(transaction)
-        .await?;
+        transaction
+            .insert(RolePermissionRow {
+                id: Uuid::now_v7(),
+                tenant_id: TenantKey::new(tenant.id()),
+                role_id,
+                permission: permission.clone(),
+                scope: scope.as_str().to_owned(),
+                effect: effect.to_owned(),
+            })
+            .exec()
+            .await?;
     }
     Ok(())
 }
 
-fn to_role(row: role::Model, rules: RoleRules) -> Role {
+fn to_role(row: RoleRow, rules: RoleRules) -> Role {
     let RoleRules { grants, denies } = rules;
     Role {
         id: row.id,
@@ -870,14 +859,15 @@ fn to_role(row: role::Model, rules: RoleRules) -> Role {
     }
 }
 
-fn name_taken_or(error: sea_orm::DbErr, name: &str) -> Error {
-    match error.sql_err() {
-        Some(SqlErr::UniqueConstraintViolation(_)) => Error::conflict(
+fn name_taken_or(error: Error, name: &str) -> Error {
+    if is_unique_violation(&error) {
+        Error::conflict(
             "auth.role_name_taken",
             "A role named `{name}` already exists. Choose another name.",
         )
-        .with_param("name", name),
-        _ => Error::from(error),
+        .with_param("name", name)
+    } else {
+        error
     }
 }
 
@@ -901,10 +891,12 @@ pub(crate) async fn role_by_name(
     tenant: &TenantContext,
     name: &str,
 ) -> Result<Option<Uuid>, Error> {
-    Ok(role::Entity::find()
-        .filter(role::Column::Name.eq(name.trim()))
-        .scoped(tenant)
-        .one(tenant.database().read())
+    Ok(tenant
+        .db()
+        .read()
+        .find::<RoleRow>()
+        .filter(RoleRow::NAME.eq(name.trim().to_owned()))
+        .one()
         .await?
         .map(|row| row.id))
 }
