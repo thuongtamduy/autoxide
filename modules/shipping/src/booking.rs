@@ -21,7 +21,7 @@ use crate::entity::{ParcelRow, ShipmentRow};
 use crate::errors;
 use crate::permissions::{SHIPMENTS_MANAGE, SHIPMENTS_READ};
 use crate::service::{ShippingService, now};
-use crate::settings::{readable, writable};
+use crate::settings::readable;
 use crate::shipments::{
     Source, StatusUpdate, address_of_shipment, find_shipment, lock_shipment, save_shipment,
     status_of,

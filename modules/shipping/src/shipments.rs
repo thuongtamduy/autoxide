@@ -29,7 +29,7 @@ use crate::events::{self, Change, RecordNamed};
 use crate::jobs::{BookShipment, PostCod};
 use crate::permissions::{SHIPMENTS_MANAGE, SHIPMENTS_READ};
 use crate::service::{ShippingService, now};
-use crate::settings::{find_method, readable, writable};
+use crate::settings::{find_method, readable};
 use crate::status;
 
 /// Nguồn của một bước hành trình.
