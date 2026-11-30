@@ -368,13 +368,13 @@ impl ShippingService {
         id: Uuid,
     ) -> Result<AccountView, Error> {
         let current = self.get_account(tenant, principal, id).await?;
-        principal
-            .require_write_at(
-                &tenant.db().read(),
-                &CARRIERS_MANAGE,
-                OrgTarget::new(OrgId::from_uuid(current.row.org_id), None),
-            )
-            .await?;
+        crate::settings::require_write_now(
+            principal,
+            tenant,
+            &CARRIERS_MANAGE,
+            OrgTarget::new(OrgId::from_uuid(current.row.org_id), None),
+        )
+        .await?;
         let (_, account, carrier) = self.account(tenant, id).await?;
         let outcome = within(self.config.carrier_timeout_seconds, carrier.check(&account)).await;
         self.record_check(tenant, id, outcome.as_ref().err().map(Error::code)).await?;

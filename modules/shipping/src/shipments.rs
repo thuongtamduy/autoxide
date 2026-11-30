@@ -568,13 +568,13 @@ impl ShippingService {
         principal: &Principal,
         request: ShipmentRequest,
     ) -> Result<(ShipmentView, bool), Error> {
-        principal
-            .require_write_at(
-                &tenant.db().read(),
-                &SHIPMENTS_MANAGE,
-                OrgTarget::new(request.org_id, None),
-            )
-            .await?;
+        crate::settings::require_write_now(
+            principal,
+            tenant,
+            &SHIPMENTS_MANAGE,
+            OrgTarget::new(request.org_id, None),
+        )
+        .await?;
         let (row, created) =
             self.receive_request(tenant, Actor::user(principal.user_id()), &request).await?;
         let view = self.view_of(&tenant.db().read(), row).await?;
@@ -591,7 +591,7 @@ impl ShippingService {
         note: String,
     ) -> Result<ShipmentView, Error> {
         let row = find_shipment(&tenant.db().read(), id).await?;
-        writable(principal, &tenant.db().read(), &SHIPMENTS_MANAGE, row.org_id, || {
+        crate::settings::writable_now(principal, tenant, &SHIPMENTS_MANAGE, row.org_id, || {
             errors::shipment_not_found(id)
         })
         .await?;

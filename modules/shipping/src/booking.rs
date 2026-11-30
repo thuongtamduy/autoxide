@@ -236,7 +236,7 @@ impl ShippingService {
         id: Uuid,
     ) -> Result<crate::shipments::ShipmentView, Error> {
         let row = find_shipment(&tenant.db().read(), id).await?;
-        writable(principal, &tenant.db().read(), &SHIPMENTS_MANAGE, row.org_id, || {
+        crate::settings::writable_now(principal, tenant, &SHIPMENTS_MANAGE, row.org_id, || {
             errors::shipment_not_found(id)
         })
         .await?;
@@ -319,7 +319,7 @@ impl ShippingService {
         id: Uuid,
     ) -> Result<crate::shipments::ShipmentView, Error> {
         let row = find_shipment(&tenant.db().read(), id).await?;
-        writable(principal, &tenant.db().read(), &SHIPMENTS_MANAGE, row.org_id, || {
+        crate::settings::writable_now(principal, tenant, &SHIPMENTS_MANAGE, row.org_id, || {
             errors::shipment_not_found(id)
         })
         .await?;

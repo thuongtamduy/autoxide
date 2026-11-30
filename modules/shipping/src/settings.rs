@@ -156,6 +156,34 @@ pub(crate) async fn writable<D: Executor>(
         .await
 }
 
+/// [`writable`] ngoài transaction của lệnh: kiểm quyền ghi cần đọc có khoá (`FOR SHARE`), Postgres chỉ cho
+/// trong transaction ghi — mở một transaction ngắn chỉ để kiểm rồi bỏ.
+pub(crate) async fn writable_now(
+    principal: &Principal,
+    tenant: &TenantContext,
+    permission: &Permission,
+    org: Uuid,
+    not_found: impl FnOnce() -> Error,
+) -> Result<(), Error> {
+    let check = tenant.db().begin_write().await?;
+    let result = writable(principal, &check, permission, org, not_found).await;
+    check.rollback().await?;
+    result
+}
+
+/// `require_write_at` ngoài transaction của lệnh (xem [`writable_now`]).
+pub(crate) async fn require_write_now(
+    principal: &Principal,
+    tenant: &TenantContext,
+    permission: &Permission,
+    target: OrgTarget,
+) -> Result<(), Error> {
+    let check = tenant.db().begin_write().await?;
+    let result = principal.require_write_at(&check, permission, target).await;
+    check.rollback().await?;
+    result
+}
+
 pub(crate) fn fail_if_any(problems: Vec<FieldError>) -> Result<(), Error> {
     if problems.is_empty() { Ok(()) } else { Err(Error::validation(problems)) }
 }
