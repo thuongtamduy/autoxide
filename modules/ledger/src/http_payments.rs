@@ -39,6 +39,7 @@ pub(crate) fn routes(service: Arc<LedgerService>) -> OpenApiRouter {
         .routes(routes!(receive_tenant_webhook))
         .routes(routes!(list_exceptions))
         .routes(routes!(resolve_exception))
+        .routes(routes!(settle_refund))
         .routes(routes!(list_reconciliations, run_reconciliation))
         .with_state(service)
 }
@@ -466,9 +467,11 @@ pub(crate) struct ExceptionResponse {
     /// `unknown_in_statement`, `late_payment` (money arrived after the payment's deadline or after the
     /// partner reported it failed), `refund_failed` (the partner refused a refund: the money is still
     /// to be returned by hand, then resolve with `refunded_outside`; it closes on its own once the
-    /// payment is refunded in full through the partner) or `refund_unknown` (the partner may have taken a
+    /// payment is refunded in full through the partner), `refund_unknown` (the partner may have taken a
     /// refund but its answer was lost: check it at the partner before doing anything by hand; it closes
-    /// on its own when the partner reports the result).
+    /// on its own when the partner reports the result, otherwise record what the partner says with
+    /// `POST /api/v1/ledger/exceptions/{id}/settle-refund`) or `refund_conflict` (the partner reports a
+    /// refund done that the ledger recorded as failed: check whether the buyer was also refunded by hand).
     kind: String,
     /// The record concerned, e.g. `ledger.payment:<id>`.
     subject: String,
@@ -478,8 +481,10 @@ pub(crate) struct ExceptionResponse {
     status: String,
     /// How it was closed: `match`, `accept_received`, `ignore`, `refunded_outside` (by a person), or
     /// by the ledger (`resolved_by` is empty): `refunded` (the payment was refunded in full through the
-    /// partner) or `kept` (a `late_payment` the source module counted, e.g. the order went on). Empty
-    /// while `open`.
+    /// partner, or a `refund_unknown` refund turned out done), `kept` (a `late_payment` the source module
+    /// counted, e.g. the order went on) or `failed` (a `refund_unknown` refund turned out not made). A
+    /// `refund_unknown` item settled by a person (`settle-refund`) has `refunded` or `failed` and its
+    /// `resolved_by`. Empty while `open`.
     resolution: Option<String>,
     note: Option<String>,
     resolved_by: Option<Uuid>,
@@ -614,6 +619,56 @@ async fn resolve_exception(
         }
     };
     let row = service.resolve_exception(&tenant, &principal, id, resolution, input.note).await?;
+    Ok(Data { data: row.into() })
+}
+
+/// The partner's result of a refund, checked by a person.
+#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[serde(deny_unknown_fields)]
+#[schema(as = LedgerSettleRefundRequest)]
+pub(crate) struct SettleRefundRequest {
+    /// `partner_refunded` (the partner made the refund: it is recorded as done, with its entry and the
+    /// `ledger.payment_refunded` event) or `partner_not_refunded` (the partner did not: the reserved amount
+    /// is released and a `refund_failed` item opens, to refund another way).
+    outcome: String,
+    /// Up to 500 characters (e.g. where it was checked).
+    note: Option<String>,
+}
+
+/// Settle a refund whose result is unknown.
+///
+/// Requires `ledger.refunds_create` on the unit that received the payment. Only for a `refund_unknown`
+/// item: the partner may have taken the refund but its answer was lost, and it does not report the
+/// result (e.g. MoMo). Check the refund at the partner first, then record what it says. Settling a
+/// closed item returns it unchanged.
+///
+/// An AI agent's call waits for a person's approval (202, see `x-approval`).
+#[utoipa::path(
+    post,
+    path = "/exceptions/{id}/settle-refund",
+    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["ledger.refunds_create"]))),
+    operation_id = "settle_ledger_refund",
+    security(("bearer" = [])),
+    params(("id" = Uuid, Path, description = "Id of the `refund_unknown` item.")),
+    request_body = SettleRefundRequest,
+    responses(
+        (status = 200, description = "The item after the change.", body = Data<ExceptionResponse>),
+        (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
+        (status = 403, description = "Missing `ledger.refunds_create` on the unit; code `permission_denied`.", body = Problem),
+        (status = 404, description = "No such item in your scope; code `ledger.exception_not_found`.", body = Problem),
+        (status = 409, description = "The item is not a `refund_unknown` item; code `ledger.exception_not_unknown_refund`.", body = Problem),
+        (status = 422, description = "A value is invalid; every problem in `errors`.", body = Problem),
+    )
+)]
+async fn settle_refund(
+    State(service): State<Arc<LedgerService>>,
+    tenant: TenantContext,
+    principal: Principal,
+    Path(id): Path<Uuid>,
+    ValidJson(input): ValidJson<SettleRefundRequest>,
+) -> Result<Data<ExceptionResponse>, Error> {
+    let outcome = crate::refund_retry::PartnerOutcome::parse(&input.outcome)?;
+    let row = service.settle_unknown_refund(&tenant, &principal, id, outcome, input.note).await?;
     Ok(Data { data: row.into() })
 }
 

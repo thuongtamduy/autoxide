@@ -124,6 +124,14 @@ pub(crate) const REFUND_FAILED: &str = "refund_failed";
 /// đối tác, không hoàn tay khi chưa rõ (D-20261130-unclaimed-payments, kiểm độc lập #698 vòng 3).
 pub(crate) const REFUND_UNKNOWN: &str = "refund_unknown";
 
+/// Đối tác báo đã hoàn một lượt `ledger` đã ghi hỏng: người vận hành đối chiếu (có thể đã hoàn tay — hoàn hai lần).
+pub(crate) const REFUND_CONFLICT: &str = "refund_conflict";
+
+/// Khoá chống trùng của mục `refund_conflict` của lượt hoàn `refund`.
+pub(crate) fn refund_conflict_key(refund: Uuid) -> String {
+    format!("refund_conflict:{refund}")
+}
+
 /// Khoá chống trùng của mục `refund_unknown` của lượt hoàn `refund`.
 pub(crate) fn refund_unknown_key(refund: Uuid) -> String {
     format!("refund_unknown:{refund}")
@@ -176,7 +184,7 @@ impl LedgerService {
         // phải mở để người vận hành thấy, không đóng `kept` (rà #591 N-a).
         let refunding = refund::Entity::find()
             .filter(refund::Column::PaymentId.eq(payment))
-            .filter(refund::Column::Status.is_in(["pending", "failed"]))
+            .filter(refund::Column::Status.is_in(["pending", "failed", "unknown"]))
             .scoped(tenant)
             .one(&transaction)
             .await?

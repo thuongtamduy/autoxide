@@ -49,6 +49,8 @@ pub struct FakePaymentGateway {
     lost_refund_answers: AtomicUsize,
     /// The gateway does not refund at all.
     no_refunds: AtomicBool,
+    /// Number of upcoming `refund` calls the partner refuses for good (`payment.provider_rejected`).
+    refused_refunds: AtomicUsize,
 }
 
 impl FakePaymentGateway {
@@ -71,6 +73,12 @@ impl FakePaymentGateway {
     /// `payment.refund_already_sent` (409), like partners that deduplicate on the refund id.
     pub fn lose_refund_answers(&self, count: usize) {
         self.lost_refund_answers.store(count, Ordering::SeqCst);
+    }
+
+    /// The next `count` refunds are refused for good by the partner (`payment.provider_rejected`, 422), before it
+    /// records them.
+    pub fn refuse_refunds(&self, count: usize) {
+        self.refused_refunds.store(count, Ordering::SeqCst);
     }
 
     /// The gateway stops supporting refunds (no `with_refunds`).
@@ -185,13 +193,17 @@ impl PaymentGateway for FakePaymentGateway {
         intent: &RefundIntent,
     ) -> Result<GatewayRefund, Error> {
         self.take_failure()?;
+        let refused = self
+            .refused_refunds
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |left| left.checked_sub(1))
+            .is_ok();
+        if refused {
+            return Err(autoxide_kernel::unstable::payment::provider_rejected("refund refused"));
+        }
         if let Ok(mut refunds) = self.refunds.lock() {
             // Như đối tác chống trùng theo id lượt hoàn: lệnh đã nhận thì không làm lại.
             if refunds.iter().any(|sent| sent.refund_id == intent.refund_id) {
-                return Err(Error::conflict(
-                    "payment.refund_already_sent",
-                    "The partner already received this refund.",
-                ));
+                return Err(autoxide_kernel::unstable::payment::refund_already_sent(FAKE_PROVIDER));
             }
             refunds.push(intent.clone());
         }

@@ -19,11 +19,24 @@ khoản khác, hay khác loại tiền): module gọi `autoxide_ledger::api::ref
   hồi bị mất (timeout, lỗi mạng; gửi lại thì nhận `*.refund_already_sent`, vd `momo.refund_already_sent`). Khi đó lượt hoàn
   thành trạng thái mới `unknown`: **giữ** phần giữ chỗ (không lượt hoàn nào khác đi qua được), không gửi lại nữa, mở mục
   mới `refund_unknown` (id lượt hoàn, mã lỗi cuối) bảo người vận hành kiểm ở phía đối tác trước khi làm gì bằng tay. Vào
-  `unknown` khi: đối tác trả `*.refund_already_sent`; hay lượt tạo quá 6 giờ, lần gửi cuối của lịch vẫn lỗi tạm. Chỉ đối tác
-  từ chối dứt khoát mới trả phần giữ chỗ và mở `refund_failed` (như trước). Đối tác báo kết quả sau đó: webhook khớp lượt
+  `unknown` khi: đối tác trả `payment.refund_already_sent` (hàm dựng mới của kernel; MoMo trả nó cho mã 40, 41 và 1081 —
+  "đã hoàn / vượt số hoàn được" có thể chính là lần gửi trước); ở **lần gửi lại** (lượt đã gửi trước đó: `Replayed`, hay
+  lịch) gặp từ chối bất kỳ, kể cả không còn cổng (`ledger.gateway_not_configured`) — lần trước có thể đã tới đối tác nên
+  từ chối lúc này không chứng minh gì (kiểm độc lập #698 lần 4, B1 / M1); hay lượt tạo quá 6 giờ, lần gửi cuối của lịch
+  vẫn lỗi tạm. Chỉ từ chối dứt khoát ở **lần gửi đầu** mới trả phần giữ chỗ và mở `refund_failed`. Lỗi tạm ở lần gửi lại
+  thì giữ `pending` và gửi lại tới khi bỏ cuộc (an toàn như nhau: không bao giờ trả giữ chỗ khi chưa rõ). MoMo trả lời
+  không có `resultCode` đọc được (thân rỗng / rác, 408 / 429 của proxy) giờ là lỗi tạm, không còn là từ chối. Nhóm lỗi
+  ghi trong tài liệu `PaymentGateway::refund` của kernel. Đối tác báo kết quả sau đó: webhook khớp lượt
   hoàn theo mã của đối tác, hay theo id lượt hoàn khi lượt chưa có mã (đối tác dùng id đó làm mã lệnh, vd MoMo), vẫn chỉ
-  lượt của thanh toán qua đúng đối tác; `unknown` → `succeeded` / `failed` như `pending`, mục tự đóng. Đối tác báo "đã hoàn"
-  cho lượt đã ghi `failed` thì mở mục `refund_unknown` để đối chiếu (có thể đã có người hoàn tay), sổ không tự đổi.
+  lượt của thanh toán qua đúng đối tác; `unknown` → `succeeded` / `failed` như `pending`, mục tự đóng. Đối tác không bao giờ
+  báo kết quả hoàn (MoMo: thông báo của nó chỉ có kết quả thanh toán) thì người vận hành giải mục: lệnh mới
+  `POST /api/v1/ledger/exceptions/{id}/settle-refund` (tool MCP `ledger.settle_refund`, cùng service), cần
+  `ledger.refunds_create` ở nút nhận tiền, lệnh của AI agent chờ người duyệt: `partner_refunded` → ghi như đối tác báo
+  hoàn xong (bút toán, `succeeded`, event `ledger.payment_refunded` — lượt hoàn của `orders` hết treo), `partner_not_refunded`
+  → trả phần giữ chỗ, `failed`, mở `refund_failed`. MoMo có API tra trạng thái hoàn nhưng bộ nối chưa dùng: chưa có lịch
+  tra tự động (ghi lại để làm sau). Đối tác báo "đã hoàn" cho lượt đã ghi `failed` thì mở mục riêng `refund_conflict`
+  (khoá `refund_conflict:<id>`) để đối chiếu (có thể đã có người hoàn tay), sổ không tự đổi. `complete_refund` khoá và kiểm
+  trạng thái lượt hoàn TRƯỚC khi ghi bút toán, trong cùng transaction (M4).
 - Chỉ nuốt (trả `Ok`) lỗi mà `ledger` đã mở mục `refund_failed`: không đối tác nào hoàn được, đối tác từ chối. Lỗi của
   chính yêu cầu (`validation_failed`, `reference_reused`, `ledger.refund_exceeds_payment` khi đua, `ledger.currency_mixed`,
   `ledger.payment_not_found`, `ledger.payment_state`) và lỗi tạm (409 / 429 / 5xx) trả lại để event thử lại, cuối cùng vào

@@ -505,7 +505,7 @@ async fn ket_qua_hoan_mo_ho_khong_bao_gio_moi_hoan_tay() {
         drain(&app).await;
         let open = exceptions(&app).await;
         let kinds: Vec<&str> = open.iter().filter_map(|item| item["kind"].as_str()).collect();
-        assert!(kinds.contains(&"refund_failed") && kinds.contains(&"refund_unknown"), "{open:?}");
+        assert!(kinds.contains(&"refund_failed") && kinds.contains(&"refund_conflict"), "{open:?}");
         assert_eq!(ledger.payment(&tenant, second.id).await.unwrap().unwrap().refunded.minor(), 0);
     })
     .await
@@ -536,6 +536,169 @@ async fn sai_loai_tien_bao_truoc_kha_nang_hoan_cua_cong() {
         let open = exceptions(&app).await;
         assert_eq!(open.len(), 1, "{open:?}");
         assert_eq!(open[0]["kind"], "refund_failed");
+    })
+    .await
+    .unwrap();
+}
+
+/// Kiểm độc lập #698 lần 4, B1 / M1: ở lần GỬI LẠI, từ chối (đối tác từ chối, hay không còn cổng) không chứng minh lần trước
+/// chưa tới đối tác → `unknown`, giữ phần giữ chỗ, không `refund_failed`. Từ chối ở lần gửi đầu vẫn là từ chối dứt khoát.
+#[tokio::test]
+async fn tu_choi_o_lan_gui_lai_la_mo_ho() {
+    TestDatabase::run(async |test| {
+        let (app, gateway) = app(test).await;
+        let tenant = app.default_tenant();
+        let ledger = ledger(&app);
+        let paid = |reference: &'static str, event: &'static str| {
+            let (app, gateway) = (&app, &gateway);
+            async move {
+                let payment = pay(app, 100_000, reference).await;
+                assert_eq!(
+                    webhook(app, gateway.paid(payment.id, vnd(100_000), event)).await,
+                    StatusCode::OK
+                );
+                drain(app).await;
+                payment
+            }
+        };
+
+        // Lần đầu lỗi tạm, gửi lại (cùng mã) bị từ chối → `unknown`.
+        let first = paid("B-1", "evt-b1").await;
+        gateway.fail_next(1);
+        let refund = NewRefund::new(first.id, vnd(100_000), "superseded", "R-b1");
+        ledger.refund(&tenant, Actor::system(), refund.clone()).await.unwrap_err();
+        gateway.refuse_refunds(1);
+        let again = ledger.refund(&tenant, Actor::system(), refund).await.unwrap().into_inner();
+        assert_eq!(again.status, "unknown");
+        assert_eq!(
+            ledger.payment(&tenant, first.id).await.unwrap().unwrap().refunded.minor(),
+            100_000
+        );
+        let open = exceptions(&app).await;
+        assert_eq!(open.len(), 1, "{open:?}");
+        assert_eq!(open[0]["kind"], "refund_unknown");
+        assert_eq!(open[0]["details"]["code"], "payment.provider_rejected");
+
+        // Lịch gửi lại khi cổng không còn (đổi đối tác của thanh toán) → `unknown`, mã `ledger.gateway_not_configured`.
+        let second = paid("B-2", "evt-b2").await;
+        gateway.fail_next(1);
+        let refund = NewRefund::new(second.id, vnd(100_000), "superseded", "R-b2");
+        ledger.refund(&tenant, Actor::system(), refund).await.unwrap_err();
+        {
+            use sea_orm::ConnectionTrait;
+            let write = app.database().write();
+            let statement = autoxide_kernel::database::statement(
+                write.get_database_backend(),
+                "UPDATE ledger_payments SET provider = $1 WHERE id = $2",
+                ["gone".into(), second.id.into()],
+            );
+            write.execute_raw(statement).await.unwrap();
+        }
+        age_refunds(&app, 2).await;
+        run_retry_job(&app).await;
+        let stored = ledger.refund_by_reference(&tenant, second.id, "R-b2").await.unwrap().unwrap();
+        assert_eq!(stored.status, "unknown");
+        let open = exceptions(&app).await;
+        let item = open
+            .iter()
+            .find(|item| item["details"]["refund_id"] == json!(stored.id))
+            .unwrap_or_else(|| panic!("{open:?}"));
+        assert_eq!(item["details"]["code"], "ledger.gateway_not_configured");
+        assert!(!open.iter().any(|item| item["kind"] == "refund_failed"), "{open:?}");
+
+        // Từ chối ở lần gửi ĐẦU: dứt khoát — `failed`, trả phần giữ chỗ, `refund_failed`.
+        let third = paid("B-3", "evt-b3").await;
+        gateway.refuse_refunds(1);
+        let refund = NewRefund::new(third.id, vnd(100_000), "superseded", "R-b3");
+        let refused = ledger.refund(&tenant, Actor::system(), refund).await.unwrap_err();
+        assert_eq!(refused.code(), "payment.provider_rejected");
+        assert_eq!(ledger.payment(&tenant, third.id).await.unwrap().unwrap().refunded.minor(), 0);
+        assert!(exceptions(&app).await.iter().any(|item| item["kind"] == "refund_failed"));
+    })
+    .await
+    .unwrap();
+}
+
+/// Kiểm độc lập #698 lần 4, S1 / M2: đối tác không báo kết quả hoàn (vd MoMo) — người vận hành kiểm ở đối tác rồi ghi:
+/// `partner_refunded` → ghi như đối tác báo hoàn xong (bút toán, `succeeded`, mục đóng, người kiểm được ghi);
+/// `partner_not_refunded` → trả phần giữ chỗ, `failed`, mở `refund_failed`. Lệnh chỉ cho mục `refund_unknown`, gọi lại
+/// trả mục như cũ. Trong lúc `unknown`, `keep_late_payment` không đóng mục `late_payment` của khoản.
+#[tokio::test]
+async fn nguoi_van_hanh_ghi_ket_qua_hoan_tu_doi_tac() {
+    TestDatabase::run(async |test| {
+        let (app, gateway) = app(test).await;
+        let tenant = app.default_tenant();
+        let ledger = ledger(&app);
+        let mut items = Vec::new();
+        let mut payments = Vec::new();
+        for (reference, event) in [("S-1", "evt-s1"), ("S-2", "evt-s2")] {
+            let payment = pay(&app, 100_000, reference).await;
+            assert_eq!(
+                webhook(&app, gateway.paid(payment.id, vnd(100_000), event)).await,
+                StatusCode::OK
+            );
+            drain(&app).await;
+            gateway.lose_refund_answers(1);
+            let refund =
+                NewRefund::new(payment.id, vnd(100_000), "superseded", format!("R-{reference}"));
+            ledger.refund(&tenant, Actor::system(), refund.clone()).await.unwrap_err();
+            let unknown =
+                ledger.refund(&tenant, Actor::system(), refund).await.unwrap().into_inner();
+            assert_eq!(unknown.status, "unknown");
+            payments.push(payment);
+        }
+        // Đang `unknown`: module nguồn báo giữ khoản không đóng gì (không có mục `late_payment` ở đây, gọi vô hại).
+        ledger.keep_late_payment(&tenant, payments[0].id).await.unwrap();
+        for item in exceptions(&app).await {
+            items.push(item["id"].as_str().unwrap().to_owned());
+        }
+        assert_eq!(items.len(), 2);
+
+        let settle = |id: &str, body: serde_json::Value| {
+            let (app, path) = (&app, format!("/exceptions/{id}/settle-refund"));
+            async move { crate::payments_tests::call(app, "POST", &path, Some(body)).await }
+        };
+        let (status, settled) =
+            settle(&items[0], json!({"outcome": "partner_refunded", "note": "seen in the portal"}))
+                .await;
+        assert_eq!(status, StatusCode::OK, "{settled}");
+        assert_eq!(settled["data"]["status"], "resolved");
+        assert_eq!(settled["data"]["resolution"], "refunded");
+        let done =
+            ledger.refund_by_reference(&tenant, payments[0].id, "R-S-1").await.unwrap().unwrap();
+        assert_eq!(done.status, "succeeded");
+        assert_eq!(
+            ledger.payment(&tenant, payments[0].id).await.unwrap().unwrap().refunded.minor(),
+            100_000
+        );
+        // Gọi lại: mục như cũ.
+        let (status, again) = settle(&items[0], json!({"outcome": "partner_not_refunded"})).await;
+        assert_eq!(status, StatusCode::OK, "{again}");
+        assert_eq!(again["data"]["resolution"], "refunded");
+
+        let (status, settled) = settle(&items[1], json!({"outcome": "partner_not_refunded"})).await;
+        assert_eq!(status, StatusCode::OK, "{settled}");
+        assert_eq!(settled["data"]["resolution"], "failed");
+        let failed =
+            ledger.refund_by_reference(&tenant, payments[1].id, "R-S-2").await.unwrap().unwrap();
+        assert_eq!(failed.status, "failed");
+        assert_eq!(
+            ledger.payment(&tenant, payments[1].id).await.unwrap().unwrap().refunded.minor(),
+            0
+        );
+        let open = exceptions(&app).await;
+        assert_eq!(open.len(), 1, "{open:?}");
+        assert_eq!(open[0]["kind"], "refund_failed");
+
+        // Mục không phải `refund_unknown`: 409. Ô `outcome` sai: 422.
+        let (status, refused) =
+            settle(open[0]["id"].as_str().unwrap(), json!({"outcome": "partner_refunded"})).await;
+        assert_eq!(
+            (status, refused["code"].as_str()),
+            (StatusCode::CONFLICT, Some("ledger.exception_not_unknown_refund"))
+        );
+        let (status, refused) = settle(&items[1], json!({"outcome": "maybe"})).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
     })
     .await
     .unwrap();

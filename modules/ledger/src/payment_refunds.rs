@@ -22,6 +22,9 @@ use crate::payments::{
 use crate::permissions::REFUNDS_CREATE;
 use crate::service::{LedgerService, money, now};
 
+/// Mã lỗi "đối tác đã nhận lệnh hoàn này ở lần trước" (`autoxide_kernel::unstable::payment::refund_already_sent`).
+const ALREADY_SENT: &str = "payment.refund_already_sent";
+
 impl LedgerService {
     // ---- Hoàn tiền -----------------------------------------------------------------------------
 
@@ -165,21 +168,30 @@ impl LedgerService {
         })
         .await?;
         let created = matches!(submitted, Submitted::Created(_));
-        let row = self.send_refund(tenant, found, gateway.as_ref(), submitted.into_inner()).await?;
+        // `Replayed`: lượt hoàn đã có từ một lần gọi trước — nếu còn `pending` thì đây là lần gửi lại.
+        let row = self
+            .send_refund(tenant, found, gateway.as_ref(), submitted.into_inner(), !created)
+            .await?;
         let described = describe_refund(&row)?;
         Ok(if created { Submitted::Created(described) } else { Submitted::Replayed(described) })
     }
 
     /// Gửi lượt hoàn `row` (còn `pending`, chưa có mã của đối tác) tới đối tác và ghi kết quả; lượt đã có mã hay đã
-    /// xong thì trả nguyên. Đối tác từ chối hẳn (4xx trừ 409 / 429): lượt `failed`, trả phần đã giữ chỗ, mở
-    /// `refund_failed`. Lỗi tạm (5xx, 409, 429): giữ `pending` — gửi lại cùng mã, hay lịch `ledger.retry_refunds`
-    /// gửi lại (D-20261130-unclaimed-payments).
+    /// xong thì trả nguyên (D-20261130-unclaimed-payments). Theo nhóm lỗi của `PaymentGateway::refund`:
+    ///
+    /// - "Đã gửi" (`payment.refund_already_sent`): `unknown` — giữ phần giữ chỗ, mục `refund_unknown`.
+    /// - Từ chối dứt khoát (4xx trừ 409 / 429): chỉ tin ở lần gửi đầu (`resend` = `false`) → `failed`, trả phần giữ
+    ///   chỗ, mở `refund_failed`. Ở lần gửi lại (`resend` = `true`, lần trước có thể đã tới đối tác mà phản hồi bị mất)
+    ///   từ chối không chứng minh lần trước chưa chạy → `unknown` (kiểm độc lập #698, B1).
+    /// - Lỗi tạm (409 khác, 429, 5xx): giữ `pending` — gửi lại cùng mã, hay lịch `ledger.retry_refunds` gửi lại tới khi
+    ///   bỏ cuộc thành `unknown`.
     pub(crate) async fn send_refund(
         &self,
         tenant: &TenantContext,
         found: &payment::Model,
         gateway: &dyn autoxide_kernel::unstable::payment::PaymentGateway,
         row: refund::Model,
+        resend: bool,
     ) -> Result<refund::Model, Error> {
         if row.status != "pending" || row.provider_ref.is_some() {
             return Ok(row);
@@ -191,7 +203,11 @@ impl LedgerService {
             Ok(answer) => answer,
             // Đối tác đã nhận lệnh hoàn này ở lần trước (phản hồi bị mất): gửi lại không bao giờ giúp, mà cũng chưa biết
             // kết quả — `unknown`, giữ phần giữ chỗ, mục `refund_unknown` (không mời hoàn tay).
-            Err(error) if error.code().ends_with(".refund_already_sent") => {
+            Err(error)
+                if error.code() == ALREADY_SENT
+                    || (resend && crate::api::refund_refused(&error)) =>
+            {
+                tracing::warn!(refund_id = %row.id, code = error.code(), resend, "refund result unknown; check it at the partner");
                 self.mark_refund_unknown(tenant, row.id, error.code()).await?;
                 return self.reload_refund(tenant, row.id).await;
             }
@@ -287,24 +303,26 @@ impl LedgerService {
             .await?
             .ok_or_else(payment_not_found)?;
         let amount = money(current.amount_minor, &current.amount_currency)?;
-        let book = OrgId::from_uuid(paid.org_id);
-        let clearing = AccountKey::new(book, "clearing.gateway", amount.currency())
+        let book_org = OrgId::from_uuid(paid.org_id);
+        let clearing = AccountKey::new(book_org, "clearing.gateway", amount.currency())
             .with_counterparty(Counterparty::new("partner", paid.provider.clone()));
-        let receivable = AccountKey::new(book, "receivable.customer", amount.currency());
-        let entry = NewEntry::new(
-            book,
-            "ledger",
-            "refund",
-            format!("refund:{id}"),
-            "Payment refunded by the partner",
-            vec![
-                NewLine::debit(LineAccount::Key(receivable), amount),
-                NewLine::credit(LineAccount::Key(clearing), amount),
-            ],
-        )
-        .source_id(paid.id.to_string());
-        self.post(tenant, Actor::system(), entry).await?;
-        let (outbox, paid) = (&self.outbox, &paid);
+        let receivable = AccountKey::new(book_org, "receivable.customer", amount.currency());
+        // Sổ, ngày và tỉ giá đọc TRƯỚC transaction ghi; bút toán ghi TRONG transaction, sau khi khoá và kiểm trạng thái
+        // lượt hoàn (kiểm độc lập #698, M4): `fail_refund` thắng khoá thì không còn bút toán hoàn cho lượt `failed`.
+        let book = self.ensure_book(tenant, book_org).await?;
+        let day = self.today(tenant, book_org).await;
+        let rate = if amount.currency().code() == book.base_currency {
+            None
+        } else {
+            let base = autoxide_kernel::money::Currency::parse(&book.base_currency)?;
+            self.exchange_rate(tenant, amount.currency(), base, day)
+                .await?
+                .map(|found| autoxide_kernel::decimal::from_column(&found.rate))
+                .transpose()?
+        };
+        // Mượn (`&`) vào closure: `write_with_retry` có thể chạy closure nhiều lần, nên không được chuyển (move) giá trị.
+        let (outbox, paid, book) = (&self.outbox, &paid, &book);
+        let (clearing, receivable) = (&clearing, &receivable);
         database
             .write_with_retry(move || async move {
                 let transaction = database.begin_write().await?;
@@ -317,6 +335,21 @@ impl LedgerService {
                 if !matches!(row.status.as_str(), "pending" | "unknown") {
                     return Ok(());
                 }
+                let entry = NewEntry::new(
+                    book_org,
+                    "ledger",
+                    "refund",
+                    format!("refund:{id}"),
+                    "Payment refunded by the partner",
+                    vec![
+                        NewLine::debit(LineAccount::Key(receivable.clone()), amount),
+                        NewLine::credit(LineAccount::Key(clearing.clone()), amount),
+                    ],
+                )
+                .source_id(paid.id.to_string());
+                let draft = crate::posting::draft_for(entry, book.clone(), day, None, None, rate)?;
+                crate::posting::write_in(&transaction, tenant, Actor::system(), &draft, outbox)
+                    .await?;
                 let was_unknown = row.status == "unknown";
                 let mut active: refund::ActiveModel = row.clone().into();
                 active.status = Set("succeeded".to_owned());

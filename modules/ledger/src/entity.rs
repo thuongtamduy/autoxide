@@ -306,7 +306,7 @@ pub(crate) mod refund {
         pub payment_id: Uuid,
         pub amount_minor: i64,
         pub amount_currency: String,
-        /// `pending`, `succeeded`, `failed`.
+        /// `pending`, `succeeded`, `failed`, `unknown` (đối tác có thể đã nhận mà phản hồi bị mất: giữ phần giữ chỗ).
         pub status: String,
         pub provider_ref: Option<String>,
         pub reason: String,

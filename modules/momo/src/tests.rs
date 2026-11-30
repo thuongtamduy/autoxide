@@ -166,7 +166,11 @@ async fn ma_loi_cua_momo_thanh_code_on_dinh() {
         // Hoàn tiền: lệnh đã tới MoMo ở lần trước (41) không được gửi thành lệnh mới; 1080 thử lại.
         momo.reply("POST", QUERY, 200, json!({"resultCode": 0, "amount": 20_000, "transId": 77}));
         let refund = RefundIntent::new(Uuid::now_v7(), "order-1", vnd(5_000), "Return");
-        let cases = [(41, "momo.refund_already_sent"), (1080, "payment.provider_unavailable")];
+        let cases = [
+            (41, "payment.refund_already_sent"),
+            (1081, "payment.refund_already_sent"),
+            (1080, "payment.provider_unavailable"),
+        ];
         for (result_code, _) in cases {
             momo.reply("POST", REFUND, 200, json!({"resultCode": result_code}));
         }
