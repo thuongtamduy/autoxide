@@ -253,7 +253,7 @@ impl ContentService {
         let items = self.menu_items(tenant, found.id).await?;
         let entry_ids: Vec<Uuid> = items.iter().filter_map(|item| item.target_entry_id).collect();
         let live: HashMap<Uuid, String> =
-            crate::publishing::paths::paths(tenant.database().read(), tenant, &entry_ids).await?;
+            crate::publishing::paths::paths(&tenant.db().read(), &entry_ids).await?;
         let term_ids: Vec<Uuid> = items.iter().filter_map(|item| item.target_term_id).collect();
         let terms = self.term_refs(tenant, &term_ids, &found.locale).await?;
         let nodes = public_nodes(&tree(items), &live, &terms);

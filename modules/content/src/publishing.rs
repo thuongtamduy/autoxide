@@ -104,9 +104,9 @@ impl ContentService {
             self.reload(&transaction, id, expected.unwrap_or(entry.updated_at)).await?;
         if own_only
             && let Ok(path) =
-                paths::path_of(&transaction, tenant, &current, &self.config.post_path_prefix)
+                paths::path_of(&transaction, &current, &self.config.post_path_prefix)
                     .await?
-            && paths::manual_redirect_at(&transaction, tenant, &current.locale, &path).await?
+            && paths::manual_redirect_at(&transaction, &current.locale, &path).await?
         {
             // `resolve` xem bản công khai trước chuyển hướng: đăng ở đây sẽ lặng lẽ vô hiệu một
             // chuyển hướng biên tập viên đặt. Chỉ người có `content.publish` được quyết điều đó.
@@ -437,10 +437,10 @@ impl ContentService {
             let mut moved_entry = after.clone();
             moved_entry.slug.clone_from(&old.slug);
             let new =
-                paths::path_of(&transaction, tenant, &moved_entry, &self.config.post_path_prefix)
+                paths::path_of(&transaction, &moved_entry, &self.config.post_path_prefix)
                     .await?
                     .map_err(|()| parent_not_published())?;
-            if paths::path_used(&transaction, tenant, after.org_id, &after.locale, &new, id).await?
+            if paths::path_used(&transaction, after.org_id, &after.locale, &new, id).await?
             {
                 return Err(path_taken(&new));
             }
@@ -456,7 +456,7 @@ impl ContentService {
             if old.path != new {
                 moved.push((id, old.path.clone(), new.clone()));
                 moved.extend(
-                    paths::repath_descendants(&transaction, tenant, id, &old.path, &new, now)
+                    paths::repath_descendants(&transaction, id, &old.path, &new, now)
                         .await?,
                 );
                 paths::redirect_moved(&transaction, tenant, &after.locale, &moved, by, now).await?;
@@ -492,10 +492,10 @@ impl ContentService {
         stamp: PublishStamp,
     ) -> Result<(String, Vec<Moved>), Error> {
         let PublishStamp { published_at, now, by, ai_reviewed_by } = stamp;
-        let path = paths::path_of(transaction, tenant, version, &self.config.post_path_prefix)
+        let path = paths::path_of(transaction, version, &self.config.post_path_prefix)
             .await?
             .map_err(|()| parent_not_published())?;
-        if paths::path_used(transaction, tenant, version.org_id, &version.locale, &path, version.id)
+        if paths::path_used(transaction, version.org_id, &version.locale, &path, version.id)
             .await?
         {
             return Err(path_taken(&path));
@@ -591,13 +591,13 @@ impl ContentService {
         {
             moved.push((version.id, old.path.clone(), path.clone()));
             moved.extend(
-                paths::repath_descendants(transaction, tenant, version.id, &old.path, &path, now)
+                paths::repath_descendants(transaction, version.id, &old.path, &path, now)
                     .await?,
             );
         }
         // Chỉ mục từ của bản công khai (PT-15): cùng transaction với bản đăng.
         words::write(transaction, tenant, version.id, &version.locale, &version.search_key).await?;
-        paths::clear_automatic(transaction, tenant, &version.locale, &path).await?;
+        paths::clear_automatic(transaction, &version.locale, &path).await?;
         paths::redirect_moved(transaction, tenant, &version.locale, &moved, by, now).await?;
         if let Some(type_id) = version.type_id {
             self.write_published_index(

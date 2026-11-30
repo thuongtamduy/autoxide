@@ -292,7 +292,7 @@ impl ContentService {
         let Some(from) = from.filter(|_| problems.is_empty()) else {
             return Err(invalid(problems));
         };
-        if paths::path_used(tenant.database().read(), tenant, None, &locale, &from, Uuid::nil())
+        if paths::path_used(&tenant.db().read(), None, &locale, &from, Uuid::nil())
             .await?
         {
             return Err(Error::conflict(

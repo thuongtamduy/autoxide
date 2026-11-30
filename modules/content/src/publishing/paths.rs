@@ -11,48 +11,42 @@
 use autoxide_kernel::time::Timestamp;
 use std::collections::HashMap;
 
+use autoxide_kernel::db::{Handle, InTenant, Queries as _, TenantTx};
 use autoxide_kernel::error::Error;
-use autoxide_kernel::rows;
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use sea_orm::sea_query::{Expr, OnConflict};
-use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, Set};
+use autoxide_kernel::tenancy::TenantContext;
 use uuid::Uuid;
 
-use crate::entity::{content_type, published, redirect, tree_lock};
+use crate::entity::content_type::ContentTypeRow;
+use crate::entity::redirect::RedirectRow;
+use crate::entity::tree_lock::TreeLockRow;
 use crate::entries::{Entry, Kind};
+use crate::publishing::Published;
 
 /// Khoá cây của ngôn ngữ `locale` tới hết `transaction`.
-pub(crate) async fn lock_tree<C: ConnectionTrait>(
-    transaction: &C,
+pub(crate) async fn lock_tree(
+    transaction: &TenantTx,
     tenant: &TenantContext,
     locale: &str,
 ) -> Result<(), Error> {
     // Dòng khoá của (khách, ngôn ngữ) tạo khi cần lần đầu (khách mới không phải gieo trước).
-    tree_lock::Entity::insert(tree_lock::ActiveModel {
-        tenant_id: Set(tenant.id().as_uuid()),
-        locale: Set(locale.to_owned()),
-        version: Set(0),
-    })
-    .on_conflict(
-        OnConflict::columns([tree_lock::Column::TenantId, tree_lock::Column::Locale])
-            .do_nothing()
-            .to_owned(),
-    )
-    .exec_without_returning(transaction)
-    .await?;
-    rows::lock_one(
-        transaction,
-        tree_lock::Entity::find().scoped(tenant).filter(tree_lock::Column::Locale.eq(locale)),
-    )
-    .await?;
+    transaction
+        .insert(TreeLockRow { tenant_id: tenant.id().into(), locale: locale.to_owned(), version: 0 })
+        .on_conflict_do_nothing([TreeLockRow::TENANT_ID.key(), TreeLockRow::LOCALE.key()])
+        .exec()
+        .await?;
+    transaction
+        .find::<TreeLockRow>()
+        .for_update()
+        .filter(TreeLockRow::LOCALE.eq(locale.to_owned()))
+        .one()
+        .await?;
     Ok(())
 }
 
 /// Đường dẫn công khai của `entry` (bản nháp hiện tại) — trang cha phải đang công khai.
 /// `Err(None)` khi trang cha chưa công khai.
-pub(crate) async fn path_of<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
+pub(crate) async fn path_of(
+    connection: &impl Handle<Access = InTenant>,
     entry: &Entry,
     post_prefix: &str,
 ) -> Result<Result<String, ()>, Error> {
@@ -64,7 +58,9 @@ pub(crate) async fn path_of<C: ConnectionTrait>(
         // trang → đường dẫn nội bộ không bắt đầu bằng `/`, nên `GET /public/resolve` (luôn nhận
         // đường dẫn `/…`) không bao giờ trả nó, mà khoá duy nhất của đường dẫn vẫn đúng.
         let found = match entry.type_id {
-            Some(id) => content_type::Entity::find_by_id(id).scoped(tenant).one(connection).await?,
+            Some(id) => {
+                connection.find::<ContentTypeRow>().filter(ContentTypeRow::ID.eq(id)).one().await?
+            }
             None => None,
         };
         return Ok(match found {
@@ -78,35 +74,35 @@ pub(crate) async fn path_of<C: ConnectionTrait>(
     let Some(parent) = entry.parent_id else {
         return Ok(Ok(format!("/{}", entry.slug)));
     };
-    Ok(
-        match published::Entity::find()
-            .scoped(tenant)
-            .filter(published::Column::EntryId.eq(parent))
-            .one(connection)
-            .await?
-        {
-            Some(parent) => Ok(format!("{}/{}", parent.path, entry.slug)),
-            None => Err(()),
-        },
-    )
+    let found = connection
+        .find::<Published>()
+        .filter(Published::ENTRY_ID.eq(parent))
+        .select((Published::PATH,))
+        .all()
+        .await?
+        .into_iter()
+        .next();
+    Ok(match found {
+        Some((path,)) => Ok(format!("{path}/{}", entry.slug)),
+        None => Err(()),
+    })
 }
 
 /// Bản công khai của mọi trang con, cháu… (đang công khai) của trang `id`.
-pub(crate) async fn published_descendants<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
+pub(crate) async fn published_descendants(
+    connection: &impl Handle<Access = InTenant>,
     id: Uuid,
-) -> Result<Vec<published::Model>, Error> {
+) -> Result<Vec<Published>, Error> {
     let mut found = Vec::new();
     let mut current = vec![id];
     for _ in 0..=crate::entries::MAX_TREE_DEPTH {
         if current.is_empty() {
             break;
         }
-        let children = published::Entity::find()
-            .scoped(tenant)
-            .filter(published::Column::ParentId.is_in(current.clone()))
-            .all(connection)
+        let children = connection
+            .find::<Published>()
+            .filter(Published::PARENT_ID.is_in(current.iter().copied().map(Some)))
+            .all()
             .await?;
         current = children.iter().map(|child| child.entry_id).collect();
         found.extend(children);
@@ -119,31 +115,29 @@ pub(crate) type Moved = (Uuid, String, String);
 
 /// Đổi đường dẫn công khai của các trang con khi đường dẫn của cha đổi từ `old` sang `new`;
 /// trả danh sách thay đổi (để ghi chuyển hướng và event).
-pub(crate) async fn repath_descendants<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
+pub(crate) async fn repath_descendants(
+    transaction: &TenantTx,
     id: Uuid,
     old: &str,
     new: &str,
     at: Timestamp,
 ) -> Result<Vec<Moved>, Error> {
     let mut moved = Vec::new();
-    for child in published_descendants(connection, tenant, id).await? {
+    for child in published_descendants(transaction, id).await? {
         let Some(rest) = child.path.strip_prefix(old) else { continue };
         let path = format!("{new}{rest}");
         // Đường dẫn mới của trang con có thể trùng một bản công khai khác (vd bài viết ở
         // `/blog/x`): báo `content.path_taken` như với chính trang được đổi, không để câu
         // `UPDATE` vấp unique rồi thành lỗi 500.
-        if path_used(connection, tenant, child.org_id, &child.locale, &path, child.entry_id).await?
-        {
+        if path_used(transaction, child.org_id, &child.locale, &path, child.entry_id).await? {
             return Err(crate::publishing::path_taken(&path));
         }
-        published::Entity::update_many()
-            .scoped(tenant)
-            .col_expr(published::Column::Path, Expr::value(path.clone()))
-            .col_expr(published::Column::UpdatedAt, Expr::value(at))
-            .filter(published::Column::EntryId.eq(child.entry_id))
-            .exec(connection)
+        transaction
+            .update::<Published>()
+            .set(Published::PATH, path.clone())
+            .set(Published::UPDATED_AT, at)
+            .filter(Published::ENTRY_ID.eq(child.entry_id))
+            .exec()
             .await?;
         moved.push((child.entry_id, child.path, path));
     }
@@ -151,9 +145,8 @@ pub(crate) async fn repath_descendants<C: ConnectionTrait>(
 }
 
 /// Đường dẫn `path` (ngôn ngữ `locale`) đã có bản công khai nào khác `except` dùng chưa.
-pub(crate) async fn path_used<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
+pub(crate) async fn path_used(
+    connection: &impl Handle<Access = InTenant>,
     org: Option<Uuid>,
     locale: &str,
     path: &str,
@@ -161,40 +154,37 @@ pub(crate) async fn path_used<C: ConnectionTrait>(
 ) -> Result<bool, Error> {
     // Mỗi website một bộ đường dẫn (D-307): chỉ bài cùng nút chiếm chỗ. `None`: mọi nút (một
     // chuyển hướng áp cho mọi website).
-    let mut select = published::Entity::find().scoped(tenant);
+    let mut select = connection.find::<Published>();
     if let Some(org) = org {
-        select = select.filter(published::Column::OrgId.eq(org));
+        select = select.filter(Published::ORG_ID.eq(Some(org)));
     }
-    Ok(select
-        .filter(published::Column::Locale.eq(locale))
-        .filter(published::Column::Path.eq(path))
-        .filter(published::Column::EntryId.ne(except))
-        .one(connection)
-        .await?
-        .is_some())
+    select
+        .filter(Published::LOCALE.eq(locale.to_owned()))
+        .filter(Published::PATH.eq(path.to_owned()))
+        .filter(Published::ENTRY_ID.ne(except))
+        .exists()
+        .await
 }
 
 /// Ở `path` (ngôn ngữ `locale`) có chuyển hướng làm tay (`manual`) không.
-pub(crate) async fn manual_redirect_at<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
+pub(crate) async fn manual_redirect_at(
+    connection: &impl Handle<Access = InTenant>,
     locale: &str,
     path: &str,
 ) -> Result<bool, Error> {
-    Ok(redirect::Entity::find()
-        .scoped(tenant)
-        .filter(redirect::Column::Locale.eq(locale))
-        .filter(redirect::Column::FromPath.eq(path))
-        .filter(redirect::Column::Source.eq("manual"))
-        .one(connection)
-        .await?
-        .is_some())
+    connection
+        .find::<RedirectRow>()
+        .filter(RedirectRow::LOCALE.eq(locale.to_owned()))
+        .filter(RedirectRow::FROM_PATH.eq(path.to_owned()))
+        .filter(RedirectRow::SOURCE.eq("manual".to_owned()))
+        .exists()
+        .await
 }
 
 /// Ghi chuyển hướng 301 tự động từ đường dẫn cũ tới mục (theo ID) cho mỗi thay đổi trong
 /// `moved`; bỏ chuyển hướng tự động / "đã gỡ" đang chiếm đường dẫn mới.
-pub(crate) async fn redirect_moved<C: ConnectionTrait>(
-    connection: &C,
+pub(crate) async fn redirect_moved(
+    transaction: &TenantTx,
     tenant: &TenantContext,
     locale: &str,
     moved: &[Moved],
@@ -202,7 +192,7 @@ pub(crate) async fn redirect_moved<C: ConnectionTrait>(
     at: Timestamp,
 ) -> Result<(), Error> {
     for (entry_id, old, new) in moved {
-        clear_automatic(connection, tenant, locale, new).await?;
+        clear_automatic(transaction, locale, new).await?;
         let row = Generated {
             locale,
             from: old,
@@ -212,24 +202,23 @@ pub(crate) async fn redirect_moved<C: ConnectionTrait>(
             by,
             at,
         };
-        put_redirect(connection, tenant, row).await?;
+        put_redirect(transaction, tenant, row).await?;
     }
     Ok(())
 }
 
 /// Bỏ chuyển hướng tự động hay "đã gỡ" ở `path` (chuyển hướng làm tay thì giữ).
-pub(crate) async fn clear_automatic<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
+pub(crate) async fn clear_automatic(
+    transaction: &TenantTx,
     locale: &str,
     path: &str,
 ) -> Result<(), Error> {
-    redirect::Entity::delete_many()
-        .scoped(tenant)
-        .filter(redirect::Column::Locale.eq(locale))
-        .filter(redirect::Column::FromPath.eq(path))
-        .filter(redirect::Column::Source.is_in(["auto", "gone"]))
-        .exec(connection)
+    transaction
+        .delete::<RedirectRow>()
+        .filter(RedirectRow::LOCALE.eq(locale.to_owned()))
+        .filter(RedirectRow::FROM_PATH.eq(path.to_owned()))
+        .filter(RedirectRow::SOURCE.is_in(["auto".to_owned(), "gone".to_owned()]))
+        .exec()
         .await?;
     Ok(())
 }
@@ -246,37 +235,34 @@ pub(crate) struct Generated<'a> {
 }
 
 /// Ghi (thay) chuyển hướng tự động ở `row.from` — chuyển hướng làm tay đang có thì giữ nguyên.
-pub(crate) async fn put_redirect<C: ConnectionTrait>(
-    connection: &C,
+pub(crate) async fn put_redirect(
+    transaction: &TenantTx,
     tenant: &TenantContext,
     row: Generated<'_>,
 ) -> Result<(), Error> {
-    clear_automatic(connection, tenant, row.locale, row.from).await?;
-    redirect::Entity::insert(redirect::ActiveModel {
-        id: Set(Uuid::now_v7()),
-        tenant_id: Set(tenant.id().as_uuid()),
-        locale: Set(row.locale.to_owned()),
-        from_path: Set(row.from.to_owned()),
-        to_entry_id: Set(row.to_entry),
-        to_url: Set(None),
-        status_code: Set(row.status),
-        source: Set(row.source.to_owned()),
-        search_key: Set(crate::publishing::redirects::search_key(row.from, None)),
-        created_by: Set(row.by),
-        created_at: Set(row.at),
-        updated_at: Set(row.at),
-    })
-    .on_conflict(
-        OnConflict::columns([
-            redirect::Column::TenantId,
-            redirect::Column::Locale,
-            redirect::Column::FromPath,
+    clear_automatic(transaction, row.locale, row.from).await?;
+    transaction
+        .insert(RedirectRow {
+            id: Uuid::now_v7(),
+            tenant_id: tenant.id().into(),
+            locale: row.locale.to_owned(),
+            from_path: row.from.to_owned(),
+            to_entry_id: row.to_entry,
+            to_url: None,
+            status_code: row.status,
+            source: row.source.to_owned(),
+            search_key: crate::publishing::redirects::search_key(row.from, None),
+            created_by: row.by,
+            created_at: row.at,
+            updated_at: row.at,
+        })
+        .on_conflict_do_nothing([
+            RedirectRow::TENANT_ID.key(),
+            RedirectRow::LOCALE.key(),
+            RedirectRow::FROM_PATH.key(),
         ])
-        .do_nothing()
-        .to_owned(),
-    )
-    .exec_without_returning(connection)
-    .await?;
+        .exec()
+        .await?;
     Ok(())
 }
 
@@ -307,21 +293,20 @@ pub(crate) fn is_site_link(raw: &str) -> bool {
 }
 
 /// Đường dẫn công khai của các mục trong `ids` (mục không công khai thì không có mặt).
-pub(crate) async fn paths<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
+pub(crate) async fn paths(
+    connection: &impl Handle<Access = InTenant>,
     ids: &[Uuid],
 ) -> Result<HashMap<Uuid, String>, Error> {
     if ids.is_empty() {
         return Ok(HashMap::new());
     }
-    Ok(published::Entity::find()
-        .scoped(tenant)
-        .filter(published::Column::EntryId.is_in(ids.to_vec()))
-        .all(connection)
+    Ok(connection
+        .find::<Published>()
+        .filter(Published::ENTRY_ID.is_in(ids.iter().copied()))
+        .select((Published::ENTRY_ID, Published::PATH))
+        .all()
         .await?
         .into_iter()
-        .map(|row| (row.entry_id, row.path))
         .collect())
 }
 
