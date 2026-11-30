@@ -1,9 +1,9 @@
 //! Dòng tồn, sổ biến động, điều chỉnh có lý do, giá vốn bình quân, cảnh báo tồn thấp, rò rỉ.
 
 use super::CatalogExt as _;
+use autoxide_kernel::db::Queries as _;
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase, branch_leak_check, leak_check, tool};
-use sea_orm::ConnectionTrait;
 use serde_json::json;
 use uuid::Uuid;
 
@@ -11,23 +11,15 @@ use super::{ALL, assert_consistent, call, level, shop, stock_in};
 
 /// Số event `name` trong outbox của module.
 async fn events_named(app: &TestApp, name: &str) -> i64 {
-    let read = app.database().read();
-    let backend = read.get_database_backend();
-    let row = read
-        .query_one_raw(autoxide_kernel::database::statement(
-            backend,
-            match backend {
-                sea_orm::DatabaseBackend::Postgres => {
-                    "SELECT COUNT(*) AS n FROM inventory_events WHERE name = $1"
-                }
-                _ => "SELECT COUNT(*) AS n FROM inventory_events WHERE name = ?",
-            },
-            [name.into()],
-        ))
+    let all = autoxide_testkit::all_tenants(app.database());
+    let rows: Vec<(i64,)> = all
+        .read()
+        .sql("SELECT COUNT(*) FROM inventory_events WHERE name = :name")
+        .bind("name", name.to_owned())
+        .all()
         .await
-        .unwrap()
         .unwrap();
-    row.try_get::<i64>("", "n").unwrap()
+    rows[0].0
 }
 
 #[tokio::test]

@@ -12,9 +12,8 @@
 use std::collections::{HashMap, VecDeque};
 
 use autoxide_catalog::api::VariantSnapshot;
+use autoxide_kernel::db::{Queries as _, TenantTx};
 use autoxide_kernel::error::Error;
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter};
 use serde::Serialize;
 use uuid::Uuid;
 
@@ -75,9 +74,8 @@ fn capacity(line: &reservation_line::Model, lapsed: bool) -> i64 {
 
 /// Phần xuất cho event giao hàng, tính trong transaction đang khoá chỗ giữ `lines`. Dòng không có trong chỗ
 /// giữ (hàng số, dịch vụ) bị bỏ qua.
-pub(crate) async fn plan<C: ConnectionTrait>(
-    transaction: &C,
-    tenant: &TenantContext,
+pub(crate) async fn plan(
+    transaction: &TenantTx,
     order: Uuid,
     lines: &[reservation_line::Model],
     variants: &HashMap<Uuid, VariantSnapshot>,
@@ -137,13 +135,13 @@ pub(crate) async fn plan<C: ConnectionTrait>(
                 continue;
             }
             let orgs: Vec<Uuid> = rows.iter().map(|line| line.org_id).collect();
-            let found = serial::Entity::find()
-                .filter(serial::Column::VariantId.eq(*variant))
-                .filter(serial::Column::OrgId.is_in(orgs))
-                .filter(serial::Column::Status.eq("in_stock"))
-                .filter(serial::Column::Serial.is_in(want.serials.iter().map(String::as_str)))
-                .scoped(tenant)
-                .all(transaction)
+            let found = transaction
+                .find::<serial::Model>()
+                .filter(serial::Model::VARIANT_ID.eq(*variant))
+                .filter(serial::Model::ORG_ID.is_in(orgs.into_iter().map(Some)))
+                .filter(serial::Model::STATUS.eq("in_stock".to_owned()))
+                .filter(serial::Model::SERIAL.is_in(want.serials.iter().cloned()))
+                .all()
                 .await?;
             for code in &want.serials {
                 if let Some(row) = found.iter().find(|row| &row.serial == code)

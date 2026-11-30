@@ -21,7 +21,7 @@ use autoxide_catalog::api::{BundleComponent, Catalog, ProductKind, VariantSnapsh
 use autoxide_kernel::access::Scope;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, EventInfo, Outbox};
-use autoxide_kernel::migration::prelude::MigrationTrait;
+use autoxide_kernel::migration::MigrationTrait;
 use autoxide_kernel::module::{Module, StartContext};
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgId, OrgTree, TenantContext, root_of};
 use autoxide_organizations::api::{EffectiveSetting, OrgDirectory, Unit};
@@ -336,7 +336,7 @@ pub(crate) async fn assert_consistent(app: &TestApp) {
     assert!(report.contains("every stock level matches"), "{report}");
 }
 
-/// Tiêu chí xong của bước 42: không có đường ghi `on_hand` / `available` nào ngoài `rows::adjust`
+/// Tiêu chí xong của bước 42: không có đường ghi `on_hand` / `available` nào ngoài `adjust` của `db`
 /// (trong `stock.rs`), không có `UPDATE` / `DELETE` trên `inventory_movements`.
 #[test]
 fn so_chi_them_va_ton_chi_doi_bang_adjust() {
@@ -356,11 +356,7 @@ fn so_chi_them_va_ton_chi_doi_bang_adjust() {
     sources(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut files);
     assert!(files.len() > 5);
     for (path, text) in &files {
-        for banned in [
-            "movement::Entity::update",
-            "movement::Entity::delete",
-            "movement::ActiveModel::update",
-        ] {
+        for banned in ["update::<movement::Model>", "delete::<movement::Model>"] {
             assert!(
                 !text.contains(banned),
                 "{path}: `{banned}` — the movement ledger is append-only"
@@ -369,15 +365,19 @@ fn so_chi_them_va_ton_chi_doi_bang_adjust() {
         if path.ends_with("stock.rs") {
             continue;
         }
-        for banned in ["Column::OnHand,", "Column::Available,", "on_hand: Set(", "available: Set("]
-        {
-            // Dòng mới bắt đầu từ 0 là được; mọi giá trị khác phải đi qua `rows::adjust`.
-            let bad = text.match_indices(banned).any(|(at, _)| {
-                !banned.ends_with("Set(") || !text[at + banned.len()..].starts_with("0)")
-            });
+        // Dòng tồn chỉ được tạo (từ 0) và đổi `on_hand` / `available` trong `stock.rs`.
+        for banned in [
+            "level::Model {",
+            "set(level::Model::ON_HAND",
+            "set(level::Model::AVAILABLE",
+            "set_expr(level::Model::ON_HAND",
+            "set_expr(level::Model::AVAILABLE",
+            "adjust(level::Model::ON_HAND",
+            "adjust(level::Model::AVAILABLE",
+        ] {
             assert!(
-                !bad,
-                "{path}: `{banned}` — change on hand / available only through `stock.rs` (`rows::adjust`)"
+                !text.contains(banned),
+                "{path}: `{banned}` — change on hand / available only through `stock.rs` (`adjust`)"
             );
         }
     }

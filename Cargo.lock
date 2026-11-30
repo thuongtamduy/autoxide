@@ -723,7 +723,6 @@ dependencies = [
  "autoxide-testkit",
  "futures-util",
  "metrics",
- "sea-orm",
  "serde",
  "serde_json",
  "tokio",

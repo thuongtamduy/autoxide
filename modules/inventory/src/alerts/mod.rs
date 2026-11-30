@@ -12,7 +12,6 @@
 //!   hai), rồi gửi qua `notifications`. Cửa hàng hết hàng lại thì `armed` bật lại cho đợt sau.
 //! - Mỗi tin có link dừng (token mới mỗi lần gửi; database chỉ giữ bản băm).
 
-pub(crate) mod migration;
 mod notify;
 mod privacy;
 
@@ -20,16 +19,15 @@ use std::time::Duration;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::antispam::{Claim, Limits, Submission as Check, Verdict};
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::http::ClientInfo;
 use autoxide_kernel::phone::PhoneNumber;
 use autoxide_kernel::secret::{random_token, sha256};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::throttle::{Outcome, Throttle};
 use autoxide_kernel::unstable::tenancy::{link_token, resolve_link_token};
 use autoxide_notifications::api::{Notification, Recipient};
-use sea_orm::sea_query::Expr;
-use sea_orm::{ActiveValue::Set, ColumnTrait, EntityTrait, QueryFilter, QuerySelect};
 use serde_json::json;
 use uuid::Uuid;
 
@@ -250,7 +248,7 @@ impl InventoryService {
         // Cửa hàng phải là nút của khách (PT-8): không lưu ID bịa.
         if let Some(store) = input.store_id {
             autoxide_kernel::tenancy::OrgTree::ensure_exists(
-                tenant.database().read(),
+                &tenant.db().read(),
                 tenant.id(),
                 autoxide_kernel::tenancy::OrgId::from_uuid(store),
             )
@@ -273,59 +271,56 @@ impl InventoryService {
         };
         let initial = if is_user { CONFIRMED } else { PENDING };
 
-        let database = tenant.database();
-        let transaction = database.begin_write().await?;
-        let existing = restock_alert::Entity::find()
-            .filter(restock_alert::Column::VariantId.eq(variant.variant_id))
-            .filter(restock_alert::Column::StoreKey.eq(store_key))
-            .filter(restock_alert::Column::ContactKind.eq(kind))
-            .filter(restock_alert::Column::Contact.eq(value.clone()))
-            .scoped(tenant)
-            .one(&transaction)
+        let transaction = tenant.db().begin_write().await?;
+        let existing = transaction
+            .find::<restock_alert::Model>()
+            .filter(restock_alert::Model::VARIANT_ID.eq(variant.variant_id))
+            .filter(restock_alert::Model::STORE_KEY.eq(store_key))
+            .filter(restock_alert::Model::CONTACT_KIND.eq(kind.to_owned()))
+            .filter(restock_alert::Model::CONTACT.eq(value.clone()))
+            .one()
             .await?;
         let stamp = now();
         let (id, send_confirmation) = match existing {
             None => {
                 let id = Uuid::now_v7();
-                restock_alert::Entity::insert(restock_alert::ActiveModel {
-                    id: Set(id),
-                    tenant_id: Set(tenant.id().as_uuid()),
-                    variant_id: Set(variant.variant_id),
-                    store_key: Set(store_key),
-                    contact_kind: Set(kind.to_owned()),
-                    contact: Set(value.clone()),
-                    user_id: Set(user_id),
-                    status: Set(initial.to_owned()),
-                    token_hash: Set(Some(hash.clone())),
-                    consent: Set(consent),
-                    locale: Set(input.locale.clone()),
-                    armed: Set(true),
-                    sent_count: Set(0),
-                    confirmed_at: Set(is_user.then_some(stamp)),
-                    created_at: Set(stamp),
-                    updated_at: Set(stamp),
-                })
-                .exec_without_returning(&transaction)
-                .await?;
+                transaction
+                    .insert(restock_alert::Model {
+                        id,
+                        tenant_id: tenant.id().into(),
+                        variant_id: variant.variant_id,
+                        store_key,
+                        contact_kind: kind.to_owned(),
+                        contact: value.clone(),
+                        user_id,
+                        status: initial.to_owned(),
+                        token_hash: Some(hash.clone()),
+                        consent,
+                        locale: input.locale.clone(),
+                        armed: true,
+                        sent_count: 0,
+                        confirmed_at: is_user.then_some(stamp),
+                        created_at: stamp,
+                        updated_at: stamp,
+                    })
+                    .exec()
+                    .await?;
                 (id, !is_user)
             }
             Some(row) if row.status == CONFIRMED => (row.id, false),
             Some(row) => {
                 // Đang chờ (gửi lại link) hay đã dừng (đăng ký lại: phải xác nhận lại).
-                restock_alert::Entity::update_many()
-                    .col_expr(restock_alert::Column::Status, Expr::value(initial))
-                    .col_expr(restock_alert::Column::TokenHash, Expr::value(Some(hash.clone())))
-                    .col_expr(restock_alert::Column::Consent, Expr::value(consent))
-                    .col_expr(restock_alert::Column::Locale, Expr::value(input.locale.clone()))
-                    .col_expr(restock_alert::Column::Armed, Expr::value(true))
-                    .col_expr(
-                        restock_alert::Column::ConfirmedAt,
-                        Expr::value(is_user.then_some(stamp)),
-                    )
-                    .col_expr(restock_alert::Column::UpdatedAt, Expr::value(stamp))
-                    .filter(restock_alert::Column::Id.eq(row.id))
-                    .scoped(tenant)
-                    .exec(&transaction)
+                transaction
+                    .update::<restock_alert::Model>()
+                    .set(restock_alert::Model::STATUS, initial.to_owned())
+                    .set(restock_alert::Model::TOKEN_HASH, Some(hash.clone()))
+                    .set(restock_alert::Model::CONSENT, consent)
+                    .set(restock_alert::Model::LOCALE, input.locale.clone())
+                    .set(restock_alert::Model::ARMED, true)
+                    .set(restock_alert::Model::CONFIRMED_AT, is_user.then_some(stamp))
+                    .set(restock_alert::Model::UPDATED_AT, stamp)
+                    .filter(restock_alert::Model::ID.eq(row.id))
+                    .exec()
                     .await?;
                 (row.id, !is_user)
             }
@@ -381,21 +376,20 @@ impl InventoryService {
         };
         let tenant = &resolved;
         let hash = sha256(raw);
-        let database = tenant.database();
-        let transaction = database.begin_write().await?;
-        let Some(row) = restock_alert::Entity::find()
-            .filter(restock_alert::Column::TokenHash.eq(hash))
-            .scoped(tenant)
-            .one(&transaction)
+        let transaction = tenant.db().begin_write().await?;
+        let Some(row) = transaction
+            .find::<restock_alert::Model>()
+            .filter(restock_alert::Model::TOKEN_HASH.eq(Some(hash)))
+            .one()
             .await?
         else {
             return Err(token_invalid());
         };
         let stamp = now();
-        let mut update = restock_alert::Entity::update_many()
-            .col_expr(restock_alert::Column::UpdatedAt, Expr::value(stamp))
-            .filter(restock_alert::Column::Id.eq(row.id))
-            .scoped(tenant);
+        let mut update = transaction
+            .update::<restock_alert::Model>()
+            .set(restock_alert::Model::UPDATED_AT, stamp)
+            .filter(restock_alert::Model::ID.eq(row.id));
         if confirm {
             if row.status == STOPPED {
                 return Err(token_invalid());
@@ -404,16 +398,16 @@ impl InventoryService {
                 return Ok(());
             }
             update = update
-                .col_expr(restock_alert::Column::Status, Expr::value(CONFIRMED))
-                .col_expr(restock_alert::Column::ConfirmedAt, Expr::value(Some(stamp)))
-                .col_expr(restock_alert::Column::Armed, Expr::value(true));
+                .set(restock_alert::Model::STATUS, CONFIRMED.to_owned())
+                .set(restock_alert::Model::CONFIRMED_AT, Some(stamp))
+                .set(restock_alert::Model::ARMED, true);
         } else {
             update = update
-                .col_expr(restock_alert::Column::Status, Expr::value(STOPPED))
-                .col_expr(restock_alert::Column::Armed, Expr::value(false))
-                .col_expr(restock_alert::Column::TokenHash, Expr::value(None::<String>));
+                .set(restock_alert::Model::STATUS, STOPPED.to_owned())
+                .set(restock_alert::Model::ARMED, false)
+                .set(restock_alert::Model::TOKEN_HASH, None);
         }
-        update.exec(&transaction).await?;
+        update.exec().await?;
         transaction.commit().await?;
         Ok(())
     }
@@ -428,17 +422,20 @@ impl InventoryService {
         if variant_ids.is_empty() {
             return Ok(Vec::new());
         }
-        let found: Vec<Uuid> = restock_alert::Entity::find()
-            .select_only()
-            .column(restock_alert::Column::VariantId)
-            .filter(restock_alert::Column::UserId.eq(user))
-            .filter(restock_alert::Column::VariantId.is_in(variant_ids.to_vec()))
-            .filter(restock_alert::Column::StoreKey.eq(Uuid::nil()))
-            .filter(restock_alert::Column::Status.eq(CONFIRMED))
-            .scoped(tenant)
-            .into_tuple()
-            .all(tenant.database().read())
-            .await?;
+        let found: Vec<Uuid> = tenant
+            .db()
+            .read()
+            .find::<restock_alert::Model>()
+            .filter(restock_alert::Model::USER_ID.eq(Some(user)))
+            .filter(restock_alert::Model::VARIANT_ID.is_in(variant_ids.to_vec()))
+            .filter(restock_alert::Model::STORE_KEY.eq(Uuid::nil()))
+            .filter(restock_alert::Model::STATUS.eq(CONFIRMED.to_owned()))
+            .select((restock_alert::Model::VARIANT_ID,))
+            .all()
+            .await?
+            .into_iter()
+            .map(|(id,)| id)
+            .collect();
         Ok(variant_ids.iter().copied().filter(|id| found.contains(id)).collect())
     }
 }
