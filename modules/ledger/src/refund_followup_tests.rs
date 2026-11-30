@@ -649,10 +649,13 @@ async fn nguoi_van_hanh_ghi_ket_qua_hoan_tu_doi_tac() {
         }
         // Đang `unknown`: module nguồn báo giữ khoản không đóng gì (không có mục `late_payment` ở đây, gọi vô hại).
         ledger.keep_late_payment(&tenant, payments[0].id).await.unwrap();
-        for item in exceptions(&app).await {
+        // Mục theo thứ tự của các thanh toán (danh sách mục sắp theo id của mục, không theo thanh toán).
+        let open = exceptions(&app).await;
+        assert_eq!(open.len(), 2);
+        for payment in &payments {
+            let item = open.iter().find(|item| item["details"]["payment_id"] == json!(payment.id)).unwrap();
             items.push(item["id"].as_str().unwrap().to_owned());
         }
-        assert_eq!(items.len(), 2);
 
         let settle = |id: &str, body: serde_json::Value| {
             let (app, path) = (&app, format!("/exceptions/{id}/settle-refund"));
