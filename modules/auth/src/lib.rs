@@ -931,6 +931,28 @@ pub(crate) mod testing {
         }
     }
 
+    /// Trao role `admin` (mọi permission) cho người dùng `user_id` của khách `tenant`.
+    pub async fn grant_admin(tenant: &TenantContext, user_id: uuid::Uuid) {
+        let transaction = tenant.db().begin_write().await.unwrap();
+        crate::role::grant_admin(&transaction, tenant, user_id).await.unwrap();
+        transaction.commit().await.unwrap();
+    }
+
+    /// Thêm liên kết đăng nhập ngoài `external` (nhà cung cấp `provider_id`) cho người dùng `user_id`.
+    pub async fn link_identity(
+        tenant: &TenantContext,
+        user_id: uuid::Uuid,
+        provider_id: uuid::Uuid,
+        external: &crate::oidc::identity::External,
+    ) -> Result<crate::oidc::identity::Identity, autoxide_kernel::error::Error> {
+        let transaction = tenant.db().begin_write().await?;
+        let linked =
+            crate::oidc::identity::insert(&transaction, tenant, user_id, provider_id, external)
+                .await?;
+        transaction.commit().await?;
+        Ok(linked)
+    }
+
     /// Token (chuỗi base64url 43 ký tự) trong mail cuối cùng đã gửi.
     /// Xin đặt lại mật khẩu cho `email` rồi chạy job gửi mail ngay, như worker (D-162).
     pub async fn request_reset(

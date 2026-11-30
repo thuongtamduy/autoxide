@@ -678,7 +678,6 @@ impl crate::api::Invitations for Invitations {
 #[cfg(test)]
 mod tests {
     use autoxide_kernel::time::Timestamp;
-    use jiff::SignedDuration;
     use std::sync::Arc;
 
     use autoxide_kernel::access::Principal;
@@ -686,7 +685,6 @@ mod tests {
     use autoxide_kernel::i18n::Language;
     use autoxide_testkit::TestDatabase;
 
-    use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 
     use super::{InvitationJob, Invitations, NewInvitation, SEND_INVITATION};
     use crate::role::RoleInput;
@@ -733,7 +731,7 @@ mod tests {
         };
         let tenant = &services.tenant;
         let boss = services.users.create(tenant, Actor::system(), input).await.unwrap();
-        crate::role::grant_admin(services.database.write(), tenant, boss.id).await.unwrap();
+        crate::testing::grant_admin(tenant, boss.id).await;
         services.roles.principal(tenant, boss.id).await.unwrap()
     }
 
@@ -895,17 +893,18 @@ mod tests {
                 .await
                 .unwrap();
             let token = deliver(&services, &invitations).await;
-            super::entity::Entity::update_many()
-                .col_expr(
-                    super::entity::Column::ExpiresAt,
-                    sea_orm::sea_query::Expr::value(
-                        Timestamp::now() - SignedDuration::from_mins(1),
-                    ),
+            let transaction = tenant.db().begin_write().await.unwrap();
+            transaction
+                .update::<super::InvitationRow>()
+                .set(
+                    super::InvitationRow::EXPIRES_AT,
+                    Timestamp::now() - autoxide_kernel::time::Duration::from_mins(1),
                 )
-                .filter(super::entity::Column::Id.eq(other.id))
-                .exec(services.database.write())
+                .filter(super::InvitationRow::ID.eq(other.id))
+                .exec()
                 .await
                 .unwrap();
+            transaction.commit().await.unwrap();
             let expired = invitations.accept(Some(tenant), &token, None, None, None, None).await;
             assert_eq!(expired.err().unwrap().code(), "auth.invitation_invalid");
         })

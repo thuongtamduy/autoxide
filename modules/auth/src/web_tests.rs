@@ -61,7 +61,7 @@ async fn ten_nut_trong_membership_cua_toi_va_client_config() {
             .await
             .unwrap();
         let tenant = &services.tenant;
-        let write = tenant.database().begin_write().await.unwrap();
+        let write = tenant.db().begin_write().await.unwrap();
         let root = OrgTree::insert_root(&write, DEFAULT_TENANT).await.unwrap();
         let store = OrgId::from_uuid(Uuid::now_v7());
         OrgTree::insert(&write, DEFAULT_TENANT, store, root, 8).await.unwrap();

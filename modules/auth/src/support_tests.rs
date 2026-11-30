@@ -69,7 +69,7 @@ async fn setup(test: &TestDatabase) -> (Setup, crate::testing::Services) {
     let agent_id = person(&services, &platform, "agent@platform.example").await;
     let owner = person(&services, &shop, "owner@shop.example").await;
     for (tenant, user) in [(&platform, boss), (&shop, owner)] {
-        let write = tenant.database().begin_write().await.unwrap();
+        let write = tenant.db().begin_write().await.unwrap();
         crate::role::grant_admin(&write, tenant, user).await.unwrap();
         write.commit().await.unwrap();
     }

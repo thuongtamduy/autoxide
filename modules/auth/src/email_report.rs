@@ -395,27 +395,29 @@ mod tests {
                 email_verified: true,
                 name: None,
             };
-            let write = tenant.database().write();
-            crate::oidc::identity::insert(write, &tenant, ada, Uuid::now_v7(), &external)
+            crate::testing::link_identity(&tenant, ada, Uuid::now_v7(), &external)
                 .await
                 .unwrap();
             let one_time = OneTimeTokens::new("auth");
             let mut pending = Vec::new();
+            let transaction = tenant.db().begin_write().await.unwrap();
             for purpose in ["login_link", "reauth"] {
-                let ttl = jiff::SignedDuration::from_mins(10);
+                let ttl = autoxide_kernel::time::Duration::from_mins(10);
                 let issued = one_time
-                    .issue(write, &tenant, purpose, &ada.to_string(), None, ttl)
+                    .issue(&transaction, &tenant, purpose, &ada.to_string(), None, ttl)
                     .await
                     .unwrap();
                 pending.push((purpose, issued.token));
             }
+            transaction.commit().await.unwrap();
             let report = change(&services, ada, "thief@evil.example").await;
 
             services.verifications.report(Some(&tenant), &report, Language::En).await.unwrap();
             let linked = crate::oidc::identity::for_user(&tenant, ada).await.unwrap();
             assert!(linked.is_empty(), "external sign-in links removed");
             for (purpose, token) in pending {
-                let used = one_time.consume(write, &tenant, purpose, &token).await.unwrap();
+                let used =
+                    crate::token::consume_once(&one_time, &tenant, purpose, &token).await.unwrap();
                 assert!(used.is_none(), "{purpose} token revoked");
             }
             let user = services.users.get(&tenant, ada).await.unwrap().unwrap();
@@ -508,7 +510,7 @@ mod tests {
             use sea_orm::sea_query::{Alias, Query};
             let expire = Query::update()
                 .table(Alias::new("auth_tokens"))
-                .value(Alias::new("expires_at"), Timestamp::now() - SignedDuration::from_mins(1))
+                .value(Alias::new("expires_at"), Timestamp::now() - autoxide_kernel::time::Duration::from_mins(1))
                 .to_owned();
             services.database.write().execute(&expire).await.unwrap();
             let error = services

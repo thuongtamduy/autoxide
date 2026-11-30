@@ -406,10 +406,10 @@ async fn lien_ket_theo_email_da_xac_minh() {
         let tenant = services.tenant.clone();
         let root =
             services.users.find_by_email(&tenant, "root@example.com").await.unwrap().unwrap();
-        let transaction = tenant.database().begin_write().await.unwrap();
+        let transaction = tenant.db().begin_write().await.unwrap();
         services
             .users
-            .apply_verified_email(&tenant, &transaction, root.id, &root.email, Timestamp::now())
+            .apply_verified_email(&transaction, root.id, &root.email, Timestamp::now())
             .await
             .unwrap();
         transaction.commit().await.unwrap();
@@ -445,11 +445,11 @@ async fn khong_gop_khi_email_chua_xac_minh() {
         let tenant = services.tenant.clone();
         let root =
             services.users.find_by_email(&tenant, "root@example.com").await.unwrap().unwrap();
-        let transaction = tenant.database().begin_write().await.unwrap();
+        let transaction = tenant.db().begin_write().await.unwrap();
         let now = Timestamp::now();
         services
             .users
-            .apply_verified_email(&tenant, &transaction, root.id, &root.email, now)
+            .apply_verified_email(&transaction, root.id, &root.email, now)
             .await
             .unwrap();
         transaction.commit().await.unwrap();
@@ -482,11 +482,11 @@ async fn microsoft_khong_tin_claim_email_khi_thieu_xms_edov() {
         let tenant = services.tenant.clone();
         let root =
             services.users.find_by_email(&tenant, "root@example.com").await.unwrap().unwrap();
-        let transaction = tenant.database().begin_write().await.unwrap();
+        let transaction = tenant.db().begin_write().await.unwrap();
         let now = Timestamp::now();
         services
             .users
-            .apply_verified_email(&tenant, &transaction, root.id, &root.email, now)
+            .apply_verified_email(&transaction, root.id, &root.email, now)
             .await
             .unwrap();
         transaction.commit().await.unwrap();
@@ -530,11 +530,11 @@ async fn state_dung_mot_lan() {
         let tenant = services.tenant.clone();
         let root =
             services.users.find_by_email(&tenant, "root@example.com").await.unwrap().unwrap();
-        let transaction = tenant.database().begin_write().await.unwrap();
+        let transaction = tenant.db().begin_write().await.unwrap();
         let now = Timestamp::now();
         services
             .users
-            .apply_verified_email(&tenant, &transaction, root.id, &root.email, now)
+            .apply_verified_email(&transaction, root.id, &root.email, now)
             .await
             .unwrap();
         transaction.commit().await.unwrap();
@@ -601,11 +601,11 @@ async fn kid_la_thi_tai_lai_jwks_mot_lan() {
         let tenant = services.tenant.clone();
         let root =
             services.users.find_by_email(&tenant, "root@example.com").await.unwrap().unwrap();
-        let transaction = tenant.database().begin_write().await.unwrap();
+        let transaction = tenant.db().begin_write().await.unwrap();
         let now = Timestamp::now();
         services
             .users
-            .apply_verified_email(&tenant, &transaction, root.id, &root.email, now)
+            .apply_verified_email(&transaction, root.id, &root.email, now)
             .await
             .unwrap();
         transaction.commit().await.unwrap();
@@ -637,11 +637,11 @@ async fn mfa_van_ap_dung() {
         let tenant = services.tenant.clone();
         let root =
             services.users.find_by_email(&tenant, "root@example.com").await.unwrap().unwrap();
-        let transaction = tenant.database().begin_write().await.unwrap();
+        let transaction = tenant.db().begin_write().await.unwrap();
         let now = Timestamp::now();
         services
             .users
-            .apply_verified_email(&tenant, &transaction, root.id, &root.email, now)
+            .apply_verified_email(&transaction, root.id, &root.email, now)
             .await
             .unwrap();
         transaction.commit().await.unwrap();
@@ -1023,10 +1023,10 @@ async fn khong_tu_gop_tai_khoan_quyen_cao_hon_nguoi_cau_hinh() {
         provider(&app, &manager_token, oidc_body(&fake, "idp", false)).await;
         for email in ["root@example.com", "ada@example.com"] {
             let user = services.users.find_by_email(&tenant, email).await.unwrap().unwrap();
-            let transaction = tenant.database().begin_write().await.unwrap();
+            let transaction = tenant.db().begin_write().await.unwrap();
             services
                 .users
-                .apply_verified_email(&tenant, &transaction, user.id, email, Timestamp::now())
+                .apply_verified_email(&transaction, user.id, email, Timestamp::now())
                 .await
                 .unwrap();
             transaction.commit().await.unwrap();
@@ -1056,10 +1056,10 @@ async fn luot_gan_trinh_duyet_doi_browser_secret() {
         // Ada (không role) đã xác minh email: đăng nhập lần đầu tự liên kết.
         let tenant = services.tenant.clone();
         let ada = services.users.find_by_email(&tenant, "ada@example.com").await.unwrap().unwrap();
-        let transaction = tenant.database().begin_write().await.unwrap();
+        let transaction = tenant.db().begin_write().await.unwrap();
         services
             .users
-            .apply_verified_email(&tenant, &transaction, ada.id, &ada.email, Timestamp::now())
+            .apply_verified_email(&transaction, ada.id, &ada.email, Timestamp::now())
             .await
             .unwrap();
         transaction.commit().await.unwrap();

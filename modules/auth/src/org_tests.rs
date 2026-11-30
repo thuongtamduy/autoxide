@@ -524,7 +524,6 @@ async fn membership_role_va_so_nguoi_phan_trang() {
 #[tokio::test]
 async fn membership_org_null_hien_o_nut_goc_sau_migration() {
     use autoxide_kernel::pagination::{Order, PageRequest};
-    use sea_orm::{ActiveModelTrait, Set};
     TestDatabase::run(async |test| {
         let services = services(test).await;
         let tenant = &services.tenant;
@@ -533,20 +532,20 @@ async fn membership_org_null_hien_o_nut_goc_sau_migration() {
         let reader = role(&services, "reader", &[], &[("notes.read", Scope::Subtree)]).await;
         let root = root_of(tenant.id()).as_uuid();
         let row =
-            |user_id: Uuid, org_id: Option<Uuid>| crate::role::entity::user_role::ActiveModel {
-                id: Set(Uuid::now_v7()),
-                tenant_id: Set(tenant.id().as_uuid()),
-                user_id: Set(user_id),
-                role_id: Set(reader.id),
-                org_id: Set(org_id),
-                created_at: Set(autoxide_kernel::time::Timestamp::now()),
+            |user_id: Uuid, org_id: Option<Uuid>| crate::role::entity::UserRoleRow {
+                id: Uuid::now_v7(),
+                tenant_id: autoxide_kernel::db::TenantKey::new(tenant.id()),
+                user_id,
+                role_id: reader.id,
+                org_id,
+                created_at: autoxide_kernel::time::Timestamp::now(),
             };
-        let write = tenant.database().write();
         // Ann: hai dòng NULL cùng role (unique không chặn NULL). Bob: một dòng NULL và một dòng ở nút gốc.
-        row(ann, None).insert(write).await.unwrap();
-        row(ann, None).insert(write).await.unwrap();
-        row(bob, None).insert(write).await.unwrap();
-        row(bob, Some(root)).insert(write).await.unwrap();
+        let transaction = tenant.db().begin_write().await.unwrap();
+        let rows = [row(ann, None), row(ann, None), row(bob, None), row(bob, Some(root))];
+        transaction.insert_many(rows).exec().await.unwrap();
+        transaction.commit().await.unwrap();
+        let write = tenant.database().write();
         for _ in 0..2 {
             crate::migration::m0047_list_page_indexes::root_null_memberships(write).await.unwrap();
         }

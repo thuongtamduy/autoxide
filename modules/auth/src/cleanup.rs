@@ -123,7 +123,7 @@ mod tests {
     use autoxide_kernel::database::Database;
     use autoxide_kernel::event::Actor;
     use autoxide_testkit::TestDatabase;
-    use sea_orm::Statement;
+    use sea_orm::{ConnectionTrait as _, Statement};
 
     use crate::session::LoginOutcome;
     use crate::user::NewUser;

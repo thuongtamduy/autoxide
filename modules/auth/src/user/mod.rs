@@ -15,7 +15,6 @@ pub(crate) use service::{
 #[cfg(test)]
 pub(crate) mod entity_for_tests {
     //! Thao tác thẳng trên bảng cho test của phần khác trong module.
-    use autoxide_kernel::db::Queries as _;
     use autoxide_kernel::tenancy::TenantContext;
     use autoxide_kernel::time::Timestamp;
     use uuid::Uuid;

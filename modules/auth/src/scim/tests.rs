@@ -550,7 +550,6 @@ pub(crate) fn urlencode(text: &str) -> String {
 /// người đó; email đổi qua SCIM của tài khoản được nhận về không tự coi là đã xác minh.
 #[tokio::test]
 async fn token_scim_khong_vuot_quyen_nguoi_tao() {
-    use sea_orm::{ColumnTrait as _, EntityTrait as _, QueryFilter as _};
     TestDatabase::run(async |test| {
         let (app, services, _, admin_token) = setup(test).await;
         let tenant = &services.tenant;
@@ -594,15 +593,18 @@ async fn token_scim_khong_vuot_quyen_nguoi_tao() {
             password: Some(PASSWORD.to_owned()),
         };
         let plain = services.users.create(tenant, Actor::system(), plain).await.unwrap();
-        crate::user::entity::Entity::update_many()
-            .col_expr(
-                crate::user::entity::Column::EmailVerifiedAt,
-                sea_orm::sea_query::Expr::value(Some(autoxide_kernel::time::Timestamp::now())),
-            )
-            .filter(crate::user::entity::Column::Id.eq(plain.id))
-            .exec(services.database.write())
-            .await
-            .unwrap();
+        {
+            use crate::user::entity::UserRow;
+            let transaction = tenant.db().begin_write().await.unwrap();
+            transaction
+                .update::<UserRow>()
+                .set(UserRow::EMAIL_VERIFIED_AT, Some(autoxide_kernel::time::Timestamp::now()))
+                .filter(UserRow::ID.eq(plain.id))
+                .exec()
+                .await
+                .unwrap();
+            transaction.commit().await.unwrap();
+        }
         let (status, claimed) = scim(
             &app,
             "POST",
@@ -641,7 +643,7 @@ async fn token_scim_khong_vuot_quyen_nguoi_tao() {
 
         // Tài khoản được nâng quyền sau khi SCIM tạo: token của IT không khoá được nữa; token của
         // admin thì được.
-        crate::role::grant_admin(services.database.write(), tenant, id).await.unwrap();
+        crate::testing::grant_admin(tenant, id).await;
         let deactivate = json!({
             "schemas": ["urn:ietf:params:scim:api:messages:2.0:PatchOp"],
             "Operations": [{"op": "replace", "value": {"active": false}}],

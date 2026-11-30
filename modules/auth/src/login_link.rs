@@ -407,12 +407,12 @@ mod tests {
             let services = services(test).await;
             let user = ada(&services).await;
             // Email đã xác minh: link không gỡ TOTP (chỉ gỡ cửa của tài khoản chưa xác minh).
-            let transaction = services.database.begin_write().await.unwrap();
             let (tenant, email) = (&services.tenant, "ada@example.com");
+            let transaction = tenant.db().begin_write().await.unwrap();
             let now = Timestamp::now();
             services
                 .users
-                .apply_verified_email(tenant, &transaction, user, email, now)
+                .apply_verified_email(&transaction, user, email, now)
                 .await
                 .unwrap();
             transaction.commit().await.unwrap();

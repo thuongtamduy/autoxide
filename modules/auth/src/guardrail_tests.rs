@@ -25,7 +25,7 @@ async fn admin_of(
     let input =
         NewUser { email: email.clone(), name: email.clone(), password: Some(PASSWORD.to_owned()) };
     let id = services.users.create(tenant, Actor::system(), input).await.unwrap().id;
-    let write = tenant.database().begin_write().await.unwrap();
+    let write = tenant.db().begin_write().await.unwrap();
     crate::role::grant_admin(&write, tenant, id).await.unwrap();
     write.commit().await.unwrap();
     let response = app
