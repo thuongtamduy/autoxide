@@ -14,23 +14,24 @@ pub(crate) use service::{
 
 #[cfg(test)]
 pub(crate) mod entity_for_tests {
-    //! Thao tác thẳng trên bảng cho test của phần khác trong module (chưa có API
-    //! khoá tài khoản ở bước này).
+    //! Thao tác thẳng trên bảng cho test của phần khác trong module.
+    use autoxide_kernel::db::Queries as _;
+    use autoxide_kernel::tenancy::TenantContext;
     use autoxide_kernel::time::Timestamp;
-
-    use sea_orm::sea_query::Expr;
-    use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter};
     use uuid::Uuid;
 
-    use super::entity::{Column, Entity};
+    use super::entity::UserRow;
 
     /// Khoá tài khoản `id`.
-    pub async fn disable<C: ConnectionTrait>(connection: &C, id: Uuid) {
-        Entity::update_many()
-            .col_expr(Column::DisabledAt, Expr::value(Some(Timestamp::now())))
-            .filter(Column::Id.eq(id))
-            .exec(connection)
+    pub async fn disable(tenant: &TenantContext, id: Uuid) {
+        let transaction = tenant.db().begin_write().await.unwrap();
+        transaction
+            .update::<UserRow>()
+            .set(UserRow::DISABLED_AT, Some(Timestamp::now()))
+            .filter(UserRow::ID.eq(id))
+            .exec()
             .await
             .unwrap();
+        transaction.commit().await.unwrap();
     }
 }

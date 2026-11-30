@@ -314,7 +314,7 @@ async fn tai_khoan_bi_khoa_mat_quyen() {
         let (sessions, _, user, tenant) = setup(test).await;
         let tokens =
             sessions.login(&tenant, "ada@example.com", PASSWORD, None).await.unwrap().tokens();
-        crate::user::entity_for_tests::disable(tenant.database().write(), user.id).await;
+        crate::user::entity_for_tests::disable(&tenant, user.id).await;
 
         let me = sessions.authenticate(&tenant, Some(&bearer(&tokens))).await.unwrap_err();
         let refresh = sessions.refresh(Some(&tenant), &tokens.refresh_token).await.unwrap_err();

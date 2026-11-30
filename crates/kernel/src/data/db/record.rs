@@ -467,7 +467,7 @@ where
     Agg::new(Func::min(column.sq()).into(), Vec::new())
 }
 
-/// One item of a `select((…))` list: a column or an aggregate.
+/// One item of a `select((…))` list (up to 12): a column, an aggregate or an expression (e.g. a `case_when` flag).
 pub trait Selectable<R>: Sized {
     /// The type read back.
     type Out: DbValue;
@@ -484,6 +484,15 @@ impl<R: Record, T: DbValue> Selectable<R> for Col<R, T> {
 }
 
 impl<R: Record, T: DbValue> Selectable<R> for Agg<R, T> {
+    type Out = T;
+    fn select_expr(self) -> (sea_query::Expr, Vec<SubOrigin>) {
+        (self.inner, self.subs)
+    }
+}
+
+// Một biểu thức (`case_when` làm cờ, phép toán trên cột) cũng chọn được: subquery bên trong mang khách của nó như
+// trong điều kiện, nên câu vẫn qua cùng phép kiểm khách.
+impl<R: Record, T: DbValue> Selectable<R> for Expr<R, T> {
     type Out = T;
     fn select_expr(self) -> (sea_query::Expr, Vec<SubOrigin>) {
         (self.inner, self.subs)
@@ -518,4 +527,8 @@ selections! {
     (A 0, B 1, C 2, D 3, E 4, F 5)
     (A 0, B 1, C 2, D 3, E 4, F 5, G 6)
     (A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7)
+    (A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8)
+    (A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8, J 9)
+    (A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8, J 9, K 10)
+    (A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8, J 9, K 10, L 11)
 }
