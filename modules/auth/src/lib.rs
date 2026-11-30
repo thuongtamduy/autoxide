@@ -371,7 +371,7 @@ impl Module for AuthModule {
         });
         let guardrails = Arc::new(guardrail::GuardrailService::new(
             databases.clone(),
-            context.control_plane(),
+            context.kernel::<autoxide_kernel::db::ControlPlane>()?,
             context.permissions().clone(),
             outbox.clone(),
         ));

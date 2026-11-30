@@ -1,8 +1,8 @@
 //! Quyền vào hỗ trợ của nhân sự nền tảng (bước 34 mục 13, D-190, D-211, D-313), qua REST với module
 //! `auth` thật (khách nền tảng + một khách), cả SQLite và Postgres.
 
+use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
 use std::sync::Arc;
 
 use autoxide_kernel::event::Actor;
@@ -213,7 +213,7 @@ async fn ho_tro_het_han_thi_mat_quyen() {
                     .table(sea_orm::sea_query::Alias::new("auth_support_grant"))
                     .value(
                         sea_orm::sea_query::Alias::new("expires_at"),
-                        sea_orm::Value::from(Timestamp::now() - SignedDuration::from_mins(1)),
+                        sea_orm::Value::from(Timestamp::now() - Duration::from_mins(1)),
                     )
                     .and_where(
                         sea_orm::sea_query::Expr::col(sea_orm::sea_query::Alias::new("id"))

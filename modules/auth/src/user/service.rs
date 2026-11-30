@@ -231,7 +231,7 @@ impl UserService {
             None => None,
         };
         let time_zone = match &changes.time_zone {
-            Some(Some(raw)) => match autoxide_kernel::time::zone(raw.trim()) {
+            Some(Some(raw)) => match autoxide_kernel::time::TimeZone::get(raw.trim()) {
                 Some(_) => Some(Some(raw.trim().to_owned())),
                 None => {
                     problems.push(FieldError::new(
