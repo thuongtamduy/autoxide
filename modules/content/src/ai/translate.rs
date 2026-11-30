@@ -130,7 +130,7 @@ impl ContentService {
         });
 
         let now = now();
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         // Ghim đúng nội dung lúc yêu cầu: bản nháp đã đổi so với revision gần nhất thì lưu một
         // revision mới — sửa bản gốc sau đó không đổi bản dịch đang làm.
         let revision_id = match pinned {
@@ -501,7 +501,7 @@ impl ContentService {
         outcome: Result<Uuid, String>,
     ) -> Result<(), Error> {
         let now = now();
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         let (state, result, code) = match &outcome {
             Ok(entry_id) => (status::SUCCEEDED, Some(*entry_id), None),
             Err(code) => (status::FAILED, None, Some(code.clone())),

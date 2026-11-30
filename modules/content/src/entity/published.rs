@@ -121,3 +121,90 @@ pub(crate) struct PublishedRow {
     /// `public` đang bật.
     pub custom_fields: Option<String>,
 }
+
+// Cầu tạm giữa entity SeaORM và `Record` trong lúc module chuyển dần (bỏ cùng entity).
+impl From<Model> for PublishedRow {
+    fn from(row: Model) -> Self {
+        PublishedRow {
+            tenant_id: autoxide_kernel::db::TenantKey::new(autoxide_kernel::tenancy::TenantId::from_uuid(row.tenant_id)),
+            org_id: row.org_id,
+            entry_id: row.entry_id,
+            kind: row.kind,
+            type_id: row.type_id,
+            locale: row.locale,
+            translation_group_id: row.translation_group_id,
+            parent_id: row.parent_id,
+            revision_id: row.revision_id,
+            path: row.path,
+            title: row.title,
+            slug: row.slug,
+            excerpt: row.excerpt,
+            body: row.body,
+            body_schema_version: row.body_schema_version,
+            plain_text: row.plain_text,
+            search_key: row.search_key,
+            word_count: row.word_count,
+            reading_time_minutes: row.reading_time_minutes,
+            featured_media_id: row.featured_media_id,
+            featured_media_alt: row.featured_media_alt,
+            meta_title: row.meta_title,
+            meta_description: row.meta_description,
+            og_media_id: row.og_media_id,
+            canonical_url: row.canonical_url,
+            noindex: row.noindex,
+            ai_generated: row.ai_generated,
+            ai_assisted: row.ai_assisted,
+            restricted_at: row.restricted_at,
+            ai_reviewed_by: row.ai_reviewed_by,
+            ai_reviewed_at: row.ai_reviewed_at,
+            published_at: row.published_at,
+            first_published_at: row.first_published_at,
+            content_modified_at: row.content_modified_at,
+            updated_at: row.updated_at,
+            custom_fields: row.custom_fields,
+        }
+    }
+}
+
+impl From<PublishedRow> for Model {
+    fn from(row: PublishedRow) -> Self {
+        Model {
+            tenant_id: row.tenant_id.as_uuid(),
+            org_id: row.org_id,
+            entry_id: row.entry_id,
+            kind: row.kind,
+            type_id: row.type_id,
+            locale: row.locale,
+            translation_group_id: row.translation_group_id,
+            parent_id: row.parent_id,
+            revision_id: row.revision_id,
+            path: row.path,
+            title: row.title,
+            slug: row.slug,
+            excerpt: row.excerpt,
+            body: row.body,
+            body_schema_version: row.body_schema_version,
+            plain_text: row.plain_text,
+            search_key: row.search_key,
+            word_count: row.word_count,
+            reading_time_minutes: row.reading_time_minutes,
+            featured_media_id: row.featured_media_id,
+            featured_media_alt: row.featured_media_alt,
+            meta_title: row.meta_title,
+            meta_description: row.meta_description,
+            og_media_id: row.og_media_id,
+            canonical_url: row.canonical_url,
+            noindex: row.noindex,
+            ai_generated: row.ai_generated,
+            ai_assisted: row.ai_assisted,
+            restricted_at: row.restricted_at,
+            ai_reviewed_by: row.ai_reviewed_by,
+            ai_reviewed_at: row.ai_reviewed_at,
+            published_at: row.published_at,
+            first_published_at: row.first_published_at,
+            content_modified_at: row.content_modified_at,
+            updated_at: row.updated_at,
+            custom_fields: row.custom_fields,
+        }
+    }
+}

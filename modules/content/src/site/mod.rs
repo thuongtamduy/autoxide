@@ -141,7 +141,7 @@ impl ContentService {
         }
         let text = serde_json::to_string(layout).map_err(Error::internal)?;
         let at = now();
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         principal
             .require_write_at(&transaction, &CONTENT_THEMES, OrgTarget::new(site.org(), None))
             .await?;
@@ -194,7 +194,7 @@ impl ContentService {
         expected: Option<Timestamp>,
     ) -> Result<SiteRegion, Error> {
         principal.require(&CONTENT_THEMES)?;
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         let before = site_region::Entity::find_by_id(id)
             .scoped(tenant)
             .one(&transaction)

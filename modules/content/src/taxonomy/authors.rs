@@ -231,7 +231,7 @@ impl ContentService {
             updated_at: now,
         };
         self.apply_author(tenant, &mut row, input).await?;
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         let saved =
             row.into_active_model().insert(&transaction).await.map_err(author_slug_conflict)?;
         let change = Change { before: None, after: Some(author_summary(&saved)), published: None };
@@ -266,7 +266,7 @@ impl ContentService {
         let mut row = before.clone();
         self.apply_author(tenant, &mut row, input).await?;
         row.updated_at = now();
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         let mut active = row.into_active_model().reset_all();
         active.id = sea_orm::ActiveValue::Unchanged(id);
         let after = author::Entity::update(active)
@@ -349,7 +349,7 @@ impl ContentService {
                     .with_param("max_per_entry", MAX_PER_ENTRY),
             ]));
         }
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         // Khoá dòng mục trước khi xoá rồi chèn lại liên kết (xem `set_entry_terms`).
         let entry = crate::entries::lock_entry(&transaction, tenant, entry.id).await?;
         if crate::entries::Status::of(&entry) == crate::entries::Status::Published {
@@ -531,7 +531,7 @@ pub(crate) async fn remove_author_with(
     id: Uuid,
     actor: Actor,
 ) -> Result<Option<Author>, Error> {
-    let transaction = tenant.database().begin_write().await?;
+    let transaction = tenant.db().begin_write().await?;
     let Some(before) = author::Entity::find_by_id(id).scoped(tenant).one(&transaction).await?
     else {
         return Ok(None);

@@ -39,3 +39,30 @@ pub(crate) struct EditLockRow {
     pub acquired_at: Timestamp,
     pub expires_at: Timestamp,
 }
+
+// Cầu tạm giữa entity SeaORM và `Record` trong lúc module chuyển dần (bỏ cùng entity).
+impl From<Model> for EditLockRow {
+    fn from(row: Model) -> Self {
+        EditLockRow {
+            tenant_id: autoxide_kernel::db::TenantKey::new(autoxide_kernel::tenancy::TenantId::from_uuid(row.tenant_id)),
+            entry_id: row.entry_id,
+            user_id: row.user_id,
+            api_key_id: row.api_key_id,
+            acquired_at: row.acquired_at,
+            expires_at: row.expires_at,
+        }
+    }
+}
+
+impl From<EditLockRow> for Model {
+    fn from(row: EditLockRow) -> Self {
+        Model {
+            tenant_id: row.tenant_id.as_uuid(),
+            entry_id: row.entry_id,
+            user_id: row.user_id,
+            api_key_id: row.api_key_id,
+            acquired_at: row.acquired_at,
+            expires_at: row.expires_at,
+        }
+    }
+}

@@ -148,13 +148,13 @@ impl ContentService {
             self.check_publishable(tenant, &entry).await?;
         }
         let by = Some(principal.user_id());
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         // Khoá dòng mục: hai request đặt lịch cùng lúc chạy lần lượt.
         if !lock(&transaction, tenant, entry_id).await? {
             return Err(entry_not_found(entry_id));
         }
         let current = self
-            .reload(tenant, &transaction, entry_id, expected.unwrap_or(entry.updated_at))
+            .reload(&transaction, entry_id, expected.unwrap_or(entry.updated_at))
             .await?;
         let pending = schedule::Entity::find()
             .scoped(tenant)
@@ -305,7 +305,7 @@ impl ContentService {
         .map_err(|error| {
             if error.code() == "content.not_found" { schedule_not_found(id) } else { error }
         })?;
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         let canceled = set_schedule_status(tenant, &transaction, id, "canceled", None).await?;
         let Some(after) = canceled else {
             return Err(Error::conflict(
@@ -359,7 +359,7 @@ impl ContentService {
                     error.code()
                 };
                 tracing::warn!(schedule_id = %id, code, "content schedule failed");
-                let transaction = tenant.database().begin_write().await?;
+                let transaction = tenant.db().begin_write().await?;
                 if let Some(after) =
                     set_schedule_status(tenant, &transaction, id, "failed", Some(code)).await?
                 {
@@ -416,7 +416,7 @@ impl ContentService {
             }
             _ => None,
         };
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         paths::lock_tree(&transaction, tenant, &entry.locale).await?;
         // Nhận lịch: chỉ một lần chạy qua được câu này.
         if set_schedule_status(tenant, &transaction, row.id, "succeeded", None).await?.is_none() {
@@ -464,7 +464,7 @@ impl ContentService {
                 after.status = Status::Published.as_str().to_owned();
                 after.has_unpublished_changes = differs(&current, &version);
                 after.updated_at = now;
-                let after = self.save_state(tenant, &transaction, &current, &after).await?;
+                let after = self.save_state(&transaction, &current, &after).await?;
                 let change = Change {
                     before: Some(crate::entries::summary(&current)),
                     after: Some(crate::entries::summary(&after)),
@@ -510,7 +510,7 @@ impl ContentService {
                 after.status = Status::Draft.as_str().to_owned();
                 after.has_unpublished_changes = false;
                 after.updated_at = now;
-                let after = self.save_state(tenant, &transaction, &current, &after).await?;
+                let after = self.save_state(&transaction, &current, &after).await?;
                 let stale = vec![(after.id, removed, String::new())];
                 let change = Change {
                     before: Some(crate::entries::summary(&current)),
@@ -596,7 +596,7 @@ pub(crate) async fn cancel_schedules_by(
     // Mỗi lịch một transaction ngắn, kèm event như huỷ bằng tay (audit, webhook). Lịch vừa
     // chạy hay vừa bị huỷ ở nơi khác thì bỏ qua: nhận lại event xoá tài khoản cũng an toàn.
     for before in pending {
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         let Some(after) =
             set_schedule_status(tenant, &transaction, before.id, "canceled", None).await?
         else {

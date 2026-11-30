@@ -234,7 +234,7 @@ impl ContentService {
         org: OrgId,
         row: ContentType,
     ) -> Result<ContentType, Error> {
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         principal.require_write_at(&transaction, &CONTENT_TYPES, OrgTarget::new(org, None)).await?;
         let count = content_type::Entity::find().scoped(tenant).count(&transaction).await?;
         if count >= TYPES_MAX {
@@ -262,7 +262,7 @@ impl ContentService {
         expected: Option<Timestamp>,
     ) -> Result<ContentType, Error> {
         principal.require(&CONTENT_TYPES)?;
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         let before = content_type::Entity::find()
             .scoped(tenant)
             .filter(content_type::Column::Key.eq(key))
@@ -315,7 +315,7 @@ impl ContentService {
         key: &str,
     ) -> Result<(), Error> {
         principal.require(&CONTENT_TYPES)?;
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         let before = content_type::Entity::find()
             .scoped(tenant)
             .filter(content_type::Column::Key.eq(key))

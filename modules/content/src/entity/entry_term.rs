@@ -35,3 +35,26 @@ pub(crate) struct EntryTermRow {
     pub term_id: Uuid,
     pub sort_order: i32,
 }
+
+// Cầu tạm giữa entity SeaORM và `Record` trong lúc module chuyển dần (bỏ cùng entity).
+impl From<Model> for EntryTermRow {
+    fn from(row: Model) -> Self {
+        EntryTermRow {
+            tenant_id: autoxide_kernel::db::TenantKey::new(autoxide_kernel::tenancy::TenantId::from_uuid(row.tenant_id)),
+            entry_id: row.entry_id,
+            term_id: row.term_id,
+            sort_order: row.sort_order,
+        }
+    }
+}
+
+impl From<EntryTermRow> for Model {
+    fn from(row: EntryTermRow) -> Self {
+        Model {
+            tenant_id: row.tenant_id.as_uuid(),
+            entry_id: row.entry_id,
+            term_id: row.term_id,
+            sort_order: row.sort_order,
+        }
+    }
+}

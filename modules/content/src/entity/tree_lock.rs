@@ -33,3 +33,24 @@ pub(crate) struct TreeLockRow {
     pub locale: String,
     pub version: i64,
 }
+
+// Cầu tạm giữa entity SeaORM và `Record` trong lúc module chuyển dần (bỏ cùng entity).
+impl From<Model> for TreeLockRow {
+    fn from(row: Model) -> Self {
+        TreeLockRow {
+            tenant_id: autoxide_kernel::db::TenantKey::new(autoxide_kernel::tenancy::TenantId::from_uuid(row.tenant_id)),
+            locale: row.locale,
+            version: row.version,
+        }
+    }
+}
+
+impl From<TreeLockRow> for Model {
+    fn from(row: TreeLockRow) -> Self {
+        Model {
+            tenant_id: row.tenant_id.as_uuid(),
+            locale: row.locale,
+            version: row.version,
+        }
+    }
+}

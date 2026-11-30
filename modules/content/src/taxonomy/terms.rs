@@ -307,7 +307,7 @@ impl ContentService {
             return Err(invalid(problems));
         }
         let now = now();
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         self.recheck_term_parent(tenant, &transaction, taxonomy, None, parent).await?;
         let row = term::ActiveModel {
             id: Set(id),
@@ -409,7 +409,7 @@ impl ContentService {
             return Err(invalid(problems));
         }
         let now = now();
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         if let Some(parent) = input.parent_id {
             self.recheck_term_parent(tenant, &transaction, taxonomy, Some(id), parent).await?;
         }
@@ -472,7 +472,7 @@ impl ContentService {
     ) -> Result<(), Error> {
         principal.require(&CONTENT_MANAGE)?;
         let before = self.term_with_texts(tenant, id).await?;
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         // Cùng khoá với tạo / đổi cha của danh mục: không tạo được danh mục con dưới một danh
         // mục đang bị xoá.
         lock_categories(&transaction, tenant).await?;
@@ -550,7 +550,7 @@ impl ContentService {
                     .with_param("max_per_entry", MAX_PER_ENTRY),
             ]));
         }
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         // Khoá dòng mục trước khi xoá rồi chèn lại liên kết: hai lệnh gắn cùng lúc chạy lần lượt
         // (không vấp unique thành lỗi 500 trên Postgres), và lệnh xoá mục chạy cùng lúc không để
         // lại liên kết mồ côi. Trạng thái (cần quyền đăng không) đọc lại sau khi khoá.

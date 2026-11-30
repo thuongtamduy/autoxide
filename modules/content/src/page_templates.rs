@@ -110,7 +110,7 @@ impl ContentService {
         principal.require(&CONTENT_WRITE)?;
         let languages = self.languages(tenant).await?;
         let root = root_of(tenant.id());
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         principal
             .require_write_at(&transaction, &CONTENT_WRITE, OrgTarget::new(root, None))
             .await?;
@@ -197,7 +197,7 @@ impl ContentService {
             return Err(Error::validation(problems));
         }
         let org = entry.org_id.map_or(root_of(tenant.id()), OrgId::from_uuid);
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         principal.require_write_at(&transaction, &CONTENT_WRITE, OrgTarget::new(org, None)).await?;
         let row = page_template::ActiveModel {
             id: Set(Uuid::now_v7()),
@@ -226,7 +226,7 @@ impl ContentService {
         id: Uuid,
     ) -> Result<(), Error> {
         principal.require(&CONTENT_WRITE)?;
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         let row = self.find_page_template(&transaction, tenant, principal, id).await?;
         principal.require_write_at(&transaction, &CONTENT_WRITE, target(&row)).await?;
         page_template::Entity::delete_many()

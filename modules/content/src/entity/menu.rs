@@ -39,3 +39,30 @@ pub(crate) struct MenuRow {
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }
+
+// Cầu tạm giữa entity SeaORM và `Record` trong lúc module chuyển dần (bỏ cùng entity).
+impl From<Model> for MenuRow {
+    fn from(row: Model) -> Self {
+        MenuRow {
+            id: row.id,
+            tenant_id: autoxide_kernel::db::TenantKey::new(autoxide_kernel::tenancy::TenantId::from_uuid(row.tenant_id)),
+            key: row.key,
+            locale: row.locale,
+            created_at: row.created_at,
+            updated_at: row.updated_at,
+        }
+    }
+}
+
+impl From<MenuRow> for Model {
+    fn from(row: MenuRow) -> Self {
+        Model {
+            id: row.id,
+            tenant_id: row.tenant_id.as_uuid(),
+            key: row.key,
+            locale: row.locale,
+            created_at: row.created_at,
+            updated_at: row.updated_at,
+        }
+    }
+}

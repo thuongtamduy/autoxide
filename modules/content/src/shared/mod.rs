@@ -88,7 +88,7 @@ impl ContentService {
         let org = input.org_id.map_or(root_of(tenant.id()), OrgId::from_uuid);
         let (name, text) = self.check_section(tenant, &input).await?;
         let at = now();
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         principal.require_write_at(&transaction, &CONTENT_WRITE, OrgTarget::new(org, None)).await?;
         let row = shared_section::ActiveModel {
             id: Set(Uuid::now_v7()),
@@ -119,7 +119,7 @@ impl ContentService {
         principal.require(&CONTENT_WRITE)?;
         let (name, text) = self.check_section(tenant, &input).await?;
         let at = now();
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         let before = find(&transaction, tenant, id).await?;
         hidden(principal.require_at(&transaction, &CONTENT_READ, target(&before)).await, id)?;
         principal.require_write_at(&transaction, &CONTENT_WRITE, target(&before)).await?;
@@ -147,7 +147,7 @@ impl ContentService {
         expected: Option<Timestamp>,
     ) -> Result<(), Error> {
         principal.require(&CONTENT_WRITE)?;
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         let before = find(&transaction, tenant, id).await?;
         hidden(principal.require_at(&transaction, &CONTENT_READ, target(&before)).await, id)?;
         principal.require_write_at(&transaction, &CONTENT_WRITE, target(&before)).await?;

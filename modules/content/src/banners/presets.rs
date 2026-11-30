@@ -159,7 +159,7 @@ impl ContentService {
         principal: &Principal,
     ) -> Result<Vec<Placement>, Error> {
         principal.require(&CONTENT_MANAGE)?;
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         let keys: Vec<String> = placement::Entity::find()
             .scoped(tenant)
             .all(&transaction)
@@ -187,7 +187,7 @@ pub(crate) struct Seed;
 #[autoxide_kernel::async_trait]
 impl TenantSeed for Seed {
     async fn seed(&self, tenant: &TenantContext) -> Result<(), Error> {
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         let existing = placement::Entity::find().scoped(tenant).count(&transaction).await?;
         if existing == 0 {
             placement::Entity::insert_many(

@@ -139,7 +139,7 @@ impl ContentService {
             return Err(invalid(problems));
         }
         let now = now();
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         let existing = menu::Entity::find()
             .scoped(tenant)
             .filter(menu::Column::Key.eq(key))

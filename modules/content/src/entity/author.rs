@@ -49,3 +49,38 @@ pub(crate) struct AuthorRow {
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }
+
+// Cầu tạm giữa entity SeaORM và `Record` trong lúc module chuyển dần (bỏ cùng entity).
+impl From<Model> for AuthorRow {
+    fn from(row: Model) -> Self {
+        AuthorRow {
+            id: row.id,
+            tenant_id: autoxide_kernel::db::TenantKey::new(autoxide_kernel::tenancy::TenantId::from_uuid(row.tenant_id)),
+            user_id: row.user_id,
+            display_name: row.display_name,
+            slug: row.slug,
+            bio: row.bio,
+            avatar_media_id: row.avatar_media_id,
+            website_url: row.website_url,
+            created_at: row.created_at,
+            updated_at: row.updated_at,
+        }
+    }
+}
+
+impl From<AuthorRow> for Model {
+    fn from(row: AuthorRow) -> Self {
+        Model {
+            id: row.id,
+            tenant_id: row.tenant_id.as_uuid(),
+            user_id: row.user_id,
+            display_name: row.display_name,
+            slug: row.slug,
+            bio: row.bio,
+            avatar_media_id: row.avatar_media_id,
+            website_url: row.website_url,
+            created_at: row.created_at,
+            updated_at: row.updated_at,
+        }
+    }
+}

@@ -262,7 +262,7 @@ impl ContentService {
         let Some((locale, texts, _)) = source else {
             if let Some(first) = existing.first() {
                 ensure_state(tenant.database().write(), tenant, scope, &first.locale).await?;
-                let transaction = tenant.database().begin_write().await?;
+                let transaction = tenant.db().begin_write().await?;
                 if stamp(&transaction, tenant, entry_id, scope).await?.is_some() {
                     // Mục vừa có lại (vd đăng lại) sau lúc đọc: để job mới hơn lo.
                     return Ok(());
@@ -302,7 +302,7 @@ impl ContentService {
         let mut fresh = fresh.into_iter();
         let now = now();
         ensure_state(tenant.database().write(), tenant, scope, &locale).await?;
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         // Mục đổi trong lúc tính embedding (job khác sẽ chạy với chữ mới): không ghi đè bằng
         // vector của chữ cũ.
         if stamp(&transaction, tenant, entry_id, scope).await? != read_stamp {
@@ -392,7 +392,7 @@ impl ContentService {
         if missing.is_empty() {
             return Ok(0);
         }
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         // Mỗi mục tối đa một job lập bù mỗi ngày: nhà cung cấp hỏng hay hết hạn mức thì không
         // xếp chồng job mỗi giờ.
         let day = Timestamp::now().format("%Y-%m-%d");

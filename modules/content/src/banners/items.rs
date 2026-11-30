@@ -196,7 +196,7 @@ impl ContentService {
         row.created_by = Actor::from(principal).user_id;
         row.created_at = at;
         row.updated_at = at;
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         principal.require_write_at(&transaction, &CONTENT_BANNERS, target(&row)).await?;
         lock_placement(&transaction, tenant, placement.id).await?;
         if row.status != "archived" {
@@ -241,7 +241,7 @@ impl ContentService {
         row.created_by = found.created_by;
         row.created_at = found.created_at;
         row.updated_at = at;
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         lock_placement(&transaction, tenant, placement.id).await?;
         principal.require_write_at(&transaction, &CONTENT_BANNERS, target(&found)).await?;
         if row.status != "archived" && (found.status == "archived" || row.locale != found.locale) {
@@ -272,7 +272,7 @@ impl ContentService {
         id: Uuid,
     ) -> Result<(), Error> {
         principal.require(&CONTENT_BANNERS)?;
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         let found = self.find_banner(&transaction, tenant, id).await?;
         hidden(principal.require_at(&transaction, &CONTENT_BANNERS, target(&found)).await, id)?;
         principal.require_write_at(&transaction, &CONTENT_BANNERS, target(&found)).await?;
@@ -312,7 +312,7 @@ impl ContentService {
             }
         }
         let at = now();
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         let rows = banner::Entity::find()
             .scoped(tenant)
             .filter(banner::Column::PlacementId.eq(found.id))

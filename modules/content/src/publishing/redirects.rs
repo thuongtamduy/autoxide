@@ -96,7 +96,7 @@ impl ContentService {
         let now = now();
         let row =
             self.check_redirect(tenant, Uuid::now_v7(), input, principal.user_id(), now).await?;
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         // Khoá chung của ngôn ngữ: hai chuyển hướng trỏ vào nhau ghi cùng lúc không thể cùng
         // qua bước kiểm vòng lặp (Postgres); cùng khoá với mọi thay đổi đường dẫn.
         paths::lock_tree(&transaction, tenant, &row.locale).await?;
@@ -140,7 +140,7 @@ impl ContentService {
         let now = now();
         let mut row = self.check_redirect(tenant, id, input, principal.user_id(), now).await?;
         row.created_at = before.created_at;
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         // Khoá chung của ngôn ngữ: hai chuyển hướng trỏ vào nhau ghi cùng lúc không thể cùng
         // qua bước kiểm vòng lặp (Postgres); cùng khoá với mọi thay đổi đường dẫn.
         paths::lock_tree(&transaction, tenant, &row.locale).await?;
@@ -189,7 +189,7 @@ impl ContentService {
         id: Uuid,
     ) -> Result<(), Error> {
         principal.require(&CONTENT_MANAGE)?;
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         let before = redirect::Entity::find_by_id(id)
             .scoped(tenant)
             .one(&transaction)
