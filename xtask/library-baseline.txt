@@ -20,7 +20,6 @@ wrapped-libraries 2 modules/ghn/Cargo.toml
 wrapped-libraries 1 modules/inventory/Cargo.toml
 wrapped-libraries 6 modules/invoices/Cargo.toml
 wrapped-libraries 7 modules/ledger/Cargo.toml
-wrapped-libraries 7 modules/menus/Cargo.toml
 wrapped-libraries 7 modules/orders/Cargo.toml
 wrapped-libraries 7 modules/plans/Cargo.toml
 wrapped-libraries 1 modules/promotions/Cargo.toml
@@ -269,10 +268,6 @@ raw-database 23 modules/ledger/src/service.rs
 raw-database 5 modules/ledger/src/flows_tests.rs
 raw-database 1 modules/ledger/src/fx_tests.rs
 raw-database 1 modules/ledger/src/payments_tests.rs
-raw-database 1 modules/menus/src/legacy.rs
-raw-database 1 modules/menus/src/public.rs
-raw-database 9 modules/menus/src/service.rs
-raw-database 3 modules/menus/src/usages.rs
 raw-database 3 modules/orders/src/abandoned.rs
 raw-database 4 modules/orders/src/accounting.rs
 raw-database 8 modules/orders/src/actions.rs
