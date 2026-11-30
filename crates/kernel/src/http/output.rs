@@ -17,8 +17,10 @@ impl IntoResponse for NoContent {
 }
 
 /// `302 Found` to `location` (`Location` header): send a browser on, e.g. from an OAuth authorization endpoint to a
-/// consent page or back to the client. The handler builds `location` itself; a value that is not a valid header
-/// (a line break) answers `500` instead of sending it.
+/// consent page or back to the client. The handler builds `location` itself, only from an address it has checked (a
+/// registered redirect URI, its own page): `Redirect` does not refuse `javascript:` or `//other.host`, so a location
+/// taken from the request would be an open redirect. A value that is not a valid header (a line break) answers `500`
+/// instead of sending it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Redirect {
     location: String,

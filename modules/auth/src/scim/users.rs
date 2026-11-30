@@ -214,10 +214,12 @@ impl ScimService {
         // Phân trang theo chỉ số có chủ đích: SCIM chỉ có `startIndex` (D-20261121-scim). Danh sách nhân viên một
         // khách nhỏ; thứ tự theo ID (UUIDv7) ổn định giữa các trang. Lớp `db` không có `OFFSET`: đọc ID tới hết
         // trang (chỉ một cột) rồi bỏ phần trước `startIndex`.
-        let links = if count == 0 {
+        // Trang nằm hẳn sau dòng cuối (`startIndex` vượt tổng): trang rỗng, không đọc gì thêm. Còn lại chi phí tỉ lệ với
+        // `startIndex + count` ID (một cột), đã chặn ở trên bởi tổng số dòng khớp.
+        let skip = start_index.saturating_sub(1);
+        let links = if count == 0 || skip >= total {
             Vec::new()
         } else {
-            let skip = start_index.saturating_sub(1);
             let ids: Vec<Uuid> = matching()
                 .order_asc(ScimUserRow::ID)
                 .limit(skip.saturating_add(count))

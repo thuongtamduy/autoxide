@@ -203,6 +203,18 @@ async fn loc_eq_co_sw_dung() {
         let (_, page) = scim(&app, "GET", "/Users?count=0", &token, None).await;
         assert_eq!(page["totalResults"], 3);
         assert_eq!(page["Resources"], json!([]));
+        // Trang cuối đúng, và `startIndex` vượt tổng: trang rỗng, vẫn báo tổng.
+        let (_, page) = scim(&app, "GET", "/Users?startIndex=3&count=5", &token, None).await;
+        assert_eq!(
+            (page["totalResults"].as_u64(), page["itemsPerPage"].as_u64()),
+            (Some(3), Some(1))
+        );
+        let path = format!("/Users?startIndex={}&count=5", u32::MAX);
+        let (_, page) = scim(&app, "GET", &path, &token, None).await;
+        assert_eq!(
+            (page["totalResults"].as_u64(), page["Resources"].clone()),
+            (Some(3), json!([]))
+        );
 
         for bad in ["title eq \"x\"", "userName gt \"a\"", "userName eq", "active co true"] {
             let path = format!("/Users?filter={}", urlencode(bad));

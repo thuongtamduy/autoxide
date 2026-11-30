@@ -231,10 +231,11 @@ impl ScimService {
         };
         let total = matching().count().await?.unsigned_abs();
         // Phân trang theo chỉ số có chủ đích, như `Users` (D-20261121-scim): đọc ID tới hết trang rồi bỏ phần trước.
-        let rows = if count == 0 {
+        // Trang nằm hẳn sau dòng cuối: trang rỗng, không đọc gì thêm (như `Users`).
+        let skip = start_index.saturating_sub(1);
+        let rows = if count == 0 || skip >= total {
             Vec::new()
         } else {
-            let skip = start_index.saturating_sub(1);
             let ids: Vec<Uuid> = matching()
                 .order_asc(ScimGroupRow::ID)
                 .limit(skip.saturating_add(count))
