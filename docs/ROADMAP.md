@@ -7,7 +7,7 @@ thư viện: [`STACK.md`](../STACK.md). Cách làm từng bước: [`docs/steps/
 Trạng thái: **bước 0–38 và 40 xong** — đã chuyển sang [`docs/roadmap/done.md`](roadmap/done.md) (D-228);
 **kế tiếp bước 71** (đường tới 1.0, D-20261126-road-to-1-0) cùng phần còn mở của bước 70; đóng băng tính năng mới tới
 1.0; bước 50 chờ chủ dự án công khai repo (D-199); bản
-phát hành mới nhất `v0.20.0`. CI trên GitHub (`.github/workflows/ci.yml`) chạy gate đầy đủ trên mỗi pull request và mỗi lần push lên `main` (D-175, D-197); `./gate.sh` trên máy vẫn là định nghĩa "xong".
+phát hành mới nhất `v0.21.0`. CI trên GitHub (`.github/workflows/ci.yml`) chạy gate đầy đủ trên mỗi pull request và mỗi lần push lên `main` (D-175, D-197); `./gate.sh` trên máy vẫn là định nghĩa "xong".
 
 **Số bước là mã cố định, không phải thứ tự** (D-228): bước mang số lớn vẫn có thể làm trước. Các bước dưới đây
 xếp theo **thứ tự làm**; bước kế tiếp là bước đầu tiên (từ trên xuống) còn mục `[ ]` mà các bước nó phụ
@@ -584,9 +584,9 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
   - [ ] G9: chạy `load.yml` lần đầu để điền `docs/quality/load-baseline.json` (đang toàn `null`), thêm chỉ số "CPU ms /
         request"; sửa xong thì cập nhật `docs/CAPACITY.md` EN+VI (đang cao hơn đo thực 3–4 lần)
 - [ ] Tài liệu cho người mới (thử 29/11: README → API đầu tiên ~1 phút, đạt mục tiêu < 5 phút):
-  - [ ] `GETTING-STARTED` / `DEPLOY` tả `main` nhưng lệnh tải cho bản 0.20.0 (dữ liệu mẫu demo, kiểm cổng trước, 404 có
+  - [x] `GETTING-STARTED` / `DEPLOY` tả `main` nhưng lệnh tải cho bản 0.20.0 (dữ liệu mẫu demo, kiểm cổng trước, 404 có
         gợi ý `/api/docs` chưa có trong bản phát hành) → phát hành 0.21 sớm, hoặc ghi "trang này theo `main`; bản đã phát
-        hành đọc ở tag" đầu trang (chủ dự án chọn)
+        hành đọc ở tag" đầu trang (chủ dự án chọn) — chủ dự án chọn phát hành sớm: v0.21.0 (29/11)
   - [ ] Biến `API` hai nghĩa: `GETTING-STARTED` đặt `…/api/v1`, các guide đặt gốc rồi viết `$API/api/v1/…` → thống
         nhất kiểu của guide (EN+VI)
   - [ ] README: demo Docker in "chạy lại để giữ dữ liệu" trong khi `--rm` không có volume mất dữ liệu; mục "Getting

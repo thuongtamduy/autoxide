@@ -105410,7 +105410,7 @@
       "name": "MIT OR Apache-2.0"
     },
     "title": "Autoxide API",
-    "version": "0.20.0"
+    "version": "0.21.0"
   },
   "openapi": "3.2.0",
   "paths": {
