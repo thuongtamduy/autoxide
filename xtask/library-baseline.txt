@@ -138,11 +138,6 @@ raw-database 9 modules/compliance/src/privacy.rs
 raw-database 3 modules/compliance/src/service.rs
 raw-database 4 modules/compliance/src/sign_in_codes.rs
 raw-database 5 modules/compliance/src/subject_requests.rs
-raw-database 11 modules/compliance/src/cases_tests.rs
-raw-database 1 modules/compliance/src/moit_tests.rs
-raw-database 10 modules/compliance/src/privacy_tests.rs
-raw-database 1 modules/compliance/src/tracking_tests.rs
-raw-database 3 modules/compliance/src/verification_tests.rs
 raw-database 12 modules/compliance/src/tracking.rs
 raw-database 7 modules/compliance/src/verification.rs
 raw-database 12 modules/compliance/src/websites.rs
@@ -265,9 +260,6 @@ raw-database 5 modules/ledger/src/posting.rs
 raw-database 2 modules/ledger/src/provider.rs
 raw-database 7 modules/ledger/src/reconcile.rs
 raw-database 23 modules/ledger/src/service.rs
-raw-database 5 modules/ledger/src/flows_tests.rs
-raw-database 1 modules/ledger/src/fx_tests.rs
-raw-database 1 modules/ledger/src/payments_tests.rs
 raw-database 3 modules/orders/src/abandoned.rs
 raw-database 4 modules/orders/src/accounting.rs
 raw-database 8 modules/orders/src/actions.rs
@@ -318,8 +310,6 @@ raw-database 1 modules/reporting/src/forward.rs
 raw-database 9 modules/reporting/src/rehome.rs
 raw-database 6 modules/reporting/src/service.rs
 raw-database 1 modules/reporting/src/test_support.rs
-raw-database 1 modules/reporting/src/groups_tests.rs
-raw-database 1 modules/reporting/src/scope_tests.rs
 raw-database 10 modules/shipping/src/addresses.rs
 raw-database 14 modules/shipping/src/booking.rs
 raw-database 7 modules/shipping/src/calendars.rs
