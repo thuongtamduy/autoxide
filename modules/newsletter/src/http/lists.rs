@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::{Path, Query, State, ValidJson, Validate, Schema, NoContent, endpoint};
+use autoxide_kernel::http::{NoContent, Path, Query, Schema, State, ValidJson, Validate, endpoint};
 use autoxide_kernel::pagination::{Page, PageQuery};
 use autoxide_kernel::response::{Created, Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;

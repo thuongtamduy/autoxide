@@ -8,10 +8,10 @@
 //!   Tài khoản bị xoá (`privacy::USER_DELETED`): bỏ trống `created_by`; danh sách và chiến dịch
 //!   vẫn giữ (là của site). Nhận lại cùng event thì kết quả không đổi (D-054).
 
+use autoxide_kernel::db::Queries;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Delivered, EventHandler};
 use autoxide_kernel::privacy::{PersonalData, deleted_user};
-use autoxide_kernel::db::Queries;
 use autoxide_kernel::tenancy::TenantContext;
 use serde_json::{Value, json};
 use uuid::Uuid;

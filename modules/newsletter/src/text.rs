@@ -5,7 +5,6 @@ use autoxide_kernel::http::Schema;
 use autoxide_kernel::i18n::Language;
 use serde::{Deserialize, Serialize};
 
-
 /// A language: of a subscriber's mails, of a campaign's footer, of texts asked for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, Schema)]
 #[serde(rename_all = "lowercase")]

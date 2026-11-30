@@ -50,7 +50,8 @@ fn needs_sync() -> Cond<SubscriptionRow> {
         .with(
             Cond::all()
                 .with(
-                    SubscriptionRow::STATUS.eq(SubscriptionStatus::Unsubscribed.as_str().to_owned()),
+                    SubscriptionRow::STATUS
+                        .eq(SubscriptionStatus::Unsubscribed.as_str().to_owned()),
                 )
                 .with(SubscriptionRow::LEDGER_STATE.eq(GRANTED.to_owned())),
         )
@@ -65,7 +66,12 @@ enum Writer<'a> {
 
 impl Writer<'_> {
     /// Ghi `state` cho đăng ký `row`, chỉ khi trạng thái chưa đổi từ lúc đọc. Trả số dòng đổi.
-    async fn mark(&self, tenant: TenantId, row: &SubscriptionRow, state: &str) -> Result<u64, Error> {
+    async fn mark(
+        &self,
+        tenant: TenantId,
+        row: &SubscriptionRow,
+        state: &str,
+    ) -> Result<u64, Error> {
         // Cả hai nhánh có cùng bộ lọc: khách + người đăng ký + danh sách + trạng thái đã đọc.
         macro_rules! run {
             ($transaction:expr) => {{
@@ -156,11 +162,8 @@ impl NewsletterService {
             return Ok(0);
         }
         let read = tenant.db().read();
-        let Some(person) = read
-            .find::<SubscriberRow>()
-            .filter(SubscriberRow::ID.eq(subscriber_id))
-            .one()
-            .await?
+        let Some(person) =
+            read.find::<SubscriberRow>().filter(SubscriberRow::ID.eq(subscriber_id)).one().await?
         else {
             return Ok(0);
         };
@@ -214,7 +217,12 @@ impl NewsletterService {
                 .await?;
             if let Some(person) = person {
                 synced += self
-                    .push_to_ledger(Writer::All(all), TenantId::from_uuid(tenant_id.as_uuid()), &person.email, group)
+                    .push_to_ledger(
+                        Writer::All(all),
+                        TenantId::from_uuid(tenant_id.as_uuid()),
+                        &person.email,
+                        group,
+                    )
                     .await?;
             }
         }

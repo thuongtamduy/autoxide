@@ -19,7 +19,6 @@ use serde::{Deserialize, Serialize};
 
 use uuid::Uuid;
 
-
 use crate::audience::subscribers::SubscriberFilter;
 use crate::campaigns::{Action, Campaign, CampaignFormat, CampaignInput};
 use crate::http::{CampaignResponse, ListResponse, SubscriberResponse, choice, page_request};

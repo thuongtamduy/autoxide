@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::{State, Schema, endpoint};
+use autoxide_kernel::http::{Schema, State, endpoint};
 use autoxide_kernel::response::{Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
 use serde::{Deserialize, Serialize};

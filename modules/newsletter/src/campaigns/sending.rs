@@ -26,10 +26,10 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use autoxide_kernel::db::{Expr, Queries, TenantKey};
 use autoxide_kernel::error::{Error, ErrorKind};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::job::{Job, JobContext, JobHandler};
-use autoxide_kernel::db::{Expr, Queries, TenantKey};
 use autoxide_kernel::tenancy::TenantContext;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -38,9 +38,7 @@ use uuid::Uuid;
 use crate::audience::lists::List;
 use crate::audience::subscribers::{SubscriberStatus, SubscriptionStatus};
 use crate::campaigns::{CampaignStatus, summary};
-use crate::entity::{
-    CampaignRow, DeliveryRow, SubscriberRow, SubscriptionRow, SuppressionRow,
-};
+use crate::entity::{CampaignRow, DeliveryRow, SubscriberRow, SubscriptionRow, SuppressionRow};
 use crate::events::{self, Change};
 use crate::service::{NewsletterService, now};
 
@@ -154,7 +152,8 @@ impl NewsletterService {
         id: Uuid,
         run: i32,
     ) -> Result<Option<CampaignRow>, Error> {
-        let row = tenant.db().read().find::<CampaignRow>().filter(CampaignRow::ID.eq(id)).one().await?;
+        let row =
+            tenant.db().read().find::<CampaignRow>().filter(CampaignRow::ID.eq(id)).one().await?;
         Ok(row.filter(|row| {
             row.run == run && CampaignStatus::stored(&row.status) == CampaignStatus::Sending
         }))
@@ -431,10 +430,7 @@ impl NewsletterService {
         let claim = tenant.db().begin_write().await?;
         let claimed = claim
             .update::<DeliveryRow>()
-            .set(
-                DeliveryRow::UNSUBSCRIBE_TOKEN_HASH,
-                Some(autoxide_kernel::secret::sha256(&token)),
-            )
+            .set(DeliveryRow::UNSUBSCRIBE_TOKEN_HASH, Some(autoxide_kernel::secret::sha256(&token)))
             .set(DeliveryRow::CLAIMED_AT, Some(now()))
             .set_expr(DeliveryRow::ATTEMPTS, DeliveryRow::ATTEMPTS.expr() + Expr::value(1))
             .filter(DeliveryRow::ID.eq(item.id))
@@ -603,8 +599,7 @@ impl NewsletterService {
         let mut ads = HashMap::new();
         if row.advertising && self.config.advertising_max_per_day > 0 {
             let since = now - Span::from_hours(24);
-            let advertising =
-                read.sub(CampaignRow::ID).filter(CampaignRow::ADVERTISING.eq(true));
+            let advertising = read.sub(CampaignRow::ID).filter(CampaignRow::ADVERTISING.eq(true));
             let sent: Vec<Uuid> = read
                 .find::<DeliveryRow>()
                 .filter(DeliveryRow::SUBSCRIBER_ID.is_in(ids))

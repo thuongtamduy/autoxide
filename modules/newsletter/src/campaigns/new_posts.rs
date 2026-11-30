@@ -12,9 +12,9 @@
 
 use std::sync::Arc;
 
+use autoxide_kernel::db::Queries;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, Delivered, EventHandler};
-use autoxide_kernel::db::Queries;
 use autoxide_kernel::tenancy::TenantContext;
 use uuid::Uuid;
 

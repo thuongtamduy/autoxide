@@ -1,7 +1,7 @@
 //! Danh sách, nhập, xuất / xoá theo email, dọn dẹp, bài mới, tài khoản bị xoá.
 
+use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
-use autoxide_kernel::time::Duration as SignedDuration;
 use std::sync::Arc;
 
 use autoxide_kernel::database::Database;
@@ -273,7 +273,7 @@ async fn don_dang_ky_chua_xac_nhan() {
                 .subscriptions,
             0
         );
-        let later = Timestamp::now() + SignedDuration::from_hours(24 * 31);
+        let later = Timestamp::now() + Duration::from_hours(24 * 31);
         let cleaned = h.service.cleanup(&registry, &h.database, all(), later).await.unwrap();
         assert_eq!((cleaned.subscriptions, cleaned.subscribers), (1, 1));
         assert_eq!(subscribers(&h.database).await, 1);

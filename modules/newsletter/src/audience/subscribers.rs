@@ -5,9 +5,9 @@ use autoxide_kernel::time::Timestamp;
 use std::collections::{HashMap, HashSet};
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::{AcceptedBy, Queries, Tenant, TenantKey, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::db::{AcceptedBy, Queries, Tenant, TenantKey, TenantTx};
 use autoxide_kernel::http::Schema;
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::TenantContext;
@@ -216,12 +216,16 @@ impl NewsletterService {
             filter.email.as_deref().map(str::trim).filter(|email| !email.is_empty())
         {
             // Địa chỉ lưu chữ thường; `fold` chuẩn hoá chữ tìm như trước đây.
-            select = select.filter(SubscriberRow::EMAIL.contains(&autoxide_kernel::search::fold(email)));
+            select =
+                select.filter(SubscriberRow::EMAIL.contains(&autoxide_kernel::search::fold(email)));
         }
         if let Some(blocked) = filter.blocked {
             let status = SubscriberRow::STATUS;
-            select = select
-                .filter(if blocked { status.eq("blocked".to_owned()) } else { status.ne("blocked".to_owned()) });
+            select = select.filter(if blocked {
+                status.eq("blocked".to_owned())
+            } else {
+                status.ne("blocked".to_owned())
+            });
         }
         if filter.list_id.is_some() || filter.status.is_some() {
             let mut inner = read.sub(SubscriptionRow::SUBSCRIBER_ID);
@@ -242,7 +246,12 @@ impl NewsletterService {
             }
             SubscriberSort::Status => {
                 select
-                    .page_by(SubscriberRow::STATUS, |row| row.status.clone(), SubscriberRow::ID, page)
+                    .page_by(
+                        SubscriberRow::STATUS,
+                        |row| row.status.clone(),
+                        SubscriberRow::ID,
+                        page,
+                    )
                     .await?
             }
         };
@@ -283,9 +292,9 @@ impl NewsletterService {
         handle: &H,
         rows: Vec<SubscriberRow>,
     ) -> Result<Vec<Subscriber>, Error>
-where
-    Tenant: AcceptedBy<H::Access>,
-{
+    where
+        Tenant: AcceptedBy<H::Access>,
+    {
         if rows.is_empty() {
             return Ok(Vec::new());
         }
@@ -583,7 +592,9 @@ where
             .set(SubscriptionRow::UPDATED_AT, now)
             .filter(SubscriptionRow::SUBSCRIBER_ID.eq(subscriber_id))
             .filter(SubscriptionRow::LIST_ID.eq(list.row.id))
-            .filter(SubscriptionRow::STATUS.ne(SubscriptionStatus::Unsubscribed.as_str().to_owned()))
+            .filter(
+                SubscriptionRow::STATUS.ne(SubscriptionStatus::Unsubscribed.as_str().to_owned()),
+            )
             .exec()
             .await?;
         if updated == 0 {

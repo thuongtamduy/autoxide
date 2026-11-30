@@ -17,9 +17,9 @@ use autoxide_kernel::time::Timestamp;
 use std::net::IpAddr;
 
 use autoxide_kernel::database::Database;
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::http::ClientInfo;
-use autoxide_kernel::db::Queries as _;
 use serde_json::Value;
 use uuid::Uuid;
 
@@ -154,7 +154,8 @@ pub(crate) async fn next_job(database: &Database, any_time: bool) -> Option<(Uui
          ORDER BY run_at, id LIMIT 1"
     ));
     let select = if any_time { select } else { select.bind("now", Timestamp::now()) };
-    let (id, kind, payload) = select.all::<(Uuid, String, String)>().await.unwrap().into_iter().next()?;
+    let (id, kind, payload) =
+        select.all::<(Uuid, String, String)>().await.unwrap().into_iter().next()?;
     Some((id, kind, serde_json::from_str(&payload).unwrap()))
 }
 

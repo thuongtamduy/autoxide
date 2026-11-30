@@ -117,8 +117,7 @@ impl NewsletterService {
         tenant: &TenantContext,
         now: Timestamp,
     ) -> Result<Cleaned, Error> {
-        let before =
-            now - Span::from_hours(24 * (i64::from(self.config.unconfirmed_days)));
+        let before = now - Span::from_hours(24 * (i64::from(self.config.unconfirmed_days)));
         let transaction = tenant.db().begin_write().await?;
         let subscriptions = transaction
             .delete::<SubscriptionRow>()

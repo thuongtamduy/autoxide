@@ -31,11 +31,11 @@ use std::time::Duration;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::antispam::{Claim, Limits, Submission as Check, Verdict};
+use autoxide_kernel::db::{Queries, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::http::ClientInfo;
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler};
-use autoxide_kernel::db::{Queries, TenantTx};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::throttle::Throttle;
 use autoxide_kernel::unstable::tenancy::{link_token, resolve_link_token};
@@ -466,7 +466,10 @@ impl NewsletterService {
                 SubscriptionStatus::Unconfirmed => {
                     let saved = transaction
                         .update::<SubscriptionRow>()
-                        .set(SubscriptionRow::STATUS, SubscriptionStatus::Confirmed.as_str().to_owned())
+                        .set(
+                            SubscriptionRow::STATUS,
+                            SubscriptionStatus::Confirmed.as_str().to_owned(),
+                        )
                         .set(SubscriptionRow::CONFIRMED_AT, Some(now))
                         .set(SubscriptionRow::UPDATED_AT, now)
                         .filter(SubscriptionRow::SUBSCRIBER_ID.eq(subscriber_id))
@@ -513,17 +516,17 @@ impl NewsletterService {
         let read = tenant.db().read();
         let Some(found) = read
             .find::<DeliveryRow>()
-            .filter(DeliveryRow::UNSUBSCRIBE_TOKEN_HASH.eq(Some(autoxide_kernel::secret::sha256(token))))
+            .filter(
+                DeliveryRow::UNSUBSCRIBE_TOKEN_HASH
+                    .eq(Some(autoxide_kernel::secret::sha256(token))),
+            )
             .one()
             .await?
         else {
             return Ok(None);
         };
-        let campaign = read
-            .find::<CampaignRow>()
-            .filter(CampaignRow::ID.eq(found.campaign_id))
-            .one()
-            .await?;
+        let campaign =
+            read.find::<CampaignRow>().filter(CampaignRow::ID.eq(found.campaign_id)).one().await?;
         Ok(campaign.map(|campaign| (found, campaign)))
     }
 
@@ -612,10 +615,8 @@ impl NewsletterService {
             .into_iter()
             .map(|list| (list.row.key.clone(), list))
             .collect();
-        for list in self
-            .lists_by_id(&tenant.db().read(), memberships.keys().copied())
-            .await?
-            .into_values()
+        for list in
+            self.lists_by_id(&tenant.db().read(), memberships.keys().copied()).await?.into_values()
         {
             lists.insert(list.row.key.clone(), list);
         }
@@ -694,7 +695,11 @@ impl NewsletterService {
             changed = true;
         }
         if changed {
-            update.set(SubscriberRow::UPDATED_AT, now).filter(SubscriberRow::ID.eq(id)).exec().await?;
+            update
+                .set(SubscriberRow::UPDATED_AT, now)
+                .filter(SubscriberRow::ID.eq(id))
+                .exec()
+                .await?;
         }
         let consent = to_json(&json!({
             "text": consent_text,

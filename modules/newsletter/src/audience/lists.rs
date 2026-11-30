@@ -4,11 +4,9 @@ use autoxide_kernel::time::Timestamp;
 use std::collections::HashMap;
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::{AcceptedBy, Queries, Tenant, TenantKey, count, is_unique_violation};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::db::{
-    AcceptedBy, Queries, Tenant, TenantKey, count, is_unique_violation,
-};
 use autoxide_kernel::http::Schema;
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::TenantContext;
@@ -202,9 +200,9 @@ impl NewsletterService {
         handle: &H,
         ids: impl IntoIterator<Item = Uuid>,
     ) -> Result<HashMap<Uuid, List>, Error>
-where
-    Tenant: AcceptedBy<H::Access>,
-{
+    where
+        Tenant: AcceptedBy<H::Access>,
+    {
         let ids: Vec<Uuid> = ids.into_iter().collect();
         if ids.is_empty() {
             return Ok(HashMap::new());
@@ -377,8 +375,11 @@ where
         if deleted == 0 {
             return Err(autoxide_kernel::version::changed());
         }
-        let subscriptions =
-            transaction.delete::<SubscriptionRow>().filter(SubscriptionRow::LIST_ID.eq(id)).exec().await?;
+        let subscriptions = transaction
+            .delete::<SubscriptionRow>()
+            .filter(SubscriptionRow::LIST_ID.eq(id))
+            .exec()
+            .await?;
         let mut summary = before.summary();
         if let Some(object) = summary.as_object_mut() {
             object.insert("subscriptions_deleted".to_owned(), json!(subscriptions));

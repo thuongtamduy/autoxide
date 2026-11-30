@@ -10,9 +10,9 @@
 use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::{Expr, Queries, TenantKey, TenantTx};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, Delivered, EventHandler};
-use autoxide_kernel::db::{Expr, Queries, TenantKey, TenantTx};
 use autoxide_kernel::http::Schema;
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::TenantContext;
@@ -93,8 +93,8 @@ impl NewsletterService {
         if let Some(email) =
             filter.email.as_deref().map(str::trim).filter(|email| !email.is_empty())
         {
-            select =
-                select.filter(SuppressionRow::EMAIL.contains(&autoxide_kernel::search::fold(email)));
+            select = select
+                .filter(SuppressionRow::EMAIL.contains(&autoxide_kernel::search::fold(email)));
         }
         select.page(SuppressionRow::ID, page).await
     }

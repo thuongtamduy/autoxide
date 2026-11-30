@@ -67,12 +67,9 @@ impl Module for NewsletterModule {
         use autoxide_kernel::tenancy::Relocation;
         let navigation = Navigation::default()
             .group(NavGroup::new("marketing", "Marketing", "megaphone", 40))
-            .item(
-                NavItem::new("marketing.newsletter", "marketing", "Newsletter", 30).permissions(&[
-                    crate::permissions::NEWSLETTER_READ,
-                    crate::permissions::NEWSLETTER_EXPORT,
-                ]),
-            );
+            .item(NavItem::new("marketing.newsletter", "marketing", "Newsletter", 30).permissions(
+                &[crate::permissions::NEWSLETTER_READ, crate::permissions::NEWSLETTER_EXPORT],
+            ));
         let day = std::time::Duration::from_secs(24 * 3600);
         let hour = std::time::Duration::from_secs(3600);
         Manifest::new(

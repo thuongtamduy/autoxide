@@ -15,8 +15,8 @@ use std::sync::Arc;
 
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::http::Routes;
-use autoxide_kernel::routes;
 use autoxide_kernel::pagination::{PageQuery, PageRequest};
+use autoxide_kernel::routes;
 use serde::{Deserialize, Deserializer};
 use serde_json::Value;
 
