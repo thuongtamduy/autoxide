@@ -11,14 +11,12 @@ use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Outbox};
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::TenantContext;
-use sea_orm::ColumnTrait;
-use sea_orm::sea_query::Query;
 use serde_json::json;
 use uuid::Uuid;
 
 use crate::entity::author::AuthorRow;
 use crate::entity::entry_author::EntryAuthorRow;
-use crate::entity::{entry, entry_author};
+
 use crate::events::{self, Change};
 use crate::permissions::{CONTENT_MANAGE, CONTENT_READ};
 use crate::service::{ContentService, check_length, check_url, invalid, now};
@@ -48,30 +46,13 @@ pub(crate) struct AuthorInput {
     pub website_url: Option<String>,
 }
 
-/// Điều kiện "mục có tác giả `author_id`", cho bộ lọc danh sách quản trị.
-pub(crate) fn has_author(
-    tenant: &TenantContext,
-    author_id: Uuid,
-) -> sea_orm::sea_query::SimpleExpr {
-    entry::Column::Id.in_subquery(by_author(tenant, author_id))
-}
-
-/// Như [`has_author`], cho bảng bản công khai (lớp `db`; subquery từ cùng handle với câu đọc).
+/// Điều kiện "bản công khai có tác giả `author_id`" (lớp `db`; subquery từ cùng handle với câu đọc).
 pub(crate) fn published_has_author(
     read: &impl Handle<Access = InTenant>,
     author_id: Uuid,
 ) -> Cond<crate::publishing::Published> {
     crate::publishing::Published::ENTRY_ID
         .in_sub(read.sub(EntryAuthorRow::ENTRY_ID).filter(EntryAuthorRow::AUTHOR_ID.eq(author_id)))
-}
-
-fn by_author(tenant: &TenantContext, author_id: Uuid) -> sea_orm::sea_query::SelectStatement {
-    Query::select()
-        .column(entry_author::Column::EntryId)
-        .from(entry_author::Entity)
-        .and_where(entry_author::Column::TenantId.eq(tenant.id().as_uuid()))
-        .and_where(entry_author::Column::AuthorId.eq(author_id))
-        .to_owned()
 }
 
 /// ID tác giả của từng mục trong `ids`, theo thứ tự.

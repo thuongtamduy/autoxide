@@ -13,8 +13,6 @@ use autoxide_kernel::event::Actor;
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::tenancy::Site;
-use sea_orm::ColumnTrait;
-use sea_orm::sea_query::Query;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -22,7 +20,7 @@ use uuid::Uuid;
 use crate::entity::entry_term::EntryTermRow;
 use crate::entity::term::TermRow;
 use crate::entity::term_translation::TermTranslationRow;
-use crate::entity::{entry, entry_term};
+
 use crate::events::{self, Change};
 use crate::permissions::{CONTENT_MANAGE, CONTENT_READ};
 use crate::publishing::Published;
@@ -86,19 +84,7 @@ pub(crate) struct TermInput {
     pub parent_id: Option<Option<Uuid>>,
 }
 
-/// Điều kiện "mục mang term `term_id`", cho bộ lọc danh sách quản trị.
-pub(crate) fn has_term(tenant: &TenantContext, term_id: Uuid) -> sea_orm::sea_query::SimpleExpr {
-    entry::Column::Id.in_subquery(
-        Query::select()
-            .column(entry_term::Column::EntryId)
-            .from(entry_term::Entity)
-            .and_where(entry_term::Column::TenantId.eq(tenant.id().as_uuid()))
-            .and_where(entry_term::Column::TermId.eq(term_id))
-            .to_owned(),
-    )
-}
-
-/// Như [`has_term`], cho bảng bản công khai (lớp `db`; subquery từ cùng handle với câu đọc).
+/// Điều kiện "bản công khai mang term `term_id`" (lớp `db`; subquery từ cùng handle với câu đọc).
 pub(crate) fn published_has_term(
     read: &impl Handle<Access = InTenant>,
     term_id: Uuid,

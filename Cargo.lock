@@ -529,7 +529,6 @@ dependencies = [
  "hmac 0.13.0",
  "metrics",
  "proptest",
- "sea-orm",
  "serde",
  "serde_json",
  "sha2 0.11.1",

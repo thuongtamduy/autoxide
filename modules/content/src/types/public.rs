@@ -5,17 +5,14 @@
 
 use autoxide_kernel::db::{Cond, Handle, InTenant, Queries as _, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::pagination::{Page, PageRequest, SortValue, fetch_page_by};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::tenancy::Site;
-use sea_orm::sea_query::{Expr, ExprTrait, Query};
-use sea_orm::{ColumnTrait, Condition, EntityTrait, QueryFilter};
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
 use super::{ContentType, field_target, type_not_found};
 use crate::entity::content_type::ContentTypeRow;
-use crate::entity::published;
 use crate::publishing::Published;
 use crate::service::ContentService;
 
@@ -36,38 +33,6 @@ pub(crate) async fn type_is_active(
         .with(Published::TYPE_ID.is_in(active.into_iter().map(|(id,)| Some(id)))))
 }
 
-/// [`on_site`](crate::publishing::reading::on_site) cho câu đọc SeaORM còn lại của file này (danh sách công khai của
-/// loại tự định nghĩa: bộ lọc `cf.<key>` của kernel còn trả điều kiện SeaORM). Bỏ khi kernel có điều kiện của index
-/// trường tự định nghĩa trên lớp `db`.
-fn on_site(lineage: &[Uuid]) -> Condition {
-    use sea_orm::sea_query::Alias;
-    let mut any = Condition::any();
-    for (at, org) in lineage.iter().enumerate() {
-        let mut here = Condition::all().add(published::Column::OrgId.eq(*org));
-        let nearer = &lineage[..at];
-        if !nearer.is_empty() {
-            let shadow = Alias::new("shadow");
-            let same = |column: published::Column| {
-                Expr::col((shadow.clone(), column)).equals((published::Entity, column))
-            };
-            let mut covered = Query::select();
-            covered
-                .expr(Expr::val(1))
-                .from_as(published::Entity, shadow.clone())
-                .and_where(same(published::Column::TenantId))
-                .and_where(same(published::Column::Locale))
-                .and_where(same(published::Column::Path))
-                .and_where(
-                    Expr::col((shadow.clone(), published::Column::OrgId))
-                        .is_in(nearer.iter().copied()),
-                );
-            here = here.add(Expr::exists(covered).not());
-        }
-        any = any.add(here);
-    }
-    any
-}
-
 impl ContentService {
     /// Mục đã đăng của loại `key` ở ngôn ngữ `locale` trên website `site`. Loại không có, đang tắt
     /// hay không `listable` → 404 `content.type_not_found` (không lộ loại tồn tại).
@@ -82,28 +47,29 @@ impl ContentService {
     ) -> Result<(ContentType, Page<Published>), Error> {
         let found = self.find_type(tenant, key).await.ok().filter(|row| row.active && row.listable);
         let Some(row) = found else { return Err(type_not_found(key)) };
-        let mut select = published::Entity::find()
-            .scoped(tenant)
-            .filter(published::Column::RestrictedAt.is_null())
-            .filter(published::Column::TypeId.eq(row.id))
-            .filter(published::Column::Locale.eq(locale))
-            .filter(on_site(&site.lineage_ids()));
+        let db = tenant.db();
+        let read = db.read();
+        let on_site =
+            crate::publishing::reading::on_site(&read, &site.lineage_ids(), Some(locale)).await?;
+        let mut select = read
+            .find::<Published>()
+            .filter(Published::RESTRICTED_AT.is_null())
+            .filter(Published::TYPE_ID.eq(Some(row.id)))
+            .filter(Published::LOCALE.eq(locale.to_owned()))
+            .filter(on_site);
         if !filters.is_empty() {
             select = select.filter(self.public_filters(tenant, &row, filters).await?);
         }
-        let sort = |entry: &published::Model| SortValue::Time(entry.published_at);
-        let read = tenant.database().read();
-        let page = fetch_page_by(
-            select,
-            published::Column::PublishedAt,
-            sort,
-            published::Column::EntryId,
-            |entry: &published::Model| entry.entry_id,
-            page,
-            read,
-        )
-        .await?;
-        Ok((row, page.map(Published::from)))
+        let page = select
+            .page_by_keyed(
+                Published::PUBLISHED_AT,
+                |entry| entry.published_at,
+                Published::ENTRY_ID,
+                |entry| entry.entry_id,
+                page,
+            )
+            .await?;
+        Ok((row, page))
     }
 }
 
@@ -118,10 +84,10 @@ impl ContentService {
         tenant: &TenantContext,
         row: &ContentType,
         filters: &[(String, String)],
-    ) -> Result<Condition, Error> {
+    ) -> Result<Cond<Published>, Error> {
         let target = field_target(&row.key);
         let public = self.custom_fields.public_keys(tenant, &target).await?;
-        let mut condition = Condition::all();
+        let mut condition = Cond::all();
         let mut problems = Vec::new();
         for (key, value) in filters {
             if !public.contains(key) {
@@ -135,10 +101,10 @@ impl ContentService {
             }
             match self
                 .custom_fields
-                .condition(tenant, PUBLISHED_INDEX, &target, published::Column::EntryId, key, value)
+                .cond(tenant, PUBLISHED_INDEX, &target, Published::ENTRY_ID, key, value)
                 .await
             {
-                Ok(found) => condition = condition.add(found),
+                Ok(found) => condition = condition.with(found),
                 Err(error) if !error.fields().is_empty() => {
                     problems.extend(error.fields().iter().cloned())
                 }
