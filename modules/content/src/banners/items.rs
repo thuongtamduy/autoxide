@@ -505,7 +505,7 @@ async fn ensure_room<C: ConnectionTrait>(
 /// `position` kế tiếp rồi mới ghi — hai lần tạo cùng lúc từng cùng đếm thiếu trên Postgres, vượt
 /// `max_items` và trùng `position`.
 async fn lock_placement(
-    transaction: &sea_orm::DatabaseTransaction,
+    transaction: &autoxide_kernel::db::TenantTx,
     tenant: &TenantContext,
     placement_id: Uuid,
 ) -> Result<(), Error> {

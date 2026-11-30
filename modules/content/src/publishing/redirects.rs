@@ -41,7 +41,7 @@ pub(crate) struct RedirectInput {
 /// Đường dẫn trả về cho website: mục công khai, chuyển hướng, hay đã gỡ.
 #[derive(Debug, Clone)]
 pub(crate) enum Resolved {
-    Entry(Box<published::Model>),
+    Entry(Box<crate::publishing::Published>),
     Redirect { status: i32, location: String },
     Gone,
 }
@@ -417,7 +417,7 @@ impl ContentService {
             if found.restricted_at.is_some() {
                 return Err(crate::restriction::restricted());
             }
-            return Ok(Resolved::Entry(Box::new(found)));
+            return Ok(Resolved::Entry(Box::new(found.into())));
         }
         let Some(found) = redirect::Entity::find()
             .scoped(tenant)

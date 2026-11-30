@@ -351,7 +351,7 @@ impl ContentService {
         }
         let transaction = tenant.db().begin_write().await?;
         // Khoá dòng mục trước khi xoá rồi chèn lại liên kết (xem `set_entry_terms`).
-        let entry = crate::entries::lock_entry(&transaction, tenant, entry.id).await?;
+        let entry = crate::entries::lock_entry(&transaction, entry.id).await?;
         if crate::entries::Status::of(&entry) == crate::entries::Status::Published {
             // Gắn có hiệu lực ngay cả trên bản công khai: như mọi thay đổi người đọc thấy, mục
             // đang công khai thì cần quyền đăng.

@@ -12,7 +12,7 @@ use autoxide_kernel::unstable::tenancy::Site;
 use sea_orm::sea_query::Expr;
 use sea_orm::{ColumnTrait as _, EntityTrait as _, QueryFilter as _};
 
-fn titles(page: &autoxide_kernel::pagination::Page<published::Model>) -> Vec<&str> {
+fn titles(page: &autoxide_kernel::pagination::Page<crate::publishing::Published>) -> Vec<&str> {
     page.data.iter().map(|row| row.title.as_str()).collect()
 }
 

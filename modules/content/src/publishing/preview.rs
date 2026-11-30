@@ -11,7 +11,8 @@
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::{Error, ErrorKind};
-use autoxide_kernel::tenancy::{DEFAULT_TENANT, ScopeExt, TenantContext, TenantId, ensure_serving};
+use autoxide_kernel::db::Queries as _;
+use autoxide_kernel::tenancy::{DEFAULT_TENANT, TenantContext, TenantId, ensure_serving};
 use autoxide_kernel::time::{Duration, Timestamp};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -94,10 +95,12 @@ impl ContentService {
         if expires < now().as_unix_seconds() {
             return Err(invalid());
         }
-        use sea_orm::EntityTrait as _;
-        let entry = crate::entity::entry::Entity::find_by_id(id)
-            .scoped(&tenant)
-            .one(tenant.database().read())
+        let entry = tenant
+            .db()
+            .read()
+            .find::<crate::entries::Entry>()
+            .filter(crate::entries::Entry::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(invalid)?;
         Ok((tenant, entry))

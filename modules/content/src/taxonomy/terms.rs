@@ -14,7 +14,7 @@ use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
 use autoxide_kernel::unstable::tenancy::Site;
 use sea_orm::sea_query::Query;
 use sea_orm::{
-    ActiveModelTrait, ColumnTrait, ConnectionTrait, DatabaseTransaction, EntityTrait,
+    ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait,
     IntoActiveModel, PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, Set,
 };
 use serde::{Deserialize, Serialize};
@@ -554,7 +554,7 @@ impl ContentService {
         // Khoá dòng mục trước khi xoá rồi chèn lại liên kết: hai lệnh gắn cùng lúc chạy lần lượt
         // (không vấp unique thành lỗi 500 trên Postgres), và lệnh xoá mục chạy cùng lúc không để
         // lại liên kết mồ côi. Trạng thái (cần quyền đăng không) đọc lại sau khi khoá.
-        let entry = crate::entries::lock_entry(&transaction, tenant, entry.id).await?;
+        let entry = crate::entries::lock_entry(&transaction, entry.id).await?;
         if crate::entries::Status::of(&entry) == crate::entries::Status::Published {
             // Gắn có hiệu lực ngay cả trên bản công khai: như mọi thay đổi người đọc thấy, mục
             // đang công khai thì cần quyền đăng.
@@ -813,7 +813,7 @@ impl ContentService {
     async fn recheck_term_parent(
         &self,
         tenant: &TenantContext,
-        transaction: &DatabaseTransaction,
+        transaction: &autoxide_kernel::db::TenantTx,
         taxonomy: Taxonomy,
         id: Option<Uuid>,
         parent: Option<Uuid>,
@@ -964,7 +964,7 @@ pub(crate) struct LinkChange<'a> {
 /// Khoá chung cho cây danh mục (mọi ngôn ngữ dùng một cây): dùng lại bảng khoá cây trang với
 /// một khoá không thể trùng mã ngôn ngữ BCP 47.
 async fn lock_categories(
-    transaction: &DatabaseTransaction,
+    transaction: &autoxide_kernel::db::TenantTx,
     tenant: &TenantContext,
 ) -> Result<(), Error> {
     crate::publishing::paths::lock_tree(transaction, tenant, "#categories").await

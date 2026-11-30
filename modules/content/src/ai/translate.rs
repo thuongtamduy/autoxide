@@ -7,6 +7,7 @@
 //!   yêu cầu; tạo mới mà bản dịch đã có người tạo thì thôi. Cả hai: `content.translation_conflict`.
 //! - Không bao giờ tự đăng. Bản dịch mang `ai_generated = true` và `translated_from_revision_id`.
 
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::time::Duration;
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -78,10 +79,7 @@ impl ContentService {
         self.entitlements.require_feature(tenant.id(), &crate::service::AI_SUGGESTIONS).await?;
         self.ai.ready()?;
         let read = tenant.database().read();
-        let source = entry::Entity::find_by_id(source_id)
-            .scoped(tenant)
-            .one(read)
-            .await?
+        let source = tenant.db().read().find::<crate::entries::Entry>().filter(crate::entries::Entry::ID.eq(source_id)).one().await?
             .ok_or_else(|| entry_not_found(source_id))?;
         permissions::require_write(principal, &source)?;
         permissions::require_org(principal, tenant, &source, permissions::Need::Write).await?;
@@ -102,12 +100,7 @@ impl ContentService {
         if !problems.is_empty() {
             return Err(invalid(problems));
         }
-        let target = entry::Entity::find()
-            .scoped(tenant)
-            .filter(entry::Column::TranslationGroupId.eq(source.translation_group_id))
-            .filter(entry::Column::Locale.eq(target_locale.as_str()))
-            .one(read)
-            .await?;
+        let target = tenant.db().read().find::<crate::entries::Entry>().filter(crate::entries::Entry::TRANSLATION_GROUP_ID.eq(source.translation_group_id)).filter(crate::entries::Entry::LOCALE.eq(target_locale.clone())).one().await?;
         match &target {
             Some(target) => {
                 permissions::require_write(principal, target)?;
@@ -271,10 +264,7 @@ impl ContentService {
     ) -> Result<(), Error> {
         let Some(parent) = source.parent_id else { return Ok(()) };
         let read = tenant.database().read();
-        let parent = entry::Entity::find_by_id(parent)
-            .scoped(tenant)
-            .one(read)
-            .await?
+        let parent = tenant.db().read().find::<crate::entries::Entry>().filter(crate::entries::Entry::ID.eq(parent)).one().await?
             .ok_or_else(|| entry_not_found(parent))?;
         let translated = entry::Entity::find()
             .scoped(tenant)
@@ -350,20 +340,13 @@ impl ContentService {
         tenant: &TenantContext,
         request: &TranslationRequest,
     ) -> Result<Uuid, Error> {
-        let read = tenant.database().read();
-        let pinned = revisions::revision_entity(read, tenant, request.source_revision_id).await?;
-        let snapshot: Snapshot = serde_json::from_str(&pinned.snapshot).map_err(Error::internal)?;
-        let source = entry::Entity::find_by_id(request.source_entry_id)
-            .scoped(tenant)
-            .one(read)
+        let pinned = revisions::revision_entity(&tenant.db().read(), request.source_revision_id)
             .await?
+            .ok_or_else(|| revisions::revision_not_found(request.source_revision_id))?;
+        let snapshot: Snapshot = serde_json::from_str(&pinned.snapshot).map_err(Error::internal)?;
+        let source = tenant.db().read().find::<crate::entries::Entry>().filter(crate::entries::Entry::ID.eq(request.source_entry_id)).one().await?
             .ok_or_else(|| entry_not_found(request.source_entry_id))?;
-        let existing = entry::Entity::find()
-            .scoped(tenant)
-            .filter(entry::Column::TranslationGroupId.eq(source.translation_group_id))
-            .filter(entry::Column::Locale.eq(request.target_locale.as_str()))
-            .one(read)
-            .await?;
+        let existing = tenant.db().read().find::<crate::entries::Entry>().filter(crate::entries::Entry::TRANSLATION_GROUP_ID.eq(source.translation_group_id)).filter(crate::entries::Entry::LOCALE.eq(request.target_locale.clone())).one().await?;
         // Job chạy lại sau khi đã TẠO bản dịch (tiến trình chết trước khi đánh dấu xong): đã có
         // kết quả. Chỉ với bản dịch mới — bản dịch có sẵn thì một lần sửa tay sau yêu cầu cũng
         // khớp điều kiện này, nên để bước ghi (kiểm `updated_at`) báo xung đột.
@@ -601,8 +584,8 @@ pub(crate) async fn outdated<C: sea_orm::ConnectionTrait>(
         .filter(entry::Column::Id.is_in(sources))
         .all(connection)
         .await?
-        .iter()
-        .map(|row| (row.id, Snapshot::of(row)))
+        .into_iter()
+        .map(|row| (row.id, Snapshot::of(&crate::entries::Entry::from(row))))
         .collect();
     for entry in entries {
         let Some(revision) = entry

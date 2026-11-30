@@ -55,19 +55,19 @@ impl ContentService {
         if !filters.is_empty() {
             select = select.filter(self.public_filters(tenant, &row, filters).await?);
         }
-        let sort = |entry: &Published| SortValue::Time(entry.published_at);
+        let sort = |entry: &published::Model| SortValue::Time(entry.published_at);
         let read = tenant.database().read();
         let page = fetch_page_by(
             select,
             published::Column::PublishedAt,
             sort,
             published::Column::EntryId,
-            |entry| entry.entry_id,
+            |entry: &published::Model| entry.entry_id,
             page,
             read,
         )
         .await?;
-        Ok((row, page))
+        Ok((row, page.map(Published::from)))
     }
 }
 

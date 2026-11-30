@@ -291,17 +291,18 @@ impl ContentService {
             let ids = super::words::matching_ids(tenant, matching, &query).await?;
             select = select.filter(published::Column::EntryId.is_in(ids));
         }
-        let key = |row: &Published| SortValue::Time(row.published_at);
-        fetch_page_by(
+        let key = |row: &published::Model| SortValue::Time(row.published_at);
+        let page = fetch_page_by(
             select,
             published::Column::PublishedAt,
             key,
             published::Column::EntryId,
-            |row| row.entry_id,
+            |row: &published::Model| row.entry_id,
             page,
             read,
         )
-        .await
+        .await?;
+        Ok(page.map(Published::from))
     }
 
     /// Mọi mục công khai (một ngôn ngữ, hay mọi ngôn ngữ), cho sitemap; theo ID.
@@ -326,14 +327,15 @@ impl ContentService {
         if let Some(locales) = locales {
             select = select.filter(published::Column::Locale.is_in(locales.iter().cloned()));
         }
-        fetch_page(
+        let page = fetch_page(
             select,
             published::Column::EntryId,
-            |row| row.entry_id,
+            |row: &published::Model| row.entry_id,
             page,
             tenant.database().read(),
         )
-        .await
+        .await?;
+        Ok(page.map(Published::from))
     }
 
     /// Một trang bài của `locale`, mới đăng trước (như `public_posts`), cho feed.
