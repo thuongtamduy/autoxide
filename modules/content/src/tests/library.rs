@@ -4,7 +4,7 @@ use crate::taxonomy::authors::AuthorInput;
 use crate::taxonomy::menus::ItemInput;
 use crate::taxonomy::terms::{Taxonomy, TermInput};
 use autoxide_kernel::tenancy::TenantContext;
-use jiff::SignedDuration;
+use autoxide_kernel::time::Duration;
 
 fn name(locale: &str, name: &str) -> TermInput {
     TermInput { locale: Some(locale.into()), name: Some(name.into()), ..Default::default() }
@@ -220,9 +220,8 @@ async fn danh_muc_va_the() {
         );
         content.delete_term(&tenant, &ada, tag.term.id).await.unwrap();
         assert_eq!(
-            crate::taxonomy::terms::term_ids_of(tenant.database().read(), &tenant, &[entry.id])
-                .await
-                .unwrap()[&entry.id],
+            crate::taxonomy::terms::term_ids_of(&tenant.db().read(), &[entry.id]).await.unwrap()
+                [&entry.id],
             [travel.term.id]
         );
     })
@@ -265,18 +264,15 @@ async fn tac_gia() {
             1
         );
         let refs =
-            crate::taxonomy::authors::authors_of(tenant.database().read(), &tenant, &[entry.id])
-                .await
-                .unwrap();
+            crate::taxonomy::authors::authors_of(&tenant.db().read(), &[entry.id]).await.unwrap();
         let names: Vec<&str> =
             refs[&entry.id].iter().map(|author| author.display_name.as_str()).collect();
         assert_eq!(names, ["Trần Đạt", "Ada Lovelace"]);
         assert_eq!(content.author_by_slug(&tenant, "tran-dat").await.unwrap().id, b.id);
         content.delete_author(&tenant, &ada, b.id).await.unwrap();
-        let left =
-            crate::taxonomy::authors::author_ids_of(tenant.database().read(), &tenant, &[entry.id])
-                .await
-                .unwrap();
+        let left = crate::taxonomy::authors::author_ids_of(&tenant.db().read(), &[entry.id])
+            .await
+            .unwrap();
         assert_eq!(left[&entry.id], [a.id]);
     })
     .await
@@ -328,7 +324,7 @@ async fn menu() {
                 "main",
                 None,
                 tree.clone(),
-                Some(menu.created_at - SignedDuration::from_secs(1)),
+                Some(menu.created_at - Duration::from_secs(1)),
             )
             .await;
         assert_eq!(stale.unwrap_err().kind(), ErrorKind::PreconditionFailed);

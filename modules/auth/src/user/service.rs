@@ -621,7 +621,7 @@ impl UserService {
         crate::passkey::drop_ceremonies_in(transaction, tenant, id).await?;
         crate::passkey::remove_all_in(transaction, tenant, &self.outbox, actor, id, false).await?;
         crate::api_key::revoke_all_in(transaction, tenant, &self.outbox, actor, id).await?;
-        crate::mfa::service::remove_in(transaction, tenant, &self.outbox, actor, id, false).await?;
+        crate::mfa::legacy::remove_in(transaction, tenant, &self.outbox, actor, id, false).await?;
         let subject = id.to_string();
         // Link đăng nhập và token xác nhận lại đang chờ cũng là cửa vào của kẻ chiếm (link gửi tới
         // email của nó trước khi bị khoá); liên kết nhà cung cấp ngoài nó đã gắn cũng vậy — gỡ như

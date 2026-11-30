@@ -189,7 +189,7 @@ pub(crate) fn key_cursor(column: &str, value: SortValue, id: Uuid) -> String {
     KeyCursor { column: column.to_owned(), value, id }.encode()
 }
 
-fn wrong_cursor() -> Error {
+pub(crate) fn wrong_cursor() -> Error {
     Error::validation(vec![FieldError::new(
         "cursor",
         "invalid",

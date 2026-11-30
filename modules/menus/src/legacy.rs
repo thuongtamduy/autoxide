@@ -48,7 +48,7 @@ impl MenuService {
         if let Some(principal) = principal {
             principal.require(&MENUS_MANAGE)?;
             let whole = OrgTarget::new(root_of(tenant.id()), None);
-            principal.require_at(tenant.database().read(), &MENUS_MANAGE, whole).await?;
+            principal.require_at(&tenant.db().read(), &MENUS_MANAGE, whole).await?;
         }
         let legacy = self.legacy.as_ref().ok_or_else(|| {
             Error::bad_request(
@@ -140,7 +140,7 @@ struct Import {
     databases: DatabaseRegistry,
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl TaskRun for Import {
     async fn run(&self, args: &TaskArgs) -> Result<String, Error> {
         let tenant = match args.get("tenant") {

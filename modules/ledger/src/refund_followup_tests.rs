@@ -8,8 +8,8 @@ use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, root_of};
+use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::StatusCode;
 use serde_json::json;
 use uuid::Uuid;
 
@@ -653,7 +653,10 @@ async fn nguoi_van_hanh_ghi_ket_qua_hoan_tu_doi_tac() {
         let open = exceptions(&app).await;
         assert_eq!(open.len(), 2);
         for payment in &payments {
-            let item = open.iter().find(|item| item["details"]["payment_id"] == json!(payment.id)).unwrap();
+            let item = open
+                .iter()
+                .find(|item| item["details"]["payment_id"] == json!(payment.id))
+                .unwrap();
             items.push(item["id"].as_str().unwrap().to_owned());
         }
 

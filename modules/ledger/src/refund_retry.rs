@@ -297,7 +297,7 @@ impl LedgerService {
 /// Job `ledger.retry_refunds` (mỗi phút, mọi database).
 pub(crate) struct RetryRefundsJob(pub Arc<LedgerService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for RetryRefundsJob {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         self.0.retry_refunds(&job.database).await.map(|_| ())

@@ -5,9 +5,9 @@ use autoxide_kernel::time::Timestamp;
 use std::collections::BTreeSet;
 
 use autoxide_kernel::error::{Error, FieldError};
+use autoxide_kernel::http::Schema;
 use autoxide_kernel::money::{Currency, Money};
 use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::model::{
@@ -16,7 +16,7 @@ use crate::model::{
 };
 
 /// An extra condition of a promotion.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = PromotionsConditionInput)]
 pub(crate) struct ConditionInput {
@@ -32,7 +32,7 @@ pub(crate) struct ConditionInput {
 }
 
 /// A time window in the store's time zone.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = PromotionsWindowInput)]
 pub(crate) struct WindowInput {
@@ -45,7 +45,7 @@ pub(crate) struct WindowInput {
 }
 
 /// One tier of a `tiered` promotion.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = PromotionsTierInput)]
 pub(crate) struct TierInput {
@@ -59,7 +59,7 @@ pub(crate) struct TierInput {
 }
 
 /// A gift a buyer may choose (`gift_choice`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = PromotionsGiftOptionInput)]
 pub(crate) struct GiftOptionInput {
@@ -69,7 +69,7 @@ pub(crate) struct GiftOptionInput {
 }
 
 /// A share of who pays the discount.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = PromotionsFundingInput)]
 pub(crate) struct FundingInput {
@@ -81,7 +81,9 @@ pub(crate) struct FundingInput {
 }
 
 /// A promotion: the rule, its window, limits and texts.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, validator::Validate)]
+#[derive(
+    Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Schema, autoxide_kernel::http::Validate,
+)]
 #[serde(deny_unknown_fields)]
 #[schema(as = PromotionsPromotionInput)]
 pub(crate) struct PromotionInput {

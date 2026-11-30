@@ -9,23 +9,15 @@ module-contract-legacy 14 modules/automations/src/lib.rs
 module-contract-legacy 16 modules/bookings/src/lib.rs
 module-contract-legacy 22 modules/catalog/src/lib.rs
 module-contract-legacy 21 modules/compliance/src/lib.rs
-module-contract-legacy 30 modules/content/src/lib.rs
 module-contract-legacy 16 modules/conversations/src/lib.rs
 module-contract-legacy 17 modules/customers/src/lib.rs
 module-contract-legacy 5 modules/ghn/src/lib.rs
-module-contract-legacy 21 modules/inventory/src/lib.rs
 module-contract-legacy 17 modules/invoices/src/lib.rs
-module-contract-legacy 19 modules/ledger/src/lib.rs
-module-contract-legacy 15 modules/menus/src/lib.rs
-module-contract-legacy 18 modules/newsletter/src/lib.rs
-module-contract-legacy 17 modules/notifications/src/lib.rs
 module-contract-legacy 20 modules/orders/src/lib.rs
 module-contract-legacy 15 modules/plans/src/lib.rs
-module-contract-legacy 20 modules/promotions/src/lib.rs
 module-contract-legacy 12 modules/reporting/src/lib.rs
 module-contract-legacy 17 modules/shipping/src/lib.rs
 module-contract-legacy 14 modules/support/src/lib.rs
-module-contract-legacy 17 modules/tax/src/lib.rs
 
 # Chỗ gọi getter / hàm đăng ký cũ của `StartContext` (luật `start-context-legacy`, D-20261128-contribute): thay bằng
 # `context.kernel::<H>()` / `context.contribute::<dyn Trait>(…)`, rồi hạ số hay xoá dòng. Chỉ giảm.
@@ -35,19 +27,11 @@ start-context-legacy 6 modules/automations/src/lib.rs
 start-context-legacy 4 modules/bookings/src/lib.rs
 start-context-legacy 7 modules/catalog/src/lib.rs
 start-context-legacy 8 modules/compliance/src/lib.rs
-start-context-legacy 19 modules/content/src/lib.rs
 start-context-legacy 7 modules/conversations/src/lib.rs
 start-context-legacy 6 modules/customers/src/lib.rs
-start-context-legacy 5 modules/inventory/src/lib.rs
 start-context-legacy 3 modules/invoices/src/lib.rs
-start-context-legacy 3 modules/ledger/src/lib.rs
-start-context-legacy 4 modules/menus/src/lib.rs
-start-context-legacy 9 modules/newsletter/src/lib.rs
-start-context-legacy 4 modules/notifications/src/lib.rs
 start-context-legacy 7 modules/orders/src/lib.rs
 start-context-legacy 4 modules/plans/src/lib.rs
-start-context-legacy 5 modules/promotions/src/lib.rs
 start-context-legacy 2 modules/reporting/src/lib.rs
 start-context-legacy 6 modules/shipping/src/lib.rs
 start-context-legacy 6 modules/support/src/lib.rs
-start-context-legacy 2 modules/tax/src/lib.rs

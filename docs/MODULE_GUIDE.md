@@ -178,6 +178,11 @@ no password hashing inside. Most existing modules still use SeaORM entities and
 module does not use it (it would depend on a library the kernel wraps; see
 [Stability of the module contract](#stability-of-the-module-contract)).
 
+Reports aggregate without hand-written SQL: `find::<R>().select((R::KEY, sum(R::AMOUNT))).group_by(R::KEY)`,
+then `having(sum(…).gt(0))`, `order_by_agg_desc(sum(…))` + `limit(n)` for a top N, `count_groups()` for the
+number of groups, and `page_ranked(…)` for a client-facing list ranked by a total (keyset over the total and
+the group key). Every one of them stays filtered by the handle's tenant.
+
 ### Tenants: classify every table, filter every query
 
 One installation serves many customers (tenants) whose data must never mix. Data of a tenant

@@ -2,13 +2,13 @@
 //! bán hai lần dù xuất cùng lúc), chuyển kho giữ lô và serial.
 
 use super::CatalogExt as _;
+use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
 use std::sync::Arc;
 
 use autoxide_kernel::job::{EnqueueOptions, Job, JobQueue};
+use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::StatusCode;
 use futures_util::future::join_all;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -37,7 +37,7 @@ fn reserve(org: autoxide_kernel::tenancy::OrgId, variant: Uuid, quantity: i64) -
     ReserveRequest::new(
         Uuid::now_v7(),
         org,
-        Timestamp::now() + SignedDuration::from_mins(30),
+        Timestamp::now() + Duration::from_mins(30),
         vec![ReserveLine::new("1", variant, quantity)],
     )
 }

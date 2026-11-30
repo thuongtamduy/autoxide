@@ -1,10 +1,10 @@
 //! Người bán tham gia flash sale của sàn: đăng ký, duyệt, thành suất, người bán trả phần giảm.
 
 use super::CatalogExt as _;
+use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
 use autoxide_testkit::TestDatabase;
-use axum::http::StatusCode;
-use jiff::SignedDuration;
+use autoxide_testkit::http::StatusCode;
 use serde_json::json;
 
 use super::{activate, body, call, create, setup};
@@ -16,7 +16,7 @@ async fn nguoi_ban_dang_ky_san_duyet_nguoi_ban_tra_phan_giam() {
         let setup = setup(test, true).await;
         let mine = setup.catalog.add(setup.tree.a, 200_000, &[]);
         // Flash sale của chuỗi (sàn), chưa bắt đầu.
-        let starts = Timestamp::now() + SignedDuration::from_hours(2);
+        let starts = Timestamp::now() + Duration::from_hours(2);
         let id = create(
             &setup,
             body(
@@ -57,17 +57,19 @@ async fn nguoi_ban_dang_ky_san_duyet_nguoi_ban_tra_phan_giam() {
 
         // Cho chương trình tới giờ rồi bật: giỏ ở cửa hàng A, phần giảm do cửa hàng A trả.
         {
-            use sea_orm::sea_query::Expr;
-            use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
-            crate::entity::promotion::Entity::update_many()
-                .col_expr(
-                    crate::entity::promotion::Column::StartsAt,
-                    Expr::value(Timestamp::now() - SignedDuration::from_hours(1)),
+            let tenant = setup.tenant();
+            let write = tenant.db().begin_write().await.unwrap();
+            write
+                .update::<crate::entity::promotion::Model>()
+                .set(
+                    crate::entity::promotion::Model::STARTS_AT,
+                    Timestamp::now() - Duration::from_hours(1),
                 )
-                .filter(crate::entity::promotion::Column::Id.eq(id.parse::<uuid::Uuid>().unwrap()))
-                .exec(setup.app.database().write())
+                .filter(crate::entity::promotion::Model::ID.eq(id.parse::<uuid::Uuid>().unwrap()))
+                .exec()
                 .await
                 .unwrap();
+            write.commit().await.unwrap();
         }
         let (status, activated) = activate(&setup, &id).await;
         assert_eq!(status, StatusCode::OK, "{activated}");
@@ -88,7 +90,7 @@ async fn dang_ky_dong_thoi_chi_mot_dong() {
     TestDatabase::run(async |test| {
         let setup = std::sync::Arc::new(setup(test, true).await);
         let mine = setup.catalog.add(setup.tree.a, 200_000, &[]);
-        let starts = Timestamp::now() + SignedDuration::from_hours(2);
+        let starts = Timestamp::now() + Duration::from_hours(2);
         let id = create(
             &setup,
             body(
@@ -119,12 +121,12 @@ async fn dang_ky_dong_thoi_chi_mot_dong() {
 
 #[tokio::test]
 async fn duyet_va_tu_choi_cung_luc_khong_lech_suat() {
-    use sea_orm::{ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter};
+    use autoxide_kernel::db::Queries as _;
     TestDatabase::run(async |test| {
         let setup = setup(test, true).await;
         for _ in 0..4 {
             let mine = setup.catalog.add(setup.tree.a, 200_000, &[]);
-            let starts = Timestamp::now() + SignedDuration::from_hours(2);
+            let starts = Timestamp::now() + Duration::from_hours(2);
             let id = create(
                 &setup,
                 body(
@@ -154,9 +156,13 @@ async fn duyet_va_tu_choi_cung_luc_khong_lech_suat() {
             );
             let (_, list) = call(&setup.app, "GET", &uri, "boss", None).await;
             let program = id.parse::<uuid::Uuid>().unwrap();
-            let items = crate::entity::flash_item::Entity::find()
-                .filter(crate::entity::flash_item::Column::PromotionId.eq(program))
-                .count(setup.app.database().read())
+            let items = setup
+                .tenant()
+                .db()
+                .read()
+                .find::<crate::entity::flash_item::Model>()
+                .filter(crate::entity::flash_item::Model::PROMOTION_ID.eq(program))
+                .count()
                 .await
                 .unwrap();
             assert_eq!(list["data"][0]["status"], "approved", "{list}");

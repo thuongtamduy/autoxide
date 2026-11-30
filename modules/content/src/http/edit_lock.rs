@@ -4,10 +4,9 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
+use autoxide_kernel::http::{NoContent, Path, State, endpoint};
 use autoxide_kernel::response::{Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
-use axum::extract::{Path, State};
-use axum::http::StatusCode;
 use uuid::Uuid;
 
 use crate::entries::edit_lock::EditLock;
@@ -17,12 +16,11 @@ use crate::service::ContentService;
 ///
 /// Requires `content.read`. `data` is `null` when nobody holds a live lock. The lock is advisory:
 /// saving still needs a matching `If-Match`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/entries/{id}/edit-lock",
-    extensions(("x-permissions" = json!(["content.read"]))),
+    permission = "content.read",
     operation_id = "get_content_entry_edit_lock",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the entry.")),
     responses(
         (status = 200, description = "The live lock, or `null` when nobody is editing.", body = Data<Option<EditLock>>),
@@ -46,12 +44,11 @@ pub(crate) async fn get_edit_lock(
 /// editor opens the entry and again about every minute while it stays open: the lock lasts 2
 /// minutes from each call. If someone else holds a live lock, the answer is `409` naming them and
 /// when their lock ends. The lock only tells others; saving still needs a matching `If-Match`.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/entries/{id}/edit-lock",
-    extensions(("x-permissions" = json!(["content.write", "content.write_own"]))),
+    permission = ["content.write", "content.write_own"],
     operation_id = "acquire_content_entry_edit_lock",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the entry.")),
     responses(
         (status = 200, description = "You hold the lock until `expires_at`.", body = Data<EditLock>),
@@ -75,12 +72,11 @@ pub(crate) async fn acquire_edit_lock(
 /// Requires `content.write`, or `content.write_own` for an entry you created. Call it when the
 /// editor closes. Releasing when you hold no lock does nothing; a lock held by someone else is not
 /// released (`409`).
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/entries/{id}/edit-lock",
-    extensions(("x-permissions" = json!(["content.write", "content.write_own"]))),
+    permission = ["content.write", "content.write_own"],
     operation_id = "release_content_entry_edit_lock",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the entry.")),
     responses(
         (status = 204, description = "You no longer hold a lock on the entry."),
@@ -95,7 +91,7 @@ pub(crate) async fn release_edit_lock(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
-) -> Result<StatusCode, Error> {
+) -> Result<NoContent, Error> {
     service.release_edit_lock(&tenant, &principal, id).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(NoContent)
 }

@@ -2,22 +2,23 @@
 //! REST, tool MCP, job và trait `api` chỉ lấy dữ liệu vào, kiểm permission, gọi service — nên mọi
 //! đường cho cùng một kết quả (luật kiến trúc 8).
 //!
-//! Mọi hàm chạm database nhận `&TenantContext` và lọc mọi truy vấn bằng `.scoped(tenant)` (bước
-//! 33). Tồn thuộc nút kho của cây tổ chức (bước 34): đọc kiểm `require_at`, ghi kiểm
-//! `require_write_at` TRONG transaction ghi; ngoài phạm vi báo như không có (404).
+//! Mọi hàm chạm database nhận `&TenantContext` và truy vấn qua handle `tenant.db()` (lớp `db` của
+//! kernel, D-20261126-kernel-data-layer): handle tự lọc mọi bảng theo khách (bước 33). Tồn thuộc nút
+//! kho của cây tổ chức (bước 34): đọc kiểm `require_at`, ghi kiểm `require_write_at` TRONG
+//! transaction ghi; ngoài phạm vi báo như không có (404).
 
 use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 
 use autoxide_catalog::api::{Catalog, MAX_IDS, VariantSnapshot};
 use autoxide_kernel::access::{OrgTarget, Permission, Principal};
+use autoxide_kernel::db::{Executor, Queries as _, TenantDb};
 use autoxide_kernel::entitlement::{EntitlementsHandle, Feature, Limit};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Outbox;
-use autoxide_kernel::tenancy::{DatabaseRegistry, OrgId, ScopeExt, TenantContext, root_of};
+use autoxide_kernel::tenancy::{DatabaseRegistry, OrgId, TenantContext, root_of};
 use autoxide_kernel::unstable::reasons::ReasonCodes;
 use autoxide_organizations::api::OrgDirectory;
-use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, PaginatorTrait, QueryFilter};
 use uuid::Uuid;
 
 use crate::config::InventoryConfig;
@@ -154,17 +155,14 @@ impl InventoryService {
         org: Uuid,
     ) -> Result<(), Error> {
         self.check_stock_unit(tenant, org).await?;
-        let read = tenant.database().read();
-        let has_stock = level::Entity::find()
-            .filter(level::Column::OrgId.eq(org))
-            .scoped(tenant)
-            .count(read)
-            .await?
-            > 0;
+        let db = tenant.db();
+        let read = db.read();
+        let has_stock =
+            read.find::<level::Model>().filter(level::Model::ORG_ID.eq(org)).exists().await?;
         if has_stock {
             return Ok(());
         }
-        let others = level::Entity::find().scoped(tenant).count(read).await? > 0;
+        let others = read.find::<level::Model>().exists().await?;
         if others {
             self.entitlements.require_feature(tenant.id(), &MULTI_WAREHOUSE_FEATURE).await?;
         }
@@ -207,7 +205,7 @@ pub(crate) fn at(org: Uuid) -> OrgTarget {
 }
 
 /// Đọc bản ghi thuộc nút `org`: cần `permission` phủ nút; không phủ thì báo như không có.
-pub(crate) async fn readable<C: ConnectionTrait>(
+pub(crate) async fn readable<C: Executor>(
     principal: &Principal,
     connection: &C,
     permission: &Permission,
@@ -222,7 +220,7 @@ pub(crate) async fn readable<C: ConnectionTrait>(
 
 /// Ghi bản ghi thuộc nút `org` trong transaction: ngoài phạm vi thì `org_out_of_scope` (403),
 /// nút đang khoá → `org_frozen`.
-pub(crate) async fn writable<C: ConnectionTrait>(
+pub(crate) async fn writable<C: Executor>(
     principal: &Principal,
     transaction: &C,
     permission: &Permission,
@@ -260,7 +258,25 @@ pub(crate) fn check_quantity(
     problems.push(problem.with_param("max", MAX_QUANTITY));
 }
 
-/// Lỗi vi phạm unique của database.
-pub(crate) fn unique_violation(error: &sea_orm::DbErr) -> bool {
-    matches!(error.sql_err(), Some(sea_orm::SqlErr::UniqueConstraintViolation(_)))
+/// Chạy `work` (mở transaction ghi của mình rồi commit) như `reference::submit_once` của kernel, trên handle
+/// `db` của khách: chạy lại khi database báo xung đột tạm (như `write_with_retry`), và chạy lại MỘT lần khi bên
+/// kia vừa ghi cùng `reference` (vi phạm unique, Postgres) để lần này thấy bản ghi của bên kia. `work` phải chịu
+/// được chạy lại.
+pub(crate) async fn submit_once<T, F, Work>(
+    db: &TenantDb<'_>,
+    mut work: F,
+) -> Result<autoxide_kernel::reference::Submitted<T>, Error>
+where
+    F: FnMut() -> Work,
+    Work: std::future::Future<Output = Result<autoxide_kernel::reference::Submitted<T>, Error>>,
+{
+    let mut raced = false;
+    loop {
+        match db.write_with_retry(&mut work).await {
+            Err(error) if !raced && autoxide_kernel::db::is_unique_violation(&error) => {
+                raced = true
+            }
+            outcome => return outcome,
+        }
+    }
 }

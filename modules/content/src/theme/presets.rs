@@ -6,8 +6,7 @@
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
-use autoxide_kernel::time::{self, Date, Timestamp};
-use jiff::tz::TimeZone;
+use autoxide_kernel::time::{Date, DateTime, TimeOfDay, TimeZone, Timestamp};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
@@ -59,7 +58,7 @@ impl Preset {
         }
         let (first, last) = self.dates_in(year)?;
         let midnight = |date: Date| -> Option<Timestamp> {
-            time::from_local(zone, date.to_jiff().to_datetime(jiff::civil::Time::midnight()))
+            zone.to_timestamp(DateTime::new(date, TimeOfDay::MIDNIGHT))
         };
         let starts = midnight(first)?;
         let ends = midnight(last.checked_add_days(1)?)?;
@@ -75,7 +74,7 @@ mod tests {
     #[test]
     fn moi_mau_hop_le() {
         assert_eq!(all().len(), 9, "the preset file parses");
-        let zone = time::zone("Asia/Ho_Chi_Minh").unwrap();
+        let zone = TimeZone::get("Asia/Ho_Chi_Minh").unwrap();
         for preset in all() {
             assert!(
                 preset.name.contains_key("en") && preset.name.contains_key("vi"),

@@ -7,10 +7,10 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
 use autoxide_catalog::api::{FloorAction, PriceQuery};
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::money::Money;
-use autoxide_kernel::tenancy::{OrgId, OrgTree, ScopeExt, TenantContext};
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
+use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext};
 use serde_json::json;
 use uuid::Uuid;
 
@@ -156,7 +156,7 @@ impl PromotionsService {
     ) -> Result<Outcome, Error> {
         principal
             .require_at(
-                tenant.database().read(),
+                &tenant.db().read(),
                 &crate::permissions::READ,
                 crate::service::at(cart.org_id.as_uuid()),
             )
@@ -176,9 +176,9 @@ impl PromotionsService {
             .compiled
             .get(tenant, std::time::Duration::from_secs(self.config.compiled_ttl_seconds))
             .await?;
-        let read = tenant.database().read();
+        let read = tenant.db().read();
         let org = cart.org_id;
-        let mut ancestors: Vec<Uuid> = OrgTree::ancestors(read, tenant.id(), org)
+        let mut ancestors: Vec<Uuid> = OrgTree::ancestors(&read, tenant.id(), org)
             .await?
             .into_iter()
             .map(|id| id.as_uuid())
@@ -248,7 +248,7 @@ impl PromotionsService {
             cart,
             variants: &variants,
             ancestors: &ancestors,
-            local: cart.at.in_zone(&zone).datetime(),
+            local: cart.at.to_local(&zone),
             best_for_buyer: best,
             max_vouchers_per_class: self.config.max_vouchers_per_class,
             unlocked: &unlocked,
@@ -287,14 +287,11 @@ impl PromotionsService {
         let reject = |code: Option<String>, voucher: Option<Uuid>, reason: &'static str| {
             Rejection { program: None, code, voucher_id: voucher, reason: ReasonDraft::new(reason) }
         };
-        let read = tenant.database().read();
+        let read = tenant.db().read();
         if !cart.codes.is_empty() {
             let keys: Vec<String> = cart.codes.iter().map(|found| code_key(found)).collect();
-            let rows = code::Entity::find()
-                .filter(code::Column::CodeKey.is_in(keys))
-                .scoped(tenant)
-                .all(read)
-                .await?;
+            let rows =
+                read.find::<code::Model>().filter(code::Model::CODE_KEY.is_in(keys)).all().await?;
             let mut seen = BTreeSet::new();
             for entered in &cart.codes {
                 let key = code_key(entered);
@@ -347,10 +344,10 @@ impl PromotionsService {
             }
         }
         if !cart.voucher_ids.is_empty() {
-            let rows = voucher::Entity::find()
-                .filter(voucher::Column::Id.is_in(cart.voucher_ids.clone()))
-                .scoped(tenant)
-                .all(read)
+            let rows = read
+                .find::<voucher::Model>()
+                .filter(voucher::Model::ID.is_in(cart.voucher_ids.clone()))
+                .all()
                 .await?;
             let mut seen = BTreeSet::new();
             for id in &cart.voucher_ids {

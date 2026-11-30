@@ -721,6 +721,29 @@ pub fn not_supported(provider: &str) -> Error {
     .with_param("provider", provider)
 }
 
+/// Verifies a payment partner's webhook for tenant `tenant` from the kernel's [`Headers`](crate::http::Headers)
+/// and the raw body, through the connector's [`PaymentGateway::verify_webhook`]: callers keep going through that
+/// method until it is removed, so a connector that still implements only the old method keeps working
+/// (D-20261129-webhook-headers), and a module needs no HTTP library type.
+pub async fn verify_payment_webhook(
+    gateway: &dyn PaymentGateway,
+    tenant: TenantId,
+    headers: &crate::http::Headers,
+    body: &[u8],
+) -> Result<GatewayNotification, Error> {
+    gateway.verify_webhook(tenant, &headers.to_map(), body).await
+}
+
+/// Like [`verify_payment_webhook`], for a bank feed: through [`BankFeed::verify_webhook`].
+pub async fn verify_bank_feed_webhook(
+    feed: &dyn BankFeed,
+    tenant: TenantId,
+    headers: &crate::http::Headers,
+    body: &[u8],
+) -> Result<Vec<BankTransaction>, Error> {
+    feed.verify_webhook(tenant, &headers.to_map(), body).await
+}
+
 // Connector chưa cài hàm kiểm webhook nào (cả `verify_signed` lẫn `verify_webhook` cũ): lỗi nội bộ nêu tên, không vòng gọi.
 fn not_verifying(provider: &str) -> Error {
     Error::internal(format!(
@@ -824,5 +847,19 @@ mod tests {
         }
         let missing = Neither.verify_webhook(tenant, &good, b"{}").await.unwrap_err();
         assert!(missing.to_string().contains("verify_signed"), "{missing}");
+    }
+
+    // Cầu nối cho module (D-20261129-webhook-headers): đi qua `verify_webhook`, nên bộ nối chỉ cài hàm cũ vẫn nhận
+    // webhook, bộ nối mới cũng vậy.
+    #[tokio::test]
+    async fn cau_noi_di_qua_ham_cu_cho_ca_bo_noi_cu_va_moi() {
+        let tenant = TenantId::from_uuid(Uuid::now_v7());
+        let good = crate::http::Headers::from_pairs([("X-Key", "good")]);
+        let bad = crate::http::Headers::new();
+        for feed in [&New as &dyn BankFeed, &Old] {
+            assert!(verify_bank_feed_webhook(feed, tenant, &good, b"{}").await.is_ok());
+            let refused = verify_bank_feed_webhook(feed, tenant, &bad, b"{}").await.unwrap_err();
+            assert_eq!(refused.code(), signature_invalid().code());
+        }
     }
 }

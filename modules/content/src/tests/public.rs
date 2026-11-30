@@ -1,8 +1,7 @@
 use super::*;
 use crate::publishing::reading::PostFilter;
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
+use autoxide_kernel::time::{Duration, Timestamp};
 
 pub(super) const SECRET: &str = "a-test-secret-that-is-long-enough-0123456789";
 
@@ -19,7 +18,7 @@ async fn bai_cong_khai_sitemap_feed() {
         for (index, title) in ["Phở Hà Nội", "Bún chả", "Cà phê trứng"].iter().enumerate()
         {
             let entry = content.create(&tenant, &ada, post(title)).await.unwrap();
-            let at = Timestamp::now() - SignedDuration::from_hours(24 * (10 - index as i64));
+            let at = Timestamp::now() - Duration::from_hours(24 * (10 - index as i64));
             content.publish(&tenant, &ada, entry.id, None, Some(at), false).await.unwrap();
             published.push(entry);
         }
@@ -173,7 +172,7 @@ async fn xem_truoc() {
             "content.not_found"
         );
         let (token, expires) = content.preview_token(&tenant, &ada, entry.id).await.unwrap();
-        assert!(expires > Timestamp::now() + SignedDuration::from_secs(590));
+        assert!(expires > Timestamp::now() + Duration::from_secs(590));
         content.update(&tenant, &ada, entry.id, fields("Draft v2"), false, None).await.unwrap();
         assert_eq!(
             content.preview(None, &token).await.unwrap().1.title,
@@ -191,7 +190,7 @@ async fn xem_truoc() {
                 "{bad}"
             );
         }
-        let past = Timestamp::now() - SignedDuration::from_secs(1);
+        let past = Timestamp::now() - Duration::from_secs(1);
         let expired =
             crate::publishing::preview::sign(SECRET, tenant.id(), entry.id, past).unwrap();
         assert_eq!(
@@ -321,7 +320,7 @@ async fn bai_cua_cua_hang_a_khong_hien_tren_website_cua_cua_hang_b() {
 /// `OrgDirectory` giả: chỉ trả ngôn ngữ của website đã khai cho từng nút (D-307).
 struct SiteLanguages(std::collections::HashMap<autoxide_kernel::tenancy::OrgId, Vec<&'static str>>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl autoxide_organizations::api::OrgDirectory for SiteLanguages {
     async fn unit(
         &self,

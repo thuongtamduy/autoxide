@@ -6,17 +6,15 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{
+    NoContent, Params, Path, Query, Queued, Schema, State, ValidJson, Validate, endpoint,
+};
 use autoxide_kernel::pagination::{Page, PageQuery};
 use autoxide_kernel::response::{Created, Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::version::{IfMatch, Tagged};
-use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
-use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
-use validator::Validate;
 
 use super::{choice, page_request, present, uuid_param};
 use crate::campaigns::{
@@ -26,7 +24,7 @@ use crate::service::NewsletterService;
 use crate::text::Locale;
 
 /// A campaign: one mail sent to the confirmed subscribers of a list.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 pub(crate) struct CampaignResponse {
     pub id: Uuid,
     pub list_id: Uuid,
@@ -86,7 +84,7 @@ impl From<Campaign> for CampaignResponse {
 }
 
 /// A new draft campaign.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CreateCampaignRequest {
     /// The list to send to.
@@ -112,7 +110,7 @@ pub(crate) struct CreateCampaignRequest {
 }
 
 /// Changes to a draft or scheduled campaign. Omitted fields stay as they are.
-#[derive(Debug, Default, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Default, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct UpdateCampaignRequest {
     list_id: Option<Uuid>,
@@ -148,7 +146,7 @@ impl From<UpdateCampaignRequest> for CampaignInput {
 }
 
 /// Which campaigns to list.
-#[derive(Debug, Default, Deserialize, IntoParams)]
+#[derive(Debug, Default, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct CampaignsQuery {
     /// Only campaigns in this status.
@@ -160,7 +158,7 @@ pub(crate) struct CampaignsQuery {
 }
 
 /// When to start sending.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = NewsletterScheduleRequest)]
 pub(crate) struct ScheduleRequest {
@@ -169,7 +167,7 @@ pub(crate) struct ScheduleRequest {
 }
 
 /// Where to send a test mail.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct TestRequest {
     #[schema(example = "editor@example.com")]
@@ -180,12 +178,11 @@ pub(crate) struct TestRequest {
 ///
 /// Requires `newsletter.read`. Newest first, with progress; follow `pagination.next_cursor`
 /// with the same filters for more.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/campaigns",
-    extensions(("x-permissions" = json!(["newsletter.read"]))),
+        permission = "newsletter.read",
     operation_id = "list_newsletter_campaigns",
-    security(("bearer" = [])),
     params(CampaignsQuery, PageQuery),
     responses(
         (status = 200, description = "One page of campaigns.", body = Page<CampaignResponse>),
@@ -220,12 +217,11 @@ pub(crate) async fn list_campaigns(
 /// Requires `newsletter.manage`. Nothing is sent until `send` or `schedule` (which need
 /// `newsletter.send`). Every problem is reported at once in `errors`. Retry safely with an
 /// `Idempotency-Key` header.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/campaigns",
-    extensions(("x-permissions" = json!(["newsletter.manage"]))),
+        permission = "newsletter.manage",
     operation_id = "create_newsletter_campaign",
-    security(("bearer" = [])),
     request_body = CreateCampaignRequest,
     responses(
         (status = 201, description = "Created as a draft.", body = Data<CampaignResponse>),
@@ -257,12 +253,11 @@ pub(crate) async fn create_campaign(
 /// Get a campaign, with its progress.
 ///
 /// Requires `newsletter.read`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/campaigns/{id}",
-    extensions(("x-permissions" = json!(["newsletter.read"]))),
+        permission = "newsletter.read",
     operation_id = "get_newsletter_campaign",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the campaign.")),
     responses(
         (status = 200, description = "The campaign.", body = Data<CampaignResponse>, headers(("ETag" = String, description = "Version; send it in `If-Match` to change, send or schedule the campaign."))),
@@ -282,7 +277,7 @@ pub(crate) async fn get_campaign(
 }
 
 /// A campaign mail exactly as subscribers get it.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 pub(crate) struct CampaignPreviewResponse {
     /// The subject, with the advertising label when the campaign is advertising.
     subject: String,
@@ -298,12 +293,11 @@ pub(crate) struct CampaignPreviewResponse {
 /// Requires `newsletter.read`. The mail as it will be sent — subject label, footer, HTML
 /// wrapping — with a placeholder token in its links (they do nothing). Needs the same settings
 /// as sending; see `GET /api/v1/newsletter/settings`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/campaigns/{id}/preview",
-    extensions(("x-permissions" = json!(["newsletter.read"]))),
+        permission = "newsletter.read",
     operation_id = "preview_newsletter_campaign",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the campaign.")),
     responses(
         (status = 200, description = "The mail.", body = Data<CampaignPreviewResponse>),
@@ -336,12 +330,11 @@ pub(crate) async fn preview_campaign(
 /// schedule: someone with `newsletter.send` must schedule or send it again, so nobody can
 /// change a reviewed campaign behind their back. A request that changes nothing keeps it
 /// scheduled.
-#[utoipa::path(
+#[endpoint(
     patch,
     path = "/campaigns/{id}",
-    extensions(("x-permissions" = json!(["newsletter.manage"]))),
+        permission = "newsletter.manage",
     operation_id = "update_newsletter_campaign",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the campaign."), ("If-Match" = String, Header, description = "Required: the `ETag` you read (or `*`).")),
     request_body = UpdateCampaignRequest,
     responses(
@@ -374,12 +367,12 @@ pub(crate) async fn update_campaign(
 /// draft, a scheduled one, or one cancelled before sending) can be deleted.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/campaigns/{id}",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["newsletter.manage"]))),
+        permission = "newsletter.manage",
+    approval = "agent",
     operation_id = "delete_newsletter_campaign",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the campaign."), ("If-Match" = String, Header, description = "Required: the `ETag` you read (or `*`).")),
     responses(
         (status = 204, description = "Deleted."),
@@ -397,10 +390,10 @@ pub(crate) async fn delete_campaign(
     principal: Principal,
     Path(id): Path<Uuid>,
     if_match: IfMatch,
-) -> Result<StatusCode, Error> {
+) -> Result<NoContent, Error> {
     let expected = if_match.required()?;
     service.delete_campaign(&tenant, &principal, id, expected).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(NoContent)
 }
 
 /// Send a campaign now.
@@ -413,12 +406,12 @@ pub(crate) async fn delete_campaign(
 /// advertising). Follow the progress with `GET /campaigns/{id}`.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/campaigns/{id}/send",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["newsletter.send"]))),
+        permission = "newsletter.send",
+    approval = "agent",
     operation_id = "send_newsletter_campaign",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the campaign."), ("If-Match" = String, Header, description = "Required: the `ETag` you read (or `*`).")),
     responses(
         (status = 200, description = "Sending started.", body = Data<CampaignResponse>, headers(("ETag" = String, description = "New version."))),
@@ -450,12 +443,12 @@ pub(crate) async fn send_campaign(
 /// until then. Needs the same settings as sending.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/campaigns/{id}/schedule",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["newsletter.send"]))),
+        permission = "newsletter.send",
+    approval = "agent",
     operation_id = "schedule_newsletter_campaign",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the campaign."), ("If-Match" = String, Header, description = "Required: the `ETag` you read (or `*`).")),
     request_body = ScheduleRequest,
     responses(
@@ -488,12 +481,11 @@ pub(crate) async fn schedule_campaign(
 ///
 /// Requires `newsletter.send`. Stops after the batch being sent; `resume` sends to the
 /// recipients left. `If-Match` is checked when sent.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/campaigns/{id}/pause",
-    extensions(("x-permissions" = json!(["newsletter.send"]))),
+        permission = "newsletter.send",
     operation_id = "pause_newsletter_campaign",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the campaign."), ("If-Match" = String, Header, description = "Optional: the `ETag` you read.")),
     responses(
         (status = 200, description = "Paused.", body = Data<CampaignResponse>, headers(("ETag" = String, description = "New version."))),
@@ -520,12 +512,11 @@ pub(crate) async fn pause_campaign(
 ///
 /// Requires `newsletter.send`. Sends to the recipients not handled yet — nobody gets the mail
 /// twice. `If-Match` is checked when sent.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/campaigns/{id}/resume",
-    extensions(("x-permissions" = json!(["newsletter.send"]))),
+        permission = "newsletter.send",
     operation_id = "resume_newsletter_campaign",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the campaign."), ("If-Match" = String, Header, description = "Optional: the `ETag` you read.")),
     responses(
         (status = 200, description = "Sending again.", body = Data<CampaignResponse>, headers(("ETag" = String, description = "New version."))),
@@ -553,12 +544,11 @@ pub(crate) async fn resume_campaign(
 ///
 /// Requires `newsletter.send`. Stops a scheduled, sending or paused campaign for good; mails
 /// not sent yet are skipped. `If-Match` is checked when sent.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/campaigns/{id}/cancel",
-    extensions(("x-permissions" = json!(["newsletter.send"]))),
+        permission = "newsletter.send",
     operation_id = "cancel_newsletter_campaign",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the campaign."), ("If-Match" = String, Header, description = "Optional: the `ETag` you read.")),
     responses(
         (status = 200, description = "Cancelled.", body = Data<CampaignResponse>, headers(("ETag" = String, description = "New version."))),
@@ -585,12 +575,11 @@ pub(crate) async fn cancel_campaign(
 ///
 /// Requires `newsletter.send`. Sends the campaign, as subscribers would get it, to one
 /// address. Nothing is recorded; the unsubscribe link of a test mail does nothing.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/campaigns/{id}/test",
-    extensions(("x-permissions" = json!(["newsletter.send"]))),
+        permission = "newsletter.send",
     operation_id = "test_newsletter_campaign",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the campaign.")),
     request_body = TestRequest,
     responses(
@@ -608,7 +597,7 @@ pub(crate) async fn test_campaign(
     principal: Principal,
     Path(id): Path<Uuid>,
     ValidJson(input): ValidJson<TestRequest>,
-) -> Result<StatusCode, Error> {
+) -> Result<Queued, Error> {
     service.send_test(&tenant, &principal, id, &input.email).await?;
-    Ok(StatusCode::ACCEPTED)
+    Ok(Queued)
 }

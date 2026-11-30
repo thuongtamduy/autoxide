@@ -12,7 +12,7 @@ use autoxide_kernel::unstable::tenancy::Site;
 use sea_orm::sea_query::Expr;
 use sea_orm::{ColumnTrait as _, EntityTrait as _, QueryFilter as _};
 
-fn titles(page: &autoxide_kernel::pagination::Page<published::Model>) -> Vec<&str> {
+fn titles(page: &autoxide_kernel::pagination::Page<crate::publishing::Published>) -> Vec<&str> {
     page.data.iter().map(|row| row.title.as_str()).collect()
 }
 
@@ -174,7 +174,7 @@ async fn website_khac_nhieu_bai_khop_khong_lap_ket_qua() {
             .unwrap()
             .unwrap();
         // Hơn `MATCH_CAP` bài khớp mới hơn ở nút B (chép thẳng vào bảng: nhanh, như đã đăng).
-        let newer = template.published_at + jiff::SignedDuration::from_hours(1);
+        let newer = template.published_at + autoxide_kernel::time::Duration::from_hours(1);
         let rows: Vec<published::ActiveModel> = (0..MATCH_CAP + 50)
             .map(|n| {
                 sea_orm::IntoActiveModel::into_active_model(published::Model {
@@ -191,10 +191,12 @@ async fn website_khac_nhieu_bai_khop_khong_lap_ket_qua() {
         for chunk in rows.chunks(200) {
             published::Entity::insert_many(chunk.to_vec()).exec(database.write()).await.unwrap();
         }
+        let transaction = tenant.db().begin_write().await.unwrap();
         for row in &rows {
             let entry = row.entry_id.clone().unwrap();
-            words::write(database.write(), &tenant, entry, "en", "pho ga").await.unwrap();
+            words::write(&transaction, &tenant, entry, "en", "pho ga").await.unwrap();
         }
+        transaction.commit().await.unwrap();
 
         let query = WordQuery::parse("pho ga");
         let site_a = [shop_a, root[0]];
@@ -392,7 +394,7 @@ async fn tu_pho_bien_khong_quet_het_chi_muc() {
                     slug: format!("p-{n}"),
                     title: format!("Bài {n}"),
                     published_at: template.published_at
-                        + jiff::SignedDuration::from_secs(i64::try_from(n).unwrap() + 1),
+                        + autoxide_kernel::time::Duration::from_secs(i64::try_from(n).unwrap() + 1),
                     ..template.clone()
                 })
             })

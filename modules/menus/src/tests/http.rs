@@ -8,8 +8,8 @@ use autoxide_kernel::module::{Module, StartContext};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::usages::{ReferenceSource, Referrer};
 use autoxide_media::api::Media;
+use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase, tool};
-use axum::http::{Method, StatusCode, header};
 use serde_json::{Value, json};
 
 use super::{Categories, Items, fake_media};
@@ -39,7 +39,7 @@ impl Module for Shop {
 /// mặc định của kernel gộp được với trang keyset của `menus`. Chỉ trả cho `shop.item` / `p-many`.
 struct ShopReferences;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl ReferenceSource for ShopReferences {
     async fn referrers(
         &self,
@@ -81,7 +81,7 @@ async fn send(
     headers: &[(&str, &str)],
     body: Option<Value>,
 ) -> autoxide_testkit::TestResponse {
-    let method = Method::from_bytes(method.as_bytes()).unwrap();
+    let method = Method::from_name(method).unwrap();
     let mut request = app.request(method, &format!("/api/v1/menus{uri}"));
     if let Some(who) = who {
         request = request.token(who);
@@ -109,38 +109,38 @@ async fn vong_doi_qua_rest() {
             ]
         });
         let denied = send(&app, "POST", "", Some("reader"), &[], Some(body.clone())).await;
-        assert_eq!(denied.status(), StatusCode::FORBIDDEN);
+        assert_eq!(denied.status_code(), StatusCode::FORBIDDEN);
         let created = send(&app, "POST", "", Some("admin"), &[], Some(body.clone())).await;
-        assert_eq!(created.status(), StatusCode::CREATED, "{}", created.json());
+        assert_eq!(created.status_code(), StatusCode::CREATED, "{}", created.json());
         let id = created.json()["data"]["id"].as_str().unwrap().to_owned();
-        assert_eq!(created.header(header::LOCATION), format!("/api/v1/menus/{id}"));
+        assert_eq!(created.header("location"), format!("/api/v1/menus/{id}"));
         let again = send(&app, "POST", "", Some("admin"), &[], Some(body)).await;
-        assert_eq!((again.status(), again.json()["code"].as_str()), (StatusCode::CONFLICT, Some("menus.menu_exists")));
+        assert_eq!((again.status_code(), again.json()["code"].as_str()), (StatusCode::CONFLICT, Some("menus.menu_exists")));
 
         let bad = json!({"key": "x", "items": [{"ref": {"kind": "shop.item", "id": "x1"}}]});
         let bad = send(&app, "POST", "", Some("admin"), &[("accept-language", "vi")], Some(bad)).await;
-        assert_eq!(bad.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(bad.status_code(), StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(bad.json()["code"], "menus.ref_not_found");
         assert_eq!(bad.json()["errors"][0]["field"], "items[0].ref.id");
 
         let read = send(&app, "GET", &format!("/{id}"), Some("reader"), &[], None).await;
-        assert_eq!(read.status(), StatusCode::OK);
+        assert_eq!(read.status_code(), StatusCode::OK);
         assert_eq!(read.json()["data"]["items"][0]["ref"]["kind"], "shop.category");
-        let etag = read.header(header::ETAG).to_owned();
+        let etag = read.header("etag").to_owned();
         let listed = send(&app, "GET", "", Some("reader"), &[], None).await;
         assert_eq!(listed.json()["data"][0]["key"], "main");
 
         let public = send(&app, "GET", "/public/main?locale=vi", None, &[], None).await;
-        assert_eq!(public.status(), StatusCode::OK, "{}", public.json());
+        assert_eq!(public.status_code(), StatusCode::OK, "{}", public.json());
         let shown = public.json();
         assert_eq!(shown["data"]["items"].as_array().unwrap().len(), 2, "hidden item left out");
         assert_eq!(shown["data"]["items"][0]["label"], "Category c");
         assert_eq!(shown["data"]["items"][0]["children"].as_array().unwrap().len(), 2);
         assert_eq!(shown["data"]["items"][1]["badge"]["text"], "-50%");
-        assert_eq!(public.header(header::CACHE_CONTROL), "public, max-age=60");
-        let tag = public.header(header::ETAG).to_owned();
+        assert_eq!(public.header("cache-control"), "public, max-age=60");
+        let tag = public.header("etag").to_owned();
         let cached = send(&app, "GET", "/public/main?locale=vi", None, &[("if-none-match", &tag)], None).await;
-        assert_eq!(cached.status(), StatusCode::NOT_MODIFIED);
+        assert_eq!(cached.status_code(), StatusCode::NOT_MODIFIED);
         // Khối `menus.menu` (bước 67) trả đúng menu công khai; khoá không có → `null`.
         let tenant = app.default_tenant();
         let site = autoxide_kernel::unstable::tenancy::Site::whole(&tenant);
@@ -153,19 +153,19 @@ async fn vong_doi_qua_rest() {
 
         let items = json!({"items": [{"label": "Trang chủ", "url": "/"}]});
         let missing = send(&app, "PUT", &format!("/{id}"), Some("admin"), &[], Some(items.clone())).await;
-        assert_eq!(missing.status(), StatusCode::PRECONDITION_REQUIRED);
+        assert_eq!(missing.status_code(), StatusCode::PRECONDITION_REQUIRED);
         let replaced = send(&app, "PUT", &format!("/{id}"), Some("admin"), &[("if-match", &etag)], Some(items.clone())).await;
-        assert_eq!(replaced.status(), StatusCode::OK, "{}", replaced.json());
+        assert_eq!(replaced.status_code(), StatusCode::OK, "{}", replaced.json());
         let stale = send(&app, "PUT", &format!("/{id}"), Some("admin"), &[("if-match", &etag)], Some(items)).await;
-        assert_eq!(stale.status(), StatusCode::PRECONDITION_FAILED);
+        assert_eq!(stale.status_code(), StatusCode::PRECONDITION_FAILED);
         let fresh = send(&app, "GET", "/public/main?locale=vi", None, &[("if-none-match", &tag)], None).await;
-        assert_eq!(fresh.status(), StatusCode::OK, "a change gives a new ETag");
+        assert_eq!(fresh.status_code(), StatusCode::OK, "a change gives a new ETag");
         assert_eq!(fresh.json()["data"]["items"][0]["label"], "Trang chủ");
 
         let gone = send(&app, "DELETE", &format!("/{id}"), Some("admin"), &[], None).await;
-        assert_eq!(gone.status(), StatusCode::NO_CONTENT);
+        assert_eq!(gone.status_code(), StatusCode::NO_CONTENT);
         let missing = send(&app, "GET", "/public/main", None, &[], None).await;
-        assert_eq!((missing.status(), missing.json()["code"].as_str()), (StatusCode::NOT_FOUND, Some("menus.public_menu_not_found")));
+        assert_eq!((missing.status_code(), missing.json()["code"].as_str()), (StatusCode::NOT_FOUND, Some("menus.public_menu_not_found")));
     })
     .await
     .unwrap();
@@ -189,7 +189,7 @@ async fn tool_mcp_dung_chung_service() {
         let version = made["data"]["version"].as_str().unwrap().to_owned();
         let read = send(&app, "GET", &format!("/{id}"), Some("admin"), &[], None).await;
         assert_eq!(read.json()["data"]["items"][0]["url"], "mailto:a@b.vn");
-        assert_eq!(read.header(header::ETAG), version);
+        assert_eq!(read.header("etag"), version);
 
         let input = json!({"id": id, "version": version, "items": [{"label": "Home", "url": "/"}]});
         let replaced =
@@ -219,12 +219,12 @@ async fn con_tro_rac_qua_http_ra_422() {
         let nul = "eyJjIjoieCIsInYiOnsicyI6Ilx1MDAwMCJ9LCJpZCI6IjAxOTNlM2E0LTdiMWMtN2YwMC05YTUxLTZmMmI4YzBkNGUxMSJ9";
         for cursor in ["nope", "%F0%9F%98%80", "e30", nul] {
             let answer = send(&app, "GET", &format!("?cursor={cursor}"), Some("reader"), &[], None).await;
-            assert_eq!(answer.status(), StatusCode::UNPROCESSABLE_ENTITY, "{cursor}");
+            assert_eq!(answer.status_code(), StatusCode::UNPROCESSABLE_ENTITY, "{cursor}");
             assert_eq!(answer.json()["errors"][0]["field"], "cursor", "{cursor}");
         }
         // NUL thô trong query bị lớp HTTP của kernel từ chối sớm hơn (400, D-157) — vẫn không 500.
         let answer = send(&app, "GET", "?cursor=%00", Some("reader"), &[], None).await;
-        assert_eq!(answer.status(), StatusCode::BAD_REQUEST, "{}", answer.text());
+        assert_eq!(answer.status_code(), StatusCode::BAD_REQUEST, "{}", answer.text());
     })
     .await
     .unwrap();
@@ -241,8 +241,8 @@ async fn giu_id_muc_etag_khi_tao_va_so_muc_trong_danh_sach() {
             {"label": "B", "url": "/b"}
         ]});
         let created = send(&app, "POST", "", Some("admin"), &[], Some(body)).await;
-        assert_eq!(created.status(), StatusCode::CREATED);
-        let etag = created.header(header::ETAG).to_owned();
+        assert_eq!(created.status_code(), StatusCode::CREATED);
+        let etag = created.header("etag").to_owned();
         assert!(etag.starts_with('"'), "{etag}");
         let menu = created.json()["data"].clone();
         let id = menu["id"].as_str().unwrap().to_owned();
@@ -256,7 +256,7 @@ async fn giu_id_muc_etag_khi_tao_va_so_muc_trong_danh_sach() {
         ]});
         let replaced =
             send(&app, "PUT", &format!("/{id}"), Some("admin"), &[("if-match", &etag)], Some(items)).await;
-        assert_eq!(replaced.status(), StatusCode::OK, "{}", replaced.json());
+        assert_eq!(replaced.status_code(), StatusCode::OK, "{}", replaced.json());
         let saved = replaced.json()["data"].clone();
         assert_eq!(saved["items"][1]["id"], a);
         assert_eq!(saved["items"][1]["label"], "A đổi tên");
@@ -264,7 +264,7 @@ async fn giu_id_muc_etag_khi_tao_va_so_muc_trong_danh_sach() {
         assert_ne!(saved["items"][0]["id"], menu["items"][1]["id"], "B was sent without an id");
 
         // Id lạ, hay hai mục cùng id: lỗi đúng ô, dịch theo ngôn ngữ.
-        let etag = replaced.header(header::ETAG).to_owned();
+        let etag = replaced.header("etag").to_owned();
         let strange = json!({"items": [
             {"id": uuid::Uuid::now_v7(), "label": "X", "url": "/x"},
             {"id": a, "label": "A", "url": "/a"},
@@ -272,7 +272,7 @@ async fn giu_id_muc_etag_khi_tao_va_so_muc_trong_danh_sach() {
         ]});
         let headers = [("if-match", etag.as_str()), ("accept-language", "vi")];
         let refused = send(&app, "PUT", &format!("/{id}"), Some("admin"), &headers, Some(strange)).await;
-        assert_eq!(refused.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(refused.status_code(), StatusCode::UNPROCESSABLE_ENTITY);
         let errors = refused.json()["errors"].clone();
         let fields: Vec<&str> = errors.as_array().unwrap().iter().map(|e| e["field"].as_str().unwrap()).collect();
         assert!(fields.contains(&"items[2].id"), "{errors}");
@@ -320,7 +320,7 @@ async fn hai_khach_cung_menu_khong_ro_ri() {
                 {"label": label, "url": "/home", "children": [{"label": format!("{label} child"), "url": "/child"}]}
             ]});
             let created = send(&app, "POST", "", Some(who), &[], Some(body)).await;
-            assert_eq!(created.status(), StatusCode::CREATED, "{}", created.json());
+            assert_eq!(created.status_code(), StatusCode::CREATED, "{}", created.json());
             ids.push(created.json()["data"]["id"].as_str().unwrap().to_owned());
         }
         let item = {
@@ -332,18 +332,18 @@ async fn hai_khach_cung_menu_khong_ro_ri() {
         for _ in 0..2 {
             for (slug, label) in [("a", marker), ("b", "Menu B")] {
                 let public = send(&app, "GET", "/public/main", None, &[("autoxide-tenant", slug)], None).await;
-                assert_eq!(public.status(), StatusCode::OK, "{}", public.json());
+                assert_eq!(public.status_code(), StatusCode::OK, "{}", public.json());
                 assert_eq!(public.json()["data"]["items"][0]["label"], label);
-                tags.push(public.header(header::ETAG).to_owned());
+                tags.push(public.header("etag").to_owned());
             }
         }
         assert_ne!(tags[0], tags[1]);
         // `ETag` của khách A gửi ở khách B không ra 304.
         let headers = [("autoxide-tenant", "b"), ("if-none-match", tags[0].as_str())];
         let other = send(&app, "GET", "/public/main", None, &headers, None).await;
-        assert_eq!(other.status(), StatusCode::OK);
+        assert_eq!(other.status_code(), StatusCode::OK);
         let missing = send(&app, "GET", &format!("/{}", ids[0]), Some("admin-b"), &[], None).await;
-        assert_eq!(missing.status(), StatusCode::NOT_FOUND, "{}", missing.json());
+        assert_eq!(missing.status_code(), StatusCode::NOT_FOUND, "{}", missing.json());
 
         let seeded = [("id", ids[0].clone()), ("id", item)];
         let violations = autoxide_testkit::leak_check(&app, "admin-b", marker, &seeded).await.unwrap();
@@ -388,15 +388,15 @@ async fn menu_theo_website_va_nhanh() {
             body
         };
         let made = send(&app, "POST", "", Some("admin"), &[], Some(menu("Whole", None))).await;
-        assert_eq!(made.status(), StatusCode::CREATED, "{}", made.json());
+        assert_eq!(made.status_code(), StatusCode::CREATED, "{}", made.json());
         assert_eq!(made.json()["data"]["org_id"], root.as_uuid().to_string());
         // PT-8: quyền toàn khách không gắn được menu vào nút không có ở khách (ID bịa).
         let made =
             send(&app, "POST", "", Some("admin"), &[], Some(menu("Ghost", Some(org())))).await;
-        assert_eq!(made.status(), StatusCode::FORBIDDEN, "{}", made.json());
+        assert_eq!(made.status_code(), StatusCode::FORBIDDEN, "{}", made.json());
         assert_eq!(made.json()["code"], "org_out_of_scope");
         let made = send(&app, "POST", "", Some("admin"), &[], Some(menu("Shop A", Some(a)))).await;
-        assert_eq!(made.status(), StatusCode::CREATED, "{}", made.json());
+        assert_eq!(made.status_code(), StatusCode::CREATED, "{}", made.json());
         let menu_a = made.json()["data"]["id"].as_str().unwrap().to_owned();
 
         let public = async |site: Option<OrgId>| {
@@ -405,7 +405,7 @@ async fn menu_theo_website_va_nhanh() {
                 None => "/public/main".to_owned(),
             };
             let answer = send(&app, "GET", &uri, None, &[], None).await;
-            assert_eq!(answer.status(), StatusCode::OK, "{}", answer.json());
+            assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.json());
             answer.json()["data"]["items"][0]["label"].as_str().unwrap().to_owned()
         };
         assert_eq!(public(Some(a)).await, "Shop A", "website A có menu riêng");
@@ -414,20 +414,20 @@ async fn menu_theo_website_va_nhanh() {
         let unknown =
             send(&app, "GET", &format!("/public/main?site={}", org().as_uuid()), None, &[], None)
                 .await;
-        assert_eq!(unknown.status(), StatusCode::NOT_FOUND);
+        assert_eq!(unknown.status_code(), StatusCode::NOT_FOUND);
         assert_eq!(unknown.json()["code"], "site_not_found");
 
         // Người quản lý menu của B: không thấy, không sửa được menu của A; tạo menu cho A bị 403.
         let listed = send(&app, "GET", "", Some("shop-b"), &[], None).await;
         assert_eq!(listed.json()["data"], json!([]), "chưa có menu nào ở nhánh B");
         let hidden = send(&app, "GET", &format!("/{menu_a}"), Some("shop-b"), &[], None).await;
-        assert_eq!(hidden.status(), StatusCode::NOT_FOUND);
+        assert_eq!(hidden.status_code(), StatusCode::NOT_FOUND);
         let refused =
             send(&app, "POST", "", Some("shop-b"), &[], Some(menu("Mine", Some(a)))).await;
-        assert_eq!(refused.status(), StatusCode::FORBIDDEN);
+        assert_eq!(refused.status_code(), StatusCode::FORBIDDEN);
         assert_eq!(refused.json()["code"], "org_out_of_scope");
         let own = send(&app, "POST", "", Some("shop-b"), &[], Some(menu("Shop B", Some(b)))).await;
-        assert_eq!(own.status(), StatusCode::CREATED, "{}", own.json());
+        assert_eq!(own.status_code(), StatusCode::CREATED, "{}", own.json());
         assert_eq!(public(Some(b)).await, "Shop B", "cache theo website: B thấy menu mới của mình");
         let by_owner =
             send(&app, "GET", &format!("?owner_org={}", a.as_uuid()), Some("admin"), &[], None)
@@ -453,14 +453,14 @@ async fn doc_menu_kem_tinh_trang_dich_va_nhap_menu_cu() {
             ]
         });
         let created = send(&app, "POST", "", Some("admin"), &[], Some(body)).await;
-        assert_eq!(created.status(), StatusCode::CREATED, "{}", created.json());
+        assert_eq!(created.status_code(), StatusCode::CREATED, "{}", created.json());
         let id = created.json()["data"]["id"].as_str().unwrap().to_owned();
 
         let plain = send(&app, "GET", &format!("/{id}"), Some("reader"), &[], None).await;
         assert_eq!(plain.json()["data"]["items"][0]["ref"].get("state"), None, "chỉ khi xin");
         let read =
             send(&app, "GET", &format!("/{id}?include=targets"), Some("reader"), &[], None).await;
-        assert_eq!(read.status(), StatusCode::OK, "{}", read.json());
+        assert_eq!(read.status_code(), StatusCode::OK, "{}", read.json());
         let items = &read.json()["data"]["items"];
         assert_eq!(items[0]["ref"]["state"], "public");
         assert_eq!(items[0]["ref"]["title"], "p1@vi");
@@ -472,15 +472,15 @@ async fn doc_menu_kem_tinh_trang_dich_va_nhap_menu_cu() {
             "không lộ tiêu đề của đối tượng chưa công khai"
         );
         let bad = send(&app, "GET", &format!("/{id}?include=all"), Some("reader"), &[], None).await;
-        assert_eq!(bad.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(bad.status_code(), StatusCode::UNPROCESSABLE_ENTITY);
 
         let dry = json!({"dry_run": true});
         let denied =
             send(&app, "POST", "/import-content", Some("reader"), &[], Some(dry.clone())).await;
-        assert_eq!(denied.status(), StatusCode::FORBIDDEN);
+        assert_eq!(denied.status_code(), StatusCode::FORBIDDEN);
         let missing = send(&app, "POST", "/import-content", Some("admin"), &[], Some(dry)).await;
         assert_eq!(
-            (missing.status(), missing.json()["code"].as_str()),
+            (missing.status_code(), missing.json()["code"].as_str()),
             (StatusCode::BAD_REQUEST, Some("menus.import_source_missing"))
         );
     })
@@ -507,7 +507,7 @@ async fn menu_tro_toi_ban_ghi_hien_o_dang_dung_o_dau() {
             {"label": "Ấm", "ref": {"kind": "shop.item", "id": "h1"}}
         ]});
         let created = send(&app, "POST", "", Some("admin"), &[], Some(body)).await;
-        assert_eq!(created.status(), StatusCode::CREATED, "{}", created.json());
+        assert_eq!(created.status_code(), StatusCode::CREATED, "{}", created.json());
         let menu = created.json()["data"]["id"].as_str().unwrap().to_owned();
         let usages = |who: &'static str| {
             let app = &app;
@@ -551,12 +551,12 @@ async fn dang_dung_o_dau_chia_trang_qua_hai_nguon() {
             {"label": "Khác", "ref": {"kind": "shop.item", "id": "p-other"}}
         ]});
         let created = send(&app, "POST", "", Some("admin"), &[], Some(body)).await;
-        assert_eq!(created.status(), StatusCode::CREATED, "{}", created.json());
+        assert_eq!(created.status_code(), StatusCode::CREATED, "{}", created.json());
         let body = json!({"key": "footer", "locale": "vi", "items": [
             {"label": "Ba", "ref": {"kind": "shop.item", "id": "p-many"}}
         ]});
         let created = send(&app, "POST", "", Some("admin"), &[], Some(body)).await;
-        assert_eq!(created.status(), StatusCode::CREATED, "{}", created.json());
+        assert_eq!(created.status_code(), StatusCode::CREATED, "{}", created.json());
 
         let walk = |who: &'static str, order: &'static str| {
             let app = &app;
@@ -575,7 +575,7 @@ async fn dang_dung_o_dau_chia_trang_qua_hai_nguon() {
                         uri.push_str(&format!("&cursor={cursor}"));
                     }
                     let page = app.get(&uri).token(who).send().await.unwrap();
-                    assert_eq!(page.status(), StatusCode::OK, "{}", page.json());
+                    assert_eq!(page.status_code(), StatusCode::OK, "{}", page.json());
                     let page = page.json();
                     if first {
                         let total = page["pagination"]["total"].clone();
@@ -649,18 +649,18 @@ async fn ngon_ngu_menu_theo_khach() {
                 .send()
                 .await
                 .unwrap();
-            assert_eq!(set.status(), StatusCode::OK, "{}", set.text());
+            assert_eq!(set.status_code(), StatusCode::OK, "{}", set.text());
         }
         let body = json!({"key": "main", "items": [{"label": "Accueil", "url": "/"}]});
         let b = send(&app, "POST", "", Some("admin-b"), &[], Some(body.clone())).await;
-        assert_eq!(b.status(), StatusCode::CREATED, "{}", b.json());
+        assert_eq!(b.status_code(), StatusCode::CREATED, "{}", b.json());
         assert_eq!(b.json()["data"]["locale"], "fr");
         let a = send(&app, "POST", "", Some("admin-a"), &[], Some(body)).await;
-        assert_eq!(a.status(), StatusCode::CREATED, "{}", a.json());
+        assert_eq!(a.status_code(), StatusCode::CREATED, "{}", a.json());
         assert_eq!(a.json()["data"]["locale"], "en");
         let french = json!({"key": "other", "locale": "fr", "items": []});
         let refused = send(&app, "POST", "", Some("admin-a"), &[], Some(french)).await;
-        assert_eq!(refused.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(refused.status_code(), StatusCode::UNPROCESSABLE_ENTITY);
         let config = app
             .get("/api/v1/kernel/client-config")
             .header("autoxide-tenant", "b")

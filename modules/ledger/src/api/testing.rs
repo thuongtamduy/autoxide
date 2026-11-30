@@ -37,8 +37,8 @@ use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::pagination::Page;
 use autoxide_kernel::reference::Submitted;
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
+use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::{Date, Timestamp};
-use jiff::SignedDuration;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -379,7 +379,7 @@ impl FakeLedger {
         }
         let id = Uuid::now_v7();
         let now = Timestamp::now();
-        let usual = now + SignedDuration::from_mins(PAYMENT_TTL_MINUTES);
+        let usual = now + Duration::from_mins(PAYMENT_TTL_MINUTES);
         let number = state.payments.len() + 1;
         let payment = Payment {
             id,
@@ -424,7 +424,7 @@ struct PaymentRequest {
     expires_by: Option<Timestamp>,
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl Ledger for FakeLedger {
     async fn post(
         &self,

@@ -21,12 +21,12 @@ use autoxide_catalog::api::{BundleComponent, Catalog, ProductKind, VariantSnapsh
 use autoxide_kernel::access::Scope;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, EventInfo, Outbox};
-use autoxide_kernel::migration::prelude::MigrationTrait;
+use autoxide_kernel::migration::MigrationTrait;
 use autoxide_kernel::module::{Module, StartContext};
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgId, OrgTree, TenantContext, root_of};
 use autoxide_organizations::api::{EffectiveSetting, OrgDirectory, Unit};
+use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestAppBuilder, TestDatabase};
-use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -111,7 +111,7 @@ impl FakeOrgs {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl OrgDirectory for FakeOrgs {
     async fn unit(&self, tenant: &TenantContext, id: OrgId) -> Result<Option<Unit>, Error> {
         if id == root_of(tenant.id()) {
@@ -205,13 +205,13 @@ pub(crate) async fn call(
     who: &str,
     body: Option<Value>,
 ) -> (StatusCode, Value) {
-    let method = Method::from_bytes(method.as_bytes()).unwrap();
+    let method = Method::from_name(method).unwrap();
     let mut request = app.request(method, &format!("/api/v1/inventory{uri}")).token(who);
     if let Some(body) = body {
         request = request.json(body);
     }
     let answer = request.send().await.unwrap();
-    let status = answer.status();
+    let status = answer.status_code();
     (status, if answer.body().is_empty() { Value::Null } else { answer.json() })
 }
 
@@ -336,7 +336,7 @@ pub(crate) async fn assert_consistent(app: &TestApp) {
     assert!(report.contains("every stock level matches"), "{report}");
 }
 
-/// Tiêu chí xong của bước 42: không có đường ghi `on_hand` / `available` nào ngoài `rows::adjust`
+/// Tiêu chí xong của bước 42: không có đường ghi `on_hand` / `available` nào ngoài `adjust` của `db`
 /// (trong `stock.rs`), không có `UPDATE` / `DELETE` trên `inventory_movements`.
 #[test]
 fn so_chi_them_va_ton_chi_doi_bang_adjust() {
@@ -355,30 +355,64 @@ fn so_chi_them_va_ton_chi_doi_bang_adjust() {
     let mut files = Vec::new();
     sources(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut files);
     assert!(files.len() > 5);
+    // Tên của record `table` trong một file: đường `table::Model` và mọi bí danh `table::Model as X`.
+    fn names(compact: &str, table: &str) -> Vec<String> {
+        let path = format!("{table}::Model");
+        let mut found = vec![path.clone()];
+        let marker = format!("{path}as");
+        for (at, _) in compact.match_indices(&marker) {
+            let alias: String = compact[at + marker.len()..]
+                .chars()
+                .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+                .collect();
+            if !alias.is_empty() {
+                found.push(alias);
+            }
+        }
+        found
+    }
     for (path, text) in &files {
-        for banned in [
-            "movement::Entity::update",
-            "movement::Entity::delete",
-            "movement::ActiveModel::update",
-        ] {
-            assert!(
-                !text.contains(banned),
-                "{path}: `{banned}` — the movement ledger is append-only"
-            );
+        // Bỏ mọi khoảng trắng: câu viết trên nhiều dòng (sau `cargo fmt`) vẫn khớp.
+        let compact: String = text.chars().filter(|c| !c.is_whitespace()).collect();
+        for name in names(&compact, "movement") {
+            for banned in [format!("update::<{name}>"), format!("delete::<{name}>")] {
+                assert!(
+                    !compact.contains(&banned),
+                    "{path}: `{banned}` — the movement ledger is append-only"
+                );
+            }
         }
         if path.ends_with("stock.rs") {
             continue;
         }
-        for banned in ["Column::OnHand,", "Column::Available,", "on_hand: Set(", "available: Set("]
-        {
-            // Dòng mới bắt đầu từ 0 là được; mọi giá trị khác phải đi qua `rows::adjust`.
-            let bad = text.match_indices(banned).any(|(at, _)| {
-                !banned.ends_with("Set(") || !text[at + banned.len()..].starts_with("0)")
-            });
-            assert!(
-                !bad,
-                "{path}: `{banned}` — change on hand / available only through `stock.rs` (`rows::adjust`)"
-            );
+        // Tồn (`on_hand` / `available`) của dòng tồn và của lô chỉ đổi trong `stock.rs` (`adjust`); dòng tồn chỉ
+        // được tạo ở đó, lô tạo ở nơi khác thì bắt đầu từ 0.
+        for table in ["level", "lot"] {
+            for name in names(&compact, table) {
+                for column in ["ON_HAND", "AVAILABLE"] {
+                    for banned in [
+                        format!("set({name}::{column},"),
+                        format!("set_expr({name}::{column},"),
+                        format!("adjust({name}::{column},"),
+                        format!("{name}::{column}.updated()"),
+                        format!("{name}::{column}.set_to("),
+                    ] {
+                        assert!(
+                            !compact.contains(&banned),
+                            "{path}: `{banned}` — change on hand / available only through `stock.rs` (`adjust`)"
+                        );
+                    }
+                }
+                let literal = format!("{name}{{");
+                for (at, _) in compact.match_indices(&literal) {
+                    let body = &compact[at..];
+                    let body = &body[..body.find('}').unwrap_or(body.len())];
+                    assert!(
+                        table == "lot" && body.contains("on_hand:0,"),
+                        "{path}: `{name} {{ … }}` — stock levels are created only in `stock.rs`, lots start at 0"
+                    );
+                }
+            }
         }
     }
 }

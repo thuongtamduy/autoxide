@@ -24,8 +24,8 @@ fn hieu_luc_nua_mo() {
 
 // ---- Múi giờ của vùng thuế ------------------------------------------------------------------
 
-fn jurisdiction(code: &str) -> jurisdiction::Model {
-    jurisdiction::Model {
+fn jurisdiction(code: &str) -> Jurisdiction {
+    Jurisdiction {
         code: code.to_owned(),
         name: code.to_owned(),
         default_currency: "VND".to_owned(),
@@ -34,8 +34,8 @@ fn jurisdiction(code: &str) -> jurisdiction::Model {
     }
 }
 
-fn rule(jurisdiction: &str, code: &str, zone: &str, from: &str, to: Option<&str>) -> rule::Model {
-    rule::Model {
+fn rule(jurisdiction: &str, code: &str, zone: &str, from: &str, to: Option<&str>) -> Rule {
+    Rule {
         id: uuid::Uuid::now_v7(),
         jurisdiction: jurisdiction.to_owned(),
         code: code.to_owned(),
@@ -121,8 +121,8 @@ fn doctor_chi_ra_dung_vung_thieu_mui_gio() {
 
 // ---- Thuế suất sắp hết hạn ------------------------------------------------------------------
 
-fn rate(category: &str, stage: i32, from: &str, to: Option<&str>) -> rate::Model {
-    rate::Model {
+fn rate(category: &str, stage: i32, from: &str, to: Option<&str>) -> Rate {
+    Rate {
         id: uuid::Uuid::now_v7(),
         jurisdiction: "VN".to_owned(),
         category_code: category.to_owned(),
@@ -176,7 +176,7 @@ fn canh_bao_het_han_dung_bien_cua_so() {
 fn ban_noi_tiep_phai_cung_vung_nhom_tang_va_noi_lien() {
     let today = day(2026, 11, 1);
     let ending = || rate("vat.standard_reducible", 2, "2025-07-01", Some("2027-01-01"));
-    let check = |next: rate::Model| expiring(&[ending(), next], today, 90).unwrap();
+    let check = |next: Rate| expiring(&[ending(), next], today, 90).unwrap();
     let warned = vec!["VN vat.standard_reducible (8%) ends on 2027-01-01".to_owned()];
 
     assert!(check(rate("vat.standard_reducible", 2, "2027-01-01", None)).is_empty());
@@ -227,8 +227,8 @@ fn bo_nho_dem_qua_ttl_thi_doc_lai() {
 
 // ---- Chuỗi thuế suất ------------------------------------------------------------------------
 
-fn category(code: &str) -> category::Model {
-    category::Model {
+fn category(code: &str) -> Category {
+    Category {
         id: uuid::Uuid::now_v7(),
         jurisdiction: "VN".to_owned(),
         code: code.to_owned(),

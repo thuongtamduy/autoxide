@@ -8,24 +8,47 @@ use jiff::tz::AmbiguousOffset;
 use super::{Date, Timestamp};
 
 /// An IANA time zone (`Asia/Ho_Chi_Minh`, `UTC`), from the time zone data packaged in the binary (it does not
-/// depend on the server's own data).
+/// depend on the server's own data), or a fixed offset from UTC ([`TimeZone::fixed`]).
 #[derive(Clone, PartialEq, Eq)]
-pub struct TimeZone(jiff::tz::TimeZone);
+pub struct TimeZone(jiff::tz::TimeZone, Option<Box<str>>);
 
 impl TimeZone {
     /// Coordinated Universal Time.
-    pub const UTC: TimeZone = TimeZone(jiff::tz::TimeZone::UTC);
+    pub const UTC: TimeZone = TimeZone(jiff::tz::TimeZone::UTC, None);
 
     /// The zone named `name`. The name must use the casing of the time zone database (`Asia/Ho_Chi_Minh`,
     /// not `asia/ho_chi_minh`): a stored name is read back and compared elsewhere, so only one form is accepted.
+    /// The name of a [`fixed`](Self::fixed) zone (`+07:00`) is not one: store its offset instead.
     pub fn get(name: &str) -> Option<Self> {
         let zone = jiff::tz::TimeZone::get(name).ok()?;
-        (zone.iana_name() == Some(name)).then_some(TimeZone(zone))
+        (zone.iana_name() == Some(name)).then_some(TimeZone(zone, None))
     }
 
-    /// The IANA name (`Asia/Ho_Chi_Minh`); `UTC` for [`TimeZone::UTC`].
+    /// A zone always `offset_seconds` ahead of UTC (negative: behind), without daylight saving time — for a
+    /// setting stored as an offset (`utc_offset_minutes * 60`). `None` unless the offset is under 24 hours either
+    /// way.
+    pub fn fixed(offset_seconds: i32) -> Option<Self> {
+        if offset_seconds.unsigned_abs() >= 86_400 {
+            return None;
+        }
+        let offset = jiff::tz::Offset::from_seconds(offset_seconds).ok()?;
+        let sign = if offset_seconds < 0 { '-' } else { '+' };
+        let total = offset_seconds.unsigned_abs();
+        let (hours, minutes, seconds) = (total / 3600, total / 60 % 60, total % 60);
+        let mut name = format!("{sign}{hours:02}:{minutes:02}");
+        if seconds != 0 {
+            name.push_str(&format!(":{seconds:02}"));
+        }
+        Some(TimeZone(jiff::tz::TimeZone::fixed(offset), Some(name.into_boxed_str())))
+    }
+
+    /// The IANA name (`Asia/Ho_Chi_Minh`); `UTC` for [`TimeZone::UTC`]; the offset (`+07:00`, `-03:30`) for a
+    /// [`fixed`](Self::fixed) zone.
     pub fn name(&self) -> &str {
-        self.0.iana_name().unwrap_or("UTC")
+        match &self.1 {
+            Some(fixed) => fixed,
+            None => self.0.iana_name().unwrap_or("UTC"),
+        }
     }
 
     /// The instant of local time `local` in this zone. A local time that does not exist (clocks jump
@@ -266,6 +289,44 @@ mod tests {
         assert_eq!(at.to_rfc3339_in(&vn), "2026-11-28T09:30:00+07:00");
         // Đường cũ cho cùng kết quả.
         assert_eq!(at.date_in(&super::super::zone("Asia/Ho_Chi_Minh").unwrap()), at.date_in(&vn));
+    }
+
+    #[test]
+    fn mui_gio_lech_co_dinh_duong_am_va_ranh_gioi_ngay() {
+        let plus7 = TimeZone::fixed(7 * 3600).unwrap();
+        assert_eq!(plus7.name(), "+07:00");
+        assert_eq!(plus7.to_string(), "+07:00");
+        assert_eq!(TimeZone::fixed(-(3 * 3600 + 30 * 60)).unwrap().name(), "-03:30");
+        assert_eq!(TimeZone::fixed(0).unwrap().name(), "+00:00");
+        assert_eq!(TimeZone::fixed(-45).unwrap().name(), "-00:00:45");
+        assert_eq!(TimeZone::fixed(86_399).unwrap().name(), "+23:59:59");
+        assert!(TimeZone::fixed(86_400).is_none());
+        assert!(TimeZone::fixed(-86_400).is_none());
+        assert!(TimeZone::fixed(i32::MIN).is_none());
+        // Tên của múi lệch cố định không phải tên IANA.
+        assert!(TimeZone::get("+07:00").is_none());
+        assert_eq!(TimeZone::fixed(7 * 3600), TimeZone::fixed(7 * 3600));
+        assert_ne!(TimeZone::fixed(7 * 3600), TimeZone::fixed(8 * 3600));
+
+        // Lệch dương: 17:30 UTC đã là ngày hôm sau ở +07:00.
+        let evening = Timestamp::from_utc(2026, 11, 28, 17, 30, 0).unwrap();
+        assert_eq!(evening.to_local(&plus7).to_string(), "2026-11-29T00:30:00");
+        assert_eq!(evening.date_in(&plus7), Date::new(2026, 11, 29).unwrap());
+        assert_eq!(evening.to_rfc3339_in(&plus7), "2026-11-29T00:30:00+07:00");
+        assert_eq!(plus7.to_timestamp(evening.to_local(&plus7)), Some(evening));
+        assert_eq!(
+            Date::new(2026, 11, 29).unwrap().start_of_day_in(&plus7),
+            Timestamp::from_utc(2026, 11, 28, 17, 0, 0)
+        );
+        // Lệch âm: 02:00 UTC vẫn là ngày hôm trước ở -05:00; đầu năm lùi về năm cũ.
+        let minus5 = TimeZone::fixed(-5 * 3600).unwrap();
+        let early = Timestamp::from_utc(2027, 1, 1, 2, 0, 0).unwrap();
+        assert_eq!(early.to_local(&minus5).to_string(), "2026-12-31T21:00:00");
+        assert_eq!(early.date_in(&minus5), Date::new(2026, 12, 31).unwrap());
+        assert_eq!(minus5.to_timestamp(early.to_local(&minus5)), Some(early));
+        // Lệch cố định không có giờ mùa hè: không giờ nào thiếu hay lặp.
+        let midnight = Date::new(2026, 3, 8).unwrap().at(TimeOfDay::new(2, 30, 0).unwrap());
+        assert_eq!(minus5.to_timestamp(midnight), Timestamp::from_utc(2026, 3, 8, 7, 30, 0));
     }
 
     #[test]
