@@ -73,7 +73,9 @@ impl From<Model> for ThemeVariantRow {
     fn from(row: Model) -> Self {
         ThemeVariantRow {
             id: row.id,
-            tenant_id: autoxide_kernel::db::TenantKey::new(autoxide_kernel::tenancy::TenantId::from_uuid(row.tenant_id)),
+            tenant_id: autoxide_kernel::db::TenantKey::new(
+                autoxide_kernel::tenancy::TenantId::from_uuid(row.tenant_id),
+            ),
             org_id: row.org_id,
             name: row.name,
             overrides: row.overrides,

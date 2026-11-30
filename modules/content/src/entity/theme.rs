@@ -51,7 +51,9 @@ impl From<Model> for ThemeRow {
     fn from(row: Model) -> Self {
         ThemeRow {
             id: row.id,
-            tenant_id: autoxide_kernel::db::TenantKey::new(autoxide_kernel::tenancy::TenantId::from_uuid(row.tenant_id)),
+            tenant_id: autoxide_kernel::db::TenantKey::new(
+                autoxide_kernel::tenancy::TenantId::from_uuid(row.tenant_id),
+            ),
             org_id: row.org_id,
             tokens: row.tokens,
             updated_by: row.updated_by,

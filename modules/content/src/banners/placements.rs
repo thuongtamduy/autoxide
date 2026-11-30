@@ -2,9 +2,9 @@
 //! `updated_at` (ETag / `If-Match`).
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::{Queries as _, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::db::{Queries as _, TenantTx};
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
@@ -120,7 +120,11 @@ impl ContentService {
         let row = checked(tenant, input, Uuid::now_v7(), at, None)?;
         let transaction = tenant.db().begin_write().await?;
         transaction.insert(row.clone()).exec().await.map_err(|error| {
-            if autoxide_kernel::db::is_unique_violation(&error) { placement_exists() } else { error }
+            if autoxide_kernel::db::is_unique_violation(&error) {
+                placement_exists()
+            } else {
+                error
+            }
         })?;
         let saved = row;
         self.record_placement(&transaction, tenant, principal, None, Some(&saved)).await?;
@@ -190,8 +194,11 @@ impl ContentService {
         principal.require(&CONTENT_MANAGE)?;
         let found = self.placement_by_key(tenant, key).await?;
         let transaction = tenant.db().begin_write().await?;
-        let banners =
-            transaction.find::<BannerRow>().filter(BannerRow::PLACEMENT_ID.eq(found.id)).count().await?;
+        let banners = transaction
+            .find::<BannerRow>()
+            .filter(BannerRow::PLACEMENT_ID.eq(found.id))
+            .count()
+            .await?;
         if banners > 0 {
             return Err(Error::conflict(
                 "content.placement_in_use",

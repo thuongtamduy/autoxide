@@ -6,9 +6,9 @@ use autoxide_kernel::time::Timestamp;
 use std::collections::{HashMap, HashSet};
 
 use autoxide_kernel::access::{OrgTarget, Principal};
+use autoxide_kernel::db::{Handle, InTenant, Queries as _, TenantTx, max};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::db::{Handle, InTenant, Queries as _, TenantTx, max};
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
 use serde::{Deserialize, Serialize};
@@ -135,7 +135,11 @@ impl ContentService {
         if !problems.is_empty() {
             return Err(Error::validation(problems));
         }
-        let scope = principal.scope(permission, Banner::ORG_ID, None::<autoxide_kernel::db::Col<Banner, Uuid>>)?;
+        let scope = principal.scope(
+            permission,
+            Banner::ORG_ID,
+            None::<autoxide_kernel::db::Col<Banner, Uuid>>,
+        )?;
         let read = tenant.db().read();
         let mut select = read.find::<Banner>().filter(scope);
         if let Some(key) = &filter.placement {
@@ -522,7 +526,12 @@ async fn ensure_room(
 /// `position` kế tiếp rồi mới ghi — hai lần tạo cùng lúc từng cùng đếm thiếu trên Postgres, vượt
 /// `max_items` và trùng `position`.
 async fn lock_placement(transaction: &TenantTx, placement_id: Uuid) -> Result<(), Error> {
-    transaction.find::<Placement>().for_update().filter(Placement::ID.eq(placement_id)).one().await?;
+    transaction
+        .find::<Placement>()
+        .for_update()
+        .filter(Placement::ID.eq(placement_id))
+        .one()
+        .await?;
     Ok(())
 }
 

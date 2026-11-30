@@ -51,7 +51,9 @@ impl From<Model> for SiteHealthRow {
     fn from(row: Model) -> Self {
         SiteHealthRow {
             id: row.id,
-            tenant_id: autoxide_kernel::db::TenantKey::new(autoxide_kernel::tenancy::TenantId::from_uuid(row.tenant_id)),
+            tenant_id: autoxide_kernel::db::TenantKey::new(
+                autoxide_kernel::tenancy::TenantId::from_uuid(row.tenant_id),
+            ),
             org_id: row.org_id,
             findings: row.findings,
             findings_count: row.findings_count,

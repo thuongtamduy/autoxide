@@ -101,7 +101,9 @@ impl From<Model> for BannerRow {
     fn from(row: Model) -> Self {
         BannerRow {
             id: row.id,
-            tenant_id: autoxide_kernel::db::TenantKey::new(autoxide_kernel::tenancy::TenantId::from_uuid(row.tenant_id)),
+            tenant_id: autoxide_kernel::db::TenantKey::new(
+                autoxide_kernel::tenancy::TenantId::from_uuid(row.tenant_id),
+            ),
             placement_id: row.placement_id,
             org_id: row.org_id,
             locale: row.locale,

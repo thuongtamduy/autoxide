@@ -9,9 +9,9 @@
 
 use std::sync::Arc;
 
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, Delivered, EventHandler, Subscription};
-use autoxide_kernel::db::Queries as _;
 use serde_json::json;
 
 use crate::entity::banner::BannerRow;

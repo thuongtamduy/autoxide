@@ -3,8 +3,8 @@
 //! sẵn thêm phần còn thiếu bằng `POST /placements/presets`.
 
 use autoxide_kernel::access::Principal;
-use autoxide_kernel::error::Error;
 use autoxide_kernel::db::Queries as _;
+use autoxide_kernel::error::Error;
 use autoxide_kernel::tenancy::{TenantContext, TenantSeed};
 use serde_json::{Map, Value, json};
 use std::sync::Arc;

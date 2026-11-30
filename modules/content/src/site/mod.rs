@@ -8,21 +8,19 @@ pub(crate) mod public;
 use std::sync::{Arc, PoisonError, RwLock};
 
 use autoxide_kernel::access::{OrgTarget, Principal};
+use autoxide_kernel::db::{Handle, InTenant, Queries as _, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext};
+use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::tenancy::Site;
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, Set, SqlErr,
-};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 pub(crate) use public::SiteCache;
 
 use crate::api::{SiteExtension, SiteExtensions};
-use crate::entity::site_region;
+use crate::entity::site_region::SiteRegionRow;
 use crate::entries::layout;
 use crate::events::{self, Change};
 use crate::permissions::CONTENT_THEMES;
@@ -33,7 +31,7 @@ pub(crate) const REGIONS: [&str; 2] = ["header", "footer"];
 /// Ô của theme gốc (không theo bản chủ đề nào).
 pub(crate) const BASE: &str = "base";
 
-pub(crate) type SiteRegion = site_region::Model;
+pub(crate) type SiteRegion = SiteRegionRow;
 
 /// Khu nào: website, khu, ngôn ngữ, bản chủ đề (`None`: theme gốc).
 #[derive(Debug, Clone)]
@@ -108,7 +106,7 @@ impl ContentService {
         key: &RegionKey,
     ) -> Result<Option<SiteRegion>, Error> {
         self.region_site(tenant, principal, key).await?;
-        find_key(tenant.database().read(), tenant, key).await
+        find_key(&tenant.db().read(), key).await
     }
 
     /// Thay bản nháp của khu `key` bằng `layout` (kiểm như bố cục trang). `expected`: phiên bản đã đọc
@@ -141,44 +139,57 @@ impl ContentService {
         }
         let text = serde_json::to_string(layout).map_err(Error::internal)?;
         let at = now();
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         principal
             .require_write_at(&transaction, &CONTENT_THEMES, OrgTarget::new(site.org(), None))
             .await?;
-        let before = find_key(&transaction, tenant, key).await?;
+        let before = find_key(&transaction, key).await?;
         let version = before.as_ref().map_or(Timestamp::UNIX_EPOCH, |row| row.updated_at);
         if expected.is_some_and(|expected| expected != version) {
             return Err(autoxide_kernel::version::changed());
         }
         let after = match &before {
             Some(row) => {
-                let mut active: site_region::ActiveModel = row.clone().into();
-                active.draft_layout = Set(Some(text));
-                active.updated_by = Set(Some(principal.user_id()));
-                active.updated_at = Set(at);
-                active.update(&transaction).await?
+                transaction
+                    .update::<SiteRegion>()
+                    .set(SiteRegion::DRAFT_LAYOUT, Some(text.clone()))
+                    .set(SiteRegion::UPDATED_BY, Some(principal.user_id()))
+                    .set(SiteRegion::UPDATED_AT, at)
+                    .filter(SiteRegion::ID.eq(row.id))
+                    .exec()
+                    .await?;
+                SiteRegion {
+                    draft_layout: Some(text),
+                    updated_by: Some(principal.user_id()),
+                    updated_at: at,
+                    ..row.clone()
+                }
             }
-            None => site_region::ActiveModel {
-                id: Set(Uuid::now_v7()),
-                tenant_id: Set(tenant.id().as_uuid()),
-                org_id: Set(key.org_id),
-                region: Set(key.region.clone()),
-                locale: Set(key.locale.clone()),
-                variant_slot: Set(slot(key.variant_id)),
-                layout: Set(None),
-                draft_layout: Set(Some(text)),
-                published_at: Set(None),
-                updated_by: Set(Some(principal.user_id())),
-                created_at: Set(at),
-                updated_at: Set(at),
+            None => {
+                let row = SiteRegion {
+                    id: Uuid::now_v7(),
+                    tenant_id: tenant.id().into(),
+                    org_id: key.org_id,
+                    region: key.region.clone(),
+                    locale: key.locale.clone(),
+                    variant_slot: slot(key.variant_id),
+                    layout: None,
+                    draft_layout: Some(text),
+                    published_at: None,
+                    updated_by: Some(principal.user_id()),
+                    created_at: at,
+                    updated_at: at,
+                };
+                // Hai người cùng tạo khu đầu tiên: bên sau nhận 412 như sửa trùng.
+                transaction.insert(row.clone()).exec().await.map_err(|error| {
+                    if autoxide_kernel::db::is_unique_violation(&error) {
+                        autoxide_kernel::version::changed()
+                    } else {
+                        error
+                    }
+                })?;
+                row
             }
-            .insert(&transaction)
-            .await
-            // Hai người cùng tạo khu đầu tiên: bên sau nhận 412 như sửa trùng.
-            .map_err(|error| match error.sql_err() {
-                Some(SqlErr::UniqueConstraintViolation(_)) => autoxide_kernel::version::changed(),
-                _ => error.into(),
-            })?,
         };
         self.record_region(&transaction, tenant, principal, &after, "draft").await?;
         transaction.commit().await?;
@@ -194,10 +205,11 @@ impl ContentService {
         expected: Option<Timestamp>,
     ) -> Result<SiteRegion, Error> {
         principal.require(&CONTENT_THEMES)?;
-        let transaction = tenant.database().begin_write().await?;
-        let before = site_region::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(&transaction)
+        let transaction = tenant.db().begin_write().await?;
+        let before = transaction
+            .find::<SiteRegion>()
+            .filter(SiteRegion::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| region_not_found(id))?;
         let target = OrgTarget::new(OrgId::from_uuid(before.org_id), None);
@@ -215,20 +227,30 @@ impl ContentService {
             ));
         };
         let at = now();
-        let mut active: site_region::ActiveModel = before.into();
-        active.layout = Set(Some(draft));
-        active.published_at = Set(Some(at));
-        active.updated_by = Set(Some(principal.user_id()));
-        active.updated_at = Set(at);
-        let after = active.update(&transaction).await?;
+        transaction
+            .update::<SiteRegion>()
+            .set(SiteRegion::LAYOUT, Some(draft.clone()))
+            .set(SiteRegion::PUBLISHED_AT, Some(at))
+            .set(SiteRegion::UPDATED_BY, Some(principal.user_id()))
+            .set(SiteRegion::UPDATED_AT, at)
+            .filter(SiteRegion::ID.eq(id))
+            .exec()
+            .await?;
+        let after = SiteRegion {
+            layout: Some(draft),
+            published_at: Some(at),
+            updated_by: Some(principal.user_id()),
+            updated_at: at,
+            ..before
+        };
         self.record_region(&transaction, tenant, principal, &after, "published").await?;
         transaction.commit().await?;
         Ok(after)
     }
 
-    async fn record_region<C: ConnectionTrait>(
+    async fn record_region(
         &self,
-        connection: &C,
+        connection: &TenantTx,
         tenant: &TenantContext,
         principal: &Principal,
         row: &SiteRegion,
@@ -258,17 +280,16 @@ pub(crate) fn slot(variant: Option<Uuid>) -> String {
     variant.map_or_else(|| BASE.to_owned(), |id| id.to_string())
 }
 
-async fn find_key<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
+async fn find_key(
+    connection: &impl Handle<Access = InTenant>,
     key: &RegionKey,
 ) -> Result<Option<SiteRegion>, Error> {
-    Ok(site_region::Entity::find()
-        .scoped(tenant)
-        .filter(site_region::Column::OrgId.eq(key.org_id))
-        .filter(site_region::Column::Region.eq(key.region.clone()))
-        .filter(site_region::Column::Locale.eq(key.locale.clone()))
-        .filter(site_region::Column::VariantSlot.eq(slot(key.variant_id)))
-        .one(connection)
-        .await?)
+    connection
+        .find::<SiteRegion>()
+        .filter(SiteRegion::ORG_ID.eq(key.org_id))
+        .filter(SiteRegion::REGION.eq(key.region.clone()))
+        .filter(SiteRegion::LOCALE.eq(key.locale.clone()))
+        .filter(SiteRegion::VARIANT_SLOT.eq(slot(key.variant_id)))
+        .one()
+        .await
 }

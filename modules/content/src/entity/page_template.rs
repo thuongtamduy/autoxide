@@ -57,7 +57,9 @@ impl From<Model> for PageTemplateRow {
     fn from(row: Model) -> Self {
         PageTemplateRow {
             id: row.id,
-            tenant_id: autoxide_kernel::db::TenantKey::new(autoxide_kernel::tenancy::TenantId::from_uuid(row.tenant_id)),
+            tenant_id: autoxide_kernel::db::TenantKey::new(
+                autoxide_kernel::tenancy::TenantId::from_uuid(row.tenant_id),
+            ),
             org_id: row.org_id,
             industry: row.industry,
             locale: row.locale,

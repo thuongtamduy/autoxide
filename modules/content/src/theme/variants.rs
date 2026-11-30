@@ -9,9 +9,9 @@
 use std::collections::BTreeMap;
 
 use autoxide_kernel::access::{OrgTarget, Principal};
+use autoxide_kernel::db::{Cond, Handle, InTenant, Queries as _, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::db::{Cond, Handle, InTenant, Queries as _, TenantTx};
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use autoxide_kernel::time::{TimeZone, Timestamp};
@@ -125,7 +125,9 @@ impl ContentService {
             .find::<Variant>()
             .filter(Variant::ORG_ID.is_in(site.lineage_ids()))
             .filter(Variant::STATUS.eq("active".to_owned()))
-            .filter(Cond::any().with(Variant::ENDS_AT.is_null()).with(Variant::ENDS_AT.gt(Some(now))))
+            .filter(
+                Cond::any().with(Variant::ENDS_AT.is_null()).with(Variant::ENDS_AT.gt(Some(now))),
+            )
             .all()
             .await
     }

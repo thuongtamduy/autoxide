@@ -149,7 +149,9 @@ impl ContentService {
         }
         Ok(Banner {
             id: Uuid::nil(),
-            tenant_id: autoxide_kernel::db::TenantKey::new(autoxide_kernel::tenancy::TenantId::from_uuid(Uuid::nil())),
+            tenant_id: autoxide_kernel::db::TenantKey::new(
+                autoxide_kernel::tenancy::TenantId::from_uuid(Uuid::nil()),
+            ),
             placement_id: placement.id,
             org_id: Uuid::nil(),
             locale,

@@ -50,7 +50,9 @@ impl From<Model> for NotFoundPathRow {
     fn from(row: Model) -> Self {
         NotFoundPathRow {
             id: row.id,
-            tenant_id: autoxide_kernel::db::TenantKey::new(autoxide_kernel::tenancy::TenantId::from_uuid(row.tenant_id)),
+            tenant_id: autoxide_kernel::db::TenantKey::new(
+                autoxide_kernel::tenancy::TenantId::from_uuid(row.tenant_id),
+            ),
             org_id: row.org_id,
             path_hash: row.path_hash,
             locale: row.locale,
