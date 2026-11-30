@@ -729,4 +729,50 @@ mod tests {
         .await
         .unwrap();
     }
+
+    /// Bản đích còn `m0043` (lượt đóng SAU khi lùi database chính) mà migration bị gỡ bỏ cột của sổ lượt (`backup`,
+    /// m0045): đóng lượt không được đọc lại cột đã mất — job nâng cấp của CI (`rollback --to 0.21.0`) từng hỏng ở đây
+    /// trên Postgres.
+    #[tokio::test]
+    async fn lui_bo_cot_cua_so_luot_van_dong_duoc_luot() {
+        const RECORDS: &str = "kernel/m0045_upgrade_records";
+        TestDatabase::run(async |test| {
+            let setup = setup(test).await;
+            let source = ConfigSource::from_pairs([("DATABASE_URL", test.url())]);
+            let settings = crate::settings::read(&source).unwrap();
+            let migrator = settings.modules.migrator().unwrap().keyed_on(&setup.database);
+            let names = migrator.names();
+            assert!(names.iter().any(|name| name == RECORDS), "{names:?}");
+            let newer: Vec<String> = names
+                .iter()
+                .skip_while(|name| name.as_str() != RECORDS)
+                .filter(|name| name.starts_with("kernel/"))
+                .cloned()
+                .collect();
+            let releases =
+                releases(names.clone(), &newer.iter().map(String::as_str).collect::<Vec<_>>());
+            let context = Context {
+                releases: &releases,
+                migrator: &migrator,
+                registry: &setup.registry,
+                placements: &setup.placements,
+            };
+            let mut main_lock = setup.placements.lock_main(LOCK_WAIT).await.unwrap();
+            let done =
+                execute(&arguments(false, true, true), &context, &mut main_lock).await.unwrap();
+            assert!(
+                !done.failed && done.output.contains("Rolled back to 0.0.1"),
+                "{}",
+                done.output
+            );
+            for target in [&setup.database, &setup.p1] {
+                assert_eq!(pending(&migrator, target).await, newer);
+            }
+            main_lock.release().await.unwrap();
+            migrator.up(&setup.database).await.unwrap();
+            setup.database.close().await.unwrap();
+        })
+        .await
+        .unwrap();
+    }
 }
