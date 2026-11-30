@@ -56,7 +56,9 @@ fn groups(lines: &[ComputedLine], document_inclusive: bool) -> Vec<Group> {
             None => found.push(Group { inclusive, fixed, lines: vec![index] }),
         }
     }
-    if let Some(main) = found.iter().position(|group| group.inclusive == document_inclusive && !group.fixed) {
+    if let Some(main) =
+        found.iter().position(|group| group.inclusive == document_inclusive && !group.fixed)
+    {
         let group = found.remove(main);
         found.insert(0, group);
     }

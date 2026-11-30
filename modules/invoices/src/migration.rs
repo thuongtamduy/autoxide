@@ -454,9 +454,7 @@ impl MigrationTrait for AddLinePriceMode {
     async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         for column in ["fixed_tax_minor", "tax_inclusive"] {
             manager
-                .alter_table(
-                    Table::alter().table("invoices_lines").drop_column(column).to_owned(),
-                )
+                .alter_table(Table::alter().table("invoices_lines").drop_column(column).to_owned())
                 .await?;
         }
         Ok(())

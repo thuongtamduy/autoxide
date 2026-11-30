@@ -89,7 +89,12 @@ fn year() -> i32 {
     i32::from(Timestamp::now().date_utc().year())
 }
 
-pub(super) async fn series(app: &TestApp, kind: &str, symbol: &str, provider: Option<&str>) -> String {
+pub(super) async fn series(
+    app: &TestApp,
+    kind: &str,
+    symbol: &str,
+    provider: Option<&str>,
+) -> String {
     let (status, created) = call(
         app,
         "POST",

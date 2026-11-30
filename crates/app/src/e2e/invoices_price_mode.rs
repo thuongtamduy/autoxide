@@ -91,21 +91,30 @@ async fn thue_co_dinh_sai_cho_bao_loi() {
     TestDatabase::run(async |test| {
         let Setup { app, .. } = setup(test).await;
         let body = json!({"kind": "vat_invoice", "currency": "VND", "reference": "B-1",
-            "buyer": {"kind": "business", "name": "Buyer Co", "tax_code": "0101234567"},
-            "lines": [
-                {"kind": "note", "description": "Note", "fixed_tax": vnd(10)},
-                line(30_000, json!({"prices_include_tax": true, "fixed_tax": vnd(30_001)})),
-                line(30_000, json!({"fixed_tax": vnd(-1)})),
-                line(30_000, json!({"fixed_tax": {"amount": "10", "currency": "USD"}})),
-            ]});
+        "buyer": {"kind": "business", "name": "Buyer Co", "tax_code": "0101234567"},
+        "lines": [
+            {"kind": "note", "description": "Note", "fixed_tax": vnd(10)},
+            line(30_000, json!({"prices_include_tax": true, "fixed_tax": vnd(30_001)})),
+            line(30_000, json!({"fixed_tax": vnd(-1)})),
+            line(30_000, json!({"fixed_tax": {"amount": "10", "currency": "USD"}})),
+        ]});
         let (status, refused) = call(&app, "POST", "/documents", Some(body)).await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
-        let mut fields: Vec<&str> =
-            refused["errors"].as_array().unwrap().iter().filter_map(|error| error["field"].as_str()).collect();
+        let mut fields: Vec<&str> = refused["errors"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|error| error["field"].as_str())
+            .collect();
         fields.sort_unstable();
         assert_eq!(
             fields,
-            ["lines[0].fixed_tax", "lines[1].fixed_tax", "lines[2].fixed_tax", "lines[3].fixed_tax"],
+            [
+                "lines[0].fixed_tax",
+                "lines[1].fixed_tax",
+                "lines[2].fixed_tax",
+                "lines[3].fixed_tax"
+            ],
             "{refused}"
         );
 
@@ -115,7 +124,11 @@ async fn thue_co_dinh_sai_cho_bao_loi() {
         let (status, refused) = call(&app, "POST", "/documents", Some(body)).await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
         assert!(
-            refused["errors"].as_array().unwrap().iter().any(|error| error["field"] == "lines[0].fixed_tax"),
+            refused["errors"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|error| error["field"] == "lines[0].fixed_tax"),
             "{refused}"
         );
     })
