@@ -35,8 +35,6 @@ mod tools_flows;
 mod vietqr;
 
 #[cfg(test)]
-mod tests;
-#[cfg(test)]
 mod flows_tests;
 #[cfg(test)]
 mod fx_tests;
@@ -44,6 +42,8 @@ mod fx_tests;
 mod payments_tests;
 #[cfg(test)]
 mod provider_webhooks_tests;
+#[cfg(test)]
+mod tests;
 #[cfg(test)]
 mod vietqr_tests;
 
