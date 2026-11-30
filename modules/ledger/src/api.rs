@@ -528,7 +528,7 @@ pub async fn refund_unclaimed(
     }
 }
 
-/// Lỗi của chính yêu cầu hoàn (không mở mục đối soát nào): [`refund_unclaimed`] trả lại để event thử lại.
+// Lỗi của chính yêu cầu hoàn (không mở mục đối soát nào): `refund_unclaimed` trả lại để event thử lại.
 const REQUEST_ERRORS: [&str; 5] = [
     "validation_failed",
     "ledger.refund_exceeds_payment",
