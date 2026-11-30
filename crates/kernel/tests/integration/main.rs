@@ -21,6 +21,7 @@ mod contribute;
 mod custom_fields_limit;
 mod database;
 mod db_expr;
+mod db_join;
 mod db_layer;
 mod db_within;
 mod distribution;

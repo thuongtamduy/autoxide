@@ -38,6 +38,7 @@ pub trait Queries: Handle + Sized {
             handle: self,
             statement,
             joined: Vec::new(),
+            left_joined: Vec::new(),
             error,
             within: None,
             _marker: PhantomData,
@@ -97,6 +98,7 @@ pub struct Find<'h, H, R> {
     handle: &'h H,
     statement: SelectStatement,
     joined: Vec<&'static str>,
+    left_joined: Vec<&'static str>,
     error: Option<Error>,
     within: Option<std::time::Duration>,
     _marker: PhantomData<fn() -> R>,
@@ -135,6 +137,58 @@ impl<'h, H: Handle, R: Record> Find<'h, H, R> {
         self.statement.inner_join(table::<S>(), condition);
         self.joined.push(S::TABLE);
         self
+    }
+
+    /// `LEFT JOIN S ON …`: every row of the query stays, with `S`'s columns `NULL` when no row of `S` matches. `on`
+    /// links `S` to `R` or to a record joined before (`R::ID.eq_col(S::R_ID)`, then `S::T_ID.eq_col(T::ID)`). The
+    /// tenant filter of `S` goes into the `ON` condition, not into `WHERE`: a row of another tenant never matches,
+    /// and a row of `R` without a match is kept. Read `S`'s columns with [`Col::left_joined`](super::Col::left_joined).
+    #[must_use]
+    pub fn left_join<A: Record, S: Record>(mut self, on: On<A, S>) -> Self
+    where
+        S::Scope: AcceptedBy<H::Access>,
+    {
+        let known = A::TABLE == R::TABLE
+            || self.joined.contains(&A::TABLE)
+            || self.left_joined.contains(&A::TABLE);
+        if !known && self.error.is_none() {
+            self.error = Some(Error::internal(format!(
+                "`{}` is joined on `{}`, which is not in the query",
+                S::TABLE,
+                A::TABLE
+            )));
+        }
+        let mut condition = sea_query::Condition::all().add(on.expr);
+        if let Some(tenant) = tenant_of_handle::<H, S>(self.handle) {
+            condition = condition.add(tenant_filter::<S>(tenant));
+        }
+        if self.error.is_none() {
+            self.error = global_check::<S>().map(global_refused);
+        }
+        self.statement.left_join(table::<S>(), condition);
+        self.left_joined.push(S::TABLE);
+        self
+    }
+
+    // Cột của bảng nối được chọn phải thuộc bảng đã nối; đọc kiểu không `Option` thì phải là INNER JOIN.
+    fn check_joined(&mut self, tables: &[(&'static str, bool)]) {
+        for (table, inner) in tables {
+            if self.error.is_some() {
+                return;
+            }
+            if self.joined.contains(table) {
+                continue;
+            }
+            self.error = Some(if self.left_joined.contains(table) && *inner {
+                Error::internal(format!(
+                    "`{table}` is left-joined: select its columns with `left_joined()`"
+                ))
+            } else if self.left_joined.contains(table) {
+                continue;
+            } else {
+                Error::internal(format!("`{table}` is selected but not joined"))
+            });
+        }
     }
 
     /// A condition on a record joined with [`join`](Self::join).
@@ -207,11 +261,24 @@ impl<'h, H: Handle, R: Record> Find<'h, H, R> {
     /// reads as the tuple of the selected types.
     pub fn select<S: Selection<R>>(mut self, selection: S) -> Grouped<'h, H, R, S::Out> {
         self.statement.clear_selects();
+        self.check_joined(&selection.joined_tables());
         for (expr, subs) in selection.exprs() {
             self.check(&subs);
             self.statement.expr(expr);
         }
         Grouped { find: self, _marker: PhantomData }
+    }
+
+    /// Whole rows of `R` plus `selection` (columns of joined records, expressions): each row reads as
+    /// `(R, (…))`. For a query that needs the row and a few joined values in one round trip, such as the signed-in
+    /// user with their roles (`left_join` + [`Col::left_joined`](super::Col::left_joined)).
+    pub fn with<S: Selection<R>>(mut self, selection: S) -> With<'h, H, R, S::Out> {
+        self.check_joined(&selection.joined_tables());
+        for (expr, subs) in selection.exprs() {
+            self.check(&subs);
+            self.statement.expr(expr);
+        }
+        With { find: self, _marker: PhantomData }
     }
 
     /// One page ordered by the ID column `id` (UUIDv7, so newest first under `Order::Desc`), with the same
@@ -585,6 +652,34 @@ impl<A: Access, R: Record> Locked<'_, A, R> {
 pub trait HasId: Record {
     /// The id of the row.
     fn id(&self) -> Uuid;
+}
+
+/// Whole rows plus extra columns ([`Find::with`]), read as `(R, Out)`.
+#[non_exhaustive]
+pub struct With<'h, H, R, Out> {
+    find: Find<'h, H, R>,
+    _marker: PhantomData<fn() -> Out>,
+}
+
+impl<H: Handle, R: Record, Out: FromRow> With<'_, H, R, Out> {
+    /// `ORDER BY column ASC` (a column of `R`).
+    #[must_use]
+    pub fn order_asc<T: DbValue>(mut self, column: Col<R, T>) -> Self {
+        self.find = self.find.order_asc(column);
+        self
+    }
+
+    /// Runs it.
+    pub async fn all(self) -> Result<Vec<(R, Out)>, Error> {
+        if let Some(error) = self.find.error {
+            return Err(error);
+        }
+        let offset = R::COLUMNS.len();
+        read_rows(self.find.handle, &self.find.statement, self.find.within, |row| {
+            Ok((R::read(row)?, Out::from_row_at(row, offset)?))
+        })
+        .await
+    }
 }
 
 /// A `select((…))` with optional `group_by`, read as tuples.

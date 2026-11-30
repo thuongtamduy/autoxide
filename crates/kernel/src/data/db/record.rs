@@ -254,7 +254,8 @@ impl<R: Record> Col<R, String> {
     }
 }
 
-impl<R: Record> Col<R, String> {
+// Cột chữ, kể cả cột cho phép NULL (NULL không khớp mẫu nào, trên cả hai database).
+impl<R: Record, T: super::value::Text> Col<R, T> {
     /// Contains `text` exactly as written: case and accents count, `%`, `_` and `\` are ordinary characters.
     /// For a column stored already normalized ([`fold`](crate::search::fold) or
     /// [`exact_key`](crate::search::exact_key) form), where the caller normalizes `text` the same way; to ignore
@@ -291,6 +292,51 @@ impl<R: Record> Col<R, String> {
             Func::cust("SUBSTR").arg(self.sq()).arg(1_i32).arg(length).into();
         Cond::wrap(like.and(head.eq(prefix)))
     }
+
+    /// Ends with `suffix` exactly as written (case and accents count, matched literally), like
+    /// [`contains_verbatim`](Self::contains_verbatim). No index serves it.
+    pub fn ends_with_verbatim(self, suffix: &str) -> Cond<R> {
+        let pattern = format!("%{}", crate::search::escape_like(suffix));
+        let like = self.sq().like(LikeExpr::new(pattern).escape('\\'));
+        let Ok(length) = i32::try_from(suffix.chars().count()) else {
+            return Cond::wrap(sea_query::Expr::val(1).eq(0));
+        };
+        if length == 0 {
+            return Cond::wrap(like);
+        }
+        // Đuôi = `SUBSTR(cột, LENGTH(cột) - n + 1)`: cả hai database đếm ký tự; SQLite không có `RIGHT`, Postgres
+        // không nhận vị trí âm. `LIKE` đứng trước bảo đảm cột dài ít nhất `n` ký tự.
+        let length_of: sea_query::Expr = Func::cust("LENGTH").arg(self.sq()).into();
+        let start = length_of.sub(length).add(1_i32);
+        let tail: sea_query::Expr = Func::cust("SUBSTR").arg(self.sq()).arg(start).into();
+        Cond::wrap(like.and(tail.eq(suffix)))
+    }
+}
+
+impl<S: Record, T: DbValue> Col<S, T> {
+    /// This column of a record joined into the query ([`Find::join`](super::Find::join)), selected in
+    /// [`select`](super::Find::select) or [`with`](super::Find::with): read as `T`. Selecting it when `S` is not
+    /// joined, or only left-joined (the row may be missing), fails when the query runs; use
+    /// [`left_joined`](Self::left_joined) for a left join.
+    pub const fn joined(self) -> Joined<S, T> {
+        Joined { name: self.name, inner: true, _marker: PhantomData }
+    }
+}
+
+impl<S: Record, T: super::value::Nullable> Col<S, T> {
+    /// This column of a record joined with [`Find::left_join`](super::Find::left_join) (or `join`): read as
+    /// `Option`, `None` when the row has no match. Selecting it when `S` is not joined fails when the query runs.
+    pub const fn left_joined(self) -> Joined<S, T::Or> {
+        Joined { name: self.name, inner: false, _marker: PhantomData }
+    }
+}
+
+/// A column of a joined record in a `select` list ([`Col::joined`], [`Col::left_joined`]).
+pub struct Joined<S, T> {
+    name: &'static str,
+    // `true`: phải là INNER JOIN (đọc `T` không `NULL`).
+    inner: bool,
+    _marker: PhantomData<fn() -> (S, T)>,
 }
 
 /// Where a subquery inside a condition or an expression came from: the handle of tenant `Some(t)` (or of all
@@ -616,13 +662,29 @@ where
     Agg::new(Func::min(column.sq()).into(), Vec::new())
 }
 
-/// One item of a `select((…))` list: a column or an aggregate.
+/// One item of a `select((…))` list (up to 12): a column, an aggregate, an expression (e.g. a `case_when` flag) or a
+/// column of a joined record ([`Col::joined`]).
 pub trait Selectable<R>: Sized {
     /// The type read back.
     type Out: DbValue;
     /// The expression and the tenants of the subqueries inside it.
     #[doc(hidden)]
     fn select_expr(self) -> (sea_query::Expr, Vec<SubOrigin>);
+    /// The joined table it reads, and whether that join must be an inner join.
+    #[doc(hidden)]
+    fn joined_table(&self) -> Option<(&'static str, bool)> {
+        None
+    }
+}
+
+impl<R: Record, S: Record, T: DbValue> Selectable<R> for Joined<S, T> {
+    type Out = T;
+    fn select_expr(self) -> (sea_query::Expr, Vec<SubOrigin>) {
+        (qualified::<S>(self.name), Vec::new())
+    }
+    fn joined_table(&self) -> Option<(&'static str, bool)> {
+        Some((S::TABLE, self.inner))
+    }
 }
 
 impl<R: Record, T: DbValue> Selectable<R> for Col<R, T> {
@@ -652,6 +714,9 @@ pub trait Selection<R> {
     type Out;
     #[doc(hidden)]
     fn exprs(self) -> Vec<(sea_query::Expr, Vec<SubOrigin>)>;
+    /// The joined tables the list reads ([`Selectable::joined_table`]).
+    #[doc(hidden)]
+    fn joined_tables(&self) -> Vec<(&'static str, bool)>;
 }
 
 macro_rules! selections {
@@ -660,6 +725,9 @@ macro_rules! selections {
             type Out = ($($name::Out,)+);
             fn exprs(self) -> Vec<(sea_query::Expr, Vec<SubOrigin>)> {
                 vec![$(self.$index.select_expr()),+]
+            }
+            fn joined_tables(&self) -> Vec<(&'static str, bool)> {
+                [$(self.$index.joined_table()),+].into_iter().flatten().collect()
             }
         }
     )*};
@@ -674,4 +742,8 @@ selections! {
     (A 0, B 1, C 2, D 3, E 4, F 5)
     (A 0, B 1, C 2, D 3, E 4, F 5, G 6)
     (A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7)
+    (A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8)
+    (A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8, J 9)
+    (A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8, J 9, K 10)
+    (A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8, J 9, K 10, L 11)
 }
