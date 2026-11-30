@@ -13,5 +13,7 @@
   `AUTOXIDE_UPDATE_CHECK=false`.
 - `autoxide rollback --to` a release from before multi-tenancy (0.14) no longer refuses because of scheduled jobs: rows
   that belong to the whole database (`NO_TENANT`) are kept when the tenant column is removed, except a copy that repeats
-  a unique key of the default tenant's row (the same scheduled job twice), which is dropped; when other tables refer to
-  such a row the rollback refuses instead.
+  a unique key of the default tenant's row (the same scheduled job twice), which is dropped; when such copies exist in a
+  table that other tables refer to, the rollback refuses instead.
+- `autoxide rollback --dry-run` no longer fails on a revert that needs a data upgrade reverted first (which only the
+  real rollback runs): it lists it as "Not measured", and the real rollback then needs `--accept-data-loss`.

@@ -354,38 +354,43 @@ async fn placement_cung_database_chay_noi_tiep() {
     .unwrap();
 }
 
+/// Chế độ `multi`, placement `p1` có bẫy: mọi lần nâng kết thúc `partial` (database chính nâng được, `p1` hỏng).
+async fn trap_with_failing_placement(test: &TestDatabase, dir: &std::path::Path) {
+    let dir = dir.to_path_buf();
+    let setup = trap_settings(test.url(), &dir, "multi");
+    let database = Database::connect(&setup.config.database).await.unwrap();
+    let migrator = setup.modules.migrator().unwrap();
+    migrator.up(&database).await.unwrap();
+    let registry = DatabaseRegistry::new(
+        database.clone(),
+        setup.config.database.clone(),
+        setup.config.tenancy.clone(),
+    );
+    let placements = setup.modules.placements(&registry).unwrap();
+    let url = test.extra_database().await.unwrap();
+    placements
+        .add(autoxide_kernel::tenancy::NewPlacement::new(
+            "p1",
+            autoxide_kernel::tenancy::PlacementKind::Shared,
+            url.parse().unwrap(),
+        ))
+        .await
+        .unwrap();
+    placements.up_all().await.unwrap();
+    prepare_trap(&database, &migrator, false).await;
+    let p1 = Database::connect(&trap_settings(&url, &dir, "multi").config.database).await.unwrap();
+    prepare_trap(&p1, &migrator, true).await;
+    p1.close().await.unwrap();
+    database.close().await.unwrap();
+}
+
 /// Chạy lại sau `partial`: bản đi lấy từ lượt dở (không phải từ database chính đã nâng), và báo cáo nêu bản sao lưu của
 /// lần chạy đầu làm đường lui.
 #[tokio::test]
 async fn chay_lai_sau_partial_giu_ban_di_va_ban_sao_luu() {
     TestDatabase::run(async |test| {
         let dir = scratch("rerun");
-        let setup = trap_settings(test.url(), &dir, "multi");
-        let database = Database::connect(&setup.config.database).await.unwrap();
-        let migrator = setup.modules.migrator().unwrap();
-        migrator.up(&database).await.unwrap();
-        let registry = DatabaseRegistry::new(
-            database.clone(),
-            setup.config.database.clone(),
-            setup.config.tenancy.clone(),
-        );
-        let placements = setup.modules.placements(&registry).unwrap();
-        let url = test.extra_database().await.unwrap();
-        placements
-            .add(autoxide_kernel::tenancy::NewPlacement::new(
-                "p1",
-                autoxide_kernel::tenancy::PlacementKind::Shared,
-                url.parse().unwrap(),
-            ))
-            .await
-            .unwrap();
-        placements.up_all().await.unwrap();
-        prepare_trap(&database, &migrator, false).await;
-        let p1 =
-            Database::connect(&trap_settings(&url, &dir, "multi").config.database).await.unwrap();
-        prepare_trap(&p1, &migrator, true).await;
-        p1.close().await.unwrap();
-        database.close().await.unwrap();
+        trap_with_failing_placement(test, &dir).await;
 
         let run = async |arguments: Arguments| {
             let url = test.url().to_owned();
@@ -415,6 +420,50 @@ async fn chay_lai_sau_partial_giu_ban_di_va_ban_sao_luu() {
                 restore.iter().all(|step| step.contains(&expected) && !step.contains(name)),
                 "{again:?}"
             );
+        }
+        let _ = std::fs::remove_dir_all(dir);
+    })
+    .await
+    .unwrap();
+}
+
+/// Lần đầu `--no-backup` kết thúc `partial`, lần chạy lại có sao lưu: bản sao lưu đó có database chính đã ở bản mới, nên
+/// đường lui KHÔNG bao giờ nêu nó như bản trước nâng cấp, và sổ lượt không ghi nó làm bản của lần nâng này.
+#[tokio::test]
+async fn chay_lai_sau_lan_dau_khong_sao_luu_khong_nhan_ban_moi_la_ban_truoc() {
+    TestDatabase::run(async |test| {
+        let dir = scratch("rerun-no-backup");
+        trap_with_failing_placement(test, &dir).await;
+        let run = async |arguments: Arguments| {
+            let url = test.url().to_owned();
+            let reload_dir = dir.clone();
+            execute(&arguments, trap_settings(&url, &dir, "multi"), move || {
+                Ok(trap_settings(&url, &reload_dir, "multi"))
+            })
+            .await
+            .unwrap()
+        };
+        let first = run(Arguments { no_backup: true, ..Arguments::default() }).await;
+        assert_eq!(first.outcome, Outcome::Partial, "{first:?}");
+        let backup = dir.join("rerun-backup");
+        for _ in 0..2 {
+            let again =
+                run(Arguments { backup_dir: Some(backup.clone()), ..Arguments::default() }).await;
+            assert_eq!(again.outcome, Outcome::Partial, "{again:?}");
+            assert!(again.continues_earlier, "{again:?}");
+            assert_eq!(again.earlier_backup, None, "{again:?}");
+            assert!(
+                again
+                    .rollback
+                    .iter()
+                    .any(|step| step.contains("No backup was taken before the first run")),
+                "{again:?}"
+            );
+            assert!(
+                again.rollback.iter().all(|step| !step.contains("autoxide restore")),
+                "không bao giờ bảo khôi phục bản của lần chạy lại: {again:?}"
+            );
+            let _ = std::fs::remove_dir_all(&backup);
         }
         let _ = std::fs::remove_dir_all(dir);
     })
