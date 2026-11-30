@@ -1,0 +1,385 @@
+//! Test của service API key (tách khỏi `service.rs`, D-20261118-file-length).
+
+use super::*;
+use autoxide_kernel::error::ErrorKind;
+use autoxide_kernel::pagination::{Order, PageRequest};
+use autoxide_testkit::TestDatabase;
+
+use crate::api::{Accounts, NewAccount};
+use crate::role::RoleInput;
+use crate::testing::Services;
+use crate::user::UserChanges;
+
+/// Khách đọc theo độ dài cố định: phần ngẫu nhiên có `_` vẫn đúng; key cũ thuộc khách mặc
+/// định; access token không phải key; `axk1_` sai dạng là key sai.
+#[test]
+fn doc_khach_trong_key() {
+    let id = Uuid::now_v7();
+    let hex = id.simple();
+    let key = format!("axk1_{hex}_ab_cd-ef");
+    assert_eq!(tenant_of(&key).unwrap(), Some(TenantId::from_uuid(id)));
+    assert_eq!(tenant_of("axk_abc").unwrap(), Some(DEFAULT_TENANT));
+    assert_eq!(tenant_of("eyJhbGciOiJIUzI1NiJ9.e30.sig").unwrap(), None);
+    let upper = format!("axk1_{}_x", hex.to_string().to_uppercase());
+    let short = format!("axk1_{}_x", &hex.to_string()[..31]);
+    for bad in [
+        format!("axk1_{hex}_"),
+        format!("axk1_{hex}x"),
+        format!("axk1_{hex}"),
+        upper,
+        short,
+        "axk1_".to_owned(),
+        format!("axk1_{}_x", "g".repeat(32)),
+    ] {
+        assert_eq!(tenant_of(&bad).unwrap_err().code(), "auth.invalid_api_key", "{bad}");
+    }
+}
+
+/// Người dùng `ada` có role cấp `auth.users.read` và `auth.roles.read`.
+async fn setup(test: &TestDatabase) -> (Services, Principal) {
+    let services = crate::testing::services(test).await;
+    let tenant = services.tenant.clone();
+    let ada = NewAccount {
+        email: "ada@example.com".to_owned(),
+        name: "Ada".to_owned(),
+        password: Some(PASSWORD.to_owned()),
+        admin: false,
+    };
+    let ada = Accounts::create(services.users.as_ref(), &services.tenant, ada).await.unwrap();
+    let role = services
+        .roles
+        .create(
+            &tenant,
+            Actor::system(),
+            RoleInput {
+                denies: Vec::new(),
+                requires_mfa: false,
+                grants: Vec::new(),
+                name: "reader".to_owned(),
+                description: String::new(),
+                permissions: vec!["auth.users.read".to_owned(), "auth.roles.read".to_owned()],
+            },
+        )
+        .await
+        .unwrap();
+    services.roles.set_user_roles(&tenant, Actor::system(), ada.id, vec![role.id]).await.unwrap();
+    let principal = services.roles.principal(&tenant, ada.id).await.unwrap();
+    (services, principal)
+}
+
+fn new_key(permissions: &[&str]) -> NewApiKey {
+    NewApiKey {
+        allowed_ips: Vec::new(),
+        kind: autoxide_kernel::access::ActorKind::Human,
+        org_id: None,
+        name: "agent".to_owned(),
+        permissions: permissions.iter().map(|p| (*p).to_owned()).collect(),
+        expires_at: None,
+        current_password: PASSWORD.to_owned(),
+        second_factor: None,
+    }
+}
+
+const PASSWORD: &str = "correct horse battery staple";
+
+#[tokio::test]
+async fn tao_key_roi_xac_thuc_bang_no() {
+    TestDatabase::run(async |test| {
+        let (services, ada) = setup(test).await;
+        let tenant = services.tenant.clone();
+
+        let created =
+            services.api_keys.create(&tenant, &ada, new_key(&["auth.users.read"])).await.unwrap();
+
+        // `axk1_<ID khách>_<phần ngẫu nhiên>`; phần nhận diện là đầu phần ngẫu nhiên.
+        let head = format!("axk1_{}_", tenant.id().as_uuid().simple());
+        assert!(created.secret.starts_with(&head), "{}", created.secret);
+        assert_eq!(created.secret.len(), head.len() + 43);
+        assert_eq!(created.key.prefix, format!("axk1_…{}", &created.secret[head.len()..][..8]));
+        assert_eq!(tenant_of(&created.secret).unwrap(), Some(tenant.id()));
+        assert_eq!(created.key.permissions, ["auth.users.read"]);
+        let principal = services.api_keys.authenticate(&tenant, &created.secret).await.unwrap();
+        assert_eq!(principal.user_id(), ada.user_id());
+        assert_eq!(principal.api_key_id(), Some(created.key.id));
+        // Key chỉ có đúng những gì ghi trên nó, dù chủ key có nhiều hơn.
+        assert!(principal.allows("auth.users.read"));
+        assert!(!principal.allows("auth.roles.read"));
+
+        let page = services
+            .api_keys
+            .list(&tenant, ada.user_id(), &PageRequest::first(10, Order::Desc))
+            .await
+            .unwrap();
+        assert_eq!(page.data.len(), 1);
+        assert!(page.data[0].last_used_at.is_some());
+    })
+    .await
+    .unwrap();
+}
+
+/// Loại key (bước 51 P12): key `agent` xác thực thành bên làm `Agent`, giữ qua danh sách.
+#[tokio::test]
+async fn key_agent_la_ben_lam_agent() {
+    TestDatabase::run(async |test| {
+        let (services, ada) = setup(test).await;
+        let tenant = services.tenant.clone();
+        let mut input = new_key(&["auth.users.read"]);
+        input.kind = ActorKind::Agent;
+        let created = services.api_keys.create(&tenant, &ada, input).await.unwrap();
+        assert_eq!(created.key.kind, ActorKind::Agent);
+        let principal = services.api_keys.authenticate(&tenant, &created.secret).await.unwrap();
+        assert_eq!(principal.actor_kind(), ActorKind::Agent);
+        assert_eq!(autoxide_kernel::event::Actor::from(&principal).kind(), "agent");
+        let page = services
+            .api_keys
+            .list(&tenant, ada.user_id(), &PageRequest::first(10, Order::Desc))
+            .await
+            .unwrap();
+        assert_eq!(page.data[0].kind, ActorKind::Agent);
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn key_khong_vuot_quyen_chu_key() {
+    TestDatabase::run(async |test| {
+        let (services, ada) = setup(test).await;
+        let tenant = services.tenant.clone();
+        let past = Timestamp::now() - Duration::from_hours(1);
+        let input = NewApiKey {
+            allowed_ips: Vec::new(),
+            kind: autoxide_kernel::access::ActorKind::Human,
+            org_id: None,
+            name: " ".to_owned(),
+            permissions: vec![
+                "auth.users.read".to_owned(),
+                "auth.roles.manage".to_owned(),
+                "nope.read".to_owned(),
+            ],
+            expires_at: Some(past),
+            current_password: PASSWORD.to_owned(),
+            second_factor: None,
+        };
+
+        let error = services.api_keys.create(&tenant, &ada, input).await.unwrap_err();
+
+        let fields: Vec<(&str, &str)> =
+            error.fields().iter().map(|f| (f.field.as_str(), f.code.as_str())).collect();
+        assert_eq!(
+            fields,
+            [
+                ("name", "length"),
+                ("permissions[1]", "not_granted"),
+                ("permissions[2]", "unknown"),
+                ("expires_at", "past"),
+            ]
+        );
+        let empty = services.api_keys.create(&tenant, &ada, new_key(&[])).await.unwrap_err();
+        assert_eq!(empty.fields()[0].field, "permissions");
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn chu_key_mat_quyen_hay_bi_khoa_thi_key_mat_theo() {
+    TestDatabase::run(async |test| {
+        let (services, ada) = setup(test).await;
+        let tenant = services.tenant.clone();
+        let created =
+            services.api_keys.create(&tenant, &ada, new_key(&["auth.users.read"])).await.unwrap();
+
+        services
+            .roles
+            .set_user_roles(&tenant, Actor::system(), ada.user_id(), vec![])
+            .await
+            .unwrap();
+        let after_role = services.api_keys.authenticate(&tenant, &created.secret).await.unwrap();
+        assert!(!after_role.allows("auth.users.read"));
+
+        let disable = UserChanges { name: None, disabled: Some(true), ..Default::default() };
+        services
+            .users
+            .update(&tenant, Actor::system(), ada.user_id(), disable, None)
+            .await
+            .unwrap();
+        let error = services.api_keys.authenticate(&tenant, &created.secret).await.unwrap_err();
+        assert_eq!(error.code(), "auth.user_disabled");
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn thu_hoi_va_het_han() {
+    TestDatabase::run(async |test| {
+        let (services, ada) = setup(test).await;
+        let tenant = services.tenant.clone();
+        let keys = &services.api_keys;
+        let revoked = keys.create(&tenant, &ada, new_key(&["auth.users.read"])).await.unwrap();
+        let expiring = keys.create(&tenant, &ada, new_key(&["auth.users.read"])).await.unwrap();
+
+        // Người khác không thu hồi được key của Ada.
+        let other = keys
+            .revoke(&tenant, &Principal::new(Uuid::now_v7(), []), revoked.key.id)
+            .await
+            .unwrap_err();
+        assert_eq!(other.code(), "auth.api_key_not_found");
+        keys.revoke(&tenant, &ada, revoked.key.id).await.unwrap();
+        let error = keys.authenticate(&tenant, &revoked.secret).await.unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::Unauthenticated);
+        assert_eq!(error.code(), "auth.invalid_api_key");
+
+        let transaction = tenant.db().begin_write().await.unwrap();
+        transaction
+            .update::<KeyRow>()
+            .set(KeyRow::EXPIRES_AT, Some(now()))
+            .filter(KeyRow::ID.eq(expiring.key.id))
+            .exec()
+            .await
+            .unwrap();
+        transaction.commit().await.unwrap();
+        let error = keys.authenticate(&tenant, &expiring.secret).await.unwrap_err();
+        assert_eq!(error.code(), "auth.api_key_expired");
+        assert_eq!(
+            keys.authenticate(&tenant, "axk_nope").await.unwrap_err().code(),
+            "auth.invalid_api_key"
+        );
+    })
+    .await
+    .unwrap();
+}
+
+// Bước 54: mọi key có hạn (mặc định là trần), không vượt trần; key khai dải IP chỉ dùng được
+// từ các dải đó.
+#[tokio::test]
+async fn key_co_han_bat_buoc_va_gioi_han_dai_ip() {
+    TestDatabase::run(async |test| {
+        let (services, ada) = setup(test).await;
+        let tenant = services.tenant.clone();
+        let keys = &services.api_keys;
+        let before = now();
+        let plain = keys.create(&tenant, &ada, new_key(&["auth.users.read"])).await.unwrap();
+        let expires = plain.key.expires_at.unwrap();
+        assert!(expires >= before + Duration::from_days(DEFAULT_MAX_DAYS));
+        assert!(plain.key.allowed_ips.is_empty());
+
+        let mut far = new_key(&["auth.users.read"]);
+        far.expires_at = Some(now() + Duration::from_days(DEFAULT_MAX_DAYS + 1));
+        far.allowed_ips = vec!["not an address".to_owned()];
+        let error = keys.create(&tenant, &ada, far).await.unwrap_err();
+        let fields: Vec<(&str, &str)> = error
+            .fields()
+            .iter()
+            .map(|field| (field.field.as_str(), field.code.as_str()))
+            .collect();
+        assert_eq!(fields, [("expires_at", "too_far"), ("allowed_ips[0]", "invalid")]);
+
+        let mut fenced = new_key(&["auth.users.read"]);
+        fenced.allowed_ips = vec!["203.0.113.0/24".to_owned(), "2001:db8::1".to_owned()];
+        let fenced = keys.create(&tenant, &ada, fenced).await.unwrap();
+        assert_eq!(fenced.key.allowed_ips, ["203.0.113.0/24", "2001:db8::1/128"]);
+        let listed =
+            keys.list(&tenant, ada.user_id(), &PageRequest::first(10, Order::Desc)).await.unwrap();
+        let row = listed.data.iter().find(|key| key.id == fenced.key.id).unwrap();
+        assert_eq!(row.allowed_ips, fenced.key.allowed_ips);
+
+        let principal = keys.authenticate(&tenant, &fenced.secret).await.unwrap();
+        assert!(principal.admits(Some("203.0.113.9".parse().unwrap())).is_ok());
+        assert!(principal.admits(Some("2001:db8::1".parse().unwrap())).is_ok());
+        let outside = principal.admits(Some("198.51.100.1".parse().unwrap())).unwrap_err();
+        assert_eq!(outside.code(), "network_not_allowed");
+        assert!(principal.admits(None).is_err(), "không biết địa chỉ thì không đoán");
+        let open = keys.authenticate(&tenant, &plain.secret).await.unwrap();
+        assert!(open.admits(None).is_ok(), "key không khai dải: mọi nơi");
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn api_key_khong_tao_duoc_api_key() {
+    TestDatabase::run(async |test| {
+        let (services, ada) = setup(test).await;
+        let tenant = services.tenant.clone();
+        let created =
+            services.api_keys.create(&tenant, &ada, new_key(&["auth.users.read"])).await.unwrap();
+        let via_key = services.api_keys.authenticate(&tenant, &created.secret).await.unwrap();
+
+        let error = services
+            .api_keys
+            .create(&tenant, &via_key, new_key(&["auth.users.read"]))
+            .await
+            .unwrap_err();
+
+        assert_eq!(error.kind(), ErrorKind::Forbidden);
+        assert_eq!(error.code(), "auth.api_key_cannot_create_keys");
+    })
+    .await
+    .unwrap();
+}
+
+/// Token OAuth của client làm thay người dùng (D-20261126-mcp-oauth) không phải phiên đăng nhập: không tạo,
+/// không duyệt API key, dù người dùng có quyền.
+#[tokio::test]
+async fn token_oauth_khong_tao_khong_duyet_duoc_api_key() {
+    TestDatabase::run(async |test| {
+        let (services, ada) = setup(test).await;
+        let tenant = services.tenant.clone();
+        let oauth = ada.clone().with_oauth(autoxide_kernel::access::OAuthAccess::new(
+            Uuid::now_v7(),
+            "https://client.example/app.json",
+            "https://api.example.com/api/v1",
+        ));
+        let error = services
+            .api_keys
+            .create(&tenant, &oauth, new_key(&["auth.users.read"]))
+            .await
+            .unwrap_err();
+        assert_eq!(error.code(), "auth.api_key_cannot_create_keys");
+        // Người duyệt có đủ quyền nhưng gọi bằng token OAuth.
+        let approver = Principal::with_all_permissions(ada.user_id())
+            .in_tenant(tenant.id())
+            .with_oauth(autoxide_kernel::access::OAuthAccess::new(
+                Uuid::now_v7(),
+                "https://client.example/app.json",
+                "https://api.example.com/api/v1",
+            ));
+        let error =
+            services.api_keys.approve(&tenant, &approver, Uuid::now_v7()).await.unwrap_err();
+        assert_eq!(error.code(), "auth.api_key_cannot_approve_keys");
+        assert_eq!(
+            crate::access::require_session(&oauth).unwrap_err().code(),
+            "auth.session_required"
+        );
+    })
+    .await
+    .unwrap();
+}
+
+/// Nhiều request dùng cùng một key cùng lúc (mỗi request có thể ghi lần dùng gần
+/// nhất): mọi request đều được nhận — trên cả hai database.
+#[tokio::test]
+async fn dung_key_dong_thoi() {
+    TestDatabase::run(async |test| {
+        let (services, ada) = setup(test).await;
+        let tenant = services.tenant.clone();
+        let created =
+            services.api_keys.create(&tenant, &ada, new_key(&["auth.users.read"])).await.unwrap();
+
+        let attempts: Vec<_> = (0..8)
+            .map(|_| {
+                let keys = services.api_keys.clone();
+                let secret = created.secret.clone();
+                let tenant = tenant.clone();
+                tokio::spawn(async move { keys.authenticate(&tenant, &secret).await })
+            })
+            .collect();
+        for attempt in attempts {
+            assert!(attempt.await.unwrap().unwrap().allows("auth.users.read"));
+        }
+    })
+    .await
+    .unwrap();
+}
