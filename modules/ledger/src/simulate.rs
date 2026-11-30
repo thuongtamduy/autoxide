@@ -72,13 +72,13 @@ fn simulation_disabled() -> Error {
     )
 }
 
-/// `ledger.payment_already_simulated` (409): một lệnh giả lập khác cho cùng lượt thu đã được nhận trước (hai lệnh
-/// chạy cùng lúc). Lệnh này không làm gì: kết quả là của lệnh kia.
+/// `ledger.payment_already_simulated` (409): một kết quả giả lập cho lượt thu này đã được nhận trước (bởi lệnh chạy
+/// cùng lúc, hay lệnh trước mà lượt thu chưa xử lý xong). Lệnh này không làm gì.
 fn already_simulated() -> Error {
     Error::conflict(
         "ledger.payment_already_simulated",
-        "Another simulated result for this payment was accepted first (two requests ran at the same time); this \
-         one changed nothing. Get the payment to see its result.",
+        "A simulated result for this payment was already received (it may still be being processed); this \
+         request changed nothing. Get the payment to see its result.",
     )
 }
 

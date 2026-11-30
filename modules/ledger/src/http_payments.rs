@@ -302,7 +302,7 @@ pub(crate) struct SimulatePaymentRequest {
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing `ledger.reconcile`; code `permission_denied`.", body = Problem),
         (status = 404, description = "Simulation is turned off on this server (`ledger.simulation_disabled`) or no such payment in your scope (`ledger.payment_not_found`).", body = Problem),
-        (status = 409, description = "Not inside a sandbox (`tenancy.sandbox_only`), the payment was not created by the sandbox's simulated partner (`ledger.payment_not_simulated`), it is no longer `pending` (`ledger.payment_state`), or another simulated result for it was accepted first by a request running at the same time (`ledger.payment_already_simulated`; this request changed nothing).", body = Problem),
+        (status = 409, description = "Not inside a sandbox (`tenancy.sandbox_only`), the payment was not created by the sandbox's simulated partner (`ledger.payment_not_simulated`), it is no longer `pending` (`ledger.payment_state`), or a simulated result for it was already received, by a request running at the same time or one still being processed (`ledger.payment_already_simulated`; this request changed nothing).", body = Problem),
         (status = 422, description = "A value is invalid; every problem in `errors`.", body = Problem),
     )
 )]

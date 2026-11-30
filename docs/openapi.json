@@ -218428,7 +218428,7 @@
                 }
               }
             },
-            "description": "Not inside a sandbox (`tenancy.sandbox_only`), the payment was not created by the sandbox's simulated partner (`ledger.payment_not_simulated`), it is no longer `pending` (`ledger.payment_state`), or another simulated result for it was accepted first by a request running at the same time (`ledger.payment_already_simulated`; this request changed nothing)."
+            "description": "Not inside a sandbox (`tenancy.sandbox_only`), the payment was not created by the sandbox's simulated partner (`ledger.payment_not_simulated`), it is no longer `pending` (`ledger.payment_state`), or a simulated result for it was already received, by a request running at the same time or one still being processed (`ledger.payment_already_simulated`; this request changed nothing)."
           },
           "422": {
             "content": {
