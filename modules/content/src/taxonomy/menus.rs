@@ -9,21 +9,23 @@ use std::collections::HashMap;
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::pagination::{Page, PageRequest, SortValue, fetch_page_by};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder, Set,
-};
+use autoxide_kernel::db::Queries as _;
+use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::tenancy::TenantContext;
 use serde_json::json;
 use uuid::Uuid;
 
-use crate::entity::{entry, menu, menu_item, term};
+use crate::entity::menu::MenuRow;
+use crate::entity::menu_item::MenuItemRow;
+use crate::entity::term::TermRow;
+use crate::entity::term_translation::TermTranslationRow;
+use crate::entries::Entry;
 use crate::events::{self, Change};
 use crate::permissions::{CONTENT_MANAGE, CONTENT_READ};
 use crate::service::{ContentService, invalid, now};
 
-pub(crate) type Menu = menu::Model;
-pub(crate) type MenuItem = menu_item::Model;
+pub(crate) type Menu = MenuRow;
+pub(crate) type MenuItem = MenuItemRow;
 
 const MAX_ITEMS: usize = 200;
 const MAX_DEPTH: usize = 4;
@@ -66,16 +68,12 @@ impl ContentService {
         principal.require(&CONTENT_READ)?;
         // Theo khoá rồi id (các ngôn ngữ của cùng khoá theo thứ tự tạo), keyset trong database (index
         // `content_menus_page_idx`, m0035).
-        fetch_page_by(
-            menu::Entity::find().scoped(tenant),
-            menu::Column::Key,
-            |row| SortValue::Text(row.key.clone()),
-            menu::Column::Id,
-            |row| row.id,
-            page,
-            tenant.database().read(),
-        )
-        .await
+        tenant
+            .db()
+            .read()
+            .find::<Menu>()
+            .page_by(Menu::KEY, |row| row.key.clone(), Menu::ID, page)
+            .await
     }
 
     pub(crate) async fn get_menu(
@@ -140,33 +138,33 @@ impl ContentService {
         }
         let now = now();
         let transaction = tenant.db().begin_write().await?;
-        let existing = menu::Entity::find()
-            .scoped(tenant)
-            .filter(menu::Column::Key.eq(key))
-            .filter(menu::Column::Locale.eq(locale.as_str()))
-            .one(&transaction)
+        let existing = transaction
+            .find::<Menu>()
+            .filter(Menu::KEY.eq(key.to_owned()))
+            .filter(Menu::LOCALE.eq(locale.clone()))
+            .one()
             .await?;
         let (saved, before) = match existing {
             Some(existing) => {
-                let updated = menu::Entity::update_many()
-                    .scoped(tenant)
-                    .col_expr(menu::Column::UpdatedAt, sea_orm::sea_query::Expr::value(now))
-                    .filter(menu::Column::Id.eq(existing.id))
-                    .filter(menu::Column::UpdatedAt.eq(expected.unwrap_or(existing.updated_at)))
-                    .exec(&transaction)
+                let updated = transaction
+                    .update::<Menu>()
+                    .set(Menu::UPDATED_AT, now)
+                    .filter(Menu::ID.eq(existing.id))
+                    .filter(Menu::UPDATED_AT.eq(expected.unwrap_or(existing.updated_at)))
+                    .exec()
                     .await?;
-                if updated.rows_affected == 0 {
+                if updated == 0 {
                     return Err(autoxide_kernel::version::changed());
                 }
-                let before = menu_item::Entity::find()
-                    .scoped(tenant)
-                    .filter(menu_item::Column::MenuId.eq(existing.id))
-                    .count(&transaction)
+                let before = transaction
+                    .find::<MenuItem>()
+                    .filter(MenuItem::MENU_ID.eq(existing.id))
+                    .count()
                     .await?;
-                menu_item::Entity::delete_many()
-                    .scoped(tenant)
-                    .filter(menu_item::Column::MenuId.eq(existing.id))
-                    .exec(&transaction)
+                transaction
+                    .delete::<MenuItem>()
+                    .filter(MenuItem::MENU_ID.eq(existing.id))
+                    .exec()
                     .await?;
                 (Menu { updated_at: now, ..existing }, Some(before))
             }
@@ -175,41 +173,30 @@ impl ContentService {
                     // `If-Match` nêu một phiên bản cụ thể mà menu chưa có: không khớp.
                     return Err(autoxide_kernel::version::changed());
                 }
-                let row = menu::ActiveModel {
-                    id: Set(Uuid::now_v7()),
-                    tenant_id: Set(tenant.id().as_uuid()),
-                    key: Set(key.to_owned()),
-                    locale: Set(locale.clone()),
-                    created_at: Set(now),
-                    updated_at: Set(now),
-                }
-                .insert(&transaction)
-                .await
-                .map_err(|error| {
-                    if crate::entries::is_unique_violation(&error) {
+                let row = Menu {
+                    id: Uuid::now_v7(),
+                    tenant_id: tenant.id().into(),
+                    key: key.to_owned(),
+                    locale: locale.clone(),
+                    created_at: now,
+                    updated_at: now,
+                };
+                transaction.insert(row.clone()).exec().await.map_err(|error| {
+                    if autoxide_kernel::db::is_unique_violation(&error) {
                         autoxide_kernel::version::changed()
                     } else {
-                        error.into()
+                        error
                     }
                 })?;
                 (row, None)
             }
         };
-        for (index, (item, _)) in flat.iter().enumerate() {
-            menu_item::ActiveModel {
-                id: Set(item.id),
-                tenant_id: Set(tenant.id().as_uuid()),
-                menu_id: Set(saved.id),
-                parent_id: Set(item.parent_id),
-                sort_order: Set(i32::try_from(index).unwrap_or(i32::MAX)),
-                label: Set(item.label.clone()),
-                target_entry_id: Set(item.target_entry_id),
-                target_term_id: Set(item.target_term_id),
-                target_url: Set(item.target_url.clone()),
-            }
-            .insert(&transaction)
-            .await?;
-        }
+        let rows = flat.iter().enumerate().map(|(index, (item, _))| MenuItem {
+            menu_id: saved.id,
+            sort_order: i32::try_from(index).unwrap_or(i32::MAX),
+            ..item.clone()
+        });
+        transaction.insert_many(rows).exec().await?;
         let change = Change {
             before: before.map(|count| json!({"key": key, "locale": locale, "items": count})),
             after: Some(json!({"key": key, "locale": locale, "items": flat.len()})),
@@ -266,12 +253,14 @@ impl ContentService {
         key: &str,
         locale: &str,
     ) -> Result<Option<Menu>, Error> {
-        Ok(menu::Entity::find()
-            .scoped(tenant)
-            .filter(menu::Column::Key.eq(key))
-            .filter(menu::Column::Locale.eq(locale))
-            .one(tenant.database().read())
-            .await?)
+        tenant
+            .db()
+            .read()
+            .find::<Menu>()
+            .filter(Menu::KEY.eq(key.to_owned()))
+            .filter(Menu::LOCALE.eq(locale.to_owned()))
+            .one()
+            .await
     }
 
     async fn menu_items(
@@ -279,12 +268,14 @@ impl ContentService {
         tenant: &TenantContext,
         menu_id: Uuid,
     ) -> Result<Vec<MenuItem>, Error> {
-        Ok(menu_item::Entity::find()
-            .scoped(tenant)
-            .filter(menu_item::Column::MenuId.eq(menu_id))
-            .order_by_asc(menu_item::Column::SortOrder)
-            .all(tenant.database().read())
-            .await?)
+        tenant
+            .db()
+            .read()
+            .find::<MenuItem>()
+            .filter(MenuItem::MENU_ID.eq(menu_id))
+            .order_asc(MenuItem::SORT_ORDER)
+            .all()
+            .await
     }
 
     /// Tên của các term (theo ngôn ngữ của menu, thiếu thì ngôn ngữ mặc định, thiếu nữa thì bản
@@ -299,16 +290,17 @@ impl ContentService {
         if ids.is_empty() {
             return Ok(HashMap::new());
         }
-        let texts = crate::entity::term_translation::Entity::find()
-            .scoped(tenant)
-            .filter(crate::entity::term_translation::Column::TermId.is_in(ids.to_vec()))
+        let texts = tenant
+            .db()
+            .read()
+            .find::<TermTranslationRow>()
+            .filter(TermTranslationRow::TERM_ID.is_in(ids.iter().copied()))
             // Thứ tự cố định cho lựa chọn "bản dịch đầu".
-            .order_by_asc(crate::entity::term_translation::Column::Locale)
-            .all(tenant.database().read())
+            .order_asc(TermTranslationRow::LOCALE)
+            .all()
             .await?;
         let default = self.languages(tenant).await?.default;
-        let mut by_term: HashMap<Uuid, Vec<&crate::entity::term_translation::Model>> =
-            HashMap::new();
+        let mut by_term: HashMap<Uuid, Vec<&TermTranslationRow>> = HashMap::new();
         for text in &texts {
             by_term.entry(text.term_id).or_default().push(text);
         }
@@ -348,26 +340,31 @@ impl ContentService {
         let entries: HashMap<Uuid, String> = if entry_ids.is_empty() {
             HashMap::new()
         } else {
-            entry::Entity::find()
-                .scoped(tenant)
-                .filter(entry::Column::Id.is_in(entry_ids))
-                .all(tenant.database().read())
+            tenant
+                .db()
+                .read()
+                .find::<Entry>()
+                .filter(Entry::ID.is_in(entry_ids))
+                .select((Entry::ID, Entry::LOCALE))
+                .all()
                 .await?
                 .into_iter()
-                .map(|row| (row.id, row.locale))
                 .collect()
         };
         let term_ids: Vec<Uuid> = flat.iter().filter_map(|(item, _)| item.target_term_id).collect();
         let terms: Vec<Uuid> = if term_ids.is_empty() {
             Vec::new()
         } else {
-            term::Entity::find()
-                .scoped(tenant)
-                .filter(term::Column::Id.is_in(term_ids))
-                .all(tenant.database().read())
+            tenant
+                .db()
+                .read()
+                .find::<TermRow>()
+                .filter(TermRow::ID.is_in(term_ids))
+                .select((TermRow::ID,))
+                .all()
                 .await?
                 .into_iter()
-                .map(|row| row.id)
+                .map(|(id,)| id)
                 .collect()
         };
         for (item, path) in flat {
@@ -451,7 +448,7 @@ fn flatten(
         flat.push((
             MenuItem {
                 id,
-                tenant_id: tenant.id().as_uuid(),
+                tenant_id: tenant.id().into(),
                 menu_id: Uuid::nil(),
                 parent_id: parent,
                 sort_order: 0,
@@ -529,11 +526,13 @@ impl crate::api::LegacyMenus for ContentService {
         &self,
         tenant: &TenantContext,
     ) -> Result<Vec<crate::api::LegacyMenu>, Error> {
-        let menus = menu::Entity::find()
-            .scoped(tenant)
-            .order_by_asc(menu::Column::Key)
-            .order_by_asc(menu::Column::Locale)
-            .all(tenant.database().read())
+        let menus = tenant
+            .db()
+            .read()
+            .find::<Menu>()
+            .order_asc(Menu::KEY)
+            .order_asc(Menu::LOCALE)
+            .all()
             .await?;
         let mut found = Vec::with_capacity(menus.len());
         for row in menus {
