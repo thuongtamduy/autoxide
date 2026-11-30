@@ -136,8 +136,8 @@ pub use handle::{
 pub use handle::{all_tenants_for_tests, control_plane_for_tests};
 pub use query::{Find, Grouped, HasId, Queries, Sub};
 pub use record::{
-    Agg, Col, ColName, Cond, Expr, Global, On, Record, Scope, Selectable, Selection, Tenant,
-    Updated, count, count_distinct, max, min, sum,
+    Agg, Assignment, Col, ColName, Cond, Expr, Fallback, Global, On, Record, Scope, Selectable,
+    Selection, Tenant, Updated, count, count_distinct, max, min, sum,
 };
 pub use sql::Sql;
 pub use value::{

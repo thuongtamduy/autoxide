@@ -8,8 +8,8 @@ use sea_orm::{DbErr, SqlErr};
 
 use super::handle::{AcceptedBy, Access, Handle, Tx, tenant_of_handle};
 use super::record::{
-    Col, ColName, Cond, Expr, Record, Updated, foreign_sub, global_check, global_refused, table,
-    tenant_filter,
+    Assignment, Col, ColName, Cond, Expr, Record, Updated, foreign_sub, global_check,
+    global_refused, table, tenant_filter,
 };
 use super::value::{Integer, Settable};
 use crate::error::Error;
@@ -195,6 +195,32 @@ impl<A: Access, R: Record> Insert<'_, A, R> {
     ) -> Self {
         let mut conflict = OnConflict::columns(target.iter().map(|c| Alias::new(c.name)));
         conflict.update_columns(update.iter().map(|c| Alias::new(c.name)));
+        if let Some(tenant) = self.tenant {
+            conflict.action_and_where(tenant_filter::<R>(tenant));
+            self.guarded = true;
+        }
+        self.statement.on_conflict(conflict);
+        self
+    }
+
+    /// `ON CONFLICT (target) DO UPDATE SET <column> = <expr>, …`: on a collision, each column of `set` takes the
+    /// value of its expression, whose columns read the existing row — a counter that adds up without a prior read
+    /// (`[R::FAILURES.set_to(R::FAILURES.expr() + Expr::value(1))]`); concurrent upserts of the same key all count.
+    /// The tenant rule is the one of [`on_conflict_update`](Self::on_conflict_update): on a tenant handle the update
+    /// only touches a row of this tenant, and a collision with a row of another tenant is [`UNIQUE_VIOLATION`].
+    #[must_use]
+    pub fn on_conflict_set<const N: usize, const M: usize>(
+        mut self,
+        target: [ColName<R>; N],
+        set: [Assignment<R>; M],
+    ) -> Self {
+        let mut conflict = OnConflict::columns(target.iter().map(|c| Alias::new(c.name)));
+        for assignment in set {
+            if self.error.is_none() {
+                self.error = foreign_sub(&assignment.subs, self.tx.access().tenant());
+            }
+            conflict.value(Alias::new(assignment.name), assignment.inner);
+        }
         if let Some(tenant) = self.tenant {
             conflict.action_and_where(tenant_filter::<R>(tenant));
             self.guarded = true;
