@@ -10,7 +10,7 @@ use crate::service::NotificationsService;
 
 pub(crate) struct Provider(pub Arc<NotificationsService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl Notifier for Provider {
     fn declare(&self, kind: NotificationKind) -> Result<(), Error> {
         self.0.kinds.declare(kind)
