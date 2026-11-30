@@ -114,13 +114,16 @@ impl BookingsService {
     /// giữ và thu đủ → `confirmed`; lịch đã hết hạn / huỷ (tiền về muộn), hay thu thiếu cọc → không
     /// xác nhận, hoàn lại đúng số đã thu (lịch thu thiếu vẫn `held` tới khi hết hạn giữ). Đã xử lý
     /// rồi thì thôi (event đến lại).
+    ///
+    /// Trả `true` khi khoản `payment_id` được tính làm cọc của lịch (kể cả khi event đến lại sau khi đã tính):
+    /// bên gọi báo `ledger` giữ khoản đó (`keep_late_payment`).
     pub(crate) async fn deposit_paid(
         &self,
         tenant: &TenantContext,
         id: Uuid,
         payment_id: Uuid,
         received: Option<Money>,
-    ) -> Result<(), Error> {
+    ) -> Result<bool, Error> {
         let transaction = tenant.database().begin_write().await?;
         // Khoá lịch (D-181): lịch đang bị `expire` (held → expired, trả chỗ) thì chờ nó xong rồi đi
         // nhánh hoàn cọc — không ghi đè `expired` thành `confirmed` trên chỗ đã nhả cho người khác.
@@ -130,19 +133,20 @@ impl BookingsService {
         )
         .await?
         else {
-            return Ok(());
+            return Ok(false);
         };
         if !matches!(before.deposit_status.as_str(), "pending" | "none")
             || before.deposit_minor <= 0
         {
-            return Ok(());
+            // Event đến lại sau khi đã tính khoản này làm cọc: vẫn báo giữ (lần trước có thể đã lỗi ở bước đó).
+            return Ok(before.deposit_status == "paid" && before.payment_id == Some(payment_id));
         }
         let deposit = Money::from_columns(before.deposit_minor, &before.currency)?;
         if received.is_some_and(|money| money.currency() != deposit.currency()) {
             // Lượt thu `bookings` tự tạo luôn cùng loại tiền với cọc: khác thì không tự xác nhận
             // hay hoàn theo số đó — để người xử lý ở `ledger`.
             tracing::error!(booking_id = %id, "deposit payment in another currency; left for review");
-            return Ok(());
+            return Ok(false);
         }
         let covered = received.is_none_or(|money| money.compare(deposit).is_ok_and(|o| o.is_ge()));
         let mut after = before.clone();
@@ -183,7 +187,7 @@ impl BookingsService {
         }
         self.queue_refund(&transaction, tenant, &saved).await?;
         transaction.commit().await?;
-        Ok(())
+        Ok(saved.deposit_status == "paid")
     }
 }
 
@@ -230,6 +234,14 @@ impl EventHandler for PaymentListener {
             }
             _ => None,
         };
-        self.0.deposit_paid(&event.tenant, id, payment, received).await
+        let counted = self.0.deposit_paid(&event.tenant, id, payment, received).await?;
+        // Một luật "muộn" như `orders` (rà #591 C1): `bookings` quyết giữ hay hoàn. Đã tính làm cọc (lịch được
+        // xác nhận) thì báo `ledger` giữ khoản — mục `late_payment` (nếu `ledger` thấy tiền về sau hạn hay sau khi
+        // đối tác báo hỏng) đóng `kept`, không ai hoàn tay cọc của lịch đang giữ chỗ. Không tính (lịch đã hết hạn,
+        // thu thiếu) thì `bookings` tự hoàn qua `ledger.refund`, mục tự đóng khi hoàn đủ. Lỗi thì event thử lại.
+        if counted && let Some(ledger) = &self.0.ledger {
+            ledger.keep_late_payment(&event.tenant, payment).await?;
+        }
+        Ok(())
     }
 }
