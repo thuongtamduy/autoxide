@@ -6,6 +6,9 @@
 
 use autoxide_kernel::migration::prelude::*;
 
+mod line_releases;
+mod restock_alerts;
+
 pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
     vec![
         Box::new(CreateStock),
@@ -28,7 +31,7 @@ pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
         Box::new(CreatePurchasing),
         Box::new(CreatePreorders),
         // Báo khi có hàng lại (mục 9, D-201): bảng đăng ký, bảng throttle và nonce chống spam của kernel.
-        Box::new(crate::alerts::migration::CreateRestockAlerts),
+        Box::new(restock_alerts::CreateRestockAlerts),
         autoxide_kernel::throttle::throttle_migration("m0013_create_throttle", "inventory"),
         autoxide_kernel::antispam::antispam_migration("m0014_create_antispam_nonces", "inventory"),
         autoxide_kernel::tenancy::migration::adopt(
@@ -39,7 +42,7 @@ pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
             ],
         ),
         // Trả riêng phần đặt trước bị huỷ của một đơn (`orders.preorder_cancelled`).
-        Box::new(crate::partial::migration::CreateLineReleases),
+        Box::new(line_releases::CreateLineReleases),
     ]
 }
 
