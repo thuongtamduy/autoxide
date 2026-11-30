@@ -486,7 +486,8 @@ fn stable_signatures() -> ExitCode {
             }
             if filtered.violations.is_empty() {
                 println!(
-                    "xtask stable-signatures: the stable API exposes no wrapped library or unstable type"
+                    "xtask stable-signatures: no wrapped library or unstable type in the stable API beyond {}",
+                    stable_signatures::BASELINE
                 );
                 return ExitCode::SUCCESS;
             }
