@@ -234,6 +234,8 @@ async fn gui_co_chu_ky_thu_lai_khi_loi_va_khong_gui_trung() {
         let expected = crate::signature::sign(&created.secret, id, timestamp, body).unwrap();
         assert_eq!(headers["webhook-signature"], expected);
         assert_eq!(headers["content-type"], "application/json");
+        // Khách thật: không có header sandbox.
+        assert!(!headers.contains_key("autoxide-sandbox"), "{headers:?}");
         let body: Value = serde_json::from_str(body).unwrap();
         assert_eq!(body["type"], DEMO_EVENT);
         assert_eq!(body["data"]["id"], happened.id.to_string());
@@ -782,7 +784,10 @@ async fn sandbox_chi_gui_toi_url_duoc_phep() {
         setup.sender.run(&send(next)).await.unwrap();
         let row = find_delivery(&setup.database, next).await.unwrap();
         assert_eq!(row.unwrap().status, "succeeded");
-        assert_eq!(receiver.requests.lock().unwrap().len(), 1);
+        let requests = receiver.requests.lock().unwrap().clone();
+        assert_eq!(requests.len(), 1);
+        // G15: lần gửi từ sandbox mang `Autoxide-Sandbox: true`.
+        assert_eq!(requests[0].0.get("autoxide-sandbox").map(String::as_str), Some("true"));
     })
     .await
     .unwrap();
@@ -908,7 +913,10 @@ async fn than_gui_di_giu_nguyen_va_co_trong_openapi() {
             .iter()
             .filter_map(|p| p["name"].as_str())
             .collect();
-        assert_eq!(names, ["webhook-id", "webhook-timestamp", "webhook-signature"]);
+        assert_eq!(
+            names,
+            ["webhook-id", "webhook-timestamp", "webhook-signature", "Autoxide-Sandbox"]
+        );
         for schema in ["WebhookEvent", "WebhookEventData", "WebhookActor"] {
             assert!(document["components"]["schemas"].get(schema).is_some(), "{schema}");
         }

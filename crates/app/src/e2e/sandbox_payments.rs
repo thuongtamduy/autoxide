@@ -318,8 +318,19 @@ async fn gia_lap_chi_trong_sandbox_va_di_duong_cua_webhook() {
         let stored = ledger.payment(&sandbox, invalid.id).await.unwrap().unwrap();
         assert_eq!(stored.status, "pending");
 
-        // Người mua không trả: `failed`.
+        // `failed` kèm số đã thu: lỗi của ô `amount` (G15), không bỏ qua lặng lẽ; lượt thu vẫn `pending`.
         let other = pay(&app, &sandbox, "S-2").await;
+        let body =
+            Some(json!({"outcome": "failed", "amount": {"amount": "150000", "currency": "VND"}}));
+        let (status, _, refused) =
+            call(&app, Method::POST, &simulate_path(&other), &token, &id, None, body).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+        assert_eq!(refused["errors"][0]["field"], "amount", "{refused}");
+        assert_eq!(refused["errors"][0]["code"], "not_allowed", "{refused}");
+        let stored = ledger.payment(&sandbox, other.id).await.unwrap().unwrap();
+        assert_eq!(stored.status, "pending");
+
+        // Người mua không trả: `failed`.
         let failed = Some(json!({"outcome": "failed"}));
         let (status, _, answer) =
             call(&app, Method::POST, &simulate_path(&other), &token, &id, None, failed).await;
@@ -372,7 +383,8 @@ async fn gia_lap_chi_trong_sandbox_va_di_duong_cua_webhook() {
 }
 
 /// Hai lệnh giả lập cùng lúc cho một lượt thu (một "đã thu", một "hỏng", khoá khác nhau): đúng một thông báo được
-/// lưu, lượt thu có đúng một kết quả, không bao giờ hai bút toán hay hai event `ledger.payment_succeeded`.
+/// lưu, lượt thu có đúng một kết quả, không bao giờ hai bút toán hay hai event `ledger.payment_succeeded`. Đúng một
+/// lệnh trả 200 với kết quả cuối; lệnh thua trả 409 (G15) — không bao giờ 200 cho kết quả không phải của mình.
 #[tokio::test]
 async fn hai_lenh_gia_lap_dong_thoi_chi_mot_ket_qua() {
     TestDatabase::run(async |test| {
@@ -401,13 +413,24 @@ async fn hai_lenh_gia_lap_dong_thoi_chi_mot_ket_qua() {
             Some(json!({"outcome": "failed"})),
         );
         let ((first, _, one), (second, _, two)) = tokio::join!(succeeded, failed);
-        // Mỗi lệnh: 200 (đã trả lời, hay thấy lượt thu như đang có) hoặc 409 (lượt thu đã hết `pending`).
-        for (status, answer) in [(first, &one), (second, &two)] {
-            assert!(
-                status == StatusCode::OK
-                    || status == StatusCode::CONFLICT && answer["code"] == "ledger.payment_state",
-                "{status} {answer}"
-            );
+        // Đúng một lệnh thắng (200). Lệnh thua: 409 — lượt thu đã hết `pending` (`ledger.payment_state`), hay lệnh kia
+        // đã được nhận trước khi lượt thu đổi trạng thái (`ledger.payment_already_simulated`).
+        let answers = [(first, &one), (second, &two)];
+        let winners: Vec<&Value> = answers
+            .iter()
+            .filter(|(status, _)| *status == StatusCode::OK)
+            .map(|(_, answer)| *answer)
+            .collect();
+        assert_eq!(winners.len(), 1, "{first} {one} / {second} {two}");
+        for (status, answer) in answers {
+            if status != StatusCode::OK {
+                assert_eq!(status, StatusCode::CONFLICT, "{answer}");
+                let code = answer["code"].as_str().unwrap_or_default();
+                assert!(
+                    ["ledger.payment_state", "ledger.payment_already_simulated"].contains(&code),
+                    "{answer}"
+                );
+            }
         }
         settle(&app).await;
         let notice = format!("sandbox:{}", payment.id);
@@ -419,6 +442,8 @@ async fn hai_lenh_gia_lap_dong_thoi_chi_mot_ket_qua() {
             count(&sandbox, "ledger_entries", "reference", &captured).await,
             succeeded_events(&sandbox, payment.id).await,
         );
+        // Lệnh thắng trả đúng kết quả cuối (đọc qua đường ghi, không phải bản `pending` cũ).
+        assert_eq!(winners[0]["data"]["status"], stored.status.as_str(), "{}", winners[0]);
         match stored.status.as_str() {
             "succeeded" => assert_eq!((entries, events), (1, 1)),
             "failed" => assert_eq!((entries, events), (0, 0)),

@@ -72,6 +72,16 @@ fn simulation_disabled() -> Error {
     )
 }
 
+/// `ledger.payment_already_simulated` (409): một lệnh giả lập khác cho cùng lượt thu đã được nhận trước (hai lệnh
+/// chạy cùng lúc). Lệnh này không làm gì: kết quả là của lệnh kia.
+fn already_simulated() -> Error {
+    Error::conflict(
+        "ledger.payment_already_simulated",
+        "Another simulated result for this payment was accepted first (two requests ran at the same time); this \
+         one changed nothing. Get the payment to see its result.",
+    )
+}
+
 /// `ledger.payment_not_simulated` (409): lượt thu không do bộ giả của sandbox tạo.
 fn not_simulated() -> Error {
     Error::conflict(
@@ -116,6 +126,14 @@ impl LedgerService {
         let mut problems = Vec::new();
         let outcome = Outcome::parse(outcome, &mut problems);
         let due = money(row.amount_minor, &row.amount_currency)?;
+        // Đối tác báo "hỏng" thì không thu được gì: số kèm theo là lỗi của người gọi, không bỏ qua lặng lẽ (G15).
+        if outcome == Some(Outcome::Failed) && amount.is_some() {
+            problems.push(FieldError::new(
+                "amount",
+                "not_allowed",
+                "must be left out when `outcome` is `failed` (nothing was received)",
+            ));
+        }
         let received = match amount {
             None => due,
             Some(Reported::Money(amount)) => amount,
@@ -138,7 +156,8 @@ impl LedgerService {
         let provider_ref = row.provider_ref.clone().unwrap_or_default();
         // Mã thông báo cố định theo lượt thu: mỗi lượt thu chỉ được trả lời giả một lần. Hai lệnh chạy cùng lúc
         // (cùng qua bước `pending` ở trên) gặp nhau ở ràng buộc duy nhất của `ledger_gateway_events`: lệnh sau
-        // không lưu gì (`None`) và chỉ trả lượt thu như đang có — không bao giờ hai kết quả cho một lượt thu.
+        // không lưu gì (`None`) và trả 409 `ledger.payment_already_simulated` — không bao giờ hai kết quả cho một
+        // lượt thu, và người gọi thua biết kết quả không phải của mình (G15).
         let notification = GatewayNotification::new(
             format!("sandbox:{}", row.id),
             kind,
@@ -157,18 +176,20 @@ impl LedgerService {
         let stored = self
             .record_notification(tenant, &row.provider, &notification, body.to_string())
             .await?;
-        if let Some(event_id) = stored {
-            // Xử lý ngay (cùng hàm job dùng; job chạy sau thấy đã xử lý thì bỏ qua): người thử thấy kết
-            // quả trong câu trả lời. Lỗi ở đây thì job thử lại như với webhook.
-            if let Err(error) = self.process_gateway_event(tenant, event_id).await {
-                tracing::warn!(code = error.code(), "simulated notification left to the job");
-            }
+        let Some(event_id) = stored else {
+            return Err(already_simulated());
+        };
+        // Xử lý ngay (cùng hàm job dùng; job chạy sau thấy đã xử lý thì bỏ qua): người thử thấy kết
+        // quả trong câu trả lời. Lỗi ở đây thì job thử lại như với webhook.
+        if let Err(error) = self.process_gateway_event(tenant, event_id).await {
+            tracing::warn!(code = error.code(), "simulated notification left to the job");
         }
         tracing::info!(payment_id = %row.id, sandbox = %tenant.id(), "simulated partner notification");
-        let read = tenant.db().read();
-        let row = Self::find_payment(&read, tenant, row.id)
-            .await?
-            .ok_or_else(crate::payments::payment_not_found)?;
-        describe_payment(&row)
+        // Đọc kết quả qua đường ghi (transaction ngắn, chỉ đọc): vừa ghi xong, read replica có thể chưa thấy và trả
+        // bản `pending` cũ. Handle `tenant.db()` của kernel (luật raw-database).
+        let transaction = tenant.db().begin_write().await?;
+        let found = Self::find_payment(&transaction, tenant, row.id).await?;
+        transaction.rollback().await?;
+        describe_payment(&found.ok_or_else(crate::payments::payment_not_found)?)
     }
 }

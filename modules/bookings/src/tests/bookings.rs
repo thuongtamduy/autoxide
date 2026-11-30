@@ -290,6 +290,8 @@ async fn giu_tam_het_han_tra_cho() {
         paid(&shop, &ledger, &id).await;
         drain(&shop).await;
         assert_eq!(ledger.refunded(late_payment.id), 100_000);
+        // Hoàn chứ không giữ: không báo `ledger` giữ khoản (mục `late_payment` tự đóng khi hoàn đủ).
+        assert!(ledger.kept().is_empty(), "{:?}", ledger.kept());
         let (_, got) =
             call(&shop, "GET", &format!("/bookings/bookings/{id}"), Some("ann"), None).await;
         assert_eq!(
@@ -307,6 +309,12 @@ async fn giu_tam_het_han_tra_cho() {
             (got["data"]["status"].as_str(), got["data"]["deposit"]["status"].as_str()),
             (Some("confirmed"), Some("paid"))
         );
+        // G15: cọc đã tính vào lịch thì báo `ledger` giữ khoản (đóng mục `late_payment` nếu tiền về muộn); event đến
+        // lại báo lại (vô hại).
+        let deposit_payment = ledger.last_payment().unwrap().id;
+        assert_eq!(ledger.kept(), vec![deposit_payment]);
+        paid(&shop, &ledger, &paid_id).await;
+        assert_eq!(ledger.kept(), vec![deposit_payment, deposit_payment]);
     })
     .await
     .unwrap();
@@ -333,6 +341,7 @@ async fn thu_thieu_coc_khong_xac_nhan_va_hoan_so_da_thu() {
         }
         drain(&shop).await;
         assert_eq!(ledger.refunded(payment.id), 40_000, "hoàn đúng số đã thu");
+        assert!(ledger.kept().is_empty(), "thu thiếu thì hoàn, không giữ: {:?}", ledger.kept());
         let (_, got) =
             call(&shop, "GET", &format!("/bookings/bookings/{id}"), Some("ann"), None).await;
         assert_eq!(

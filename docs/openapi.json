@@ -53472,7 +53472,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Money",
-                "description": "The amount the partner reports collected; omit for exactly the amount due. Another amount\nputs the payment in `needs_review`, as a real notification would."
+                "description": "The amount the partner reports collected; omit for exactly the amount due. Another amount\nputs the payment in `needs_review`, as a real notification would. Must be omitted when\n`outcome` is `failed`."
               },
               {
                 "type": "null"
@@ -197597,7 +197597,15 @@
                 }
               }
             },
-            "description": "The document."
+            "description": "The document. Its `ETag` is the version to send in `If-Match` when changing a draft.",
+            "headers": {
+              "ETag": {
+                "description": "Version of the document.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -197654,7 +197662,7 @@
         "x-stability": "experimental"
       },
       "patch": {
-        "description": "Requires `invoices.write` on the unit. Taxes are computed again. A rejected e-invoice may only\nchange its buyer, then be issued again with the same number.\n\n**Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).",
+        "description": "Requires `invoices.write` on the unit. Taxes are computed again. A rejected e-invoice may only\nchange its buyer, then be issued again with the same number. Send the `ETag` you read in\n`If-Match` so the change is not made over someone else's; without it, a change made by another\nrequest while this one runs still gives 412 instead of being overwritten.\n\n**Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).",
         "operationId": "invoices_update_invoice_document",
         "parameters": [
           {
@@ -197665,6 +197673,18 @@
             "schema": {
               "format": "uuid",
               "type": "string"
+            }
+          },
+          {
+            "description": "Optional: the `ETag` you read (or `*`).",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
             }
           },
           {
@@ -197712,7 +197732,15 @@
                 }
               }
             },
-            "description": "The document after the change."
+            "description": "The document after the change.",
+            "headers": {
+              "ETag": {
+                "description": "New version.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -197753,6 +197781,16 @@
               }
             },
             "description": "Not a draft; code `invoices.not_draft`."
+          },
+          "412": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The document changed since you read it (or while this request ran); code `precondition_failed`. Get it again and resend the change with the new `ETag`."
           },
           "422": {
             "content": {
@@ -218390,7 +218428,7 @@
                 }
               }
             },
-            "description": "Not inside a sandbox (`tenancy.sandbox_only`), the payment was not created by the sandbox's simulated partner (`ledger.payment_not_simulated`) or it is no longer `pending` (`ledger.payment_state`)."
+            "description": "Not inside a sandbox (`tenancy.sandbox_only`), the payment was not created by the sandbox's simulated partner (`ledger.payment_not_simulated`), it is no longer `pending` (`ledger.payment_state`), or another simulated result for it was accepted first by a request running at the same time (`ledger.payment_already_simulated`; this request changed nothing)."
           },
           "422": {
             "content": {
@@ -276566,6 +276604,15 @@
             "in": "header",
             "name": "webhook-signature",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "`true` when the event comes from a sandbox (test data, e.g. simulated payments); absent otherwise. Not signed.",
+            "in": "header",
+            "name": "Autoxide-Sandbox",
+            "required": false,
             "schema": {
               "type": "string"
             }

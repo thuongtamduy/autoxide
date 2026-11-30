@@ -1,5 +1,6 @@
 {
   "text:A payment was collected.": "Đã thu một khoản thanh toán.",
+  "field:must be left out when `outcome` is `failed` (nothing was received)": "phải bỏ trống khi `outcome` là `failed` (không thu được gì)",
   "field:an entry needs at least two lines": "một bút toán cần ít nhất hai dòng",
   "field:is not a bank feed set up on this server": "không phải nguồn biến động số dư đã cấu hình trên máy chủ này",
   "field:is not a known bank BIN (6 digits, e.g. `970436`)": "không phải mã BIN ngân hàng đã biết (6 chữ số, vd `970436`)",
@@ -78,6 +79,7 @@
   "ledger.insufficient_balance": "Số dư tài khoản không đủ cho bút toán này.",
   "ledger.simulation_disabled": "Máy chủ này tắt giả lập thanh toán; người vận hành đặt `AUTOXIDE_LEDGER_SANDBOX_SIMULATION=true` để dùng trong sandbox.",
   "ledger.payment_not_found": "Không tìm thấy thanh toán này.",
+  "ledger.payment_already_simulated": "Một kết quả giả lập khác cho thanh toán này đã được nhận trước (hai yêu cầu chạy cùng lúc); yêu cầu này không thay đổi gì. Xem lại thanh toán để biết kết quả.",
   "ledger.payment_not_simulated": "Thanh toán này không do đối tác giả của sandbox tạo (chưa hỗ trợ thanh toán chuyển khoản) nên không giả lập được kết quả.",
   "ledger.payment_state": "Thanh toán đang ở trạng thái `{status}`, không làm được việc này.",
   "ledger.payout_not_configured": "Đối tác chi hộ `{provider}` chưa được cấu hình cho nút này hoặc trên máy chủ này.",
