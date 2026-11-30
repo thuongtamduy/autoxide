@@ -3,15 +3,13 @@
 //! đổi sang key mới mà không có lúc nào không gọi được.
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::{Queries as _, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
-use sea_orm::sea_query::Expr;
-use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter};
+use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::time::{Duration, Timestamp};
 use uuid::Uuid;
 
-use super::entity::api_key;
+use super::entity::KeyRow;
 use super::service::{
     ApiKeyService, CreatedApiKey, KeyKind, NewApiKey, Reauth, api_key_not_found, permissions_of,
 };
@@ -58,11 +56,12 @@ impl ApiKeyService {
                  more. Sign in with a password to create keys.",
             ));
         }
-        let read = tenant.database().read();
-        let old = api_key::Entity::find_by_id(id)
-            .filter(api_key::Column::UserId.eq(caller.user_id()))
-            .scoped(tenant)
-            .one(read)
+        let read = tenant.db().read();
+        let old = read
+            .find::<KeyRow>()
+            .filter(KeyRow::ID.eq(id))
+            .filter(KeyRow::USER_ID.eq(caller.user_id()))
+            .one()
             .await?
             .ok_or_else(|| api_key_not_found(id))?;
         if rotation.overlap_hours > MAX_OVERLAP_HOURS {
@@ -75,7 +74,7 @@ impl ApiKeyService {
                 .with_param("max_overlap_hours", MAX_OVERLAP_HOURS),
             ]));
         }
-        let permissions = permissions_of(read, tenant, [old.id]).await?.remove(&old.id);
+        let permissions = permissions_of(&read, [old.id]).await?.remove(&old.id);
         let allowed_ips = super::rules::parse_stored(old.allowed_ips.as_deref())
             .iter()
             .map(ToString::to_string)
@@ -91,8 +90,7 @@ impl ApiKeyService {
             current_password: rotation.current_password,
             second_factor: rotation.second_factor,
         };
-        let until =
-            Timestamp::now() + SignedDuration::from_hours(i64::from(rotation.overlap_hours));
+        let until = Timestamp::now() + Duration::from_hours(i64::from(rotation.overlap_hours));
         let status = if old.status == super::approval::PENDING {
             super::approval::PENDING
         } else {
@@ -105,24 +103,24 @@ impl ApiKeyService {
 
 /// Đặt hạn cho key cũ trong transaction tạo key mới: `until`, trừ khi nó vốn hết hạn sớm hơn. Key
 /// đã bị thu hồi (xoá) giữa chừng thì hỏng cả lần xoay: không tạo key thay cho thứ không còn.
-pub(super) async fn retire<C: ConnectionTrait>(
-    transaction: &C,
-    tenant: &TenantContext,
+pub(super) async fn retire(
+    transaction: &TenantTx,
     owner: Uuid,
     replacing: &Replacing,
 ) -> Result<(), Error> {
-    let row = api_key::Entity::find_by_id(replacing.id)
-        .filter(api_key::Column::UserId.eq(owner))
-        .scoped(tenant)
-        .one(transaction)
+    let row = transaction
+        .find::<KeyRow>()
+        .filter(KeyRow::ID.eq(replacing.id))
+        .filter(KeyRow::USER_ID.eq(owner))
+        .one()
         .await?
         .ok_or_else(|| api_key_not_found(replacing.id))?;
     let until = row.expires_at.map_or(replacing.until, |at| at.min(replacing.until));
-    api_key::Entity::update_many()
-        .col_expr(api_key::Column::ExpiresAt, Expr::value(Some(until)))
-        .filter(api_key::Column::Id.eq(replacing.id))
-        .scoped(tenant)
-        .exec(transaction)
+    transaction
+        .update::<KeyRow>()
+        .set(KeyRow::EXPIRES_AT, Some(until))
+        .filter(KeyRow::ID.eq(replacing.id))
+        .exec()
         .await?;
     Ok(())
 }

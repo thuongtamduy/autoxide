@@ -45099,7 +45099,7 @@ export interface paths {
     };
     /** Change a draft. */
     patch: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
+      parameters: { header: { "If-Match"?: string | null; "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       requestBody: InvoicesDocumentChange;
       responses: {
         200: Data_InvoicesDocument;
@@ -45107,6 +45107,7 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        412: Problem;
         422: Problem;
         429: Problem;
         default: Problem;

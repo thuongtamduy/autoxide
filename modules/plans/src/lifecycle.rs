@@ -657,6 +657,21 @@ impl PlansService {
         Ok(paid)
     }
 
+    /// Kỳ `id` đã trả bằng chính lượt thu `provider_reference` (như `mark_paid` đã ghi). Đọc qua đường ghi: gọi ngay
+    /// sau khi `mark_paid` thấy kỳ không còn mở, read replica có thể chưa thấy.
+    pub(crate) async fn paid_with(
+        &self,
+        id: Uuid,
+        provider_reference: &str,
+    ) -> Result<bool, Error> {
+        let period =
+            billing_period::Entity::find_by_id(id).one(self.databases.control().write()).await?;
+        Ok(period.is_some_and(|period| {
+            period.status == "paid"
+                && period.provider_reference.as_deref() == Some(provider_reference)
+        }))
+    }
+
     /// Nhà vận hành huỷ kỳ `id` chưa trả (lập nhầm, miễn phí cho khách).
     pub(crate) async fn void_period(
         &self,

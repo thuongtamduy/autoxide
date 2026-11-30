@@ -192,13 +192,8 @@ impl Module for AuthModule {
         migration::upgrades()
     }
 
-    /// Khách mới có role `admin` (mọi permission) như khách mặc định (bước 33).
     fn org_settings(&self) -> Vec<autoxide_kernel::tenancy::OrgSetting> {
         settings::all()
-    }
-
-    fn seed_tenant(&self) -> Option<Arc<dyn autoxide_kernel::tenancy::TenantSeed>> {
-        Some(Arc::new(role::AdminRoleSeed))
     }
 
     fn client_config(&self) -> Result<Option<autoxide_kernel::module::ClientSection>, Error> {
@@ -247,6 +242,10 @@ impl Module for AuthModule {
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
         context.finder_source(Arc::new(find::Users))?;
+        // Khách mới có role `admin` (mọi permission) như khách mặc định (bước 33).
+        context.contribute::<dyn autoxide_kernel::tenancy::TenantSeed>(Arc::new(
+            role::AdminRoleSeed,
+        ))?;
         let config = self
             .config
             .clone()
@@ -571,8 +570,9 @@ impl Module for AuthModule {
 
     fn records(&self) -> Vec<autoxide_kernel::db::RecordInfo> {
         vec![
-            autoxide_kernel::db::RecordInfo::of::<api_key::listing::KeyRow>(),
-            autoxide_kernel::db::RecordInfo::of::<api_key::listing::KeyPermissionRow>(),
+            autoxide_kernel::db::RecordInfo::of::<api_key::entity::KeyRow>(),
+            autoxide_kernel::db::RecordInfo::of::<api_key::entity::KeyPermissionRow>(),
+            autoxide_kernel::db::RecordInfo::of::<user::entity::UserRow>(),
         ]
     }
 
@@ -665,6 +665,11 @@ impl Module for AuthModule {
         // Clone trạng thái chỉ là clone vài `Arc`: tăng bộ đếm tham chiếu, không chép
         // service.
         self.state.clone().map_or_else(OpenApiRouter::new, http::routes)
+    }
+
+    // Endpoint đã chuyển sang `#[endpoint]` (bước 71 G2): kernel gộp chúng với `routes` dưới cùng `/api/v1/auth`.
+    fn endpoints(&self) -> autoxide_kernel::http::Routes {
+        self.state.clone().map_or_else(autoxide_kernel::http::Routes::new, http::endpoints)
     }
 
     // Tách / gộp khách (bước 38): chính sách ở `relocation.rs`.

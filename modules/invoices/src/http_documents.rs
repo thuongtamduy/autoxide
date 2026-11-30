@@ -12,6 +12,7 @@ use autoxide_kernel::reference::Submitted;
 use autoxide_kernel::response::{Created, Data, Problem};
 use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
 use autoxide_kernel::unstable::einvoice::EInvoiceFormat;
+use autoxide_kernel::version::{IfMatch, Tagged};
 use axum::extract::{Path, Query, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
@@ -215,7 +216,7 @@ async fn create_document(
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the document.")),
     responses(
-        (status = 200, description = "The document.", body = Data<Document>),
+        (status = 200, description = "The document. Its `ETag` is the version to send in `If-Match` when changing a draft.", body = Data<Document>, headers(("ETag" = String, description = "Version of the document."))),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing `invoices.read`; code `permission_denied`.", body = Problem),
         (status = 404, description = "No such document in your scope; code `invoices.document_not_found`.", body = Problem),
@@ -226,28 +227,32 @@ async fn get_document(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
-) -> Result<Data<Document>, Error> {
-    Ok(Data { data: service.document_detail(&tenant, &principal, id).await? })
+) -> Result<Tagged<Document>, Error> {
+    let document = service.document_detail(&tenant, &principal, id).await?;
+    Ok(Tagged { version: document.updated_at, data: document })
 }
 
 /// Change a draft.
 ///
 /// Requires `invoices.write` on the unit. Taxes are computed again. A rejected e-invoice may only
-/// change its buyer, then be issued again with the same number.
+/// change its buyer, then be issued again with the same number. Send the `ETag` you read in
+/// `If-Match` so the change is not made over someone else's; without it, a change made by another
+/// request while this one runs still gives 412 instead of being overwritten.
 #[utoipa::path(
     patch,
     path = "/documents/{id}",
     extensions(("x-permissions" = json!(["invoices.write"]))),
     operation_id = "update_invoice_document",
     security(("bearer" = [])),
-    params(("id" = Uuid, Path, description = "Id of the document.")),
+    params(("id" = Uuid, Path, description = "Id of the document."), ("If-Match" = Option<String>, Header, description = "Optional: the `ETag` you read (or `*`).")),
     request_body = DocumentChange,
     responses(
-        (status = 200, description = "The document after the change.", body = Data<Document>),
+        (status = 200, description = "The document after the change.", body = Data<Document>, headers(("ETag" = String, description = "New version."))),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing `invoices.write`; code `permission_denied`.", body = Problem),
         (status = 404, description = "No such document in your scope; code `invoices.document_not_found`.", body = Problem),
         (status = 409, description = "Not a draft; code `invoices.not_draft`.", body = Problem),
+        (status = 412, description = "The document changed since you read it (or while this request ran); code `precondition_failed`. Get it again and resend the change with the new `ETag`.", body = Problem),
         (status = 422, description = "A value is invalid; every problem in `errors`.", body = Problem),
     )
 )]
@@ -256,8 +261,10 @@ async fn update_document(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
+    if_match: IfMatch,
     ValidJson(input): ValidJson<DocumentChange>,
-) -> Result<Data<Document>, Error> {
+) -> Result<Tagged<Document>, Error> {
+    let expected = if_match.expected()?;
     let change = DraftChange {
         buyer: input.buyer,
         lines: input.lines,
@@ -265,7 +272,8 @@ async fn update_document(
         issue_date: input.issue_date,
         prices_include_tax: input.prices_include_tax,
     };
-    Ok(Data { data: service.update_draft(&tenant, &principal, id, change).await? })
+    let document = service.update_draft(&tenant, &principal, id, change, expected).await?;
+    Ok(Tagged { version: document.updated_at, data: document })
 }
 
 /// Delete a draft.
