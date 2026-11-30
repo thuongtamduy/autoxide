@@ -6,22 +6,25 @@
 //! 2. Đoán bản đang cài từ bảng phát hành nhúng (`releases.rs`), kiểm bảng tương thích (`compatibility.rs`): bản quá
 //!    cũ hay còn bước tay chưa `--confirm` thì từ chối, không đổi gì.
 //! 3. Đếm migration chờ của database chính và mọi placement; `--dry-run` dừng ở đây. Không có gì chờ: xong.
-//! 4. Sao lưu mọi nơi đặt dữ liệu kèm kho file (`autoxide backup`, `--all` ở chế độ `multi`) — BÊN TRONG lệnh, trước
-//!    migration đầu tiên. Không sao lưu được thì dừng, trừ khi có `--no-backup`. Cài mới (chưa có migration nào) thì
-//!    không có gì để sao lưu.
-//! 5. Migrate database chính rồi từng placement (`Placements::up_all_report`): placement hỏng không chặn các
-//!    placement khác. Chạy lại thì làm tiếp phần còn lại.
+//! 4. Sao lưu database chính và mọi placement còn migration chờ, kèm kho file (`autoxide backup`, `--all` ở chế độ
+//!    `multi`) — BÊN TRONG lệnh, trước migration đầu tiên. Không sao lưu được thì dừng, trừ khi có `--no-backup`.
+//!    `--backup recent`: không sao lưu mà đòi bản sao lưu định kỳ đủ mới của từng database đó. Cài mới (chưa có
+//!    migration nào) thì không có gì để sao lưu.
+//! 5. Migrate database chính rồi các placement (`Placements::upgrade_report`, lượt `kind = upgrade`, `--parallel`
+//!    placement một lúc): placement hỏng không chặn các placement khác. Chạy lại thì làm tiếp phần còn lại (và chỉ
+//!    sao lưu phần còn lại).
 //! 6. Thả khoá, chạy lại các bước kiểm của `doctor`, in báo cáo (chữ hay `--json`) kèm đường quay về.
 //!
 //! Mã thoát: 0 xong (hay không có gì làm), 1 hỏng hay bị từ chối, 2 cấu hình sai, 3 xong trừ vài placement.
 
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 use autoxide_kernel::database::Database;
 use autoxide_kernel::migration::{MigrationLock, Migrator};
 use autoxide_kernel::tenancy::{
-    DatabaseRegistry, MAIN_PLACEMENT, PlacementId, Placements, TenancyMode,
+    DatabaseRegistry, MAIN_PLACEMENT, PlacementId, Placements, TenancyMode, UpgradeRun,
 };
 use serde::Serialize;
 
@@ -34,6 +37,21 @@ use crate::startup::LOCK_WAIT;
 /// Mã thoát khi database chính đã nâng mà vài placement hỏng.
 pub const EXIT_PARTIAL: u8 = 3;
 
+/// Số placement migrate cùng lúc khi không nêu `--parallel`.
+const DEFAULT_PARALLEL: u16 = 2;
+/// Tuổi tối đa của bản sao lưu định kỳ mà `--backup recent` nhận, khi không nêu `--backup-max-age-hours`.
+const DEFAULT_MAX_AGE_HOURS: u64 = 24;
+
+/// Cách sao lưu trước khi migrate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub(crate) enum BackupMode {
+    /// Take a backup now, into `--backup-dir` (default).
+    Now,
+    /// Take none: rely on the newest good scheduled backup of each database, which must be newer
+    /// than `--backup-max-age-hours`.
+    Recent,
+}
+
 #[derive(Debug, Clone, Default, clap::Args)]
 pub struct Arguments {
     /// Directory for the backup taken before the first migration; created when missing, must be
@@ -41,6 +59,19 @@ pub struct Arguments {
     /// container, mount it on a volume).
     #[arg(long, conflicts_with = "no_backup")]
     backup_dir: Option<PathBuf>,
+    /// How to back up before migrating: `now` (default) backs up the main database and every
+    /// tenant database that has pending migrations; `recent` takes no backup and instead requires
+    /// a good scheduled backup (AUTOXIDE_BACKUP_INTERVAL_HOURS) of each of those databases, newer
+    /// than `--backup-max-age-hours`.
+    #[arg(long, value_enum, value_name = "MODE", conflicts_with = "no_backup")]
+    backup: Option<BackupMode>,
+    /// With `--backup recent`: the oldest scheduled backup accepted, in hours (default 24).
+    #[arg(long, value_name = "HOURS", value_parser = clap::value_parser!(u64).range(1..=720))]
+    backup_max_age_hours: Option<u64>,
+    /// Tenant databases (placements) migrated at the same time (1 to 16, default 2). Always 1
+    /// when the main database is SQLite.
+    #[arg(long, value_name = "N", value_parser = clap::value_parser!(u16).range(1..=16))]
+    parallel: Option<u16>,
     /// Upgrade without a backup: only when you have another way back (a point-in-time recovery
     /// of the database, a snapshot of the volume).
     #[arg(long)]
@@ -133,6 +164,11 @@ pub(crate) struct Report {
     pub(crate) message: Option<String>,
     /// Thư mục bản sao lưu (tuyệt đối), khi đã sao lưu.
     pub(crate) backup: Option<String>,
+    /// `--backup recent`: bản sao lưu định kỳ dùng làm đường lui, từng database.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) recent_backups: Vec<RecentBackup>,
+    /// Số placement migrate cùng lúc (sau khi áp giới hạn của SQLite).
+    pub(crate) parallel: usize,
     /// `main` trước, rồi từng placement theo tên.
     pub(crate) databases: Vec<DatabaseReport>,
     /// Bước kiểm của `doctor` hỏng sau khi nâng.
@@ -152,6 +188,14 @@ pub(crate) struct DatabaseReport {
     pub(crate) error: Option<String>,
 }
 
+/// Bản sao lưu định kỳ mới nhất của một database (`--backup recent`).
+#[derive(Debug, Clone, Serialize)]
+pub(crate) struct RecentBackup {
+    pub(crate) database: String,
+    /// Lúc xong (UTC, RFC 3339).
+    pub(crate) finished_at: String,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub(crate) struct Check {
     pub(crate) name: String,
@@ -166,6 +210,8 @@ impl Report {
             to: env!("CARGO_PKG_VERSION"),
             message: None,
             backup: None,
+            recent_backups: Vec::new(),
+            parallel: 1,
             databases: Vec::new(),
             doctor_failed: Vec::new(),
             rollback: Vec::new(),
@@ -287,26 +333,57 @@ async fn locked(
     });
     // Placement chỉ có ở chế độ `multi`, và sổ placement chỉ có khi database chính đã có bảng của kernel.
     if context.multi && installed != Installed::Fresh {
-        let (placements, refusal) = plan_placements(context, arguments.no_backup).await?;
+        let (placements, refusal) = plan_placements(context, arguments).await?;
         report.databases.extend(placements);
         if let Some(message) = refusal {
             return Ok(Report { outcome: Outcome::Refused, message: Some(message), ..report });
         }
     }
+    report.parallel = context
+        .placements
+        .effective_parallel(usize::from(arguments.parallel.unwrap_or(DEFAULT_PARALLEL)));
+    let has_work = report.databases.iter().any(|entry| entry.pending > 0 || entry.error.is_some());
+    let mode = (!arguments.no_backup && installed != Installed::Fresh)
+        .then(|| arguments.backup.unwrap_or(BackupMode::Now));
+    // `--backup recent` chỉ đọc sổ sao lưu: kiểm cả khi `--dry-run`, để xem trước biết lệnh thật có bị từ chối không.
+    if mode == Some(BackupMode::Recent) && has_work {
+        if arguments.backup_dir.is_some() {
+            return Ok(Report::refused(
+                from,
+                "`--backup-dir` names where to take a backup, but `--backup recent` takes none: drop one of \
+                 them"
+                    .to_owned(),
+            ));
+        }
+        let max_age = arguments.backup_max_age_hours.unwrap_or(DEFAULT_MAX_AGE_HOURS);
+        match recent_backups(context.database, &report.databases, max_age).await {
+            Ok(found) => report.recent_backups = found,
+            Err(message) => {
+                return Ok(Report { outcome: Outcome::Refused, message: Some(message), ..report });
+            }
+        }
+    }
     if arguments.dry_run {
         return Ok(report);
     }
-    if !report.databases.iter().any(|entry| entry.pending > 0 || entry.error.is_some()) {
+    if !has_work {
         report.outcome = Outcome::UpToDate;
         return Ok(report);
     }
 
-    if !arguments.no_backup && installed != Installed::Fresh {
+    if mode == Some(BackupMode::Now) {
         let directory =
             arguments.backup_dir.clone().unwrap_or_else(|| default_backup_dir(from.as_deref()));
         let directory = std::path::absolute(&directory).unwrap_or(directory);
+        // Chỉ placement còn migration chờ: chạy lại sau khi vài placement hỏng không sao lưu lại phần đã nâng.
+        let behind: BTreeSet<String> = report.databases[1..]
+            .iter()
+            .filter(|entry| entry.pending > 0 || entry.error.is_some())
+            .map(|entry| entry.name.clone())
+            .collect();
         if let Err(error) =
-            super::backup::run_backup(reload()?, directory.clone(), context.multi).await
+            super::backup::run_backup_of(reload()?, directory.clone(), context.multi, Some(&behind))
+                .await
         {
             return Ok(Report {
                 outcome: Outcome::Refused,
@@ -328,13 +405,14 @@ async fn locked(
             // Mỗi migration chạy trong transaction riêng: các migration trước cái hỏng đã áp dụng, nên vẫn cần đường lui.
             report.outcome = Outcome::Failed;
             report.message = Some(clean(&error.to_string()));
-            report.rollback = rollback_plan(from.as_deref(), report.backup.as_deref());
+            report.rollback = rollback_plan(&report);
             return Ok(report);
         }
     }
-    // Rồi mọi placement (`main` không còn gì: bỏ qua phần của nó trong báo cáo của `up_all_report`).
+    // Rồi mọi placement, ghi thành lượt `upgrade` (`main` không còn gì: bỏ qua phần của nó trong báo cáo).
     report.outcome = Outcome::Done;
-    match context.placements.up_all_report(main_lock).await {
+    let run = UpgradeRun::new(from.clone(), current).parallel(report.parallel);
+    match context.placements.upgrade_report(main_lock, &run).await {
         Ok(migrated) => {
             for done in migrated.done.iter().filter(|done| done.name != "main") {
                 if let Some(entry) =
@@ -361,8 +439,46 @@ async fn locked(
             ));
         }
     }
-    report.rollback = rollback_plan(from.as_deref(), report.backup.as_deref());
+    report.rollback = rollback_plan(&report);
     Ok(report)
+}
+
+/// `--backup recent`: bản sao lưu định kỳ (`kernel_backups`) tốt, mới hơn `max_age_hours`, của database chính khi nó còn
+/// migration chờ và của mọi placement còn migration chờ. Thiếu bản nào thì trả lý do từ chối.
+async fn recent_backups(
+    control: &Database,
+    databases: &[DatabaseReport],
+    max_age_hours: u64,
+) -> Result<Vec<RecentBackup>, String> {
+    let latest = autoxide_kernel::backup::scheduled::latest_successes(control).await.map_err(|error| {
+        format!(
+            "`--backup recent`: cannot read the scheduled backups ({}); take a backup now instead (drop \
+             `--backup recent`)",
+            clean(&super::describe_error(&error))
+        )
+    })?;
+    let now = autoxide_kernel::time::Timestamp::now().as_unix_seconds();
+    let oldest =
+        now.saturating_sub(i64::try_from(max_age_hours.saturating_mul(3600)).unwrap_or(i64::MAX));
+    let mut found = Vec::new();
+    let mut missing = Vec::new();
+    for entry in databases.iter().filter(|entry| entry.pending > 0 || entry.error.is_some()) {
+        match latest.iter().find(|(name, _)| *name == entry.name) {
+            Some((name, at)) if at.as_unix_seconds() >= oldest => {
+                found.push(RecentBackup { database: name.clone(), finished_at: at.to_string() })
+            }
+            _ => missing.push(entry.name.clone()),
+        }
+    }
+    if missing.is_empty() {
+        return Ok(found);
+    }
+    Err(format!(
+        "`--backup recent`: no good scheduled backup newer than {max_age_hours} hour(s) of: {}; nothing was \
+         migrated. Wait for the next scheduled backup (AUTOXIDE_BACKUP_INTERVAL_HOURS), raise \
+         `--backup-max-age-hours`, or take a backup now (drop `--backup recent`)",
+        missing.join(", ")
+    ))
 }
 
 /// Migration chờ của từng placement, chỉ đọc (không đổi `schema_state` như `Placements::check`: máy chủ bản cũ đang chạy
@@ -372,8 +488,10 @@ async fn locked(
 ///   địa chỉ sai hay volume chưa gắn — placement mới đã được bản cũ migrate lúc thêm.
 async fn plan_placements(
     context: &Context<'_>,
-    no_backup: bool,
+    arguments: &Arguments,
 ) -> Result<(Vec<DatabaseReport>, Option<String>), String> {
+    let no_backup = arguments.no_backup;
+    let current = env!("CARGO_PKG_VERSION");
     let listed = context.placements.list().await.map_err(|error| super::describe_error(&error))?;
     let mut found = Vec::new();
     let mut problems = Vec::new();
@@ -396,6 +514,21 @@ async fn plan_placements(
         match states {
             Ok(states) => {
                 entry.pending = states.iter().filter(|state| !state.applied).count();
+                // Bảng tương thích cho TỪNG placement: lần nâng trước hỏng có thể để một placement ở bản rất cũ, hay
+                // chưa qua bước tay mà database chính đã qua. Luôn chặn, kể cả `--no-backup`.
+                let applied = states
+                    .iter()
+                    .filter(|state| state.applied)
+                    .map(|state| format!("{}/{}", state.module, state.name));
+                let installed = context
+                    .releases
+                    .installed(applied.collect::<Vec<_>>().iter().map(String::as_str));
+                if installed != Installed::Fresh
+                    && let Err(message) =
+                        compatibility::check(&installed, current, MANUAL_STEPS, &arguments.confirm)
+                {
+                    return Ok((found, Some(format!("placement `{}`: {message}", placement.name))));
+                }
                 if !states.is_empty() && entry.pending == states.len() {
                     entry.error = Some("its database has no Autoxide tables".to_owned());
                     problems.push(format!(
@@ -445,7 +578,9 @@ fn default_backup_dir(from: Option<&str>) -> PathBuf {
 
 /// Cách quay về: `rollback --to` (giữ dữ liệu ghi sau khi nâng) hay khôi phục bản sao lưu; không có bản sao lưu
 /// (`--no-backup`) thì nhắc đường lui riêng của người vận hành.
-fn rollback_plan(from: Option<&str>, backup: Option<&str>) -> Vec<String> {
+fn rollback_plan(report: &Report) -> Vec<String> {
+    let from = report.from.as_deref();
+    let backup = report.backup.as_deref();
     let mut steps = Vec::new();
     // Cài mới (không có bản trước): không có gì để quay về.
     if from.is_none() && backup.is_none() {
@@ -462,6 +597,13 @@ fn rollback_plan(from: Option<&str>, backup: Option<&str>) -> Vec<String> {
             "Or restore the backup into new, empty databases with the binary of the earlier release: \
              `autoxide restore {backup}` (and `--placement <name>` for each tenant database)."
         )),
+        None if !report.recent_backups.is_empty() => steps.push(
+            "Or restore the scheduled backups listed in `recent_backups` (taken before the upgrade) into new, \
+             empty databases with the binary of the earlier release: copy `kernel/backups/<database>/<id>/` out \
+             of the file storage, then `autoxide restore <directory>` (and `--placement <name>` for each tenant \
+             database); see docs/DEPLOY.md, \"Restoring, step by step\"."
+                .to_owned(),
+        ),
         None => steps.push(
             "No backup was taken by this command: if `rollback --to` refuses (a migration that cannot be \
              reverted), go back with your own backup or point-in-time recovery of every database, taken before \

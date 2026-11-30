@@ -1410,17 +1410,23 @@ trọn việc nâng cấp:
    - liệt kê các bước tay của những bản ở giữa. Làm xong từng bước rồi chạy lại, kèm
      `--confirm <id>` cho mỗi bước;
    - từ chối database đã được một bản mới hơn migrate (lỗi `kernel.database_newer`).
-2. Sao lưu database chính, mọi database của khách và kho file của chúng (như `autoxide backup --all`)
-   trước migration đầu tiên, vào `--backup-dir`. Mặc định là `backups/upgrade-<từ>-to-<đến>-<giờ>` ở
+2. Sao lưu database chính, mọi database của khách còn migration chờ và kho file của chúng (như
+   `autoxide backup --all`) trước migration đầu tiên, vào `--backup-dir`. Mặc định là `backups/upgrade-<từ>-to-<đến>-<giờ>` ở
    thư mục hiện tại; chạy trong container thì gắn thư mục đó vào volume. Sao lưu hỏng thì không
    migrate gì. `--no-backup` bỏ bước này: chỉ dùng khi có đường lui khác (khôi phục theo thời điểm,
    snapshot của volume). Bản cài mới không có gì để sao lưu. Database của khách không đọc được, hay
    trống, thì không sao lưu được, nên lệnh từ chối và nêu tên database đó. Database trống thường do
    địa chỉ sai hay volume chưa gắn: database của khách thêm từ trước đã được migrate lúc thêm. Module
    đang tắt mà còn dữ liệu cũng làm bước sao lưu từ chối (xem `autoxide doctor`); khi đó tự sao lưu
-   theo cách của mình rồi nâng với `--no-backup`.
-3. Áp dụng migration của database chính, rồi của từng database của khách. Một database của khách hỏng
-   không chặn các database khác.
+   theo cách của mình rồi nâng với `--no-backup`. `--backup recent` không sao lưu mà dựa vào bản sao
+   lưu định kỳ (`AUTOXIDE_BACKUP_INTERVAL_HOURS`): lệnh từ chối trừ khi mỗi database đó có một bản sao
+   lưu định kỳ tốt mới hơn `--backup-max-age-hours` (mặc định 24), và báo cáo liệt kê chúng ở
+   `recent_backups`.
+3. Áp dụng migration của database chính, rồi của các database của khách, `--parallel` database một lúc
+   (1 tới 16, mặc định 2; luôn là 1 khi database chính là SQLite). Một database của khách hỏng không
+   chặn các database khác. Từng database của khách cũng được kiểm theo bảng phiên bản (quá cũ, hay
+   còn bước tay chưa xác nhận) như database chính. Phần của khách được ghi thành một lượt migrate
+   loại `upgrade` kèm hai phiên bản (`GET /api/v1/kernel/placements/migrations`).
 4. Chạy các bước kiểm của `autoxide doctor` và in báo cáo, kèm cách lùi lại: `rollback --to` về bản cũ,
    hay khôi phục bản sao lưu.
 
@@ -1428,8 +1434,8 @@ trọn việc nâng cấp:
 lúc đó. `--json` in báo cáo dạng JSON cho script:
 
 - `outcome` là một trong `up_to_date`, `planned`, `done`, `partial`, `failed`, `refused`;
-- các trường khác: `from`, `to`, `backup`, `databases` (mỗi database có `pending`, `applied`,
-  `error`), `doctor_failed`, `rollback`.
+- các trường khác: `from`, `to`, `backup`, `recent_backups` (chỉ khi `--backup recent`), `parallel`,
+  `databases` (mỗi database có `pending`, `applied`, `error`), `doctor_failed`, `rollback`.
 
 Mã thoát:
 
@@ -1438,8 +1444,17 @@ Mã thoát:
 - 2: cấu hình sai;
 - 3: database chính đã nâng nhưng vài database của khách hỏng.
 
-Chạy lại thì làm tiếp phần còn dở, phần đã áp dụng được bỏ qua. Lần chạy lại vẫn sao lưu bản mới nếu
-còn migration chờ.
+Chạy lại thì làm tiếp phần còn dở, phần đã áp dụng được bỏ qua. Lần chạy lại sao lưu database chính và
+các database của khách còn ở bản cũ, không sao lưu lại database đã nâng.
+
+### Biết khi có bản mới
+
+`autoxide doctor` có thêm dòng `update` báo có bản phát hành mới hơn binary hay không (chỉ cảnh báo,
+không bao giờ là lỗi). Để biết, nó gửi một yêu cầu HTTPS tới trang GitHub của dự án
+(`/releases/latest`), tối đa 3 giây, song song với các bước kiểm khác; nó chỉ đọc tên bản mà GitHub trỏ
+tới, không đi theo chuyển hướng và không gửi gì về bản cài của bạn (không phiên bản, tên máy hay mã định
+danh; `User-Agent` chỉ là `autoxide`). Máy không ra được Internet thì dòng đó chỉ báo không kiểm được.
+`autoxide serve` không bao giờ gửi yêu cầu này. Đặt `AUTOXIDE_UPDATE_CHECK=false` để tắt.
 
 ### Lùi về một bản trước
 

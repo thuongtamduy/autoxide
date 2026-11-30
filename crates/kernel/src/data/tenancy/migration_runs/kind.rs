@@ -1,5 +1,5 @@
 // Loại lượt của `kernel_migration_runs` (D-20261126-upgrade-rollback): `placements` (migrate các placement — lệnh,
-// API, lúc khởi động), `rollback`, sau này `upgrade`; kèm phiên bản đi và đến của lượt nâng / lùi.
+// API, lúc khởi động), `rollback`, `upgrade` (phần placement của `autoxide upgrade`); kèm phiên bản đi và đến của lượt nâng / lùi.
 
 use crate::migration::prelude::{DbErr, MigrationName, MigrationTrait, SchemaManager, Table};
 use crate::migration::schema;
@@ -8,6 +8,8 @@ use crate::migration::schema;
 pub(crate) const PLACEMENTS: &str = "placements";
 /// Kind of a rollback run.
 pub(crate) const ROLLBACK: &str = "rollback";
+/// Kind of the placement part of `autoxide upgrade`.
+pub(crate) const UPGRADE: &str = "upgrade";
 
 pub(crate) struct AddMigrationRunKind;
 

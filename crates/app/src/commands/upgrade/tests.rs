@@ -517,3 +517,180 @@ async fn mot_placement_hong() {
     .await
     .unwrap();
 }
+
+/// Nhiều khách: chỉ sao lưu placement còn migration chờ (`p1`, không `p2` đã ở bản mới), migrate song song, phần
+/// placement ghi thành lượt `kind = upgrade` kèm phiên bản đi và đến. SQLite luôn một placement một lúc.
+#[tokio::test]
+async fn nhieu_khach_song_song_luot_upgrade() {
+    TestDatabase::run(async |test| {
+        let dir = scratch("parallel");
+        let first = upgrade_in(test, &dir, &Arguments::default(), "multi").await;
+        assert_eq!(first.outcome, Outcome::Done, "{first:?}");
+        let setup = settings_in(test.url(), &dir, "multi");
+        let database = Database::connect(&setup.config.database).await.unwrap();
+        let registry = DatabaseRegistry::new(
+            database.clone(),
+            setup.config.database.clone(),
+            setup.config.tenancy.clone(),
+        );
+        let placements = setup.modules.placements(&registry).unwrap();
+        let mut urls = Vec::new();
+        for name in ["p1", "p2"] {
+            let url = test.extra_database().await.unwrap();
+            placements
+                .add(autoxide_kernel::tenancy::NewPlacement::new(
+                    name,
+                    autoxide_kernel::tenancy::PlacementKind::Shared,
+                    url.parse().unwrap(),
+                ))
+                .await
+                .unwrap();
+            urls.push(url);
+        }
+        placements.up_all().await.unwrap();
+        let migrator = setup.modules.migrator().unwrap();
+        let p1 =
+            Database::connect(&settings_in(&urls[0], &dir, "multi").config.database).await.unwrap();
+        for target in [&database, &p1] {
+            migrator.down(target, "kernel", 1).await.unwrap();
+        }
+        p1.close().await.unwrap();
+
+        let backup = dir.join("backup");
+        let arguments = Arguments {
+            backup_dir: Some(backup.clone()),
+            parallel: Some(4),
+            ..Arguments::default()
+        };
+        let report = upgrade_in(test, &dir, &arguments, "multi").await;
+        assert_eq!(report.outcome, Outcome::Done, "{report:?}");
+        let sqlite = database.backend() == autoxide_kernel::config::DatabaseBackend::Sqlite;
+        assert_eq!(report.parallel, if sqlite { 1 } else { 4 });
+        let applied: Vec<(&str, usize)> =
+            report.databases.iter().map(|entry| (entry.name.as_str(), entry.applied)).collect();
+        assert_eq!(applied, [("main", 1), ("p1", 1), ("p2", 0)]);
+        assert!(backup.join("backup.json").is_file());
+        assert!(backup.join("placements/p1/backup.json").is_file(), "p1 còn migration chờ");
+        assert!(!backup.join("placements/p2").exists(), "p2 đã ở bản mới: không sao lưu lại");
+
+        let select = sea_orm::sea_query::Query::select()
+            .columns(
+                ["kind", "from_version", "to_version", "status"]
+                    .map(sea_orm::sea_query::Alias::new),
+            )
+            .from(sea_orm::sea_query::Alias::new("kernel_migration_runs"))
+            .order_by(sea_orm::sea_query::Alias::new("created_at"), sea_orm::sea_query::Order::Asc)
+            .to_owned();
+        let rows: Vec<_> = database
+            .read()
+            .query_all(&select)
+            .await
+            .unwrap()
+            .into_iter()
+            .filter(|row| row.try_get::<String>("", "kind").unwrap() == "upgrade")
+            .collect();
+        assert_eq!(rows.len(), 2, "mỗi lần chạy `upgrade` có placement là một lượt");
+        let last = rows.last().unwrap();
+        let to: String = last.try_get("", "to_version").unwrap();
+        let from: Option<String> = last.try_get("", "from_version").unwrap();
+        let status: String = last.try_get("", "status").unwrap();
+        assert_eq!(to, env!("CARGO_PKG_VERSION"));
+        assert_eq!(from, report.from);
+        assert_eq!(status, "done");
+        database.close().await.unwrap();
+        let _ = std::fs::remove_dir_all(dir);
+    })
+    .await
+    .unwrap();
+}
+
+/// `--backup recent`: không có bản sao lưu định kỳ đủ mới thì từ chối (cả khi `--dry-run`), không đổi gì; có thì nâng mà
+/// không sao lưu, báo bản định kỳ dùng làm đường lui.
+#[tokio::test]
+async fn sao_luu_gan_day() {
+    TestDatabase::run(async |test| {
+        let dir = scratch("recent");
+        let setup = settings(test.url(), &dir);
+        autoxide_testkit::prepare_from_template(
+            &setup.config.database,
+            &setup.modules.migrator().unwrap(),
+        )
+        .await;
+        let database = Database::connect(&setup.config.database).await.unwrap();
+        let migrator = setup.modules.migrator().unwrap();
+        migrator.up(&database).await.unwrap();
+        migrator.down(&database, "kernel", 1).await.unwrap();
+        let recent = Arguments { backup: Some(BackupMode::Recent), ..Arguments::default() };
+
+        let insert = |at: autoxide_kernel::time::Timestamp| {
+            let id = uuid::Uuid::now_v7();
+            sea_orm::sea_query::Query::insert()
+                .into_table(sea_orm::sea_query::Alias::new("kernel_backups"))
+                .columns(
+                    [
+                        "id",
+                        "database_key",
+                        "status",
+                        "storage_prefix",
+                        "started_at",
+                        "heartbeat_at",
+                        "finished_at",
+                        "autoxide_version",
+                    ]
+                    .map(sea_orm::sea_query::Alias::new),
+                )
+                .values_panic([
+                    id.into(),
+                    "main".into(),
+                    "succeeded".into(),
+                    format!("kernel/backups/main/{id}/").into(),
+                    at.into(),
+                    at.into(),
+                    at.into(),
+                    "0.0.0".into(),
+                ])
+                .to_owned()
+        };
+        // Bản định kỳ hai ngày trước: quá cũ với mặc định 24 giờ.
+        let old = autoxide_kernel::time::Timestamp::from_unix_seconds(
+            autoxide_kernel::time::Timestamp::now().as_unix_seconds() - 48 * 3600,
+        )
+        .unwrap();
+        database.write().execute(&insert(old)).await.unwrap();
+        for dry_run in [true, false] {
+            let refused = upgrade(test, &dir, &Arguments { dry_run, ..recent.clone() }).await;
+            assert_eq!(refused.outcome, Outcome::Refused, "{refused:?}");
+            let message = refused.message.clone().unwrap_or_default();
+            assert!(
+                message.contains("no good scheduled backup newer than 24 hour(s) of: main"),
+                "{message}"
+            );
+        }
+        let with_dir =
+            upgrade(test, &dir, &Arguments { backup_dir: Some(dir.join("x")), ..recent.clone() })
+                .await;
+        assert_eq!(with_dir.outcome, Outcome::Refused, "{with_dir:?}");
+        // Nới tuổi tối đa thì nhận; hay có bản mới.
+        let planned = upgrade(
+            test,
+            &dir,
+            &Arguments { dry_run: true, backup_max_age_hours: Some(72), ..recent.clone() },
+        )
+        .await;
+        assert_eq!(planned.outcome, Outcome::Planned, "{planned:?}");
+        database.write().execute(&insert(autoxide_kernel::time::Timestamp::now())).await.unwrap();
+        database.close().await.unwrap();
+
+        let report = upgrade(test, &dir, &recent).await;
+        assert_eq!(report.outcome, Outcome::Done, "{report:?}");
+        assert_eq!(report.backup, None, "không sao lưu thêm");
+        assert_eq!(report.recent_backups.len(), 1);
+        assert_eq!(report.recent_backups[0].database, "main");
+        assert!(report.rollback.iter().any(|step| step.contains("recent_backups")), "{report:?}");
+        let json = serde_json::to_value(&report).unwrap();
+        assert_eq!(json["recent_backups"][0]["database"], "main");
+        let _ = std::fs::remove_dir_all(dir);
+    })
+    .await
+    .unwrap();
+}

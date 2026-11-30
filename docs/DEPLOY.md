@@ -1465,8 +1465,8 @@ does the whole upgrade:
    that one first), and lists the manual steps of the releases in between. Do each one, then run
    again with `--confirm <id>` for each. It also refuses a database migrated by a newer release
    (error `kernel.database_newer`).
-2. Backs up the main database, every tenant database and their files, the way `autoxide backup --all`
-   does, before the first migration, into `--backup-dir` (default:
+2. Backs up the main database, every tenant database that has pending migrations and their files,
+   the way `autoxide backup --all` does, before the first migration, into `--backup-dir` (default:
    `backups/upgrade-<from>-to-<to>-<time>` in the current directory; inside a container, mount it on
    a volume). If the backup fails, nothing is migrated. `--no-backup` skips it: use it only when you
    have another way back (point-in-time recovery, a snapshot of the volume). A new install has
@@ -1474,17 +1474,24 @@ does the whole upgrade:
    volume not mounted: a tenant database added earlier was migrated when it was added), cannot be
    backed up, so the command refuses and names it. A module turned off that still holds data makes
    the backup refuse too (see `autoxide doctor`); then upgrade with `--no-backup` after a backup of
-   your own.
-3. Applies the migrations of the main database, then of every tenant database. A tenant database
-   that fails does not stop the others.
+   your own. `--backup recent` takes no backup and relies on the scheduled backups instead
+   (`AUTOXIDE_BACKUP_INTERVAL_HOURS`): it refuses unless each of those databases has a good scheduled
+   backup newer than `--backup-max-age-hours` (default 24), and the report lists them under
+   `recent_backups`.
+3. Applies the migrations of the main database, then of every tenant database, `--parallel` of them at
+   the same time (1 to 16, default 2; always 1 when the main database is SQLite). A tenant database
+   that fails does not stop the others. Each tenant database is checked against the release table
+   too (too old, or a manual step not confirmed), like the main database. The tenant part is recorded
+   as a migration run of kind `upgrade` with both releases (`GET /api/v1/kernel/placements/migrations`).
 4. Runs the checks of `autoxide doctor` and prints a report with the way back: `rollback --to` the
    release you came from, or restore the backup.
 
 `--dry-run` only prints what it would do, and only reads: the servers of the current release keep
 serving every tenant meanwhile. `--json` prints the report as JSON for scripts:
 `outcome` is one of `up_to_date`, `planned`, `done`, `partial`, `failed` or `refused`. The
-other fields are `from`, `to`, `backup`, `databases` (each with `pending`, `applied` and `error`),
-`doctor_failed` and `rollback`. The exit code is:
+other fields are `from`, `to`, `backup`, `recent_backups` (with `--backup recent` only),
+`parallel`, `databases` (each with `pending`, `applied` and `error`), `doctor_failed` and
+`rollback`. The exit code is:
 
 - 0: done, or nothing to do;
 - 1: refused before changing anything, or the main database could not be upgraded;
@@ -1492,7 +1499,17 @@ other fields are `from`, `to`, `backup`, `databases` (each with `pending`, `appl
 - 3: the main database is upgraded but some tenant databases failed.
 
 Running it again continues where it stopped: what is applied is skipped. A rerun takes a new backup
-while migrations are still pending.
+of the main database and of the tenant databases still behind, not of those already upgraded.
+
+### Knowing a new release is out
+
+`autoxide doctor` adds a line `update` that says whether a newer release than the binary exists (a
+warning, never a failure). To find out it makes one HTTPS request to the project's GitHub page
+(`/releases/latest`), at most 3 seconds, at the same time as its other checks; it reads only the
+name of the release GitHub points to, follows no redirect and sends nothing about your installation
+(no version, host name or identifier; the `User-Agent` is just `autoxide`). Without Internet access
+the line only says the check could not be made. `autoxide serve` never makes this request. Set
+`AUTOXIDE_UPDATE_CHECK=false` to turn the check off.
 
 ### Rolling back to an earlier release
 
