@@ -238,11 +238,10 @@ fn has_non_exhaustive(attributes: &str) -> bool {
     let mut rest = attributes;
     while let Some(at) = rest.find("#[") {
         let inner = rest[at + 2..].trim_start();
-        if inner.starts_with("non_exhaustive") {
-            let after = inner["non_exhaustive".len()..].trim_start();
-            if after.starts_with(']') {
-                return true;
-            }
+        if let Some(after) = inner.strip_prefix("non_exhaustive")
+            && after.trim_start().starts_with(']')
+        {
+            return true;
         }
         rest = &rest[at + 2..];
     }
