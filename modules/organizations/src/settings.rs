@@ -4,19 +4,18 @@
 //! tổ tiên (gồm chính nó) có đặt; không nút nào đặt → mặc định của cài đặt.
 
 use autoxide_kernel::access::{OrgTarget, Principal};
+use autoxide_kernel::db::{Queries, TenantKey};
 use autoxide_kernel::error::{Error, ErrorKind};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::tenancy::{
-    OrgId, OrgSetting, OrgSettingStore, ScopeExt, SettingSystem, StoredOrgSetting, TenantContext,
+    OrgId, OrgSetting, OrgSettingStore, SettingSystem, StoredOrgSetting, TenantContext,
 };
-use autoxide_kernel::time::Timestamp;
-use sea_orm::sea_query::OnConflict;
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, Set};
+use autoxide_kernel::time::{TimeZone, Timestamp};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::api::EffectiveSetting;
-use crate::entity::setting;
+use crate::entity::Setting;
 use crate::events::{self, Change};
 use crate::permissions::{SETTINGS_WRITE, UNITS_READ};
 use crate::service::OrgService;
@@ -88,7 +87,7 @@ fn text(value: &Value) -> Result<&str, String> {
 
 fn time_zone(value: &Value) -> Result<Value, String> {
     let raw = text(value)?;
-    autoxide_kernel::time::zone(raw).map(|_| Value::from(raw)).ok_or_else(|| {
+    TimeZone::get(raw).map(|_| Value::from(raw)).ok_or_else(|| {
         "must be an IANA time zone name, e.g. `Asia/Ho_Chi_Minh` or `UTC`".to_owned()
     })
 }
@@ -173,7 +172,7 @@ impl OrgService {
         };
         self.get(tenant, principal, unit_id).await?;
         let org = OrgId::from_uuid(unit_id);
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         principal
             .require_write_at(&transaction, &SETTINGS_WRITE, OrgTarget::new(org, None))
             .await?;
@@ -182,47 +181,46 @@ impl OrgService {
         let system = self.setting_system()?;
         if system.has_rules(key) {
             system.lock(&transaction, tenant).await?;
-            let stored = stored(&transaction, tenant).await?;
+            let stored = stored(&transaction).await?;
             system
                 .check_org_change(&transaction, tenant, org, key, checked.as_ref(), stored)
                 .await?;
         }
-        let before = setting::Entity::find_by_id((tenant.id().as_uuid(), unit_id, key.to_owned()))
-            .scoped(tenant)
-            .one(&transaction)
+        let before = transaction
+            .find::<Setting>()
+            .filter(Setting::ORG_ID.eq(unit_id))
+            .filter(Setting::KEY.eq(key.to_owned()))
+            .one()
             .await?;
         match &checked {
             Some(value) => {
-                let row = setting::ActiveModel {
-                    tenant_id: Set(tenant.id().as_uuid()),
-                    org_id: Set(unit_id),
-                    key: Set(key.to_owned()),
-                    value: Set(value.to_string()),
-                    updated_by: Set(Some(principal.user_id())),
-                    updated_at: Set(Timestamp::now()),
+                let row = Setting {
+                    tenant_id: TenantKey::new(tenant.id()),
+                    org_id: unit_id,
+                    key: key.to_owned(),
+                    value: value.to_string(),
+                    updated_by: Some(principal.user_id()),
+                    updated_at: Timestamp::now(),
                 };
-                let conflict = OnConflict::columns([
-                    setting::Column::TenantId,
-                    setting::Column::OrgId,
-                    setting::Column::Key,
-                ])
-                .update_columns([
-                    setting::Column::Value,
-                    setting::Column::UpdatedBy,
-                    setting::Column::UpdatedAt,
-                ])
-                .to_owned();
-                setting::Entity::insert(row)
-                    .on_conflict(conflict)
-                    .exec_without_returning(&transaction)
+                transaction
+                    .insert(row)
+                    .on_conflict_update(
+                        [Setting::TENANT_ID.key(), Setting::ORG_ID.key(), Setting::KEY.key()],
+                        [
+                            Setting::VALUE.updated(),
+                            Setting::UPDATED_BY.updated(),
+                            Setting::UPDATED_AT.updated(),
+                        ],
+                    )
+                    .exec()
                     .await?;
             }
             None => {
-                setting::Entity::delete_many()
-                    .filter(setting::Column::OrgId.eq(unit_id))
-                    .filter(setting::Column::Key.eq(key))
-                    .scoped(tenant)
-                    .exec(&transaction)
+                transaction
+                    .delete::<Setting>()
+                    .filter(Setting::ORG_ID.eq(unit_id))
+                    .filter(Setting::KEY.eq(key.to_owned()))
+                    .exec()
                     .await?;
             }
         }
@@ -250,19 +248,19 @@ impl OrgService {
 /// Kho giá trị theo nút cắm vào hệ cài đặt của kernel: mọi giá trị của một khách trong một câu.
 pub(crate) struct Store;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl OrgSettingStore for Store {
     async fn stored(&self, tenant: &TenantContext) -> Result<Vec<StoredOrgSetting>, Error> {
-        stored(tenant.database().read(), tenant).await
+        stored(&tenant.db().read()).await
     }
 }
 
-// Mọi giá trị đã đặt của khách, đọc qua `connection` (kết nối đọc, hay transaction của lần lưu).
-async fn stored<C: sea_orm::ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
-) -> Result<Vec<StoredOrgSetting>, Error> {
-    let rows = setting::Entity::find().scoped(tenant).all(connection).await?;
+// Mọi giá trị đã đặt của khách, đọc qua `handle` (handle đọc, hay transaction của lần lưu) — handle tự lọc theo khách.
+async fn stored<H: Queries>(handle: &H) -> Result<Vec<StoredOrgSetting>, Error>
+where
+    autoxide_kernel::db::Tenant: autoxide_kernel::db::AcceptedBy<H::Access>,
+{
+    let rows = handle.find::<Setting>().all().await?;
     Ok(rows
         .into_iter()
         .filter_map(|row| {

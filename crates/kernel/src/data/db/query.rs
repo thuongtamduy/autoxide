@@ -309,6 +309,21 @@ impl<'h, H: Handle, R: Record> Find<'h, H, R> {
     where
         R: HasId,
     {
+        self.page_by_keyed(sort, sort_of, id, HasId::id, request).await
+    }
+
+    /// Like [`page_by`](Self::page_by), with another UUID column than `id` breaking ties (as
+    /// [`page_keyed`](Self::page_keyed) is to [`page`](Self::page)): a table whose primary key is composite, e.g.
+    /// `(tenant_id, org_id)` ordered by `position` then `org_id`, or `(tenant_id, code)` ordered by `code` with
+    /// `tenant_id` as the (never deciding) tie-breaker. `key_of` reads the tie column from a row.
+    pub async fn page_by_keyed<T: SortKey, K: UuidKey>(
+        self,
+        sort: Col<R, T>,
+        sort_of: impl Fn(&R) -> T,
+        key: Col<R, K>,
+        key_of: impl Fn(&R) -> Uuid,
+        request: &PageRequest,
+    ) -> Result<Page<R>, Error> {
         if let Some(error) = self.error {
             return Err(error);
         }
@@ -319,11 +334,12 @@ impl<'h, H: Handle, R: Record> Find<'h, H, R> {
             let value = T::from_sort_value(&value).ok_or_else(|| {
                 Error::internal("page cursor value checked a moment ago no longer fits")
             })?;
+            let after_key = K::from_uuid(after_id);
             // `col >= v AND (col > v OR id > id0)` như `fetch_page_by`: cận trước cho database nhảy thẳng tới
             // điểm trong index (cột lọc, col, id) thay vì quét từ đầu phần lọc.
             let (bound, after, tie) = match request.order() {
-                Order::Asc => (sort.gte(value.clone()), sort.gt(value), id.gt(after_id)),
-                Order::Desc => (sort.lte(value.clone()), sort.lt(value), id.lt(after_id)),
+                Order::Asc => (sort.gte(value.clone()), sort.gt(value), key.gt(after_key)),
+                Order::Desc => (sort.lte(value.clone()), sort.lt(value), key.lt(after_key)),
             };
             statement.cond_where(bound.inner);
             statement.cond_where(sea_query::Condition::any().add(after.inner).add(tie.inner));
@@ -333,7 +349,7 @@ impl<'h, H: Handle, R: Record> Find<'h, H, R> {
             Order::Desc => sea_query::Order::Desc,
         };
         statement.order_by_expr(sort.sq(), direction.clone());
-        statement.order_by_expr(id.sq(), direction);
+        statement.order_by_expr(key.sq(), direction);
         statement.limit(u64::from(request.limit()) + 1);
         let mut rows = read_rows(self.handle, &statement, self.within, R::read).await?;
         let limit = request.limit() as usize;
@@ -343,7 +359,7 @@ impl<'h, H: Handle, R: Record> Find<'h, H, R> {
             (true, Some(row)) => Some(crate::pagination::key_cursor(
                 sort.name(),
                 sort_of(row).into_sort_value(),
-                row.id(),
+                key_of(row),
             )),
             _ => None,
         };

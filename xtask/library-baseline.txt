@@ -24,7 +24,6 @@ wrapped-libraries 7 modules/menus/Cargo.toml
 wrapped-libraries 7 modules/newsletter/Cargo.toml
 wrapped-libraries 7 modules/notifications/Cargo.toml
 wrapped-libraries 7 modules/orders/Cargo.toml
-wrapped-libraries 7 modules/organizations/Cargo.toml
 wrapped-libraries 7 modules/plans/Cargo.toml
 wrapped-libraries 7 modules/promotions/Cargo.toml
 wrapped-libraries 7 modules/reporting/Cargo.toml
@@ -331,11 +330,6 @@ raw-database 23 modules/orders/src/reviews.rs
 raw-database 15 modules/orders/src/risk.rs
 raw-database 2 modules/orders/src/shipping_events.rs
 raw-database 17 modules/orders/src/warranty.rs
-raw-database 10 modules/organizations/src/groups.rs
-raw-database 7 modules/organizations/src/profile.rs
-raw-database 21 modules/organizations/src/service.rs
-raw-database 2 modules/organizations/src/settings.rs
-raw-database 1 modules/organizations/src/unit_resource.rs
 raw-database 1 modules/plans/src/signup.rs
 raw-database 4 modules/promotions/src/codes.rs
 raw-database 1 modules/promotions/src/compiled.rs

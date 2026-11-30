@@ -8,6 +8,7 @@
 
 use autoxide_kernel::error::Error;
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
+use autoxide_kernel::time::TimeOfDay;
 
 /// Status of a node. Only an `active` node (with every node above it `active`) can write data.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -105,12 +106,12 @@ impl EffectiveSetting {
 pub struct OpeningRange {
     /// Weekday per ISO: 1 Monday … 7 Sunday.
     pub day: u8,
-    pub opens: jiff::civil::Time,
-    pub closes: jiff::civil::Time,
+    pub opens: TimeOfDay,
+    pub closes: TimeOfDay,
 }
 
 impl OpeningRange {
-    pub fn new(day: u8, opens: jiff::civil::Time, closes: jiff::civil::Time) -> Self {
+    pub fn new(day: u8, opens: TimeOfDay, closes: TimeOfDay) -> Self {
         OpeningRange { day, opens, closes }
     }
 }
@@ -118,7 +119,7 @@ impl OpeningRange {
 /// Lookup of nodes in the organization tree.
 //
 // `#[async_trait]`: gọi hàm `async` qua `dyn Trait`.
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 pub trait OrgDirectory: Send + Sync {
     /// Node `id` of the tenant, or `None`.
     async fn unit(&self, tenant: &TenantContext, id: OrgId) -> Result<Option<Unit>, Error>;
@@ -167,7 +168,7 @@ pub trait OrgDirectory: Send + Sync {
 
 /// Node groups outside the tree (step 38, D-232): `organizations` publishes them, `reporting` gets them with
 /// `context.require::<dyn OrgGroups>()` to filter / aggregate reports. A group grants no permission.
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 pub trait OrgGroups: Send + Sync {
     /// Member nodes of group `group`; `None` when the tenant has no such group. NOT filtered by permission —
     /// the caller intersects with the viewer's scope.

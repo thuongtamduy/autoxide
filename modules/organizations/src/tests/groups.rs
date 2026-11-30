@@ -2,8 +2,8 @@
 //! quyền, thêm lại không trùng, thêm đồng thời một dòng, nhóm của khách khác không thấy.
 
 use autoxide_kernel::access::Scope;
+use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase, tool};
-use axum::http::StatusCode;
 use serde_json::{Value, json};
 
 use super::{build, call, expect, id, org, tree};
@@ -119,25 +119,25 @@ async fn them_thanh_vien_goi_lai_khong_trung() {
             .send()
             .await
             .unwrap();
-        let etag = read.headers().get("etag").unwrap().to_str().unwrap().to_owned();
+        let etag = read.header("etag").to_owned();
         let renamed = app
-            .request(axum::http::Method::PATCH, &format!("/api/v1/organizations/groups/{north}"))
+            .request(Method::PATCH, &format!("/api/v1/organizations/groups/{north}"))
             .token("boss")
             .header("if-match", &etag)
             .json(json!({"name": "North"}))
             .send()
             .await
             .unwrap();
-        assert_eq!(renamed.status(), StatusCode::OK);
+        assert_eq!(renamed.status_code(), StatusCode::OK);
         let stale = app
-            .request(axum::http::Method::PATCH, &format!("/api/v1/organizations/groups/{north}"))
+            .request(Method::PATCH, &format!("/api/v1/organizations/groups/{north}"))
             .token("boss")
             .header("if-match", &etag)
             .json(json!({"name": "North again"}))
             .send()
             .await
             .unwrap();
-        assert_eq!(stale.status(), StatusCode::PRECONDITION_FAILED);
+        assert_eq!(stale.status_code(), StatusCode::PRECONDITION_FAILED);
 
         // Bỏ nút không có trong nhóm vẫn 204; bỏ nút có thì còn một.
         let gone = format!("{path}/{}", tree.r2);
