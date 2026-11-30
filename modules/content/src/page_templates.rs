@@ -8,8 +8,8 @@ use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
 use autoxide_kernel::access::{OrgTarget, Principal};
-use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::db::{Col, Handle, InTenant, Queries as _};
+use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
 use serde::Deserialize;
@@ -88,8 +88,11 @@ impl ContentService {
         page: &PageRequest,
     ) -> Result<Page<PageTemplate>, Error> {
         principal.require(&CONTENT_READ)?;
-        let scope =
-            principal.scope(&CONTENT_READ, PageTemplate::ORG_ID, None::<Col<PageTemplate, Uuid>>)?;
+        let scope = principal.scope(
+            &CONTENT_READ,
+            PageTemplate::ORG_ID,
+            None::<Col<PageTemplate, Uuid>>,
+        )?;
         let read = tenant.db().read();
         let mut select = read.find::<PageTemplate>().filter(scope);
         if let Some(industry) = industry {
