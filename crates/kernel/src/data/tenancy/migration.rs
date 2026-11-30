@@ -344,11 +344,11 @@ impl MigrationTrait for Adopt {
     }
 }
 
-/// Dòng `NO_TENANT` trùng một khoá duy nhất (khi đã bỏ `tenant_id`) với một dòng của khách mặc định: cùng một việc của cả
-/// database có hai bản (vd job theo lịch cùng khung giờ, một do bản cũ ghi cho khách mặc định, một do bản mới ghi cho cả
-/// database). Bản trước đa khách chỉ giữ được một: bỏ bản `NO_TENANT`, giữ bản của khách. Bảng mà bảng khác trong lượt
-/// trỏ khoá ngoại vào thì KHÔNG xoá (xoá có thể kéo theo dòng của khách qua `ON DELETE CASCADE`): từ chối, nêu số dòng
-/// (D-20261130-adopt-down-no-tenant).
+// Dòng `NO_TENANT` trùng một khoá duy nhất (khi đã bỏ `tenant_id`) với một dòng của khách mặc định: cùng một việc của cả
+// database có hai bản (vd job theo lịch cùng khung giờ, một do bản cũ ghi cho khách mặc định, một do bản mới ghi cho cả
+// database). Bản trước đa khách chỉ giữ được một: bỏ bản `NO_TENANT`, giữ bản của khách. Bảng mà bảng khác trong lượt
+// trỏ khoá ngoại vào thì KHÔNG xoá (xoá có thể kéo theo dòng của khách qua `ON DELETE CASCADE`): từ chối, nêu số dòng
+// (D-20261130-adopt-down-no-tenant).
 async fn drop_no_tenant_twins<C: ConnectionTrait>(
     connection: &C,
     backend: DbBackend,

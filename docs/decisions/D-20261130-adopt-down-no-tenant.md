@@ -17,7 +17,7 @@ Quyết định: `down` của helper `autoxide_kernel::tenancy::migration::adopt
 3. **Giới hạn ghi rõ**: `describe` không đọc điều kiện của unique index một phần (`WHERE`) hay cột biểu thức (Postgres);
    khoá như vậy được coi như index thường trên các cột của nó. Helper không tạo loại index đó.
 
-Lý do: ma trận nâng cấp (D-20261130-upgrade-matrix) chạy `rollback --to 0.14.0` (bản cũ nhất còn hỗ trợ, trước đa khách)
+Lý do: ma trận nâng cấp của CI (job `upgrade`, PR #689) chạy `rollback --to 0.14.0` (bản cũ nhất còn hỗ trợ, trước đa khách)
 và hỏng hai lần: dòng job theo lịch `NO_TENANT` bị coi là của khách khác; giữ chúng thì trùng `unique_key` với bản của
 khách mặc định. Lùi về bản trước phải chạy được mà không bắt người vận hành xoá tay hàng đợi job.
 
