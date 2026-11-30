@@ -40,13 +40,13 @@ async fn send(
     who: &str,
     body: Option<Value>,
 ) -> (StatusCode, Value) {
-    let method = Method::from_bytes(method.as_bytes()).unwrap();
+    let method = Method::from_name(method).unwrap();
     let mut request = app.request(method, &format!("/api/v1/organizations{path}")).token(who);
     if let Some(body) = body {
         request = request.json(body);
     }
     let answer = request.send().await.unwrap();
-    let status = answer.status();
+    let status = answer.status_code();
     (status, if answer.body().is_empty() { Value::Null } else { answer.json() })
 }
 
@@ -89,7 +89,7 @@ async fn ho_so_cong_khai_cua_nut() {
             let app = &app;
             async move {
                 let answer = app.get("/api/v1/organizations/public/stores").header("autoxide-tenant", tenant).send().await.unwrap();
-                assert_eq!(answer.status(), StatusCode::OK);
+                assert_eq!(answer.status_code(), StatusCode::OK);
                 answer.json()["data"].as_array().unwrap().len()
             }
         };
@@ -122,7 +122,7 @@ async fn website_cua_ten_mien_la_cua_hang_duoc_gan() {
                     None => app.get(&uri).header("autoxide-tenant", "a"),
                 };
                 let answer = request.send().await.unwrap();
-                (answer.status(), answer.json())
+                (answer.status_code(), answer.json())
             }
         };
         // Chưa có cây tổ chức: website của cả khách mang tên khách, không ghi gì.
@@ -164,7 +164,7 @@ async fn website_cua_ten_mien_la_cua_hang_duoc_gan() {
             .send()
             .await
             .unwrap();
-        assert_eq!(patched.status(), StatusCode::OK, "{}", patched.text());
+        assert_eq!(patched.status_code(), StatusCode::OK, "{}", patched.text());
         let (status, bound) = site(Some("store-a.test"), String::new()).await;
         assert_eq!(status, StatusCode::OK, "{bound}");
         assert_eq!(bound["data"]["unit_id"], store_id);
@@ -231,7 +231,7 @@ async fn cua_hang_cong_khai_phan_trang_theo_vi_tri() {
             let mut uri = format!("/api/v1/organizations/public/stores?limit=1{query}");
             loop {
                 let answer = app.get(&uri).header("autoxide-tenant", "a").send().await.unwrap();
-                assert_eq!(answer.status(), StatusCode::OK);
+                assert_eq!(answer.status_code(), StatusCode::OK);
                 etags.push(answer.header("etag").to_owned());
                 let page = answer.json();
                 let rows = page["data"].as_array().unwrap();

@@ -145,8 +145,9 @@ impl Hours {
         let Some(ranges) = ranges else { return Hours(None) };
         let mut days: BTreeMap<u8, (i32, i32)> = BTreeMap::new();
         for range in ranges {
-            let minutes =
-                |time: jiff::civil::Time| i32::from(time.hour()) * 60 + i32::from(time.minute());
+            let minutes = |time: autoxide_kernel::time::TimeOfDay| {
+                i32::from(time.hour()) * 60 + i32::from(time.minute())
+            };
             let (opens, closes) = (minutes(range.opens), minutes(range.closes));
             let entry = days.entry(range.day).or_insert((opens, closes));
             entry.0 = entry.0.min(opens);

@@ -284,7 +284,7 @@ async fn thong_tin_cua_hang_ke_thua() {
                 .send()
                 .await
                 .unwrap();
-            assert_eq!(answer.status(), StatusCode::OK, "{}", answer.text());
+            assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.text());
             assert_eq!(answer.header("cache-control"), "public, max-age=60");
             answer.json()["data"].clone()
         };

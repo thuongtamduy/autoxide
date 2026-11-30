@@ -5,20 +5,19 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
+use autoxide_kernel::http::{Schema, Validate};
 use autoxide_kernel::mcp::{PageInput, Tool};
 use autoxide_kernel::pagination::{NaturalOrderPageQuery, Page, PageRequest};
 use autoxide_kernel::tenancy::TenantContext;
 use serde::Deserialize;
-use utoipa::ToSchema;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::http::{CreateUnitRequest, UnitResponse, unit_settings_page};
 use crate::permissions::{SETTINGS_WRITE, UNITS_MANAGE, UNITS_READ, UNITS_WRITE};
 use crate::service::{OrgService, UnitChanges, UnitFilter};
 
 /// Which units to list.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ListUnitsInput {
     /// Only the units directly below this unit.
@@ -40,7 +39,7 @@ pub(crate) struct ListUnitsInput {
 }
 
 /// A unit to act on.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct UnitId {
     /// Id of the unit.
@@ -48,7 +47,7 @@ pub(crate) struct UnitId {
 }
 
 /// Changes to a unit; omitted fields stay as they are.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct UpdateUnitInput {
     /// Id of the unit.
@@ -60,7 +59,7 @@ pub(crate) struct UpdateUnitInput {
 }
 
 /// Where to move a unit.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct MoveUnitInput {
     /// Id of the unit to move, with everything below it.
@@ -70,7 +69,7 @@ pub(crate) struct MoveUnitInput {
 }
 
 /// A new status for a unit.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct UnitStatusInput {
     /// Id of the unit.
@@ -82,7 +81,7 @@ pub(crate) struct UnitStatusInput {
 }
 
 /// A setting to change at a unit.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SetSettingInput {
     /// Id of the unit.
@@ -94,7 +93,7 @@ pub(crate) struct SetSettingInput {
 }
 
 /// A unit and a page of its settings.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SettingsInput {
     /// Id of the unit.

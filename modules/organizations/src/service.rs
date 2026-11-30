@@ -13,22 +13,19 @@
 //! người gọi tự nêu (cha của nút mới, cha mới khi dời) ngoài phạm vi thì 403 `org_out_of_scope`.
 
 use autoxide_kernel::access::{OrgTarget, Principal};
+use autoxide_kernel::db::{Col, Queries, TenantKey, count, is_unique_violation};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Outbox};
-use autoxide_kernel::pagination::{Page, PageRequest, SortValue, fetch_page, fetch_page_by};
-use autoxide_kernel::search::{self, fold};
-use autoxide_kernel::tenancy::{OrgId, OrgTree, ScopeExt, TenantContext, root_immutable, root_of};
+use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::search::fold;
+use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext, root_immutable, root_of};
 use autoxide_kernel::time::Timestamp;
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, IntoActiveModel, PaginatorTrait,
-    QueryFilter, Set, SqlErr,
-};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::api::{OrgDirectory, Unit, UnitStatus};
 use crate::config::OrganizationsConfig;
-use crate::entity::{unit, unit_type};
+use crate::entity::{Unit as UnitRecord, UnitType};
 use crate::events::{self, Change};
 use crate::permissions::{TYPES_MANAGE, UNITS_MANAGE, UNITS_READ, UNITS_WRITE};
 
@@ -41,8 +38,8 @@ const TYPE_NAME_MAX: usize = 100;
 const DESCRIPTION_MAX: usize = 1000;
 const REASON_MAX: usize = 500;
 
-pub(crate) type UnitRow = unit::Model;
-pub(crate) type UnitTypeRow = unit_type::Model;
+pub(crate) type UnitRow = UnitRecord;
+pub(crate) type UnitTypeRow = UnitType;
 
 /// Bộ lọc danh sách nút.
 #[derive(Debug, Clone, Default)]
@@ -117,54 +114,59 @@ impl OrgService {
     /// cùng lúc: bên thua đọc lại dòng bên thắng đã ghi.
     pub(crate) async fn ensure_root(&self, tenant: &TenantContext) -> Result<UnitRow, Error> {
         let root = root_of(tenant.id()).as_uuid();
-        let find = || unit::Entity::find_by_id(root).scoped(tenant);
-        if let Some(row) = find().one(tenant.database().read()).await? {
+        let db = tenant.db();
+        if let Some(row) = db.read().find::<UnitRow>().filter(UnitRow::ID.eq(root)).one().await? {
             return Ok(row);
         }
         match self.create_root(tenant).await {
             Ok(row) => Ok(row),
-            Err(error) => find().one(tenant.database().write()).await?.ok_or(error),
+            Err(error) => {
+                // Bên thua đọc lại trên kết nối ghi (thấy ngay dòng bên thắng vừa ghi), trong một transaction ngắn.
+                let transaction = db.begin_write().await?;
+                let found =
+                    transaction.find::<UnitRow>().filter(UnitRow::ID.eq(root)).one().await?;
+                transaction.rollback().await?;
+                found.ok_or(error)
+            }
         }
     }
 
     async fn create_root(&self, tenant: &TenantContext) -> Result<UnitRow, Error> {
         let now = now();
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         OrgTree::insert_root(&transaction, tenant.id()).await?;
-        let has_type = unit_type::Entity::find_by_id((tenant.id().as_uuid(), ROOT_TYPE.to_owned()))
-            .scoped(tenant)
-            .one(&transaction)
-            .await?
-            .is_some();
-        if !has_type {
-            unit_type::ActiveModel {
-                tenant_id: Set(tenant.id().as_uuid()),
-                code: Set(ROOT_TYPE.to_owned()),
-                name: Set("Tenant".to_owned()),
-                description: Set("The root of the organization tree: the tenant itself.".to_owned()),
-                created_at: Set(now),
-                updated_at: Set(now),
-            }
-            .insert(&transaction)
+        let has_type = transaction
+            .find::<UnitType>()
+            .filter(UnitType::CODE.eq(ROOT_TYPE.to_owned()))
+            .exists()
             .await?;
+        if !has_type {
+            let root_type = UnitType {
+                tenant_id: TenantKey::new(tenant.id()),
+                code: ROOT_TYPE.to_owned(),
+                name: "Tenant".to_owned(),
+                description: "The root of the organization tree: the tenant itself.".to_owned(),
+                created_at: now,
+                updated_at: now,
+            };
+            transaction.insert(root_type).exec().await?;
         }
         let name: String = tenant.name().chars().take(NAME_MAX).collect();
-        let row = unit::ActiveModel {
-            id: Set(root_of(tenant.id()).as_uuid()),
-            tenant_id: Set(tenant.id().as_uuid()),
-            parent_id: Set(None),
-            unit_type: Set(ROOT_TYPE.to_owned()),
-            name_folded: Set(fold(&name)),
-            name: Set(name),
-            code: Set(None),
-            status: Set(UnitStatus::Active.as_str().to_owned()),
-            status_reason: Set(None),
-            created_by: Set(None),
-            created_at: Set(now),
-            updated_at: Set(now),
-        }
-        .insert(&transaction)
-        .await?;
+        let row = UnitRow {
+            id: root_of(tenant.id()).as_uuid(),
+            tenant_id: TenantKey::new(tenant.id()),
+            parent_id: None,
+            unit_type: ROOT_TYPE.to_owned(),
+            name_folded: fold(&name),
+            name,
+            code: None,
+            status: UnitStatus::Active.as_str().to_owned(),
+            status_reason: None,
+            created_by: None,
+            created_at: now,
+            updated_at: now,
+        };
+        transaction.insert(row.clone()).exec().await?;
         let event = events::UnitCreated(Change { before: None, after: Some(snapshot(&row)) });
         self.outbox
             .record(&transaction, tenant, Actor::system(), events::unit_subject(row.id), &event)
@@ -183,24 +185,26 @@ impl OrgService {
         page: &PageRequest,
     ) -> Result<Page<UnitRow>, Error> {
         self.ensure_root(tenant).await?;
-        let scope = principal.scope_condition(&UNITS_READ, unit::Column::Id, None)?;
-        let mut select = unit::Entity::find().filter(scope).scoped(tenant);
+        let scope = principal.scope(&UNITS_READ, UnitRow::ID, None::<Col<UnitRow, Uuid>>)?;
+        let read = tenant.db().read();
+        let mut select = read.find::<UnitRow>().filter(scope);
         if let Some(parent) = filter.parent_id {
-            select = select.filter(unit::Column::ParentId.eq(parent));
+            select = select.filter(UnitRow::PARENT_ID.eq(Some(parent)));
         }
         if let Some(unit_type) = &filter.unit_type {
-            select = select.filter(unit::Column::UnitType.eq(unit_type.as_str()));
+            select = select.filter(UnitRow::UNIT_TYPE.eq(unit_type.clone()));
         }
         if let Some(status) = &filter.status {
             if UnitStatus::parse(status).is_none() {
                 return Err(Error::validation(vec![invalid_status("status")]));
             }
-            select = select.filter(unit::Column::Status.eq(status.as_str()));
+            select = select.filter(UnitRow::STATUS.eq(status.clone()));
         }
         if let Some(q) = filter.q.as_deref().map(fold).filter(|q| !q.is_empty()) {
-            select = select.filter(search::contains(unit::Column::NameFolded, &q));
+            // Cột đã lưu dạng `fold` (chữ thường, không dấu): so như nhau trên hai database.
+            select = select.filter(UnitRow::NAME_FOLDED.contains(&q));
         }
-        fetch_page(select, unit::Column::Id, |row| row.id, page, tenant.database().read()).await
+        select.page(UnitRow::ID, page).await
     }
 
     /// Nút `id`; ngoài phạm vi đọc thì báo như không có.
@@ -211,9 +215,9 @@ impl OrgService {
         id: Uuid,
     ) -> Result<UnitRow, Error> {
         self.ensure_root(tenant).await?;
-        let read = tenant.database().read();
-        let row = find(read, tenant, id).await?;
-        hidden(principal.require_at(read, &UNITS_READ, at(id)).await, id)?;
+        let read = tenant.db().read();
+        let row = find(&read, id).await?;
+        hidden(principal.require_at(&read, &UNITS_READ, at(id)).await, id)?;
         Ok(row)
     }
 
@@ -229,18 +233,14 @@ impl OrgService {
     }
 
     async fn lineage(&self, tenant: &TenantContext, id: OrgId) -> Result<Vec<UnitRow>, Error> {
-        let read = tenant.database().read();
-        let ids: Vec<Uuid> = OrgTree::ancestors(read, tenant.id(), id)
+        let read = tenant.db().read();
+        let ids: Vec<Uuid> = OrgTree::ancestors(&read, tenant.id(), id)
             .await?
             .into_iter()
             .skip(1)
             .map(|org| org.as_uuid())
             .collect();
-        let rows = unit::Entity::find()
-            .filter(unit::Column::Id.is_in(ids.clone()))
-            .scoped(tenant)
-            .all(read)
-            .await?;
+        let rows = read.find::<UnitRow>().filter(UnitRow::ID.is_in(ids.clone())).all().await?;
         Ok(ids.iter().filter_map(|id| rows.iter().find(|row| row.id == *id).cloned()).collect())
     }
 
@@ -323,7 +323,7 @@ impl OrgService {
         let code = code.flatten();
         self.ensure_root(tenant).await?;
         let parent = OrgId::from_uuid(input.parent_id);
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         OrgTree::lock(&transaction, tenant.id()).await?;
         principal.require_write_at(&transaction, &UNITS_WRITE, at(input.parent_id)).await?;
         if input.unit_type == ROOT_TYPE {
@@ -333,7 +333,7 @@ impl OrgService {
                 "`tenant` is the type of the root unit only; choose another type",
             )]));
         }
-        find_type(&transaction, tenant, &input.unit_type).await?;
+        find_type(&transaction, &input.unit_type).await?;
         let approved =
             principal.require_at(&transaction, &UNITS_MANAGE, at(input.parent_id)).await.is_ok();
         OrgTree::insert(&transaction, tenant.id(), id, parent, self.config.max_depth).await?;
@@ -342,23 +342,25 @@ impl OrgService {
             OrgTree::set_writable(&transaction, tenant.id(), id, false).await?;
         }
         let now = now();
-        let row = unit::ActiveModel {
-            id: Set(id.as_uuid()),
-            tenant_id: Set(tenant.id().as_uuid()),
-            parent_id: Set(Some(input.parent_id)),
-            unit_type: Set(input.unit_type),
-            name_folded: Set(fold(&name)),
-            name: Set(name),
-            code: Set(code.clone()),
-            status: Set(status.as_str().to_owned()),
-            status_reason: Set(None),
-            created_by: Set(Some(principal.user_id())),
-            created_at: Set(now),
-            updated_at: Set(now),
-        }
-        .insert(&transaction)
-        .await
-        .map_err(|error| code_conflict(error, code.as_deref()))?;
+        let row = UnitRow {
+            id: id.as_uuid(),
+            tenant_id: TenantKey::new(tenant.id()),
+            parent_id: Some(input.parent_id),
+            unit_type: input.unit_type,
+            name_folded: fold(&name),
+            name,
+            code: code.clone(),
+            status: status.as_str().to_owned(),
+            status_reason: None,
+            created_by: Some(principal.user_id()),
+            created_at: now,
+            updated_at: now,
+        };
+        transaction
+            .insert(row.clone())
+            .exec()
+            .await
+            .map_err(|error| code_conflict(error, code.as_deref()))?;
         let event = events::UnitCreated(Change { before: None, after: Some(snapshot(&row)) });
         self.outbox
             .record(
@@ -385,27 +387,29 @@ impl OrgService {
     ) -> Result<UnitRow, Error> {
         let (name, code) =
             check_unit(changes.name.as_deref(), changes.code.as_ref().map(|code| code.as_deref()))?;
-        let transaction = tenant.database().begin_write().await?;
-        let before = find(&transaction, tenant, id).await?;
+        let transaction = tenant.db().begin_write().await?;
+        let before = find(&transaction, id).await?;
         hidden(principal.require_at(&transaction, &UNITS_WRITE, at(id)).await, id)?;
         principal.require_write_at(&transaction, &UNITS_WRITE, at(id)).await?;
-        let mut row = before.clone().into_active_model();
+        // Chỉ ghi cột lệnh này đổi (không ghi lại cả dòng đã đọc).
+        let mut update = transaction
+            .update::<UnitRow>()
+            .set(UnitRow::UPDATED_AT, now())
+            .filter(UnitRow::ID.eq(id));
         if let Some(name) = &name {
-            row.name_folded = Set(fold(name));
-            row.name = Set(name.clone());
+            update = update.set(UnitRow::NAME_FOLDED, fold(name)).set(UnitRow::NAME, name.clone());
         }
         if let Some(code) = &code {
-            row.code = Set(code.clone());
+            update = update.set(UnitRow::CODE, code.clone());
         }
-        row.updated_at = Set(now());
-        let mut update = unit::Entity::update(row).validate()?.scoped(tenant);
         if let Some(expected) = expected {
-            update = update.filter(unit::Column::UpdatedAt.eq(expected));
+            update = update.filter(UnitRow::UPDATED_AT.eq(expected));
         }
-        let after = update.exec(&transaction).await.map_err(|error| match error {
-            sea_orm::DbErr::RecordNotUpdated => autoxide_kernel::version::changed(),
-            error => code_conflict(error, code.clone().flatten().as_deref()),
-        })?;
+        let changed = update
+            .returning()
+            .await
+            .map_err(|error| code_conflict(error, code.clone().flatten().as_deref()))?;
+        let after = changed.into_iter().next().ok_or_else(autoxide_kernel::version::changed)?;
         let change = Change { before: Some(snapshot(&before)), after: Some(snapshot(&after)) };
         self.outbox
             .record(
@@ -429,9 +433,9 @@ impl OrgService {
         id: Uuid,
         parent_id: Uuid,
     ) -> Result<UnitRow, Error> {
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         OrgTree::lock(&transaction, tenant.id()).await?;
-        let before = find(&transaction, tenant, id).await?;
+        let before = find(&transaction, id).await?;
         hidden(principal.require_at(&transaction, &UNITS_WRITE, at(id)).await, id)?;
         principal.require_write_at(&transaction, &UNITS_WRITE, at(id)).await?;
         principal.require_write_at(&transaction, &UNITS_WRITE, at(parent_id)).await?;
@@ -443,10 +447,16 @@ impl OrgService {
             self.config.max_depth,
         )
         .await?;
-        let mut row = before.clone().into_active_model();
-        row.parent_id = Set(Some(parent_id));
-        row.updated_at = Set(now());
-        let after = unit::Entity::update(row).validate()?.scoped(tenant).exec(&transaction).await?;
+        let after = transaction
+            .update::<UnitRow>()
+            .set(UnitRow::PARENT_ID, Some(parent_id))
+            .set(UnitRow::UPDATED_AT, now())
+            .filter(UnitRow::ID.eq(id))
+            .returning()
+            .await?
+            .into_iter()
+            .next()
+            .ok_or_else(|| not_found(id))?;
         let change = Change {
             before: Some(json!({"parent_id": before.parent_id})),
             after: Some(json!({"parent_id": after.parent_id})),
@@ -484,7 +494,7 @@ impl OrgService {
         // Nút đang lưu trữ mà đổi sang trạng thái khác: lại được tính vào hạn mức.
         let revived = match archiving {
             true => None,
-            false => find(tenant.database().read(), tenant, id)
+            false => find(&tenant.db().read(), id)
                 .await
                 .ok()
                 .filter(|row| row.status == UnitStatus::Archived.as_str())
@@ -526,9 +536,9 @@ impl OrgService {
         let Some(target) = target.filter(|_| problems.is_empty()) else {
             return Err(Error::validation(problems));
         };
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         OrgTree::lock(&transaction, tenant.id()).await?;
-        let before = find(&transaction, tenant, id).await?;
+        let before = find(&transaction, id).await?;
         hidden(principal.require_at(&transaction, &UNITS_READ, at(id)).await, id)?;
         principal.require_at(&transaction, &UNITS_MANAGE, at(id)).await?;
         if before.parent_id.is_none() {
@@ -559,11 +569,17 @@ impl OrgService {
             target == UnitStatus::Active,
         )
         .await?;
-        let mut row = before.clone().into_active_model();
-        row.status = Set(target.as_str().to_owned());
-        row.status_reason = Set(reason);
-        row.updated_at = Set(now());
-        let after = unit::Entity::update(row).validate()?.scoped(tenant).exec(&transaction).await?;
+        let after = transaction
+            .update::<UnitRow>()
+            .set(UnitRow::STATUS, target.as_str().to_owned())
+            .set(UnitRow::STATUS_REASON, reason)
+            .set(UnitRow::UPDATED_AT, now())
+            .filter(UnitRow::ID.eq(id))
+            .returning()
+            .await?
+            .into_iter()
+            .next()
+            .ok_or_else(|| not_found(id))?;
         let change = Change {
             before: Some(json!({"status": before.status})),
             after: Some(json!({"status": after.status, "reason": after.status_reason})),
@@ -595,16 +611,18 @@ impl OrgService {
     ) -> Result<Page<UnitTypeRow>, Error> {
         principal.require(&UNITS_READ)?;
         self.ensure_root(tenant).await?;
-        fetch_page_by(
-            unit_type::Entity::find().scoped(tenant),
-            unit_type::Column::Code,
-            |row| SortValue::Text(row.code.clone()),
-            unit_type::Column::TenantId,
-            |row| row.tenant_id,
-            page,
-            tenant.database().read(),
-        )
-        .await
+        tenant
+            .db()
+            .read()
+            .find::<UnitType>()
+            .page_by_keyed(
+                UnitType::CODE,
+                |row| row.code.clone(),
+                UnitType::TENANT_ID,
+                |row| row.tenant_id.as_uuid(),
+                page,
+            )
+            .await
     }
 
     pub(crate) async fn create_type(
@@ -619,21 +637,20 @@ impl OrgService {
             check_type(Some(&code), Some(&input.name), Some(&input.description))?;
         self.ensure_root(tenant).await?;
         let now = now();
-        let transaction = tenant.database().begin_write().await?;
-        let row = unit_type::ActiveModel {
-            tenant_id: Set(tenant.id().as_uuid()),
-            code: Set(code.clone()),
-            name: Set(name.unwrap_or_default()),
-            description: Set(description.unwrap_or_default()),
-            created_at: Set(now),
-            updated_at: Set(now),
-        }
-        .insert(&transaction)
-        .await
-        .map_err(|error| match error.sql_err() {
-            Some(SqlErr::UniqueConstraintViolation(_)) => type_taken(&code),
-            _ => Error::from(error),
-        })?;
+        let transaction = tenant.db().begin_write().await?;
+        let row = UnitType {
+            tenant_id: TenantKey::new(tenant.id()),
+            code: code.clone(),
+            name: name.unwrap_or_default(),
+            description: description.unwrap_or_default(),
+            created_at: now,
+            updated_at: now,
+        };
+        transaction
+            .insert(row.clone())
+            .exec()
+            .await
+            .map_err(|error| if is_unique_violation(&error) { type_taken(&code) } else { error })?;
         let change = Change { before: None, after: Some(type_snapshot(&row)) };
         self.outbox
             .record(
@@ -659,18 +676,20 @@ impl OrgService {
         principal.require(&TYPES_MANAGE)?;
         let (name, description) = check_type(None, name.as_deref(), description.as_deref())?;
         self.ensure_root(tenant).await?;
-        let transaction = tenant.database().begin_write().await?;
-        let before = find_type(&transaction, tenant, code).await?;
-        let mut row = before.clone().into_active_model();
+        let transaction = tenant.db().begin_write().await?;
+        let before = find_type(&transaction, code).await?;
+        let mut update = transaction
+            .update::<UnitType>()
+            .set(UnitType::UPDATED_AT, now())
+            .filter(UnitType::CODE.eq(code.to_owned()));
         if let Some(name) = name {
-            row.name = Set(name);
+            update = update.set(UnitType::NAME, name);
         }
         if let Some(description) = description {
-            row.description = Set(description);
+            update = update.set(UnitType::DESCRIPTION, description);
         }
-        row.updated_at = Set(now());
         let after =
-            unit_type::Entity::update(row).validate()?.scoped(tenant).exec(&transaction).await?;
+            update.returning().await?.into_iter().next().ok_or_else(|| type_not_found(code))?;
         let change =
             Change { before: Some(type_snapshot(&before)), after: Some(type_snapshot(&after)) };
         self.outbox
@@ -700,12 +719,12 @@ impl OrgService {
                 "The unit type `tenant` belongs to the root unit and cannot be deleted.",
             ));
         }
-        let transaction = tenant.database().begin_write().await?;
-        let before = find_type(&transaction, tenant, code).await?;
-        let used = unit::Entity::find()
-            .filter(unit::Column::UnitType.eq(code))
-            .scoped(tenant)
-            .count(&transaction)
+        let transaction = tenant.db().begin_write().await?;
+        let before = find_type(&transaction, code).await?;
+        let used = transaction
+            .find::<UnitRow>()
+            .filter(UnitRow::UNIT_TYPE.eq(code.to_owned()))
+            .count()
             .await?;
         if used > 0 {
             return Err(Error::conflict(
@@ -715,11 +734,7 @@ impl OrgService {
             .with_param("code", code)
             .with_param("count", used));
         }
-        unit_type::Entity::delete_many()
-            .filter(unit_type::Column::Code.eq(code))
-            .scoped(tenant)
-            .exec(&transaction)
-            .await?;
+        transaction.delete::<UnitType>().filter(UnitType::CODE.eq(code.to_owned())).exec().await?;
         let change = Change { before: Some(type_snapshot(&before)), after: None };
         self.outbox
             .record(
@@ -736,20 +751,18 @@ impl OrgService {
 }
 
 /// Khách mới bắt đầu với nút gốc (gọi khi tạo khách; chạy lại được).
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl autoxide_kernel::tenancy::TenantSeed for OrgService {
     async fn seed(&self, tenant: &TenantContext) -> Result<(), Error> {
         self.ensure_root(tenant).await.map(|_| ())
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl OrgDirectory for OrgService {
     async fn unit(&self, tenant: &TenantContext, id: OrgId) -> Result<Option<Unit>, Error> {
-        let row = unit::Entity::find_by_id(id.as_uuid())
-            .scoped(tenant)
-            .one(tenant.database().read())
-            .await?;
+        let row =
+            tenant.db().read().find::<UnitRow>().filter(UnitRow::ID.eq(id.as_uuid())).one().await?;
         // Khách mặc định của bản cài một khách không qua bước tạo khách (seed) nên nút gốc có thể
         // chưa có: module khác hỏi nút gốc (vd `ledger` mở sổ) thì tạo, như `root()`.
         if row.is_none() && id == root_of(tenant.id()) {
@@ -762,10 +775,12 @@ impl OrgDirectory for OrgService {
         if ids.is_empty() {
             return Ok(Vec::new());
         }
-        let rows = unit::Entity::find()
-            .filter(unit::Column::Id.is_in(ids.iter().map(|id| id.as_uuid())))
-            .scoped(tenant)
-            .all(tenant.database().read())
+        let rows = tenant
+            .db()
+            .read()
+            .find::<UnitRow>()
+            .filter(UnitRow::ID.is_in(ids.iter().map(|id| id.as_uuid())))
+            .all()
             .await?;
         let mut found: Vec<Unit> = rows.iter().map(to_unit).collect();
         // Như `unit`: nút gốc của khách mặc định tạo khi được hỏi tới lần đầu.
@@ -790,7 +805,7 @@ impl OrgDirectory for OrgService {
         id: OrgId,
         root: OrgId,
     ) -> Result<bool, Error> {
-        OrgTree::is_within(tenant.database().read(), tenant.id(), id, &[root]).await
+        OrgTree::is_within(&tenant.db().read(), tenant.id(), id, &[root]).await
     }
 
     async fn setting(
@@ -829,30 +844,32 @@ fn at(id: Uuid) -> OrgTarget {
     OrgTarget::new(OrgId::from_uuid(id), None)
 }
 
-async fn find<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
-    id: Uuid,
-) -> Result<UnitRow, Error> {
-    unit::Entity::find_by_id(id).scoped(tenant).one(connection).await?.ok_or_else(|| not_found(id))
+// `H: Queries`: handle đọc hay transaction ghi của khách — handle tự lọc theo khách.
+async fn find<H: Queries>(handle: &H, id: Uuid) -> Result<UnitRow, Error>
+where
+    autoxide_kernel::db::Tenant: autoxide_kernel::db::AcceptedBy<H::Access>,
+{
+    handle.find::<UnitRow>().filter(UnitRow::ID.eq(id)).one().await?.ok_or_else(|| not_found(id))
 }
 
-async fn find_type<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
-    code: &str,
-) -> Result<UnitTypeRow, Error> {
-    unit_type::Entity::find_by_id((tenant.id().as_uuid(), code.to_owned()))
-        .scoped(tenant)
-        .one(connection)
+async fn find_type<H: Queries>(handle: &H, code: &str) -> Result<UnitTypeRow, Error>
+where
+    autoxide_kernel::db::Tenant: autoxide_kernel::db::AcceptedBy<H::Access>,
+{
+    handle
+        .find::<UnitType>()
+        .filter(UnitType::CODE.eq(code.to_owned()))
+        .one()
         .await?
-        .ok_or_else(|| {
-            Error::not_found(
-                "organizations.unit_type_not_found",
-                "There is no unit type `{code}`; see `GET /api/v1/organizations/unit-types`.",
-            )
-            .with_param("code", code)
-        })
+        .ok_or_else(|| type_not_found(code))
+}
+
+fn type_not_found(code: &str) -> Error {
+    Error::not_found(
+        "organizations.unit_type_not_found",
+        "There is no unit type `{code}`; see `GET /api/v1/organizations/unit-types`.",
+    )
+    .with_param("code", code)
 }
 
 /// Nút ngoài phạm vi báo như không có — không lộ nút tồn tại.
@@ -873,15 +890,15 @@ fn type_taken(code: &str) -> Error {
     .with_param("code", code)
 }
 
-fn code_conflict(error: sea_orm::DbErr, code: Option<&str>) -> Error {
-    match error.sql_err() {
-        Some(SqlErr::UniqueConstraintViolation(_)) => Error::conflict(
-            "organizations.unit_code_taken",
-            "The code `{code}` is already used by another unit. Choose another code.",
-        )
-        .with_param("code", code.unwrap_or_default()),
-        _ => Error::from(error),
+fn code_conflict(error: Error, code: Option<&str>) -> Error {
+    if !is_unique_violation(&error) {
+        return error;
     }
+    Error::conflict(
+        "organizations.unit_code_taken",
+        "The code `{code}` is already used by another unit. Choose another code.",
+    )
+    .with_param("code", code.unwrap_or_default())
 }
 
 fn invalid_status(field: &str) -> FieldError {
@@ -999,12 +1016,15 @@ fn unit_reference(id: Uuid) -> String {
 /// Bộ đếm thật cho job đối soát của `plans`: số nút không lưu trữ, trừ gốc.
 /// Phần hẹp kernel cần về cây tổ chức (`OrgNodes`): vd gắn tên miền với một cửa hàng. Nút lưu trữ
 /// không còn dùng được.
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl autoxide_kernel::tenancy::OrgNodes for OrgService {
     async fn has_node(&self, tenant: &TenantContext, org: OrgId) -> Result<bool, Error> {
-        let found = unit::Entity::find_by_id(org.as_uuid())
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let found = tenant
+            .db()
+            .read()
+            .find::<UnitRow>()
+            .filter(UnitRow::ID.eq(org.as_uuid()))
+            .one()
             .await?;
         Ok(found.is_some_and(|unit| unit.status != UnitStatus::Archived.as_str()))
     }
@@ -1012,35 +1032,33 @@ impl autoxide_kernel::tenancy::OrgNodes for OrgService {
 
 pub(crate) struct UnitCounter;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl autoxide_kernel::entitlement::UsageCounter for UnitCounter {
     async fn count(&self, tenant: &TenantContext) -> Result<i64, Error> {
-        use sea_orm::PaginatorTrait;
-        let found = unit::Entity::find()
-            .filter(unit::Column::ParentId.is_not_null())
-            .filter(unit::Column::Status.ne(UnitStatus::Archived.as_str()))
-            .scoped(tenant)
-            .count(tenant.database().read())
-            .await?;
-        Ok(i64::try_from(found).unwrap_or(i64::MAX))
+        tenant
+            .db()
+            .read()
+            .find::<UnitRow>()
+            .filter(UnitRow::PARENT_ID.is_not_null())
+            .filter(UnitRow::STATUS.ne(UnitStatus::Archived.as_str().to_owned()))
+            .count()
+            .await
     }
 
     async fn count_parts(
         &self,
         tenant: &TenantContext,
     ) -> Result<std::collections::BTreeMap<String, i64>, Error> {
-        use sea_orm::QuerySelect;
         // Một câu `GROUP BY` theo loại, không tải từng nút.
-        let counts: Vec<(String, i64)> = unit::Entity::find()
-            .select_only()
-            .column(unit::Column::UnitType)
-            .column_as(unit::Column::Id.count(), "units")
-            .filter(unit::Column::ParentId.is_not_null())
-            .filter(unit::Column::Status.ne(UnitStatus::Archived.as_str()))
-            .scoped(tenant)
-            .group_by(unit::Column::UnitType)
-            .into_tuple()
-            .all(tenant.database().read())
+        let counts: Vec<(String, i64)> = tenant
+            .db()
+            .read()
+            .find::<UnitRow>()
+            .filter(UnitRow::PARENT_ID.is_not_null())
+            .filter(UnitRow::STATUS.ne(UnitStatus::Archived.as_str().to_owned()))
+            .select((UnitRow::UNIT_TYPE, count()))
+            .group_by(UnitRow::UNIT_TYPE)
+            .all()
             .await?;
         let parts: std::collections::BTreeMap<String, i64> = counts.into_iter().collect();
         Ok(parts)
