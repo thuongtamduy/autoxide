@@ -567,10 +567,19 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
 - [ ] Test viết tay còn dùng `Statement::from_string` (vd `crates/kernel/tests/integration/multi_server.rs`, #661) → dựng
       bằng `autoxide_kernel::database::statement`
 - [ ] Hiệu năng (đo 29/11 trên `main` db820ccb, máy cloud 4 CPU dùng chung; không N+1, không lỗi):
-  - [ ] Mỗi request đã đăng nhập tốn ~2 ms CPU (`auth/me` chỉ 4 câu SQL, cả hai database) → `auth/me` ~1 300 (SQLite) /
-        ~1 800 (Postgres) req/s, có vẻ chậm ~2 lần so với `docs/BENCHMARKS.md` (20/11). Thêm profile build `profiling`
-        (giữ symbol), chụp flamegraph, sửa chỗ nóng (nghi `modules/auth/src/access.rs:62-124` và middleware chung);
-        mục tiêu ≤ 0,5 ms CPU / request đã đăng nhập
+  - [ ] Mỗi request đã đăng nhập tốn ~2 ms CPU — **nguyên nhân đã tìm (flamegraph 30/11)**: SQLite biên dịch lại câu SQL
+        ở mọi lần chạy (~32% CPU, ≈0,7 ms/request): SQLite 3.54.1 (`libsqlite3-sys` 0.40, nâng 21/11, commit `13600c80`)
+        đánh dấu câu `cột = ?` "biên dịch lại khi bind", và sqlx 0.9.1 gọi `sqlite3_clear_bindings` trước mỗi lần chạy
+        (`sqlx-sqlite-0.9.1/src/connection/execute.rs:86`, `src/statement/virtual.rs:137`) làm SQLite bỏ bản đã biên dịch;
+        câu có `LIMIT ?` bị biên dịch lại mỗi lần ở mọi bản SQLite. Bỏ `clear_bindings` (bản thử): `auth/me` SQLite 2,24 →
+        1,17 ms CPU (~1 400 → ~2 620 req/s). Sửa (ghi quyết định): bật QPSG lúc build (`LIBSQLITE3_FLAGS=-DSQLITE_ENABLE_QPSG`
+        trong `.cargo/config.toml`, chữa cả `LIMIT ?`; ghi tài liệu cho người build binary riêng) hoặc vá sqlx + báo lỗi
+        lên sqlx; test chạy lại cùng câu với tham số khác nhau. Không chạm bảo mật. Bác: guard SQL của khách (#624), đọc lại
+        settings; chuỗi xác thực chỉ ~7%, middleware `from_fn` ~0,2 ms
+  - [ ] Sau đó: jemalloc (`#[global_allocator]`; đo bằng LD_PRELOAD: Postgres 0,93 → 0,67 ms) — ghi STACK.md + quyết
+        định, kiểm Windows/musl; chỉ ping kết nối khi nhàn rỗi lâu (`test_before_acquire_if_idle_for`, SeaORM,
+        `crates/kernel/src/data/database.rs:412-419`, Postgres +13% rps); gộp bớt lớp middleware `from_fn`; bớt span
+        tracing trên đường nóng. Postgres: Autoxide ~1,0 ms + Postgres ~0,57 ms mỗi `auth/me`
   - [ ] Tạo mới có `Idempotency-Key` xác thực người gọi hai lần (`crates/kernel/src/http/idempotency.rs:107-113` rồi
         handler) → middleware cất `Principal` vào extensions, extractor dùng lại
   - [ ] List `content` trả nguyên `body` từng dòng (54 KB / 50 dòng) → list trả bản tóm tắt, thân bài chỉ ở `GET
