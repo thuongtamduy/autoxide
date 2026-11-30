@@ -25,3 +25,17 @@ impl autoxide_kernel::tenancy::TenantScoped for Entity {
         Column::TenantId
     }
 }
+
+/// Dòng của `content_edit_locks` qua lớp `db` của kernel (D-20261126-kernel-data-layer). Entity SeaORM ở trên còn cho phần
+/// chưa chuyển; bỏ khi module chuyển xong.
+#[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "content_edit_locks", scope = tenant)]
+pub(crate) struct EditLockRow {
+    /// Khách sở hữu dòng (bước 33), cột đầu của khoá chính.
+    pub tenant_id: autoxide_kernel::db::TenantKey,
+    pub entry_id: Uuid,
+    pub user_id: Uuid,
+    pub api_key_id: Option<Uuid>,
+    pub acquired_at: Timestamp,
+    pub expires_at: Timestamp,
+}

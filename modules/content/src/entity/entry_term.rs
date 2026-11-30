@@ -23,3 +23,15 @@ impl autoxide_kernel::tenancy::TenantScoped for Entity {
         Column::TenantId
     }
 }
+
+/// Dòng của `content_entry_terms` qua lớp `db` của kernel (D-20261126-kernel-data-layer). Entity SeaORM ở trên còn cho phần
+/// chưa chuyển; bỏ khi module chuyển xong.
+#[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "content_entry_terms", scope = tenant)]
+pub(crate) struct EntryTermRow {
+    /// Khách sở hữu dòng (bước 33), cột đầu của khoá chính.
+    pub tenant_id: autoxide_kernel::db::TenantKey,
+    pub entry_id: Uuid,
+    pub term_id: Uuid,
+    pub sort_order: i32,
+}

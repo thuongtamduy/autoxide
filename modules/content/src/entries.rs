@@ -43,7 +43,7 @@ mod update;
 const SLUG_ATTEMPTS: usize = 12;
 
 /// Một mục (bản nháp làm việc).
-pub(crate) type Entry = entry::Model;
+pub(crate) type Entry = entry::EntryRow;
 
 /// Độ sâu tối đa của cây trang (trang gốc là cấp 1).
 pub(crate) const MAX_TREE_DEPTH: usize = 5;

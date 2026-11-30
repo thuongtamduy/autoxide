@@ -34,3 +34,28 @@ impl autoxide_kernel::tenancy::TenantScoped for Entity {
         Column::TenantId
     }
 }
+
+/// Dòng của `content_schedules` qua lớp `db` của kernel (D-20261126-kernel-data-layer). Entity SeaORM ở trên còn cho phần
+/// chưa chuyển; bỏ khi module chuyển xong.
+#[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "content_schedules", scope = tenant)]
+pub(crate) struct ScheduleRow {
+    #[record(primary_key)]
+    pub id: Uuid,
+    /// Khách sở hữu dòng (bước 33).
+    pub tenant_id: autoxide_kernel::db::TenantKey,
+    pub entry_id: Uuid,
+    /// `publish` hoặc `unpublish`.
+    pub action: String,
+    /// Revision được ghim (lịch đăng).
+    pub revision_id: Option<Uuid>,
+    pub run_at: Timestamp,
+    /// `scheduled`, `running`, `succeeded`, `failed`, `canceled`.
+    pub status: String,
+    pub error_code: Option<String>,
+    pub created_by: Option<Uuid>,
+    /// Người xác nhận đã duyệt nội dung do AI tạo lúc đặt lịch; dùng khi lịch chạy.
+    pub ai_reviewed_by: Option<Uuid>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+}

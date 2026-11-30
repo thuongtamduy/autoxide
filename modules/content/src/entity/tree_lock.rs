@@ -22,3 +22,14 @@ impl autoxide_kernel::tenancy::TenantScoped for Entity {
         Column::TenantId
     }
 }
+
+/// Dòng của `content_tree_locks` qua lớp `db` của kernel (D-20261126-kernel-data-layer). Entity SeaORM ở trên còn cho phần
+/// chưa chuyển; bỏ khi module chuyển xong.
+#[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "content_tree_locks", scope = tenant)]
+pub(crate) struct TreeLockRow {
+    /// Khách sở hữu dòng (bước 33), cột đầu của khoá chính.
+    pub tenant_id: autoxide_kernel::db::TenantKey,
+    pub locale: String,
+    pub version: i64,
+}
