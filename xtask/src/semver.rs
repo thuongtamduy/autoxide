@@ -449,12 +449,12 @@ Failed in:
         let crates: Vec<String> =
             contract(root).unwrap().into_iter().map(|contract| contract.krate).collect();
         for krate in
-            ["autoxide-kernel", "autoxide-testkit", "autoxide", "autoxide-auth", "autoxide-catalog"]
+            ["autoxide-kernel", "autoxide-testkit", "autoxide", "autoxide-auth", "autoxide-content"]
         {
             assert!(crates.iter().any(|name| name == krate), "{krate} missing from {crates:?}");
         }
         // Module thử nghiệm và module mẫu không có cam kết.
-        for krate in ["autoxide-bookings", "autoxide-notes", "autoxide-sepay"] {
+        for krate in ["autoxide-bookings", "autoxide-notes", "autoxide-sepay", "autoxide-catalog"] {
             assert!(!crates.iter().any(|name| name == krate), "{krate} must not be in {crates:?}");
         }
     }
