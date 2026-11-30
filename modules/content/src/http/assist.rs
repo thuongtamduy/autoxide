@@ -509,7 +509,7 @@ pub(crate) async fn search(
     extensions(("x-public" = json!(true))),
     operation_id = "search_public_content",
     security((), ("bearer" = [])),
-    params(SearchParams, autoxide_kernel::tenancy::SiteQuery),
+    params(SearchParams, autoxide_kernel::unstable::tenancy::SiteQuery),
     responses(
         (status = 200, description = "The best results shown on the website, best first.", body = Page<SearchHit>),
         (status = 404, description = "Public search is off on this server (`content.semantic_search_disabled`), or no such website (`site_not_found`).", body = Problem),
@@ -521,7 +521,7 @@ pub(crate) async fn search(
 pub(crate) async fn public_search(
     State(service): State<Arc<ContentService>>,
     tenant: TenantContext,
-    site: autoxide_kernel::tenancy::Site,
+    site: autoxide_kernel::unstable::tenancy::Site,
     principal: Option<Principal>,
     client: autoxide_kernel::http::ClientInfo,
     Query(params): Query<SearchParams>,

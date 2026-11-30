@@ -16,9 +16,9 @@ use autoxide_kernel::event::Actor;
 use autoxide_kernel::job::{JobContext, JobHandler};
 use autoxide_kernel::money::Money;
 use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
-use autoxide_kernel::payment::StatementKind;
 use autoxide_kernel::rows;
 use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext, TenantId};
+use autoxide_kernel::unstable::payment::StatementKind;
 use sea_orm::sea_query::{Expr, OnConflict};
 use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QuerySelect, Set};
 use serde_json::{Value, json};
@@ -532,7 +532,7 @@ impl LedgerService {
     ) -> Result<reconciliation::Model, Error> {
         let gateway = self.gateway(Some(provider))?;
         if !gateway.capabilities().statements {
-            return Err(autoxide_kernel::payment::not_supported(provider));
+            return Err(autoxide_kernel::unstable::payment::not_supported(provider));
         }
         let database = tenant.database();
         let run = Uuid::now_v7();
@@ -645,7 +645,7 @@ impl LedgerService {
         &self,
         tenant: &TenantContext,
         provider: &str,
-        line: &autoxide_kernel::payment::StatementLine,
+        line: &autoxide_kernel::unstable::payment::StatementLine,
     ) -> Result<(&'static str, Option<Uuid>), Error> {
         let database = tenant.database();
         let subject_line = format!("ledger.statement_line:{provider}:{}", line.line_id);
@@ -716,7 +716,7 @@ impl LedgerService {
         tenant: &TenantContext,
         provider: &str,
         paid: &payment::Model,
-        line: &autoxide_kernel::payment::StatementLine,
+        line: &autoxide_kernel::unstable::payment::StatementLine,
     ) -> Result<(), Error> {
         if !line.fee.is_positive() {
             return Ok(());

@@ -58,7 +58,7 @@ async fn ban_dich() {
             content
                 .resolve(
                     &tenant,
-                    &autoxide_kernel::tenancy::Site::whole(&tenant),
+                    &autoxide_kernel::unstable::tenancy::Site::whole(&tenant),
                     "vi",
                     "/gioi-thieu"
                 )
@@ -69,7 +69,12 @@ async fn ban_dich() {
         );
         assert_eq!(
             content
-                .resolve(&tenant, &autoxide_kernel::tenancy::Site::whole(&tenant), "vi", "/about")
+                .resolve(
+                    &tenant,
+                    &autoxide_kernel::unstable::tenancy::Site::whole(&tenant),
+                    "vi",
+                    "/about"
+                )
                 .await
                 .unwrap_err()
                 .code(),
@@ -78,7 +83,12 @@ async fn ban_dich() {
         );
         content.publish(&tenant, &ada, gioi_thieu.id, None, None, false).await.unwrap();
         let Resolved::Entry(row) = content
-            .resolve(&tenant, &autoxide_kernel::tenancy::Site::whole(&tenant), "en", "/about")
+            .resolve(
+                &tenant,
+                &autoxide_kernel::unstable::tenancy::Site::whole(&tenant),
+                "en",
+                "/about",
+            )
             .await
             .unwrap()
         else {
@@ -176,7 +186,7 @@ async fn danh_muc_va_the() {
         let Resolved::Entry(row) = content
             .resolve(
                 &tenant,
-                &autoxide_kernel::tenancy::Site::whole(&tenant),
+                &autoxide_kernel::unstable::tenancy::Site::whole(&tenant),
                 "vi",
                 "/blog/pho-ha-noi",
             )
@@ -195,7 +205,7 @@ async fn danh_muc_va_the() {
         let (_, by_slug) = content
             .term_by_slug(
                 &tenant,
-                &autoxide_kernel::tenancy::Site::whole(&tenant),
+                &autoxide_kernel::unstable::tenancy::Site::whole(&tenant),
                 Taxonomy::Category,
                 "vi",
                 "du-lich",
@@ -505,7 +515,7 @@ async fn phan_loai_cong_khai_chi_theo_bai_dang_hien() {
         use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
         let (content, _, database) = service(test, config(&[])).await;
         let tenant = TenantContext::default_on(database.clone());
-        let site = autoxide_kernel::tenancy::Site::whole(&tenant);
+        let site = autoxide_kernel::unstable::tenancy::Site::whole(&tenant);
         let ada = editor();
         let secret = content
             .create_term(&tenant, &ada, Taxonomy::Tag, name("en", "Upcoming"))

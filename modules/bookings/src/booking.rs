@@ -13,7 +13,7 @@ use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::money::Money;
-use autoxide_kernel::sms::PhoneNumber;
+use autoxide_kernel::phone::PhoneNumber;
 use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext};
 use autoxide_kernel::time::Timestamp;
 use jiff::SignedDuration;

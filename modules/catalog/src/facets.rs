@@ -6,7 +6,8 @@
 use std::collections::HashMap;
 
 use autoxide_kernel::error::Error;
-use autoxide_kernel::tenancy::{ScopeExt, Site, TenantContext};
+use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_kernel::unstable::tenancy::Site;
 use sea_orm::sea_query::{Alias, Expr, Query};
 use sea_orm::{
     ColumnTrait, Condition, EntityTrait, Order, PaginatorTrait, QueryFilter, QueryOrder,

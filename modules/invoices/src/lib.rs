@@ -61,6 +61,12 @@ impl Module for InvoicesModule {
         "invoices"
     }
 
+    // Thử nghiệm từ bước 71 G1 (D-20261130-module-tiers-1-0): chưa có người dùng thật; quy định thuế, hoá đơn, kế toán còn chờ rà pháp lý (71-G12). Chỉ chạy khi
+    // `AUTOXIDE_MODULES` nêu tên.
+    fn stability(&self) -> autoxide_kernel::module::Stability {
+        autoxide_kernel::module::Stability::Experimental
+    }
+
     // Module buộc phải có (`context.require::<…>()?` trong `start`); bật module này thì chúng được
     // bật kèm (bước 70 P1). Thứ dùng "nếu có" (`.ok()`) không khai ở đây.
     fn depends_on(&self) -> Vec<&'static str> {
@@ -118,7 +124,7 @@ impl Module for InvoicesModule {
         events::all()
     }
 
-    fn facts(&self) -> Vec<autoxide_kernel::report::FactSource> {
+    fn facts(&self) -> Vec<autoxide_kernel::unstable::report::FactSource> {
         events::facts()
     }
 
@@ -133,7 +139,8 @@ impl Module for InvoicesModule {
             jobs: context.jobs(),
             tax: context.require::<dyn autoxide_tax::api::TaxEngine>()?,
             ledger: context.require::<dyn autoxide_ledger::api::Ledger>()?,
-            providers: context.contributions::<dyn autoxide_kernel::einvoice::EInvoiceProvider>(),
+            providers: context
+                .contributions::<dyn autoxide_kernel::unstable::einvoice::EInvoiceProvider>(),
             templates: context.require::<autoxide_kernel::template::TemplateEngine>()?,
             storage: context.require::<dyn autoxide_kernel::storage::Storage>().ok(),
         });

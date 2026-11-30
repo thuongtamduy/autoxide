@@ -416,7 +416,7 @@ impl ContentService {
         tenant: &TenantContext,
         principal: Option<&Principal>,
         query: &SearchQuery,
-        site: &autoxide_kernel::tenancy::Site,
+        site: &autoxide_kernel::unstable::tenancy::Site,
         ip: Option<std::net::IpAddr>,
     ) -> Result<Vec<Hit>, Error> {
         if !self.config.public_semantic_search {
@@ -464,7 +464,7 @@ impl ContentService {
         tenant: &TenantContext,
         principal: Option<&Principal>,
         query: &SearchQuery,
-        site: Option<&autoxide_kernel::tenancy::Site>,
+        site: Option<&autoxide_kernel::unstable::tenancy::Site>,
     ) -> Result<Vec<Hit>, Error> {
         Ok(self.search_with(tenant, principal, query, site, None).await?.0)
     }
@@ -478,7 +478,7 @@ impl ContentService {
         tenant: &TenantContext,
         principal: Option<&Principal>,
         query: &SearchQuery,
-        site: Option<&autoxide_kernel::tenancy::Site>,
+        site: Option<&autoxide_kernel::unstable::tenancy::Site>,
         meaning_budget: Option<Duration>,
     ) -> Result<(Vec<Hit>, Option<String>), Error> {
         // `site`: tìm công khai trên website đó (chỉ bài hiện trên website, D-307); `None`: bản nháp.
@@ -521,7 +521,7 @@ impl ContentService {
             return Err(invalid(problems));
         }
         let scope = if public { Scope::Published } else { Scope::Draft };
-        let lineage = site.map(autoxide_kernel::tenancy::Site::lineage_ids);
+        let lineage = site.map(autoxide_kernel::unstable::tenancy::Site::lineage_ids);
         let by_text =
             self.text_candidates(tenant, scope, q, &locale, query.kind, lineage.as_deref()).await?;
         let mut unloaded = None;

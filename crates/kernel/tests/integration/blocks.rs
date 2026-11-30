@@ -7,13 +7,14 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-use autoxide_kernel::blocks::{
-    BlockCategory, BlockData, BlockRef, BlockRequest, BlockType, Blocks,
-};
 use autoxide_kernel::entitlement::Feature;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::module::{Module, Modules, StartContext};
-use autoxide_kernel::tenancy::{DatabaseRegistry, Site, TenantContext};
+use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext};
+use autoxide_kernel::unstable::blocks::{
+    BlockCategory, BlockData, BlockRef, BlockRequest, BlockType, Blocks,
+};
+use autoxide_kernel::unstable::tenancy::Site;
 use autoxide_testkit::{TestApp, TestDatabase};
 use axum::http::StatusCode;
 use serde_json::{Value, json};

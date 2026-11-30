@@ -36,8 +36,9 @@ use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::http::ClientInfo;
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext, link_token, resolve_link_token};
+use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
 use autoxide_kernel::throttle::Throttle;
+use autoxide_kernel::unstable::tenancy::{link_token, resolve_link_token};
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, IntoActiveModel, QueryFilter, Set,
 };
@@ -383,7 +384,7 @@ impl NewsletterService {
             Ok(allowed) => match issued.filter(|_| allowed) {
                 Some(issued) => {
                     let locale = job.locale.unwrap_or_else(|| Locale::stored(&row.locale));
-                    // Link mang khách của token (`autoxide_kernel::tenancy::link_token`).
+                    // Link mang khách của token (`autoxide_kernel::unstable::tenancy::link_token`).
                     let token = link_token(tenant, &issued.token);
                     match self
                         .confirmation_mail(
@@ -433,7 +434,7 @@ impl NewsletterService {
     /// Xác nhận bằng token trong mail: các đăng ký đang chờ thành `confirmed`. Trả các danh sách
     /// vừa (hay đã) được xác nhận. Khách lấy từ token khi token mang khách; không thì `request`
     /// (khách của request, `None`: khách mặc định) — xem
-    /// `autoxide_kernel::tenancy::resolve_link_token`.
+    /// `autoxide_kernel::unstable::tenancy::resolve_link_token`.
     pub(crate) async fn confirm(
         &self,
         request: Option<&TenantContext>,

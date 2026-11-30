@@ -18,14 +18,15 @@ use autoxide_address::api::AddressInput;
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::i18n::Language;
+use autoxide_kernel::phone::PhoneNumber;
 use autoxide_kernel::reference::{Submitted, fingerprint};
 use autoxide_kernel::rows::{self, Bounds};
 use autoxide_kernel::secret::{random_token, sha256};
-use autoxide_kernel::sms::{
-    PhoneNumber, SMS_TEMPLATE_GROUP, SmsMessage, SmsPurpose, check_sms_template, tenant_sms_text,
-};
 use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext, TenantSetting};
 use autoxide_kernel::throttle::Throttle;
+use autoxide_kernel::unstable::sms::{
+    SMS_TEMPLATE_GROUP, SmsMessage, SmsPurpose, check_sms_template, tenant_sms_text,
+};
 use autoxide_shipping::api::{QuoteItem, QuoteRequest};
 use sea_orm::sea_query::{Expr, ExprTrait as _};
 use sea_orm::{
@@ -411,7 +412,7 @@ impl OrdersService {
                 .add(lookup_code::Column::TenantId.eq(tenant.id().as_uuid()))
                 .add(lookup_code::Column::ConsumedAt.is_null()),
             1,
-            Bounds { floor: 0, ceiling: i64::from(MAX_ATTEMPTS) },
+            Bounds::new(0, i64::from(MAX_ATTEMPTS)),
         )
         .await?;
         if counted == 0 || !same(&row.code_hash, &code_hash(&pepper, id, code.trim())) {
@@ -812,16 +813,16 @@ impl OrdersService {
             )]));
         }
         let contact: Option<Contact> = serde_json::from_str(&row.contact).ok();
-        let ticket = autoxide_support::api::NewTicket {
-            org_id: row.org_id,
+        let ticket = autoxide_support::api::NewTicket::new(
+            row.org_id,
             requester,
-            requester_name: contact.map(|contact| contact.name).unwrap_or_default(),
-            category: "order".to_owned(),
-            subject: format!("Order {}", row.number),
-            body: message.to_owned(),
-            links: vec![format!("orders.order:{}", row.id)],
-            reference: format!("orders.order:{}:{reference}", row.id),
-        };
+            format!("Order {}", row.number),
+            message,
+            format!("orders.order:{}:{reference}", row.id),
+        )
+        .requester_name(contact.map(|contact| contact.name).unwrap_or_default())
+        .category("order")
+        .links(vec![format!("orders.order:{}", row.id)]);
         intake.open(tenant, ticket).await
     }
 
@@ -934,7 +935,7 @@ fn subject(order_id: Uuid) -> Option<String> {
 // `auth` (bước 34) hỏi số điện thoại đã qua OTP của một token xem đơn để tạo tài khoản (D-202):
 // qua trait của kernel, vì `auth` không phụ thuộc `orders` (D-20261122-late-apis).
 #[async_trait::async_trait]
-impl autoxide_kernel::sms::VerifiedPhoneTokens for OrdersService {
+impl autoxide_kernel::unstable::sms::VerifiedPhoneTokens for OrdersService {
     async fn verified_phone(
         &self,
         tenant: &TenantContext,
@@ -963,8 +964,10 @@ impl crate::api::OrderLookups for OrdersService {
         tenant: &TenantContext,
         token: &str,
     ) -> Result<Option<String>, Error> {
-        let phone =
-            autoxide_kernel::sms::VerifiedPhoneTokens::verified_phone(self, tenant, token).await?;
+        let phone = autoxide_kernel::unstable::sms::VerifiedPhoneTokens::verified_phone(
+            self, tenant, token,
+        )
+        .await?;
         Ok(phone.map(|phone| phone.as_str().to_owned()))
     }
 }

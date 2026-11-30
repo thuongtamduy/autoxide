@@ -14,7 +14,8 @@ use std::sync::Arc;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::module::{Module, StartContext};
 use autoxide_kernel::response::Data;
-use autoxide_kernel::tenancy::{OrgId, OrgNodes, TenantContext, TenantDomains};
+use autoxide_kernel::tenancy::{OrgId, OrgNodes, TenantContext};
+use autoxide_kernel::unstable::tenancy::TenantDomains;
 use autoxide_testkit::{TestApp, TestDatabase, tool};
 use axum::http::StatusCode;
 use sea_orm::ConnectionTrait;
@@ -332,10 +333,7 @@ async fn request_theo_ten_mien_da_xac_minh() {
         assert_eq!(allowed(&app, "shop-locked.test").await, StatusCode::OK);
         let admin = app.api::<autoxide_kernel::tenancy::TenantAdmin>().unwrap();
         let locked = app.tenant("locked").await.unwrap();
-        let changes = autoxide_kernel::tenancy::TenantChanges {
-            status: Some("suspended".to_owned()),
-            ..Default::default()
-        };
+        let changes = autoxide_kernel::tenancy::TenantChanges::new().status("suspended");
         let actor = autoxide_kernel::event::Actor::system();
         admin.update(actor, locked.id().as_uuid(), changes, None).await.unwrap();
         assert_eq!(allowed(&app, "shop-locked.test").await, StatusCode::NOT_FOUND);

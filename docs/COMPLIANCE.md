@@ -369,7 +369,7 @@ and make-up days are entered each year. The hourly schedule `compliance.case_dea
 property or counterfeit report when the tenant sets the policy `cases.auto_restrict` to `true`. Staff
 hide or show it by hand (`/restrict`, `/restore`). `compliance` never touches the tables of other
 modules: it sends `compliance.target_restricted` / `compliance.target_restored` (kernel contract
-`autoxide_kernel::moderation`), and the owning module hides the object — `content` answers **451**
+`autoxide_kernel::unstable::moderation`), and the owning module hides the object — `content` answers **451**
 `content.restricted` and leaves the page out of lists, sitemap, feed and search; `comments` hides the
 comment and restores its former status. The target is shown again only when no other case still hides it.
 
@@ -394,7 +394,7 @@ MCP tools: `compliance.list_cases`, `compliance.get_case` (read), `compliance.ad
 
 - **Hiding reviews.** Content of consumers may be hidden only for the reasons of the legal rule
   `moderation.hide_reasons` (`spam`, `illegal_content`, `personal_data`, `unrelated`, `offensive` — to
-  check). Modules that moderate reviews ask the trait `ModerationPolicy` (`autoxide_kernel::moderation`)
+  check). Modules that moderate reviews ask the trait `ModerationPolicy` (`autoxide_kernel::unstable::moderation`)
   before hiding — `orders` maps its own reasons (`unlawful_content` → `illegal_content`, `abusive_language` →
   `offensive`, `spam_or_advertising` → `spam`, `not_about_product` → `unrelated`), so a reason a tenant adds
   to its list cannot hide a review while `compliance` is installed

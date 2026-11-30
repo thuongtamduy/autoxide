@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::storage::ByteStream;
 use autoxide_kernel::tenancy::TenantId;
-use autoxide_kernel::voice::{
+use autoxide_kernel::unstable::voice::{
     BrowserSession, BrowserSessionRequest, CallStatus, OutboundCall, ProviderCall,
     VoiceCapabilities, VoiceNotification, VoiceProvider, provider_unavailable, signature_invalid,
 };
@@ -155,12 +155,11 @@ impl VoiceProvider for FakeVoiceProvider {
     }
 
     fn capabilities(&self) -> VoiceCapabilities {
-        VoiceCapabilities {
-            browser_calls: true,
-            outbound: true,
-            recording: true,
-            recording_notice: self.recording_notice.load(Ordering::SeqCst),
-        }
+        VoiceCapabilities::new()
+            .browser_calls(true)
+            .outbound(true)
+            .recording(true)
+            .recording_notice(self.recording_notice.load(Ordering::SeqCst))
     }
 
     async fn browser_session(
@@ -170,10 +169,10 @@ impl VoiceProvider for FakeVoiceProvider {
     ) -> Result<BrowserSession, Error> {
         self.take_failure()?;
         lock(&self.sessions).push(request.clone());
-        Ok(BrowserSession {
-            token: format!("fake-webrtc-{}", Uuid::now_v7()),
-            expires_at: Timestamp::now() + SignedDuration::from_mins(10),
-        })
+        Ok(BrowserSession::new(
+            format!("fake-webrtc-{}", Uuid::now_v7()),
+            Timestamp::now() + SignedDuration::from_mins(10),
+        ))
     }
 
     async fn place_call(
@@ -186,7 +185,7 @@ impl VoiceProvider for FakeVoiceProvider {
         let (_, id) = calls
             .entry(call.call_id)
             .or_insert_with(|| (call.clone(), format!("fake-call-{}", call.call_id)));
-        Ok(ProviderCall { provider_call_id: id.clone(), status: CallStatus::Queued })
+        Ok(ProviderCall::new(id.clone(), CallStatus::Queued))
     }
 
     fn verify_webhook(
@@ -212,19 +211,20 @@ impl VoiceProvider for FakeVoiceProvider {
         items
             .iter()
             .map(|item| {
-                Ok(VoiceNotification {
-                    provider_event_id: text(item, "event_id")?,
-                    provider_call_id: text(item, "provider_call_id")?,
-                    call_id: item["call_id"].as_str().and_then(|raw| raw.parse().ok()),
-                    status: CallStatus::parse(&text(item, "status")?)
-                        .ok_or_else(signature_invalid)?,
-                    agent_identity: item["agent_identity"].as_str().map(str::to_owned),
-                    occurred_at: at,
-                    duration_seconds: item["duration_seconds"]
+                Ok(VoiceNotification::new(
+                    text(item, "event_id")?,
+                    text(item, "provider_call_id")?,
+                    CallStatus::parse(&text(item, "status")?).ok_or_else(signature_invalid)?,
+                    at,
+                )
+                .call_id(item["call_id"].as_str().and_then(|raw| raw.parse().ok()))
+                .agent_identity(item["agent_identity"].as_str().map(str::to_owned))
+                .duration_seconds(
+                    item["duration_seconds"]
                         .as_u64()
                         .and_then(|seconds| u32::try_from(seconds).ok()),
-                    provider_recording_id: item["recording_id"].as_str().map(str::to_owned),
-                })
+                )
+                .provider_recording_id(item["recording_id"].as_str().map(str::to_owned)))
             })
             .collect()
     }

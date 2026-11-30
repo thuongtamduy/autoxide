@@ -467,7 +467,7 @@ fn tenant_token_in_mail(services: &crate::testing::Services) -> String {
     let text = &sent.last().unwrap().text;
     text.split_whitespace()
         .find(|word| {
-            matches!(autoxide_kernel::tenancy::split_link_token(word),
+            matches!(autoxide_kernel::unstable::tenancy::split_link_token(word),
                 Some((Some(_), raw)) if raw.len() == 43)
         })
         .unwrap()

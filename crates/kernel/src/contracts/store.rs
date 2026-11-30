@@ -14,6 +14,7 @@ use crate::time::Timestamp;
 
 /// An app store.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[non_exhaustive]
 pub enum AppStore {
     /// Apple App Store (`app_store`).
     Apple,

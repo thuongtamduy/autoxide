@@ -6,13 +6,15 @@ use autoxide_kernel::config::{ConfigReader, Invalid, Setting};
 pub(crate) const API_URL: Setting = Setting::new(
     "AUTOXIDE_GHN_API_URL",
     "Address of the Giao Hang Nhanh API for live carrier accounts. Change it only to point at a \
-     test double.",
+     test double. \
+    Must be `https://`; `http://` only for localhost, 127.0.0.1 or ::1 (a local mock provider).",
 )
 .with_default("https://online-gateway.ghn.vn");
 
 pub(crate) const SANDBOX_API_URL: Setting = Setting::new(
     "AUTOXIDE_GHN_SANDBOX_API_URL",
-    "Address of the Giao Hang Nhanh staging API, used by carrier accounts marked `sandbox`.",
+    "Address of the Giao Hang Nhanh staging API, used by carrier accounts marked `sandbox`. \
+    Must be `https://`; `http://` only for localhost, 127.0.0.1 or ::1 (a local mock provider).",
 )
 .with_default("https://dev-online-gateway.ghn.vn");
 
@@ -32,18 +34,15 @@ impl Default for GhnConfig {
     }
 }
 
-fn base(raw: &str) -> Result<String, String> {
-    let trimmed = raw.trim().trim_end_matches('/');
-    match reqwest::Url::parse(trimmed) {
-        Ok(url) if matches!(url.scheme(), "http" | "https") && url.host().is_some() => {
-            Ok(trimmed.to_owned())
-        }
-        _ => Err("must be an absolute http(s) address".to_owned()),
-    }
+// Chỉ `https://` (`http://` chỉ cho localhost — máy giả lập khi test).
+fn base(raw: &str, example: &str) -> Result<String, String> {
+    autoxide_kernel::provider::api_base_url(raw, example)
 }
 
 pub(crate) fn read(reader: &mut ConfigReader<'_>) -> Result<GhnConfig, Invalid> {
-    let live = reader.get_with(&API_URL, base);
-    let sandbox = reader.get_with(&SANDBOX_API_URL, base);
+    let live = reader.get_with(&API_URL, |raw| base(raw, "https://online-gateway.ghn.vn"));
+    // Ví dụ trong lỗi là địa chỉ sandbox, để người sửa không dán nhầm địa chỉ production vào biến sandbox.
+    let sandbox =
+        reader.get_with(&SANDBOX_API_URL, |raw| base(raw, "https://dev-online-gateway.ghn.vn"));
     Ok(GhnConfig { api_url: live?, sandbox_api_url: sandbox? })
 }

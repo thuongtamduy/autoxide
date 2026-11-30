@@ -5,14 +5,15 @@
 //! Mã không bao giờ nằm trong job hay log: gửi SMS đồng bộ NGOÀI transaction.
 
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
+use autoxide_kernel::phone::PhoneNumber;
 use autoxide_kernel::secret::sha256;
-use autoxide_kernel::sms::{
-    PhoneNumber, SMS_TEMPLATE_GROUP, SmsMessage, SmsPurpose, check_sms_template, fill_sms_template,
-    sms_disabled, tenant_sms_text,
-};
 use autoxide_kernel::tenancy::{ScopeExt, TenantContext, TenantSetting};
 use autoxide_kernel::throttle::{Outcome, Throttle, address_key};
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::sms::{
+    SMS_TEMPLATE_GROUP, SmsMessage, SmsPurpose, check_sms_template, fill_sms_template,
+    sms_disabled, tenant_sms_text,
+};
 use jiff::SignedDuration;
 use sea_orm::sea_query::{Expr, ExprTrait as _};
 use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter, Set};

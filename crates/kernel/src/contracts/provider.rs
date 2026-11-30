@@ -20,8 +20,13 @@
 //!   Not to be called inside a write transaction. A response body larger than
 //!   `AUTOXIDE_PROVIDER_MAX_RESPONSE_BYTES` is not read ([`read_body`]); the call counts as unreachable.
 //! - **Signatures**: [`hmac_sha256`], [`hex`], [`constant_time_eq`].
+//! - **API address** setting: [`api_base_url`] (`https://`, or `http://` only on a loopback host).
 //!
 //! Guide to writing a connector: `docs/guides/provider-adapters.md`.
+
+mod api_url;
+
+pub use api_url::api_base_url;
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, PoisonError, RwLock};
@@ -266,6 +271,7 @@ impl ProviderAccounts {
 /// [`Environment::parse`], then chooses between TWO fixed operator-set addresses (`AUTOXIDE_<NAME>_API_URL`,
 /// `AUTOXIDE_<NAME>_SANDBOX_API_URL`) — a tenant never types an address itself.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
 pub enum Environment {
     /// Default when the tenant does not set one.
     #[default]
@@ -332,6 +338,7 @@ pub fn webhook_unknown() -> Error {
 
 /// The address the connector's HTTP client calls.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Target {
     /// A provider address set by the connector / operator (not chosen by the tenant).
     Fixed,
@@ -427,6 +434,7 @@ pub async fn read_body(
 
 /// The provider's response: HTTP status and raw body.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct ProviderReply {
     pub status: u16,
     pub body: bytes::Bytes,

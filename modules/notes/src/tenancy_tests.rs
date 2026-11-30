@@ -196,7 +196,7 @@ async fn event_va_job_chay_dung_khach() {
         let service = NoteService::new(
             Outbox::standalone("notes"),
             Default::default(),
-            autoxide_kernel::sync::SyncLog::standalone("notes"),
+            autoxide_kernel::unstable::sync::SyncLog::standalone("notes"),
         );
         let deleted = Delivered::new(
             own.clone(),

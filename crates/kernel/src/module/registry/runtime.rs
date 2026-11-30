@@ -398,6 +398,7 @@ impl Modules {
 
     /// Syncable record kinds of every module (step 69 P2): `(module name, declaration)`, in
     /// registration order.
+    #[cfg(feature = "unstable")]
     pub fn sync_resources(&self) -> Vec<(&'static str, crate::sync::SyncResource)> {
         crate::sync::declared(&self.modules)
     }

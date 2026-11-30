@@ -405,7 +405,7 @@ impl CatalogService {
     pub(crate) async fn recommendations(
         &self,
         tenant: &TenantContext,
-        site: &autoxide_kernel::tenancy::Site,
+        site: &autoxide_kernel::unstable::tenancy::Site,
         product: Uuid,
         locale: &str,
         kind: Recommendation,

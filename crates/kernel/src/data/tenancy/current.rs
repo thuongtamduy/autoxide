@@ -8,6 +8,7 @@ use super::{TenancyMode, TenantAdmin, TenantContext};
 
 /// The tenant of the caller.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[non_exhaustive]
 pub struct CurrentTenant {
     pub id: Uuid,
     pub slug: String,

@@ -68,18 +68,12 @@ pub(super) fn split_input(
     no_keep_parent: bool,
     reason: Option<String>,
 ) -> RelocationInput {
-    RelocationInput {
-        kind: RelocationKind::Split,
-        tenant,
-        org_id: org,
-        into: None,
-        under_org: None,
-        slug,
-        name,
-        placement,
-        keep_parent: !no_keep_parent,
-        reason: reason.unwrap_or_default(),
-    }
+    RelocationInput::new(RelocationKind::Split, tenant, reason.unwrap_or_default())
+        .org_id(org)
+        .slug(slug)
+        .name(name)
+        .placement(placement)
+        .keep_parent(!no_keep_parent)
 }
 
 /// Đầu vào của `tenant merge`.
@@ -89,18 +83,9 @@ pub(super) fn merge_input(
     under_org: Option<Uuid>,
     reason: Option<String>,
 ) -> RelocationInput {
-    RelocationInput {
-        kind: RelocationKind::Merge,
-        tenant,
-        org_id: None,
-        into,
-        under_org,
-        slug: None,
-        name: None,
-        placement: None,
-        keep_parent: true,
-        reason: reason.unwrap_or_default(),
-    }
+    RelocationInput::new(RelocationKind::Merge, tenant, reason.unwrap_or_default())
+        .into(into)
+        .under_org(under_org)
 }
 
 fn describe_plan(plan: &RelocationPlan) -> String {
@@ -220,12 +205,7 @@ mod tests {
             placements.up_all().await.unwrap();
             let admin = runtime.modules.api::<TenantAdmin>().unwrap();
             let service = runtime.modules.api::<TenantRelocations>().unwrap();
-            let input = NewTenant {
-                slug: "acme".to_owned(),
-                name: "Acme".to_owned(),
-                parent_id: None,
-                placement: None,
-            };
+            let input = NewTenant::new("acme", "Acme");
             let acme = admin.create(Actor::system(), input).await.unwrap();
             let tenant = registry
                 .tenant(autoxide_kernel::tenancy::TenantId::from_uuid(acme.id))

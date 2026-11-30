@@ -414,7 +414,7 @@ pub trait OrderHolds: Send + Sync {
 }
 
 /// Looks up the verified number of an order-view token (D-202). `auth` uses the kernel's neutral version
-/// (`autoxide_kernel::sms::VerifiedPhoneTokens`, the same implementation) so as not to depend on `orders`.
+/// (`autoxide_kernel::unstable::sms::VerifiedPhoneTokens`, the same implementation) so as not to depend on `orders`.
 #[async_trait::async_trait]
 pub trait OrderLookups: Send + Sync {
     /// The phone number (E.164) that passed OTP for order-view token `token`, while the token is still valid.

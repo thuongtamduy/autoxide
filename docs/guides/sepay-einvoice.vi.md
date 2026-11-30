@@ -11,7 +11,7 @@ Tiếng Anh: [`sepay-einvoice.md`](sepay-einvoice.md).
 > với sandbox của SePay trước khi dựa vào nó. Bạn vẫn chịu trách nhiệm về nội dung hoá đơn của mình; hướng
 > dẫn này không phải tư vấn pháp lý.
 
-Người vận hành bật bộ nối bằng cách nêu tên nó: `AUTOXIDE_MODULES=official,einvoice_sepay` (module thử
+Người vận hành bật bộ nối bằng cách nêu tên nó: `AUTOXIDE_MODULES=official,tax,ledger,invoices,einvoice_sepay` (module thử
 nghiệm mặc định tắt). Mỗi khách (tenant) nối tài khoản SePay eInvoice **của riêng mình**. Client secret được lưu mã hoá và
 không bao giờ hiện lại.
 

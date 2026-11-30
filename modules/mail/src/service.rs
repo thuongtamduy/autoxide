@@ -278,7 +278,7 @@ impl JobHandler for Sender {
         // Ghi lần dùng của kết nối SMTP (bước 51): người quản trị thấy lỗi cuối mà không đọc log.
         let delivered = transport.deliver(message).await;
         let error = delivered.as_ref().err().map(|failed| failed.public.clone());
-        autoxide_kernel::connections::ConnectionStatus
+        autoxide_kernel::unstable::connections::ConnectionStatus
             .record(tenant, CONNECTION, error.as_deref())
             .await;
         match delivered.map_err(|failed| *failed.error)? {
@@ -322,7 +322,7 @@ fn smtp_unreachable(reason: String) -> Error {
 
 /// Thử kết nối SMTP của khách (bước 51): mở kết nối và gửi NOOP, không gửi thư nào.
 #[autoxide_kernel::async_trait]
-impl autoxide_kernel::connections::ConnectionProbe for Sender {
+impl autoxide_kernel::unstable::connections::ConnectionProbe for Sender {
     fn connection(&self) -> &'static str {
         CONNECTION
     }

@@ -6,9 +6,9 @@
 use autoxide_auth::api::{Accounts, NewAccount};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::money::Money;
-use autoxide_kernel::payment::PaymentGateway;
 use autoxide_kernel::tenancy::{TenantContext, TenantId, root_of};
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::payment::PaymentGateway;
 use autoxide_ledger::api::{Ledger, NewPayment, Payment};
 use autoxide_testkit::{FakePaymentGateway, TestApp, TestDatabase};
 use axum::http::{Method, StatusCode};
@@ -80,12 +80,9 @@ async fn owner(app: &TestApp, shop: &TenantContext) -> String {
 /// Tài khoản `email` của khách `shop` (`admin`: role quản trị; không thì không có permission nào), email đã
 /// xác minh, đã đăng nhập; trả access token.
 async fn account(app: &TestApp, shop: &TenantContext, email: &str, admin: bool) -> String {
-    let account = NewAccount {
-        email: email.to_owned(),
-        name: "Staff".to_owned(),
-        password: Some(PASSWORD.to_owned()),
-        admin,
-    };
+    let account = NewAccount::new(email.to_owned(), "Staff".to_owned())
+        .password(Some(PASSWORD.to_owned()))
+        .admin(admin);
     app.api::<dyn Accounts>().unwrap().create(shop, account).await.unwrap();
     let verified = sea_orm::sea_query::Query::update()
         .table(sea_orm::sea_query::Alias::new("auth_user"))

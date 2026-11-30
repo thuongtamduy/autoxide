@@ -3,8 +3,8 @@
 
 use autoxide_kernel::access::{OrgTarget, Permission, Principal};
 use autoxide_kernel::error::Error;
-use autoxide_kernel::find::{FinderSource, Found};
 use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_kernel::unstable::find::{FinderSource, Found};
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
 
 use crate::permissions::USERS_READ;

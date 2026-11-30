@@ -39,11 +39,11 @@ pub(crate) struct ComplianceService {
     /// `AUTOXIDE_COMPLIANCE_KYC_CALLBACK_RETENTION_DAYS`.
     pub callback_retention_days: i64,
     /// Nhà cung cấp SMS (gửi mã một lần); `None` thì xác thực số trả `sms_disabled`.
-    pub sms: Option<Arc<dyn autoxide_kernel::sms::SmsSender>>,
+    pub sms: Option<Arc<dyn autoxide_kernel::unstable::sms::SmsSender>>,
     /// Cấu hình theo khách (mẫu câu SMS mang mã, D-20261125-sms-templates).
     pub settings: Arc<dyn autoxide_kernel::tenancy::TenantSettings>,
     /// Tên miền đã xác minh của khách (chế độ nhiều khách): `return_url` của xác minh danh tính phải thuộc khách.
-    pub domains: Option<Arc<autoxide_kernel::tenancy::TenantDomains>>,
+    pub domains: Option<Arc<autoxide_kernel::unstable::tenancy::TenantDomains>>,
     /// Khoá gốc, để dẫn pepper của mã một lần.
     pub secret: autoxide_kernel::secret::SecretKey,
     /// Giới hạn của mã một lần (`AUTOXIDE_COMPLIANCE_OTP_*`).

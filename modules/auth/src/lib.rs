@@ -425,9 +425,9 @@ impl Module for AuthModule {
         context.provide::<dyn Authenticator>(Arc::new(authenticator))?;
         context.provide::<dyn api::Users>(users.clone())?;
         // Mail của sandbox chỉ tới nhân viên khách gốc vào được sandbox (D-232).
-        context.provide::<dyn autoxide_kernel::tenancy::sandbox::SandboxRecipients>(Arc::new(
-            sandbox::StaffRecipients { databases: databases.clone() },
-        ))?;
+        context.provide::<dyn autoxide_kernel::unstable::tenancy::sandbox::SandboxRecipients>(
+            Arc::new(sandbox::StaffRecipients { databases: databases.clone() }),
+        )?;
         context.provide::<dyn api::TenantAdmins>(users.clone())?;
         // Tên hiển thị của người dùng cho module khác (vd tên người làm trong audit log).
         context.resource_type(resource::USER, Arc::new(resource::UserResolver))?;
@@ -452,7 +452,7 @@ impl Module for AuthModule {
             outbox.clone(),
             context.require::<dyn autoxide_organizations::api::OrgDirectory>().ok(),
             // Tạo tài khoản từ token xem đơn: `orders` đăng ký sau nên nối muộn.
-            context.later::<dyn autoxide_kernel::sms::VerifiedPhoneTokens>(),
+            context.later::<dyn autoxide_kernel::unstable::sms::VerifiedPhoneTokens>(),
         ));
         context.provide::<dyn api::AuthExtensions>(phone.clone())?;
         let reauth = Arc::new(reauth::Reauthentication {
@@ -688,7 +688,9 @@ impl Module for AuthModule {
     }
 
     // Sao role vào sandbox mới (bước 38, D-232).
-    fn sandbox_copy(&self) -> Option<Arc<dyn autoxide_kernel::tenancy::sandbox::SandboxCopy>> {
+    fn sandbox_copy(
+        &self,
+    ) -> Option<Arc<dyn autoxide_kernel::unstable::tenancy::sandbox::SandboxCopy>> {
         let roles = self.state.as_ref()?.roles.clone();
         Some(Arc::new(sandbox::RoleCopy { roles }))
     }

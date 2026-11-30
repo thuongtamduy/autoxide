@@ -32,12 +32,18 @@ const CONSTRUCTORS: [&str; 7] = [
 pub fn check_translations(workspace: &Workspace) -> Result<Vec<Violation>, String> {
     let mut violations = Vec::new();
     for package in &workspace.packages {
-        if !matches!(package.role, Role::Kernel | Role::Module) {
+        // Testkit: chỉ mã lỗi của phần dùng chung của lệnh sinh dữ liệu đo (`bench_seed`), chạy trong binary
+        // (D-20261130-bench-seed-testkit).
+        if !matches!(package.role, Role::Kernel | Role::Module | Role::Testkit) {
             continue;
         }
         let crate_dir = workspace.root.join(&package.dir);
         let mut codes: BTreeMap<String, String> = BTreeMap::new();
         for file in crate::boundaries::rust_files(&crate_dir.join("src"))? {
+            // Bộ giả của testkit dùng lại mã của module thật (`ai.disabled`…), bản dịch nằm ở module đó.
+            if package.role == Role::Testkit && file != "src/bench_seed.rs" {
+                continue;
+            }
             let path = crate_dir.join(&file);
             let text = fs::read_to_string(&path)
                 .map_err(|error| format!("cannot read {}: {error}", path.display()))?;
@@ -594,7 +600,11 @@ fn after() -> Error { Error::not_found("notes.after", "x") }
             license: None,
             dir: "modules/notes".to_owned(),
             role: Role::Module,
-            deps: vec![crate::workspace::Dep { name: "x".to_owned(), kind: DepKind::Normal }],
+            deps: vec![crate::workspace::Dep {
+                name: "x".to_owned(),
+                kind: DepKind::Normal,
+                optional: false,
+            }],
         };
         let codes = BTreeMap::from([
             ("notes.a".to_owned(), "src/a.rs:1".to_owned()),

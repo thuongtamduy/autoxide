@@ -11,11 +11,11 @@ use autoxide_compliance::api::{AccountVerification, VerificationLevel};
 use autoxide_kernel::access::{OrgTarget, Principal, Scope};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Delivered, EventHandler};
-use autoxide_kernel::sms::PhoneNumber;
+use autoxide_kernel::phone::PhoneNumber;
 use autoxide_kernel::storage::{Storage, TenantStorage};
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, ScopeExt, TenantContext, TenantId, root_of};
-use autoxide_kernel::voice::{CallStatus, VoiceProvider};
-use autoxide_kernel::work::WorkSource;
+use autoxide_kernel::unstable::voice::{CallStatus, VoiceProvider};
+use autoxide_kernel::unstable::work::WorkSource;
 use autoxide_testkit::{
     FAKE_RECORDING, FakeVoiceProvider, MemoryStorage, TestApp, TestAppBuilder, TestDatabase,
 };

@@ -19,8 +19,9 @@ use autoxide_kernel::event::{Actor, Outbox};
 use autoxide_kernel::i18n::{Language, Translations};
 use autoxide_kernel::job::JobQueue;
 use autoxide_kernel::mail::{MailTemplate, Mailer};
-use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext, link_token};
+use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext};
 use autoxide_kernel::tokens::{OneTimeTokens, TokenRejection};
+use autoxide_kernel::unstable::tenancy::link_token;
 use serde_json::json;
 use uuid::Uuid;
 

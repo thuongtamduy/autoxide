@@ -35,7 +35,6 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use autoxide_kernel::access::Permission;
-use autoxide_kernel::analytics::{AnalyticsEvent, Source};
 use autoxide_kernel::config::{ConfigReader, Invalid};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Delivered, EventHandler, Subscription};
@@ -45,6 +44,7 @@ use autoxide_kernel::mcp::Tool;
 use autoxide_kernel::migration::prelude::MigrationTrait;
 use autoxide_kernel::module::{Module, StartContext};
 use autoxide_kernel::secret::SecretKey;
+use autoxide_kernel::unstable::analytics::{AnalyticsEvent, Source};
 use axum::http::Method;
 use utoipa_axum::router::OpenApiRouter;
 

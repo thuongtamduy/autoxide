@@ -20,8 +20,8 @@ use std::sync::Arc;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, Delivered, EventHandler, Subscription};
 use autoxide_kernel::pagination::PageRequest;
-use autoxide_kernel::tenancy::sandbox::SandboxRecipients;
 use autoxide_kernel::tenancy::{DatabaseRegistry, ScopeExt, TenantContext, TenantId, root_of};
+use autoxide_kernel::unstable::tenancy::sandbox::SandboxRecipients;
 use sea_orm::sea_query::Expr;
 use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, Set};
 use uuid::Uuid;
@@ -184,12 +184,12 @@ pub(crate) struct RoleCopy {
 const ROLE_KIND: &str = "auth.role";
 
 #[async_trait::async_trait]
-impl autoxide_kernel::tenancy::sandbox::SandboxCopy for RoleCopy {
+impl autoxide_kernel::unstable::tenancy::sandbox::SandboxCopy for RoleCopy {
     async fn copy(
         &self,
-        context: &autoxide_kernel::tenancy::sandbox::CopyContext<'_>,
+        context: &autoxide_kernel::unstable::tenancy::sandbox::CopyContext<'_>,
     ) -> Result<u64, Error> {
-        use autoxide_kernel::tenancy::sandbox::{copied, link_copy};
+        use autoxide_kernel::unstable::tenancy::sandbox::{copied, link_copy};
 
         let mut count = 0;
         let first = PageRequest::first(200, autoxide_kernel::pagination::Order::Asc);

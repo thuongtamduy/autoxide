@@ -677,9 +677,9 @@ fn entry_tools(service: &Arc<ContentService>) -> Vec<Tool> {
                     let site = match input.site {
                         Some(org) => {
                             let org = autoxide_kernel::tenancy::OrgId::from_uuid(org);
-                            autoxide_kernel::tenancy::Site::of(&tenant, org).await?
+                            autoxide_kernel::unstable::tenancy::Site::of(&tenant, org).await?
                         }
-                        None => autoxide_kernel::tenancy::Site::whole(&tenant),
+                        None => autoxide_kernel::unstable::tenancy::Site::whole(&tenant),
                     };
                     let (found, _) =
                         resolution(&service, &tenant, &site, &input.locale, &input.path).await?;

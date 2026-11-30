@@ -19,10 +19,10 @@
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::money::Money;
-use autoxide_kernel::payment::{GatewayNotification, NotificationKind};
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::tenancy::sandbox::{SANDBOX_PREFIX, sandbox_only};
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::payment::{GatewayNotification, NotificationKind};
+use autoxide_kernel::unstable::tenancy::sandbox::{SANDBOX_PREFIX, sandbox_only};
 use serde_json::json;
 use uuid::Uuid;
 

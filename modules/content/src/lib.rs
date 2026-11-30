@@ -90,18 +90,20 @@ struct ContentModule {
 }
 
 impl Module for ContentModule {
-    fn custom_field_targets(&self) -> Vec<autoxide_kernel::custom_fields::CustomFieldTarget> {
+    fn custom_field_targets(
+        &self,
+    ) -> Vec<autoxide_kernel::unstable::custom_fields::CustomFieldTarget> {
         // Trường tự định nghĩa của khách trên bài viết / trang (bước 51 P19): nội bộ, hay công khai
         // (chép vào bản công khai lúc đăng, đọc công khai trả trường mức `public`).
         vec![
-            autoxide_kernel::custom_fields::CustomFieldTarget::new(
+            autoxide_kernel::unstable::custom_fields::CustomFieldTarget::new(
                 resource::ENTRY,
                 permissions::CONTENT_READ,
                 permissions::CONTENT_WRITE,
             )
             .visibilities(&["internal", "public"]),
             // Loại nội dung tự định nghĩa (bước 67, D-235): mỗi loại một bộ trường `content.type.<key>`.
-            autoxide_kernel::custom_fields::CustomFieldTarget::new(
+            autoxide_kernel::unstable::custom_fields::CustomFieldTarget::new(
                 types::TARGET,
                 permissions::CONTENT_READ,
                 permissions::CONTENT_WRITE,
@@ -111,11 +113,11 @@ impl Module for ContentModule {
         ]
     }
 
-    fn overridable_texts(&self) -> Vec<autoxide_kernel::texts::OverridableText> {
+    fn overridable_texts(&self) -> Vec<autoxide_kernel::unstable::texts::OverridableText> {
         // Thuật ngữ khách đổi được (bước 51 P21): giao diện và website hiện tên loại mục theo khách.
         vec![
-            autoxide_kernel::texts::OverridableText::new("content.term.post", "Post"),
-            autoxide_kernel::texts::OverridableText::new("content.term.page", "Page"),
+            autoxide_kernel::unstable::texts::OverridableText::new("content.term.post", "Post"),
+            autoxide_kernel::unstable::texts::OverridableText::new("content.term.page", "Page"),
         ]
     }
 
@@ -222,7 +224,7 @@ impl Module for ContentModule {
         vec![("vi", include_str!("../locales/vi.json"))]
     }
 
-    fn blocks(&self) -> Vec<autoxide_kernel::blocks::BlockType> {
+    fn blocks(&self) -> Vec<autoxide_kernel::unstable::blocks::BlockType> {
         blocks::all()
     }
 
@@ -336,11 +338,11 @@ impl Module for ContentModule {
                 Subscription::new(autoxide_kernel::privacy::USER_DELETED, service),
                 // Vụ việc của `compliance` ẩn / hiện lại mục (D-363, `restriction.rs`).
                 Subscription::new(
-                    autoxide_kernel::moderation::TARGET_RESTRICTED,
+                    autoxide_kernel::unstable::moderation::TARGET_RESTRICTED,
                     Arc::new(restriction::Listener),
                 ),
                 Subscription::new(
-                    autoxide_kernel::moderation::TARGET_RESTORED,
+                    autoxide_kernel::unstable::moderation::TARGET_RESTORED,
                     Arc::new(restriction::Listener),
                 ),
             ]);
@@ -423,12 +425,14 @@ impl Module for ContentModule {
     }
 
     // Trang trong sandbox (bước 38, D-232): sao từ khách thật, đẩy về thành bản nháp.
-    fn sandbox_copy(&self) -> Option<Arc<dyn autoxide_kernel::tenancy::sandbox::SandboxCopy>> {
+    fn sandbox_copy(
+        &self,
+    ) -> Option<Arc<dyn autoxide_kernel::unstable::tenancy::sandbox::SandboxCopy>> {
         let service = self.service.clone()?;
         Some(Arc::new(sandbox::Pages { service }))
     }
 
-    fn promotable(&self) -> Vec<autoxide_kernel::tenancy::sandbox::Promotable> {
+    fn promotable(&self) -> Vec<autoxide_kernel::unstable::tenancy::sandbox::Promotable> {
         self.service.clone().map_or_else(Vec::new, sandbox::promotable)
     }
 }

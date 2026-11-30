@@ -8,14 +8,14 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use autoxide_kernel::error::Error;
 use autoxide_kernel::money::{Currency, Money};
-use autoxide_kernel::payment::{
+use autoxide_kernel::tenancy::TenantId;
+use autoxide_kernel::unstable::payment::{
     BankAccountRef, BankBatch, BankDirection, BankFeed, BankTransaction, GatewayCapabilities,
     GatewayNotification, GatewayPayment, GatewayPaymentStatus, GatewayPayout, GatewayRefund,
     NotificationKind, PaymentGateway, PaymentIntent, PayoutGateway, PayoutIntent, PayoutStatus,
     RefundIntent, RefundStatus, StatementLine, StatementPage, provider_unavailable,
     signature_invalid,
 };
-use autoxide_kernel::tenancy::TenantId;
 use axum::http::HeaderMap;
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -31,6 +31,7 @@ const WINDOW: i64 = 300;
 /// A fake payment gateway. Contribute it to the app with
 /// `TestApp::builder(…).contribute::<dyn PaymentGateway>(gateway.clone())`.
 #[derive(Default)]
+#[non_exhaustive]
 pub struct FakePaymentGateway {
     /// Collections created, by payment ID: (code at the partner, amount).
     pub payments: Mutex<HashMap<Uuid, (String, Money)>>,
@@ -264,6 +265,7 @@ impl PaymentGateway for FakePaymentGateway {
 
 /// Result [`FakePayoutGateway`] returns for the next payout.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
 pub enum FakePayoutOutcome {
     #[default]
     Succeed,
@@ -275,6 +277,7 @@ pub enum FakePayoutOutcome {
 /// A fake payout partner. Contribute it to the app with
 /// `TestApp::builder(…).contribute::<dyn PayoutGateway>(payouts.clone())`.
 #[derive(Default)]
+#[non_exhaustive]
 pub struct FakePayoutGateway {
     /// Payout orders received (once per `payout_id`), in order.
     pub payouts: Mutex<Vec<PayoutIntent>>,
@@ -380,6 +383,7 @@ const BANK_SIGNATURE: &str = "x-fake-bank-signature";
 /// (the cursor code is the number of transactions already read); the push kind signs the body with a fixed
 /// key. Contribute it to the app with `TestApp::builder(…).contribute::<dyn BankFeed>(feed.clone())`.
 #[derive(Default)]
+#[non_exhaustive]
 pub struct FakeBankFeed {
     transactions: Mutex<Vec<BankTransaction>>,
     /// Number of `fetch` calls.
@@ -512,6 +516,7 @@ pub const FAKE_RATE_PROVIDER: &str = "fake";
 /// A fake exchange-rate source for tests: returns the loaded rates for exactly `base` (the date of the call),
 /// or the error `payment.provider_unavailable` when [`FakeExchangeRateSource::fail`].
 #[derive(Debug, Default)]
+#[non_exhaustive]
 pub struct FakeExchangeRateSource {
     rates: Mutex<Vec<(Currency, Currency, rust_decimal::Decimal)>>,
     failing: AtomicBool,
@@ -540,7 +545,7 @@ impl FakeExchangeRateSource {
 }
 
 #[async_trait::async_trait]
-impl autoxide_kernel::payment::ExchangeRateSource for FakeExchangeRateSource {
+impl autoxide_kernel::unstable::payment::ExchangeRateSource for FakeExchangeRateSource {
     fn provider(&self) -> &'static str {
         FAKE_RATE_PROVIDER
     }
@@ -550,7 +555,7 @@ impl autoxide_kernel::payment::ExchangeRateSource for FakeExchangeRateSource {
         _tenant: TenantId,
         base: Currency,
         on: Date,
-    ) -> Result<Vec<autoxide_kernel::payment::QuotedRate>, Error> {
+    ) -> Result<Vec<autoxide_kernel::unstable::payment::QuotedRate>, Error> {
         self.calls.fetch_add(1, Ordering::SeqCst);
         if self.failing.load(Ordering::SeqCst) {
             return Err(provider_unavailable());
@@ -559,7 +564,7 @@ impl autoxide_kernel::payment::ExchangeRateSource for FakeExchangeRateSource {
         Ok(rates
             .into_iter()
             .filter(|(b, _, _)| *b == base)
-            .map(|(b, q, rate)| autoxide_kernel::payment::QuotedRate::new(b, q, rate, on))
+            .map(|(b, q, rate)| autoxide_kernel::unstable::payment::QuotedRate::new(b, q, rate, on))
             .collect())
     }
 }

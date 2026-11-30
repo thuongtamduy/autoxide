@@ -21,7 +21,7 @@ jiff.workspace = true
 async-trait.workspace = true
 autoxide-address.workspace = true
 autoxide-auth.workspace = true
-autoxide-kernel.workspace = true
+autoxide-kernel = { workspace = true, features = ["unstable"] }
 axum.workspace = true
 getrandom.workspace = true
 sea-orm.workspace = true
@@ -37,7 +37,7 @@ validator.workspace = true
 [dev-dependencies]
 # Danh mục hành chính giả dùng chung (`autoxide_address::api::testing`).
 autoxide-address = { workspace = true, features = ["testing"] }
-autoxide-testkit.workspace = true
+autoxide-testkit = { workspace = true, features = ["unstable"] }
 futures-util.workspace = true
 
 [lints]

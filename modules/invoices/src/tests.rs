@@ -25,10 +25,11 @@ fn han_luu_la_het_nam_cong_10() {
 #[test]
 fn nha_cung_cap_khong_huy_duoc_thi_bao_dieu_chinh() {
     use crate::issue::provider_cancel_error;
-    let mapped = provider_cancel_error(autoxide_kernel::einvoice::not_supported("sepay"), "sepay");
+    let mapped =
+        provider_cancel_error(autoxide_kernel::unstable::einvoice::not_supported("sepay"), "sepay");
     assert_eq!(mapped.code(), "invoices.einvoice_cancel_unsupported");
     assert!(mapped.message().contains("adjust"), "{}", mapped.message());
-    let other = autoxide_kernel::einvoice::provider_unavailable();
+    let other = autoxide_kernel::unstable::einvoice::provider_unavailable();
     let code = other.code().to_owned();
     assert_eq!(provider_cancel_error(other, "sepay").code(), code);
 }

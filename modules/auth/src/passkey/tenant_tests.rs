@@ -4,7 +4,7 @@
 //! Chạy trên cả SQLite và Postgres.
 
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::tenancy::TenantDomains;
+use autoxide_kernel::unstable::tenancy::TenantDomains;
 use autoxide_testkit::{TestApp, TestDatabase};
 use axum::http::StatusCode;
 use serde_json::{Value, json};

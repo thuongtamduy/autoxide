@@ -106,7 +106,7 @@ pub(crate) struct EntryResponse {
     #[schema(example = "\"1731628800000000\"")]
     version: String,
     /// The tenant's internal tags (`PUT /api/v1/kernel/records/content.entry/{id}/tags`).
-    tags: Vec<autoxide_kernel::tags::TagRef>,
+    tags: Vec<autoxide_kernel::unstable::tags::TagRef>,
     /// Values of the tenant's custom fields, by key.
     #[schema(value_type = Object)]
     custom_fields: serde_json::Map<String, Value>,
@@ -126,8 +126,9 @@ pub(crate) async fn describe(
     let mut live = service.published_paths(tenant, &ids).await?;
     // Nhãn nội bộ (bước 51 P20): một câu cho cả trang.
     let keys: Vec<String> = ids.iter().map(ToString::to_string).collect();
-    let mut tags =
-        autoxide_kernel::tags::TagIndex.of_records(tenant, crate::resource::ENTRY, &keys).await?;
+    let mut tags = autoxide_kernel::unstable::tags::TagIndex
+        .of_records(tenant, crate::resource::ENTRY, &keys)
+        .await?;
     Ok(entries
         .into_iter()
         .map(|entry| {

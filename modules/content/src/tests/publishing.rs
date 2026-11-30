@@ -11,7 +11,7 @@ async fn resolve(
     content
         .resolve(
             &content.databases.default_tenant(),
-            &autoxide_kernel::tenancy::Site::whole(&content.databases.default_tenant()),
+            &autoxide_kernel::unstable::tenancy::Site::whole(&content.databases.default_tenant()),
             "en",
             path,
         )

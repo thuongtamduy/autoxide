@@ -5,8 +5,10 @@
 
 use std::sync::Arc;
 
-use autoxide_kernel::blocks::{BlockCategory, BlockData, BlockRef, BlockRequest, BlockType};
 use autoxide_kernel::error::Error;
+use autoxide_kernel::unstable::blocks::{
+    BlockCategory, BlockData, BlockRef, BlockRequest, BlockType,
+};
 use serde_json::Value;
 use uuid::Uuid;
 
@@ -46,7 +48,7 @@ pub(crate) const VOUCHER_CLAIM: BlockType = BlockType::new(
 )
 .with_data();
 
-pub(crate) fn all() -> Vec<autoxide_kernel::blocks::BlockType> {
+pub(crate) fn all() -> Vec<autoxide_kernel::unstable::blocks::BlockType> {
     vec![FLASH_SALE, VOUCHER_CLAIM]
 }
 

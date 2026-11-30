@@ -349,7 +349,7 @@ gửi thư tới `email` của chính sách `complaints.contact`, mỗi mốc h�
 **Ẩn đối tượng.** Yêu cầu của cơ quan ẩn đối tượng ngay; báo vi phạm sở hữu trí tuệ hay hàng giả cũng
 vậy khi khách đặt chính sách `cases.auto_restrict` là `true`. Nhân sự ẩn hay hiện tay (`/restrict`,
 `/restore`). `compliance` không bao giờ đụng bảng của module khác: nó phát `compliance.target_restricted`
-/ `compliance.target_restored` (hợp đồng kernel `autoxide_kernel::moderation`), module sở hữu tự ẩn —
+/ `compliance.target_restored` (hợp đồng kernel `autoxide_kernel::unstable::moderation`), module sở hữu tự ẩn —
 `content` trả **451** `content.restricted` và bỏ trang khỏi danh sách, sitemap, feed, tìm kiếm;
 `comments` ẩn bình luận và khôi phục trạng thái cũ. Đối tượng chỉ hiện lại khi không còn vụ nào khác
 đang ẩn nó.
@@ -375,7 +375,7 @@ Tool MCP: `compliance.list_cases`, `compliance.get_case` (đọc), `compliance.a
 
 - **Ẩn đánh giá.** Nội dung của người tiêu dùng chỉ được ẩn vì các lý do của quy tắc
   `moderation.hide_reasons` (`spam`, `illegal_content`, `personal_data`, `unrelated`, `offensive` — cần
-  đối chiếu). Module kiểm duyệt đánh giá hỏi trait `ModerationPolicy` (`autoxide_kernel::moderation`) trước khi
+  đối chiếu). Module kiểm duyệt đánh giá hỏi trait `ModerationPolicy` (`autoxide_kernel::unstable::moderation`) trước khi
   ẩn — `orders` ánh xạ lý do của mình (`unlawful_content` → `illegal_content`, `abusive_language` → `offensive`,
   `spam_or_advertising` → `spam`, `not_about_product` → `unrelated`), nên lý do khách tự thêm không ẩn được
   đánh giá khi đã cài `compliance`

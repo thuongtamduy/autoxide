@@ -15,7 +15,7 @@ store are encrypted and never shown again.
 
 ## Before you start
 
-- The server operator turns the module on: `AUTOXIDE_MODULES=official,momo` (see
+- The server operator turns the module on: `AUTOXIDE_MODULES=official,tax,ledger,invoices,momo` (see
   [`docs/MODULES.md`](../../MODULES.md)).
 - The server operator sets `AUTOXIDE_HTTP_PUBLIC_URL` to the address at which the internet reaches the
   API (`https://…`). MoMo sends payment results to that address.
@@ -120,6 +120,9 @@ sent to MoMo and the answer is final at once.
 | --- | --- | --- |
 | `AUTOXIDE_MOMO_API_URL` | `https://payment.momo.vn` | MoMo's production API. |
 | `AUTOXIDE_MOMO_SANDBOX_API_URL` | `https://test-payment.momo.vn` | MoMo's sandbox API, for tenants with `environment` = `sandbox`. |
+
+Every API address must be `https://`; plain `http://` is accepted only for `localhost`, `127.0.0.1` or `::1` (a local
+mock provider), and the server refuses to start otherwise.
 
 Sources: MoMo's developer site, <https://developers.momo.vn/v3/docs/payment/api/wallet/onetime/>, and
 MoMo's official samples, <https://github.com/momo-wallet/payment> (read on 2026-11-21).

@@ -50,6 +50,7 @@ pub use service::{NewSandbox, Sandbox, SandboxCreated, TenantSandboxes};
 /// Tenant kind (column `kernel_tenants.kind`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum TenantKind {
     /// A real tenant.
     Production,

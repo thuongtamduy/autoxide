@@ -20,23 +20,28 @@ mod ops;
 mod security;
 mod values;
 
-pub use contracts::{
-    accounts, ai, analytics, blocks, einvoice, identity, mail, moderation, payment, privacy,
-    provider, push, report, resource, sms, storage, store, voice, zns,
+pub use contracts::{accounts, ai, identity, mail, privacy, provider, resource, storage};
+#[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
+pub(crate) use contracts::{
+    analytics, blocks, einvoice, moderation, payment, push, report, sms, voice, zns,
 };
+#[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
+pub(crate) use data::sync;
 pub use data::{
-    backup, database, db, migration, numbering, pagination, reference, rows, search, sync, tenancy,
+    backup, database, db, migration, numbering, pagination, reference, rows, search, tenancy,
     transfer, upload, version,
 };
-pub use ops::{
-    automation, bench_seed, bulk, connections, custom_fields, doctor, find, list_exports, reasons,
-    resolve, setup, suggest, summary, tags, task, telemetry, texts, usages, work,
-};
+#[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
+pub(crate) use ops::{automation, find, work};
 pub(crate) use ops::{builtin, module_catalog, user_flags};
+pub use ops::{doctor, setup, task, telemetry};
 pub use security::{
     access, antispam, entitlement, idempotency, ip_hash, net, secret, throttle, tls, tokens,
 };
-pub use values::{csv, decimal, email, money, public_url, slug, template, time};
+pub use values::{csv, decimal, email, money, phone, public_url, slug, template, time};
+// Hạng thử nghiệm (D-20261126-contract-tiers): các mô-đun trên ở `pub(crate) use` chỉ cho mã bên trong kernel
+// (`crate::blocks::…`); bên ngoài đi qua `autoxide_kernel::unstable::…` khi bật feature `unstable`. Tắt feature thì
+// phần mà chỉ module dùng thành "không ai gọi" — `allow` ở trên và ở chỗ khai mô-đun là vì thế, không phải mã chết.
 
 pub mod config;
 pub mod error;
@@ -47,6 +52,8 @@ pub mod job;
 pub mod mcp;
 pub mod module;
 pub mod response;
+#[cfg(feature = "unstable")]
+pub mod unstable;
 
 /// Lets a trait have `async fn` and still be used as `dyn Trait` (`#[async_trait]` on the trait and on each impl).
 /// Modules write `autoxide_kernel::async_trait` instead of depending on the `async-trait` crate.

@@ -58,7 +58,7 @@ pub(crate) struct DormantPrivacy {
     /// Kho dùng chung (của `files` đang bật, hay `files` "nghỉ" tự mở) — đọc lúc xử lý.
     pub tenancy: autoxide_kernel::tenancy::DatabaseRegistry,
     /// Bộ nối thoại của module đang bật, để xoá bản ghi ở nhà cung cấp.
-    pub voice: Vec<Arc<dyn autoxide_kernel::voice::VoiceProvider>>,
+    pub voice: Vec<Arc<dyn autoxide_kernel::unstable::voice::VoiceProvider>>,
 }
 
 #[async_trait::async_trait]

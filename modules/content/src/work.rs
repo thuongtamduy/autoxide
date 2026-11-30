@@ -5,7 +5,7 @@
 use autoxide_kernel::access::{OrgTarget, Permission, Principal};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use autoxide_kernel::work::{Severity, WorkItem, WorkSource};
+use autoxide_kernel::unstable::work::{Severity, WorkItem, WorkSource};
 use sea_orm::{ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder, QuerySelect};
 
 use crate::entity::entry::{Column, Entity};
@@ -71,9 +71,9 @@ impl WorkSource for Review {
 
 /// Cùng câu đếm, làm số liệu tóm tắt (bước 51 P4).
 #[async_trait::async_trait]
-impl autoxide_kernel::summary::SummaryMetric for Review {
-    fn info(&self) -> autoxide_kernel::summary::MetricInfo {
-        autoxide_kernel::summary::MetricInfo::new(
+impl autoxide_kernel::unstable::summary::SummaryMetric for Review {
+    fn info(&self) -> autoxide_kernel::unstable::summary::MetricInfo {
+        autoxide_kernel::unstable::summary::MetricInfo::new(
             "content.review",
             "Entries waiting for a review",
             "Posts and pages whose writer asked for a review that was not published or withdrawn yet, in your scope.",
@@ -90,8 +90,8 @@ impl autoxide_kernel::summary::SummaryMetric for Review {
         tenant: &TenantContext,
         principal: &Principal,
         target: OrgTarget,
-    ) -> Result<autoxide_kernel::summary::MetricValue, Error> {
-        Ok(autoxide_kernel::summary::MetricValue::Count(
+    ) -> Result<autoxide_kernel::unstable::summary::MetricValue, Error> {
+        Ok(autoxide_kernel::unstable::summary::MetricValue::Count(
             WorkSource::count(self, tenant, principal, target).await?,
         ))
     }

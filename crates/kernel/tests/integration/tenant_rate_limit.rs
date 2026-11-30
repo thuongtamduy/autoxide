@@ -150,10 +150,10 @@ impl autoxide_kernel::entitlement::Entitlements for Rate {
         autoxide_kernel::error::Error,
     > {
         let level = (*self.limited.lock().unwrap() == Some(tenant)).then_some(1);
-        Ok(std::sync::Arc::new(autoxide_kernel::entitlement::TenantEntitlements {
-            limits: [("kernel.api_rate_per_minute".to_owned(), level)].into(),
-            ..Default::default()
-        }))
+        Ok(std::sync::Arc::new(
+            autoxide_kernel::entitlement::TenantEntitlements::default()
+                .set_limit("kernel.api_rate_per_minute", level),
+        ))
     }
 
     async fn reserve(

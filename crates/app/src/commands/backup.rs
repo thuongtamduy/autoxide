@@ -480,12 +480,9 @@ mod tests {
     }
 
     fn admin(email: &str) -> NewAccount {
-        NewAccount {
-            email: email.to_owned(),
-            name: "Admin".to_owned(),
-            password: Some("correct horse battery staple".to_owned()),
-            admin: true,
-        }
+        NewAccount::new(email, "Admin")
+            .password(Some("correct horse battery staple".to_owned()))
+            .admin(true)
     }
 
     /// Database có một quản trị viên và hai file.

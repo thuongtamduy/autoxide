@@ -169,6 +169,7 @@ impl MigrationTrait for CreateBackups {
 
 /// Result of one run for one database.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum BackupOutcome {
     Succeeded {
         id: Uuid,

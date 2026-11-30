@@ -65,6 +65,7 @@ pub enum BlockCategory {
 /// Whether a block holds other blocks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum Children {
     /// A leaf block.
     None,

@@ -13,7 +13,7 @@
 //!   `unsubscribe`, sống 365 ngày) — như D-130 của `newsletter`.
 //! - Event được giao lại (D-054): mail mang `dedupe_key` = trả lời + dòng theo dõi.
 //! - Token trong link (xác minh, huỷ) mang khách của nó khi khách không phải khách mặc định
-//!   (`autoxide_kernel::tenancy::link_token`, D-281): bấm link ở tên miền chính vẫn tới đúng khách.
+//!   (`autoxide_kernel::unstable::tenancy::link_token`, D-281): bấm link ở tên miền chính vẫn tới đúng khách.
 //! - Giới hạn số mail xác minh tới một địa chỉ mỗi ngày bằng `Throttle` (`posting.rs`).
 
 use autoxide_kernel::db::Queries as _;
@@ -25,8 +25,9 @@ use autoxide_kernel::event::{Delivered, Event, EventHandler};
 use autoxide_kernel::i18n::Language;
 use autoxide_kernel::mail::MailTemplate;
 use autoxide_kernel::resource::Resource;
-use autoxide_kernel::tenancy::{TenantContext, link_token, resolve_link_token};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::tokens::Issued;
+use autoxide_kernel::unstable::tenancy::{link_token, resolve_link_token};
 use uuid::Uuid;
 
 use crate::entity::{comment, subscription};
@@ -139,7 +140,7 @@ impl CommentsService {
             return Ok(());
         };
         let language = language(row.locale.as_deref());
-        // Link mang khách của token (`autoxide_kernel::tenancy::link_token`).
+        // Link mang khách của token (`autoxide_kernel::unstable::tenancy::link_token`).
         let link = url.replace("{token}", &link_token(tenant, &issued.token));
         let target = target_name(resource, language);
         let hours = VERIFY_HOURS.to_string();
@@ -153,7 +154,7 @@ impl CommentsService {
     /// Xác minh email bằng token trong mail: bình luận được đánh dấu email đã xác minh và email đó
     /// theo dõi trả lời của nó. Khách lấy từ token khi token mang khách; không thì `request`
     /// (khách của request, `None`: khách mặc định) — xem
-    /// `autoxide_kernel::tenancy::resolve_link_token`.
+    /// `autoxide_kernel::unstable::tenancy::resolve_link_token`.
     pub(crate) async fn verify(
         &self,
         request: Option<&TenantContext>,

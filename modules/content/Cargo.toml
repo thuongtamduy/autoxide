@@ -13,14 +13,17 @@ publish.workspace = true
 
 [features]
 # Lệnh `content.bench_seed` sinh dữ liệu đo (bước 39 B1); bật qua feature `bench-seed` của `autoxide`.
-bench-seed = []
+# Phần dùng chung của các lệnh đo nằm ở `autoxide-testkit` (D-20261126-contract-tiers): phụ thuộc thường, tuỳ chọn, chỉ
+# bật cùng feature này (D-20261130-bench-seed-testkit).
+bench-seed = ["dep:autoxide-testkit"]
 
 [dependencies]
+autoxide-testkit = { workspace = true, optional = true }
 jiff.workspace = true
 metrics.workspace = true
 async-trait.workspace = true
 autoxide-compliance.workspace = true
-autoxide-kernel.workspace = true
+autoxide-kernel = { workspace = true, features = ["unstable"] }
 autoxide-media.workspace = true
 autoxide-organizations.workspace = true
 axum.workspace = true
@@ -41,7 +44,7 @@ validator.workspace = true
 # Thư viện media giả dùng chung (`autoxide_media::api::testing`).
 autoxide-media = { workspace = true, features = ["testing"] }
 proptest.workspace = true
-autoxide-testkit.workspace = true
+autoxide-testkit = { workspace = true, features = ["unstable"] }
 
 [lints]
 workspace = true

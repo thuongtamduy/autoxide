@@ -9,8 +9,9 @@
 
 use autoxide_auth::api::{Accounts, NewAccount};
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::tenancy::{TenantContext, TenantMoves};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::tenancy::TenantMoves;
 use autoxide_testkit::{TestApp, TestDatabase};
 use axum::http::{Method, StatusCode};
 use jiff::SignedDuration;
@@ -87,12 +88,7 @@ async fn xoa_tai_khoan_xoa_so_dien_thoai_va_ban_xuat_co_phan_compliance() {
         let dir = std::env::temp_dir().join(format!("autoxide-privacy-{}", Uuid::now_v7()));
         let app = app(test, &dir).await;
         let platform = app.default_tenant();
-        let account = NewAccount {
-            email: "leaving@example.com".to_owned(),
-            name: "Leaving".to_owned(),
-            password: None,
-            admin: false,
-        };
+        let account = NewAccount::new("leaving@example.com".to_owned(), "Leaving".to_owned());
         let user = app.api::<dyn Accounts>().unwrap().create(&platform, account).await.unwrap().id;
         // Số đã xác thực (đường mã SMS có bài riêng ở `posting_verification`).
         let write = platform.database().write();

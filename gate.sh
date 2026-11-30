@@ -61,6 +61,8 @@
 #      avif                 clippy + test AVIF của `media` với `--features avif` (feature không bật mặc
 #                           định, D-20261121-avif-feature); phần riêng `--only avif`, CI chạy job riêng
 #   3. ranh giới workspace  cargo xtask check
+#      chữ ký ổn định       cargo xtask stable-signatures: phần ổn định của kernel/testkit không lộ kiểu thử nghiệm
+#                           (`unstable::`) hay kiểu của thư viện bọc; chạy sau clippy, khi có Rust đổi; CI: job riêng
 #   4. hợp đồng API         cargo xtask api-diff: phá vỡ /api/v1 so với tag phát hành gần nhất — còn 0.x chỉ báo,
 #                           từ 1.0.0 tự chặn (D-20261129-faster-pre-1-0);
 #                           cargo xtask sdk --check: SDK TypeScript khớp docs/openapi.json;
@@ -395,6 +397,14 @@ if [ "$RUST_CHANGED" = true ]; then
   cargo clippy --workspace --all-targets --locked -- -D warnings
 else
   step "lint (cargo clippy): skipped, no Rust-relevant change since ${GATE_BASE:-origin/main} (scripts/rust-free-paths.txt)"
+fi
+
+# Chữ ký của phần ổn định trong kernel và testkit (D-20261130-stable-signatures-job): dựng rustdoc JSON với feature mặc
+# định ở target dir riêng (lần đầu ~2 phút, sau đó chỉ dựng lại khi kernel/testkit đổi). Trên CI là job riêng
+# `stable-signatures` (ci.yml), không nằm trong job lint.
+if [ "$RUST_CHANGED" = true ] && [ -z "${GITHUB_ACTIONS:-}" ]; then
+  step "stable API signatures (cargo xtask stable-signatures)"
+  cargo xtask stable-signatures
 fi
 
 # File sinh tự động khớp code (openapi.json, mcp-tools.json, .env.example): trước đây chỉ lộ ra ở bài test, sau cả

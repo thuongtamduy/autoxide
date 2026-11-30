@@ -534,7 +534,7 @@ mod tests {
         fs::create_dir_all(root.join("modules/notes/src")).unwrap();
         fs::write(root.join(LIBRARIES), "# chú thích\naxum\ntower\nutoipa\n").unwrap();
         fs::write(root.join("modules/notes/src/lib.rs"), "pub fn module() {}\n").unwrap();
-        let dep = |name: &str, kind| Dep { name: name.into(), kind };
+        let dep = |name: &str, kind| Dep { name: name.into(), kind, optional: false };
         let package = Package {
             name: "autoxide-notes".into(),
             license: None,

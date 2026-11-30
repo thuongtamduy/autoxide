@@ -41,7 +41,7 @@ impl CustomersService {
             select = select.filter(profile::Column::TierCode.eq(tier.as_str()));
         }
         if !filter.tag_ids.is_empty() {
-            select = select.filter(autoxide_kernel::tags::TagIndex.condition(
+            select = select.filter(autoxide_kernel::unstable::tags::TagIndex.condition(
                 tenant,
                 CUSTOMER,
                 profile::Column::Id,

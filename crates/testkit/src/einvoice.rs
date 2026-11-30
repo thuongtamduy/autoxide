@@ -5,12 +5,12 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use autoxide_kernel::einvoice::{
+use autoxide_kernel::error::Error;
+use autoxide_kernel::tenancy::TenantId;
+use autoxide_kernel::unstable::einvoice::{
     EInvoice, EInvoiceCancel, EInvoiceCapabilities, EInvoiceFormat, EInvoiceKind, EInvoiceProvider,
     EInvoiceStatus, IssuedEInvoice, provider_unavailable,
 };
-use autoxide_kernel::error::Error;
-use autoxide_kernel::tenancy::TenantId;
 
 /// Name of the fake provider.
 pub const FAKE_EINVOICE_PROVIDER: &str = "fake";
@@ -18,6 +18,7 @@ pub const FAKE_EINVOICE_PROVIDER: &str = "fake";
 /// A fake e-invoice provider. Contribute it to the app with
 /// `TestApp::builder(…).contribute::<dyn EInvoiceProvider>(provider.clone())`.
 #[derive(Default)]
+#[non_exhaustive]
 pub struct FakeEInvoiceProvider {
     /// Invoices received, in order (resending after a fix adds another copy).
     pub issued: Mutex<Vec<EInvoice>>,
@@ -120,6 +121,9 @@ impl EInvoiceProvider for FakeEInvoiceProvider {
         Ok(bytes::Bytes::from(match format {
             EInvoiceFormat::Xml => format!("<invoice ref=\"{provider_ref}\"/>"),
             EInvoiceFormat::Pdf => format!("%PDF-1.7 {provider_ref}"),
+            _ => {
+                return Err(Error::internal("e-invoice format not supported by the fake provider"));
+            }
         }))
     }
 }

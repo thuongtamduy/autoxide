@@ -9,9 +9,8 @@
 use autoxide_kernel::error::Error;
 use autoxide_kernel::module::Module;
 use autoxide_kernel::response::{Data, Problem};
-use autoxide_kernel::tenancy::{
-    DatabaseRegistry, OptionalTenant, TenantContext, link_token, resolve_link_token,
-};
+use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext};
+use autoxide_kernel::unstable::tenancy::{OptionalTenant, link_token, resolve_link_token};
 use autoxide_testkit::{TestApp, TestDatabase, TestResponse};
 use axum::Extension;
 use axum::http::{Method, StatusCode, header};

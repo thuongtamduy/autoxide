@@ -56,12 +56,9 @@ async fn call(
 async fn owner(app: &TestApp, slug: &str) -> String {
     let tenant = app.tenant(slug).await.unwrap();
     let email = format!("owner@{slug}.example");
-    let account = NewAccount {
-        email: email.clone(),
-        name: "Owner".to_owned(),
-        password: Some(PASSWORD.to_owned()),
-        admin: true,
-    };
+    let account = NewAccount::new(email.clone(), "Owner".to_owned())
+        .password(Some(PASSWORD.to_owned()))
+        .admin(true);
     app.api::<dyn Accounts>().unwrap().create(&tenant, account).await.unwrap();
     let body = json!({"email": email, "password": PASSWORD});
     let (status, answer, _) = call(app, Method::POST, "/auth/login", "", slug, Some(body)).await;
@@ -229,7 +226,7 @@ async fn lifecycle(dedicated: bool) {
         write.execute(&expired).await.unwrap();
         app.registry().invalidate(TenantId::from_uuid(again.parse().unwrap()));
         // Lịch mỗi giờ đã chạy ở lượt đầu: gọi thẳng bộ chạy của nó.
-        let sandboxes = app.api::<autoxide_kernel::tenancy::TenantSandboxes>().unwrap();
+        let sandboxes = app.api::<autoxide_kernel::unstable::tenancy::TenantSandboxes>().unwrap();
         assert_eq!(sandboxes.expire_due().await.unwrap(), 1);
         assert_eq!(sandbox_status(&app, &again).await, "deleted");
     })

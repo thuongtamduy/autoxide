@@ -12,11 +12,11 @@ use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::job::{JobContext, JobHandler};
 use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
+use autoxide_kernel::phone::PhoneNumber;
 use autoxide_kernel::rows::lock_one;
-use autoxide_kernel::sms::PhoneNumber;
 use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
 use autoxide_kernel::throttle::{Outcome, Throttle};
-use autoxide_kernel::voice::{CallStatus, OutboundCall};
+use autoxide_kernel::unstable::voice::{CallStatus, OutboundCall};
 use sea_orm::sea_query::{Condition, Expr, OnConflict};
 use sea_orm::{ColumnTrait, EntityTrait, IntoActiveModel, QueryFilter};
 use serde_json::json;
@@ -439,14 +439,9 @@ impl ConversationsService {
             provider
                 .place_call(
                     tenant.id(),
-                    &OutboundCall {
-                        call_id,
-                        from,
-                        to,
-                        agent_identity: principal.user_id().to_string(),
-                        record,
-                        recording_notice: notice,
-                    },
+                    &OutboundCall::new(call_id, from, to, principal.user_id().to_string())
+                        .record(record)
+                        .recording_notice(notice),
                 )
                 .await
         };

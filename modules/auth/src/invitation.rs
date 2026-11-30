@@ -18,10 +18,9 @@ use autoxide_kernel::i18n::{Language, Translations};
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler, JobQueue};
 use autoxide_kernel::mail::{MailTemplate, Mailer};
 use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
-use autoxide_kernel::tenancy::{
-    DatabaseRegistry, OrgId, ScopeExt, TenantContext, link_token, root_of,
-};
+use autoxide_kernel::tenancy::{DatabaseRegistry, OrgId, ScopeExt, TenantContext, root_of};
 use autoxide_kernel::tokens::{OneTimeTokens, TokenRejection};
+use autoxide_kernel::unstable::tenancy::link_token;
 use sea_orm::sea_query::Expr;
 use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, Set};
 use serde::{Deserialize, Serialize};

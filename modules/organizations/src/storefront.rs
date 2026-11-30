@@ -9,8 +9,9 @@
 //!   thường; giờ UTC và giờ địa phương khác ngày (qua nửa đêm) vẫn đúng ngày địa phương.
 
 use autoxide_kernel::error::Error;
-use autoxide_kernel::tenancy::{OrgSetting, Site, TenantContext};
+use autoxide_kernel::tenancy::{OrgSetting, TenantContext};
 use autoxide_kernel::time::{Date, Timestamp};
+use autoxide_kernel::unstable::tenancy::Site;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use utoipa::ToSchema;

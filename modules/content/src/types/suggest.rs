@@ -7,9 +7,9 @@ use std::collections::BTreeSet;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::ai::{Part, Prompt};
-use autoxide_kernel::custom_fields::DATA_TYPES;
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::custom_fields::DATA_TYPES;
 use serde_json::{Value, json};
 
 use super::{BODIES, ICONS, field_target, is_key};

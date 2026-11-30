@@ -6,7 +6,7 @@ use std::sync::Arc;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::module::{Module, StartContext};
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::usages::{ReferenceSource, Referrer};
+use autoxide_kernel::unstable::usages::{ReferenceSource, Referrer};
 use autoxide_media::api::Media;
 use autoxide_testkit::{TestApp, TestDatabase, tool};
 use axum::http::{Method, StatusCode, header};
@@ -143,9 +143,9 @@ async fn vong_doi_qua_rest() {
         assert_eq!(cached.status(), StatusCode::NOT_MODIFIED);
         // Khối `menus.menu` (bước 67) trả đúng menu công khai; khoá không có → `null`.
         let tenant = app.default_tenant();
-        let site = autoxide_kernel::tenancy::Site::whole(&tenant);
-        let request = autoxide_kernel::blocks::BlockRequest::new(&tenant, &site, "vi");
-        let block = |id: &str, key: &str| ("menus.menu", autoxide_kernel::blocks::BlockRef::new(id, json!({"key": key})));
+        let site = autoxide_kernel::unstable::tenancy::Site::whole(&tenant);
+        let request = autoxide_kernel::unstable::blocks::BlockRequest::new(&tenant, &site, "vi");
+        let block = |id: &str, key: &str| ("menus.menu", autoxide_kernel::unstable::blocks::BlockRef::new(id, json!({"key": key})));
         let data = app.blocks().resolve(&request, &[block("a", "main"), block("b", "main"), block("c", "nope")]).await;
         assert_eq!(data["a"], shown["data"], "{data:?}");
         assert_eq!(data["b"], data["a"]);

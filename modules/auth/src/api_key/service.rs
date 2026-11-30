@@ -654,7 +654,13 @@ impl KeyKind for ActorKind {
         match self {
             ActorKind::Agent => "agent",
             ActorKind::Service => "service",
-            _ => "human",
+            // A key is only ever human, agent or service; the other kinds never come from a key. Listed one by one
+            // (no `_`) so a new kind of caller breaks this match instead of being stored as "human".
+            ActorKind::Human
+            | ActorKind::System
+            | ActorKind::Support
+            | ActorKind::App
+            | ActorKind::Scim => "human",
         }
     }
 }

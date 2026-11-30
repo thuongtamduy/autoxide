@@ -392,6 +392,7 @@ pub enum Verdict {
 
 /// Result of phase one: the conclusion, and the nonce to insert in phase two.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Checked {
     pub verdict: Verdict,
     nonce: Option<String>,

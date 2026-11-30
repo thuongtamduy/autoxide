@@ -271,7 +271,8 @@ impl NotificationsService {
         if !valid {
             return Err(push_subscription_invalid());
         }
-        let secret = self.secret.as_ref().ok_or_else(autoxide_kernel::push::web_push_disabled)?;
+        let secret =
+            self.secret.as_ref().ok_or_else(autoxide_kernel::unstable::push::web_push_disabled)?;
         let sealer = secret.sealer().await?;
         let key = autoxide_kernel::secret::sha256(&endpoint);
         let user_agent = input.user_agent.map(|agent| agent.chars().take(300).collect::<String>());
@@ -436,8 +437,10 @@ impl NotificationsService {
         if !problems.is_empty() {
             return Err(Error::validation(problems));
         }
-        let secret =
-            self.secret.as_ref().ok_or_else(autoxide_kernel::push::mobile_push_disabled)?;
+        let secret = self
+            .secret
+            .as_ref()
+            .ok_or_else(autoxide_kernel::unstable::push::mobile_push_disabled)?;
         let sealer = secret.sealer().await?;
         let key = autoxide_kernel::secret::sha256(&input.token);
         let transaction = tenant.database().begin_write().await?;

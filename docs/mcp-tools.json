@@ -2939,7 +2939,7 @@
       "permissions": [
         "catalog.prices.write"
       ],
-      "stability": "official"
+      "stability": "experimental"
     },
     {
       "annotations": {
@@ -3213,7 +3213,7 @@
       "permissions": [
         "catalog.products.write"
       ],
-      "stability": "official"
+      "stability": "experimental"
     },
     {
       "annotations": {
@@ -3244,7 +3244,7 @@
       "permissions": [
         "catalog.products.write"
       ],
-      "stability": "official"
+      "stability": "experimental"
     },
     {
       "annotations": {
@@ -3275,7 +3275,7 @@
       "permissions": [
         "catalog.products.read"
       ],
-      "stability": "official"
+      "stability": "experimental"
     },
     {
       "annotations": {
@@ -3306,7 +3306,7 @@
       "permissions": [
         "catalog.import"
       ],
-      "stability": "official"
+      "stability": "experimental"
     },
     {
       "annotations": {
@@ -3359,7 +3359,7 @@
       "permissions": [
         "catalog.products.read"
       ],
-      "stability": "official"
+      "stability": "experimental"
     },
     {
       "annotations": {
@@ -3412,7 +3412,7 @@
       "permissions": [
         "catalog.products.read"
       ],
-      "stability": "official"
+      "stability": "experimental"
     },
     {
       "annotations": {
@@ -3519,7 +3519,7 @@
       "permissions": [
         "catalog.products.read"
       ],
-      "stability": "official"
+      "stability": "experimental"
     },
     {
       "annotations": {
@@ -3573,7 +3573,7 @@
       "permissions": [
         "catalog.prices.read"
       ],
-      "stability": "official"
+      "stability": "experimental"
     },
     {
       "annotations": {
@@ -3691,7 +3691,7 @@
       "permissions": [
         "catalog.collections.manage"
       ],
-      "stability": "official"
+      "stability": "experimental"
     },
     {
       "annotations": {
@@ -3732,7 +3732,7 @@
       "permissions": [
         "catalog.products.publish"
       ],
-      "stability": "official"
+      "stability": "experimental"
     },
     {
       "annotations": {
@@ -3770,7 +3770,7 @@
       "permissions": [
         "catalog.import"
       ],
-      "stability": "official"
+      "stability": "experimental"
     },
     {
       "annotations": {
@@ -3806,7 +3806,7 @@
       "permissions": [
         "catalog.products.write"
       ],
-      "stability": "official"
+      "stability": "experimental"
     },
     {
       "annotations": {
@@ -3868,7 +3868,7 @@
       "permissions": [
         "catalog.products.write"
       ],
-      "stability": "official"
+      "stability": "experimental"
     },
     {
       "annotations": {
@@ -4229,7 +4229,7 @@
       "permissions": [
         "catalog.products.write"
       ],
-      "stability": "official"
+      "stability": "experimental"
     },
     {
       "annotations": {
@@ -7738,7 +7738,7 @@
       "permissions": [
         "customers.read"
       ],
-      "stability": "official"
+      "stability": "experimental"
     },
     {
       "annotations": {
@@ -7785,7 +7785,7 @@
         "customers.read",
         "customers.segments.manage"
       ],
-      "stability": "official"
+      "stability": "experimental"
     },
     {
       "annotations": {
@@ -7817,7 +7817,7 @@
         "customers.read",
         "customers.segments.manage"
       ],
-      "stability": "official"
+      "stability": "experimental"
     },
     {
       "annotations": {
@@ -7855,7 +7855,7 @@
       "permissions": [
         "customers.contact.reveal"
       ],
-      "stability": "official"
+      "stability": "experimental"
     },
     {
       "annotations": {
@@ -7923,7 +7923,7 @@
       "permissions": [
         "customers.read"
       ],
-      "stability": "official"
+      "stability": "experimental"
     },
     {
       "annotations": {
@@ -7996,7 +7996,7 @@
       "permissions": [
         "customers.segments.manage"
       ],
-      "stability": "official"
+      "stability": "experimental"
     },
     {
       "annotations": {
@@ -8850,7 +8850,7 @@
       "permissions": [
         "inventory.adjust"
       ],
-      "stability": "official"
+      "stability": "experimental"
     },
     {
       "annotations": {
@@ -8953,7 +8953,7 @@
       "permissions": [
         "inventory.receive"
       ],
-      "stability": "official"
+      "stability": "experimental"
     },
     {
       "annotations": {
@@ -9031,7 +9031,7 @@
       "permissions": [
         "inventory.transfer"
       ],
-      "stability": "official"
+      "stability": "experimental"
     },
     {
       "annotations": {
@@ -9093,7 +9093,7 @@
       "permissions": [
         "inventory.read"
       ],
-      "stability": "official"
+      "stability": "experimental"
     },
     {
       "annotations": {
@@ -9155,7 +9155,7 @@
       "permissions": [
         "inventory.read"
       ],
-      "stability": "official"
+      "stability": "experimental"
     },
     {
       "annotations": {
@@ -9253,7 +9253,7 @@
       "permissions": [
         "inventory.read"
       ],
-      "stability": "official"
+      "stability": "experimental"
     },
     {
       "annotations": {
@@ -9308,7 +9308,7 @@
       "permissions": [
         "inventory.transfer"
       ],
-      "stability": "official"
+      "stability": "experimental"
     },
     {
       "annotations": {
@@ -9339,7 +9339,7 @@
       "permissions": [
         "inventory.adjust"
       ],
-      "stability": "official"
+      "stability": "experimental"
     },
     {
       "annotations": {
@@ -9460,7 +9460,7 @@
       "permissions": [
         "invoices.write"
       ],
-      "stability": "official"
+      "stability": "experimental"
     },
     {
       "annotations": {
@@ -9515,7 +9515,7 @@
       "permissions": [
         "invoices.export"
       ],
-      "stability": "official"
+      "stability": "experimental"
     },
     {
       "annotations": {
@@ -9545,7 +9545,7 @@
       "permissions": [
         "invoices.read"
       ],
-      "stability": "official"
+      "stability": "experimental"
     },
     {
       "annotations": {
@@ -9623,7 +9623,7 @@
       "permissions": [
         "invoices.read"
       ],
-      "stability": "official"
+      "stability": "experimental"
     },
     {
       "annotations": {
@@ -9653,7 +9653,7 @@
       "permissions": [
         "invoices.export"
       ],
-      "stability": "official"
+      "stability": "experimental"
     },
     {
       "annotations": {
@@ -9683,7 +9683,7 @@
       "permissions": [
         "invoices.issue"
       ],
-      "stability": "official"
+      "stability": "experimental"
     },
     {
       "annotations": {
@@ -9720,7 +9720,7 @@
       "permissions": [
         "invoices.read"
       ],
-      "stability": "official"
+      "stability": "experimental"
     },
     {
       "annotations": {
@@ -11124,7 +11124,7 @@
       "permissions": [
         "ledger.read"
       ],
-      "stability": "official"
+      "stability": "experimental"
     },
     {
       "annotations": {
@@ -11175,7 +11175,7 @@
       "permissions": [
         "ledger.payouts_create"
       ],
-      "stability": "official"
+      "stability": "experimental"
     },
     {
       "annotations": {
@@ -11238,7 +11238,7 @@
       "permissions": [
         "ledger.payments_create"
       ],
-      "stability": "official"
+      "stability": "experimental"
     },
     {
       "annotations": {
@@ -11322,7 +11322,7 @@
       "permissions": [
         "ledger.read"
       ],
-      "stability": "official"
+      "stability": "experimental"
     },
     {
       "annotations": {
@@ -11375,7 +11375,7 @@
       "permissions": [
         "ledger.read"
       ],
-      "stability": "official"
+      "stability": "experimental"
     },
     {
       "annotations": {
@@ -11416,7 +11416,7 @@
       "permissions": [
         "ledger.read"
       ],
-      "stability": "official"
+      "stability": "experimental"
     },
     {
       "annotations": {
@@ -11447,7 +11447,7 @@
       "permissions": [
         "ledger.read"
       ],
-      "stability": "official"
+      "stability": "experimental"
     },
     {
       "annotations": {
@@ -11522,7 +11522,7 @@
       "permissions": [
         "ledger.read"
       ],
-      "stability": "official"
+      "stability": "experimental"
     },
     {
       "annotations": {
@@ -11553,7 +11553,7 @@
       "permissions": [
         "ledger.read"
       ],
-      "stability": "official"
+      "stability": "experimental"
     },
     {
       "annotations": {
@@ -11614,7 +11614,7 @@
       "permissions": [
         "ledger.read"
       ],
-      "stability": "official"
+      "stability": "experimental"
     },
     {
       "annotations": {
@@ -11699,7 +11699,7 @@
       "permissions": [
         "ledger.post"
       ],
-      "stability": "official"
+      "stability": "experimental"
     },
     {
       "annotations": {
@@ -11745,7 +11745,7 @@
       "permissions": [
         "ledger.settings_manage"
       ],
-      "stability": "official"
+      "stability": "experimental"
     },
     {
       "annotations": {
@@ -11776,7 +11776,7 @@
       "permissions": [
         "ledger.holds_release"
       ],
-      "stability": "official"
+      "stability": "experimental"
     },
     {
       "annotations": {
@@ -11827,7 +11827,7 @@
       "permissions": [
         "ledger.reconcile"
       ],
-      "stability": "official"
+      "stability": "experimental"
     },
     {
       "annotations": {
@@ -11871,7 +11871,7 @@
       "permissions": [
         "ledger.reconcile"
       ],
-      "stability": "official"
+      "stability": "experimental"
     },
     {
       "annotations": {
@@ -11916,7 +11916,7 @@
       "permissions": [
         "ledger.read"
       ],
-      "stability": "official"
+      "stability": "experimental"
     },
     {
       "annotations": {
@@ -13597,7 +13597,7 @@
       "permissions": [
         "orders.returns.manage"
       ],
-      "stability": "official"
+      "stability": "experimental"
     },
     {
       "annotations": {
@@ -13627,7 +13627,7 @@
       "permissions": [
         "orders.read"
       ],
-      "stability": "official"
+      "stability": "experimental"
     },
     {
       "annotations": {
@@ -13695,7 +13695,7 @@
       "permissions": [
         "orders.read"
       ],
-      "stability": "official"
+      "stability": "experimental"
     },
     {
       "annotations": {
@@ -13762,7 +13762,7 @@
       "permissions": [
         "orders.read"
       ],
-      "stability": "official"
+      "stability": "experimental"
     },
     {
       "annotations": {
@@ -13829,7 +13829,7 @@
       "permissions": [
         "orders.warranty.manage"
       ],
-      "stability": "official"
+      "stability": "experimental"
     },
     {
       "annotations": {
@@ -13879,7 +13879,7 @@
       "permissions": [
         "orders.refund"
       ],
-      "stability": "official"
+      "stability": "experimental"
     },
     {
       "annotations": {
@@ -13916,7 +13916,7 @@
       "permissions": [
         "orders.manage"
       ],
-      "stability": "official"
+      "stability": "experimental"
     },
     {
       "annotations": {
@@ -13958,7 +13958,7 @@
       "permissions": [
         "orders.manage"
       ],
-      "stability": "official"
+      "stability": "experimental"
     },
     {
       "annotations": {
@@ -14000,7 +14000,7 @@
       "permissions": [
         "orders.warranty.manage"
       ],
-      "stability": "official"
+      "stability": "experimental"
     },
     {
       "annotations": {
@@ -15420,7 +15420,7 @@
       "permissions": [
         "promotions.publish"
       ],
-      "stability": "official"
+      "stability": "experimental"
     },
     {
       "annotations": {
@@ -15450,7 +15450,7 @@
       "permissions": [
         "promotions.write"
       ],
-      "stability": "official"
+      "stability": "experimental"
     },
     {
       "annotations": {
@@ -15481,7 +15481,7 @@
       "permissions": [
         "promotions.publish"
       ],
-      "stability": "official"
+      "stability": "experimental"
     },
     {
       "annotations": {
@@ -15511,7 +15511,7 @@
       "permissions": [
         "promotions.read"
       ],
-      "stability": "official"
+      "stability": "experimental"
     },
     {
       "annotations": {
@@ -15542,7 +15542,7 @@
       "permissions": [
         "promotions.read"
       ],
-      "stability": "official"
+      "stability": "experimental"
     },
     {
       "annotations": {
@@ -15607,7 +15607,7 @@
       "permissions": [
         "promotions.codes.manage"
       ],
-      "stability": "official"
+      "stability": "experimental"
     },
     {
       "annotations": {
@@ -15638,7 +15638,7 @@
       "permissions": [
         "promotions.read"
       ],
-      "stability": "official"
+      "stability": "experimental"
     },
     {
       "annotations": {
@@ -15686,7 +15686,7 @@
       "permissions": [
         "promotions.vouchers.grant"
       ],
-      "stability": "official"
+      "stability": "experimental"
     },
     {
       "annotations": {
@@ -15787,7 +15787,7 @@
       "permissions": [
         "promotions.read"
       ],
-      "stability": "official"
+      "stability": "experimental"
     },
     {
       "annotations": {
@@ -15835,7 +15835,7 @@
       "permissions": [
         "promotions.read"
       ],
-      "stability": "official"
+      "stability": "experimental"
     },
     {
       "annotations": {
@@ -15874,7 +15874,7 @@
       "permissions": [
         "promotions.read"
       ],
-      "stability": "official"
+      "stability": "experimental"
     },
     {
       "annotations": {
@@ -16139,7 +16139,7 @@
       "permissions": [
         "shipping.shipments.manage"
       ],
-      "stability": "official"
+      "stability": "experimental"
     },
     {
       "annotations": {
@@ -16170,7 +16170,7 @@
       "permissions": [
         "shipping.shipments.manage"
       ],
-      "stability": "official"
+      "stability": "experimental"
     },
     {
       "annotations": {
@@ -16201,7 +16201,7 @@
       "permissions": [
         "shipping.shipments.read"
       ],
-      "stability": "official"
+      "stability": "experimental"
     },
     {
       "annotations": {
@@ -16253,7 +16253,7 @@
         "shipping.cod.read",
         "shipping.cod.manage"
       ],
-      "stability": "official"
+      "stability": "experimental"
     },
     {
       "annotations": {
@@ -16347,7 +16347,7 @@
       "permissions": [
         "shipping.shipments.read"
       ],
-      "stability": "official"
+      "stability": "experimental"
     },
     {
       "annotations": {
@@ -16520,7 +16520,7 @@
       "permissions": [
         "shipping.read"
       ],
-      "stability": "official"
+      "stability": "experimental"
     },
     {
       "annotations": {
@@ -16574,7 +16574,7 @@
       "permissions": [
         "shipping.shipments.manage"
       ],
-      "stability": "official"
+      "stability": "experimental"
     },
     {
       "annotations": {
@@ -17027,7 +17027,7 @@
       "permissions": [
         "tax.read"
       ],
-      "stability": "official"
+      "stability": "experimental"
     },
     {
       "annotations": {
@@ -17095,7 +17095,7 @@
       "permissions": [
         "tax.read"
       ],
-      "stability": "official"
+      "stability": "experimental"
     },
     {
       "annotations": {

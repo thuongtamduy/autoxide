@@ -167,11 +167,14 @@ impl Module for CommentsModule {
         // Vụ việc của `compliance` kiểm đích và bên bị phản ánh qua sổ đối tượng (D-363).
         context.resource_type(restriction::COMMENT, Arc::new(restriction::CommentResolver))?;
         context.contribute::<dyn PersonalData>(service.clone())?;
-        context.contribute::<dyn autoxide_kernel::work::WorkSource>(Arc::new(work::Pending))?;
-        context
-            .contribute::<dyn autoxide_kernel::summary::SummaryMetric>(Arc::new(work::Pending))?;
+        context.contribute::<dyn autoxide_kernel::unstable::work::WorkSource>(Arc::new(
+            work::Pending,
+        ))?;
+        context.contribute::<dyn autoxide_kernel::unstable::summary::SummaryMetric>(Arc::new(
+            work::Pending,
+        ))?;
         for action in bulk::actions(&service) {
-            context.contribute::<dyn autoxide_kernel::bulk::BulkAction>(action)?;
+            context.contribute::<dyn autoxide_kernel::unstable::bulk::BulkAction>(action)?;
         }
         // Trả lời được hiện: mail báo cho người theo dõi (`notify.rs`).
         context.subscribe(Subscription::new(
@@ -185,8 +188,8 @@ impl Module for CommentsModule {
         ))?;
         // Vụ việc của `compliance` ẩn / hiện lại bình luận (D-363, `restriction.rs`).
         for event in [
-            autoxide_kernel::moderation::TARGET_RESTRICTED,
-            autoxide_kernel::moderation::TARGET_RESTORED,
+            autoxide_kernel::unstable::moderation::TARGET_RESTRICTED,
+            autoxide_kernel::unstable::moderation::TARGET_RESTORED,
         ] {
             context.subscribe(Subscription::new(
                 event,

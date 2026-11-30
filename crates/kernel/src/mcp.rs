@@ -480,7 +480,7 @@ mod tests {
             authenticated_at: Some(
                 crate::time::Timestamp::now() - jiff::SignedDuration::from_hours(2),
             ),
-            window: jiff::SignedDuration::from_mins(10),
+            window: crate::time::Duration::from_mins(10),
         };
         let person = Principal::new(uuid::Uuid::nil(), ["demo.drop".to_owned()]);
         let tool = tool();

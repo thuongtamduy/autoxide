@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 
 use autoxide_auth::api::{AuthExtensions, PhoneCodes};
 use autoxide_kernel::error::Error;
-use autoxide_kernel::sms::SmsSender;
+use autoxide_kernel::unstable::sms::SmsSender;
 use autoxide_testkit::{FakeSmsSender, TestApp, TestDatabase};
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
@@ -154,7 +154,7 @@ async fn doc_mau_loi_thi_gui_cau_mac_dinh() {
     TestDatabase::run(async |test| {
         let app = TestApp::builder(test).module(crate::module()).build().await.unwrap();
         let tenant = app.default_tenant();
-        let text = autoxide_kernel::sms::tenant_sms_text(
+        let text = autoxide_kernel::unstable::sms::tenant_sms_text(
             &BrokenSettings,
             &tenant,
             &crate::sms_templates::SIGN_IN,

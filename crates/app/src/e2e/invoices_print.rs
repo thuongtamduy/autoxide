@@ -6,13 +6,13 @@
 use autoxide_kernel::time::{Date, Timestamp};
 use std::sync::Arc;
 
-use autoxide_kernel::einvoice::EInvoiceProvider;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::storage::Storage;
 use autoxide_kernel::tenancy::{
     DEFAULT_TENANT, OrgTree, TenantAdmin, TenantChanges, TenantContext, root_of,
 };
+use autoxide_kernel::unstable::einvoice::EInvoiceProvider;
 use autoxide_testkit::{FakeEInvoiceProvider, TestApp, TestDatabase, tool};
 use axum::http::{Method, StatusCode};
 use futures_util::TryStreamExt as _;
@@ -552,11 +552,7 @@ async fn luu_tru_va_don_chung_tu_het_han() {
         set_retention(&tenant, old.id, yesterday).await;
         set_retention(&acme, acme_old.id, yesterday).await;
         let admin = app.api::<TenantAdmin>().unwrap();
-        let changes = TenantChanges {
-            status: Some("suspended".to_owned()),
-            reason: Some("closing".to_owned()),
-            ..TenantChanges::default()
-        };
+        let changes = TenantChanges::new().status("suspended").reason("closing");
         admin.update(Actor::system(), acme.id().as_uuid(), changes, None).await.unwrap();
         let erased = admin.erase(Actor::system(), "acme", "closed for good").await.unwrap();
         assert!(erased.retained_tables.iter().any(|table| table == "invoices_documents"));

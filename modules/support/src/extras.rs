@@ -187,17 +187,19 @@ impl SupportService {
                     Some(note) => note.to_owned(),
                     None => self.first_message(tenant, id).await?,
                 };
-                let complaint = autoxide_compliance::api::ComplaintFromTicket {
-                    source_ref: format!("support.ticket:{id}"),
-                    org_id: before.org_id,
-                    reporter_user_id: before.requester_user_id,
-                    name: Some(before.requester_name.clone())
+                let complaint = autoxide_compliance::api::ComplaintFromTicket::new(
+                    format!("support.ticket:{id}"),
+                    before.org_id,
+                    claim,
+                )
+                .reporter_user_id(before.requester_user_id)
+                .name(
+                    Some(before.requester_name.clone())
                         .filter(|name| !name.trim().is_empty())
                         .or_else(|| Some("Customer".to_owned())),
-                    email: before.requester_email.clone(),
-                    phone: before.requester_phone.clone(),
-                    claim,
-                };
+                )
+                .email(before.requester_email.clone())
+                .phone(before.requester_phone.clone());
                 // Gọi lại cùng phiếu: `compliance` trả vụ việc cũ, không tạo vụ thứ hai.
                 Some(intake.open(tenant, complaint).await?.id)
             }

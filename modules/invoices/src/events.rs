@@ -66,25 +66,25 @@ pub(crate) fn all() -> Vec<EventInfo> {
 }
 
 /// Số liệu cho báo cáo gộp (bước 38): tổng tiền và số chứng từ đã lập, theo loại chứng từ.
-pub(crate) const ISSUED_TOTAL: autoxide_kernel::report::FactKind =
-    autoxide_kernel::report::FactKind::new(
+pub(crate) const ISSUED_TOTAL: autoxide_kernel::unstable::report::FactKind =
+    autoxide_kernel::unstable::report::FactKind::new(
         "invoices.issued_total",
         "Total of the documents issued, in the currency of each document; dimension `kind` is \
          the kind of document (e.g. `vat_invoice`).",
-        autoxide_kernel::report::Measure::Amount,
+        autoxide_kernel::unstable::report::Measure::Amount,
         &["kind"],
     );
 
-pub(crate) const ISSUED_COUNT: autoxide_kernel::report::FactKind =
-    autoxide_kernel::report::FactKind::new(
+pub(crate) const ISSUED_COUNT: autoxide_kernel::unstable::report::FactKind =
+    autoxide_kernel::unstable::report::FactKind::new(
         "invoices.issued_count",
         "Number of documents issued; dimension `kind` is the kind of document.",
-        autoxide_kernel::report::Measure::Quantity,
+        autoxide_kernel::unstable::report::Measure::Quantity,
         &["kind"],
     );
 
-pub(crate) fn facts() -> Vec<autoxide_kernel::report::FactSource> {
-    vec![autoxide_kernel::report::FactSource::new(
+pub(crate) fn facts() -> Vec<autoxide_kernel::unstable::report::FactSource> {
+    vec![autoxide_kernel::unstable::report::FactSource::new(
         DOCUMENT_ISSUED.name(),
         vec![ISSUED_TOTAL, ISSUED_COUNT],
         issued_facts,
@@ -94,8 +94,8 @@ pub(crate) fn facts() -> Vec<autoxide_kernel::report::FactSource> {
 /// `invoices.document_issued` → tổng tiền và một chứng từ, theo loại.
 fn issued_facts(
     event: &autoxide_kernel::event::Delivered,
-) -> Result<Vec<autoxide_kernel::report::Fact>, autoxide_kernel::error::Error> {
-    use autoxide_kernel::report::{Fact, money_field, org_field};
+) -> Result<Vec<autoxide_kernel::unstable::report::Fact>, autoxide_kernel::error::Error> {
+    use autoxide_kernel::unstable::report::{Fact, money_field, org_field};
     let org = org_field(&event.payload);
     let kind = event.payload.get("kind").and_then(Value::as_str).unwrap_or("unknown").to_owned();
     let mut facts = Vec::new();

@@ -6,8 +6,9 @@ use std::sync::Arc;
 
 use autoxide_kernel::error::Error;
 use autoxide_kernel::search;
-use autoxide_kernel::suggest::{SuggestSource, Suggestion};
-use autoxide_kernel::tenancy::{ScopeExt, Site, TenantContext};
+use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_kernel::unstable::suggest::{SuggestSource, Suggestion};
+use autoxide_kernel::unstable::tenancy::Site;
 use sea_orm::sea_query::Query;
 use sea_orm::{ColumnTrait, Condition, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
 

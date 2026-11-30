@@ -16,6 +16,7 @@ use uuid::Uuid;
 
 /// A user account. Never carries a password or its hash.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct User {
     pub id: Uuid,
     /// Normalized email (surrounding whitespace removed, lowercased). Unique.
@@ -34,6 +35,59 @@ pub struct User {
     pub locale: Option<String>,
     /// Preferred IANA time zone; `None`: not set.
     pub time_zone: Option<String>,
+}
+
+impl User {
+    /// An active account, created and last updated at `created_at`, with no verified email and no preferred
+    /// language or time zone; set those with the `with_*` methods.
+    pub fn new(
+        id: Uuid,
+        email: impl Into<String>,
+        name: impl Into<String>,
+        realm: autoxide_kernel::access::Realm,
+        created_at: Timestamp,
+    ) -> Self {
+        Self {
+            id,
+            email: email.into(),
+            name: name.into(),
+            disabled_at: None,
+            email_verified_at: None,
+            created_at,
+            updated_at: created_at,
+            realm,
+            locale: None,
+            time_zone: None,
+        }
+    }
+
+    /// Sets [`disabled_at`](Self::disabled_at).
+    #[must_use]
+    pub const fn disabled_at(mut self, disabled_at: Option<Timestamp>) -> Self {
+        self.disabled_at = disabled_at;
+        self
+    }
+
+    /// Sets [`email_verified_at`](Self::email_verified_at).
+    #[must_use]
+    pub const fn email_verified_at(mut self, verified_at: Option<Timestamp>) -> Self {
+        self.email_verified_at = verified_at;
+        self
+    }
+
+    /// Sets [`locale`](Self::locale).
+    #[must_use]
+    pub fn locale(mut self, locale: Option<String>) -> Self {
+        self.locale = locale;
+        self
+    }
+
+    /// Sets [`time_zone`](Self::time_zone).
+    #[must_use]
+    pub fn time_zone(mut self, time_zone: Option<String>) -> Self {
+        self.time_zone = time_zone;
+        self
+    }
 }
 
 impl User {
@@ -65,6 +119,7 @@ pub trait TenantAdmins: Send + Sync {
 
 /// Data to create an account.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct NewAccount {
     pub email: String,
     pub name: String,
@@ -72,6 +127,27 @@ pub struct NewAccount {
     pub password: Option<String>,
     /// Assign the `admin` role (every permission).
     pub admin: bool,
+}
+
+impl NewAccount {
+    /// An account with no password yet and no admin role.
+    pub fn new(email: impl Into<String>, name: impl Into<String>) -> Self {
+        Self { email: email.into(), name: name.into(), password: None, admin: false }
+    }
+
+    /// Sets [`password`](Self::password).
+    #[must_use]
+    pub fn password(mut self, password: Option<String>) -> Self {
+        self.password = password;
+        self
+    }
+
+    /// Sets [`admin`](Self::admin).
+    #[must_use]
+    pub const fn admin(mut self, admin: bool) -> Self {
+        self.admin = admin;
+        self
+    }
 }
 
 /// Creates an account. The binary uses this trait for the `autoxide user create` command; it does not
@@ -164,10 +240,18 @@ pub trait AccountRecovery: Send + Sync {
 
 /// A one-time code was sent to a phone number (step 47, sign-in by phone number).
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct PhoneCodeSent {
     /// ID of the code; the user submits back the same code they received.
     pub id: Uuid,
     pub expires_at: Timestamp,
+}
+
+impl PhoneCodeSent {
+    /// A code that was sent, valid until `expires_at`.
+    pub fn new(id: Uuid, expires_at: Timestamp) -> Self {
+        Self { id, expires_at }
+    }
 }
 
 /// Sends and verifies one-time codes over SMS for phone-number sign-in (step 47, D-20261120-phone-accounts).
@@ -189,7 +273,7 @@ pub trait PhoneCodes: Send + Sync {
         tenant: &TenantContext,
         id: Uuid,
         code: &str,
-    ) -> Result<autoxide_kernel::sms::PhoneNumber, Error>;
+    ) -> Result<autoxide_kernel::phone::PhoneNumber, Error>;
 
     /// Records the number just verified as the number of account `user_id` (so other modules learn of it
     /// through `AccountVerification`). Ignored, without error, when the tenant's rules do not allow adding an
@@ -198,7 +282,7 @@ pub trait PhoneCodes: Send + Sync {
         &self,
         tenant: &TenantContext,
         user_id: Uuid,
-        phone: &autoxide_kernel::sms::PhoneNumber,
+        phone: &autoxide_kernel::phone::PhoneNumber,
     ) -> Result<(), Error>;
 }
 

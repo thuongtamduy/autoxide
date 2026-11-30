@@ -71,6 +71,7 @@ impl DistributionItem {
 
 /// Result of applying a record to a child tenant.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Applied {
     Created(Uuid),
     Updated(Uuid),
@@ -100,6 +101,7 @@ pub trait DistributionApply: Send + Sync {
 
 /// Child tenants that receive a distribution.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Targets {
     /// Direct children of the parent tenant.
     AllChildren,

@@ -30,6 +30,7 @@ pub(crate) mod entity {
     #[sea_orm::model]
     #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
     #[sea_orm(table_name = "kernel_sandbox_links")]
+    #[non_exhaustive]
     pub struct Model {
         #[sea_orm(primary_key, auto_increment = false)]
         pub id: Uuid,
@@ -60,6 +61,7 @@ impl TenantScoped for entity::Entity {
 
 /// Options when creating a sandbox.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct SandboxOptions {
     /// Maximum number of products to copy (0 when not given).
     pub products: u32,
@@ -107,6 +109,7 @@ pub struct PromoteRequest<'a> {
 
 /// Result of pushing one item.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Promoted {
     /// Created a new draft at the real tenant.
     CreatedDraft(Uuid),

@@ -11,7 +11,7 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::module::{Module, StartContext};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Date;
-use autoxide_kernel::work::{Severity, WorkItem, WorkSource};
+use autoxide_kernel::unstable::work::{Severity, WorkItem, WorkSource};
 use autoxide_testkit::{TestApp, TestDatabase};
 use axum::http::StatusCode;
 

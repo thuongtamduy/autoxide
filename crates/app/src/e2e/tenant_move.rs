@@ -10,7 +10,8 @@
 use autoxide_auth::api::{Accounts, NewAccount, Users};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::i18n::Language;
-use autoxide_kernel::tenancy::{TenantContext, TenantMoves};
+use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::tenancy::TenantMoves;
 use autoxide_testkit::{TestApp, TestDatabase};
 use axum::body::Body;
 use sea_orm::ConnectionTrait as _;
@@ -88,12 +89,7 @@ async fn doi_khach_co_du_lieu_cua_nhieu_module_roi_doi_ve() {
         assert_eq!(published.status(), 200, "{}", published.json());
         let other = entry(&app, "token-b", "Other").await;
         let accounts = app.api::<dyn Accounts>().unwrap();
-        let account = NewAccount {
-            email: "ada@a.example".to_owned(),
-            name: "Ada".to_owned(),
-            password: None,
-            admin: false,
-        };
+        let account = NewAccount::new("ada@a.example".to_owned(), "Ada".to_owned());
         let ada = accounts.create(&a, account).await.unwrap();
         let upload = app
             .post("/api/v1/files?name=hello.txt")

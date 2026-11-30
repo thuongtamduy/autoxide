@@ -5,11 +5,11 @@
 
 use autoxide_kernel::access::{OrgTarget, Permission, Principal};
 use autoxide_kernel::error::Error;
-use autoxide_kernel::find::{FinderSource, Found, SearchFilter, SearchOp, SearchQuery};
 use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
 use autoxide_kernel::time::{Date, Timestamp};
+use autoxide_kernel::unstable::find::{FinderSource, Found, SearchFilter, SearchOp, SearchQuery};
 use jiff::SignedDuration;
-use sea_orm::sea_query::{Condition, SimpleExpr};
+use sea_orm::sea_query::{Condition, Expr, ExprTrait, SimpleExpr};
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
 
 use crate::entity::entry::{Column, Entity};
@@ -35,7 +35,7 @@ impl FinderSource for Entries {
         query: &str,
         limit: u16,
     ) -> Result<Vec<Found>, Error> {
-        let query = SearchQuery { text: query.to_owned(), ..SearchQuery::default() };
+        let query = SearchQuery::keywords(query);
         self.find_query(tenant, principal, target, &query, limit).await
     }
 
@@ -118,6 +118,9 @@ fn condition(filter: &SearchFilter) -> Option<Condition> {
                 }
                 return Some(both);
             }
+            // `SearchOp` is `#[non_exhaustive]`: an operator this build does not know matches nothing (a condition that
+            // is always false), never "no filter".
+            _ => return Some(Condition::all().add(Expr::val(1).eq(0))),
         }))
     };
     let condition = match filter.field.as_str() {
@@ -143,7 +146,7 @@ fn instant(value: &str) -> Option<Timestamp> {
 pub(crate) struct BySlug;
 
 #[async_trait::async_trait]
-impl autoxide_kernel::resolve::CodeResolver for BySlug {
+impl autoxide_kernel::unstable::resolve::CodeResolver for BySlug {
     fn kind(&self) -> &'static str {
         "content.entry"
     }

@@ -9,8 +9,9 @@
 use autoxide_kernel::access::{OrgTarget, Principal};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::pagination::{Page, PageRequest};
-use autoxide_kernel::tenancy::{OrgId, Site, TenantContext, root_of};
+use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
 use autoxide_kernel::time::Date;
+use autoxide_kernel::unstable::tenancy::Site;
 use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Func, Order, Query};
 use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
 use serde::Serialize;

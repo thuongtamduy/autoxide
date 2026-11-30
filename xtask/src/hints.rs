@@ -61,6 +61,10 @@ const FIXES: &[(&str, &str)] = &[
         "Make every metric name used in deploy/prometheus and deploy/grafana one that the code records with `metrics::counter!`/`gauge!`/`histogram!`, and give every `- alert:` an `action:` line.",
     ),
     (
+        "deprecated-note",
+        "Write `#[deprecated(since = \"0.x.0\", note = \"use `<replacement>` instead\")]` in English, always naming the replacement.",
+    ),
+    (
         "doc-language",
         "Write `///` and `//!` lines of public items in English; put Vietnamese notes in plain `//` comments.",
     ),
@@ -83,6 +87,10 @@ const FIXES: &[(&str, &str)] = &[
     (
         "error-code-prefix",
         "Prefix the error code of a module with `<module>.` (for example `notes.title_taken`), in snake_case.",
+    ),
+    (
+        "exhaustive",
+        "Add `#[non_exhaustive]` and a constructor (a type built by struct literal or matched exhaustively in another crate gets the constructor first, D-170); a type closed by nature goes in xtask/exhaustive-allow.txt as `<file> <Type> # <one-line reason>`.",
     ),
     (
         "file-length",
@@ -122,6 +130,10 @@ const FIXES: &[(&str, &str)] = &[
     (
         "migration-safety",
         "Expand now, contract later: add the new table or a nullable column (or one with a default), copy the data, and drop or rename the old shape in a migration of a LATER release. For a deliberate contract step (or a table created in the same migration), add `// migration-safety: <why>` on the line or just above it.",
+    ),
+    (
+        "module-api-tier",
+        "Keep `autoxide_kernel::unstable::…` types out of the `api` of a stable (core or official) module: wrap them in a type the module owns, or move the item out of `api`; a module that must expose them is experimental.",
     ),
     (
         "module-contract-legacy",
@@ -172,6 +184,14 @@ const FIXES: &[(&str, &str)] = &[
         "Declare a `TenantSetting::link(…)` that names this `AUTOXIDE_…_URL` setting (so each tenant can set its own page), or add the variable to NOT_SITE_LINKS in xtask/src/site_links.rs if it is a partner API or platform address.",
     ),
     (
+        "stable-signatures",
+        "Do not use a wrapped library's type (xtask/wrapped-libraries.txt) in a stable public item: use the kernel's own type (or a kernel wrapper); an old entry in xtask/stable-signatures-baseline.txt may only go down.",
+    ),
+    (
+        "stable-signatures-unstable",
+        "Do not take or return an `unstable::` type in a stable public item: gate the item with `#[cfg(feature = \"unstable\")]`, move it under `unstable::`, or give the type a stable path by a recorded decision; an old entry in xtask/stable-signatures-baseline.txt may only go down.",
+    ),
+    (
         "start-context-legacy",
         "Get kernel handles with `context.kernel::<Handle>()` and register extension points with `context.contribute::<dyn Trait>(…)` (table in docs/MODULE_GUIDE.md); then lower or remove the file's `start-context-legacy` line in xtask/module-contract-legacy.txt.",
     ),
@@ -194,6 +214,10 @@ const FIXES: &[(&str, &str)] = &[
     (
         "toolchain",
         "Change the Rust version in rust-toolchain.toml, `rust-version` in the root Cargo.toml, examples/external-module (channel and rust-version) and the Dockerfile `ARG RUST_VERSION` together.",
+    ),
+    (
+        "unstable-feature",
+        "Enable the kernel's experimental tier in the crate's Cargo.toml: `autoxide-kernel = { workspace = true, features = [\"unstable\"] }` under [dependencies] (outside this repository: `features = [\"unstable\"]` on the `autoxide-kernel` line).",
     ),
     (
         "wrapped-libraries",

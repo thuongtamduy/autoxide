@@ -752,7 +752,7 @@ const NOTES_SYNC: SyncResource =
 
 fn sync_resources(&self) -> Vec<SyncResource> { vec![NOTES_SYNC] }
 // migrations, at the end:
-autoxide_kernel::sync::changes_migration("k0002_sync_changes", "notes"),
+autoxide_kernel::unstable::sync::changes_migration("k0002_sync_changes", "notes"),
 // in `start`:
 let sync = context.sync_log();
 ```
@@ -835,7 +835,7 @@ once, next to its code (step 51). Every one of these is optional (default: nothi
 - **Page blocks** (step 67): `Module::blocks` declares the blocks the module offers to pages built
   from blocks — `BlockType::new("<module>.<block>", category, label, ai_hint, props_schema)`, with
   `.with_data()`, `.with_children()`, `.requires(feature)`. The props schema is the JSON Schema
-  subset of `autoxide_kernel::blocks::schema` (every object closed; `x-responsive`, `x-media`,
+  subset of `autoxide_kernel::unstable::blocks::schema` (every object closed; `x-responsive`, `x-media`,
   `x-link`); a wrong schema stops the server at start. A block `with_data` registers a `BlockData`
   in `start` with `context.block_data(name, …)`: it answers all blocks of that kind on a page in one
   call, only with public data, `None` for a reference that is no longer public.

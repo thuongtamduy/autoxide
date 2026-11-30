@@ -254,7 +254,7 @@ impl ContentService {
             select = select.filter(Column::OrgId.eq(org));
         }
         if let Some(org) = filter.site {
-            let site = autoxide_kernel::tenancy::Site::of(
+            let site = autoxide_kernel::unstable::tenancy::Site::of(
                 tenant,
                 autoxide_kernel::tenancy::OrgId::from_uuid(org),
             )
@@ -322,7 +322,7 @@ impl ContentService {
             select = select.filter(condition);
         }
         if !filter.tags_any.is_empty() || !filter.tags_all.is_empty() {
-            select = select.filter(autoxide_kernel::tags::TagIndex.condition(
+            select = select.filter(autoxide_kernel::unstable::tags::TagIndex.condition(
                 tenant,
                 crate::resource::ENTRY,
                 Column::Id,

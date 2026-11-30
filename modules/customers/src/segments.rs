@@ -107,7 +107,7 @@ impl GroupRule {
             condition = condition.add(profile::Column::TierCode.is_in(self.tier_in.clone()));
         }
         if !self.tags_any.is_empty() {
-            condition = condition.add(autoxide_kernel::tags::TagIndex.condition(
+            condition = condition.add(autoxide_kernel::unstable::tags::TagIndex.condition(
                 tenant,
                 CUSTOMER,
                 profile::Column::Id,

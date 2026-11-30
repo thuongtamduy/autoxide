@@ -258,7 +258,7 @@ impl ContentService {
                 json!({
                     "name": info.block.name,
                     "use_when": info.block.ai_hint,
-                    "holds_blocks": info.block.children == autoxide_kernel::blocks::Children::Blocks,
+                    "holds_blocks": info.block.children == autoxide_kernel::unstable::blocks::Children::Blocks,
                     "props_schema": info.schema,
                 })
             })

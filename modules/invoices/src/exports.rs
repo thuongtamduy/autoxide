@@ -821,32 +821,22 @@ impl JobHandler for BuildExportJob {
 mod tests {
     use super::*;
     use autoxide_kernel::money::Currency;
-    use autoxide_kernel::time::Timestamp;
 
     fn line(entry: Uuid, no: i32, side: Side, account: &str, minor: i64) -> JournalLine {
-        JournalLine {
-            line_id: Uuid::now_v7(),
-            entry_id: entry,
-            org_id: Uuid::nil(),
-            effective_date: Date::new(2026, 3, 2).unwrap(),
-            posted_at: Timestamp::now(),
-            description: "=cmd|' /C calc'!A0".to_owned(),
-            source_module: "demo".to_owned(),
-            source_kind: "sale".to_owned(),
-            source_id: None,
-            reference: "R".to_owned(),
-            reverses_entry_id: None,
-            line_no: no,
-            account_id: Uuid::nil(),
-            purpose: "x".to_owned(),
-            counterparty_kind: None,
-            counterparty_id: None,
-            account_code: account.to_owned(),
+        let mut line = autoxide_ledger::api::testing::journal_line(
+            entry,
+            no,
             side,
-            amount: Money::new(minor, Currency::VND),
-            base_amount: Money::new(minor, Currency::VND),
-            exchange_rate: None,
-        }
+            account,
+            Money::new(minor, Currency::VND),
+        );
+        line.effective_date = Date::new(2026, 3, 2).unwrap();
+        line.description = "=cmd|' /C calc'!A0".to_owned();
+        line.source_module = "demo".to_owned();
+        line.source_kind = "sale".to_owned();
+        line.reference = "R".to_owned();
+        line.purpose = "x".to_owned();
+        line
     }
 
     #[test]

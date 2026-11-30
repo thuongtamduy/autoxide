@@ -88,6 +88,12 @@ impl Module for CatalogModule {
         "catalog"
     }
 
+    // Thử nghiệm từ bước 71 G1 (D-20261130-module-tiers-1-0): chưa có người dùng thật. Chỉ chạy khi
+    // `AUTOXIDE_MODULES` nêu tên.
+    fn stability(&self) -> autoxide_kernel::module::Stability {
+        autoxide_kernel::module::Stability::Experimental
+    }
+
     fn description(&self) -> &'static str {
         "Products, variants, category tree, price lists with history and price floors: the \
          product catalog every commerce module reads."
@@ -113,7 +119,7 @@ impl Module for CatalogModule {
         vec![("vi", include_str!("../locales/vi.json"))]
     }
 
-    fn blocks(&self) -> Vec<autoxide_kernel::blocks::BlockType> {
+    fn blocks(&self) -> Vec<autoxide_kernel::unstable::blocks::BlockType> {
         blocks::all()
     }
 

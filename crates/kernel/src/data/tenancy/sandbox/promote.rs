@@ -20,6 +20,7 @@ pub const MAX_PROMOTE_ITEMS: usize = 100;
 
 /// A kind of record that can be promoted from a sandbox to the real tenant.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[non_exhaustive]
 pub struct PromotableKind {
     /// `<module>.<kind>`, e.g. `content.page`.
     #[schema(example = "content.page")]
@@ -32,6 +33,7 @@ pub struct PromotableKind {
 /// One record of the sandbox to promote.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct PromoteItem {
     /// A kind from `GET /api/v1/kernel/sandboxes/promotable`.
     #[schema(example = "content.page")]
@@ -43,6 +45,7 @@ pub struct PromoteItem {
 /// What to promote.
 #[derive(Debug, Clone, Deserialize, ToSchema, validator::Validate)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct PromoteInput {
     /// 1 to 100 records of the sandbox.
     pub items: Vec<PromoteItem>,
@@ -50,6 +53,7 @@ pub struct PromoteInput {
 
 /// Outcome of one promoted record.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[non_exhaustive]
 pub struct PromoteOutcome {
     pub kind: String,
     /// Id of the record in the sandbox.
@@ -68,6 +72,7 @@ pub struct PromoteOutcome {
 
 /// Why a record could not be promoted.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[non_exhaustive]
 pub struct PromoteConflict {
     /// The field that clashes, e.g. `slug`.
     pub field: String,
@@ -77,6 +82,7 @@ pub struct PromoteConflict {
 /// Result of a promotion: one outcome per item, in the order sent. Nothing is published or enabled
 /// in the real tenant: people there publish the drafts themselves.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[non_exhaustive]
 pub struct PromoteResult {
     pub items: Vec<PromoteOutcome>,
 }

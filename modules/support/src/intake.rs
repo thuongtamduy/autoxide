@@ -3,7 +3,7 @@
 
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::sms::PhoneNumber;
+use autoxide_kernel::phone::PhoneNumber;
 use autoxide_kernel::tenancy::TenantContext;
 
 use crate::api::{NewTicket, Requester, SupportIntake, TicketRef};

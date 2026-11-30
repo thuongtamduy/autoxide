@@ -293,16 +293,16 @@ async fn luu_luat_tool_nhay_cam_doi_xac_nhan_lai() {
         let mut permissions = super::OWNER.to_vec();
         permissions.push("shop.refund");
         let window = SignedDuration::from_mins(15);
-        let stale = person(4, &permissions).with_step_up(StepUp {
-            authenticated_at: Some(Timestamp::now() - SignedDuration::from_mins(60)),
+        let stale = person(4, &permissions).with_step_up(StepUp::new(
+            Some(Timestamp::now() - SignedDuration::from_mins(60)),
             window,
-        });
+        ));
         let actions = json!([{"tool": "shop.refund"}]);
         let error =
             harness.rule_by(&stale, on_order(), json!(null), actions.clone()).await.unwrap_err();
         assert_eq!(error.code(), "step_up_required");
-        let fresh = person(4, &permissions)
-            .with_step_up(StepUp { authenticated_at: Some(Timestamp::now()), window });
+        let fresh =
+            person(4, &permissions).with_step_up(StepUp::new(Some(Timestamp::now()), window));
         let rule = harness.rule_by(&fresh, on_order(), json!(null), actions).await.unwrap();
         assert_eq!(rule.status, ACTIVE);
     })

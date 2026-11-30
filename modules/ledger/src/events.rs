@@ -133,27 +133,27 @@ pub(crate) fn all() -> Vec<EventInfo> {
 
 /// Số liệu cho báo cáo gộp (bước 38): doanh thu theo mục đích tài khoản `revenue.*` và thuế GTGT
 /// đầu ra — bên có trừ bên nợ, nên bút toán đảo ra số âm.
-pub(crate) const REVENUE: autoxide_kernel::report::FactKind =
-    autoxide_kernel::report::FactKind::new(
+pub(crate) const REVENUE: autoxide_kernel::unstable::report::FactKind =
+    autoxide_kernel::unstable::report::FactKind::new(
         "ledger.revenue",
         "Revenue posted to `revenue.*` accounts (credits minus debits, so reversals count negative), \
      in the currency of each entry; dimension `purpose` is the account purpose (e.g. \
      `revenue.sales`).",
-        autoxide_kernel::report::Measure::Amount,
+        autoxide_kernel::unstable::report::Measure::Amount,
         &["purpose"],
     );
 
-pub(crate) const TAX_OUTPUT: autoxide_kernel::report::FactKind =
-    autoxide_kernel::report::FactKind::new(
+pub(crate) const TAX_OUTPUT: autoxide_kernel::unstable::report::FactKind =
+    autoxide_kernel::unstable::report::FactKind::new(
         "ledger.tax_output",
         "Output VAT posted to `tax.vat_output` (credits minus debits), in the currency of each \
          entry.",
-        autoxide_kernel::report::Measure::Amount,
+        autoxide_kernel::unstable::report::Measure::Amount,
         &[],
     );
 
-pub(crate) fn facts() -> Vec<autoxide_kernel::report::FactSource> {
-    use autoxide_kernel::report::FactSource;
+pub(crate) fn facts() -> Vec<autoxide_kernel::unstable::report::FactSource> {
+    use autoxide_kernel::unstable::report::FactSource;
     vec![
         FactSource::new(ENTRY_POSTED.name(), vec![REVENUE, TAX_OUTPUT], entry_facts),
         FactSource::new(ENTRY_REVERSED.name(), vec![REVENUE, TAX_OUTPUT], entry_facts),
@@ -164,9 +164,9 @@ pub(crate) fn facts() -> Vec<autoxide_kernel::report::FactSource> {
 /// ra; mục đích có tổng bằng 0 thì không sinh số liệu.
 pub(crate) fn entry_facts(
     event: &autoxide_kernel::event::Delivered,
-) -> Result<Vec<autoxide_kernel::report::Fact>, autoxide_kernel::error::Error> {
+) -> Result<Vec<autoxide_kernel::unstable::report::Fact>, autoxide_kernel::error::Error> {
     use autoxide_kernel::money::Money;
-    use autoxide_kernel::report::{Fact, org_field};
+    use autoxide_kernel::unstable::report::{Fact, org_field};
     use std::collections::BTreeMap;
     let org = org_field(&event.payload);
     let lines = event.payload.get("lines").and_then(Value::as_array).cloned().unwrap_or_default();
@@ -176,7 +176,7 @@ pub(crate) fn entry_facts(
         if !purpose.starts_with("revenue.") && purpose != "tax.vat_output" {
             continue;
         }
-        let Some(amount) = autoxide_kernel::report::money_field(&line, "amount")? else {
+        let Some(amount) = autoxide_kernel::unstable::report::money_field(&line, "amount")? else {
             continue;
         };
         let signed = match line.get("side").and_then(Value::as_str) {

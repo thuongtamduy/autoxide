@@ -5,7 +5,6 @@ use autoxide_kernel::time::{Date, Timestamp};
 use std::sync::Arc;
 
 use autoxide_kernel::access::{OrgTarget, Permission, Principal};
-use autoxide_kernel::einvoice::EInvoiceProvider;
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Outbox;
 use autoxide_kernel::job::JobQueue;
@@ -13,6 +12,7 @@ use autoxide_kernel::money::Money;
 use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
 use autoxide_kernel::rows;
 use autoxide_kernel::tenancy::{DatabaseRegistry, OrgId, ScopeExt, TenantContext};
+use autoxide_kernel::unstable::einvoice::EInvoiceProvider;
 use autoxide_ledger::api::Ledger;
 use autoxide_tax::api::TaxEngine;
 use sea_orm::sea_query::OnConflict;

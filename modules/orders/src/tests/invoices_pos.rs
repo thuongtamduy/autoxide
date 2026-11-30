@@ -48,44 +48,29 @@ pub(super) fn document(draft: &NewDocument, relation: Option<(&str, Uuid, &str)>
         })
         .sum();
     let at = Timestamp::now();
-    Document {
-        id: Uuid::now_v7(),
-        org_id: draft.org.as_uuid(),
-        on_behalf_of_org_id: None,
-        kind: draft.kind.clone(),
-        relation: relation.map(|(relation, _, _)| relation.to_owned()),
-        related_document_id: relation.map(|(_, original, _)| original),
-        direction: relation.map_or("increase", |(_, _, direction)| direction).to_owned(),
-        series_id: None,
-        symbol: None,
-        number: None,
-        status: "draft".to_owned(),
-        issue_date: None,
-        prices_include_tax: draft.prices_include_tax,
-        currency: "VND".to_owned(),
-        subtotal: money(total),
-        tax: money(0),
-        total: money(total),
-        buyer: draft.buyer.clone(),
-        seller: json!({}),
-        lines: Vec::new(),
-        einvoice_provider: None,
-        provider_ref: None,
-        provider_number: None,
-        authority_code: None,
-        lookup_code: None,
-        rejection_reason: None,
-        retention_until: None,
-        exchange_rate: None,
-        exchange_rate_id: None,
-        base_total: None,
-        source_module: draft.source_module.clone(),
-        source_id: draft.source_id.clone(),
-        reference: draft.reference.clone(),
-        issued_at: None,
-        created_at: at,
-        updated_at: at,
-    }
+    serde_json::from_value::<Document>(serde_json::json!({
+        "id": Uuid::now_v7(),
+        "org_id": draft.org.as_uuid(),
+        "kind": draft.kind.clone(),
+        "relation": relation.map(|(relation, _, _)| relation.to_owned()),
+        "related_document_id": relation.map(|(_, original, _)| original),
+        "direction": relation.map_or("increase", |(_, _, direction)| direction).to_owned(),
+        "status": "draft".to_owned(),
+        "prices_include_tax": draft.prices_include_tax,
+        "currency": "VND".to_owned(),
+        "subtotal": money(total),
+        "tax": money(0),
+        "total": money(total),
+        "buyer": draft.buyer.clone(),
+        "seller": json!({}),
+        "lines": [],
+        "source_module": draft.source_module.clone(),
+        "source_id": draft.source_id.clone(),
+        "reference": draft.reference.clone(),
+        "created_at": at,
+        "updated_at": at,
+    }))
+    .unwrap()
 }
 
 #[async_trait::async_trait]
@@ -245,21 +230,21 @@ async fn hoa_don_lap_khi_giao_xong_va_dieu_chinh_khi_tra_hang() {
             let (_, draft) = &documents[0];
             let shirt_line = &draft.lines[0];
             let price = shirt_line.unit_price.unwrap();
-            autoxide_invoices::api::DocumentLine {
-                line_no: 1,
-                kind: "goods".to_owned(),
-                item_ref: shirt_line.item_ref.clone(),
-                description: shirt_line.description.clone(),
-                unit: None,
-                quantity: "1".to_owned(),
-                unit_price: price,
-                discount: money(0),
-                net: price,
-                tax_category: Some("vat.standard".to_owned()),
-                rate_percent: Some("10".to_owned()),
-                tax: money(tax),
-                total: money(price.minor() + tax),
-            }
+            serde_json::from_value::<autoxide_invoices::api::DocumentLine>(serde_json::json!({
+                "line_no": 1,
+                "kind": "goods".to_owned(),
+                "item_ref": shirt_line.item_ref.clone(),
+                "description": shirt_line.description.clone(),
+                "quantity": "1".to_owned(),
+                "unit_price": price,
+                "discount": money(0),
+                "net": price,
+                "tax_category": Some("vat.standard".to_owned()),
+                "rate_percent": Some("10".to_owned()),
+                "tax": money(tax),
+                "total": money(price.minor() + tax),
+            }))
+            .unwrap()
         };
         for (tax, expected) in [(0, false), (1, false), (2_000, true)] {
             let line = invoice_line(tax);

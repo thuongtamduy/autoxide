@@ -33,7 +33,8 @@ AUTOXIDE_MODULES=official,esms
 ```
 
 `AUTOXIDE_ESMS_API_URL` (mặc định `https://rest.esms.vn`) chỉ cần đổi khi trỏ về máy chủ thử. Không
-có tài khoản eSMS chung cho cả hệ thống.
+có tài khoản eSMS chung cho cả hệ thống. Mọi địa chỉ API phải là `https://`; `http://` chỉ được nhận cho `localhost`, `127.0.0.1` hay `::1` (máy giả lập chạy
+trên máy), khác đi thì máy chủ không khởi động.
 
 Khi module bật, mỗi khách gửi SMS qua tài khoản eSMS của mình; khách chưa đặt tài khoản nhận lỗi
 `provider.not_configured` ở chỗ lẽ ra gửi SMS.

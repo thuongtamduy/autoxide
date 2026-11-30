@@ -247,11 +247,11 @@ impl autoxide_kernel::entitlement::Entitlements for NoSeats {
         std::sync::Arc<autoxide_kernel::entitlement::TenantEntitlements>,
         autoxide_kernel::error::Error,
     > {
-        Ok(std::sync::Arc::new(autoxide_kernel::entitlement::TenantEntitlements {
-            limits: [("auth.members".to_owned(), Some(0))].into(),
-            features: ["auth.oidc".to_owned()].into(),
-            ..autoxide_kernel::entitlement::TenantEntitlements::unrestricted()
-        }))
+        Ok(std::sync::Arc::new(
+            autoxide_kernel::entitlement::TenantEntitlements::unrestricted()
+                .set_limit("auth.members", Some(0))
+                .enable_feature("auth.oidc"),
+        ))
     }
 
     async fn reserve(

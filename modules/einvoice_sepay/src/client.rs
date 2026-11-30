@@ -6,13 +6,13 @@ use std::collections::HashMap;
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use autoxide_kernel::connections::ConnectionStatus;
-use autoxide_kernel::einvoice::{provider_unavailable, rejected};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::provider::{
     Environment, ProviderAccounts, ProviderReply, Target, http_client, send,
 };
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
+use autoxide_kernel::unstable::connections::ConnectionStatus;
+use autoxide_kernel::unstable::einvoice::{provider_unavailable, rejected};
 use serde_json::Value;
 
 use crate::api::PROVIDER;

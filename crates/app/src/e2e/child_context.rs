@@ -83,12 +83,7 @@ async fn parent_acts_in_child_on_other_database_and_audit_recorded_on_both_sides
         assert_ne!(parent.placement(), child.placement(), "the child has its own database");
         let accounts = app.api::<dyn Accounts>().unwrap();
         for (email, admin) in [("boss@parent.example", true), ("agent@parent.example", false)] {
-            let account = NewAccount {
-                email: email.to_owned(),
-                name: email.to_owned(),
-                password: Some(PASSWORD.to_owned()),
-                admin,
-            };
+            let account = NewAccount::new(email.to_owned(), email.to_owned()).password(Some(PASSWORD.to_owned())).admin(admin);
             accounts.create(&parent, account).await.unwrap();
         }
         let boss = sign_in(&app, "boss@parent.example").await;

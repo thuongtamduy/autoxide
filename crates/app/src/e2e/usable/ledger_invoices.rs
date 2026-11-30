@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use autoxide_kernel::money::{Currency, Money};
-use autoxide_kernel::payment::PaymentGateway;
+use autoxide_kernel::unstable::payment::PaymentGateway;
 use autoxide_testkit::{FakePaymentGateway, TestDatabase};
 use serde_json::{Value, json};
 

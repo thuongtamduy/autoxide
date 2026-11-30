@@ -24,7 +24,7 @@ English: [`page-blocks.md`](page-blocks.md).
 ## 1. Khai khối
 
 ```rust
-use autoxide_kernel::blocks::{BlockCategory, BlockType};
+use autoxide_kernel::unstable::blocks::{BlockCategory, BlockType};
 
 pub(crate) const PRODUCT_GRID: BlockType = BlockType::new(
     "shop.product_grid",
@@ -49,7 +49,7 @@ Rồi trả nó từ module, cạnh permission và event:
 
 ```rust
 impl Module for ShopModule {
-    fn blocks(&self) -> Vec<autoxide_kernel::blocks::BlockType> {
+    fn blocks(&self) -> Vec<autoxide_kernel::unstable::blocks::BlockType> {
         vec![PRODUCT_GRID]
     }
     // …
@@ -83,7 +83,7 @@ Khối khai `with_data()` phải trả dữ liệu khi trang công khai được
 ```rust
 use std::sync::Arc;
 
-use autoxide_kernel::blocks::{BlockData, BlockRef, BlockRequest};
+use autoxide_kernel::unstable::blocks::{BlockData, BlockRef, BlockRequest};
 use autoxide_kernel::error::Error;
 use serde_json::Value;
 
@@ -144,9 +144,9 @@ async fn grid_returns_current_prices() {
         let app = TestApp::builder(test).module(shop_module()).build().await.unwrap();
         // … create a public collection …
         let tenant = app.default_tenant();
-        let site = autoxide_kernel::tenancy::Site::whole(&tenant);
-        let request = autoxide_kernel::blocks::BlockRequest::new(&tenant, &site, "en");
-        let grid = autoxide_kernel::blocks::BlockRef::new("g1", serde_json::json!({"collection_id": collection}));
+        let site = autoxide_kernel::unstable::tenancy::Site::whole(&tenant);
+        let request = autoxide_kernel::unstable::blocks::BlockRequest::new(&tenant, &site, "en");
+        let grid = autoxide_kernel::unstable::blocks::BlockRef::new("g1", serde_json::json!({"collection_id": collection}));
         let data = app.blocks().resolve(&request, &[("shop.product_grid", grid)]).await;
         assert_eq!(data["g1"]["products"][0]["price_minor"], 120_000);
     })

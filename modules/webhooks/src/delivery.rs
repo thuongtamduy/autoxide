@@ -15,10 +15,10 @@ use autoxide_kernel::db::{Bounds, Queries as _, TenantKey, is_unique_violation};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Delivered, EventHandler};
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler, JobQueue};
-use autoxide_kernel::tenancy::sandbox::{
+use autoxide_kernel::tenancy::{TenantContext, TenantSettings};
+use autoxide_kernel::unstable::tenancy::sandbox::{
     HeldChannel, HeldMessage, HeldReason, hold_back, webhook_allowed,
 };
-use autoxide_kernel::tenancy::{TenantContext, TenantSettings};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 

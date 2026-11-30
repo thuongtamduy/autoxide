@@ -10,10 +10,9 @@ use autoxide_kernel::access::{OrgTarget, Principal};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
-use autoxide_kernel::tenancy::{
-    OrgId, OrgTree, ScopeExt, TenantContext, normalize_domain, root_of,
-};
+use autoxide_kernel::tenancy::{OrgId, OrgTree, ScopeExt, TenantContext, root_of};
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::tenancy::normalize_domain;
 use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, QueryOrder};
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -320,7 +319,7 @@ impl ComplianceService {
                 let lineage =
                     OrgTree::ancestors(tenant.database().read(), tenant.id(), org).await?;
                 if lineage.is_empty() {
-                    Err(autoxide_kernel::tenancy::site_not_found(org))
+                    Err(autoxide_kernel::unstable::tenancy::site_not_found(org))
                 } else {
                     Ok(org)
                 }

@@ -80,7 +80,7 @@ fn check_origins(raw: &str) -> Result<(), FieldError> {
 pub(crate) async fn check(
     tenant: &TenantContext,
     url: &str,
-    domains: Option<&autoxide_kernel::tenancy::TenantDomains>,
+    domains: Option<&autoxide_kernel::unstable::tenancy::TenantDomains>,
     settings: Option<&dyn TenantSettings>,
 ) -> Result<Result<String, FieldError>, Error> {
     let parsed = parse(url).filter(|_| url.len() <= MAX_LEN);

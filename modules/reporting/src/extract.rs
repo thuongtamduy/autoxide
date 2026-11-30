@@ -9,8 +9,8 @@ use std::sync::Arc;
 
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Delivered, EventHandler};
-use autoxide_kernel::report::{Fact, FactSource};
 use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
+use autoxide_kernel::unstable::report::{Fact, FactSource};
 use sea_orm::sea_query::OnConflict;
 use sea_orm::{EntityTrait, Set};
 use uuid::Uuid;

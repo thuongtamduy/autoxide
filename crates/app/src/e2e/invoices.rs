@@ -7,10 +7,10 @@
 use autoxide_kernel::time::{Date, Timestamp};
 use std::sync::Arc;
 
-use autoxide_kernel::einvoice::EInvoiceProvider;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgId, OrgTree, TenantContext, root_of};
+use autoxide_kernel::unstable::einvoice::EInvoiceProvider;
 use autoxide_ledger::api::{AccountKey, Ledger};
 use autoxide_testkit::{FakeEInvoiceProvider, TestApp, TestDatabase, tool};
 use axum::http::{Method, StatusCode};
@@ -307,7 +307,7 @@ async fn lap_thay_can_uy_nhiem_va_hoa_don_may_tinh_tien() {
         assert_eq!(issued.number, Some(1));
         drain(&app).await;
         let sent = provider.issued.lock().unwrap().clone();
-        assert_eq!(sent[0].kind, autoxide_kernel::einvoice::EInvoiceKind::CashRegister);
+        assert_eq!(sent[0].kind, autoxide_kernel::unstable::einvoice::EInvoiceKind::CashRegister);
         assert!(sent[0].on_behalf_of.is_some());
         // Doanh thu vào sổ của người bán, không phải sổ của sàn.
         let ledger = app.api::<dyn Ledger>().unwrap();

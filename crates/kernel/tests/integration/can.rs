@@ -4,7 +4,6 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use autoxide_kernel::access::{Permission, Principal};
@@ -80,10 +79,7 @@ struct Plan;
 #[async_trait::async_trait]
 impl Entitlements for Plan {
     async fn snapshot(&self, _tenant: TenantId) -> Result<Arc<TenantEntitlements>, Error> {
-        Ok(Arc::new(TenantEntitlements {
-            modules: BTreeSet::from(["shop".to_owned()]),
-            ..TenantEntitlements::default()
-        }))
+        Ok(Arc::new(TenantEntitlements::default().enable_module("shop")))
     }
 
     async fn reserve(&self, _: TenantId, _: &Limit, _: i64, _: &str) -> Result<(), Error> {

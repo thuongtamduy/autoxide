@@ -85,7 +85,8 @@ PostgreSQL, nhiều máy chủ và HTTPS, xem
 Image phát hành chứa mọi module của binary `autoxide` (mọi thư mục trong `modules/` trừ module mẫu
 `notes`). Máy chủ mặc định chạy các module hạng core và chính thức; module hạng thử nghiệm (đánh dấu
 \* bên dưới) tắt cho tới khi bạn nêu tên trong `AUTOXIDE_MODULES` — xem
-[`docs/MODULES.vi.md`](docs/MODULES.vi.md) về các hạng và cách chọn.
+[`docs/MODULES.vi.md`](docs/MODULES.vi.md) về các hạng và cách chọn. Quickstart bật sẵn các module
+thương mại, `tax`, `ledger` và `invoices` (`AUTOXIDE_MODULES` trong `compose.quickstart.yml`).
 `GET /api/v1/kernel/modules` liệt kê module đang chạy trên máy chủ của bạn. Mỗi module trả lời dưới
 `/api/v1/<module>`.
 
@@ -94,7 +95,7 @@ Image phát hành chứa mọi module của binary `autoxide` (mọi thư mục 
 | Tài khoản và quyền | `auth` (đăng nhập, role, API key, xác thực hai bước, passkey), `organizations` (khách, đơn vị, cửa hàng), `audit`, `idempotency` |
 | Nền tảng | `files`, `mail`, `notifications`, `webhooks`, `ai` (tắt tới khi bạn cấu hình nhà cung cấp), `address` (đơn vị hành chính Việt Nam), `compliance`, `plans` (gói và thuê bao), `reporting`\*, `automations`\* |
 | Website | `content` (bài viết, trang), `media`, `menus`, `forms`, `newsletter`\*, `comments`\*, `analytics`\* |
-| Thương mại | `catalog`, `inventory`, `promotions`, `shipping`, `orders`, `customers`, `tax`, `ledger` (tiền), `invoices` |
+| Thương mại | `catalog`\*, `inventory`\*, `promotions`\*, `shipping`\*, `orders`\*, `customers`\*, `tax`\*, `ledger`\* (tiền), `invoices`\* |
 | Dịch vụ | `bookings`\*, `support`\*, `conversations`\* |
 
 Không phải bật gì để thử các module hạng core và chính thức, và module bạn không ghi dữ liệu thì

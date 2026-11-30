@@ -19,10 +19,13 @@ testing = []
 # `rav1e` kéo proc-macro `paste` đã ngừng bảo trì (RUSTSEC-2024-0436), nên bản build mặc định không có nó.
 avif = ["dep:ravif"]
 # Lệnh `media.bench_seed` sinh dữ liệu đo (bước 39 B1); bật qua feature `bench-seed` của `autoxide`.
-bench-seed = []
+# Phần dùng chung của các lệnh đo nằm ở `autoxide-testkit` (D-20261126-contract-tiers): phụ thuộc thường, tuỳ chọn, chỉ
+# bật cùng feature này (D-20261130-bench-seed-testkit).
+bench-seed = ["dep:autoxide-testkit"]
 
 [dependencies]
-autoxide-kernel.workspace = true
+autoxide-testkit = { workspace = true, optional = true }
+autoxide-kernel = { workspace = true, features = ["unstable"] }
 base64.workspace = true
 bytes.workspace = true
 futures-util.workspace = true

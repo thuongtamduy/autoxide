@@ -101,13 +101,18 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
 
 ### G1 — Phạm vi và hợp đồng 1.0
 
-- [ ] Hai hạng hợp đồng: kernel tách lõi ổn định khỏi phần thử nghiệm (hoá đơn điện tử, ZNS, thoại, khối trang, phân tích,
+- [x] Hai hạng hợp đồng: kernel tách lõi ổn định khỏi phần thử nghiệm (hoá đơn điện tử, ZNS, thoại, khối trang, phân tích,
       `bench_seed`… sau feature hay mô-đun `unstable`); module gắn nhãn hạng; `docs/COMPATIBILITY.md` (EN + VI) nói rõ hạng
       nào được cam kết gì
       - [x] `docs/COMPATIBILITY.md` (EN + VI): ba hạng của Rust API và cam kết của từng hạng; hạng module đã có từ bước 70
             (`Stability`, `docs/MODULES.md`)
-      - [ ] Feature `unstable` + đường `autoxide_kernel::unstable::…`, `bench_seed` sang testkit, semver-checks chạy feature
-            mặc định, luật `stable-signatures` (PR 6 của `docs/research/kernel-contract-1-0.md`)
+      - [x] Feature `unstable` + đường `autoxide_kernel::unstable::…`, `bench_seed` sang testkit, semver-checks chạy feature
+            mặc định, luật `stable-signatures` (PR 6 của `docs/research/kernel-contract-1-0.md`) — #683
+            (D-20261130-unstable-tier-exceptions); luật `stable-signatures`, `stable-signatures-unstable`,
+            `module-api-tier`; địa chỉ API của bộ nối nhà cung cấp chỉ `https` (http chỉ loopback, `provider::api_base_url`)
+      - [x] Hạng module lúc 1.0: `catalog`, `inventory`, `promotions`, `shipping`, `orders`, `customers`, `tax`, `ledger`,
+            `invoices` sang thử nghiệm; `plans` báo `plans.invoicing_unavailable` (409) khi thiếu `invoices`/`ledger`;
+            `serve`/`doctor` không tắt im lặng module còn dữ liệu — #681 (D-20261130-module-tiers-1-0)
 - [ ] Hợp đồng `Module` một cách làm cho mỗi việc: gom 49 hàm của trait và ~50 hàm đăng ký của `StartContext` thành một
       cách khai báo (manifest hay trait con theo nhóm), mỗi khái niệm một đường đăng ký; giữ đường cũ `#[deprecated]` tới khi
       mọi module đã chuyển; gỡ `TenantContext::legacy_default`
@@ -122,12 +127,13 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
             getter và hàm đăng ký cũ đếm bằng luật `start-context-legacy` (D-20261128-contribute)
       - [ ] Chuyển 38 module theo cụm (PR 7–12); baseline rỗng thì gắn `#[deprecated]` cho hàm cũ và getter cũ của
             `StartContext`, bản sau gỡ (D-20261127-transition-paths)
-- [ ] `#[non_exhaustive]` cho enum và struct công khai sẽ còn lớn thêm (kernel, testkit, `api` của module); mọi `#[deprecated]`
+- [x] `#[non_exhaustive]` cho enum và struct công khai sẽ còn lớn thêm (kernel, testkit, `api` của module); mọi `#[deprecated]`
       viết tiếng Anh, nêu cái thay thế
       - [x] Phần hợp đồng module: `Manifest` và `UnstableManifest` (không trường công khai, thêm trường không phá vỡ),
             `KernelHandle` niêm phong, `#[non_exhaustive]` cho `Stability`, `SelectionError`, `InactiveModule`, `DormantModule`; `#[deprecated]`
             tiếng Việt duy nhất (`legacy_default`) đã gỡ
-      - [ ] Phần còn lại cùng luật `exhaustive` (danh sách ngoại lệ) và `deprecated-note` (PR 6)
+      - [x] Phần còn lại cùng luật `exhaustive` (danh sách ngoại lệ) và `deprecated-note` (PR 6) — #682; enum quyết định
+            quyền, tiền, thuế, chứng từ giữ exhaustive có chủ ý (D-20261130-exhaustive-decision-enums); setter theo D-170
 - [ ] Tách `autoxide-host` (phần chỉ binary dùng) khỏi kernel; file trên 880 dòng tách theo trách nhiệm (phần đa khách
       ~21.700 dòng). Tách phần còn lại của kernel theo lớp: **sau 1.0** — đo 26/11/2026 chỉ rút 6–9% thời gian build lại, dưới
       ngưỡng 20% (D-20261126-kernel-crates; mặt tiền giữ đường dẫn nên tách sau không phá vỡ)
@@ -606,6 +612,23 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
   - [ ] Thông báo lỗi thiếu cách sửa: cổng bận ở `serve` (gợi ý `AUTOXIDE_HTTP_ADDRESS`); database chưa tạo báo
         "cannot take the migration lock … at line 1021" (nói rõ database không tồn tại, gợi ý tạo); `AUTOXIDE_PORT`
         gõ nhầm không gợi ý `AUTOXIDE_HTTP_ADDRESS`; `serve` lỗi để lại thư mục `data/` rỗng
+
+### G17 — Việc theo sau PR 6 của G1 (30/11/2026; phiên điều phối gom từ ba lượt kiểm độc lập #681–#683)
+
+- [ ] Luật hạng hợp đồng còn lỏng: `stable-signatures` chưa kiểm "item khai trong mô-đun thử nghiệm không đi tới được từ
+      đường ngoài `unstable::`" (danh sách cho phép: `PhoneNumber`, `TenantKind`, `TenantTableRows`) và chưa xét
+      `impl Trait for …` (vd `impl From<unstable::X> for KiểuỔnĐịnh`)
+- [ ] Module ổn định còn lộ kiểu thử nghiệm (đang nằm trong `xtask/module-api-tier-baseline.txt`): `compliance::api`
+      xuất lại `ModerationPolicy`, `content::api` nhận `BlockRequest`; kernel `http::Extras::sync` nhận `SyncResource`
+      không có `cfg` — gỡ khỏi baseline
+- [ ] CodeQL: 13 file test tên `tests_*.rs` (compliance, ledger) không khớp `paths-ignore` — đổi tên `*_tests.rs` hay thêm
+      mẫu vào `.github/codeql/codeql-config.yml` khớp `is_test_file` của xtask; soát các cảnh báo CodeQL còn mở trên `main`
+      (~60, có mức critical) — cần chủ dự án cho xem danh sách
+- [ ] `serve`: một placement mất kết nối lúc khởi động chặn cả máy chủ (an toàn dữ liệu, D-20261130-module-tiers-1-0) —
+      cân nhắc lối thoát theo từng placement thay vì phải khai `-tên` cho mọi module không chọn
+- [ ] Test chập chờn: `commands::backup::tests::multi_backup_all_roi_restore_placement` đỏ một lần trên Postgres khi máy
+      bận (chạy riêng xanh)
+- [ ] Bản dịch `bench_seed_refused` (testkit) chưa được nạp lúc chạy — CLI `autoxide task …` in tiếng Anh
 
 ## Giai đoạn A — Hợp đồng và nền lõi
 

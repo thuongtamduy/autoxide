@@ -1,5 +1,5 @@
 //! Ẩn tạm / hiện lại mục vì vụ việc (bước 37, D-363): nghe event `compliance.target_restricted` /
-//! `compliance.target_restored` (hợp đồng `autoxide_kernel::moderation`) cho đích `content.entry:<id>`.
+//! `compliance.target_restored` (hợp đồng `autoxide_kernel::unstable::moderation`) cho đích `content.entry:<id>`.
 //! Không đọc bảng của `compliance`: chỉ dùng payload của event.
 //!
 //! Idempotent: ẩn mục đã ẩn, hiện mục không ẩn đều không đổi gì (event có thể tới lại). Ẩn ghi
@@ -8,9 +8,9 @@
 
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Delivered, EventHandler};
-use autoxide_kernel::moderation::{RestrictionChange, restriction};
 use autoxide_kernel::tenancy::ScopeExt;
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::moderation::{RestrictionChange, restriction};
 use sea_orm::sea_query::Expr;
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 use uuid::Uuid;

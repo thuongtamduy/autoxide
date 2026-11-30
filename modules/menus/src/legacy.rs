@@ -15,7 +15,8 @@ use autoxide_content::api::{LegacyMenuItem, LegacyTarget};
 use autoxide_kernel::access::{OrgTarget, Principal};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::task::{Task, TaskArgs, TaskArgument, TaskRun};
-use autoxide_kernel::tenancy::{DatabaseRegistry, Site, TenantContext, root_of};
+use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext, root_of};
+use autoxide_kernel::unstable::tenancy::Site;
 
 use crate::config::canonical_locale;
 use crate::items::{ItemInput, RefInput};
@@ -103,6 +104,11 @@ fn convert(old: &LegacyMenuItem) -> ItemInput {
             (None, Some(RefInput { kind: "content.term".to_owned(), id: id.to_string() }))
         }
         LegacyTarget::Url(url) => (Some(url.clone()), None),
+        // `LegacyTarget` is `#[non_exhaustive]`: a target this build does not know becomes an item with no link.
+        _ => {
+            tracing::warn!(label = %old.label, "old menu item with a target kind this build does not know was imported without a link");
+            (None, None)
+        }
     };
     ItemInput {
         id: None,

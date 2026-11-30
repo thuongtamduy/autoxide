@@ -15,7 +15,7 @@ chủ, và các khoá bạn lưu được mã hoá, không bao giờ hiện lạ
 
 ## Trước khi bắt đầu
 
-- Người vận hành máy chủ bật module: `AUTOXIDE_MODULES=official,momo` (xem
+- Người vận hành máy chủ bật module: `AUTOXIDE_MODULES=official,tax,ledger,invoices,momo` (xem
   [`docs/MODULES.vi.md`](../../MODULES.vi.md)).
 - Người vận hành máy chủ đặt `AUTOXIDE_HTTP_PUBLIC_URL` là địa chỉ mà internet gọi tới API
   (`https://…`). MoMo gửi kết quả thanh toán về địa chỉ đó.
@@ -120,6 +120,9 @@ hoàn một phần đều gửi tới MoMo và có kết quả ngay.
 | --- | --- | --- |
 | `AUTOXIDE_MOMO_API_URL` | `https://payment.momo.vn` | API production của MoMo. |
 | `AUTOXIDE_MOMO_SANDBOX_API_URL` | `https://test-payment.momo.vn` | API sandbox của MoMo, cho khách đặt `environment` = `sandbox`. |
+
+Mọi địa chỉ API phải là `https://`; `http://` chỉ được nhận cho `localhost`, `127.0.0.1` hay `::1` (máy giả lập chạy
+trên máy), khác đi thì máy chủ không khởi động.
 
 Nguồn: trang dành cho nhà phát triển của MoMo, <https://developers.momo.vn/v3/docs/payment/api/wallet/onetime/>,
 và mã mẫu chính thức của MoMo, <https://github.com/momo-wallet/payment> (đọc ngày 2026-11-21).

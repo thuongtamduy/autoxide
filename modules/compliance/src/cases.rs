@@ -5,7 +5,7 @@
 //!   phản hồi và để quyết định theo loại, giờ với yêu cầu của cơ quan, ngày lễ, múi giờ). Ngày làm việc
 //!   tính trong Rust (bỏ thứ Bảy, Chủ nhật, ngày lễ) rồi lưu mốc UTC — không dùng hàm ngày của database.
 //! - Ẩn / hiện đích không đụng bảng của module khác: phát event `compliance.target_restricted` /
-//!   `compliance.target_restored` (hợp đồng `autoxide_kernel::moderation`), module sở hữu tự ẩn.
+//!   `compliance.target_restored` (hợp đồng `autoxide_kernel::unstable::moderation`), module sở hữu tự ẩn.
 //! - Người báo tra trạng thái bằng mã trả một lần lúc gửi (chỉ lưu SHA-256).
 //! - Bên bị phản ánh: chủ đối tượng (sổ đối tượng, `owner_user_ids`) và người có
 //!   `compliance.cases.respond` trên nút bị phản ánh.
@@ -28,10 +28,10 @@ use autoxide_kernel::http::ClientInfo;
 use autoxide_kernel::i18n::Language;
 use autoxide_kernel::job::{JobContext, JobHandler};
 use autoxide_kernel::mail::MailTemplate;
-use autoxide_kernel::moderation::Restriction;
 use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
 use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext, TenantId};
 use autoxide_kernel::throttle::Throttle;
+use autoxide_kernel::unstable::moderation::Restriction;
 use sea_orm::sea_query::{Expr, Query};
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, Condition, ConnectionTrait, EntityTrait, QueryFilter,

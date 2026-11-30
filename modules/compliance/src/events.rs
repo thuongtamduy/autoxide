@@ -56,8 +56,8 @@ events! {
     CASE_UPDATED, CaseUpdated, "compliance.case_updated", "A case changed: note, answer of the reported party, restriction, closing (`case_id`, `kind`, `status`, `previous_status`, `target`, `restricted`).";
     CASE_DECIDED, CaseDecided, "compliance.case_decided", "A case was decided (`case_id`, `kind`, `status`, `decision`, `target`, `restricted`).";
     CASE_OVERDUE, CaseOverdue, "compliance.case_overdue", "An open case passed its deadline to acknowledge (`step` = `ack`) or to decide (`decide`) (`case_id`, `kind`, `status`, `due_at`).";
-    TARGET_RESTRICTED, TargetRestricted, "compliance.target_restricted", "The target of a case must be hidden by the module that owns it (`case_id`, `target`, `case_kind`; contract `autoxide_kernel::moderation`).";
-    TARGET_RESTORED, TargetRestored, "compliance.target_restored", "The target of a case may be shown again (`case_id`, `target`, `case_kind`; contract `autoxide_kernel::moderation`).";
+    TARGET_RESTRICTED, TargetRestricted, "compliance.target_restricted", "The target of a case must be hidden by the module that owns it (`case_id`, `target`, `case_kind`; contract `autoxide_kernel::unstable::moderation`).";
+    TARGET_RESTORED, TargetRestored, "compliance.target_restored", "The target of a case may be shown again (`case_id`, `target`, `case_kind`; contract `autoxide_kernel::unstable::moderation`).";
     DISCLOSURE_RECORDED, DisclosureRecorded, "compliance.disclosure_recorded", "Information about a seller or user was given to a competent authority (`disclosure_id`, `case_id`, `subject`, `fields` — names only, no values).";
     RULES_IMPORTED, RulesImported, "compliance.rules_imported", "Legal rules were imported (`jurisdiction`, `rules`).";
 }

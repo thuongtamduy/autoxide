@@ -94,6 +94,12 @@ impl Module for OrdersModule {
         "orders"
     }
 
+    // Thử nghiệm từ bước 71 G1 (D-20261130-module-tiers-1-0): chưa có người dùng thật. Chỉ chạy khi
+    // `AUTOXIDE_MODULES` nêu tên.
+    fn stability(&self) -> autoxide_kernel::module::Stability {
+        autoxide_kernel::module::Stability::Experimental
+    }
+
     // Module buộc phải có (`context.require::<…>()?` trong `start`); bật module này thì chúng được
     // bật kèm (bước 70 P1). Thứ dùng "nếu có" (`.ok()`) không khai ở đây.
     fn depends_on(&self) -> Vec<&'static str> {
@@ -114,7 +120,7 @@ impl Module for OrdersModule {
         permissions::all()
     }
 
-    fn blocks(&self) -> Vec<autoxide_kernel::blocks::BlockType> {
+    fn blocks(&self) -> Vec<autoxide_kernel::unstable::blocks::BlockType> {
         blocks::all()
     }
 
@@ -122,11 +128,13 @@ impl Module for OrdersModule {
         events::all()
     }
 
-    fn custom_field_targets(&self) -> Vec<autoxide_kernel::custom_fields::CustomFieldTarget> {
+    fn custom_field_targets(
+        &self,
+    ) -> Vec<autoxide_kernel::unstable::custom_fields::CustomFieldTarget> {
         // Trường tự định nghĩa của đơn (bước 51 P19, D-235): nội bộ (nhân sự), hay ô người mua nhập
         // lúc đặt hàng (`buyer_input` — "giờ nhận hàng mong muốn", "mã số thuế công ty").
         vec![
-            autoxide_kernel::custom_fields::CustomFieldTarget::new(
+            autoxide_kernel::unstable::custom_fields::CustomFieldTarget::new(
                 checkout::ORDER_TARGET,
                 permissions::READ,
                 permissions::MANAGE,
@@ -135,7 +143,7 @@ impl Module for OrdersModule {
         ]
     }
 
-    fn facts(&self) -> Vec<autoxide_kernel::report::FactSource> {
+    fn facts(&self) -> Vec<autoxide_kernel::unstable::report::FactSource> {
         events::facts()
     }
 
@@ -143,7 +151,7 @@ impl Module for OrdersModule {
         policy::all()
     }
 
-    fn reason_lists(&self) -> Vec<autoxide_kernel::reasons::ReasonList> {
+    fn reason_lists(&self) -> Vec<autoxide_kernel::unstable::reasons::ReasonList> {
         reasons::lists()
     }
 
@@ -186,7 +194,7 @@ impl Module for OrdersModule {
             reasons: context.reason_codes(),
             // Ảnh kèm yêu cầu trả: hỏi `media` ai đã tải lên (chưa cài: không nhận ảnh).
             media: context.require::<dyn autoxide_media::api::Media>().ok(),
-            sms: context.require::<dyn autoxide_kernel::sms::SmsSender>().ok(),
+            sms: context.require::<dyn autoxide_kernel::unstable::sms::SmsSender>().ok(),
             // `support` đăng ký trước `orders`; chưa cài thì nút "mở hỗ trợ" trả 404.
             support: context.require::<dyn autoxide_support::api::SupportIntake>().ok(),
             translations: context.translations().clone(),
@@ -198,7 +206,9 @@ impl Module for OrdersModule {
             text_model: context.require::<dyn autoxide_kernel::ai::TextModel>().ok(),
             custom_fields: context.custom_fields(),
             // `compliance` đăng ký trước `orders`: ẩn đánh giá chỉ vì lý do luật cho (LG-12).
-            moderation: context.require::<dyn autoxide_kernel::moderation::ModerationPolicy>().ok(),
+            moderation: context
+                .require::<dyn autoxide_kernel::unstable::moderation::ModerationPolicy>()
+                .ok(),
         };
         if let Some(notifier) = &parts.notifier {
             notices::declare(notifier.as_ref())?;
@@ -211,7 +221,8 @@ impl Module for OrdersModule {
         context.provide::<dyn api::OrderHolds>(service.clone())?;
         context.provide::<dyn api::OrderRefunds>(service.clone())?;
         context.provide::<dyn api::OrderLookups>(service.clone())?;
-        context.provide::<dyn autoxide_kernel::sms::VerifiedPhoneTokens>(service.clone())?;
+        context
+            .provide::<dyn autoxide_kernel::unstable::sms::VerifiedPhoneTokens>(service.clone())?;
         // Khối đánh giá cho trang dựng từ khối (bước 67); ba khối nút chỉ có props.
         context
             .block_data(blocks::REVIEWS.name, Arc::new(blocks::ReviewBlocks(service.clone())))?;

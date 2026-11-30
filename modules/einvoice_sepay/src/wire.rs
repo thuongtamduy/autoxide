@@ -1,11 +1,11 @@
 //! Dạng request của SePay eInvoice API v1, đúng như tài liệu công khai (xem đầu `lib.rs`), dựng từ
 //! `EInvoice` của kernel. Không có I/O ở đây.
 
-use autoxide_kernel::einvoice::{
-    EInvoice, EInvoiceKind, EInvoiceLine, Party, Relation, not_supported, rejected,
-};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::money::Currency;
+use autoxide_kernel::unstable::einvoice::{
+    EInvoice, EInvoiceKind, EInvoiceLine, Party, Relation, not_supported, rejected,
+};
 use serde_json::{Map, Number, Value, json};
 
 use crate::api::PROVIDER;

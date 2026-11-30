@@ -1,0 +1,13 @@
+## D-20261130-exhaustive-decision-enums · Enum quyết định giữ exhaustive có chủ ý — 2026-11-30 — agent quyết
+
+Chủ đề: Kiến trúc module và kernel
+
+Quyết định: Bổ sung tiêu chí cho D-20261126-contract-tiers (mục `#[non_exhaustive]`); chốt bởi phiên điều phối thay chủ dự án theo kết quả kiểm độc lập của PR #682. Enum công khai mà biến thể **quyết định** cho/không cho (quyền, chống spam, sở hữu, loại người gọi), luồng tiền, thuế, trạng thái chứng từ hay thanh toán thì **giữ exhaustive có chủ ý**: không gắn `#[non_exhaustive]`, ghi vào `xtask/exhaustive-allow.txt` với lý do bắt đầu bằng "exhaustive on purpose: a new variant must break the code that decides …", và mọi `match` trên nó liệt kê đủ biến thể, không có nhánh `_`. Enum còn lại (chỉ mô tả, chọn định dạng, loại dữ liệu) gắn `#[non_exhaustive]`; `match` ở crate khác thêm nhánh `_` với mặc định an toàn (bỏ qua kèm log `warn`, chuyển cho người, từ chối), không bao giờ mặc định thành chấp nhận hay bỏ một bước tiền / thuế / hoá đơn.
+
+Đã chuyển về exhaustive (17): `Verdict`, `Requester`, `ActorKind`, `ConsentSubject`, `GatewayPaymentStatus`, `OrderStatus`, `FundsFlow`, `LineAccount`, `Collection`, `CodRemittance`, `PayerKind`, `ClawbackMode`, `InvoiceType`, `PriceMode`, `BuyerKind`, `Relation`, `VerificationSession`. Cùng tiêu chí, lý do trong file cho phép của `PayoutStatus`, `RefundStatus`, `StatementKind`, `PurchaseState`, `EInvoiceStatus`, `NotificationKind` cũng ghi "exhaustive on purpose". Ngoại lệ giữ `#[non_exhaustive]`: `EInvoiceFormat` — chỉ chọn định dạng tải về (xml, pdf); nhà cung cấp tự nói "không hỗ trợ" bằng lỗi, không quyết định cho/không cho hay tiền.
+
+Lý do: `#[non_exhaustive]` buộc `match` ở crate khác có nhánh `_`, nên biến thể thêm sau này rơi vào `_` mà trình biên dịch không báo. Với enum quyết định, đó là lỗi im lặng nguy hiểm: loại người gọi mới bị lưu là "human" và lọt các chặn dành cho agent; kết quả chống spam lạ bị nhận; trạng thái thanh toán lạ bị bỏ qua. Exhaustive làm thêm biến thể vỡ biên dịch ở mọi chỗ quyết định, đúng chỗ cần người nhìn. Kiểm độc lập đã bắt được một ví dụ thật: `ActorKind` còn biến thể `Scim` mà `_ => "human"` nuốt mất. Cái giá — thêm biến thể là thay đổi phá vỡ cho module ngoài repo — là chủ ý, đi qua bản minor sau `#[deprecated]` như các hợp đồng khác.
+
+Đã cân nhắc: gắn `#[non_exhaustive]` cho mọi enum (nhất quán, nhưng đẩy việc chọn mặc định an toàn vào từng `match` và dễ chọn sai ở chỗ tiền / quyền); để mọi enum exhaustive (không cho phép lớn thêm sau 1.0 với kiểu chỉ mô tả).
+
+Thay: phần `#[non_exhaustive]` của D-20261126-contract-tiers (bổ sung, không thay toàn bộ)

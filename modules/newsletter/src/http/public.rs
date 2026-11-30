@@ -8,7 +8,7 @@
 //! thân và bỏ qua nó.
 //!
 //! Endpoint nhận token trong link (xác nhận, huỷ một chạm, trang lựa chọn) lấy khách TỪ TOKEN khi
-//! token mang khách (`autoxide_kernel::tenancy::link_token`): người nhận bấm link có thể tới tên
+//! token mang khách (`autoxide_kernel::unstable::tenancy::link_token`): người nhận bấm link có thể tới tên
 //! miền chính, không header `Autoxide-Tenant`. Vì vậy chúng nhận [`OptionalTenant`] (khách của
 //! request nếu xác định được) thay cho `TenantContext` — extractor đó báo `tenant_required` khi
 //! không xác định được khách.
@@ -19,7 +19,8 @@ use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::http::{ClientInfo, ValidJson};
 use autoxide_kernel::response::{Data, Problem};
-use autoxide_kernel::tenancy::{OptionalTenant, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::tenancy::OptionalTenant;
 use axum::body::Bytes;
 use axum::extract::{Query, State};
 use axum::http::StatusCode;

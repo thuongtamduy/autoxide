@@ -131,6 +131,7 @@ fn poisoned() -> Error {
     Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize, utoipa::ToSchema,
 )]
 #[serde(rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum DataCategory {
     /// Basic personal data (name, email, phone number, address…).
     Basic,
@@ -167,6 +168,7 @@ pub enum Keep {
 /// A kind of data a module holds and its retention period (`Module::retention`). `keep` is read from the
 /// module's current configuration (called after `configure`).
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct RetentionPolicy {
     /// `<module>.<kind>`, e.g. `auth.sessions`.
     pub name: &'static str,

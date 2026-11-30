@@ -12,10 +12,6 @@ use autoxide_kernel::time::{Date, Timestamp};
 use std::sync::Arc;
 
 use autoxide_kernel::access::{OrgTarget, Principal};
-use autoxide_kernel::einvoice::{
-    EInvoice, EInvoiceCancel, EInvoiceFormat, EInvoiceKind, EInvoiceLine, EInvoiceStatus,
-    EInvoiceTaxTotal, Party, RelatedInvoice, Relation,
-};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler};
@@ -24,6 +20,10 @@ use autoxide_kernel::numbering;
 use autoxide_kernel::reference::Submitted;
 use autoxide_kernel::rows;
 use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext, TenantId};
+use autoxide_kernel::unstable::einvoice::{
+    EInvoice, EInvoiceCancel, EInvoiceFormat, EInvoiceKind, EInvoiceLine, EInvoiceStatus,
+    EInvoiceTaxTotal, Party, RelatedInvoice, Relation,
+};
 use autoxide_ledger::api::{AccountKey, LineAccount, NewEntry, NewLine, NewReversal};
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect, Set};
 use serde::{Deserialize, Serialize};

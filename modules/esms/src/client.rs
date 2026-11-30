@@ -3,13 +3,14 @@
 
 use std::time::Duration;
 
-use autoxide_kernel::connections::{ConnectionProbe, ConnectionStatus};
 use autoxide_kernel::error::{Error, ErrorKind};
+use autoxide_kernel::phone::PhoneNumber;
 use autoxide_kernel::provider::{
     Environment, ProviderAccounts, ProviderReply, Target, hex, hmac_sha256, send,
 };
-use autoxide_kernel::sms::{PhoneNumber, SmsMessage, SmsPurpose, SmsReceipt, SmsSender};
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::connections::{ConnectionProbe, ConnectionStatus};
+use autoxide_kernel::unstable::sms::{SmsMessage, SmsPurpose, SmsReceipt, SmsSender};
 use serde_json::{Value, json};
 
 use crate::account::{Account, CONNECTION};

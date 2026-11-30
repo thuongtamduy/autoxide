@@ -13,10 +13,10 @@ use jiff::SignedDuration;
 use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
-use autoxide_kernel::bench_seed::{self, Pseudo, SeedArgs};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::task::{Task, TaskArgs, TaskRun};
 use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_testkit::bench_seed::{self, Pseudo, SeedArgs};
 use sea_orm::{EntityTrait, IntoActiveModel, PaginatorTrait, Set};
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -353,9 +353,9 @@ async fn flush(tenant: &TenantContext, batch: Batch) -> Result<(), Error> {
 
 #[cfg(test)]
 mod tests {
-    use autoxide_kernel::bench_seed::CONFIRM;
     use autoxide_kernel::pagination::PageRequest;
     use autoxide_testkit::TestDatabase;
+    use autoxide_testkit::bench_seed::CONFIRM;
 
     use super::*;
     use crate::testing::{config, service};

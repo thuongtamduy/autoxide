@@ -53,7 +53,7 @@ struct AutomationsModule {
     /// Có sau `start`.
     service: Option<Arc<Automations>>,
     /// Nguồn số liệu báo cáo của mọi module (cộng cho kích hoạt `metric`).
-    sources: Vec<autoxide_kernel::report::FactSource>,
+    sources: Vec<autoxide_kernel::unstable::report::FactSource>,
     /// Bản service cho test của crate gọi thẳng (lịch, kiểm số liệu ở một mốc chọn trước).
     shared: Arc<std::sync::OnceLock<Arc<Automations>>>,
 }

@@ -22,6 +22,7 @@ pub enum Requester {
 
 /// A ticket another module opens on behalf of a buyer (e.g. a "open support" button on the order page).
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct NewTicket {
     /// The node that receives the ticket (store, stall); the root node = the tenant ID.
     pub org_id: Uuid,
@@ -38,8 +39,53 @@ pub struct NewTicket {
     pub reference: String,
 }
 
+impl NewTicket {
+    /// A ticket in the category `other`, with no related records and an anonymous display name; change those with the
+    /// `with_*` methods.
+    pub fn new(
+        org_id: Uuid,
+        requester: Requester,
+        subject: impl Into<String>,
+        body: impl Into<String>,
+        reference: impl Into<String>,
+    ) -> Self {
+        Self {
+            org_id,
+            requester,
+            requester_name: String::new(),
+            category: "other".to_owned(),
+            subject: subject.into(),
+            body: body.into(),
+            links: Vec::new(),
+            reference: reference.into(),
+        }
+    }
+
+    /// Sets [`requester_name`](Self::requester_name).
+    #[must_use]
+    pub fn requester_name(mut self, name: impl Into<String>) -> Self {
+        self.requester_name = name.into();
+        self
+    }
+
+    /// Sets [`category`](Self::category).
+    #[must_use]
+    pub fn category(mut self, category: impl Into<String>) -> Self {
+        self.category = category.into();
+        self
+    }
+
+    /// Sets [`links`](Self::links).
+    #[must_use]
+    pub fn links(mut self, links: Vec<String>) -> Self {
+        self.links = links;
+        self
+    }
+}
+
 /// The ticket just opened (or already existing with the same `reference`).
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct TicketRef {
     pub id: Uuid,
     /// The ticket number shown to the buyer.
@@ -47,6 +93,20 @@ pub struct TicketRef {
     /// The view token of a guest buyer's ticket — present only on the first creation (the database keeps only
     /// the hash); `None` for an asker with an account or when called again.
     pub access_token: Option<String>,
+}
+
+impl TicketRef {
+    /// A ticket reference with no view token.
+    pub fn new(id: Uuid, number: impl Into<String>) -> Self {
+        Self { id, number: number.into(), access_token: None }
+    }
+
+    /// Sets [`access_token`](Self::access_token).
+    #[must_use]
+    pub fn access_token(mut self, access_token: Option<String>) -> Self {
+        self.access_token = access_token;
+        self
+    }
 }
 
 /// Opens a support ticket on behalf of a buyer.
@@ -61,6 +121,7 @@ pub trait SupportIntake: Send + Sync {
 
 /// A question intent that a [`FactSource`] can answer with exact data (D-230).
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub struct FactIntent {
     /// `<module>.<intent>`, e.g. `shipping.tracking`; unique across the whole program.
     pub intent: &'static str,
@@ -68,6 +129,13 @@ pub struct FactIntent {
     pub description: &'static str,
     /// JSON Schema of the parameters the classifier extracts from the question (e.g. `{"order_number": …}`).
     pub params: serde_json::Value,
+}
+
+impl FactIntent {
+    /// An intent `<module>.<intent>` with its description for the classifier and the JSON Schema of its parameters.
+    pub fn new(intent: &'static str, description: &'static str, params: serde_json::Value) -> Self {
+        Self { intent, description, params }
+    }
 }
 
 /// A source of answers built from exact data (order status, shipment journey…). The answer
@@ -100,6 +168,7 @@ pub trait SupportFacts: Send + Sync {
 
 /// A reply email received (the real mail receiver — an email provider's webhook — is a separate module).
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct InboundEmail {
     /// Receiving address, in the form `support+<reply key>@…`.
     pub recipient: String,
@@ -111,6 +180,7 @@ pub struct InboundEmail {
 
 /// Where the email went.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum InboundOutcome {
     /// Becomes a message of the ticket.
     Added { ticket_id: Uuid },
@@ -138,6 +208,7 @@ pub trait InboundMail: Send + Sync {
 
 /// A buyer's question that must be decided for automatic reply or not (a ticket or a step 61 chat).
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct InboundQuestion {
     /// The node receiving the question: its automatic-reply policy and canned answers apply.
     pub org_id: Uuid,
@@ -151,8 +222,30 @@ pub struct InboundQuestion {
     pub auto_replies_in_row: u32,
 }
 
+impl InboundQuestion {
+    /// A question in the thread `thread`, asked in `locale`, after `auto_replies_in_row` automatic replies.
+    pub fn new(
+        org_id: Uuid,
+        thread: impl Into<String>,
+        requester: Requester,
+        text: impl Into<String>,
+        locale: impl Into<String>,
+        auto_replies_in_row: u32,
+    ) -> Self {
+        Self {
+            org_id,
+            thread: thread.into(),
+            requester,
+            text: text.into(),
+            locale: locale.into(),
+            auto_replies_in_row,
+        }
+    }
+}
+
 /// Source of an automatic reply.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum AutoSource {
     /// An approved canned answer (verbatim, variables filled in).
     Macro(Uuid),
@@ -162,6 +255,7 @@ pub enum AutoSource {
 
 /// The decision for a question.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ReplyDecision {
     /// Send `text` verbatim (labeled "Automatic reply" and with a "Talk to an agent" button).
     Send { text: String, source: AutoSource },

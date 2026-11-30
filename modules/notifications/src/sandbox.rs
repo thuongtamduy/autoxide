@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use autoxide_kernel::error::Error;
 use autoxide_kernel::tenancy::ScopeExt;
-use autoxide_kernel::tenancy::sandbox::{CopyContext, SandboxCopy, copied, link_copy};
+use autoxide_kernel::unstable::tenancy::sandbox::{CopyContext, SandboxCopy, copied, link_copy};
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 
 use crate::custom::Content;

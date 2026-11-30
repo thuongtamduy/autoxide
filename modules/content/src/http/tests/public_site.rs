@@ -9,11 +9,13 @@ use std::time::{Duration, Instant};
 use super::*;
 use crate::api::{SiteExtension, SiteExtensions};
 use autoxide_kernel::access::Scope;
-use autoxide_kernel::blocks::{BlockCategory, BlockData, BlockRef, BlockRequest, BlockType};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::module::{Module, StartContext};
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgId, OrgTree};
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::blocks::{
+    BlockCategory, BlockData, BlockRef, BlockRequest, BlockType,
+};
 
 /// `compliance` giả: chân trang pháp lý và phần khung website (cấu hình đồng ý cookie).
 struct Compliance;

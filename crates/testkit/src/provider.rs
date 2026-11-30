@@ -24,6 +24,7 @@ use serde_json::Value;
 
 /// A request the fake server has received.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct ProviderRequest {
     pub method: String,
     pub path: String,

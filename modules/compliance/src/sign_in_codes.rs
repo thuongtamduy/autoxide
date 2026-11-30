@@ -14,12 +14,13 @@ use std::sync::Arc;
 use autoxide_auth::api::{PhoneCodeSent, PhoneCodes};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
+use autoxide_kernel::phone::PhoneNumber;
 use autoxide_kernel::rows;
 use autoxide_kernel::secret::sha256;
-use autoxide_kernel::sms::{PhoneNumber, SmsMessage, SmsPurpose, sms_disabled};
 use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
 use autoxide_kernel::throttle::{Outcome, Throttle};
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::sms::{SmsMessage, SmsPurpose, sms_disabled};
 use sea_orm::sea_query::{Expr, ExprTrait as _, OnConflict};
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, Set};
 use serde_json::json;
@@ -179,7 +180,7 @@ impl ComplianceService {
             return Err(error);
         }
         tracing::info!(challenge_id = %id, phone = %phone.masked(), "sign-in code sent");
-        Ok(PhoneCodeSent { id, expires_at })
+        Ok(PhoneCodeSent::new(id, expires_at))
     }
 
     /// Kiểm mã đăng nhập: đúng, còn hạn, chưa dùng, chưa quá số lần sai → số đã xác thực.

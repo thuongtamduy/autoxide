@@ -18,7 +18,7 @@ autoxide-catalog.workspace = true
 autoxide-compliance.workspace = true
 autoxide-inventory.workspace = true
 getrandom.workspace = true
-autoxide-kernel.workspace = true
+autoxide-kernel = { workspace = true, features = ["unstable"] }
 autoxide-ledger.workspace = true
 autoxide-notifications.workspace = true
 autoxide-orders.workspace = true

@@ -8,8 +8,8 @@ use std::sync::Arc;
 
 use autoxide_kernel::error::Error;
 use autoxide_kernel::identity::IdentityVerifier;
-use autoxide_kernel::sms::{SmsMessage, SmsReceipt, SmsSender};
 use autoxide_kernel::tenancy::DEFAULT_TENANT;
+use autoxide_kernel::unstable::sms::{SmsMessage, SmsReceipt, SmsSender};
 use autoxide_testkit::{FakeIdentityVerifier, FakeSmsSender, TestApp, TestDatabase};
 use axum::http::StatusCode;
 use sea_orm::sea_query::Expr;
@@ -181,7 +181,7 @@ impl SmsSender for BrokenSms {
 
     async fn send(&self, _message: SmsMessage) -> Result<SmsReceipt, Error> {
         // Nhà cung cấp hỏng trả lỗi tạm thời như khi chưa cấu hình.
-        Err(autoxide_kernel::sms::sms_disabled())
+        Err(autoxide_kernel::unstable::sms::sms_disabled())
     }
 }
 

@@ -11,7 +11,7 @@ use autoxide_kernel::tenancy::TenantId;
 use uuid::Uuid;
 
 use autoxide_kernel::access::{PostingVerifier, Principal};
-use autoxide_kernel::sms::PhoneNumber;
+use autoxide_kernel::phone::PhoneNumber;
 use autoxide_kernel::tenancy::TenantContext;
 
 use crate::api::{

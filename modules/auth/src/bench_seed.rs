@@ -10,10 +10,10 @@ use autoxide_kernel::time::Timestamp;
 use jiff::SignedDuration;
 use std::sync::Arc;
 
-use autoxide_kernel::bench_seed::{self, Pseudo, SeedArgs};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::task::{Task, TaskArgs, TaskRun};
 use autoxide_kernel::tenancy::{DatabaseRegistry, ScopeExt};
+use autoxide_testkit::bench_seed::{self, Pseudo, SeedArgs};
 use sea_orm::{EntityTrait, PaginatorTrait, Set};
 use uuid::Uuid;
 
@@ -100,9 +100,9 @@ fn now() -> Timestamp {
 
 #[cfg(test)]
 mod tests {
-    use autoxide_kernel::bench_seed::CONFIRM;
     use autoxide_kernel::tenancy::DatabaseRegistry;
     use autoxide_testkit::TestDatabase;
+    use autoxide_testkit::bench_seed::CONFIRM;
 
     use super::*;
 

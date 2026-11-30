@@ -7,8 +7,8 @@ use std::sync::Arc;
 
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::money::{Currency, Money};
-use autoxide_kernel::payment::{PaymentGateway, StatementKind, StatementLine};
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, root_of};
+use autoxide_kernel::unstable::payment::{PaymentGateway, StatementKind, StatementLine};
 use autoxide_testkit::{FakePaymentGateway, TestApp, TestDatabase};
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};

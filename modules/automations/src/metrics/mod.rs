@@ -19,9 +19,9 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::OrgTarget;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::report::{FactSource, Measure};
-use autoxide_kernel::summary::{MetricValue, SummaryMetric, SummaryMetrics};
 use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext};
+use autoxide_kernel::unstable::report::{FactSource, Measure};
+use autoxide_kernel::unstable::summary::{MetricValue, SummaryMetric, SummaryMetrics};
 use jiff::civil::Weekday;
 use jiff::tz::TimeZone;
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder};
@@ -289,6 +289,8 @@ impl Automations {
                 (i64::try_from(ratio).unwrap_or(i64::MAX), String::new())
             }
             MetricValue::Ratio { .. } => return Ok(None),
+            // `MetricValue` is `#[non_exhaustive]`: a kind of figure this build cannot compare gives no sample.
+            _ => return Ok(None),
         };
         if currency.is_some_and(|currency| currency != unit) {
             return Ok(None);

@@ -9,16 +9,23 @@
 
 use super::{Permission, Principal, Risk};
 use crate::error::Error;
-use crate::time::Timestamp;
-use jiff::SignedDuration;
+use crate::time::{Duration, Timestamp};
 
 /// Time of the session's most recent authentication and the window for sensitive actions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct StepUp {
     /// Most recent sign-in or re-confirmation; `None`: unknown (an old token), treated as stale.
     pub authenticated_at: Option<Timestamp>,
     /// How long after that time sensitive actions can still be done.
-    pub window: SignedDuration,
+    pub window: Duration,
+}
+
+impl StepUp {
+    /// The time of the session's most recent authentication (`None`: unknown) and the window for sensitive actions.
+    pub fn new(authenticated_at: Option<Timestamp>, window: impl Into<Duration>) -> Self {
+        Self { authenticated_at, window: window.into() }
+    }
 }
 
 impl Principal {
@@ -49,8 +56,9 @@ impl Principal {
     /// like [`require`](Self::require).
     pub fn require_fresh(&self, permission: &Permission) -> Result<(), Error> {
         let Some(step_up) = self.step_up else { return Ok(()) };
-        let fresh =
-            step_up.authenticated_at.is_some_and(|at| Timestamp::now() - at <= step_up.window);
+        let fresh = step_up
+            .authenticated_at
+            .is_some_and(|at| Duration::from(Timestamp::now() - at) <= step_up.window);
         if fresh {
             return Ok(());
         }
@@ -80,13 +88,13 @@ mod tests {
 
     #[test]
     fn viec_nhay_cam_doi_xac_thuc_lai() {
-        let window = SignedDuration::from_mins(15);
+        let window = Duration::from_mins(15);
         let fresh = Principal::with_all_permissions(uuid::Uuid::now_v7())
             .with_step_up(StepUp { authenticated_at: Some(Timestamp::now()), window });
         assert!(fresh.require(&DROP).is_ok());
 
         let stale = Principal::with_all_permissions(uuid::Uuid::now_v7()).with_step_up(StepUp {
-            authenticated_at: Some(Timestamp::now() - SignedDuration::from_mins(16)),
+            authenticated_at: Some(Timestamp::now() - Duration::from_mins(16)),
             window,
         });
         let error = stale.require(&DROP).unwrap_err();

@@ -201,7 +201,7 @@ impl ComplianceService {
     async fn allowed_return_url(&self, tenant: &TenantContext, url: &str) -> Result<String, Error> {
         use autoxide_kernel::tenancy::ReturnUrlProblem;
         let listed = self.settings.get(tenant, &crate::config::KYC_RETURN_ORIGINS).await?;
-        let checked = autoxide_kernel::tenancy::check_return_url(
+        let checked = autoxide_kernel::unstable::tenancy::check_return_url(
             tenant,
             url,
             self.domains.as_deref(),

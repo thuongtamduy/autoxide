@@ -14,7 +14,7 @@ publish.workspace = true
 [dependencies]
 jiff.workspace = true
 async-trait.workspace = true
-autoxide-kernel.workspace = true
+autoxide-kernel = { workspace = true, features = ["unstable"] }
 autoxide-ledger.workspace = true
 autoxide-notifications.workspace = true
 autoxide-organizations.workspace = true
@@ -34,7 +34,7 @@ validator.workspace = true
 autoxide-notifications = { workspace = true, features = ["testing"] }
 # Sổ cái giả dùng chung (`autoxide_ledger::api::testing`).
 autoxide-ledger = { workspace = true, features = ["testing"] }
-autoxide-testkit.workspace = true
+autoxide-testkit = { workspace = true, features = ["unstable"] }
 # MCP client thật cho test tool của module.
 serde_json.workspace = true
 tokio.workspace = true

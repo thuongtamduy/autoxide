@@ -7,9 +7,9 @@ use std::sync::Arc;
 use autoxide_address::api::AdministrativeUnits;
 use autoxide_kernel::event::Outbox;
 use autoxide_kernel::i18n::Translations;
-use autoxide_kernel::reasons::ReasonCodes;
 use autoxide_kernel::secret::SecretKey;
 use autoxide_kernel::tenancy::DatabaseRegistry;
+use autoxide_kernel::unstable::reasons::ReasonCodes;
 use autoxide_ledger::api::Ledger;
 use autoxide_media::api::Media;
 use autoxide_organizations::api::OrgDirectory;
@@ -33,7 +33,7 @@ pub(crate) struct Parts {
     pub orgs: Option<Arc<dyn OrgDirectory>>,
     pub reasons: ReasonCodes,
     pub media: Option<Arc<dyn Media>>,
-    pub sms: Option<Arc<dyn autoxide_kernel::sms::SmsSender>>,
+    pub sms: Option<Arc<dyn autoxide_kernel::unstable::sms::SmsSender>>,
     pub support: Option<Arc<dyn SupportIntake>>,
     pub translations: Translations,
     pub settings: Arc<dyn autoxide_kernel::tenancy::TenantSettings>,
@@ -41,8 +41,8 @@ pub(crate) struct Parts {
     pub notifier: Option<Arc<dyn autoxide_notifications::api::Notifier>>,
     pub posting: autoxide_kernel::access::PostingVerification,
     pub text_model: Option<Arc<dyn autoxide_kernel::ai::TextModel>>,
-    pub custom_fields: autoxide_kernel::custom_fields::CustomFields,
-    pub moderation: Option<Arc<dyn autoxide_kernel::moderation::ModerationPolicy>>,
+    pub custom_fields: autoxide_kernel::unstable::custom_fields::CustomFields,
+    pub moderation: Option<Arc<dyn autoxide_kernel::unstable::moderation::ModerationPolicy>>,
 }
 
 pub(crate) struct OrdersService {
@@ -58,7 +58,7 @@ pub(crate) struct OrdersService {
     pub reasons: ReasonCodes,
     pub media: Option<Arc<dyn Media>>,
     /// Gửi mã một lần cho người mua vãng lai (chưa cài bộ gửi SMS: không tra đơn được).
-    pub sms: Option<Arc<dyn autoxide_kernel::sms::SmsSender>>,
+    pub sms: Option<Arc<dyn autoxide_kernel::unstable::sms::SmsSender>>,
     /// Mở phiếu hỗ trợ từ trang đơn (chưa cài `support`: 404).
     pub support: Option<Arc<dyn SupportIntake>>,
     pub translations: Translations,
@@ -73,10 +73,10 @@ pub(crate) struct OrdersService {
     /// Bản nháp tóm tắt đánh giá (chưa cài `ai`: không tóm tắt).
     pub text_model: Option<Arc<dyn autoxide_kernel::ai::TextModel>>,
     /// Ô người mua nhập lúc đặt hàng (trường tự định nghĩa, D-235).
-    pub custom_fields: autoxide_kernel::custom_fields::CustomFields,
+    pub custom_fields: autoxide_kernel::unstable::custom_fields::CustomFields,
     /// Quy tắc ẩn đánh giá theo luật (`compliance`, quy tắc `moderation.hide_reasons` có ngày hiệu lực, LG-12);
     /// chưa cài `compliance`: chỉ danh sách lý do của `orders`.
-    pub moderation: Option<Arc<dyn autoxide_kernel::moderation::ModerationPolicy>>,
+    pub moderation: Option<Arc<dyn autoxide_kernel::unstable::moderation::ModerationPolicy>>,
     pub config: OrdersConfig,
 }
 

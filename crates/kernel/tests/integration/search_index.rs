@@ -127,12 +127,14 @@ impl SearchBackend for FakeBackend {
             .lock()
             .unwrap()
             .values()
-            .map(|doc| SearchHit {
-                kind: doc.kind.clone(),
-                id: doc.id,
-                org_id: doc.org_id,
-                locale: doc.locale.clone(),
-                fields: doc.fields.clone(),
+            .map(|doc| {
+                SearchHit::new(
+                    doc.kind.clone(),
+                    doc.id,
+                    doc.org_id,
+                    doc.locale.clone(),
+                    doc.fields.clone(),
+                )
             })
             .collect();
         Ok(Page { data, pagination: Pagination::new(request.page.limit(), None) })
@@ -160,14 +162,7 @@ fn product(id: Uuid, org: OrgId, name: &str, description: &str) -> SearchDoc {
 }
 
 fn request(text: &str) -> SearchRequest {
-    SearchRequest {
-        kind: KIND.to_owned(),
-        text: text.to_owned(),
-        filters: BTreeMap::new(),
-        locale: None,
-        scope: None,
-        page: PageRequest::first(20, Order::Asc),
-    }
+    SearchRequest::new(KIND, text, PageRequest::first(20, Order::Asc))
 }
 
 fn admin() -> Principal {

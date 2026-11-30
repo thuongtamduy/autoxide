@@ -45,7 +45,7 @@ async fn revision_xem_khoi_phuc_don_bot() {
                 content
                     .resolve(
                         &tenant,
-                        &autoxide_kernel::tenancy::Site::whole(&tenant),
+                        &autoxide_kernel::unstable::tenancy::Site::whole(&tenant),
                         "en",
                         "/blog/version-0"
                     )
@@ -121,7 +121,7 @@ async fn hen_gio_dang_va_go() {
                 content
                     .resolve(
                         &tenant,
-                        &autoxide_kernel::tenancy::Site::whole(&tenant),
+                        &autoxide_kernel::unstable::tenancy::Site::whole(&tenant),
                         "en",
                         "/blog/planned"
                     )
@@ -164,7 +164,7 @@ async fn hen_gio_dang_va_go() {
             content
                 .resolve(
                     &tenant,
-                    &autoxide_kernel::tenancy::Site::whole(&tenant),
+                    &autoxide_kernel::unstable::tenancy::Site::whole(&tenant),
                     "en",
                     "/blog/planned"
                 )
@@ -210,7 +210,7 @@ async fn lich_loi_thoi_va_chay_dong_thoi() {
                 content
                     .resolve(
                         &tenant,
-                        &autoxide_kernel::tenancy::Site::whole(&tenant),
+                        &autoxide_kernel::unstable::tenancy::Site::whole(&tenant),
                         "en",
                         "/blog/original"
                     )

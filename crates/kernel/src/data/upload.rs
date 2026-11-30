@@ -38,6 +38,7 @@ pub const MAX_SINGLE_PUT_BYTES: u64 = 5 * 1024 * 1024 * 1024;
 
 /// State of an upload attempt.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum UploadStatus {
     /// A link was issued, not yet confirmed.
     Pending,
@@ -79,6 +80,7 @@ pub struct DirectUpload {
 
 /// A new upload attempt.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct NewDirectUpload {
     /// The attempt's ID, also the ID of the record to be created.
     pub id: Uuid,
@@ -95,6 +97,60 @@ pub struct NewDirectUpload {
     /// The module's own data, reread at confirmation.
     pub details: serde_json::Value,
     pub expires_at: Timestamp,
+}
+
+impl NewDirectUpload {
+    /// An attempt for a file of `size` bytes with the declared SHA-256 `sha256`; the name and content type are set
+    /// with [`name`](Self::name) and [`content_type`](Self::content_type).
+    pub fn new(
+        id: Uuid,
+        owner_id: Uuid,
+        storage_key: impl Into<String>,
+        size: u64,
+        sha256: impl Into<String>,
+        expires_at: Timestamp,
+    ) -> Self {
+        Self {
+            id,
+            owner_id,
+            org_id: None,
+            storage_key: storage_key.into(),
+            name: String::new(),
+            content_type: String::new(),
+            size,
+            sha256: sha256.into(),
+            details: serde_json::Value::Null,
+            expires_at,
+        }
+    }
+
+    /// Sets [`name`](Self::name).
+    #[must_use]
+    pub fn name(mut self, name: impl Into<String>) -> Self {
+        self.name = name.into();
+        self
+    }
+
+    /// Sets [`content_type`](Self::content_type).
+    #[must_use]
+    pub fn content_type(mut self, content_type: impl Into<String>) -> Self {
+        self.content_type = content_type.into();
+        self
+    }
+
+    /// Sets [`org_id`](Self::org_id).
+    #[must_use]
+    pub const fn org_id(mut self, org_id: Option<Uuid>) -> Self {
+        self.org_id = org_id;
+        self
+    }
+
+    /// Sets [`details`](Self::details).
+    #[must_use]
+    pub fn details(mut self, details: serde_json::Value) -> Self {
+        self.details = details;
+        self
+    }
 }
 
 /// The upload-attempts table of a module. Obtain it with [`DirectUploads::new`]; cheap to clone.
@@ -322,6 +378,7 @@ fn parse(row: &QueryResult) -> Result<DirectUpload, Error> {
 /// Where and how to send a file straight to storage: send it with exactly this method, URL and
 /// headers before `expires_at`, then complete the upload with its `id`.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, utoipa::ToSchema)]
+#[non_exhaustive]
 pub struct UploadLink {
     /// Id of the upload; also the id of the record it becomes.
     pub id: Uuid,

@@ -45,7 +45,7 @@ mod tests_payments;
 #[cfg(test)]
 mod tests_provider_webhooks;
 #[cfg(test)]
-mod tests_vietqr;
+mod vietqr_tests;
 
 use std::sync::Arc;
 
@@ -93,6 +93,12 @@ impl Module for LedgerModule {
 
     fn name(&self) -> &'static str {
         "ledger"
+    }
+
+    // Thử nghiệm từ bước 71 G1 (D-20261130-module-tiers-1-0): chưa có người dùng thật; quy định thuế, hoá đơn, kế toán còn chờ rà pháp lý (71-G12). Chỉ chạy khi
+    // `AUTOXIDE_MODULES` nêu tên.
+    fn stability(&self) -> autoxide_kernel::module::Stability {
+        autoxide_kernel::module::Stability::Experimental
     }
 
     // Tách / gộp khách (bước 38, D-20261118-step38-relocation).
@@ -215,7 +221,7 @@ impl Module for LedgerModule {
         events::all()
     }
 
-    fn facts(&self) -> Vec<autoxide_kernel::report::FactSource> {
+    fn facts(&self) -> Vec<autoxide_kernel::unstable::report::FactSource> {
         events::facts()
     }
 
@@ -232,11 +238,13 @@ impl Module for LedgerModule {
             databases: context.tenancy(),
             outbox: context.outbox()?,
             directory: context.require::<dyn autoxide_organizations::api::OrgDirectory>().ok(),
-            gateways: context.contributions::<dyn autoxide_kernel::payment::PaymentGateway>(),
-            payout_gateways: context.contributions::<dyn autoxide_kernel::payment::PayoutGateway>(),
-            bank_feeds: context.contributions::<dyn autoxide_kernel::payment::BankFeed>(),
+            gateways: context
+                .contributions::<dyn autoxide_kernel::unstable::payment::PaymentGateway>(),
+            payout_gateways: context
+                .contributions::<dyn autoxide_kernel::unstable::payment::PayoutGateway>(),
+            bank_feeds: context.contributions::<dyn autoxide_kernel::unstable::payment::BankFeed>(),
             rate_sources: context
-                .contributions::<dyn autoxide_kernel::payment::ExchangeRateSource>(),
+                .contributions::<dyn autoxide_kernel::unstable::payment::ExchangeRateSource>(),
             tax: context.require::<dyn autoxide_tax::api::TaxEngine>().ok(),
             jobs: context.jobs(),
             config: self.config,
@@ -245,7 +253,7 @@ impl Module for LedgerModule {
                 .ok()
                 .map(|accounts| (*accounts).clone()),
             settings: context.require::<dyn autoxide_kernel::tenancy::TenantSettings>().ok(),
-            domains: context.require::<autoxide_kernel::tenancy::TenantDomains>().ok(),
+            domains: context.require::<autoxide_kernel::unstable::tenancy::TenantDomains>().ok(),
         });
         self.service = Some(service.clone());
         context.provide::<dyn api::Ledger>(Arc::new(provider::Provider(service)))

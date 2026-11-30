@@ -46,21 +46,21 @@ pub(crate) struct ContentService {
     /// (D-046). Rỗng (test dựng tay, app không có `auth`): không có tên.
     pub(crate) resources: autoxide_kernel::resource::ResourceDirectory,
     /// Trường tự định nghĩa của khách (bước 51 P19). Không có loại nào khai: không nhận trường nào.
-    pub(crate) custom_fields: autoxide_kernel::custom_fields::CustomFields,
+    pub(crate) custom_fields: autoxide_kernel::unstable::custom_fields::CustomFields,
     /// Bộ dựng mẫu của kernel (D-351): điền biến của mẫu trang bắt buộc.
     pub(crate) templates: autoxide_kernel::template::TemplateEngine,
     /// Hồ sơ pháp lý (module `compliance`) làm biến của mẫu trang bắt buộc; `None` khi app không
     /// đăng ký `compliance` (test của riêng module): người gọi tự gửi mọi biến.
     pub(crate) legal: Option<Arc<dyn autoxide_compliance::api::LegalProfiles>>,
     /// Sổ khối của kernel (bước 67): kiểm thân `layout`, đọc dữ liệu khối khi đọc công khai.
-    pub(crate) blocks: autoxide_kernel::blocks::Blocks,
+    pub(crate) blocks: autoxide_kernel::unstable::blocks::Blocks,
     /// Khung website đã tính (`GET /public/site`), giữ trong bộ nhớ của tiến trình.
     pub(crate) site_cache: crate::site::SiteCache,
     /// Phần của module khác trong khung website (`api::SiteExtensions`).
     pub(crate) site_extensions: Arc<crate::site::ExtensionRegistry>,
     /// Sổ tool MCP của mọi module (kernel điền sau khi mọi module khởi động): bộ nháp chiến dịch đọc
     /// chương trình khuyến mại và tạo nháp `newsletter` qua tool, với quyền của người yêu cầu.
-    pub(crate) tools: autoxide_kernel::automation::AutomationDirectory,
+    pub(crate) tools: autoxide_kernel::unstable::automation::AutomationDirectory,
 }
 
 /// Tính năng theo gói (bước 35): gợi ý và bản nháp do AI soạn (SEO, dịch).
@@ -117,7 +117,7 @@ impl ContentService {
 
     pub(crate) fn with_tools(
         mut self,
-        tools: autoxide_kernel::automation::AutomationDirectory,
+        tools: autoxide_kernel::unstable::automation::AutomationDirectory,
     ) -> Self {
         self.tools = tools;
         self
@@ -133,14 +133,14 @@ impl ContentService {
         self
     }
 
-    pub(crate) fn with_blocks(mut self, blocks: autoxide_kernel::blocks::Blocks) -> Self {
+    pub(crate) fn with_blocks(mut self, blocks: autoxide_kernel::unstable::blocks::Blocks) -> Self {
         self.blocks = blocks;
         self
     }
 
     pub(crate) fn with_custom_fields(
         mut self,
-        custom_fields: autoxide_kernel::custom_fields::CustomFields,
+        custom_fields: autoxide_kernel::unstable::custom_fields::CustomFields,
     ) -> Self {
         self.custom_fields = custom_fields;
         self
@@ -194,7 +194,7 @@ impl ContentService {
     pub(crate) async fn site_languages(
         &self,
         tenant: &TenantContext,
-        site: &autoxide_kernel::tenancy::Site,
+        site: &autoxide_kernel::unstable::tenancy::Site,
     ) -> Result<Languages, Error> {
         let languages = self.languages(tenant).await?;
         let Some(orgs) = self.orgs.as_ref() else { return Ok(languages) };

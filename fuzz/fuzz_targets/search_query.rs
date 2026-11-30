@@ -1,7 +1,7 @@
 //! The search box (`is:`, `-word`, `field:>value`, quoted phrases) is typed by end users: parsing never panics.
 #![no_main]
 
-use autoxide_kernel::find::SearchQuery;
+use autoxide_kernel::unstable::find::SearchQuery;
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|text: &str| {

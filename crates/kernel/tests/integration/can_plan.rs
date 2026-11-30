@@ -56,11 +56,9 @@ struct Basic;
 #[async_trait::async_trait]
 impl Entitlements for Basic {
     async fn snapshot(&self, _: TenantId) -> Result<Arc<TenantEntitlements>, Error> {
-        Ok(Arc::new(TenantEntitlements {
-            modules: ["shop".to_owned()].into(),
-            limits: [("shop.items".to_owned(), Some(3))].into(),
-            ..TenantEntitlements::default()
-        }))
+        Ok(Arc::new(
+            TenantEntitlements::default().enable_module("shop").set_limit("shop.items", Some(3)),
+        ))
     }
 
     async fn plans_offering(&self, need: &PlanNeed) -> Result<Vec<String>, Error> {

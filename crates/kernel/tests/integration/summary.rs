@@ -9,8 +9,8 @@ use std::time::Duration;
 use autoxide_kernel::access::{OrgTarget, Permission, Principal};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::module::{Module, StartContext};
-use autoxide_kernel::summary::{MetricInfo, MetricValue, SummaryMetric};
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::summary::{MetricInfo, MetricValue, SummaryMetric};
 use autoxide_testkit::{TestApp, TestDatabase};
 use axum::http::StatusCode;
 

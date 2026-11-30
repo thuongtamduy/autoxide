@@ -106,7 +106,7 @@ giao diện quản trị.
 ## Cho người viết module
 
 ```rust
-use autoxide_kernel::analytics::{AnalyticsEvent, Funnel, Prop, PropKind, ServerHit};
+use autoxide_kernel::unstable::analytics::{AnalyticsEvent, Funnel, Prop, PropKind, ServerHit};
 
 const VARIANT: &[Prop] = &[Prop::new("variant", PropKind::Text)];
 

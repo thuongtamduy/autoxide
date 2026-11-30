@@ -117,12 +117,11 @@ impl PromotionsService {
                         tenant.id(),
                         ConsentSubject::User(user),
                         ConsentKey::new(CONSENT_PURPOSE, format!("promotions.promotion:{id}"), ""),
-                        ConsentEvidence {
-                            text: "Remind me once when this flash sale starts.".to_owned(),
-                            text_version: "1".to_owned(),
-                            source: "flash_sale_reminder".to_owned(),
-                            ip_fingerprint: None,
-                        },
+                        ConsentEvidence::new(
+                            "Remind me once when this flash sale starts.",
+                            "1",
+                            "flash_sale_reminder",
+                        ),
                         &source_ref(id, user),
                     )
                     .await?

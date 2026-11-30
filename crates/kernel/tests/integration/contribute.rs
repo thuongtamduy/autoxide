@@ -14,11 +14,11 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::module::{Manifest, Module, Modules, StartContext};
 use autoxide_kernel::privacy::PersonalData;
-use autoxide_kernel::tenancy::sandbox::{CopyContext, SandboxCopy};
 use autoxide_kernel::tenancy::{
     DatabaseRegistry, NewTenant, Relocation, RelocationSwitch, SampleData, SwitchHook,
     TenancyConfig, TenancyMode, TenantAdmin, TenantContext, TenantId, TenantSeed,
 };
+use autoxide_kernel::unstable::tenancy::sandbox::{CopyContext, SandboxCopy};
 use autoxide_testkit::TestDatabase;
 use serde_json::{Value, json};
 use uuid::Uuid;

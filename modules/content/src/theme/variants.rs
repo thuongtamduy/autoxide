@@ -12,8 +12,9 @@ use autoxide_kernel::access::{OrgTarget, Principal};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
-use autoxide_kernel::tenancy::{OrgId, ScopeExt, Site, TenantContext};
+use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext};
 use autoxide_kernel::time::{self, Timestamp};
+use autoxide_kernel::unstable::tenancy::Site;
 use jiff::tz::TimeZone;
 use sea_orm::sea_query::Condition;
 use sea_orm::{

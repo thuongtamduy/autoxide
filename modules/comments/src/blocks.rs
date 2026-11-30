@@ -2,7 +2,7 @@
 //! và gửi qua `GET /api/v1/comments/public/threads` và `POST /public/comments`. Không cần dữ liệu lúc
 //! đọc công khai: bình luận đổi liên tục, giao diện đọc trực tiếp (có pagination, có cache riêng).
 
-use autoxide_kernel::blocks::{BlockCategory, BlockType};
+use autoxide_kernel::unstable::blocks::{BlockCategory, BlockType};
 
 pub(crate) const THREAD: BlockType = BlockType::new(
     "comments.thread",

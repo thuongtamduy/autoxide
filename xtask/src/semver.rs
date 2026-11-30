@@ -20,6 +20,7 @@
 //!   bộ phụ thuộc, hai lần (baseline và bản hiện tại). Rustdoc JSON vẫn do công cụ dựng như cũ (cùng project
 //!   giả, cùng feature), chỉ phần biên dịch được dùng lại — kết quả không đổi. Thư mục bị xoá ở đầu mỗi lần
 //!   chạy (D-20261125-semver-job-time).
+//! - Chạy với feature mặc định (`--default-features`): phần `unstable::` của kernel không tính (D-20261126-contract-tiers).
 //! - `--shard k/n`: chỉ crate thứ k, k+n, … của danh sách (sau `--changed`) — CI chia crate ra n máy.
 
 use std::path::{Path, PathBuf};
@@ -314,6 +315,10 @@ pub fn run(
                 &base,
                 "--release-type",
                 release_type(&version),
+                // Chỉ feature mặc định (D-20261126-contract-tiers): phần sau feature `unstable` (và các feature chỉ cho
+                // test như `testing`) không phải hợp đồng SemVer. Không có cờ này công cụ bật mọi feature trừ vài tên
+                // quen (`unstable`, `nightly`…), nên `testing` của kernel sẽ bị tính.
+                "--default-features",
             ])
             .current_dir(root)
             .env("CARGO_TARGET_DIR", &target_dir)
@@ -449,12 +454,12 @@ Failed in:
         let crates: Vec<String> =
             contract(root).unwrap().into_iter().map(|contract| contract.krate).collect();
         for krate in
-            ["autoxide-kernel", "autoxide-testkit", "autoxide", "autoxide-auth", "autoxide-catalog"]
+            ["autoxide-kernel", "autoxide-testkit", "autoxide", "autoxide-auth", "autoxide-content"]
         {
             assert!(crates.iter().any(|name| name == krate), "{krate} missing from {crates:?}");
         }
         // Module thử nghiệm và module mẫu không có cam kết.
-        for krate in ["autoxide-bookings", "autoxide-notes", "autoxide-sepay"] {
+        for krate in ["autoxide-bookings", "autoxide-notes", "autoxide-sepay", "autoxide-catalog"] {
             assert!(!crates.iter().any(|name| name == krate), "{krate} must not be in {crates:?}");
         }
     }

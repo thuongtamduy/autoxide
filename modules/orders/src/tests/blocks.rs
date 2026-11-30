@@ -2,8 +2,8 @@
 //! như endpoint công khai, sản phẩm chưa có đánh giá vẫn có dữ liệu (đếm 0). Chạy trên cả SQLite
 //! và Postgres.
 
-use autoxide_kernel::blocks::{BlockRef, BlockRequest};
-use autoxide_kernel::tenancy::Site;
+use autoxide_kernel::unstable::blocks::{BlockRef, BlockRequest};
+use autoxide_kernel::unstable::tenancy::Site;
 use autoxide_testkit::TestDatabase;
 use axum::http::StatusCode;
 use serde_json::json;

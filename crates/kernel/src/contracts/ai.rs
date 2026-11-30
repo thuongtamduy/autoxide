@@ -39,6 +39,7 @@ impl Effort {
 #[derive(Debug, Clone, PartialEq, Eq)]
 // Cố ý KHÔNG `#[non_exhaustive]` (D-167): thêm một loại dữ liệu mới phải buộc bên cài
 // `TextModel` xử lý nó; nhánh `_` sẽ lặng lẽ bỏ dữ liệu khỏi yêu cầu.
+#[non_exhaustive]
 pub enum Part {
     Text(String),
     /// Raster image (`image/jpeg`, `image/png`, `image/gif`, `image/webp`).

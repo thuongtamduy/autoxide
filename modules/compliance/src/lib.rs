@@ -228,7 +228,7 @@ impl Module for ComplianceModule {
         permissions::all()
     }
 
-    fn blocks(&self) -> Vec<autoxide_kernel::blocks::BlockType> {
+    fn blocks(&self) -> Vec<autoxide_kernel::unstable::blocks::BlockType> {
         blocks::all()
     }
 
@@ -247,9 +247,9 @@ impl Module for ComplianceModule {
             jobs: context.jobs(),
             verifier: context.require::<dyn autoxide_kernel::identity::IdentityVerifier>().ok(),
             callback_retention_days: self.config.callback_retention_days,
-            sms: context.require::<dyn autoxide_kernel::sms::SmsSender>().ok(),
+            sms: context.require::<dyn autoxide_kernel::unstable::sms::SmsSender>().ok(),
             settings: context.require::<dyn autoxide_kernel::tenancy::TenantSettings>()?,
-            domains: context.require::<autoxide_kernel::tenancy::TenantDomains>().ok(),
+            domains: context.require::<autoxide_kernel::unstable::tenancy::TenantDomains>().ok(),
             secret: (*context.require::<autoxide_kernel::secret::SecretKey>()?).clone(),
             otp: self.config.otp,
             units: context.require::<dyn autoxide_address::api::AdministrativeUnits>().ok(),

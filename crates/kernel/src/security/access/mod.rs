@@ -109,6 +109,7 @@ impl Scope {
 
 /// A concrete permission: at node `org`, depth `scope`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub struct Grant {
     pub org: OrgId,
     pub scope: Scope,
@@ -123,6 +124,7 @@ impl Grant {
 /// Target of a permission check on a record: the node that owns the record and the owner (if the record
 /// has the notion of an owner — depth `own` needs it; without one `own` is treated like `unit`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct OrgTarget {
     pub org: OrgId,
     pub owner: Option<Uuid>,

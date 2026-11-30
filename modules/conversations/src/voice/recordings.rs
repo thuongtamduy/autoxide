@@ -301,7 +301,7 @@ pub(crate) enum RecordingEraser<'a> {
     Service(&'a ConversationsService),
     Dormant {
         storage: Option<Arc<dyn Storage>>,
-        voice: &'a [Arc<dyn autoxide_kernel::voice::VoiceProvider>],
+        voice: &'a [Arc<dyn autoxide_kernel::unstable::voice::VoiceProvider>],
     },
 }
 

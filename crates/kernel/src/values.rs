@@ -4,6 +4,7 @@ pub mod csv;
 pub mod decimal;
 pub mod email;
 pub mod money;
+pub mod phone;
 pub mod public_url;
 pub mod slug;
 pub mod template;

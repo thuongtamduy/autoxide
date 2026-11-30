@@ -7,8 +7,8 @@ use std::sync::Arc;
 
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::money::{Currency, Money};
-use autoxide_kernel::payment::{PaymentGateway, PayoutGateway};
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgId, OrgTree, root_of};
+use autoxide_kernel::unstable::payment::{PaymentGateway, PayoutGateway};
 use autoxide_ledger::api::{
     AccountKey, Collection, Counterparty, FlowEvent, Ledger, SaleAmounts, Settlement,
 };

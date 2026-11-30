@@ -3,10 +3,10 @@
 
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::secret::sha256;
-use autoxide_kernel::store::{
+use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::store::{
     AppStore, PurchaseState, StoreNotification, StorePurchase, StorePurchases,
 };
-use autoxide_kernel::time::Timestamp;
 use serde_json::{Value, json};
 
 /// A fake store: `proof` / `notification_body` produce signed data; `verify` / `notification` check it.
@@ -105,7 +105,7 @@ impl StorePurchases for FakeStorePurchases {
         _headers: &axum::http::HeaderMap,
         body: &[u8],
     ) -> Result<StoreNotification, Error> {
-        let refused = autoxide_kernel::store::signature_invalid;
+        let refused = autoxide_kernel::unstable::store::signature_invalid;
         let value: Value = serde_json::from_slice(body).map_err(|_| refused())?;
         let (Some(id), Some(payload), Some(signature)) =
             (value["id"].as_str(), value["payload"].as_str(), value["signature"].as_str())

@@ -136,9 +136,10 @@ impl Module for FormsModule {
         let databases: autoxide_kernel::tenancy::DatabaseRegistry = context.kernel()?;
         let service = Arc::new(FormsService::new(parts, config));
         context.contribute::<dyn PersonalData>(service.clone())?;
-        context
-            .contribute::<dyn autoxide_kernel::work::WorkSource>(Arc::new(work::NewSubmissions))?;
-        context.contribute::<dyn autoxide_kernel::summary::SummaryMetric>(Arc::new(
+        context.contribute::<dyn autoxide_kernel::unstable::work::WorkSource>(Arc::new(
+            work::NewSubmissions,
+        ))?;
+        context.contribute::<dyn autoxide_kernel::unstable::summary::SummaryMetric>(Arc::new(
             work::NewSubmissions,
         ))?;
         // Khối `forms.embed` của trang dựng từ khối (bước 67).

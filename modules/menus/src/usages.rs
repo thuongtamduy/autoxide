@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
 use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use autoxide_kernel::usages::{KeyedReferrer, ReferenceSource, Referrer};
+use autoxide_kernel::unstable::usages::{KeyedReferrer, ReferenceSource, Referrer};
 use sea_orm::{ColumnTrait, Condition, EntityTrait, QueryFilter, QueryOrder, QuerySelect, Select};
 
 use crate::entity::{item, menu};

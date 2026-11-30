@@ -8,11 +8,11 @@ use autoxide_kernel::money::Money;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_ledger::api::testing::{FakeLedger, FakeLedgerModule};
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::Method;
+use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::lifecycle::{ok, priced, sql, tick};
+use super::lifecycle::{call, ok, priced, sql, tick};
 
 async fn app(test: &TestDatabase, ledger: FakeLedgerModule) -> TestApp {
     TestApp::builder(test)
@@ -89,4 +89,82 @@ async fn thu_thieu_khong_danh_dau_ky_da_tra() {
     })
     .await
     .unwrap();
+}
+
+/// Bước 71 G1 (D-20261130-module-tiers-1-0): `ledger` / `invoices` là module thử nghiệm, không bật mặc định, còn
+/// `plans` vẫn chính thức. Trả tiền một kỳ cần cả hai (tiền thu phải có hoá đơn): đủ thì lập lượt thu, thiếu một thì
+/// `409 plans.invoicing_unavailable` nói rõ cách bật — gọi lại không giúp, kỳ vẫn mở. Cả SQLite và Postgres.
+async fn pay_case(test: &TestDatabase, with_ledger: bool, with_invoices: bool) {
+    let mut builder = TestApp::builder(test)
+        .setting("AUTOXIDE_PLANS_CACHE_SECONDS", "0")
+        .provide::<dyn autoxide_address::api::AdministrativeUnits>(Arc::new(
+        autoxide_address::api::testing::FakeAdministrativeUnits::sample(),
+    ));
+    let ledger = Arc::new(FakeLedger::new());
+    if with_ledger {
+        builder = builder.module(ledger.module());
+    }
+    if with_invoices {
+        let invoices: Arc<dyn autoxide_invoices::api::Invoices> =
+            Arc::new(super::invoicing::NoCancelInvoices::default());
+        builder = builder.provide::<dyn autoxide_invoices::api::Invoices>(invoices);
+    }
+    let app = builder
+        .module(crate::module())
+        .tenant("acme")
+        .user("ops", 1, &["plans.plans.manage", "plans.subscriptions.manage"])
+        .user_in("acme", "owner", 2, &["plans.billing.read", "plans.billing.manage"])
+        .build()
+        .await
+        .unwrap();
+    let pro = priced(&app, "pro", 199_000, 0).await;
+    let tenant = app.tenant("acme").await.unwrap().id();
+    let body = json!({"plan_id": pro.0, "price_id": pro.1, "trial": false});
+    let uri = format!("/plans/tenants/{tenant}/subscription");
+    ok(&app, Method::PUT, &uri, "ops", Some(body)).await;
+    sql(&app, "UPDATE plans_subscription SET current_period_end = '2000-01-01T00:00:00Z'").await;
+    tick(&app).await;
+    let period = renewal(&app).await;
+    assert_eq!(period["status"], "open");
+    if !with_invoices {
+        // Không có `invoices`: kỳ không có hoá đơn, không lỗi.
+        assert!(period["invoice_id"].is_null(), "{period}");
+    }
+    let profile = json!({
+        "legal_name": "Cong ty TNHH Acme",
+        "tax_code": "0101234567-001",
+        "email": "billing@acme.example",
+        "address": {"country": "VN", "province_code": "01", "commune_code": "00004", "line": "12 Trang Tien"},
+    });
+    ok(&app, Method::PUT, "/plans/billing-profile", "owner", Some(profile)).await;
+
+    let pay = format!("/plans/billing-periods/{}/pay", period["id"].as_str().unwrap());
+    let (status, answer) =
+        call(&app, Method::POST, &pay, "owner", Some(json!({"method": "vietqr"}))).await;
+    if with_ledger && with_invoices {
+        assert_eq!(status, StatusCode::OK, "{answer}");
+        assert_eq!(answer["data"]["status"], "pending", "{answer}");
+    } else {
+        assert_eq!(status, StatusCode::CONFLICT, "{answer}");
+        assert_eq!(answer["code"], "plans.invoicing_unavailable", "{answer}");
+        let detail = answer["detail"].as_str().unwrap();
+        assert!(detail.contains("`tax,ledger,invoices`"), "{detail}");
+        assert!(detail.contains("AUTOXIDE_MODULES"), "{detail}");
+        assert_eq!(renewal(&app).await["status"], "open");
+    }
+}
+
+#[tokio::test]
+async fn tra_ky_khi_ledger_va_invoices_bat_thi_lap_luot_thu() {
+    TestDatabase::run(async |test| pay_case(test, true, true).await).await.unwrap();
+}
+
+#[tokio::test]
+async fn tra_ky_khi_ledger_bat_ma_invoices_tat_thi_tu_choi() {
+    TestDatabase::run(async |test| pay_case(test, true, false).await).await.unwrap();
+}
+
+#[tokio::test]
+async fn tra_ky_khi_ledger_tat_thi_bao_ro_cach_bat() {
+    TestDatabase::run(async |test| pay_case(test, false, false).await).await.unwrap();
 }

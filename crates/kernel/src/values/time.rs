@@ -80,6 +80,7 @@ pub fn parse_clock(raw: &str) -> Option<jiff::civil::Time> {
 
 /// Number of fractional digits of the seconds when writing RFC 3339 (like `chrono::SecondsFormat`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Precision {
     /// No fraction.
     Seconds,

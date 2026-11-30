@@ -277,7 +277,9 @@ pub(crate) fn tenant_embed_hosts(raw: &str) -> Result<Vec<String>, FieldError> {
     let mut hosts = Vec::new();
     let mut bad = Vec::new();
     for item in raw.split(',').map(str::trim).filter(|item| !item.is_empty()) {
-        match autoxide_kernel::tenancy::normalize_domain(item).filter(|host| host.contains('.')) {
+        match autoxide_kernel::unstable::tenancy::normalize_domain(item)
+            .filter(|host| host.contains('.'))
+        {
             Some(host) if !hosts.contains(&host) => hosts.push(host),
             Some(_) => {}
             None => bad.push(item.to_owned()),

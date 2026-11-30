@@ -16,7 +16,7 @@ jiff.workspace = true
 async-trait.workspace = true
 autoxide-catalog.workspace = true
 autoxide-compliance.workspace = true
-autoxide-kernel.workspace = true
+autoxide-kernel = { workspace = true, features = ["unstable"] }
 autoxide-notifications.workspace = true
 autoxide-organizations.workspace = true
 axum.workspace = true
@@ -37,7 +37,7 @@ autoxide-catalog = { workspace = true, features = ["testing"] }
 autoxide-compliance = { workspace = true, features = ["testing"] }
 # Bộ gửi thông báo giả dùng chung (`autoxide_notifications::api::testing`).
 autoxide-notifications = { workspace = true, features = ["testing"] }
-autoxide-testkit.workspace = true
+autoxide-testkit = { workspace = true, features = ["unstable"] }
 # MCP client thật cho test tool của module.
 tokio.workspace = true
 

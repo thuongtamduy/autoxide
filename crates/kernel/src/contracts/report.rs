@@ -4,7 +4,7 @@
 //! know the business meaning of the facts: it only holds the contract and validates declarations at startup.
 //!
 //! ```
-//! use autoxide_kernel::report::{Fact, FactKind, FactSource, Measure, money_field, org_field};
+//! use autoxide_kernel::unstable::report::{Fact, FactKind, FactSource, Measure, money_field, org_field};
 //!
 //! const ISSUED_TOTAL: FactKind = FactKind::new(
 //!     "invoices.issued_total",
@@ -35,6 +35,7 @@ use crate::tenancy::OrgId;
 
 /// Unit of a kind of fact.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Measure {
     /// An amount (the transaction's original money; reports sum per currency).
     Amount,
@@ -54,6 +55,7 @@ impl Measure {
 
 /// A kind of fact a module declares (`GET /api/v1/reporting/kinds`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct FactKind {
     /// `<module>.<metric>`, vd `invoices.issued_total`.
     pub kind: &'static str,

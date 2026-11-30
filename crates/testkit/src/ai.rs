@@ -16,6 +16,7 @@ type Answer = Box<dyn Fn(&Prompt) -> Result<Value, Error> + Send + Sync>;
 
 /// Fake text model: answers with `answer` and records every prompt received. A result that violates the schema
 /// yields the `ai.output_invalid` error, like the real `ai` module.
+#[non_exhaustive]
 pub struct FakeTextModel {
     answer: Answer,
     images: bool,
@@ -91,6 +92,7 @@ impl TextModel for FakeTextModel {
 /// Fake embedding: each word (diacritics stripped, lowercased) adds 1 to a dimension chosen by the word's hash,
 /// then the vector is normalized. Two passages sharing many words end up close together — enough to test
 /// semantic search without a real model.
+#[non_exhaustive]
 pub struct FakeEmbedder {
     dimensions: usize,
     enabled: bool,

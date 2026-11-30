@@ -21,9 +21,9 @@ use autoxide_kernel::mcp::Tool;
 use autoxide_kernel::migration::prelude::MigrationTrait;
 use autoxide_kernel::module::{Module, StartContext};
 use autoxide_kernel::money::{Currency, Money};
-use autoxide_kernel::report::{Fact, FactKind, FactSource, Measure, money_field};
-use autoxide_kernel::summary::{MetricInfo, MetricValue, SummaryMetric};
 use autoxide_kernel::tenancy::{TenantContext, root_of};
+use autoxide_kernel::unstable::report::{Fact, FactKind, FactSource, Measure, money_field};
+use autoxide_kernel::unstable::summary::{MetricInfo, MetricValue, SummaryMetric};
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -336,7 +336,9 @@ mod fixtures {
 
         // Bốn mẫu gắn nhãn đơn (lưu được khi có `shop.write`) và một mẫu xoá đơn (`shop.purge` — cũng
         // `shop.write`); `shop.refund` chỉ người có quyền hoàn tiền mới thấy.
-        fn automation_templates(&self) -> Vec<autoxide_kernel::automation::AutomationTemplate> {
+        fn automation_templates(
+            &self,
+        ) -> Vec<autoxide_kernel::unstable::automation::AutomationTemplate> {
             let tag = |tag: &str| {
                 json!({
                     "trigger": {"type": "event", "event": "shop.order_placed"},
@@ -347,7 +349,7 @@ mod fixtures {
                 "trigger": {"type": "event", "event": "shop.order_placed"},
                 "actions": [{"tool": "shop.refund"}],
             });
-            use autoxide_kernel::automation::AutomationTemplate as Template;
+            use autoxide_kernel::unstable::automation::AutomationTemplate as Template;
             vec![
                 Template::new("shop.tag_vip", "Tag VIP", "Tag every order VIP.", tag("vip")),
                 Template::new("shop.tag_new", "Tag new", "Tag every order new.", tag("new")),

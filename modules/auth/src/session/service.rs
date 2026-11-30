@@ -14,7 +14,7 @@
 //! đều phải đăng nhập lại.
 //!
 //! **Khách của token (bước 33):** access token mang claim `tid` (xem `token.rs`); refresh token
-//! và `mfa_token` mang khách theo `autoxide_kernel::tenancy::link_token` (khách mặc định giữ dạng
+//! và `mfa_token` mang khách theo `autoxide_kernel::unstable::tenancy::link_token` (khách mặc định giữ dạng
 //! cũ, khách khác `t<ID khách>.<phần thô>`) — đổi, đăng xuất, nhập mã MFA chạy được trên tên miền
 //! chính không header: khách lấy từ chính token ([`token::resolve`]). Database chỉ giữ bản băm
 //! của phần thô.
@@ -42,7 +42,8 @@ use super::{LoginThrottle, challenge};
 use crate::events;
 use crate::mfa::MfaService;
 use autoxide_kernel::event::{Actor, Outbox};
-use autoxide_kernel::tenancy::{DatabaseRegistry, ScopeExt, TenantContext, link_token};
+use autoxide_kernel::tenancy::{DatabaseRegistry, ScopeExt, TenantContext};
+use autoxide_kernel::unstable::tenancy::link_token;
 use serde_json::json;
 
 mod devices;

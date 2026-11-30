@@ -17,7 +17,7 @@ impl PhoneNumber {
     /// 8-15 digits.
     ///
     /// ```
-    /// use autoxide_kernel::sms::PhoneNumber;
+    /// use autoxide_kernel::phone::PhoneNumber;
     /// assert_eq!(PhoneNumber::parse("0912 345 678", "84").unwrap().as_str(), "+84912345678");
     /// ```
     pub fn parse(raw: &str, default_country_code: &str) -> Option<Self> {
@@ -73,6 +73,7 @@ impl fmt::Debug for PhoneNumber {
 
 /// Purpose of the message.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum SmsPurpose {
     /// One-time code.
     Otp,
@@ -160,7 +161,7 @@ pub const SMS_TEMPLATE_MAX: usize = 480;
 /// on the field `value`, as a tenant setting checker expects.
 ///
 /// ```
-/// use autoxide_kernel::sms::check_sms_template;
+/// use autoxide_kernel::unstable::sms::check_sms_template;
 /// assert!(check_sms_template("Ma {code}, het han sau {minutes} phut", &["code", "minutes"]).is_ok());
 /// assert!(check_sms_template("Ma cua ban", &["code"]).is_err());
 /// assert!(check_sms_template("Ma {code} cho {name}", &["code"]).is_err());
@@ -203,7 +204,7 @@ pub fn check_sms_template(raw: &str, allowed: &[&str]) -> Result<(), FieldError>
 /// a placeholder has no value: the template was not checked with [`check_sms_template`] against these names.
 ///
 /// ```
-/// use autoxide_kernel::sms::fill_sms_template;
+/// use autoxide_kernel::unstable::sms::fill_sms_template;
 /// let text = fill_sms_template("Ma {code}", &[("code", "123456")]);
 /// assert_eq!(text.as_deref(), Some("Ma 123456"));
 /// ```

@@ -37,11 +37,11 @@ mod tests;
 use std::sync::Arc;
 
 use autoxide_kernel::config::{ConfigReader, Invalid};
-use autoxide_kernel::connections::ConnectionProbe;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::module::{Manifest, Module, Stability, StartContext};
-use autoxide_kernel::payment::PaymentGateway;
 use autoxide_kernel::provider::{ProviderAccounts, WebhookEndpoint};
+use autoxide_kernel::unstable::connections::ConnectionProbe;
+use autoxide_kernel::unstable::payment::PaymentGateway;
 
 use crate::account::MomoConfig;
 use crate::gateway::MomoGateway;

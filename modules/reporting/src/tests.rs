@@ -9,8 +9,8 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Delivered;
 use autoxide_kernel::module::Module;
 use autoxide_kernel::money::{Currency, Money};
-use autoxide_kernel::report::Fact;
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
+use autoxide_kernel::unstable::report::Fact;
 use autoxide_organizations::api::{EffectiveSetting, OrgDirectory, Unit};
 use autoxide_testkit::{TestApp, TestDatabase};
 use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, PaginatorTrait, QueryFilter};
@@ -304,7 +304,7 @@ async fn local_day_uses_org_timezone() {
 /// cho loại đó (D-20261126-list-pages-cluster-2).
 #[tokio::test]
 async fn loai_khai_giong_het_o_hai_event_chi_mot_dong() {
-    use autoxide_kernel::report::FactSource;
+    use autoxide_kernel::unstable::report::FactSource;
     fn none(_: &Delivered) -> Result<Vec<Fact>, Error> {
         Ok(Vec::new())
     }

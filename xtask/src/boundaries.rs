@@ -272,6 +272,17 @@ pub fn check_dependencies(workspace: &Workspace) -> Vec<Violation> {
         for dep in &package.deps {
             // Chỉ xét dependency là crate của workspace; thư viện ngoài do cargo-deny lo.
             let Some(target) = workspace.package(&dep.name) else { continue };
+            // Module được khai testkit ở `[dependencies]` nếu `optional` và chỉ feature `bench-seed` bật nó: phần dùng
+            // chung của lệnh sinh dữ liệu đo nằm ở testkit (D-20261130-bench-seed-testkit).
+            let optional_testkit = package.role == Role::Module
+                && target.role == Role::Testkit
+                && dep.kind == DepKind::Normal
+                && dep.optional
+                && fs::read_to_string(workspace.root.join(&package.dir).join("Cargo.toml"))
+                    .is_ok_and(|manifest| only_bench_seed_enables(&manifest, &target.name));
+            if optional_testkit {
+                continue;
+            }
             if let Some(reason) = forbidden_dependency(package.role, target.role, dep.kind) {
                 violations.push(Violation {
                     rule: "dependency",
@@ -284,6 +295,40 @@ pub fn check_dependencies(workspace: &Workspace) -> Vec<Violation> {
     violations
 }
 
+/// Trong `[features]` của `manifest`, chỉ feature `bench-seed` nhắc `dependency` (`"dep:<tên>"`, `"<tên>/…"`,
+/// `"<tên>?/…"`), và
+/// nó có nhắc.
+fn only_bench_seed_enables(manifest: &str, dependency: &str) -> bool {
+    let mut section = "";
+    let mut current = "";
+    let mut bench_seed = false;
+    for line in manifest.lines() {
+        let line = line.split('#').next().unwrap_or_default().trim();
+        if line.starts_with('[') {
+            section = line;
+            continue;
+        }
+        if section != "[features]" || line.is_empty() {
+            continue;
+        }
+        // Feature viết nhiều dòng: dòng có `=` mở feature mới, các dòng sau thuộc feature đó.
+        if let Some((name, _)) = line.split_once('=') {
+            current = name.trim();
+        }
+        let mentions = line.contains(&format!("\"dep:{dependency}\""))
+            || line.contains(&format!("\"{dependency}/"))
+            || line.contains(&format!("\"{dependency}?/"))
+            || line.contains(&format!("\"{dependency}\""));
+        if mentions {
+            if current != "bench-seed" {
+                return false;
+            }
+            bench_seed = true;
+        }
+    }
+    bench_seed
+}
+
 /// Trả lý do nếu crate vai `from` không được phụ thuộc crate vai `to`.
 fn forbidden_dependency(from: Role, to: Role, kind: DepKind) -> Option<&'static str> {
     match (from, to) {
@@ -292,9 +337,10 @@ fn forbidden_dependency(from: Role, to: Role, kind: DepKind) -> Option<&'static 
         (_, Role::App) => Some("the binary is the top of the graph; nothing depends on it"),
         (_, Role::Tool) => Some("xtask is developer tooling, not a library"),
         (Role::Tool, _) => Some("xtask must stay independent of the code it checks"),
-        (_, Role::Testkit) if kind != DepKind::Dev => {
-            Some("testkit is test-only; declare it under [dev-dependencies]")
-        }
+        (_, Role::Testkit) if kind != DepKind::Dev => Some(
+            "testkit is test-only; declare it under [dev-dependencies] (a module may add it as an optional \
+                 dependency behind a benchmark feature such as `bench-seed`)",
+        ),
         (Role::Kernel | Role::Testkit | Role::Host, Role::Module) => {
             Some("kernel, testkit and host must not know any module (dependencies point inward)")
         }
@@ -488,7 +534,7 @@ mod tests {
             role: Role::from_dir(dir),
             deps: deps
                 .iter()
-                .map(|(name, kind)| Dep { name: (*name).to_owned(), kind: *kind })
+                .map(|(name, kind)| Dep { name: (*name).to_owned(), kind: *kind, optional: false })
                 .collect(),
         }
     }
@@ -967,5 +1013,16 @@ pub trait Users {
             packages: vec![package("autoxide-kernel", "crates/kernel", &[])],
         };
         assert!(check_workspace(&workspace).unwrap_err().contains("cannot read"));
+    }
+
+    #[test]
+    fn testkit_tuy_chon_chi_qua_bench_seed() {
+        let ok = "[features]\nbench-seed = [\"dep:autoxide-testkit\"]\n\n[dependencies]\n";
+        let other = "[features]\nbench-seed = []\nextra = [\"dep:autoxide-testkit\"]\n";
+        let both = "[features]\nbench-seed = [\"dep:autoxide-testkit\"]\nx = [\n  \"autoxide-testkit/unstable\",\n]\n";
+        assert!(only_bench_seed_enables(ok, "autoxide-testkit"));
+        assert!(!only_bench_seed_enables(other, "autoxide-testkit"));
+        assert!(!only_bench_seed_enables(both, "autoxide-testkit"));
+        assert!(!only_bench_seed_enables("[features]\nbench-seed = []\n", "autoxide-testkit"));
     }
 }

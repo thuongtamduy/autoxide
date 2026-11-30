@@ -68,7 +68,7 @@ pub(crate) struct CatalogService {
     /// trước khi mở bán (LG-3).
     pub(crate) kyc: Option<Arc<dyn autoxide_compliance::api::KycGate>>,
     /// Sổ nguồn gợi ý tìm của mọi module (kernel), cho `GET /public/search/suggest`.
-    pub(crate) suggestions: autoxide_kernel::suggest::SuggestSources,
+    pub(crate) suggestions: autoxide_kernel::unstable::suggest::SuggestSources,
     /// `dyn Embedder` của module `ai` khi đã cài: sản phẩm tương tự theo ý nghĩa.
     pub(crate) embedder: Option<Arc<dyn autoxide_kernel::ai::Embedder>>,
     /// `dyn Storage` của module `files` khi đã cài: file nhập / xuất CSV.

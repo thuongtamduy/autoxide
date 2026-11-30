@@ -15,6 +15,7 @@ pub const PAGE_VIEW: &str = "analytics.page_view";
 
 /// An object and the number of times it was viewed.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct ObjectViews {
     /// `<kind>:<id>`, vd `catalog.product:0190…`.
     pub object: String,

@@ -148,10 +148,13 @@ impl Module for MediaModule {
             )?;
         }
         context.contribute::<dyn autoxide_kernel::privacy::PersonalData>(service.clone())?;
-        context.contribute::<dyn autoxide_kernel::find::FinderSource>(Arc::new(find::Items))?;
+        context.contribute::<dyn autoxide_kernel::unstable::find::FinderSource>(Arc::new(
+            find::Items,
+        ))?;
         context.resource_type(resource::ITEM, Arc::new(resource::ItemResolver))?;
-        context
-            .contribute::<dyn autoxide_kernel::summary::SummaryMetric>(Arc::new(summary::Items))?;
+        context.contribute::<dyn autoxide_kernel::unstable::summary::SummaryMetric>(Arc::new(
+            summary::Items,
+        ))?;
         // Gieo dòng khoá cây thư mục cho khách mới (bước 33).
         context.contribute::<dyn autoxide_kernel::tenancy::TenantSeed>(Arc::new(LockSeed))?;
         // Tài khoản bị xoá: bỏ liên kết item tới người đó (item vẫn giữ).

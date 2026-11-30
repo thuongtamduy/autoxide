@@ -34,6 +34,7 @@ pub(super) fn now() -> Timestamp {
 
 /// What to split or merge (CLI, REST).
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct RelocationInput {
     pub kind: RelocationKind,
     /// The tenant whose data goes: split, the tenant that has the branch; merge, the tenant being merged (ID
@@ -54,6 +55,75 @@ pub struct RelocationInput {
     pub keep_parent: bool,
     /// Why the data moves between the two tenants (required).
     pub reason: String,
+}
+
+impl RelocationInput {
+    /// A split or merge of `tenant` with the reason (required); the target is set with the `with_*` methods. The new
+    /// tenant of a split is a child of the source tenant unless [`with_keep_parent`](Self::with_keep_parent) says
+    /// otherwise.
+    pub fn new(kind: RelocationKind, tenant: impl Into<String>, reason: impl Into<String>) -> Self {
+        Self {
+            kind,
+            tenant: tenant.into(),
+            org_id: None,
+            into: None,
+            under_org: None,
+            slug: None,
+            name: None,
+            placement: None,
+            keep_parent: true,
+            reason: reason.into(),
+        }
+    }
+
+    /// Split: the root node of the branch ([`org_id`](Self::org_id)).
+    #[must_use]
+    pub const fn org_id(mut self, org_id: Option<Uuid>) -> Self {
+        self.org_id = org_id;
+        self
+    }
+
+    /// Merge: the receiving tenant ([`into`](Self::into)).
+    #[must_use]
+    pub fn into(mut self, into: Option<String>) -> Self {
+        self.into = into;
+        self
+    }
+
+    /// Merge: the node the merged tenant's root goes under ([`under_org`](Self::under_org)).
+    #[must_use]
+    pub const fn under_org(mut self, under_org: Option<Uuid>) -> Self {
+        self.under_org = under_org;
+        self
+    }
+
+    /// Split: slug of the new tenant.
+    #[must_use]
+    pub fn slug(mut self, slug: Option<String>) -> Self {
+        self.slug = slug;
+        self
+    }
+
+    /// Split: name of the new tenant.
+    #[must_use]
+    pub fn name(mut self, name: Option<String>) -> Self {
+        self.name = name;
+        self
+    }
+
+    /// Split: placement (database) of the new tenant.
+    #[must_use]
+    pub fn placement(mut self, placement: Option<String>) -> Self {
+        self.placement = placement;
+        self
+    }
+
+    /// Split: whether the new tenant is a child of the source tenant ([`keep_parent`](Self::keep_parent)).
+    #[must_use]
+    pub const fn keep_parent(mut self, keep_parent: bool) -> Self {
+        self.keep_parent = keep_parent;
+        self
+    }
 }
 
 impl RelocationInput {

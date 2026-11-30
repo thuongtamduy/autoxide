@@ -10,7 +10,7 @@ Vietnamese: [`sepay-einvoice.vi.md`](sepay-einvoice.vi.md).
 > against the live service. Try it against SePay's sandbox before relying on it. You stay responsible for
 > the content of your invoices; this guide is not legal advice.
 
-The operator turns the adapter on by naming it: `AUTOXIDE_MODULES=official,einvoice_sepay` (experimental
+The operator turns the adapter on by naming it: `AUTOXIDE_MODULES=official,tax,ledger,invoices,einvoice_sepay` (experimental
 modules are off by default). Each tenant connects **its own** SePay eInvoice account. The client secret is stored encrypted and is
 never shown again.
 
