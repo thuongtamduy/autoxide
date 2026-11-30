@@ -33,6 +33,21 @@ Trên máy Linux x86_64 mới (ví dụ phiên agent trên cloud) chạy `script
 cài toolchain ghim cùng `cargo-deny`, `gitleaks` và `cargo-nextest` từ bản phát hành dựng sẵn, kiểm SHA-256 đã ghim.
 Chạy lại nhiều lần được.
 
+### Codespaces và dev container
+
+Không cần cài gì trên máy: mở repo trong một [GitHub Codespace](https://github.com/codespaces) (Code → Codespaces →
+Create) hoặc chọn "Reopen in Container" trong VS Code. `.devcontainer/` bật hai container: nơi làm việc của bạn (image
+Rust, Node cho SDK TypeScript) và `postgres:16-alpine` (bản PostgreSQL thấp nhất ta hỗ trợ). Lần khởi động đầu nó chạy
+`scripts/cloud-setup.sh --warm`: cài toolchain Rust đã ghim và công cụ của gate (`cargo-deny`, `gitleaks`,
+`cargo-nextest`, `cargo-semver-checks`) — phiên bản chỉ ghim ở script đó, không ở đâu khác — rồi `cargo xtask doctor`.
+Mất vài phút. Cổng 8080 (máy chủ) được chuyển tiếp. Xin ít nhất 4 CPU và 8 GB RAM: ít hơn thì build chậm.
+
+PostgreSQL trả lời ở `127.0.0.1:5432` (user `postgres`, mật khẩu `autoxide`, chỉ dùng trong container này).
+`GATE_POSTGRES_URL` đã đặt sẵn nên `./gate.sh` chạy cả hai database mà không cần Docker; muốn chạy một bài test trên
+PostgreSQL: `TEST_DATABASE_URL=postgres://postgres:autoxide@127.0.0.1:5432/postgres cargo test -p <crate> <tên>`.
+Chạy `autoxide demo` bằng `cargo run -p autoxide -- demo` rồi mở cổng 8080 đã chuyển tiếp. Fork hay Codespace trên kiến
+trúc CPU khác: `cloud-setup.sh` chỉ biết Linux x86_64, hãy cài công cụ bằng tay như trên.
+
 Chạy `cargo xtask doctor` để kiểm máy: lệnh báo từng công cụ còn thiếu kèm lệnh cài, phiên bản Rust có khớp
 `rust-toolchain.toml` không, PostgreSQL tuỳ chọn cho test (`TEST_DATABASE_URL`) có trả lời không, và dung lượng đĩa
 còn trống. Lệnh chỉ đọc, không cài gì.

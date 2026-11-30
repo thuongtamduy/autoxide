@@ -24,7 +24,9 @@ docker run --rm -it -p 127.0.0.1:8080:8080 -v autoxide-demo:/var/lib/autoxide/da
   ghcr.io/thuongtamduy/autoxide:latest demo --dir data
 ```
 
-Bằng binary tải về: lấy file đúng hệ điều hành ở [trang phát hành](https://github.com/thuongtamduy/autoxide/releases/latest),
+Bằng binary tải về (không cần Docker hay Rust): lấy file đúng hệ điều hành ở [trang phát hành](https://github.com/thuongtamduy/autoxide/releases/latest)
+— `x86_64-unknown-linux-gnu` hay `aarch64-unknown-linux-gnu` cho Linux, `aarch64-apple-darwin` (chip Apple) hay
+`x86_64-apple-darwin` (chip Intel) cho Mac, `x86_64-pc-windows-msvc` (`.zip`) cho Windows —
 giải nén và chạy `./autoxide demo` (`autoxide.exe demo` trên Windows). File phát hành có checksum và chứng
 thực nguồn gốc build: [`VERIFYING.vi.md`](VERIFYING.vi.md). File macOS và Windows chưa ký bằng chứng chỉ của
 Apple hay Microsoft, nên hệ điều hành có thể cảnh báo lần đầu:
@@ -101,7 +103,8 @@ Docker Compose, volume cho dữ liệu, secret của riêng bạn: xem mục Ch�
 
 ## 3. Phát triển chính Autoxide
 
-Mở repo trong Codespace hay dev container (đã có `.devcontainer/`), hoặc kiểm máy của bạn còn thiếu gì:
+Mở repo trong Codespace (trên GitHub: Code → Codespaces → Create) hay dev container của VS Code (đã có `.devcontainer/`:
+toolchain Rust đã ghim, công cụ của gate và một PostgreSQL cho test, cổng 8080 được chuyển tiếp), hoặc kiểm máy của bạn còn thiếu gì:
 
 ```bash
 cargo xtask doctor      # chỉ đọc: liệt kê công cụ cần có, kèm một lệnh cài cho từng thứ

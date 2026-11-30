@@ -191,8 +191,11 @@ bước 8.**
    ```
 
    Workflow ký không cần khoá nào (D-20261123-supply-chain): image có chứng thực nguồn gốc build, chứng thực SBOM và
-   chữ ký cosign; binary Linux (amd64, arm64 — chép từ image), gói SDK và SBOM có chứng thực cho từng file, cộng
-   `SHA256SUMS` ký bằng cosign (`SHA256SUMS.sigstore.json`).
+   chữ ký cosign; binary Linux (amd64, arm64 — chép từ image), binary macOS (arm64, x86_64) và Windows (x86_64) dựng ở
+   `native-binaries.yml`, gói SDK và SBOM có chứng thực cho từng file, cộng `SHA256SUMS` ký bằng cosign
+   (`SHA256SUMS.sigstore.json`). Nền tảng native nào dựng hỏng thì bản phát hành vẫn ra, thiếu file đó và ghi chú nói rõ.
+   Sửa workflow dựng binary thì không cần chờ tag để thử: PR chạm `native-binaries.yml` tự chạy `native-dry-run.yml`
+   (cũng chạy tay được), dựng đủ ba nền tảng với tag giả `v0.0.0-dryrun`, không đăng gì.
 
    Workflow đỏ thì sửa nguyên nhân rồi chạy lại trên cùng tag (Actions → Release → Run workflow,
    chọn tag); không xoá tag đã đẩy. Lỗi nằm ở code thì phát hành bản vá `X.Y.Z+1`.
