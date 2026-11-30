@@ -248,7 +248,7 @@ impl PromotionsService {
             cart,
             variants: &variants,
             ancestors: &ancestors,
-            local: cart.at.in_zone(&zone).datetime(),
+            local: cart.at.to_local(&zone),
             best_for_buyer: best,
             max_vouchers_per_class: self.config.max_vouchers_per_class,
             unlocked: &unlocked,

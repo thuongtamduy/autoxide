@@ -1,10 +1,10 @@
 //! Chạy thử, xung đột, lịch, số liệu (D-222).
 
 use super::CatalogExt as _;
+use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::{Date, Timestamp};
 use autoxide_testkit::TestDatabase;
-use axum::http::StatusCode;
-use jiff::SignedDuration;
+use autoxide_testkit::http::StatusCode;
 use serde_json::json;
 use uuid::Uuid;
 
@@ -116,7 +116,7 @@ async fn so_lieu_theo_ngay_sau_khi_xac_nhan() {
         let request = ReserveRequest::new(
             order,
             setup.cart(&[(variant, 1)]),
-            Timestamp::now() + SignedDuration::from_hours(1),
+            Timestamp::now() + Duration::from_hours(1),
         );
         promotions.reserve(&tenant, &request).await.unwrap();
         promotions.confirm(&tenant, order).await.unwrap();
