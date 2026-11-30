@@ -47,6 +47,20 @@ struct Fact {
     amount: Option<i64>,
 }
 
+/// Tồn kho theo dạng của `inventory`: ngưỡng đặt lại hàng có thể trống.
+#[derive(Record, Debug, Clone, PartialEq)]
+#[record(table = "kernel_t_stock", scope = tenant)]
+struct Stock {
+    #[record(primary_key)]
+    id: Uuid,
+    tenant_id: TenantKey,
+    available: i64,
+    reorder_point: Option<i64>,
+    quantity: i64,
+    released_quantity: i64,
+    allocated_quantity: i64,
+}
+
 #[derive(Record, Debug, Clone, PartialEq)]
 #[record(table = "kernel_t_word", scope = tenant)]
 struct Word {
@@ -62,6 +76,7 @@ const DDL: &[&str] = &[
     "CREATE TABLE kernel_t_tally (id uuid PRIMARY KEY, tenant_id uuid NOT NULL, code varchar(20) NOT NULL, hits bigint NOT NULL)",
     "CREATE UNIQUE INDEX kernel_t_tally_code ON kernel_t_tally (tenant_id, code)",
     "CREATE TABLE kernel_t_fact (id uuid PRIMARY KEY, tenant_id uuid NOT NULL, first_at timestamptz NULL, currency varchar(3) NULL, amount bigint NULL)",
+    "CREATE TABLE kernel_t_stock (id uuid PRIMARY KEY, tenant_id uuid NOT NULL, available bigint NOT NULL, reorder_point bigint NULL, quantity bigint NOT NULL, released_quantity bigint NOT NULL, allocated_quantity bigint NOT NULL)",
     "CREATE TABLE kernel_t_word (id uuid PRIMARY KEY, tenant_id uuid NOT NULL, text text NOT NULL)",
 ];
 
@@ -74,6 +89,7 @@ async fn open(test: &TestDatabase) -> Database {
         "kernel_t_strike",
         "kernel_t_tally",
         "kernel_t_fact",
+        "kernel_t_stock",
         "kernel_t_word",
     ]);
     let tx = all_tenants_for_tests(&database).begin_write().await.unwrap();
@@ -287,14 +303,17 @@ async fn coalesce_trong_select_where_va_update() {
         // WHERE.
         let empty = read
             .find::<Fact>()
-            .filter(Expr::coalesce(Fact::CURRENCY, Expr::value(String::new())).eq(String::new()))
+            .filter(
+                Expr::coalesce(Fact::CURRENCY, Expr::value(String::new()))
+                    .eq(Expr::value(String::new())),
+            )
             .all()
             .await
             .unwrap();
         assert_eq!(empty.iter().map(|f| f.id).collect::<Vec<_>>(), vec![without]);
         let positive = read
             .find::<Fact>()
-            .filter(Expr::coalesce(Fact::AMOUNT, Expr::value(0_i64)).gt(0))
+            .filter(Expr::coalesce(Fact::AMOUNT, Expr::value(0_i64)).gt(Expr::value(0_i64)))
             .count()
             .await
             .unwrap();
@@ -380,6 +399,77 @@ async fn tim_chuoi_nguyen_van_phan_biet_hoa_thuong_hai_database() {
         assert_eq!(found(Word::TEXT.starts_with_verbatim("")).await.len(), words.len());
         // Bản cũ vẫn bỏ qua hoa thường ASCII.
         assert_eq!(found(Word::TEXT.contains("THUN")).await, vec!["Áo Thun", "áo thun"]);
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn so_sanh_hai_bieu_thuc_cung_record_null_khong_khop() {
+    TestDatabase::run(async |test| {
+        let database = open(test).await;
+        let (a, b) = (tenant(&database, 0xA), tenant(&database, 0xB));
+        // (available, reorder_point, quantity, released, allocated)
+        let shapes = [
+            (5, Some(10), 10, 2, 7),   // dưới ngưỡng; 7 < 8
+            (10, Some(10), 10, 0, 10), // đúng ngưỡng; 10 < 10 sai
+            (20, Some(10), 10, 5, 4),  // trên ngưỡng; 4 < 5
+            (0, None, 3, 3, 0),        // không có ngưỡng: không khớp; 0 < 0 sai
+        ];
+        for (owner, base) in [(&a, 0xA10_u128), (&b, 0xB10)] {
+            let tx = owner.db().begin_write().await.unwrap();
+            tx.insert_many(shapes.iter().enumerate().map(
+                |(
+                    n,
+                    &(available, reorder_point, quantity, released_quantity, allocated_quantity),
+                )| Stock {
+                    id: Uuid::from_u128(base + n as u128),
+                    tenant_id: TenantKey::new(owner.id()),
+                    available,
+                    reorder_point,
+                    quantity,
+                    released_quantity,
+                    allocated_quantity,
+                },
+            ))
+            .exec()
+            .await
+            .unwrap();
+            tx.commit().await.unwrap();
+        }
+        let read = a.db().read();
+        let ids = async |condition| -> Vec<u128> {
+            let mut ids: Vec<u128> = read
+                .find::<Stock>()
+                .filter(condition)
+                .all()
+                .await
+                .unwrap()
+                .into_iter()
+                .map(|s| s.id.as_u128())
+                .collect();
+            ids.sort_unstable();
+            ids
+        };
+
+        // Cột không NULL so với cột NULL được (hai chiều); NULL không khớp với phép nào, kể cả `<>`.
+        let low = ids(Stock::AVAILABLE.expr().lte(Stock::REORDER_POINT)).await;
+        assert_eq!(low, vec![0xA10, 0xA11]);
+        assert_eq!(ids(Stock::REORDER_POINT.expr().gte(Stock::AVAILABLE)).await, low);
+        assert_eq!(ids(Stock::AVAILABLE.expr().gt(Stock::REORDER_POINT)).await, vec![0xA12]);
+        assert_eq!(ids(Stock::AVAILABLE.expr().ne(Stock::REORDER_POINT)).await, vec![0xA10, 0xA12]);
+        assert_eq!(ids(Stock::AVAILABLE.expr().eq(Stock::REORDER_POINT)).await, vec![0xA11]);
+        // Vế phải là phép tính.
+        let short = Stock::ALLOCATED_QUANTITY
+            .expr()
+            .lt(Stock::QUANTITY.expr() - Stock::RELEASED_QUANTITY.expr());
+        assert_eq!(ids(short).await, vec![0xA10, 0xA12]);
+        // So với hằng.
+        assert_eq!(ids(Stock::AVAILABLE.expr().gte(Expr::value(10_i64))).await, vec![0xA11, 0xA12]);
+        // Dòng giống hệt của khách B không lọt vào (handle lọc khách cả khi điều kiện so hai cột).
+        let count =
+            read.find::<Stock>().filter(Stock::AVAILABLE.expr().lte(Stock::REORDER_POINT)).count();
+        assert_eq!(count.await.unwrap(), 2);
     })
     .await
     .unwrap();

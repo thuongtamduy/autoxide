@@ -434,44 +434,49 @@ impl<R: Record, T: DbValue> Expr<R, T> {
         Expr::join(Func::coalesce([value.inner, fallback.inner]).into(), value.subs, fallback.subs)
     }
 
-    /// `expr = value`.
-    pub fn eq(self, value: T) -> Cond<R> {
-        self.compare(value, |expr, value| expr.eq(value))
+    /// `expr = other`. `other` is another expression of the same record (`R::QUANTITY.expr() - R::RELEASED.expr()`),
+    /// a column, or a constant (`Expr::value(0)`). A nullable side may face a non-nullable one (`Option<T>` against
+    /// `T`, [`Comparable`]); a `NULL` on either side never matches, on both databases (SQL semantics), for every
+    /// comparison including [`ne`](Self::ne).
+    pub fn eq<U: Comparable<T>>(self, other: impl Into<Expr<R, U>>) -> Cond<R> {
+        self.compare(other.into(), |left, right| left.eq(right))
     }
 
-    /// `expr <> value`.
-    pub fn ne(self, value: T) -> Cond<R> {
-        self.compare(value, |expr, value| expr.ne(value))
+    /// `expr <> other`; see [`eq`](Self::eq).
+    pub fn ne<U: Comparable<T>>(self, other: impl Into<Expr<R, U>>) -> Cond<R> {
+        self.compare(other.into(), |left, right| left.ne(right))
     }
 
-    /// `expr > value`.
-    pub fn gt(self, value: T) -> Cond<R> {
-        self.compare(value, |expr, value| expr.gt(value))
+    /// `expr > other`; see [`eq`](Self::eq).
+    pub fn gt<U: Comparable<T>>(self, other: impl Into<Expr<R, U>>) -> Cond<R> {
+        self.compare(other.into(), |left, right| left.gt(right))
     }
 
-    /// `expr >= value`.
-    pub fn gte(self, value: T) -> Cond<R> {
-        self.compare(value, |expr, value| expr.gte(value))
+    /// `expr >= other`; see [`eq`](Self::eq).
+    pub fn gte<U: Comparable<T>>(self, other: impl Into<Expr<R, U>>) -> Cond<R> {
+        self.compare(other.into(), |left, right| left.gte(right))
     }
 
-    /// `expr < value`.
-    pub fn lt(self, value: T) -> Cond<R> {
-        self.compare(value, |expr, value| expr.lt(value))
+    /// `expr < other`; see [`eq`](Self::eq).
+    pub fn lt<U: Comparable<T>>(self, other: impl Into<Expr<R, U>>) -> Cond<R> {
+        self.compare(other.into(), |left, right| left.lt(right))
     }
 
-    /// `expr <= value`.
-    pub fn lte(self, value: T) -> Cond<R> {
-        self.compare(value, |expr, value| expr.lte(value))
+    /// `expr <= other`; see [`eq`](Self::eq).
+    pub fn lte<U: Comparable<T>>(self, other: impl Into<Expr<R, U>>) -> Cond<R> {
+        self.compare(other.into(), |left, right| left.lte(right))
     }
 
-    // Điều kiện giữ lại nguồn gốc subquery bên trong biểu thức, để query ngoài cùng vẫn kiểm được khách.
-    fn compare(
+    // Điều kiện mang theo nguồn gốc subquery của cả hai vế, để query ngoài cùng vẫn kiểm được khách.
+    fn compare<U>(
         self,
-        value: T,
-        operator: impl FnOnce(sea_query::Expr, sea_query::Value) -> sea_query::Expr,
+        other: Expr<R, U>,
+        operator: impl FnOnce(sea_query::Expr, sea_query::Expr) -> sea_query::Expr,
     ) -> Cond<R> {
-        let mut condition = Cond::wrap(operator(self.inner, value.into_value().0));
-        condition.subs = self.subs;
+        let mut subs = self.subs;
+        subs.extend(other.subs);
+        let mut condition = Cond::wrap(operator(self.inner, other.inner));
+        condition.subs = subs;
         condition
     }
 
@@ -498,6 +503,22 @@ mod fallback {
 }
 
 impl<T: DbValue> Fallback<T> for T {}
+
+/// The type of the right side of an [`Expr`] comparison whose left side is `T`: `T` itself, `Option<T>` against `T`,
+/// or `T` against `Option<T>` (a nullable column compared with a non-nullable one; `NULL` never matches). Sealed:
+/// only the kernel implements it.
+pub trait Comparable<T>: DbValue + comparable::Sealed<T> {}
+
+mod comparable {
+    pub trait Sealed<T> {}
+    impl<T: super::DbValue> Sealed<T> for T {}
+    impl<T: super::DbValue> Sealed<T> for Option<T> where Option<T>: super::DbValue {}
+    impl<T: super::DbValue> Sealed<Option<T>> for T where Option<T>: super::DbValue {}
+}
+
+impl<T: DbValue> Comparable<T> for T {}
+impl<T: DbValue> Comparable<T> for Option<T> where Option<T>: DbValue {}
+impl<T: DbValue> Comparable<Option<T>> for T where Option<T>: DbValue {}
 impl<T: DbValue> Fallback<T> for Option<T> where Option<T>: DbValue {}
 
 impl<R: Record, T: DbValue> From<Col<R, T>> for Expr<R, T> {
