@@ -515,8 +515,17 @@ async fn nang_cap_tu_ban_phat_hanh_truoc_giu_nguyen_du_lieu() {
         // --- backup trước khi nâng (D-20261126-upgrade-rollback) ---
         // Binary mới backup database còn ở bản cũ: không đòi migrate trước, giữ đúng schema nguồn. Bản cũ phải
         // restore được bản backup đó vào một database trống — đường quay về khi nâng cấp hỏng.
-        // Cùng bộ module như bản cũ (bản mới tắt `newsletter` mặc định và từ chối backup khi module tắt còn dữ liệu).
-        let backup = current(directory.path(), &old_environment, &["backup", "data/before-upgrade"]);
+        // Cùng bộ module như bản cũ chạy (bản mới tắt `newsletter` mặc định và từ chối backup khi module tắt còn dữ
+        // liệu). Từ bước 71 G1 thuế, sổ, chứng từ và module thương mại là thử nghiệm (D-20261130-module-tiers-1-0):
+        // `official` của bản mới không còn gồm chúng, nên nêu tên.
+        let mut new_like_old: Vec<(String, String)> =
+            environment.iter().filter(|(key, _)| key != "AUTOXIDE_MODULES").cloned().collect();
+        new_like_old.push((
+            "AUTOXIDE_MODULES".to_owned(),
+            "official,tax,ledger,invoices,catalog,inventory,shipping,promotions,orders,customers,newsletter"
+                .to_owned(),
+        ));
+        let backup = current(directory.path(), &new_like_old, &["backup", "data/before-upgrade"]);
         assert!(backup.status.success(), "new `backup` before migrating: {}", text(&backup));
         let restored_url = match test.backend() {
             DbBackend::Sqlite => "sqlite://data/restored.sqlite?mode=rwc".to_owned(),
