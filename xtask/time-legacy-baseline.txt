@@ -181,9 +181,6 @@ time-legacy 2 modules/ledger/src/payouts.rs
 time-legacy 1 modules/ledger/src/service.rs
 time-legacy 3 modules/ledger/src/flows_tests.rs
 time-legacy 5 modules/ledger/src/payments_tests.rs
-time-legacy 2 modules/menus/src/items.rs
-time-legacy 2 modules/menus/src/public.rs
-time-legacy 8 modules/menus/src/tests/service.rs
 time-legacy 2 modules/newsletter/src/campaigns.rs
 time-legacy 4 modules/newsletter/src/campaigns/sending.rs
 time-legacy 2 modules/newsletter/src/public.rs
