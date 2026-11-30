@@ -5,39 +5,29 @@ use std::sync::Arc;
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{
+    NoContent, Path, Routes, Schema, State, ValidJson, Validate, endpoint,
+};
 use autoxide_kernel::i18n::Language;
-use autoxide_kernel::response::{Data, Problem};
+use autoxide_kernel::response::{Data, Problem, WithStatus};
+use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::tenancy::OptionalTenant;
-use axum::extract::{Path, State};
-use axum::http::StatusCode;
 use serde::Deserialize;
-use utoipa::ToSchema;
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 use uuid::Uuid;
-use validator::Validate;
 
 use super::HttpState;
 use super::users::UserResponse;
 
-pub(super) fn routes() -> OpenApiRouter<Arc<HttpState>> {
-    OpenApiRouter::new()
-        .routes(routes!(resend_verification))
-        .routes(routes!(resend_user_verification))
-        .routes(routes!(change_email, cancel_email_change))
-        .merge(
-            // Link trong thư vẫn dùng được khi khách chỉ đọc (A-3.11).
-            OpenApiRouter::new()
-                .routes(routes!(confirm_email))
-                .routes(routes!(report_email_change))
-                .layer(autoxide_kernel::tenancy::allowed_while_read_only()),
-        )
+pub(super) fn routes() -> Routes<Arc<HttpState>> {
+    routes![resend_verification, resend_user_verification, change_email, cancel_email_change].merge(
+        // Link trong thư vẫn dùng được khi khách chỉ đọc (A-3.11).
+        routes![confirm_email, report_email_change].allowed_while_read_only(),
+    )
 }
 
 /// A new email address for the signed-in account.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ChangeEmailRequest {
     /// The new address. Case and surrounding spaces do not matter.
@@ -52,7 +42,7 @@ pub(crate) struct ChangeEmailRequest {
 }
 
 /// The token from a verification mail.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct VerificationConfirmation {
     #[validate(length(min = 1, max = 256))]
@@ -60,7 +50,7 @@ pub(crate) struct VerificationConfirmation {
 }
 
 /// The token from the mail sent to the old address after an email change.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct EmailChangeReport {
     #[validate(length(min = 1, max = 256))]
@@ -72,12 +62,11 @@ pub(crate) struct EmailChangeReport {
 /// The mail (in the language of `Accept-Language`) carries a token valid 24 hours;
 /// confirm it with `POST /api/v1/auth/email-verification/confirm`. At most one mail
 /// per minute per address.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/me/email/verification",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "resend_email_verification",
-    security(("bearer" = [])),
     responses(
         (status = 202, description = "A verification mail is on its way."),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
@@ -89,9 +78,9 @@ async fn resend_verification(
     tenant: TenantContext,
     principal: Principal,
     language: Language,
-) -> Result<StatusCode, Error> {
+) -> Result<WithStatus, Error> {
     state.verifications.send_current(&tenant, principal.user_id(), language).await?;
-    Ok(StatusCode::ACCEPTED)
+    Ok(WithStatus::empty(202))
 }
 
 /// Send the verification mail of a user again.
@@ -100,12 +89,11 @@ async fn resend_verification(
 /// with more power than you). For a teammate who lost or never got the mail: it goes to the
 /// user's current address (in the language of `Accept-Language`), with a token valid 24 hours.
 /// At most one mail per minute per address.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/users/{id}/email/verification",
-    extensions(("x-permissions" = json!(["auth.users.manage"]))),
+    permission = "auth.users.manage",
     operation_id = "resend_user_email_verification",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the user.")),
     responses(
         (status = 202, description = "A verification mail is on its way to the user."),
@@ -121,12 +109,12 @@ async fn resend_user_verification(
     principal: Principal,
     language: Language,
     Path(id): Path<Uuid>,
-) -> Result<StatusCode, Error> {
+) -> Result<WithStatus, Error> {
     principal.require(&crate::permissions::USERS_MANAGE)?;
     state.users.get(&tenant, id).await?.ok_or_else(|| crate::user::user_not_found(id))?;
     state.roles.require_covers(&tenant, &principal, id).await?;
     state.verifications.send_current_by(&tenant, Actor::from(&principal), id, language).await?;
-    Ok(StatusCode::ACCEPTED)
+    Ok(WithStatus::empty(202))
 }
 
 /// Change your email address.
@@ -138,12 +126,11 @@ async fn resend_user_verification(
 /// towards the sign-in lock of the account. Once the change is confirmed, the OLD address gets
 /// a mail saying so, with a token to report the change if the owner did not make it
 /// (`POST /api/v1/auth/email-change/report`, valid 7 days).
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/me/email",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "change_email",
-    security(("bearer" = [])),
     request_body = ChangeEmailRequest,
     responses(
         (status = 202, description = "A verification mail is on its way to the new address."),
@@ -161,7 +148,7 @@ async fn change_email(
     principal: Principal,
     language: Language,
     ValidJson(input): ValidJson<ChangeEmailRequest>,
-) -> Result<StatusCode, Error> {
+) -> Result<WithStatus, Error> {
     super::require_session(&principal)?;
     state
         .verifications
@@ -174,7 +161,7 @@ async fn change_email(
             language,
         )
         .await?;
-    Ok(StatusCode::ACCEPTED)
+    Ok(WithStatus::empty(202))
 }
 
 /// Cancel a pending email change.
@@ -182,12 +169,11 @@ async fn change_email(
 /// Any signed-in user, for their own account. The link sent to the new address stops working
 /// (as does any other verification link of the account; ask for a new one if needed) and the
 /// email stays as it is. See the pending change in `pending_email` of `GET /api/v1/auth/me`.
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/me/email",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "cancel_email_change",
-    security(("bearer" = [])),
     responses(
         (status = 204, description = "The change was cancelled."),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
@@ -198,9 +184,9 @@ async fn cancel_email_change(
     State(state): State<Arc<HttpState>>,
     tenant: TenantContext,
     principal: Principal,
-) -> Result<StatusCode, Error> {
+) -> Result<NoContent, Error> {
     state.verifications.cancel_change(&tenant, principal.user_id()).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(NoContent)
 }
 
 /// Confirm an email address with the token from a verification mail.
@@ -209,10 +195,10 @@ async fn cancel_email_change(
 /// for a new address (`POST /api/v1/auth/me/email`), the account's email becomes that
 /// address; sign in with it from now on. Every other verification token of the
 /// account stops working. Needs no tenant header: the token names its tenant.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/email-verification/confirm",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "confirm_email_verification",
     request_body = VerificationConfirmation,
     responses(
@@ -243,10 +229,10 @@ async fn confirm_email(
 /// the old address meanwhile, the email goes back to it and a mail to choose a new password
 /// is sent there (in the language of `Accept-Language`); otherwise ask an administrator.
 /// Needs no tenant header: the token names its tenant.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/email-change/report",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "report_email_change",
     request_body = EmailChangeReport,
     responses(
@@ -260,10 +246,10 @@ async fn report_email_change(
     OptionalTenant(tenant): OptionalTenant,
     language: Language,
     ValidJson(input): ValidJson<EmailChangeReport>,
-) -> Result<StatusCode, Error> {
+) -> Result<NoContent, Error> {
     // Khách lấy từ token trong link: chạy cả trên tên miền chính không header.
     state.verifications.report(tenant.as_ref(), &input.token, language).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(NoContent)
 }
 
 #[cfg(test)]

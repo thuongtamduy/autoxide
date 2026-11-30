@@ -4,7 +4,7 @@
 # Không thêm dòng cho module mới. Danh sách rỗng thì gỡ các hàm cũ khỏi trait (trước 1.0).
 
 module-contract-legacy 16 modules/analytics/src/lib.rs
-module-contract-legacy 30 modules/auth/src/lib.rs
+module-contract-legacy 29 modules/auth/src/lib.rs
 module-contract-legacy 14 modules/automations/src/lib.rs
 module-contract-legacy 16 modules/bookings/src/lib.rs
 module-contract-legacy 22 modules/catalog/src/lib.rs

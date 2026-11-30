@@ -50,6 +50,60 @@ impl<T: Serialize> IntoResponse for Accepted<T> {
     }
 }
 
+/// `{"data": ...}` (or no body) with a success status the handler picks at run time, when one endpoint answers
+/// with different statuses (signing in: 200 with tokens, 201 when the account was just made, 202 when a second
+/// factor is still needed). A status outside `200..=299` answers `500`. Use [`Data`], [`Created`], [`Accepted`] or
+/// `NoContent` when the status is fixed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WithStatus {
+    status: u16,
+    body: Option<Vec<u8>>,
+}
+
+impl WithStatus {
+    /// Status `status`, body `{"data": data}`.
+    pub fn data(status: u16, data: &impl Serialize) -> Self {
+        // Tuần tự hoá ngay (kiểu của `data` có thể khác nhau giữa các nhánh của handler); hỏng thì 500.
+        match serde_json::to_vec(&Data { data }) {
+            Ok(body) => WithStatus { status, body: Some(body) },
+            Err(_) => WithStatus { status: 500, body: None },
+        }
+    }
+
+    /// Status `status` without a body (e.g. `202`: the mail is on its way).
+    pub fn empty(status: u16) -> Self {
+        WithStatus { status, body: None }
+    }
+
+    /// The status.
+    pub fn status(&self) -> u16 {
+        self.status
+    }
+}
+
+impl IntoResponse for WithStatus {
+    fn into_response(self) -> Response {
+        let status = match axum::http::StatusCode::from_u16(self.status) {
+            Ok(status) if status.is_success() => status,
+            _ => {
+                return Error::internal("WithStatus with a status that is not 2xx").into_response();
+            }
+        };
+        match self.body {
+            Some(body) => (
+                status,
+                [(
+                    axum::http::header::CONTENT_TYPE,
+                    axum::http::HeaderValue::from_static("application/json"),
+                )],
+                body,
+            )
+                .into_response(),
+            None => status.into_response(),
+        }
+    }
+}
+
 /// The result of a command that creates a record or finds it already done (completing an upload twice):
 /// [`Created`] answers 201 with `Location`, `Existing` answers 200 with `{"data": ...}`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -255,6 +309,26 @@ mod tests {
     async fn body_json(response: Response) -> serde_json::Value {
         let bytes = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
         serde_json::from_slice(&bytes).unwrap()
+    }
+
+    #[tokio::test]
+    async fn with_status_chon_ma_luc_chay() {
+        let response =
+            WithStatus::data(202, &serde_json::json!({"mfa_token": "t"})).into_response();
+        assert_eq!(response.status(), StatusCode::ACCEPTED);
+        assert_eq!(response.headers()[header::CONTENT_TYPE], "application/json");
+        assert_eq!(body_json(response).await, serde_json::json!({"data": {"mfa_token": "t"}}));
+        let created = WithStatus::data(201, &1).into_response();
+        assert_eq!(created.status(), StatusCode::CREATED);
+        assert!(created.headers().get(header::LOCATION).is_none());
+        let empty = WithStatus::empty(202).into_response();
+        assert_eq!(empty.status(), StatusCode::ACCEPTED);
+        assert!(empty.headers().get(header::CONTENT_TYPE).is_none());
+        // Không phải 2xx: lỗi nội bộ, không gửi mã sai.
+        assert_eq!(
+            WithStatus::empty(404).into_response().status(),
+            StatusCode::INTERNAL_SERVER_ERROR
+        );
     }
 
     #[tokio::test]
