@@ -167,8 +167,9 @@ pub(crate) async fn writable_now(
 ) -> Result<(), Error> {
     let check = tenant.db().begin_write().await?;
     let result = writable(principal, &check, permission, org, not_found).await;
-    check.rollback().await?;
-    result
+    // Lỗi kiểm quyền đi trước: lỗi khi bỏ transaction không được che nó.
+    result?;
+    check.rollback().await
 }
 
 /// `require_write_at` ngoài transaction của lệnh (xem [`writable_now`]).
@@ -180,8 +181,9 @@ pub(crate) async fn require_write_now(
 ) -> Result<(), Error> {
     let check = tenant.db().begin_write().await?;
     let result = principal.require_write_at(&check, permission, target).await;
-    check.rollback().await?;
-    result
+    // Lỗi kiểm quyền đi trước: lỗi khi bỏ transaction không được che nó.
+    result?;
+    check.rollback().await
 }
 
 pub(crate) fn fail_if_any(problems: Vec<FieldError>) -> Result<(), Error> {
