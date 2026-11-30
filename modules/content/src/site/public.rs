@@ -12,17 +12,16 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::{Duration, Timestamp};
 use autoxide_kernel::unstable::blocks::{BlockRef, BlockRequest};
 use autoxide_kernel::unstable::tenancy::Site;
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
 use super::{BASE, REGIONS, SiteRegion};
-use crate::entity::site_region;
 use crate::entries::layout;
 use crate::service::ContentService;
 
@@ -138,12 +137,14 @@ impl ContentService {
             return Err(Error::validation(problems));
         }
         let theme = self.site_theme(tenant, site, now, None).await?;
-        let rows = site_region::Entity::find()
-            .scoped(tenant)
-            .filter(site_region::Column::OrgId.is_in(site.lineage_ids()))
-            .filter(site_region::Column::Locale.is_in([locale.clone(), languages.default.clone()]))
-            .filter(site_region::Column::Layout.is_not_null())
-            .all(tenant.database().read())
+        let rows = tenant
+            .db()
+            .read()
+            .find::<SiteRegion>()
+            .filter(SiteRegion::ORG_ID.is_in(site.lineage_ids()))
+            .filter(SiteRegion::LOCALE.is_in([locale.clone(), languages.default.clone()]))
+            .filter(SiteRegion::LAYOUT.is_not_null())
+            .all()
             .await?;
         let variant = theme.variant.as_ref().map(|row| row.id);
         let usable = self.usable_blocks(tenant).await?;

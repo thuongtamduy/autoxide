@@ -8,15 +8,15 @@ use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
 use autoxide_kernel::access::{OrgTarget, Principal};
+use autoxide_kernel::db::{Col, Handle, InTenant, Queries as _};
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
-use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext, root_of};
-use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, Set};
+use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
 use serde::Deserialize;
 use serde_json::Value;
 use uuid::Uuid;
 
-use crate::entity::page_template;
+use crate::entity::page_template::PageTemplateRow;
 use crate::entries::{Entry, EntryFields, Kind, NewEntry, layout};
 use crate::permissions::{CONTENT_READ, CONTENT_WRITE, CONTENT_WRITE_OWN};
 use crate::service::{ContentService, now};
@@ -27,7 +27,7 @@ pub(crate) const INDUSTRIES: [&str; 6] =
 const NAME_MAX: usize = 120;
 const DESCRIPTION_MAX: usize = 500;
 
-pub(crate) type PageTemplate = page_template::Model;
+pub(crate) type PageTemplate = PageTemplateRow;
 
 /// Một mẫu dựng sẵn, theo ngôn ngữ.
 #[derive(Debug, Deserialize)]
@@ -88,16 +88,20 @@ impl ContentService {
         page: &PageRequest,
     ) -> Result<Page<PageTemplate>, Error> {
         principal.require(&CONTENT_READ)?;
-        let scope = principal.scope_condition(&CONTENT_READ, page_template::Column::OrgId, None)?;
-        let mut select = page_template::Entity::find().filter(scope).scoped(tenant);
+        let scope = principal.scope(
+            &CONTENT_READ,
+            PageTemplate::ORG_ID,
+            None::<Col<PageTemplate, Uuid>>,
+        )?;
+        let read = tenant.db().read();
+        let mut select = read.find::<PageTemplate>().filter(scope);
         if let Some(industry) = industry {
-            select = select.filter(page_template::Column::Industry.eq(industry));
+            select = select.filter(PageTemplate::INDUSTRY.eq(industry.to_owned()));
         }
         if let Some(locale) = locale {
-            select = select.filter(page_template::Column::Locale.eq(locale));
+            select = select.filter(PageTemplate::LOCALE.eq(locale.to_owned()));
         }
-        let read = tenant.database().read();
-        fetch_page(select, page_template::Column::Id, |row| row.id, page, read).await
+        select.page(PageTemplate::ID, page).await
     }
 
     /// Cài phần còn thiếu của bộ mẫu dựng sẵn (mỗi mẫu một dòng mỗi ngôn ngữ khách dùng). Chạy lại
@@ -110,17 +114,18 @@ impl ContentService {
         principal.require(&CONTENT_WRITE)?;
         let languages = self.languages(tenant).await?;
         let root = root_of(tenant.id());
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         principal
             .require_write_at(&transaction, &CONTENT_WRITE, OrgTarget::new(root, None))
             .await?;
-        let have: Vec<(String, String)> = page_template::Entity::find()
-            .scoped(tenant)
-            .filter(page_template::Column::PresetKey.is_not_null())
-            .all(&transaction)
+        let have: Vec<(String, String)> = transaction
+            .find::<PageTemplate>()
+            .filter(PageTemplate::PRESET_KEY.is_not_null())
+            .select((PageTemplate::PRESET_KEY, PageTemplate::LOCALE))
+            .all()
             .await?
             .into_iter()
-            .filter_map(|row| Some((row.preset_key?, row.locale)))
+            .filter_map(|(key, locale)| Some((key?, locale)))
             .collect();
         let at = now();
         let mut added = Vec::new();
@@ -132,21 +137,20 @@ impl ContentService {
                 }
                 let text =
                     |map: &BTreeMap<String, String>| map.get(locale).cloned().unwrap_or_default();
-                let row = page_template::ActiveModel {
-                    id: Set(Uuid::now_v7()),
-                    tenant_id: Set(tenant.id().as_uuid()),
-                    org_id: Set(root.as_uuid()),
-                    industry: Set(preset.industry.clone()),
-                    locale: Set(locale.clone()),
-                    name: Set(text(&preset.name)),
-                    description: Set(text(&preset.description)),
-                    layout: Set(layout.to_string()),
-                    preset_key: Set(Some(preset.key.clone())),
-                    created_by: Set(None),
-                    created_at: Set(at),
-                }
-                .insert(&transaction)
-                .await?;
+                let row = PageTemplate {
+                    id: Uuid::now_v7(),
+                    tenant_id: tenant.id().into(),
+                    org_id: root.as_uuid(),
+                    industry: preset.industry.clone(),
+                    locale: locale.clone(),
+                    name: text(&preset.name),
+                    description: text(&preset.description),
+                    layout: layout.to_string(),
+                    preset_key: Some(preset.key.clone()),
+                    created_by: None,
+                    created_at: at,
+                };
+                transaction.insert(row.clone()).exec().await?;
                 added.push(row);
             }
         }
@@ -197,23 +201,22 @@ impl ContentService {
             return Err(Error::validation(problems));
         }
         let org = entry.org_id.map_or(root_of(tenant.id()), OrgId::from_uuid);
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         principal.require_write_at(&transaction, &CONTENT_WRITE, OrgTarget::new(org, None)).await?;
-        let row = page_template::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            tenant_id: Set(tenant.id().as_uuid()),
-            org_id: Set(org.as_uuid()),
-            industry: Set(input.industry),
-            locale: Set(entry.locale.clone()),
-            name: Set(name),
-            description: Set(description),
-            layout: Set(entry.body.clone()),
-            preset_key: Set(None),
-            created_by: Set(Some(principal.user_id())),
-            created_at: Set(now()),
-        }
-        .insert(&transaction)
-        .await?;
+        let row = PageTemplate {
+            id: Uuid::now_v7(),
+            tenant_id: tenant.id().into(),
+            org_id: org.as_uuid(),
+            industry: input.industry,
+            locale: entry.locale.clone(),
+            name,
+            description,
+            layout: entry.body.clone(),
+            preset_key: None,
+            created_by: Some(principal.user_id()),
+            created_at: now(),
+        };
+        transaction.insert(row.clone()).exec().await?;
         transaction.commit().await?;
         Ok(row)
     }
@@ -226,14 +229,10 @@ impl ContentService {
         id: Uuid,
     ) -> Result<(), Error> {
         principal.require(&CONTENT_WRITE)?;
-        let transaction = tenant.database().begin_write().await?;
-        let row = self.find_page_template(&transaction, tenant, principal, id).await?;
+        let transaction = tenant.db().begin_write().await?;
+        let row = self.find_page_template(&transaction, principal, id).await?;
         principal.require_write_at(&transaction, &CONTENT_WRITE, target(&row)).await?;
-        page_template::Entity::delete_many()
-            .scoped(tenant)
-            .filter(page_template::Column::Id.eq(id))
-            .exec(&transaction)
-            .await?;
+        transaction.delete::<PageTemplate>().filter(PageTemplate::ID.eq(id)).exec().await?;
         transaction.commit().await?;
         Ok(())
     }
@@ -250,8 +249,8 @@ impl ContentService {
         // Tạo trang cần quyền viết (`content.write` hay `content.write_own`, `create` kiểm theo nút): kiểm trước khi
         // tra mẫu để người chỉ đọc không biết mẫu nào tồn tại.
         principal.require_any(&[&CONTENT_WRITE, &CONTENT_WRITE_OWN])?;
-        let read = tenant.database().read();
-        let template = self.find_page_template(read, tenant, principal, input.template_id).await?;
+        let template =
+            self.find_page_template(&tenant.db().read(), principal, input.template_id).await?;
         let stored: Value =
             serde_json::from_str(&template.layout).unwrap_or_else(|_| layout::empty());
         let usable = self.usable_blocks(tenant).await?;
@@ -285,16 +284,16 @@ impl ContentService {
         Ok((entry, dropped))
     }
 
-    async fn find_page_template<C: sea_orm::ConnectionTrait>(
+    async fn find_page_template<H: Handle<Access = InTenant> + autoxide_kernel::db::Executor>(
         &self,
-        connection: &C,
-        tenant: &TenantContext,
+        connection: &H,
         principal: &Principal,
         id: Uuid,
     ) -> Result<PageTemplate, Error> {
-        let row = page_template::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(connection)
+        let row = connection
+            .find::<PageTemplate>()
+            .filter(PageTemplate::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| page_template_not_found(id))?;
         principal.require_at(connection, &CONTENT_READ, target(&row)).await.map_err(|error| {
