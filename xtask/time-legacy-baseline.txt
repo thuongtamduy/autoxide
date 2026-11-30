@@ -26,9 +26,6 @@ time-legacy 3 crates/testkit/src/stale.rs
 time-legacy 2 crates/testkit/src/storage.rs
 time-legacy 1 crates/testkit/src/template.rs
 time-legacy 2 crates/testkit/src/voice.rs
-time-legacy 4 modules/analytics/src/privacy.rs
-time-legacy 2 modules/analytics/src/rollup.rs
-time-legacy 2 modules/analytics/src/tests/privacy.rs
 time-legacy 2 modules/auth/src/bench_seed.rs
 time-legacy 5 modules/auth/src/cleanup.rs
 time-legacy 4 modules/auth/src/email_report.rs
