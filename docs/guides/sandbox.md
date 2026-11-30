@@ -55,7 +55,8 @@ Inside a sandbox:
   kept, not sent.
 - **Webhooks** go only to URLs that start with a prefix in the tenant setting
   `kernel.sandbox.webhook_urls` (set it inside the sandbox; empty by default). Other deliveries get
-  the status `sandboxed`.
+  the status `sandboxed`. Every delivery sent from a sandbox carries the header `Autoxide-Sandbox: true`,
+  so your receiver can tell test data from real data.
 
 Everything kept back is listed in the sandbox message box:
 
@@ -86,11 +87,13 @@ curl -sS "$API/api/v1/ledger/payments/$LEDGER_PAYMENT_ID/simulate" \
 ```
 
 It goes through the same path as a partner notification: the payment becomes `succeeded` and the
-order `confirmed` a moment later. `{"outcome": "failed"}` makes the payment fail; an `amount` other
+order `confirmed` a moment later. `{"outcome": "failed"}` makes the payment fail (send no `amount` with
+it: a failed payment received nothing, so an `amount` is refused with `422`); an `amount` other
 than the amount due (`{"outcome": "succeeded", "amount": {"amount": "100000", "currency": "VND"}}`)
 puts it in `needs_review`, to practise resolving a difference. Only `pending` payments created inside
-the sandbox can be simulated; bank transfer (VietQR) payments are not supported yet. AI agents use
-the MCP tool `ledger.simulate_payment`.
+the sandbox can be simulated, once each: of two requests sent at the same time, the second answers
+`409` (`ledger.payment_already_simulated` or `ledger.payment_state`) and changes nothing. Bank transfer
+(VietQR) payments are not supported yet. AI agents use the MCP tool `ledger.simulate_payment`.
 
 ## Bring changes back
 

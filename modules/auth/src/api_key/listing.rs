@@ -5,72 +5,14 @@
 use std::collections::HashMap;
 
 use autoxide_kernel::access::{Credential, Principal};
-use autoxide_kernel::db::{Queries, Record, TenantKey, TenantRead};
+use autoxide_kernel::db::{Queries, TenantRead};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::time::Timestamp;
 use uuid::Uuid;
 
-use super::entity::api_key;
+use super::entity::{KeyPermissionRow, KeyRow};
 use super::service::{ApiKey, ApiKeyService, to_api_key};
-
-/// Một dòng của `auth_api_key`, như danh sách cần.
-#[derive(Record, Clone, Debug, PartialEq, Eq)]
-#[record(table = "auth_api_key", scope = tenant)]
-pub(crate) struct KeyRow {
-    #[record(primary_key)]
-    pub id: Uuid,
-    pub tenant_id: TenantKey,
-    pub user_id: Uuid,
-    pub name: String,
-    pub prefix: String,
-    pub key_hash: String,
-    pub expires_at: Option<Timestamp>,
-    pub allowed_ips: Option<String>,
-    pub rotated_from: Option<Uuid>,
-    pub org_id: Option<Uuid>,
-    pub last_used_at: Option<Timestamp>,
-    pub created_at: Timestamp,
-    pub kind: String,
-    pub status: String,
-    pub approved_by: Option<Uuid>,
-    pub approved_at: Option<Timestamp>,
-}
-
-/// Một permission đã trao cho một key (`auth_api_key_permission`).
-#[derive(Record, Clone, Debug, PartialEq, Eq)]
-#[record(table = "auth_api_key_permission", scope = tenant)]
-pub(crate) struct KeyPermissionRow {
-    #[record(primary_key)]
-    pub id: Uuid,
-    pub tenant_id: TenantKey,
-    pub api_key_id: Uuid,
-    pub permission: String,
-}
-
-impl From<KeyRow> for api_key::Model {
-    fn from(row: KeyRow) -> Self {
-        api_key::Model {
-            id: row.id,
-            tenant_id: row.tenant_id.as_uuid(),
-            user_id: row.user_id,
-            name: row.name,
-            prefix: row.prefix,
-            key_hash: row.key_hash,
-            expires_at: row.expires_at,
-            allowed_ips: row.allowed_ips,
-            rotated_from: row.rotated_from,
-            org_id: row.org_id,
-            last_used_at: row.last_used_at,
-            created_at: row.created_at,
-            kind: row.kind,
-            status: row.status,
-            approved_by: row.approved_by,
-            approved_at: row.approved_at,
-        }
-    }
-}
 
 impl ApiKeyService {
     /// Một trang key của người dùng `user_id`, mới tạo trước (mặc định).
@@ -168,6 +110,6 @@ async fn with_permissions(
     }
     Ok(page.map(|row| {
         let permissions = granted.remove(&row.id).unwrap_or_default();
-        to_api_key(row.into(), permissions)
+        to_api_key(row, permissions)
     }))
 }

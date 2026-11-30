@@ -1,8 +1,8 @@
 //! API key: cách xác thực cho máy và AI agent, không cần đăng nhập bằng mật khẩu.
 
 mod approval;
-mod entity;
-pub(crate) mod listing;
+pub(crate) mod entity;
+mod listing;
 mod rotate;
 mod rules;
 mod service;

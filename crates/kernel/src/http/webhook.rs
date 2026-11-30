@@ -22,7 +22,8 @@ pub struct Webhook {
     name: &'static str,
     summary: &'static str,
     description: &'static str,
-    headers: Vec<(&'static str, &'static str)>,
+    // (tên, mô tả, bắt buộc)
+    headers: Vec<(&'static str, &'static str, bool)>,
 }
 
 impl Webhook {
@@ -35,7 +36,15 @@ impl Webhook {
     /// A header every request carries (a signature, a message id…), with what it means.
     #[must_use]
     pub fn header(mut self, name: &'static str, description: &'static str) -> Self {
-        self.headers.push((name, description));
+        self.headers.push((name, description, true));
+        self
+    }
+
+    /// A header only some requests carry (e.g. a marker set only for test data), with what it means and when it is
+    /// sent.
+    #[must_use]
+    pub fn optional_header(mut self, name: &'static str, description: &'static str) -> Self {
+        self.headers.push((name, description, false));
         self
     }
 
@@ -69,12 +78,12 @@ impl Webhook {
                     "Not received (any other answer, or none): the request is sent again later.",
                 ),
             );
-        for (name, description) in &self.headers {
+        for (name, description, required) in &self.headers {
             operation = operation.parameter(
                 ParameterBuilder::new()
                     .name(*name)
                     .parameter_in(ParameterIn::Header)
-                    .required(Required::True)
+                    .required(if *required { Required::True } else { Required::False })
                     .description(Some(*description))
                     .schema(Some(ObjectBuilder::new().schema_type(Type::String))),
             );

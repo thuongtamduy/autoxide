@@ -25,7 +25,8 @@ pub use http::{CorsOrigins, HttpConfig, IpRange, RateLimit, RateLimitStore, Secu
 pub use log::{LogConfig, LogFormat, LogLevel};
 pub use process::{ProcessConfig, ProcessRole};
 pub use reader::{
-    ConfigError, ConfigErrors, ConfigReader, Invalid, Origin, SettingValue, parse_in_range,
+    ConfigError, ConfigErrors, ConfigReader, Invalid, Origin, SettingValue, parse_bool,
+    parse_in_range,
 };
 pub use setting::Setting;
 pub use source::ConfigSource;
