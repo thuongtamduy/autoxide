@@ -185,7 +185,8 @@ pub struct PlacementMigrationList {
     pub migrations: Vec<String>,
 }
 
-/// Newest run of kind `upgrade` to release `to`, when it failed: `(from_version, backup)`. Reads the column `backup`
+/// Newest run of kind `upgrade` to release `to`, when it did not finish (`failed`, or left `running` by a process
+/// that died; the caller holds the main migration lock): `(from_version, backup)`. Reads the column `backup`
 /// (m0045) by name: it is not part of the entity, so the ledger keeps working on a database rolled back past m0045.
 pub(crate) async fn unfinished_upgrade(
     control: &crate::database::Database,
@@ -204,7 +205,9 @@ pub(crate) async fn unfinished_upgrade(
         .to_owned();
     let Some(row) = control.read().query_one(&select).await? else { return Ok(None) };
     let status: String = row.try_get("", "status")?;
-    if status != "failed" {
+    // `running`: tiến trình chạy nó đã chết giữa chừng (SIGKILL, hết bộ nhớ, mất SSH) — người gọi giữ khoá migration
+    // chính, nên không có lượt `upgrade` nào khác đang chạy thật. Cũng là chưa xong.
+    if status != "failed" && status != "running" {
         return Ok(None);
     }
     Ok(Some((row.try_get("", "from_version")?, row.try_get("", "backup")?)))

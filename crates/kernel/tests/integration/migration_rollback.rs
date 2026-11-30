@@ -356,3 +356,108 @@ async fn chay_thu_khong_do_duoc_buoc_can_data_upgrade_lui_truoc() {
     .await
     .unwrap();
 }
+
+// `seal` + m0003 bỏ lại unique index sau upgrade: `down` của m0003 (mới hơn, KHÔNG phải migration mà upgrade chạy sau)
+// hỏng vì dữ liệu trùng của chính người dùng → chạy thử vẫn từ chối.
+struct LooseAgain;
+
+impl MigrationName for LooseAgain {
+    fn name(&self) -> &str {
+        "m0003_loose_again"
+    }
+}
+
+#[async_trait::async_trait]
+impl MigrationTrait for LooseAgain {
+    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+        manager
+            .create_index(
+                Index::create().name("seal_t_v_again").table("seal_t").col("id").to_owned(),
+            )
+            .await
+    }
+
+    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+        manager.drop_index(Index::drop().name("seal_t_v_again").table("seal_t").to_owned()).await?;
+        manager
+            .create_index(
+                Index::create()
+                    .name("seal_t_v_unique2")
+                    .table("seal_t")
+                    .col("v")
+                    .unique()
+                    .to_owned(),
+            )
+            .await
+    }
+}
+
+/// Lỗi dữ liệu ở `down` KHÔNG phải migration mà data upgrade chạy sau: vẫn từ chối (không thành "không đo được"); và
+/// khi bước đúng chỗ không đo được, mọi bước cũ hơn của module cũng ghi "không đo được" (không chạy).
+#[tokio::test]
+async fn chi_buoc_after_moi_thanh_khong_do_duoc() {
+    TestDatabase::run(async |test| {
+        let db = connect(test).await;
+        let migrator = Migrator::new(vec![
+            ModuleMigrations::new(
+                "seal",
+                vec![Box::new(SealTable), Box::new(LooseIndex), Box::new(LooseAgain)],
+            )
+            .with_upgrades(vec![Box::new(Blur)]),
+        ])
+        .unwrap();
+        migrator.up(&db).await.unwrap();
+        run(
+            &db,
+            "INSERT INTO seal_t (id, v) VALUES ('00000000-0000-7000-8000-000000000001', 'same')",
+        )
+        .await;
+        run(
+            &db,
+            "INSERT INTO seal_t (id, v) VALUES ('00000000-0000-7000-8000-000000000002', 'same')",
+        )
+        .await;
+        // Lùi cả m0003: `down` của nó hỏng vì dữ liệu nhưng không phải bước `after` → từ chối.
+        let keep_base = |module: &str, name: &str| module == "seal" && name == "m0001_create_seal";
+        let refused = migrator.rollback_plan(&db, &keep_base, DryRunLimits::default()).await;
+        assert!(refused.is_err(), "{refused:?}");
+        db.close().await.unwrap();
+    })
+    .await
+    .unwrap();
+}
+
+/// Bước `after` không đo được: mọi bước cũ hơn của module (ở đây `m0001`, lùi về rỗng) cũng "không đo được" và không
+/// chạy trên schema sai.
+#[tokio::test]
+async fn buoc_cu_hon_cua_module_bi_chan_cung_khong_do_duoc() {
+    TestDatabase::run(async |test| {
+        let db = connect(test).await;
+        let migrator = Migrator::new(vec![
+            ModuleMigrations::new("seal", vec![Box::new(SealTable), Box::new(LooseIndex)])
+                .with_upgrades(vec![Box::new(Blur)]),
+        ])
+        .unwrap();
+        migrator.up(&db).await.unwrap();
+        run(
+            &db,
+            "INSERT INTO seal_t (id, v) VALUES ('00000000-0000-7000-8000-000000000001', 'same')",
+        )
+        .await;
+        run(
+            &db,
+            "INSERT INTO seal_t (id, v) VALUES ('00000000-0000-7000-8000-000000000002', 'same')",
+        )
+        .await;
+        let plan =
+            migrator.rollback_plan(&db, &|_, _| false, DryRunLimits::default()).await.unwrap();
+        let unmeasured: Vec<&str> = plan.unmeasured.iter().map(|step| step.name.as_str()).collect();
+        assert_eq!(unmeasured, ["m0002_loose", "m0001_create_seal"]);
+        // `m0001` không chạy trong chạy thử: bảng của nó không bị tính là mất.
+        assert!(plan.data_loss.iter().all(|lost| lost.table != "seal_t"), "{:?}", plan.data_loss);
+        assert!(migrator.pending(&db).await.unwrap().is_empty(), "chạy thử không đổi gì");
+        db.close().await.unwrap();
+    })
+    .await
+    .unwrap();
+}
