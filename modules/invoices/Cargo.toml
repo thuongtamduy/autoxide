@@ -35,6 +35,7 @@ uuid.workspace = true
 validator.workspace = true
 
 [dev-dependencies]
+autoxide-ledger = { workspace = true, features = ["testing"] }
 autoxide-testkit.workspace = true
 
 [lints]

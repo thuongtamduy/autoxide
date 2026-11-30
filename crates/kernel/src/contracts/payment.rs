@@ -67,6 +67,7 @@ impl GatewayCapabilities {
 
 /// The share of money paid to one recipient at the gateway (only when the gateway has `split`).
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Split {
     /// Recipient code at the partner.
     pub payee: String,
@@ -192,6 +193,7 @@ impl GatewayRefund {
 
 /// Status of a collection at the partner.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum GatewayPaymentStatus {
     Pending,
     /// `amount` collected (may differ from the amount requested).

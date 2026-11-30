@@ -103,6 +103,8 @@ fn convert(old: &LegacyMenuItem) -> ItemInput {
             (None, Some(RefInput { kind: "content.term".to_owned(), id: id.to_string() }))
         }
         LegacyTarget::Url(url) => (Some(url.clone()), None),
+        // `LegacyTarget` is `#[non_exhaustive]`: a target this build does not know becomes an item with no link.
+        _ => (None, None),
     };
     ItemInput {
         id: None,

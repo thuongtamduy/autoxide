@@ -56,6 +56,7 @@ const PAYMENT_TTL_MINUTES: i64 = 30;
 
 /// A journal entry line that has been recorded.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct PostedLine {
     /// Account ID (derived from the key: [`FakeLedger::account_id`]).
     pub account: Uuid,
@@ -66,6 +67,7 @@ pub struct PostedLine {
 
 /// A journal entry that has been recorded.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct PostedEntry {
     pub id: Uuid,
     pub source_module: String,
@@ -778,5 +780,40 @@ impl Module for FakeLedgerModule {
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
         *lock(&self.ledger.outbox) = Some(context.outbox()?);
         context.provide::<dyn Ledger>(self.ledger.clone())
+    }
+}
+
+/// A journal line for a test of a module that reads the journal: `JournalLine` is `#[non_exhaustive]`, so another
+/// crate cannot build it by struct literal. Everything not passed here has a plain default (today's date, the
+/// description `test`, no counterparty); change a field afterwards by the same name when a test needs it.
+pub fn journal_line(
+    entry_id: Uuid,
+    line_no: i32,
+    side: Side,
+    account_code: &str,
+    amount: Money,
+) -> JournalLine {
+    JournalLine {
+        line_id: Uuid::now_v7(),
+        entry_id,
+        org_id: Uuid::nil(),
+        effective_date: Date::today_utc(),
+        posted_at: Timestamp::now(),
+        description: "test".to_owned(),
+        source_module: "test".to_owned(),
+        source_kind: "test".to_owned(),
+        source_id: None,
+        reference: "test".to_owned(),
+        reverses_entry_id: None,
+        line_no,
+        account_id: Uuid::nil(),
+        purpose: "test".to_owned(),
+        counterparty_kind: None,
+        counterparty_id: None,
+        account_code: account_code.to_owned(),
+        side,
+        amount,
+        base_amount: amount,
+        exchange_rate: None,
     }
 }

@@ -33,44 +33,27 @@ struct SlowInvoices {
 fn document(draft: &NewDocument) -> Document {
     let at = Timestamp::now();
     let zero = Money::new(0, Currency::VND);
-    Document {
-        id: Uuid::now_v7(),
-        org_id: draft.org.as_uuid(),
-        on_behalf_of_org_id: None,
-        kind: draft.kind.clone(),
-        relation: None,
-        related_document_id: None,
-        direction: "increase".to_owned(),
-        series_id: None,
-        symbol: None,
-        number: None,
-        status: "draft".to_owned(),
-        issue_date: None,
-        prices_include_tax: draft.prices_include_tax,
-        currency: "VND".to_owned(),
-        subtotal: zero,
-        tax: zero,
-        total: zero,
-        buyer: draft.buyer.clone(),
-        seller: json!({}),
-        lines: Vec::new(),
-        einvoice_provider: None,
-        provider_ref: None,
-        provider_number: None,
-        authority_code: None,
-        lookup_code: None,
-        rejection_reason: None,
-        retention_until: None,
-        exchange_rate: None,
-        exchange_rate_id: None,
-        base_total: None,
-        source_module: draft.source_module.clone(),
-        source_id: draft.source_id.clone(),
-        reference: draft.reference.clone(),
-        issued_at: None,
-        created_at: at,
-        updated_at: at,
-    }
+    serde_json::from_value::<Document>(serde_json::json!({
+        "id": Uuid::now_v7(),
+        "org_id": draft.org.as_uuid(),
+        "kind": draft.kind.clone(),
+        "direction": "increase".to_owned(),
+        "status": "draft".to_owned(),
+        "prices_include_tax": draft.prices_include_tax,
+        "currency": "VND".to_owned(),
+        "subtotal": zero,
+        "tax": zero,
+        "total": zero,
+        "buyer": draft.buyer.clone(),
+        "seller": json!({}),
+        "lines": [],
+        "source_module": draft.source_module.clone(),
+        "source_id": draft.source_id.clone(),
+        "reference": draft.reference.clone(),
+        "created_at": at,
+        "updated_at": at,
+    }))
+    .unwrap()
 }
 
 #[async_trait::async_trait]
@@ -247,22 +230,22 @@ impl Invoices for NoCancelInvoices {
             return Ok(Submitted::Replayed(found.clone()));
         }
         let mut made = document(&draft);
-        let line =
-            |kind: &str, unit: Option<&str>, price: i64| autoxide_invoices::api::DocumentLine {
-                line_no: 1,
-                kind: kind.to_owned(),
-                item_ref: None,
-                description: format!("{kind} line"),
-                unit: unit.map(str::to_owned),
-                quantity: "1".to_owned(),
-                unit_price: Money::new(price, Currency::VND),
-                discount: Money::new(0, Currency::VND),
-                net: Money::new(price, Currency::VND),
-                tax_category: Some("vat.standard".to_owned()),
-                rate_percent: None,
-                tax: Money::new(0, Currency::VND),
-                total: Money::new(price, Currency::VND),
-            };
+        let line = |kind: &str, unit: Option<&str>, price: i64| {
+            serde_json::from_value::<autoxide_invoices::api::DocumentLine>(serde_json::json!({
+                "line_no": 1,
+                "kind": kind.to_owned(),
+                "description": format!("{kind} line"),
+                "unit": unit.map(str::to_owned),
+                "quantity": "1".to_owned(),
+                "unit_price": Money::new(price, Currency::VND),
+                "discount": Money::new(0, Currency::VND),
+                "net": Money::new(price, Currency::VND),
+                "tax_category": Some("vat.standard".to_owned()),
+                "tax": Money::new(0, Currency::VND),
+                "total": Money::new(price, Currency::VND),
+            }))
+            .unwrap()
+        };
         made.lines = vec![line("service", Some("period"), 199_000), line("note", None, 0)];
         documents.push(made.clone());
         Ok(Submitted::Created(made))

@@ -99,6 +99,7 @@ pub mod events {
 
     /// A line of a completed order: product and quantity.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    #[non_exhaustive]
     pub struct SoldLine {
         pub product_id: uuid::Uuid,
         pub quantity: i64,
@@ -139,6 +140,7 @@ pub mod events {
 /// Product kind.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum ProductKind {
     /// Physical goods: need shipping, have stock.
     Physical,
@@ -153,6 +155,7 @@ pub enum ProductKind {
 /// Product status.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum ProductStatus {
     Draft,
     Active,
@@ -163,6 +166,7 @@ pub enum ProductStatus {
 /// Sale mode of a variant (D-204).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum SaleMode {
     /// Sold only when in stock.
     InStock,
@@ -306,6 +310,7 @@ pub struct PriceSnapshot {
 /// What to do when a price is below the floor (D-222).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum FloorAction {
     /// Can be saved, with a warning.
     Warn,
@@ -335,10 +340,18 @@ pub struct PriceFloor {
 
 /// A component of a combo.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct BundleComponent {
     pub variant_id: Uuid,
     /// Units of the component in one combo; > 0.
     pub quantity: i64,
+}
+
+impl BundleComponent {
+    /// `quantity` units of the variant `variant_id` in one combo.
+    pub fn new(variant_id: Uuid, quantity: i64) -> Self {
+        Self { variant_id, quantity }
+    }
 }
 
 /// Reads products, variants and prices for other modules.

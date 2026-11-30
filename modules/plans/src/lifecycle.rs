@@ -989,11 +989,10 @@ impl PlansService {
         let Some(admin) = self.tenants.clone() else {
             return Err(Error::internal("the kernel did not provide the tenant service"));
         };
-        let changes = TenantChanges {
-            status: Some("suspended".to_owned()),
-            reason: Some(reason.to_owned()),
-            ..TenantChanges::default()
-        };
+        let changes = serde_json::from_value::<TenantChanges>(
+            serde_json::json!({ "status": "suspended", "reason": reason }),
+        )
+        .map_err(Error::internal)?;
         admin.update(actor, tenant.as_uuid(), changes, None).await?;
         Ok(())
     }

@@ -22,6 +22,7 @@ pub mod testing;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 #[schema(as = ComplianceActivity)]
+#[non_exhaustive]
 pub enum Activity {
     Sell,
     Livestream,
@@ -40,6 +41,7 @@ impl Activity {
 
 /// The subject of an identification profile or of a document acceptance.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum Subject {
     /// A user of the tenant.
     User(Uuid),
@@ -67,6 +69,7 @@ impl Subject {
 /// KYC status of a subject.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[schema(as = ComplianceKycStatus)]
+#[non_exhaustive]
 pub struct KycStatus {
     /// `none` (no profile), `draft`, `pending`, `needs_info`, `verified`, `rejected`, `expired` or
     /// `revoked`.
@@ -112,6 +115,7 @@ pub trait KycGate: Send + Sync {
 /// A started verification: where the person goes next.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[schema(as = ComplianceKycSession)]
+#[non_exhaustive]
 pub struct KycSession {
     pub profile_id: Uuid,
     pub attempt_id: Uuid,
@@ -132,6 +136,7 @@ pub struct KycSession {
 )]
 #[serde(rename_all = "snake_case")]
 #[schema(as = ComplianceVerificationLevel)]
+#[non_exhaustive]
 pub enum VerificationLevel {
     /// Not verified.
     None,
@@ -163,6 +168,7 @@ impl VerificationLevel {
 
 /// A place where users post content; a tenant sets the level required for each place through the policy `posting.<place>`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum PostingSurface {
     Comments,
     Reviews,
@@ -241,6 +247,7 @@ pub trait AcceptanceGate: Send + Sync {
 
 /// Who consents.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum ConsentSubject {
     User(Uuid),
     Email(String),
@@ -251,6 +258,7 @@ pub enum ConsentSubject {
 /// What the consent is for: purpose, scope (`""` = all), channel (`""` = all).
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
 #[schema(as = ComplianceConsentKey)]
+#[non_exhaustive]
 pub struct ConsentKey {
     /// e.g. `marketing`.
     pub purpose: String,
@@ -275,6 +283,7 @@ impl ConsentKey {
 /// Evidence of consent: the wording the user saw, the wording version, where they consented.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[schema(as = ComplianceConsentEvidence)]
+#[non_exhaustive]
 pub struct ConsentEvidence {
     pub text: String,
     pub text_version: String,
@@ -283,9 +292,33 @@ pub struct ConsentEvidence {
     pub ip_fingerprint: Option<String>,
 }
 
+impl ConsentEvidence {
+    /// Evidence of a consent, with no client address fingerprint.
+    pub fn new(
+        text: impl Into<String>,
+        text_version: impl Into<String>,
+        source: impl Into<String>,
+    ) -> Self {
+        Self {
+            text: text.into(),
+            text_version: text_version.into(),
+            source: source.into(),
+            ip_fingerprint: None,
+        }
+    }
+
+    /// Sets [`ip_fingerprint`](Self::ip_fingerprint).
+    #[must_use]
+    pub fn with_ip_fingerprint(mut self, ip_fingerprint: Option<String>) -> Self {
+        self.ip_fingerprint = ip_fingerprint;
+        self
+    }
+}
+
 /// A consent, as it stands.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[schema(as = ComplianceConsent)]
+#[non_exhaustive]
 pub struct Consent {
     pub id: Uuid,
     pub purpose: String,
@@ -343,6 +376,7 @@ pub trait ConsentLedger: Send + Sync {
 /// A legal rule in force.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 #[schema(as = ComplianceRule)]
+#[non_exhaustive]
 pub struct Rule {
     pub jurisdiction: String,
     pub key: String,
@@ -354,6 +388,43 @@ pub struct Rule {
     pub legal_basis: String,
     /// Check against the original text before relying on it.
     pub needs_legal_review: bool,
+}
+
+impl Rule {
+    /// A rule version in force from `effective_from`, open-ended and needing no legal review.
+    pub fn new(
+        jurisdiction: impl Into<String>,
+        key: impl Into<String>,
+        version: i64,
+        effective_from: Timestamp,
+        body: serde_json::Value,
+        legal_basis: impl Into<String>,
+    ) -> Self {
+        Self {
+            jurisdiction: jurisdiction.into(),
+            key: key.into(),
+            version,
+            effective_from,
+            effective_to: None,
+            body,
+            legal_basis: legal_basis.into(),
+            needs_legal_review: false,
+        }
+    }
+
+    /// Sets [`effective_to`](Self::effective_to).
+    #[must_use]
+    pub fn with_effective_to(mut self, effective_to: Option<Timestamp>) -> Self {
+        self.effective_to = effective_to;
+        self
+    }
+
+    /// Sets [`needs_legal_review`](Self::needs_legal_review).
+    #[must_use]
+    pub fn with_needs_legal_review(mut self, needs_legal_review: bool) -> Self {
+        self.needs_legal_review = needs_legal_review;
+        self
+    }
 }
 
 /// Legal rules with effective dates.
@@ -458,6 +529,7 @@ pub use autoxide_kernel::moderation::ModerationPolicy;
 /// A consumer complaint forwarded from a support ticket (step 53): `compliance` creates a
 /// `consumer_complaint` case with a statutory deadline (Law 19/2023/QH15), whose target is the ticket.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct ComplaintFromTicket {
     /// Source ticket, `support.ticket:<id>`: calling again with the same value returns the existing case, no second case is created.
     pub source_ref: String,
@@ -472,12 +544,56 @@ pub struct ComplaintFromTicket {
     pub claim: String,
 }
 
+impl ComplaintFromTicket {
+    /// A complaint about `org_id` from the ticket `source_ref`, with no reporter details yet.
+    pub fn new(source_ref: impl Into<String>, org_id: Uuid, claim: impl Into<String>) -> Self {
+        Self {
+            source_ref: source_ref.into(),
+            org_id,
+            reporter_user_id: None,
+            name: None,
+            email: None,
+            phone: None,
+            claim: claim.into(),
+        }
+    }
+
+    /// Sets [`reporter_user_id`](Self::reporter_user_id).
+    #[must_use]
+    pub fn with_reporter_user_id(mut self, reporter_user_id: Option<Uuid>) -> Self {
+        self.reporter_user_id = reporter_user_id;
+        self
+    }
+
+    /// Sets the reporter's [`name`](Self::name), [`email`](Self::email) and [`phone`](Self::phone).
+    #[must_use]
+    pub fn with_contact(
+        mut self,
+        name: Option<String>,
+        email: Option<String>,
+        phone: Option<String>,
+    ) -> Self {
+        self.name = name;
+        self.email = email;
+        self.phone = phone;
+        self
+    }
+}
+
 /// A case that received a complaint.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct CaseRef {
     pub id: Uuid,
     /// `false`: the ticket was forwarded earlier; this is the existing case.
     pub created: bool,
+}
+
+impl CaseRef {
+    /// A reference to the case `id`; `created` is whether this call opened it.
+    pub fn new(id: Uuid, created: bool) -> Self {
+        Self { id, created }
+    }
 }
 
 /// Receives complaints from other modules. Call OUTSIDE the caller's write transaction.

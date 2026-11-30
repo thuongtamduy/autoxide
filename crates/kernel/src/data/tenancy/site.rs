@@ -22,6 +22,7 @@ pub const SITE_PARAM: &str = "site";
 /// The website asking.
 #[derive(Debug, utoipa::IntoParams)]
 #[into_params(parameter_in = Query)]
+#[non_exhaustive]
 pub struct SiteQuery {
     /// The website (organization unit) asking, when it is not called on its own domain; a domain
     /// bound to a unit chooses it already. Content of that unit and of the units above it is

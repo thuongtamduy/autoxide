@@ -411,7 +411,7 @@ impl OrdersService {
                 .add(lookup_code::Column::TenantId.eq(tenant.id().as_uuid()))
                 .add(lookup_code::Column::ConsumedAt.is_null()),
             1,
-            Bounds { floor: 0, ceiling: i64::from(MAX_ATTEMPTS) },
+            Bounds::new(0, i64::from(MAX_ATTEMPTS)),
         )
         .await?;
         if counted == 0 || !same(&row.code_hash, &code_hash(&pepper, id, code.trim())) {
@@ -812,16 +812,16 @@ impl OrdersService {
             )]));
         }
         let contact: Option<Contact> = serde_json::from_str(&row.contact).ok();
-        let ticket = autoxide_support::api::NewTicket {
-            org_id: row.org_id,
+        let ticket = autoxide_support::api::NewTicket::new(
+            row.org_id,
             requester,
-            requester_name: contact.map(|contact| contact.name).unwrap_or_default(),
-            category: "order".to_owned(),
-            subject: format!("Order {}", row.number),
-            body: message.to_owned(),
-            links: vec![format!("orders.order:{}", row.id)],
-            reference: format!("orders.order:{}:{reference}", row.id),
-        };
+            format!("Order {}", row.number),
+            message,
+            format!("orders.order:{}:{reference}", row.id),
+        )
+        .with_requester_name(contact.map(|contact| contact.name).unwrap_or_default())
+        .with_category("order")
+        .with_links(vec![format!("orders.order:{}", row.id)]);
         intake.open(tenant, ticket).await
     }
 

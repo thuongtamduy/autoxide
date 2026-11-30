@@ -80,12 +80,9 @@ async fn owner(app: &TestApp, shop: &TenantContext) -> String {
 /// Tài khoản `email` của khách `shop` (`admin`: role quản trị; không thì không có permission nào), email đã
 /// xác minh, đã đăng nhập; trả access token.
 async fn account(app: &TestApp, shop: &TenantContext, email: &str, admin: bool) -> String {
-    let account = NewAccount {
-        email: email.to_owned(),
-        name: "Staff".to_owned(),
-        password: Some(PASSWORD.to_owned()),
-        admin,
-    };
+    let account = NewAccount::new(email.to_owned(), "Staff".to_owned())
+        .with_password(Some(PASSWORD.to_owned()))
+        .with_admin(admin);
     app.api::<dyn Accounts>().unwrap().create(shop, account).await.unwrap();
     let verified = sea_orm::sea_query::Query::update()
         .table(sea_orm::sea_query::Alias::new("auth_user"))

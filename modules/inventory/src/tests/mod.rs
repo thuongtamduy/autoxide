@@ -75,10 +75,7 @@ impl CatalogExt for FakeCatalog {
         });
         let parts = components
             .iter()
-            .map(|(variant_id, quantity)| BundleComponent {
-                variant_id: *variant_id,
-                quantity: *quantity,
-            })
+            .map(|(variant_id, quantity)| BundleComponent::new(*variant_id, *quantity))
             .collect();
         self.set_bundle(id, parts);
         id

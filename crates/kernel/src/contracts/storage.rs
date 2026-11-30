@@ -284,6 +284,7 @@ impl Storage for TenantStorage {
 /// [`PLACEMENT_STORAGE`](crate::tenancy::PLACEMENT_STORAGE)); no API returns the secret key back.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum StorageLocation {
     /// A directory on the server's disk (created when the first file is written).
     Local { dir: String },
@@ -294,6 +295,7 @@ pub enum StorageLocation {
 /// The S3 bucket of a placement — the same parameters as `AUTOXIDE_FILES_S3_*` / `AWS_*` of the
 /// `files` module.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct S3Location {
     pub bucket: String,
     /// Directory inside the bucket; `None`: the bucket root.
@@ -303,6 +305,46 @@ pub struct S3Location {
     pub endpoint: Option<String>,
     pub access_key_id: Option<String>,
     pub secret_access_key: Option<String>,
+}
+
+impl S3Location {
+    /// A bucket in a region, at the root, on Amazon S3, with no stored keys.
+    pub fn new(bucket: impl Into<String>, region: impl Into<String>) -> Self {
+        Self {
+            bucket: bucket.into(),
+            prefix: None,
+            region: region.into(),
+            endpoint: None,
+            access_key_id: None,
+            secret_access_key: None,
+        }
+    }
+
+    /// Sets [`prefix`](Self::prefix).
+    #[must_use]
+    pub fn with_prefix(mut self, prefix: Option<String>) -> Self {
+        self.prefix = prefix;
+        self
+    }
+
+    /// Sets [`endpoint`](Self::endpoint).
+    #[must_use]
+    pub fn with_endpoint(mut self, endpoint: Option<String>) -> Self {
+        self.endpoint = endpoint;
+        self
+    }
+
+    /// Sets [`access_key_id`](Self::access_key_id) and [`secret_access_key`](Self::secret_access_key).
+    #[must_use]
+    pub fn with_keys(
+        mut self,
+        access_key_id: Option<String>,
+        secret_access_key: Option<String>,
+    ) -> Self {
+        self.access_key_id = access_key_id;
+        self.secret_access_key = secret_access_key;
+        self
+    }
 }
 
 // `Debug` tự viết: không bao giờ in khoá bí mật (log, thông báo lỗi).

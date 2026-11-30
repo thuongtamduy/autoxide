@@ -50,6 +50,7 @@ pub(crate) const TENANT_DELETED: EventInfo = EventInfo::new(
 
 /// What deleting a tenant removed.
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[non_exhaustive]
 pub struct TenantErasure {
     pub tenant_id: Uuid,
     pub slug: String,

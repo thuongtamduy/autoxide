@@ -636,7 +636,7 @@ async fn tai_khoan_nha_cung_cap_doi_xac_thuc_lai_gan_day() {
         let window = jiff::SignedDuration::from_mins(15);
         let manage = |user: u128, authenticated_at| {
             Principal::new(Uuid::from_u128(user), ["kernel.settings.manage".to_owned()])
-                .with_step_up(StepUp { authenticated_at, window })
+                .with_step_up(StepUp::new(authenticated_at, window))
         };
         let stale_at = Timestamp::now() - jiff::SignedDuration::from_mins(16);
         let app = TestApp::builder(test)

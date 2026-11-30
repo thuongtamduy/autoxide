@@ -153,7 +153,9 @@ impl NotificationsService {
             job.cursor.clone(),
             Some("asc".to_owned()),
         ))?;
-        let filter = TenantFilter { status: Some("active".to_owned()), ..TenantFilter::default() };
+        let filter =
+            serde_json::from_value::<TenantFilter>(serde_json::json!({ "status": "active" }))
+                .map_err(Error::internal)?;
         let page = tenants.list(&filter, &request).await?;
         for tenant in &page.data {
             let context = match self.databases.tenant(TenantId::from_uuid(tenant.id)).await {

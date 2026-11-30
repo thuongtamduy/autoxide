@@ -23,12 +23,9 @@ use super::access::{Probe, probe, send};
 const PASSWORD: &str = "correct horse battery staple";
 
 async fn account(app: &TestApp, email: &str, admin: bool) -> String {
-    let account = NewAccount {
-        email: email.to_owned(),
-        name: "U".to_owned(),
-        password: Some(PASSWORD.to_owned()),
-        admin,
-    };
+    let account = NewAccount::new(email.to_owned(), "U".to_owned())
+        .with_password(Some(PASSWORD.to_owned()))
+        .with_admin(admin);
     app.api::<dyn Accounts>()
         .unwrap()
         .create(&TenantContext::default_on(app.database().clone()), account)

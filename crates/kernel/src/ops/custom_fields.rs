@@ -127,6 +127,7 @@ impl CustomFieldTarget {
 
 /// A custom field of the tenant.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+#[non_exhaustive]
 pub struct CustomFieldView {
     pub id: Uuid,
     /// The record type, e.g. `content.entry`.

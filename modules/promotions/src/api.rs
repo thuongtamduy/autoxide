@@ -81,6 +81,7 @@ pub mod events {
 )]
 #[serde(rename_all = "snake_case")]
 #[schema(as = PromotionsPromotionClass)]
+#[non_exhaustive]
 pub enum PromotionClass {
     // Giảm trên dòng hàng (flash sale, giảm theo sản phẩm / danh mục, mua X tặng Y…).
     Product,
@@ -128,6 +129,7 @@ impl CartLine {
 /// A gift the buyer chose for a `gift_choice` promotion.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[schema(as = PromotionsGiftSelection)]
+#[non_exhaustive]
 pub struct GiftSelection {
     pub promotion_id: Uuid,
     pub variant_id: Uuid,
@@ -213,6 +215,7 @@ impl Cart {
 /// Why a discount applies or not, for the buyer: `code` (i18n key), `params` and the translated `text`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[schema(as = PromotionsReason)]
+#[non_exhaustive]
 pub struct Reason {
     pub code: String,
     pub params: BTreeMap<String, String>,
@@ -226,6 +229,7 @@ pub struct Reason {
 )]
 #[serde(rename_all = "snake_case")]
 #[schema(as = PromotionsPayerKind)]
+#[non_exhaustive]
 pub enum PayerKind {
     Platform,
     Seller,
@@ -237,6 +241,7 @@ pub enum PayerKind {
 /// The part of a discount one payer pays.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[schema(as = PromotionsFundingShare)]
+#[non_exhaustive]
 pub struct FundingShare {
     pub payer_kind: PayerKind,
     #[schema(value_type = Option<Uuid>)]
@@ -306,6 +311,7 @@ pub struct GiftChoice {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 #[schema(as = PromotionsGiftReturnPolicy)]
+#[non_exhaustive]
 pub enum GiftReturnPolicy {
     // Trả cả quà (mặc định).
     ReturnGift,
@@ -321,6 +327,7 @@ pub enum GiftReturnPolicy {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 #[schema(as = PromotionsClawbackMode)]
+#[non_exhaustive]
 pub enum ClawbackMode {
     // Không thu lại (mặc định).
     None,
@@ -356,6 +363,7 @@ pub struct AppliedPromotion {
 /// A code or voucher that does not apply to the cart, with the reason (the cart still works).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[schema(as = PromotionsRejectedCode)]
+#[non_exhaustive]
 pub struct RejectedCode {
     pub code: Option<String>,
     pub voucher_id: Option<Uuid>,
@@ -447,6 +455,7 @@ pub struct IneligibleOffer {
 /// Codes and vouchers to use together.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[schema(as = PromotionsSelection)]
+#[non_exhaustive]
 pub struct Selection {
     pub codes: Vec<String>,
     pub voucher_ids: Vec<Uuid>,
@@ -498,6 +507,7 @@ impl ReserveRequest {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 #[schema(as = PromotionsRedemptionStatus)]
+#[non_exhaustive]
 pub enum RedemptionStatus {
     Held,
     Confirmed,
@@ -525,6 +535,7 @@ pub struct Redemption {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 #[schema(as = PromotionsVoucherStatus)]
+#[non_exhaustive]
 pub enum VoucherStatus {
     Available,
     Held,
@@ -538,6 +549,7 @@ pub enum VoucherStatus {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 #[schema(as = PromotionsVoucherSource)]
+#[non_exhaustive]
 pub enum VoucherSource {
     // Người mua bấm "Lưu".
     Claim,

@@ -435,12 +435,9 @@ impl PlansService {
         };
         match step {
             "tenant_created" => {
-                let input = NewTenant {
-                    slug: row.slug.clone(),
-                    name: row.tenant_name.clone(),
-                    parent_id: row.parent_tenant_id,
-                    placement: row.placement.clone(),
-                };
+                let input = NewTenant::new(row.slug.clone(), row.tenant_name.clone())
+                    .with_parent_id(row.parent_tenant_id)
+                    .with_placement(row.placement.clone());
                 match tenants.create(Actor::system(), input).await {
                     Ok(created) => Ok(Some(created.id)),
                     // Lần trước kernel đã ghi khách nhưng gieo dữ liệu lỗi: khách `provisioning`

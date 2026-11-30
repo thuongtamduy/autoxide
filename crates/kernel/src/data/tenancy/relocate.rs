@@ -123,6 +123,7 @@ impl RelocationKind {
 
 /// A `TenantWide` row on a split.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Split {
     /// Stays with the source tenant; the new tenant has none.
     Stay,
@@ -132,6 +133,7 @@ pub enum Split {
 
 /// A `TenantWide` row on a merge.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Merge {
     /// Moves to the receiving tenant (a row whose primary key already exists at the receiving tenant, the copy
     /// made at split time, is skipped: it is the same row).
@@ -192,6 +194,7 @@ impl std::fmt::Debug for TablePolicy {
 /// A column that holds a secret encrypted per tenant (`Sealer`, AAD includes the tenant): when the tenant
 /// changes, the value is re-encrypted for the new tenant; otherwise the new tenant could not open it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct SealedColumn {
     pub table: &'static str,
     pub column: &'static str,
@@ -403,7 +406,7 @@ pub trait RelocateTable: Send + Sync {
 
     /// Old path: implement [`copy_into`](Self::copy_into). Not called when `copy_into` is implemented.
     #[deprecated(
-        note = "implement `copy_into` (a `db::AllTenantsTx`); see D-20261129-relocate-table-handles"
+        note = "use `copy_into` (a `db::AllTenantsTx`) instead; see D-20261129-relocate-table-handles"
     )]
     async fn copy(
         &self,
@@ -415,7 +418,7 @@ pub trait RelocateTable: Send + Sync {
 
     /// Old path: implement [`clean_from`](Self::clean_from). Not called when `clean_from` is implemented.
     #[deprecated(
-        note = "implement `clean_from` (a `db::AllTenantsTx`); see D-20261129-relocate-table-handles"
+        note = "use `clean_from` (a `db::AllTenantsTx`) instead; see D-20261129-relocate-table-handles"
     )]
     async fn clean(
         &self,
@@ -577,6 +580,7 @@ impl RelocationContext {
 
 /// Something that blocks a split or merge.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[non_exhaustive]
 pub struct RelocationBlocker {
     /// Stable code, the same as the error a real run would answer.
     #[schema(example = "tenancy.relocation_same_database")]
@@ -587,6 +591,7 @@ pub struct RelocationBlocker {
 /// Rows that cannot move as they are: a reference across the boundary or a unique value taken in
 /// the target.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[non_exhaustive]
 pub struct RelocationConflict {
     #[schema(example = "content_entries")]
     pub table: String,
@@ -621,6 +626,7 @@ impl RelocationConflict {
 
 /// Something the operator should know; it does not block.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[non_exhaustive]
 pub struct RelocationWarning {
     #[schema(example = "shop_notes")]
     pub table: String,
@@ -631,6 +637,7 @@ pub struct RelocationWarning {
 
 /// What happens to one table.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[non_exhaustive]
 pub struct RelocationTable {
     #[schema(example = "ledger_entries")]
     pub table: String,
@@ -651,6 +658,7 @@ pub struct RelocationTable {
 
 /// What a split or merge would do (dry run). Nothing is changed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[non_exhaustive]
 pub struct RelocationPlan {
     pub kind: RelocationKind,
     /// Tenant whose rows go.
@@ -680,6 +688,7 @@ pub struct RelocationPlan {
 
 /// A split or merge of tenants.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[non_exhaustive]
 pub struct TenantRelocation {
     pub id: Uuid,
     pub kind: RelocationKind,

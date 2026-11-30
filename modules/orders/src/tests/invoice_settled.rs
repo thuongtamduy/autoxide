@@ -134,20 +134,22 @@ fn invoice(lines: &[(Option<&str>, i64, i64)], total: i64) -> autoxide_invoices:
     made.lines = lines
         .iter()
         .enumerate()
-        .map(|(index, (item_ref, tax, line_total))| DocumentLine {
-            line_no: i32::try_from(index + 1).unwrap(),
-            kind: "goods".to_owned(),
-            item_ref: item_ref.map(str::to_owned),
-            description: "x".to_owned(),
-            unit: None,
-            quantity: "1".to_owned(),
-            unit_price: vnd(line_total - tax),
-            discount: vnd(0),
-            net: vnd(line_total - tax),
-            tax_category: Some("vat.standard".to_owned()),
-            rate_percent: Some("10".to_owned()),
-            tax: vnd(*tax),
-            total: vnd(*line_total),
+        .map(|(index, (item_ref, tax, line_total))| {
+            serde_json::from_value::<DocumentLine>(serde_json::json!({
+                "line_no": i32::try_from(index + 1).unwrap(),
+                "kind": "goods".to_owned(),
+                "item_ref": item_ref.map(str::to_owned),
+                "description": "x".to_owned(),
+                "quantity": "1".to_owned(),
+                "unit_price": vnd(line_total - tax),
+                "discount": vnd(0),
+                "net": vnd(line_total - tax),
+                "tax_category": Some("vat.standard".to_owned()),
+                "rate_percent": Some("10".to_owned()),
+                "tax": vnd(*tax),
+                "total": vnd(*line_total),
+            }))
+            .unwrap()
         })
         .collect();
     made.tax = vnd(lines.iter().map(|(_, tax, _)| tax).sum());

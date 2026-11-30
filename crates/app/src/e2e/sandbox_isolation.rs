@@ -75,12 +75,9 @@ async fn call(
 /// Chủ khách `shop` (role `admin`, email đã xác minh), đã đăng nhập; trả access token.
 async fn owner(app: &TestApp, shop: &TenantContext) -> String {
     let email = "owner@shop.example";
-    let account = NewAccount {
-        email: email.to_owned(),
-        name: "Owner".to_owned(),
-        password: Some(PASSWORD.to_owned()),
-        admin: true,
-    };
+    let account = NewAccount::new(email.to_owned(), "Owner".to_owned())
+        .with_password(Some(PASSWORD.to_owned()))
+        .with_admin(true);
     app.api::<dyn Accounts>().unwrap().create(shop, account).await.unwrap();
     let write = shop.database().write();
     let verified = sea_orm::sea_query::Query::update()
@@ -283,14 +280,12 @@ async fn thoai_trong_sandbox_la_gia() {
             app.registry().tenant(TenantId::from_uuid(id.parse().unwrap())).await.unwrap();
         let providers = app.modules().contributions::<dyn VoiceProvider>();
         assert_eq!(providers.len(), 1);
-        let outbound = OutboundCall {
-            call_id: uuid::Uuid::now_v7(),
-            from: PhoneNumber::parse("02838221234", "84").unwrap(),
-            to: PhoneNumber::parse("+84901234567", "84").unwrap(),
-            agent_identity: "agent".to_owned(),
-            record: false,
-            recording_notice: None,
-        };
+        let outbound = OutboundCall::new(
+            uuid::Uuid::now_v7(),
+            PhoneNumber::parse("02838221234", "84").unwrap(),
+            PhoneNumber::parse("+84901234567", "84").unwrap(),
+            "agent",
+        );
         let placed = providers[0].place_call(sandbox.id(), &outbound).await.unwrap();
         assert!(placed.provider_call_id.starts_with("SANDBOX-"), "{placed:?}");
         assert!(fakes.voice.calls().is_empty(), "không gọi nhà cung cấp thật");

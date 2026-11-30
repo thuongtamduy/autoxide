@@ -35,7 +35,7 @@ impl FinderSource for Entries {
         query: &str,
         limit: u16,
     ) -> Result<Vec<Found>, Error> {
-        let query = SearchQuery { text: query.to_owned(), ..SearchQuery::default() };
+        let query = SearchQuery::keywords(query);
         self.find_query(tenant, principal, target, &query, limit).await
     }
 
@@ -118,6 +118,8 @@ fn condition(filter: &SearchFilter) -> Option<Condition> {
                 }
                 return Some(both);
             }
+            // `SearchOp` is `#[non_exhaustive]`: an operator this build does not know matches nothing here.
+            _ => return None,
         }))
     };
     let condition = match filter.field.as_str() {

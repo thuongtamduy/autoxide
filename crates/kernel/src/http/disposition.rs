@@ -2,6 +2,7 @@
 
 /// Whether the browser opens the file in the page (`Inline`) or downloads it (`Attachment`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Disposition {
     Inline,
     Attachment,

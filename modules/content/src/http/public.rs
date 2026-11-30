@@ -1151,32 +1151,16 @@ mod tests {
     #[test]
     fn anh_cong_khai_co_ban_webp() {
         let id = Uuid::now_v7();
-        let item = MediaRef {
-            id,
-            visibility: MediaVisibility::Public,
-            content_type: "image/png".to_owned(),
-            width: Some(1200),
-            height: Some(800),
-            alt: "library alt".to_owned(),
-            alt_ai_assisted: false,
-            url: "/u?v=1".to_owned(),
-            variants: vec![
-                MediaVariant {
-                    width: 320,
-                    height: 213,
-                    url: "/u?v=1&w=320".to_owned(),
-                    webp_url: Some("/u?v=1&w=320&format=webp".to_owned()),
-                    avif_url: Some("/u?v=1&w=320&format=avif".to_owned()),
-                },
-                MediaVariant {
-                    width: 640,
-                    height: 427,
-                    url: "/u?v=1&w=640".to_owned(),
-                    webp_url: None,
-                    avif_url: None,
-                },
-            ],
-        };
+        let item = MediaRef::new(id, MediaVisibility::Public, "image/png", "/u?v=1")
+            .with_size(Some(1200), Some(800))
+            .with_alt("library alt", false)
+            .with_variants(vec![
+                MediaVariant::new(320, 213, "/u?v=1&w=320").with_modern_formats(
+                    Some("/u?v=1&w=320&format=webp".to_owned()),
+                    Some("/u?v=1&w=320&format=avif".to_owned()),
+                ),
+                MediaVariant::new(640, 427, "/u?v=1&w=640"),
+            ]);
         let public = serde_json::to_value(media(Some(item), "entry alt")).unwrap();
         assert_eq!(public["alt"], "entry alt");
         assert_eq!(

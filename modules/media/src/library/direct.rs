@@ -123,18 +123,10 @@ impl MediaService {
             .await?
             .ok_or_else(direct_upload_unavailable)?;
         let details = Details { version_id, folder_id: input.folder_id, tags };
-        let new = NewDirectUpload {
-            id,
-            owner_id: principal.user_id(),
-            org_id: Some(org.as_uuid()),
-            storage_key: key,
-            name,
-            content_type,
-            size: input.size,
-            sha256: autoxide_kernel::upload::hex(&digest),
-            details: serde_json::to_value(&details).map_err(Error::internal)?,
-            expires_at: link.expires_at,
-        };
+        let new = NewDirectUpload::new(id, principal.user_id(), key, link.expires_at)
+            .with_file(name, content_type, input.size, autoxide_kernel::upload::hex(&digest))
+            .with_org_id(Some(org.as_uuid()))
+            .with_details(serde_json::to_value(&details).map_err(Error::internal)?);
         let transaction = tenant.db().begin_write().await?;
         let upload = self.uploads.insert(&transaction, tenant, new).await?;
         transaction.commit().await?;

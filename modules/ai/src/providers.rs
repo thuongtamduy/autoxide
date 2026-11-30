@@ -166,12 +166,13 @@ impl Anthropic {
                     "type": "image",
                     "source": {"type": "base64", "media_type": media_type, "data": STANDARD.encode(bytes)}
                 })),
-                Part::Text(_) => None,
+                // `Part` is `#[non_exhaustive]`: a kind this provider does not send is skipped.
+                _ => None,
             })
             .collect();
         content.extend(prompt.input.iter().filter_map(|part| match part {
             Part::Text(text) => Some(json!({"type": "text", "text": text})),
-            Part::Image { .. } => None,
+            _ => None,
         }));
         let mut body = json!({
             "model": self.model,
@@ -284,7 +285,7 @@ impl OpenAi {
             .iter()
             .filter_map(|part| match part {
                 Part::Text(text) => Some(json!({"type": "text", "text": text})),
-                Part::Image { .. } => None,
+                _ => None,
             })
             .collect();
         content.extend(prompt.input.iter().filter_map(|part| match part {
@@ -292,7 +293,7 @@ impl OpenAi {
                 "type": "image_url",
                 "image_url": {"url": format!("data:{media_type};base64,{}", STANDARD.encode(bytes))}
             })),
-            Part::Text(_) => None,
+            _ => None,
         }));
         let mut body = json!({
             "model": self.model,

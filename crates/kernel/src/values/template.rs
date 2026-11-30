@@ -53,6 +53,7 @@ pub(crate) fn read_setting(reader: &mut ConfigReader<'_>) -> Result<usize, Inval
 
 /// How values inserted into a template are escaped.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Output {
     /// HTML output: every value is HTML-escaped.
     Html,
@@ -62,6 +63,7 @@ pub enum Output {
 
 /// A template variable that may be used: a dotted path (`document.number`, `lines`), required or not.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Variable {
     /// Path: `buyer.name`. Declaring a parent node (`document`) allows all of its child properties.
     pub path: &'static str,
@@ -83,6 +85,7 @@ impl Variable {
 
 /// Variable contract of a template kind: the variables a template may use.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct TemplateSchema {
     pub variables: Vec<Variable>,
 }

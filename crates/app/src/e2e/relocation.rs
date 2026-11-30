@@ -209,18 +209,16 @@ async fn split_and_merge_with_every_module() {
         assert!(facts_before >= 3, "{facts_before}");
 
         // Tách `north` thành khách gốc riêng ở `spare`.
-        let split = RelocationInput {
-            kind: RelocationKind::Split,
-            tenant: "a".to_owned(),
-            org_id: Some(north),
-            into: None,
-            under_org: None,
-            slug: Some("a-north".to_owned()),
-            name: Some("A North".to_owned()),
-            placement: Some("spare".to_owned()),
-            keep_parent: false,
-            reason: "The north branch becomes its own company.".to_owned(),
-        };
+        let split = RelocationInput::new(
+            RelocationKind::Split,
+            "a".to_owned(),
+            "The north branch becomes its own company.".to_owned(),
+        )
+        .with_org_id(Some(north))
+        .with_slug(Some("a-north".to_owned()))
+        .with_name(Some("A North".to_owned()))
+        .with_placement(Some("spare".to_owned()))
+        .with_keep_parent(false);
         let plan = serde_json::to_value(service.plan(&split, Language::En).await.unwrap()).unwrap();
         assert_eq!(plan["ready"], json!(true), "{plan}");
         let started = service.start(Actor::system(), &split, None, false).await.unwrap();
@@ -245,18 +243,13 @@ async fn split_and_merge_with_every_module() {
         assert!(left < facts_before, "{left} < {facts_before}");
 
         // Gộp ngược lại dưới gốc của `a`: mọi bảng của `a` như trước khi tách.
-        let merge = RelocationInput {
-            kind: RelocationKind::Merge,
-            tenant: "a-north".to_owned(),
-            org_id: None,
-            into: Some("a".to_owned()),
-            under_org: Some(root),
-            slug: None,
-            name: None,
-            placement: None,
-            keep_parent: true,
-            reason: "The north branch comes back.".to_owned(),
-        };
+        let merge = RelocationInput::new(
+            RelocationKind::Merge,
+            "a-north".to_owned(),
+            "The north branch comes back.".to_owned(),
+        )
+        .with_into(Some("a".to_owned()))
+        .with_under_org(Some(root));
         let plan = serde_json::to_value(service.plan(&merge, Language::En).await.unwrap()).unwrap();
         assert_eq!(plan["ready"], json!(true), "{plan}");
         let started = service.start(Actor::system(), &merge, None, false).await.unwrap();
@@ -305,18 +298,15 @@ async fn reporting_rehomed_after_split_under_the_same_root() {
         sell(ledger.as_ref(), &a, root, "R-1").await;
         settle(&app).await;
         let total = count(&main, "reporting_facts", ("tenant_id", root)).await;
-        let split = RelocationInput {
-            kind: RelocationKind::Split,
-            tenant: "a".to_owned(),
-            org_id: Some(north),
-            into: None,
-            under_org: None,
-            slug: Some("a-north".to_owned()),
-            name: Some("A North".to_owned()),
-            placement: Some("spare".to_owned()),
-            keep_parent: true,
-            reason: "The north branch gets its own database.".to_owned(),
-        };
+        let split = RelocationInput::new(
+            RelocationKind::Split,
+            "a".to_owned(),
+            "The north branch gets its own database.".to_owned(),
+        )
+        .with_org_id(Some(north))
+        .with_slug(Some("a-north".to_owned()))
+        .with_name(Some("A North".to_owned()))
+        .with_placement(Some("spare".to_owned()));
         let started = service.start(Actor::system(), &split, None, false).await.unwrap();
         assert_eq!(service.run(started.id, "test").await.unwrap().state, "done");
         settle(&app).await;

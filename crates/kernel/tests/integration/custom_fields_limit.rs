@@ -64,10 +64,7 @@ struct OneField(Mutex<Vec<String>>);
 #[async_trait::async_trait]
 impl Entitlements for OneField {
     async fn snapshot(&self, _: TenantId) -> Result<Arc<TenantEntitlements>, Error> {
-        Ok(Arc::new(TenantEntitlements {
-            modules: ["shop".to_owned()].into(),
-            ..TenantEntitlements::default()
-        }))
+        Ok(Arc::new(TenantEntitlements::default().with_module("shop")))
     }
 
     async fn reserve(

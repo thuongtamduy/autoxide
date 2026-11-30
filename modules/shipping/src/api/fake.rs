@@ -45,6 +45,7 @@ pub fn sign(secret: &str, body: &[u8]) -> String {
 
 /// A line of the fake webhook body (the body is a JSON array of these lines).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct FakeWebhookUpdate {
     pub event_id: String,
     pub tracking_number: String,

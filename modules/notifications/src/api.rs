@@ -25,6 +25,7 @@ pub mod testing;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 #[schema(as = NotificationCategory)]
+#[non_exhaustive]
 pub enum Category {
     /// Account security (sign-in, password, MFA): always sent, cannot be turned off.
     Security,
@@ -58,6 +59,7 @@ impl Category {
 )]
 #[serde(rename_all = "snake_case")]
 #[schema(as = NotificationChannel)]
+#[non_exhaustive]
 pub enum Channel {
     Email,
     Sms,
@@ -113,6 +115,7 @@ impl Channel {
 /// `<key>.short` (`cargo xtask check` verifies completeness). `short` is for SMS, ZNS and push notifications
 /// (no HTML).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct NotificationTemplate {
     pub key: &'static str,
     pub title: &'static str,
@@ -150,6 +153,7 @@ impl NotificationTemplate {
 /// assert_eq!(SHIPPED.key(), "orders.order_shipped");
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct NotificationKind {
     pub category: Category,
     pub channels: &'static [Channel],
@@ -219,6 +223,7 @@ impl NotificationKind {
 
 /// Recipient.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum Recipient {
     /// A tenant user: email from the account, in-app, push.
     User(Uuid),
@@ -232,6 +237,7 @@ pub enum Recipient {
 
 /// A notification to send.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub struct Notification {
     /// Key of the declared kind (`orders.order_shipped`).
     pub kind: String,
@@ -278,6 +284,7 @@ impl Notification {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 #[schema(as = NotificationSkipReason)]
+#[non_exhaustive]
 pub enum SkipReason {
     /// Advertising without a recorded consent.
     NoConsent,
@@ -316,6 +323,7 @@ impl SkipReason {
 /// A channel that was not used, and why.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[schema(as = NotificationSkipped)]
+#[non_exhaustive]
 pub struct Skipped {
     pub channel: Channel,
     pub reason: SkipReason,
@@ -324,6 +332,7 @@ pub struct Skipped {
 /// What `notify` did.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[schema(as = NotificationOutcome)]
+#[non_exhaustive]
 pub struct Outcome {
     /// Messages queued for delivery (or already queued with the same `dedupe_key`).
     pub message_ids: Vec<Uuid>,

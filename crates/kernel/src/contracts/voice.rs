@@ -17,6 +17,7 @@ use crate::tenancy::TenantId;
 
 /// What the provider can do.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct VoiceCapabilities {
     /// The buyer can call from a browser / app (the provider's WebRTC SDK).
     pub browser_calls: bool,
@@ -28,8 +29,40 @@ pub struct VoiceCapabilities {
     pub recording_notice: bool,
 }
 
+impl VoiceCapabilities {
+    /// A provider that can do nothing yet; switch features on with the `with_*` methods.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Sets [`browser_calls`](Self::browser_calls).
+    pub fn with_browser_calls(mut self, value: bool) -> Self {
+        self.browser_calls = value;
+        self
+    }
+
+    /// Sets [`outbound`](Self::outbound).
+    pub fn with_outbound(mut self, value: bool) -> Self {
+        self.outbound = value;
+        self
+    }
+
+    /// Sets [`recording`](Self::recording).
+    pub fn with_recording(mut self, value: bool) -> Self {
+        self.recording = value;
+        self
+    }
+
+    /// Sets [`recording_notice`](Self::recording_notice).
+    pub fn with_recording_notice(mut self, value: bool) -> Self {
+        self.recording_notice = value;
+        self
+    }
+}
+
 /// Who needs a WebRTC session.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum SessionRole {
     /// Buyer: can only call `hotline`.
     Customer,
@@ -39,6 +72,7 @@ pub enum SessionRole {
 
 /// Request for a short-lived WebRTC session.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct BrowserSessionRequest {
     pub role: SessionRole,
     /// Identity in the session (user id): the webhook reports the right person who picked up.
@@ -51,16 +85,46 @@ pub struct BrowserSessionRequest {
     pub recording_notice: Option<String>,
 }
 
+impl BrowserSessionRequest {
+    /// A session for `identity` on the shop's `hotline`, not tied to a call and without a recording announcement.
+    pub fn new(role: SessionRole, identity: impl Into<String>, hotline: PhoneNumber) -> Self {
+        Self { role, identity: identity.into(), hotline, call_id: None, recording_notice: None }
+    }
+
+    /// Sets [`call_id`](Self::call_id).
+    #[must_use]
+    pub fn with_call_id(mut self, call_id: Option<Uuid>) -> Self {
+        self.call_id = call_id;
+        self
+    }
+
+    /// Sets [`recording_notice`](Self::recording_notice).
+    #[must_use]
+    pub fn with_recording_notice(mut self, notice: Option<String>) -> Self {
+        self.recording_notice = notice;
+        self
+    }
+}
+
 /// WebRTC session for the provider's SDK.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct BrowserSession {
     /// Short-lived token handed to the SDK; not stored.
     pub token: String,
     pub expires_at: Timestamp,
 }
 
+impl BrowserSession {
+    /// A session for the provider's SDK.
+    pub fn new(token: impl Into<String>, expires_at: Timestamp) -> Self {
+        Self { token: token.into(), expires_at }
+    }
+}
+
 /// An outbound call: connects the staff member's phone with the buyer's number.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct OutboundCall {
     /// Our own code: the provider uses it to de-duplicate (calling again with the same code -> the same call).
     pub call_id: Uuid,
@@ -73,15 +137,51 @@ pub struct OutboundCall {
     pub recording_notice: Option<String>,
 }
 
+impl OutboundCall {
+    /// A call connecting `agent_identity`'s phone with `to`, shown as coming from `from`, not recorded.
+    pub fn new(
+        call_id: Uuid,
+        from: PhoneNumber,
+        to: PhoneNumber,
+        agent_identity: impl Into<String>,
+    ) -> Self {
+        Self {
+            call_id,
+            from,
+            to,
+            agent_identity: agent_identity.into(),
+            record: false,
+            recording_notice: None,
+        }
+    }
+
+    /// Sets [`record`](Self::record) and [`recording_notice`](Self::recording_notice) (required when recording).
+    #[must_use]
+    pub fn with_recording(mut self, record: bool, notice: Option<String>) -> Self {
+        self.record = record;
+        self.recording_notice = notice;
+        self
+    }
+}
+
 /// A call on the provider's side.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct ProviderCall {
     pub provider_call_id: String,
     pub status: CallStatus,
 }
 
+impl ProviderCall {
+    /// A call as the provider reports it.
+    pub fn new(provider_call_id: impl Into<String>, status: CallStatus) -> Self {
+        Self { provider_call_id: provider_call_id.into(), status }
+    }
+}
+
 /// Call status. Order of progress: `Queued` -> `Ringing` -> `InProgress` -> a final status.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum CallStatus {
     Queued,
     Ringing,
@@ -139,6 +239,7 @@ impl CallStatus {
 
 /// A status notification from a webhook whose signature has been verified.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct VoiceNotification {
     /// Event code on the provider's side: prevents duplicate handling.
     pub provider_event_id: String,
@@ -150,6 +251,51 @@ pub struct VoiceNotification {
     pub occurred_at: Timestamp,
     pub duration_seconds: Option<u32>,
     pub provider_recording_id: Option<String>,
+}
+
+impl VoiceNotification {
+    /// A verified notification; the optional parts are set with the `with_*` methods.
+    pub fn new(
+        provider_event_id: impl Into<String>,
+        provider_call_id: impl Into<String>,
+        status: CallStatus,
+        occurred_at: Timestamp,
+    ) -> Self {
+        Self {
+            provider_event_id: provider_event_id.into(),
+            provider_call_id: provider_call_id.into(),
+            call_id: None,
+            status,
+            agent_identity: None,
+            occurred_at,
+            duration_seconds: None,
+            provider_recording_id: None,
+        }
+    }
+
+    /// Sets [`call_id`](Self::call_id).
+    pub fn with_call_id(mut self, call_id: Option<Uuid>) -> Self {
+        self.call_id = call_id;
+        self
+    }
+
+    /// Sets [`agent_identity`](Self::agent_identity).
+    pub fn with_agent_identity(mut self, agent_identity: Option<String>) -> Self {
+        self.agent_identity = agent_identity;
+        self
+    }
+
+    /// Sets [`duration_seconds`](Self::duration_seconds).
+    pub fn with_duration_seconds(mut self, seconds: Option<u32>) -> Self {
+        self.duration_seconds = seconds;
+        self
+    }
+
+    /// Sets [`provider_recording_id`](Self::provider_recording_id).
+    pub fn with_provider_recording_id(mut self, id: Option<String>) -> Self {
+        self.provider_recording_id = id;
+        self
+    }
 }
 
 /// A voice provider.

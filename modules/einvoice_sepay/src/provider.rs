@@ -242,6 +242,7 @@ impl EInvoiceProvider for SepayEInvoice {
         let kind = match format {
             EInvoiceFormat::Pdf => "pdf",
             EInvoiceFormat::Xml => "xml",
+            _ => return Err(rejected("SePay eInvoice cannot download this format")),
         };
         let path = format!("/v1/invoices/{tracking}/download?type={kind}");
         let file = self.data(&tenant, Call::Get(&path), "download_invoice").await?;

@@ -53,6 +53,7 @@ impl<T: Serialize> IntoResponse for Accepted<T> {
 /// The result of a command that creates a record or finds it already done (completing an upload twice):
 /// [`Created`] answers 201 with `Location`, `Existing` answers 200 with `{"data": ...}`.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Saved<T> {
     /// Created now: `201 Created`.
     Created(Created<T>),

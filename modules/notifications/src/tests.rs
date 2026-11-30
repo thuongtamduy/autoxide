@@ -95,18 +95,7 @@ const PUSHED: NotificationKind = NotificationKind::new(
 
 fn user(id: u128, email: &str) -> User {
     let at = Timestamp::now();
-    User {
-        id: Uuid::from_u128(id),
-        email: email.to_owned(),
-        name: email.to_owned(),
-        disabled_at: None,
-        email_verified_at: Some(at),
-        created_at: at,
-        updated_at: at,
-        realm: Realm::Staff,
-        locale: None,
-        time_zone: None,
-    }
+    User::new(Uuid::from_u128(id), email, email, Realm::Staff, at).with_email_verified_at(Some(at))
 }
 
 /// Người dùng và quản trị viên giả.
@@ -137,15 +126,9 @@ impl ComplianceRules for Rules {
         key: &str,
         at: Timestamp,
     ) -> Result<Option<Rule>, Error> {
-        Ok(self.0.lock().unwrap().get(key).map(|body| Rule {
-            jurisdiction: "vn".to_owned(),
-            key: key.to_owned(),
-            version: 1,
-            effective_from: at - SignedDuration::from_hours(24),
-            effective_to: None,
-            body: body.clone(),
-            legal_basis: "Test".to_owned(),
-            needs_legal_review: true,
+        Ok(self.0.lock().unwrap().get(key).map(|body| {
+            Rule::new("vn", key, 1, at - SignedDuration::from_hours(24), body.clone(), "Test")
+                .with_needs_legal_review(true)
         }))
     }
 }

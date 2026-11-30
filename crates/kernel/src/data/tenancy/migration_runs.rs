@@ -44,6 +44,7 @@ mod entity {
     #[sea_orm::model]
     #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
     #[sea_orm(table_name = "kernel_migration_runs")]
+    #[non_exhaustive]
     pub struct Model {
         #[sea_orm(primary_key, auto_increment = false)]
         pub id: Uuid,
@@ -175,6 +176,7 @@ impl MigrationTrait for AddMigrationRunActiveKey {
 
 /// Migrations of one placement.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[non_exhaustive]
 pub struct PlacementMigrationList {
     #[schema(example = "eu-1")]
     pub placement: String,
@@ -201,6 +203,7 @@ pub(crate) fn lists(
 
 /// A run of the migrations of the tenant databases (placements).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[non_exhaustive]
 pub struct MigrationRun {
     pub id: Uuid,
     /// The placement it runs on; `null`: every placement, by name.

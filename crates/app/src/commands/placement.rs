@@ -180,14 +180,12 @@ async fn execute(placements: &Placements, action: Action) -> Result<String, Stri
                         }
                         other => other,
                     };
-                    Some(StorageLocation::S3(S3Location {
-                        bucket,
-                        prefix: s3_prefix,
-                        region: s3_region,
-                        endpoint: s3_endpoint,
-                        access_key_id: s3_access_key_id,
-                        secret_access_key: secret,
-                    }))
+                    Some(StorageLocation::S3(
+                        S3Location::new(bucket, s3_region)
+                            .with_prefix(s3_prefix)
+                            .with_endpoint(s3_endpoint)
+                            .with_keys(s3_access_key_id, secret),
+                    ))
                 }
                 (None, None, false) => {
                     return Err("give --dir, --s3-bucket or --clear".to_owned());

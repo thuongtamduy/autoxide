@@ -31,6 +31,7 @@ const WINDOW: i64 = 300;
 /// A fake payment gateway. Contribute it to the app with
 /// `TestApp::builder(…).contribute::<dyn PaymentGateway>(gateway.clone())`.
 #[derive(Default)]
+#[non_exhaustive]
 pub struct FakePaymentGateway {
     /// Collections created, by payment ID: (code at the partner, amount).
     pub payments: Mutex<HashMap<Uuid, (String, Money)>>,
@@ -264,6 +265,7 @@ impl PaymentGateway for FakePaymentGateway {
 
 /// Result [`FakePayoutGateway`] returns for the next payout.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
 pub enum FakePayoutOutcome {
     #[default]
     Succeed,
@@ -275,6 +277,7 @@ pub enum FakePayoutOutcome {
 /// A fake payout partner. Contribute it to the app with
 /// `TestApp::builder(…).contribute::<dyn PayoutGateway>(payouts.clone())`.
 #[derive(Default)]
+#[non_exhaustive]
 pub struct FakePayoutGateway {
     /// Payout orders received (once per `payout_id`), in order.
     pub payouts: Mutex<Vec<PayoutIntent>>,
@@ -380,6 +383,7 @@ const BANK_SIGNATURE: &str = "x-fake-bank-signature";
 /// (the cursor code is the number of transactions already read); the push kind signs the body with a fixed
 /// key. Contribute it to the app with `TestApp::builder(…).contribute::<dyn BankFeed>(feed.clone())`.
 #[derive(Default)]
+#[non_exhaustive]
 pub struct FakeBankFeed {
     transactions: Mutex<Vec<BankTransaction>>,
     /// Number of `fetch` calls.
@@ -512,6 +516,7 @@ pub const FAKE_RATE_PROVIDER: &str = "fake";
 /// A fake exchange-rate source for tests: returns the loaded rates for exactly `base` (the date of the call),
 /// or the error `payment.provider_unavailable` when [`FakeExchangeRateSource::fail`].
 #[derive(Debug, Default)]
+#[non_exhaustive]
 pub struct FakeExchangeRateSource {
     rates: Mutex<Vec<(Currency, Currency, rust_decimal::Decimal)>>,
     failing: AtomicBool,

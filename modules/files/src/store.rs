@@ -108,6 +108,8 @@ impl StorageOpener for Opener {
                 access_key_id: s3.access_key_id.clone(),
                 secret_access_key: s3.secret_access_key.clone(),
             }),
+            // `StorageLocation` is `#[non_exhaustive]`: a kind this build does not know cannot be opened.
+            _ => return Err(Error::internal("unsupported storage location")),
         };
         Ok(Arc::new(ObjectStorage::open(&backend)?))
     }

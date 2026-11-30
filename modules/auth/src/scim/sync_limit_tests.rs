@@ -49,11 +49,11 @@ impl Members {
 #[async_trait::async_trait]
 impl Entitlements for Members {
     async fn snapshot(&self, _: TenantId) -> Result<Arc<TenantEntitlements>, Error> {
-        Ok(Arc::new(TenantEntitlements {
-            features: ["auth.scim".to_owned()].into(),
-            limits: [("auth.members".to_owned(), None)].into(),
-            ..TenantEntitlements::default()
-        }))
+        Ok(Arc::new(
+            TenantEntitlements::default()
+                .with_feature("auth.scim")
+                .with_limit("auth.members", None),
+        ))
     }
 
     async fn reserve(

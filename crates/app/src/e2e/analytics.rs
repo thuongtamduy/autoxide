@@ -83,12 +83,7 @@ async fn website_gui_su_kien_bao_cao_doc_so_gop_dong_y_that() {
         let ledger = app.api::<dyn ConsentLedger>().unwrap();
         let subject = ConsentSubject::User(Uuid::from_u128(9));
         let key = ConsentKey::new("analytics.personal", "", "");
-        let evidence = ConsentEvidence {
-            text: "Tôi đồng ý để website ghi lại các trang tôi xem.".to_owned(),
-            text_version: "1".to_owned(),
-            source: "web_form".to_owned(),
-            ip_fingerprint: None,
-        };
+        let evidence = ConsentEvidence::new("Tôi đồng ý để website ghi lại các trang tôi xem.", "1", "web_form");
         ledger.grant(DEFAULT_TENANT, subject.clone(), key.clone(), evidence, "e2e:grant").await.unwrap();
 
         let visit = json!([

@@ -167,6 +167,8 @@ impl FormsService {
             }
             Verdict::Accept => (SubmissionStatus::New, None),
             Verdict::Quarantine { reasons } => (SubmissionStatus::Spam, Some(reasons.join(","))),
+            // `Verdict` is `#[non_exhaustive]`: a verdict this build does not know is held for review, never accepted.
+            _ => (SubmissionStatus::Spam, Some("unknown_verdict".to_owned())),
         };
         let ip_fingerprint = match client.ip {
             Some(ip) => {

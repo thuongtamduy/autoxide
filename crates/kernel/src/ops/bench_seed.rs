@@ -59,6 +59,7 @@ pub fn arguments() -> Vec<TaskArgument> {
 
 /// Validated parameters of a `bench_seed` command.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct SeedArgs {
     pub count: u64,
     pub ids: PathBuf,

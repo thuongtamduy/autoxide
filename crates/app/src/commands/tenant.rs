@@ -326,7 +326,7 @@ async fn execute(
             Ok(lines.join("\n"))
         }
         Action::Create { slug, name, placement, parent, .. } => {
-            let input = NewTenant { slug, name, parent_id: parent, placement };
+            let input = NewTenant::new(slug, name).with_parent_id(parent).with_placement(placement);
             Ok(line(&admin.create(Actor::system(), input).await?))
         }
         Action::List => {
@@ -359,7 +359,8 @@ async fn set_status(
     status: &str,
 ) -> Result<String, autoxide_kernel::error::Error> {
     let found = admin.get(tenant).await?;
-    let changes = TenantChanges { status: Some(status.to_owned()), ..TenantChanges::default() };
+    let changes = serde_json::from_value::<TenantChanges>(serde_json::json!({ "status": status }))
+        .map_err(autoxide_kernel::error::Error::internal)?;
     Ok(line(&admin.update(Actor::system(), found.id, changes, None).await?))
 }
 
@@ -369,7 +370,9 @@ async fn set_read_only(
     read_only: bool,
 ) -> Result<String, autoxide_kernel::error::Error> {
     let found = admin.get(tenant).await?;
-    let changes = TenantChanges { read_only: Some(read_only), ..TenantChanges::default() };
+    let changes =
+        serde_json::from_value::<TenantChanges>(serde_json::json!({ "read_only": read_only }))
+            .map_err(autoxide_kernel::error::Error::internal)?;
     Ok(line(&admin.update(Actor::system(), found.id, changes, None).await?))
 }
 

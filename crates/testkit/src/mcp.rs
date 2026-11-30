@@ -27,6 +27,7 @@ pub const LEGACY_VERSION: &str = "2025-11-25";
 
 /// Error when calling MCP: HTTP failure, or the server returned a JSON-RPC error (its `message` is printed).
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct McpClientError {
     /// HTTP status code of the response.
     pub status: StatusCode,
@@ -374,6 +375,7 @@ fn parse<T: for<'de> Deserialize<'de>>(value: Value) -> Result<T, McpClientError
 
 /// `tools/call` parameters.
 #[derive(Debug, Clone, Serialize)]
+#[non_exhaustive]
 pub struct CallToolRequestParams {
     pub name: Cow<'static, str>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -393,6 +395,7 @@ impl CallToolRequestParams {
 
 /// `resources/read` parameters.
 #[derive(Debug, Clone, Serialize)]
+#[non_exhaustive]
 pub struct ReadResourceRequestParams {
     pub uri: String,
 }
@@ -405,6 +408,7 @@ impl ReadResourceRequestParams {
 
 /// `prompts/get` parameters.
 #[derive(Debug, Clone, Serialize)]
+#[non_exhaustive]
 pub struct GetPromptRequestParams {
     pub name: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -425,6 +429,7 @@ impl GetPromptRequestParams {
 /// `tools/call` result.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct CallToolResult {
     #[serde(default)]
     pub content: Vec<Value>,
@@ -443,6 +448,7 @@ pub struct Meta(pub Map<String, Value>);
 /// A tool in `tools/list`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct Tool {
     pub name: String,
     pub description: Option<String>,
@@ -454,6 +460,7 @@ pub struct Tool {
 /// Hints about a tool.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct ToolAnnotations {
     pub read_only_hint: Option<bool>,
     pub destructive_hint: Option<bool>,
@@ -462,6 +469,7 @@ pub struct ToolAnnotations {
 /// A resource in `resources/list`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct Resource {
     pub uri: String,
     pub name: String,
@@ -471,6 +479,7 @@ pub struct Resource {
 
 /// `resources/read` result.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct ReadResourceResult {
     pub contents: Vec<ResourceContents>,
 }
@@ -478,6 +487,7 @@ pub struct ReadResourceResult {
 /// Content of a resource (text or base64 binary).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
+#[non_exhaustive]
 pub enum ResourceContents {
     #[serde(rename_all = "camelCase")]
     TextResourceContents { uri: String, mime_type: Option<String>, text: String },
@@ -487,6 +497,7 @@ pub enum ResourceContents {
 
 /// A prompt in `prompts/list`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct Prompt {
     pub name: String,
     pub description: Option<String>,
@@ -496,6 +507,7 @@ pub struct Prompt {
 
 /// An argument of a prompt.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct PromptArgument {
     pub name: String,
     pub description: Option<String>,
@@ -504,6 +516,7 @@ pub struct PromptArgument {
 
 /// `prompts/get` result.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct GetPromptResult {
     pub description: Option<String>,
     pub messages: Vec<PromptMessage>,
@@ -511,6 +524,7 @@ pub struct GetPromptResult {
 
 /// A message in a prompt: the role (`user` / `assistant`) and content (`{"type": "text", "text": …}`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct PromptMessage {
     pub role: String,
     pub content: Value,

@@ -32,6 +32,7 @@ use crate::storage::StorageLocation;
 
 /// Schema state of a placement.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum SchemaState {
     /// All migrations applied.
     Ready,
@@ -86,6 +87,7 @@ impl NewPlacement {
 
 /// Result of checking the migrations of one placement.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct PlacementCheck {
     pub id: PlacementId,
     pub name: String,
@@ -98,6 +100,7 @@ pub struct PlacementCheck {
 
 /// Migration of one database: `main` (the control database) or a placement.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct PlacementMigrations {
     pub name: String,
     pub migrations: Vec<MigrationState>,
@@ -648,6 +651,7 @@ impl Placements {
 
 /// Result of [`Placements::up_all_report`]: the databases migrated (`main` first) and the placements that failed.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct MigrationReport {
     pub done: Vec<PlacementMigrations>,
     pub failed: Vec<PlacementFailure>,
@@ -655,6 +659,7 @@ pub struct MigrationReport {
 
 /// A placement whose migrations failed; it is left `behind` (its tenants get `503 tenant_maintenance`).
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct PlacementFailure {
     pub name: String,
     pub error: String,

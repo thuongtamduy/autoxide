@@ -24,6 +24,7 @@ use crate::tenancy::{OrgId, TenantContext};
 
 /// A document in the index: a snapshot of the searchable part of a record.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct SearchDoc {
     /// Kind, `<module>.<kind>` (like the object registry), e.g. `catalog.product`.
     pub kind: String,
@@ -72,6 +73,7 @@ impl SearchDoc {
 
 /// Declaration of one searchable document kind.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct SearchKind {
     /// `<module>.<kind>`.
     pub kind: &'static str,
@@ -117,6 +119,7 @@ impl SearchKind {
 /// Node scope of a query, taken from the caller's grants (like `Principal::scope_condition`).
 /// The backend must filter RIGHT INSIDE the index, not afterwards (so result pages stay correct).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct OrgScope {
     /// Records at these nodes or their child nodes.
     pub subtrees: Vec<OrgId>,
@@ -128,6 +131,7 @@ pub struct OrgScope {
 
 /// A query on one document kind.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct SearchRequest {
     pub kind: String,
     /// Text typed by the user; empty: every document (subject to the filters).
@@ -140,14 +144,63 @@ pub struct SearchRequest {
     pub page: PageRequest,
 }
 
+impl SearchRequest {
+    /// A query on `kind` for `text`, with no filters, any locale, over the whole tenant.
+    pub fn new(kind: impl Into<String>, text: impl Into<String>, page: PageRequest) -> Self {
+        Self {
+            kind: kind.into(),
+            text: text.into(),
+            filters: BTreeMap::new(),
+            locale: None,
+            scope: None,
+            page,
+        }
+    }
+
+    /// Sets [`filters`](Self::filters).
+    #[must_use]
+    pub fn with_filters(mut self, filters: BTreeMap<String, String>) -> Self {
+        self.filters = filters;
+        self
+    }
+
+    /// Sets [`locale`](Self::locale).
+    #[must_use]
+    pub fn with_locale(mut self, locale: Option<String>) -> Self {
+        self.locale = locale;
+        self
+    }
+
+    /// Sets [`scope`](Self::scope).
+    #[must_use]
+    pub fn with_scope(mut self, scope: Option<OrgScope>) -> Self {
+        self.scope = scope;
+        self
+    }
+}
+
 /// One result.
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[non_exhaustive]
 pub struct SearchHit {
     pub kind: String,
     pub id: Uuid,
     pub org_id: OrgId,
     pub locale: String,
     pub fields: BTreeMap<String, String>,
+}
+
+impl SearchHit {
+    /// A result for the document `id` of `kind`.
+    pub fn new(
+        kind: impl Into<String>,
+        id: Uuid,
+        org_id: OrgId,
+        locale: impl Into<String>,
+        fields: BTreeMap<String, String>,
+    ) -> Self {
+        Self { kind: kind.into(), id, org_id, locale: locale.into(), fields }
+    }
 }
 
 /// A page of results (`limit` / `cursor` as in every list).

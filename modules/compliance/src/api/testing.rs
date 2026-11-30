@@ -30,6 +30,7 @@ const WITHDRAWN: &str = "withdrawn";
 
 /// One row of the fake ledger.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct ConsentRecord {
     pub subject: ConsentSubject,
     pub consent: Consent,

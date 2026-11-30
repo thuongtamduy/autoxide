@@ -58,12 +58,9 @@ pub(crate) async fn start(database_url: &str, storage: &[(&'static str, String)]
 pub(crate) async fn admin_token(runtime: &Runtime, email: &str) -> String {
     let accounts = runtime.modules.api::<dyn Accounts>().unwrap();
     let password = "correct horse battery staple";
-    let account = NewAccount {
-        email: email.to_owned(),
-        name: "Admin".to_owned(),
-        password: Some(password.to_owned()),
-        admin: true,
-    };
+    let account = NewAccount::new(email.to_owned(), "Admin".to_owned())
+        .with_password(Some(password.to_owned()))
+        .with_admin(true);
     accounts.create(&TenantContext::default_on(runtime.database.clone()), account).await.unwrap();
     let login = json!({"email": email, "password": password}).to_string();
     let (_, _, body) = call(

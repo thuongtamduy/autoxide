@@ -85,19 +85,19 @@ impl ShippingFacts {
 #[async_trait::async_trait]
 impl FactSource for ShippingFacts {
     fn intents(&self) -> Vec<FactIntent> {
-        vec![FactIntent {
-            intent: TRACKING,
-            description: answer_text!(
+        vec![FactIntent::new(
+            TRACKING,
+            answer_text!(
                 "Where is my parcel? The status of a shipment, by tracking number or order number."
             ),
-            params: json!({
+            json!({
                 "type": "object",
                 "properties": {
                     "tracking_number": {"type": "string", "description": "Tracking number of the carrier."},
                     "order_number": {"type": "string", "description": "Number of the order."},
                 },
             }),
-        }]
+        )]
     }
 
     async fn answer(
@@ -138,6 +138,8 @@ impl FactSource for ShippingFacts {
                     phone_key(&row.recipient_phone) == phone_key(phone)
                 }
                 Requester::VerifiedEmail(_) => false,
+                // `Requester` is `#[non_exhaustive]`: an asker this build cannot identify sees no parcels.
+                _ => false,
             })
             .collect();
         let [row] = mine.as_slice() else {

@@ -384,6 +384,8 @@ impl PlansService {
                 tracing::info!(reasons = %reasons.join(","), "tenant sign-up held for email check");
             }
             Verdict::Accept => {}
+            // `Verdict` is `#[non_exhaustive]`: a verdict this build does not know is treated as held.
+            _ => tracing::info!("tenant sign-up held for email check by an unknown verdict"),
         }
         let job = SignupJob {
             email,

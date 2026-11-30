@@ -64,6 +64,8 @@ impl OrderFacts {
                 matches!((asked, own), (Some(asked), Some(own)) if asked == own)
             }
             Requester::VerifiedEmail(_) => false,
+            // `Requester` is `#[non_exhaustive]`: an asker this build cannot identify owns no order.
+            _ => false,
         }
     }
 }
@@ -71,17 +73,17 @@ impl OrderFacts {
 #[async_trait::async_trait]
 impl FactSource for OrderFacts {
     fn intents(&self) -> Vec<FactIntent> {
-        vec![FactIntent {
-            intent: ORDER_STATUS,
-            description: answer_text!("What is the status of my order? By order number."),
-            params: json!({
+        vec![FactIntent::new(
+            ORDER_STATUS,
+            answer_text!("What is the status of my order? By order number."),
+            json!({
                 "type": "object",
                 "properties": {
                     "order_number": {"type": "string", "description": "Number of the order."},
                 },
                 "required": ["order_number"],
             }),
-        }]
+        )]
     }
 
     async fn answer(

@@ -1,0 +1,44 @@
+# Kiểu công khai được miễn `#[non_exhaustive]` (luật `exhaustive` của `cargo xtask check`, bước 71 G1).
+# Mỗi dòng: `<đường dẫn file> <Tên kiểu> # <lý do một dòng>`. Ghi theo đường dẫn file, không theo đường dẫn
+# module Rust. Chỉ cho kiểu đóng theo bản chất — thêm biến thể / trường sau này là thay đổi phá vỡ có chủ ý.
+# Kiểu sẽ còn lớn thêm thì gắn `#[non_exhaustive]` kèm hàm dựng, không ghi ở đây.
+crates/kernel/src/response.rs Data # response envelope: the API has exactly three response shapes (CLAUDE.md), built by literal everywhere
+crates/kernel/src/data/pagination.rs Page # response envelope: the API has exactly three response shapes (CLAUDE.md), built by literal everywhere
+crates/kernel/src/data/pagination.rs Order # closed by nature: ascending or descending, matched exhaustively
+crates/kernel/src/data/version.rs Tagged # ETag response envelope { version, data }, fixed by the HTTP contract
+crates/kernel/src/data/version.rs MaybeTagged # ETag response envelope { version, data }, fixed by the HTTP contract
+crates/kernel/src/data/tenancy/link_token.rs OptionalTenant # single-field wrapper or extractor: the field is the value (pattern `Name(x)`), closed by nature
+crates/kernel/src/http/extract.rs ValidJson # single-field wrapper or extractor: the field is the value (pattern `Name(x)`), closed by nature
+crates/kernel/src/http/input.rs Path # single-field wrapper or extractor: the field is the value (pattern `Name(x)`), closed by nature
+crates/kernel/src/http/input.rs Query # single-field wrapper or extractor: the field is the value (pattern `Name(x)`), closed by nature
+crates/kernel/src/http/input.rs State # single-field wrapper or extractor: the field is the value (pattern `Name(x)`), closed by nature
+crates/kernel/src/http/output.rs NoStore # single-field wrapper or extractor: the field is the value (pattern `Name(x)`), closed by nature
+crates/kernel/src/response.rs Accepted # single-field wrapper or extractor: the field is the value (pattern `Name(x)`), closed by nature
+crates/kernel/src/values/decimal.rs DecimalString # single-field wrapper or extractor: the field is the value (pattern `Name(x)`), closed by nature
+crates/testkit/src/mcp.rs Meta # single-field wrapper or extractor: the field is the value (pattern `Name(x)`), closed by nature
+crates/kernel/src/config/database.rs DatabaseBackend # closed by nature: exactly the two supported databases (SQLite and Postgres, CLAUDE.md rule one)
+crates/kernel/src/config/log.rs LogLevel # closed by nature: the five standard log levels of tracing
+crates/kernel/src/security/antispam/nonce.rs Claim # closed by nature: the outcome of an idempotency claim is either a first time or a replay
+crates/kernel/src/data/tenancy/relocate.rs RelocationKind # closed by nature: a merge or a split, each handled by every relocation handler
+crates/kernel/src/data/reference.rs Submitted # closed by nature: outcome of an idempotent write is created now or replayed
+crates/kernel/src/contracts/payment.rs PayoutStatus # closed by nature: the lifecycle of a payout at the provider (pending, succeeded, failed...), handled exhaustively by the ledger
+crates/kernel/src/contracts/payment.rs BankDirection # closed by nature: money in or money out of the bank account
+crates/kernel/src/contracts/payment.rs StatementKind # closed by nature: the kinds of line a statement can carry, each reconciled by its own ledger flow
+crates/kernel/src/security/access/mod.rs Realm # closed by nature: the two sign-in realms, matched exhaustively by permission checks
+crates/kernel/src/security/access/mod.rs Scope # closed by nature: the four data scopes of a permission grant; a new scope is a security decision
+crates/kernel/src/security/throttle.rs Outcome # closed by nature: a throttle hit is allowed or limited
+crates/kernel/src/contracts/payment.rs NotificationKind # closed by nature: each payment notification kind drives its own ledger transition; a new kind needs ledger code, not a default
+crates/kernel/src/security/access/decision.rs Decision # closed by nature: an authorization decision is allow, missing or out of scope; callers match it so a new outcome is never read as allow
+crates/kernel/src/contracts/payment.rs RefundStatus # closed by nature: the lifecycle of a refund at the provider, handled exhaustively by the ledger
+crates/kernel/src/data/tenancy/return_url.rs ReturnUrlProblem # closed by nature: a return URL is malformed or not on an allowed address; each maps to its own validation error
+crates/kernel/src/contracts/identity.rs OutcomeStatus # closed by nature: a verification is verified, rejected or pending; each drives its own profile state
+crates/kernel/src/contracts/privacy.rs Keep # closed by nature: how long a record is kept (days, until deleted, forever)
+modules/ledger/src/api.rs Side # closed by nature: debit or credit; double-entry bookkeeping has no third side
+crates/kernel/src/contracts/einvoice.rs EInvoiceStatus # closed by nature: submission to the tax authority is pending, accepted or rejected; each drives its own document state
+crates/kernel/src/contracts/push.rs PushDelivery # closed by nature: a push is sent or the target is gone; no third result
+crates/kernel/src/security/entitlement.rs TenantAccess # closed by nature: full access or read only; each is enforced by its own check
+crates/kernel/src/contracts/store.rs PurchaseState # closed by nature: the lifecycle of an app store purchase, mapped exhaustively to the entitlements it grants
+modules/ledger/src/api.rs FlowMode # closed by nature: the three ways money flows between buyer, shop and partner (D-187); each is a legal decision with its own code, never a default
+crates/kernel/src/http/server.rs Shutdown # closed by nature: the server stopped gracefully or timed out waiting for requests
+crates/kernel/src/config/reader.rs Origin # closed by nature: where a setting's value came from (configured, default, unset)
+crates/kernel/src/ops/doctor.rs Status # closed by nature: the three severities of a doctor finding (ok, warning, failed); each sets the exit code

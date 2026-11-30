@@ -181,7 +181,7 @@ impl PromotionsService {
             promotion::Column::IssuedCount,
             promotion::Column::Id.eq(promotion_id).and(promotion::Column::TenantId.eq(tenant_id)),
             1,
-            Bounds { floor: 0, ceiling: program.voucher_quota.unwrap_or(i64::MAX) },
+            Bounds::new(0, program.voucher_quota.unwrap_or(i64::MAX)),
         )
         .await?;
         if issued == 0 {
@@ -227,7 +227,7 @@ impl PromotionsService {
                     .and(customer_usage::Column::BuyerKey.eq(key))
                     .and(customer_usage::Column::PeriodKey.eq("lifetime")),
                 1,
-                Bounds { floor: 0, ceiling: i64::from(limit) },
+                Bounds::new(0, i64::from(limit)),
             )
             .await?;
             if claimed == 0 {

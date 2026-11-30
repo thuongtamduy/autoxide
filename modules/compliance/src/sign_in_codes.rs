@@ -179,7 +179,7 @@ impl ComplianceService {
             return Err(error);
         }
         tracing::info!(challenge_id = %id, phone = %phone.masked(), "sign-in code sent");
-        Ok(PhoneCodeSent { id, expires_at })
+        Ok(PhoneCodeSent::new(id, expires_at))
     }
 
     /// Kiểm mã đăng nhập: đúng, còn hạn, chưa dùng, chưa quá số lần sai → số đã xác thực.

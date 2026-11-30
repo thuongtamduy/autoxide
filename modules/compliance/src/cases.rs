@@ -664,6 +664,8 @@ impl ComplianceService {
             }
             Verdict::Accept => None,
             Verdict::Quarantine { reasons } => Some(reasons.join(",")),
+            // `Verdict` is `#[non_exhaustive]`: a verdict this build does not know is held for review, never accepted.
+            _ => Some("unknown_verdict".to_owned()),
         };
         let actor = principal.map_or_else(Actor::public, Actor::from);
         let held = spam.is_some();

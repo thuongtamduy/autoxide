@@ -10,6 +10,7 @@ use crate::access::Permission;
 
 /// The space a group belongs to: tenant (the tenant's admin area) or platform (platform staff).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
 pub enum Space {
     #[default]
     Tenant,
@@ -60,6 +61,7 @@ impl NavGroup {
 
 /// The place of an item on mobile (step 52, D-232): the UI draws the bottom bar from `Primary` items.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
 pub enum MobilePlacement {
     /// The bottom bar; each answer keeps at most 5 items, and the remainder becomes `Secondary`.
     Primary,
@@ -82,6 +84,7 @@ impl MobilePlacement {
 
 /// A mobile hint for an item: the place and the order within that place.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct MobileHint {
     pub placement: MobilePlacement,
     pub order: u16,
@@ -154,6 +157,7 @@ impl NavItem {
 
 /// The navigation part a module declares through `Module::navigation`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Navigation {
     pub groups: Vec<NavGroup>,
     pub items: Vec<NavItem>,

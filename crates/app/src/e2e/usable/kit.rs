@@ -202,12 +202,9 @@ pub(crate) async fn real_app_with(
         builder = builder.boxed_module(module);
     }
     let app = builder.build().await.unwrap();
-    let account = NewAccount {
-        email: ADMIN_EMAIL.to_owned(),
-        name: "Admin".to_owned(),
-        password: Some(ADMIN_PASSWORD.to_owned()),
-        admin: true,
-    };
+    let account = NewAccount::new(ADMIN_EMAIL.to_owned(), "Admin".to_owned())
+        .with_password(Some(ADMIN_PASSWORD.to_owned()))
+        .with_admin(true);
     app.api::<dyn Accounts>()
         .unwrap()
         .create(&TenantContext::default_on(app.database().clone()), account)
@@ -246,12 +243,9 @@ pub(crate) async fn owner_of(app: &TestApp, slug: &str) -> String {
 
     let tenant = app.tenant(slug).await.unwrap();
     let email = format!("owner@{slug}.example");
-    let account = NewAccount {
-        email: email.clone(),
-        name: "Owner".to_owned(),
-        password: Some(ADMIN_PASSWORD.to_owned()),
-        admin: true,
-    };
+    let account = NewAccount::new(email.clone(), "Owner".to_owned())
+        .with_password(Some(ADMIN_PASSWORD.to_owned()))
+        .with_admin(true);
     app.api::<dyn Accounts>().unwrap().create(&tenant, account).await.unwrap();
     login_in(app, slug, &email, ADMIN_PASSWORD).await
 }

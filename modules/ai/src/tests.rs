@@ -482,15 +482,12 @@ impl autoxide_kernel::entitlement::Entitlements for DailyTokens {
         tenant: autoxide_kernel::tenancy::TenantId,
     ) -> Result<Arc<autoxide_kernel::entitlement::TenantEntitlements>, autoxide_kernel::error::Error>
     {
-        let mut limits = std::collections::BTreeMap::new();
+        let mut entitlements =
+            autoxide_kernel::entitlement::TenantEntitlements::default().with_module("ai");
         if *self.limited.lock().unwrap() == Some(tenant) {
-            limits.insert("ai.daily_tokens".to_owned(), Some(5));
+            entitlements = entitlements.with_limit("ai.daily_tokens", Some(5));
         }
-        Ok(Arc::new(autoxide_kernel::entitlement::TenantEntitlements {
-            modules: ["ai".to_owned()].into(),
-            limits,
-            ..autoxide_kernel::entitlement::TenantEntitlements::default()
-        }))
+        Ok(Arc::new(entitlements))
     }
 
     async fn reserve(

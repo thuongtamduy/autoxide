@@ -17,6 +17,7 @@ use uuid::Uuid;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 #[schema(as = TaxBuyerKind)]
+#[non_exhaustive]
 pub enum BuyerKind {
     Consumer,
     Business,
@@ -26,6 +27,7 @@ pub enum BuyerKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 #[schema(as = TaxPriceMode)]
+#[non_exhaustive]
 pub enum PriceMode {
     /// Amounts include the taxes; they are split out.
     Inclusive,
@@ -37,6 +39,7 @@ pub enum PriceMode {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 #[schema(as = TaxInvoiceType)]
+#[non_exhaustive]
 pub enum InvoiceType {
     /// VAT invoice: VAT shown per rate (seller declares VAT by credit).
     VatInvoice,
@@ -113,6 +116,7 @@ impl TaxQuoteRequest {
 
 /// One tax on a line.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[non_exhaustive]
 pub struct TaxComponent {
     /// `vat`, `excise`, `pit`…
     #[schema(example = "vat")]
@@ -127,6 +131,7 @@ pub struct TaxComponent {
 
 /// A line with its taxes.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[non_exhaustive]
 pub struct TaxedLine {
     pub line_id: String,
     pub category: String,
@@ -139,6 +144,7 @@ pub struct TaxedLine {
 
 /// Total of one tax at one rate on the whole document.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[non_exhaustive]
 pub struct TaxTotal {
     pub tax_kind: String,
     pub rate_percent: String,
@@ -150,6 +156,7 @@ pub struct TaxTotal {
 
 /// Taxes of a document.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+#[non_exhaustive]
 pub struct TaxQuote {
     pub lines: Vec<TaxedLine>,
     pub totals: Vec<TaxTotal>,
@@ -202,6 +209,7 @@ impl WithholdingRequest {
 
 /// Taxes to withhold.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+#[non_exhaustive]
 pub struct WithholdingQuote {
     pub components: Vec<TaxComponent>,
     pub total: Money,
@@ -211,6 +219,7 @@ pub struct WithholdingQuote {
 
 /// Tax profile of an organization unit.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[non_exhaustive]
 pub struct TaxProfile {
     /// The unit the profile is set on (the unit asked about, or the nearest one above it).
     pub org_id: Uuid,
@@ -234,6 +243,7 @@ pub struct TaxProfile {
 
 /// What the seller must do about invoices.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[non_exhaustive]
 pub struct InvoiceRequirements {
     /// Invoices must come from a cash register connected to the tax authority.
     pub cash_register_required: bool,

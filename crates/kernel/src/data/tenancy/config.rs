@@ -57,6 +57,7 @@ const WORKER_PLACEMENTS: Setting = Setting::new(
 
 /// Which placements this server runs jobs and events for.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[non_exhaustive]
 pub enum WorkerPlacements {
     #[default]
     All,

@@ -54,6 +54,6 @@ impl StepUpPolicy {
         {
             return Ok(principal);
         }
-        Ok(principal.with_step_up(StepUp { authenticated_at, window: self.window }))
+        Ok(principal.with_step_up(StepUp::new(authenticated_at, self.window)))
     }
 }

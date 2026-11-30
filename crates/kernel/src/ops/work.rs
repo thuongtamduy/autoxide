@@ -64,6 +64,7 @@ const PER_SOURCE: u16 = 50;
 /// How urgent a piece of work is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum Severity {
     /// It blocks something else (e.g. selling): do it now.
     Blocking,

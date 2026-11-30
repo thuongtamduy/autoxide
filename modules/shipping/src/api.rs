@@ -226,6 +226,7 @@ impl QuoteItem {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(rename_all = "snake_case")]
 #[schema(as = ShippingMethodKind)]
+#[non_exhaustive]
 pub enum MethodKind {
     /// A fee table the tenant sets itself (zone × weight tier).
     TableRate,
@@ -357,6 +358,7 @@ pub trait ShippingRates: Send + Sync {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(rename_all = "snake_case")]
 #[schema(as = ShippingDirection)]
+#[non_exhaustive]
 pub enum Direction {
     /// Ship to the buyer.
     Outbound,
@@ -537,6 +539,7 @@ impl ShipmentItem {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(rename_all = "snake_case")]
 #[schema(as = ShippingStatus)]
+#[non_exhaustive]
 pub enum ShipmentStatus {
     /// Just created, not yet booked with the carrier.
     Pending,

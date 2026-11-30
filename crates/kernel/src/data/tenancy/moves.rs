@@ -116,6 +116,7 @@ mod entity {
     #[sea_orm::model]
     #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
     #[sea_orm(table_name = "kernel_tenant_moves")]
+    #[non_exhaustive]
     pub struct Model {
         #[sea_orm(primary_key, auto_increment = false)]
         pub id: Uuid,
@@ -144,6 +145,7 @@ use entity::{Column, Entity, Model};
 
 /// Rows of the tenant in one table.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[non_exhaustive]
 pub struct TenantTableRows {
     #[schema(example = "notes_note")]
     pub table: String,
@@ -158,6 +160,7 @@ impl From<CopiedTable> for TenantTableRows {
 
 /// Why the move cannot run now.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[non_exhaustive]
 pub struct TenantMoveBlocker {
     /// Stable code, the same as the error a real run would answer.
     #[schema(example = "tenant_move_schema_differs")]
@@ -167,6 +170,7 @@ pub struct TenantMoveBlocker {
 
 /// What a move would do (dry run). Nothing is changed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[non_exhaustive]
 pub struct TenantMovePlan {
     pub tenant_id: Uuid,
     /// Slug of the tenant.
@@ -200,6 +204,7 @@ pub struct TenantMovePlan {
 
 /// A move of a tenant to another placement.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[non_exhaustive]
 pub struct TenantMove {
     pub id: Uuid,
     pub tenant_id: Uuid,

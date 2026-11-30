@@ -111,6 +111,7 @@ impl Taggables {
 
 /// A tag, as attached to a record.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[non_exhaustive]
 pub struct TagRef {
     pub id: Uuid,
     pub name: String,

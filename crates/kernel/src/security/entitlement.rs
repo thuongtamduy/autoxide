@@ -44,6 +44,7 @@ impl Feature {
 
 /// Usage period of a [`LimitKind::Metered`] limit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum Period {
     /// Calendar month in UTC.
     Month,
@@ -51,6 +52,7 @@ pub enum Period {
 
 /// Kind of limit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum LimitKind {
     /// Number of existing records (organization nodes, staff, products).
     Count,
@@ -154,6 +156,7 @@ pub enum TenantAccess {
 
 /// Current entitlements of a tenant (plans, add-on plans and overrides merged).
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[non_exhaustive]
 pub struct TenantEntitlements {
     /// No limits at all: no subscription and no default plan, or the platform tenant.
     pub unrestricted: bool,
@@ -169,6 +172,38 @@ impl TenantEntitlements {
     /// Unlimited, with everything written out.
     pub fn unrestricted() -> Self {
         TenantEntitlements { unrestricted: true, ..TenantEntitlements::default() }
+    }
+
+    /// Entitlements with limits: `access`, the enabled modules and features, and the limits by key (`None` =
+    /// unlimited; an absent key = 0).
+    pub fn limited(
+        access: TenantAccess,
+        modules: BTreeSet<String>,
+        features: BTreeSet<String>,
+        limits: BTreeMap<String, Option<i64>>,
+    ) -> Self {
+        TenantEntitlements { unrestricted: false, access, modules, features, limits }
+    }
+
+    /// Adds an enabled module.
+    #[must_use]
+    pub fn with_module(mut self, module: impl Into<String>) -> Self {
+        self.modules.insert(module.into());
+        self
+    }
+
+    /// Adds an enabled feature.
+    #[must_use]
+    pub fn with_feature(mut self, feature: impl Into<String>) -> Self {
+        self.features.insert(feature.into());
+        self
+    }
+
+    /// Sets the limit `key` (`None`: unlimited).
+    #[must_use]
+    pub fn with_limit(mut self, key: impl Into<String>, limit: Option<i64>) -> Self {
+        self.limits.insert(key.into(), limit);
+        self
     }
 
     /// Whether module `module` is enabled (`always_enabled` not yet considered).
@@ -629,6 +664,7 @@ impl EntitlementsHandle {
 
 /// A limit in the registry, with the module that declared it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct CatalogLimit {
     pub module: &'static str,
     pub limit: Limit,
@@ -636,6 +672,7 @@ pub struct CatalogLimit {
 
 /// A feature in the registry, with the module that declared it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct CatalogFeature {
     pub module: &'static str,
     pub feature: Feature,

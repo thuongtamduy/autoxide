@@ -20,6 +20,7 @@ pub const REFERRERS_PAGE_FALLBACK_LIMIT: usize = 10_000;
 
 /// A record that points to the record asked about.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[non_exhaustive]
 pub struct Referrer {
     /// Type of the pointing record, e.g. `content.entry`.
     #[schema(example = "content.entry")]
