@@ -1,11 +1,11 @@
 //! Bước `database_version` của `autoxide doctor`: bản database đang chạy có nằm trong danh sách được hỗ trợ không
 //! (bước 71 G14 "Cam kết nền tảng", D-20261128-platform-support; danh sách công khai ở docs/COMPATIBILITY.md, mục
 //! "Supported platforms"). Ngoài danh sách thì chỉ CẢNH BÁO: máy chủ vẫn chạy, người vận hành biết mình đang ở ngoài
-//! phần CI đã kiểm.
+//! phần CI đã kiểm. Trên SQLite còn kiểm bản SQLite đi kèm có build với QPSG không (D-20261130-sqlite-qpsg).
 
 use autoxide_kernel::config::DatabaseBackend;
 use autoxide_kernel::database::Database;
-use autoxide_kernel::doctor::Finding;
+use autoxide_kernel::doctor::{Finding, Status};
 use autoxide_kernel::time::Date;
 
 /// Các bản lớn PostgreSQL được hỗ trợ và ngày hãng ngừng vá (EOL, theo
@@ -31,8 +31,35 @@ pub(super) async fn probe(database: &Database) -> Finding {
                 Finding::warning(format!("unrecognised PostgreSQL version number {number:?}"))
             }
         },
-        (DatabaseBackend::Sqlite, Ok(version)) => judge_sqlite(&version),
+        (DatabaseBackend::Sqlite, Ok(version)) => {
+            let finding = judge_sqlite(&version);
+            if finding.status != Status::Ok {
+                return finding;
+            }
+            // QPSG (D-20261130-sqlite-qpsg): `.cargo/config.toml` của repo bật nó; binary build ngoài repo (workspace
+            // riêng, `cargo install`) có thể thiếu.
+            match database.sqlite_compile_option("ENABLE_QPSG").await {
+                Ok(Some(false)) => qpsg_missing(&version),
+                Ok(_) => finding,
+                Err(error) => Finding::warning(format!(
+                    "could not read how SQLite {version} was built: {error}"
+                )),
+            }
+        }
     }
+}
+
+/// Thiếu QPSG: vẫn đúng, chỉ chậm (SQLite biên dịch lại câu `cột = ?` và `LIMIT ?` ở mọi lần chạy, ~gấp đôi CPU mỗi
+/// request) — nên chỉ CẢNH BÁO.
+fn qpsg_missing(version: &str) -> Finding {
+    Finding::warning(format!(
+        "SQLite {version} was built without SQLITE_ENABLE_QPSG: it re-compiles most statements on every run, \
+         which costs about twice the CPU per request."
+    ))
+    .with_hint(
+        "Build with LIBSQLITE3_FLAGS=\"-DSQLITE_ENABLE_QPSG\" (the repository's .cargo/config.toml sets it; copy that \
+         file into a workspace of your own). See \"Option 2: build it yourself\" in docs/DEPLOY.md.",
+    )
 }
 
 fn compatibility_hint() -> &'static str {
@@ -86,7 +113,6 @@ fn judge_sqlite(version: &str) -> Finding {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use autoxide_kernel::doctor::Status;
 
     fn day(year: i16, month: i8, day: i8) -> Date {
         Date::new(year, month, day).unwrap()
@@ -121,5 +147,13 @@ mod tests {
         // So số chứ không so chuỗi: "3.9" < "3.45".
         assert_eq!(judge_sqlite("3.9.2").status, Status::Warning);
         assert_eq!(judge_sqlite("3.44.2").status, Status::Warning);
+    }
+
+    #[test]
+    fn sqlite_thieu_qpsg_thi_canh_bao_kem_cach_sua() {
+        let finding = qpsg_missing("3.54.1");
+        assert_eq!(finding.status, Status::Warning);
+        assert!(finding.message.contains("SQLITE_ENABLE_QPSG"), "{}", finding.message);
+        assert!(finding.hint.as_deref().unwrap_or("").contains("LIBSQLITE3_FLAGS"));
     }
 }
