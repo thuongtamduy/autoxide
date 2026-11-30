@@ -86,4 +86,8 @@ pub(crate) fn webhook() -> Webhook {
         "webhook-signature",
         "`v1,<base64 HMAC-SHA256>` of `webhook-id.webhook-timestamp.body` with the endpoint's secret (`whsec_…`).",
     )
+    .optional_header(
+        "Autoxide-Sandbox",
+        "`true` when the event comes from a sandbox (test data, e.g. simulated payments); absent otherwise. Not signed.",
+    )
 }
