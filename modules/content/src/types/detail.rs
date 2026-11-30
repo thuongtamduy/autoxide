@@ -6,8 +6,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::db::Queries as _;
+use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::tenancy::Site;
 use serde_json::{Value, json};
@@ -93,13 +93,8 @@ impl ContentService {
         type_id: Option<uuid::Uuid>,
     ) -> Result<Option<String>, Error> {
         let Some(id) = type_id else { return Ok(None) };
-        let row = tenant
-            .db()
-            .read()
-            .find::<ContentType>()
-            .filter(ContentType::ID.eq(id))
-            .one()
-            .await?;
+        let row =
+            tenant.db().read().find::<ContentType>().filter(ContentType::ID.eq(id)).one().await?;
         Ok(row.filter(|row| row.active && row.routable).and_then(|row| row.detail_layout))
     }
 
