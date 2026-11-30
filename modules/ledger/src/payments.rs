@@ -9,8 +9,8 @@
 //! / Có `receivable.customer`; hoàn → ngược lại. Doanh thu và thuế ghi lúc lập chứng từ (Nợ
 //! `receivable.customer` / Có `revenue.*`, `tax.*`), không ở đây.
 
+use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
 use std::sync::Arc;
 
 use autoxide_kernel::access::{OrgTarget, Principal};
@@ -306,7 +306,7 @@ impl LedgerService {
                     .with_param("values", gateway.capabilities().methods.join(", ")),
             );
         }
-        let expiry = SignedDuration::from_mins(self.config.payment_expiry_minutes);
+        let expiry = Duration::from_mins(self.config.payment_expiry_minutes);
         let deadline =
             crate::service::payment_deadline(now() + expiry, input.expires_by, &mut problems);
         if !problems.is_empty() {
@@ -506,11 +506,18 @@ impl LedgerService {
         &self,
         tenant: &TenantContext,
         provider: &str,
-        headers: &axum::http::HeaderMap,
+        headers: &autoxide_kernel::http::Headers,
         body: &[u8],
     ) -> Result<(), Error> {
         let gateway = self.gateway(Some(provider))?;
-        let notification = match gateway.verify_webhook(tenant.id(), headers, body).await {
+        // Qua `verify_webhook` (cầu nối của kernel): bộ nối chỉ cài hàm cũ vẫn nhận được (D-20261129-webhook-headers).
+        let verified = autoxide_kernel::unstable::payment::verify_payment_webhook(
+            gateway.as_ref(),
+            tenant.id(),
+            headers,
+            body,
+        );
+        let notification = match verified.await {
             Ok(notification) => notification,
             Err(error) => {
                 metrics::counter!("ledger_webhook_rejected_total", "provider" => gateway.provider())
@@ -898,7 +905,7 @@ impl LedgerService {
 /// Job `ledger.process_gateway_event`.
 pub(crate) struct ProcessGatewayEventJob(pub Arc<LedgerService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for ProcessGatewayEventJob {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let payload: ProcessGatewayEvent =
@@ -914,7 +921,7 @@ impl JobHandler for ProcessGatewayEventJob {
 /// Job `ledger.expire_payments` (mỗi phút, mọi database).
 pub(crate) struct ExpirePaymentsJob(pub Arc<LedgerService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for ExpirePaymentsJob {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         self.0.expire_payments(&job.database).await.map(|_| ())

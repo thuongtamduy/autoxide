@@ -3,8 +3,8 @@
 //! công / bị từ chối (ghi lại số dư) / đồng thời không vượt số dư, nhả đồng thời một lần, số dư
 //! nhiều khoá, trạng thái niêm phong, bút toán theo chứng từ nguồn, tool MCP.
 
+use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
 use std::sync::Arc;
 
 use autoxide_kernel::event::Actor;
@@ -12,10 +12,10 @@ use autoxide_kernel::job::{EnqueueOptions, Job, JobQueue};
 use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgId, OrgTree, TenantContext};
 use autoxide_kernel::unstable::payment::{PaymentGateway, PayoutGateway};
+use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{
     FakePaymentGateway, FakePayoutGateway, FakePayoutOutcome, TestApp, TestDatabase, tool,
 };
-use axum::http::{Method, StatusCode};
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -85,14 +85,14 @@ fn fake() -> Collection {
 }
 
 async fn call(app: &TestApp, method: &str, uri: &str, body: Option<Value>) -> (StatusCode, Value) {
-    let method = Method::from_bytes(method.as_bytes()).unwrap();
+    let method = Method::from_name(method).unwrap();
     let mut request = app.request(method, &format!("/api/v1/ledger{uri}")).token("boss");
     if let Some(body) = body {
         request = request.json(body);
     }
     let answer = request.send().await.unwrap();
     let body = if answer.body().is_empty() { Value::Null } else { answer.json() };
-    (answer.status(), body)
+    (answer.status_code(), body)
 }
 
 async fn set_mode(app: &TestApp, org: OrgId, body: Value) {
@@ -388,10 +388,7 @@ async fn flow_partner_collect_hold_release_payout() {
         // Hết hạn đổi trả: job nhả phần còn giữ.
         // tenant-scope: việc nền / kiểm tra quét mọi khách của database, chủ ý không lọc khách (rà soát bảo mật 2026-11)
         hold::Entity::update_many()
-            .col_expr(
-                hold::Column::ReleaseAt,
-                (Timestamp::now() - SignedDuration::from_mins(1)).into(),
-            )
+            .col_expr(hold::Column::ReleaseAt, (Timestamp::now() - Duration::from_mins(1)).into())
             .filter(hold::Column::Id.eq(held.id))
             .exec(app.database().write())
             .await
@@ -716,10 +713,7 @@ async fn nha_dong_thoi_mot_but_toan_va_chi_tra_cho_ket_qua() {
         setup.payouts.settle(sent.id, false);
         // tenant-scope: việc nền / kiểm tra quét mọi khách của database, chủ ý không lọc khách (rà soát bảo mật 2026-11)
         payout::Entity::update_many()
-            .col_expr(
-                payout::Column::UpdatedAt,
-                (Timestamp::now() - SignedDuration::from_mins(5)).into(),
-            )
+            .col_expr(payout::Column::UpdatedAt, (Timestamp::now() - Duration::from_mins(5)).into())
             .filter(payout::Column::Id.eq(sent.id))
             .exec(app.database().write())
             .await
@@ -843,7 +837,7 @@ async fn quyen_kiem_truoc_va_ngoai_pham_vi() {
             .send()
             .await
             .unwrap();
-        assert_eq!(answer.status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(answer.status_code(), StatusCode::UNAUTHORIZED);
         let (status, invalid) = call(
             app,
             "PUT",

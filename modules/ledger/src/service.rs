@@ -334,7 +334,7 @@ impl LedgerService {
         let zone = self
             .setting(tenant, org, "organizations.timezone")
             .await
-            .and_then(|name| autoxide_kernel::time::zone(&name));
+            .and_then(|name| autoxide_kernel::time::TimeZone::get(&name));
         match zone {
             Some(zone) => Timestamp::now().date_in(&zone),
             None => Timestamp::now().date_utc(),

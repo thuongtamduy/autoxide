@@ -8,25 +8,21 @@
 use std::collections::BTreeSet;
 
 use autoxide_kernel::access::{Principal, Risk, scope_allows};
+use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
+use autoxide_kernel::http::{Params, Schema, Validate};
 use autoxide_kernel::secret::random_token;
-use autoxide_kernel::tenancy::{ScopeExt as _, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::throttle::{Throttle, address_key};
-use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::time::{Duration, Timestamp};
 use autoxide_kernel::tokens::OneTimeTokens;
-use jiff::SignedDuration;
 use reqwest::Url;
-use sea_orm::{
-    ActiveModelTrait as _, ColumnTrait as _, EntityTrait as _, QueryFilter as _, QueryOrder as _,
-    Set,
-};
 use serde::{Deserialize, Serialize};
-use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::clients::{host_of, localhost_only};
-use super::entity::{grant, token};
+use super::entity::{GrantRow, TokenRow};
 use super::{OAuthService, require_person, token_digest};
 use crate::events;
 
@@ -41,7 +37,7 @@ const AUTHORIZE_PER_MINUTE: u32 = 30;
 pub(crate) const MAX_URI: usize = 2048;
 
 /// Query của `/authorize` (OAuth 2.1 §4.1.1, RFC 8707, MCP 2026-07-28).
-#[derive(Debug, Default, Deserialize, IntoParams)]
+#[derive(Debug, Default, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct AuthorizeQuery {
     /// Must be `code`.
@@ -78,7 +74,7 @@ struct Pending {
 }
 
 /// One permission the person can grant.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 #[schema(as = OAuthOfferedPermission)]
 pub(crate) struct OfferedPermission {
     /// Permission name, e.g. `notes.write`.
@@ -93,7 +89,7 @@ pub(crate) struct OfferedPermission {
 }
 
 /// An authorization request waiting for the signed-in person's decision.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 #[schema(as = OAuthRequest)]
 pub(crate) struct RequestView {
     /// The client's identifier: for a metadata-document client, the URL of the document.
@@ -124,7 +120,7 @@ pub(crate) struct RequestView {
 }
 
 /// The person's approval.
-#[derive(Debug, Deserialize, ToSchema, validator::Validate)]
+#[derive(Debug, Deserialize, Schema, Validate)]
 #[serde(deny_unknown_fields)]
 #[schema(as = OAuthDecision)]
 pub(crate) struct Decision {
@@ -138,7 +134,7 @@ pub(crate) struct Decision {
 }
 
 /// Where to send the browser after a decision.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 #[schema(as = OAuthDecisionResult)]
 pub(crate) struct DecisionResult {
     /// Open this address in the browser: the client's `redirect_uri` with `code` (or `error`), `state` and `iss`.
@@ -259,7 +255,7 @@ impl OAuthService {
             resource,
             scope,
             state,
-            expires_at: Timestamp::now() + SignedDuration::from_mins(REQUEST_MINUTES),
+            expires_at: Timestamp::now() + Duration::from_mins(REQUEST_MINUTES),
         };
         let data = serde_json::to_string(&pending).map_err(Error::internal)?;
         let transaction = platform.db().begin_write().await?;
@@ -270,7 +266,7 @@ impl OAuthService {
                 PURPOSE,
                 "oauth",
                 Some(&data),
-                SignedDuration::from_mins(REQUEST_MINUTES),
+                Duration::from_mins(REQUEST_MINUTES),
             )
             .await?;
         transaction.commit().await?;
@@ -356,17 +352,19 @@ impl OAuthService {
     ) -> Result<RequestView, Error> {
         require_person(principal)?;
         let (pending, expires_at) = self.pending(token).await?;
-        let current = grant::Entity::find()
-            .filter(grant::Column::UserId.eq(principal.user_id()))
-            .filter(grant::Column::ClientId.eq(pending.client_id.as_str()))
-            .filter(grant::Column::Resource.eq(pending.resource.as_str()))
+        let current = tenant
+            .db()
+            .read()
+            .find::<GrantRow>()
+            .filter(GrantRow::USER_ID.eq(principal.user_id()))
+            .filter(GrantRow::CLIENT_ID.eq(pending.client_id.clone()))
+            .filter(GrantRow::RESOURCE.eq(pending.resource.clone()))
             // Grant con (đổi token) không phải lần duyệt của người: không hiện làm "quyền hiện có".
-            .filter(grant::Column::ParentGrantId.is_null())
-            .filter(grant::Column::RevokedAt.is_null())
-            .filter(grant::Column::ExpiresAt.gt(Timestamp::now()))
-            .scoped(tenant)
-            .order_by_desc(grant::Column::Id)
-            .one(&tenant.db().read())
+            .filter(GrantRow::PARENT_GRANT_ID.is_null())
+            .filter(GrantRow::REVOKED_AT.is_null())
+            .filter(GrantRow::EXPIRES_AT.gt(Timestamp::now()))
+            .order_desc(GrantRow::ID)
+            .one()
             .await?;
         Ok(RequestView {
             client_host: host_of(&pending.client_id),
@@ -456,38 +454,41 @@ impl OAuthService {
         let code = random_token(32)?;
         let scope = chosen.into_iter().collect::<Vec<_>>().join(" ");
         let transaction = tenant.db().begin_write().await?;
-        grant::ActiveModel {
-            tenant_id: Set(tenant.id().as_uuid()),
-            id: Set(grant_id),
-            user_id: Set(principal.user_id()),
-            client_id: Set(pending.client_id.clone()),
-            client_name: Set(pending.client_name.clone()),
-            registration: Set(pending.registration.clone()),
-            redirect_uri: Set(pending.redirect_uri.clone()),
-            resource: Set(pending.resource.clone()),
-            code_challenge: Set(pending.code_challenge.clone()),
-            scope: Set(scope.clone()),
-            created_at: Set(now),
-            expires_at: Set(now + SignedDuration::from_hours(24 * days)),
-            last_used_at: Set(None),
-            revoked_at: Set(None),
-            parent_grant_id: Set(None),
-            actor_name: Set(None),
-        }
-        .insert(&transaction)
-        .await?;
-        token::ActiveModel {
-            tenant_id: Set(tenant.id().as_uuid()),
-            id: Set(Uuid::now_v7()),
-            grant_id: Set(grant_id),
-            kind: Set(super::tokens::CODE.to_owned()),
-            token_hash: Set(token_digest(&code)),
-            expires_at: Set(now + SignedDuration::from_secs(CODE_SECONDS)),
-            used_at: Set(None),
-            created_at: Set(now),
-        }
-        .insert(&transaction)
-        .await?;
+        let tenant_key = TenantKey::new(tenant.id());
+        transaction
+            .insert(GrantRow {
+                tenant_id: tenant_key,
+                id: grant_id,
+                user_id: principal.user_id(),
+                client_id: pending.client_id.clone(),
+                client_name: pending.client_name.clone(),
+                registration: pending.registration.clone(),
+                redirect_uri: pending.redirect_uri.clone(),
+                resource: pending.resource.clone(),
+                code_challenge: pending.code_challenge.clone(),
+                scope: scope.clone(),
+                created_at: now,
+                expires_at: now + Duration::from_days(days),
+                last_used_at: None,
+                revoked_at: None,
+                parent_grant_id: None,
+                actor_name: None,
+            })
+            .exec()
+            .await?;
+        transaction
+            .insert(TokenRow {
+                tenant_id: tenant_key,
+                id: Uuid::now_v7(),
+                grant_id,
+                kind: super::tokens::CODE.to_owned(),
+                token_hash: token_digest(&code),
+                expires_at: now + Duration::from_secs(CODE_SECONDS),
+                used_at: None,
+                created_at: now,
+            })
+            .exec()
+            .await?;
         let event = events::OauthGranted {
             before: None,
             after: Some(serde_json::json!({

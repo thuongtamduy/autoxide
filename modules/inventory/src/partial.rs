@@ -8,12 +8,10 @@
 //! khoá duy nhất theo `reference` (ID event), chèn trong cùng transaction — event đến lại không trả
 //! hai lần.
 
+use autoxide_kernel::db::{Bounds, Queries as _};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::rows::Bounds;
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use sea_orm::sea_query::Expr;
-use sea_orm::{ActiveValue::Set, ColumnTrait, EntityTrait, QueryFilter};
+use autoxide_kernel::tenancy::TenantContext;
 use serde_json::json;
 use uuid::Uuid;
 
@@ -41,154 +39,94 @@ impl InventoryService {
         lines: &[CancelledLine],
         actor: &Actor,
     ) -> Result<i64, Error> {
-        let database = tenant.database();
-        database
-            .write_with_retry(move || async move {
-                let transaction = database.begin_write().await?;
-                // Khoá chỗ giữ trước: hai lần giao cùng event (hay với `release` cả đơn) xếp hàng.
-                let Some(row) = find_by_order(&transaction, tenant, order, true).await? else {
-                    return Ok(0);
-                };
-                let open = matches!(
-                    ReservationStatus::parse(&row.status),
-                    Some(ReservationStatus::Held | ReservationStatus::Confirmed)
-                );
-                if !open {
-                    return Ok(0);
-                }
-                let seen = line_release::Entity::find()
-                    .filter(line_release::Column::Reference.eq(reference))
-                    .scoped(tenant)
-                    .one(&transaction)
-                    .await?;
-                if seen.is_some() {
-                    return Ok(0);
-                }
-                let mut rows = reservation_line::Entity::find()
-                    .filter(reservation_line::Column::ReservationId.eq(row.id))
-                    .scoped(tenant)
-                    .all(&transaction)
-                    .await?;
-                // Thứ tự cố định (theo dòng tồn rồi ID) như `release`: không khoá chéo nhau.
-                rows.sort_by_key(|line| (line.level_id, line.id));
-                let mut touched = Touched::default();
-                let mut returned = 0;
-                let mut applied = Vec::new();
-                for cancelled in lines.iter().filter(|line| line.quantity > 0) {
-                    // Mỗi thành phần (biến thể) của dòng cần `quantity × per_unit`.
-                    let mut need: std::collections::BTreeMap<Uuid, i64> =
-                        std::collections::BTreeMap::new();
-                    for line in rows.iter().filter(|line| line.line_key == cancelled.line_key) {
-                        need.entry(line.variant_id)
-                            .or_insert(cancelled.quantity.saturating_mul(line.per_unit));
-                    }
-                    for line in rows.iter_mut().filter(|line| line.line_key == cancelled.line_key) {
-                        let Some(left) = need.get_mut(&line.variant_id) else { continue };
-                        let take = remaining(line).min(*left);
-                        if take <= 0 {
-                            continue;
-                        }
-                        *left -= take;
-                        if line.preordered {
-                            crate::preorders::give_back(
-                                &transaction,
-                                tenant,
-                                line.variant_id,
-                                take,
-                            )
-                            .await?;
-                        }
-                        if !stock::move_available(
-                            &transaction,
-                            tenant,
-                            &mut touched,
-                            line.level_id,
-                            take,
-                            Bounds::ANY,
-                        )
-                        .await?
-                        {
-                            return Err(Error::internal("available stock would overflow"));
-                        }
-                        line.released_quantity += take;
-                        reservation_line::Entity::update_many()
-                            .col_expr(
-                                reservation_line::Column::ReleasedQuantity,
-                                Expr::value(line.released_quantity),
-                            )
-                            .filter(reservation_line::Column::Id.eq(line.id))
-                            .scoped(tenant)
-                            .exec(&transaction)
-                            .await?;
-                        returned += take;
-                    }
-                    applied.push(
-                        json!({"line_key": cancelled.line_key, "quantity": cancelled.quantity}),
-                    );
-                }
-                line_release::Entity::insert(line_release::ActiveModel {
-                    id: Set(Uuid::now_v7()),
-                    tenant_id: Set(tenant.id().as_uuid()),
-                    reservation_id: Set(row.id),
-                    reference: Set(reference.to_owned()),
-                    lines: Set(serde_json::Value::Array(applied).to_string()),
-                    created_at: Set(now()),
-                })
-                .exec_without_returning(&transaction)
+        let db = tenant.db();
+        db.write_with_retry(move || async move {
+            let transaction = db.begin_write().await?;
+            // Khoá chỗ giữ trước: hai lần giao cùng event (hay với `release` cả đơn) xếp hàng.
+            let Some(row) = find_by_order(&transaction, order, true).await? else {
+                return Ok(0);
+            };
+            let open = matches!(
+                ReservationStatus::parse(&row.status),
+                Some(ReservationStatus::Held | ReservationStatus::Confirmed)
+            );
+            if !open {
+                return Ok(0);
+            }
+            let seen = transaction
+                .find::<line_release::Model>()
+                .filter(line_release::Model::REFERENCE.eq(reference.to_owned()))
+                .one()
                 .await?;
-                stock::publish(&transaction, tenant, &self.outbox, actor, touched).await?;
-                transaction.commit().await?;
-                Ok(returned)
-            })
-            .await
-    }
-}
-
-pub(crate) mod migration {
-    //! Bảng `inventory_line_releases`.
-
-    use autoxide_kernel::migration::prelude::*;
-
-    use crate::migration::{drop_all, index, table};
-
-    pub(crate) struct CreateLineReleases;
-
-    impl MigrationName for CreateLineReleases {
-        fn name(&self) -> &str {
-            "m0016_create_line_releases"
-        }
-    }
-
-    #[autoxide_kernel::async_trait]
-    impl MigrationTrait for CreateLineReleases {
-        async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-            let mut releases = table("inventory_line_releases");
-            releases
-                .col(schema::uuid("reservation_id"))
-                .col(schema::string_len("reference", 200))
-                .col(schema::text("lines"))
-                .col(schema::timestamp_with_time_zone("created_at"));
-            manager.create_table(releases).await?;
-            index(
-                manager,
-                "inventory_line_releases",
-                "inventory_line_releases_reference",
-                &["tenant_id", "reference"],
-                true,
-            )
-            .await?;
-            index(
-                manager,
-                "inventory_line_releases",
-                "inventory_line_releases_reservation_idx",
-                &["tenant_id", "reservation_id"],
-                false,
-            )
-            .await
-        }
-
-        async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-            drop_all(manager, &["inventory_line_releases"]).await
-        }
+            if seen.is_some() {
+                return Ok(0);
+            }
+            let mut rows = transaction
+                .find::<reservation_line::Model>()
+                .filter(reservation_line::Model::RESERVATION_ID.eq(row.id))
+                .all()
+                .await?;
+            // Thứ tự cố định (theo dòng tồn rồi ID) như `release`: không khoá chéo nhau.
+            rows.sort_by_key(|line| (line.level_id, line.id));
+            let mut touched = Touched::default();
+            let mut returned = 0;
+            let mut applied = Vec::new();
+            for cancelled in lines.iter().filter(|line| line.quantity > 0) {
+                // Mỗi thành phần (biến thể) của dòng cần `quantity × per_unit`.
+                let mut need: std::collections::BTreeMap<Uuid, i64> =
+                    std::collections::BTreeMap::new();
+                for line in rows.iter().filter(|line| line.line_key == cancelled.line_key) {
+                    need.entry(line.variant_id)
+                        .or_insert(cancelled.quantity.saturating_mul(line.per_unit));
+                }
+                for line in rows.iter_mut().filter(|line| line.line_key == cancelled.line_key) {
+                    let Some(left) = need.get_mut(&line.variant_id) else { continue };
+                    let take = remaining(line).min(*left);
+                    if take <= 0 {
+                        continue;
+                    }
+                    *left -= take;
+                    if line.preordered {
+                        crate::preorders::give_back(&transaction, line.variant_id, take).await?;
+                    }
+                    if !stock::move_available(
+                        &transaction,
+                        &mut touched,
+                        line.level_id,
+                        take,
+                        Bounds::ANY,
+                    )
+                    .await?
+                    {
+                        return Err(Error::internal("available stock would overflow"));
+                    }
+                    line.released_quantity += take;
+                    transaction
+                        .update::<reservation_line::Model>()
+                        .set(reservation_line::Model::RELEASED_QUANTITY, line.released_quantity)
+                        .filter(reservation_line::Model::ID.eq(line.id))
+                        .exec()
+                        .await?;
+                    returned += take;
+                }
+                applied
+                    .push(json!({"line_key": cancelled.line_key, "quantity": cancelled.quantity}));
+            }
+            transaction
+                .insert(line_release::Model {
+                    id: Uuid::now_v7(),
+                    tenant_id: tenant.id().into(),
+                    reservation_id: row.id,
+                    reference: reference.to_owned(),
+                    lines: serde_json::Value::Array(applied).to_string(),
+                    created_at: now(),
+                })
+                .exec()
+                .await?;
+            stock::publish(&transaction, tenant, &self.outbox, actor, touched).await?;
+            transaction.commit().await?;
+            Ok(returned)
+        })
+        .await
     }
 }

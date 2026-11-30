@@ -8,13 +8,12 @@ use std::sync::Arc;
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
+use autoxide_kernel::http::{Schema, Validate};
 use autoxide_kernel::mcp::{NoInput, PageInput, Tool};
 use autoxide_kernel::pagination::Page;
 use autoxide_kernel::tenancy::TenantContext;
 use serde::Deserialize;
-use utoipa::ToSchema;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::http::HttpState;
 use crate::http::api_keys::{ApiKeyResponse, CreateApiKeyRequest, CreatedApiKeyResponse};
@@ -26,7 +25,7 @@ use crate::role::RoleInput;
 use crate::user::UserChanges;
 
 /// Changes to a user account; omitted fields stay as they are.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct UpdateUserInput {
     /// Id of the user.
@@ -38,7 +37,7 @@ pub(crate) struct UpdateUserInput {
 }
 
 /// Which users to list; paging as for every list.
-#[derive(Debug, Default, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Default, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ListUsersInput {
     /// Only users whose email or name contains this text, in any case.
@@ -56,7 +55,7 @@ pub(crate) struct ListUsersInput {
 }
 
 /// A user, and which page of their roles.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct UserRolesInput {
     /// Id of the user.
@@ -72,7 +71,7 @@ pub(crate) struct UserRolesInput {
 }
 
 /// Which page of a list in a natural order (name, unit).
-#[derive(Debug, Default, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Default, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct NaturalPageInput {
     /// Maximum number of items to return, 1 to 200. Defaults to 50.
@@ -103,7 +102,7 @@ fn natural_page(
 }
 
 /// An API key to replace, and how.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RotateApiKeyInput {
     /// Id of the key to replace.
@@ -139,7 +138,7 @@ impl From<RotateApiKeyInput> for crate::api_key::Rotation {
 }
 
 /// A role or user to act on.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct IdInput {
     /// The id.
@@ -147,7 +146,7 @@ pub(crate) struct IdInput {
 }
 
 /// The full new content of a role.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ReplaceRoleInput {
     /// Id of the role.
@@ -176,7 +175,7 @@ pub(crate) struct ReplaceRoleInput {
 }
 
 /// The complete list of roles a user should have.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SetUserRolesInput {
     /// Id of the user.
@@ -187,7 +186,7 @@ pub(crate) struct SetUserRolesInput {
 }
 
 /// Changes to a sign-in provider; fields left out stay as they are, `null` clears.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct UpdateOidcProviderInput {
     /// Id of the provider.
@@ -788,7 +787,7 @@ mod tests {
 }
 
 /// The units a user should work in, with the roles there.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SetMembershipsInput {
     /// Id of the user.
@@ -799,7 +798,7 @@ pub(crate) struct SetMembershipsInput {
 }
 
 /// The roles to give in one unit.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct MembershipInput {
     /// The unit; the id of the tenant is the root.
@@ -809,7 +808,7 @@ pub(crate) struct MembershipInput {
 }
 
 /// Which memberships to list.
-#[derive(Debug, Default, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Default, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ListMembershipsInput {
     /// Only memberships on this unit (with `inherited`: also on the units above it).
@@ -832,7 +831,7 @@ pub(crate) struct ListMembershipsInput {
 }
 
 /// A new invitation.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CreateInvitationInput {
     /// Email to invite.
@@ -848,7 +847,7 @@ pub(crate) struct CreateInvitationInput {
 }
 
 /// Which invitations to list.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ListInvitationsInput {
     /// Only `pending`, `accepted` or `revoked`.

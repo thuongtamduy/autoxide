@@ -7,6 +7,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use autoxide_kernel::error::Error;
+use autoxide_kernel::http::Headers;
 use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::tenancy::TenantId;
 use autoxide_kernel::unstable::payment::{
@@ -16,7 +17,6 @@ use autoxide_kernel::unstable::payment::{
     RefundIntent, RefundStatus, StatementLine, StatementPage, provider_unavailable,
     signature_invalid,
 };
-use axum::http::HeaderMap;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -191,13 +191,13 @@ impl PaymentGateway for FakePaymentGateway {
         Ok(if known { GatewayPaymentStatus::Pending } else { GatewayPaymentStatus::Expired })
     }
 
-    async fn verify_webhook(
+    async fn verify_signed(
         &self,
         _tenant: TenantId,
-        headers: &HeaderMap,
+        headers: &Headers,
         body: &[u8],
     ) -> Result<GatewayNotification, Error> {
-        let header = |name: &str| headers.get(name).and_then(|value| value.to_str().ok());
+        let header = |name: &str| headers.get(name);
         let (Some(signature), Some(timestamp)) = (header(SIGNATURE), header(TIMESTAMP)) else {
             return Err(signature_invalid());
         };
@@ -448,13 +448,13 @@ impl BankFeed for FakeBankFeed {
         FAKE_PROVIDER
     }
 
-    async fn verify_webhook(
+    async fn verify_signed(
         &self,
         _tenant: TenantId,
-        headers: &HeaderMap,
+        headers: &Headers,
         body: &[u8],
     ) -> Result<Vec<BankTransaction>, Error> {
-        let signature = headers.get(BANK_SIGNATURE).and_then(|value| value.to_str().ok());
+        let signature = headers.get(BANK_SIGNATURE);
         if signature != Some(Self::sign(body).as_str()) {
             return Err(signature_invalid());
         }

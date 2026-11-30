@@ -11,13 +11,10 @@
 //!   trạng thái bằng câu `UPDATE … WHERE status = 'in_stock'` nên một serial không bán hai lần dù
 //!   hai lần xuất chạy cùng lúc.
 
+use autoxide_kernel::db::{Queries as _, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::tenancy::{OrgSetting, ScopeExt, TenantContext};
+use autoxide_kernel::tenancy::{OrgSetting, TenantContext};
 use autoxide_kernel::time::Date;
-use sea_orm::sea_query::{Expr, OnConflict};
-use sea_orm::{
-    ActiveValue::Set, ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QueryOrder,
-};
 use uuid::Uuid;
 
 use crate::entity::{lot, serial};
@@ -88,8 +85,8 @@ pub(crate) fn serials_required(line_key: &str, count: i64) -> Error {
 
 /// Cộng `quantity` vào lô `code` của dòng tồn `level` (tạo lô nếu chưa có); trả ID lô.
 #[allow(clippy::too_many_arguments)]
-pub(crate) async fn lot_in<C: ConnectionTrait>(
-    transaction: &C,
+pub(crate) async fn lot_in(
+    transaction: &TenantTx,
     tenant: &TenantContext,
     level: Uuid,
     org: Uuid,
@@ -98,40 +95,41 @@ pub(crate) async fn lot_in<C: ConnectionTrait>(
     expires_on: Option<Date>,
     quantity: i64,
 ) -> Result<Uuid, Error> {
-    lot::Entity::insert(lot::ActiveModel {
-        id: Set(Uuid::now_v7()),
-        tenant_id: Set(tenant.id().as_uuid()),
-        level_id: Set(level),
-        org_id: Set(org),
-        variant_id: Set(variant),
-        lot_code: Set(code.to_owned()),
-        expires_on: Set(expires_on),
-        on_hand: Set(0),
-        received_at: Set(now()),
-    })
-    .on_conflict(
-        OnConflict::columns([lot::Column::TenantId, lot::Column::LevelId, lot::Column::LotCode])
-            .do_nothing()
-            .to_owned(),
-    )
-    .exec_without_returning(transaction)
-    .await?;
-    let row = lot::Entity::find()
-        .filter(lot::Column::LevelId.eq(level))
-        .filter(lot::Column::LotCode.eq(code))
-        .scoped(tenant)
-        .one(transaction)
+    transaction
+        .insert(lot::Model {
+            id: Uuid::now_v7(),
+            tenant_id: tenant.id().into(),
+            level_id: level,
+            org_id: org,
+            variant_id: variant,
+            lot_code: code.to_owned(),
+            expires_on,
+            on_hand: 0,
+            received_at: now(),
+        })
+        .on_conflict_do_nothing([
+            lot::Model::TENANT_ID.key(),
+            lot::Model::LEVEL_ID.key(),
+            lot::Model::LOT_CODE.key(),
+        ])
+        .exec()
+        .await?;
+    let row = transaction
+        .find::<lot::Model>()
+        .filter(lot::Model::LEVEL_ID.eq(level))
+        .filter(lot::Model::LOT_CODE.eq(code.to_owned()))
+        .one()
         .await?
         .ok_or_else(|| Error::internal("lot vanished right after it was created"))?;
     if expires_on.is_some() && row.expires_on.is_none() {
-        lot::Entity::update_many()
-            .col_expr(lot::Column::ExpiresOn, Expr::value(expires_on))
-            .filter(lot::Column::Id.eq(row.id))
-            .scoped(tenant)
-            .exec(transaction)
+        transaction
+            .update::<lot::Model>()
+            .set(lot::Model::EXPIRES_ON, expires_on)
+            .filter(lot::Model::ID.eq(row.id))
+            .exec()
             .await?;
     }
-    stock::move_lot(transaction, tenant, row.id, quantity).await?;
+    stock::move_lot(transaction, row.id, quantity).await?;
     Ok(row.id)
 }
 
@@ -139,9 +137,8 @@ pub(crate) async fn lot_in<C: ConnectionTrait>(
 /// `inventory.lot_unavailable`). Không có: các lô chưa hết hạn theo hạn dùng sớm nhất trước (FEFO),
 /// phần còn lại lấy từ hàng không gắn lô (`on_hand` − tổng lô) — không bao giờ lấy vào lô đã hết
 /// hạn. Trả các phần (ID lô hay `None` cho hàng không gắn lô, số lấy).
-pub(crate) async fn lots_out<C: ConnectionTrait>(
-    transaction: &C,
-    tenant: &TenantContext,
+pub(crate) async fn lots_out(
+    transaction: &TenantTx,
     level: Uuid,
     code: Option<&str>,
     quantity: i64,
@@ -149,11 +146,11 @@ pub(crate) async fn lots_out<C: ConnectionTrait>(
 ) -> Result<Vec<(Option<Uuid>, i64)>, Error> {
     let today = now().date_utc();
     let expired = |row: &lot::Model| row.expires_on.is_some_and(|day| day < today);
-    let all = lot::Entity::find()
-        .filter(lot::Column::LevelId.eq(level))
-        .scoped(tenant)
-        .order_by_asc(lot::Column::Id)
-        .all(transaction)
+    let all = transaction
+        .find::<lot::Model>()
+        .filter(lot::Model::LEVEL_ID.eq(level))
+        .order_asc(lot::Model::ID)
+        .all()
         .await?;
     let mut usable: Vec<&lot::Model> = all
         .iter()
@@ -174,7 +171,7 @@ pub(crate) async fn lots_out<C: ConnectionTrait>(
             // Hàng đã tới tay người mua (event giao hàng): sổ kho phải ghi đúng, kể cả lô đã quá hạn.
             tracing::warn!(lot_id = %row.id, quantity = take, "issuing units of an expired lot for a delivered order");
         }
-        stock::move_lot(transaction, tenant, row.id, -take).await?;
+        stock::move_lot(transaction, row.id, -take).await?;
         picks.push((Some(row.id), take));
         left -= take;
     }
@@ -182,9 +179,10 @@ pub(crate) async fn lots_out<C: ConnectionTrait>(
         if let Some(code) = code {
             return Err(lot_unavailable(code));
         }
-        let on_hand = crate::entity::level::Entity::find_by_id(level)
-            .scoped(tenant)
-            .one(transaction)
+        let on_hand = transaction
+            .find::<crate::entity::level::Model>()
+            .filter(crate::entity::level::Model::ID.eq(level))
+            .one()
             .await?
             .map_or(0, |row| row.on_hand);
         let in_lots: i64 = all.iter().map(|row| row.on_hand).sum();
@@ -212,8 +210,8 @@ pub(crate) struct Tracking<'a> {
 
 /// Ghi hàng RA (`new.quantity` âm): serial đổi trạng thái, lô trừ theo [`lots_out`], một dòng sổ
 /// mỗi lô. Trả các dòng sổ và các phần lô đã lấy.
-pub(crate) async fn record_out<C: ConnectionTrait>(
-    transaction: &C,
+pub(crate) async fn record_out(
+    transaction: &TenantTx,
     tenant: &TenantContext,
     touched: &mut stock::Touched,
     new: stock::NewMovement,
@@ -222,7 +220,6 @@ pub(crate) async fn record_out<C: ConnectionTrait>(
     if let Some(serials) = tracking.serials {
         serials_out(
             transaction,
-            tenant,
             new.variant,
             new.org,
             serials,
@@ -236,15 +233,9 @@ pub(crate) async fn record_out<C: ConnectionTrait>(
         return Ok((vec![row], Vec::new()));
     }
     let level = stock::level_id(transaction, tenant, new.org, new.variant).await?;
-    let picks = lots_out(
-        transaction,
-        tenant,
-        level,
-        tracking.lot_code,
-        -new.quantity,
-        tracking.allow_expired,
-    )
-    .await?;
+    let picks =
+        lots_out(transaction, level, tracking.lot_code, -new.quantity, tracking.allow_expired)
+            .await?;
     let mut rows = Vec::with_capacity(picks.len());
     for (lot, quantity) in &picks {
         let mut part = new.clone();
@@ -256,8 +247,8 @@ pub(crate) async fn record_out<C: ConnectionTrait>(
 }
 
 /// Ghi hàng VÀO (`new.quantity` dương) kèm lô (`code`, hạn dùng) và serial khi có.
-pub(crate) async fn record_in<C: ConnectionTrait>(
-    transaction: &C,
+pub(crate) async fn record_in(
+    transaction: &TenantTx,
     tenant: &TenantContext,
     touched: &mut stock::Touched,
     mut new: stock::NewMovement,
@@ -288,46 +279,46 @@ pub(crate) async fn record_in<C: ConnectionTrait>(
 
 /// Ghi các serial vào kho `org` (`in_stock`): mới thì thêm, đã có (trả về, chuyển đến) thì đổi
 /// kho và trạng thái. Serial đang `in_stock` ở kho khác → `inventory.serial_unavailable`.
-pub(crate) async fn serials_in<C: ConnectionTrait>(
-    transaction: &C,
+pub(crate) async fn serials_in(
+    transaction: &TenantTx,
     tenant: &TenantContext,
     variant: Uuid,
     org: Uuid,
     serials: &[String],
 ) -> Result<(), Error> {
     for code in serials {
-        let existing = serial::Entity::find()
-            .filter(serial::Column::VariantId.eq(variant))
-            .filter(serial::Column::Serial.eq(code.as_str()))
-            .scoped(tenant)
-            .one(transaction)
+        let existing = transaction
+            .find::<serial::Model>()
+            .filter(serial::Model::VARIANT_ID.eq(variant))
+            .filter(serial::Model::SERIAL.eq(code.clone()))
+            .one()
             .await?;
         match existing {
             None => {
-                serial::Entity::insert(serial::ActiveModel {
-                    id: Set(Uuid::now_v7()),
-                    tenant_id: Set(tenant.id().as_uuid()),
-                    variant_id: Set(variant),
-                    serial: Set(code.clone()),
-                    org_id: Set(Some(org)),
-                    status: Set("in_stock".to_owned()),
-                    order_id: Set(None),
-                    updated_at: Set(now()),
-                })
-                .exec_without_returning(transaction)
-                .await?;
+                transaction
+                    .insert(serial::Model {
+                        id: Uuid::now_v7(),
+                        tenant_id: tenant.id().into(),
+                        variant_id: variant,
+                        serial: code.clone(),
+                        org_id: Some(org),
+                        status: "in_stock".to_owned(),
+                        order_id: None,
+                        updated_at: now(),
+                    })
+                    .exec()
+                    .await?;
             }
             Some(row) => {
-                let changed = serial::Entity::update_many()
-                    .col_expr(serial::Column::Status, Expr::value("in_stock"))
-                    .col_expr(serial::Column::OrgId, Expr::value(Some(org)))
-                    .col_expr(serial::Column::UpdatedAt, Expr::value(now()))
-                    .filter(serial::Column::Id.eq(row.id))
-                    .filter(serial::Column::Status.ne("in_stock"))
-                    .scoped(tenant)
-                    .exec(transaction)
-                    .await?
-                    .rows_affected;
+                let changed = transaction
+                    .update::<serial::Model>()
+                    .set(serial::Model::STATUS, "in_stock".to_owned())
+                    .set(serial::Model::ORG_ID, Some(org))
+                    .set(serial::Model::UPDATED_AT, now())
+                    .filter(serial::Model::ID.eq(row.id))
+                    .filter(serial::Model::STATUS.ne("in_stock".to_owned()))
+                    .exec()
+                    .await?;
                 if changed == 0 {
                     return Err(serial_unavailable(code));
                 }
@@ -339,9 +330,8 @@ pub(crate) async fn serials_in<C: ConnectionTrait>(
 
 /// Đánh dấu các serial đã bán cho đơn `order`; mỗi serial phải đang `in_stock` ở kho `org`. Một câu
 /// `UPDATE` có điều kiện mỗi serial: hai lần xuất cùng serial chỉ một lần thành công.
-pub(crate) async fn serials_out<C: ConnectionTrait>(
-    transaction: &C,
-    tenant: &TenantContext,
+pub(crate) async fn serials_out(
+    transaction: &TenantTx,
     variant: Uuid,
     org: Uuid,
     serials: &[String],
@@ -349,18 +339,17 @@ pub(crate) async fn serials_out<C: ConnectionTrait>(
     order: Option<Uuid>,
 ) -> Result<(), Error> {
     for code in serials {
-        let changed = serial::Entity::update_many()
-            .col_expr(serial::Column::Status, Expr::value(status))
-            .col_expr(serial::Column::OrderId, Expr::value(order))
-            .col_expr(serial::Column::UpdatedAt, Expr::value(now()))
-            .filter(serial::Column::VariantId.eq(variant))
-            .filter(serial::Column::Serial.eq(code.as_str()))
-            .filter(serial::Column::OrgId.eq(org))
-            .filter(serial::Column::Status.eq("in_stock"))
-            .scoped(tenant)
-            .exec(transaction)
-            .await?
-            .rows_affected;
+        let changed = transaction
+            .update::<serial::Model>()
+            .set(serial::Model::STATUS, status.to_owned())
+            .set(serial::Model::ORDER_ID, order)
+            .set(serial::Model::UPDATED_AT, now())
+            .filter(serial::Model::VARIANT_ID.eq(variant))
+            .filter(serial::Model::SERIAL.eq(code.clone()))
+            .filter(serial::Model::ORG_ID.eq(Some(org)))
+            .filter(serial::Model::STATUS.eq("in_stock".to_owned()))
+            .exec()
+            .await?;
         if changed == 0 {
             return Err(serial_unavailable(code));
         }
@@ -443,14 +432,19 @@ impl crate::service::InventoryService {
         filter: &LotFilter,
         page: &autoxide_kernel::pagination::PageRequest,
     ) -> Result<autoxide_kernel::pagination::Page<LotView>, Error> {
-        let scope =
-            principal.scope_condition(&crate::permissions::READ, lot::Column::OrgId, None)?;
-        let mut select = lot::Entity::find().scoped(tenant).filter(scope);
+        let scope = principal.scope(
+            &crate::permissions::READ,
+            lot::Model::ORG_ID,
+            None::<autoxide_kernel::db::Col<lot::Model, Uuid>>,
+        )?;
+        let db = tenant.db();
+        let read = db.read();
+        let mut select = read.find::<lot::Model>().filter(scope);
         if let Some(org) = filter.org_id {
-            select = select.filter(lot::Column::OrgId.eq(org));
+            select = select.filter(lot::Model::ORG_ID.eq(org));
         }
         if let Some(variant) = filter.variant_id {
-            select = select.filter(lot::Column::VariantId.eq(variant));
+            select = select.filter(lot::Model::VARIANT_ID.eq(variant));
         }
         let root = autoxide_kernel::tenancy::root_of(tenant.id()).as_uuid();
         let days = self.expiring_days(tenant, filter.org_id.unwrap_or(root)).await?;
@@ -458,17 +452,17 @@ impl crate::service::InventoryService {
         let soon = today.checked_add_days(days).unwrap_or(today);
         match filter.expiry_state.as_deref() {
             None => {}
-            Some("expired") => select = select.filter(lot::Column::ExpiresOn.lt(today)),
+            Some("expired") => select = select.filter(lot::Model::EXPIRES_ON.lt(Some(today))),
             Some("expiring") => {
                 select = select
-                    .filter(lot::Column::ExpiresOn.gte(today))
-                    .filter(lot::Column::ExpiresOn.lte(soon));
+                    .filter(lot::Model::EXPIRES_ON.gte(Some(today)))
+                    .filter(lot::Model::EXPIRES_ON.lte(Some(soon)));
             }
             Some("ok") => {
                 select = select.filter(
-                    sea_orm::Condition::any()
-                        .add(lot::Column::ExpiresOn.is_null())
-                        .add(lot::Column::ExpiresOn.gt(soon)),
+                    autoxide_kernel::db::Cond::any()
+                        .with(lot::Model::EXPIRES_ON.is_null())
+                        .with(lot::Model::EXPIRES_ON.gt(Some(soon))),
                 );
             }
             Some(_) => {
@@ -479,15 +473,7 @@ impl crate::service::InventoryService {
                 )]));
             }
         }
-        let read = tenant.database().read();
-        let found = autoxide_kernel::pagination::fetch_page(
-            select,
-            lot::Column::Id,
-            |row| row.id,
-            page,
-            read,
-        )
-        .await?;
+        let found = select.page(lot::Model::ID, page).await?;
         Ok(found.map(|row| {
             let state = expiry_state(row.expires_on, today, days);
             LotView { row, expiry_state: state }
@@ -495,28 +481,28 @@ impl crate::service::InventoryService {
     }
 
     /// Trừ các lô đã quá hạn dùng khỏi tồn (dòng sổ `expiry`, event `inventory.lot_expired`) trong
-    /// `database` (mọi khách), tối đa `EXPIRE_BATCH` lô một lượt; mỗi lô một transaction.
+    /// database của `all` (mọi khách), tối đa `EXPIRE_BATCH` lô một lượt; mỗi lô một transaction (của đúng
+    /// khách, qua `tenant.db()`).
     pub(crate) async fn expire_lots(
         &self,
-        database: &autoxide_kernel::database::Database,
+        all: autoxide_kernel::db::AllTenants<'_>,
     ) -> Result<u64, Error> {
-        use sea_orm::QuerySelect;
         let today = now().date_utc();
-        let due: Vec<(Uuid, Uuid)> = lot::Entity::find()
-            .select_only()
-            .column(lot::Column::TenantId)
-            .column(lot::Column::Id)
-            .filter(lot::Column::ExpiresOn.lt(today))
-            .filter(lot::Column::OnHand.gt(0))
+        // Quét mọi khách của database: job lịch chạy một lần cho cả database (D-20261128-job-all-tenants).
+        let due: Vec<(autoxide_kernel::db::TenantKey, Uuid)> = all
+            .read()
+            .find::<lot::Model>()
+            .filter(lot::Model::EXPIRES_ON.lt(Some(today)))
+            .filter(lot::Model::ON_HAND.gt(0))
             .limit(self.config.expire_batch)
-            .into_tuple()
-            .all(database.read())
+            .select((lot::Model::TENANT_ID, lot::Model::ID))
+            .all()
             .await?;
         let mut expired = 0;
         for (tenant, id) in due {
             let tenant = self
                 .databases
-                .tenant(autoxide_kernel::tenancy::TenantId::from_uuid(tenant))
+                .tenant(autoxide_kernel::tenancy::TenantId::from_uuid(tenant.as_uuid()))
                 .await?;
             match self.expire_lot(&tenant, id).await {
                 Ok(true) => expired += 1,
@@ -530,65 +516,65 @@ impl crate::service::InventoryService {
     }
 
     async fn expire_lot(&self, tenant: &TenantContext, id: Uuid) -> Result<bool, Error> {
-        let database = tenant.database();
-        database
-            .write_with_retry(move || async move {
-                let transaction = database.begin_write().await?;
-                let Some(row) = autoxide_kernel::rows::lock_one(
-                    &transaction,
-                    lot::Entity::find_by_id(id).scoped(tenant),
-                )
+        let db = tenant.db();
+        db.write_with_retry(move || async move {
+            let transaction = db.begin_write().await?;
+            let Some(row) = transaction
+                .find::<lot::Model>()
+                .filter(lot::Model::ID.eq(id))
+                .for_update()
+                .one()
                 .await?
-                else {
-                    return Ok(false);
-                };
-                if row.on_hand <= 0 {
-                    return Ok(false);
-                }
-                let mut touched = stock::Touched::default();
-                stock::move_lot(&transaction, tenant, row.id, -row.on_hand).await?;
-                stock::record(
+            else {
+                return Ok(false);
+            };
+            if row.on_hand <= 0 {
+                return Ok(false);
+            }
+            let mut touched = stock::Touched::default();
+            stock::move_lot(&transaction, row.id, -row.on_hand).await?;
+            stock::record(
+                &transaction,
+                tenant,
+                &mut touched,
+                stock::NewMovement {
+                    org: row.org_id,
+                    variant: row.variant_id,
+                    kind: stock::MovementKind::Expiry,
+                    quantity: -row.on_hand,
+                    touches_available: true,
+                    unit_cost: None,
+                    lot_id: Some(row.id),
+                    reason_code: Some("expired".to_owned()),
+                    note: row.lot_code.clone(),
+                    source_type: "lot",
+                    source_id: row.id,
+                    actor: None,
+                },
+            )
+            .await?;
+            let after = serde_json::json!({
+                "lot_id": row.id,
+                "lot_code": row.lot_code,
+                "org_id": row.org_id,
+                "variant_id": row.variant_id,
+                "expires_on": row.expires_on,
+                "quantity": row.on_hand,
+            });
+            let actor = autoxide_kernel::event::Actor::system();
+            self.outbox
+                .record(
                     &transaction,
                     tenant,
-                    &mut touched,
-                    stock::NewMovement {
-                        org: row.org_id,
-                        variant: row.variant_id,
-                        kind: stock::MovementKind::Expiry,
-                        quantity: -row.on_hand,
-                        touches_available: true,
-                        unit_cost: None,
-                        lot_id: Some(row.id),
-                        reason_code: Some("expired".to_owned()),
-                        note: row.lot_code.clone(),
-                        source_type: "lot",
-                        source_id: row.id,
-                        actor: None,
-                    },
+                    actor,
+                    Some(format!("inventory.lot:{}", row.id)),
+                    &crate::events::LotExpired(crate::events::Change::after(after)),
                 )
                 .await?;
-                let after = serde_json::json!({
-                    "lot_id": row.id,
-                    "lot_code": row.lot_code,
-                    "org_id": row.org_id,
-                    "variant_id": row.variant_id,
-                    "expires_on": row.expires_on,
-                    "quantity": row.on_hand,
-                });
-                let actor = autoxide_kernel::event::Actor::system();
-                self.outbox
-                    .record(
-                        &transaction,
-                        tenant,
-                        actor,
-                        Some(format!("inventory.lot:{}", row.id)),
-                        &crate::events::LotExpired(crate::events::Change::after(after)),
-                    )
-                    .await?;
-                stock::publish(&transaction, tenant, &self.outbox, &actor, touched).await?;
-                transaction.commit().await?;
-                Ok(true)
-            })
-            .await
+            stock::publish(&transaction, tenant, &self.outbox, &actor, touched).await?;
+            transaction.commit().await?;
+            Ok(true)
+        })
+        .await
     }
 }

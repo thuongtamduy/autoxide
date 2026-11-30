@@ -7,11 +7,11 @@ use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 
 use autoxide_catalog::api::SaleMode;
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::job::{EnqueueOptions, JobQueue};
 use autoxide_kernel::tenancy::OrgId;
 use autoxide_testkit::{TestApp, TestDatabase};
 use futures_util::future::join_all;
-use sea_orm::ConnectionTrait;
 use uuid::Uuid;
 
 use super::{assert_consistent, drain, level, shop, stock_in};
@@ -33,24 +33,18 @@ fn request(org: OrgId, variant: Uuid, quantity: i64) -> ReserveRequest {
 
 /// `allocated_quantity` của dòng giữ chỗ thuộc đơn `order`.
 async fn allocated(app: &TestApp, order: Uuid) -> i64 {
-    let read = app.database().read();
-    let backend = read.get_database_backend();
-    let sql = match backend {
-        sea_orm::DatabaseBackend::Postgres => {
-            "SELECT l.allocated_quantity AS n FROM inventory_reservation_lines l \
-             JOIN inventory_reservations r ON r.id = l.reservation_id WHERE r.order_id = $1"
-        }
-        _ => {
-            "SELECT l.allocated_quantity AS n FROM inventory_reservation_lines l \
-             JOIN inventory_reservations r ON r.id = l.reservation_id WHERE r.order_id = ?"
-        }
-    };
-    let row = read
-        .query_one_raw(autoxide_kernel::database::statement(backend, sql, [order.into()]))
+    let all = autoxide_testkit::all_tenants(app.database());
+    let rows: Vec<(i64,)> = all
+        .read()
+        .sql(
+            "SELECT l.allocated_quantity FROM inventory_reservation_lines l \
+             JOIN inventory_reservations r ON r.id = l.reservation_id WHERE r.order_id = :order",
+        )
+        .bind("order", order)
+        .all()
         .await
-        .unwrap()
         .unwrap();
-    row.try_get::<i64>("", "n").unwrap()
+    rows[0].0
 }
 
 #[tokio::test]

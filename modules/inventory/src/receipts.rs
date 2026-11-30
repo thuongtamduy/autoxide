@@ -15,20 +15,16 @@ use std::collections::HashMap;
 
 use autoxide_catalog::api::VariantSnapshot;
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::{Bounds, Col, Handle, InTenant, Queries as _};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::job::{EnqueueOptions, Job, JobQueue};
 use autoxide_kernel::money::{Currency, Money};
-use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
+use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::reference::{self, Reference, Submitted};
-use autoxide_kernel::rows::Bounds;
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_ledger::api::{
     AccountKey, Counterparty, LineAccount, NewEntry, NewLine, OpenAccount, Side,
-};
-use sea_orm::sea_query::Expr;
-use sea_orm::{
-    ActiveValue::Set, ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QueryOrder,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -214,30 +210,28 @@ fn check_tracking(
     }
 }
 
-async fn load_receipt<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
+async fn load_receipt<H: Handle<Access = InTenant>>(
+    handle: &H,
     row: receipt::Model,
 ) -> Result<Receipt, Error> {
-    let lines = receipt_line::Entity::find()
-        .filter(receipt_line::Column::ReceiptId.eq(row.id))
-        .scoped(tenant)
-        .order_by_asc(receipt_line::Column::Id)
-        .all(connection)
+    let lines = handle
+        .find::<receipt_line::Model>()
+        .filter(receipt_line::Model::RECEIPT_ID.eq(row.id))
+        .order_asc(receipt_line::Model::ID)
+        .all()
         .await?;
     Ok(Receipt { row, lines })
 }
 
-async fn load_return<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
+async fn load_return<H: Handle<Access = InTenant>>(
+    handle: &H,
     row: supplier_return::Model,
 ) -> Result<SupplierReturn, Error> {
-    let lines = supplier_return_line::Entity::find()
-        .filter(supplier_return_line::Column::SupplierReturnId.eq(row.id))
-        .scoped(tenant)
-        .order_by_asc(supplier_return_line::Column::Id)
-        .all(connection)
+    let lines = handle
+        .find::<supplier_return_line::Model>()
+        .filter(supplier_return_line::Model::SUPPLIER_RETURN_ID.eq(row.id))
+        .order_asc(supplier_return_line::Model::ID)
+        .all()
         .await?;
     Ok(SupplierReturn { row, lines })
 }
@@ -308,28 +302,32 @@ impl InventoryService {
             purchase_order_id: input.purchase_order_id,
             lines: &input.lines,
         })?;
-        let database = tenant.database();
+        let db = tenant.db();
         let (input, reference, fingerprint, variants) =
             (&input, &reference, &fingerprint, &variants);
-        reference::submit_once(database, move || async move {
-            let transaction = database.begin_write().await?;
+        crate::service::submit_once(&db, move || async move {
+            let transaction = db.begin_write().await?;
             writable(principal, &transaction, &RECEIVE, input.org_id).await?;
-            let stored = receipt::Entity::find()
-                .filter(receipt::Column::Reference.eq(reference.as_str()))
-                .scoped(tenant)
-                .one(&transaction)
+            let stored = transaction
+                .find::<receipt::Model>()
+                .filter(receipt::Model::REFERENCE.eq(reference.as_str().to_owned()))
+                .one()
                 .await?
                 .map(|row| {
                     let print = row.reference_fingerprint.clone();
                     (row, print)
                 });
             if let Some(row) = reference::replayed(stored, reference, fingerprint)? {
-                return Ok(Submitted::Replayed(load_receipt(&transaction, tenant, row).await?));
+                return Ok(Submitted::Replayed(load_receipt(&transaction, row).await?));
             }
             // Nhà cung cấp: của đơn đặt hàng, hay nêu thẳng.
             let mut supplier_id = input.supplier_id;
             if let Some(order) = input.purchase_order_id {
-                let po = autoxide_kernel::rows::lock_one(&transaction, purchase_order::Entity::find_by_id(order).scoped(tenant))
+                let po = transaction
+                    .find::<purchase_order::Model>()
+                    .filter(purchase_order::Model::ID.eq(order))
+                    .for_update()
+                    .one()
                     .await?
                     .ok_or_else(|| purchase_order_not_found(order))?;
                 readable(principal, &transaction, &PURCHASING_READ, po.org_id, || purchase_order_not_found(order))
@@ -341,7 +339,7 @@ impl InventoryService {
                     return Err(crate::transfers::invalid_transition(&po.status, po_status::RECEIVED));
                 }
                 supplier_id = Some(po.supplier_id);
-                let lines = crate::purchasing::load_order(&transaction, tenant, po.clone()).await?.lines;
+                let lines = crate::purchasing::load_order(&transaction, po.clone()).await?.lines;
                 let mut received: HashMap<Uuid, i64> = HashMap::new();
                 for line in &input.lines {
                     let po_line = lines.iter().find(|po_line| po_line.variant_id == line.variant_id).ok_or_else(over_receipt)?;
@@ -359,50 +357,55 @@ impl InventoryService {
                 }
                 keyed.sort_by_key(|(level, _, _)| *level);
                 for (level, po_line, quantity) in &keyed {
-                    stock::move_incoming(&transaction, tenant, *level, -quantity).await?;
-                    purchase_order_line::Entity::update_many()
-                        .col_expr(purchase_order_line::Column::ReceivedQuantity, Expr::value(po_line.received_quantity + quantity))
-                        .filter(purchase_order_line::Column::Id.eq(po_line.id))
-                        .scoped(tenant)
-                        .exec(&transaction)
+                    stock::move_incoming(&transaction, *level, -quantity).await?;
+                    transaction
+                        .update::<purchase_order_line::Model>()
+                        .set(purchase_order_line::Model::RECEIVED_QUANTITY, po_line.received_quantity + quantity)
+                        .filter(purchase_order_line::Model::ID.eq(po_line.id))
+                        .exec()
                         .await?;
                 }
                 let done = lines.iter().all(|po_line| {
                     po_line.received_quantity + received.get(&po_line.id).copied().unwrap_or(0) >= po_line.quantity
                 });
                 let next = if done { po_status::RECEIVED } else { po_status::PARTIALLY_RECEIVED };
-                purchase_order::Entity::update_many()
-                    .col_expr(purchase_order::Column::Status, Expr::value(next))
-                    .col_expr(purchase_order::Column::UpdatedAt, Expr::value(now()))
-                    .filter(purchase_order::Column::Id.eq(order))
-                    .scoped(tenant)
-                    .exec(&transaction)
+                transaction
+                    .update::<purchase_order::Model>()
+                    .set(purchase_order::Model::STATUS, next.to_owned())
+                    .set(purchase_order::Model::UPDATED_AT, now())
+                    .filter(purchase_order::Model::ID.eq(order))
+                    .exec()
                     .await?;
             }
             if let Some(id) = supplier_id {
-                supplier::Entity::find_by_id(id).scoped(tenant).one(&transaction).await?.ok_or_else(|| supplier_not_found(id))?;
+                transaction
+                    .find::<supplier::Model>()
+                    .filter(supplier::Model::ID.eq(id))
+                    .one()
+                    .await?
+                    .ok_or_else(|| supplier_not_found(id))?;
             }
             let posts = self.ledger.is_some() && supplier_id.is_some() && amount.is_positive();
             let stamp = now();
-            let row = receipt::ActiveModel {
-                id: Set(Uuid::now_v7()),
-                tenant_id: Set(tenant.id().as_uuid()),
-                number: Set(document_number(&transaction, tenant, "PN").await?),
-                org_id: Set(input.org_id),
-                supplier_id: Set(supplier_id),
-                purchase_order_id: Set(input.purchase_order_id),
-                reference: Set(reference.as_str().to_owned()),
-                reference_fingerprint: Set(fingerprint.clone()),
-                posted_at: Set(stamp),
-                total_minor: Set(amount.minor()),
-                currency: Set(currency.code().to_owned()),
-                ledger_status: Set(if posts { ledger_status::PENDING } else { ledger_status::NOT_APPLICABLE }.to_owned()),
-                ledger_entry_id: Set(None),
-                ledger_posted_at: Set(None),
-                ledger_error_code: Set(None),
-                created_by: Set(Some(principal.user_id())),
+            let row = receipt::Model {
+                id: Uuid::now_v7(),
+                tenant_id: tenant.id().into(),
+                number: document_number(&transaction, tenant, "PN").await?,
+                org_id: input.org_id,
+                supplier_id,
+                purchase_order_id: input.purchase_order_id,
+                reference: reference.as_str().to_owned(),
+                reference_fingerprint: fingerprint.clone(),
+                posted_at: stamp,
+                total_minor: amount.minor(),
+                currency: currency.code().to_owned(),
+                ledger_status: if posts { ledger_status::PENDING } else { ledger_status::NOT_APPLICABLE }.to_owned(),
+                ledger_entry_id: None,
+                ledger_posted_at: None,
+                ledger_error_code: None,
+                created_by: Some(principal.user_id()),
             };
-            let row = receipt::Entity::insert(row).exec_with_returning(&transaction).await?;
+            transaction.insert(row.clone()).exec().await?;
             let mut ordered = Vec::with_capacity(input.lines.len());
             for line in &input.lines {
                 ordered.push((stock::level_id(&transaction, tenant, input.org_id, line.variant_id).await?, line));
@@ -411,20 +414,21 @@ impl InventoryService {
             let mut touched = Touched::default();
             for (_, line) in &ordered {
                 let variant = variants.get(&line.variant_id);
-                receipt_line::Entity::insert(receipt_line::ActiveModel {
-                    id: Set(Uuid::now_v7()),
-                    tenant_id: Set(tenant.id().as_uuid()),
-                    receipt_id: Set(row.id),
-                    variant_id: Set(line.variant_id),
-                    quantity: Set(line.quantity),
-                    unit_cost_minor: Set(line.unit_cost.minor()),
-                    unit_cost_currency: Set(line.unit_cost.currency().code().to_owned()),
-                    lot_code: Set(line.lot_code.clone()),
-                    expires_on: Set(line.expires_on),
-                    serials: Set(serde_json::to_string(&line.serials).map_err(Error::internal)?),
-                })
-                .exec_without_returning(&transaction)
-                .await?;
+                transaction
+                    .insert(receipt_line::Model {
+                        id: Uuid::now_v7(),
+                        tenant_id: tenant.id().into(),
+                        receipt_id: row.id,
+                        variant_id: line.variant_id,
+                        quantity: line.quantity,
+                        unit_cost_minor: line.unit_cost.minor(),
+                        unit_cost_currency: line.unit_cost.currency().code().to_owned(),
+                        lot_code: line.lot_code.clone(),
+                        expires_on: line.expires_on,
+                        serials: serde_json::to_string(&line.serials).map_err(Error::internal)?,
+                    })
+                    .exec()
+                    .await?;
                 let new = NewMovement {
                     org: input.org_id,
                     variant: line.variant_id,
@@ -448,7 +452,7 @@ impl InventoryService {
                     .enqueue(&transaction, tenant, &PostReceipt { id: row.id }, EnqueueOptions::default().unique_key(format!("receipt:{}", row.id)))
                     .await?;
             }
-            let receipt = load_receipt(&transaction, tenant, row).await?;
+            let receipt = load_receipt(&transaction, row).await?;
             let actor = Actor::from(principal);
             let after = json!({
                 "id": receipt.row.id,
@@ -475,17 +479,19 @@ impl InventoryService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<Receipt, Error> {
-        let read = tenant.database().read();
-        let row = receipt::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(read)
+        let db = tenant.db();
+        let read = db.read();
+        let row = read
+            .find::<receipt::Model>()
+            .filter(receipt::Model::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| receipt_not_found(id))?;
-        if readable(principal, read, &RECEIVE, row.org_id, || receipt_not_found(id)).await.is_err()
+        if readable(principal, &read, &RECEIVE, row.org_id, || receipt_not_found(id)).await.is_err()
         {
-            readable(principal, read, &READ, row.org_id, || receipt_not_found(id)).await?;
+            readable(principal, &read, &READ, row.org_id, || receipt_not_found(id)).await?;
         }
-        load_receipt(read, tenant, row).await
+        load_receipt(&read, row).await
     }
 
     pub(crate) async fn list_receipts(
@@ -495,16 +501,18 @@ impl InventoryService {
         supplier: Option<Uuid>,
         page: &PageRequest,
     ) -> Result<Page<Receipt>, Error> {
-        let scope = principal.scope_condition(&RECEIVE, receipt::Column::OrgId, None)?;
-        let mut select = receipt::Entity::find().scoped(tenant).filter(scope);
+        let scope =
+            principal.scope(&RECEIVE, receipt::Model::ORG_ID, None::<Col<receipt::Model, Uuid>>)?;
+        let db = tenant.db();
+        let read = db.read();
+        let mut select = read.find::<receipt::Model>().filter(scope);
         if let Some(supplier) = supplier {
-            select = select.filter(receipt::Column::SupplierId.eq(supplier));
+            select = select.filter(receipt::Model::SUPPLIER_ID.eq(Some(supplier)));
         }
-        let read = tenant.database().read();
-        let found = fetch_page(select, receipt::Column::Id, |row| row.id, page, read).await?;
+        let found = select.page(receipt::Model::ID, page).await?;
         let mut data = Vec::with_capacity(found.data.len());
         for row in found.data {
-            data.push(load_receipt(read, tenant, row).await?);
+            data.push(load_receipt(&read, row).await?);
         }
         Ok(Page { data, pagination: found.pagination })
     }
@@ -516,10 +524,11 @@ impl InventoryService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<Receipt, Error> {
-        let transaction = tenant.database().begin_write().await?;
-        let row = receipt::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(&transaction)
+        let transaction = tenant.db().begin_write().await?;
+        let row = transaction
+            .find::<receipt::Model>()
+            .filter(receipt::Model::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| receipt_not_found(id))?;
         readable(principal, &transaction, &PURCHASING_MANAGE, row.org_id, || receipt_not_found(id))
@@ -531,13 +540,13 @@ impl InventoryService {
                 ledger_status::PENDING,
             ));
         }
-        receipt::Entity::update_many()
-            .col_expr(receipt::Column::LedgerStatus, Expr::value(ledger_status::PENDING))
-            .col_expr(receipt::Column::LedgerErrorCode, Expr::value(None::<String>))
-            .filter(receipt::Column::Id.eq(id))
-            .filter(receipt::Column::LedgerStatus.eq(ledger_status::FAILED))
-            .scoped(tenant)
-            .exec(&transaction)
+        transaction
+            .update::<receipt::Model>()
+            .set(receipt::Model::LEDGER_STATUS, ledger_status::PENDING.to_owned())
+            .set(receipt::Model::LEDGER_ERROR_CODE, None)
+            .filter(receipt::Model::ID.eq(id))
+            .filter(receipt::Model::LEDGER_STATUS.eq(ledger_status::FAILED.to_owned()))
+            .exec()
             .await?;
         JobQueue::new("inventory")
             .enqueue(
@@ -548,12 +557,13 @@ impl InventoryService {
                     .unique_key(format!("receipt:{id}:{}", now().as_unix_seconds())),
             )
             .await?;
-        let row = receipt::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(&transaction)
+        let row = transaction
+            .find::<receipt::Model>()
+            .filter(receipt::Model::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| receipt_not_found(id))?;
-        let receipt = load_receipt(&transaction, tenant, row).await?;
+        let receipt = load_receipt(&transaction, row).await?;
         transaction.commit().await?;
         Ok(receipt)
     }
@@ -604,27 +614,28 @@ impl InventoryService {
             receipt_id: input.receipt_id,
             lines: &input.lines,
         })?;
-        let database = tenant.database();
+        let db = tenant.db();
         let (input, reference, fingerprint, variants) =
             (&input, &reference, &fingerprint, &variants);
-        reference::submit_once(database, move || async move {
-            let transaction = database.begin_write().await?;
+        crate::service::submit_once(&db, move || async move {
+            let transaction = db.begin_write().await?;
             writable(principal, &transaction, &PURCHASING_MANAGE, input.org_id).await?;
-            let stored = supplier_return::Entity::find()
-                .filter(supplier_return::Column::Reference.eq(reference.as_str()))
-                .scoped(tenant)
-                .one(&transaction)
+            let stored = transaction
+                .find::<supplier_return::Model>()
+                .filter(supplier_return::Model::REFERENCE.eq(reference.as_str().to_owned()))
+                .one()
                 .await?
                 .map(|row| {
                     let print = row.reference_fingerprint.clone();
                     (row, print)
                 });
             if let Some(row) = reference::replayed(stored, reference, fingerprint)? {
-                return Ok(Submitted::Replayed(load_return(&transaction, tenant, row).await?));
+                return Ok(Submitted::Replayed(load_return(&transaction, row).await?));
             }
-            let supplier = supplier::Entity::find_by_id(input.supplier_id)
-                .scoped(tenant)
-                .one(&transaction)
+            let supplier = transaction
+                .find::<supplier::Model>()
+                .filter(supplier::Model::ID.eq(input.supplier_id))
+                .one()
                 .await?
                 .ok_or_else(|| supplier_not_found(input.supplier_id))?;
             let mut ordered = Vec::with_capacity(input.lines.len());
@@ -641,9 +652,10 @@ impl InventoryService {
                 let cost = match line.unit_cost {
                     Some(cost) => cost,
                     None => {
-                        let row = level::Entity::find_by_id(*level_id)
-                            .scoped(tenant)
-                            .one(&transaction)
+                        let row = transaction
+                            .find::<level::Model>()
+                            .filter(level::Model::ID.eq(*level_id))
+                            .one()
                             .await?;
                         let currency = row
                             .as_ref()
@@ -668,52 +680,51 @@ impl InventoryService {
             )?;
             let posts = self.ledger.is_some() && amount.is_positive();
             let stamp = now();
-            let row = supplier_return::ActiveModel {
-                id: Set(Uuid::now_v7()),
-                tenant_id: Set(tenant.id().as_uuid()),
-                number: Set(document_number(&transaction, tenant, "TH").await?),
-                org_id: Set(input.org_id),
-                supplier_id: Set(supplier.id),
-                receipt_id: Set(input.receipt_id),
-                reference: Set(reference.as_str().to_owned()),
-                reference_fingerprint: Set(fingerprint.clone()),
-                posted_at: Set(stamp),
-                total_minor: Set(amount.minor()),
-                currency: Set(currency.code().to_owned()),
-                ledger_status: Set(if posts {
+            let row = supplier_return::Model {
+                id: Uuid::now_v7(),
+                tenant_id: tenant.id().into(),
+                number: document_number(&transaction, tenant, "TH").await?,
+                org_id: input.org_id,
+                supplier_id: supplier.id,
+                receipt_id: input.receipt_id,
+                reference: reference.as_str().to_owned(),
+                reference_fingerprint: fingerprint.clone(),
+                posted_at: stamp,
+                total_minor: amount.minor(),
+                currency: currency.code().to_owned(),
+                ledger_status: if posts {
                     ledger_status::PENDING
                 } else {
                     ledger_status::NOT_APPLICABLE
                 }
-                .to_owned()),
-                ledger_entry_id: Set(None),
-                ledger_posted_at: Set(None),
-                ledger_error_code: Set(None),
-                created_by: Set(Some(principal.user_id())),
+                .to_owned(),
+                ledger_entry_id: None,
+                ledger_posted_at: None,
+                ledger_error_code: None,
+                created_by: Some(principal.user_id()),
             };
-            let row =
-                supplier_return::Entity::insert(row).exec_with_returning(&transaction).await?;
+            transaction.insert(row.clone()).exec().await?;
             let mut touched = Touched::default();
             let mut short = Vec::new();
             for (level_id, line) in &ordered {
                 let cost = costs[&line.variant_id];
-                supplier_return_line::Entity::insert(supplier_return_line::ActiveModel {
-                    id: Set(Uuid::now_v7()),
-                    tenant_id: Set(tenant.id().as_uuid()),
-                    supplier_return_id: Set(row.id),
-                    variant_id: Set(line.variant_id),
-                    quantity: Set(line.quantity),
-                    unit_cost_minor: Set(cost.minor()),
-                    unit_cost_currency: Set(cost.currency().code().to_owned()),
-                    lot_code: Set(line.lot_code.clone()),
-                    serials: Set(serde_json::to_string(&line.serials).map_err(Error::internal)?),
-                })
-                .exec_without_returning(&transaction)
-                .await?;
+                transaction
+                    .insert(supplier_return_line::Model {
+                        id: Uuid::now_v7(),
+                        tenant_id: tenant.id().into(),
+                        supplier_return_id: row.id,
+                        variant_id: line.variant_id,
+                        quantity: line.quantity,
+                        unit_cost_minor: cost.minor(),
+                        unit_cost_currency: cost.currency().code().to_owned(),
+                        lot_code: line.lot_code.clone(),
+                        serials: serde_json::to_string(&line.serials).map_err(Error::internal)?,
+                    })
+                    .exec()
+                    .await?;
                 // Không lấy hàng đã giữ cho đơn.
                 if !stock::move_available(
                     &transaction,
-                    tenant,
                     &mut touched,
                     *level_id,
                     -line.quantity,
@@ -764,7 +775,7 @@ impl InventoryService {
                     )
                     .await?;
             }
-            let found = load_return(&transaction, tenant, row).await?;
+            let found = load_return(&transaction, row).await?;
             let actor = Actor::from(principal);
             let after = json!({
                 "id": found.row.id,
@@ -795,7 +806,8 @@ impl InventoryService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<SupplierReturn, Error> {
-        let read = tenant.database().read();
+        let db = tenant.db();
+        let read = db.read();
         let not_found = || {
             Error::not_found(
                 "inventory.supplier_return_not_found",
@@ -803,13 +815,14 @@ impl InventoryService {
             )
             .with_param("id", id)
         };
-        let row = supplier_return::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(read)
+        let row = read
+            .find::<supplier_return::Model>()
+            .filter(supplier_return::Model::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(not_found)?;
-        readable(principal, read, &PURCHASING_READ, row.org_id, not_found).await?;
-        load_return(read, tenant, row).await
+        readable(principal, &read, &PURCHASING_READ, row.org_id, not_found).await?;
+        load_return(&read, row).await
     }
 
     pub(crate) async fn list_supplier_returns(
@@ -818,15 +831,21 @@ impl InventoryService {
         principal: &Principal,
         page: &PageRequest,
     ) -> Result<Page<SupplierReturn>, Error> {
-        let scope =
-            principal.scope_condition(&PURCHASING_READ, supplier_return::Column::OrgId, None)?;
-        let select = supplier_return::Entity::find().scoped(tenant).filter(scope);
-        let read = tenant.database().read();
-        let found =
-            fetch_page(select, supplier_return::Column::Id, |row| row.id, page, read).await?;
+        let scope = principal.scope(
+            &PURCHASING_READ,
+            supplier_return::Model::ORG_ID,
+            None::<Col<supplier_return::Model, Uuid>>,
+        )?;
+        let db = tenant.db();
+        let read = db.read();
+        let found = read
+            .find::<supplier_return::Model>()
+            .filter(scope)
+            .page(supplier_return::Model::ID, page)
+            .await?;
         let mut data = Vec::with_capacity(found.data.len());
         for row in found.data {
-            data.push(load_return(read, tenant, row).await?);
+            data.push(load_return(&read, row).await?);
         }
         Ok(Page { data, pagination: found.pagination })
     }
@@ -849,8 +868,13 @@ impl InventoryService {
 
     /// Job: ghi phiếu nhập `id` vào sổ cái (Nợ hàng tồn kho / Có phải trả nhà cung cấp).
     pub(crate) async fn post_receipt(&self, tenant: &TenantContext, id: Uuid) -> Result<(), Error> {
-        let Some(row) =
-            receipt::Entity::find_by_id(id).scoped(tenant).one(tenant.database().read()).await?
+        let Some(row) = tenant
+            .db()
+            .read()
+            .find::<receipt::Model>()
+            .filter(receipt::Model::ID.eq(id))
+            .one()
+            .await?
         else {
             return Ok(());
         };
@@ -880,9 +904,12 @@ impl InventoryService {
         tenant: &TenantContext,
         id: Uuid,
     ) -> Result<(), Error> {
-        let Some(row) = supplier_return::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let Some(row) = tenant
+            .db()
+            .read()
+            .find::<supplier_return::Model>()
+            .filter(supplier_return::Model::ID.eq(id))
+            .one()
             .await?
         else {
             return Ok(());
@@ -921,9 +948,12 @@ impl InventoryService {
         let Some(ledger) = &self.ledger else {
             return Err(Error::internal("ledger is not installed"));
         };
-        let supplier = supplier::Entity::find_by_id(supplier_id)
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let supplier = tenant
+            .db()
+            .read()
+            .find::<supplier::Model>()
+            .filter(supplier::Model::ID.eq(supplier_id))
+            .one()
             .await?
             .ok_or_else(|| supplier_not_found(supplier_id))?;
         let amount = Money::from_columns(total_minor, currency)?;
@@ -958,7 +988,6 @@ impl InventoryService {
         id: Uuid,
         outcome: Result<Uuid, Error>,
     ) -> Result<(), Error> {
-        let write = tenant.database().write();
         let (status, entry, code) = match outcome {
             Ok(entry) => (ledger_status::POSTED, Some(entry), None),
             Err(error) if error.kind().status() < 500 => {
@@ -967,29 +996,33 @@ impl InventoryService {
             Err(error) => return Err(error),
         };
         let posted_at = (status == ledger_status::POSTED).then(now);
+        // Một câu `UPDATE` có điều kiện (`pending`): transaction ghi ngắn, như `Database::write()` trước đây.
+        let transaction = tenant.db().begin_write().await?;
         if kind == "receipt" {
-            receipt::Entity::update_many()
-                .col_expr(receipt::Column::LedgerStatus, Expr::value(status))
-                .col_expr(receipt::Column::LedgerEntryId, Expr::value(entry))
-                .col_expr(receipt::Column::LedgerPostedAt, Expr::value(posted_at))
-                .col_expr(receipt::Column::LedgerErrorCode, Expr::value(code))
-                .filter(receipt::Column::Id.eq(id))
-                .filter(receipt::Column::LedgerStatus.eq(ledger_status::PENDING))
-                .scoped(tenant)
-                .exec(write)
+            use receipt::Model as Doc;
+            transaction
+                .update::<Doc>()
+                .set(Doc::LEDGER_STATUS, status.to_owned())
+                .set(Doc::LEDGER_ENTRY_ID, entry)
+                .set(Doc::LEDGER_POSTED_AT, posted_at)
+                .set(Doc::LEDGER_ERROR_CODE, code)
+                .filter(Doc::ID.eq(id))
+                .filter(Doc::LEDGER_STATUS.eq(ledger_status::PENDING.to_owned()))
+                .exec()
                 .await?;
         } else {
-            supplier_return::Entity::update_many()
-                .col_expr(supplier_return::Column::LedgerStatus, Expr::value(status))
-                .col_expr(supplier_return::Column::LedgerEntryId, Expr::value(entry))
-                .col_expr(supplier_return::Column::LedgerPostedAt, Expr::value(posted_at))
-                .col_expr(supplier_return::Column::LedgerErrorCode, Expr::value(code))
-                .filter(supplier_return::Column::Id.eq(id))
-                .filter(supplier_return::Column::LedgerStatus.eq(ledger_status::PENDING))
-                .scoped(tenant)
-                .exec(write)
+            use supplier_return::Model as Doc;
+            transaction
+                .update::<Doc>()
+                .set(Doc::LEDGER_STATUS, status.to_owned())
+                .set(Doc::LEDGER_ENTRY_ID, entry)
+                .set(Doc::LEDGER_POSTED_AT, posted_at)
+                .set(Doc::LEDGER_ERROR_CODE, code)
+                .filter(Doc::ID.eq(id))
+                .filter(Doc::LEDGER_STATUS.eq(ledger_status::PENDING.to_owned()))
+                .exec()
                 .await?;
         }
-        Ok(())
+        transaction.commit().await
     }
 }

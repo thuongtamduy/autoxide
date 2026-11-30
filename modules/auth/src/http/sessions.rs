@@ -8,31 +8,25 @@ use std::sync::Arc;
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
+use autoxide_kernel::http::{NoContent, Params, Path, Query, Routes, Schema, State, endpoint};
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
 use autoxide_kernel::response::{Data, Problem};
+use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
-use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
-use utoipa::{IntoParams, ToSchema};
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 use uuid::Uuid;
 
 use super::HttpState;
 use crate::permissions::USERS_MANAGE;
 use crate::session::Session;
 
-pub(super) fn routes() -> OpenApiRouter<Arc<HttpState>> {
-    OpenApiRouter::new()
-        .routes(routes!(list_sessions, end_sessions))
-        .routes(routes!(end_session))
-        .routes(routes!(end_user_sessions))
+pub(super) fn routes() -> Routes<Arc<HttpState>> {
+    routes![list_sessions, end_sessions, end_session, end_user_sessions]
 }
 
 /// A signed-in session: one device or client that stays signed in by refreshing its
 /// tokens.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct SessionResponse {
     /// Same as `session_id` in the token response of the client that holds it.
     id: Uuid,
@@ -73,7 +67,7 @@ impl From<Session> for SessionResponse {
 }
 
 /// Which sessions to keep when ending several at once.
-#[derive(Debug, Default, Deserialize, IntoParams)]
+#[derive(Debug, Default, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct EndSessionsQuery {
     /// Id of a session to keep signed in, usually your own (`session_id` from the token
@@ -82,7 +76,7 @@ pub(crate) struct EndSessionsQuery {
 }
 
 /// How many sessions were ended.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct EndedSessionsResponse {
     #[schema(example = 3)]
     ended: u64,
@@ -92,12 +86,11 @@ pub(crate) struct EndedSessionsResponse {
 ///
 /// Signed in with a password session only (an API key cannot do this). One entry per
 /// device or client; newest first unless `order=asc`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/me/sessions",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "list_sessions",
-    security(("bearer" = [])),
     params(PageQuery),
     responses(
         (status = 200, description = "One page of your sessions.", body = Page<SessionResponse>),
@@ -123,12 +116,11 @@ async fn list_sessions(
 /// Signed in with a password session only. Its refresh token stops working at once;
 /// an access token already issued to it keeps working until it expires (15 minutes by
 /// default).
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/me/sessions/{id}",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "end_session",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the session.")),
     responses(
         (status = 204, description = "The session was ended."),
@@ -142,22 +134,21 @@ async fn end_session(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
-) -> Result<StatusCode, Error> {
+) -> Result<NoContent, Error> {
     super::require_session(&principal)?;
     state.sessions.revoke_session(&tenant, principal.user_id(), id).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(NoContent)
 }
 
 /// Sign out all your sessions, or all but one.
 ///
 /// Signed in with a password session only. Pass `keep` with your own `session_id` to
 /// sign out every other device and stay signed in here. Safe to repeat.
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/me/sessions",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "end_sessions",
-    security(("bearer" = [])),
     params(EndSessionsQuery),
     responses(
         (status = 200, description = "The sessions were ended.", body = Data<EndedSessionsResponse>),
@@ -186,12 +177,11 @@ async fn end_sessions(
 /// Requires `auth.users.manage`, and every permission the user has. Ends all their
 /// sessions; their access tokens keep working until they expire (15 minutes by
 /// default). To keep them out for good, disable the account instead.
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/users/{id}/sessions",
-    extensions(("x-permissions" = json!(["auth.users.manage"]))),
+    permission = "auth.users.manage",
     operation_id = "end_user_sessions",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the user.")),
     responses(
         (status = 200, description = "The user's sessions were ended.", body = Data<EndedSessionsResponse>),
