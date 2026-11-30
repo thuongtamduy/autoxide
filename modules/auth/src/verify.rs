@@ -10,8 +10,8 @@
 //!   hiệu lực. Email đổi thì địa chỉ cũ nhận mail báo kèm cách báo "không phải tôi"
 //!   (`email_report.rs`).
 
-use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::time::Duration;
+use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 
 use autoxide_kernel::error::{Error, FieldError};
@@ -284,8 +284,7 @@ impl EmailVerifications {
             transaction.rollback().await?;
             return Err(invalid_token().with_reason(why.as_str()));
         };
-        let old =
-            self.users.apply_verified_email(&transaction, user_id, &email, now).await?;
+        let old = self.users.apply_verified_email(&transaction, user_id, &email, now).await?;
         // Token khác của người này (mail cũ hơn, hay cho địa chỉ khác) hết dùng được.
         // Mọi token xác minh khác của người này hết hiệu lực.
         tokens().revoke(&transaction, tenant, PURPOSE, &user_id.to_string()).await?;

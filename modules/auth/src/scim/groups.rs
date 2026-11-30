@@ -427,8 +427,9 @@ impl ScimService {
         let tenant = &caller.tenant;
         let own_id = existing.as_ref().map(|row| row.id);
         let key = input.display_name.to_lowercase();
-        let mut taken =
-            transaction.find::<ScimGroupRow>().filter(ScimGroupRow::DISPLAY_NAME_KEY.eq(key.clone()));
+        let mut taken = transaction
+            .find::<ScimGroupRow>()
+            .filter(ScimGroupRow::DISPLAY_NAME_KEY.eq(key.clone()));
         if let Some(own) = own_id {
             taken = taken.filter(ScimGroupRow::ID.ne(own));
         }
@@ -744,7 +745,9 @@ pub(crate) fn group_subject(id: Uuid) -> Option<String> {
 
 fn unique_to_scim(error: autoxide_kernel::error::Error) -> ScimError {
     if is_unique_violation(&error) {
-        return ScimError::uniqueness("displayName or externalId is already used by another Group.");
+        return ScimError::uniqueness(
+            "displayName or externalId is already used by another Group.",
+        );
     }
     ScimError::from(error)
 }
@@ -774,12 +777,12 @@ fn group_condition<H: Handle<Access = InTenant>>(
         }
     };
     Ok(match filter {
-        Filter::And(left, right) => Cond::all()
-            .with(group_condition(handle, left)?)
-            .with(group_condition(handle, right)?),
-        Filter::Or(left, right) => Cond::any()
-            .with(group_condition(handle, left)?)
-            .with(group_condition(handle, right)?),
+        Filter::And(left, right) => {
+            Cond::all().with(group_condition(handle, left)?).with(group_condition(handle, right)?)
+        }
+        Filter::Or(left, right) => {
+            Cond::any().with(group_condition(handle, left)?).with(group_condition(handle, right)?)
+        }
         Filter::Present { attribute } => match attribute.as_str() {
             "externalid" => ScimGroupRow::EXTERNAL_ID.is_not_null(),
             "displayname" | "id" => always(ScimGroupRow::ID),
@@ -813,9 +816,8 @@ fn group_condition<H: Handle<Access = InTenant>>(
                 let Ok(user_id) = Uuid::try_parse(&text(attribute, value)?) else {
                     return Ok(never(ScimGroupRow::ID));
                 };
-                let groups = handle
-                    .sub(ScimMemberRow::GROUP_ID)
-                    .filter(ScimMemberRow::USER_ID.eq(user_id));
+                let groups =
+                    handle.sub(ScimMemberRow::GROUP_ID).filter(ScimMemberRow::USER_ID.eq(user_id));
                 ScimGroupRow::ID.in_sub(groups)
             }
             other => return Err(unknown_attribute(other)),

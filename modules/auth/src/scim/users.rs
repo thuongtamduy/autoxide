@@ -607,9 +607,7 @@ impl ScimService {
                 "disabled",
             )
             .await?;
-            if admins_before > 0
-                && crate::role::count_active_admins(transaction).await? == 0
-            {
+            if admins_before > 0 && crate::role::count_active_admins(transaction).await? == 0 {
                 return Err(ScimError::from(crate::role::last_admin()));
             }
         }
@@ -706,12 +704,12 @@ fn user_condition<H: Handle<Access = InTenant>>(
     filter: &Filter,
 ) -> Result<Cond<ScimUserRow>, ScimError> {
     Ok(match filter {
-        Filter::And(left, right) => Cond::all()
-            .with(user_condition(handle, left)?)
-            .with(user_condition(handle, right)?),
-        Filter::Or(left, right) => Cond::any()
-            .with(user_condition(handle, left)?)
-            .with(user_condition(handle, right)?),
+        Filter::And(left, right) => {
+            Cond::all().with(user_condition(handle, left)?).with(user_condition(handle, right)?)
+        }
+        Filter::Or(left, right) => {
+            Cond::any().with(user_condition(handle, left)?).with(user_condition(handle, right)?)
+        }
         Filter::Present { attribute } => match attribute.as_str() {
             "externalid" => ScimUserRow::EXTERNAL_ID.is_not_null(),
             "username" | "id" | "emails" | "emails.value" | "active" => always(ScimUserRow::ID),

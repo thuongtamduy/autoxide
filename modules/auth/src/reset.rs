@@ -7,8 +7,8 @@
 //! 2. `confirm(token, mật khẩu mới)`: token đúng, chưa dùng, chưa hết hạn thì đặt mật
 //!    khẩu mới; mọi phiên đăng nhập và mọi token đặt lại khác của người đó hết hiệu lực.
 
-use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::time::Duration;
+use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 
 use autoxide_kernel::error::{Error, FieldError};

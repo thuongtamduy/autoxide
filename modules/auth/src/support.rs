@@ -15,9 +15,9 @@ use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 
 use autoxide_kernel::access::{AccessPath, Grant, Principal, Realm};
+use autoxide_kernel::db::{Queries as _, Record, TenantKey};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::{Actor, Event, Outbox};
-use autoxide_kernel::db::{Queries as _, Record, TenantKey};
 use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext, TenantId, root_of};
 use autoxide_kernel::time::Duration;
 use serde_json::json;

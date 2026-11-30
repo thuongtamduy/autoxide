@@ -531,15 +531,14 @@ async fn membership_org_null_hien_o_nut_goc_sau_migration() {
         let bob = user(&services, "bob@example.com").await;
         let reader = role(&services, "reader", &[], &[("notes.read", Scope::Subtree)]).await;
         let root = root_of(tenant.id()).as_uuid();
-        let row =
-            |user_id: Uuid, org_id: Option<Uuid>| crate::role::entity::UserRoleRow {
-                id: Uuid::now_v7(),
-                tenant_id: autoxide_kernel::db::TenantKey::new(tenant.id()),
-                user_id,
-                role_id: reader.id,
-                org_id,
-                created_at: autoxide_kernel::time::Timestamp::now(),
-            };
+        let row = |user_id: Uuid, org_id: Option<Uuid>| crate::role::entity::UserRoleRow {
+            id: Uuid::now_v7(),
+            tenant_id: autoxide_kernel::db::TenantKey::new(tenant.id()),
+            user_id,
+            role_id: reader.id,
+            org_id,
+            created_at: autoxide_kernel::time::Timestamp::now(),
+        };
         // Ann: hai dòng NULL cùng role (unique không chặn NULL). Bob: một dòng NULL và một dòng ở nút gốc.
         let transaction = tenant.db().begin_write().await.unwrap();
         let rows = [row(ann, None), row(ann, None), row(bob, None), row(bob, Some(root))];

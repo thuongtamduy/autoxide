@@ -51,9 +51,8 @@ impl JobHandler for Cleanup {
         // Token đặt lại mật khẩu và xác minh email đã hết hạn hay đã dùng (bảng `auth_tokens`
         // của kernel).
         let transaction = sweep.begin_write().await?;
-        removed += autoxide_kernel::tokens::OneTimeTokens::new("auth")
-            .purge(&transaction, now)
-            .await?;
+        removed +=
+            autoxide_kernel::tokens::OneTimeTokens::new("auth").purge(&transaction, now).await?;
         transaction.commit().await?;
         // Lời mời hết hạn quá lâu (D-312); event audit của nó giữ.
         let stale = now - Duration::from_days(crate::invitation::KEEP_DAYS);

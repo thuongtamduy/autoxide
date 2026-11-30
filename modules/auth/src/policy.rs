@@ -7,8 +7,8 @@ use std::sync::Arc;
 
 use autoxide_kernel::error::Error;
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_organizations::api::OrgDirectory;
 use autoxide_kernel::time::Duration;
+use autoxide_organizations::api::OrgDirectory;
 
 use crate::settings;
 

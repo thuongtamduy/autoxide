@@ -19,9 +19,7 @@ use crate::events;
 use crate::role::RoleService;
 use crate::token;
 use autoxide_kernel::event::{Actor, Outbox};
-use autoxide_kernel::tenancy::{
-    DEFAULT_TENANT, OrgId, OrgTree, TenantContext, TenantId, root_of,
-};
+use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgId, OrgTree, TenantContext, TenantId, root_of};
 use serde_json::json;
 use uuid::fmt::Simple;
 

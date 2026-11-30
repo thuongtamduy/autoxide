@@ -60,7 +60,8 @@ impl RoleService {
         let read = tenant.db().begin_write().await?;
         let grants =
             read.find::<ScimGrantRow>().filter(ScimGrantRow::USER_ID.eq(user_id)).all().await?;
-        let rows = read.find::<UserRoleRow>().filter(UserRoleRow::USER_ID.eq(user_id)).all().await?;
+        let rows =
+            read.find::<UserRoleRow>().filter(UserRoleRow::USER_ID.eq(user_id)).all().await?;
         // Còn giữ role nào sau lần này không (cho hạn mức số nhân sự), tính theo phần lần đồng bộ
         // SẼ áp được — không theo `wanted`: phần `authority` không cấp / gỡ được thì để nguyên
         // (D-20261125-scim-sync-report). Giữ khi: có membership không do SCIM tạo; hay một role muốn
@@ -129,11 +130,8 @@ impl RoleService {
             return Ok(false);
         };
         if let Some(expected) = link {
-            let current = transaction
-                .find::<ScimUserRow>()
-                .filter(ScimUserRow::ID.eq(user_id))
-                .one()
-                .await?;
+            let current =
+                transaction.find::<ScimUserRow>().filter(ScimUserRow::ID.eq(user_id)).one().await?;
             let seen = ScimLink {
                 created_by: current.and_then(|row| row.created_by),
                 email: account.email.clone(),
@@ -289,7 +287,11 @@ pub(super) async fn forget_role(
     _tenant: &TenantContext,
     role_id: Uuid,
 ) -> Result<(), Error> {
-    transaction.delete::<ScimMappingRow>().filter(ScimMappingRow::ROLE_ID.eq(role_id)).exec().await?;
+    transaction
+        .delete::<ScimMappingRow>()
+        .filter(ScimMappingRow::ROLE_ID.eq(role_id))
+        .exec()
+        .await?;
     transaction.delete::<ScimGrantRow>().filter(ScimGrantRow::ROLE_ID.eq(role_id)).exec().await?;
     Ok(())
 }

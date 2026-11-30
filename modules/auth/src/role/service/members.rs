@@ -252,10 +252,14 @@ impl RoleService {
         units.sort_unstable();
         let total = page.wants_total().then(|| units.len() as u64);
         let mut orgs: Vec<Uuid> = match page.order() {
-            Order::Asc => units.into_iter().filter(|org| after.is_none_or(|after| *org > after)).collect(),
-            Order::Desc => {
-                units.into_iter().rev().filter(|org| after.is_none_or(|after| *org < after)).collect()
+            Order::Asc => {
+                units.into_iter().filter(|org| after.is_none_or(|after| *org > after)).collect()
             }
+            Order::Desc => units
+                .into_iter()
+                .rev()
+                .filter(|org| after.is_none_or(|after| *org < after))
+                .collect(),
         };
         let limit = page.limit() as usize;
         let has_more = orgs.len() > limit;
@@ -383,8 +387,11 @@ impl RoleService {
         }
         // Membership bị bỏ (nút, role) cũng phải là thứ người gán gỡ được — kể cả permission cấm của role
         // (D-20261126-no-self-grant); đọc dưới khoá dòng người dùng ở trên.
-        let held =
-            transaction.find::<UserRoleRow>().filter(UserRoleRow::USER_ID.eq(user_id)).all().await?;
+        let held = transaction
+            .find::<UserRoleRow>()
+            .filter(UserRoleRow::USER_ID.eq(user_id))
+            .all()
+            .await?;
         let take: Vec<(Uuid, Uuid)> = held
             .iter()
             .filter_map(|row| {

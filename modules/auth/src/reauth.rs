@@ -6,8 +6,8 @@
 //! Token lưu ở bảng `auth_tokens` (kernel, D-117) với mục đích `reauth`, chủ là ID người dùng;
 //! dùng ở người khác hay sau khi hết hạn thì như token lạ.
 
-use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::time::Duration;
+use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 
 use autoxide_kernel::error::{Error, FieldError};

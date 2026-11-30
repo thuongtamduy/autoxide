@@ -94,11 +94,7 @@ pub(crate) async fn consume(transaction: &TenantTx, id: Uuid) -> Result<bool, Er
 
 /// Xoá mọi lượt chờ của `user_id`.
 pub(crate) async fn drop_for_user(transaction: &TenantTx, user_id: Uuid) -> Result<(), Error> {
-    transaction
-        .delete::<ChallengeRow>()
-        .filter(ChallengeRow::USER_ID.eq(user_id))
-        .exec()
-        .await?;
+    transaction.delete::<ChallengeRow>().filter(ChallengeRow::USER_ID.eq(user_id)).exec().await?;
     Ok(())
 }
 

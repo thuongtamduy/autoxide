@@ -27,9 +27,9 @@ mod tests;
 #[cfg(test)]
 mod unlink_tests;
 
-use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::db::{Queries as _, TenantTx};
 use autoxide_kernel::time::Duration;
+use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 
 use autoxide_kernel::access::Realm;
@@ -312,8 +312,11 @@ impl OidcService {
             transaction.rollback().await?;
             return Err(identity::not_found(id));
         };
-        let has_passkey =
-            transaction.find::<PasskeyRow>().filter(PasskeyRow::USER_ID.eq(user_id)).exists().await?;
+        let has_passkey = transaction
+            .find::<PasskeyRow>()
+            .filter(PasskeyRow::USER_ID.eq(user_id))
+            .exists()
+            .await?;
         if account.password_hash.is_none() && !has_passkey && linked.len() <= 1 {
             transaction.rollback().await?;
             return Err(Error::conflict(

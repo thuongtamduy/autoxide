@@ -9,9 +9,9 @@
 use autoxide_kernel::time::{Duration, Timestamp};
 use std::sync::Arc;
 
+use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::task::{Task, TaskArgs, TaskRun};
-use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::tenancy::{DatabaseRegistry, TenantId};
 use autoxide_testkit::bench_seed::{self, Pseudo, SeedArgs};
 use uuid::Uuid;

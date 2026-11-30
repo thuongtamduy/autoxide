@@ -5,10 +5,10 @@ use autoxide_kernel::time::Timestamp;
 use std::collections::{BTreeSet, HashMap};
 
 use autoxide_kernel::access::{Grant, PermissionCatalog, Principal, Scope};
-use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::db::{
     Cond, Handle, InTenant, Queries as _, TenantKey, TenantTx, count_distinct, is_unique_violation,
 };
+use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::pagination::{Order, Page, PageRequest, Pagination};
 use uuid::Uuid;
 
@@ -144,11 +144,8 @@ pub(crate) async fn has_membership(tenant: &TenantContext, user_id: Uuid) -> Res
     // nhân sự ngay sau một lần ghi; kết nối đọc có thể là read replica trễ hơn bản chính — đọc ở đó
     // thì vừa gán role xong vẫn thấy "chưa giữ" và trả chỗ (gói bị vượt hạn mức).
     let transaction = tenant.db().begin_write().await?;
-    let found = transaction
-        .find::<UserRoleRow>()
-        .filter(UserRoleRow::USER_ID.eq(user_id))
-        .exists()
-        .await?;
+    let found =
+        transaction.find::<UserRoleRow>().filter(UserRoleRow::USER_ID.eq(user_id)).exists().await?;
     transaction.rollback().await?;
     Ok(found)
 }
@@ -779,10 +776,7 @@ fn role_subject(id: Uuid) -> Option<String> {
 }
 
 /// Ảnh chụp một role cho audit: tên, mô tả, permission.
-async fn role_snapshot(
-    transaction: &TenantTx,
-    row: &RoleRow,
-) -> Result<serde_json::Value, Error> {
+async fn role_snapshot(transaction: &TenantTx, row: &RoleRow) -> Result<serde_json::Value, Error> {
     let mut permissions = permissions_of(transaction, [row.id]).await?;
     let granted = permissions.remove(&row.id).unwrap_or_default();
     let mut snapshot = role_json(&row.name, &row.description, &granted);

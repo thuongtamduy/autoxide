@@ -6,10 +6,10 @@ use autoxide_kernel::time::Timestamp;
 use std::collections::BTreeSet;
 
 use autoxide_kernel::access::{Principal, Realm};
+use autoxide_kernel::db::{Queries as _, Record, TenantKey, TenantTx, is_unique_violation};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Outbox};
 use autoxide_kernel::secret::SecretKey;
-use autoxide_kernel::db::{Queries as _, Record, TenantKey, TenantTx, is_unique_violation};
 use autoxide_kernel::tenancy::TenantContext;
 use serde_json::json;
 use uuid::Uuid;
@@ -758,7 +758,9 @@ mod check_tests {
     fn entra(issuer: &str, allow_signup: bool) -> Provider {
         let now = Timestamp::now();
         Provider {
-            tenant_id: TenantKey::new(autoxide_kernel::tenancy::TenantId::from_uuid(Uuid::now_v7())),
+            tenant_id: TenantKey::new(
+                autoxide_kernel::tenancy::TenantId::from_uuid(Uuid::now_v7()),
+            ),
             id: Uuid::now_v7(),
             slug: "entra".to_owned(),
             kind: Kind::Microsoft.as_str().to_owned(),

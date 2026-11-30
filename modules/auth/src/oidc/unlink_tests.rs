@@ -46,7 +46,8 @@ async fn two_links(services: &Services, email: &str) -> (Uuid, Uuid, Uuid) {
             email_verified: true,
             name: None,
         };
-        let linked = crate::testing::link_identity(tenant, user.id, Uuid::now_v7(), &external).await;
+        let linked =
+            crate::testing::link_identity(tenant, user.id, Uuid::now_v7(), &external).await;
         ids.push(linked.unwrap().id);
     }
     (user.id, ids[0], ids[1])

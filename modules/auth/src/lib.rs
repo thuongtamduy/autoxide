@@ -728,10 +728,10 @@ fn random_secret() -> Result<Vec<u8>, Error> {
 pub(crate) mod testing {
     //! Đồ dùng chung cho test trong crate này.
 
+    use autoxide_kernel::time::Duration;
     use autoxide_kernel::time::Timestamp;
     /// Bên gửi mail giả dùng chung (testkit).
     pub use autoxide_testkit::FakeMailer;
-    use autoxide_kernel::time::Duration;
 
     use std::sync::Arc;
 

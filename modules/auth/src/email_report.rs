@@ -18,12 +18,12 @@
 use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 
+use autoxide_kernel::db::{Queries as _, TenantTx};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::i18n::Language;
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler};
 use autoxide_kernel::mail::MailTemplate;
-use autoxide_kernel::db::{Queries as _, TenantTx};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Duration;
 use autoxide_kernel::tokens::{OneTimeTokens, TokenRejection};
@@ -205,9 +205,7 @@ impl EmailVerifications {
             .await?;
         let restored = !taken;
         if restored && current != old_email {
-            self.users
-                .apply_verified_email(&transaction, user_id, &old_email, now())
-                .await?;
+            self.users.apply_verified_email(&transaction, user_id, &old_email, now()).await?;
         }
         let actor = Actor::user(user_id);
         self.users.lock_out_in(tenant, &transaction, actor, user_id).await?;
@@ -395,9 +393,7 @@ mod tests {
                 email_verified: true,
                 name: None,
             };
-            crate::testing::link_identity(&tenant, ada, Uuid::now_v7(), &external)
-                .await
-                .unwrap();
+            crate::testing::link_identity(&tenant, ada, Uuid::now_v7(), &external).await.unwrap();
             let one_time = OneTimeTokens::new("auth");
             let mut pending = Vec::new();
             let transaction = tenant.db().begin_write().await.unwrap();
@@ -510,7 +506,10 @@ mod tests {
             use sea_orm::sea_query::{Alias, Query};
             let expire = Query::update()
                 .table(Alias::new("auth_tokens"))
-                .value(Alias::new("expires_at"), Timestamp::now() - autoxide_kernel::time::Duration::from_mins(1))
+                .value(
+                    Alias::new("expires_at"),
+                    Timestamp::now() - autoxide_kernel::time::Duration::from_mins(1),
+                )
                 .to_owned();
             services.database.write().execute(&expire).await.unwrap();
             let error = services

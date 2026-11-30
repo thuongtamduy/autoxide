@@ -2,7 +2,9 @@
 //! dòng cho mỗi `(nhà cung cấp, subject)`. Email và cờ xác minh là bản chụp lúc đăng nhập gần
 //! nhất — dữ liệu cá nhân: có trong bản xuất, xoá cùng tài khoản.
 
-use autoxide_kernel::db::{Handle, InTenant, Queries as _, Record, TenantKey, TenantTx, is_unique_violation};
+use autoxide_kernel::db::{
+    Handle, InTenant, Queries as _, Record, TenantKey, TenantTx, is_unique_violation,
+};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;

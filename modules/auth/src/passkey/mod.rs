@@ -2,8 +2,8 @@
 //! (D-077).
 
 pub(crate) mod authenticators;
-pub(crate) mod entity;
 mod cascade;
+pub(crate) mod entity;
 mod service;
 mod webauthn;
 

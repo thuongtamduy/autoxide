@@ -5,7 +5,7 @@
 //! mã chỉ nhận một lần: lưu bước của mã vừa dùng, chỉ nhận bước lớn hơn — kẻ nhìn
 //! trộm một mã không dùng lại được nó (RFC 6238 mục 5.2).
 
-use autoxide_kernel::db::{Cond, Queries as _, TenantKey, TenantTx};
+use autoxide_kernel::db::{Cond, Queries as _, TenantKey, TenantTx, is_unique_violation};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::time::Timestamp;
 use totp_rs::{Algorithm, Builder, Secret, Totp};
@@ -173,13 +173,17 @@ impl MfaService {
         let transaction = tenant.db().begin_write().await?;
         let existing = totp_of(&transaction, user_id).await?;
         if existing.as_ref().is_some_and(|row| row.confirmed_at.is_some()) {
-            return Err(Error::conflict(
-                "auth.mfa_already_enabled",
-                "Two-step sign-in is already on. Turn it off first to set up a new device.",
-            ));
+            return Err(mfa_already_enabled());
         }
-        transaction.delete::<TotpRow>().filter(TotpRow::USER_ID.eq(user_id)).exec().await?;
+        // Chỉ xoá bản chưa xác nhận: một lần `confirm_totp` đồng thời vừa xác nhận (sau lúc đọc ở trên, Postgres) thì
+        // dòng đã xác nhận còn nguyên, và lần thêm dưới đây chạm index unique — trả cùng lỗi "đã bật".
         transaction
+            .delete::<TotpRow>()
+            .filter(TotpRow::USER_ID.eq(user_id))
+            .filter(TotpRow::CONFIRMED_AT.is_null())
+            .exec()
+            .await?;
+        let inserted = transaction
             .insert(TotpRow {
                 id,
                 tenant_id: TenantKey::new(tenant.id()),
@@ -190,7 +194,15 @@ impl MfaService {
                 created_at: now(),
             })
             .exec()
-            .await?;
+            .await;
+        match inserted {
+            Ok(_) => {}
+            Err(error) if is_unique_violation(&error) => {
+                transaction.rollback().await?;
+                return Err(mfa_already_enabled());
+            }
+            Err(error) => return Err(error),
+        }
         transaction.commit().await?;
         Ok(TotpSetup { secret, otpauth_url })
     }
@@ -600,6 +612,32 @@ pub(crate) mod tests {
         .unwrap();
     }
 
+    /// Bắt đầu lại TOTP cùng lúc với lần xác nhận: lần xác nhận thành công thì MFA vẫn bật (lần bắt đầu lại không xoá
+    /// dòng đã xác nhận mà trả `auth.mfa_already_enabled`); hai việc không cùng thành công — trên cả hai database.
+    #[tokio::test]
+    async fn bat_dau_lai_cung_luc_xac_nhan_khong_xoa_ban_da_xac_nhan() {
+        TestDatabase::run(async |test| {
+            let (mfa, user, tenant) = setup(test).await;
+            for _ in 0..5 {
+                let setup = mfa.start_totp(&tenant, user, "ada@example.com").await.unwrap();
+                let code = code_at(&setup.secret, unix_now());
+                let (confirmed, restarted) = tokio::join!(
+                    mfa.confirm_totp(&tenant, user, &code),
+                    mfa.start_totp(&tenant, user, "ada@example.com"),
+                );
+                let enabled = mfa.status(&tenant, user).await.unwrap().totp_enabled;
+                assert_eq!(enabled, confirmed.is_ok(), "{confirmed:?} {restarted:?}");
+                assert!(!(confirmed.is_ok() && restarted.is_ok()));
+                if let Err(error) = &restarted {
+                    assert_eq!(error.code(), "auth.mfa_already_enabled");
+                }
+                mfa.reset(&tenant, Actor::system(), user).await.unwrap();
+            }
+        })
+        .await
+        .unwrap();
+    }
+
     #[tokio::test]
     async fn quan_tri_vien_xoa_mfa() {
         TestDatabase::run(async |test| {
@@ -717,4 +755,11 @@ mod recovery_tests {
         .await
         .unwrap();
     }
+}
+
+fn mfa_already_enabled() -> Error {
+    Error::conflict(
+        "auth.mfa_already_enabled",
+        "Two-step sign-in is already on. Turn it off first to set up a new device.",
+    )
 }

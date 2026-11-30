@@ -7,9 +7,9 @@
 //! - `confirm`: dùng token (một lần); có gắn thiết bị thì `device_secret` phải khớp; tài khoản bật
 //!   MFA thì vẫn hỏi mã như `/login`.
 
-use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::db::{Queries as _, TenantTx};
 use autoxide_kernel::time::Duration;
+use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 
 use autoxide_kernel::access::Realm;
@@ -276,8 +276,7 @@ impl LoginLinks {
         crate::passkey::remove_all_in(transaction, tenant, &self.outbox, actor, user_id, false)
             .await?;
         crate::api_key::revoke_all_in(transaction, tenant, &self.outbox, actor, user_id).await?;
-        crate::mfa::remove_in(transaction, tenant, &self.outbox, actor, user_id, false)
-            .await?;
+        crate::mfa::remove_in(transaction, tenant, &self.outbox, actor, user_id, false).await?;
         crate::oidc::identity::delete_for_user(transaction, user_id).await?;
         let reason = "locked_out";
         crate::user::revoke_durable_grants_in(
@@ -410,11 +409,7 @@ mod tests {
             let (tenant, email) = (&services.tenant, "ada@example.com");
             let transaction = tenant.db().begin_write().await.unwrap();
             let now = Timestamp::now();
-            services
-                .users
-                .apply_verified_email(&transaction, user, email, now)
-                .await
-                .unwrap();
+            services.users.apply_verified_email(&transaction, user, email, now).await.unwrap();
             transaction.commit().await.unwrap();
             let setup =
                 services.mfa.start_totp(&services.tenant, user, "ada@example.com").await.unwrap();

@@ -379,7 +379,9 @@ pub(crate) fn holds_mfa_role<H: Handle<Access = InTenant>>(handle: &H) -> Cond<U
 
 /// Điều kiện đặt trong câu đọc `auth_user`: người dùng của dòng đang đọc đã bật MFA (TOTP đã xác nhận, hay có
 /// passkey) — cùng nghĩa với [`has_second_factor`].
-pub(crate) fn has_second_factor_condition<H: Handle<Access = InTenant>>(handle: &H) -> Cond<UserRow> {
+pub(crate) fn has_second_factor_condition<H: Handle<Access = InTenant>>(
+    handle: &H,
+) -> Cond<UserRow> {
     use crate::mfa::entity::TotpRow;
     use crate::passkey::entity::PasskeyRow;
     let totp = handle.sub(TotpRow::USER_ID).filter(TotpRow::CONFIRMED_AT.is_not_null());

@@ -138,8 +138,7 @@ async fn hai_admin_cuoi_xoa_nhau_cung_luc_van_con_mot() {
             outcomes.iter().filter_map(|outcome| outcome.as_ref().err()).collect();
         assert_eq!(refused.len(), 1, "{outcomes:?}");
         assert_eq!(refused[0].code(), "auth.last_admin");
-        let left =
-            crate::role::count_active_admins_unlocked(&tenant.db().read()).await.unwrap();
+        let left = crate::role::count_active_admins_unlocked(&tenant.db().read()).await.unwrap();
         assert_eq!(left, 1);
     })
     .await

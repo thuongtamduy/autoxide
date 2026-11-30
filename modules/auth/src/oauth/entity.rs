@@ -63,4 +63,3 @@ pub(crate) struct TokenRow {
     pub used_at: Option<Timestamp>,
     pub created_at: Timestamp,
 }
-

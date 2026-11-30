@@ -5,8 +5,8 @@ use autoxide_kernel::access::Realm;
 use autoxide_kernel::time::Timestamp;
 use std::collections::HashMap;
 
-use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::db::{Expr, Queries as _, TenantKey, TenantTx, is_unique_violation};
+use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tokens::OneTimeTokens;
 use uuid::Uuid;
@@ -315,8 +315,7 @@ impl UserService {
             SessionService::revoke_user(&transaction, id).await?;
             revoke_durable_grants_in(&transaction, tenant, &self.outbox, actor, id, "disabled")
                 .await?;
-            if admins_before > 0 && crate::role::count_active_admins(&transaction).await? == 0
-            {
+            if admins_before > 0 && crate::role::count_active_admins(&transaction).await? == 0 {
                 transaction.rollback().await?;
                 return Err(crate::role::last_admin());
             }
@@ -463,7 +462,8 @@ impl UserService {
             read.find::<UserRow>().filter(UserRow::REALM.eq(entity::realm_str(realm).to_owned()));
         if let Some(search) = search.map(str::trim).filter(|search| !search.is_empty()) {
             // Không có index nào giúp được tìm "chứa": quét bảng người dùng. Cột lưu sẵn dạng bỏ dấu, viết thường.
-            select = select.filter(UserRow::SEARCH_TEXT.contains(&autoxide_kernel::search::fold(search)));
+            select = select
+                .filter(UserRow::SEARCH_TEXT.contains(&autoxide_kernel::search::fold(search)));
         }
         select = match status {
             Some(UserStatus::Active) => select.filter(UserRow::DISABLED_AT.is_null()),
@@ -522,7 +522,8 @@ impl UserService {
     ) -> Result<Option<OwnAccount>, Error> {
         let read = tenant.db().read();
         let pending = Expr::case_when(
-            crate::role::holds_mfa_role(&read).with(!crate::role::has_second_factor_condition(&read)),
+            crate::role::holds_mfa_role(&read)
+                .with(!crate::role::has_second_factor_condition(&read)),
             Expr::value(Some("x".to_owned())),
             Expr::value(None),
         );
@@ -547,8 +548,17 @@ impl UserService {
         let Some(row) = found.into_iter().next() else {
             return Ok(None);
         };
-        let (email, name, disabled_at, email_verified_at, created_at, updated_at, realm, locale, time_zone) =
-            (row.0, row.1, row.2, row.3, row.4, row.5, row.6, row.7, row.8);
+        let (
+            email,
+            name,
+            disabled_at,
+            email_verified_at,
+            created_at,
+            updated_at,
+            realm,
+            locale,
+            time_zone,
+        ) = (row.0, row.1, row.2, row.3, row.4, row.5, row.6, row.7, row.8);
         let user = User {
             id,
             email,

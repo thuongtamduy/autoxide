@@ -390,9 +390,7 @@ async fn lay_lai_tai_khoan_go_lien_ket_va_token_cho() {
             email_verified: true,
             name: None,
         };
-        crate::testing::link_identity(&tenant, user.id, Uuid::now_v7(), &external)
-            .await
-            .unwrap();
+        crate::testing::link_identity(&tenant, user.id, Uuid::now_v7(), &external).await.unwrap();
         let tokens = OneTimeTokens::new("auth");
         let subject = user.id.to_string();
         let ttl = autoxide_kernel::time::Duration::from_mins(10);

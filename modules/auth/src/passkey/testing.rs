@@ -9,6 +9,7 @@ use p256::ecdsa::{Signature, SigningKey};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
+#[derive(Clone)]
 pub struct SoftAuthenticator {
     key: SigningKey,
     pub credential_id: Vec<u8>,

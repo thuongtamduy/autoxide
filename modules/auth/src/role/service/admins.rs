@@ -41,8 +41,11 @@ fn active_admins<'h, H: Handle<Access = InTenant>>(
 ) -> autoxide_kernel::db::Find<'h, H, UserRoleRow> {
     let full = handle.sub(RoleRow::ID).filter(RoleRow::ALL_PERMISSIONS.eq(true));
     let active = handle.sub(UserRow::ID).filter(UserRow::DISABLED_AT.is_null());
-    let denying = handle.sub(RolePermissionRow::ROLE_ID).filter(RolePermissionRow::EFFECT.eq(DENY.to_owned()));
-    let holders_of_denies = handle.sub(UserRoleRow::USER_ID).filter(UserRoleRow::ROLE_ID.in_sub(denying));
+    let denying = handle
+        .sub(RolePermissionRow::ROLE_ID)
+        .filter(RolePermissionRow::EFFECT.eq(DENY.to_owned()));
+    let holders_of_denies =
+        handle.sub(UserRoleRow::USER_ID).filter(UserRoleRow::ROLE_ID.in_sub(denying));
     handle
         .find::<UserRoleRow>()
         .filter(UserRoleRow::ROLE_ID.in_sub(full))

@@ -2,8 +2,8 @@
 //! chứa từ tìm (cột `search_text`, không dấu), cho người có `auth.users.read`.
 
 use autoxide_kernel::access::{OrgTarget, Permission, Principal};
-use autoxide_kernel::error::Error;
 use autoxide_kernel::db::Queries as _;
+use autoxide_kernel::error::Error;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::find::{FinderSource, Found};
 

@@ -7,11 +7,13 @@
 //! (audit của C thấy); việc cấp, thu hồi ghi ở P.
 
 use autoxide_kernel::access::{AccessPath, Grant, Principal, Realm};
+use autoxide_kernel::db::{Cond, Queries as _, Record, TenantKey};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Outbox};
-use autoxide_kernel::db::{Cond, Queries as _, Record, TenantKey};
 use autoxide_kernel::pagination::{Order, Page, PageRequest, Pagination};
-use autoxide_kernel::tenancy::{DatabaseRegistry, OrgId, OrgTree, TenantContext, TenantId, root_of};
+use autoxide_kernel::tenancy::{
+    DatabaseRegistry, OrgId, OrgTree, TenantContext, TenantId, root_of,
+};
 use autoxide_kernel::time::Timestamp;
 use serde_json::json;
 use uuid::Uuid;

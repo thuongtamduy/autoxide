@@ -447,11 +447,7 @@ async fn khong_gop_khi_email_chua_xac_minh() {
             services.users.find_by_email(&tenant, "root@example.com").await.unwrap().unwrap();
         let transaction = tenant.db().begin_write().await.unwrap();
         let now = Timestamp::now();
-        services
-            .users
-            .apply_verified_email(&transaction, root.id, &root.email, now)
-            .await
-            .unwrap();
+        services.users.apply_verified_email(&transaction, root.id, &root.email, now).await.unwrap();
         transaction.commit().await.unwrap();
         let (_, body) =
             sign_in(&app, &fake, "idp", claims(&fake, "idp", "s-2", "root@example.com", false))
@@ -484,11 +480,7 @@ async fn microsoft_khong_tin_claim_email_khi_thieu_xms_edov() {
             services.users.find_by_email(&tenant, "root@example.com").await.unwrap().unwrap();
         let transaction = tenant.db().begin_write().await.unwrap();
         let now = Timestamp::now();
-        services
-            .users
-            .apply_verified_email(&transaction, root.id, &root.email, now)
-            .await
-            .unwrap();
+        services.users.apply_verified_email(&transaction, root.id, &root.email, now).await.unwrap();
         transaction.commit().await.unwrap();
         let tid = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
         let entra = |verified: Option<bool>| {
@@ -532,11 +524,7 @@ async fn state_dung_mot_lan() {
             services.users.find_by_email(&tenant, "root@example.com").await.unwrap().unwrap();
         let transaction = tenant.db().begin_write().await.unwrap();
         let now = Timestamp::now();
-        services
-            .users
-            .apply_verified_email(&transaction, root.id, &root.email, now)
-            .await
-            .unwrap();
+        services.users.apply_verified_email(&transaction, root.id, &root.email, now).await.unwrap();
         transaction.commit().await.unwrap();
         let query = start(&app, "idp", None).await;
         let code = approve(&fake, &query, claims(&fake, "idp", "s-1", "root@example.com", true));
@@ -603,11 +591,7 @@ async fn kid_la_thi_tai_lai_jwks_mot_lan() {
             services.users.find_by_email(&tenant, "root@example.com").await.unwrap().unwrap();
         let transaction = tenant.db().begin_write().await.unwrap();
         let now = Timestamp::now();
-        services
-            .users
-            .apply_verified_email(&transaction, root.id, &root.email, now)
-            .await
-            .unwrap();
+        services.users.apply_verified_email(&transaction, root.id, &root.email, now).await.unwrap();
         transaction.commit().await.unwrap();
         let good = || claims(&fake, "idp", "s-1", "root@example.com", true);
         assert_eq!(sign_in(&app, &fake, "idp", good()).await.0, StatusCode::OK);
@@ -639,11 +623,7 @@ async fn mfa_van_ap_dung() {
             services.users.find_by_email(&tenant, "root@example.com").await.unwrap().unwrap();
         let transaction = tenant.db().begin_write().await.unwrap();
         let now = Timestamp::now();
-        services
-            .users
-            .apply_verified_email(&transaction, root.id, &root.email, now)
-            .await
-            .unwrap();
+        services.users.apply_verified_email(&transaction, root.id, &root.email, now).await.unwrap();
         transaction.commit().await.unwrap();
         let setup = services.mfa.start_totp(&tenant, root.id, "root@example.com").await.unwrap();
         let seconds = u64::try_from(Timestamp::now().as_unix_seconds()).unwrap();

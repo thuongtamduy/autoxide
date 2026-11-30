@@ -117,7 +117,9 @@ pub(crate) fn refuse_grants(problems: Vec<FieldError>) -> Result<(), Error> {
 /// SCIM, luật ánh xạ, đồng bộ SCIM — D-20261125-scim-grant-cover): `authority` phải cấp được từng
 /// cặp (nút, role) trong `give` và trong `take` ("chỉ cấp, giữ hay gỡ cái mình có"); không thì 403
 /// `auth.role_beyond_you`. Token SCIM: `authority` là người tạo token, tính lúc dùng token.
-pub(crate) async fn require_grantable<H: Handle<Access = InTenant> + autoxide_kernel::db::Executor>(
+pub(crate) async fn require_grantable<
+    H: Handle<Access = InTenant> + autoxide_kernel::db::Executor,
+>(
     connection: &H,
     tenant: &TenantContext,
     authority: &Principal,

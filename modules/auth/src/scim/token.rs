@@ -2,10 +2,10 @@
 //! Xoay vòng: tạo token mới, đổi ở hệ thống danh tính, rồi thu hồi token cũ.
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::{Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::secret as token;
-use autoxide_kernel::db::{Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::tenancy::{TenantContext, TenantId, ensure_serving};
 use autoxide_kernel::time::{Duration, Timestamp};
 use serde_json::json;
@@ -223,9 +223,7 @@ impl ScimService {
             .ok_or_else(ScimError::unauthorized)?;
         self.entitlements.require_feature(tenant.id(), &SCIM_FEATURE).await?;
         let now = now();
-        if row
-            .last_used_at
-            .is_none_or(|used| used < now - Duration::from_mins(TOUCH_EVERY_MINUTES))
+        if row.last_used_at.is_none_or(|used| used < now - Duration::from_mins(TOUCH_EVERY_MINUTES))
         {
             // Ghi lỗi thì chỉ ghi log: dấu "dùng lần cuối" không đáng làm hỏng lần đồng bộ.
             let touched = async {

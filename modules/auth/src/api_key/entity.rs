@@ -43,4 +43,3 @@ pub(crate) struct KeyPermissionRow {
     pub api_key_id: Uuid,
     pub permission: String,
 }
-

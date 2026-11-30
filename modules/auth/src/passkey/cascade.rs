@@ -33,7 +33,11 @@ pub(crate) async fn remove_all_in(
 /// Bỏ mọi nghi thức đăng ký passkey đang dở của `user_id` trong `transaction`: đổi mật khẩu thì nghi thức mở bằng mật
 /// khẩu cũ hết dùng được.
 pub(crate) async fn drop_ceremonies_in(transaction: &TenantTx, user_id: Uuid) -> Result<(), Error> {
-    transaction.delete::<CeremonyRow>().filter(CeremonyRow::USER_ID.eq(Some(user_id))).exec().await?;
+    transaction
+        .delete::<CeremonyRow>()
+        .filter(CeremonyRow::USER_ID.eq(Some(user_id)))
+        .exec()
+        .await?;
     Ok(())
 }
 

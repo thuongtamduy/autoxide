@@ -11,12 +11,12 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use autoxide_kernel::access::{Decision, OrgTarget, Principal, Realm};
+use autoxide_kernel::db::{Col, Queries as _, Record, TenantKey};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Outbox};
 use autoxide_kernel::i18n::{Language, Translations};
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler, JobQueue};
 use autoxide_kernel::mail::{MailTemplate, Mailer};
-use autoxide_kernel::db::{Col, Queries as _, Record, TenantKey};
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::{DatabaseRegistry, OrgId, TenantContext, root_of};
 use autoxide_kernel::time::Duration;
@@ -684,7 +684,6 @@ mod tests {
     use autoxide_kernel::event::Actor;
     use autoxide_kernel::i18n::Language;
     use autoxide_testkit::TestDatabase;
-
 
     use super::{InvitationJob, Invitations, NewInvitation, SEND_INVITATION};
     use crate::role::RoleInput;
