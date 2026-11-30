@@ -151,9 +151,9 @@ impl SortKey for Timestamp {
     }
 }
 
-/// The type of a UUIDv7 key column `Find::page_keyed` / `Find::page_by_keyed` pages by: `Uuid`, `Option<Uuid>` for a
-/// column that is nullable in the schema but filled on every row, or `TenantKey` (the tie-breaker of a table whose
-/// primary key is `(tenant_id, code)`: every row of one tenant has the same value, so the sort column decides). Sealed.
+/// The type of a UUIDv7 key column `Find::page_keyed` pages by: `Uuid`, or `Option<Uuid>` for a column that is
+/// nullable in the schema but filled on every row. Sealed. `TenantKey` is not one: every row of a tenant has the same
+/// value, so a page keyed by it would end after the first page.
 pub trait UuidKey: DbValue + uuid_key::Sealed {
     #[doc(hidden)]
     fn from_uuid(id: Uuid) -> Self;
@@ -163,7 +163,6 @@ mod uuid_key {
     pub trait Sealed {}
     impl Sealed for uuid::Uuid {}
     impl Sealed for Option<uuid::Uuid> {}
-    impl Sealed for super::TenantKey {}
 }
 
 impl UuidKey for Uuid {
@@ -195,9 +194,29 @@ impl TenantKey {
     }
 }
 
+/// The type of the tie-breaking column of `Find::page_by_keyed` (the sort column decides first): any [`UuidKey`], or
+/// `TenantKey` for a table whose primary key is `(tenant_id, code)` — every row of one tenant has the same value, so
+/// the (unique) sort column decides. Sealed.
+pub trait TieKey: DbValue + tie_key::Sealed {
+    #[doc(hidden)]
+    fn from_uuid(id: Uuid) -> Self;
+}
+
+mod tie_key {
+    pub trait Sealed {}
+    impl<K: super::UuidKey> Sealed for K {}
+    impl Sealed for super::TenantKey {}
+}
+
+impl<K: UuidKey> TieKey for K {
+    fn from_uuid(id: Uuid) -> Self {
+        <K as UuidKey>::from_uuid(id)
+    }
+}
+
 // Chỉ để so sánh trong câu phân trang (`tenant_id > cursor`): giá trị không bao giờ được ghi (`TenantKey` không
 // `Settable`), và bộ lọc khách của handle vẫn áp riêng — con trỏ giả không mở được dòng của khách khác.
-impl UuidKey for TenantKey {
+impl TieKey for TenantKey {
     fn from_uuid(id: Uuid) -> Self {
         TenantKey(id)
     }
