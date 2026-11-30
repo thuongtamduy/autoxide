@@ -7,20 +7,17 @@ use std::sync::Arc;
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{
+    NoContent, Params, Path, Query, Routes, Schema, State, ValidJson, Validate, endpoint,
+};
 use autoxide_kernel::i18n::Language;
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
-use autoxide_kernel::response::{Created, Data, Problem};
+use autoxide_kernel::response::{Accepted, Created, Data, Problem};
+use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::version::{IfMatch, Tagged};
-use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
-use utoipa::{IntoParams, ToSchema};
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 use uuid::Uuid;
-use validator::Validate;
 
 use super::HttpState;
 use crate::api::User;
@@ -28,17 +25,21 @@ use crate::permissions::{USERS_MANAGE, USERS_READ};
 use crate::role::RoleService;
 use crate::user::{AccountFacts, NewUser, UserChanges, UserService, UserStatus};
 
-pub(super) fn routes() -> OpenApiRouter<Arc<HttpState>> {
-    OpenApiRouter::new()
-        .routes(routes!(list_users, create_user))
-        .routes(routes!(get_user, update_user, delete_user))
-        .routes(routes!(register))
-        .routes(routes!(request_registration))
-        .routes(routes!(set_user_password))
+pub(super) fn routes() -> Routes<Arc<HttpState>> {
+    routes![
+        list_users,
+        create_user,
+        get_user,
+        update_user,
+        delete_user,
+        register,
+        request_registration,
+        set_user_password
+    ]
 }
 
 /// The first password of an account.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SetPasswordRequest {
     /// 15 to 128 characters, not a common or breached password.
@@ -46,7 +47,7 @@ pub(crate) struct SetPasswordRequest {
 }
 
 /// A user account. Never includes the password.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct UserResponse {
     id: Uuid,
     /// Normalized email: lower case, no surrounding spaces. Unique.
@@ -78,7 +79,7 @@ pub(crate) struct UserResponse {
 }
 
 /// A role a user holds.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 pub(crate) struct UserRole {
     id: Uuid,
     #[schema(example = "editor")]
@@ -137,7 +138,7 @@ pub(crate) async fn describe(
 }
 
 /// A new account.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CreateUserRequest {
     /// Email; also the sign-in name. Case and surrounding spaces do not matter.
@@ -152,7 +153,7 @@ pub(crate) struct CreateUserRequest {
 }
 
 /// A new account created by its owner.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RegisterRequest {
     /// Email; also the sign-in name.
@@ -172,7 +173,7 @@ pub(crate) struct RegisterRequest {
 
 /// What `POST /api/v1/auth/registrations` accepted. The same whether the email already had an
 /// account or not.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct RegistrationResponse {
     /// The email, normalized. A mail went to it: either a link to confirm the new account, or,
     /// when it already had one, a notice to sign in or reset the password.
@@ -181,7 +182,7 @@ pub(crate) struct RegistrationResponse {
 }
 
 /// Changes to an account. Omitted fields stay as they are.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct UpdateUserRequest {
     /// New display name, 1 to 200 characters.
@@ -191,7 +192,7 @@ pub(crate) struct UpdateUserRequest {
 }
 
 /// Which users to list.
-#[derive(Debug, Default, Deserialize, Validate, IntoParams)]
+#[derive(Debug, Default, Deserialize, Validate, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct UserSearchQuery {
     /// Only users whose email or name contains this text, in any case (`ada` finds
@@ -207,7 +208,7 @@ pub(crate) struct UserSearchQuery {
 }
 
 /// Account state to filter on.
-#[derive(Debug, Clone, Copy, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Copy, Deserialize, Schema)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum UserStatusFilter {
     Active,
@@ -215,7 +216,7 @@ pub(crate) enum UserStatusFilter {
 }
 
 /// Extra data to add to each user of the list.
-#[derive(Debug, Clone, Copy, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Copy, Deserialize, Schema)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum UserInclude {
     Roles,
@@ -235,12 +236,11 @@ impl From<UserStatusFilter> for UserStatus {
 /// Requires `auth.users.read`. Newest first unless `order=asc`. Add `search` to find
 /// users by email or name, `status` to keep active or disabled ones, `include=roles` to get
 /// each user's roles in the same answer.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/users",
-    extensions(("x-permissions" = json!(["auth.users.read"]))),
+    permission = "auth.users.read",
     operation_id = "list_users",
-    security(("bearer" = [])),
     params(UserSearchQuery, PageQuery),
     responses(
         (status = 200, description = "One page of users.", body = Page<UserResponse>),
@@ -257,7 +257,7 @@ async fn list_users(
     Query(query): Query<PageQuery>,
 ) -> Result<Page<UserResponse>, Error> {
     principal.require(&USERS_READ)?;
-    search.validate().map_err(Error::from)?;
+    search.check()?;
     let status = search.status.map(UserStatus::from);
     let page = PageRequest::try_from(query)?;
     let page = state.users.list(&tenant, search.search.as_deref(), status, &page).await?;
@@ -270,12 +270,11 @@ async fn list_users(
 /// Requires `auth.users.manage`. The account has no role; give it roles with
 /// `PUT /api/v1/auth/users/{id}/roles`. A mail asking to confirm the address goes to
 /// the new email, in the language of `Accept-Language`.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/users",
-    extensions(("x-permissions" = json!(["auth.users.manage"]))),
+    permission = "auth.users.manage",
     operation_id = "create_user",
-    security(("bearer" = [])),
     request_body = CreateUserRequest,
     responses(
         (status = 201, description = "The account was created.", body = Data<UserResponse>),
@@ -304,12 +303,11 @@ async fn create_user(
 /// Get a user account.
 ///
 /// Requires `auth.users.read`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/users/{id}",
-    extensions(("x-permissions" = json!(["auth.users.read"]))),
+    permission = "auth.users.read",
     operation_id = "get_user",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the user.")),
     responses(
         (status = 200, description = "The account.", body = Data<UserResponse>, headers(("ETag" = String, description = "Version of the record: send it back in `If-Match` when changing it."))),
@@ -339,12 +337,11 @@ async fn get_user(
 /// Requires `auth.users.manage`. Disabling signs the user out everywhere: their
 /// access tokens stop working at once. The last active user with the `admin` role
 /// cannot be disabled.
-#[utoipa::path(
+#[endpoint(
     patch,
     path = "/users/{id}",
-    extensions(("x-permissions" = json!(["auth.users.manage"]))),
+    permission = "auth.users.manage",
     operation_id = "update_user",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the user."), ("If-Match" = Option<String>, Header, description = "The `ETag` you read. When given, the change is made only if nobody changed the record since; otherwise `412`.")),
     request_body = UpdateUserRequest,
     responses(
@@ -381,12 +378,11 @@ async fn update_user(
 /// signing in, disable the account with `PATCH /api/v1/auth/users/{id}` instead.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/users/{id}",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["auth.users.manage"]))),
+    permission = "auth.users.manage", approval = "agent",
     operation_id = "delete_user",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the user.")),
     responses(
         (status = 204, description = "The account was deleted."),
@@ -401,11 +397,11 @@ async fn delete_user(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
-) -> Result<StatusCode, Error> {
+) -> Result<NoContent, Error> {
     principal.require(&USERS_MANAGE)?;
     state.roles.require_covers(&tenant, &principal, id).await?;
     state.users.delete(&tenant, Actor::from(&principal), id).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(NoContent)
 }
 
 /// Create your own account (deprecated: use `POST /api/v1/auth/registrations`).
@@ -413,10 +409,10 @@ async fn delete_user(
 /// Open only when the server enables self-registration; otherwise answers 403. The
 /// new account has no role. A mail asking to confirm the address goes to the email,
 /// in the language of `Accept-Language`. Then sign in with `POST /api/v1/auth/login`.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/register",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "register",
     request_body = RegisterRequest,
     responses(
@@ -453,10 +449,10 @@ async fn register(
 /// address; an email that already has an account gets a notice instead, and nothing changes.
 /// Then sign in with `POST /api/v1/auth/login`. Replaces `POST /api/v1/auth/register`, which
 /// tells with 409 that an email is taken.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/registrations",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "request_registration",
     request_body = RegisterRequest,
     responses(
@@ -470,7 +466,7 @@ async fn request_registration(
     tenant: TenantContext,
     language: Language,
     ValidJson(input): ValidJson<RegisterRequest>,
-) -> Result<(StatusCode, Data<RegistrationResponse>), Error> {
+) -> Result<Accepted<RegistrationResponse>, Error> {
     let customer = registration_open(&state, &tenant, input.realm).await?;
     let realm = input.realm;
     let email = autoxide_kernel::email::normalize(&input.email);
@@ -493,7 +489,7 @@ async fn request_registration(
         }
         Err(error) => return Err(error),
     }
-    Ok((StatusCode::ACCEPTED, Data { data: RegistrationResponse { email } }))
+    Ok(Accepted(RegistrationResponse { email }))
 }
 
 /// `Ok(true)` cho người mua, `Ok(false)` cho nhân sự, khi khách / máy chủ cho tự đăng ký loại
@@ -541,12 +537,11 @@ async fn registration_open(
 /// `POST /api/v1/auth/me/password` or resets it by email.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     put,
     path = "/users/{id}/password",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["auth.users.manage"]))),
+    permission = "auth.users.manage", approval = "agent",
     operation_id = "set_user_password",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the user.")),
     request_body = SetPasswordRequest,
     responses(
@@ -564,11 +559,11 @@ async fn set_user_password(
     principal: Principal,
     Path(id): Path<Uuid>,
     ValidJson(input): ValidJson<SetPasswordRequest>,
-) -> Result<StatusCode, Error> {
+) -> Result<NoContent, Error> {
     principal.require(&USERS_MANAGE)?;
     state.roles.require_covers(&tenant, &principal, id).await?;
     state.users.set_initial_password(&tenant, Actor::from(&principal), id, input.password).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(NoContent)
 }
 
 #[cfg(test)]

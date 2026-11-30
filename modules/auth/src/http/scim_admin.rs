@@ -7,18 +7,15 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{
+    NoContent, Path, Query, Routes, Schema, State, ValidJson, Validate, endpoint,
+};
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
 use autoxide_kernel::response::{Created, Data, Problem};
+use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
-use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 use uuid::Uuid;
-use validator::Validate;
 
 use super::HttpState;
 use crate::permissions::SCIM_MANAGE;
@@ -26,18 +23,21 @@ use crate::scim::{
     BASE_PATH, CreatedScimToken, CreatorStatus, GroupMapping, GroupSummary, ScimToken,
 };
 
-pub(super) fn routes() -> OpenApiRouter<Arc<HttpState>> {
-    OpenApiRouter::new()
-        .routes(routes!(list_scim_tokens, create_scim_token))
-        .routes(routes!(revoke_scim_token))
-        .routes(routes!(list_scim_groups))
-        .routes(routes!(list_scim_group_mappings, create_scim_group_mapping))
-        .routes(routes!(delete_scim_group_mapping))
-        .routes(routes!(approve_scim_group_member))
+pub(super) fn routes() -> Routes<Arc<HttpState>> {
+    routes![
+        list_scim_tokens,
+        create_scim_token,
+        revoke_scim_token,
+        list_scim_groups,
+        list_scim_group_mappings,
+        create_scim_group_mapping,
+        delete_scim_group_mapping,
+        approve_scim_group_member
+    ]
 }
 
 /// A SCIM token of the tenant, without its secret.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct ScimTokenResponse {
     id: Uuid,
     /// Name to recognise the token, e.g. the identity provider it is set up in.
@@ -61,7 +61,7 @@ pub(crate) struct ScimTokenResponse {
 }
 
 /// State of the person who created a SCIM token.
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, Schema)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum ScimTokenCreatorStatus {
     /// Active and still holds `auth.scim.manage`. (The token is still limited to the roles the
@@ -101,7 +101,7 @@ impl ScimTokenResponse {
 }
 
 /// A SCIM token just created: the only time its secret is shown.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct CreatedScimTokenResponse {
     #[serde(flatten)]
     token: ScimTokenResponse,
@@ -126,7 +126,7 @@ impl From<CreatedScimToken> for CreatedScimTokenResponse {
 }
 
 /// A new SCIM token.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CreateScimTokenRequest {
     /// 1–100 characters, e.g. the identity provider it is for.
@@ -140,12 +140,11 @@ pub(crate) struct CreateScimTokenRequest {
 /// secrets are never listed. `creator_status` tells whether a token's creator was disabled,
 /// deleted or lost `auth.scim.manage`: such a token must be rotated, or the provider's changes are
 /// refused.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/scim/tokens",
-    extensions(("x-permissions" = json!(["auth.scim.manage"]))),
+    permission = "auth.scim.manage",
     operation_id = "list_scim_tokens",
-    security(("bearer" = [])),
     params(PageQuery),
     responses(
         (status = 200, description = "One page of the tenant's SCIM tokens, newest first.", body = Page<ScimTokenResponse>),
@@ -176,12 +175,11 @@ async fn list_scim_tokens(
 /// Okta, Google Workspace) calls the SCIM endpoint (`scim_base_path`) with it to create, change
 /// and disable staff accounts and groups. The secret is in the response only. Rotate by creating a
 /// new token, switching the provider to it, then revoking the old one; a tenant has at most 5.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/scim/tokens",
-    extensions(("x-permissions" = json!(["auth.scim.manage"]))),
+    permission = "auth.scim.manage",
     operation_id = "create_scim_token",
-    security(("bearer" = [])),
     request_body = CreateScimTokenRequest,
     responses(
         (status = 201, description = "The token was created; `token_secret` holds it.", body = Data<CreatedScimTokenResponse>),
@@ -205,12 +203,11 @@ async fn create_scim_token(
 /// Revoke a SCIM token.
 ///
 /// Requires `auth.scim.manage`. The identity provider using it is refused at once.
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/scim/tokens/{id}",
-    extensions(("x-permissions" = json!(["auth.scim.manage"]))),
+    permission = "auth.scim.manage",
     operation_id = "revoke_scim_token",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the token.")),
     responses(
         (status = 204, description = "The token was revoked."),
@@ -224,14 +221,14 @@ async fn revoke_scim_token(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
-) -> Result<StatusCode, Error> {
+) -> Result<NoContent, Error> {
     principal.require(&SCIM_MANAGE)?;
     state.scim.revoke_token(&tenant, &principal, id).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(NoContent)
 }
 
 /// A group pushed by the identity provider, for administrators.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct ScimGroupSummaryResponse {
     id: Uuid,
     #[schema(example = "Sales")]
@@ -259,7 +256,7 @@ impl From<GroupSummary> for ScimGroupSummaryResponse {
 }
 
 /// A mapping rule: members of the group hold the role at the unit.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct ScimGroupMappingResponse {
     id: Uuid,
     group_id: Uuid,
@@ -284,7 +281,7 @@ impl From<GroupMapping> for ScimGroupMappingResponse {
 }
 
 /// A mapping rule just created, with what happened to each member of the group.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct CreatedScimGroupMappingResponse {
     #[serde(flatten)]
     mapping: ScimGroupMappingResponse,
@@ -304,7 +301,7 @@ pub(crate) struct CreatedScimGroupMappingResponse {
 }
 
 /// A member a SCIM sync could not update.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct ScimSyncFailure {
     user_id: Uuid,
     /// Stable error code, e.g. `limit_exceeded`.
@@ -326,7 +323,7 @@ impl From<(Uuid, Error)> for ScimSyncFailure {
 }
 
 /// Approving a member of a SCIM group.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ApproveScimMemberRequest {
     /// The account's email as you saw it when you decided to approve (`GET /api/v1/auth/users/{id}`):
@@ -336,7 +333,7 @@ pub(crate) struct ApproveScimMemberRequest {
 }
 
 /// A group member just approved.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct ApprovedScimMemberResponse {
     group_id: Uuid,
     user_id: Uuid,
@@ -350,7 +347,7 @@ pub(crate) struct ApprovedScimMemberResponse {
 }
 
 /// A new mapping rule.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CreateScimGroupMappingRequest {
     /// A SCIM group of the tenant (`GET /api/v1/auth/scim/groups`).
@@ -365,12 +362,11 @@ pub(crate) struct CreateScimGroupMappingRequest {
 ///
 /// Requires `auth.scim.manage`. With member and mapping-rule counts, oldest first unless
 /// `order=desc`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/scim/groups",
-    extensions(("x-permissions" = json!(["auth.scim.manage"]))),
+    permission = "auth.scim.manage",
     operation_id = "list_scim_groups",
-    security(("bearer" = [])),
     params(PageQuery),
     responses(
         (status = 200, description = "One page of groups.", body = Page<ScimGroupSummaryResponse>),
@@ -393,12 +389,11 @@ async fn list_scim_groups(
 /// List the mapping rules from SCIM groups to roles.
 ///
 /// Requires `auth.scim.manage`. Newest first unless `order=asc`; paged with `limit` / `cursor`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/scim/group-mappings",
-    extensions(("x-permissions" = json!(["auth.scim.manage"]))),
+    permission = "auth.scim.manage",
     operation_id = "list_scim_group_mappings",
-    security(("bearer" = [])),
     params(PageQuery),
     responses(
         (status = 200, description = "One page of the tenant's mapping rules, newest first.", body = Page<ScimGroupMappingResponse>),
@@ -429,12 +424,11 @@ async fn list_scim_group_mappings(
 /// Later members get the role when they join, if the SCIM token's creator can give it.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/scim/group-mappings",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["auth.scim.manage"]))),
+    permission = "auth.scim.manage", approval = "agent",
     operation_id = "create_scim_group_mapping",
-    security(("bearer" = [])),
     request_body = CreateScimGroupMappingRequest,
     responses(
         (status = 201, description = "The rule was created and applied to the group's members: those who hold the role now are in `granted_user_ids`, those waiting for approval in `waiting_user_ids`, those who could not be given it (e.g. the plan's staff limit) in `failed`.", body = Data<CreatedScimGroupMappingResponse>),
@@ -474,12 +468,11 @@ async fn create_scim_group_mapping(
 /// it too.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/scim/group-mappings/{id}",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["auth.scim.manage"]))),
+    permission = "auth.scim.manage", approval = "agent",
     operation_id = "delete_scim_group_mapping",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the rule.")),
     responses(
         (status = 204, description = "The rule was removed."),
@@ -494,10 +487,10 @@ async fn delete_scim_group_mapping(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
-) -> Result<StatusCode, Error> {
+) -> Result<NoContent, Error> {
     principal.require(&SCIM_MANAGE)?;
     state.scim.delete_mapping(&tenant, &principal, id).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(NoContent)
 }
 
 /// Approve a member of a SCIM group.
@@ -515,12 +508,11 @@ async fn delete_scim_group_mapping(
 /// you could give. Safe to repeat.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/scim/groups/{id}/members/{user_id}/approve",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["auth.scim.manage"]))),
+    permission = "auth.scim.manage", approval = "agent",
     operation_id = "approve_scim_group_member",
-    security(("bearer" = [])),
     params(
         ("id" = Uuid, Path, description = "Id of the SCIM group."),
         ("user_id" = Uuid, Path, description = "Id of the member."),

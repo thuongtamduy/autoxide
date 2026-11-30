@@ -2,7 +2,7 @@
 //! consent của người dùng, đổi mã lấy token, gọi MCP, xoay refresh token, mã dùng lại thu hồi grant.
 
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::tenancy::{ScopeExt as _, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_testkit::{TestApp, TestDatabase};
 use axum::http::{StatusCode, header};
 use serde_json::{Value, json};
@@ -10,7 +10,8 @@ use serde_json::{Value, json};
 use crate::http::test_support::{PASSWORD, app_built, bearer, call};
 use crate::user::NewUser;
 
-use super::entity::{grant, token};
+use super::entity::{GrantRow, TokenRow};
+use autoxide_kernel::db::Queries as _;
 
 const PUBLIC: &str = "https://api.example.test";
 const CONSENT: &str = "https://app.example.test/connect?request={token}";
@@ -63,18 +64,18 @@ async fn oauth_setup(test: &TestDatabase) -> (TestApp, String, TenantContext) {
 
 /// Số access / refresh token còn lưu của khách và số grant đã thu hồi.
 async fn stored(tenant: &TenantContext) -> (usize, usize) {
-    use sea_orm::{ColumnTrait as _, EntityTrait as _, QueryFilter as _};
-    let tokens = token::Entity::find()
-        .filter(token::Column::Kind.is_in(["access", "refresh"]))
-        .scoped(tenant)
-        .all(&tenant.db().read())
+    let read = tenant.db().read();
+    let tokens = read
+        .find::<TokenRow>()
+        .filter(TokenRow::KIND.is_in(["access".to_owned(), "refresh".to_owned()]))
+        .all()
         .await
         .unwrap()
         .len();
-    let revoked = grant::Entity::find()
-        .filter(grant::Column::RevokedAt.is_not_null())
-        .scoped(tenant)
-        .all(&tenant.db().read())
+    let revoked = read
+        .find::<GrantRow>()
+        .filter(GrantRow::REVOKED_AT.is_not_null())
+        .all()
         .await
         .unwrap()
         .len();
@@ -871,11 +872,12 @@ async fn doi_token_dong_thoi_voi_thu_hoi_khong_de_lai_token_con_song() {
                 assert_eq!(answer["error"], "invalid_grant", "{answer}");
             }
         }
-        use sea_orm::{ColumnTrait as _, EntityTrait as _, QueryFilter as _};
-        let live = grant::Entity::find()
-            .filter(grant::Column::RevokedAt.is_null())
-            .scoped(&tenant)
-            .all(&tenant.db().read())
+        let live = tenant
+            .db()
+            .read()
+            .find::<GrantRow>()
+            .filter(GrantRow::REVOKED_AT.is_null())
+            .all()
             .await
             .unwrap();
         assert!(live.is_empty(), "{live:?}");

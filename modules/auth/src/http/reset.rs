@@ -3,31 +3,24 @@
 use std::sync::Arc;
 
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::Queued;
+use autoxide_kernel::http::{NoContent, Routes, Schema, State, ValidJson, Validate, endpoint};
 use autoxide_kernel::i18n::Language;
 use autoxide_kernel::response::Problem;
+use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::tenancy::OptionalTenant;
-use axum::extract::State;
-use axum::http::StatusCode;
 use serde::Deserialize;
-use utoipa::ToSchema;
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
-use validator::Validate;
 
 use super::HttpState;
 
-pub(super) fn routes() -> OpenApiRouter<Arc<HttpState>> {
+pub(super) fn routes() -> Routes<Arc<HttpState>> {
     // Khách chỉ đọc: quên mật khẩu vẫn lấy lại được để đăng nhập xem dữ liệu (A-3.11).
-    OpenApiRouter::new()
-        .routes(routes!(request_reset))
-        .routes(routes!(confirm_reset))
-        .layer(autoxide_kernel::tenancy::allowed_while_read_only())
+    routes![request_reset, confirm_reset].allowed_while_read_only()
 }
 
 /// The account whose password to reset.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ResetRequest {
     #[validate(length(min = 1, max = 254))]
@@ -40,7 +33,7 @@ pub(crate) struct ResetRequest {
 }
 
 /// A new password, with the token from the reset mail.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ResetConfirmation {
     /// The token from the reset mail.
@@ -56,10 +49,10 @@ pub(crate) struct ResetConfirmation {
 /// neither the answer nor its timing reveals who has an account. When one does, a mail
 /// with a reset token (valid 30 minutes) is sent in the language of `Accept-Language`. At
 /// most one mail per minute per account.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/password-reset",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "request_password_reset",
     request_body = ResetRequest,
     responses(
@@ -72,9 +65,9 @@ async fn request_reset(
     tenant: TenantContext,
     language: Language,
     ValidJson(input): ValidJson<ResetRequest>,
-) -> Result<StatusCode, Error> {
+) -> Result<Queued, Error> {
     state.resets.request(&tenant, &input.email, input.realm, language).await?;
-    Ok(StatusCode::ACCEPTED)
+    Ok(Queued)
 }
 
 /// Choose a new password with the token from the reset mail.
@@ -82,10 +75,10 @@ async fn request_reset(
 /// Signs the account out everywhere; every other reset token of the account stops
 /// working. Then sign in with the new password. Needs no tenant header: the token
 /// names its tenant.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/password-reset/confirm",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "confirm_password_reset",
     request_body = ResetConfirmation,
     responses(
@@ -98,10 +91,10 @@ async fn confirm_reset(
     State(state): State<Arc<HttpState>>,
     OptionalTenant(tenant): OptionalTenant,
     ValidJson(input): ValidJson<ResetConfirmation>,
-) -> Result<StatusCode, Error> {
+) -> Result<NoContent, Error> {
     // Khách lấy từ token trong link: chạy cả trên tên miền chính không header.
     state.resets.confirm(tenant.as_ref(), &input.token, input.password).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(NoContent)
 }
 
 #[cfg(test)]
