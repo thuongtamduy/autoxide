@@ -42,12 +42,10 @@ raw-database 8 modules/auth/src/guardrail/service.rs
 raw-database 1 modules/auth/src/http/customers.rs
 raw-database 14 modules/auth/src/invitation.rs
 raw-database 6 modules/auth/src/login_link.rs
-raw-database 8 modules/auth/src/mfa/service.rs
 raw-database 2 modules/auth/src/migration/u0001_seal_totp.rs
 raw-database 4 modules/auth/src/oidc/identity.rs
 raw-database 6 modules/auth/src/oidc/mod.rs
 raw-database 8 modules/auth/src/oidc/provider.rs
-raw-database 10 modules/auth/src/passkey/service.rs
 raw-database 3 modules/auth/src/phone.rs
 raw-database 2 modules/auth/src/reauth.rs
 raw-database 5 modules/auth/src/reset.rs

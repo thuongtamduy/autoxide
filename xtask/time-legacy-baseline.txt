@@ -43,8 +43,6 @@ time-legacy 5 modules/auth/src/oauth/consent.rs
 time-legacy 2 modules/auth/src/oauth/mod.rs
 time-legacy 3 modules/auth/src/oauth/tokens.rs
 time-legacy 2 modules/auth/src/oidc/mod.rs
-time-legacy 2 modules/auth/src/passkey/service.rs
-time-legacy 2 modules/auth/src/passkey/tests.rs
 time-legacy 2 modules/auth/src/phone_tests.rs
 time-legacy 4 modules/auth/src/policy.rs
 time-legacy 2 modules/auth/src/reauth.rs
