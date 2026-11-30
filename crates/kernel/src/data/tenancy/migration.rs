@@ -303,6 +303,35 @@ impl MigrationTrait for Adopt {
             let without = |columns: &[String]| -> Vec<String> {
                 columns.iter().filter(|column| *column != "tenant_id").cloned().collect()
             };
+            // Dòng `NO_TENANT` trùng khoá (khi đã bỏ `tenant_id`) với một dòng của khách mặc định: cùng một việc của cả
+            // database có hai bản (vd job theo lịch cùng khung giờ, một do bản cũ ghi cho khách mặc định, một do bản mới
+            // ghi cho cả database). Bản trước đa khách chỉ giữ được một: bỏ bản `NO_TENANT`, giữ bản của khách.
+            let mut keys: Vec<Vec<String>> = current
+                .indexes
+                .iter()
+                .filter(|index| index.unique)
+                .map(|index| without(&index.columns))
+                .collect();
+            keys.push(without(&current.primary_key));
+            for key in keys.into_iter().filter(|key| !key.is_empty()) {
+                let outer = quote(&table.name);
+                let same: Vec<String> = key
+                    .iter()
+                    .map(|column| format!("twin.{0} = {outer}.{0}", quote(column)))
+                    .collect();
+                let sql = format!(
+                    "DELETE FROM {outer} WHERE tenant_id = {} AND EXISTS (SELECT 1 FROM {outer} AS twin \
+                     WHERE twin.tenant_id = {} AND {})",
+                    placeholder(backend, 1),
+                    placeholder(backend, 2),
+                    same.join(" AND ")
+                );
+                let values = vec![
+                    crate::tenancy::NO_TENANT.as_uuid().into(),
+                    DEFAULT_TENANT.as_uuid().into(),
+                ];
+                connection.execute_raw(crate::database::statement(backend, sql, values)).await?;
+            }
             let columns =
                 current.columns.into_iter().filter(|column| column.name != "tenant_id").collect();
             let indexes = current
