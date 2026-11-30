@@ -278,15 +278,18 @@ impl MigrationTrait for Adopt {
         let backend = manager.get_database_backend();
         let mut plans = Vec::new();
         for table in &self.tables {
+            // Dòng `NO_TENANT` (job theo lịch, việc của cả database) thuộc bản cài, không thuộc khách nào: bản trước khi
+            // có khách vẫn giữ được chúng (ma trận nâng cấp: `rollback --to 0.14.0` từng từ chối vì `newsletter_jobs`).
             let others = count(
                 connection,
                 backend,
                 &format!(
-                    "SELECT COUNT(*) FROM {} WHERE tenant_id <> {}",
+                    "SELECT COUNT(*) FROM {} WHERE tenant_id <> {} AND tenant_id <> {}",
                     quote(&table.name),
-                    placeholder(backend, 1)
+                    placeholder(backend, 1),
+                    placeholder(backend, 2)
                 ),
-                vec![DEFAULT_TENANT.as_uuid().into()],
+                vec![DEFAULT_TENANT.as_uuid().into(), crate::tenancy::NO_TENANT.as_uuid().into()],
             )
             .await?;
             if others > 0 {

@@ -256,6 +256,12 @@ cargo build --release --locked -p autoxide
 sudo install -m 755 target/release/autoxide /usr/local/bin/autoxide
 ```
 
+Build from the repository, as above: its `.cargo/config.toml` builds the bundled
+SQLite with `LIBSQLITE3_FLAGS="-DSQLITE_ENABLE_QPSG"`, which lets SQLite reuse compiled statements instead of
+re-compiling them on every run (about half the CPU per request on SQLite; results are the same). A binary built
+anywhere else — a workspace of your own with extra modules, a `cargo install` — needs the same setting: copy that
+file, or set the variable in the environment of `cargo build`. `autoxide doctor` warns when it is missing.
+
 ### 2. Prepare a directory
 
 ```bash

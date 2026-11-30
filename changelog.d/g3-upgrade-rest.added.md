@@ -11,3 +11,5 @@
 - `autoxide doctor` says when a newer release is out (line `update`, a warning): one HTTPS request to the project's
   GitHub page, at most 3 seconds, sending nothing about the installation. Turn it off with
   `AUTOXIDE_UPDATE_CHECK=false`.
+- `autoxide rollback --to` a release from before multi-tenancy (0.14) no longer refuses because of scheduled jobs: rows
+  that belong to the whole database (`NO_TENANT`) are kept when the tenant column is removed.
