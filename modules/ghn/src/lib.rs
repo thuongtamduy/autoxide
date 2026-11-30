@@ -42,7 +42,7 @@ use std::sync::Arc;
 
 use autoxide_kernel::config::{ConfigReader, Invalid};
 use autoxide_kernel::error::Error;
-use autoxide_kernel::module::{Module, Stability, StartContext};
+use autoxide_kernel::module::{Manifest, Module, Stability, StartContext};
 use autoxide_shipping::api::CarrierRegistry;
 
 use crate::config::GhnConfig;
@@ -57,27 +57,18 @@ struct GhnModule {
     config: Option<GhnConfig>,
 }
 
+// Hợp đồng module (D-20261126-module-manifest): khai tĩnh trong `manifest`, đăng ký thứ cần service trong `start`.
 impl Module for GhnModule {
-    fn name(&self) -> &'static str {
-        api::PROVIDER
-    }
-
-    fn description(&self) -> &'static str {
-        "Giao Hang Nhanh (GHN) carrier connector for shipping: quotes, shipments, labels, \
-         cancellation, tracking and status webhooks, with each tenant's own GHN account. Written \
-         from the provider's public documentation; not yet verified against the live service."
-    }
-
-    fn stability(&self) -> Stability {
-        Stability::Experimental
-    }
-
-    fn depends_on(&self) -> Vec<&'static str> {
-        vec!["shipping"]
-    }
-
-    fn translations(&self) -> Vec<(&'static str, &'static str)> {
-        vec![("vi", include_str!("../locales/vi.json"))]
+    fn manifest(&self) -> Manifest {
+        Manifest::new(
+            api::PROVIDER,
+            "Giao Hang Nhanh (GHN) carrier connector for shipping: quotes, shipments, labels, \
+             cancellation, tracking and status webhooks, with each tenant's own GHN account. Written \
+             from the provider's public documentation; not yet verified against the live service.",
+        )
+        .stability(Stability::Experimental)
+        .depends_on(["shipping"])
+        .translation("vi", include_str!("../locales/vi.json"))
     }
 
     fn configure(&mut self, reader: &mut ConfigReader<'_>) -> Result<(), Invalid> {

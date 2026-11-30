@@ -6,30 +6,29 @@
 //! lại cùng yêu cầu trả vận đơn cũ, cùng khoá khác nội dung bị từ chối (không ghi đè).
 
 use autoxide_kernel::access::{OrgTarget, Principal};
+use autoxide_kernel::db::{
+    AcceptedBy, Col, Queries, Tenant, TenantKey, TenantTx, is_unique_violation,
+};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::job::EnqueueOptions;
 use autoxide_kernel::money::Money;
-use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
+use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::secret::sha256;
-use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext};
+use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use autoxide_kernel::time::Timestamp;
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, Condition, ConnectionTrait, DatabaseTransaction, EntityTrait,
-    QueryFilter, QueryOrder, Set,
-};
 use uuid::Uuid;
 
 use crate::addresses::address_of;
 use crate::api::{
     Direction, MethodKind, ShipmentEvent, ShipmentRequest, ShipmentStatus, events as names,
 };
-use crate::entity::{parcel, shipment, shipment_item, tracking_event};
+use crate::entity::{MethodRow, ParcelRow, ShipmentItemRow, ShipmentRow, TrackingEventRow};
 use crate::errors;
 use crate::events::{self, Change, RecordNamed};
 use crate::jobs::{BookShipment, PostCod};
 use crate::permissions::{SHIPMENTS_MANAGE, SHIPMENTS_READ};
-use crate::service::{ShippingService, now, unique_violation};
+use crate::service::{ShippingService, now};
 use crate::settings::{find_method, readable, writable};
 use crate::status;
 
@@ -65,10 +64,10 @@ pub(crate) struct StatusUpdate {
 /// Vận đơn đầy đủ.
 #[derive(Debug, Clone)]
 pub(crate) struct ShipmentView {
-    pub shipment: shipment::Model,
-    pub parcels: Vec<parcel::Model>,
-    pub items: Vec<shipment_item::Model>,
-    pub events: Vec<tracking_event::Model>,
+    pub shipment: ShipmentRow,
+    pub parcels: Vec<ParcelRow>,
+    pub items: Vec<ShipmentItemRow>,
+    pub events: Vec<TrackingEventRow>,
 }
 
 /// Lọc danh sách vận đơn.
@@ -92,7 +91,7 @@ pub(crate) struct ParcelInput {
 }
 
 /// Payload `after` của event vận đơn.
-pub(crate) fn event_of(row: &shipment::Model) -> ShipmentEvent {
+pub(crate) fn event_of(row: &ShipmentRow) -> ShipmentEvent {
     ShipmentEvent {
         shipment_id: row.id,
         order_id: row.order_id,
@@ -107,7 +106,7 @@ pub(crate) fn event_of(row: &shipment::Model) -> ShipmentEvent {
     }
 }
 
-pub(crate) fn status_of(row: &shipment::Model) -> ShipmentStatus {
+pub(crate) fn status_of(row: &ShipmentRow) -> ShipmentStatus {
     ShipmentStatus::parse(&row.status).unwrap_or(ShipmentStatus::Pending)
 }
 
@@ -182,23 +181,21 @@ impl ShippingService {
         tenant: &TenantContext,
         actor: Actor,
         request: &ShipmentRequest,
-    ) -> Result<(shipment::Model, bool), Error> {
+    ) -> Result<(ShipmentRow, bool), Error> {
         check_request(request)?;
         let print = fingerprint(request);
-        if let Some(existing) = self.by_request(tenant.database().read(), tenant, request).await? {
+        if let Some(existing) = by_request(&tenant.db().read(), request).await? {
             return same_request(existing, &print).map(|row| (row, false));
         }
-        let method = find_method(tenant.database().read(), tenant, request.method_id).await?;
-        let transaction = tenant.database().begin_write().await?;
+        let method = find_method(&tenant.db().read(), request.method_id).await?;
+        let transaction = tenant.db().begin_write().await?;
         let created = self.insert_shipment(&transaction, tenant, request, &method, &print).await;
         let row = match created {
             Ok(row) => row,
             Err(error) if error.code() == "shipping.request_duplicate" => {
-                drop(transaction);
-                let existing = self
-                    .by_request(tenant.database().read(), tenant, request)
-                    .await?
-                    .ok_or(error)?;
+                // Postgres huỷ transaction khi gặp vi phạm unique: bỏ nó, đọc vận đơn đã có bằng kết nối đọc.
+                transaction.rollback().await?;
+                let existing = by_request(&tenant.db().read(), request).await?.ok_or(error)?;
                 return same_request(existing, &print).map(|row| (row, false));
             }
             Err(error) => return Err(error),
@@ -219,120 +216,106 @@ impl ShippingService {
         Ok((row, true))
     }
 
-    async fn by_request<C: ConnectionTrait>(
-        &self,
-        connection: &C,
-        tenant: &TenantContext,
-        request: &ShipmentRequest,
-    ) -> Result<Option<shipment::Model>, Error> {
-        Ok(shipment::Entity::find()
-            .filter(shipment::Column::OrderId.eq(request.order_id))
-            .filter(shipment::Column::RequestKey.eq(&request.request_key))
-            .scoped(tenant)
-            .one(connection)
-            .await?)
-    }
-
     async fn insert_shipment(
         &self,
-        transaction: &DatabaseTransaction,
+        transaction: &TenantTx,
         tenant: &TenantContext,
         request: &ShipmentRequest,
-        method: &crate::entity::method::Model,
+        method: &MethodRow,
         print: &str,
-    ) -> Result<shipment::Model, Error> {
+    ) -> Result<ShipmentRow, Error> {
         let at = now();
         let id = Uuid::now_v7();
         let address = &request.address;
-        let row = shipment::ActiveModel {
-            id: Set(id),
-            tenant_id: Set(tenant.id().as_uuid()),
-            org_id: Set(request.org_id.as_uuid()),
-            origin_org_id: Set(request.origin_org_id.as_uuid()),
-            order_id: Set(request.order_id),
-            order_number: Set(request.order_number.clone()),
-            request_key: Set(request.request_key.clone()),
-            request_fingerprint: Set(print.to_owned()),
-            direction: Set(request.direction.as_str().to_owned()),
-            buyer_id: Set(request.buyer_id),
-            method_id: Set(method.id),
-            method_kind: Set(method.kind.clone()),
-            carrier_account_id: Set(method.carrier_account_id),
-            carrier_code: Set(None),
-            service_code: Set(method.service_code.clone()),
-            tracking_number: Set(None),
-            status: Set(ShipmentStatus::Pending.as_str().to_owned()),
-            status_at: Set(at),
-            recipient_name: Set(request.recipient_name.clone()),
-            recipient_phone: Set(request.recipient_phone.clone()),
-            country: Set(address.country.clone()),
-            province_code: Set(address.province_code.clone()),
-            province_name: Set(address.province_name.clone()),
-            commune_code: Set(address.commune_code.clone()),
-            commune_name: Set(address.commune_name.clone()),
-            line: Set(address.line.clone()),
-            postal_code: Set(None),
-            declared_value_minor: Set(request.declared_value.minor()),
-            cod_minor: Set(request.cod_amount.map(Money::minor)),
-            currency: Set(request.declared_value.currency().code().to_owned()),
-            quoted_fee_minor: Set(request.quoted_fee.map(Money::minor)),
-            actual_fee_minor: Set(None),
-            cod_status: Set(if request.cod_amount.is_some_and(Money::is_positive) {
+        let row = ShipmentRow {
+            id,
+            tenant_id: TenantKey::new(tenant.id()),
+            org_id: request.org_id.as_uuid(),
+            origin_org_id: request.origin_org_id.as_uuid(),
+            order_id: request.order_id,
+            order_number: request.order_number.clone(),
+            request_key: request.request_key.clone(),
+            request_fingerprint: print.to_owned(),
+            direction: request.direction.as_str().to_owned(),
+            buyer_id: request.buyer_id,
+            method_id: method.id,
+            method_kind: method.kind.clone(),
+            carrier_account_id: method.carrier_account_id,
+            carrier_code: None,
+            service_code: method.service_code.clone(),
+            tracking_number: None,
+            status: ShipmentStatus::Pending.as_str().to_owned(),
+            status_at: at,
+            recipient_name: request.recipient_name.clone(),
+            recipient_phone: request.recipient_phone.clone(),
+            country: address.country.clone(),
+            province_code: address.province_code.clone(),
+            province_name: address.province_name.clone(),
+            commune_code: address.commune_code.clone(),
+            commune_name: address.commune_name.clone(),
+            line: address.line.clone(),
+            postal_code: None,
+            declared_value_minor: request.declared_value.minor(),
+            cod_minor: request.cod_amount.map(Money::minor),
+            currency: request.declared_value.currency().code().to_owned(),
+            quoted_fee_minor: request.quoted_fee.map(Money::minor),
+            actual_fee_minor: None,
+            cod_status: if request.cod_amount.is_some_and(Money::is_positive) {
                 "pending"
             } else {
                 "none"
             }
-            .to_owned()),
-            delivered_at: Set(None),
-            attempts: Set(0),
-            last_error_code: Set(None),
-            note: Set(request.note.chars().take(1000).collect()),
-            created_at: Set(at),
-            updated_at: Set(at),
+            .to_owned(),
+            delivered_at: None,
+            attempts: 0,
+            last_error_code: None,
+            note: request.note.chars().take(1000).collect(),
+            created_at: at,
+            updated_at: at,
         };
-        let row = match row.insert(transaction).await {
-            Ok(row) => row,
-            Err(error) if unique_violation(&error).is_some() => {
+        match transaction.insert(row.clone()).exec().await {
+            Ok(_) => {}
+            Err(error) if is_unique_violation(&error) => {
                 return Err(errors::request_duplicate());
             }
-            Err(error) => return Err(error.into()),
-        };
+            Err(error) => return Err(error),
+        }
         // Một kiện chứa mọi món; nhân viên chia kiện lại bằng `PUT /shipments/{id}/parcels`.
         // `check_request` đã kiểm trần (PT-5, P17): không tràn, không bão hoà.
         let weight = total_weight(request)?;
         let parcel_id = Uuid::now_v7();
-        parcel::ActiveModel {
-            id: Set(parcel_id),
-            tenant_id: Set(tenant.id().as_uuid()),
-            shipment_id: Set(id),
-            position: Set(1),
-            weight_grams: Set(weight),
-            length_mm: Set(None),
-            width_mm: Set(None),
-            height_mm: Set(None),
-            tracking_number: Set(None),
-        }
-        .insert(transaction)
-        .await?;
-        for item in &request.items {
-            shipment_item::ActiveModel {
-                id: Set(Uuid::now_v7()),
-                tenant_id: Set(tenant.id().as_uuid()),
-                shipment_id: Set(id),
-                parcel_id: Set(Some(parcel_id)),
-                order_line_key: Set(item.order_line_key.clone()),
-                variant_id: Set(item.variant_id),
-                sku: Set(item.sku.clone()),
-                name: Set(item.name.clone()),
-                quantity: Set(item.quantity),
-                weight_grams: Set(item.weight_grams),
-                length_mm: Set(item.length_mm),
-                width_mm: Set(item.width_mm),
-                height_mm: Set(item.height_mm),
-            }
-            .insert(transaction)
+        transaction
+            .insert(ParcelRow {
+                id: parcel_id,
+                tenant_id: TenantKey::new(tenant.id()),
+                shipment_id: id,
+                position: 1,
+                weight_grams: weight,
+                length_mm: None,
+                width_mm: None,
+                height_mm: None,
+                tracking_number: None,
+            })
+            .exec()
             .await?;
-        }
+        transaction
+            .insert_many(request.items.iter().map(|item| ShipmentItemRow {
+                id: Uuid::now_v7(),
+                tenant_id: TenantKey::new(tenant.id()),
+                shipment_id: id,
+                parcel_id: Some(parcel_id),
+                order_line_key: item.order_line_key.clone(),
+                variant_id: item.variant_id,
+                sku: item.sku.clone(),
+                name: item.name.clone(),
+                quantity: item.quantity,
+                weight_grams: item.weight_grams,
+                length_mm: item.length_mm,
+                width_mm: item.width_mm,
+                height_mm: item.height_mm,
+            }))
+            .exec()
+            .await?;
         self.add_event(
             transaction,
             tenant,
@@ -351,53 +334,54 @@ impl ShippingService {
     }
 
     /// Ghi một bước hành trình; đã có `event_key` → `false`.
-    pub(crate) async fn add_event<C: ConnectionTrait>(
+    pub(crate) async fn add_event(
         &self,
-        connection: &C,
+        transaction: &TenantTx,
         tenant: &TenantContext,
         shipment_id: Uuid,
         update: &StatusUpdate,
     ) -> Result<bool, Error> {
-        let exists = tracking_event::Entity::find()
-            .filter(tracking_event::Column::ShipmentId.eq(shipment_id))
-            .filter(tracking_event::Column::EventKey.eq(&update.event_key))
-            .scoped(tenant)
-            .one(connection)
+        let exists = transaction
+            .find::<TrackingEventRow>()
+            .filter(TrackingEventRow::SHIPMENT_ID.eq(shipment_id))
+            .filter(TrackingEventRow::EVENT_KEY.eq(update.event_key.clone()))
+            .exists()
             .await?;
-        if exists.is_some() {
+        if exists {
             return Ok(false);
         }
-        let inserted = tracking_event::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            tenant_id: Set(tenant.id().as_uuid()),
-            shipment_id: Set(shipment_id),
-            source: Set(update.source.as_str().to_owned()),
-            event_key: Set(update.event_key.chars().take(200).collect()),
-            status: Set(update.status.as_str().to_owned()),
-            carrier_status: Set(update.carrier_status.chars().take(200).collect()),
-            occurred_at: Set(crate::service::micros(update.occurred_at)),
-            note: Set(update.note.chars().take(1000).collect()),
-            created_at: Set(now()),
-        }
-        .insert(connection)
-        .await;
+        let inserted = transaction
+            .insert(TrackingEventRow {
+                id: Uuid::now_v7(),
+                tenant_id: TenantKey::new(tenant.id()),
+                shipment_id,
+                source: update.source.as_str().to_owned(),
+                event_key: update.event_key.chars().take(200).collect(),
+                status: update.status.as_str().to_owned(),
+                carrier_status: update.carrier_status.chars().take(200).collect(),
+                occurred_at: crate::service::micros(update.occurred_at),
+                note: update.note.chars().take(1000).collect(),
+                created_at: now(),
+            })
+            .exec()
+            .await;
         match inserted {
             Ok(_) => Ok(true),
             // Hai bản cùng `event_key` chạy cùng lúc: bản sau thua unique.
-            Err(error) if unique_violation(&error).is_some() => Ok(false),
-            Err(error) => Err(error.into()),
+            Err(error) if is_unique_violation(&error) => Ok(false),
+            Err(error) => Err(error),
         }
     }
 
     /// Ghi event `names` cho thay đổi `before → after` (cùng transaction).
     pub(crate) async fn emit(
         &self,
-        transaction: &DatabaseTransaction,
+        transaction: &TenantTx,
         tenant: &TenantContext,
         actor: Actor,
         names: &[&'static str],
-        before: Option<&shipment::Model>,
-        after: &shipment::Model,
+        before: Option<&ShipmentRow>,
+        after: &ShipmentRow,
     ) -> Result<(), Error> {
         let after_value = serde_json::to_value(event_of(after)).map_err(Error::internal)?;
         let before_value = before
@@ -430,8 +414,8 @@ impl ShippingService {
         id: Uuid,
         update: StatusUpdate,
     ) -> Result<bool, Error> {
-        let transaction = tenant.database().begin_write().await?;
-        let before = lock_shipment(&transaction, tenant, id).await?;
+        let transaction = tenant.db().begin_write().await?;
+        let before = lock_shipment(&transaction, id).await?;
         let current = status_of(&before);
         let moves = status::allowed(current, update.status);
         if !moves && update.source == Source::Staff {
@@ -455,10 +439,10 @@ impl ShippingService {
     /// Đổi trạng thái (đã kiểm bảng), ghi event, xếp job ghi sổ COD khi giao xong.
     pub(crate) async fn set_status(
         &self,
-        transaction: &DatabaseTransaction,
+        transaction: &TenantTx,
         tenant: &TenantContext,
         actor: Actor,
-        before: &shipment::Model,
+        before: &ShipmentRow,
         to: ShipmentStatus,
         at: Timestamp,
     ) -> Result<bool, Error> {
@@ -483,19 +467,10 @@ impl ShippingService {
             ShipmentStatus::Cancelled => names.push(names::SHIPMENT_CANCELLED),
             _ => {}
         }
-        let updated = shipment::Entity::update(
-            sea_orm::IntoActiveModel::into_active_model(after.clone()).reset_all(),
-        )
-        .validate()?
-        .filter(shipment::Column::Status.eq(&before.status))
-        .scoped(tenant)
-        .exec(transaction)
-        .await;
-        let after = match updated {
-            Ok(row) => row,
-            Err(sea_orm::DbErr::RecordNotUpdated) => return Ok(false),
-            Err(error) => return Err(error.into()),
-        };
+        // Chỉ ghi khi trạng thái còn như lúc đọc: lệnh khác đổi trước thì không đổi gì.
+        if save_shipment(transaction, &after, Some(&before.status)).await? == 0 {
+            return Ok(false);
+        }
         self.emit(transaction, tenant, actor, &names, Some(before), &after).await?;
         if after.cod_status == "collected" && before.cod_status == "pending" {
             self.jobs
@@ -518,26 +493,26 @@ impl ShippingService {
         principal: &Principal,
         filter: ShipmentFilter,
         page: &PageRequest,
-    ) -> Result<Page<shipment::Model>, Error> {
-        let mut condition = Condition::all().add(principal.scope_condition(
+    ) -> Result<Page<ShipmentRow>, Error> {
+        let read = tenant.db().read();
+        let mut select = read.find::<ShipmentRow>().filter(principal.scope(
             &SHIPMENTS_READ,
-            shipment::Column::OrgId,
-            None,
+            ShipmentRow::ORG_ID,
+            None::<Col<ShipmentRow, Uuid>>,
         )?);
         if let Some(order) = filter.order_id {
-            condition = condition.add(shipment::Column::OrderId.eq(order));
+            select = select.filter(ShipmentRow::ORDER_ID.eq(order));
         }
         if let Some(status) = filter.status {
-            condition = condition.add(shipment::Column::Status.eq(status.as_str()));
+            select = select.filter(ShipmentRow::STATUS.eq(status.as_str().to_owned()));
         }
         if let Some(org) = filter.org_id {
-            condition = condition.add(shipment::Column::OrgId.eq(org));
+            select = select.filter(ShipmentRow::ORG_ID.eq(org));
         }
         if let Some(tracking) = filter.tracking {
-            condition = condition.add(shipment::Column::TrackingNumber.eq(tracking));
+            select = select.filter(ShipmentRow::TRACKING_NUMBER.eq(Some(tracking)));
         }
-        let select = shipment::Entity::find().filter(condition).scoped(tenant);
-        fetch_page(select, shipment::Column::Id, |row| row.id, page, tenant.database().read()).await
+        select.page(ShipmentRow::ID, page).await
     }
 
     pub(crate) async fn get_shipment(
@@ -546,37 +521,39 @@ impl ShippingService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<ShipmentView, Error> {
-        let read = tenant.database().read();
-        let row = find_shipment(read, tenant, id).await?;
-        readable(principal, read, &SHIPMENTS_READ, row.org_id, || errors::shipment_not_found(id))
+        let read = tenant.db().read();
+        let row = find_shipment(&read, id).await?;
+        readable(principal, &read, &SHIPMENTS_READ, row.org_id, || errors::shipment_not_found(id))
             .await?;
-        self.view_of(read, tenant, row).await
+        self.view_of(&read, row).await
     }
 
-    pub(crate) async fn view_of<C: ConnectionTrait>(
+    pub(crate) async fn view_of<H: Queries>(
         &self,
-        connection: &C,
-        tenant: &TenantContext,
-        shipment: shipment::Model,
-    ) -> Result<ShipmentView, Error> {
-        let parcels = parcel::Entity::find()
-            .filter(parcel::Column::ShipmentId.eq(shipment.id))
-            .scoped(tenant)
-            .order_by_asc(parcel::Column::Position)
-            .all(connection)
+        db: &H,
+        shipment: ShipmentRow,
+    ) -> Result<ShipmentView, Error>
+    where
+        Tenant: AcceptedBy<H::Access>,
+    {
+        let parcels = db
+            .find::<ParcelRow>()
+            .filter(ParcelRow::SHIPMENT_ID.eq(shipment.id))
+            .order_asc(ParcelRow::POSITION)
+            .all()
             .await?;
-        let items = shipment_item::Entity::find()
-            .filter(shipment_item::Column::ShipmentId.eq(shipment.id))
-            .scoped(tenant)
-            .order_by_asc(shipment_item::Column::Id)
-            .all(connection)
+        let items = db
+            .find::<ShipmentItemRow>()
+            .filter(ShipmentItemRow::SHIPMENT_ID.eq(shipment.id))
+            .order_asc(ShipmentItemRow::ID)
+            .all()
             .await?;
-        let events = tracking_event::Entity::find()
-            .filter(tracking_event::Column::ShipmentId.eq(shipment.id))
-            .scoped(tenant)
-            .order_by_asc(tracking_event::Column::OccurredAt)
-            .order_by_asc(tracking_event::Column::Id)
-            .all(connection)
+        let events = db
+            .find::<TrackingEventRow>()
+            .filter(TrackingEventRow::SHIPMENT_ID.eq(shipment.id))
+            .order_asc(TrackingEventRow::OCCURRED_AT)
+            .order_asc(TrackingEventRow::ID)
+            .all()
             .await?;
         Ok(ShipmentView { shipment, parcels, items, events })
     }
@@ -593,14 +570,14 @@ impl ShippingService {
     ) -> Result<(ShipmentView, bool), Error> {
         principal
             .require_write_at(
-                tenant.database().write(),
+                &tenant.db().read(),
                 &SHIPMENTS_MANAGE,
                 OrgTarget::new(request.org_id, None),
             )
             .await?;
         let (row, created) =
             self.receive_request(tenant, Actor::user(principal.user_id()), &request).await?;
-        let view = self.view_of(tenant.database().read(), tenant, row).await?;
+        let view = self.view_of(&tenant.db().read(), row).await?;
         Ok((view, created))
     }
 
@@ -613,8 +590,8 @@ impl ShippingService {
         to: ShipmentStatus,
         note: String,
     ) -> Result<ShipmentView, Error> {
-        let row = find_shipment(tenant.database().read(), tenant, id).await?;
-        writable(principal, tenant.database().write(), &SHIPMENTS_MANAGE, row.org_id, || {
+        let row = find_shipment(&tenant.db().read(), id).await?;
+        writable(principal, &tenant.db().read(), &SHIPMENTS_MANAGE, row.org_id, || {
             errors::shipment_not_found(id)
         })
         .await?;
@@ -632,7 +609,7 @@ impl ShippingService {
     }
 }
 
-fn same_request(existing: shipment::Model, print: &str) -> Result<shipment::Model, Error> {
+fn same_request(existing: ShipmentRow, print: &str) -> Result<ShipmentRow, Error> {
     if existing.request_fingerprint == print {
         Ok(existing)
     } else {
@@ -645,34 +622,97 @@ fn same_request(existing: shipment::Model, print: &str) -> Result<shipment::Mode
     }
 }
 
-pub(crate) async fn find_shipment<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
-    id: Uuid,
-) -> Result<shipment::Model, Error> {
-    shipment::Entity::find_by_id(id)
-        .scoped(tenant)
-        .one(connection)
+async fn by_request<H: Queries>(
+    db: &H,
+    request: &ShipmentRequest,
+) -> Result<Option<ShipmentRow>, Error>
+where
+    Tenant: AcceptedBy<H::Access>,
+{
+    db.find::<ShipmentRow>()
+        .filter(ShipmentRow::ORDER_ID.eq(request.order_id))
+        .filter(ShipmentRow::REQUEST_KEY.eq(request.request_key.clone()))
+        .one()
+        .await
+}
+
+pub(crate) async fn find_shipment<H: Queries>(db: &H, id: Uuid) -> Result<ShipmentRow, Error>
+where
+    Tenant: AcceptedBy<H::Access>,
+{
+    db.find::<ShipmentRow>()
+        .filter(ShipmentRow::ID.eq(id))
+        .one()
         .await?
         .ok_or_else(|| errors::shipment_not_found(id))
 }
 
-/// Đọc vận đơn trong transaction ghi, khoá dòng (Postgres `FOR UPDATE`; SQLite đã giữ quyền ghi).
-pub(crate) async fn lock_shipment(
-    transaction: &DatabaseTransaction,
-    tenant: &TenantContext,
-    id: Uuid,
-) -> Result<shipment::Model, Error> {
-    use sea_orm::QuerySelect;
-    let mut select = shipment::Entity::find_by_id(id).scoped(tenant);
-    if transaction.get_database_backend() == sea_orm::DatabaseBackend::Postgres {
-        select = select.lock_exclusive();
+/// Đọc vận đơn trong transaction ghi, khoá dòng. `for_update` của kernel chạy như nhau trên hai database
+/// (Postgres `FOR UPDATE`; SQLite đã giữ quyền ghi từ đầu transaction) — không rẽ nhánh theo database ở đây.
+pub(crate) async fn lock_shipment(transaction: &TenantTx, id: Uuid) -> Result<ShipmentRow, Error> {
+    transaction
+        .find::<ShipmentRow>()
+        .filter(ShipmentRow::ID.eq(id))
+        .for_update()
+        .one()
+        .await?
+        .ok_or_else(|| errors::shipment_not_found(id))
+}
+
+/// Ghi mọi cột đổi được của vận đơn (`id`, `tenant_id`, `created_at` giữ nguyên). `expected_status`: chỉ ghi khi
+/// trạng thái trong database còn là giá trị đó. Trả số dòng đã ghi (0 hay 1).
+pub(crate) async fn save_shipment(
+    transaction: &TenantTx,
+    row: &ShipmentRow,
+    expected_status: Option<&str>,
+) -> Result<u64, Error> {
+    let mut update = transaction
+        .update::<ShipmentRow>()
+        .set(ShipmentRow::ORG_ID, row.org_id)
+        .set(ShipmentRow::ORIGIN_ORG_ID, row.origin_org_id)
+        .set(ShipmentRow::ORDER_ID, row.order_id)
+        .set(ShipmentRow::ORDER_NUMBER, row.order_number.clone())
+        .set(ShipmentRow::REQUEST_KEY, row.request_key.clone())
+        .set(ShipmentRow::REQUEST_FINGERPRINT, row.request_fingerprint.clone())
+        .set(ShipmentRow::DIRECTION, row.direction.clone())
+        .set(ShipmentRow::BUYER_ID, row.buyer_id)
+        .set(ShipmentRow::METHOD_ID, row.method_id)
+        .set(ShipmentRow::METHOD_KIND, row.method_kind.clone())
+        .set(ShipmentRow::CARRIER_ACCOUNT_ID, row.carrier_account_id)
+        .set(ShipmentRow::CARRIER_CODE, row.carrier_code.clone())
+        .set(ShipmentRow::SERVICE_CODE, row.service_code.clone())
+        .set(ShipmentRow::TRACKING_NUMBER, row.tracking_number.clone())
+        .set(ShipmentRow::STATUS, row.status.clone())
+        .set(ShipmentRow::STATUS_AT, row.status_at)
+        .set(ShipmentRow::RECIPIENT_NAME, row.recipient_name.clone())
+        .set(ShipmentRow::RECIPIENT_PHONE, row.recipient_phone.clone())
+        .set(ShipmentRow::COUNTRY, row.country.clone())
+        .set(ShipmentRow::PROVINCE_CODE, row.province_code.clone())
+        .set(ShipmentRow::PROVINCE_NAME, row.province_name.clone())
+        .set(ShipmentRow::COMMUNE_CODE, row.commune_code.clone())
+        .set(ShipmentRow::COMMUNE_NAME, row.commune_name.clone())
+        .set(ShipmentRow::LINE, row.line.clone())
+        .set(ShipmentRow::POSTAL_CODE, row.postal_code.clone())
+        .set(ShipmentRow::DECLARED_VALUE_MINOR, row.declared_value_minor)
+        .set(ShipmentRow::COD_MINOR, row.cod_minor)
+        .set(ShipmentRow::CURRENCY, row.currency.clone())
+        .set(ShipmentRow::QUOTED_FEE_MINOR, row.quoted_fee_minor)
+        .set(ShipmentRow::ACTUAL_FEE_MINOR, row.actual_fee_minor)
+        .set(ShipmentRow::COD_STATUS, row.cod_status.clone())
+        .set(ShipmentRow::DELIVERED_AT, row.delivered_at)
+        .set(ShipmentRow::ATTEMPTS, row.attempts)
+        .set(ShipmentRow::LAST_ERROR_CODE, row.last_error_code.clone())
+        .set(ShipmentRow::NOTE, row.note.clone())
+        .set(ShipmentRow::UPDATED_AT, row.updated_at)
+        .filter(ShipmentRow::ID.eq(row.id));
+    if let Some(status) = expected_status {
+        update = update.filter(ShipmentRow::STATUS.eq(status.to_owned()));
     }
-    select.one(transaction).await?.ok_or_else(|| errors::shipment_not_found(id))
+    update.exec().await
 }
 
 /// Địa chỉ người nhận của vận đơn.
-pub(crate) fn address_of_shipment(row: &shipment::Model) -> Result<crate::api::Address, Error> {
+pub(crate) fn address_of_shipment(row: &ShipmentRow) -> Result<crate::api::Address, Error> {
     address_of(
         &row.country,
         &row.province_code,

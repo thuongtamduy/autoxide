@@ -9,21 +9,18 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use autoxide_kernel::access::{OrgTarget, Principal};
+use autoxide_kernel::db::{AcceptedBy, Col, Queries, Tenant, TenantKey};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
+use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::secret::{random_token, sha256};
-use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext};
-use sea_orm::sea_query::Expr;
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, Condition, ConnectionTrait, EntityTrait, QueryFilter, Set,
-};
+use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use uuid::Uuid;
 
 use crate::api::{
     CarrierAccount, CarrierCredentials, CarrierRegistry, ShippingCarrier, errors as carrier_errors,
 };
-use crate::entity::carrier_account;
+use crate::entity::CarrierAccountRow;
 use crate::errors;
 use crate::events::{self, Change};
 use crate::permissions::CARRIERS_MANAGE;
@@ -49,7 +46,7 @@ pub(crate) struct AccountDraft {
 /// Tài khoản kèm tên các trường đăng nhập đã đặt (không giá trị).
 #[derive(Debug, Clone)]
 pub(crate) struct AccountView {
-    pub row: carrier_account::Model,
+    pub row: CarrierAccountRow,
     pub credential_fields: Vec<String>,
     /// Chỉ có ngay sau khi tạo: token trong đường dẫn webhook (lưu băm, không lấy lại được).
     pub webhook_token: Option<String>,
@@ -75,7 +72,7 @@ pub(crate) async fn within<T>(
     }
 }
 
-fn snapshot(row: &carrier_account::Model) -> serde_json::Value {
+fn snapshot(row: &CarrierAccountRow) -> serde_json::Value {
     serde_json::json!({
         "id": row.id,
         "org_id": row.org_id,
@@ -104,12 +101,8 @@ impl ShippingService {
         &self,
         tenant: &TenantContext,
         id: Uuid,
-    ) -> Result<(carrier_account::Model, CarrierAccount, Arc<dyn ShippingCarrier>), Error> {
-        let row = carrier_account::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(tenant.database().read())
-            .await?
-            .ok_or_else(|| errors::carrier_account_not_found(id))?;
+    ) -> Result<(CarrierAccountRow, CarrierAccount, Arc<dyn ShippingCarrier>), Error> {
+        let row = find_account(&tenant.db().read(), id).await?;
         let carrier = self
             .carriers
             .for_tenant(tenant, &row.carrier_code)
@@ -129,18 +122,14 @@ impl ShippingService {
         Ok((row, account, carrier))
     }
 
-    fn view(
-        row: carrier_account::Model,
-        fields: Vec<String>,
-        token: Option<String>,
-    ) -> AccountView {
+    fn view(row: CarrierAccountRow, fields: Vec<String>, token: Option<String>) -> AccountView {
         AccountView { row, credential_fields: fields, webhook_token: token, webhook_hook: None }
     }
 
     async fn credential_fields(
         &self,
         tenant: &TenantContext,
-        row: &carrier_account::Model,
+        row: &CarrierAccountRow,
     ) -> Vec<String> {
         let Ok(sealer) = self.secret.sealer().await else { return Vec::new() };
         sealer
@@ -157,20 +146,18 @@ impl ShippingService {
         principal: &Principal,
         page: &PageRequest,
     ) -> Result<Page<AccountView>, Error> {
-        let condition = Condition::all().add(principal.scope_condition(
+        let scope = principal.scope(
             &CARRIERS_MANAGE,
-            carrier_account::Column::OrgId,
-            None,
-        )?);
-        let select = carrier_account::Entity::find().filter(condition).scoped(tenant);
-        let page = fetch_page(
-            select,
-            carrier_account::Column::Id,
-            |row| row.id,
-            page,
-            tenant.database().read(),
-        )
-        .await?;
+            CarrierAccountRow::ORG_ID,
+            None::<Col<CarrierAccountRow, Uuid>>,
+        )?;
+        let page = tenant
+            .db()
+            .read()
+            .find::<CarrierAccountRow>()
+            .filter(scope)
+            .page(CarrierAccountRow::ID, page)
+            .await?;
         let mut data = Vec::with_capacity(page.data.len());
         for row in page.data {
             let fields = self.credential_fields(tenant, &row).await;
@@ -185,13 +172,9 @@ impl ShippingService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<AccountView, Error> {
-        let read = tenant.database().read();
-        let row = carrier_account::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(read)
-            .await?
-            .ok_or_else(|| errors::carrier_account_not_found(id))?;
-        readable(principal, read, &CARRIERS_MANAGE, row.org_id, || {
+        let read = tenant.db().read();
+        let row = find_account(&read, id).await?;
+        readable(principal, &read, &CARRIERS_MANAGE, row.org_id, || {
             errors::carrier_account_not_found(id)
         })
         .await?;
@@ -236,7 +219,7 @@ impl ShippingService {
         let sealed = self.seal_credentials(tenant, id, &sealer, &credentials)?;
         let token = random_token(24)?;
         let at = now();
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         principal
             .require_write_at(
                 &transaction,
@@ -244,28 +227,27 @@ impl ShippingService {
                 OrgTarget::new(OrgId::from_uuid(org), None),
             )
             .await?;
-        let row = carrier_account::ActiveModel {
-            id: Set(id),
-            tenant_id: Set(tenant.id().as_uuid()),
-            org_id: Set(org),
-            carrier_code: Set(code),
-            name: Set(name),
-            credentials_sealed: Set(sealed),
-            webhook_token_hash: Set(sha256(&token)),
-            settings: Set(draft
+        let row = CarrierAccountRow {
+            id,
+            tenant_id: TenantKey::new(tenant.id()),
+            org_id: org,
+            carrier_code: code,
+            name,
+            credentials_sealed: sealed,
+            webhook_token_hash: sha256(&token),
+            settings: draft
                 .settings
                 .unwrap_or(serde_json::Value::Object(Default::default()))
-                .to_string()),
-            sandbox: Set(draft.sandbox.unwrap_or(false)),
-            active: Set(draft.active.unwrap_or(true)),
-            check_status: Set("never".to_owned()),
-            checked_at: Set(None),
-            check_error_code: Set(None),
-            created_at: Set(at),
-            updated_at: Set(at),
-        }
-        .insert(&transaction)
-        .await?;
+                .to_string(),
+            sandbox: draft.sandbox.unwrap_or(false),
+            active: draft.active.unwrap_or(true),
+            check_status: "never".to_owned(),
+            checked_at: None,
+            check_error_code: None,
+            created_at: at,
+            updated_at: at,
+        };
+        transaction.insert(row.clone()).exec().await?;
         let event =
             events::CarrierAccountChanged(Change { before: None, after: Some(snapshot(&row)) });
         self.outbox
@@ -321,38 +303,45 @@ impl ShippingService {
             return Err(Error::validation(problems));
         }
         let sealer = self.secret.sealer().await?;
-        let transaction = tenant.database().begin_write().await?;
-        let before = carrier_account::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(&transaction)
-            .await?
-            .ok_or_else(|| errors::carrier_account_not_found(id))?;
+        let transaction = tenant.db().begin_write().await?;
+        let before = find_account(&transaction, id).await?;
         writable(principal, &transaction, &CARRIERS_MANAGE, before.org_id, || {
             errors::carrier_account_not_found(id)
         })
         .await?;
-        let mut active: carrier_account::ActiveModel = before.clone().into();
+        let mut row = before.clone();
         if let Some(name) = name {
-            active.name = Set(name);
+            row.name = name;
         }
         if let Some(credentials) = &draft.credentials {
-            active.credentials_sealed =
-                Set(self.seal_credentials(tenant, id, &sealer, credentials)?);
+            row.credentials_sealed = self.seal_credentials(tenant, id, &sealer, credentials)?;
             // Thông tin mới: chưa kiểm.
-            active.check_status = Set("never".to_owned());
-            active.check_error_code = Set(None);
+            row.check_status = "never".to_owned();
+            row.check_error_code = None;
         }
         if let Some(settings) = draft.settings {
-            active.settings = Set(settings.to_string());
+            row.settings = settings.to_string();
         }
         if let Some(sandbox) = draft.sandbox {
-            active.sandbox = Set(sandbox);
+            row.sandbox = sandbox;
         }
         if let Some(enabled) = draft.active {
-            active.active = Set(enabled);
+            row.active = enabled;
         }
-        active.updated_at = Set(now());
-        let row = active.update(&transaction).await?;
+        row.updated_at = now();
+        transaction
+            .update::<CarrierAccountRow>()
+            .set(CarrierAccountRow::NAME, row.name.clone())
+            .set(CarrierAccountRow::CREDENTIALS_SEALED, row.credentials_sealed.clone())
+            .set(CarrierAccountRow::CHECK_STATUS, row.check_status.clone())
+            .set(CarrierAccountRow::CHECK_ERROR_CODE, row.check_error_code.clone())
+            .set(CarrierAccountRow::SETTINGS, row.settings.clone())
+            .set(CarrierAccountRow::SANDBOX, row.sandbox)
+            .set(CarrierAccountRow::ACTIVE, row.active)
+            .set(CarrierAccountRow::UPDATED_AT, row.updated_at)
+            .filter(CarrierAccountRow::ID.eq(id))
+            .exec()
+            .await?;
         let event = events::CarrierAccountChanged(Change {
             before: Some(snapshot(&before)),
             after: Some(snapshot(&row)),
@@ -381,7 +370,7 @@ impl ShippingService {
         let current = self.get_account(tenant, principal, id).await?;
         principal
             .require_write_at(
-                tenant.database().write(),
+                &tenant.db().read(),
                 &CARRIERS_MANAGE,
                 OrgTarget::new(OrgId::from_uuid(current.row.org_id), None),
             )
@@ -399,21 +388,19 @@ impl ShippingService {
         id: Uuid,
         error_code: Option<&str>,
     ) -> Result<(), Error> {
-        carrier_account::Entity::update_many()
-            .col_expr(
-                carrier_account::Column::CheckStatus,
-                Expr::value(if error_code.is_some() { "failed" } else { "ok" }),
+        let transaction = tenant.db().begin_write().await?;
+        transaction
+            .update::<CarrierAccountRow>()
+            .set(
+                CarrierAccountRow::CHECK_STATUS,
+                if error_code.is_some() { "failed" } else { "ok" }.to_owned(),
             )
-            .col_expr(carrier_account::Column::CheckedAt, Expr::value(Some(now())))
-            .col_expr(
-                carrier_account::Column::CheckErrorCode,
-                Expr::value(error_code.map(str::to_owned)),
-            )
-            .filter(carrier_account::Column::Id.eq(id))
-            .scoped(tenant)
-            .exec(tenant.database().write())
+            .set(CarrierAccountRow::CHECKED_AT, Some(now()))
+            .set(CarrierAccountRow::CHECK_ERROR_CODE, error_code.map(str::to_owned))
+            .filter(CarrierAccountRow::ID.eq(id))
+            .exec()
             .await?;
-        Ok(())
+        transaction.commit().await
     }
 
     /// Lỗi khi gọi hãng thật: hãng từ chối thông tin đăng nhập → ghi `failed` lên tài khoản.
@@ -426,32 +413,32 @@ impl ShippingService {
     }
 
     /// Tài khoản theo token webhook (đường dẫn công khai), cùng hãng.
-    pub(crate) async fn account_by_token<C: ConnectionTrait>(
+    pub(crate) async fn account_by_token<H: Queries>(
         &self,
-        connection: &C,
-        tenant: &TenantContext,
+        db: &H,
         carrier_code: &str,
         token: &str,
-    ) -> Result<Option<carrier_account::Model>, Error> {
-        Ok(carrier_account::Entity::find()
-            .filter(carrier_account::Column::WebhookTokenHash.eq(sha256(token)))
-            .filter(carrier_account::Column::CarrierCode.eq(carrier_code))
-            .filter(carrier_account::Column::Active.eq(true))
-            .scoped(tenant)
-            .one(connection)
-            .await?)
+    ) -> Result<Option<CarrierAccountRow>, Error>
+    where
+        Tenant: AcceptedBy<H::Access>,
+    {
+        db.find::<CarrierAccountRow>()
+            .filter(CarrierAccountRow::WEBHOOK_TOKEN_HASH.eq(sha256(token)))
+            .filter(CarrierAccountRow::CARRIER_CODE.eq(carrier_code.to_owned()))
+            .filter(CarrierAccountRow::ACTIVE.eq(true))
+            .one()
+            .await
     }
 }
 
 /// Dòng tài khoản hãng `id` của khách; không có → `shipping.carrier_account_not_found`.
-pub(crate) async fn find_account<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
-    id: Uuid,
-) -> Result<carrier_account::Model, Error> {
-    carrier_account::Entity::find_by_id(id)
-        .scoped(tenant)
-        .one(connection)
+pub(crate) async fn find_account<H: Queries>(db: &H, id: Uuid) -> Result<CarrierAccountRow, Error>
+where
+    Tenant: AcceptedBy<H::Access>,
+{
+    db.find::<CarrierAccountRow>()
+        .filter(CarrierAccountRow::ID.eq(id))
+        .one()
         .await?
         .ok_or_else(|| errors::carrier_account_not_found(id))
 }

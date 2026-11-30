@@ -136,7 +136,7 @@ impl FakeCarrier {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl ShippingCarrier for FakeCarrier {
     fn code(&self) -> &'static str {
         CODE
@@ -255,15 +255,11 @@ impl ShippingCarrier for FakeCarrier {
     fn parse_webhook(
         &self,
         account: &CarrierAccount,
-        headers: &axum::http::HeaderMap,
+        headers: &autoxide_kernel::http::Headers,
         body: &[u8],
     ) -> Result<Vec<CarrierUpdate>, Error> {
         let secret = account.credentials.get("webhook_secret").unwrap_or_default();
-        let claimed = headers
-            .get(SIGNATURE_HEADER)
-            .and_then(|value| value.to_str().ok())
-            .unwrap_or_default()
-            .to_ascii_lowercase();
+        let claimed = headers.get(SIGNATURE_HEADER).unwrap_or_default().to_ascii_lowercase();
         let expected = sign(secret, body);
         if secret.is_empty() || !constant_time_eq(expected.as_bytes(), claimed.as_bytes()) {
             return Err(errors::webhook_signature());

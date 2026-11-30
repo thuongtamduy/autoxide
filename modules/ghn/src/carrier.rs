@@ -158,7 +158,7 @@ fn fee_of(data: &Value, name: &str) -> Option<Money> {
 
 /// Số ngày từ bây giờ tới `at` (làm tròn lên, ít nhất 1).
 fn days_until(at: Timestamp) -> u16 {
-    let seconds = at.duration_since(Timestamp::now()).as_secs().max(0);
+    let seconds = at.since(Timestamp::now()).as_secs().max(0);
     u16::try_from((seconds + 86_399) / 86_400).unwrap_or(u16::MAX).max(1)
 }
 
@@ -183,7 +183,7 @@ impl GhnCarrier {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl ShippingCarrier for GhnCarrier {
     fn code(&self) -> &'static str {
         PROVIDER
@@ -389,7 +389,7 @@ impl ShippingCarrier for GhnCarrier {
     fn parse_webhook(
         &self,
         account: &CarrierAccount,
-        _headers: &axum::http::HeaderMap,
+        _headers: &autoxide_kernel::http::Headers,
         body: &[u8],
     ) -> Result<Vec<CarrierUpdate>, Error> {
         webhook::parse(account, body)

@@ -5,26 +5,22 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{Params, Path, Query, Schema, State, ValidJson, Validate, endpoint};
 use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
-use autoxide_kernel::response::{Created, Data, Problem};
+use autoxide_kernel::response::{Created, Data, Problem, Saved};
 use autoxide_kernel::tenancy::TenantContext;
-use axum::extract::{Path, Query, State};
-use axum::response::IntoResponse;
 use serde::{Deserialize, Serialize};
-use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::api::CodStatement;
-use crate::entity::{cod_discrepancy, cod_statement, cod_statement_line};
+use crate::entity::{CodDiscrepancyRow, CodStatementLineRow, CodStatementRow};
 use crate::permissions::{COD_MANAGE, require_cod_read};
 use crate::service::ShippingService;
 
 /// A carrier statement to import: either the CSV file (columns `tracking_number`, `cod_amount`,
 /// `fee` in minor units) or `fetch: true` to read it from the carrier's API.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = ImportShippingCodStatement)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ImportRequest {
@@ -44,7 +40,7 @@ pub(crate) struct ImportRequest {
 }
 
 /// A carrier statement.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = ShippingCodStatement)]
 pub(crate) struct StatementBody {
     id: Uuid,
@@ -61,7 +57,7 @@ pub(crate) struct StatementBody {
 }
 
 /// A line of a carrier statement.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = ShippingCodStatementLine)]
 pub(crate) struct LineBody {
     tracking_number: String,
@@ -73,7 +69,7 @@ pub(crate) struct LineBody {
 }
 
 /// A carrier statement with its lines.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = ShippingCodStatementDetail)]
 pub(crate) struct StatementDetail {
     #[serde(flatten)]
@@ -85,7 +81,7 @@ fn money(minor: i64, currency: &str) -> Money {
     Money::from_columns(minor, currency).unwrap_or_else(|_| Money::new(minor, Currency::VND))
 }
 
-fn statement(row: cod_statement::Model) -> StatementBody {
+fn statement(row: CodStatementRow) -> StatementBody {
     StatementBody {
         total_cod: money(row.total_cod_minor, &row.currency),
         total_fee: money(row.total_fee_minor, &row.currency),
@@ -100,13 +96,13 @@ fn statement(row: cod_statement::Model) -> StatementBody {
     }
 }
 
-fn line(row: cod_statement_line::Model, currency: &str) -> LineBody {
+fn line(row: CodStatementLineRow, currency: &str) -> LineBody {
     LineBody {
         cod: money(row.cod_minor, currency),
         fee: money(row.fee_minor, currency),
         tracking_number: row.tracking_number,
         shipment_id: row.shipment_id,
-        r#match: row.match_kind,
+        r#match: row.r#match,
     }
 }
 
@@ -116,10 +112,10 @@ fn line(row: cod_statement_line::Model, currency: &str) -> LineBody {
 /// lines settle the shipment (ledger entry, event `shipping.cod_settled`); others open a
 /// discrepancy (event `shipping.cod_mismatch`). The same reference with the same content answers
 /// the existing statement (200).
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/cod/statements",
-    extensions(("x-permissions" = json!(["shipping.cod.manage"]))),
+    permission = "shipping.cod.manage",
     operation_id = "import_shipping_cod_statement",
     security(("bearer" = [])),
     request_body = ImportRequest,
@@ -139,7 +135,7 @@ pub(crate) async fn import_statement(
     tenant: TenantContext,
     principal: Principal,
     ValidJson(input): ValidJson<ImportRequest>,
-) -> Result<axum::response::Response, Error> {
+) -> Result<Saved<StatementBody>, Error> {
     principal.require(&COD_MANAGE)?;
     let (row, created) = if input.fetch {
         service
@@ -163,17 +159,17 @@ pub(crate) async fn import_statement(
     let id = row.id;
     let body = statement(row);
     Ok(if created {
-        Created::new(format!("/shipping/cod/statements/{id}"), body).into_response()
+        Saved::Created(Created::new(format!("/shipping/cod/statements/{id}"), body))
     } else {
-        Data { data: body }.into_response()
+        Saved::Existing(body)
     })
 }
 
 /// List imported cash-on-delivery statements.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/cod/statements",
-    extensions(("x-permissions" = json!(["shipping.cod.read", "shipping.cod.manage"]))),
+    permission = ["shipping.cod.read", "shipping.cod.manage"],
     operation_id = "list_shipping_cod_statements",
     security(("bearer" = [])),
     params(PageQuery),
@@ -196,10 +192,10 @@ pub(crate) async fn list_statements(
 }
 
 /// Get a cash-on-delivery statement with its lines.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/cod/statements/{id}",
-    extensions(("x-permissions" = json!(["shipping.cod.read", "shipping.cod.manage"]))),
+    permission = ["shipping.cod.read", "shipping.cod.manage"],
     operation_id = "get_shipping_cod_statement",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the statement.")),
@@ -228,7 +224,7 @@ pub(crate) async fn get_statement(
 }
 
 /// Filter of discrepancies.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct DiscrepancyQuery {
     /// `open` or `resolved`.
@@ -236,7 +232,7 @@ pub(crate) struct DiscrepancyQuery {
 }
 
 /// A difference between a carrier statement and the shipments.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = ShippingCodDiscrepancy)]
 pub(crate) struct DiscrepancyBody {
     id: Uuid,
@@ -257,7 +253,7 @@ pub(crate) struct DiscrepancyBody {
     created_at: Timestamp,
 }
 
-pub(crate) fn discrepancy(row: cod_discrepancy::Model) -> DiscrepancyBody {
+pub(crate) fn discrepancy(row: CodDiscrepancyRow) -> DiscrepancyBody {
     DiscrepancyBody {
         expected: money(row.expected_minor, &row.currency),
         reported: money(row.reported_minor, &row.currency),
@@ -275,10 +271,10 @@ pub(crate) fn discrepancy(row: cod_discrepancy::Model) -> DiscrepancyBody {
 }
 
 /// List cash-on-delivery discrepancies.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/cod/discrepancies",
-    extensions(("x-permissions" = json!(["shipping.cod.read", "shipping.cod.manage"]))),
+    permission = ["shipping.cod.read", "shipping.cod.manage"],
     operation_id = "list_shipping_cod_discrepancies",
     security(("bearer" = [])),
     params(DiscrepancyQuery, PageQuery),
@@ -302,7 +298,7 @@ pub(crate) async fn list_discrepancies(
 }
 
 /// How a discrepancy was resolved.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = ResolveShippingCodDiscrepancy)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ResolveRequest {
@@ -317,10 +313,10 @@ pub(crate) struct ResolveRequest {
 ///
 /// Needs `shipping.cod.manage`. Recorded with who resolved it; `written_off` writes the amount
 /// off in the ledger.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/cod/discrepancies/{id}/resolve",
-    extensions(("x-permissions" = json!(["shipping.cod.manage"]))),
+    permission = "shipping.cod.manage",
     operation_id = "resolve_shipping_cod_discrepancy",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the discrepancy.")),
@@ -352,10 +348,10 @@ pub(crate) async fn resolve_discrepancy(
 ///
 /// Needs `shipping.cod.manage`. Calls the carrier (outside any write transaction) and applies new
 /// tracking steps to the shipment.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/cod/discrepancies/{id}/refresh-tracking",
-    extensions(("x-permissions" = json!(["shipping.cod.manage"]))),
+    permission = "shipping.cod.manage",
     operation_id = "refresh_shipping_cod_discrepancy_tracking",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the discrepancy.")),

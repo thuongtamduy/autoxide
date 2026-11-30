@@ -671,10 +671,8 @@ dependencies = [
 name = "autoxide-ghn"
 version = "0.21.0"
 dependencies = [
- "async-trait",
  "autoxide-kernel",
  "autoxide-shipping",
- "axum",
  "proptest",
  "reqwest",
  "serde",
@@ -1141,7 +1139,6 @@ dependencies = [
 name = "autoxide-shipping"
 version = "0.21.0"
 dependencies = [
- "async-trait",
  "autoxide-address",
  "autoxide-catalog",
  "autoxide-kernel",
@@ -1149,19 +1146,14 @@ dependencies = [
  "autoxide-organizations",
  "autoxide-support",
  "autoxide-testkit",
- "axum",
+ "bytes",
  "hmac 0.13.0",
- "jiff",
- "sea-orm",
  "serde",
  "serde_json",
  "sha2 0.11.1",
  "tokio",
  "tracing",
- "utoipa",
- "utoipa-axum",
  "uuid",
- "validator",
 ]
 
 [[package]]

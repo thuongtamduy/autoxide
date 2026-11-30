@@ -16,7 +16,6 @@ wrapped-libraries 7 modules/compliance/Cargo.toml
 wrapped-libraries 7 modules/content/Cargo.toml
 wrapped-libraries 7 modules/conversations/Cargo.toml
 wrapped-libraries 7 modules/customers/Cargo.toml
-wrapped-libraries 2 modules/ghn/Cargo.toml
 wrapped-libraries 7 modules/inventory/Cargo.toml
 wrapped-libraries 6 modules/invoices/Cargo.toml
 wrapped-libraries 7 modules/ledger/Cargo.toml
@@ -27,7 +26,6 @@ wrapped-libraries 7 modules/orders/Cargo.toml
 wrapped-libraries 7 modules/plans/Cargo.toml
 wrapped-libraries 7 modules/promotions/Cargo.toml
 wrapped-libraries 7 modules/reporting/Cargo.toml
-wrapped-libraries 7 modules/shipping/Cargo.toml
 wrapped-libraries 7 modules/support/Cargo.toml
 wrapped-libraries 6 modules/tax/Cargo.toml
 raw-database 6 modules/analytics/src/ingest.rs
@@ -354,19 +352,6 @@ raw-database 6 modules/reporting/src/service.rs
 raw-database 1 modules/reporting/src/test_support.rs
 raw-database 1 modules/reporting/src/groups_tests.rs
 raw-database 1 modules/reporting/src/scope_tests.rs
-raw-database 10 modules/shipping/src/addresses.rs
-raw-database 14 modules/shipping/src/booking.rs
-raw-database 7 modules/shipping/src/calendars.rs
-raw-database 7 modules/shipping/src/carriers.rs
-raw-database 13 modules/shipping/src/cod.rs
-raw-database 1 modules/shipping/src/facts.rs
-raw-database 1 modules/shipping/src/listeners.rs
-raw-database 7 modules/shipping/src/methods.rs
-raw-database 2 modules/shipping/src/parcels.rs
-raw-database 6 modules/shipping/src/quote.rs
-raw-database 5 modules/shipping/src/settings.rs
-raw-database 11 modules/shipping/src/shipments.rs
-raw-database 5 modules/shipping/src/webhooks.rs
 raw-database 3 modules/support/src/ai.rs
 raw-database 3 modules/support/src/autoreply.rs
 raw-database 5 modules/support/src/autoreply_admin.rs

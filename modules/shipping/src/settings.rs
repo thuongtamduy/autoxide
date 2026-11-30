@@ -5,18 +5,15 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use autoxide_kernel::access::{OrgTarget, Permission, Principal, Scope};
+use autoxide_kernel::db::{AcceptedBy, Col, Executor, Queries, Tenant, TenantKey, TenantTx};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::money::Money;
-use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
-use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext, root_of};
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, Condition, ConnectionTrait, EntityTrait, QueryFilter,
-    QueryOrder, Set,
-};
+use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
 use uuid::Uuid;
 
 use crate::api::MethodKind;
-use crate::entity::{method, pickup_point, rate, zone, zone_region};
+use crate::entity::{MethodRow, PickupPointRow, RateRow, ZoneRegionRow, ZoneRow};
 use crate::errors;
 use crate::permissions::SETTINGS_MANAGE;
 use crate::service::{ShippingService, check_length, now};
@@ -32,7 +29,7 @@ pub(crate) struct Region {
 /// Vùng kèm các tỉnh.
 #[derive(Debug, Clone)]
 pub(crate) struct ZoneView {
-    pub zone: zone::Model,
+    pub zone: ZoneRow,
     pub regions: Vec<Region>,
 }
 
@@ -86,9 +83,9 @@ pub(crate) struct PickupInput {
 /// Phương thức kèm bậc phí và điểm nhận.
 #[derive(Debug, Clone)]
 pub(crate) struct MethodView {
-    pub method: method::Model,
-    pub rates: Vec<rate::Model>,
-    pub pickup_points: Vec<pickup_point::Model>,
+    pub method: MethodRow,
+    pub rates: Vec<RateRow>,
+    pub pickup_points: Vec<PickupPointRow>,
 }
 
 /// Tên phương thức theo `locale`, không có thì tiếng Việt, tiếng Anh, rồi tên đầu tiên.
@@ -131,9 +128,9 @@ pub(crate) fn default_org(
 }
 
 /// Đọc bản ghi thuộc nút `org`: không phủ thì báo như không có.
-pub(crate) async fn readable<C: ConnectionTrait>(
+pub(crate) async fn readable<D: Executor>(
     principal: &Principal,
-    connection: &C,
+    connection: &D,
     permission: &Permission,
     org: Uuid,
     not_found: impl FnOnce() -> Error,
@@ -146,9 +143,9 @@ pub(crate) async fn readable<C: ConnectionTrait>(
 }
 
 /// Ghi bản ghi thuộc nút `org` trong transaction: không đọc được → 404; nút khoá → `org_frozen`.
-pub(crate) async fn writable<C: ConnectionTrait>(
+pub(crate) async fn writable<D: Executor>(
     principal: &Principal,
-    transaction: &C,
+    transaction: &D,
     permission: &Permission,
     org: Uuid,
     not_found: impl FnOnce() -> Error,
@@ -193,42 +190,39 @@ fn check_regions(problems: &mut Vec<FieldError>, regions: &[Region]) -> Vec<Regi
     out.into_iter().collect()
 }
 
-async fn replace_regions<C: ConnectionTrait>(
-    transaction: &C,
+async fn replace_regions(
+    transaction: &TenantTx,
     tenant: &TenantContext,
     zone_id: Uuid,
     regions: &[Region],
 ) -> Result<(), Error> {
-    zone_region::Entity::delete_many()
-        .filter(zone_region::Column::ZoneId.eq(zone_id))
-        .scoped(tenant)
-        .exec(transaction)
+    transaction.delete::<ZoneRegionRow>().filter(ZoneRegionRow::ZONE_ID.eq(zone_id)).exec().await?;
+    transaction
+        .insert_many(regions.iter().map(|region| ZoneRegionRow {
+            id: Uuid::now_v7(),
+            tenant_id: TenantKey::new(tenant.id()),
+            zone_id,
+            country: region.country.clone(),
+            province_code: region.province_code.clone(),
+        }))
+        .exec()
         .await?;
-    for region in regions {
-        zone_region::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            tenant_id: Set(tenant.id().as_uuid()),
-            zone_id: Set(zone_id),
-            country: Set(region.country.clone()),
-            province_code: Set(region.province_code.clone()),
-        }
-        .insert(transaction)
-        .await?;
-    }
     Ok(())
 }
 
-async fn regions_of<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
+async fn regions_of<H: Queries>(
+    db: &H,
     zone_ids: &[Uuid],
-) -> Result<HashMap<Uuid, Vec<Region>>, Error> {
-    let rows = zone_region::Entity::find()
-        .filter(zone_region::Column::ZoneId.is_in(zone_ids.iter().copied()))
-        .scoped(tenant)
-        .order_by_asc(zone_region::Column::Country)
-        .order_by_asc(zone_region::Column::ProvinceCode)
-        .all(connection)
+) -> Result<HashMap<Uuid, Vec<Region>>, Error>
+where
+    Tenant: AcceptedBy<H::Access>,
+{
+    let rows = db
+        .find::<ZoneRegionRow>()
+        .filter(ZoneRegionRow::ZONE_ID.is_in(zone_ids.iter().copied()))
+        .order_asc(ZoneRegionRow::COUNTRY)
+        .order_asc(ZoneRegionRow::PROVINCE_CODE)
+        .all()
         .await?;
     let mut out: HashMap<Uuid, Vec<Region>> = HashMap::new();
     for row in rows {
@@ -273,19 +267,18 @@ impl ShippingService {
         org: Option<Uuid>,
         page: &PageRequest,
     ) -> Result<Page<ZoneView>, Error> {
-        let mut condition = Condition::all().add(principal.scope_condition(
+        let read = tenant.db().read();
+        let mut select = read.find::<ZoneRow>().filter(principal.scope(
             &SETTINGS_MANAGE,
-            zone::Column::OrgId,
-            None,
+            ZoneRow::ORG_ID,
+            None::<Col<ZoneRow, Uuid>>,
         )?);
         if let Some(org) = org {
-            condition = condition.add(zone::Column::OrgId.eq(org));
+            select = select.filter(ZoneRow::ORG_ID.eq(org));
         }
-        let read = tenant.database().read();
-        let select = zone::Entity::find().filter(condition).scoped(tenant);
-        let page = fetch_page(select, zone::Column::Id, |row| row.id, page, read).await?;
+        let page = select.page(ZoneRow::ID, page).await?;
         let ids: Vec<Uuid> = page.data.iter().map(|row| row.id).collect();
-        let mut regions = regions_of(read, tenant, &ids).await?;
+        let mut regions = regions_of(&read, &ids).await?;
         Ok(page.map(|zone| {
             let regions = regions.remove(&zone.id).unwrap_or_default();
             ZoneView { zone, regions }
@@ -298,11 +291,11 @@ impl ShippingService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<ZoneView, Error> {
-        let read = tenant.database().read();
-        let zone = find_zone(read, tenant, id).await?;
-        readable(principal, read, &SETTINGS_MANAGE, zone.org_id, || errors::zone_not_found(id))
+        let read = tenant.db().read();
+        let zone = find_zone(&read, id).await?;
+        readable(principal, &read, &SETTINGS_MANAGE, zone.org_id, || errors::zone_not_found(id))
             .await?;
-        let regions = regions_of(read, tenant, &[id]).await?.remove(&id).unwrap_or_default();
+        let regions = regions_of(&read, &[id]).await?.remove(&id).unwrap_or_default();
         Ok(ZoneView { zone, regions })
     }
 
@@ -323,7 +316,7 @@ impl ShippingService {
         check_length(&mut problems, "name", &name, 1, 200);
         let regions = check_regions(&mut problems, &regions);
         fail_if_any(problems)?;
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         principal
             .require_write_at(
                 &transaction,
@@ -333,16 +326,15 @@ impl ShippingService {
             .await?;
         let at = now();
         let id = Uuid::now_v7();
-        let zone = zone::ActiveModel {
-            id: Set(id),
-            tenant_id: Set(tenant.id().as_uuid()),
-            org_id: Set(org),
-            name: Set(name),
-            created_at: Set(at),
-            updated_at: Set(at),
-        }
-        .insert(&transaction)
-        .await?;
+        let zone = ZoneRow {
+            id,
+            tenant_id: TenantKey::new(tenant.id()),
+            org_id: org,
+            name,
+            created_at: at,
+            updated_at: at,
+        };
+        transaction.insert(zone.clone()).exec().await?;
         replace_regions(&transaction, tenant, id, &regions).await?;
         transaction.commit().await?;
         Ok(ZoneView { zone, regions })
@@ -364,23 +356,27 @@ impl ShippingService {
         }
         let regions = regions.map(|regions| check_regions(&mut problems, &regions));
         fail_if_any(problems)?;
-        let transaction = tenant.database().begin_write().await?;
-        let current = find_zone(&transaction, tenant, id).await?;
-        writable(principal, &transaction, &SETTINGS_MANAGE, current.org_id, || {
+        let transaction = tenant.db().begin_write().await?;
+        let mut zone = find_zone(&transaction, id).await?;
+        writable(principal, &transaction, &SETTINGS_MANAGE, zone.org_id, || {
             errors::zone_not_found(id)
         })
         .await?;
-        let mut active: zone::ActiveModel = current.into();
         if let Some(name) = name {
-            active.name = Set(name);
+            zone.name = name;
         }
-        active.updated_at = Set(now());
-        let zone = active.update(&transaction).await?;
+        zone.updated_at = now();
+        transaction
+            .update::<ZoneRow>()
+            .set(ZoneRow::NAME, zone.name.clone())
+            .set(ZoneRow::UPDATED_AT, zone.updated_at)
+            .filter(ZoneRow::ID.eq(id))
+            .exec()
+            .await?;
         if let Some(regions) = &regions {
             replace_regions(&transaction, tenant, id, regions).await?;
         }
-        let regions =
-            regions_of(&transaction, tenant, &[id]).await?.remove(&id).unwrap_or_default();
+        let regions = regions_of(&transaction, &[id]).await?.remove(&id).unwrap_or_default();
         transaction.commit().await?;
         Ok(ZoneView { zone, regions })
     }
@@ -392,52 +388,38 @@ impl ShippingService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<(), Error> {
-        let transaction = tenant.database().begin_write().await?;
-        let current = find_zone(&transaction, tenant, id).await?;
+        let transaction = tenant.db().begin_write().await?;
+        let current = find_zone(&transaction, id).await?;
         writable(principal, &transaction, &SETTINGS_MANAGE, current.org_id, || {
             errors::zone_not_found(id)
         })
         .await?;
-        rate::Entity::delete_many()
-            .filter(rate::Column::ZoneId.eq(id))
-            .scoped(tenant)
-            .exec(&transaction)
-            .await?;
-        zone_region::Entity::delete_many()
-            .filter(zone_region::Column::ZoneId.eq(id))
-            .scoped(tenant)
-            .exec(&transaction)
-            .await?;
-        zone::Entity::delete_many()
-            .filter(zone::Column::Id.eq(id))
-            .scoped(tenant)
-            .exec(&transaction)
-            .await?;
+        transaction.delete::<RateRow>().filter(RateRow::ZONE_ID.eq(id)).exec().await?;
+        transaction.delete::<ZoneRegionRow>().filter(ZoneRegionRow::ZONE_ID.eq(id)).exec().await?;
+        transaction.delete::<ZoneRow>().filter(ZoneRow::ID.eq(id)).exec().await?;
         transaction.commit().await?;
         Ok(())
     }
 }
 
-pub(crate) async fn find_zone<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
-    id: Uuid,
-) -> Result<zone::Model, Error> {
-    zone::Entity::find_by_id(id)
-        .scoped(tenant)
-        .one(connection)
+pub(crate) async fn find_zone<H: Queries>(db: &H, id: Uuid) -> Result<ZoneRow, Error>
+where
+    Tenant: AcceptedBy<H::Access>,
+{
+    db.find::<ZoneRow>()
+        .filter(ZoneRow::ID.eq(id))
+        .one()
         .await?
         .ok_or_else(|| errors::zone_not_found(id))
 }
 
-pub(crate) async fn find_method<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
-    id: Uuid,
-) -> Result<method::Model, Error> {
-    method::Entity::find_by_id(id)
-        .scoped(tenant)
-        .one(connection)
+pub(crate) async fn find_method<H: Queries>(db: &H, id: Uuid) -> Result<MethodRow, Error>
+where
+    Tenant: AcceptedBy<H::Access>,
+{
+    db.find::<MethodRow>()
+        .filter(MethodRow::ID.eq(id))
+        .one()
         .await?
         .ok_or_else(|| errors::method_not_found(id))
 }

@@ -4,13 +4,12 @@
 //! trước — không bao giờ gọi `create_shipment` lần hai mà chưa hỏi.
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::Queries;
 use autoxide_kernel::error::{Error, ErrorKind};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::money::Money;
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use jiff::SignedDuration;
-use sea_orm::sea_query::{Expr, ExprTrait};
-use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, QueryOrder};
+use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::time::Duration;
 use uuid::Uuid;
 
 use crate::api::{
@@ -18,13 +17,14 @@ use crate::api::{
     ShipmentStatus, events as names,
 };
 use crate::carriers::within;
-use crate::entity::{parcel, shipment};
+use crate::entity::{ParcelRow, ShipmentRow};
 use crate::errors;
 use crate::permissions::{SHIPMENTS_MANAGE, SHIPMENTS_READ};
 use crate::service::{ShippingService, now};
 use crate::settings::{readable, writable};
 use crate::shipments::{
-    Source, StatusUpdate, address_of_shipment, find_shipment, lock_shipment, status_of,
+    Source, StatusUpdate, address_of_shipment, find_shipment, lock_shipment, save_shipment,
+    status_of,
 };
 use crate::status;
 
@@ -54,8 +54,8 @@ impl ShippingService {
         id: Uuid,
     ) -> Result<Booked, Error> {
         // Bước 1: `pending → booking` có điều kiện (commit), hay đã kẹt `booking` từ lần trước.
-        let transaction = tenant.database().begin_write().await?;
-        let before = lock_shipment(&transaction, tenant, id).await?;
+        let transaction = tenant.db().begin_write().await?;
+        let before = lock_shipment(&transaction, id).await?;
         let current = status_of(&before);
         if !matches!(current, ShipmentStatus::Pending | ShipmentStatus::Booking) {
             return Ok(Booked::Skipped);
@@ -63,15 +63,16 @@ impl ShippingService {
         let account_id = before.carrier_account_id.ok_or_else(errors::no_carrier)?;
         let resumed = current == ShipmentStatus::Booking;
         if !resumed {
-            shipment::Entity::update_many()
-                .col_expr(shipment::Column::Status, Expr::value(ShipmentStatus::Booking.as_str()))
-                .col_expr(shipment::Column::StatusAt, Expr::value(now()))
-                .col_expr(shipment::Column::Attempts, Expr::col(shipment::Column::Attempts).add(1))
-                .col_expr(shipment::Column::UpdatedAt, Expr::value(now()))
-                .filter(shipment::Column::Id.eq(id))
-                .filter(shipment::Column::Status.eq(ShipmentStatus::Pending.as_str()))
-                .scoped(tenant)
-                .exec(&transaction)
+            // Dòng đã khoá trong transaction này: `attempts` đọc ở trên là giá trị hiện tại.
+            transaction
+                .update::<ShipmentRow>()
+                .set(ShipmentRow::STATUS, ShipmentStatus::Booking.as_str().to_owned())
+                .set(ShipmentRow::STATUS_AT, now())
+                .set(ShipmentRow::ATTEMPTS, before.attempts.saturating_add(1))
+                .set(ShipmentRow::UPDATED_AT, now())
+                .filter(ShipmentRow::ID.eq(id))
+                .filter(ShipmentRow::STATUS.eq(ShipmentStatus::Pending.as_str().to_owned()))
+                .exec()
                 .await?;
         }
         transaction.commit().await?;
@@ -112,13 +113,15 @@ impl ShippingService {
     async fn carrier_request(
         &self,
         tenant: &TenantContext,
-        row: &shipment::Model,
+        row: &ShipmentRow,
     ) -> Result<CarrierShipmentRequest, Error> {
-        let parcels = parcel::Entity::find()
-            .filter(parcel::Column::ShipmentId.eq(row.id))
-            .scoped(tenant)
-            .order_by_asc(parcel::Column::Position)
-            .all(tenant.database().read())
+        let parcels = tenant
+            .db()
+            .read()
+            .find::<ParcelRow>()
+            .filter(ParcelRow::SHIPMENT_ID.eq(row.id))
+            .order_asc(ParcelRow::POSITION)
+            .all()
             .await?
             .into_iter()
             .map(|item| {
@@ -154,8 +157,8 @@ impl ShippingService {
         carrier_code: &str,
         created: &CarrierShipment,
     ) -> Result<(), Error> {
-        let transaction = tenant.database().begin_write().await?;
-        let before = lock_shipment(&transaction, tenant, id).await?;
+        let transaction = tenant.db().begin_write().await?;
+        let before = lock_shipment(&transaction, id).await?;
         if status_of(&before) != ShipmentStatus::Booking {
             return Ok(());
         }
@@ -164,25 +167,20 @@ impl ShippingService {
         after.tracking_number = Some(created.tracking_number.clone());
         after.actual_fee_minor = created.fee.map(Money::minor);
         after.last_error_code = None;
-        let saved = shipment::Entity::update(
-            sea_orm::IntoActiveModel::into_active_model(after).reset_all(),
-        )
-        .validate()?
-        .scoped(tenant)
-        .exec(&transaction)
-        .await?;
-        let parcels = parcel::Entity::find()
-            .filter(parcel::Column::ShipmentId.eq(id))
-            .scoped(tenant)
-            .order_by_asc(parcel::Column::Position)
-            .all(&transaction)
+        save_shipment(&transaction, &after, None).await?;
+        let saved = after;
+        let parcels = transaction
+            .find::<ParcelRow>()
+            .filter(ParcelRow::SHIPMENT_ID.eq(id))
+            .order_asc(ParcelRow::POSITION)
+            .all()
             .await?;
         for (row, tracking) in parcels.iter().zip(&created.parcel_tracking_numbers) {
-            parcel::Entity::update_many()
-                .col_expr(parcel::Column::TrackingNumber, Expr::value(Some(tracking.clone())))
-                .filter(parcel::Column::Id.eq(row.id))
-                .scoped(tenant)
-                .exec(&transaction)
+            transaction
+                .update::<ParcelRow>()
+                .set(ParcelRow::TRACKING_NUMBER, Some(tracking.clone()))
+                .filter(ParcelRow::ID.eq(row.id))
+                .exec()
                 .await?;
         }
         self.emit(&transaction, tenant, actor, &[names::SHIPMENT_BOOKED], Some(&before), &saved)
@@ -211,8 +209,8 @@ impl ShippingService {
         id: Uuid,
         code: &str,
     ) -> Result<(), Error> {
-        let transaction = tenant.database().begin_write().await?;
-        let before = lock_shipment(&transaction, tenant, id).await?;
+        let transaction = tenant.db().begin_write().await?;
+        let before = lock_shipment(&transaction, id).await?;
         if status_of(&before) != ShipmentStatus::Booking {
             return Ok(());
         }
@@ -221,13 +219,8 @@ impl ShippingService {
         after.status_at = now();
         after.last_error_code = Some(code.chars().take(100).collect());
         after.updated_at = now();
-        let saved = shipment::Entity::update(
-            sea_orm::IntoActiveModel::into_active_model(after).reset_all(),
-        )
-        .validate()?
-        .scoped(tenant)
-        .exec(&transaction)
-        .await?;
+        save_shipment(&transaction, &after, None).await?;
+        let saved = after;
         self.emit(&transaction, tenant, actor, &[names::BOOKING_FAILED], Some(&before), &saved)
             .await?;
         transaction.commit().await?;
@@ -242,8 +235,8 @@ impl ShippingService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<crate::shipments::ShipmentView, Error> {
-        let row = find_shipment(tenant.database().read(), tenant, id).await?;
-        writable(principal, tenant.database().write(), &SHIPMENTS_MANAGE, row.org_id, || {
+        let row = find_shipment(&tenant.db().read(), id).await?;
+        writable(principal, &tenant.db().read(), &SHIPMENTS_MANAGE, row.org_id, || {
             errors::shipment_not_found(id)
         })
         .await?;
@@ -267,9 +260,9 @@ impl ShippingService {
         tenant: &TenantContext,
         id: Uuid,
     ) -> Result<(), Error> {
-        let row = find_shipment(tenant.database().read(), tenant, id).await?;
+        let row = find_shipment(&tenant.db().read(), id).await?;
         if status_of(&row) != ShipmentStatus::Booking
-            || row.status_at > now() - SignedDuration::from_mins(10)
+            || row.status_at > now() - Duration::from_mins(10)
         {
             return Ok(());
         }
@@ -296,7 +289,7 @@ impl ShippingService {
         actor: Actor,
         id: Uuid,
     ) -> Result<bool, Error> {
-        let row = find_shipment(tenant.database().read(), tenant, id).await?;
+        let row = find_shipment(&tenant.db().read(), id).await?;
         let current = status_of(&row);
         if current == ShipmentStatus::Cancelled {
             return Ok(false);
@@ -325,8 +318,8 @@ impl ShippingService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<crate::shipments::ShipmentView, Error> {
-        let row = find_shipment(tenant.database().read(), tenant, id).await?;
-        writable(principal, tenant.database().write(), &SHIPMENTS_MANAGE, row.org_id, || {
+        let row = find_shipment(&tenant.db().read(), id).await?;
+        writable(principal, &tenant.db().read(), &SHIPMENTS_MANAGE, row.org_id, || {
             errors::shipment_not_found(id)
         })
         .await?;
@@ -341,8 +334,8 @@ impl ShippingService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<Label, Error> {
-        let row = find_shipment(tenant.database().read(), tenant, id).await?;
-        readable(principal, tenant.database().read(), &SHIPMENTS_READ, row.org_id, || {
+        let row = find_shipment(&tenant.db().read(), id).await?;
+        readable(principal, &tenant.db().read(), &SHIPMENTS_READ, row.org_id, || {
             errors::shipment_not_found(id)
         })
         .await?;
@@ -360,7 +353,7 @@ impl ShippingService {
         tenant: &TenantContext,
         id: Uuid,
     ) -> Result<(), Error> {
-        let row = find_shipment(tenant.database().read(), tenant, id).await?;
+        let row = find_shipment(&tenant.db().read(), id).await?;
         let (Some(tracking), Some(account_id)) = (&row.tracking_number, row.carrier_account_id)
         else {
             return Ok(());
@@ -389,7 +382,7 @@ impl ShippingService {
 
     /// Hãng của vận đơn không gửi webhook: lịch `shipping.poll_tracking` hỏi định kỳ.
     pub(crate) async fn polls(&self, tenant: &TenantContext, id: Uuid) -> Result<bool, Error> {
-        let row = find_shipment(tenant.database().read(), tenant, id).await?;
+        let row = find_shipment(&tenant.db().read(), id).await?;
         let Some(code) = row.carrier_code else { return Ok(false) };
         Ok(self.carriers.get(&code).is_some_and(|carrier| !carrier.capabilities().webhooks))
     }

@@ -425,7 +425,7 @@ impl CodStatementLine {
 /// A shipping carrier. A real connector (GHN, GHTK…) is its own module `shipping-<carrier>`, registered AFTER
 /// `shipping` and calling [`CarrierRegistry::register`] in `Module::start`. Every function makes network
 /// calls; the `shipping` module never calls them inside a write transaction.
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 pub trait ShippingCarrier: Send + Sync {
     /// Stable code (`ghn`, `ghtk`, `fake`…): appears in the webhook path and on the carrier account.
     fn code(&self) -> &'static str;
@@ -473,7 +473,7 @@ pub trait ShippingCarrier: Send + Sync {
     fn parse_webhook(
         &self,
         account: &CarrierAccount,
-        headers: &axum::http::HeaderMap,
+        headers: &autoxide_kernel::http::Headers,
         body: &[u8],
     ) -> Result<Vec<CarrierUpdate>, Error>;
 
