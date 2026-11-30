@@ -37,13 +37,13 @@ mod vietqr;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
-mod tests_flows;
+mod flows_tests;
 #[cfg(test)]
-mod tests_fx;
+mod fx_tests;
 #[cfg(test)]
-mod tests_payments;
+mod payments_tests;
 #[cfg(test)]
-mod tests_provider_webhooks;
+mod provider_webhooks_tests;
 #[cfg(test)]
 mod vietqr_tests;
 

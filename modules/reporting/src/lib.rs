@@ -29,9 +29,9 @@ mod test_support;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
-mod tests_groups;
+mod groups_tests;
 #[cfg(test)]
-mod tests_scope;
+mod scope_tests;
 
 use std::sync::Arc;
 use std::time::Duration;

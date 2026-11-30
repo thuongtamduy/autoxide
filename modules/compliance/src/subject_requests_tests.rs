@@ -11,7 +11,7 @@ use serde_json::json;
 use uuid::Uuid;
 
 use crate::tests::call;
-use crate::tests_privacy::{app, at};
+use crate::privacy_tests::{app, at};
 
 /// Quá hạn theo hai mốc (LG-4b): còn `received` mà qua hạn trả lời; đã nhận xử lý (`in_progress`) thì chỉ quá hạn
 /// khi qua hạn thực hiện (phản đối: 15 ngày).

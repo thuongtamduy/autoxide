@@ -61,19 +61,19 @@ mod subject_requests_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
-mod tests_cases;
+mod cases_tests;
 #[cfg(test)]
-mod tests_moit;
+mod moit_tests;
 #[cfg(test)]
-mod tests_pages;
+mod pages_tests;
 #[cfg(test)]
-mod tests_privacy;
+mod privacy_tests;
 #[cfg(test)]
-mod tests_sms_templates;
+mod sms_templates_tests;
 #[cfg(test)]
-mod tests_tracking;
+mod tracking_tests;
 #[cfg(test)]
-mod tests_verification;
+mod verification_tests;
 
 use std::sync::Arc;
 use std::time::Duration;

@@ -26,13 +26,13 @@ mod templates;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
-mod tests_banners;
+mod banners_tests;
 #[cfg(test)]
-mod tests_compliance;
+mod compliance_tests;
 #[cfg(test)]
-mod tests_tenancy;
+mod tenancy_tests;
 #[cfg(test)]
-mod tests_web;
+mod web_tests;
 pub(crate) mod theme_variants;
 mod themes;
 pub(crate) mod types;
