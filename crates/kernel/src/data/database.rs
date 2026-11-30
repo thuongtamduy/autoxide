@@ -281,7 +281,7 @@ impl Database {
     /// Whether the SQLite library in use was compiled with `option` (a name from `PRAGMA compile_options`, without
     /// the `SQLITE_` prefix, such as `ENABLE_QPSG`). `None` on PostgreSQL. Used by `autoxide doctor` to check how
     /// the bundled SQLite was built.
-    pub async fn sqlite_compile_option(&self, option: &str) -> Result<Option<bool>, DbErr> {
+    pub async fn sqlite_compile_option(&self, option: &str) -> Result<Option<bool>, Error> {
         if self.backend != DatabaseBackend::Sqlite {
             return Ok(None);
         }
