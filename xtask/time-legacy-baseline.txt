@@ -108,8 +108,8 @@ time-legacy 5 modules/compliance/src/sign_in_codes.rs
 time-legacy 2 modules/compliance/src/sign_in_codes_tests.rs
 time-legacy 4 modules/compliance/src/subject_requests.rs
 time-legacy 3 modules/compliance/src/subject_requests_tests.rs
-time-legacy 11 modules/compliance/src/tests_privacy.rs
-time-legacy 2 modules/compliance/src/tests_verification.rs
+time-legacy 11 modules/compliance/src/privacy_tests.rs
+time-legacy 2 modules/compliance/src/verification_tests.rs
 time-legacy 3 modules/compliance/src/tracking.rs
 time-legacy 5 modules/compliance/src/verification.rs
 time-legacy 4 modules/content/src/ai/public_limits.rs
@@ -124,7 +124,7 @@ time-legacy 2 modules/content/src/http/tests/bulk.rs
 time-legacy 2 modules/content/src/http/tests/edit_lock.rs
 time-legacy 1 modules/content/src/http/tests/list_pages.rs
 time-legacy 2 modules/content/src/http/tests/public_site.rs
-time-legacy 2 modules/content/src/http/tests_web.rs
+time-legacy 2 modules/content/src/http/web_tests.rs
 time-legacy 5 modules/content/src/not_found.rs
 time-legacy 2 modules/content/src/publishing/preview.rs
 time-legacy 2 modules/content/src/site/public.rs
@@ -179,8 +179,8 @@ time-legacy 2 modules/ledger/src/flows.rs
 time-legacy 2 modules/ledger/src/payments.rs
 time-legacy 2 modules/ledger/src/payouts.rs
 time-legacy 1 modules/ledger/src/service.rs
-time-legacy 3 modules/ledger/src/tests_flows.rs
-time-legacy 5 modules/ledger/src/tests_payments.rs
+time-legacy 3 modules/ledger/src/flows_tests.rs
+time-legacy 5 modules/ledger/src/payments_tests.rs
 time-legacy 2 modules/menus/src/items.rs
 time-legacy 2 modules/menus/src/public.rs
 time-legacy 8 modules/menus/src/tests/service.rs
@@ -224,9 +224,6 @@ time-legacy 6 modules/orders/src/tests/risk_reports.rs
 time-legacy 2 modules/orders/src/tests/tax_point.rs
 time-legacy 4 modules/orders/src/tests/warranty_fields.rs
 time-legacy 2 modules/orders/src/warranty.rs
-time-legacy 1 modules/organizations/src/profile.rs
-time-legacy 1 modules/organizations/src/settings.rs
-time-legacy 6 modules/organizations/src/storefront.rs
 time-legacy 3 modules/plans/src/config.rs
 time-legacy 7 modules/plans/src/lifecycle.rs
 time-legacy 3 modules/plans/src/merge.rs

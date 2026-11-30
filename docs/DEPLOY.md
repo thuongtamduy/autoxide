@@ -222,7 +222,8 @@ Restore only backups you made yourself.
 
 **Option 1: a ready-made binary from the release page.** Download the file for your machine from the
 [Releases page](https://github.com/thuongtamduy/autoxide/releases) (Linux: `autoxide-X.Y.Z-x86_64-unknown-linux-gnu.tar.gz`
-or `…-aarch64-…`) together with `SHA256SUMS`, then check, unpack and install it (replace `X.Y.Z`; to also check the
+or `…-aarch64-…`; macOS: `…-aarch64-apple-darwin.tar.gz` or `…-x86_64-apple-darwin.tar.gz`; Windows:
+`…-x86_64-pc-windows-msvc.zip`) together with `SHA256SUMS`, then check, unpack and install it (replace `X.Y.Z`; to also check the
 signature, see [VERIFYING.md](VERIFYING.md)):
 
 ```bash
@@ -235,6 +236,12 @@ autoxide --version
 If `autoxide --version` fails with `GLIBC_2.… not found`, your system is older than the build machine: use option 2
 or the Docker setup (C).
 
+On macOS the commands are the same (use `shasum -a 256 --check --ignore-missing SHA256SUMS` if `sha256sum` is missing). On
+Windows, unpack the `.zip` and run `autoxide.exe`. The macOS and Windows files are for trying and developing; a
+production server should run on Linux. They are not signed with an Apple or Microsoft certificate: see
+[VERIFYING.md](VERIFYING.md#the-macos-and-windows-binaries) and
+[GETTING-STARTED.md](GETTING-STARTED.md#1-the-demo-about-two-minutes).
+
 **Option 2: build it yourself.** Install Rust from [rustup.rs](https://rustup.rs) (the right version is picked from
 `rust-toolchain.toml`) and a C compiler — SQLite and libwebp are compiled into the binary
 (on Debian or Ubuntu: `sudo apt install build-essential`) — then:
@@ -243,6 +250,12 @@ or the Docker setup (C).
 cargo build --release --locked -p autoxide
 sudo install -m 755 target/release/autoxide /usr/local/bin/autoxide
 ```
+
+Build from the repository, as above: its `.cargo/config.toml` builds the bundled
+SQLite with `LIBSQLITE3_FLAGS="-DSQLITE_ENABLE_QPSG"`, which lets SQLite reuse compiled statements instead of
+re-compiling them on every run (about half the CPU per request on SQLite; results are the same). A binary built
+anywhere else — a workspace of your own with extra modules, a `cargo install` — needs the same setting: copy that
+file, or set the variable in the environment of `cargo build`. `autoxide doctor` warns when it is missing.
 
 ### 2. Prepare a directory
 

@@ -72,6 +72,9 @@ Kết nối database dùng TLS của `rustls` (feature `runtime-tokio-rustls` c�
 binary không phụ thuộc OpenSSL của hệ điều hành.
 `sqlx` (nền của SeaORM, phụ thuộc gián tiếp) ≥ 0.9.1: SQLite đóng gói kèm từ `libsqlite3-sys` 0.40,
 đã vá RUSTSEC-2026-0459 (D-20261121-sqlx-091).
+SQLite đóng gói kèm build với `SQLITE_ENABLE_QPSG` (`LIBSQLITE3_FLAGS` ở `[env]` của `.cargo/config.toml`, cả
+`examples/external-module`): câu đã biên dịch được dùng lại thay vì biên dịch lại ở mỗi lần chạy; `autoxide doctor`
+cảnh báo binary thiếu cờ (D-20261130-sqlite-qpsg).
 
 ### Bảo mật
 

@@ -15,15 +15,15 @@ Replace `X.Y.Z` below with the version you install (for example `1.0.0` or `1.0.
 | Release item                                                  | Build provenance (SLSA) | cosign signature                         |
 | ------------------------------------------------------------- | ----------------------- | ---------------------------------------- |
 | Docker image `ghcr.io/thuongtamduy/autoxide:X.Y.Z`            | yes, plus an SBOM attestation | yes, on the image                  |
-| Linux binaries `autoxide-X.Y.Z-<target>.tar.gz`               | yes, for each file      | through `SHA256SUMS`                     |
+| Linux, macOS and Windows binaries `autoxide-X.Y.Z-<target>.tar.gz` / `.zip` | yes, for each file | through `SHA256SUMS`              |
 | TypeScript SDK `autoxide-sdk-X.Y.Z.tgz`                       | yes                     | through `SHA256SUMS`                     |
 | SBOM of the image `sbom.spdx.json`                            | yes                     | through `SHA256SUMS`                     |
 | SBOM of the Rust crates `autoxide.cdx.json` (CycloneDX)         | yes                     | through `SHA256SUMS`                     |
 | License texts of third-party crates `THIRD-PARTY-LICENSES.html` | yes                     | through `SHA256SUMS`                     |
 | `SHA256SUMS` (checksums of the files above)                   | —                       | `SHA256SUMS.sigstore.json` (Sigstore bundle) |
 
-Linux binaries, `SHA256SUMS` and the cosign signatures are attached to releases after 0.18.0. Older releases have
-the image attestations only.
+Linux binaries, `SHA256SUMS` and the cosign signatures are attached to releases after 0.18.0, macOS and Windows
+binaries from 0.20.0 (see below). Older releases have the image attestations only.
 
 You need either the [GitHub CLI](https://cli.github.com/) (`gh` 2.49 or newer) or
 [cosign](https://docs.sigstore.dev/cosign/system_config/installation/) (3.0 or newer). Either one is enough.
@@ -98,6 +98,24 @@ gh attestation verify autoxide-X.Y.Z-x86_64-unknown-linux-gnu.tar.gz --repo thuo
 copied out of it, plus the licence files. It is built on Debian 13, so it needs a Linux system with a C library
 (glibc) at least as new as Debian 13's. If `./autoxide --version` fails with `GLIBC_2.… not found`, use the Docker
 image instead.
+
+## The macOS and Windows binaries
+
+| File                                                | For                                    |
+| --------------------------------------------------- | -------------------------------------- |
+| `autoxide-X.Y.Z-aarch64-apple-darwin.tar.gz`        | Mac with Apple silicon (M1 and newer)  |
+| `autoxide-X.Y.Z-x86_64-apple-darwin.tar.gz`         | Mac with an Intel processor            |
+| `autoxide-X.Y.Z-x86_64-pc-windows-msvc.zip`         | Windows 10 or 11, 64-bit Intel and AMD |
+
+They are built by the same workflow on GitHub's own macOS and Windows machines (no emulation), with the pinned Rust
+toolchain, and have the same checksum, build attestation and `SHA256SUMS` signature as the Linux files. A platform
+whose build fails is left out of the release and the release notes say so; the other files are still published.
+
+They are **not signed with an Apple or Microsoft certificate** (that needs a paid developer certificate), so the
+system warns the first time you run one: this is separate from the checks above, which tell you the file is the one
+this repository built. Check first, then follow [`GETTING-STARTED.md`](GETTING-STARTED.md#1-the-demo-about-two-minutes)
+to let the system open it. On Windows, check with `Get-FileHash autoxide-X.Y.Z-x86_64-pc-windows-msvc.zip -Algorithm
+SHA256` and compare with the line in `SHA256SUMS`; `gh attestation verify` and `cosign` work the same on all systems.
 
 ## Release candidates
 

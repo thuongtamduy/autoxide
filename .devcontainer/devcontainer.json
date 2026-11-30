@@ -1,15 +1,19 @@
 {
   "name": "Autoxide",
-  "image": "mcr.microsoft.com/devcontainers/rust:1-trixie",
+  "dockerComposeFile": "docker-compose.yml",
+  "service": "app",
+  "workspaceFolder": "/workspaces/autoxide",
   "features": {
-    "ghcr.io/devcontainers/features/node:1": { "version": "lts" },
-    "ghcr.io/devcontainers/features/docker-in-docker:2": {}
+    "ghcr.io/devcontainers/features/node:1": { "version": "lts" }
   },
   "forwardPorts": [8080],
   "portsAttributes": {
     "8080": { "label": "Autoxide API", "onAutoForward": "notify" }
   },
-  "postCreateCommand": "rustup show active-toolchain && cargo install cargo-deny cargo-nextest --locked && cargo xtask doctor",
+  // Toolchain Rust đúng bản ghim (đọc rust-toolchain.toml) và công cụ của gate (cargo-deny, gitleaks, cargo-nextest,
+  // cargo-semver-checks) từ scripts/cloud-setup.sh: một nơi ghim phiên bản và SHA-256, devcontainer không ghim lần hai.
+  // Script chỉ chạy trên Linux x86_64; máy khác thì in lý do rồi vẫn qua `cargo xtask doctor` (nói còn thiếu gì).
+  "postCreateCommand": "scripts/cloud-setup.sh --warm || echo 'cloud-setup.sh failed: install the tools by hand, see CONTRIBUTING.md'; cargo xtask doctor || true",
   "customizations": {
     "vscode": {
       "extensions": ["rust-lang.rust-analyzer", "tamasfe.even-better-toml"],

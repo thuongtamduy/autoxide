@@ -6,35 +6,38 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{
+    NoContent, Params, Path, Query, Routes, Schema, State, ValidJson, Validate, endpoint,
+};
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
 use autoxide_kernel::response::{Created, Data, Problem};
+use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::version::{IfMatch, Tagged};
-use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
-use utoipa::{IntoParams, ToSchema};
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 use uuid::Uuid;
-use validator::Validate;
 
-use crate::groups::{GroupChanges, GroupView, entity::member};
+use crate::entity::GroupMember;
+use crate::groups::{GroupChanges, GroupView};
 use crate::permissions::{GROUPS_MANAGE, UNITS_READ};
 use crate::service::OrgService;
 
-pub(crate) fn routes() -> OpenApiRouter<Arc<OrgService>> {
-    OpenApiRouter::new()
-        .routes(routes!(list_groups, create_group))
-        .routes(routes!(get_group, update_group, delete_group))
-        .routes(routes!(list_group_members, add_group_members))
-        .routes(routes!(remove_group_member))
+pub(crate) fn routes() -> Routes<Arc<OrgService>> {
+    routes![
+        list_groups,
+        create_group,
+        get_group,
+        update_group,
+        delete_group,
+        list_group_members,
+        add_group_members,
+        remove_group_member,
+    ]
 }
 
 /// A unit group: any units of the tenant gathered to filter and group reports (e.g. "stores in
 /// the north"). A group grants no access.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct GroupResponse {
     id: Uuid,
     #[schema(example = "Stores in the north")]
@@ -64,21 +67,21 @@ impl From<GroupView> for GroupResponse {
 }
 
 /// A unit in a group.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct GroupMemberResponse {
     /// Id of the unit (see `GET /api/v1/organizations/units/{id}`).
     org_id: Uuid,
     added_at: Timestamp,
 }
 
-impl From<member::Model> for GroupMemberResponse {
-    fn from(row: member::Model) -> Self {
+impl From<GroupMember> for GroupMemberResponse {
+    fn from(row: GroupMember) -> Self {
         GroupMemberResponse { org_id: row.org_id, added_at: row.added_at }
     }
 }
 
 /// Result of adding units to a group.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct AddedResponse {
     /// Units that were not in the group before.
     added: u64,
@@ -87,7 +90,7 @@ pub(crate) struct AddedResponse {
 }
 
 /// Which groups to list.
-#[derive(Debug, Default, Deserialize, IntoParams)]
+#[derive(Debug, Default, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct GroupsQuery {
     /// Words in the name; accents and case are ignored.
@@ -95,7 +98,7 @@ pub(crate) struct GroupsQuery {
 }
 
 /// A new unit group.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CreateGroupRequest {
     /// 1 to 200 characters, unique in the tenant (accents and case ignored).
@@ -106,7 +109,7 @@ pub(crate) struct CreateGroupRequest {
 }
 
 /// Changes to a unit group; omitted fields stay as they are.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct UpdateGroupRequest {
     /// New name, 1 to 200 characters.
@@ -122,7 +125,7 @@ impl From<UpdateGroupRequest> for GroupChanges {
 }
 
 /// Units to add to a group.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct AddMembersRequest {
     /// 1 to 200 unit ids of this tenant, from any branch. Units already in the group are skipped.
@@ -133,12 +136,11 @@ pub(crate) struct AddMembersRequest {
 ///
 /// Requires `organizations.units.read` (any scope). `member_count` only counts the units within
 /// your scope.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/groups",
-    extensions(("x-permissions" = json!(["organizations.units.read"]))),
+    permission = "organizations.units.read",
     operation_id = "list_unit_groups",
-    security(("bearer" = [])),
     params(GroupsQuery, PageQuery),
     responses(
         (status = 200, description = "One page of groups.", body = Page<GroupResponse>),
@@ -165,12 +167,11 @@ async fn list_groups(
 /// Requires `organizations.groups.manage` (granted for the whole tenant only). A group only filters
 /// and groups reports (`group_ids`, `group_by=group` of `GET /api/v1/reporting/summary`); it grants
 /// no access.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/groups",
-    extensions(("x-permissions" = json!(["organizations.groups.manage"]))),
+    permission = "organizations.groups.manage",
     operation_id = "create_unit_group",
-    security(("bearer" = [])),
     request_body = CreateGroupRequest,
     responses(
         (status = 201, description = "Created.", body = Data<GroupResponse>),
@@ -197,12 +198,11 @@ async fn create_group(
 /// Get a unit group.
 ///
 /// Requires `organizations.units.read` (any scope); `member_count` only counts units within it.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/groups/{id}",
-    extensions(("x-permissions" = json!(["organizations.units.read"]))),
+    permission = "organizations.units.read",
     operation_id = "get_unit_group",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the group.")),
     responses(
         (status = 200, description = "The group.", body = Data<GroupResponse>, headers(("ETag" = String, description = "Version of the record: send it back in `If-Match` when changing it."))),
@@ -225,12 +225,11 @@ async fn get_group(
 /// Rename a unit group or change its description.
 ///
 /// Requires `organizations.groups.manage`.
-#[utoipa::path(
+#[endpoint(
     patch,
     path = "/groups/{id}",
-    extensions(("x-permissions" = json!(["organizations.groups.manage"]))),
+    permission = "organizations.groups.manage",
     operation_id = "update_unit_group",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the group."), ("If-Match" = Option<String>, Header, description = "The `ETag` you read. When given, the change is made only if nobody changed the record since; otherwise `412`.")),
     request_body = UpdateGroupRequest,
     responses(
@@ -264,12 +263,12 @@ async fn update_group(
 /// its member list go.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/groups/{id}",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["organizations.groups.manage"]))),
+    permission = "organizations.groups.manage",
+    approval = "agent",
     operation_id = "delete_unit_group",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the group.")),
     responses(
         (status = 204, description = "Deleted."),
@@ -283,22 +282,21 @@ async fn delete_group(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
-) -> Result<StatusCode, Error> {
+) -> Result<NoContent, Error> {
     principal.require(&GROUPS_MANAGE)?;
     service.delete_group(&tenant, &principal, id).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(NoContent)
 }
 
 /// List the units of a group that are within your scope.
 ///
 /// Requires `organizations.units.read`. Units outside your scope are never listed; their number is
 /// `excluded_org_count` of `GET /groups/{id}`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/groups/{id}/members",
-    extensions(("x-permissions" = json!(["organizations.units.read"]))),
+    permission = "organizations.units.read",
     operation_id = "list_unit_group_members",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the group."), PageQuery),
     responses(
         (status = 200, description = "One page of the units within your scope.", body = Page<GroupMemberResponse>),
@@ -325,12 +323,11 @@ async fn list_group_members(
 ///
 /// Requires `organizations.groups.manage`. Units already in the group are skipped, so calling again
 /// is safe. A group has at most 1000 units.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/groups/{id}/members",
-    extensions(("x-permissions" = json!(["organizations.groups.manage"]))),
+    permission = "organizations.groups.manage",
     operation_id = "add_unit_group_members",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the group.")),
     request_body = AddMembersRequest,
     responses(
@@ -359,12 +356,12 @@ async fn add_group_members(
 /// 204.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/groups/{id}/members/{org_id}",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["organizations.groups.manage"]))),
+    permission = "organizations.groups.manage",
+    approval = "agent",
     operation_id = "remove_unit_group_member",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the group."), ("org_id" = Uuid, Path, description = "Id of the unit.")),
     responses(
         (status = 204, description = "The unit is not in the group (any more)."),
@@ -378,8 +375,8 @@ async fn remove_group_member(
     tenant: TenantContext,
     principal: Principal,
     Path((id, org_id)): Path<(Uuid, Uuid)>,
-) -> Result<StatusCode, Error> {
+) -> Result<NoContent, Error> {
     principal.require(&GROUPS_MANAGE)?;
     service.remove_member(&tenant, &principal, id, org_id).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(NoContent)
 }
