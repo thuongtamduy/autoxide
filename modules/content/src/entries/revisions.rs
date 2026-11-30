@@ -9,7 +9,6 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use crate::entity::published::PublishedRow;
-use crate::entity::revision;
 use crate::entity::revision::RevisionRow;
 use crate::entity::schedule::ScheduleRow;
 
@@ -106,13 +105,10 @@ pub(crate) async fn record(
 }
 
 use autoxide_kernel::access::Principal;
-use autoxide_kernel::database::Database;
-use autoxide_kernel::db::{Handle, InTenant, Queries as _, TenantTx};
+use autoxide_kernel::db::{AllTenants, Handle, InTenant, Queries as _, TenantKey, TenantTx, count};
 use autoxide_kernel::job::{JobContext, JobHandler};
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
-use sea_orm::sea_query::ExprTrait as _;
-use sea_orm::{ColumnTrait, EntityTrait, QuerySelect};
 
 use crate::entries::{Entry, EntryFields};
 use crate::permissions::{self, CONTENT_READ};
@@ -192,26 +188,26 @@ impl ContentService {
         .await
     }
 
-    /// Bớt revision của mỗi mục trên `database` xuống `AUTOXIDE_CONTENT_MAX_REVISIONS`, cũ đi
+    /// Bớt revision của mỗi mục trên database của `sweep` xuống `AUTOXIDE_CONTENT_MAX_REVISIONS`, cũ đi
     /// trước — trừ revision bản công khai hay một lịch đang chờ còn trỏ tới. Job theo lịch chạy
     /// một lần mỗi database (bước 33): tìm (khách, mục) có quá nhiều revision trên cả database,
     /// rồi xoá theo từng khách. Trả số revision đã xoá.
-    pub(crate) async fn prune_revisions(&self, database: &Database) -> Result<u64, Error> {
+    pub(crate) async fn prune_revisions(&self, sweep: &AllTenants<'_>) -> Result<u64, Error> {
         let keep = u64::from(self.config.max_revisions);
-        // Quét cả database qua index `(tenant_id, entry_id, …)`.
-        let crowded: Vec<(Uuid, Uuid)> = revision::Entity::find()
-            .select_only()
-            .column(revision::Column::TenantId)
-            .column(revision::Column::EntryId)
-            .group_by(revision::Column::TenantId)
-            .group_by(revision::Column::EntryId)
-            .having(revision::Column::Id.count().gt(i64::try_from(keep).unwrap_or(i64::MAX)))
-            .into_tuple()
-            .all(database.read())
+        // Handle mọi khách: quét cả database qua index `(tenant_id, entry_id, …)` để biết (khách, mục) nào quá
+        // nhiều revision; xoá sau đó trên handle của chính khách đó.
+        let crowded: Vec<(TenantKey, Uuid)> = sweep
+            .read()
+            .find::<Revision>()
+            .select((Revision::TENANT_ID, Revision::ENTRY_ID))
+            .group_by(Revision::TENANT_ID)
+            .group_by(Revision::ENTRY_ID)
+            .having(count::<Revision>().gt(i64::try_from(keep).unwrap_or(i64::MAX)))
+            .all()
             .await?;
         let mut by_tenant: std::collections::BTreeMap<Uuid, Vec<Uuid>> = Default::default();
         for (tenant, entry) in crowded {
-            by_tenant.entry(tenant).or_default().push(entry);
+            by_tenant.entry(tenant.as_uuid()).or_default().push(entry);
         }
         let mut removed = 0;
         for (id, entries) in by_tenant {
@@ -323,7 +319,10 @@ pub(crate) struct Prune(pub std::sync::Arc<ContentService>);
 #[autoxide_kernel::async_trait]
 impl JobHandler for Prune {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        self.0.prune_revisions(&job.database).await.map(|_| ())
+        let sweep = job.all_tenants(
+            "content: entries with too many revisions, across every tenant on this database",
+        );
+        self.0.prune_revisions(&sweep).await.map(|_| ())
     }
 }
 

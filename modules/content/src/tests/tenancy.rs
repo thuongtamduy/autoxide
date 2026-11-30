@@ -349,8 +349,14 @@ async fn lich_dang_chay_dung_khach() {
         assert!(events_of(&a).await.is_empty());
 
         // Job của cả database: chỉ chạm khách có dữ liệu trên database đó.
-        assert_eq!(content.prune_revisions(a.database()).await.unwrap(), 0);
-        assert_eq!(content.prune_revisions(b.database()).await.unwrap(), 0);
+        assert_eq!(
+            content.prune_revisions(&autoxide_testkit::all_tenants(a.database())).await.unwrap(),
+            0
+        );
+        assert_eq!(
+            content.prune_revisions(&autoxide_testkit::all_tenants(b.database())).await.unwrap(),
+            0
+        );
     })
     .await
     .unwrap();
