@@ -239,11 +239,13 @@ impl LedgerService {
         tenant: &TenantContext,
         principal: &autoxide_kernel::access::Principal,
         id: Uuid,
-        outcome: PartnerOutcome,
+        outcome: &str,
         note: Option<String>,
     ) -> Result<crate::entity::exception::Model, Error> {
         use crate::entity::exception;
+        // Quyền trước mọi kiểm đầu vào: người không có quyền nhận 403, không biết giá trị nào hợp lệ.
         principal.require(&crate::permissions::REFUNDS_CREATE)?;
+        let outcome = PartnerOutcome::parse(outcome)?;
         if note.as_ref().is_some_and(|note| note.chars().count() > 500) {
             return Err(Error::validation(vec![autoxide_kernel::error::FieldError::new(
                 "note",

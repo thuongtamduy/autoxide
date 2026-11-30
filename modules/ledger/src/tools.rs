@@ -295,9 +295,8 @@ pub(crate) fn all(service: &Arc<LedgerService>) -> Vec<Tool> {
             move |tenant: TenantContext, principal: Principal, input: SettleRefundInput| {
                 let service = settle.clone();
                 async move {
-                    let outcome = crate::refund_retry::PartnerOutcome::parse(&input.outcome)?;
                     let row = service
-                        .settle_unknown_refund(&tenant, &principal, input.exception_id, outcome, input.note)
+                        .settle_unknown_refund(&tenant, &principal, input.exception_id, &input.outcome, input.note)
                         .await?;
                     Ok::<_, Error>(ExceptionItem::from(row))
                 }

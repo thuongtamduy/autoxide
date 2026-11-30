@@ -655,8 +655,8 @@ async fn settle_refund(
     Path(id): Path<Uuid>,
     ValidJson(input): ValidJson<SettleRefundRequest>,
 ) -> Result<Data<ExceptionResponse>, Error> {
-    let outcome = crate::refund_retry::PartnerOutcome::parse(&input.outcome)?;
-    let row = service.settle_unknown_refund(&tenant, &principal, id, outcome, input.note).await?;
+    let row =
+        service.settle_unknown_refund(&tenant, &principal, id, &input.outcome, input.note).await?;
     Ok(Data { data: row.into() })
 }
 
