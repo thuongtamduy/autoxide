@@ -6,24 +6,20 @@
 //! / danh sách thành viên luôn là phần GIAO với phạm vi đọc của người gọi — nút ngoài phạm vi chỉ lộ
 //! thành số đếm (`excluded_org_count`), không lộ ID hay tên.
 
-use autoxide_kernel::time::Timestamp;
 use std::collections::{BTreeMap, BTreeSet};
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::{Col, Cond, Queries, TenantKey, count, is_unique_violation};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
-use autoxide_kernel::search::{self, fold};
-use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext};
-use sea_orm::sea_query::OnConflict;
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, IntoActiveModel, PaginatorTrait,
-    QueryFilter, QuerySelect, Set, SqlErr,
-};
+use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::search::fold;
+use autoxide_kernel::tenancy::{OrgId, TenantContext};
+use autoxide_kernel::time::Timestamp;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::entity::unit;
+use crate::entity::{Group, GroupMember, Unit};
 use crate::events::{self, Change};
 use crate::permissions::{GROUPS_MANAGE, UNITS_READ};
 use crate::service::OrgService;
@@ -35,69 +31,7 @@ pub(crate) const MAX_ADD: usize = 200;
 const NAME_MAX: usize = 200;
 const DESCRIPTION_MAX: usize = 1000;
 
-pub(crate) mod entity {
-    pub(crate) mod group {
-        use autoxide_kernel::time::Timestamp;
-        use sea_orm::entity::prelude::*;
-
-        #[sea_orm::model]
-        #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-        #[sea_orm(table_name = "organizations_group")]
-        pub struct Model {
-            #[sea_orm(primary_key, auto_increment = false)]
-            pub tenant_id: Uuid,
-            #[sea_orm(primary_key, auto_increment = false)]
-            pub id: Uuid,
-            pub name: String,
-            /// `search::fold(name)`: tên duy nhất trong khách, không phân biệt dấu và hoa thường.
-            pub name_folded: String,
-            pub description: Option<String>,
-            pub created_by: Option<Uuid>,
-            pub created_at: Timestamp,
-            pub updated_at: Timestamp,
-        }
-
-        impl ActiveModelBehavior for ActiveModel {}
-
-        impl autoxide_kernel::tenancy::TenantScoped for Entity {
-            fn tenant_column() -> Self::Column {
-                Column::TenantId
-            }
-        }
-    }
-
-    pub(crate) mod member {
-        use autoxide_kernel::time::Timestamp;
-        use sea_orm::entity::prelude::*;
-
-        #[sea_orm::model]
-        #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-        #[sea_orm(table_name = "organizations_group_member")]
-        pub struct Model {
-            #[sea_orm(primary_key, auto_increment = false)]
-            pub tenant_id: Uuid,
-            #[sea_orm(primary_key, auto_increment = false)]
-            pub group_id: Uuid,
-            /// Nút bất kỳ của khách; không foreign key (nút lưu trữ vẫn ở lại trong nhóm).
-            #[sea_orm(primary_key, auto_increment = false)]
-            pub org_id: Uuid,
-            pub added_by: Option<Uuid>,
-            pub added_at: Timestamp,
-        }
-
-        impl ActiveModelBehavior for ActiveModel {}
-
-        impl autoxide_kernel::tenancy::TenantScoped for Entity {
-            fn tenant_column() -> Self::Column {
-                Column::TenantId
-            }
-        }
-    }
-}
-
-use entity::{group, member};
-
-pub(crate) type GroupRow = group::Model;
+pub(crate) type GroupRow = Group;
 
 /// Một nhóm kèm số thành viên trong phạm vi người gọi.
 #[derive(Debug, Clone)]
@@ -176,24 +110,16 @@ fn check(name: Option<&str>, description: Option<Option<&str>>) -> Result<GroupC
     })
 }
 
-async fn find<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
-    id: Uuid,
-) -> Result<GroupRow, Error> {
-    group::Entity::find()
-        .filter(group::Column::Id.eq(id))
-        .scoped(tenant)
-        .one(connection)
-        .await?
-        .ok_or_else(|| group_not_found(id))
+// `H`: handle đọc hay transaction ghi của khách — handle tự lọc theo khách.
+async fn find<H: Queries>(handle: &H, id: Uuid) -> Result<GroupRow, Error>
+where
+    autoxide_kernel::db::Tenant: autoxide_kernel::db::AcceptedBy<H::Access>,
+{
+    handle.find::<Group>().filter(Group::ID.eq(id)).one().await?.ok_or_else(|| group_not_found(id))
 }
 
-fn unique_name(error: sea_orm::DbErr, name: &str) -> Error {
-    match error.sql_err() {
-        Some(SqlErr::UniqueConstraintViolation(_)) => name_taken(name),
-        _ => Error::from(error),
-    }
+fn unique_name(error: Error, name: &str) -> Error {
+    if is_unique_violation(&error) { name_taken(name) } else { error }
 }
 
 impl OrgService {
@@ -207,12 +133,13 @@ impl OrgService {
         page: &PageRequest,
     ) -> Result<Page<GroupView>, Error> {
         principal.require(&UNITS_READ)?;
-        let read = tenant.database().read();
-        let mut select = group::Entity::find().scoped(tenant);
+        let read = tenant.db().read();
+        let mut select = read.find::<Group>();
         if let Some(q) = q.map(fold).filter(|q| !q.is_empty()) {
-            select = select.filter(search::contains(group::Column::NameFolded, &q));
+            // Cột đã lưu dạng `fold` (chữ thường, không dấu): so như nhau trên hai database.
+            select = select.filter(Group::NAME_FOLDED.contains(&q));
         }
-        let page = fetch_page(select, group::Column::Id, |row| row.id, page, read).await?;
+        let page = select.page(Group::ID, page).await?;
         let ids: Vec<Uuid> = page.data.iter().map(|row| row.id).collect();
         let counts = self.member_counts(tenant, principal, &ids).await?;
         Ok(page.map(|row| {
@@ -231,22 +158,20 @@ impl OrgService {
         if ids.is_empty() {
             return Ok(BTreeMap::new());
         }
-        let scope = principal.scope_condition(&UNITS_READ, member::Column::OrgId, None)?;
-        let count = async |scope: Option<sea_orm::Condition>| -> Result<Vec<(Uuid, i64)>, Error> {
-            let mut select = member::Entity::find()
-                .select_only()
-                .column(member::Column::GroupId)
-                .column_as(member::Column::OrgId.count(), "members")
-                .filter(member::Column::GroupId.is_in(ids.to_vec()));
+        let scope =
+            principal.scope(&UNITS_READ, GroupMember::ORG_ID, None::<Col<GroupMember, Uuid>>)?;
+        let read = tenant.db().read();
+        let count = async |scope: Option<Cond<GroupMember>>| -> Result<Vec<(Uuid, i64)>, Error> {
+            let mut select =
+                read.find::<GroupMember>().filter(GroupMember::GROUP_ID.is_in(ids.to_vec()));
             if let Some(scope) = scope {
                 select = select.filter(scope);
             }
-            Ok(select
-                .scoped(tenant)
-                .group_by(member::Column::GroupId)
-                .into_tuple()
-                .all(tenant.database().read())
-                .await?)
+            select
+                .select((GroupMember::GROUP_ID, count()))
+                .group_by(GroupMember::GROUP_ID)
+                .all()
+                .await
         };
         let mut counts: BTreeMap<Uuid, (u64, u64)> = BTreeMap::new();
         for (id, total) in count(None).await? {
@@ -266,7 +191,7 @@ impl OrgService {
         id: Uuid,
     ) -> Result<GroupView, Error> {
         principal.require(&UNITS_READ)?;
-        let row = find(tenant.database().read(), tenant, id).await?;
+        let row = find(&tenant.db().read(), id).await?;
         let (member_count, total) = self
             .member_counts(tenant, principal, &[id])
             .await?
@@ -287,20 +212,18 @@ impl OrgService {
         let checked = check(Some(name), Some(description))?;
         let name = checked.name.unwrap_or_default();
         let now = now();
-        let transaction = tenant.database().begin_write().await?;
-        let row = group::ActiveModel {
-            tenant_id: Set(tenant.id().as_uuid()),
-            id: Set(Uuid::now_v7()),
-            name_folded: Set(fold(&name)),
-            name: Set(name.clone()),
-            description: Set(checked.description.flatten()),
-            created_by: Set(Some(principal.user_id())),
-            created_at: Set(now),
-            updated_at: Set(now),
-        }
-        .insert(&transaction)
-        .await
-        .map_err(|error| unique_name(error, &name))?;
+        let transaction = tenant.db().begin_write().await?;
+        let row = Group {
+            tenant_id: TenantKey::new(tenant.id()),
+            id: Uuid::now_v7(),
+            name_folded: fold(&name),
+            name: name.clone(),
+            description: checked.description.flatten(),
+            created_by: Some(principal.user_id()),
+            created_at: now,
+            updated_at: now,
+        };
+        transaction.insert(row.clone()).exec().await.map_err(|error| unique_name(error, &name))?;
         let change = Change { before: None, after: Some(snapshot(&row)) };
         self.outbox
             .record(
@@ -329,26 +252,23 @@ impl OrgService {
             changes.name.as_deref(),
             changes.description.as_ref().map(|text| text.as_deref()),
         )?;
-        let transaction = tenant.database().begin_write().await?;
-        let before = find(&transaction, tenant, id).await?;
-        let mut row = before.clone().into_active_model();
+        let transaction = tenant.db().begin_write().await?;
+        let before = find(&transaction, id).await?;
+        // Chỉ ghi cột lệnh này đổi (không ghi lại cả dòng đã đọc).
+        let mut update =
+            transaction.update::<Group>().set(Group::UPDATED_AT, now()).filter(Group::ID.eq(id));
         if let Some(name) = &checked.name {
-            row.name_folded = Set(fold(name));
-            row.name = Set(name.clone());
+            update = update.set(Group::NAME_FOLDED, fold(name)).set(Group::NAME, name.clone());
         }
         if let Some(description) = checked.description {
-            row.description = Set(description);
+            update = update.set(Group::DESCRIPTION, description);
         }
-        row.updated_at = Set(now());
-        let mut update = group::Entity::update(row).validate()?.scoped(tenant);
         if let Some(expected) = expected {
-            update = update.filter(group::Column::UpdatedAt.eq(expected));
+            update = update.filter(Group::UPDATED_AT.eq(expected));
         }
         let name = checked.name.clone().unwrap_or_else(|| before.name.clone());
-        let after = update.exec(&transaction).await.map_err(|error| match error {
-            sea_orm::DbErr::RecordNotUpdated => autoxide_kernel::version::changed(),
-            error => unique_name(error, &name),
-        })?;
+        let changed = update.returning().await.map_err(|error| unique_name(error, &name))?;
+        let after = changed.into_iter().next().ok_or_else(autoxide_kernel::version::changed)?;
         let change = Change { before: Some(snapshot(&before)), after: Some(snapshot(&after)) };
         self.outbox
             .record(
@@ -371,18 +291,10 @@ impl OrgService {
         id: Uuid,
     ) -> Result<(), Error> {
         principal.require(&GROUPS_MANAGE)?;
-        let transaction = tenant.database().begin_write().await?;
-        let before = find(&transaction, tenant, id).await?;
-        member::Entity::delete_many()
-            .filter(member::Column::GroupId.eq(id))
-            .scoped(tenant)
-            .exec(&transaction)
-            .await?;
-        group::Entity::delete_many()
-            .filter(group::Column::Id.eq(id))
-            .scoped(tenant)
-            .exec(&transaction)
-            .await?;
+        let transaction = tenant.db().begin_write().await?;
+        let before = find(&transaction, id).await?;
+        transaction.delete::<GroupMember>().filter(GroupMember::GROUP_ID.eq(id)).exec().await?;
+        transaction.delete::<Group>().filter(Group::ID.eq(id)).exec().await?;
         let change = Change { before: Some(snapshot(&before)), after: None };
         self.outbox
             .record(
@@ -404,16 +316,17 @@ impl OrgService {
         principal: &Principal,
         id: Uuid,
         page: &PageRequest,
-    ) -> Result<Page<member::Model>, Error> {
+    ) -> Result<Page<GroupMember>, Error> {
         principal.require(&UNITS_READ)?;
-        let read = tenant.database().read();
-        find(read, tenant, id).await?;
-        let scope = principal.scope_condition(&UNITS_READ, member::Column::OrgId, None)?;
-        let select = member::Entity::find()
-            .filter(member::Column::GroupId.eq(id))
+        let read = tenant.db().read();
+        find(&read, id).await?;
+        let scope =
+            principal.scope(&UNITS_READ, GroupMember::ORG_ID, None::<Col<GroupMember, Uuid>>)?;
+        read.find::<GroupMember>()
+            .filter(GroupMember::GROUP_ID.eq(id))
             .filter(scope)
-            .scoped(tenant);
-        fetch_page(select, member::Column::OrgId, |row| row.org_id, page, read).await
+            .page_keyed(GroupMember::ORG_ID, |row| row.org_id, page)
+            .await
     }
 
     /// Thêm nút vào nhóm; nút đã có bỏ qua (gọi lại không trùng, kể cả hai lời gọi cùng lúc). Nút
@@ -434,25 +347,24 @@ impl OrgService {
                     .with_param("max", MAX_ADD),
             ]));
         }
-        let transaction = tenant.database().begin_write().await?;
-        let before = find(&transaction, tenant, id).await?;
+        let transaction = tenant.db().begin_write().await?;
+        let before = find(&transaction, id).await?;
         // Chạm dòng nhóm trước: hai lệnh thêm cùng nhóm nối đuôi nhau (khoá dòng trên Postgres,
         // single-writer trên SQLite), nên trần 1 000 nút đếm đúng.
-        group::Entity::update_many()
-            .col_expr(group::Column::UpdatedAt, sea_orm::sea_query::Expr::value(now()))
-            .filter(group::Column::Id.eq(id))
-            .scoped(tenant)
-            .exec(&transaction)
+        transaction
+            .update::<Group>()
+            .set(Group::UPDATED_AT, now())
+            .filter(Group::ID.eq(id))
+            .exec()
             .await?;
-        let found: BTreeSet<Uuid> = unit::Entity::find()
-            .select_only()
-            .column(unit::Column::Id)
-            .filter(unit::Column::Id.is_in(wanted.iter().copied()))
-            .scoped(tenant)
-            .into_tuple::<Uuid>()
-            .all(&transaction)
+        let found: BTreeSet<Uuid> = transaction
+            .find::<Unit>()
+            .filter(Unit::ID.is_in(wanted.iter().copied()))
+            .select((Unit::ID,))
+            .all()
             .await?
             .into_iter()
+            .map(|(id,)| id)
             .collect();
         let missing: Vec<String> = wanted.difference(&found).map(ToString::to_string).collect();
         if !missing.is_empty() {
@@ -464,30 +376,25 @@ impl OrgService {
             .with_param("ids", missing.join(", ")));
         }
         let now = now();
-        let rows = wanted.iter().map(|org| member::ActiveModel {
-            tenant_id: Set(tenant.id().as_uuid()),
-            group_id: Set(id),
-            org_id: Set(*org),
-            added_by: Set(Some(principal.user_id())),
-            added_at: Set(now),
+        let rows = wanted.iter().map(|org| GroupMember {
+            tenant_id: TenantKey::new(tenant.id()),
+            group_id: id,
+            org_id: *org,
+            added_by: Some(principal.user_id()),
+            added_at: now,
         });
-        let inserted = member::Entity::insert_many(rows)
-            .on_conflict(
-                OnConflict::columns([
-                    member::Column::TenantId,
-                    member::Column::GroupId,
-                    member::Column::OrgId,
-                ])
-                .do_nothing()
-                .to_owned(),
-            )
-            .exec_without_returning(&transaction)
+        let inserted = transaction
+            .insert_many(rows)
+            .on_conflict_do_nothing([
+                GroupMember::TENANT_ID.key(),
+                GroupMember::GROUP_ID.key(),
+                GroupMember::ORG_ID.key(),
+            ])
+            .exec()
             .await?;
-        let member_count = member::Entity::find()
-            .filter(member::Column::GroupId.eq(id))
-            .scoped(tenant)
-            .count(&transaction)
-            .await?;
+        let member_count =
+            transaction.find::<GroupMember>().filter(GroupMember::GROUP_ID.eq(id)).count().await?;
+        let member_count = u64::try_from(member_count).unwrap_or(0);
         if member_count > MAX_MEMBERS as u64 {
             return Err(too_large());
         }
@@ -519,15 +426,14 @@ impl OrgService {
         org_id: Uuid,
     ) -> Result<(), Error> {
         principal.require(&GROUPS_MANAGE)?;
-        let transaction = tenant.database().begin_write().await?;
-        let before = find(&transaction, tenant, id).await?;
-        let removed = member::Entity::delete_many()
-            .filter(member::Column::GroupId.eq(id))
-            .filter(member::Column::OrgId.eq(org_id))
-            .scoped(tenant)
-            .exec(&transaction)
-            .await?
-            .rows_affected;
+        let transaction = tenant.db().begin_write().await?;
+        let before = find(&transaction, id).await?;
+        let removed = transaction
+            .delete::<GroupMember>()
+            .filter(GroupMember::GROUP_ID.eq(id))
+            .filter(GroupMember::ORG_ID.eq(org_id))
+            .exec()
+            .await?;
         if removed > 0 {
             let change = Change {
                 before: Some(snapshot(&before)),
@@ -557,31 +463,24 @@ fn too_large() -> Error {
     .with_param("max", MAX_MEMBERS)
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl crate::api::OrgGroups for OrgService {
     async fn members(
         &self,
         tenant: &TenantContext,
         group: Uuid,
     ) -> Result<Option<Vec<OrgId>>, Error> {
-        let read = tenant.database().read();
-        let exists = group::Entity::find()
-            .filter(group::Column::Id.eq(group))
-            .scoped(tenant)
-            .one(read)
-            .await?
-            .is_some();
+        let read = tenant.db().read();
+        let exists = read.find::<Group>().filter(Group::ID.eq(group)).exists().await?;
         if !exists {
             return Ok(None);
         }
-        let ids: Vec<Uuid> = member::Entity::find()
-            .select_only()
-            .column(member::Column::OrgId)
-            .filter(member::Column::GroupId.eq(group))
-            .scoped(tenant)
-            .into_tuple()
-            .all(read)
+        let ids: Vec<(Uuid,)> = read
+            .find::<GroupMember>()
+            .filter(GroupMember::GROUP_ID.eq(group))
+            .select((GroupMember::ORG_ID,))
+            .all()
             .await?;
-        Ok(Some(ids.into_iter().map(OrgId::from_uuid).collect()))
+        Ok(Some(ids.into_iter().map(|(id,)| OrgId::from_uuid(id)).collect()))
     }
 }
