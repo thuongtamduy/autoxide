@@ -13,17 +13,14 @@ use std::collections::BTreeMap;
 use autoxide_kernel::access::{OrgTarget, Principal};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
-use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext, root_of};
+use autoxide_kernel::db::{Handle, InTenant, Queries as _, TenantTx};
+use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
 use autoxide_kernel::time::Timestamp;
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, PaginatorTrait, QueryFilter, Set,
-    SqlErr,
-};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::entity::{content_type, entry};
+use crate::entity::content_type::ContentTypeRow;
 use crate::entries::Entry;
 use crate::events::{self, Change};
 use crate::permissions::{CONTENT_READ, CONTENT_TYPES};
@@ -55,7 +52,7 @@ pub(crate) const TYPES_MAX: u64 = 50;
 /// Đường dẫn dành riêng của `content` (bài viết, đọc công khai…), không làm tiền tố của loại.
 const RESERVED_PREFIXES: [&str; 3] = ["api", "public", "preview"];
 
-pub(crate) type ContentType = content_type::Model;
+pub(crate) type ContentType = ContentTypeRow;
 
 /// Dữ liệu tạo / sửa một loại; `None` giữ nguyên (khi tạo: mặc định).
 #[derive(Debug, Clone, Default)]
@@ -98,9 +95,7 @@ pub(crate) struct TypeCounter;
 #[autoxide_kernel::async_trait]
 impl autoxide_kernel::entitlement::UsageCounter for TypeCounter {
     async fn count(&self, tenant: &TenantContext) -> Result<i64, Error> {
-        let found =
-            content_type::Entity::find().scoped(tenant).count(tenant.database().read()).await?;
-        Ok(i64::try_from(found).unwrap_or(i64::MAX))
+        tenant.db().read().find::<ContentType>().count().await
     }
 }
 
@@ -126,9 +121,7 @@ impl ContentService {
         page: &PageRequest,
     ) -> Result<Page<ContentType>, Error> {
         principal.require(&CONTENT_READ)?;
-        let select = content_type::Entity::find().scoped(tenant);
-        fetch_page(select, content_type::Column::Id, |row| row.id, page, tenant.database().read())
-            .await
+        tenant.db().read().find::<ContentType>().page(ContentType::ID, page).await
     }
 
     /// Loại `key`. Cần `content.read`.
@@ -147,24 +140,25 @@ impl ContentService {
         tenant: &TenantContext,
         key: &str,
     ) -> Result<ContentType, Error> {
-        content_type::Entity::find()
-            .scoped(tenant)
-            .filter(content_type::Column::Key.eq(key))
-            .one(tenant.database().read())
+        tenant
+            .db()
+            .read()
+            .find::<ContentType>()
+            .filter(ContentType::KEY.eq(key.to_owned()))
+            .one()
             .await?
             .ok_or_else(|| type_not_found(key))
     }
 
     /// Loại của mục `entry` (mục `kind = custom`), đọc trên `connection`.
-    pub(crate) async fn type_of<C: ConnectionTrait>(
+    pub(crate) async fn type_of(
         &self,
-        connection: &C,
-        tenant: &TenantContext,
+        connection: &impl Handle<Access = InTenant>,
         entry: &Entry,
     ) -> Result<Option<ContentType>, Error> {
         match entry.type_id {
             Some(id) => {
-                Ok(content_type::Entity::find_by_id(id).scoped(tenant).one(connection).await?)
+                connection.find::<ContentType>().filter(ContentType::ID.eq(id)).one().await
             }
             None => Ok(None),
         }
@@ -177,7 +171,7 @@ impl ContentService {
         tenant: &TenantContext,
         entry: &Entry,
     ) -> Result<String, Error> {
-        Ok(match self.type_of(tenant.database().read(), tenant, entry).await? {
+        Ok(match self.type_of(&tenant.db().read(), entry).await? {
             Some(row) => field_target(&row.key),
             None => crate::resource::ENTRY.to_owned(),
         })
@@ -196,7 +190,7 @@ impl ContentService {
         let at = now();
         let mut row = ContentType {
             id: Uuid::now_v7(),
-            tenant_id: tenant.id().as_uuid(),
+            tenant_id: tenant.id().into(),
             org_id: org.as_uuid(),
             key: String::new(),
             labels: "{}".to_owned(),
@@ -236,16 +230,16 @@ impl ContentService {
     ) -> Result<ContentType, Error> {
         let transaction = tenant.db().begin_write().await?;
         principal.require_write_at(&transaction, &CONTENT_TYPES, OrgTarget::new(org, None)).await?;
-        let count = content_type::Entity::find().scoped(tenant).count(&transaction).await?;
-        if count >= TYPES_MAX {
+        let count = transaction.find::<ContentType>().count().await?;
+        if u64::try_from(count).unwrap_or(u64::MAX) >= TYPES_MAX {
             return Err(Error::conflict(
                 "content.types_limit",
                 "This tenant already has {max} content types; delete one first.",
             )
             .with_param("max", TYPES_MAX));
         }
-        let active: content_type::ActiveModel = row.clone().into();
-        let saved = active.insert(&transaction).await.map_err(|error| unique(error, &row))?;
+        transaction.insert(row.clone()).exec().await.map_err(|error| unique(error, &row))?;
+        let saved = row;
         self.record_type(&transaction, tenant, principal, None, Some(&saved)).await?;
         transaction.commit().await?;
         Ok(saved)
@@ -263,10 +257,10 @@ impl ContentService {
     ) -> Result<ContentType, Error> {
         principal.require(&CONTENT_TYPES)?;
         let transaction = tenant.db().begin_write().await?;
-        let before = content_type::Entity::find()
-            .scoped(tenant)
-            .filter(content_type::Column::Key.eq(key))
-            .one(&transaction)
+        let before = transaction
+            .find::<ContentType>()
+            .filter(ContentType::KEY.eq(key.to_owned()))
+            .one()
             .await?
             .ok_or_else(|| type_not_found(key))?;
         principal
@@ -281,7 +275,7 @@ impl ContentService {
         }
         let mut row = before.clone();
         self.apply_checked(tenant, &mut row, input, false).await?;
-        if row.key != before.key && entries_of(&transaction, tenant, before.id).await? > 0 {
+        if row.key != before.key && entries_of(&transaction, before.id).await? > 0 {
             return Err(Error::conflict(
                 "content.type_key_locked",
                 "Content type `{key}` already has entries; its key cannot change.",
@@ -289,19 +283,24 @@ impl ContentService {
             .with_param("key", &before.key));
         }
         row.updated_at = now();
-        let mut active: content_type::ActiveModel = before.clone().into();
-        active.key = Set(row.key.clone());
-        active.labels = Set(row.labels.clone());
-        active.icon = Set(row.icon.clone());
-        active.routable = Set(row.routable);
-        active.path_prefix = Set(row.path_prefix.clone());
-        active.body = Set(row.body.clone());
-        active.has_seo = Set(row.has_seo);
-        active.listable = Set(row.listable);
-        active.active = Set(row.active);
-        active.detail_layout = Set(row.detail_layout.clone());
-        active.updated_at = Set(row.updated_at);
-        let saved = active.update(&transaction).await.map_err(|error| unique(error, &row))?;
+        transaction
+            .update::<ContentType>()
+            .set(ContentType::KEY, row.key.clone())
+            .set(ContentType::LABELS, row.labels.clone())
+            .set(ContentType::ICON, row.icon.clone())
+            .set(ContentType::ROUTABLE, row.routable)
+            .set(ContentType::PATH_PREFIX, row.path_prefix.clone())
+            .set(ContentType::BODY, row.body.clone())
+            .set(ContentType::HAS_SEO, row.has_seo)
+            .set(ContentType::LISTABLE, row.listable)
+            .set(ContentType::ACTIVE, row.active)
+            .set(ContentType::DETAIL_LAYOUT, row.detail_layout.clone())
+            .set(ContentType::UPDATED_AT, row.updated_at)
+            .filter(ContentType::ID.eq(before.id))
+            .exec()
+            .await
+            .map_err(|error| unique(error, &row))?;
+        let saved = row;
         self.record_type(&transaction, tenant, principal, Some(&before), Some(&saved)).await?;
         transaction.commit().await?;
         Ok(saved)
@@ -316,10 +315,10 @@ impl ContentService {
     ) -> Result<(), Error> {
         principal.require(&CONTENT_TYPES)?;
         let transaction = tenant.db().begin_write().await?;
-        let before = content_type::Entity::find()
-            .scoped(tenant)
-            .filter(content_type::Column::Key.eq(key))
-            .one(&transaction)
+        let before = transaction
+            .find::<ContentType>()
+            .filter(ContentType::KEY.eq(key.to_owned()))
+            .one()
             .await?
             .ok_or_else(|| type_not_found(key))?;
         principal
@@ -329,7 +328,7 @@ impl ContentService {
                 OrgTarget::new(OrgId::from_uuid(before.org_id), None),
             )
             .await?;
-        let count = entries_of(&transaction, tenant, before.id).await?;
+        let count = entries_of(&transaction, before.id).await?;
         if count > 0 {
             return Err(Error::conflict(
                 "content.type_in_use",
@@ -338,11 +337,7 @@ impl ContentService {
             .with_param("key", key)
             .with_param("count", count));
         }
-        content_type::Entity::delete_many()
-            .scoped(tenant)
-            .filter(content_type::Column::Id.eq(before.id))
-            .exec(&transaction)
-            .await?;
+        transaction.delete::<ContentType>().filter(ContentType::ID.eq(before.id)).exec().await?;
         self.record_type(&transaction, tenant, principal, Some(&before), None).await?;
         transaction.commit().await?;
         self.entitlements
@@ -351,9 +346,9 @@ impl ContentService {
         Ok(())
     }
 
-    async fn record_type<C: ConnectionTrait>(
+    async fn record_type(
         &self,
-        connection: &C,
+        connection: &TenantTx,
         tenant: &TenantContext,
         principal: &Principal,
         before: Option<&ContentType>,
@@ -373,29 +368,25 @@ impl ContentService {
     }
 }
 
-async fn entries_of<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
-    type_id: Uuid,
-) -> Result<u64, Error> {
-    Ok(entry::Entity::find()
-        .scoped(tenant)
-        .filter(entry::Column::TypeId.eq(type_id))
-        .count(connection)
-        .await?)
+async fn entries_of(transaction: &TenantTx, type_id: Uuid) -> Result<i64, Error> {
+    transaction.find::<Entry>().filter(Entry::TYPE_ID.eq(Some(type_id))).count().await
 }
 
-fn unique(error: sea_orm::DbErr, row: &ContentType) -> Error {
-    match error.sql_err() {
-        Some(SqlErr::UniqueConstraintViolation(message)) if message.contains("prefix") => {
-            prefix_taken(row.path_prefix.as_deref().unwrap_or_default())
-        }
-        Some(SqlErr::UniqueConstraintViolation(_)) => Error::conflict(
+// Hai unique index của bảng: (khách, key) và (khách, nút, tiền tố đường dẫn). Tên index nằm trong câu lỗi của
+// database (nguồn của lỗi kernel), như trước khi chuyển.
+fn unique(error: Error, row: &ContentType) -> Error {
+    if !autoxide_kernel::db::is_unique_violation(&error) {
+        return error;
+    }
+    let message = std::error::Error::source(&error).map(ToString::to_string).unwrap_or_default();
+    if message.contains("prefix") {
+        prefix_taken(row.path_prefix.as_deref().unwrap_or_default())
+    } else {
+        Error::conflict(
             "content.type_key_taken",
             "A content type with the key `{key}` already exists.",
         )
-        .with_param("key", &row.key),
-        _ => error.into(),
+        .with_param("key", &row.key)
     }
 }
 
