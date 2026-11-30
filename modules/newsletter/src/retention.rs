@@ -7,25 +7,23 @@
 //! event) chạy theo từng khách có dữ liệu trên database đó; token, nonce và bộ đếm quét cả
 //! database.
 
-use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
+use autoxide_kernel::time::{Duration as Span, Timestamp};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
 
 use autoxide_kernel::database::Database;
+use autoxide_kernel::db::{AllTenants, Queries};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::job::{JobContext, JobHandler};
-use autoxide_kernel::tenancy::{DatabaseRegistry, ScopeExt, TenantContext, TenantId};
+use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext, TenantId};
 use autoxide_kernel::throttle::Throttle;
-use sea_orm::sea_query::Query;
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect};
 use serde_json::json;
 use uuid::Uuid;
 
 use crate::audience::subscribers::SubscriptionStatus;
-use crate::entity::{delivery, subscriber, subscription};
+use crate::entity::{DeliveryRow, SubscriberRow, SubscriptionRow};
 use crate::events::{self, Change};
 use crate::service::{MODULE, NewsletterService, now};
 
@@ -44,10 +42,11 @@ pub(crate) struct Cleanup {
     pub databases: DatabaseRegistry,
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for Cleanup {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        self.service.cleanup(&self.databases, &job.database, now()).await.map(|_| ())
+        let all = job.all_tenants("newsletter cleanup sweep");
+        self.service.cleanup(&self.databases, &job.database, all, now()).await.map(|_| ())
     }
 }
 
@@ -57,28 +56,30 @@ impl NewsletterService {
         &self,
         databases: &DatabaseRegistry,
         database: &Database,
+        all: AllTenants<'_>,
         now: Timestamp,
     ) -> Result<Cleaned, Error> {
         let mut cleaned = Cleaned::default();
         // Khách có người đăng ký hay đăng ký trên database này (quét cả database, qua index có
         // `tenant_id` đứng đầu).
-        let mut tenants: BTreeSet<Uuid> = subscriber::Entity::find()
-            .select_only()
-            .column(subscriber::Column::TenantId)
-            .distinct()
-            .into_tuple::<Uuid>()
-            .all(database.read())
+        let read = all.read();
+        let mut tenants: BTreeSet<Uuid> = read
+            .find::<SubscriberRow>()
+            .select((SubscriberRow::TENANT_ID,))
+            .group_by(SubscriberRow::TENANT_ID)
+            .all()
             .await?
             .into_iter()
+            .map(|(id,)| id.as_uuid())
             .collect();
         tenants.extend(
-            subscription::Entity::find()
-                .select_only()
-                .column(subscription::Column::TenantId)
-                .distinct()
-                .into_tuple::<Uuid>()
-                .all(database.read())
-                .await?,
+            read.find::<SubscriptionRow>()
+                .select((SubscriptionRow::TENANT_ID,))
+                .group_by(SubscriptionRow::TENANT_ID)
+                .all()
+                .await?
+                .into_iter()
+                .map(|(id,)| id.as_uuid()),
         );
         for id in tenants {
             match databases.tenant(TenantId::from_uuid(id)).await {
@@ -93,11 +94,12 @@ impl NewsletterService {
                 }
             }
         }
-        let write = database.write();
-        self.tokens.purge(write, now - SignedDuration::from_hours(24)).await?;
-        self.guard.purge_nonces(write, MODULE).await?;
+        let write = all.begin_write().await?;
+        self.tokens.purge(&write, now - Span::from_hours(24)).await?;
+        self.guard.purge_nonces(&write, MODULE).await?;
+        write.commit().await?;
         Throttle::new(MODULE, 1, Duration::from_secs(3600))?
-            .purge(database, now - SignedDuration::from_hours(24 * 2))
+            .purge(database, now - Span::from_hours(24 * 2))
             .await?;
         if cleaned != Cleaned::default() {
             tracing::info!(
@@ -116,42 +118,23 @@ impl NewsletterService {
         now: Timestamp,
     ) -> Result<Cleaned, Error> {
         let before =
-            now - SignedDuration::from_hours(24 * (i64::from(self.config.unconfirmed_days)));
-        let tenant_id = tenant.id().as_uuid();
-        let transaction = tenant.database().begin_write().await?;
-        let subscriptions = subscription::Entity::delete_many()
-            .scoped(tenant)
-            .filter(subscription::Column::Status.eq(SubscriptionStatus::Unconfirmed.as_str()))
-            .filter(subscription::Column::RequestedAt.lt(before))
-            .exec(&transaction)
-            .await?
-            .rows_affected;
+            now - Span::from_hours(24 * (i64::from(self.config.unconfirmed_days)));
+        let transaction = tenant.db().begin_write().await?;
+        let subscriptions = transaction
+            .delete::<SubscriptionRow>()
+            .filter(SubscriptionRow::STATUS.eq(SubscriptionStatus::Unconfirmed.as_str().to_owned()))
+            .filter(SubscriptionRow::REQUESTED_AT.lt(before))
+            .exec()
+            .await?;
         // Người không còn đăng ký nào, chưa từng được gửi gì, tạo trước mốc. Câu con cũng chỉ
-        // xét dòng của khách này.
-        let subscribers = subscriber::Entity::delete_many()
-            .scoped(tenant)
-            .filter(subscriber::Column::CreatedAt.lt(before))
-            .filter(
-                subscriber::Column::Id.not_in_subquery(
-                    Query::select()
-                        .column(subscription::Column::SubscriberId)
-                        .from(subscription::Entity)
-                        .and_where(subscription::Column::TenantId.eq(tenant_id))
-                        .to_owned(),
-                ),
-            )
-            .filter(
-                subscriber::Column::Id.not_in_subquery(
-                    Query::select()
-                        .column(delivery::Column::SubscriberId)
-                        .from(delivery::Entity)
-                        .and_where(delivery::Column::TenantId.eq(tenant_id))
-                        .to_owned(),
-                ),
-            )
-            .exec(&transaction)
-            .await?
-            .rows_affected;
+        // xét dòng của khách này (handle của khách tự thêm bộ lọc).
+        let subscribers = transaction
+            .delete::<SubscriberRow>()
+            .filter(SubscriberRow::CREATED_AT.lt(before))
+            .filter(!SubscriberRow::ID.in_sub(transaction.sub(SubscriptionRow::SUBSCRIBER_ID)))
+            .filter(!SubscriberRow::ID.in_sub(transaction.sub(DeliveryRow::SUBSCRIBER_ID)))
+            .exec()
+            .await?;
         if subscriptions > 0 || subscribers > 0 {
             let change = Change {
                 before: Some(json!({"subscriptions": subscriptions, "subscribers": subscribers})),

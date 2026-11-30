@@ -11,23 +11,22 @@
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Delivered, EventHandler};
 use autoxide_kernel::privacy::{PersonalData, deleted_user};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use sea_orm::sea_query::Expr;
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
+use autoxide_kernel::db::Queries;
+use autoxide_kernel::tenancy::TenantContext;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::entity::{campaign, list};
+use crate::entity::{CampaignRow, ListRow};
 use crate::service::NewsletterService;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl PersonalData for NewsletterService {
     async fn export(&self, tenant: &TenantContext, user_id: Uuid) -> Result<Value, Error> {
         export(tenant, user_id).await
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl EventHandler for NewsletterService {
     async fn handle(&self, event: &Delivered) -> Result<(), Error> {
         forget(event).await
@@ -38,14 +37,14 @@ impl EventHandler for NewsletterService {
 /// lúc bật; chỉ cần database của khách, không cần service.
 pub(crate) struct DormantPrivacy;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl PersonalData for DormantPrivacy {
     async fn export(&self, tenant: &TenantContext, user_id: Uuid) -> Result<Value, Error> {
         export(tenant, user_id).await
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl EventHandler for DormantPrivacy {
     async fn handle(&self, event: &Delivered) -> Result<(), Error> {
         forget(event).await
@@ -54,17 +53,10 @@ impl EventHandler for DormantPrivacy {
 
 /// Dữ liệu của người `user_id` cho bản xuất dữ liệu cá nhân.
 async fn export(tenant: &TenantContext, user_id: Uuid) -> Result<Value, Error> {
-    let read = tenant.database().read();
-    let lists = list::Entity::find()
-        .scoped(tenant)
-        .filter(list::Column::CreatedBy.eq(user_id))
-        .all(read)
-        .await?;
-    let campaigns = campaign::Entity::find()
-        .scoped(tenant)
-        .filter(campaign::Column::CreatedBy.eq(user_id))
-        .all(read)
-        .await?;
+    let read = tenant.db().read();
+    let lists = read.find::<ListRow>().filter(ListRow::CREATED_BY.eq(Some(user_id))).all().await?;
+    let campaigns =
+        read.find::<CampaignRow>().filter(CampaignRow::CREATED_BY.eq(Some(user_id))).all().await?;
     Ok(json!({
         "lists": lists.iter().map(|row| json!({
             "id": row.id,
@@ -87,21 +79,20 @@ async fn forget(event: &Delivered) -> Result<(), Error> {
     };
     // Tài khoản bị xoá ở khách của event: chỉ bỏ `created_by` ở dữ liệu của khách đó.
     let tenant = &event.tenant;
-    let write = tenant.database().write();
-    let lists = list::Entity::update_many()
-        .scoped(tenant)
-        .col_expr(list::Column::CreatedBy, Expr::value(Option::<Uuid>::None))
-        .filter(list::Column::CreatedBy.eq(user_id))
-        .exec(write)
-        .await?
-        .rows_affected;
-    let campaigns = campaign::Entity::update_many()
-        .scoped(tenant)
-        .col_expr(campaign::Column::CreatedBy, Expr::value(Option::<Uuid>::None))
-        .filter(campaign::Column::CreatedBy.eq(user_id))
-        .exec(write)
-        .await?
-        .rows_affected;
+    let transaction = tenant.db().begin_write().await?;
+    let lists = transaction
+        .update::<ListRow>()
+        .set(ListRow::CREATED_BY, None)
+        .filter(ListRow::CREATED_BY.eq(Some(user_id)))
+        .exec()
+        .await?;
+    let campaigns = transaction
+        .update::<CampaignRow>()
+        .set(CampaignRow::CREATED_BY, None)
+        .filter(CampaignRow::CREATED_BY.eq(Some(user_id)))
+        .exec()
+        .await?;
+    transaction.commit().await?;
     tracing::info!(user_id = %user_id, lists, campaigns, "newsletter items of a deleted user unlinked");
     Ok(())
 }

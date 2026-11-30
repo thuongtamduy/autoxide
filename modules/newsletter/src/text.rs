@@ -1,12 +1,13 @@
 //! Kiểu chữ dùng chung: ngôn ngữ, chữ hai thứ tiếng, email, key, chữ một dòng.
 
 use autoxide_kernel::error::FieldError;
+use autoxide_kernel::http::Schema;
 use autoxide_kernel::i18n::Language;
 use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
+
 
 /// A language: of a subscriber's mails, of a campaign's footer, of texts asked for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, Schema)]
 #[serde(rename_all = "lowercase")]
 #[schema(as = NewsletterLocale)]
 pub(crate) enum Locale {
@@ -61,7 +62,7 @@ pub(crate) fn locale_param(
 }
 
 /// A text in English and Vietnamese; a missing language falls back to the other one.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = NewsletterText)]
 pub(crate) struct Localized {

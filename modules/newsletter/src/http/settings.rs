@@ -4,17 +4,16 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
+use autoxide_kernel::http::{State, Schema, endpoint};
 use autoxide_kernel::response::{Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
-use axum::extract::State;
 use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
 
 use crate::service::NewsletterService;
 
 /// The newsletter settings in use for this tenant (the tenant's own settings, otherwise the
 /// server's; no secrets).
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 pub(crate) struct NewsletterSettingsResponse {
     /// Put at the start of the subject of advertising campaigns
     /// (`AUTOXIDE_NEWSLETTER_ADVERTISING_LABEL`); empty: no label.
@@ -57,12 +56,11 @@ pub(crate) struct NewsletterSettingsResponse {
 /// what to set before sending. The tenant changes its own with `PUT /api/v1/kernel/settings/{name}`
 /// (`newsletter.postal_address`, `newsletter.link.*`); the operator sets the defaults in the
 /// server's environment.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/settings",
-    extensions(("x-permissions" = json!(["newsletter.read"]))),
+        permission = "newsletter.read",
     operation_id = "get_newsletter_settings",
-    security(("bearer" = [])),
     responses(
         (status = 200, description = "The settings in use.", body = Data<NewsletterSettingsResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),

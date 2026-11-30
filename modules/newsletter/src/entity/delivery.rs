@@ -1,17 +1,17 @@
 //! Bảng `newsletter_deliveries`: một dòng cho mỗi người nhận của một chiến dịch — gửi tiếp đúng
 //! chỗ khi bị ngắt, không gửi trùng khi job chạy lại.
 
+use autoxide_kernel::db::{Record, TenantKey};
 use autoxide_kernel::time::Timestamp;
-use sea_orm::entity::prelude::*;
+use uuid::Uuid;
 
-#[sea_orm::model]
-#[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-#[sea_orm(table_name = "newsletter_deliveries")]
-pub struct Model {
-    #[sea_orm(primary_key, auto_increment = false)]
+#[derive(Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "newsletter_deliveries", scope = tenant)]
+pub(crate) struct DeliveryRow {
+    #[record(primary_key)]
     pub id: Uuid,
     /// Khách sở hữu dòng (bước 33).
-    pub tenant_id: Uuid,
+    pub tenant_id: TenantKey,
     pub campaign_id: Uuid,
     pub subscriber_id: Uuid,
     /// `pending`, `sent`, `failed` hoặc `skipped`.
@@ -27,12 +27,4 @@ pub struct Model {
     /// Người nhận huỷ đăng ký bằng link của chính thư này (D-269).
     pub unsubscribed_at: Option<Timestamp>,
     pub created_at: Timestamp,
-}
-
-impl ActiveModelBehavior for ActiveModel {}
-
-impl autoxide_kernel::tenancy::TenantScoped for Entity {
-    fn tenant_column() -> Self::Column {
-        Column::TenantId
-    }
 }

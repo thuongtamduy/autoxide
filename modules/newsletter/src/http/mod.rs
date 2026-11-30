@@ -14,11 +14,11 @@ mod tests;
 use std::sync::Arc;
 
 use autoxide_kernel::error::{Error, FieldError};
+use autoxide_kernel::http::Routes;
+use autoxide_kernel::routes;
 use autoxide_kernel::pagination::{PageQuery, PageRequest};
 use serde::{Deserialize, Deserializer};
 use serde_json::Value;
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 
 use crate::service::NewsletterService;
 
@@ -26,48 +26,53 @@ pub(crate) use campaigns::CampaignResponse;
 pub(crate) use lists::ListResponse;
 pub(crate) use subscribers::SubscriberResponse;
 
-pub(crate) fn routes(service: Arc<NewsletterService>) -> OpenApiRouter {
-    OpenApiRouter::new()
-        .routes(routes!(lists::list_lists, lists::create_list))
-        .routes(routes!(lists::get_list, lists::update_list, lists::delete_list))
-        .routes(routes!(subscribers::list_subscribers))
-        .routes(routes!(subscribers::import_subscribers))
-        .routes(routes!(
-            subscribers::get_subscriber,
-            subscribers::update_subscriber,
-            subscribers::delete_subscriber
-        ))
-        .routes(routes!(subscribers::get_email_data, subscribers::delete_email_data))
-        .routes(routes!(campaigns::list_campaigns, campaigns::create_campaign))
-        .routes(routes!(
-            campaigns::get_campaign,
-            campaigns::update_campaign,
-            campaigns::delete_campaign
-        ))
-        .routes(routes!(campaigns::send_campaign))
-        .routes(routes!(campaigns::schedule_campaign))
-        .routes(routes!(campaigns::pause_campaign))
-        .routes(routes!(campaigns::resume_campaign))
-        .routes(routes!(campaigns::cancel_campaign))
-        .routes(routes!(campaigns::test_campaign))
-        .routes(routes!(campaigns::preview_campaign))
-        .routes(routes!(settings::get_settings))
-        .routes(routes!(suppressions::list_suppressions, suppressions::create_suppression))
-        .routes(routes!(suppressions::delete_suppression))
-        .routes(routes!(suppressions::report_bounce))
-        .routes(routes!(public::public_lists))
-        .routes(routes!(public::subscribe))
-        .with_state(service.clone())
-        .merge(
-            // Link trong thư vẫn dùng được khi khách chỉ đọc: xác nhận việc đã bắt đầu trước đó,
-            // rút lại đồng ý (huỷ đăng ký) luôn phải làm được.
-            OpenApiRouter::new()
-                .routes(routes!(public::confirm))
-                .routes(routes!(public::unsubscribe))
-                .routes(routes!(public::get_preferences, public::update_preferences))
-                .layer(autoxide_kernel::tenancy::allowed_while_read_only())
-                .with_state(service),
-        )
+pub(crate) fn routes(service: Arc<NewsletterService>) -> Routes {
+    routes![
+        lists::list_lists,
+        lists::create_list,
+        lists::get_list,
+        lists::update_list,
+        lists::delete_list,
+        subscribers::list_subscribers,
+        subscribers::import_subscribers,
+        subscribers::get_subscriber,
+        subscribers::update_subscriber,
+        subscribers::delete_subscriber,
+        subscribers::get_email_data,
+        subscribers::delete_email_data,
+        campaigns::list_campaigns,
+        campaigns::create_campaign,
+        campaigns::get_campaign,
+        campaigns::update_campaign,
+        campaigns::delete_campaign,
+        campaigns::send_campaign,
+        campaigns::schedule_campaign,
+        campaigns::pause_campaign,
+        campaigns::resume_campaign,
+        campaigns::cancel_campaign,
+        campaigns::test_campaign,
+        campaigns::preview_campaign,
+        settings::get_settings,
+        suppressions::list_suppressions,
+        suppressions::create_suppression,
+        suppressions::delete_suppression,
+        suppressions::report_bounce,
+        public::public_lists,
+        public::subscribe,
+    ]
+    .with_state(service.clone())
+    .merge(
+        // Link trong thư vẫn dùng được khi khách chỉ đọc: xác nhận việc đã bắt đầu trước đó,
+        // rút lại đồng ý (huỷ đăng ký) luôn phải làm được.
+        routes![
+            public::confirm,
+            public::unsubscribe,
+            public::get_preferences,
+            public::update_preferences,
+        ]
+        .allowed_while_read_only()
+        .with_state(service),
+    )
 }
 
 /// Yêu cầu trang, gộp lỗi của nó với lỗi của bộ lọc để báo một lần.

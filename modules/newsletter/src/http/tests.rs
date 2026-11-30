@@ -6,8 +6,8 @@
 use std::sync::Arc;
 
 use autoxide_kernel::mail::Mailer;
+use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase, TestResponse, tool};
-use axum::http::{Method, StatusCode, header};
 use serde_json::{Value, json};
 
 use crate::testing::FakeMailer;
@@ -110,13 +110,13 @@ async fn raw(
     content_type: Option<&str>,
     body: Option<String>,
 ) -> TestResponse {
-    let method = Method::from_bytes(method.as_bytes()).unwrap();
+    let method = Method::from_name(method).unwrap();
     let mut request = http.request(method, &format!("/api/v1{uri}"));
     if let Some(who) = who {
         request = request.token(who);
     }
     if let Some(content_type) = content_type {
-        request = request.header(header::CONTENT_TYPE.as_str(), content_type);
+        request = request.header("content-type", content_type);
     }
     for (name, value) in headers {
         request = request.header(name, value);
@@ -163,7 +163,7 @@ async fn vong_doi_qua_http() {
         let created = send(http, "POST", "/newsletter/lists", Some("admin"), &[], Some(list_body())).await;
         assert_eq!(created.status(), StatusCode::CREATED, "{}", created.json());
         let list_id = created.json()["data"]["id"].as_str().unwrap().to_owned();
-        assert_eq!(created.header(header::LOCATION), format!("/api/v1/newsletter/lists/{list_id}"));
+        assert_eq!(created.header("location"), format!("/api/v1/newsletter/lists/{list_id}"));
         let taken = send(http, "POST", "/newsletter/lists", Some("admin"), &[], Some(list_body())).await;
         assert_eq!((taken.status(), taken.code().as_deref()), (StatusCode::CONFLICT, Some("newsletter.list_key_taken")));
         assert_eq!(send(http, "POST", "/newsletter/lists", Some("reader"), &[], Some(list_body())).await.status(), StatusCode::FORBIDDEN);
@@ -214,14 +214,14 @@ async fn vong_doi_qua_http() {
         assert_eq!(send(http, "POST", "/newsletter/campaigns", Some("reader"), &[], Some(draft)).await.status(), StatusCode::FORBIDDEN);
         let id = campaign.json()["data"]["id"].as_str().unwrap().to_owned();
         let read = send(http, "GET", &format!("/newsletter/campaigns/{id}"), Some("reader"), &[], None).await;
-        let etag = read.header(header::ETAG).to_owned();
+        let etag = read.header("etag").to_owned();
         let path = format!("/newsletter/campaigns/{id}/send");
         assert_eq!(send(http, "POST", &path, Some("admin"), &[], None).await.status(), StatusCode::PRECONDITION_REQUIRED);
         assert_eq!(send(http, "POST", &path, Some("writer"), &[("if-match", &etag)], None).await.status(), StatusCode::FORBIDDEN);
         let edit = send(http, "PATCH", &format!("/newsletter/campaigns/{id}"), Some("writer"), &[("if-match", &etag)], Some(json!({"subject": "Hello again"}))).await;
         assert_eq!(edit.status(), StatusCode::OK, "{}", edit.json());
         assert_eq!(send(http, "POST", &path, Some("admin"), &[("if-match", &etag)], None).await.status(), StatusCode::PRECONDITION_FAILED);
-        let fresh = edit.header(header::ETAG).to_owned();
+        let fresh = edit.header("etag").to_owned();
         // Xem trước: thư đúng như khi gửi, kèm chân thư (đề bài giao diện B7).
         let preview = send(http, "GET", &format!("/newsletter/campaigns/{id}/preview"), Some("reader"), &[], None).await;
         assert_eq!(preview.status(), StatusCode::OK, "{}", preview.json());
@@ -495,7 +495,7 @@ async fn hai_khach_cung_key_danh_sach_khong_ro_ri() {
             None,
         )
         .await;
-        let etag = read.header(header::ETAG).to_owned();
+        let etag = read.header("etag").to_owned();
         let path = format!("/newsletter/campaigns/{campaign_id}/send");
         let started =
             send(http, "POST", &path, Some("admin-a"), &[("if-match", &etag)], None).await;

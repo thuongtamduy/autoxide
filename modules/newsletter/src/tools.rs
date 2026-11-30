@@ -10,14 +10,15 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::{Error, FieldError};
+use autoxide_kernel::http::{Schema, Validate};
 use autoxide_kernel::mcp::Tool;
 use autoxide_kernel::pagination::{Page, PageQuery};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::version::{IfMatch, etag};
 use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
+
 use uuid::Uuid;
-use validator::Validate;
+
 
 use crate::audience::subscribers::SubscriberFilter;
 use crate::campaigns::{Action, Campaign, CampaignFormat, CampaignInput};
@@ -39,7 +40,7 @@ fn versioned(found: Campaign) -> Versioned {
 }
 
 /// Paging of the list of lists.
-#[derive(Debug, Default, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Default, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ListListsInput {
     /// Maximum number of lists to return, 1 to 200. Defaults to 50.
@@ -52,7 +53,7 @@ pub(crate) struct ListListsInput {
 }
 
 /// Filters of a subscriber search.
-#[derive(Debug, Default, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Default, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct FindSubscribersInput {
     /// Part of the email address, any case.
@@ -73,7 +74,7 @@ pub(crate) struct FindSubscribersInput {
 }
 
 /// A new draft campaign.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CreateCampaignInput {
     /// The list to send to.
@@ -96,7 +97,7 @@ pub(crate) struct CreateCampaignInput {
 }
 
 /// A campaign to read.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CampaignId {
     /// Id of the campaign.
@@ -104,7 +105,7 @@ pub(crate) struct CampaignId {
 }
 
 /// A campaign to send now.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SendInput {
     /// Id of the campaign.
@@ -115,7 +116,7 @@ pub(crate) struct SendInput {
 }
 
 /// A campaign to schedule.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ScheduleInput {
     /// Id of the campaign.

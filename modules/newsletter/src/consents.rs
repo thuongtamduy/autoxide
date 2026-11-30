@@ -14,18 +14,16 @@
 use std::sync::Arc;
 
 use autoxide_compliance::api::{ConsentEvidence, ConsentKey, ConsentSubject};
-use autoxide_kernel::database::Database;
+use autoxide_kernel::db::{AllTenants, Cond, Queries, TenantKey};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, Delivered, EventHandler};
 use autoxide_kernel::job::{JobContext, JobHandler};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext, TenantId};
-use sea_orm::sea_query::{Condition, Expr};
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
+use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use serde_json::Value;
 use uuid::Uuid;
 
 use crate::audience::subscribers::SubscriptionStatus;
-use crate::entity::{subscriber, subscription};
+use crate::entity::{SubscriberRow, SubscriptionRow};
 use crate::service::{NewsletterService, now};
 
 /// Lịch đồng bộ phần còn sót.
@@ -42,18 +40,54 @@ pub(crate) fn consent_key(list_id: Uuid) -> ConsentKey {
 }
 
 /// Đăng ký cần đồng bộ: `confirmed` mà sổ chưa biết, hay đã huỷ mà sổ còn ghi đồng ý.
-fn needs_sync() -> Condition {
-    Condition::any()
-        .add(
-            Condition::all()
-                .add(subscription::Column::Status.eq(SubscriptionStatus::Confirmed.as_str()))
-                .add(subscription::Column::LedgerState.ne(GRANTED)),
+fn needs_sync() -> Cond<SubscriptionRow> {
+    Cond::any()
+        .with(
+            Cond::all()
+                .with(SubscriptionRow::STATUS.eq(SubscriptionStatus::Confirmed.as_str().to_owned()))
+                .with(SubscriptionRow::LEDGER_STATE.ne(GRANTED.to_owned())),
         )
-        .add(
-            Condition::all()
-                .add(subscription::Column::Status.eq(SubscriptionStatus::Unsubscribed.as_str()))
-                .add(subscription::Column::LedgerState.eq(GRANTED)),
+        .with(
+            Cond::all()
+                .with(
+                    SubscriptionRow::STATUS.eq(SubscriptionStatus::Unsubscribed.as_str().to_owned()),
+                )
+                .with(SubscriptionRow::LEDGER_STATE.eq(GRANTED.to_owned())),
         )
+}
+
+/// Nơi ghi `ledger_state`: một khách (đường thường) hay mọi khách trên database (job đồng bộ phần còn sót).
+#[derive(Clone, Copy)]
+enum Writer<'a> {
+    Tenant(&'a TenantContext),
+    All(AllTenants<'a>),
+}
+
+impl Writer<'_> {
+    /// Ghi `state` cho đăng ký `row`, chỉ khi trạng thái chưa đổi từ lúc đọc. Trả số dòng đổi.
+    async fn mark(&self, tenant: TenantId, row: &SubscriptionRow, state: &str) -> Result<u64, Error> {
+        // Cả hai nhánh có cùng bộ lọc: khách + người đăng ký + danh sách + trạng thái đã đọc.
+        macro_rules! run {
+            ($transaction:expr) => {{
+                let transaction = $transaction;
+                let changed = transaction
+                    .update::<SubscriptionRow>()
+                    .set(SubscriptionRow::LEDGER_STATE, state.to_owned())
+                    .filter(SubscriptionRow::TENANT_ID.eq(TenantKey::new(tenant)))
+                    .filter(SubscriptionRow::SUBSCRIBER_ID.eq(row.subscriber_id))
+                    .filter(SubscriptionRow::LIST_ID.eq(row.list_id))
+                    .filter(SubscriptionRow::STATUS.eq(row.status.clone()))
+                    .exec()
+                    .await?;
+                transaction.commit().await?;
+                Ok(changed)
+            }};
+        }
+        match self {
+            Writer::Tenant(context) => run!(context.db().begin_write().await?),
+            Writer::All(all) => run!(all.begin_write().await?),
+        }
+    }
 }
 
 /// Bằng chứng từ JSON `consent` module đã lưu (`{text, version, source, ip_fingerprint}`). Không có
@@ -80,10 +114,10 @@ impl NewsletterService {
     /// `ledger_state` (chỉ khi trạng thái chưa đổi từ lúc đọc).
     async fn push_to_ledger(
         &self,
-        database: &Database,
+        writer: Writer<'_>,
         tenant: TenantId,
         email: &str,
-        rows: Vec<subscription::Model>,
+        rows: Vec<SubscriptionRow>,
     ) -> Result<u64, Error> {
         let Some(ledger) = &self.consents else {
             return Ok(0);
@@ -107,15 +141,7 @@ impl NewsletterService {
                 ledger.withdraw(tenant, subject, key, "newsletter", &source_ref).await?;
                 WITHDRAWN
             };
-            synced += subscription::Entity::update_many()
-                .col_expr(subscription::Column::LedgerState, Expr::value(state))
-                .filter(subscription::Column::TenantId.eq(tenant.as_uuid()))
-                .filter(subscription::Column::SubscriberId.eq(row.subscriber_id))
-                .filter(subscription::Column::ListId.eq(row.list_id))
-                .filter(subscription::Column::Status.eq(row.status.as_str()))
-                .exec(database.write())
-                .await?
-                .rows_affected;
+            synced += writer.mark(tenant, &row, state).await?;
         }
         Ok(synced)
     }
@@ -129,19 +155,22 @@ impl NewsletterService {
         if self.consents.is_none() {
             return Ok(0);
         }
-        let read = tenant.database().read();
-        let Some(person) =
-            subscriber::Entity::find_by_id(subscriber_id).scoped(tenant).one(read).await?
+        let read = tenant.db().read();
+        let Some(person) = read
+            .find::<SubscriberRow>()
+            .filter(SubscriberRow::ID.eq(subscriber_id))
+            .one()
+            .await?
         else {
             return Ok(0);
         };
-        let rows = subscription::Entity::find()
-            .scoped(tenant)
-            .filter(subscription::Column::SubscriberId.eq(subscriber_id))
+        let rows = read
+            .find::<SubscriptionRow>()
+            .filter(SubscriptionRow::SUBSCRIBER_ID.eq(subscriber_id))
             .filter(needs_sync())
-            .all(read)
+            .all()
             .await?;
-        self.push_to_ledger(tenant.database(), tenant.id(), &person.email, rows).await
+        self.push_to_ledger(Writer::Tenant(tenant), tenant.id(), &person.email, rows).await
     }
 
     /// Như [`sync_consents`](Self::sync_consents) nhưng lỗi chỉ ghi log: lịch hằng giờ làm lại.
@@ -151,17 +180,19 @@ impl NewsletterService {
         }
     }
 
-    /// Một lượt đồng bộ phần còn sót trên cả `database` (mọi khách): tối đa [`BATCH`] đăng ký.
-    pub(crate) async fn backfill_consents(&self, database: &Database) -> Result<u64, Error> {
+    /// Một lượt đồng bộ phần còn sót trên mọi khách của database của job (`all`): tối đa [`BATCH`] đăng ký.
+    pub(crate) async fn backfill_consents(&self, all: AllTenants<'_>) -> Result<u64, Error> {
         if self.consents.is_none() {
             return Ok(0);
         }
-        let rows = subscription::Entity::find()
+        let read = all.read();
+        let rows = read
+            .find::<SubscriptionRow>()
             .filter(needs_sync())
-            .order_by_asc(subscription::Column::TenantId)
-            .order_by_asc(subscription::Column::SubscriberId)
+            .order_asc(SubscriptionRow::TENANT_ID)
+            .order_asc(SubscriptionRow::SUBSCRIBER_ID)
             .limit(BATCH)
-            .all(database.read())
+            .all()
             .await?;
         let mut synced = 0;
         let mut index = 0;
@@ -175,13 +206,15 @@ impl NewsletterService {
                 group.push(rows[index].clone());
                 index += 1;
             }
-            let person = subscriber::Entity::find_by_id(subscriber_id)
-                .filter(subscriber::Column::TenantId.eq(tenant_id))
-                .one(database.read())
+            let person = read
+                .find::<SubscriberRow>()
+                .filter(SubscriberRow::ID.eq(subscriber_id))
+                .filter(SubscriberRow::TENANT_ID.eq(tenant_id))
+                .one()
                 .await?;
             if let Some(person) = person {
                 synced += self
-                    .push_to_ledger(database, TenantId::from_uuid(tenant_id), &person.email, group)
+                    .push_to_ledger(Writer::All(all), TenantId::from_uuid(tenant_id.as_uuid()), &person.email, group)
                     .await?;
             }
         }
@@ -203,16 +236,18 @@ impl NewsletterService {
             return Ok(None);
         };
         let ids: Vec<Uuid> = people.iter().map(|(id, _)| *id).collect();
-        let pending = subscription::Entity::find()
-            .scoped(tenant)
-            .filter(subscription::Column::ListId.eq(list_id))
-            .filter(subscription::Column::SubscriberId.is_in(ids))
+        let pending = tenant
+            .db()
+            .read()
+            .find::<SubscriptionRow>()
+            .filter(SubscriptionRow::LIST_ID.eq(list_id))
+            .filter(SubscriptionRow::SUBSCRIBER_ID.is_in(ids))
             .filter(needs_sync())
-            .all(tenant.database().read())
+            .all()
             .await?;
         for row in pending {
             if let Some((_, email)) = people.iter().find(|(id, _)| *id == row.subscriber_id) {
-                self.push_to_ledger(tenant.database(), tenant.id(), email, vec![row]).await?;
+                self.push_to_ledger(Writer::Tenant(tenant), tenant.id(), email, vec![row]).await?;
             }
         }
         let subjects: Vec<ConsentSubject> =
@@ -247,22 +282,20 @@ impl NewsletterService {
         let Some(email) = consent.subject_value.map(|email| email.trim().to_lowercase()) else {
             return Ok(0);
         };
-        let Some(person) = subscriber::Entity::find()
-            .scoped(tenant)
-            .filter(subscriber::Column::Email.eq(email.as_str()))
-            .one(tenant.database().read())
+        let Some(person) = tenant
+            .db()
+            .read()
+            .find::<SubscriberRow>()
+            .filter(SubscriberRow::EMAIL.eq(email.clone()))
+            .one()
             .await?
         else {
             return Ok(0);
         };
         let lists = self
-            .lists_by_id(
-                tenant.database().read(),
-                tenant,
-                self.lists_of(tenant, person.id, list).await?,
-            )
+            .lists_by_id(&tenant.db().read(), self.lists_of(tenant, person.id, list).await?)
             .await?;
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         let at = now();
         let mut changed = 0;
         for found in lists.values() {
@@ -272,12 +305,12 @@ impl NewsletterService {
             {
                 changed += 1;
             }
-            subscription::Entity::update_many()
-                .col_expr(subscription::Column::LedgerState, Expr::value(WITHDRAWN))
-                .filter(subscription::Column::SubscriberId.eq(person.id))
-                .filter(subscription::Column::ListId.eq(found.row.id))
-                .scoped(tenant)
-                .exec(&transaction)
+            transaction
+                .update::<SubscriptionRow>()
+                .set(SubscriptionRow::LEDGER_STATE, WITHDRAWN.to_owned())
+                .filter(SubscriptionRow::SUBSCRIBER_ID.eq(person.id))
+                .filter(SubscriptionRow::LIST_ID.eq(found.row.id))
+                .exec()
                 .await?;
         }
         transaction.commit().await?;
@@ -294,25 +327,24 @@ impl NewsletterService {
         subscriber_id: Uuid,
         only: Option<Uuid>,
     ) -> Result<Vec<Uuid>, Error> {
-        let mut select = subscription::Entity::find()
-            .scoped(tenant)
-            .select_only()
-            .column(subscription::Column::ListId)
-            .filter(subscription::Column::SubscriberId.eq(subscriber_id));
+        let read = tenant.db().read();
+        let mut select =
+            read.find::<SubscriptionRow>().filter(SubscriptionRow::SUBSCRIBER_ID.eq(subscriber_id));
         if let Some(list) = only {
-            select = select.filter(subscription::Column::ListId.eq(list));
+            select = select.filter(SubscriptionRow::LIST_ID.eq(list));
         }
-        Ok(select.into_tuple().all(tenant.database().read()).await?)
+        let rows = select.select((SubscriptionRow::LIST_ID,)).all().await?;
+        Ok(rows.into_iter().map(|(id,)| id).collect())
     }
 }
 
 /// Bộ chạy lịch [`BACKFILL`].
 pub(crate) struct Backfill(pub Arc<NewsletterService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for Backfill {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        self.0.backfill_consents(&job.database).await.map(|_| ())
+        self.0.backfill_consents(job.all_tenants("newsletter consent backfill")).await.map(|_| ())
     }
 }
 
@@ -320,7 +352,7 @@ impl JobHandler for Backfill {
 /// đích `marketing` → huỷ đăng ký bản tin khớp.
 pub(crate) struct ConsentWithdrawn(pub Arc<NewsletterService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl EventHandler for ConsentWithdrawn {
     async fn handle(&self, event: &Delivered) -> Result<(), Error> {
         let text = |key: &str| event.payload.get(key).and_then(Value::as_str).unwrap_or_default();

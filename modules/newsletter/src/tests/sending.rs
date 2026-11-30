@@ -2,7 +2,7 @@
 
 use autoxide_kernel::event::{Delivered, EventHandler};
 use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
+use autoxide_kernel::time::Duration as SignedDuration;
 use std::sync::Arc;
 
 use autoxide_kernel::mail::Mailer;

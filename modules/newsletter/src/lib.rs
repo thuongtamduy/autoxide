@@ -32,19 +32,17 @@ mod tests;
 
 use std::sync::Arc;
 
-use autoxide_kernel::access::Permission;
 use autoxide_kernel::antispam::SpamGuard;
 use autoxide_kernel::config::{ConfigReader, Invalid};
+use autoxide_kernel::db::RecordInfo;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::event::{EventInfo, Subscription};
+use autoxide_kernel::event::Subscription;
 use autoxide_kernel::job::{JobRegistration, Schedule};
 use autoxide_kernel::mail::Mailer;
-use autoxide_kernel::mcp::Tool;
-use autoxide_kernel::migration::prelude::MigrationTrait;
-use autoxide_kernel::module::{Module, StartContext};
+use autoxide_kernel::module::{Manifest, Module, StartContext};
+use autoxide_kernel::privacy::PersonalData;
 use autoxide_kernel::public_url::PublicUrl;
 use autoxide_kernel::secret::SecretKey;
-use utoipa_axum::router::OpenApiRouter;
 
 use crate::config::NewsletterConfig;
 use crate::service::{NewsletterService, Parts};
@@ -59,64 +57,192 @@ pub fn module() -> impl Module {
 struct NewsletterModule {
     /// Có sau `configure`.
     config: Option<NewsletterConfig>,
-    /// Có sau `start`.
-    service: Option<Arc<NewsletterService>>,
-    /// Event của module khác có trong chương trình (chỉ nghe khi có người phát).
-    listens_published: bool,
-    listens_failures: bool,
-    /// Có sổ đồng ý và event rút đồng ý của `compliance`.
-    listens_consents: bool,
-    /// Sổ database, có sau `start`: job dọn dẹp tra ngữ cảnh từng khách.
-    databases: Option<autoxide_kernel::tenancy::DatabaseRegistry>,
 }
 
+// Hợp đồng module (D-20261126-module-manifest): `manifest` khai mọi thứ tĩnh, `start` dựng service rồi đăng ký những
+// gì cần service (route, tool MCP, job, nghe event, dữ liệu cá nhân, số liệu, thao tác hàng loạt).
 impl Module for NewsletterModule {
-    fn navigation(&self) -> autoxide_kernel::module::navigation::Navigation {
+    fn manifest(&self) -> Manifest {
         use autoxide_kernel::module::navigation::{NavGroup, NavItem, Navigation};
-        Navigation::default().group(NavGroup::new("marketing", "Marketing", "megaphone", 40)).item(
-            NavItem::new("marketing.newsletter", "marketing", "Newsletter", 30).permissions(&[
-                crate::permissions::NEWSLETTER_READ,
-                crate::permissions::NEWSLETTER_EXPORT,
-            ]),
-        )
-    }
-
-    fn name(&self) -> &'static str {
-        "newsletter"
-    }
-
-    // Thử nghiệm (bước 70 P3): API và bảng còn có thể đổi; chỉ chạy khi `AUTOXIDE_MODULES` nêu tên.
-    fn stability(&self) -> autoxide_kernel::module::Stability {
-        autoxide_kernel::module::Stability::Experimental
-    }
-
-    // Module buộc phải có (`context.require::<…>()?` trong `start`); bật module này thì chúng được
-    // bật kèm (bước 70 P1). Thứ dùng "nếu có" (`.ok()`) không khai ở đây.
-    fn depends_on(&self) -> Vec<&'static str> {
-        vec!["mail"]
-    }
-
-    // Tách / gộp khách (bước 38, D-20261118-step38-relocation).
-    fn relocation(&self) -> autoxide_kernel::tenancy::Relocation {
         use autoxide_kernel::tenancy::Relocation;
-        Relocation::new()
-            // Người đăng ký là dữ liệu cá nhân của khách nguồn: ở lại khi tách, chuyển khi gộp.
-            .stay(&[
-                "newsletter_lists",
-                "newsletter_subscribers",
-                "newsletter_subscriptions",
-                "newsletter_campaigns",
-                "newsletter_deliveries",
-                "newsletter_suppressions",
-            ])
-            .ephemeral(&["newsletter_throttle", "newsletter_antispam_nonces", "newsletter_tokens"])
+        let navigation = Navigation::default()
+            .group(NavGroup::new("marketing", "Marketing", "megaphone", 40))
+            .item(
+                NavItem::new("marketing.newsletter", "marketing", "Newsletter", 30).permissions(&[
+                    crate::permissions::NEWSLETTER_READ,
+                    crate::permissions::NEWSLETTER_EXPORT,
+                ]),
+            );
+        let day = std::time::Duration::from_secs(24 * 3600);
+        let hour = std::time::Duration::from_secs(3600);
+        Manifest::new(
+            "newsletter",
+            "Newsletter lists, double opt-in subscribers, one-click unsubscribe and campaigns sent \
+             in rate-limited batches.",
+        )
+        .navigation(navigation)
+        // Thử nghiệm (bước 70 P3): API và bảng còn có thể đổi; chỉ chạy khi `AUTOXIDE_MODULES` nêu tên.
+        .stability(autoxide_kernel::module::Stability::Experimental)
+        // Module buộc phải có (`context.require::<…>()?` trong `start`); bật module này thì chúng được
+        // bật kèm (bước 70 P1). Thứ dùng "nếu có" (`.ok()`) không khai ở đây.
+        .depends_on(["mail"])
+        // Tách / gộp khách (bước 38, D-20261118-step38-relocation).
+        .relocation(
+            Relocation::new()
+                // Người đăng ký là dữ liệu cá nhân của khách nguồn: ở lại khi tách, chuyển khi gộp.
+                .stay(&[
+                    "newsletter_lists",
+                    "newsletter_subscribers",
+                    "newsletter_subscriptions",
+                    "newsletter_campaigns",
+                    "newsletter_deliveries",
+                    "newsletter_suppressions",
+                ])
+                .ephemeral(&[
+                    "newsletter_throttle",
+                    "newsletter_antispam_nonces",
+                    "newsletter_tokens",
+                ]),
+        )
+        .retention(self.retention())
+        .migrations(migration::all)
+        .records([
+            RecordInfo::of::<entity::ListRow>(),
+            RecordInfo::of::<entity::SubscriberRow>(),
+            RecordInfo::of::<entity::SubscriptionRow>(),
+            RecordInfo::of::<entity::CampaignRow>(),
+            RecordInfo::of::<entity::DeliveryRow>(),
+            RecordInfo::of::<entity::SuppressionRow>(),
+        ])
+        .unstable(|unstable| unstable.blocks(blocks::all()))
+        .permissions(permissions::all())
+        .events(events::all())
+        .tenant_settings(tenant_config::all())
+        .translation("vi", include_str!("../locales/vi.json"))
+        .schedules([
+            Schedule::new(retention::CLEANUP, retention::CLEANUP, day),
+            // Ghi sổ đồng ý cho đăng ký sổ chưa biết (đăng ký có sẵn, lần gọi sổ bị lỗi) — D-367.
+            Schedule::new(consents::BACKFILL, consents::BACKFILL, hour),
+        ])
     }
 
-    fn description(&self) -> &'static str {
-        "Newsletter lists, double opt-in subscribers, one-click unsubscribe and campaigns sent \
-         in rate-limited batches."
+    fn configure(&mut self, reader: &mut ConfigReader<'_>) -> Result<(), Invalid> {
+        self.config = Some(NewsletterConfig::read(reader)?);
+        Ok(())
     }
 
+    fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
+        let config = self.config.clone().ok_or_else(|| {
+            Error::internal("module `newsletter` started before it was configured")
+        })?;
+        let databases: autoxide_kernel::tenancy::DatabaseRegistry = context.kernel()?;
+        let parts = Parts {
+            outbox: context.kernel()?,
+            guard: context.require::<SpamGuard>()?,
+            secret: (*context.require::<SecretKey>()?).clone(),
+            mailer: context.require::<dyn Mailer>()?,
+            translations: context.translations().clone(),
+            jobs: context.kernel()?,
+            public_url: context.require::<PublicUrl>()?,
+            resources: context.kernel()?,
+            databases: databases.clone(),
+        };
+        // Nghe event của module khác bằng tên — chỉ khi module đó có trong chương trình (đăng ký
+        // nhận một event không ai khai là lỗi khởi động).
+        let listens_published = context.events().contains(campaigns::new_posts::ENTRY_PUBLISHED);
+        let listens_failures = context.events().contains(autoxide_kernel::mail::DELIVERY_FAILED);
+        // Link trong thư theo khách: `kernel.public_url` và trang riêng `newsletter.link.*` (kernel kiểm host).
+        let links = context
+            .require::<autoxide_kernel::tenancy::SiteLinks>()
+            .map(|links| (*links).clone())
+            .unwrap_or_default();
+        let settings = context.require::<dyn autoxide_kernel::tenancy::TenantSettings>().ok();
+        let legal = context.require::<dyn autoxide_compliance::api::LegalProfiles>().ok();
+        // Sổ đồng ý chung (bước 37 C3, D-367): `newsletter` đăng ký SAU `compliance`.
+        let consents = context.require::<dyn autoxide_compliance::api::ConsentLedger>().ok();
+        let listens_consents = consents.is_some()
+            && context.events().contains(autoxide_compliance::api::CONSENT_WITHDRAWN);
+        let templates = context
+            .require::<autoxide_kernel::template::TemplateEngine>()
+            .map(|engine| (*engine).clone())
+            .unwrap_or_default();
+        let service = Arc::new(
+            NewsletterService::new(parts, config)
+                .with_links(links)
+                .with_consents(consents)
+                .with_templates(templates)
+                .with_tenant_config(settings, legal),
+        );
+        context.contribute::<dyn PersonalData>(service.clone())?;
+        context.contribute::<dyn autoxide_kernel::unstable::summary::SummaryMetric>(Arc::new(
+            summary::Subscribers,
+        ))?;
+        context.contribute::<dyn autoxide_kernel::unstable::summary::SummaryMetric>(Arc::new(
+            summary::Suppressed,
+        ))?;
+        for action in bulk::actions(&service) {
+            context.contribute::<dyn autoxide_kernel::unstable::bulk::BulkAction>(action)?;
+        }
+        // Tài khoản bị xoá: bỏ `created_by` (`privacy.rs`).
+        context.subscribe(Subscription::new(
+            autoxide_kernel::privacy::USER_DELETED,
+            service.clone(),
+        ))?;
+        if listens_published {
+            context.subscribe(Subscription::new(
+                campaigns::new_posts::ENTRY_PUBLISHED,
+                Arc::new(campaigns::new_posts::NewPostHandler(service.clone())),
+            ))?;
+        }
+        if listens_consents {
+            context.subscribe(Subscription::new(
+                autoxide_compliance::api::CONSENT_WITHDRAWN,
+                Arc::new(consents::ConsentWithdrawn(service.clone())),
+            ))?;
+        }
+        if listens_failures {
+            context.subscribe(Subscription::new(
+                autoxide_kernel::mail::DELIVERY_FAILED,
+                Arc::new(audience::bounces::DeliveryFailures(service.clone())),
+            ))?;
+        }
+        context.job(JobRegistration::new(
+            campaigns::sending::PREPARE,
+            Arc::new(campaigns::sending::Preparer(service.clone())),
+        ))?;
+        context.job(JobRegistration::new(
+            campaigns::sending::SEND,
+            Arc::new(campaigns::sending::Sender(service.clone())),
+        ))?;
+        context.job(JobRegistration::new(
+            public::SUBSCRIBE,
+            Arc::new(public::Subscriber(service.clone())),
+        ))?;
+        context.job(JobRegistration::new(
+            consents::BACKFILL,
+            Arc::new(consents::Backfill(service.clone())),
+        ))?;
+        context.job(JobRegistration::new(
+            retention::CLEANUP,
+            Arc::new(retention::Cleanup { service: service.clone(), databases }),
+        ))?;
+        context.tools(tools::all(&service))?;
+        context.routes(http::routes(service))
+    }
+
+    // Chế độ nghỉ (bước 70 P9): module tắt vẫn xuất danh sách / chiến dịch người dùng tạo và bỏ `created_by` khi tài khoản bị
+    // xoá — cùng hàm với lúc bật, không cần service (xem `privacy.rs`).
+    fn dormant(
+        &self,
+        context: &mut autoxide_kernel::module::DormantContext<'_>,
+    ) -> Result<(), Error> {
+        context.personal_data(Arc::new(privacy::DormantPrivacy))?;
+        context.on_user_deleted(Arc::new(privacy::DormantPrivacy))
+    }
+}
+
+impl NewsletterModule {
+    /// Các loại dữ liệu cá nhân module giữ và thời hạn giữ (cần cấu hình, nên rỗng trước `configure`).
     fn retention(&self) -> Vec<autoxide_kernel::privacy::RetentionPolicy> {
         use autoxide_kernel::privacy::{DataCategory, Keep, RetentionPolicy};
         let Some(config) = &self.config else {
@@ -138,172 +264,6 @@ impl Module for NewsletterModule {
             )
             .setting(config::UNCONFIRMED_DAYS.name),
         ]
-    }
-
-    fn migrations(&self) -> Vec<Box<dyn MigrationTrait>> {
-        migration::all()
-    }
-
-    fn blocks(&self) -> Vec<autoxide_kernel::unstable::blocks::BlockType> {
-        blocks::all()
-    }
-
-    fn permissions(&self) -> Vec<Permission> {
-        permissions::all()
-    }
-
-    fn events(&self) -> Vec<EventInfo> {
-        events::all()
-    }
-
-    fn tenant_settings(&self) -> Vec<autoxide_kernel::tenancy::TenantSetting> {
-        tenant_config::all()
-    }
-
-    fn configure(&mut self, reader: &mut ConfigReader<'_>) -> Result<(), Invalid> {
-        self.config = Some(NewsletterConfig::read(reader)?);
-        Ok(())
-    }
-
-    fn translations(&self) -> Vec<(&'static str, &'static str)> {
-        vec![("vi", include_str!("../locales/vi.json"))]
-    }
-
-    fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
-        let config = self.config.clone().ok_or_else(|| {
-            Error::internal("module `newsletter` started before it was configured")
-        })?;
-        let parts = Parts {
-            outbox: context.outbox()?,
-            guard: context.require::<SpamGuard>()?,
-            secret: (*context.require::<SecretKey>()?).clone(),
-            mailer: context.require::<dyn Mailer>()?,
-            translations: context.translations().clone(),
-            jobs: context.jobs(),
-            public_url: context.require::<PublicUrl>()?,
-            resources: context.resources(),
-            databases: context.tenancy(),
-        };
-        // Nghe event của module khác bằng tên — chỉ khi module đó có trong chương trình (đăng ký
-        // nhận một event không ai khai là lỗi khởi động).
-        self.listens_published = context.events().contains(campaigns::new_posts::ENTRY_PUBLISHED);
-        self.listens_failures = context.events().contains(autoxide_kernel::mail::DELIVERY_FAILED);
-        // Link trong thư theo khách: `kernel.public_url` và trang riêng `newsletter.link.*` (kernel kiểm host).
-        let links = context
-            .require::<autoxide_kernel::tenancy::SiteLinks>()
-            .map(|links| (*links).clone())
-            .unwrap_or_default();
-        let settings = context.require::<dyn autoxide_kernel::tenancy::TenantSettings>().ok();
-        let legal = context.require::<dyn autoxide_compliance::api::LegalProfiles>().ok();
-        // Sổ đồng ý chung (bước 37 C3, D-367): `newsletter` đăng ký SAU `compliance`.
-        let consents = context.require::<dyn autoxide_compliance::api::ConsentLedger>().ok();
-        self.listens_consents = consents.is_some()
-            && context.events().contains(autoxide_compliance::api::CONSENT_WITHDRAWN);
-        let templates = context
-            .require::<autoxide_kernel::template::TemplateEngine>()
-            .map(|engine| (*engine).clone())
-            .unwrap_or_default();
-        let service = Arc::new(
-            NewsletterService::new(parts, config)
-                .with_links(links)
-                .with_consents(consents)
-                .with_templates(templates)
-                .with_tenant_config(settings, legal),
-        );
-        context.personal_data(service.clone())?;
-        context.summary_metric(Arc::new(summary::Subscribers))?;
-        context.summary_metric(Arc::new(summary::Suppressed))?;
-        for action in bulk::actions(&service) {
-            context.bulk_action(action)?;
-        }
-        self.service = Some(service);
-        self.databases = Some(context.tenancy());
-        Ok(())
-    }
-
-    // Chế độ nghỉ (bước 70 P9): module tắt vẫn xuất danh sách / chiến dịch người dùng tạo và bỏ `created_by` khi tài khoản bị
-    // xoá — cùng hàm với lúc bật, không cần service (xem `privacy.rs`).
-    fn dormant(
-        &self,
-        context: &mut autoxide_kernel::module::DormantContext<'_>,
-    ) -> Result<(), Error> {
-        context.personal_data(Arc::new(privacy::DormantPrivacy))?;
-        context.on_user_deleted(Arc::new(privacy::DormantPrivacy))
-    }
-
-    fn subscriptions(&self) -> Vec<Subscription> {
-        let Some(service) = self.service.clone() else {
-            return Vec::new();
-        };
-        let mut subscriptions = vec![
-            // Tài khoản bị xoá: bỏ `created_by` (`privacy.rs`).
-            Subscription::new(autoxide_kernel::privacy::USER_DELETED, service.clone()),
-        ];
-        if self.listens_published {
-            subscriptions.push(Subscription::new(
-                campaigns::new_posts::ENTRY_PUBLISHED,
-                Arc::new(campaigns::new_posts::NewPostHandler(service.clone())),
-            ));
-        }
-        if self.listens_consents {
-            subscriptions.push(Subscription::new(
-                autoxide_compliance::api::CONSENT_WITHDRAWN,
-                Arc::new(consents::ConsentWithdrawn(service.clone())),
-            ));
-        }
-        if self.listens_failures {
-            subscriptions.push(Subscription::new(
-                autoxide_kernel::mail::DELIVERY_FAILED,
-                Arc::new(audience::bounces::DeliveryFailures(service)),
-            ));
-        }
-        subscriptions
-    }
-
-    fn jobs(&self) -> Vec<JobRegistration> {
-        match (self.service.clone(), self.databases.clone()) {
-            (Some(service), Some(databases)) => vec![
-                JobRegistration::new(
-                    campaigns::sending::PREPARE,
-                    Arc::new(campaigns::sending::Preparer(service.clone())),
-                ),
-                JobRegistration::new(
-                    campaigns::sending::SEND,
-                    Arc::new(campaigns::sending::Sender(service.clone())),
-                ),
-                JobRegistration::new(
-                    public::SUBSCRIBE,
-                    Arc::new(public::Subscriber(service.clone())),
-                ),
-                JobRegistration::new(
-                    consents::BACKFILL,
-                    Arc::new(consents::Backfill(service.clone())),
-                ),
-                JobRegistration::new(
-                    retention::CLEANUP,
-                    Arc::new(retention::Cleanup { service, databases }),
-                ),
-            ],
-            _ => Vec::new(),
-        }
-    }
-
-    fn schedules(&self) -> Vec<Schedule> {
-        let day = std::time::Duration::from_secs(24 * 3600);
-        let hour = std::time::Duration::from_secs(3600);
-        vec![
-            Schedule::new(retention::CLEANUP, retention::CLEANUP, day),
-            // Ghi sổ đồng ý cho đăng ký sổ chưa biết (đăng ký có sẵn, lần gọi sổ bị lỗi) — D-367.
-            Schedule::new(consents::BACKFILL, consents::BACKFILL, hour),
-        ]
-    }
-
-    fn routes(&self) -> OpenApiRouter {
-        self.service.clone().map_or_else(OpenApiRouter::new, http::routes)
-    }
-
-    fn tools(&self) -> Vec<Tool> {
-        self.service.as_ref().map_or_else(Vec::new, tools::all)
     }
 }
 

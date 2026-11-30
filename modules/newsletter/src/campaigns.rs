@@ -10,28 +10,23 @@ pub(crate) mod compose;
 pub(crate) mod new_posts;
 pub(crate) mod sending;
 
-use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
+use autoxide_kernel::time::{Duration, Timestamp};
 use std::collections::HashMap;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::job::EnqueueOptions;
-use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use sea_orm::sea_query::{Expr, ExprTrait as _};
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, IntoActiveModel, QueryFilter,
-    QuerySelect, Set,
-};
+use autoxide_kernel::db::{Executor, Queries, TenantKey, count};
+use autoxide_kernel::http::Schema;
+use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::tenancy::TenantContext;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::campaigns::sending::{DeliveryStatus, PrepareJob, SendJob};
-use crate::entity::{campaign, delivery};
+use crate::entity::{CampaignRow, DeliveryRow};
 use crate::events::{self, Change};
 use crate::permissions::{NEWSLETTER_MANAGE, NEWSLETTER_READ, NEWSLETTER_SEND};
 use crate::service::{NewsletterService, campaign_not_found, now};
@@ -45,7 +40,7 @@ const HTML_MAX: usize = 500_000;
 const SCHEDULE_MAX_DAYS: i64 = 366;
 
 /// How the subject and bodies of a campaign are used.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[serde(rename_all = "lowercase")]
 #[schema(as = NewsletterCampaignFormat)]
 pub(crate) enum CampaignFormat {
@@ -85,7 +80,7 @@ pub(crate) fn template_schema() -> autoxide_kernel::template::TemplateSchema {
 }
 
 /// Where a campaign is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum CampaignStatus {
     /// Being written; can be changed, sent, scheduled or deleted.
@@ -128,7 +123,7 @@ impl CampaignStatus {
 }
 
 /// How far a campaign got, by delivery status.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Schema)]
 pub(crate) struct DeliveryCounts {
     /// Recipients taken so far (every confirmed subscriber of the list when sending started).
     pub total: u64,
@@ -151,7 +146,7 @@ pub(crate) struct DeliveryCounts {
 /// Một chiến dịch kèm tiến độ.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Campaign {
-    pub row: campaign::Model,
+    pub row: CampaignRow,
     pub counts: DeliveryCounts,
 }
 
@@ -162,7 +157,7 @@ impl Campaign {
 }
 
 /// Tóm tắt cho event: không có nội dung thư.
-pub(crate) fn summary(row: &campaign::Model) -> Value {
+pub(crate) fn summary(row: &CampaignRow) -> Value {
     json!({
         "id": row.id,
         "list_id": row.list_id,
@@ -256,8 +251,8 @@ impl NewsletterService {
         if !problems.is_empty() {
             return Err(Error::validation(problems));
         }
-        let transaction = tenant.database().begin_write().await?;
-        let row = row.into_active_model().insert(&transaction).await?;
+        let transaction = tenant.db().begin_write().await?;
+        transaction.insert(row.clone()).exec().await?;
         let event = events::CampaignCreated(Change { before: None, after: Some(summary(&row)) });
         self.outbox
             .record(
@@ -289,9 +284,12 @@ impl NewsletterService {
         tenant: &TenantContext,
         id: Uuid,
     ) -> Result<Campaign, Error> {
-        let row = campaign::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let row = tenant
+            .db()
+            .read()
+            .find::<CampaignRow>()
+            .filter(CampaignRow::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(campaign_not_found)?;
         let mut counts = self.delivery_counts(tenant, &[id]).await?;
@@ -307,16 +305,15 @@ impl NewsletterService {
         page: &PageRequest,
     ) -> Result<Page<Campaign>, Error> {
         principal.require(&NEWSLETTER_READ)?;
-        let mut select = campaign::Entity::find().scoped(tenant);
+        let read = tenant.db().read();
+        let mut select = read.find::<CampaignRow>();
         if let Some(status) = filter.status {
-            select = select.filter(campaign::Column::Status.eq(status.as_str()));
+            select = select.filter(CampaignRow::STATUS.eq(status.as_str().to_owned()));
         }
         if let Some(list_id) = filter.list_id {
-            select = select.filter(campaign::Column::ListId.eq(list_id));
+            select = select.filter(CampaignRow::LIST_ID.eq(list_id));
         }
-        let found =
-            fetch_page(select, campaign::Column::Id, |row| row.id, page, tenant.database().read())
-                .await?;
+        let found = select.page(CampaignRow::ID, page).await?;
         let ids: Vec<Uuid> = found.data.iter().map(|row| row.id).collect();
         let mut counts = self.delivery_counts(tenant, &ids).await?;
         Ok(found.map(|row| Campaign { counts: counts.remove(&row.id).unwrap_or_default(), row }))
@@ -332,19 +329,15 @@ impl NewsletterService {
             return Ok(HashMap::new());
         }
         // Nhóm thêm theo `error` để đếm bounce trong cùng câu; số huỷ đăng ký là câu thứ hai.
-        let rows: Vec<(Uuid, String, Option<String>, i64)> = delivery::Entity::find()
-            .scoped(tenant)
-            .select_only()
-            .column(delivery::Column::CampaignId)
-            .column(delivery::Column::Status)
-            .column(delivery::Column::Error)
-            .column_as(Expr::col(delivery::Column::Id).count(), "count")
-            .filter(delivery::Column::CampaignId.is_in(ids.to_vec()))
-            .group_by(delivery::Column::CampaignId)
-            .group_by(delivery::Column::Status)
-            .group_by(delivery::Column::Error)
-            .into_tuple()
-            .all(tenant.database().read())
+        let read = tenant.db().read();
+        let rows: Vec<(Uuid, String, Option<String>, i64)> = read
+            .find::<DeliveryRow>()
+            .filter(DeliveryRow::CAMPAIGN_ID.is_in(ids.to_vec()))
+            .select((DeliveryRow::CAMPAIGN_ID, DeliveryRow::STATUS, DeliveryRow::ERROR, count()))
+            .group_by(DeliveryRow::CAMPAIGN_ID)
+            .group_by(DeliveryRow::STATUS)
+            .group_by(DeliveryRow::ERROR)
+            .all()
             .await?;
         let mut counts: HashMap<Uuid, DeliveryCounts> = HashMap::new();
         for (id, status, error, count) in rows {
@@ -363,16 +356,13 @@ impl NewsletterService {
                 entry.bounced += count;
             }
         }
-        let unsubscribed: Vec<(Uuid, i64)> = delivery::Entity::find()
-            .scoped(tenant)
-            .select_only()
-            .column(delivery::Column::CampaignId)
-            .column_as(Expr::col(delivery::Column::Id).count(), "count")
-            .filter(delivery::Column::CampaignId.is_in(ids.to_vec()))
-            .filter(delivery::Column::UnsubscribedAt.is_not_null())
-            .group_by(delivery::Column::CampaignId)
-            .into_tuple()
-            .all(tenant.database().read())
+        let unsubscribed: Vec<(Uuid, i64)> = read
+            .find::<DeliveryRow>()
+            .filter(DeliveryRow::CAMPAIGN_ID.is_in(ids.to_vec()))
+            .filter(DeliveryRow::UNSUBSCRIBED_AT.is_not_null())
+            .select((DeliveryRow::CAMPAIGN_ID, count()))
+            .group_by(DeliveryRow::CAMPAIGN_ID)
+            .all()
             .await?;
         for (id, count) in unsubscribed {
             counts.entry(id).or_default().unsubscribed = u64::try_from(count).unwrap_or_default();
@@ -411,34 +401,31 @@ impl NewsletterService {
         let now = now();
         let unscheduled =
             before.status() == CampaignStatus::Scheduled && content_changed(&before.row, &next);
-        let mut row = before.row.clone().into_active_model();
-        row.list_id = Set(next.list_id);
-        row.subject = Set(next.subject);
-        row.preheader = Set(next.preheader);
-        row.body_text = Set(next.body_text);
-        row.body_html = Set(next.body_html);
-        row.locale = Set(next.locale);
-        row.advertising = Set(next.advertising);
-        row.format = Set(next.format);
-        row.updated_at = Set(now);
+        let transaction = tenant.db().begin_write().await?;
+        let mut update = transaction
+            .update::<CampaignRow>()
+            .set(CampaignRow::LIST_ID, next.list_id)
+            .set(CampaignRow::SUBJECT, next.subject)
+            .set(CampaignRow::PREHEADER, next.preheader)
+            .set(CampaignRow::BODY_TEXT, next.body_text)
+            .set(CampaignRow::BODY_HTML, next.body_html)
+            .set(CampaignRow::LOCALE, next.locale)
+            .set(CampaignRow::ADVERTISING, next.advertising)
+            .set(CampaignRow::FORMAT, next.format)
+            .set(CampaignRow::UPDATED_AT, now);
         if unscheduled {
-            row.status = Set(CampaignStatus::Draft.as_str().to_owned());
-            row.scheduled_at = Set(None);
-            row.run = Set(before.row.run + 1);
+            update = update
+                .set(CampaignRow::STATUS, CampaignStatus::Draft.as_str().to_owned())
+                .set(CampaignRow::SCHEDULED_AT, None)
+                .set(CampaignRow::RUN, before.row.run + 1);
         }
-        let transaction = tenant.database().begin_write().await?;
-        let update = campaign::Entity::update(row)
-            .validate()?
-            .scoped(tenant)
-            .filter(campaign::Column::UpdatedAt.eq(expected.unwrap_or(before.row.updated_at)))
-            .filter(campaign::Column::Status.eq(before.row.status.as_str()));
-        let after = match update.exec(&transaction).await {
-            Ok(after) => after,
-            Err(sea_orm::DbErr::RecordNotUpdated) => {
-                return Err(autoxide_kernel::version::changed());
-            }
-            Err(error) => return Err(error.into()),
-        };
+        let changed = update
+            .filter(CampaignRow::ID.eq(id))
+            .filter(CampaignRow::UPDATED_AT.eq(expected.unwrap_or(before.row.updated_at)))
+            .filter(CampaignRow::STATUS.eq(before.row.status.clone()))
+            .returning()
+            .await?;
+        let after = changed.into_iter().next().ok_or_else(autoxide_kernel::version::changed)?;
         let event = events::CampaignUpdated(Change {
             before: Some(summary(&before.row)),
             after: Some(summary(&after)),
@@ -484,15 +471,15 @@ impl NewsletterService {
                  this one.",
             ));
         }
-        let transaction = tenant.database().begin_write().await?;
-        let deleted = campaign::Entity::delete_many()
-            .scoped(tenant)
-            .filter(campaign::Column::Id.eq(id))
-            .filter(campaign::Column::UpdatedAt.eq(expected.unwrap_or(before.row.updated_at)))
-            .filter(campaign::Column::Status.eq(before.row.status.as_str()))
-            .exec(&transaction)
+        let transaction = tenant.db().begin_write().await?;
+        let deleted = transaction
+            .delete::<CampaignRow>()
+            .filter(CampaignRow::ID.eq(id))
+            .filter(CampaignRow::UPDATED_AT.eq(expected.unwrap_or(before.row.updated_at)))
+            .filter(CampaignRow::STATUS.eq(before.row.status.clone()))
+            .exec()
             .await?;
-        if deleted.rows_affected == 0 {
+        if deleted == 0 {
             return Err(autoxide_kernel::version::changed());
         }
         let event =
@@ -534,7 +521,7 @@ impl NewsletterService {
         }
         let now = now();
         if let Action::Schedule(at) = action
-            && (at <= now || at > now + SignedDuration::from_hours(24 * SCHEDULE_MAX_DAYS))
+            && (at <= now || at > now + Duration::from_hours(24 * SCHEDULE_MAX_DAYS))
         {
             return Err(Error::validation(vec![
                 FieldError::new(
@@ -575,21 +562,21 @@ impl NewsletterService {
                 next.finished_at = Some(now);
             }
         }
-        let transaction = tenant.database().begin_write().await?;
-        let updated = campaign::Entity::update_many()
-            .scoped(tenant)
-            .col_expr(campaign::Column::Status, Expr::value(next.status.clone()))
-            .col_expr(campaign::Column::ScheduledAt, Expr::value(next.scheduled_at))
-            .col_expr(campaign::Column::StartedAt, Expr::value(next.started_at))
-            .col_expr(campaign::Column::FinishedAt, Expr::value(next.finished_at))
-            .col_expr(campaign::Column::Run, Expr::value(next.run))
-            .col_expr(campaign::Column::UpdatedAt, Expr::value(now))
-            .filter(campaign::Column::Id.eq(id))
-            .filter(campaign::Column::Status.eq(before.row.status.as_str()))
-            .filter(campaign::Column::UpdatedAt.eq(expected.unwrap_or(before.row.updated_at)))
-            .exec(&transaction)
+        let transaction = tenant.db().begin_write().await?;
+        let updated = transaction
+            .update::<CampaignRow>()
+            .set(CampaignRow::STATUS, next.status.clone())
+            .set(CampaignRow::SCHEDULED_AT, next.scheduled_at)
+            .set(CampaignRow::STARTED_AT, next.started_at)
+            .set(CampaignRow::FINISHED_AT, next.finished_at)
+            .set(CampaignRow::RUN, next.run)
+            .set(CampaignRow::UPDATED_AT, now)
+            .filter(CampaignRow::ID.eq(id))
+            .filter(CampaignRow::STATUS.eq(before.row.status.clone()))
+            .filter(CampaignRow::UPDATED_AT.eq(expected.unwrap_or(before.row.updated_at)))
+            .exec()
             .await?;
-        if updated.rows_affected == 0 {
+        if updated == 0 {
             return Err(autoxide_kernel::version::changed());
         }
         match action {
@@ -605,17 +592,14 @@ impl NewsletterService {
             }
             Action::Cancel => {
                 // Lượt chưa gửi (và chưa có worker nào nhận) thành `skipped`.
-                delivery::Entity::update_many()
-                    .scoped(tenant)
-                    .col_expr(
-                        delivery::Column::Status,
-                        Expr::value(DeliveryStatus::Skipped.as_str()),
-                    )
-                    .col_expr(delivery::Column::Error, Expr::value("cancelled"))
-                    .filter(delivery::Column::CampaignId.eq(id))
-                    .filter(delivery::Column::Status.eq(DeliveryStatus::Pending.as_str()))
-                    .filter(delivery::Column::UnsubscribeTokenHash.is_null())
-                    .exec(&transaction)
+                transaction
+                    .update::<DeliveryRow>()
+                    .set(DeliveryRow::STATUS, DeliveryStatus::Skipped.as_str().to_owned())
+                    .set(DeliveryRow::ERROR, Some("cancelled".to_owned()))
+                    .filter(DeliveryRow::CAMPAIGN_ID.eq(id))
+                    .filter(DeliveryRow::STATUS.eq(DeliveryStatus::Pending.as_str().to_owned()))
+                    .filter(DeliveryRow::UNSUBSCRIBE_TOKEN_HASH.is_null())
+                    .exec()
                     .await?;
             }
             Action::Pause => {}
@@ -693,7 +677,7 @@ impl NewsletterService {
     }
 
     /// Đưa job chụp người nhận vào hàng đợi (trong `connection`).
-    pub(crate) async fn enqueue_prepare<C: ConnectionTrait>(
+    pub(crate) async fn enqueue_prepare<C: Executor>(
         &self,
         connection: &C,
         tenant: &TenantContext,
@@ -717,7 +701,7 @@ impl NewsletterService {
     }
 
     /// Đưa job gửi lô thứ `seq` vào hàng đợi (trong `connection`).
-    pub(crate) async fn enqueue_send<C: ConnectionTrait>(
+    pub(crate) async fn enqueue_send<C: Executor>(
         &self,
         connection: &C,
         tenant: &TenantContext,
@@ -741,12 +725,12 @@ impl NewsletterService {
     async fn apply(
         &self,
         tenant: &TenantContext,
-        row: &mut campaign::Model,
+        row: &mut CampaignRow,
         input: CampaignInput,
         problems: &mut Vec<FieldError>,
     ) -> Result<(), Error> {
         if let Some(list_id) = input.list_id {
-            if self.lists_by_id(tenant.database().read(), tenant, [list_id]).await?.is_empty() {
+            if self.lists_by_id(&tenant.db().read(), [list_id]).await?.is_empty() {
                 problems.push(FieldError::new("list_id", "invalid", "no list has this id"));
             }
             row.list_id = list_id;
@@ -809,7 +793,7 @@ impl NewsletterService {
 }
 
 /// Nội dung hay người nhận của chiến dịch có khác không (những gì `update_campaign` sửa được).
-fn content_changed(before: &campaign::Model, after: &campaign::Model) -> bool {
+fn content_changed(before: &CampaignRow, after: &CampaignRow) -> bool {
     before.list_id != after.list_id
         || before.subject != after.subject
         || before.preheader != after.preheader
@@ -821,10 +805,10 @@ fn content_changed(before: &campaign::Model, after: &campaign::Model) -> bool {
 }
 
 /// Chiến dịch nháp rỗng của danh sách `list_id`.
-pub(crate) fn blank(tenant: &TenantContext, list_id: Uuid, now: Timestamp) -> campaign::Model {
-    campaign::Model {
+pub(crate) fn blank(tenant: &TenantContext, list_id: Uuid, now: Timestamp) -> CampaignRow {
+    CampaignRow {
         id: Uuid::now_v7(),
-        tenant_id: tenant.id().as_uuid(),
+        tenant_id: TenantKey::new(tenant.id()),
         list_id,
         subject: String::new(),
         preheader: None,

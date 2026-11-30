@@ -6,24 +6,20 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{Path, Query, State, ValidJson, Validate, Schema, Params, NoContent, endpoint};
 use autoxide_kernel::pagination::{Page, PageQuery};
 use autoxide_kernel::response::{Created, Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
-use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
-use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
-use validator::Validate;
 
 use super::page_request;
 use crate::audience::bounces::{BounceKind, BounceOutcome, SuppressionFilter};
-use crate::entity::suppression;
+use crate::entity::SuppressionRow;
 use crate::service::NewsletterService;
 
 /// An address that gets no campaign mail.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 pub(crate) struct SuppressionResponse {
     pub id: Uuid,
     #[schema(example = "ada@example.com")]
@@ -35,8 +31,8 @@ pub(crate) struct SuppressionResponse {
     pub created_at: Timestamp,
 }
 
-impl From<suppression::Model> for SuppressionResponse {
-    fn from(row: suppression::Model) -> Self {
+impl From<SuppressionRow> for SuppressionResponse {
+    fn from(row: SuppressionRow) -> Self {
         SuppressionResponse {
             id: row.id,
             email: row.email,
@@ -48,7 +44,7 @@ impl From<suppression::Model> for SuppressionResponse {
 }
 
 /// Which suppressions to list.
-#[derive(Debug, Default, Deserialize, IntoParams)]
+#[derive(Debug, Default, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct SuppressionsQuery {
     /// Part of the email address, any case.
@@ -56,7 +52,7 @@ pub(crate) struct SuppressionsQuery {
 }
 
 /// An address to suppress by hand.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CreateSuppressionRequest {
     #[schema(example = "ada@example.com")]
@@ -66,7 +62,7 @@ pub(crate) struct CreateSuppressionRequest {
 }
 
 /// A bounce or complaint reported by a mail service.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct BounceRequest {
     /// The address that bounced.
@@ -81,12 +77,11 @@ pub(crate) struct BounceRequest {
 /// List the suppressed addresses.
 ///
 /// Requires `newsletter.read`. Newest first; follow `pagination.next_cursor` for more.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/suppressions",
-    extensions(("x-permissions" = json!(["newsletter.read"]))),
+        permission = "newsletter.read",
     operation_id = "list_newsletter_suppressions",
-    security(("bearer" = [])),
     params(SuppressionsQuery, PageQuery),
     responses(
         (status = 200, description = "One page of suppressions.", body = Page<SuppressionResponse>),
@@ -111,12 +106,11 @@ pub(crate) async fn list_suppressions(
 ///
 /// Requires `newsletter.manage`. The address gets no campaign mail from now on, whatever its
 /// subscriptions. Suppressing an address already suppressed returns the existing entry.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/suppressions",
-    extensions(("x-permissions" = json!(["newsletter.manage"]))),
+        permission = "newsletter.manage",
     operation_id = "create_newsletter_suppression",
-    security(("bearer" = [])),
     request_body = CreateSuppressionRequest,
     responses(
         (status = 201, description = "Suppressed.", body = Data<SuppressionResponse>),
@@ -141,12 +135,12 @@ pub(crate) async fn create_suppression(
 /// Requires `newsletter.manage`. Its soft-bounce count starts again from zero.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/suppressions/{id}",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["newsletter.manage"]))),
+        permission = "newsletter.manage",
+    approval = "agent",
     operation_id = "delete_newsletter_suppression",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the suppression.")),
     responses(
         (status = 204, description = "Removed."),
@@ -160,9 +154,9 @@ pub(crate) async fn delete_suppression(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
-) -> Result<StatusCode, Error> {
+) -> Result<NoContent, Error> {
     service.remove_suppression(&tenant, &principal, id).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(NoContent)
 }
 
 /// Report a bounce or complaint.
@@ -171,12 +165,11 @@ pub(crate) async fn delete_suppression(
 /// `complaint` suppress the address at once; `soft` suppresses it after
 /// `AUTOXIDE_NEWSLETTER_SOFT_BOUNCE_LIMIT` reports. Permanent SMTP failures of mails sent by
 /// this server are counted as hard bounces without calling this endpoint.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/bounces",
-    extensions(("x-permissions" = json!(["newsletter.manage"]))),
+        permission = "newsletter.manage",
     operation_id = "report_newsletter_bounce",
-    security(("bearer" = [])),
     request_body = BounceRequest,
     responses(
         (status = 200, description = "Whether the address is now suppressed.", body = Data<BounceOutcome>),

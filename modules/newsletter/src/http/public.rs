@@ -17,16 +17,14 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::{ClientInfo, ValidJson};
-use autoxide_kernel::response::{Data, Problem};
+use autoxide_kernel::http::{
+    ClientInfo, Params, Query, Schema, State, ValidJson, Validate, endpoint,
+};
+use autoxide_kernel::response::{Accepted, Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::tenancy::OptionalTenant;
-use axum::body::Bytes;
-use axum::extract::{Query, State};
-use axum::http::StatusCode;
+use bytes::Bytes;
 use serde::{Deserialize, Serialize};
-use utoipa::{IntoParams, ToSchema};
-use validator::Validate;
 
 use super::{present, required};
 use crate::audience::lists::List;
@@ -36,7 +34,7 @@ use crate::service::NewsletterService;
 use crate::text::{Locale, Localized};
 
 /// A list open to public sign-up, in one language.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 pub(crate) struct PublicList {
     /// Send it in `lists` to subscribe.
     #[schema(example = "weekly")]
@@ -59,7 +57,7 @@ impl PublicList {
 }
 
 /// The lists a website may offer.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 pub(crate) struct PublicListsResponse {
     /// Ask `GET /api/v1/antispam/token?scope=<token_scope>` for a form token each time the
     /// sign-up form is shown, and send it as `form_token`.
@@ -71,7 +69,7 @@ pub(crate) struct PublicListsResponse {
 }
 
 /// Language of the texts.
-#[derive(Debug, Default, Deserialize, IntoParams)]
+#[derive(Debug, Default, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct LocaleQuery {
     /// `en` (default) or `vi`. A text missing in that language falls back to the other.
@@ -93,10 +91,10 @@ fn locale(raw: Option<&str>) -> Result<Locale, Error> {
 ///
 /// No sign-in needed. The lists marked `public`, by key, with their texts in one language,
 /// and the token scope of the sign-up form.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/public/lists",
-    extensions(("x-public" = json!(true))),
+        public,
     operation_id = "list_public_newsletter_lists",
     security((), ("bearer" = [])),
     params(LocaleQuery),
@@ -123,7 +121,7 @@ pub(crate) async fn public_lists(
 }
 
 /// A sign-up.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SubscribeBody {
     #[schema(example = "ada@example.com")]
@@ -153,7 +151,7 @@ pub(crate) struct SubscribeBody {
 }
 
 /// The answer to a sign-up: always the same.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 pub(crate) struct SubscribeResponse {
     /// Always `true`. Tell the visitor to check their inbox if a list needs confirming.
     accepted: bool,
@@ -174,10 +172,10 @@ pub(crate) struct SubscribeResponse {
 /// `form_token` again stores nothing new. The sign-up is stored, and the confirmation mail
 /// sent, by a background job shortly after the answer, so the answer takes the same time
 /// whatever the address.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/public/subscribe",
-    extensions(("x-public" = json!(true))),
+        public,
     operation_id = "subscribe_newsletter",
     security((), ("bearer" = [])),
     request_body = SubscribeBody,
@@ -195,7 +193,7 @@ pub(crate) async fn subscribe(
     principal: Option<Principal>,
     client: ClientInfo,
     ValidJson(input): ValidJson<SubscribeBody>,
-) -> Result<(StatusCode, Data<SubscribeResponse>), Error> {
+) -> Result<Accepted<SubscribeResponse>, Error> {
     let request = SubscribeRequest {
         email: input.email,
         name: input.name,
@@ -209,11 +207,11 @@ pub(crate) async fn subscribe(
         challenge: input.challenge,
     };
     service.subscribe(&tenant, principal.as_ref(), &client, request).await?;
-    Ok((StatusCode::ACCEPTED, Data { data: SubscribeResponse { accepted: true } }))
+    Ok(Accepted(SubscribeResponse { accepted: true }))
 }
 
 /// The token of a confirmation link.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ConfirmBody {
     /// The `{token}` of the link in the confirmation mail, exactly as received (it may contain a
@@ -222,14 +220,14 @@ pub(crate) struct ConfirmBody {
 }
 
 /// A list now confirmed.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 pub(crate) struct ConfirmedList {
     key: String,
     name: Localized,
 }
 
 /// The lists confirmed.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 pub(crate) struct ConfirmResponse {
     lists: Vec<ConfirmedList>,
 }
@@ -241,10 +239,10 @@ pub(crate) struct ConfirmResponse {
 /// link alone (as mail scanners do) changes nothing. A link works once, within
 /// `AUTOXIDE_NEWSLETTER_CONFIRM_HOURS`. The token tells the tenant: the call works on any host of
 /// the API, without `Autoxide-Tenant`.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/public/confirm",
-    extensions(("x-public" = json!(true))),
+        public,
     operation_id = "confirm_newsletter_subscription",
     security((), ("bearer" = [])),
     request_body = ConfirmBody,
@@ -268,7 +266,7 @@ pub(crate) async fn confirm(
 }
 
 /// The token of a mail.
-#[derive(Debug, Default, Deserialize, IntoParams)]
+#[derive(Debug, Default, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct TokenQuery {
     /// The token in the links of a campaign mail, exactly as received (it may contain a `.`).
@@ -276,7 +274,7 @@ pub(crate) struct TokenQuery {
 }
 
 /// The answer to an unsubscription: always the same.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 pub(crate) struct UnsubscribeResponse {
     /// Always `true`.
     unsubscribed: bool,
@@ -288,10 +286,10 @@ pub(crate) struct UnsubscribeResponse {
 /// apps send `POST` with the form body `List-Unsubscribe=One-Click` (RFC 8058). Unsubscribes
 /// the address from the list of that mail at once. The answer is the same for any token. The
 /// token tells the tenant: the link works on any host of the API, without `Autoxide-Tenant`.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/public/unsubscribe",
-    extensions(("x-public" = json!(true))),
+        public,
     operation_id = "unsubscribe_newsletter",
     security((), ("bearer" = [])),
     params(TokenQuery),
@@ -312,7 +310,7 @@ pub(crate) async fn unsubscribe(
 }
 
 /// One list on the preferences page.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 pub(crate) struct PreferenceList {
     key: String,
     name: Localized,
@@ -324,7 +322,7 @@ pub(crate) struct PreferenceList {
 }
 
 /// What the preferences page shows.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 pub(crate) struct PreferencesResponse {
     #[schema(example = "ada@example.com")]
     email: String,
@@ -360,10 +358,10 @@ impl From<Preferences> for PreferencesResponse {
 /// No sign-in needed: the token comes from a campaign mail (the footer links to
 /// `AUTOXIDE_NEWSLETTER_PREFERENCES_URL`). Reading changes nothing. The token tells the tenant:
 /// the call works on any host of the API, without `Autoxide-Tenant`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/public/preferences",
-    extensions(("x-public" = json!(true))),
+        public,
     operation_id = "get_newsletter_preferences",
     security((), ("bearer" = [])),
     params(TokenQuery),
@@ -384,7 +382,7 @@ pub(crate) async fn get_preferences(
 }
 
 /// One list choice.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ListChoice {
     key: String,
@@ -393,7 +391,7 @@ pub(crate) struct ListChoice {
 }
 
 /// Changes on the preferences page. Omitted fields stay as they are.
-#[derive(Debug, Default, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Default, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct PreferencesBody {
     #[serde(default, deserialize_with = "present")]
@@ -417,10 +415,10 @@ pub(crate) struct PreferencesBody {
 /// once. Subscribing to a public list confirms it at once (the token proves the inbox), with
 /// the source `preferences` as proof of consent. The token tells the tenant: the call works on
 /// any host of the API, without `Autoxide-Tenant`.
-#[utoipa::path(
+#[endpoint(
     put,
     path = "/public/preferences",
-    extensions(("x-public" = json!(true))),
+        public,
     operation_id = "update_newsletter_preferences",
     security((), ("bearer" = [])),
     params(TokenQuery),

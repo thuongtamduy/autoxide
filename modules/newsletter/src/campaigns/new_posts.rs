@@ -14,15 +14,14 @@ use std::sync::Arc;
 
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, Delivered, EventHandler};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use sea_orm::sea_query::OnConflict;
-use sea_orm::{ColumnTrait, EntityTrait, IntoActiveModel, QueryFilter};
+use autoxide_kernel::db::Queries;
+use autoxide_kernel::tenancy::TenantContext;
 use uuid::Uuid;
 
 use crate::audience::lists::{List, NewPosts};
 use crate::campaigns::compose::NEW_POST;
 use crate::campaigns::{CampaignStatus, blank, summary};
-use crate::entity::{campaign, list};
+use crate::entity::{CampaignRow, ListRow};
 use crate::events::{self, Change};
 use crate::service::{NewsletterService, now};
 use crate::text::Locale;
@@ -36,7 +35,7 @@ const SOURCE: &str = "content.entry";
 
 pub(crate) struct NewPostHandler(pub Arc<NewsletterService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl EventHandler for NewPostHandler {
     async fn handle(&self, event: &Delivered) -> Result<(), Error> {
         if event.name != ENTRY_PUBLISHED {
@@ -80,10 +79,12 @@ impl NewsletterService {
         if !resource.public {
             return Ok(0);
         }
-        let rows = list::Entity::find()
-            .scoped(tenant)
-            .filter(list::Column::NewPosts.ne(NewPosts::Off.as_str()))
-            .all(tenant.database().read())
+        let rows = tenant
+            .db()
+            .read()
+            .find::<ListRow>()
+            .filter(ListRow::NEW_POSTS.ne(NewPosts::Off.as_str().to_owned()))
+            .all()
             .await?;
         let post_locale = resource.locale.as_deref().and_then(Locale::parse);
         // Bài mở trên tên miền của khách (`kernel.public_url`), như link trong thư của comments.
@@ -127,18 +128,15 @@ impl NewsletterService {
                 row.started_at = Some(now);
                 row.run = 1;
             }
-            let transaction = tenant.database().begin_write().await?;
-            let inserted = campaign::Entity::insert(row.clone().into_active_model())
-                .on_conflict(
-                    OnConflict::columns([
-                        campaign::Column::TenantId,
-                        campaign::Column::Source,
-                        campaign::Column::SourceRef,
-                    ])
-                    .do_nothing()
-                    .to_owned(),
-                )
-                .exec_without_returning(&transaction)
+            let transaction = tenant.db().begin_write().await?;
+            let inserted = transaction
+                .insert(row.clone())
+                .on_conflict_do_nothing([
+                    CampaignRow::TENANT_ID.key(),
+                    CampaignRow::SOURCE.key(),
+                    CampaignRow::SOURCE_REF.key(),
+                ])
+                .exec()
                 .await?;
             if inserted == 0 {
                 transaction.rollback().await?;

@@ -1,16 +1,16 @@
 //! Bảng `newsletter_subscribers`: một dòng cho mỗi địa chỉ email, dùng chung cho mọi danh sách.
 
+use autoxide_kernel::db::{Record, TenantKey};
 use autoxide_kernel::time::Timestamp;
-use sea_orm::entity::prelude::*;
+use uuid::Uuid;
 
-#[sea_orm::model]
-#[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-#[sea_orm(table_name = "newsletter_subscribers")]
-pub struct Model {
-    #[sea_orm(primary_key, auto_increment = false)]
+#[derive(Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "newsletter_subscribers", scope = tenant)]
+pub(crate) struct SubscriberRow {
+    #[record(primary_key)]
     pub id: Uuid,
     /// Khách sở hữu dòng (bước 33).
-    pub tenant_id: Uuid,
+    pub tenant_id: TenantKey,
     /// Email đã chuẩn hoá (trim + chữ thường), unique.
     pub email: String,
     pub name: Option<String>,
@@ -25,12 +25,4 @@ pub struct Model {
     pub soft_bounces: i32,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
-}
-
-impl ActiveModelBehavior for ActiveModel {}
-
-impl autoxide_kernel::tenancy::TenantScoped for Entity {
-    fn tenant_column() -> Self::Column {
-        Column::TenantId
-    }
 }

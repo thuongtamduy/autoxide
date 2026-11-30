@@ -1,19 +1,16 @@
 //! Bảng `newsletter_subscriptions`: người đăng ký nào ở danh sách nào, trạng thái riêng của từng
 //! danh sách. Khoá chính (`tenant_id`, `subscriber_id`, `list_id`).
 
+use autoxide_kernel::db::{Record, TenantKey};
 use autoxide_kernel::time::Timestamp;
-use sea_orm::entity::prelude::*;
+use uuid::Uuid;
 
-#[sea_orm::model]
-#[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-#[sea_orm(table_name = "newsletter_subscriptions")]
-pub struct Model {
+#[derive(Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "newsletter_subscriptions", scope = tenant)]
+pub(crate) struct SubscriptionRow {
     /// Khách sở hữu dòng (bước 33), cột đầu của khoá chính.
-    #[sea_orm(primary_key, auto_increment = false)]
-    pub tenant_id: Uuid,
-    #[sea_orm(primary_key, auto_increment = false)]
+    pub tenant_id: TenantKey,
     pub subscriber_id: Uuid,
-    #[sea_orm(primary_key, auto_increment = false)]
     pub list_id: Uuid,
     /// `unconfirmed`, `confirmed` hoặc `unsubscribed`.
     pub status: String,
@@ -27,12 +24,4 @@ pub struct Model {
     pub updated_at: Timestamp,
     /// Sổ đồng ý của `compliance` đã biết tới đâu: `''`, `granted` hay `withdrawn` (D-367).
     pub ledger_state: String,
-}
-
-impl ActiveModelBehavior for ActiveModel {}
-
-impl autoxide_kernel::tenancy::TenantScoped for Entity {
-    fn tenant_column() -> Self::Column {
-        Column::TenantId
-    }
 }

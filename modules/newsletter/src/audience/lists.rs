@@ -6,32 +6,28 @@ use std::collections::HashMap;
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use sea_orm::sea_query::{Expr, ExprTrait as _};
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, IntoActiveModel, PaginatorTrait,
-    QueryFilter, QuerySelect, Set,
+use autoxide_kernel::db::{
+    AcceptedBy, Queries, Tenant, TenantKey, count, is_unique_violation,
 };
+use autoxide_kernel::http::Schema;
+use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::tenancy::TenantContext;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::campaigns::CampaignStatus;
-use crate::entity::{campaign, list, subscription};
+use crate::entity::{CampaignRow, ListRow, SubscriptionRow};
 use crate::events::{self, Change};
 use crate::permissions::{NEWSLETTER_MANAGE, NEWSLETTER_READ, NEWSLETTER_SEND};
-use crate::service::{
-    NewsletterService, from_json, is_unique_violation, list_not_found, now, to_json,
-};
+use crate::service::{NewsletterService, from_json, list_not_found, now, to_json};
 use crate::text::{Locale, Localized, is_valid_key};
 
 const NAME_MAX: usize = 200;
 const DESCRIPTION_MAX: usize = 1000;
 
 /// What happens when a post is published (by the `content` module).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, Schema)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum NewPosts {
     /// Nothing (the default).
@@ -65,13 +61,13 @@ impl NewPosts {
 /// Một danh sách, cột JSON đã đọc ra.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct List {
-    pub row: list::Model,
+    pub row: ListRow,
     pub name: Localized,
     pub description: Localized,
 }
 
 impl List {
-    pub(crate) fn parse(row: list::Model) -> Result<List, Error> {
+    pub(crate) fn parse(row: ListRow) -> Result<List, Error> {
         Ok(List { name: from_json(&row.name)?, description: from_json(&row.description)?, row })
     }
 
@@ -96,7 +92,7 @@ impl List {
 }
 
 /// Subscriptions by status.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Schema)]
 pub(crate) struct SubscriptionCounts {
     pub unconfirmed: u64,
     pub confirmed: u64,
@@ -132,9 +128,9 @@ impl NewsletterService {
             }
         }
         let now = now();
-        let blank = list::Model {
+        let blank = ListRow {
             id: Uuid::now_v7(),
-            tenant_id: tenant.id().as_uuid(),
+            tenant_id: TenantKey::new(tenant.id()),
             key: String::new(),
             name: "{}".to_owned(),
             description: "{}".to_owned(),
@@ -154,18 +150,14 @@ impl NewsletterService {
         if !problems.is_empty() {
             return Err(Error::validation(problems));
         }
-        let transaction = tenant.database().begin_write().await?;
-        if key_taken(&transaction, tenant, &candidate.row.key, None).await? {
+        let transaction = tenant.db().begin_write().await?;
+        if key_taken(&transaction, &candidate.row.key, None).await? {
             return Err(key_conflict(&candidate.row.key));
         }
-        let row = match candidate.row.clone().into_active_model().insert(&transaction).await {
-            Ok(row) => row,
-            Err(error) if is_unique_violation(&error) => {
-                return Err(key_conflict(&candidate.row.key));
-            }
-            Err(error) => return Err(error.into()),
-        };
-        let created = List::parse(row)?;
+        transaction.insert(candidate.row.clone()).exec().await.map_err(|error| {
+            if is_unique_violation(&error) { key_conflict(&candidate.row.key) } else { error }
+        })?;
+        let created = candidate;
         let event = events::ListCreated(Change { before: None, after: Some(created.summary()) });
         self.outbox
             .record(
@@ -193,30 +185,31 @@ impl NewsletterService {
     }
 
     pub(crate) async fn find_list(&self, tenant: &TenantContext, id: Uuid) -> Result<List, Error> {
-        let row = list::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let row = tenant
+            .db()
+            .read()
+            .find::<ListRow>()
+            .filter(ListRow::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(list_not_found)?;
         List::parse(row)
     }
 
     /// Mọi danh sách có id trong `ids` (đọc cùng lúc), theo id.
-    pub(crate) async fn lists_by_id<C: ConnectionTrait>(
+    pub(crate) async fn lists_by_id<H: Queries>(
         &self,
-        connection: &C,
-        tenant: &TenantContext,
+        handle: &H,
         ids: impl IntoIterator<Item = Uuid>,
-    ) -> Result<HashMap<Uuid, List>, Error> {
+    ) -> Result<HashMap<Uuid, List>, Error>
+where
+    Tenant: AcceptedBy<H::Access>,
+{
         let ids: Vec<Uuid> = ids.into_iter().collect();
         if ids.is_empty() {
             return Ok(HashMap::new());
         }
-        let rows = list::Entity::find()
-            .scoped(tenant)
-            .filter(list::Column::Id.is_in(ids))
-            .all(connection)
-            .await?;
+        let rows = handle.find::<ListRow>().filter(ListRow::ID.is_in(ids)).all().await?;
         rows.into_iter().map(|row| List::parse(row).map(|list| (list.row.id, list))).collect()
     }
 
@@ -228,14 +221,7 @@ impl NewsletterService {
         page: &PageRequest,
     ) -> Result<Page<List>, Error> {
         principal.require(&NEWSLETTER_READ)?;
-        let found = fetch_page(
-            list::Entity::find().scoped(tenant),
-            list::Column::Id,
-            |row| row.id,
-            page,
-            tenant.database().read(),
-        )
-        .await?;
+        let found = tenant.db().read().find::<ListRow>().page(ListRow::ID, page).await?;
         let Page { data, pagination } = found;
         let data = data.into_iter().map(List::parse).collect::<Result<Vec<_>, _>>()?;
         Ok(Page { data, pagination })
@@ -243,11 +229,8 @@ impl NewsletterService {
 
     /// Mọi danh sách công khai, theo `key` (cho website).
     pub(crate) async fn public_lists(&self, tenant: &TenantContext) -> Result<Vec<List>, Error> {
-        let rows = list::Entity::find()
-            .scoped(tenant)
-            .filter(list::Column::Public.eq(true))
-            .all(tenant.database().read())
-            .await?;
+        let rows =
+            tenant.db().read().find::<ListRow>().filter(ListRow::PUBLIC.eq(true)).all().await?;
         let mut lists = rows.into_iter().map(List::parse).collect::<Result<Vec<_>, _>>()?;
         lists.sort_by(|a, b| a.row.key.cmp(&b.row.key));
         Ok(lists)
@@ -262,17 +245,15 @@ impl NewsletterService {
         if ids.is_empty() {
             return Ok(HashMap::new());
         }
-        let rows: Vec<(Uuid, String, i64)> = subscription::Entity::find()
-            .scoped(tenant)
-            .select_only()
-            .column(subscription::Column::ListId)
-            .column(subscription::Column::Status)
-            .column_as(Expr::col(subscription::Column::SubscriberId).count(), "count")
-            .filter(subscription::Column::ListId.is_in(ids.to_vec()))
-            .group_by(subscription::Column::ListId)
-            .group_by(subscription::Column::Status)
-            .into_tuple()
-            .all(tenant.database().read())
+        let rows: Vec<(Uuid, String, i64)> = tenant
+            .db()
+            .read()
+            .find::<SubscriptionRow>()
+            .filter(SubscriptionRow::LIST_ID.is_in(ids.to_vec()))
+            .select((SubscriptionRow::LIST_ID, SubscriptionRow::STATUS, count()))
+            .group_by(SubscriptionRow::LIST_ID)
+            .group_by(SubscriptionRow::STATUS)
+            .all()
             .await?;
         let mut counts: HashMap<Uuid, SubscriptionCounts> = HashMap::new();
         for (list_id, status, count) in rows {
@@ -312,36 +293,31 @@ impl NewsletterService {
             return Err(Error::validation(problems));
         }
         let now = now();
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         if candidate.row.key != before.row.key
-            && key_taken(&transaction, tenant, &candidate.row.key, Some(id)).await?
+            && key_taken(&transaction, &candidate.row.key, Some(id)).await?
         {
             return Err(key_conflict(&candidate.row.key));
         }
         let next = candidate.row.clone();
-        let mut row = before.row.clone().into_active_model();
-        row.key = Set(next.key);
-        row.name = Set(next.name);
-        row.description = Set(next.description);
-        row.double_opt_in = Set(next.double_opt_in);
-        row.public = Set(next.public);
-        row.new_posts = Set(next.new_posts);
-        row.new_post_locale = Set(next.new_post_locale);
-        row.updated_at = Set(now);
-        let update = list::Entity::update(row)
-            .validate()?
-            .scoped(tenant)
-            .filter(list::Column::UpdatedAt.eq(expected.unwrap_or(before.row.updated_at)));
-        let after = match update.exec(&transaction).await {
-            Ok(after) => after,
-            Err(sea_orm::DbErr::RecordNotUpdated) => {
-                return Err(autoxide_kernel::version::changed());
-            }
-            Err(error) if is_unique_violation(&error) => {
-                return Err(key_conflict(&candidate.row.key));
-            }
-            Err(error) => return Err(error.into()),
-        };
+        let changed = transaction
+            .update::<ListRow>()
+            .set(ListRow::KEY, next.key)
+            .set(ListRow::NAME, next.name)
+            .set(ListRow::DESCRIPTION, next.description)
+            .set(ListRow::DOUBLE_OPT_IN, next.double_opt_in)
+            .set(ListRow::PUBLIC, next.public)
+            .set(ListRow::NEW_POSTS, next.new_posts)
+            .set(ListRow::NEW_POST_LOCALE, next.new_post_locale)
+            .set(ListRow::UPDATED_AT, now)
+            .filter(ListRow::ID.eq(id))
+            .filter(ListRow::UPDATED_AT.eq(expected.unwrap_or(before.row.updated_at)))
+            .returning()
+            .await
+            .map_err(|error| {
+                if is_unique_violation(&error) { key_conflict(&candidate.row.key) } else { error }
+            })?;
+        let after = changed.into_iter().next().ok_or_else(autoxide_kernel::version::changed)?;
         let after = List::parse(after)?;
         let event = events::ListUpdated(Change {
             before: Some(before.summary()),
@@ -368,22 +344,22 @@ impl NewsletterService {
         if expected.is_some_and(|expected| expected != before.row.updated_at) {
             return Err(autoxide_kernel::version::changed());
         }
-        let transaction = tenant.database().begin_write().await?;
-        let active = campaign::Entity::find()
-            .scoped(tenant)
-            .filter(campaign::Column::ListId.eq(id))
+        let transaction = tenant.db().begin_write().await?;
+        let active = transaction
+            .find::<CampaignRow>()
+            .filter(CampaignRow::LIST_ID.eq(id))
             .filter(
-                campaign::Column::Status.is_in(
+                CampaignRow::STATUS.is_in(
                     [
                         CampaignStatus::Draft,
                         CampaignStatus::Scheduled,
                         CampaignStatus::Sending,
                         CampaignStatus::Paused,
                     ]
-                    .map(CampaignStatus::as_str),
+                    .map(|status| status.as_str().to_owned()),
                 ),
             )
-            .count(&transaction)
+            .count()
             .await?;
         if active > 0 {
             return Err(Error::conflict(
@@ -392,23 +368,20 @@ impl NewsletterService {
                  paused). Delete or cancel them first.",
             ));
         }
-        let deleted = list::Entity::delete_many()
-            .scoped(tenant)
-            .filter(list::Column::Id.eq(id))
-            .filter(list::Column::UpdatedAt.eq(expected.unwrap_or(before.row.updated_at)))
-            .exec(&transaction)
+        let deleted = transaction
+            .delete::<ListRow>()
+            .filter(ListRow::ID.eq(id))
+            .filter(ListRow::UPDATED_AT.eq(expected.unwrap_or(before.row.updated_at)))
+            .exec()
             .await?;
-        if deleted.rows_affected == 0 {
+        if deleted == 0 {
             return Err(autoxide_kernel::version::changed());
         }
-        let subscriptions = subscription::Entity::delete_many()
-            .scoped(tenant)
-            .filter(subscription::Column::ListId.eq(id))
-            .exec(&transaction)
-            .await?;
+        let subscriptions =
+            transaction.delete::<SubscriptionRow>().filter(SubscriptionRow::LIST_ID.eq(id)).exec().await?;
         let mut summary = before.summary();
         if let Some(object) = summary.as_object_mut() {
-            object.insert("subscriptions_deleted".to_owned(), json!(subscriptions.rows_affected));
+            object.insert("subscriptions_deleted".to_owned(), json!(subscriptions));
         }
         let event = events::ListDeleted(Change { before: Some(summary), after: None });
         self.outbox
@@ -465,17 +438,15 @@ fn apply(
     Ok(())
 }
 
-async fn key_taken<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
-    key: &str,
-    except: Option<Uuid>,
-) -> Result<bool, Error> {
-    let mut select = list::Entity::find().scoped(tenant).filter(list::Column::Key.eq(key));
+async fn key_taken<H: Queries>(handle: &H, key: &str, except: Option<Uuid>) -> Result<bool, Error>
+where
+    Tenant: AcceptedBy<H::Access>,
+{
+    let mut select = handle.find::<ListRow>().filter(ListRow::KEY.eq(key.to_owned()));
     if let Some(id) = except {
-        select = select.filter(list::Column::Id.ne(id));
+        select = select.filter(ListRow::ID.ne(id));
     }
-    Ok(select.count(connection).await? > 0)
+    select.exists().await
 }
 
 fn key_conflict(key: &str) -> Error {

@@ -1,16 +1,16 @@
 //! Bảng `newsletter_campaigns`: một lần gửi bản tin tới một danh sách.
 
+use autoxide_kernel::db::{Record, TenantKey};
 use autoxide_kernel::time::Timestamp;
-use sea_orm::entity::prelude::*;
+use uuid::Uuid;
 
-#[sea_orm::model]
-#[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-#[sea_orm(table_name = "newsletter_campaigns")]
-pub struct Model {
-    #[sea_orm(primary_key, auto_increment = false)]
+#[derive(Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "newsletter_campaigns", scope = tenant)]
+pub(crate) struct CampaignRow {
+    #[record(primary_key)]
     pub id: Uuid,
     /// Khách sở hữu dòng (bước 33).
-    pub tenant_id: Uuid,
+    pub tenant_id: TenantKey,
     pub list_id: Uuid,
     pub subject: String,
     pub preheader: Option<String>,
@@ -37,12 +37,4 @@ pub struct Model {
     pub updated_at: Timestamp,
     /// `static` (gửi đúng như viết) hay `template` (mẫu dựng riêng cho từng người nhận, D-367).
     pub format: String,
-}
-
-impl ActiveModelBehavior for ActiveModel {}
-
-impl autoxide_kernel::tenancy::TenantScoped for Entity {
-    fn tenant_column() -> Self::Column {
-        Column::TenantId
-    }
 }

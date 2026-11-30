@@ -24,8 +24,7 @@
 //! Gọi bằng tài khoản có `newsletter.subscribe` (máy chủ website): bỏ qua bẫy / token / đề, vẫn
 //! bị giới hạn theo tài khoản. Đăng nhập mà không có quyền đó thì đi đường của người lạ.
 
-use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
+use autoxide_kernel::time::{Duration as Span, Timestamp};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 use std::time::Duration;
@@ -36,22 +35,20 @@ use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::http::ClientInfo;
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_kernel::db::{Queries, TenantTx};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::throttle::Throttle;
 use autoxide_kernel::unstable::tenancy::{link_token, resolve_link_token};
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, IntoActiveModel, QueryFilter, Set,
-};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
 
 use crate::audience::lists::List;
 use crate::audience::subscribers::{
-    ImportPerson, SubscriberStatus, SubscriptionStatus, Wanted, set_subscription,
-    subscription_summary, upsert_subscriber,
+    ImportPerson, SubscriberStatus, SubscriptionStatus, Wanted, find_subscription,
+    set_subscription, subscription_summary, upsert_subscriber,
 };
-use crate::entity::{campaign, delivery, subscriber, subscription, suppression};
+use crate::entity::{CampaignRow, DeliveryRow, SubscriberRow, SubscriptionRow, SuppressionRow};
 use crate::events::{self, Change};
 use crate::permissions::NEWSLETTER_SUBSCRIBE;
 use crate::service::{MODULE, NewsletterService, now, to_json};
@@ -92,7 +89,7 @@ impl Job for SubscribeJob {
 /// Bên chạy job [`SUBSCRIBE`].
 pub(crate) struct Subscriber(pub Arc<NewsletterService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for Subscriber {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let tenant = job
@@ -123,7 +120,7 @@ pub(crate) struct SubscribeRequest {
 /// Người có token (từ một mail chiến dịch) xem gì ở trang lựa chọn.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Preferences {
-    pub subscriber: subscriber::Model,
+    pub subscriber: SubscriberRow,
     /// Danh sách công khai và danh sách người này có đăng ký, theo `key`, kèm trạng thái.
     pub lists: Vec<(List, Option<SubscriptionStatus>)>,
 }
@@ -263,7 +260,7 @@ impl NewsletterService {
         // của token form. Việc tuỳ theo trạng thái của địa chỉ (tạo người, đổi đăng ký, token
         // xác nhận, mail) chạy trong job, nên thời gian trả lời không lộ địa chỉ đã có hay chưa
         // (D-154). Nonce đã có (gửi lại cùng token) → rollback: không xếp job thứ hai.
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         self.jobs.enqueue(&transaction, tenant, &job, EnqueueOptions::default()).await?;
         if let Claim::Replay { .. } = checked.claim(&transaction, tenant, MODULE, None).await? {
             transaction.rollback().await?;
@@ -291,9 +288,9 @@ impl NewsletterService {
             },
             None => Actor::public(),
         };
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         // Danh sách bị xoá từ lúc nhận yêu cầu thì bỏ qua.
-        let by_id = self.lists_by_id(&transaction, tenant, job.list_ids.iter().copied()).await?;
+        let by_id = self.lists_by_id(&transaction, job.list_ids.iter().copied()).await?;
         let lists: Vec<&List> = job.list_ids.iter().filter_map(|id| by_id.get(id)).collect();
         let person = ImportPerson {
             email: job.email.clone(),
@@ -302,21 +299,16 @@ impl NewsletterService {
             attributes: None,
         };
         let (row, _) = upsert_subscriber(&transaction, tenant, &person, now).await?;
-        let suppressed = suppression::Entity::find()
-            .scoped(tenant)
-            .filter(suppression::Column::Email.eq(job.email.as_str()))
-            .one(&transaction)
-            .await?
-            .is_some();
+        let suppressed = transaction
+            .find::<SuppressionRow>()
+            .filter(SuppressionRow::EMAIL.eq(job.email.clone()))
+            .exists()
+            .await?;
         let held = job.hold_reason.is_some();
         let mut to_confirm: Vec<&List> = Vec::new();
         if row.status != SubscriberStatus::Blocked.as_str() && !suppressed {
             for list in &lists {
-                let existing =
-                    subscription::Entity::find_by_id((tenant.id().as_uuid(), row.id, list.row.id))
-                        .scoped(tenant)
-                        .one(&transaction)
-                        .await?;
+                let existing = find_subscription(&transaction, row.id, list.row.id).await?;
                 let current = existing.as_ref().map(|row| SubscriptionStatus::stored(&row.status));
                 if current == Some(SubscriptionStatus::Confirmed) {
                     continue;
@@ -366,7 +358,7 @@ impl NewsletterService {
             None
         } else {
             let ids: Vec<String> = to_confirm.iter().map(|list| list.row.id.to_string()).collect();
-            let ttl = SignedDuration::from_hours(i64::from(self.config.confirm_hours));
+            let ttl = Span::from_hours(i64::from(self.config.confirm_hours));
             let subject = row.id.to_string();
             Some(
                 self.tokens
@@ -445,7 +437,7 @@ impl NewsletterService {
             return Err(confirmation_invalid());
         };
         let tenant = &resolved;
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         let Some(consumed) = self.tokens.consume(&transaction, tenant, CONFIRM, raw).await? else {
             transaction.rollback().await?;
             return Err(confirmation_invalid());
@@ -453,33 +445,37 @@ impl NewsletterService {
         let subscriber_id: Uuid = consumed.subject.parse().map_err(Error::internal)?;
         let list_ids: Vec<Uuid> =
             consumed.data.unwrap_or_default().split(',').filter_map(|id| id.parse().ok()).collect();
-        let lists = self.lists_by_id(&transaction, tenant, list_ids.iter().copied()).await?;
+        let lists = self.lists_by_id(&transaction, list_ids.iter().copied()).await?;
         let now = now();
         let mut confirmed = Vec::new();
         for id in &list_ids {
             let Some(list) = lists.get(id) else { continue };
             // Khoá dòng đăng ký (D-181): huỷ đăng ký cùng lúc từng bị ghi đè thành `confirmed`
             // trên Postgres — người vừa từ chối nhận thư lại thành đã đồng ý (D-367).
-            let Some(existing) = autoxide_kernel::rows::lock_one(
-                &transaction,
-                subscription::Entity::find_by_id((tenant.id().as_uuid(), subscriber_id, *id))
-                    .scoped(tenant),
-            )
-            .await?
+            let Some(existing) = transaction
+                .find::<SubscriptionRow>()
+                .filter(SubscriptionRow::SUBSCRIBER_ID.eq(subscriber_id))
+                .filter(SubscriptionRow::LIST_ID.eq(*id))
+                .for_update()
+                .one()
+                .await?
             else {
                 continue;
             };
             match SubscriptionStatus::stored(&existing.status) {
                 SubscriptionStatus::Unconfirmed => {
-                    let mut row = existing.into_active_model();
-                    row.status = Set(SubscriptionStatus::Confirmed.as_str().to_owned());
-                    row.confirmed_at = Set(Some(now));
-                    row.updated_at = Set(now);
-                    let saved = subscription::Entity::update(row)
-                        .validate()?
-                        .scoped(tenant)
-                        .exec(&transaction)
-                        .await?;
+                    let saved = transaction
+                        .update::<SubscriptionRow>()
+                        .set(SubscriptionRow::STATUS, SubscriptionStatus::Confirmed.as_str().to_owned())
+                        .set(SubscriptionRow::CONFIRMED_AT, Some(now))
+                        .set(SubscriptionRow::UPDATED_AT, now)
+                        .filter(SubscriptionRow::SUBSCRIBER_ID.eq(subscriber_id))
+                        .filter(SubscriptionRow::LIST_ID.eq(*id))
+                        .returning()
+                        .await?
+                        .into_iter()
+                        .next()
+                        .unwrap_or(existing);
                     let change = Change {
                         before: None,
                         after: Some(subscription_summary(&saved, &list.row.key)),
@@ -513,20 +509,21 @@ impl NewsletterService {
         &self,
         tenant: &TenantContext,
         token: &str,
-    ) -> Result<Option<(delivery::Model, campaign::Model)>, Error> {
-        let read = tenant.database().read();
-        let Some(found) = delivery::Entity::find()
-            .scoped(tenant)
-            .filter(
-                delivery::Column::UnsubscribeTokenHash.eq(autoxide_kernel::secret::sha256(token)),
-            )
-            .one(read)
+    ) -> Result<Option<(DeliveryRow, CampaignRow)>, Error> {
+        let read = tenant.db().read();
+        let Some(found) = read
+            .find::<DeliveryRow>()
+            .filter(DeliveryRow::UNSUBSCRIBE_TOKEN_HASH.eq(Some(autoxide_kernel::secret::sha256(token))))
+            .one()
             .await?
         else {
             return Ok(None);
         };
-        let campaign =
-            campaign::Entity::find_by_id(found.campaign_id).scoped(tenant).one(read).await?;
+        let campaign = read
+            .find::<CampaignRow>()
+            .filter(CampaignRow::ID.eq(found.campaign_id))
+            .one()
+            .await?;
         Ok(campaign.map(|campaign| (found, campaign)))
     }
 
@@ -548,13 +545,13 @@ impl NewsletterService {
         let Ok(list) = self.find_list(tenant, campaign.list_id).await else {
             return Ok(());
         };
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         let now = now();
         let changed = self
             .unsubscribe_in(&transaction, tenant, Actor::public(), found.subscriber_id, &list, now)
             .await?;
         if changed {
-            mark_unsubscribed(&transaction, tenant, found.id, now).await?;
+            mark_unsubscribed(&transaction, found.id, now).await?;
         }
         transaction.commit().await?;
         if changed {
@@ -583,9 +580,12 @@ impl NewsletterService {
         token: &str,
     ) -> Result<Preferences, Error> {
         let (found, _) = self.by_token(tenant, token).await?.ok_or_else(link_invalid)?;
-        let row = subscriber::Entity::find_by_id(found.subscriber_id)
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let row = tenant
+            .db()
+            .read()
+            .find::<SubscriberRow>()
+            .filter(SubscriberRow::ID.eq(found.subscriber_id))
+            .one()
             .await?
             .ok_or_else(link_invalid)?;
         self.preferences_of(tenant, row).await
@@ -594,12 +594,14 @@ impl NewsletterService {
     async fn preferences_of(
         &self,
         tenant: &TenantContext,
-        row: subscriber::Model,
+        row: SubscriberRow,
     ) -> Result<Preferences, Error> {
-        let memberships: HashMap<Uuid, SubscriptionStatus> = subscription::Entity::find()
-            .scoped(tenant)
-            .filter(subscription::Column::SubscriberId.eq(row.id))
-            .all(tenant.database().read())
+        let memberships: HashMap<Uuid, SubscriptionStatus> = tenant
+            .db()
+            .read()
+            .find::<SubscriptionRow>()
+            .filter(SubscriptionRow::SUBSCRIBER_ID.eq(row.id))
+            .all()
             .await?
             .into_iter()
             .map(|row| (row.list_id, SubscriptionStatus::stored(&row.status)))
@@ -611,7 +613,7 @@ impl NewsletterService {
             .map(|list| (list.row.key.clone(), list))
             .collect();
         for list in self
-            .lists_by_id(tenant.database().read(), tenant, memberships.keys().copied())
+            .lists_by_id(&tenant.db().read(), memberships.keys().copied())
             .await?
             .into_values()
         {
@@ -680,17 +682,19 @@ impl NewsletterService {
         }
         let now = now();
         let id = before.subscriber.id;
-        let transaction = tenant.database().begin_write().await?;
-        let mut row = before.subscriber.clone().into_active_model();
+        let transaction = tenant.db().begin_write().await?;
+        let mut update = transaction.update::<SubscriberRow>();
+        let mut changed = false;
         if let Some(name) = name {
-            row.name = Set(name);
+            update = update.set(SubscriberRow::NAME, name);
+            changed = true;
         }
         if let Some(locale) = locale {
-            row.locale = Set(locale.as_str().to_owned());
+            update = update.set(SubscriberRow::LOCALE, locale.as_str().to_owned());
+            changed = true;
         }
-        if row.is_changed() {
-            row.updated_at = Set(now);
-            subscriber::Entity::update(row).validate()?.scoped(tenant).exec(&transaction).await?;
+        if changed {
+            update.set(SubscriberRow::UPDATED_AT, now).filter(SubscriberRow::ID.eq(id)).exec().await?;
         }
         let consent = to_json(&json!({
             "text": consent_text,
@@ -709,14 +713,10 @@ impl NewsletterService {
                     && changed
                     && list_id == list.row.id
                 {
-                    mark_unsubscribed(&transaction, tenant, delivery_id, now).await?;
+                    mark_unsubscribed(&transaction, delivery_id, now).await?;
                 }
             } else if status != Some(SubscriptionStatus::Confirmed) {
-                let existing =
-                    subscription::Entity::find_by_id((tenant.id().as_uuid(), id, list.row.id))
-                        .scoped(tenant)
-                        .one(&transaction)
-                        .await?;
+                let existing = find_subscription(&transaction, id, list.row.id).await?;
                 let wanted = Wanted {
                     status: SubscriptionStatus::Confirmed,
                     consent: Some(consent.clone()),
@@ -756,16 +756,19 @@ impl NewsletterService {
                         && changed
                         && list_id == list.row.id
                     {
-                        mark_unsubscribed(&transaction, tenant, delivery_id, now).await?;
+                        mark_unsubscribed(&transaction, delivery_id, now).await?;
                     }
                 }
             }
         }
         transaction.commit().await?;
         self.sync_consents_quietly(tenant, id).await;
-        let row = subscriber::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let row = tenant
+            .db()
+            .read()
+            .find::<SubscriberRow>()
+            .filter(SubscriberRow::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(link_invalid)?;
         self.preferences_of(tenant, row).await
@@ -788,18 +791,17 @@ fn link_invalid() -> Error {
 }
 
 /// Ghi lần huỷ đăng ký bằng link của lượt gửi `delivery_id` (chỉ lần đầu).
-async fn mark_unsubscribed<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
+async fn mark_unsubscribed(
+    transaction: &TenantTx,
     delivery_id: Uuid,
     now: Timestamp,
 ) -> Result<(), Error> {
-    delivery::Entity::update_many()
-        .scoped(tenant)
-        .col_expr(delivery::Column::UnsubscribedAt, sea_orm::sea_query::Expr::value(Some(now)))
-        .filter(delivery::Column::Id.eq(delivery_id))
-        .filter(delivery::Column::UnsubscribedAt.is_null())
-        .exec(connection)
+    transaction
+        .update::<DeliveryRow>()
+        .set(DeliveryRow::UNSUBSCRIBED_AT, Some(now))
+        .filter(DeliveryRow::ID.eq(delivery_id))
+        .filter(DeliveryRow::UNSUBSCRIBED_AT.is_null())
+        .exec()
         .await?;
     Ok(())
 }
