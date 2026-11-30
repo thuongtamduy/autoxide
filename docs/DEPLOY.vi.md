@@ -1420,13 +1420,18 @@ trọn việc nâng cấp:
    đang tắt mà còn dữ liệu cũng làm bước sao lưu từ chối (xem `autoxide doctor`); khi đó tự sao lưu
    theo cách của mình rồi nâng với `--no-backup`. `--backup recent` không sao lưu mà dựa vào bản sao
    lưu định kỳ (`AUTOXIDE_BACKUP_INTERVAL_HOURS`): lệnh từ chối trừ khi mỗi database đó có một bản sao
-   lưu định kỳ tốt mới hơn `--backup-max-age-hours` (mặc định 24), và báo cáo liệt kê chúng ở
-   `recent_backups`.
+   lưu định kỳ tốt mới hơn `--backup-max-age-hours` (mặc định 24) mà file còn trong kho file. Báo cáo
+   liệt kê chúng ở `recent_backups` (kèm thư mục trong kho), và chúng được giữ 30 ngày bất kể
+   `AUTOXIDE_BACKUP_KEEP`, sau đó xoay vòng như thường. Khác `--backup now`, bản sao lưu định kỳ không
+   chứa file tải lên trừ khi `AUTOXIDE_BACKUP_INCLUDE_FILES=true`: tự giữ một bản sao của kho file
+   (bucket hay thư mục).
 3. Áp dụng migration của database chính, rồi của các database của khách, `--parallel` database một lúc
-   (1 tới 16, mặc định 2; luôn là 1 khi database chính là SQLite). Một database của khách hỏng không
+   (1 tới 16, mặc định 2; luôn là 1 khi database chính là SQLite; các database của khách trỏ cùng một
+   database thì lần lượt). Một database của khách hỏng không
    chặn các database khác. Từng database của khách cũng được kiểm theo bảng phiên bản (quá cũ, hay
    còn bước tay chưa xác nhận) như database chính. Phần của khách được ghi thành một lượt migrate
-   loại `upgrade` kèm hai phiên bản (`GET /api/v1/kernel/placements/migrations`).
+   loại `upgrade` kèm hai phiên bản (`GET /api/v1/kernel/placements/migrations`); lượt migrate các
+   database của khách do API xếp trong lúc đó được gộp vào nó.
 4. Chạy các bước kiểm của `autoxide doctor` và in báo cáo, kèm cách lùi lại: `rollback --to` về bản cũ,
    hay khôi phục bản sao lưu.
 
@@ -1445,7 +1450,8 @@ Mã thoát:
 - 3: database chính đã nâng nhưng vài database của khách hỏng.
 
 Chạy lại thì làm tiếp phần còn dở, phần đã áp dụng được bỏ qua. Lần chạy lại sao lưu database chính và
-các database của khách còn ở bản cũ, không sao lưu lại database đã nâng.
+các database của khách còn ở bản cũ, không sao lưu lại database đã nâng; báo cáo của nó giữ bản bạn nâng
+từ và nêu bản sao lưu của lần chạy đầu (`earlier_backup`).
 
 ### Biết khi có bản mới
 

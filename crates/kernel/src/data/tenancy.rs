@@ -90,8 +90,8 @@ pub use moves::TenantTableRows;
 pub use org_settings::{OrgSetting, OrgSettingCatalog, OrgSettingCheck};
 pub use org_tree::{OrgTree, nearest, root_immutable, root_of};
 pub use placements::{
-    MigrationReport, NewPlacement, PlacementCheck, PlacementFailure, PlacementMigrations,
-    Placements, SchemaState, UpgradeRun,
+    EarlierUpgrade, MigrationReport, NewPlacement, PlacementCheck, PlacementFailure,
+    PlacementMigrations, Placements, SchemaState, UpgradeRun,
 };
 pub use registry::{
     ChildTenant, DatabaseRegistry, FileStore, PLACEMENT_READ_URL, PLACEMENT_STORAGE, PLACEMENT_URL,

@@ -87,8 +87,8 @@ pub const STARTUP_TASKS: Setting = Setting::new(
 // thuộc module nào). Chỉ `autoxide doctor` dùng (bước 71 G3 phần d).
 pub const UPDATE_CHECK: Setting = Setting::new(
     "AUTOXIDE_UPDATE_CHECK",
-    "Let `autoxide doctor` ask the project's GitHub page whether a newer release exists (`true` or \
-     `false`). One HTTPS request of at most 3 seconds, made only by `doctor` (never by `serve`), \
+    "Let `autoxide doctor` ask the project's GitHub page whether a newer release exists (`true`, or \
+     `false` to turn it off). One HTTPS request of at most 3 seconds, made only by `doctor` (never by `serve`), \
      that sends nothing about this installation: no version, no host name, no identifier. Set \
      `false` on servers without Internet access or when you track releases another way.",
 )
@@ -150,7 +150,14 @@ impl StartupConfig {
         let password_file = reader.optional::<PathBuf>(&BOOTSTRAP_ADMIN_PASSWORD_FILE);
         let tasks = reader.optional_with(&STARTUP_TASKS, parse_tasks);
         let password_out = reader.get::<PathBuf>(&BOOTSTRAP_ADMIN_PASSWORD_OUT);
-        let update_check = reader.get::<bool>(&UPDATE_CHECK);
+        // Chỉ `doctor` dùng: giá trị lạ không được làm `serve` từ chối khởi động, nên đọc dễ dãi (chỉ `false` / `0` / `no` /
+        // `off` là tắt).
+        let update_check = reader.get_with(&UPDATE_CHECK, |raw| {
+            Ok::<bool, String>(!matches!(
+                raw.trim().to_ascii_lowercase().as_str(),
+                "false" | "0" | "no" | "off"
+            ))
+        });
         let (migrate, email, password, password_file, tasks, password_out, update_check) =
             (migrate?, email?, password?, password_file?, tasks?, password_out?, update_check?);
         let email = email.map(|email| email.trim().to_owned()).filter(|email| !email.is_empty());
