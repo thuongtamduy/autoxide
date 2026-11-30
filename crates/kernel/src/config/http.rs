@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use axum::http::HeaderName;
 
-use super::{ConfigReader, Invalid, Setting, parse_in_range};
+use super::{ConfigReader, Invalid, Setting, parse_bool, parse_in_range};
 
 pub const ADDRESS: Setting = Setting::new(
     "AUTOXIDE_HTTP_ADDRESS",
@@ -402,14 +402,6 @@ impl CorsOrigins {
             }
         }
         Ok(CorsOrigins::List(origins))
-    }
-}
-
-fn parse_bool(raw: &str) -> Result<bool, String> {
-    match raw {
-        "true" => Ok(true),
-        "false" => Ok(false),
-        _ => Err("must be `true` or `false`".to_owned()),
     }
 }
 

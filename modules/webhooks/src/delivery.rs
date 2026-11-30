@@ -136,6 +136,9 @@ pub(crate) fn body(event: &Delivered) -> Result<String, Error> {
 pub(crate) const STATUS_PENDING: &str = "pending";
 pub(crate) const STATUS_SUCCEEDED: &str = "succeeded";
 pub(crate) const STATUS_FAILED: &str = "failed";
+/// Header đánh dấu lần gửi từ một sandbox (giá trị `true`); lần gửi từ khách thật không có header này.
+pub(crate) const SANDBOX_HEADER: &str = "Autoxide-Sandbox";
+
 /// Sandbox (D-232): URL không có trong `kernel.sandbox.webhook_urls` — giữ ở hộp thư giả, không gửi.
 pub(crate) const STATUS_SANDBOXED: &str = "sandboxed";
 
@@ -254,14 +257,17 @@ impl JobHandler for Sender {
             .map_err(|_| Error::internal("a stored webhook secret is not text"))?;
         let signature = signature::sign(&secret, &message_id, timestamp, &row.body)?;
         // `traceparent` (không nằm trong phần ký của Standard Webhooks): bên nhận nối trace của họ vào lần gửi này.
-        let sent = autoxide_kernel::telemetry::propagate(self.client.post(&target.url))
+        let mut request = autoxide_kernel::telemetry::propagate(self.client.post(&target.url))
             .header(reqwest::header::CONTENT_TYPE, "application/json")
             .header("webhook-id", &message_id)
             .header("webhook-timestamp", timestamp.to_string())
-            .header("webhook-signature", signature)
-            .body(row.body.clone())
-            .send()
-            .await;
+            .header("webhook-signature", signature);
+        // Gửi từ sandbox (G15): bên nhận phân biệt được dữ liệu thử (vd thanh toán giả lập) với dữ liệu thật mà không
+        // phải đoán từ URL. Không nằm trong phần ký — chỉ để nhận biết, không phải để tin.
+        if tenant.is_sandbox() {
+            request = request.header(SANDBOX_HEADER, "true");
+        }
+        let sent = request.body(row.body.clone()).send().await;
         let last = job.attempt >= MAX_ATTEMPTS;
         match sent {
             Ok(response) if response.status().is_success() => {
