@@ -18,7 +18,7 @@ use crate::entity::restock_alert;
 /// Phần dữ liệu cá nhân của báo có hàng lại.
 pub(crate) struct AlertPrivacy;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl PersonalData for AlertPrivacy {
     async fn export(&self, tenant: &TenantContext, user_id: Uuid) -> Result<Value, Error> {
         let rows = restock_alert::Entity::find()
@@ -46,7 +46,7 @@ impl PersonalData for AlertPrivacy {
 
 /// Tài khoản bị xoá: xoá các đăng ký gắn tài khoản đó, trong khách của event. Nhận lại event
 /// không sao: lần sau không còn gì để xoá.
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl EventHandler for AlertPrivacy {
     async fn handle(&self, event: &Delivered) -> Result<(), Error> {
         let Some(user_id) = deleted_user(event) else {

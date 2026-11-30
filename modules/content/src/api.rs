@@ -65,7 +65,7 @@ pub enum LegacyTarget {
 /// Reads the old `content` menus.
 //
 // `#[async_trait]`: gọi hàm `async` qua `dyn Trait`.
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 pub trait LegacyMenus: Send + Sync {
     /// Every old menu of tenant `tenant`, by key then language.
     async fn legacy_menus(&self, tenant: &TenantContext) -> Result<Vec<LegacyMenu>, Error>;
@@ -89,7 +89,7 @@ pub struct PublishedSnapshot {
 
 /// Reads the published version of a post / page. Obtain it with `context.require::<dyn PublishedEntries>()`
 /// (register AFTER `content`).
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 pub trait PublishedEntries: Send + Sync {
     /// Published version of entry `entry_id`; not published or missing → `None`.
     async fn published_snapshot(
@@ -106,7 +106,7 @@ pub trait PublishedEntries: Send + Sync {
 /// `extensions.<module>` of the response, along with `ETag` and `max-age`. Returns public data only.
 //
 // `#[async_trait]`: gọi hàm `async` qua `dyn Trait`.
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 pub trait SiteExtension: Send + Sync {
     /// The module's part for website `request.site` in language `request.locale`; `None`: nothing. Called
     /// when the website shell is recomputed (at most every 30 seconds per website), not on every request.

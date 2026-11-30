@@ -1,19 +1,18 @@
 //! Kiểu dữ liệu của REST (và tool MCP dùng lại). Doc comment `///` thành mô tả OpenAPI: viết cho
 //! người gọi API, bằng tiếng Anh.
 
+use autoxide_kernel::http::{Schema, Validate};
 use autoxide_kernel::money::Money;
 use autoxide_kernel::time::{Date, Timestamp};
 use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::entity::{level, movement};
 use crate::levels::{AdjustLine, Adjustment};
 use crate::stock::MovementKind;
 
 /// The stock of one variant in one warehouse or store.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 #[schema(as = InventoryLevel)]
 pub(crate) struct LevelResponse {
     pub id: Uuid,
@@ -58,7 +57,7 @@ impl From<level::Model> for LevelResponse {
 }
 
 /// Kind of a movement ledger line.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[serde(rename_all = "snake_case")]
 #[schema(as = InventoryMovementKind)]
 pub(crate) enum KindDto {
@@ -90,7 +89,7 @@ impl From<KindDto> for MovementKind {
 }
 
 /// One line of the stock movement ledger. Lines are only ever added.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 #[schema(as = InventoryMovement)]
 pub(crate) struct MovementResponse {
     pub id: Uuid,
@@ -140,7 +139,7 @@ impl From<movement::Model> for MovementResponse {
 }
 
 /// A stock adjustment to make in one warehouse.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = InventoryAdjustmentRequest)]
 pub(crate) struct AdjustmentRequest {
@@ -155,7 +154,7 @@ pub(crate) struct AdjustmentRequest {
 }
 
 /// One line of a stock adjustment.
-#[derive(Debug, Clone, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Deserialize, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = InventoryAdjustmentLine)]
 pub(crate) struct AdjustmentLineRequest {
@@ -196,7 +195,7 @@ impl From<AdjustmentLineRequest> for AdjustLine {
 }
 
 /// A stock adjustment with the ledger lines it wrote.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 #[schema(as = InventoryAdjustment)]
 pub(crate) struct AdjustmentResponse {
     pub id: Uuid,

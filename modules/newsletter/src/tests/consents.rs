@@ -7,8 +7,6 @@ use std::sync::Arc;
 
 use autoxide_compliance::api::{ConsentKey, ConsentSubject};
 use autoxide_testkit::TestDatabase;
-use sea_orm::ConnectionTrait;
-use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Query};
 
 use super::*;
 use crate::campaigns::CampaignFormat;
@@ -87,20 +85,15 @@ async fn rut_o_compliance_huy_dang_ky_va_chien_dich_bo_qua_nguoi_da_rut() {
         assert!(h.mailer.to("an@example.com").is_empty());
         assert!(h.mailer.to("binh@example.com").is_empty());
         assert_eq!(h.mailer.to("chi@example.com").len(), 1);
-        let reasons: Vec<String> = h
-            .database
+        let reasons: Vec<String> = autoxide_testkit::all_tenants(&h.database)
             .read()
-            .query_all(
-                &Query::select()
-                    .column(Alias::new("error"))
-                    .from(Alias::new("newsletter_deliveries"))
-                    .and_where(Expr::col(Alias::new("status")).eq("skipped"))
-                    .to_owned(),
-            )
+            .sql("SELECT error FROM newsletter_deliveries WHERE status = :status")
+            .bind("status", "skipped".to_owned())
+            .all::<(Option<String>,)>()
             .await
             .unwrap()
-            .iter()
-            .map(|row| row.try_get::<String>("", "error").unwrap())
+            .into_iter()
+            .filter_map(|(error,)| error)
             .collect();
         assert_eq!(reasons, ["consent_withdrawn"], "{reasons:?}");
     })
@@ -134,8 +127,14 @@ async fn backfill_chay_lai_khong_trung_va_so_loi_thi_khong_gui() {
         assert!(h.mailer.sent().iter().all(|mail| mail.dedupe_key.is_none()), "no campaign mail");
 
         ledger.set_failing(false);
-        assert_eq!(h.service.backfill_consents(&h.database).await.unwrap(), 4);
-        assert_eq!(h.service.backfill_consents(&h.database).await.unwrap(), 0);
+        assert_eq!(
+            h.service.backfill_consents(autoxide_testkit::all_tenants(&h.database)).await.unwrap(),
+            4
+        );
+        assert_eq!(
+            h.service.backfill_consents(autoxide_testkit::all_tenants(&h.database)).await.unwrap(),
+            0
+        );
         assert_eq!(ledger.source_refs().len(), 4);
         assert_eq!(
             ledger

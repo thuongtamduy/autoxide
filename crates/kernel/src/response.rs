@@ -52,8 +52,8 @@ impl<T: Serialize> IntoResponse for Accepted<T> {
 
 /// `{"data": ...}` (or no body) with a success status the handler picks at run time, when one endpoint answers
 /// with different statuses (signing in: 200 with tokens, 201 when the account was just made, 202 when a second
-/// factor is still needed). A status outside `200..=299` answers `500`. Use [`Data`], [`Created`], [`Accepted`] or
-/// `NoContent` when the status is fixed.
+/// factor is still needed). A status outside `200..=299` answers `500`. Use [`Data`], [`Created`], [`Accepted`],
+/// `Queued` or `NoContent` when the status is fixed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WithStatus {
     status: u16,
@@ -68,11 +68,6 @@ impl WithStatus {
             Ok(body) => WithStatus { status, body: Some(body) },
             Err(_) => WithStatus { status: 500, body: None },
         }
-    }
-
-    /// Status `status` without a body (e.g. `202`: the mail is on its way).
-    pub fn empty(status: u16) -> Self {
-        WithStatus { status, body: None }
     }
 
     /// The status.
@@ -101,6 +96,35 @@ impl IntoResponse for WithStatus {
                 .into_response(),
             None => status.into_response(),
         }
+    }
+}
+
+/// Like [`Accepted`], with a `Location` header pointing to where the client follows the work (a request it can
+/// poll): `202 Accepted`, body `{"data": ...}`. `path` is relative to the API root, as for [`Created`]:
+/// `Ok(AcceptedAt::new(format!("/content/translation-requests/{id}"), request))`. Declare the header in the
+/// endpoint's `202` response (`headers(("Location" = String, description = "…"))`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct AcceptedAt<T> {
+    pub path: String,
+    pub data: T,
+}
+
+impl<T> AcceptedAt<T> {
+    pub fn new(path: impl Into<String>, data: T) -> Self {
+        AcceptedAt { path: path.into(), data }
+    }
+}
+
+impl<T: Serialize> IntoResponse for AcceptedAt<T> {
+    fn into_response(self) -> Response {
+        let location = format!("{}{}", crate::http::API_PREFIX, self.path);
+        let mut response = Accepted(self.data).into_response();
+        // Đường dẫn do code ghép từ id: không bao giờ sai; phòng hờ thì vẫn trả 202, không `Location`.
+        if let Ok(value) = axum::http::HeaderValue::from_str(&location) {
+            response.headers_mut().insert(axum::http::header::LOCATION, value);
+        }
+        response
     }
 }
 
@@ -306,6 +330,22 @@ mod tests {
     use super::*;
     use crate::error::FieldError;
 
+    #[test]
+    fn accepted_at_tra_202_kem_location_va_than_data() {
+        let response =
+            AcceptedAt::new("/content/translation-requests/7", serde_json::json!({"id": 7}))
+                .into_response();
+        assert_eq!(response.status(), axum::http::StatusCode::ACCEPTED);
+        assert_eq!(
+            response.headers()[axum::http::header::LOCATION],
+            "/api/v1/content/translation-requests/7"
+        );
+        // Đường dẫn không làm được header: vẫn 202, không `Location`.
+        let response = AcceptedAt::new("/x\n", 1).into_response();
+        assert_eq!(response.status(), axum::http::StatusCode::ACCEPTED);
+        assert!(!response.headers().contains_key(axum::http::header::LOCATION));
+    }
+
     async fn body_json(response: Response) -> serde_json::Value {
         let bytes = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
         serde_json::from_slice(&bytes).unwrap()
@@ -321,12 +361,9 @@ mod tests {
         let created = WithStatus::data(201, &1).into_response();
         assert_eq!(created.status(), StatusCode::CREATED);
         assert!(created.headers().get(header::LOCATION).is_none());
-        let empty = WithStatus::empty(202).into_response();
-        assert_eq!(empty.status(), StatusCode::ACCEPTED);
-        assert!(empty.headers().get(header::CONTENT_TYPE).is_none());
         // Không phải 2xx: lỗi nội bộ, không gửi mã sai.
         assert_eq!(
-            WithStatus::empty(404).into_response().status(),
+            WithStatus::data(404, &1).into_response().status(),
             StatusCode::INTERNAL_SERVER_ERROR
         );
     }

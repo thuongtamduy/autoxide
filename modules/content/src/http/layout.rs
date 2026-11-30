@@ -5,23 +5,20 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{Path, Schema, State, ValidJson, Validate, endpoint};
 use autoxide_kernel::response::{Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::version::{IfMatch, Tagged};
-use axum::extract::{Path, State};
 use serde::Deserialize;
 use serde_json::Value;
-use utoipa::ToSchema;
 use uuid::Uuid;
-use validator::{Validate, ValidationErrors};
 
 use super::entries::{EntryResponse, tagged};
 use crate::entries::patch::Operation;
 use crate::service::ContentService;
 
 /// A whole block layout for a page.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct LayoutRequest {
     /// `{"type": "layout", "schema": 1, "sections": [block…]}`. A block is
@@ -38,13 +35,13 @@ pub(crate) struct LayoutRequest {
 }
 
 /// A JSON Patch (RFC 6902): a list of operations applied in order, all or nothing.
-#[derive(Debug, Deserialize, ToSchema)]
+#[derive(Debug, Deserialize, Schema)]
 #[serde(transparent)]
 pub(crate) struct LayoutPatch(pub Vec<Operation>);
 
 // `Validate` tự viết: kiểu bọc một danh sách, mỗi thao tác do service kiểm (lỗi kèm vị trí).
 impl Validate for LayoutPatch {
-    fn validate(&self) -> Result<(), ValidationErrors> {
+    fn check(&self) -> Result<(), Error> {
         Ok(())
     }
 }
@@ -55,12 +52,11 @@ impl Validate for LayoutPatch {
 /// `PATCH /entries/{id}` with a `layout` body: a published page keeps showing its published version
 /// until it is published again. The whole layout is checked; every problem is listed at once with
 /// its JSON path (e.g. `body.sections[0].props.text`). `If-Match` is required.
-#[utoipa::path(
+#[endpoint(
     put,
     path = "/entries/{id}/layout",
-    extensions(("x-permissions" = json!(["content.write", "content.write_own"]))),
+    permission = ["content.write", "content.write_own"],
     operation_id = "put_content_entry_layout",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the page."), ("If-Match" = String, Header, description = "Required: the `ETag` you read (or `*`). The change is made only if nobody changed the page since; otherwise `412`.")),
     request_body = LayoutRequest,
     responses(
@@ -95,12 +91,11 @@ pub(crate) async fn put_layout(
 /// e.g. `[{"op": "replace", "path": "/sections/0/props/text", "value": "Sale"}]`; at most 200
 /// operations, applied all or nothing, then the whole layout is checked as in `PUT`. A page whose
 /// body is still an empty rich text document starts from an empty layout. `If-Match` is required.
-#[utoipa::path(
+#[endpoint(
     patch,
     path = "/entries/{id}/layout",
-    extensions(("x-permissions" = json!(["content.write", "content.write_own"]))),
+    permission = ["content.write", "content.write_own"],
     operation_id = "patch_content_entry_layout",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the page."), ("If-Match" = String, Header, description = "Required: the `ETag` you read (or `*`). The change is made only if nobody changed the page since; otherwise `412`.")),
     request_body(content = LayoutPatch, content_type = "application/json-patch+json"),
     responses(

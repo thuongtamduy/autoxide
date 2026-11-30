@@ -4,21 +4,18 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
+use autoxide_kernel::http::{NoContent, Path, Routes, State, endpoint};
 use autoxide_kernel::reference::Submitted;
-use autoxide_kernel::response::{Created, Data, Problem};
+use autoxide_kernel::response::{Created, Data, Problem, Saved};
+use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
-use axum::extract::{Path, State};
-use axum::http::StatusCode;
-use axum::response::{IntoResponse, Response};
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 use uuid::Uuid;
 
 use crate::reminders::ReminderView;
 use crate::service::PromotionsService;
 
-pub(crate) fn routes(service: Arc<PromotionsService>) -> OpenApiRouter {
-    OpenApiRouter::new().routes(routes!(remind_me, forget_reminder)).with_state(service)
+pub(crate) fn routes(service: Arc<PromotionsService>) -> Routes {
+    routes![remind_me, forget_reminder,].with_state(service)
 }
 
 /// Ask to be reminded when a flash sale starts.
@@ -28,12 +25,12 @@ pub(crate) fn routes(service: Arc<PromotionsService>) -> OpenApiRouter {
 /// a few minutes before the start (in-app, push or email, as your notification settings allow).
 /// Asking is your consent to this one reminder only — not to advertising. Asking again returns the
 /// reminder you have (200).
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/public/promotions/{id}/reminders",
-    extensions(("x-permissions" = json!(["promotions.use"])), ("x-buyers" = json!(true))),
+    permission = "promotions.use",
+    extensions(("x-buyers" = json!(true))),
     operation_id = "create_flash_sale_reminder",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the flash sale.")),
     responses(
         (status = 201, description = "You will be reminded.", body = Data<ReminderView>, headers(("Location" = String, description = "Path of the reminder."))),
@@ -49,12 +46,12 @@ async fn remind_me(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
-) -> Result<Response, Error> {
+) -> Result<Saved<ReminderView>, Error> {
     super::require_use(&principal)?;
     let location = format!("/api/v1/promotions/public/promotions/{id}/reminders");
     Ok(match service.remind_me(&tenant, &principal, id).await? {
-        Submitted::Created(view) => Created::new(location, view).into_response(),
-        Submitted::Replayed(view) => Data { data: view }.into_response(),
+        Submitted::Created(view) => Saved::Created(Created::new(location, view)),
+        Submitted::Replayed(view) => Saved::Existing(view),
     })
 }
 
@@ -63,12 +60,12 @@ async fn remind_me(
 /// For buyer accounts; a staff account needs `promotions.use`. Removes the reminder (if not sent
 /// yet) and withdraws the consent
 /// given for it. Nothing to remove is fine (204).
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/public/promotions/{id}/reminders",
-    extensions(("x-permissions" = json!(["promotions.use"])), ("x-buyers" = json!(true))),
+    permission = "promotions.use",
+    extensions(("x-buyers" = json!(true))),
     operation_id = "delete_flash_sale_reminder",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the flash sale.")),
     responses(
         (status = 204, description = "No reminder is left."),
@@ -81,8 +78,8 @@ async fn forget_reminder(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
-) -> Result<StatusCode, Error> {
+) -> Result<NoContent, Error> {
     super::require_use(&principal)?;
     service.forget_reminder(&tenant, &principal, id).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(NoContent)
 }

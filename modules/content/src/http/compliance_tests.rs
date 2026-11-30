@@ -6,8 +6,8 @@ use std::sync::Arc;
 use autoxide_kernel::ai::{Embedder, TextModel};
 use autoxide_media::api::Media;
 use autoxide_testkit::ai::{FakeEmbedder, FakeTextModel};
+use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase, TestResponse};
-use axum::http::{Method, StatusCode, header};
 use serde_json::{Value, json};
 
 use crate::testing::FakeMedia;
@@ -54,7 +54,7 @@ async fn send(
 
 async fn version(app: &TestApp, id: &str) -> String {
     let got = send(app, Method::GET, &format!("/entries/{id}"), Some("editor"), None, None).await;
-    got.header(header::ETAG).to_owned()
+    got.header("etag").to_owned()
 }
 
 #[tokio::test]
@@ -70,7 +70,7 @@ async fn ai_assisted_tra_ve_cong_khai() {
             Some(json!({"kind": "post", "title": "Gợi ý SEO", "ai_assisted": true})),
         )
         .await;
-        assert_eq!(created.status(), StatusCode::CREATED, "{}", created.text());
+        assert_eq!(created.status_code(), StatusCode::CREATED, "{}", created.text());
         let id = created.json()["data"]["id"].as_str().unwrap().to_owned();
         assert_eq!(created.json()["data"]["ai_assisted"], true);
         assert_eq!(created.json()["data"]["ai_generated"], false);
@@ -84,10 +84,10 @@ async fn ai_assisted_tra_ve_cong_khai() {
             None,
         )
         .await;
-        assert_eq!(published.status(), StatusCode::OK, "{}", published.text());
+        assert_eq!(published.status_code(), StatusCode::OK, "{}", published.text());
         let path = "/public/resolve?locale=en&path=/blog/goi-y-seo";
         let found = send(&app, Method::GET, path, None, None, None).await;
-        assert_eq!(found.status(), StatusCode::OK, "{}", found.text());
+        assert_eq!(found.status_code(), StatusCode::OK, "{}", found.text());
         assert_eq!(found.json()["data"]["entry"]["ai_assisted"], true);
     })
     .await
@@ -120,7 +120,7 @@ async fn bo_ai_assisted_can_content_publish() {
             Some(json!({"ai_assisted": false})),
         )
         .await;
-        assert_eq!(refused.status(), StatusCode::FORBIDDEN, "{}", refused.text());
+        assert_eq!(refused.status_code(), StatusCode::FORBIDDEN, "{}", refused.text());
         assert_eq!(refused.json()["code"], "content.ai_label_requires_publish");
         // Gửi lại `true` (không đổi) thì được.
         let same = send(
@@ -132,8 +132,8 @@ async fn bo_ai_assisted_can_content_publish() {
             Some(json!({"ai_assisted": true, "excerpt": "Tóm tắt"})),
         )
         .await;
-        assert_eq!(same.status(), StatusCode::OK, "{}", same.text());
-        let etag = same.header(header::ETAG).to_owned();
+        assert_eq!(same.status_code(), StatusCode::OK, "{}", same.text());
+        let etag = same.header("etag").to_owned();
         let cleared = send(
             &app,
             Method::PATCH,
@@ -143,7 +143,7 @@ async fn bo_ai_assisted_can_content_publish() {
             Some(json!({"ai_assisted": false})),
         )
         .await;
-        assert_eq!(cleared.status(), StatusCode::OK, "{}", cleared.text());
+        assert_eq!(cleared.status_code(), StatusCode::OK, "{}", cleared.text());
         assert_eq!(cleared.json()["data"]["ai_assisted"], false);
     })
     .await
@@ -194,15 +194,23 @@ async fn nhan_lai_event_an_khong_hong() {
             None,
         )
         .await;
-        assert_eq!(published.status(), StatusCode::OK, "{}", published.text());
+        assert_eq!(published.status_code(), StatusCode::OK, "{}", published.text());
         let path = "/public/resolve?locale=en&path=/blog/hang-gia";
-        assert_eq!(send(&app, Method::GET, path, None, None, None).await.status(), StatusCode::OK);
+        assert_eq!(
+            send(&app, Method::GET, path, None, None, None).await.status_code(),
+            StatusCode::OK
+        );
 
         let restricted = autoxide_kernel::unstable::moderation::TARGET_RESTRICTED;
         deliver(&app, restricted, &id).await;
         deliver(&app, restricted, &id).await;
         let hidden = send(&app, Method::GET, path, None, None, None).await;
-        assert_eq!(hidden.status(), StatusCode::UNAVAILABLE_FOR_LEGAL_REASONS, "{}", hidden.text());
+        assert_eq!(
+            hidden.status_code(),
+            StatusCode::UNAVAILABLE_FOR_LEGAL_REASONS,
+            "{}",
+            hidden.text()
+        );
         assert_eq!(hidden.json()["code"], "content.restricted");
         let posts = send(&app, Method::GET, "/public/posts?locale=en", None, None, None).await;
         assert_eq!(posts.json()["data"], json!([]));
@@ -212,7 +220,10 @@ async fn nhan_lai_event_an_khong_hong() {
         let restored = autoxide_kernel::unstable::moderation::TARGET_RESTORED;
         deliver(&app, restored, &id).await;
         deliver(&app, restored, &id).await;
-        assert_eq!(send(&app, Method::GET, path, None, None, None).await.status(), StatusCode::OK);
+        assert_eq!(
+            send(&app, Method::GET, path, None, None, None).await.status_code(),
+            StatusCode::OK
+        );
         let posts = send(&app, Method::GET, "/public/posts?locale=en", None, None, None).await;
         assert_eq!(posts.json()["data"].as_array().unwrap().len(), 1);
     })

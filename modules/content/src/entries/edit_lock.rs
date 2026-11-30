@@ -9,13 +9,12 @@
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
+use autoxide_kernel::http::Schema;
 use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
+use autoxide_kernel::time::{Duration, Timestamp};
 use sea_orm::sea_query::{Expr, OnConflict};
 use sea_orm::{ColumnTrait, Condition, EntityTrait, QueryFilter, Set};
 use serde::Serialize;
-use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::entity::edit_lock::{self, Column, Entity};
@@ -26,7 +25,7 @@ use crate::service::{ContentService, entry_not_found, now};
 pub(crate) const EDIT_LOCK_SECONDS: i64 = 120;
 
 /// Who is editing an entry, and until when.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 pub(crate) struct EditLock {
     /// The entry being edited.
     pub entry_id: Uuid,
@@ -121,7 +120,7 @@ impl ContentService {
             user_id: Set(principal.user_id()),
             api_key_id: Set(principal.credential_id()),
             acquired_at: Set(now),
-            expires_at: Set(now + SignedDuration::from_secs(EDIT_LOCK_SECONDS)),
+            expires_at: Set(now + Duration::from_secs(EDIT_LOCK_SECONDS)),
         };
         // Chỉ đè dòng cũ khi nó đã hết hạn hay là của chính người gọi. Gia hạn giữ `acquired_at`
         // cũ; chiếm lại khoá hết hạn của người khác thì `acquired_at` mới.

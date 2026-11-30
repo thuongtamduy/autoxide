@@ -25,11 +25,11 @@ use autoxide_kernel::time::Timestamp;
 use std::collections::BTreeMap;
 
 use autoxide_kernel::error::Error;
+use autoxide_kernel::http::Schema;
 use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::reference::Submitted;
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
 use uuid::Uuid;
 
 /// Maximum number of lines of a cart sent to [`Promotions::evaluate`].
@@ -77,7 +77,7 @@ pub mod events {
 // Lớp cộng dồn của một chương trình (D-222).
 /// Stacking class of a promotion: `product` (line items), `order` (whole order, shared out to lines) or `shipping`.
 #[derive(
-    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, ToSchema,
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, Schema,
 )]
 #[serde(rename_all = "snake_case")]
 #[schema(as = PromotionsPromotionClass)]
@@ -93,7 +93,7 @@ pub enum PromotionClass {
 
 // Một dòng của giỏ.
 /// One line of a cart.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[non_exhaustive]
 #[schema(as = PromotionsCartLine)]
 pub struct CartLine {
@@ -127,7 +127,7 @@ impl CartLine {
 
 // Quà người mua chọn cho chương trình `gift_choice` (D-222).
 /// A gift the buyer chose for a `gift_choice` promotion.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[schema(as = PromotionsGiftSelection)]
 #[non_exhaustive]
 pub struct GiftSelection {
@@ -138,7 +138,7 @@ pub struct GiftSelection {
 
 // Giỏ cần tính khuyến mại. Dựng bằng [`Cart::new`] rồi gán các trường cần thiết.
 /// A cart to compute promotions for.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[non_exhaustive]
 #[schema(as = PromotionsCart)]
 #[serde(deny_unknown_fields)]
@@ -213,7 +213,7 @@ impl Cart {
 // Lý do người mua đọc được (Luật 19/2023): `code` là i18n key, `params` điền vào câu, `text` là
 // câu đã dịch theo `Cart.locale`.
 /// Why a discount applies or not, for the buyer: `code` (i18n key), `params` and the translated `text`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[schema(as = PromotionsReason)]
 #[non_exhaustive]
 pub struct Reason {
@@ -225,7 +225,7 @@ pub struct Reason {
 // Ai trả tiền giảm giá (D-222).
 /// Who pays for a discount.
 #[derive(
-    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, ToSchema,
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, Schema,
 )]
 #[serde(rename_all = "snake_case")]
 #[schema(as = PromotionsPayerKind)]
@@ -238,7 +238,7 @@ pub enum PayerKind {
 
 // Phần tiền giảm một bên trả.
 /// The part of a discount one payer pays.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[schema(as = PromotionsFundingShare)]
 #[non_exhaustive]
 pub struct FundingShare {
@@ -250,7 +250,7 @@ pub struct FundingShare {
 
 // Một khoản giảm đã phân về một dòng của giỏ.
 /// A discount shared out to one cart line (amount for the whole line).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[non_exhaustive]
 #[schema(as = PromotionsLineDiscount)]
 pub struct LineDiscount {
@@ -270,7 +270,7 @@ pub struct LineDiscount {
 
 // Một khoản giảm phí vận chuyển.
 /// A discount on the shipping fee.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[non_exhaustive]
 #[schema(as = PromotionsShippingDiscount)]
 pub struct ShippingDiscount {
@@ -282,7 +282,7 @@ pub struct ShippingDiscount {
 
 // Hàng tặng / quà: `orders` thêm thành dòng riêng giá 0 và giữ tồn như dòng thường.
 /// A free item or gift: add it as its own line at price 0.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[non_exhaustive]
 #[schema(as = PromotionsGiftLine)]
 pub struct GiftLine {
@@ -294,7 +294,7 @@ pub struct GiftLine {
 
 // Chương trình `gift_choice` đã đạt mà người mua chưa chọn quà: gợi ý, không chặn đặt hàng.
 /// A `gift_choice` promotion the cart reached without choosing a gift yet.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[non_exhaustive]
 #[schema(as = PromotionsGiftChoice)]
 pub struct GiftChoice {
@@ -307,7 +307,7 @@ pub struct GiftChoice {
 
 // Khi trả món điều kiện thì quà xử lý thế nào (D-222).
 /// What happens to the gift when the qualifying item is returned.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Schema)]
 #[serde(rename_all = "snake_case")]
 #[schema(as = PromotionsGiftReturnPolicy)]
 #[non_exhaustive]
@@ -323,7 +323,7 @@ pub enum GiftReturnPolicy {
 // Trả hàng làm đơn rớt dưới ngưỡng thì thu lại khoản giảm lớp `order` không (cài đặt kế thừa
 // `promotions.clawback_on_return`, D-222).
 /// Whether order discounts are taken back when a return drops the order below the minimum.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Schema)]
 #[serde(rename_all = "snake_case")]
 #[schema(as = PromotionsClawbackMode)]
 pub enum ClawbackMode {
@@ -335,7 +335,7 @@ pub enum ClawbackMode {
 
 // Một chương trình đã áp vào giỏ.
 /// A promotion applied to the cart.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[non_exhaustive]
 #[schema(as = PromotionsAppliedPromotion)]
 pub struct AppliedPromotion {
@@ -359,7 +359,7 @@ pub struct AppliedPromotion {
 
 // Mã hay voucher không dùng được cho giỏ — không làm lỗi cả giỏ.
 /// A code or voucher that does not apply to the cart, with the reason (the cart still works).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[schema(as = PromotionsRejectedCode)]
 #[non_exhaustive]
 pub struct RejectedCode {
@@ -371,7 +371,7 @@ pub struct RejectedCode {
 // Khoản giảm bị giữ lại hẳn trên một dòng: chưa có giá tham chiếu ngay trước khuyến mại (không áp
 // được trần pháp luật nên không giảm), hay trần / sàn giá cắt về 0.
 /// A discount withheld on a line by the legal limit or the price floor.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[non_exhaustive]
 #[schema(as = PromotionsWithheldDiscount)]
 pub struct WithheldDiscount {
@@ -383,7 +383,7 @@ pub struct WithheldDiscount {
 // Kết quả tính khuyến mại cho một giỏ. `orders` lưu nguyên bản vào đơn (ảnh chụp cho đổi trả,
 // thuế, quyết toán).
 /// Promotions computed for a cart; orders store it as a snapshot.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[non_exhaustive]
 #[schema(as = PromotionsEvaluation)]
 pub struct Evaluation {
@@ -422,7 +422,7 @@ impl Evaluation {
 
 // Một mã / voucher trong bộ chọn của website (D-201).
 /// A code or voucher in the promotion picker.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[non_exhaustive]
 #[schema(as = PromotionsOffer)]
 pub struct Offer {
@@ -441,7 +441,7 @@ pub struct Offer {
 
 // Mã / voucher chưa dùng được, kèm lý do ("thêm 120.000 ₫", "chỉ cho đơn đầu tiên").
 /// A code or voucher the cart does not qualify for yet, with the reason.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[non_exhaustive]
 #[schema(as = PromotionsIneligibleOffer)]
 pub struct IneligibleOffer {
@@ -451,7 +451,7 @@ pub struct IneligibleOffer {
 
 // Tổ hợp mã + voucher người mua nên chọn.
 /// Codes and vouchers to use together.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[schema(as = PromotionsSelection)]
 #[non_exhaustive]
 pub struct Selection {
@@ -461,7 +461,7 @@ pub struct Selection {
 
 // Mã và voucher cho bộ chọn của một giỏ (D-201, D-222).
 /// Codes and vouchers usable for a cart, those not yet, and the best combination.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[non_exhaustive]
 #[schema(as = PromotionsEligibility)]
 pub struct Eligibility {
@@ -477,7 +477,7 @@ pub struct Eligibility {
 
 // Yêu cầu giữ lượt cho một đơn.
 /// Hold the promotion usage of a cart for an order.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[non_exhaustive]
 #[schema(as = PromotionsReserveRequest)]
 pub struct ReserveRequest {
@@ -502,7 +502,7 @@ impl ReserveRequest {
 
 // Trạng thái lượt giữ của một đơn.
 /// State of the promotion usage held for an order.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Schema)]
 #[serde(rename_all = "snake_case")]
 #[schema(as = PromotionsRedemptionStatus)]
 #[non_exhaustive]
@@ -515,7 +515,7 @@ pub enum RedemptionStatus {
 
 // Lượt giữ của một đơn.
 /// The promotion usage held for an order.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[non_exhaustive]
 #[schema(as = PromotionsRedemption)]
 pub struct Redemption {
@@ -530,7 +530,7 @@ pub struct Redemption {
 
 // Trạng thái của voucher trong ví.
 /// State of a voucher in a wallet.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Schema)]
 #[serde(rename_all = "snake_case")]
 #[schema(as = PromotionsVoucherStatus)]
 #[non_exhaustive]
@@ -544,7 +544,7 @@ pub enum VoucherStatus {
 
 // Voucher vào ví bằng cách nào.
 /// How a voucher came into the wallet.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Schema)]
 #[serde(rename_all = "snake_case")]
 #[schema(as = PromotionsVoucherSource)]
 #[non_exhaustive]
@@ -566,7 +566,7 @@ pub enum VoucherSource {
 // Lệnh cấp một voucher vào ví (D-222). Gọi lại cùng `promotion_id` + `user_id` + `source` +
 // `source_ref` thì trả voucher cũ, không cấp thêm.
 /// Put a voucher into a user's wallet.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[non_exhaustive]
 #[schema(as = PromotionsGrantVoucher)]
 pub struct GrantVoucher {
@@ -591,7 +591,7 @@ impl GrantVoucher {
 
 // Một voucher trong ví.
 /// A one-time voucher in a user's wallet.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[non_exhaustive]
 #[schema(as = PromotionsVoucher)]
 pub struct Voucher {
@@ -611,7 +611,7 @@ pub struct Voucher {
 // Giá sau giảm tự động của một biến thể (lớp `product`, không điều kiện giỏ) — cho danh sách
 // công khai của `catalog` (D-200, D-208…D-218).
 /// The automatic sale price of a variant.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[non_exhaustive]
 #[schema(as = PromotionsAutomaticPrice)]
 pub struct AutomaticPrice {
@@ -626,7 +626,7 @@ pub struct AutomaticPrice {
 //
 // `#[async_trait]`: Rust chưa cho gọi hàm `async` của trait qua `dyn Trait`; macro này đổi hàm
 // `async` thành hàm trả về `Box<dyn Future>` để gọi được.
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 pub trait Promotions: Send + Sync {
     /// Computes the discount for a cart — holds nothing, writes nothing. A wrong code / voucher does not fail
     /// the whole cart (it goes into `rejected_codes`). Errors: a malformed cart (`validation_failed`), too

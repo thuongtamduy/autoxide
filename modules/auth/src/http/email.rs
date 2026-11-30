@@ -9,7 +9,8 @@ use autoxide_kernel::http::{
     NoContent, Path, Routes, Schema, State, ValidJson, Validate, endpoint,
 };
 use autoxide_kernel::i18n::Language;
-use autoxide_kernel::response::{Data, Problem, WithStatus};
+use autoxide_kernel::http::Queued;
+use autoxide_kernel::response::{Data, Problem};
 use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::tenancy::OptionalTenant;
@@ -78,9 +79,9 @@ async fn resend_verification(
     tenant: TenantContext,
     principal: Principal,
     language: Language,
-) -> Result<WithStatus, Error> {
+) -> Result<Queued, Error> {
     state.verifications.send_current(&tenant, principal.user_id(), language).await?;
-    Ok(WithStatus::empty(202))
+    Ok(Queued)
 }
 
 /// Send the verification mail of a user again.
@@ -109,12 +110,12 @@ async fn resend_user_verification(
     principal: Principal,
     language: Language,
     Path(id): Path<Uuid>,
-) -> Result<WithStatus, Error> {
+) -> Result<Queued, Error> {
     principal.require(&crate::permissions::USERS_MANAGE)?;
     state.users.get(&tenant, id).await?.ok_or_else(|| crate::user::user_not_found(id))?;
     state.roles.require_covers(&tenant, &principal, id).await?;
     state.verifications.send_current_by(&tenant, Actor::from(&principal), id, language).await?;
-    Ok(WithStatus::empty(202))
+    Ok(Queued)
 }
 
 /// Change your email address.
@@ -148,7 +149,7 @@ async fn change_email(
     principal: Principal,
     language: Language,
     ValidJson(input): ValidJson<ChangeEmailRequest>,
-) -> Result<WithStatus, Error> {
+) -> Result<Queued, Error> {
     super::require_session(&principal)?;
     state
         .verifications
@@ -161,7 +162,7 @@ async fn change_email(
             language,
         )
         .await?;
-    Ok(WithStatus::empty(202))
+    Ok(Queued)
 }
 
 /// Cancel a pending email change.

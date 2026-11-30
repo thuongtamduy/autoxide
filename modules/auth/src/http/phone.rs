@@ -8,7 +8,7 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::http::{
     ClientInfo, Headers, Routes, Schema, State, ValidJson, Validate, endpoint,
 };
-use autoxide_kernel::response::{Data, Problem, WithStatus};
+use autoxide_kernel::response::{Accepted, Data, Problem, WithStatus};
 use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
 use serde::{Deserialize, Serialize};
@@ -77,10 +77,10 @@ async fn send_phone_code(
     tenant: TenantContext,
     client: ClientInfo,
     ValidJson(input): ValidJson<PhoneCodeRequest>,
-) -> Result<WithStatus, Error> {
+) -> Result<Accepted<PhoneCodeResponse>, Error> {
     let sent = state.phone.send_code(&tenant, &input.phone, client.ip).await?;
     let data = PhoneCodeResponse { challenge_id: sent.id, expires_at: sent.expires_at };
-    Ok(WithStatus::data(202, &data))
+    Ok(Accepted(data))
 }
 
 /// Sign in, or create a buyer account, with a code sent by SMS.

@@ -37,23 +37,13 @@ async fn token_cua_chinh_minh_va_token_het_hieu_luc_bi_xoa() {
             call(&fx.app, "DELETE", &format!("/me/device-tokens/{second}"), "admin", None).await;
         assert_eq!(status, StatusCode::NOT_FOUND);
         // Token lưu đã mã hoá.
-        let stored = fx
-            .app
-            .database()
+        let stored = all_tenants(fx.app.database())
             .read()
-            .query_all(
-                &Query::select()
-                    .column(Alias::new("token"))
-                    .from(Alias::new("notifications_device_tokens"))
-                    .to_owned(),
-            )
+            .find::<crate::entity::DeviceToken>()
+            .all()
             .await
             .unwrap();
-        assert!(
-            stored
-                .iter()
-                .all(|row| row.try_get::<String>("", "token").unwrap().starts_with("sealed:"))
-        );
+        assert!(stored.iter().all(|row| row.token.starts_with("sealed:")));
 
         // Nhà cung cấp báo token 1 hết hiệu lực: xoá; token 2 vẫn nhận.
         fx.mobile_push.mark_gone("apns-token-1");
@@ -108,8 +98,8 @@ async fn tin_quang_cao_khong_gui_khi_chua_dong_y_va_hoan_ngoai_khung_gio() {
 
         // Đồng ý kênh `push`, nhưng khung giờ `push` mở sau 2 giờ nữa: hoãn.
         fx.ledger.allow(ConsentSubject::User(Uuid::from_u128(2)), ConsentKey::new("marketing", "", "push"));
-        let from = (Timestamp::now() + SignedDuration::from_hours(2)).truncate(jiff::Unit::Hour);
-        let window = json!({"from": from.format("%H:%M").to_string(), "to": (from + SignedDuration::from_hours(1)).format("%H:%M").to_string()});
+        let from = (Timestamp::now() + Span::from_hours(2)).truncate_to(TimeUnit::Hour);
+        let window = json!({"from": from.format("%H:%M").to_string(), "to": (from + Span::from_hours(1)).format("%H:%M").to_string()});
         fx.rules.0.lock().unwrap().insert(
             "notifications.send_windows".to_owned(),
             json!({"utc_offset_minutes": 0, "marketing": {"push": window}}),
@@ -125,18 +115,14 @@ async fn tin_quang_cao_khong_gui_khi_chua_dong_y_va_hoan_ngoai_khung_gio() {
             "notifications.send_windows".to_owned(),
             json!({"utc_offset_minutes": 0, "marketing": {"push": null}}),
         );
-        fx.app
-            .database()
-            .write()
-            .execute(
-                &Query::update()
-                    .table(Alias::new("notifications_jobs"))
-                    .value(Alias::new("run_at"), Timestamp::now() - SignedDuration::from_mins(1))
-                    .and_where(Expr::col(Alias::new("completed_at")).is_null())
-                    .to_owned(),
-            )
+        let transaction = all_tenants(fx.app.database()).begin_write().await.unwrap();
+        transaction
+            .sql("UPDATE notifications_jobs SET run_at = :at WHERE completed_at IS NULL")
+            .bind("at", Timestamp::now() - Span::from_mins(1))
+            .execute()
             .await
             .unwrap();
+        transaction.commit().await.unwrap();
         run_jobs(&fx.app).await;
         assert_eq!(fx.mobile_push.count(), 0);
         assert_eq!(

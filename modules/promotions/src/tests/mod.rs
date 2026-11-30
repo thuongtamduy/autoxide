@@ -12,17 +12,17 @@ mod redemption;
 mod vouchers;
 
 pub(crate) use autoxide_compliance::api::testing::FakeConsentLedger;
+use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
 pub(crate) use autoxide_notifications::api::testing::FakeNotifier;
-use jiff::SignedDuration;
 use std::sync::Arc;
 
 use autoxide_catalog::api::Catalog;
 use autoxide_kernel::access::Scope;
 use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgId, OrgTree, TenantContext, root_of};
+use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -153,13 +153,13 @@ pub(crate) async fn call(
     who: &str,
     body: Option<Value>,
 ) -> (StatusCode, Value) {
-    let method = Method::from_bytes(method.as_bytes()).unwrap();
+    let method = Method::from_name(method).unwrap();
     let mut request = app.request(method, &format!("/api/v1/promotions{uri}")).token(who);
     if let Some(body) = body {
         request = request.json(body);
     }
     let answer = request.send().await.unwrap();
-    let status = answer.status();
+    let status = answer.status_code();
     let body = if answer.body().is_empty() {
         Value::Null
     } else {
@@ -175,8 +175,8 @@ pub(crate) fn body(org: OrgId, extra: Value) -> Value {
         "kind": "percent_off",
         "currency": "VND",
         "value_bp": 1000,
-        "starts_at": Timestamp::now() - SignedDuration::from_hours(1),
-        "ends_at": Timestamp::now() + SignedDuration::from_hours(24 * 7),
+        "starts_at": Timestamp::now() - Duration::from_hours(1),
+        "ends_at": Timestamp::now() + Duration::from_hours(24 * 7),
         "locale": "vi",
         "title": "Giảm giá",
         "terms": "Áp dụng toàn cửa hàng",
@@ -251,7 +251,7 @@ pub(crate) async fn expire_now(setup: &Setup, order: Uuid) -> bool {
     crate::entity::redemption::Entity::update_many()
         .col_expr(
             crate::entity::redemption::Column::ExpiresAt,
-            Expr::value(Some(Timestamp::now() - SignedDuration::from_secs(1))),
+            Expr::value(Some(Timestamp::now() - Duration::from_secs(1))),
         )
         .filter(crate::entity::redemption::Column::OrderId.eq(order))
         .filter(crate::entity::redemption::Column::Status.eq("held"))

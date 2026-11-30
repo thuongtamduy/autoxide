@@ -8,6 +8,7 @@ pub(crate) mod patch;
 pub(crate) mod review;
 pub(crate) mod revisions;
 
+use autoxide_kernel::http::Schema;
 use autoxide_kernel::time::Timestamp;
 use std::collections::BTreeSet;
 
@@ -23,7 +24,6 @@ use sea_orm::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::entity::ROOT;
@@ -56,7 +56,7 @@ const META_TITLE_MAX: usize = 300;
 const META_DESCRIPTION_MAX: usize = 1000;
 
 /// What an entry is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum Kind {
     /// A dated article, at `/<post prefix>/<slug>`; grouped by categories and tags.
@@ -88,7 +88,7 @@ impl Kind {
 }
 
 /// Where an entry is in its life.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum Status {
     /// Never published, or taken down: readers do not see it.
@@ -180,7 +180,7 @@ pub(crate) enum ParentFilter {
 
 // Sắp danh sách quản trị theo gì.
 /// Field to sort the entry list by.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, Schema)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum EntrySort {
     /// Creation time (the default).

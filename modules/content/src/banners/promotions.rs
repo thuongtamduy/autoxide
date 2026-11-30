@@ -35,7 +35,7 @@ pub(crate) fn subscriptions(service: &Arc<ContentService>) -> Vec<Subscription> 
 
 pub(crate) struct Ended(pub Arc<ContentService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl EventHandler for Ended {
     async fn handle(&self, event: &Delivered) -> Result<(), Error> {
         let Some(id) = event

@@ -21,18 +21,16 @@
 //! Một lô chỉ là vài trăm lần ghi vào database (đưa mail vào hàng đợi), nên xong rất xa dưới
 //! 240 giây — job queue coi job giữ quá 300 giây là chết.
 
-use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
+use autoxide_kernel::time::{Duration as Span, Timestamp};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use autoxide_kernel::db::{Expr, Queries, TenantKey};
 use autoxide_kernel::error::{Error, ErrorKind};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::job::{Job, JobContext, JobHandler};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use sea_orm::sea_query::{Expr, ExprTrait as _, OnConflict};
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect, QueryTrait, Set};
+use autoxide_kernel::tenancy::TenantContext;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
@@ -40,7 +38,7 @@ use uuid::Uuid;
 use crate::audience::lists::List;
 use crate::audience::subscribers::{SubscriberStatus, SubscriptionStatus};
 use crate::campaigns::{CampaignStatus, summary};
-use crate::entity::{campaign, delivery, subscriber, subscription, suppression};
+use crate::entity::{CampaignRow, DeliveryRow, SubscriberRow, SubscriptionRow, SuppressionRow};
 use crate::events::{self, Change};
 use crate::service::{NewsletterService, now};
 
@@ -109,7 +107,7 @@ impl Job for SendJob {
 
 pub(crate) struct Preparer(pub Arc<NewsletterService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for Preparer {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let tenant = job
@@ -124,7 +122,7 @@ impl JobHandler for Preparer {
 
 pub(crate) struct Sender(pub Arc<NewsletterService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for Sender {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let tenant = job
@@ -153,9 +151,9 @@ impl NewsletterService {
         tenant: &TenantContext,
         id: Uuid,
         run: i32,
-    ) -> Result<Option<campaign::Model>, Error> {
+    ) -> Result<Option<CampaignRow>, Error> {
         let row =
-            campaign::Entity::find_by_id(id).scoped(tenant).one(tenant.database().read()).await?;
+            tenant.db().read().find::<CampaignRow>().filter(CampaignRow::ID.eq(id)).one().await?;
         Ok(row.filter(|row| {
             row.run == run && CampaignStatus::stored(&row.status) == CampaignStatus::Sending
         }))
@@ -167,9 +165,12 @@ impl NewsletterService {
         tenant: &TenantContext,
         job: &PrepareJob,
     ) -> Result<(), Error> {
-        let Some(row) = campaign::Entity::find_by_id(job.campaign_id)
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let Some(row) = tenant
+            .db()
+            .read()
+            .find::<CampaignRow>()
+            .filter(CampaignRow::ID.eq(job.campaign_id))
+            .one()
             .await?
         else {
             return Ok(());
@@ -188,59 +189,63 @@ impl NewsletterService {
             let Some(row) = self.still_sending(tenant, job.campaign_id, job.run).await? else {
                 return Ok(());
             };
-            let mut select = subscription::Entity::find()
-                .scoped(tenant)
-                .select_only()
-                .column(subscription::Column::SubscriberId)
-                .filter(subscription::Column::ListId.eq(row.list_id))
-                .filter(subscription::Column::Status.eq(SubscriptionStatus::Confirmed.as_str()))
-                .order_by_asc(subscription::Column::SubscriberId)
+            let read = tenant.db().read();
+            let mut select = read
+                .find::<SubscriptionRow>()
+                .filter(SubscriptionRow::LIST_ID.eq(row.list_id))
+                .filter(
+                    SubscriptionRow::STATUS.eq(SubscriptionStatus::Confirmed.as_str().to_owned()),
+                )
+                .order_asc(SubscriptionRow::SUBSCRIBER_ID)
                 .limit(PREPARE_CHUNK);
             if let Some(after) = after {
-                select = select.filter(subscription::Column::SubscriberId.gt(after));
+                select = select.filter(SubscriptionRow::SUBSCRIBER_ID.gt(after));
             }
-            let chunk: Vec<Uuid> = select.into_tuple().all(tenant.database().read()).await?;
-            let transaction = tenant.database().begin_write().await?;
+            let chunk: Vec<Uuid> = select
+                .select((SubscriptionRow::SUBSCRIBER_ID,))
+                .all()
+                .await?
+                .into_iter()
+                .map(|(id,)| id)
+                .collect();
+            let transaction = tenant.db().begin_write().await?;
             let Some(last) = chunk.last().copied() else {
-                let marked = campaign::Entity::update_many()
-                    .scoped(tenant)
-                    .col_expr(campaign::Column::PreparedAt, Expr::value(Some(now())))
-                    .filter(campaign::Column::Id.eq(row.id))
-                    .filter(campaign::Column::Run.eq(job.run))
-                    .exec(&transaction)
+                let marked = transaction
+                    .update::<CampaignRow>()
+                    .set(CampaignRow::PREPARED_AT, Some(now()))
+                    .filter(CampaignRow::ID.eq(row.id))
+                    .filter(CampaignRow::RUN.eq(job.run))
+                    .exec()
                     .await?;
-                if marked.rows_affected == 1 {
+                if marked == 1 {
                     self.enqueue_send(&transaction, tenant, row.id, job.run, 0, None).await?;
                 }
                 transaction.commit().await?;
                 return Ok(());
             };
             let now = now();
-            let rows = chunk.iter().map(|subscriber_id| delivery::ActiveModel {
-                id: Set(Uuid::now_v7()),
-                tenant_id: Set(tenant.id().as_uuid()),
-                campaign_id: Set(row.id),
-                subscriber_id: Set(*subscriber_id),
-                status: Set(DeliveryStatus::Pending.as_str().to_owned()),
-                attempts: Set(0),
-                unsubscribe_token_hash: Set(None),
-                claimed_at: Set(None),
-                sent_at: Set(None),
-                error: Set(None),
-                unsubscribed_at: Set(None),
-                created_at: Set(now),
+            let rows = chunk.iter().map(|subscriber_id| DeliveryRow {
+                id: Uuid::now_v7(),
+                tenant_id: TenantKey::new(tenant.id()),
+                campaign_id: row.id,
+                subscriber_id: *subscriber_id,
+                status: DeliveryStatus::Pending.as_str().to_owned(),
+                attempts: 0,
+                unsubscribe_token_hash: None,
+                claimed_at: None,
+                sent_at: None,
+                error: None,
+                unsubscribed_at: None,
+                created_at: now,
             });
-            delivery::Entity::insert_many(rows)
-                .on_conflict(
-                    OnConflict::columns([
-                        delivery::Column::TenantId,
-                        delivery::Column::CampaignId,
-                        delivery::Column::SubscriberId,
-                    ])
-                    .do_nothing()
-                    .to_owned(),
-                )
-                .exec_without_returning(&transaction)
+            transaction
+                .insert_many(rows)
+                .on_conflict_do_nothing([
+                    DeliveryRow::TENANT_ID.key(),
+                    DeliveryRow::CAMPAIGN_ID.key(),
+                    DeliveryRow::SUBSCRIBER_ID.key(),
+                ])
+                .exec()
                 .await?;
             if started.elapsed() > PREPARE_BUDGET {
                 self.enqueue_prepare(&transaction, tenant, row.id, job.run, Some(last), None)
@@ -257,21 +262,21 @@ impl NewsletterService {
     async fn start_scheduled(
         &self,
         tenant: &TenantContext,
-        row: &campaign::Model,
+        row: &CampaignRow,
     ) -> Result<(), Error> {
         let now = now();
-        let transaction = tenant.database().begin_write().await?;
-        let started = campaign::Entity::update_many()
-            .scoped(tenant)
-            .col_expr(campaign::Column::Status, Expr::value(CampaignStatus::Sending.as_str()))
-            .col_expr(campaign::Column::StartedAt, Expr::value(Some(now)))
-            .col_expr(campaign::Column::UpdatedAt, Expr::value(now))
-            .filter(campaign::Column::Id.eq(row.id))
-            .filter(campaign::Column::Status.eq(CampaignStatus::Scheduled.as_str()))
-            .filter(campaign::Column::Run.eq(row.run))
-            .exec(&transaction)
+        let transaction = tenant.db().begin_write().await?;
+        let started = transaction
+            .update::<CampaignRow>()
+            .set(CampaignRow::STATUS, CampaignStatus::Sending.as_str().to_owned())
+            .set(CampaignRow::STARTED_AT, Some(now))
+            .set(CampaignRow::UPDATED_AT, now)
+            .filter(CampaignRow::ID.eq(row.id))
+            .filter(CampaignRow::STATUS.eq(CampaignStatus::Scheduled.as_str().to_owned()))
+            .filter(CampaignRow::RUN.eq(row.run))
+            .exec()
             .await?;
-        if started.rows_affected == 1 {
+        if started == 1 {
             let mut after = row.clone();
             after.status = CampaignStatus::Sending.as_str().to_owned();
             let change = Change { before: Some(summary(row)), after: Some(summary(&after)) };
@@ -300,20 +305,22 @@ impl NewsletterService {
             return Ok(batch);
         };
         let list = self.find_list(tenant, row.list_id).await?;
-        let pending = delivery::Entity::find()
-            .scoped(tenant)
-            .filter(delivery::Column::CampaignId.eq(row.id))
-            .filter(delivery::Column::Status.eq(DeliveryStatus::Pending.as_str()))
-            .order_by_asc(delivery::Column::Id)
+        let pending = tenant
+            .db()
+            .read()
+            .find::<DeliveryRow>()
+            .filter(DeliveryRow::CAMPAIGN_ID.eq(row.id))
+            .filter(DeliveryRow::STATUS.eq(DeliveryStatus::Pending.as_str().to_owned()))
+            .order_asc(DeliveryRow::ID)
             .limit(u64::from(self.config.batch_size))
-            .all(tenant.database().read())
+            .all()
             .await?;
         if pending.is_empty() {
             batch.finished = self.finish(tenant, &row, job.run).await?;
             return Ok(batch);
         }
         let now = now();
-        let lease = now - SignedDuration::from_secs(LEASE_SECONDS);
+        let lease = now - Span::from_secs(LEASE_SECONDS);
         let mut fresh = Vec::new();
         for item in pending {
             match (item.unsubscribe_token_hash.is_some(), item.claimed_at) {
@@ -384,8 +391,8 @@ impl NewsletterService {
         // Lô sau, giãn theo tốc độ cấu hình.
         let millis = i64::from(self.config.batch_size) * 60_000
             / i64::from(Ord::max(self.config.send_rate_per_minute, 1));
-        let next = Some(now + SignedDuration::from_millis(millis));
-        let transaction = tenant.database().begin_write().await?;
+        let next = Some(now + Span::from_millis(millis));
+        let transaction = tenant.db().begin_write().await?;
         self.enqueue_send(&transaction, tenant, row.id, job.run, job.seq + 1, next).await?;
         transaction.commit().await?;
         tracing::info!(
@@ -402,8 +409,8 @@ impl NewsletterService {
     async fn deliver(
         &self,
         tenant: &TenantContext,
-        (row, list, pages): (&campaign::Model, &List, &crate::tenant_config::CampaignPages),
-        item: &delivery::Model,
+        (row, list, pages): (&CampaignRow, &List, &crate::tenant_config::CampaignPages),
+        item: &DeliveryRow,
         to: (&str, Option<&str>),
     ) -> Result<Option<DeliveryStatus>, Error> {
         // Database giữ bản băm của phần thô; link mang khách (`autoxide_kernel::unstable::tenancy::link_token`).
@@ -419,31 +426,32 @@ impl NewsletterService {
             }
             Err(error) => return Err(error),
         };
-        let claimed = delivery::Entity::update_many()
-            .scoped(tenant)
-            .col_expr(
-                delivery::Column::UnsubscribeTokenHash,
-                Expr::value(Some(autoxide_kernel::secret::sha256(&token))),
-            )
-            .col_expr(delivery::Column::ClaimedAt, Expr::value(Some(now())))
-            .col_expr(delivery::Column::Attempts, Expr::col(delivery::Column::Attempts).add(1))
-            .filter(delivery::Column::Id.eq(item.id))
-            .filter(delivery::Column::Status.eq(DeliveryStatus::Pending.as_str()))
-            .filter(delivery::Column::UnsubscribeTokenHash.is_null())
-            .exec(tenant.database().write())
+        // Nhận dòng: một câu UPDATE có điều kiện, tự commit (transaction ngắn, trước khi gọi `mailer`).
+        let claim = tenant.db().begin_write().await?;
+        let claimed = claim
+            .update::<DeliveryRow>()
+            .set(DeliveryRow::UNSUBSCRIBE_TOKEN_HASH, Some(autoxide_kernel::secret::sha256(&token)))
+            .set(DeliveryRow::CLAIMED_AT, Some(now()))
+            .set_expr(DeliveryRow::ATTEMPTS, DeliveryRow::ATTEMPTS.expr() + Expr::value(1))
+            .filter(DeliveryRow::ID.eq(item.id))
+            .filter(DeliveryRow::STATUS.eq(DeliveryStatus::Pending.as_str().to_owned()))
+            .filter(DeliveryRow::UNSUBSCRIBE_TOKEN_HASH.is_null())
+            .exec()
             .await?;
-        if claimed.rows_affected != 1 {
+        claim.commit().await?;
+        if claimed != 1 {
             return Ok(None);
         }
         match self.mailer.send(tenant, mail).await {
             Ok(()) => {
-                delivery::Entity::update_many()
-                    .scoped(tenant)
-                    .col_expr(delivery::Column::Status, Expr::value(DeliveryStatus::Sent.as_str()))
-                    .col_expr(delivery::Column::SentAt, Expr::value(Some(now())))
-                    .filter(delivery::Column::Id.eq(item.id))
-                    .exec(tenant.database().write())
+                let done = tenant.db().begin_write().await?;
+                done.update::<DeliveryRow>()
+                    .set(DeliveryRow::STATUS, DeliveryStatus::Sent.as_str().to_owned())
+                    .set(DeliveryRow::SENT_AT, Some(now()))
+                    .filter(DeliveryRow::ID.eq(item.id))
+                    .exec()
                     .await?;
+                done.commit().await?;
                 Ok(Some(DeliveryStatus::Sent))
             }
             // Địa chỉ không gửi được (sai dạng): không thử lại.
@@ -453,17 +461,16 @@ impl NewsletterService {
             }
             Err(error) => {
                 // Không xếp được mail: trả dòng lại để lần chạy sau gửi.
-                delivery::Entity::update_many()
-                    .scoped(tenant)
-                    .col_expr(
-                        delivery::Column::UnsubscribeTokenHash,
-                        Expr::value(Option::<String>::None),
-                    )
-                    .col_expr(delivery::Column::ClaimedAt, Expr::value(Option::<Timestamp>::None))
-                    .filter(delivery::Column::Id.eq(item.id))
-                    .filter(delivery::Column::Status.eq(DeliveryStatus::Pending.as_str()))
-                    .exec(tenant.database().write())
+                let release = tenant.db().begin_write().await?;
+                release
+                    .update::<DeliveryRow>()
+                    .set(DeliveryRow::UNSUBSCRIBE_TOKEN_HASH, None)
+                    .set(DeliveryRow::CLAIMED_AT, None)
+                    .filter(DeliveryRow::ID.eq(item.id))
+                    .filter(DeliveryRow::STATUS.eq(DeliveryStatus::Pending.as_str().to_owned()))
+                    .exec()
                     .await?;
+                release.commit().await?;
                 Err(error)
             }
         }
@@ -479,40 +486,43 @@ impl NewsletterService {
         reason: &str,
         claimed: bool,
     ) -> Result<bool, Error> {
-        let mut update = delivery::Entity::update_many()
-            .scoped(tenant)
-            .col_expr(delivery::Column::Status, Expr::value(status.as_str()))
-            .col_expr(delivery::Column::Error, Expr::value(Some(reason.to_owned())))
-            .filter(delivery::Column::Id.eq(id))
-            .filter(delivery::Column::Status.eq(DeliveryStatus::Pending.as_str()));
+        let transaction = tenant.db().begin_write().await?;
+        let mut update = transaction
+            .update::<DeliveryRow>()
+            .set(DeliveryRow::STATUS, status.as_str().to_owned())
+            .set(DeliveryRow::ERROR, Some(reason.to_owned()))
+            .filter(DeliveryRow::ID.eq(id))
+            .filter(DeliveryRow::STATUS.eq(DeliveryStatus::Pending.as_str().to_owned()));
         if !claimed {
-            update = update.filter(delivery::Column::UnsubscribeTokenHash.is_null());
+            update = update.filter(DeliveryRow::UNSUBSCRIBE_TOKEN_HASH.is_null());
         }
-        Ok(update.exec(tenant.database().write()).await?.rows_affected == 1)
+        let changed = update.exec().await?;
+        transaction.commit().await?;
+        Ok(changed == 1)
     }
 
     /// Hết dòng `pending`: chiến dịch thành `sent`, kèm event có số đếm. Trả `true` nếu vừa xong.
     async fn finish(
         &self,
         tenant: &TenantContext,
-        row: &campaign::Model,
+        row: &CampaignRow,
         run: i32,
     ) -> Result<bool, Error> {
         let counts =
             self.delivery_counts(tenant, &[row.id]).await?.remove(&row.id).unwrap_or_default();
         let now = now();
-        let transaction = tenant.database().begin_write().await?;
-        let finished = campaign::Entity::update_many()
-            .scoped(tenant)
-            .col_expr(campaign::Column::Status, Expr::value(CampaignStatus::Sent.as_str()))
-            .col_expr(campaign::Column::FinishedAt, Expr::value(Some(now)))
-            .col_expr(campaign::Column::UpdatedAt, Expr::value(now))
-            .filter(campaign::Column::Id.eq(row.id))
-            .filter(campaign::Column::Status.eq(CampaignStatus::Sending.as_str()))
-            .filter(campaign::Column::Run.eq(run))
-            .exec(&transaction)
+        let transaction = tenant.db().begin_write().await?;
+        let finished = transaction
+            .update::<CampaignRow>()
+            .set(CampaignRow::STATUS, CampaignStatus::Sent.as_str().to_owned())
+            .set(CampaignRow::FINISHED_AT, Some(now))
+            .set(CampaignRow::UPDATED_AT, now)
+            .filter(CampaignRow::ID.eq(row.id))
+            .filter(CampaignRow::STATUS.eq(CampaignStatus::Sending.as_str().to_owned()))
+            .filter(CampaignRow::RUN.eq(run))
+            .exec()
             .await?;
-        if finished.rows_affected == 1 {
+        if finished == 1 {
             let mut after = summary(row);
             if let Some(object) = after.as_object_mut() {
                 object.insert("status".to_owned(), json!(CampaignStatus::Sent.as_str()));
@@ -539,7 +549,7 @@ impl NewsletterService {
             tracing::info!(campaign_id = %row.id, sent = counts.sent, "newsletter campaign sent");
         }
         transaction.commit().await?;
-        Ok(finished.rows_affected == 1)
+        Ok(finished == 1)
     }
 
     /// Đọc một lần cho cả lô: người đăng ký, ai còn `confirmed`, địa chỉ bị chặn, số thư quảng
@@ -547,67 +557,61 @@ impl NewsletterService {
     async fn recipient_checks(
         &self,
         tenant: &TenantContext,
-        row: &campaign::Model,
+        row: &CampaignRow,
         list: &List,
-        items: &[delivery::Model],
+        items: &[DeliveryRow],
         now: Timestamp,
     ) -> Result<Checks, Error> {
-        let read = tenant.database().read();
+        let read = tenant.db().read();
         let ids: Vec<Uuid> = items.iter().map(|item| item.subscriber_id).collect();
         if ids.is_empty() {
             return Ok(Checks::default());
         }
-        let subscribers: HashMap<Uuid, subscriber::Model> = subscriber::Entity::find()
-            .scoped(tenant)
-            .filter(subscriber::Column::Id.is_in(ids.clone()))
-            .all(read)
+        let subscribers: HashMap<Uuid, SubscriberRow> = read
+            .find::<SubscriberRow>()
+            .filter(SubscriberRow::ID.is_in(ids.clone()))
+            .all()
             .await?
             .into_iter()
             .map(|row| (row.id, row))
             .collect();
-        let confirmed: HashSet<Uuid> = subscription::Entity::find()
-            .scoped(tenant)
-            .select_only()
-            .column(subscription::Column::SubscriberId)
-            .filter(subscription::Column::ListId.eq(list.row.id))
-            .filter(subscription::Column::SubscriberId.is_in(ids.clone()))
-            .filter(subscription::Column::Status.eq(SubscriptionStatus::Confirmed.as_str()))
-            .into_tuple()
-            .all(read)
+        let confirmed: HashSet<Uuid> = read
+            .find::<SubscriptionRow>()
+            .filter(SubscriptionRow::LIST_ID.eq(list.row.id))
+            .filter(SubscriptionRow::SUBSCRIBER_ID.is_in(ids.clone()))
+            .filter(SubscriptionRow::STATUS.eq(SubscriptionStatus::Confirmed.as_str().to_owned()))
+            .select((SubscriptionRow::SUBSCRIBER_ID,))
+            .all()
             .await?
             .into_iter()
+            .map(|(id,)| id)
             .collect();
         let emails: Vec<String> = subscribers.values().map(|row| row.email.clone()).collect();
-        let suppressed: HashSet<String> = suppression::Entity::find()
-            .scoped(tenant)
-            .select_only()
-            .column(suppression::Column::Email)
-            .filter(suppression::Column::Email.is_in(emails))
-            .into_tuple()
-            .all(read)
+        let suppressed: HashSet<String> = read
+            .find::<SuppressionRow>()
+            .filter(SuppressionRow::EMAIL.is_in(emails))
+            .select((SuppressionRow::EMAIL,))
+            .all()
             .await?
             .into_iter()
+            .map(|(email,)| email)
             .collect();
         let mut ads = HashMap::new();
         if row.advertising && self.config.advertising_max_per_day > 0 {
-            let since = now - SignedDuration::from_hours(24);
-            let advertising = campaign::Entity::find()
-                .scoped(tenant)
-                .select_only()
-                .column(campaign::Column::Id)
-                .filter(campaign::Column::Advertising.eq(true))
-                .into_query();
-            let sent: Vec<Uuid> = delivery::Entity::find()
-                .scoped(tenant)
-                .select_only()
-                .column(delivery::Column::SubscriberId)
-                .filter(delivery::Column::SubscriberId.is_in(ids))
-                .filter(delivery::Column::Status.eq(DeliveryStatus::Sent.as_str()))
-                .filter(delivery::Column::SentAt.gt(since))
-                .filter(delivery::Column::CampaignId.in_subquery(advertising))
-                .into_tuple()
-                .all(read)
-                .await?;
+            let since = now - Span::from_hours(24);
+            let advertising = read.sub(CampaignRow::ID).filter(CampaignRow::ADVERTISING.eq(true));
+            let sent: Vec<Uuid> = read
+                .find::<DeliveryRow>()
+                .filter(DeliveryRow::SUBSCRIBER_ID.is_in(ids))
+                .filter(DeliveryRow::STATUS.eq(DeliveryStatus::Sent.as_str().to_owned()))
+                .filter(DeliveryRow::SENT_AT.gt(Some(since)))
+                .filter(DeliveryRow::CAMPAIGN_ID.in_sub(advertising))
+                .select((DeliveryRow::SUBSCRIBER_ID,))
+                .all()
+                .await?
+                .into_iter()
+                .map(|(id,)| id)
+                .collect();
             for id in sent {
                 *ads.entry(id).or_insert(0u64) += 1;
             }
@@ -629,7 +633,7 @@ impl NewsletterService {
 /// Dữ liệu kiểm lại trước khi gửi một lô.
 #[derive(Debug, Default)]
 struct Checks {
-    subscribers: HashMap<Uuid, subscriber::Model>,
+    subscribers: HashMap<Uuid, SubscriberRow>,
     confirmed: HashSet<Uuid>,
     suppressed: HashSet<String>,
     ads: HashMap<Uuid, u64>,
