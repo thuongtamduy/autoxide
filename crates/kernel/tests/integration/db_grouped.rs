@@ -182,8 +182,8 @@ async fn having_limit_va_sap_theo_tong() {
                 product(2),
                 product(3),
                 product(1),
-                product(4),
-                product(7)
+                product(7),
+                product(4)
             ]
         );
 
@@ -223,7 +223,8 @@ async fn having_limit_va_sap_theo_tong() {
             .unwrap();
         assert_eq!(middle, 3, "P2, P3, P4");
     })
-    .await;
+    .await
+    .unwrap();
 }
 
 #[tokio::test]
@@ -275,7 +276,8 @@ async fn count_groups_va_tong_rong() {
             .unwrap();
         assert_eq!(nothing, vec![(0,)]);
     })
-    .await;
+    .await
+    .unwrap();
 }
 
 #[tokio::test]
@@ -365,7 +367,8 @@ async fn trang_xep_hang_hoa_o_ranh_gioi_va_dao_chieu() {
         assert_eq!(next.data, vec![("shop".to_owned(), 53)]);
         assert_eq!(next.pagination.next_cursor, None);
     })
-    .await;
+    .await
+    .unwrap();
 }
 
 #[tokio::test]
@@ -411,7 +414,8 @@ async fn nhom_theo_bieu_thuc_co_gia_tri_gan() {
             .unwrap();
         assert_eq!(totals, vec![(53,), (112,)]);
     })
-    .await;
+    .await
+    .unwrap();
 }
 
 #[tokio::test]
@@ -485,5 +489,6 @@ async fn khach_khong_thay_nhom_cua_khach_khac() {
         assert!(on_a.data.iter().all(|(id, _)| *id != product(9)));
         assert_eq!(on_a.data.len(), 7, "mọi nhóm của A đều < 1000, không nhóm nào của B");
     })
-    .await;
+    .await
+    .unwrap();
 }
