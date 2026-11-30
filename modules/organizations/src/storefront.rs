@@ -9,12 +9,12 @@
 //!   thường; giờ UTC và giờ địa phương khác ngày (qua nửa đêm) vẫn đúng ngày địa phương.
 
 use autoxide_kernel::error::Error;
+use autoxide_kernel::http::Schema;
 use autoxide_kernel::tenancy::{OrgSetting, TenantContext};
-use autoxide_kernel::time::{Date, Timestamp};
+use autoxide_kernel::time::{TimeOfDay, TimeZone, Timestamp};
 use autoxide_kernel::unstable::tenancy::Site;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::api::EffectiveSetting;
@@ -135,7 +135,7 @@ fn social_links(value: &Value) -> Result<Value, String> {
 }
 
 /// A social profile of the brand.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Schema)]
 pub(crate) struct SocialLink {
     #[schema(example = "facebook")]
     pub network: String,
@@ -206,12 +206,12 @@ pub(crate) fn open_at(
     timezone: &str,
     now: Timestamp,
 ) -> Option<bool> {
-    let zone = autoxide_kernel::time::zone(timezone).unwrap_or(jiff::tz::TimeZone::UTC);
-    let local = now.in_zone(&zone);
-    let date = Date::from(local.date()).to_string();
+    let zone = TimeZone::get(timezone).unwrap_or(TimeZone::UTC);
+    let local = now.to_local(&zone);
+    let date = local.date().to_string();
     let time = local.time();
-    let parse = autoxide_kernel::time::parse_clock;
-    let within = |opens: Option<jiff::civil::Time>, closes: Option<jiff::civil::Time>| matches!((opens, closes), (Some(opens), Some(closes)) if opens <= time && time < closes);
+    let parse = TimeOfDay::parse_hm;
+    let within = |opens: Option<TimeOfDay>, closes: Option<TimeOfDay>| matches!((opens, closes), (Some(opens), Some(closes)) if opens <= time && time < closes);
     if let Some(day) = special.iter().find(|day| day.date == date) {
         return Some(
             !day.closed
@@ -224,7 +224,7 @@ pub(crate) fn open_at(
     if hours.is_empty() {
         return None;
     }
-    let weekday = u8::try_from(local.weekday().to_monday_one_offset()).unwrap_or(0);
+    let weekday = u8::try_from(local.day_of_week().number_from_monday()).unwrap_or(0);
     Some(
         hours
             .iter()
@@ -236,7 +236,7 @@ pub(crate) fn open_at(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use jiff::SignedDuration;
+    use autoxide_kernel::time::Duration;
 
     fn range(day: u8, opens: &str, closes: &str) -> OpeningHours {
         OpeningHours { day, opens: opens.into(), closes: closes.into() }
@@ -249,7 +249,7 @@ mod tests {
         let hours = [range(1, "08:00", "18:00"), range(2, "00:00", "02:00")];
         assert_eq!(open_at(&hours, &[], "Asia/Ho_Chi_Minh", now), Some(true));
         assert_eq!(open_at(&hours, &[], "UTC", now), Some(false), "18:30 thứ Hai: đã đóng");
-        let later = now + SignedDuration::from_hours(1);
+        let later = now.checked_add(Duration::from_hours(1)).unwrap();
         assert_eq!(open_at(&hours, &[], "Asia/Ho_Chi_Minh", later), Some(false));
         assert_eq!(open_at(&[], &[], "UTC", now), None, "chưa khai giờ: không biết");
     }

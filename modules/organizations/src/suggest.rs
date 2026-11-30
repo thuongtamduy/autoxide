@@ -16,7 +16,7 @@ use crate::service::OrgService;
 /// Cửa hàng công khai. `context` là địa chỉ ngắn (phường / xã, tỉnh); website mở cửa hàng theo `id`.
 pub(crate) struct Stores(pub(crate) Arc<OrgService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl SuggestSource for Stores {
     fn kind(&self) -> &'static str {
         "organizations.store"

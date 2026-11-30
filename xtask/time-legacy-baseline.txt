@@ -224,9 +224,6 @@ time-legacy 6 modules/orders/src/tests/risk_reports.rs
 time-legacy 2 modules/orders/src/tests/tax_point.rs
 time-legacy 4 modules/orders/src/tests/warranty_fields.rs
 time-legacy 2 modules/orders/src/warranty.rs
-time-legacy 1 modules/organizations/src/profile.rs
-time-legacy 1 modules/organizations/src/settings.rs
-time-legacy 6 modules/organizations/src/storefront.rs
 time-legacy 3 modules/plans/src/config.rs
 time-legacy 7 modules/plans/src/lifecycle.rs
 time-legacy 3 modules/plans/src/merge.rs
