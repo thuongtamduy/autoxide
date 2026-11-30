@@ -23,13 +23,9 @@ impl Default for SepayConfig {
 }
 
 pub(crate) fn read(reader: &mut ConfigReader<'_>) -> Result<SepayConfig, Invalid> {
+    // Chỉ `https://` (`http://` chỉ cho localhost — máy giả lập khi test).
     let api_url = reader.get_with(&API_URL, |raw| {
-        let url = raw.trim().trim_end_matches('/');
-        if url.starts_with("https://") || url.starts_with("http://") {
-            Ok(url.to_owned())
-        } else {
-            Err("must be an address such as `https://userapi.sepay.vn/v2`".to_owned())
-        }
+        autoxide_kernel::provider::api_base_url(raw, "https://userapi.sepay.vn/v2")
     })?;
     Ok(SepayConfig { api_url })
 }

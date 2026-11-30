@@ -18,13 +18,9 @@ pub(crate) struct EsmsConfig {
 
 impl EsmsConfig {
     pub(crate) fn read(reader: &mut ConfigReader<'_>) -> Result<Self, Invalid> {
+        // Chỉ `https://` (`http://` chỉ cho localhost — máy giả lập khi test).
         let api_url = reader.get_with(&API_URL, |raw| {
-            let trimmed = raw.trim().trim_end_matches('/');
-            if trimmed.starts_with("https://") || trimmed.starts_with("http://") {
-                Ok(trimmed.to_owned())
-            } else {
-                Err("must be an address like `https://rest.esms.vn`".to_owned())
-            }
+            autoxide_kernel::provider::api_base_url(raw, "https://rest.esms.vn")
         });
         Ok(EsmsConfig { api_url: api_url? })
     }

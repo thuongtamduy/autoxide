@@ -269,3 +269,16 @@ async fn thu_ket_noi_tu_trang_cai_dat() {
     .await
     .unwrap();
 }
+
+/// Địa chỉ API của MoMo: `https://` nhận; `http://` chỉ cho localhost (máy giả lập); `http://` tới host khác bị từ chối
+/// lúc đọc cấu hình — yêu cầu mang dữ liệu đã ký không được đi qua kênh không mã hoá.
+#[test]
+fn dia_chi_api_chi_nhan_https_hoac_localhost() {
+    assert_eq!(
+        crate::account::base_url("https://payment.momo.vn/").unwrap(),
+        "https://payment.momo.vn"
+    );
+    assert!(crate::account::base_url("http://127.0.0.1:41873").is_ok());
+    let refused = crate::account::base_url("http://payment.momo.vn").unwrap_err();
+    assert!(refused.contains("https://"), "{refused}");
+}

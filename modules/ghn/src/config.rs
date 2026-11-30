@@ -32,14 +32,9 @@ impl Default for GhnConfig {
     }
 }
 
+// Chỉ `https://` (`http://` chỉ cho localhost — máy giả lập khi test).
 fn base(raw: &str) -> Result<String, String> {
-    let trimmed = raw.trim().trim_end_matches('/');
-    match reqwest::Url::parse(trimmed) {
-        Ok(url) if matches!(url.scheme(), "http" | "https") && url.host().is_some() => {
-            Ok(trimmed.to_owned())
-        }
-        _ => Err("must be an absolute http(s) address".to_owned()),
-    }
+    autoxide_kernel::provider::api_base_url(raw, "https://online-gateway.ghn.vn")
 }
 
 pub(crate) fn read(reader: &mut ConfigReader<'_>) -> Result<GhnConfig, Invalid> {

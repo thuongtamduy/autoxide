@@ -87,13 +87,9 @@ pub(crate) struct MomoConfig {
     pub sandbox_api_url: String,
 }
 
-fn base_url(raw: &str) -> Result<String, String> {
-    let url = raw.trim().trim_end_matches('/');
-    let parsed = reqwest::Url::parse(url).map_err(|_| "must be an absolute address".to_owned())?;
-    if !matches!(parsed.scheme(), "https" | "http") || !parsed.has_host() {
-        return Err("must be an `https://` (or `http://`) address".to_owned());
-    }
-    Ok(url.to_owned())
+// Yêu cầu tới MoMo mang dữ liệu đã ký: chỉ `https://` (`http://` chỉ cho localhost — máy giả lập khi test).
+pub(crate) fn base_url(raw: &str) -> Result<String, String> {
+    autoxide_kernel::provider::api_base_url(raw, "https://payment.momo.vn")
 }
 
 pub(crate) fn read(reader: &mut ConfigReader<'_>) -> Result<MomoConfig, Invalid> {

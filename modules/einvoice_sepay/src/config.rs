@@ -39,13 +39,9 @@ impl Default for EInvoiceConfig {
     }
 }
 
+// Chỉ `https://` (`http://` chỉ cho localhost — máy giả lập khi test).
 fn address(raw: &str) -> Result<String, String> {
-    let url = raw.trim().trim_end_matches('/');
-    if url.starts_with("https://") || url.starts_with("http://") {
-        Ok(url.to_owned())
-    } else {
-        Err("must be an address such as `https://einvoice-api.sepay.vn`".to_owned())
-    }
+    autoxide_kernel::provider::api_base_url(raw, "https://einvoice-api.sepay.vn")
 }
 
 pub(crate) fn read(reader: &mut ConfigReader<'_>) -> Result<EInvoiceConfig, Invalid> {

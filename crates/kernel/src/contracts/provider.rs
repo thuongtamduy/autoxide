@@ -20,8 +20,13 @@
 //!   Not to be called inside a write transaction. A response body larger than
 //!   `AUTOXIDE_PROVIDER_MAX_RESPONSE_BYTES` is not read ([`read_body`]); the call counts as unreachable.
 //! - **Signatures**: [`hmac_sha256`], [`hex`], [`constant_time_eq`].
+//! - **API address** setting: [`api_base_url`] (`https://`, or `http://` only on a loopback host).
 //!
 //! Guide to writing a connector: `docs/guides/provider-adapters.md`.
+
+mod api_url;
+
+pub use api_url::api_base_url;
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, PoisonError, RwLock};
