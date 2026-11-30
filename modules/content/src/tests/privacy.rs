@@ -60,7 +60,7 @@ async fn xoa_tai_khoan_va_xuat_du_lieu() {
         content.handle(&deleted).await.unwrap();
 
         let left =
-            crate::taxonomy::authors::author_ids_of(tenant.database().read(), &tenant, &[entry.id])
+            crate::taxonomy::authors::author_ids_of(&tenant.db().read(), &[entry.id])
                 .await
                 .unwrap();
         assert_eq!(left[&entry.id], [kept.id], "profile and its link removed, others kept");

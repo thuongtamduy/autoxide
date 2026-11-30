@@ -346,7 +346,7 @@ async fn gan_the_tac_gia_dong_thoi() {
                 .unwrap();
         assert!(sets.contains(&now[&entry.id]), "one of the sets won whole: {now:?}");
         let now =
-            crate::taxonomy::authors::author_ids_of(tenant.database().read(), &tenant, &[entry.id])
+            crate::taxonomy::authors::author_ids_of(&tenant.db().read(), &[entry.id])
                 .await
                 .unwrap();
         assert!(now[&entry.id] == authors || now[&entry.id] == [authors[1]]);

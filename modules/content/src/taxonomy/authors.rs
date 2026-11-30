@@ -8,22 +8,22 @@ use std::collections::HashMap;
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Outbox};
-use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_kernel::db::{Handle, InTenant, Queries as _, count};
+use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::tenancy::TenantContext;
+use sea_orm::ColumnTrait;
 use sea_orm::sea_query::Query;
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, IntoActiveModel, QueryFilter,
-    QueryOrder, QuerySelect, Set,
-};
 use serde_json::json;
 use uuid::Uuid;
 
-use crate::entity::{author, entry, entry_author, published};
+use crate::entity::author::AuthorRow;
+use crate::entity::entry_author::EntryAuthorRow;
+use crate::entity::{entry, entry_author, published};
 use crate::events::{self, Change};
 use crate::permissions::{CONTENT_MANAGE, CONTENT_READ};
 use crate::service::{ContentService, check_length, check_url, invalid, now};
 
-pub(crate) type Author = author::Model;
+pub(crate) type Author = AuthorRow;
 
 const MAX_PER_ENTRY: usize = 20;
 
@@ -74,20 +74,19 @@ fn by_author(tenant: &TenantContext, author_id: Uuid) -> sea_orm::sea_query::Sel
 }
 
 /// ID tác giả của từng mục trong `ids`, theo thứ tự.
-pub(crate) async fn author_ids_of<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
+pub(crate) async fn author_ids_of(
+    connection: &impl Handle<Access = InTenant>,
     ids: &[Uuid],
 ) -> Result<HashMap<Uuid, Vec<Uuid>>, Error> {
     let mut found: HashMap<Uuid, Vec<Uuid>> = HashMap::new();
     if ids.is_empty() {
         return Ok(found);
     }
-    for link in entry_author::Entity::find()
-        .scoped(tenant)
-        .filter(entry_author::Column::EntryId.is_in(ids.to_vec()))
-        .order_by_asc(entry_author::Column::SortOrder)
-        .all(connection)
+    for link in connection
+        .find::<EntryAuthorRow>()
+        .filter(EntryAuthorRow::ENTRY_ID.is_in(ids.iter().copied()))
+        .order_asc(EntryAuthorRow::SORT_ORDER)
+        .all()
         .await?
     {
         found.entry(link.entry_id).or_default().push(link.author_id);
@@ -96,20 +95,19 @@ pub(crate) async fn author_ids_of<C: ConnectionTrait>(
 }
 
 /// Tác giả của từng mục trong `ids` (theo thứ tự; người đầu là chính).
-pub(crate) async fn authors_of<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
+pub(crate) async fn authors_of(
+    connection: &impl Handle<Access = InTenant>,
     ids: &[Uuid],
 ) -> Result<HashMap<Uuid, Vec<AuthorRef>>, Error> {
-    let links = author_ids_of(connection, tenant, ids).await?;
+    let links = author_ids_of(connection, ids).await?;
     let author_ids: Vec<Uuid> = links.values().flatten().copied().collect();
     if author_ids.is_empty() {
         return Ok(HashMap::new());
     }
-    let authors: HashMap<Uuid, Author> = author::Entity::find()
-        .scoped(tenant)
-        .filter(author::Column::Id.is_in(author_ids))
-        .all(connection)
+    let authors: HashMap<Uuid, Author> = connection
+        .find::<Author>()
+        .filter(Author::ID.is_in(author_ids))
+        .all()
         .await?
         .into_iter()
         .map(|row| (row.id, row))
@@ -139,7 +137,7 @@ impl ContentService {
         tenant: &TenantContext,
         ids: &[Uuid],
     ) -> Result<HashMap<Uuid, Vec<Uuid>>, Error> {
-        author_ids_of(tenant.database().read(), tenant, ids).await
+        author_ids_of(&tenant.db().read(), ids).await
     }
 
     pub(crate) async fn list_authors(
@@ -150,26 +148,21 @@ impl ContentService {
         page: &PageRequest,
     ) -> Result<Page<Author>, Error> {
         principal.require(&CONTENT_READ)?;
-        let mut select = author::Entity::find().scoped(tenant);
+        let read = tenant.db().read();
+        let mut select = read.find::<Author>();
         if let Some(search) = search.map(str::trim).filter(|search| !search.is_empty()) {
             // Như tìm danh mục: so tên bỏ dấu trong bộ nhớ.
             let wanted = autoxide_kernel::search::fold(search);
-            let names: Vec<(Uuid, String)> = author::Entity::find()
-                .scoped(tenant)
-                .select_only()
-                .column(author::Column::Id)
-                .column(author::Column::DisplayName)
-                .into_tuple()
-                .all(tenant.database().read())
-                .await?;
+            let names: Vec<(Uuid, String)> =
+                read.find::<Author>().select((Author::ID, Author::DISPLAY_NAME)).all().await?;
             let ids: Vec<Uuid> = names
                 .into_iter()
                 .filter(|(_, name)| autoxide_kernel::search::fold(name).contains(&wanted))
                 .map(|(id, _)| id)
                 .collect();
-            select = select.filter(author::Column::Id.is_in(ids));
+            select = select.filter(Author::ID.is_in(ids));
         }
-        fetch_page(select, author::Column::Id, |row| row.id, page, tenant.database().read()).await
+        select.page(Author::ID, page).await
     }
 
     /// Số bài (mọi trạng thái) của từng tác giả trong `ids` — một câu cho cả trang.
@@ -181,15 +174,14 @@ impl ContentService {
         if ids.is_empty() {
             return Ok(HashMap::new());
         }
-        let rows: Vec<(Uuid, i64)> = entry_author::Entity::find()
-            .scoped(tenant)
-            .select_only()
-            .column(entry_author::Column::AuthorId)
-            .column_as(entry_author::Column::EntryId.count(), "entries")
-            .filter(entry_author::Column::AuthorId.is_in(ids.iter().copied()))
-            .group_by(entry_author::Column::AuthorId)
-            .into_tuple()
-            .all(tenant.database().read())
+        let rows: Vec<(Uuid, i64)> = tenant
+            .db()
+            .read()
+            .find::<EntryAuthorRow>()
+            .filter(EntryAuthorRow::AUTHOR_ID.is_in(ids.iter().copied()))
+            .select((EntryAuthorRow::AUTHOR_ID, count::<EntryAuthorRow>()))
+            .group_by(EntryAuthorRow::AUTHOR_ID)
+            .all()
             .await?;
         Ok(rows.into_iter().map(|(id, count)| (id, u64::try_from(count).unwrap_or(0))).collect())
     }
@@ -201,11 +193,7 @@ impl ContentService {
         id: Uuid,
     ) -> Result<Author, Error> {
         principal.require(&CONTENT_READ)?;
-        author::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(tenant.database().read())
-            .await?
-            .ok_or_else(|| author_not_found(id))
+        find_author(&tenant.db().read(), id).await?.ok_or_else(|| author_not_found(id))
     }
 
     /// Tạo hồ sơ tác giả. Cần `content.manage`.
@@ -220,7 +208,7 @@ impl ContentService {
         let id = Uuid::now_v7();
         let mut row = Author {
             id,
-            tenant_id: tenant.id().as_uuid(),
+            tenant_id: tenant.id().into(),
             user_id: None,
             display_name: String::new(),
             slug: String::new(),
@@ -232,8 +220,8 @@ impl ContentService {
         };
         self.apply_author(tenant, &mut row, input).await?;
         let transaction = tenant.db().begin_write().await?;
-        let saved =
-            row.into_active_model().insert(&transaction).await.map_err(author_slug_conflict)?;
+        transaction.insert(row.clone()).exec().await.map_err(author_slug_conflict)?;
+        let saved = row;
         let change = Change { before: None, after: Some(author_summary(&saved)), published: None };
         self.outbox
             .record(
@@ -258,27 +246,30 @@ impl ContentService {
         expected: Option<Timestamp>,
     ) -> Result<Author, Error> {
         principal.require(&CONTENT_MANAGE)?;
-        let before = author::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(tenant.database().read())
-            .await?
-            .ok_or_else(|| author_not_found(id))?;
+        let before =
+            find_author(&tenant.db().read(), id).await?.ok_or_else(|| author_not_found(id))?;
         let mut row = before.clone();
         self.apply_author(tenant, &mut row, input).await?;
         row.updated_at = now();
         let transaction = tenant.db().begin_write().await?;
-        let mut active = row.into_active_model().reset_all();
-        active.id = sea_orm::ActiveValue::Unchanged(id);
-        let after = author::Entity::update(active)
-            .validate()?
-            .scoped(tenant)
-            .filter(author::Column::UpdatedAt.eq(expected.unwrap_or(before.updated_at)))
-            .exec(&transaction)
+        let after = transaction
+            .update::<Author>()
+            .set(Author::USER_ID, row.user_id)
+            .set(Author::DISPLAY_NAME, row.display_name.clone())
+            .set(Author::SLUG, row.slug.clone())
+            .set(Author::BIO, row.bio.clone())
+            .set(Author::AVATAR_MEDIA_ID, row.avatar_media_id)
+            .set(Author::WEBSITE_URL, row.website_url.clone())
+            .set(Author::CREATED_AT, row.created_at)
+            .set(Author::UPDATED_AT, row.updated_at)
+            .filter(Author::ID.eq(id))
+            .filter(Author::UPDATED_AT.eq(expected.unwrap_or(before.updated_at)))
+            .returning()
             .await
-            .map_err(|error| match error {
-                sea_orm::DbErr::RecordNotUpdated => autoxide_kernel::version::changed(),
-                error => author_slug_conflict(error),
-            })?;
+            .map_err(author_slug_conflict)?
+            .into_iter()
+            .next()
+            .ok_or_else(autoxide_kernel::version::changed)?;
         let change = Change {
             before: Some(author_summary(&before)),
             after: Some(author_summary(&after)),
@@ -364,11 +355,8 @@ impl ContentService {
             )
             .await?;
         }
-        let profiles = author::Entity::find()
-            .scoped(tenant)
-            .filter(author::Column::Id.is_in(ids.clone()))
-            .all(&transaction)
-            .await?;
+        let profiles =
+            transaction.find::<Author>().filter(Author::ID.is_in(ids.clone())).all().await?;
         if profiles.len() != ids.len() {
             return Err(invalid(vec![FieldError::new(
                 "author_ids",
@@ -376,7 +364,7 @@ impl ContentService {
                 "every id must be an existing author",
             )]));
         }
-        let before = author_ids_of(&transaction, tenant, &[entry_id])
+        let before = author_ids_of(&transaction, &[entry_id])
             .await?
             .remove(&entry_id)
             .unwrap_or_default();
@@ -391,21 +379,18 @@ impl ContentService {
                 "with `content.write_own` you may only add author profiles linked to your own account",
             )]));
         }
-        entry_author::Entity::delete_many()
-            .scoped(tenant)
-            .filter(entry_author::Column::EntryId.eq(entry_id))
-            .exec(&transaction)
+        transaction
+            .delete::<EntryAuthorRow>()
+            .filter(EntryAuthorRow::ENTRY_ID.eq(entry_id))
+            .exec()
             .await?;
-        for (order, author_id) in ids.iter().enumerate() {
-            entry_author::ActiveModel {
-                tenant_id: Set(tenant.id().as_uuid()),
-                entry_id: Set(entry_id),
-                author_id: Set(*author_id),
-                sort_order: Set(i32::try_from(order).unwrap_or(i32::MAX)),
-            }
-            .insert(&transaction)
-            .await?;
-        }
+        let links = ids.iter().enumerate().map(|(order, author_id)| EntryAuthorRow {
+            tenant_id: tenant.id().into(),
+            entry_id,
+            author_id: *author_id,
+            sort_order: i32::try_from(order).unwrap_or(i32::MAX),
+        });
+        transaction.insert_many(links).exec().await?;
         self.record_link_change(
             tenant,
             &transaction,
@@ -424,10 +409,12 @@ impl ContentService {
         tenant: &TenantContext,
         slug: &str,
     ) -> Result<Author, Error> {
-        author::Entity::find()
-            .scoped(tenant)
-            .filter(author::Column::Slug.eq(slug))
-            .one(tenant.database().read())
+        tenant
+            .db()
+            .read()
+            .find::<Author>()
+            .filter(Author::SLUG.eq(slug.to_owned()))
+            .one()
             .await?
             .ok_or_else(|| {
                 Error::not_found("content.author_not_found", "No author has the slug `{slug}`.")
@@ -509,12 +496,19 @@ fn author_summary(row: &Author) -> serde_json::Value {
     })
 }
 
-fn author_slug_conflict(error: sea_orm::DbErr) -> Error {
-    if crate::entries::is_unique_violation(&error) {
+fn author_slug_conflict(error: Error) -> Error {
+    if autoxide_kernel::db::is_unique_violation(&error) {
         Error::conflict("content.slug_taken", "Another author already uses this slug.")
     } else {
-        error.into()
+        error
     }
+}
+
+async fn find_author(
+    connection: &impl Handle<Access = InTenant>,
+    id: Uuid,
+) -> Result<Option<Author>, Error> {
+    connection.find::<Author>().filter(Author::ID.eq(id)).one().await
 }
 
 pub(crate) fn author_not_found(id: Uuid) -> Error {
@@ -532,16 +526,11 @@ pub(crate) async fn remove_author_with(
     actor: Actor,
 ) -> Result<Option<Author>, Error> {
     let transaction = tenant.db().begin_write().await?;
-    let Some(before) = author::Entity::find_by_id(id).scoped(tenant).one(&transaction).await?
-    else {
+    let Some(before) = find_author(&transaction, id).await? else {
         return Ok(None);
     };
-    author::Entity::delete_by_id(id).scoped(tenant).exec(&transaction).await?;
-    entry_author::Entity::delete_many()
-        .scoped(tenant)
-        .filter(entry_author::Column::AuthorId.eq(id))
-        .exec(&transaction)
-        .await?;
+    transaction.delete::<Author>().filter(Author::ID.eq(id)).exec().await?;
+    transaction.delete::<EntryAuthorRow>().filter(EntryAuthorRow::AUTHOR_ID.eq(id)).exec().await?;
     if let Some(outbox) = outbox {
         let change = Change { before: Some(author_summary(&before)), after: None, published: None };
         outbox

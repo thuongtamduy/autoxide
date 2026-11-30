@@ -68,7 +68,7 @@ impl ContentService {
             }
         }
         let mut authors =
-            crate::taxonomy::authors::authors_of(tenant.database().read(), tenant, &ids).await?;
+            crate::taxonomy::authors::authors_of(&tenant.db().read(), &ids).await?;
         // Ảnh đại diện của tác giả cũng tra qua `media`: ảnh riêng tư thì không lộ cả ID.
         let avatars: Vec<Uuid> =
             authors.values().flatten().filter_map(|author| author.avatar_media_id).collect();

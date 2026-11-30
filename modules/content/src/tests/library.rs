@@ -265,7 +265,7 @@ async fn tac_gia() {
             1
         );
         let refs =
-            crate::taxonomy::authors::authors_of(tenant.database().read(), &tenant, &[entry.id])
+            crate::taxonomy::authors::authors_of(&tenant.db().read(), &[entry.id])
                 .await
                 .unwrap();
         let names: Vec<&str> =
@@ -274,7 +274,7 @@ async fn tac_gia() {
         assert_eq!(content.author_by_slug(&tenant, "tran-dat").await.unwrap().id, b.id);
         content.delete_author(&tenant, &ada, b.id).await.unwrap();
         let left =
-            crate::taxonomy::authors::author_ids_of(tenant.database().read(), &tenant, &[entry.id])
+            crate::taxonomy::authors::author_ids_of(&tenant.db().read(), &[entry.id])
                 .await
                 .unwrap();
         assert_eq!(left[&entry.id], [a.id]);
