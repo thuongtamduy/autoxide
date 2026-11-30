@@ -18,7 +18,6 @@ module-contract-legacy 17 modules/invoices/src/lib.rs
 module-contract-legacy 19 modules/ledger/src/lib.rs
 module-contract-legacy 15 modules/menus/src/lib.rs
 module-contract-legacy 18 modules/newsletter/src/lib.rs
-module-contract-legacy 17 modules/notifications/src/lib.rs
 module-contract-legacy 20 modules/orders/src/lib.rs
 module-contract-legacy 15 modules/plans/src/lib.rs
 module-contract-legacy 20 modules/promotions/src/lib.rs
@@ -43,7 +42,6 @@ start-context-legacy 3 modules/invoices/src/lib.rs
 start-context-legacy 3 modules/ledger/src/lib.rs
 start-context-legacy 4 modules/menus/src/lib.rs
 start-context-legacy 9 modules/newsletter/src/lib.rs
-start-context-legacy 4 modules/notifications/src/lib.rs
 start-context-legacy 7 modules/orders/src/lib.rs
 start-context-legacy 4 modules/plans/src/lib.rs
 start-context-legacy 5 modules/promotions/src/lib.rs

@@ -63,7 +63,7 @@ impl MigrationName for CreateNotifications {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl MigrationTrait for CreateNotifications {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         manager
@@ -331,7 +331,7 @@ fn template_content(table: &mut TableCreateStatement) -> &mut TableCreateStateme
         .col(schema::string_len_null("zns_template_id", 64))
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl MigrationTrait for CreateTemplateVersions {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         let mut drafts = Table::create();

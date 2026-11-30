@@ -7,43 +7,44 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{
+    NoContent, Path, Query, Routes, Schema, State, ValidJson, Validate, endpoint,
+};
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
 use autoxide_kernel::response::{Data, Problem};
+use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
-use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use utoipa::ToSchema;
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
-use validator::Validate;
 
 use crate::api::Channel;
 use crate::branding::BrandingInput;
 use crate::custom::{Content, Preview, Source, sample_of, schema_of};
-use crate::entity::{branding, template_draft, template_version};
+use crate::entity::{Branding, TemplateDraft, TemplateVersion};
 use crate::service::{NotificationsService, kind_unknown};
 
-pub(crate) fn routes(service: Arc<NotificationsService>) -> OpenApiRouter {
-    OpenApiRouter::new()
-        .routes(routes!(kind_schema))
-        .routes(routes!(get_draft, put_draft, delete_draft))
-        .routes(routes!(list_versions))
-        .routes(routes!(publish))
-        .routes(routes!(rollback))
-        .routes(routes!(unpublish))
-        .routes(routes!(preview))
-        .routes(routes!(test_send))
-        .routes(routes!(get_branding, put_branding))
-        .with_state(service)
+pub(crate) fn routes(service: Arc<NotificationsService>) -> Routes {
+    routes![
+        kind_schema,
+        get_draft,
+        put_draft,
+        delete_draft,
+        list_versions,
+        publish,
+        rollback,
+        unpublish,
+        preview,
+        test_send,
+        get_branding,
+        put_branding,
+    ]
+    .with_state(service)
 }
 
 // ---- Schema biến ---------------------------------------------------------------------------------
 
 /// A variable a template of this kind may use.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = NotificationTemplateVariable)]
 pub(crate) struct VariableResponse {
     /// Dotted path, used as `{{ path }}`; a parent allows every field below it.
@@ -54,7 +55,7 @@ pub(crate) struct VariableResponse {
 }
 
 /// The variables of a kind and sample data for previews.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = NotificationKindSchema)]
 pub(crate) struct SchemaResponse {
     kind: String,
@@ -88,12 +89,11 @@ pub(crate) fn describe_schema(
 ///
 /// Any signed-in user. Templates use the syntax of the template engine: `{{ name }}`, `{% if %}`,
 /// `{% for %}`, filters `money`, `number`, `date`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/kinds/{kind}/schema",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "get_notification_kind_schema",
-    security(("bearer" = [])),
     params(("kind" = String, Path, description = "Key of the kind, e.g. `orders.order_shipped`.")),
     responses(
         (status = 200, description = "The variables and sample data.", body = Data<SchemaResponse>),
@@ -112,7 +112,7 @@ async fn kind_schema(
 // ---- Bản nháp ------------------------------------------------------------------------------------
 
 /// The draft of a template (not in use until published).
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = NotificationTemplateDraft)]
 pub(crate) struct DraftResponse {
     kind: String,
@@ -126,8 +126,8 @@ pub(crate) struct DraftResponse {
     updated_at: Timestamp,
 }
 
-impl From<template_draft::Model> for DraftResponse {
-    fn from(row: template_draft::Model) -> Self {
+impl From<TemplateDraft> for DraftResponse {
+    fn from(row: TemplateDraft) -> Self {
         DraftResponse {
             kind: row.kind,
             channel: row.channel,
@@ -145,7 +145,7 @@ impl From<template_draft::Model> for DraftResponse {
 /// A template written with the template engine (`{{ name }}`, `{% if %}`, `{% for %}`). Only the
 /// variables of `GET /kinds/{kind}/schema` may be used; required ones must be used. Values put into
 /// `body_html` are always HTML-escaped.
-#[derive(Debug, Clone, Default, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Clone, Default, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = NotificationTemplateDraftRequest)]
 pub(crate) struct DraftRequest {
@@ -181,12 +181,11 @@ impl From<DraftRequest> for Content {
 /// Show the draft of a template.
 ///
 /// Requires `notifications.templates.read` or `notifications.templates.manage`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/templates/{kind}/{channel}/{locale}/draft",
-    extensions(("x-permissions" = json!(["notifications.templates.read", "notifications.templates.manage"]))),
+    permission = ["notifications.templates.read", "notifications.templates.manage"],
     operation_id = "get_notification_template_draft",
-    security(("bearer" = [])),
     params(
         ("kind" = String, Path, description = "Key of the kind."),
         ("channel" = String, Path, description = "One channel of the kind, e.g. `email`."),
@@ -215,12 +214,11 @@ async fn get_draft(
 /// Requires `notifications.templates.manage`. Checked on save: syntax, only variables of the kind,
 /// required variables present — every problem in `errors` at once, with line and column. Advertising
 /// always gets the label and the unsubscribe footer added; a template cannot remove them.
-#[utoipa::path(
+#[endpoint(
     put,
     path = "/templates/{kind}/{channel}/{locale}/draft",
-    extensions(("x-permissions" = json!(["notifications.templates.manage"]))),
+    permission = "notifications.templates.manage",
     operation_id = "set_notification_template_draft",
-    security(("bearer" = [])),
     params(
         ("kind" = String, Path, description = "Key of the kind."),
         ("channel" = String, Path, description = "One channel of the kind."),
@@ -251,12 +249,12 @@ async fn put_draft(
 /// Requires `notifications.templates.manage`. The published version, if any, stays in use.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/templates/{kind}/{channel}/{locale}/draft",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["notifications.templates.manage"]))),
+    permission = "notifications.templates.manage",
+    approval = "agent",
     operation_id = "delete_notification_template_draft",
-    security(("bearer" = [])),
     params(
         ("kind" = String, Path, description = "Key of the kind."),
         ("channel" = String, Path, description = "Channel."),
@@ -275,15 +273,15 @@ async fn delete_draft(
     tenant: TenantContext,
     principal: Principal,
     Path((kind, channel, locale)): Path<(String, String, String)>,
-) -> Result<StatusCode, Error> {
+) -> Result<NoContent, Error> {
     service.delete_draft(&tenant, &principal, (&kind, &channel, &locale)).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(NoContent)
 }
 
 // ---- Phiên bản -----------------------------------------------------------------------------------
 
 /// A published version of a template; it never changes.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = NotificationTemplateVersion)]
 pub(crate) struct VersionResponse {
     kind: String,
@@ -300,7 +298,7 @@ pub(crate) struct VersionResponse {
     published_at: Timestamp,
 }
 
-pub(crate) fn describe_version(row: template_version::Model, live: Option<i32>) -> VersionResponse {
+pub(crate) fn describe_version(row: TemplateVersion, live: Option<i32>) -> VersionResponse {
     VersionResponse {
         live: live == Some(row.version),
         kind: row.kind,
@@ -321,12 +319,11 @@ pub(crate) fn describe_version(row: template_version::Model, live: Option<i32>) 
 /// Requires `notifications.templates.read` or `notifications.templates.manage`. The last 20 versions
 /// are kept; `live` marks the one in use. Newest first unless `order=asc`; paged with `limit` /
 /// `cursor`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/templates/{kind}/{channel}/{locale}/versions",
-    extensions(("x-permissions" = json!(["notifications.templates.read", "notifications.templates.manage"]))),
+    permission = ["notifications.templates.read", "notifications.templates.manage"],
     operation_id = "list_notification_template_versions",
-    security(("bearer" = [])),
     params(
         ("kind" = String, Path, description = "Key of the kind."),
         ("channel" = String, Path, description = "Channel."),
@@ -360,12 +357,11 @@ async fn list_versions(
 ///
 /// Requires `notifications.templates.manage`. The draft becomes a new version (it never changes
 /// afterwards) and is used from the next notification on; the draft is removed.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/templates/{kind}/{channel}/{locale}/publish",
-    extensions(("x-permissions" = json!(["notifications.templates.manage"]))),
+    permission = "notifications.templates.manage",
     operation_id = "publish_notification_template",
-    security(("bearer" = [])),
     params(
         ("kind" = String, Path, description = "Key of the kind."),
         ("channel" = String, Path, description = "Channel."),
@@ -391,7 +387,7 @@ async fn publish(
 }
 
 /// Which version to use again.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = NotificationTemplateRollbackRequest)]
 pub(crate) struct RollbackRequest {
@@ -403,12 +399,11 @@ pub(crate) struct RollbackRequest {
 /// Use an older published version of a template again.
 ///
 /// Requires `notifications.templates.manage`. No new version is made; the draft is kept.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/templates/{kind}/{channel}/{locale}/rollback",
-    extensions(("x-permissions" = json!(["notifications.templates.manage"]))),
+    permission = "notifications.templates.manage",
     operation_id = "rollback_notification_template",
-    security(("bearer" = [])),
     params(
         ("kind" = String, Path, description = "Key of the kind."),
         ("channel" = String, Path, description = "Channel."),
@@ -443,12 +438,12 @@ async fn rollback(
 /// text applies again; the versions are kept for a rollback.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/templates/{kind}/{channel}/{locale}/published",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["notifications.templates.manage"]))),
+    permission = "notifications.templates.manage",
+    approval = "agent",
     operation_id = "unpublish_notification_template",
-    security(("bearer" = [])),
     params(
         ("kind" = String, Path, description = "Key of the kind."),
         ("channel" = String, Path, description = "Channel."),
@@ -467,9 +462,9 @@ async fn unpublish(
     tenant: TenantContext,
     principal: Principal,
     Path((kind, channel, locale)): Path<(String, String, String)>,
-) -> Result<StatusCode, Error> {
+) -> Result<NoContent, Error> {
     service.unpublish_template(&tenant, &principal, (&kind, &channel, &locale)).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(NoContent)
 }
 
 // ---- Xem trước, gửi thử --------------------------------------------------------------------------
@@ -489,7 +484,7 @@ pub(crate) fn parse_source(source: Option<&str>, version: Option<i32>) -> Result
 }
 
 /// What to preview.
-#[derive(Debug, Default, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Default, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = NotificationTemplatePreviewRequest)]
 pub(crate) struct PreviewRequest {
@@ -503,7 +498,7 @@ pub(crate) struct PreviewRequest {
 }
 
 /// A rendered template.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = NotificationTemplatePreview)]
 pub(crate) struct PreviewResponse {
     subject: String,
@@ -529,12 +524,11 @@ impl From<Preview> for PreviewResponse {
 /// Requires `notifications.templates.read` or `notifications.templates.manage`. Renders the draft, the
 /// published version or an older version with the sample data of the kind or your `data`. Nothing is
 /// sent.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/templates/{kind}/{channel}/{locale}/preview",
-    extensions(("x-permissions" = json!(["notifications.templates.read", "notifications.templates.manage"]))),
+    permission = ["notifications.templates.read", "notifications.templates.manage"],
     operation_id = "preview_notification_template",
-    security(("bearer" = [])),
     params(
         ("kind" = String, Path, description = "Key of the kind."),
         ("channel" = String, Path, description = "Channel."),
@@ -566,7 +560,7 @@ async fn preview(
 }
 
 /// Which version to send as a test.
-#[derive(Debug, Default, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Default, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = NotificationTemplateTestRequest)]
 pub(crate) struct TestSendRequest {
@@ -577,7 +571,7 @@ pub(crate) struct TestSendRequest {
 }
 
 /// Where the test went.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = NotificationTemplateTestResult)]
 pub(crate) struct TestSendResponse {
     /// `email` (your verified email) or `in_app` (your inbox).
@@ -589,12 +583,11 @@ pub(crate) struct TestSendResponse {
 /// Requires `notifications.templates.manage`. Rendered with the sample data of the kind and sent only
 /// to the caller: on `email` to the caller's verified email, on `in_app` to the caller's inbox — never
 /// to another address. At most 10 tests per hour.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/templates/{kind}/{channel}/{locale}/test-send",
-    extensions(("x-permissions" = json!(["notifications.templates.manage"]))),
+    permission = "notifications.templates.manage",
     operation_id = "test_send_notification_template",
-    security(("bearer" = [])),
     params(
         ("kind" = String, Path, description = "Key of the kind."),
         ("channel" = String, Path, description = "`email` or `in_app`."),
@@ -627,7 +620,7 @@ async fn test_send(
 // ---- Thương hiệu ---------------------------------------------------------------------------------
 
 /// The branding of the tenant's HTML emails.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = NotificationBranding)]
 pub(crate) struct BrandingResponse {
     /// Shown at the top when there is no logo.
@@ -642,8 +635,8 @@ pub(crate) struct BrandingResponse {
     footer_text: Option<String>,
 }
 
-impl From<branding::Model> for BrandingResponse {
-    fn from(row: branding::Model) -> Self {
+impl From<Branding> for BrandingResponse {
+    fn from(row: Branding) -> Self {
         BrandingResponse {
             brand_name: row.brand_name,
             logo_url: row.logo_url,
@@ -655,7 +648,7 @@ impl From<branding::Model> for BrandingResponse {
 }
 
 /// New branding (replaces the whole branding; omitted fields go back to the defaults).
-#[derive(Debug, Default, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Default, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = NotificationBrandingRequest)]
 pub(crate) struct BrandingRequest {
@@ -674,12 +667,11 @@ pub(crate) struct BrandingRequest {
 ///
 /// Requires `notifications.templates.read`, `notifications.templates.manage` or
 /// `notifications.branding.manage`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/branding",
-    extensions(("x-permissions" = json!(["notifications.templates.read", "notifications.templates.manage", "notifications.branding.manage"]))),
+    permission = ["notifications.templates.read", "notifications.templates.manage", "notifications.branding.manage"],
     operation_id = "get_notification_branding",
-    security(("bearer" = [])),
     responses(
         (status = 200, description = "The branding (defaults when never set).", body = Data<BrandingResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
@@ -697,12 +689,11 @@ async fn get_branding(
 /// Change the branding of the tenant's HTML emails.
 ///
 /// Requires `notifications.branding.manage`. Every email of `notifications` uses it.
-#[utoipa::path(
+#[endpoint(
     put,
     path = "/branding",
-    extensions(("x-permissions" = json!(["notifications.branding.manage"]))),
+    permission = "notifications.branding.manage",
     operation_id = "set_notification_branding",
-    security(("bearer" = [])),
     request_body = BrandingRequest,
     responses(
         (status = 200, description = "The new branding.", body = Data<BrandingResponse>),

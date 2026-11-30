@@ -191,9 +191,6 @@ time-legacy 4 modules/newsletter/src/retention.rs
 time-legacy 2 modules/newsletter/src/tests/admin.rs
 time-legacy 6 modules/newsletter/src/tests/sending.rs
 time-legacy 2 modules/notes/src/sync_tests.rs
-time-legacy 8 modules/notifications/src/delivery.rs
-time-legacy 7 modules/notifications/src/tests.rs
-time-legacy 3 modules/notifications/src/tests/mobile.rs
 time-legacy 2 modules/orders/src/abandoned.rs
 time-legacy 3 modules/orders/src/actions.rs
 time-legacy 2 modules/orders/src/advance.rs
