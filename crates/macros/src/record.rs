@@ -126,8 +126,13 @@ pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
         }
         None => quote!(::core::option::Option::None),
     };
-    // Bảng có cột `id` (UUIDv7, luật dữ liệu) thì phân trang theo id được (`Find::page`).
-    let has_id = if column_names.iter().any(|column| column == "id") {
+    // Bảng có cột `id` (UUIDv7, luật dữ liệu) thì phân trang theo id được (`Find::page`). Cột `id` cho NULL
+    // (`Option<Uuid>`: cột thêm vào bảng cũ, SQLite không đổi được sang NOT NULL) không có `HasId`; danh sách đó
+    // phân trang bằng `page_keyed` / `page_by_keyed`.
+    let id_is_plain = column_names.iter().zip(&field_types).any(|(column, ty)| {
+        column == "id" && !matches!(ty, Type::Path(path) if path.path.segments.last().is_some_and(|segment| segment.ident == "Option"))
+    });
+    let has_id = if id_is_plain {
         quote! {
             impl ::autoxide_kernel::db::HasId for #name {
                 fn id(&self) -> ::autoxide_kernel::__private::Uuid {

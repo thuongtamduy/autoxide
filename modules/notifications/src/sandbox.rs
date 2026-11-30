@@ -4,13 +4,12 @@
 
 use std::sync::Arc;
 
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::tenancy::ScopeExt;
 use autoxide_kernel::unstable::tenancy::sandbox::{CopyContext, SandboxCopy, copied, link_copy};
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 
 use crate::custom::Content;
-use crate::entity::{template_live, template_version};
+use crate::entity::{TemplateLive, TemplateVersion};
 use crate::service::NotificationsService;
 
 /// Loại bản ghi (bảng nối của kernel): một phiên bản mẫu đã xuất bản.
@@ -20,23 +19,22 @@ pub(crate) struct Templates {
     pub(crate) service: Arc<NotificationsService>,
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl SandboxCopy for Templates {
     async fn copy(&self, context: &CopyContext<'_>) -> Result<u64, Error> {
         let source = context.source;
-        let lives = template_live::Entity::find()
-            .filter(template_live::Column::TenantId.eq(source.id().as_uuid()))
-            .all(source.database().read())
-            .await?;
+        let db = source.db();
+        let read = db.read();
+        let lives = read.find::<TemplateLive>().all().await?;
         let mut count = 0;
         for live in lives {
-            let version = template_version::Entity::find()
-                .scoped(source)
-                .filter(template_version::Column::Kind.eq(live.kind.as_str()))
-                .filter(template_version::Column::Channel.eq(live.channel.as_str()))
-                .filter(template_version::Column::Locale.eq(live.locale.as_str()))
-                .filter(template_version::Column::Version.eq(live.version))
-                .one(source.database().read())
+            let version = read
+                .find::<TemplateVersion>()
+                .filter(TemplateVersion::KIND.eq(live.kind.clone()))
+                .filter(TemplateVersion::CHANNEL.eq(live.channel.clone()))
+                .filter(TemplateVersion::LOCALE.eq(live.locale.clone()))
+                .filter(TemplateVersion::VERSION.eq(live.version))
+                .one()
                 .await?;
             let Some(version) = version else { continue };
             if copied(context.sandbox, TEMPLATE_KIND, version.id).await?.is_some() {

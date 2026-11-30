@@ -573,6 +573,10 @@ impl Module for AuthModule {
             autoxide_kernel::db::RecordInfo::of::<api_key::entity::KeyRow>(),
             autoxide_kernel::db::RecordInfo::of::<api_key::entity::KeyPermissionRow>(),
             autoxide_kernel::db::RecordInfo::of::<user::entity::UserRow>(),
+            autoxide_kernel::db::RecordInfo::of::<mfa::entity::TotpRow>(),
+            autoxide_kernel::db::RecordInfo::of::<mfa::entity::RecoveryCodeRow>(),
+            autoxide_kernel::db::RecordInfo::of::<passkey::entity::PasskeyRow>(),
+            autoxide_kernel::db::RecordInfo::of::<passkey::entity::CeremonyRow>(),
         ]
     }
 

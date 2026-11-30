@@ -3,32 +3,24 @@
 use std::sync::Arc;
 
 use autoxide_kernel::error::Error;
+use autoxide_kernel::http::{Params, Path, PublicCache, Query, Routes, State, endpoint};
 use autoxide_kernel::pagination::{NaturalOrderPageQuery, Page, PageQuery, PageRequest};
 use autoxide_kernel::response::Problem;
+use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::tenancy::{Site, SiteQuery};
-use axum::extract::{Path, Query, State};
-use axum::http::{HeaderValue, header};
-use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
-use utoipa::IntoParams;
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 
 use crate::for_product::ProductCode;
 use crate::public::{PublicFlashSale, PublicPromotion};
 use crate::service::PromotionsService;
 
-pub(crate) fn routes(service: Arc<PromotionsService>) -> OpenApiRouter {
-    OpenApiRouter::new()
-        .routes(routes!(list_public_promotions))
-        .routes(routes!(list_public_flash_sales))
-        .routes(routes!(codes_for_product))
-        .with_state(service)
+pub(crate) fn routes(service: Arc<PromotionsService>) -> Routes {
+    routes![list_public_promotions, list_public_flash_sales, codes_for_product,].with_state(service)
 }
 
 /// Language of the texts.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct PublicQuery {
     /// Language of `title` and `terms`, e.g. `vi`. Omitted or not offered: the first language
@@ -43,10 +35,10 @@ pub(crate) struct PublicQuery {
 /// their full conditions, the notices recorded with the Departments of Industry and Trade
 /// (authority and reference) and the largest discount the law in force today allows. Oldest
 /// first; follow `pagination.next_cursor` for more.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/public/promotions",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "list_public_promotions",
     security((), ("bearer" = [])),
     params(PublicQuery, PageQuery, SiteQuery),
@@ -62,7 +54,7 @@ async fn list_public_promotions(
     site: Site,
     Query(query): Query<PublicQuery>,
     Query(paging): Query<PageQuery>,
-) -> Result<Response, Error> {
+) -> Result<PublicCache<Page<PublicPromotion>>, Error> {
     let page = PageRequest::try_from(paging)?;
     let locale = locale_of(query.locale.as_deref());
     let found = service.public_promotions(&tenant, &site, &locale, &page).await?;
@@ -70,7 +62,7 @@ async fn list_public_promotions(
 }
 
 /// The variant and language asked for.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct ForProductQuery {
     /// The variant shown (required: prices are per variant).
@@ -88,10 +80,10 @@ pub(crate) struct ForProductQuery {
 /// price without a coupon: show these as "X with code …", not as a discounted price. Discounts
 /// that need no coupon are already in the catalog price. Paged with `limit` / `cursor`
 /// (`order=desc` puts the dearest first).
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/public/promotions/for-product/{product_id}",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "list_public_codes_for_product",
     security((), ("bearer" = [])),
     params(("product_id" = Uuid, Path, description = "Id of the product."), ForProductQuery, SiteQuery, NaturalOrderPageQuery),
@@ -119,10 +111,10 @@ async fn codes_for_product(
 /// No sign-in. Flash sales marked `public` of the website's unit and of the units above it, each
 /// `running` or `upcoming`, with their products: the sale price and the units left at that price
 /// (a real count, `null` when not limited). Oldest first; follow `pagination.next_cursor` for more.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/public/promotions/flash-sales",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "list_public_flash_sales",
     security((), ("bearer" = [])),
     params(PublicQuery, PageQuery, SiteQuery),
@@ -138,7 +130,7 @@ async fn list_public_flash_sales(
     site: Site,
     Query(query): Query<PublicQuery>,
     Query(paging): Query<PageQuery>,
-) -> Result<Response, Error> {
+) -> Result<PublicCache<Page<PublicFlashSale>>, Error> {
     let page = PageRequest::try_from(paging)?;
     let locale = locale_of(query.locale.as_deref());
     let found = service.public_flash_sales(&tenant, &site, &locale, &page).await?;
@@ -152,18 +144,9 @@ fn locale_of(raw: Option<&str>) -> String {
 
 /// Trả `value` kèm `ETag` theo nội dung (kèm khách) và `Cache-Control` công khai: client đã có bản
 /// này nhận 304 qua lớp HTTP của kernel.
-fn cached<T: serde::Serialize + IntoResponse>(
-    tenant: &TenantContext,
-    value: T,
-) -> Result<Response, Error> {
+fn cached<T: serde::Serialize>(tenant: &TenantContext, value: T) -> Result<PublicCache<T>, Error> {
     let body = serde_json::to_string(&value).map_err(Error::internal)?;
     let digest = autoxide_kernel::secret::sha256(&format!("{}:{body}", tenant.id().as_uuid()));
     let etag = format!("\"{}\"", digest.get(..32).unwrap_or_default());
-    let mut response = value.into_response();
-    let headers = response.headers_mut();
-    if let Ok(value) = HeaderValue::from_str(&etag) {
-        headers.insert(header::ETAG, value);
-    }
-    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("public, no-cache"));
-    Ok(response)
+    Ok(PublicCache::revalidate(value).with_etag(Some(etag)))
 }

@@ -7,8 +7,7 @@
 //! Gọi `Catalog` (qua `evaluate`) TRƯỚC khi mở transaction; transaction chạy lại được
 //! (`write_with_retry`) vì không gọi ra ngoài.
 
-use autoxide_kernel::time::{Date, Timestamp};
-use jiff::SignedDuration;
+use autoxide_kernel::time::{Date, Duration, Timestamp};
 use std::collections::BTreeMap;
 
 use autoxide_kernel::error::Error;
@@ -105,11 +104,25 @@ fn period_key(period: Period, local: Date) -> String {
         Period::Lifetime => "lifetime".to_owned(),
         Period::Day => local.to_string(),
         Period::Week => {
-            let week = local.to_jiff().iso_week_date();
-            format!("{}-W{:02}", week.year(), week.week())
+            let (year, week) = iso_week(local);
+            format!("{year}-W{week:02}")
         }
         Period::Month => format!("{}-{:02}", local.year(), local.month()),
     }
+}
+
+/// Năm và số tuần ISO 8601 của `day` (tuần bắt đầu thứ Hai; tuần 1 là tuần chứa thứ Năm đầu tiên của năm). Thứ
+/// Năm của cùng tuần luôn nằm trong năm ISO của tuần đó, nên lấy năm và thứ tự ngày của nó.
+fn iso_week(day: Date) -> (i16, i16) {
+    let from_monday = i64::from(day.day_of_week().number_from_monday());
+    let thursday = if from_monday <= 4 {
+        day.checked_add_days(4 - from_monday)
+    } else {
+        day.checked_sub_days(from_monday - 4)
+    };
+    // Chỉ lệch ở hai đầu tận cùng của lịch (năm -9999 / 9999): giữ chính ngày đó.
+    let thursday = thursday.unwrap_or(day);
+    (thursday.year(), (thursday.ordinal() - 1) / 7 + 1)
 }
 
 /// Dạng API của một lượt giữ đã lưu.
@@ -225,7 +238,7 @@ impl PromotionsService {
     ) -> Result<Submitted<Redemption>, Error> {
         let at = now();
         if request.expires_at <= at
-            || request.expires_at > at + SignedDuration::from_hours(self.config.max_hold_hours)
+            || request.expires_at > at + Duration::from_hours(self.config.max_hold_hours)
         {
             return Err(Error::validation(vec![autoxide_kernel::error::FieldError::new(
                 "expires_at",
@@ -1075,5 +1088,16 @@ mod tests {
         assert_eq!(period_key(Period::Day, day), "2026-11-18");
         assert_eq!(period_key(Period::Week, day), "2026-W47");
         assert_eq!(period_key(Period::Month, day), "2026-11");
+    }
+
+    // Tuần ISO ở hai đầu năm: thứ Năm của tuần quyết định năm.
+    #[test]
+    fn tuan_iso_o_dau_va_cuoi_nam() {
+        let week = |y, m, d| period_key(Period::Week, Date::new(y, m, d).unwrap());
+        assert_eq!(week(2026, 1, 1), "2026-W01"); // thứ Năm
+        assert_eq!(week(2027, 1, 1), "2026-W53"); // thứ Sáu: còn thuộc tuần cuối năm trước
+        assert_eq!(week(2024, 12, 30), "2025-W01"); // thứ Hai: đã thuộc tuần 1 năm sau
+        assert_eq!(week(2021, 1, 3), "2020-W53"); // Chủ nhật
+        assert_eq!(week(2026, 12, 28), "2026-W53");
     }
 }

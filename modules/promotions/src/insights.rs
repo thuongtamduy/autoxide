@@ -5,11 +5,11 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::{Error, FieldError};
+use autoxide_kernel::http::Schema;
 use autoxide_kernel::pagination::{Page, PageRequest, SortValue, fetch_page_by, page_of};
 use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 use serde::Serialize;
-use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::api::{Cart, Evaluation};
@@ -25,7 +25,7 @@ pub(crate) const MAX_SIMULATE_CARTS: usize = 20;
 pub(crate) const MAX_RANGE_DAYS: i64 = 366;
 
 /// One cart computed with and without the promotion.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = PromotionsSimulation)]
 pub(crate) struct Simulation {
     /// With the promotion (counted even while it is a draft or paused).
@@ -38,7 +38,7 @@ pub(crate) struct Simulation {
 }
 
 /// Another promotion that may clash with this one.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = PromotionsConflict)]
 pub(crate) struct Conflict {
     pub id: Uuid,
@@ -53,7 +53,7 @@ pub(crate) struct Conflict {
 }
 
 /// Counts of one day (Vietnam date).
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = PromotionsDailyStats)]
 pub(crate) struct DailyStats {
     pub day: Date,

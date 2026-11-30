@@ -7,14 +7,14 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::{Error, FieldError};
+use autoxide_kernel::http::Schema;
+use autoxide_kernel::http::Validate;
 use autoxide_kernel::mcp::{PageInput, Tool};
 use autoxide_kernel::money::Money;
 use autoxide_kernel::pagination::Page;
 use autoxide_kernel::tenancy::TenantContext;
 use serde::Deserialize;
-use utoipa::ToSchema;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::http::documents::TransferResponse;
 use crate::http::dto::{AdjustmentResponse, KindDto, LevelResponse, MovementResponse};
@@ -25,7 +25,7 @@ use crate::service::InventoryService;
 use crate::transfers::{NewTransfer, ReceiveLine, TransferLineInput};
 
 /// Stock levels to list.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = InventoryGetLevelsInput)]
 pub(crate) struct GetLevelsInput {
@@ -42,7 +42,7 @@ pub(crate) struct GetLevelsInput {
 }
 
 /// Ledger lines to list.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = InventoryListMovementsInput)]
 pub(crate) struct ListMovementsInput {
@@ -63,7 +63,7 @@ pub(crate) struct ListMovementsInput {
 }
 
 /// A stock adjustment in one warehouse.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = InventoryAdjustStockInput)]
 pub(crate) struct AdjustStockInput {
@@ -78,7 +78,7 @@ pub(crate) struct AdjustStockInput {
 
 // Trường phẳng (client MCP không đọc `$ref`): giá vốn là số nguyên đơn vị nhỏ nhất dạng chuỗi.
 /// One line of a stock adjustment.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = InventoryAdjustStockLine)]
 pub(crate) struct AdjustStockLine {
@@ -321,7 +321,7 @@ pub(crate) fn all(service: &Arc<InventoryService>) -> Vec<Tool> {
 }
 
 /// A goods receipt.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = InventoryCreateReceiptInput)]
 pub(crate) struct CreateReceiptInput {
@@ -337,7 +337,7 @@ pub(crate) struct CreateReceiptInput {
 
 // Trường phẳng (client MCP không đọc `$ref`): giá là số nguyên đơn vị nhỏ nhất dạng chuỗi.
 /// One line of a goods receipt.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = InventoryToolReceiptLine)]
 pub(crate) struct ToolReceiptLine {
@@ -355,7 +355,7 @@ pub(crate) struct ToolReceiptLine {
 }
 
 /// A variant and a quantity.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = InventoryToolQuantityLine)]
 pub(crate) struct ToolQuantityLine {
@@ -365,7 +365,7 @@ pub(crate) struct ToolQuantityLine {
 }
 
 /// A stock transfer to create.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = InventoryCreateTransferInput)]
 pub(crate) struct CreateTransferInput {
@@ -378,7 +378,7 @@ pub(crate) struct CreateTransferInput {
 }
 
 /// One line of a transfer to create.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = InventoryToolTransferLine)]
 pub(crate) struct ToolTransferLine {
@@ -391,7 +391,7 @@ pub(crate) struct ToolTransferLine {
 }
 
 /// Goods of a transfer to receive.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = InventoryReceiveTransferInput)]
 pub(crate) struct ReceiveTransferInput {
@@ -404,7 +404,7 @@ pub(crate) struct ReceiveTransferInput {
 }
 
 /// A reservation to act on.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = InventoryReservationId)]
 pub(crate) struct ReservationId {
