@@ -19,7 +19,7 @@ Một repo, hai crate: module và máy chủ. Muốn sinh sẵn cả bố cục 
 acme/
 ├── Cargo.toml          the workspace
 ├── rust-toolchain.toml
-├── .cargo/config.toml  cờ build cho SQLite đi kèm
+├── .cargo/config.toml  build flag for the bundled SQLite
 ├── clippy.toml
 ├── check.sh            format, lints, tests on both databases
 ├── README.md, README.vi.md
