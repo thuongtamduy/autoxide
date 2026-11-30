@@ -19,7 +19,7 @@ const TABLES: [(&str, &str, &str); 2] = [
     ("content_published", "content_published_org_idx", "entry_id"),
 ];
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl MigrationTrait for Migration {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         let connection = manager.get_connection();

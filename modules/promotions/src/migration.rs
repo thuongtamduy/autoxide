@@ -110,7 +110,7 @@ const TABLES: [&str; 26] = [
     "promotions_notice_rules",
 ];
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl MigrationTrait for CreatePromotions {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         create_programs(manager).await?;

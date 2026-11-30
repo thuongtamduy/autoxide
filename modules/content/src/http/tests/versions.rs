@@ -8,7 +8,7 @@ struct FakeAuth;
 
 struct Names;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl autoxide_kernel::resource::ResourceResolver for Names {
     async fn resolve(
         &self,
@@ -53,12 +53,12 @@ async fn phien_ban_kem_ten_nguoi_sua() {
             .unwrap();
         let body = json!({"kind": "post", "title": "Phiên bản"});
         let created = send(&named, "POST", "/entries", Some("admin"), &[], Some(body)).await;
-        assert_eq!(created.status(), StatusCode::CREATED, "{}", created.json());
+        assert_eq!(created.status_code(), StatusCode::CREATED, "{}", created.json());
         let id = created.json()["data"]["id"].as_str().unwrap().to_owned();
         let list =
             send(&named, "GET", &format!("/entries/{id}/revisions"), Some("admin"), &[], None)
                 .await;
-        assert_eq!(list.status(), StatusCode::OK, "{}", list.json());
+        assert_eq!(list.status_code(), StatusCode::OK, "{}", list.json());
         let first = &list.json()["data"][0];
         assert_eq!(first["created_by_name"], "Ada", "{first}");
         let revision = first["id"].as_str().unwrap().to_owned();
@@ -95,14 +95,14 @@ async fn tim_chuyen_huong_theo_q() {
         let app = app(test).await;
         let body = json!({"locale": "en", "from_path": "/khuyến-mãi-cũ", "to_url": "https://Shop.example.com/Sale", "status_code": 301});
         let created = send(&app, "POST", "/redirects", Some("admin"), &[], Some(body)).await;
-        assert_eq!(created.status(), StatusCode::CREATED, "{}", created.json());
+        assert_eq!(created.status_code(), StatusCode::CREATED, "{}", created.json());
         let body = json!({"locale": "en", "from_path": "/about-us", "to_url": "/about", "status_code": 301});
         let created = send(&app, "POST", "/redirects", Some("admin"), &[], Some(body)).await;
-        assert_eq!(created.status(), StatusCode::CREATED, "{}", created.json());
+        assert_eq!(created.status_code(), StatusCode::CREATED, "{}", created.json());
 
         let found = async |q: &str| {
             let list = send(&app, "GET", &format!("/redirects?q={q}"), Some("admin"), &[], None).await;
-            assert_eq!(list.status(), StatusCode::OK, "{}", list.json());
+            assert_eq!(list.status_code(), StatusCode::OK, "{}", list.json());
             list.json()["data"]
                 .as_array()
                 .unwrap()

@@ -269,7 +269,7 @@ impl PromotionsService {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl Promotions for Provider {
     async fn evaluate(&self, tenant: &TenantContext, cart: &Cart) -> Result<Evaluation, Error> {
         Ok(self.0.evaluate_cart(tenant, cart, &Options::default()).await?.evaluation)
@@ -344,7 +344,7 @@ impl Promotions for Provider {
 /// [`Promotions::automatic_prices`](crate::api::Promotions::automatic_prices).
 pub(crate) struct SalePrices(pub Arc<PromotionsService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl autoxide_catalog::api::SalePriceSource for SalePrices {
     async fn sale_prices(
         &self,

@@ -5,21 +5,19 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{
+    NoContent, Params, Path, Query, Schema, State, ValidJson, Validate, endpoint,
+};
 use autoxide_kernel::pagination::{Page, PageQuery};
 use autoxide_kernel::response::{Created, Problem};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::tenancy::{Site, SiteQuery};
 use autoxide_kernel::version::{IfMatch, Tagged};
-use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
-use validator::Validate;
 
 use super::page_request;
 use super::public::{PublicEntryResponse, public_cache, views};
@@ -27,7 +25,7 @@ use crate::service::ContentService;
 use crate::types::{ContentType, TypeInput};
 
 /// A custom content type of the tenant (team, projects, branches…).
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 pub(crate) struct ContentTypeResponse {
     id: Uuid,
     /// `snake_case`; cannot change once the type has entries. Its own fields are custom fields of
@@ -79,7 +77,7 @@ pub(crate) fn response(row: ContentType) -> ContentTypeResponse {
 }
 
 /// A content type to create, or the fields to change.
-#[derive(Debug, Default, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Default, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ContentTypeRequest {
     /// Required on create: 1 to 64 lower-case letters, digits or `_`.
@@ -138,12 +136,11 @@ impl From<ContentTypeRequest> for TypeInput {
 /// List custom content types.
 ///
 /// Requires `content.read`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/types",
-    extensions(("x-permissions" = json!(["content.read"]))),
+    permission = "content.read",
     operation_id = "list_content_types",
-    security(("bearer" = [])),
     params(PageQuery),
     responses(
         (status = 200, description = "A page of content types.", body = Page<ContentTypeResponse>),
@@ -166,12 +163,11 @@ pub(crate) async fn list_types(
 ///
 /// Requires `content.types.manage`. Then define its fields as custom fields of target
 /// `content.type.<key>` and create entries with `POST /entries` (`kind: "custom"`, `type_id`).
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/types",
-    extensions(("x-permissions" = json!(["content.types.manage"]))),
+    permission = "content.types.manage",
     operation_id = "create_content_type",
-    security(("bearer" = [])),
     request_body = ContentTypeRequest,
     responses(
         (status = 201, description = "Created.", body = autoxide_kernel::response::Data<ContentTypeResponse>, headers(("Location" = String, description = "Address of the new type."))),
@@ -195,12 +191,11 @@ pub(crate) async fn create_type(
 /// Get a custom content type.
 ///
 /// Requires `content.read`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/types/{key}",
-    extensions(("x-permissions" = json!(["content.read"]))),
+    permission = "content.read",
     operation_id = "get_content_type",
-    security(("bearer" = [])),
     params(("key" = String, Path, description = "Key of the content type.")),
     responses(
         (status = 200, description = "The content type.", body = autoxide_kernel::response::Data<ContentTypeResponse>, headers(("ETag" = String, description = "Version: send it back in `If-Match` when changing it."))),
@@ -224,12 +219,11 @@ pub(crate) async fn get_type(
 /// Requires `content.types.manage`; `If-Match` is required. Only the fields sent change. The key
 /// cannot change once the type has entries; switching the type off (`active: false`) takes its
 /// entries off the website without losing them.
-#[utoipa::path(
+#[endpoint(
     patch,
     path = "/types/{key}",
-    extensions(("x-permissions" = json!(["content.types.manage"]))),
+    permission = "content.types.manage",
     operation_id = "update_content_type",
-    security(("bearer" = [])),
     params(("key" = String, Path, description = "Key of the content type."), ("If-Match" = String, Header, description = "Required: the `ETag` you read (or `*`). Otherwise `412`.")),
     request_body = ContentTypeRequest,
     responses(
@@ -262,12 +256,12 @@ pub(crate) async fn update_type(
 /// Requires `content.types.manage`. A type that still has entries is not deleted (`409`).
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/types/{key}",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["content.types.manage"]))),
+    approval = "agent",
+    permission = "content.types.manage",
     operation_id = "delete_content_type",
-    security(("bearer" = [])),
     params(("key" = String, Path, description = "Key of the content type.")),
     responses(
         (status = 204, description = "Deleted."),
@@ -282,13 +276,13 @@ pub(crate) async fn delete_type(
     tenant: TenantContext,
     principal: Principal,
     Path(key): Path<String>,
-) -> Result<StatusCode, Error> {
+) -> Result<NoContent, Error> {
     service.delete_type(&tenant, &principal, &key).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(NoContent)
 }
 
 /// The language of the list.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct TypeEntriesQuery {
     /// A language of the website; left out: its default.
@@ -301,10 +295,10 @@ pub(crate) struct TypeEntriesQuery {
 /// `GET /public/resolve` gives it (with the type's `public` custom fields). Filter on the published
 /// values of filterable public fields with `cf.<key>=<eq|in|gte|lte|prefix>:<value>`.
 /// `Cache-Control: no-cache`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/public/types/{key}/entries",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "list_content_public_type_entries",
     security((), ("bearer" = [])),
     params(("key" = String, Path, description = "Key of the content type."), TypeEntriesQuery, SiteQuery, PageQuery),
@@ -339,7 +333,7 @@ pub(crate) async fn public_type_entries(
 }
 
 /// What the new content type is for.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SuggestTypeRequest {
     /// Required: in the owner's words, 1 to 2000 characters, e.g. "a page introducing our team,
@@ -352,7 +346,7 @@ pub(crate) struct SuggestTypeRequest {
 }
 
 /// A draft definition of a content type. Nothing is saved: review it, then create it.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 pub(crate) struct TypeSuggestionResponse {
     /// Body for `POST /types`.
     #[schema(value_type = Object)]
@@ -372,12 +366,11 @@ pub(crate) struct TypeSuggestionResponse {
 /// Requires `content.types.manage`, the plan feature `content.ai_suggestions` and AI switched on
 /// for the server. From a description, the model drafts the key, labels, icon, pages and fields of
 /// a new content type. Nothing is saved; each call uses AI tokens.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/types/ai/suggest",
-    extensions(("x-permissions" = json!(["content.types.manage"]))),
+    permission = "content.types.manage",
     operation_id = "suggest_content_type",
-    security(("bearer" = [])),
     request_body = SuggestTypeRequest,
     responses(
         (status = 200, description = "A draft definition.", body = autoxide_kernel::response::Data<TypeSuggestionResponse>),

@@ -1,9 +1,9 @@
 //! Vị trí hiển thị và banner (bước 55, D-236): kiểm khi lưu, đọc công khai theo khung giờ, theo
 //! nhánh, theo trang, cache, thứ tự, chương trình khuyến mại kết thúc. Chạy trên cả hai database.
 
+use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
 use autoxide_media::api::testing::FakeMedia;
-use jiff::SignedDuration;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
@@ -33,7 +33,7 @@ fn sized(media: &FakeMedia, public: bool, width: i32, height: i32) -> Uuid {
 /// Sổ đối tượng giả cho một loại: ID → công khai không.
 struct Objects(&'static str, Mutex<HashMap<String, bool>>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl ResourceResolver for Objects {
     async fn resolve(&self, _: &TenantContext, id: &str) -> Result<Option<Resource>, Error> {
         let known = self.1.lock().unwrap();
@@ -358,12 +358,12 @@ async fn banner_ngoai_khung_gio_khong_hien() {
             .unwrap();
         let now = Timestamp::now();
         let mut later = text("top", "later");
-        later.fields.starts_at = Some(now + SignedDuration::from_secs(30));
+        later.fields.starts_at = Some(now + Duration::from_secs(30));
         let mut ending = text("top", "ending");
-        ending.fields.ends_at = Some(now + SignedDuration::from_secs(20));
+        ending.fields.ends_at = Some(now + Duration::from_secs(20));
         let mut past = text("top", "past");
-        past.fields.starts_at = Some(now - SignedDuration::from_hours(2));
-        past.fields.ends_at = Some(now - SignedDuration::from_hours(1));
+        past.fields.starts_at = Some(now - Duration::from_hours(2));
+        past.fields.ends_at = Some(now - Duration::from_hours(1));
         for banner in [later, ending, past] {
             h.service.create_banner(&h.tenant, &manager(), banner, Via::Rest).await.unwrap();
         }
@@ -386,7 +386,7 @@ async fn banner_ngoai_khung_gio_khong_hien() {
             found.placements[0].banners.iter().map(|b| b.row.title.as_str()).collect();
         assert_eq!(shown, ["ending"]);
         assert!(found.max_age <= 20 && found.max_age >= 19, "max-age {}", found.max_age);
-        let found = read(now + SignedDuration::from_secs(40)).await;
+        let found = read(now + Duration::from_secs(40)).await;
         let shown: Vec<&str> =
             found.placements[0].banners.iter().map(|b| b.row.title.as_str()).collect();
         assert_eq!(shown, ["later"]);
@@ -395,7 +395,7 @@ async fn banner_ngoai_khung_gio_khong_hien() {
         let mut draft = text("top", "draft");
         draft.fields.status = Some("draft".to_owned());
         h.service.create_banner(&h.tenant, &manager(), draft, Via::Rest).await.unwrap();
-        assert_eq!(read(now + SignedDuration::from_secs(40)).await.placements[0].banners.len(), 1);
+        assert_eq!(read(now + Duration::from_secs(40)).await.placements[0].banners.len(), 1);
     })
     .await
     .unwrap();
@@ -413,7 +413,7 @@ async fn max_age_la_moc_gan_nhat_cua_moi_vi_tri() {
         }
         let now = Timestamp::now();
         let mut soon = text("b", "soon");
-        soon.fields.starts_at = Some(now + SignedDuration::from_secs(10));
+        soon.fields.starts_at = Some(now + Duration::from_secs(10));
         h.service.create_banner(&h.tenant, &manager(), text("a", "a"), Via::Rest).await.unwrap();
         h.service.create_banner(&h.tenant, &manager(), soon, Via::Rest).await.unwrap();
         // doc_nhieu_vi_tri_mot_lan_goi: một lời gọi trả cả hai vị trí, theo thứ tự hỏi.
@@ -797,7 +797,7 @@ async fn vi_tri_day_va_cong_cu_ai_chi_tao_nhap() {
             .unwrap();
         let window = BannerPatch {
             starts_at: Some(Some(Timestamp::now())),
-            ends_at: Some(Some(Timestamp::now() - SignedDuration::from_hours(1))),
+            ends_at: Some(Some(Timestamp::now() - Duration::from_hours(1))),
             ..Default::default()
         };
         let error = h

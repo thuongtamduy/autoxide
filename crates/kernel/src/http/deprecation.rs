@@ -23,9 +23,8 @@ use super::API_PREFIX;
 ///
 /// ```
 /// use autoxide_kernel::http::Deprecation;
-/// use axum::http::Method;
 ///
-/// let deprecation = Deprecation::new(Method::GET, "/{id}", "2026-11-01")
+/// let deprecation = Deprecation::get("/{id}", "2026-11-01")
 ///     .sunset("2027-05-01")
 ///     .successor("/api/v2/notes/{id}");
 /// ```
@@ -47,8 +46,36 @@ pub struct Deprecation {
 }
 
 impl Deprecation {
+    /// `method path` deprecated since date `since`. Old path: use [`get`](Self::get), [`post`](Self::post),
+    /// [`put`](Self::put), [`patch`](Self::patch) or [`delete`](Self::delete), which do not name the `http`
+    /// crate's `Method` (D-20261127-transition-paths).
     pub fn new(method: Method, path: &'static str, since: &'static str) -> Self {
         Deprecation { method, path, since, sunset: None, successor: None, tool: None }
+    }
+
+    /// `GET path` (path within the module, as when declaring the route) deprecated since date `since`.
+    pub fn get(path: &'static str, since: &'static str) -> Self {
+        Deprecation::new(Method::GET, path, since)
+    }
+
+    /// `POST path` deprecated since date `since`.
+    pub fn post(path: &'static str, since: &'static str) -> Self {
+        Deprecation::new(Method::POST, path, since)
+    }
+
+    /// `PUT path` deprecated since date `since`.
+    pub fn put(path: &'static str, since: &'static str) -> Self {
+        Deprecation::new(Method::PUT, path, since)
+    }
+
+    /// `PATCH path` deprecated since date `since`.
+    pub fn patch(path: &'static str, since: &'static str) -> Self {
+        Deprecation::new(Method::PATCH, path, since)
+    }
+
+    /// `DELETE path` deprecated since date `since`.
+    pub fn delete(path: &'static str, since: &'static str) -> Self {
+        Deprecation::new(Method::DELETE, path, since)
     }
 
     /// MCP tool `name` (short name, as in `Module::tools`) deprecated since date `since`. A breaking change
@@ -262,4 +289,33 @@ pub(super) async fn mark(table: Arc<Table>, request: Request, next: Next) -> Res
         }
     }
     response
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ham_theo_method_bang_new_voi_method_do() {
+        assert_eq!(
+            Deprecation::get("/a", "2026-01-01"),
+            Deprecation::new(Method::GET, "/a", "2026-01-01")
+        );
+        assert_eq!(
+            Deprecation::post("/a", "2026-01-01"),
+            Deprecation::new(Method::POST, "/a", "2026-01-01")
+        );
+        assert_eq!(
+            Deprecation::put("/a", "2026-01-01"),
+            Deprecation::new(Method::PUT, "/a", "2026-01-01")
+        );
+        assert_eq!(
+            Deprecation::patch("/a", "2026-01-01"),
+            Deprecation::new(Method::PATCH, "/a", "2026-01-01")
+        );
+        assert_eq!(
+            Deprecation::delete("/a", "2026-01-01"),
+            Deprecation::new(Method::DELETE, "/a", "2026-01-01")
+        );
+    }
 }

@@ -7,29 +7,27 @@
 //! ngày hiệu lực của `compliance` (`notifications.send_windows`, `notifications.marketing_labels`),
 //! không viết cứng.
 
-use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
+use autoxide_kernel::time::{Duration, Timestamp};
 use std::sync::Arc;
 
+use autoxide_kernel::db::{AllTenants, Queries as _, TenantKey};
 use autoxide_kernel::error::{Error, ErrorKind};
 use autoxide_kernel::event::{Actor, Delivered, EventHandler};
 use autoxide_kernel::i18n::Language;
 use autoxide_kernel::job::{EnqueueOptions, JobContext, JobHandler};
 use autoxide_kernel::mail::{Mail, MailTemplate};
 use autoxide_kernel::phone::PhoneNumber;
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::push::{
     DeviceToken, PushContent, PushDelivery, WebPushSubscription,
 };
 use autoxide_kernel::unstable::sms::{SmsMessage, SmsPurpose};
 use autoxide_kernel::unstable::zns::ZnsMessage;
-use sea_orm::sea_query::{Expr, OnConflict};
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect, Set};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::api::{Category, Channel, NotificationKind, SkipReason};
-use crate::entity::{device_token, inbox, message, push_subscription, template};
+use crate::entity::{DeviceToken as DeviceRow, Inbox, Message, PushSubscription, Template};
 use crate::service::{DEFAULT_COUNTRY_CODE, Deliver, NotificationsService, consent_subject, now};
 use crate::templates::Rendered;
 
@@ -66,6 +64,11 @@ fn is_permanent(error: &Error) -> bool {
 /// Tin quảng cáo chưa gửi được trong khung giờ sau chừng này giờ thì bỏ.
 const QUIET_HOURS_LIMIT_HOURS: i64 = 24;
 
+/// Trạng thái của tin còn chờ gửi.
+fn pending() -> [String; 2] {
+    ["queued".to_owned(), "deferred".to_owned()]
+}
+
 /// Kết quả gửi một tin.
 enum Sent {
     Done(Option<String>),
@@ -93,7 +96,7 @@ fn rule_channel(channel: Channel) -> Option<&'static str> {
 pub(crate) fn next_opening(window: &Value, offset: i64, at: Timestamp) -> Option<Timestamp> {
     let from = minutes(window.get("from")?.as_str()?)?;
     let to = minutes(window.get("to")?.as_str()?)?;
-    let local = at + SignedDuration::from_mins(offset);
+    let local = at + Duration::from_mins(offset);
     let now_minutes = local.as_unix_seconds().rem_euclid(86_400) / 60;
     let inside = if from <= to {
         (from..to).contains(&now_minutes)
@@ -105,11 +108,11 @@ pub(crate) fn next_opening(window: &Value, offset: i64, at: Timestamp) -> Option
         return None;
     }
     let midnight = local.date_utc().start_of_day_utc();
-    let mut opening = midnight + SignedDuration::from_mins(from);
+    let mut opening = midnight + Duration::from_mins(from);
     if opening <= local {
-        opening = opening + SignedDuration::from_hours(24);
+        opening = opening + Duration::from_hours(24);
     }
-    Some(opening - SignedDuration::from_mins(offset))
+    Some(opening - Duration::from_mins(offset))
 }
 
 impl NotificationsService {
@@ -165,35 +168,31 @@ impl NotificationsService {
     }
 
     /// Ghi kết quả cuối của tin (chỉ khi tin còn đang chờ: chạy lại không ghi đè).
-    async fn finish(
-        &self,
-        tenant: &TenantContext,
-        row: &message::Model,
-        sent: Sent,
-    ) -> Result<(), Error> {
+    async fn finish(&self, tenant: &TenantContext, row: &Message, sent: Sent) -> Result<(), Error> {
         let at = now();
-        let mut update = message::Entity::update_many()
-            .col_expr(message::Column::Attempts, Expr::value(row.attempts + 1))
-            .filter(message::Column::Id.eq(row.id))
-            .filter(message::Column::Status.is_in(["queued", "deferred"]))
-            .scoped(tenant);
+        let transaction = tenant.db().begin_write().await?;
+        let mut update = transaction
+            .update::<Message>()
+            .set(Message::ATTEMPTS, row.attempts + 1)
+            .filter(Message::ID.eq(row.id))
+            .filter(Message::STATUS.is_in(pending()));
         update = match sent {
             Sent::Done(reference) => update
-                .col_expr(message::Column::Status, Expr::value("sent"))
-                .col_expr(message::Column::SentAt, Expr::value(Some(at)))
-                .col_expr(message::Column::ProviderReference, Expr::value(reference)),
+                .set(Message::STATUS, "sent".to_owned())
+                .set(Message::SENT_AT, Some(at))
+                .set(Message::PROVIDER_REFERENCE, reference),
             Sent::Skipped(reason) => update
-                .col_expr(message::Column::Status, Expr::value("skipped"))
-                .col_expr(message::Column::SkipReason, Expr::value(reason.as_str())),
+                .set(Message::STATUS, "skipped".to_owned())
+                .set(Message::SKIP_REASON, reason.as_str().to_owned()),
             Sent::Failed(code) => {
                 tracing::warn!(message_id = %row.id, channel = row.channel.as_str(), error_code = code.as_str(), "notification failed");
                 update
-                    .col_expr(message::Column::Status, Expr::value("failed"))
-                    .col_expr(message::Column::ErrorCode, Expr::value(Some(code)))
+                    .set(Message::STATUS, "failed".to_owned())
+                    .set(Message::ERROR_CODE, Some(code))
             }
         };
-        update.exec(tenant.database().write()).await?;
-        Ok(())
+        update.exec().await?;
+        transaction.commit().await
     }
 
     /// Gửi tin `id` của khách `tenant` lúc `at`. Tin đã xong (gửi, bỏ, huỷ) thì không làm gì.
@@ -203,9 +202,14 @@ impl NotificationsService {
         id: Uuid,
         at: Timestamp,
     ) -> Result<(), Error> {
-        let Some(row) =
-            message::Entity::find_by_id(id).scoped(tenant).one(tenant.database().write()).await?
-        else {
+        // Đọc trên kết nối ghi (transaction ngắn): tin vừa ghi luôn thấy, kể cả khi có bản sao chỉ đọc.
+        let row = {
+            let transaction = tenant.db().begin_write().await?;
+            let row = transaction.find::<Message>().filter(Message::ID.eq(id)).one().await?;
+            transaction.commit().await?;
+            row
+        };
+        let Some(row) = row else {
             return Ok(());
         };
         if !["queued", "deferred"].contains(&row.status.as_str()) {
@@ -253,12 +257,14 @@ impl NotificationsService {
             }
             // Lỗi tạm thời: job queue thử lại với backoff.
             Err(error) => {
-                message::Entity::update_many()
-                    .col_expr(message::Column::Attempts, Expr::value(row.attempts + 1))
-                    .filter(message::Column::Id.eq(row.id))
-                    .scoped(tenant)
-                    .exec(tenant.database().write())
+                let transaction = tenant.db().begin_write().await?;
+                transaction
+                    .update::<Message>()
+                    .set(Message::ATTEMPTS, row.attempts + 1)
+                    .filter(Message::ID.eq(row.id))
+                    .exec()
                     .await?;
+                transaction.commit().await?;
                 Err(error)
             }
         }
@@ -268,20 +274,20 @@ impl NotificationsService {
     async fn defer(
         &self,
         tenant: &TenantContext,
-        row: &message::Model,
+        row: &Message,
         opening: Timestamp,
     ) -> Result<(), Error> {
-        if opening - row.created_at > SignedDuration::from_hours(QUIET_HOURS_LIMIT_HOURS) {
+        if opening > row.created_at + Duration::from_hours(QUIET_HOURS_LIMIT_HOURS) {
             return self.finish(tenant, row, Sent::Skipped(SkipReason::QuietHoursExpired)).await;
         }
-        let transaction = tenant.database().begin_write().await?;
-        message::Entity::update_many()
-            .col_expr(message::Column::Status, Expr::value("deferred"))
-            .col_expr(message::Column::NotBefore, Expr::value(Some(opening)))
-            .filter(message::Column::Id.eq(row.id))
-            .filter(message::Column::Status.is_in(["queued", "deferred"]))
-            .scoped(tenant)
-            .exec(&transaction)
+        let transaction = tenant.db().begin_write().await?;
+        transaction
+            .update::<Message>()
+            .set(Message::STATUS, "deferred".to_owned())
+            .set(Message::NOT_BEFORE, Some(opening))
+            .filter(Message::ID.eq(row.id))
+            .filter(Message::STATUS.is_in(pending()))
+            .exec()
             .await?;
         self.jobs
             .enqueue(
@@ -303,7 +309,7 @@ impl NotificationsService {
         &self,
         tenant: &TenantContext,
         kind: &NotificationKind,
-        row: &message::Model,
+        row: &Message,
         rendered: &Rendered,
         at: Timestamp,
     ) -> Result<Sent, Error> {
@@ -340,15 +346,14 @@ impl NotificationsService {
                 return Ok(Sent::Failed("unsubscribe_url_missing".to_owned()));
             };
             let raw = autoxide_kernel::secret::random_token(32)?;
-            message::Entity::update_many()
-                .col_expr(
-                    message::Column::UnsubscribeTokenHash,
-                    Expr::value(Some(autoxide_kernel::secret::sha256(&raw))),
-                )
-                .filter(message::Column::Id.eq(row.id))
-                .scoped(tenant)
-                .exec(tenant.database().write())
+            let transaction = tenant.db().begin_write().await?;
+            transaction
+                .update::<Message>()
+                .set(Message::UNSUBSCRIBE_TOKEN_HASH, Some(autoxide_kernel::secret::sha256(&raw)))
+                .filter(Message::ID.eq(row.id))
+                .exec()
                 .await?;
+            transaction.commit().await?;
             let token = autoxide_kernel::unstable::tenancy::link_token(tenant, &raw);
             let url = page.replace("{token}", &token);
             let language = Language::from_tag(&row.locale).unwrap_or(Language::En);
@@ -376,7 +381,7 @@ impl NotificationsService {
         &self,
         tenant: &TenantContext,
         kind: &NotificationKind,
-        row: &message::Model,
+        row: &Message,
         rendered: &Rendered,
         at: Timestamp,
     ) -> Result<Sent, Error> {
@@ -401,7 +406,7 @@ impl NotificationsService {
         Ok(Sent::Done(Some(receipt.provider_reference)))
     }
 
-    async fn send_zns(&self, tenant: &TenantContext, row: &message::Model) -> Result<Sent, Error> {
+    async fn send_zns(&self, tenant: &TenantContext, row: &Message) -> Result<Sent, Error> {
         let Some(sender) = &self.zns else {
             return Ok(Sent::Skipped(SkipReason::ChannelDisabled));
         };
@@ -415,11 +420,13 @@ impl NotificationsService {
             .live_content(tenant, &row.kind, Channel::Zns.as_str(), &row.locale)
             .await?
             .and_then(|content| content.zns_template_id);
-        let found = template::Entity::find()
-            .scoped(tenant)
-            .filter(template::Column::Kind.eq(row.kind.as_str()))
-            .filter(template::Column::Channel.eq(Channel::Zns.as_str()))
-            .all(tenant.database().read())
+        let found = tenant
+            .db()
+            .read()
+            .find::<Template>()
+            .filter(Template::KIND.eq(row.kind.clone()))
+            .filter(Template::CHANNEL.eq(Channel::Zns.as_str().to_owned()))
+            .all()
             .await?;
         let chosen = live.or_else(|| {
             found
@@ -443,7 +450,7 @@ impl NotificationsService {
         tenant: &TenantContext,
         kind: &NotificationKind,
         channel: Channel,
-        row: &message::Model,
+        row: &Message,
         rendered: &Rendered,
         at: Timestamp,
     ) -> Result<PushContent, Error> {
@@ -464,7 +471,7 @@ impl NotificationsService {
         &self,
         tenant: &TenantContext,
         kind: &NotificationKind,
-        row: &message::Model,
+        row: &Message,
         rendered: &Rendered,
         at: Timestamp,
     ) -> Result<Sent, Error> {
@@ -474,11 +481,13 @@ impl NotificationsService {
         let Some(user) = row.user_id else {
             return Ok(Sent::Skipped(SkipReason::NoAddress));
         };
-        let subscriptions = push_subscription::Entity::find()
-            .scoped(tenant)
-            .filter(push_subscription::Column::UserId.eq(user))
+        let subscriptions = tenant
+            .db()
+            .read()
+            .find::<PushSubscription>()
+            .filter(PushSubscription::USER_ID.eq(user))
             .limit(20)
-            .all(tenant.database().read())
+            .all()
             .await?;
         let content = self.push_content(tenant, kind, Channel::WebPush, row, rendered, at).await?;
         let sealer = secret.sealer().await?;
@@ -495,12 +504,14 @@ impl NotificationsService {
             match sender.send(tenant.id(), &target, &content).await? {
                 PushDelivery::Sent { provider_reference } => {
                     reference.get_or_insert(provider_reference);
-                    push_subscription::Entity::update_many()
-                        .col_expr(push_subscription::Column::LastUsedAt, Expr::value(Some(now())))
-                        .filter(push_subscription::Column::Id.eq(item.id))
-                        .scoped(tenant)
-                        .exec(tenant.database().write())
+                    let transaction = tenant.db().begin_write().await?;
+                    transaction
+                        .update::<PushSubscription>()
+                        .set(PushSubscription::LAST_USED_AT, Some(now()))
+                        .filter(PushSubscription::ID.eq(item.id))
+                        .exec()
                         .await?;
+                    transaction.commit().await?;
                 }
                 PushDelivery::Gone => {
                     self.remove_push_subscription(
@@ -524,7 +535,7 @@ impl NotificationsService {
         &self,
         tenant: &TenantContext,
         kind: &NotificationKind,
-        row: &message::Model,
+        row: &Message,
         rendered: &Rendered,
         at: Timestamp,
     ) -> Result<Sent, Error> {
@@ -534,11 +545,13 @@ impl NotificationsService {
         let Some(user) = row.user_id else {
             return Ok(Sent::Skipped(SkipReason::NoAddress));
         };
-        let devices = device_token::Entity::find()
-            .scoped(tenant)
-            .filter(device_token::Column::UserId.eq(user))
+        let devices = tenant
+            .db()
+            .read()
+            .find::<DeviceRow>()
+            .filter(DeviceRow::USER_ID.eq(user))
             .limit(20)
-            .all(tenant.database().read())
+            .all()
             .await?;
         let content =
             self.push_content(tenant, kind, Channel::MobilePush, row, rendered, at).await?;
@@ -557,13 +570,15 @@ impl NotificationsService {
             match sender.send(tenant.id(), &device, &content).await {
                 Ok(PushDelivery::Sent { provider_reference }) => {
                     reference.get_or_insert(provider_reference);
-                    device_token::Entity::update_many()
-                        .col_expr(device_token::Column::LastUsedAt, Expr::value(Some(now())))
-                        .col_expr(device_token::Column::Failures, Expr::value(0))
-                        .filter(device_token::Column::Id.eq(item.id))
-                        .scoped(tenant)
-                        .exec(tenant.database().write())
+                    let transaction = tenant.db().begin_write().await?;
+                    transaction
+                        .update::<DeviceRow>()
+                        .set(DeviceRow::LAST_USED_AT, Some(now()))
+                        .set(DeviceRow::FAILURES, 0)
+                        .filter(DeviceRow::ID.eq(item.id))
+                        .exec()
                         .await?;
+                    transaction.commit().await?;
                 }
                 // Nhà cung cấp báo token hết hiệu lực (gỡ app, token đổi): xoá.
                 Ok(PushDelivery::Gone) => {
@@ -600,15 +615,14 @@ impl NotificationsService {
                         )
                         .await?;
                     } else {
-                        device_token::Entity::update_many()
-                            .col_expr(
-                                device_token::Column::Failures,
-                                Expr::value(item.failures + 1),
-                            )
-                            .filter(device_token::Column::Id.eq(item.id))
-                            .scoped(tenant)
-                            .exec(tenant.database().write())
+                        let transaction = tenant.db().begin_write().await?;
+                        transaction
+                            .update::<DeviceRow>()
+                            .set(DeviceRow::FAILURES, item.failures + 1)
+                            .filter(DeviceRow::ID.eq(item.id))
+                            .exec()
                             .await?;
+                        transaction.commit().await?;
                     }
                     transient.get_or_insert(error);
                 }
@@ -626,28 +640,31 @@ impl NotificationsService {
         &self,
         tenant: &TenantContext,
         kind: &NotificationKind,
-        row: &message::Model,
+        row: &Message,
         rendered: &Rendered,
     ) -> Result<Sent, Error> {
         let Some(user) = row.user_id else {
             return Ok(Sent::Skipped(SkipReason::NoAddress));
         };
         // ID của dòng hộp thư = ID của tin: chạy lại không tạo dòng thứ hai.
-        inbox::Entity::insert(inbox::ActiveModel {
-            id: Set(row.id),
-            tenant_id: Set(tenant.id().as_uuid()),
-            user_id: Set(user),
-            kind: Set(row.kind.clone()),
-            category: Set(kind.category.as_str().to_owned()),
-            title: Set(rendered.title.chars().take(300).collect()),
-            body: Set(rendered.body.clone()),
-            link: Set(row.link.clone()),
-            read_at: Set(None),
-            created_at: Set(row.created_at),
-        })
-        .on_conflict(OnConflict::column(inbox::Column::Id).do_nothing().to_owned())
-        .exec_without_returning(tenant.database().write())
-        .await?;
+        let transaction = tenant.db().begin_write().await?;
+        transaction
+            .insert(Inbox {
+                id: row.id,
+                tenant_id: TenantKey::new(tenant.id()),
+                user_id: user,
+                kind: row.kind.clone(),
+                category: kind.category.as_str().to_owned(),
+                title: rendered.title.chars().take(300).collect(),
+                body: rendered.body.clone(),
+                link: row.link.clone(),
+                read_at: None,
+                created_at: row.created_at,
+            })
+            .on_conflict_do_nothing([Inbox::ID.key()])
+            .exec()
+            .await?;
+        transaction.commit().await?;
         Ok(Sent::Done(None))
     }
 
@@ -659,16 +676,18 @@ impl NotificationsService {
         purpose: &str,
         consent_channel: &str,
     ) -> Result<u64, Error> {
-        let pending = message::Entity::find()
-            .scoped(tenant)
-            .filter(message::Column::Status.is_in(["queued", "deferred"]))
-            .filter(message::Column::Category.eq(Category::Marketing.as_str()))
-            .filter(message::Column::Purpose.eq(purpose))
+        let db = tenant.db();
+        let waiting = db
+            .read()
+            .find::<Message>()
+            .filter(Message::STATUS.is_in(pending()))
+            .filter(Message::CATEGORY.eq(Category::Marketing.as_str().to_owned()))
+            .filter(Message::PURPOSE.eq(purpose.to_owned()))
             .limit(1000)
-            .all(tenant.database().read())
+            .all()
             .await?;
         let mut canceled = 0;
-        for row in pending {
+        for row in waiting {
             let Some(channel) = Channel::parse(&row.channel) else {
                 continue;
             };
@@ -679,18 +698,16 @@ impl NotificationsService {
             if self.consented(tenant, purpose, channel, subject).await? {
                 continue;
             }
-            canceled += message::Entity::update_many()
-                .col_expr(message::Column::Status, Expr::value("canceled"))
-                .col_expr(
-                    message::Column::SkipReason,
-                    Expr::value(SkipReason::ConsentWithdrawn.as_str()),
-                )
-                .filter(message::Column::Id.eq(row.id))
-                .filter(message::Column::Status.is_in(["queued", "deferred"]))
-                .scoped(tenant)
-                .exec(tenant.database().write())
-                .await?
-                .rows_affected;
+            let transaction = db.begin_write().await?;
+            canceled += transaction
+                .update::<Message>()
+                .set(Message::STATUS, "canceled".to_owned())
+                .set(Message::SKIP_REASON, SkipReason::ConsentWithdrawn.as_str().to_owned())
+                .filter(Message::ID.eq(row.id))
+                .filter(Message::STATUS.is_in(pending()))
+                .exec()
+                .await?;
+            transaction.commit().await?;
         }
         if canceled > 0 {
             tracing::info!(
@@ -703,35 +720,31 @@ impl NotificationsService {
     }
 
     /// Dọn theo hạn lưu trên cả database (mọi khách): xoá địa chỉ và tham số của tin cũ, xoá hộp thư
-    /// quá hạn.
+    /// quá hạn. `sweep` là handle quét mọi khách (`JobContext::all_tenants`): việc nền chủ ý không lọc khách, chỉ
+    /// so cột thời gian của từng dòng.
     pub(crate) async fn purge(
         &self,
-        database: &autoxide_kernel::database::Database,
+        sweep: AllTenants<'_>,
         at: Timestamp,
     ) -> Result<(u64, u64), Error> {
-        let write = database.write();
-        // tenant-scope: việc nền / kiểm tra quét mọi khách của database, chủ ý không lọc khách (rà soát bảo mật 2026-11)
-        let blanked = message::Entity::update_many()
-            .col_expr(message::Column::Address, Expr::value(Option::<String>::None))
-            .col_expr(message::Column::Params, Expr::value("{}"))
-            .col_expr(message::Column::Link, Expr::value(Option::<String>::None))
+        let transaction = sweep.begin_write().await?;
+        let blanked = transaction
+            .update::<Message>()
+            .set(Message::ADDRESS, None)
+            .set(Message::PARAMS, "{}".to_owned())
+            .set(Message::LINK, None)
+            .filter(Message::CREATED_AT.lt(at - Duration::from_days(self.config.retention_days)))
+            .filter(Message::ADDRESS.is_not_null())
+            .exec()
+            .await?;
+        let deleted = transaction
+            .delete::<Inbox>()
             .filter(
-                message::Column::CreatedAt
-                    .lt(at - SignedDuration::from_hours(24 * self.config.retention_days)),
+                Inbox::CREATED_AT.lt(at - Duration::from_days(self.config.inbox_retention_days)),
             )
-            .filter(message::Column::Address.is_not_null())
-            .exec(write)
-            .await?
-            .rows_affected;
-        // tenant-scope: việc nền / kiểm tra quét mọi khách của database, chủ ý không lọc khách (rà soát bảo mật 2026-11)
-        let deleted = inbox::Entity::delete_many()
-            .filter(
-                inbox::Column::CreatedAt
-                    .lt(at - SignedDuration::from_hours(24 * self.config.inbox_retention_days)),
-            )
-            .exec(write)
-            .await?
-            .rows_affected;
+            .exec()
+            .await?;
+        transaction.commit().await?;
         Ok((blanked, deleted))
     }
 }
@@ -739,7 +752,7 @@ impl NotificationsService {
 /// Bộ chạy job `notifications.deliver`.
 pub(crate) struct DeliverJob(pub Arc<NotificationsService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for DeliverJob {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let Some(tenant) = &job.tenant else {
@@ -759,10 +772,11 @@ pub(crate) const PURGE: &str = "notifications.purge";
 /// Bộ chạy lịch dọn hằng ngày.
 pub(crate) struct PurgeJob(pub Arc<NotificationsService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for PurgeJob {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        let (blanked, deleted) = self.0.purge(&job.database, now()).await?;
+        let sweep = job.all_tenants("notifications past retention, every tenant of the database");
+        let (blanked, deleted) = self.0.purge(sweep, now()).await?;
         tracing::info!(blanked, deleted, "notifications purged");
         Ok(())
     }
@@ -771,7 +785,7 @@ impl JobHandler for PurgeJob {
 /// Nghe `compliance.consent_withdrawn`: huỷ tin quảng cáo đang chờ của người vừa rút đồng ý.
 pub(crate) struct ConsentWithdrawnListener(pub Arc<NotificationsService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl EventHandler for ConsentWithdrawnListener {
     async fn handle(&self, event: &Delivered) -> Result<(), Error> {
         let purpose = event.payload.get("purpose").and_then(Value::as_str).unwrap_or_default();

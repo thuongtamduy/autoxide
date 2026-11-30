@@ -73,7 +73,7 @@ impl FakeNotifier {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl Notifier for FakeNotifier {
     fn declare(&self, kind: NotificationKind) -> Result<(), Error> {
         lock(&self.state).kinds.push(kind.key().to_string());

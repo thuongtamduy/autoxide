@@ -12,11 +12,10 @@
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::{Error, ErrorKind};
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, ScopeExt, TenantContext, TenantId, ensure_serving};
-use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::time::{Duration, Timestamp};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use hmac::{Hmac, KeyInit, Mac};
-use jiff::SignedDuration;
 use sha2::Sha256;
 use uuid::Uuid;
 
@@ -42,7 +41,7 @@ impl ContentService {
         let entry = self.load_checked(tenant, id, None).await?;
         permissions::require_write(principal, &entry)?;
         permissions::require_org(principal, tenant, &entry, permissions::Need::Write).await?;
-        let expires = now() + SignedDuration::from_secs(i64::from(self.config.preview_ttl_seconds));
+        let expires = now() + Duration::from_secs(i64::from(self.config.preview_ttl_seconds));
         Ok((sign(secret, tenant.id(), entry.id, expires)?, expires))
     }
 

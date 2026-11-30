@@ -10,13 +10,15 @@ async fn cai_mau_tao_trang_tu_mau_bo_khoi_module_tat() {
         let app = app(test).await;
         let installed =
             send(&app, "POST", "/page-templates/presets", Some("admin"), &[], None).await;
-        assert_eq!(installed.status(), StatusCode::OK, "{}", installed.json());
+        assert_eq!(installed.status_code(), StatusCode::OK, "{}", installed.json());
         // 5 ngành × 2 ngôn ngữ mặc định (`en`, `vi`).
         assert_eq!(installed.json()["data"].as_array().unwrap().len(), 10);
         let again = send(&app, "POST", "/page-templates/presets", Some("admin"), &[], None).await;
         assert_eq!(again.json()["data"], json!([]), "installing twice adds nothing");
         assert_eq!(
-            send(&app, "POST", "/page-templates/presets", Some("reader"), &[], None).await.status(),
+            send(&app, "POST", "/page-templates/presets", Some("reader"), &[], None)
+                .await
+                .status_code(),
             StatusCode::FORBIDDEN
         );
 
@@ -29,7 +31,7 @@ async fn cai_mau_tao_trang_tu_mau_bo_khoi_module_tat() {
             None,
         )
         .await;
-        assert_eq!(listed.status(), StatusCode::OK, "{}", listed.json());
+        assert_eq!(listed.status_code(), StatusCode::OK, "{}", listed.json());
         let templates = listed.json()["data"].as_array().unwrap().clone();
         assert_eq!(templates.len(), 1);
         assert_eq!(templates[0]["name"], "Dịch vụ: nhận báo giá");
@@ -41,7 +43,7 @@ async fn cai_mau_tao_trang_tu_mau_bo_khoi_module_tat() {
             let made =
                 send(&app, "POST", "/entries/from-template", Some("admin"), &[], Some(body)).await;
             assert_eq!(
-                made.status(),
+                made.status_code(),
                 StatusCode::CREATED,
                 "{}: {}",
                 row["preset_key"],
@@ -53,7 +55,7 @@ async fn cai_mau_tao_trang_tu_mau_bo_khoi_module_tat() {
         let body = json!({"template_id": template, "title": "Báo giá sửa nhà"});
         let made =
             send(&app, "POST", "/entries/from-template", Some("admin"), &[], Some(body)).await;
-        assert_eq!(made.status(), StatusCode::CREATED, "{}", made.json());
+        assert_eq!(made.status_code(), StatusCode::CREATED, "{}", made.json());
         let data = made.json()["data"].clone();
         assert_eq!(data["dropped_blocks"], json!(["forms.embed"]));
         assert_eq!(data["entry"]["status"], "draft");
@@ -71,7 +73,7 @@ async fn cai_mau_tao_trang_tu_mau_bo_khoi_module_tat() {
             Some(json!({"entry_id": page, "name": "Báo giá của tôi", "industry": "services"})),
         )
         .await;
-        assert_eq!(saved.status(), StatusCode::CREATED, "{}", saved.json());
+        assert_eq!(saved.status_code(), StatusCode::CREATED, "{}", saved.json());
         assert_eq!(saved.json()["data"]["preset_key"], Value::Null);
         let own = saved.json()["data"]["id"].as_str().unwrap().to_owned();
         let post = send(
@@ -93,13 +95,13 @@ async fn cai_mau_tao_trang_tu_mau_bo_khoi_module_tat() {
             Some(json!({"entry_id": post, "name": "", "industry": "cars"})),
         )
         .await;
-        assert_eq!(refused.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(refused.status_code(), StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(refused.json()["errors"].as_array().unwrap().len(), 3, "{}", refused.json());
 
         assert_eq!(
             send(&app, "DELETE", &format!("/page-templates/{own}"), Some("admin"), &[], None)
                 .await
-                .status(),
+                .status_code(),
             StatusCode::NO_CONTENT
         );
         let gone = send(
@@ -112,7 +114,7 @@ async fn cai_mau_tao_trang_tu_mau_bo_khoi_module_tat() {
         )
         .await;
         assert_eq!(
-            (gone.status(), gone.json()["code"].as_str()),
+            (gone.status_code(), gone.json()["code"].as_str()),
             (StatusCode::NOT_FOUND, Some("content.page_template_not_found"))
         );
     })

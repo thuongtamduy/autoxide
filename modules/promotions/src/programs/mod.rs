@@ -12,13 +12,13 @@ pub(crate) mod transitions;
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::{Actor, Outbox};
+use autoxide_kernel::http::Schema;
 use autoxide_kernel::pagination::{Page, PageRequest, SortValue, fetch_page, fetch_page_by};
 use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext};
 use autoxide_kernel::time::Timestamp;
 use sea_orm::{ColumnTrait, Condition, ConnectionTrait, EntityTrait, QueryFilter, QueryOrder};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::entity::{
@@ -34,7 +34,7 @@ pub(crate) use input::PromotionInput;
 pub(crate) use store::{input_of, load_children};
 
 /// A product, variant or category a promotion targets.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = PromotionsTargetInput)]
 pub(crate) struct TargetInput {
@@ -46,7 +46,7 @@ pub(crate) struct TargetInput {
 }
 
 /// The sale price of a variant in a flash sale or the deal price of an add-on.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = PromotionsFlashItemInput)]
 pub(crate) struct FlashItemInput {

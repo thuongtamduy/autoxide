@@ -31,7 +31,7 @@ const COLUMNS: [&str; 12] = [
 
 pub(crate) struct Entries(pub(crate) Arc<ContentService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl ExportSource for Entries {
     fn info(&self) -> ExportInfo {
         ExportInfo::new("content.list_content_entries", "content-entries", COLUMNS.to_vec())
@@ -69,7 +69,7 @@ impl ExportSource for Entries {
 /// trữ thì bỏ qua, nên job chạy lại không làm hai lần.
 pub(crate) struct Archive(pub(crate) Arc<ContentService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl autoxide_kernel::unstable::bulk::BulkAction for Archive {
     fn info(&self) -> autoxide_kernel::unstable::bulk::BulkInfo {
         autoxide_kernel::unstable::bulk::BulkInfo::new(
