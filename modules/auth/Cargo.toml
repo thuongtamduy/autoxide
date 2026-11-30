@@ -38,8 +38,6 @@ tokio.workspace = true
 totp-rs.workspace = true
 webauthn_rp.workspace = true
 tracing.workspace = true
-utoipa.workspace = true
-utoipa-axum.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]

@@ -390,8 +390,6 @@ dependencies = [
  "tokio",
  "totp-rs",
  "tracing",
- "utoipa",
- "utoipa-axum",
  "uuid",
  "webauthn_rp",
 ]
