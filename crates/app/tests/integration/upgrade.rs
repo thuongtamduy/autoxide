@@ -166,6 +166,8 @@ fn current(directory: &Path, environment: &[(String, String)], arguments: &[&str
         .current_dir(directory)
         .env_clear()
         .envs(environment.iter().map(|(key, value)| (key.as_str(), value.as_str())))
+        // `doctor` của bản này không hỏi GitHub trong test.
+        .env("AUTOXIDE_UPDATE_CHECK", "false")
         .output()
         .unwrap()
 }

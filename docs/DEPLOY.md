@@ -1491,13 +1491,18 @@ does the whole upgrade:
    the backup refuse too (see `autoxide doctor`); then upgrade with `--no-backup` after a backup of
    your own. `--backup recent` takes no backup and relies on the scheduled backups instead
    (`AUTOXIDE_BACKUP_INTERVAL_HOURS`): it refuses unless each of those databases has a good scheduled
-   backup newer than `--backup-max-age-hours` (default 24), and the report lists them under
-   `recent_backups`.
+   backup newer than `--backup-max-age-hours` (default 24) whose files are still in the file
+   storage. The report lists them under `recent_backups` (with their folder in the storage), and they
+   are kept for 30 days whatever `AUTOXIDE_BACKUP_KEEP` says, then rotate as usual. Unlike
+   `--backup now`, a scheduled backup holds no uploaded files unless `AUTOXIDE_BACKUP_INCLUDE_FILES=true`:
+   keep a copy of the file storage (bucket or directory) of your own.
 3. Applies the migrations of the main database, then of every tenant database, `--parallel` of them at
-   the same time (1 to 16, default 2; always 1 when the main database is SQLite). A tenant database
+   the same time (1 to 16, default 2; always 1 when the main database is SQLite; tenant databases that
+   point to the same database one after the other). A tenant database
    that fails does not stop the others. Each tenant database is checked against the release table
    too (too old, or a manual step not confirmed), like the main database. The tenant part is recorded
-   as a migration run of kind `upgrade` with both releases (`GET /api/v1/kernel/placements/migrations`).
+   as a migration run of kind `upgrade` with both releases (`GET /api/v1/kernel/placements/migrations`);
+   a run of the tenant databases queued from the API meanwhile becomes part of it.
 4. Runs the checks of `autoxide doctor` and prints a report with the way back: `rollback --to` the
    release you came from, or restore the backup.
 
@@ -1514,7 +1519,8 @@ other fields are `from`, `to`, `backup`, `recent_backups` (with `--backup recent
 - 3: the main database is upgraded but some tenant databases failed.
 
 Running it again continues where it stopped: what is applied is skipped. A rerun takes a new backup
-of the main database and of the tenant databases still behind, not of those already upgraded.
+of the main database and of the tenant databases still behind, not of those already upgraded; its
+report keeps the release you came from and names the backup of the first run (`earlier_backup`).
 
 ### Knowing a new release is out
 

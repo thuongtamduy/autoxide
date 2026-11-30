@@ -40,17 +40,21 @@ pub(crate) struct RunKind<'a> {
     pub(crate) name: &'a str,
     pub(crate) from: Option<&'a str>,
     pub(crate) to: Option<&'a str>,
+    // Chỗ sao lưu của lượt `upgrade` (cột `backup`).
+    pub(crate) backup: Option<&'a str>,
 }
 
 impl RunKind<'_> {
     pub(crate) const PLACEMENTS: RunKind<'static> =
-        RunKind { name: super::kind::PLACEMENTS, from: None, to: None };
+        RunKind { name: super::kind::PLACEMENTS, from: None, to: None, backup: None };
 }
 
-// Lượt `Direct` nhận được lượt `row` đang chờ: cùng là migrate placement, cùng phạm vi (hay chính nó chạy mọi
-// placement). Lượt rollback không nhận lượt nào.
+// Lượt `Direct` nhận được lượt `row` đang chờ: lượt chờ là migrate placement, lượt mới cũng migrate placement (kể cả
+// phần placement của `upgrade`, luôn phủ mọi placement), cùng phạm vi hay chính nó chạy mọi placement. Lượt rollback
+// không nhận lượt nào. Nhận lượt của API thay vì báo `busy`: `upgrade` gặp `busy` SAU khi đã migrate database chính
+// thì để placement ở bản cũ (kiểm độc lập #687).
 fn adoptable(row: &entity::Model, placement: Option<&str>, kind: RunKind<'_>) -> bool {
-    kind.name == super::kind::PLACEMENTS
+    matches!(kind.name, super::kind::PLACEMENTS | super::kind::UPGRADE)
         && row.kind == super::kind::PLACEMENTS
         && (placement.is_none() || row.placement.as_deref() == placement)
 }
@@ -67,7 +71,7 @@ pub(crate) async fn claim(control: &Database, claim: Claim<'_>) -> Result<Option
     let active = recover(control, keep).await?;
     match (claim, active) {
         (Claim::Queued(id), Some(row)) if row.id == id => {
-            Ok(Some(running(control, id, None).await?))
+            Ok(Some(running(control, id, None, None).await?))
         }
         (Claim::Queued(id), None) => {
             let Some(row) = Entity::find_by_id(id).one(control.write()).await? else {
@@ -76,7 +80,7 @@ pub(crate) async fn claim(control: &Database, claim: Claim<'_>) -> Result<Option
             if !matches!(row.status.as_str(), "pending" | "running") {
                 return Ok(None);
             }
-            Ok(Some(running(control, id, None).await?))
+            Ok(Some(running(control, id, None, None).await?))
         }
         // Lượt khác đang giữ chỗ: lượt của job này đã xong (bị lượt dòng lệnh nhận rồi khép) thì thôi; còn chờ thì
         // job thử lại sau.
@@ -91,7 +95,7 @@ pub(crate) async fn claim(control: &Database, claim: Claim<'_>) -> Result<Option
         }
         (Claim::Direct { placement, kind }, Some(row)) if adoptable(&row, placement, kind) => {
             let scope = placement.map(str::to_owned);
-            Ok(Some(running(control, row.id, Some(scope)).await?))
+            Ok(Some(running(control, row.id, Some(scope), Some(kind)).await?))
         }
         (Claim::Direct { .. }, Some(row)) => Err(busy(row.id)),
         (Claim::Direct { placement, kind }, None) => insert_direct(control, placement, kind).await,
@@ -112,7 +116,7 @@ async fn insert_direct(
             match active {
                 Some(row) if adoptable(&row, placement, kind) => {
                     let scope = placement.map(str::to_owned);
-                    Ok(Some(running(control, row.id, Some(scope)).await?))
+                    Ok(Some(running(control, row.id, Some(scope), Some(kind)).await?))
                 }
                 Some(row) => Err(busy(row.id)),
                 None => try_insert_direct(control, placement, kind).await,
@@ -143,6 +147,7 @@ async fn try_insert_direct(
         kind: Set(kind.name.to_owned()),
         from_version: Set(kind.from.map(str::to_owned)),
         to_version: Set(kind.to.map(str::to_owned)),
+        backup: Set(kind.backup.map(str::to_owned)),
     }
     .insert(control.write())
     .await
@@ -182,11 +187,13 @@ fn stale(row: &entity::Model) -> bool {
     }
 }
 
-// Đặt lượt `id` thành `running` và giữ khoá `active`; `scope`: đổi phạm vi (lượt `Direct` nhận lượt đang chờ).
+// Đặt lượt `id` thành `running` và giữ khoá `active`; `scope`: đổi phạm vi (lượt `Direct` nhận lượt đang chờ);
+// `kind`: lượt nhận được mang loại, phiên bản và chỗ sao lưu của lượt nhận nó (`upgrade` nhận lượt `placements`).
 async fn running(
     control: &Database,
     id: Uuid,
     scope: Option<Option<String>>,
+    kind: Option<RunKind<'_>>,
 ) -> Result<Uuid, Error> {
     let mut active = entity::ActiveModel {
         id: Set(id),
@@ -197,6 +204,12 @@ async fn running(
     };
     if let Some(scope) = scope {
         active.placement = Set(scope);
+    }
+    if let Some(kind) = kind {
+        active.kind = Set(kind.name.to_owned());
+        active.from_version = Set(kind.from.map(str::to_owned));
+        active.to_version = Set(kind.to.map(str::to_owned));
+        active.backup = Set(kind.backup.map(str::to_owned));
     }
     active.update(control.write()).await?;
     Ok(id)

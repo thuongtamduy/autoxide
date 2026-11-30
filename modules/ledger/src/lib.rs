@@ -35,15 +35,15 @@ mod tools_flows;
 mod vietqr;
 
 #[cfg(test)]
+mod flows_tests;
+#[cfg(test)]
+mod fx_tests;
+#[cfg(test)]
+mod payments_tests;
+#[cfg(test)]
+mod provider_webhooks_tests;
+#[cfg(test)]
 mod tests;
-#[cfg(test)]
-mod tests_flows;
-#[cfg(test)]
-mod tests_fx;
-#[cfg(test)]
-mod tests_payments;
-#[cfg(test)]
-mod tests_provider_webhooks;
 #[cfg(test)]
 mod vietqr_tests;
 

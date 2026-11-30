@@ -12,19 +12,12 @@ categories.workspace = true
 publish.workspace = true
 
 [dependencies]
-jiff.workspace = true
-async-trait.workspace = true
 autoxide-address.workspace = true
 autoxide-kernel = { workspace = true, features = ["unstable"] }
-axum.workspace = true
-sea-orm.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
-utoipa.workspace = true
-utoipa-axum.workspace = true
 uuid.workspace = true
-validator.workspace = true
 
 [dev-dependencies]
 # Danh mục hành chính giả dùng chung (`autoxide_address::api::testing`).

@@ -30,6 +30,11 @@ use crate::error::{Error, FieldError};
 use crate::migration::{MigrationLock, MigrationState, Migrator};
 use crate::storage::StorageLocation;
 
+// Phần placement của `autoxide upgrade`: lượt `upgrade`, chạy song song (bước 71 G3, D-20261130-upgrade-rest).
+mod upgrade;
+pub use upgrade::{EarlierUpgrade, UpgradeRun};
+use upgrade::{PLACEMENTS_RUN, RunShape};
+
 /// Schema state of a placement.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
@@ -450,6 +455,7 @@ impl Placements {
             name: super::migration_runs::kind::ROLLBACK,
             from: Some(from),
             to: Some(to),
+            backup: None,
         };
         let claim = super::migration_runs::claim::Claim::Direct { placement: None, kind };
         super::migration_runs::claim::claim(self.registry.control(), claim)
@@ -513,24 +519,7 @@ impl Placements {
         };
         let outcome = async {
             let rows = self.selected(only).await?;
-            // Từng nhóm `parallel` placement một lúc (mỗi placement một database riêng); `join_all` giữ thứ tự nên báo
-            // cáo vẫn theo tên. Khoá Postgres mất ngầm khi kết nối đứt: kiểm trước mỗi nhóm.
-            for group in rows.chunks(run.parallel.max(1)) {
-                lock.verify().await.map_err(|error| Error::internal(error.to_string()))?;
-                let results = futures_util::future::join_all(
-                    group.iter().cloned().map(|row| self.try_placement(row)),
-                )
-                .await;
-                for (row, result) in group.iter().zip(results) {
-                    match result? {
-                        Ok(section) => report.done.push(section),
-                        Err(error) => {
-                            report.failed.push(PlacementFailure { name: row.name.clone(), error })
-                        }
-                    }
-                }
-            }
-            Ok::<(), Error>(())
+            self.run_rows(rows, run.parallel, report, lock).await
         }
         .await;
         let applied = super::migration_runs::lists(
@@ -640,91 +629,7 @@ impl Placements {
     pub async fn up_all_report(&self, held: &MigrationLock) -> Result<MigrationReport, Error> {
         self.migrate_all(held, PLACEMENTS_RUN).await
     }
-
-    /// Like [`up_all_report`](Self::up_all_report) for `autoxide upgrade`: the placement part is recorded as a
-    /// `kernel_migration_runs` row of kind `upgrade` with the releases of `run`, and up to
-    /// [`UpgradeRun::parallel`] placements are migrated at the same time (always one when the control database
-    /// is SQLite: one writer). A run of another kind waiting: `kernel.migration_run_busy`.
-    pub async fn upgrade_report(
-        &self,
-        held: &MigrationLock,
-        run: &UpgradeRun,
-    ) -> Result<MigrationReport, Error> {
-        let kind = super::migration_runs::claim::RunKind {
-            name: super::migration_runs::kind::UPGRADE,
-            from: run.from.as_deref(),
-            to: Some(run.to.as_str()),
-        };
-        let parallel = self.effective_parallel(run.parallel);
-        self.migrate_all(held, RunShape { kind, parallel }).await
-    }
-
-    /// How many placements [`upgrade_report`](Self::upgrade_report) migrates at once for `wanted`: `wanted`
-    /// (at least one), or one when the control database is SQLite.
-    pub fn effective_parallel(&self, wanted: usize) -> usize {
-        if self.registry.control().backend() == DatabaseBackend::Sqlite { 1 } else { wanted.max(1) }
-    }
-
-    async fn migrate_all(
-        &self,
-        held: &MigrationLock,
-        run: RunShape<'_>,
-    ) -> Result<MigrationReport, Error> {
-        // `held` chỉ để buộc chỗ gọi giữ khoá chính (kiểu dữ liệu làm bằng chứng), không dùng tới.
-        let _ = held;
-        let control = self.registry.control();
-        let mut report = MigrationReport {
-            done: vec![PlacementMigrations {
-                name: MAIN_NAME.to_owned(),
-                migrations: self.migrator.up(control).await.map_err(migration_error)?,
-            }],
-            failed: Vec::new(),
-        };
-        let mut lock = self.lock(LOCK_WAIT).await?;
-        let outcome = self.run_placements(None, run, &mut report, &mut lock).await;
-        release(lock).await;
-        outcome?;
-        Ok(report)
-    }
 }
-
-/// The placement run of `autoxide upgrade` ([`Placements::upgrade_report`]): the releases it goes from and to,
-/// and how many placements it migrates at the same time.
-#[derive(Clone, Debug, PartialEq, Eq)]
-#[non_exhaustive]
-pub struct UpgradeRun {
-    /// Release installed before the upgrade (`None`: not known, e.g. a new install).
-    pub from: Option<String>,
-    /// Release of this binary.
-    pub to: String,
-    /// Placements migrated at the same time (at least one).
-    pub parallel: usize,
-}
-
-impl UpgradeRun {
-    /// An upgrade from `from` to `to`, one placement at a time.
-    pub fn new(from: Option<String>, to: impl Into<String>) -> Self {
-        UpgradeRun { from, to: to.into(), parallel: 1 }
-    }
-
-    /// Migrates up to `parallel` placements at the same time (at least one).
-    #[must_use]
-    pub fn parallel(mut self, parallel: usize) -> Self {
-        self.parallel = parallel.max(1);
-        self
-    }
-}
-
-// Loại lượt ghi ở `kernel_migration_runs` và số placement chạy cùng lúc.
-#[derive(Clone, Copy)]
-struct RunShape<'a> {
-    kind: super::migration_runs::claim::RunKind<'a>,
-    parallel: usize,
-}
-
-// Lượt `placements` thường: từng placement một.
-const PLACEMENTS_RUN: RunShape<'static> =
-    RunShape { kind: super::migration_runs::claim::RunKind::PLACEMENTS, parallel: 1 };
 
 /// Result of [`Placements::up_all_report`]: the databases migrated (`main` first) and the placements that failed.
 #[derive(Clone, Debug)]

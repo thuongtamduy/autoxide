@@ -6,34 +6,32 @@ use std::sync::Arc;
 use autoxide_address::api::{Address, AddressInput};
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{
+    Path, PublicCache, Query, Routes, Schema, State, ValidJson, Validate, endpoint,
+};
 use autoxide_kernel::pagination::{NaturalOrderPageQuery, Page, PageRequest};
 use autoxide_kernel::response::{Data, Problem};
+use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
-use axum::extract::{Path, Query, State};
-use axum::http::{HeaderValue, header};
-use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Deserializer, Serialize};
-use utoipa::ToSchema;
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::permissions::UNITS_READ;
 use crate::profile::{OpeningHours, Profile, ProfileChanges, SpecialDay};
 use crate::service::OrgService;
 
-pub(crate) fn routes() -> OpenApiRouter<Arc<OrgService>> {
-    OpenApiRouter::new()
-        .routes(routes!(get_public_profile, update_public_profile))
-        .routes(routes!(list_public_stores))
-        .routes(routes!(get_site_profile))
-        .routes(routes!(get_public_storefront))
+pub(crate) fn routes() -> Routes<Arc<OrgService>> {
+    routes![
+        get_public_profile,
+        update_public_profile,
+        list_public_stores,
+        get_site_profile,
+        get_public_storefront,
+    ]
 }
 
 /// The public profile of an organization unit, as websites show it.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct PublicProfileResponse {
     unit_id: Uuid,
     #[schema(example = "store")]
@@ -85,7 +83,7 @@ where
 }
 
 /// Changes to a public profile. Omitted fields stay as they are; `null` clears.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct PublicProfileRequest {
     public: Option<bool>,
@@ -113,12 +111,11 @@ pub(crate) struct PublicProfileRequest {
 /// Get the public profile of an organization unit.
 ///
 /// Requires `organizations.units.read` covering the unit.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/units/{id}/public-profile",
-    extensions(("x-permissions" = json!(["organizations.units.read"]))),
+    permission = "organizations.units.read",
     operation_id = "get_unit_public_profile",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the unit.")),
     responses(
         (status = 200, description = "The profile (defaults when never saved).", body = Data<PublicProfileResponse>),
@@ -141,12 +138,11 @@ async fn get_public_profile(
 ///
 /// Requires `organizations.profile.manage` covering the unit; the unit must be active. Websites
 /// see the change at once (`GET /api/v1/organizations/public/stores`).
-#[utoipa::path(
+#[endpoint(
     patch,
     path = "/units/{id}/public-profile",
-    extensions(("x-permissions" = json!(["organizations.profile.manage"]))),
+    permission = "organizations.profile.manage",
     operation_id = "update_unit_public_profile",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the unit.")),
     request_body = PublicProfileRequest,
     responses(
@@ -184,10 +180,10 @@ async fn update_public_profile(
 /// served on its own domain; otherwise the whole tenant (its root unit). A store's own domain thus
 /// shows the store's name, address and hours, not the head office's. Use `unit_id` as `site` in
 /// other public calls (menus, content) when they are not made on that domain.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/public/site",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "get_site_profile",
     security((), ("bearer" = [])),
     params(autoxide_kernel::unstable::tenancy::SiteQuery),
@@ -211,10 +207,10 @@ async fn get_site_profile(
 /// active units whose profile is public, in the order the tenant set (`position`, then the unit
 /// id; `order=desc` reverses it); paged with `limit` / `cursor`. For "stores near you" and
 /// choosing where to pick up an order.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/public/stores",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "list_public_stores",
     security((), ("bearer" = [])),
     params(NaturalOrderPageQuery),
@@ -228,7 +224,7 @@ async fn list_public_stores(
     State(service): State<Arc<OrgService>>,
     tenant: TenantContext,
     Query(page): Query<NaturalOrderPageQuery>,
-) -> Result<Response, Error> {
+) -> Result<PublicCache<Page<PublicProfileResponse>>, Error> {
     let page = PageRequest::try_from(page)?;
     let page: Page<PublicProfileResponse> =
         service.public_store_page(&tenant, &page).await?.map(Into::into);
@@ -236,18 +232,11 @@ async fn list_public_stores(
     let body = serde_json::to_vec(&page).map_err(Error::internal)?;
     let etag =
         format!("\"{}\"", &autoxide_kernel::secret::sha256(&String::from_utf8_lossy(&body))[..22]);
-    let mut response = page.into_response();
-    if let Ok(value) = HeaderValue::from_str(&etag) {
-        response.headers_mut().insert(header::ETAG, value);
-    }
-    response
-        .headers_mut()
-        .insert(header::CACHE_CONTROL, HeaderValue::from_static("public, max-age=300"));
-    Ok(response)
+    Ok(PublicCache::new(page, 300).with_etag(Some(etag)))
 }
 
 /// The brand of a website, inherited down the organization tree.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct BrandResponse {
     /// Brand name (setting `organizations.brand_name`, else the unit's display name).
     name: String,
@@ -262,7 +251,7 @@ pub(crate) struct BrandResponse {
 }
 
 /// What a website shows about its store: the brand and the location.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct StorefrontResponse {
     brand: BrandResponse,
     /// The unit's public profile: address, opening hours, special days, pickup, cover picture.
@@ -284,10 +273,10 @@ pub(crate) struct StorefrontResponse {
 /// location is the unit's public profile. For the legal footer of a Vietnamese shop, add the
 /// owner information and the Ministry of Industry and Trade badge from
 /// `GET /api/v1/compliance/public/owner` and `GET /api/v1/compliance/public/badge`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/public/storefront",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "get_public_storefront",
     security((), ("bearer" = [])),
     params(autoxide_kernel::unstable::tenancy::SiteQuery),
@@ -301,7 +290,7 @@ async fn get_public_storefront(
     State(service): State<Arc<OrgService>>,
     tenant: TenantContext,
     site: autoxide_kernel::unstable::tenancy::Site,
-) -> Result<Response, Error> {
+) -> Result<PublicCache<Data<StorefrontResponse>>, Error> {
     let found = service.public_storefront(&tenant, &site, Timestamp::now()).await?;
     let brand = found.brand;
     let data = StorefrontResponse {
@@ -317,9 +306,6 @@ async fn get_public_storefront(
         timezone: found.timezone,
         open_now: found.open_now,
     };
-    let mut response = Data { data }.into_response();
-    response
-        .headers_mut()
-        .insert(header::CACHE_CONTROL, HeaderValue::from_static("public, max-age=60"));
-    Ok(response)
+    // `open_now` đổi theo giờ: cache một phút.
+    Ok(PublicCache::new(Data { data }, 60))
 }

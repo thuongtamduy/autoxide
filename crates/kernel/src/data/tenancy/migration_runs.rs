@@ -66,6 +66,8 @@ mod entity {
         /// Release the run goes from / to (rollback, upgrade).
         pub from_version: Option<String>,
         pub to_version: Option<String>,
+        /// Where `autoxide upgrade` backed up before migrating (m0045); `None` for other kinds.
+        pub backup: Option<String>,
     }
 
     impl ActiveModelBehavior for ActiveModel {}
@@ -183,6 +185,21 @@ pub struct PlacementMigrationList {
     /// `<module>/<migration>`: pending ones for a dry run, applied ones for a run.
     #[schema(example = json!(["notes/m0002_add_tags"]))]
     pub migrations: Vec<String>,
+}
+
+/// Newest run of kind `upgrade` to release `to`, when it failed: `(from_version, backup)`.
+pub(crate) async fn unfinished_upgrade(
+    control: &crate::database::Database,
+    to: &str,
+) -> Result<Option<(Option<String>, Option<String>)>, Error> {
+    use sea_orm::QueryOrder as _;
+    let newest = Entity::find()
+        .filter(Column::Kind.eq(kind::UPGRADE))
+        .filter(Column::ToVersion.eq(to))
+        .order_by_desc(Column::CreatedAt)
+        .one(control.read())
+        .await?;
+    Ok(newest.filter(|row| row.status == "failed").map(|row| (row.from_version, row.backup)))
 }
 
 pub(crate) fn lists(
@@ -318,6 +335,7 @@ impl MigrationRuns {
             kind: Set(kind::PLACEMENTS.to_owned()),
             from_version: Set(None),
             to_version: Set(None),
+            backup: Set(None),
         }
         .insert(&transaction)
         .await;

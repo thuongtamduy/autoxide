@@ -29,15 +29,11 @@ mod tests;
 
 use std::sync::Arc;
 
-use autoxide_kernel::access::Permission;
 use autoxide_kernel::config::{ConfigReader, Invalid};
+use autoxide_kernel::db::RecordInfo;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::event::EventInfo;
-use autoxide_kernel::mcp::Tool;
-use autoxide_kernel::migration::prelude::MigrationTrait;
-use autoxide_kernel::module::{Module, StartContext};
+use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::tenancy::TenantSeed;
-use utoipa_axum::router::OpenApiRouter;
 
 use crate::config::OrganizationsConfig;
 use crate::service::OrgService;
@@ -50,55 +46,53 @@ pub fn module() -> impl Module {
 #[derive(Default)]
 struct OrganizationsModule {
     config: Option<OrganizationsConfig>,
-    service: Option<Arc<OrgService>>,
 }
 
+// Hợp đồng module (D-20261126-module-manifest): `manifest` khai mọi thứ tĩnh, `start` dựng service rồi đăng ký những
+// gì cần service (route, tool MCP, seed khách mới, trait cho module khác).
 impl Module for OrganizationsModule {
-    fn navigation(&self) -> autoxide_kernel::module::navigation::Navigation {
+    fn manifest(&self) -> Manifest {
         use autoxide_kernel::module::navigation::{NavGroup, NavItem, Navigation};
-        Navigation::default()
+        use autoxide_kernel::tenancy::{Relocation, TablePolicy};
+        let navigation = Navigation::default()
             .group(NavGroup::new("organization", "Organization", "sitemap", 90))
             .item(
                 NavItem::new("organization.tree", "organization", "Organization tree", 10)
                     .permissions(&[crate::permissions::UNITS_READ]),
-            )
-    }
-
-    fn name(&self) -> &'static str {
-        "organizations"
-    }
-
-    // Tách / gộp khách (bước 38, D-20261118-step38-relocation).
-    fn relocation(&self) -> autoxide_kernel::tenancy::Relocation {
-        use autoxide_kernel::tenancy::Relocation;
-        Relocation::new()
-            .copy_on_split(&["organizations_unit_type"])
-            .table(
-                "organizations_unit",
-                autoxide_kernel::tenancy::TablePolicy::OrgTree { id: "id", parent: "parent_id" },
-            )
-            .by_org(&["organizations_setting", "organizations_profile"])
-            // Nhóm nút (D-232): nhóm chép sang khách mới khi tách (nhập khi gộp), thành viên đi theo
-            // nút của nó.
-            .copy_on_split(&["organizations_group"])
-            .table(
-                "organizations_group_member",
-                autoxide_kernel::tenancy::TablePolicy::ByOrg { column: "org_id" },
-            )
-    }
-
-    fn description(&self) -> &'static str {
-        "The organization tree inside each tenant (head office, regions, stores, sellers…), its \
-         unit types, life cycle and settings."
-    }
-
-    // Module nền: không gói nào tắt được (bước 35, D-323).
-    fn always_enabled(&self) -> bool {
-        true
-    }
-
-    fn migrations(&self) -> Vec<Box<dyn MigrationTrait>> {
-        migration::all()
+            );
+        Manifest::new(
+            "organizations",
+            "The organization tree inside each tenant (head office, regions, stores, sellers…), its \
+             unit types, life cycle and settings.",
+        )
+        // Module nền: không gói nào tắt được (bước 35, D-323).
+        .always_enabled()
+        .navigation(navigation)
+        // Tách / gộp khách (bước 38, D-20261118-step38-relocation).
+        .relocation(
+            Relocation::new()
+                .copy_on_split(&["organizations_unit_type"])
+                .table("organizations_unit", TablePolicy::OrgTree { id: "id", parent: "parent_id" })
+                .by_org(&["organizations_setting", "organizations_profile"])
+                // Nhóm nút (D-232): nhóm chép sang khách mới khi tách (nhập khi gộp), thành viên đi theo
+                // nút của nó.
+                .copy_on_split(&["organizations_group"])
+                .table("organizations_group_member", TablePolicy::ByOrg { column: "org_id" }),
+        )
+        .migrations(migration::all)
+        .records([
+            RecordInfo::of::<entity::Unit>(),
+            RecordInfo::of::<entity::UnitType>(),
+            RecordInfo::of::<entity::Setting>(),
+            RecordInfo::of::<entity::ProfileRow>(),
+            RecordInfo::of::<entity::Group>(),
+            RecordInfo::of::<entity::GroupMember>(),
+        ])
+        .org_settings(settings::all())
+        .limits([service::UNITS_LIMIT])
+        .permissions(permissions::all())
+        .events(events::all())
+        .translation("vi", include_str!("../locales/vi.json"))
     }
 
     fn configure(&mut self, reader: &mut ConfigReader<'_>) -> Result<(), Invalid> {
@@ -106,34 +100,15 @@ impl Module for OrganizationsModule {
         Ok(())
     }
 
-    fn org_settings(&self) -> Vec<autoxide_kernel::tenancy::OrgSetting> {
-        settings::all()
-    }
-
-    fn limits(&self) -> Vec<autoxide_kernel::entitlement::Limit> {
-        vec![service::UNITS_LIMIT]
-    }
-
-    fn permissions(&self) -> Vec<Permission> {
-        permissions::all()
-    }
-
-    fn events(&self) -> Vec<EventInfo> {
-        events::all()
-    }
-
-    fn translations(&self) -> Vec<(&'static str, &'static str)> {
-        vec![("vi", include_str!("../locales/vi.json"))]
-    }
-
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
         let config = self
             .config
             .ok_or_else(|| Error::internal("module `organizations` started before `configure`"))?;
         let units = context.require::<dyn autoxide_address::api::AdministrativeUnits>().ok();
+        // `kernel::<…>()`: một cách lấy mọi handle của kernel; kiểu đích cho trình biên dịch biết lấy handle nào.
         let mut service =
-            OrgService::new(context.outbox()?, config, context.org_settings()).with_units(units);
-        service.entitlements = context.entitlements();
+            OrgService::new(context.kernel()?, config, context.kernel()?).with_units(units);
+        service.entitlements = context.kernel()?;
         // Kho giá trị theo nút cắm vào hệ cài đặt của kernel: đọc có cache, lưu có kiểm chéo.
         let settings = context.require::<autoxide_kernel::tenancy::SettingSystem>()?;
         settings.use_org_store(Arc::new(settings::Store))?;
@@ -143,23 +118,16 @@ impl Module for OrganizationsModule {
         context.resource_type(profile::STORE, Arc::new(profile::StoreResolver))?;
         context.resource_type(unit_resource::UNIT, Arc::new(unit_resource::UnitResolver))?;
         // Gợi ý tìm của website (D-201): cửa hàng công khai.
-        context.suggest_source(Arc::new(suggest::Stores(service.clone())))?;
-        self.service = Some(service.clone());
+        context.contribute::<dyn autoxide_kernel::unstable::suggest::SuggestSource>(Arc::new(
+            suggest::Stores(service.clone()),
+        ))?;
+        // Khách mới bắt đầu với nút gốc.
+        context.contribute::<dyn TenantSeed>(service.clone())?;
+        context.routes(http::routes(service.clone()))?;
+        context.tools(tools::all(&service))?;
         // Kernel hỏi "nút này có thuộc khách không" (gắn tên miền với một cửa hàng…).
         context.provide::<dyn autoxide_kernel::tenancy::OrgNodes>(service.clone())?;
         context.provide::<dyn api::OrgGroups>(service.clone())?;
         context.provide::<dyn api::OrgDirectory>(service)
-    }
-
-    fn seed_tenant(&self) -> Option<Arc<dyn TenantSeed>> {
-        self.service.clone().map(|service| service as Arc<dyn TenantSeed>)
-    }
-
-    fn routes(&self) -> OpenApiRouter {
-        self.service.clone().map_or_else(OpenApiRouter::new, http::routes)
-    }
-
-    fn tools(&self) -> Vec<Tool> {
-        self.service.as_ref().map_or_else(Vec::new, tools::all)
     }
 }
