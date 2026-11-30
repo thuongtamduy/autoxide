@@ -887,7 +887,7 @@ impl autoxide_kernel::job::Job for RetryRefundsNow {
 async fn age_refunds(app: &TestApp, minutes: i64) {
     use sea_orm::ConnectionTrait;
     let write = app.database().write();
-    let at = Timestamp::now() - jiff::SignedDuration::from_mins(minutes);
+    let at = Timestamp::now() - autoxide_kernel::time::Duration::from_mins(minutes);
     let statement = autoxide_kernel::database::statement(
         write.get_database_backend(),
         "UPDATE ledger_refunds SET updated_at = $1 WHERE status = 'pending'",
@@ -969,7 +969,7 @@ async fn luot_hoan_treo_duoc_gui_lai_dung_mot_lan() {
         {
             use sea_orm::ConnectionTrait;
             let write = app.database().write();
-            let at = Timestamp::now() - jiff::SignedDuration::from_hours(7);
+            let at = Timestamp::now() - autoxide_kernel::time::Duration::from_hours(7);
             let statement = autoxide_kernel::database::statement(
                 write.get_database_backend(),
                 "UPDATE ledger_refunds SET created_at = $1, updated_at = $1 WHERE status = 'pending'",

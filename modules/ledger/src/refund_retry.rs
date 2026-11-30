@@ -9,8 +9,7 @@ use std::sync::Arc;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::job::{JobContext, JobHandler};
 use autoxide_kernel::tenancy::{ScopeExt, TenantContext, TenantId};
-use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
+use autoxide_kernel::time::{Duration, Timestamp};
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect};
 use uuid::Uuid;
 
@@ -21,10 +20,10 @@ use crate::service::{LedgerService, now};
 pub(crate) const RETRY_REFUNDS: &str = "ledger.retry_refunds";
 
 /// Lượt hoàn đứng yên lâu hơn ngần này (kể từ lần gửi gần nhất) mới gửi lại.
-const STALE_AFTER: SignedDuration = SignedDuration::from_mins(1);
+const STALE_AFTER: Duration = Duration::from_mins(1);
 
 /// Lượt hoàn tạo quá ngần này mà đối tác vẫn chưa nhận: thôi gửi, mở `refund_failed`.
-const GIVE_UP_AFTER: SignedDuration = SignedDuration::from_hours(6);
+const GIVE_UP_AFTER: Duration = Duration::from_hours(6);
 
 impl LedgerService {
     /// Lượt hoàn `pending` chưa có mã của đối tác, đứng yên quá [`STALE_AFTER`], trên `database`: gửi lại (hay thôi, khi
