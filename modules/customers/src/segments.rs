@@ -105,7 +105,6 @@ impl GroupRule {
                 .with(profile::Model::TIER_CODE.is_in(self.tier_in.iter().cloned().map(Some)));
         }
         if !self.tags_any.is_empty() {
-            // CẦN KERNEL: bản `db` của `TagIndex::condition` (trả `Cond<R>` trên cột `Col<R, Uuid>`).
             condition = condition.with(autoxide_kernel::unstable::tags::TagIndex.cond(
                 tenant,
                 CUSTOMER,
@@ -116,7 +115,6 @@ impl GroupRule {
         }
         if !self.org_in.is_empty() {
             let roots: Vec<OrgId> = self.org_in.iter().copied().map(OrgId::from_uuid).collect();
-            // CẦN KERNEL: bản `db` của `OrgTree::subtree_condition` (trả `Cond<R>`).
             condition = condition.with(OrgTree::subtree(tenant, &roots, profile::Model::ORG_ID));
         }
         condition

@@ -41,7 +41,6 @@ impl CustomersService {
             select = select.filter(profile::Model::TIER_CODE.eq(Some(tier.clone())));
         }
         if !filter.tag_ids.is_empty() {
-            // CẦN KERNEL: bản `db` của `TagIndex::condition` (trả `Cond<R>` trên cột `Col<R, Uuid>`).
             select = select.filter(autoxide_kernel::unstable::tags::TagIndex.cond(
                 tenant,
                 CUSTOMER,
