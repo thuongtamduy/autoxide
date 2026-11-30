@@ -5,22 +5,18 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
-use autoxide_kernel::response::{Data, Problem};
+use autoxide_kernel::http::{Path, Schema, State, ValidJson, Validate, endpoint};
+use autoxide_kernel::response::{Accepted, Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
-use axum::extract::{Path, State};
-use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::ai::campaign::{CampaignDraft, CampaignRequest, ChannelResult};
 use crate::service::ContentService;
 
 /// A set of campaign drafts made from one promotion, and the outcome of each channel.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 pub(crate) struct CampaignDraftsResponse {
     id: Uuid,
     promotion_id: Uuid,
@@ -50,7 +46,7 @@ pub(crate) struct CampaignDraftsResponse {
 }
 
 /// The draft made for one channel. Nothing is published or sent: review each draft in its module.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 pub(crate) struct ChannelResultResponse {
     /// `page`, `banner` or `newsletter`.
     channel: String,
@@ -100,7 +96,7 @@ pub(crate) fn response(row: CampaignDraft) -> CampaignDraftsResponse {
 }
 
 /// A request for campaign drafts.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CampaignDraftsRequest {
     /// The promotion (module `promotions`) to draft the campaign for.
@@ -145,12 +141,11 @@ impl From<CampaignDraftsRequest> for CampaignRequest {
 /// promotion, and an advertising newsletter campaign. Every result is a **draft** in its own module —
 /// nothing is published or sent; numbers in the copy must come from the promotion. Counts once toward
 /// the plan limit `content.ai_page_generations`.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/campaign-drafts",
-    extensions(("x-permissions" = json!(["content.write", "content.write_own"]))),
+    permission = ["content.write", "content.write_own"],
     operation_id = "create_content_campaign_drafts",
-    security(("bearer" = [])),
     request_body = CampaignDraftsRequest,
     responses(
         (status = 202, description = "Queued.", body = Data<CampaignDraftsResponse>),
@@ -167,21 +162,20 @@ pub(crate) async fn create_campaign_drafts(
     tenant: TenantContext,
     principal: Principal,
     ValidJson(input): ValidJson<CampaignDraftsRequest>,
-) -> Result<(StatusCode, Data<CampaignDraftsResponse>), Error> {
+) -> Result<Accepted<CampaignDraftsResponse>, Error> {
     let row = service.request_campaign_drafts(&tenant, &principal, input.into()).await?;
-    Ok((StatusCode::ACCEPTED, Data { data: response(row) }))
+    Ok(Accepted(response(row)))
 }
 
 /// Get a set of campaign drafts.
 ///
 /// Requires `content.read`; someone else's request also needs `content.write`. Shows the status
 /// and, once finished, the draft made for each channel.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/campaign-drafts/{id}",
-    extensions(("x-permissions" = json!(["content.read"]))),
+    permission = "content.read",
     operation_id = "get_content_campaign_drafts",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the request.")),
     responses(
         (status = 200, description = "The request and its results.", body = Data<CampaignDraftsResponse>),

@@ -9,12 +9,11 @@ use std::sync::Mutex;
 use autoxide_kernel::access::Permission;
 use autoxide_kernel::ai::Prompt;
 use autoxide_kernel::error::Error;
+use autoxide_kernel::http::{Schema, Validate};
 use autoxide_kernel::mcp::Tool;
 use autoxide_kernel::module::{Module, StartContext};
 use autoxide_kernel::resource::{Resource, ResourceResolver};
 use serde::Deserialize;
-use utoipa::ToSchema;
-use validator::Validate;
 
 use super::*;
 
@@ -27,12 +26,12 @@ const NEWSLETTER_MANAGE: Permission = Permission::new(
     "Create posts and pages, edit drafts, add translations, restore revisions, make preview links.",
 );
 
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 struct PromotionId {
     id: Uuid,
 }
 
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 struct CampaignInput {
     list_id: Uuid,
     subject: String,
@@ -49,7 +48,7 @@ struct Promotions {
 /// Sổ đối tượng: chương trình đang chạy, công khai (banner link tới nó).
 struct PromotionResolver;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl ResourceResolver for PromotionResolver {
     async fn resolve(&self, _: &TenantContext, _: &str) -> Result<Option<Resource>, Error> {
         Ok(Some(Resource::new("Sale cuối tháng").public(true)))
@@ -201,7 +200,7 @@ async fn campaign_app(
 /// Nạp các vị trí banner mẫu (có `top_strip`, vị trí chữ).
 async fn presets(app: &TestApp) {
     let seeded = send(app, "POST", "/placements/presets", Some("admin"), &[], None).await;
-    assert!(seeded.status().is_success(), "{}", seeded.json());
+    assert!(seeded.status_code().is_success(), "{}", seeded.json());
 }
 
 async fn run_jobs(app: &TestApp) {
@@ -227,28 +226,28 @@ async fn bo_nhap_chien_dich_tao_ba_ban_nhap_va_khong_bia_so() {
 
         // Thiếu `content.banners` / `newsletter.manage`: không được xin kênh đó.
         let refused = send(&app, "POST", "/campaign-drafts", Some("writer"), &[], Some(body.clone())).await;
-        assert_eq!(refused.status(), StatusCode::FORBIDDEN, "{}", refused.json());
+        assert_eq!(refused.status_code(), StatusCode::FORBIDDEN, "{}", refused.json());
         // Kênh lạ, thiếu vị trí banner và danh sách: báo một lần.
         let wrong = send(&app, "POST", "/campaign-drafts", Some("admin"), &[],
             Some(json!({"promotion_id": promotion, "channels": ["page", "sms", "banner", "newsletter"]}))).await;
-        assert_eq!(wrong.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(wrong.status_code(), StatusCode::UNPROCESSABLE_ENTITY);
         let fields: Vec<String> = wrong.json()["errors"].as_array().unwrap().iter()
             .map(|error| error["field"].as_str().unwrap().to_owned()).collect();
         assert_eq!(fields, ["channels[1]", "banner_placement", "newsletter_list_id"]);
         // Chương trình không có: lỗi của `promotions`, trước khi xếp hàng.
         let missing = send(&app, "POST", "/campaign-drafts", Some("admin"), &[],
             Some(json!({"promotion_id": Uuid::now_v7(), "channels": ["page"]}))).await;
-        assert_eq!(missing.status(), StatusCode::NOT_FOUND);
+        assert_eq!(missing.status_code(), StatusCode::NOT_FOUND);
         assert_eq!(missing.json()["code"], "content.not_found");
 
         let queued = send(&app, "POST", "/campaign-drafts", Some("admin"), &[], Some(body)).await;
-        assert_eq!(queued.status(), StatusCode::ACCEPTED, "{}", queued.json());
+        assert_eq!(queued.status_code(), StatusCode::ACCEPTED, "{}", queued.json());
         assert_eq!(queued.json()["data"]["status"], "queued");
         let id = queued.json()["data"]["id"].as_str().unwrap().to_owned();
         run_jobs(&app).await;
 
         let done = send(&app, "GET", &format!("/campaign-drafts/{id}"), Some("admin"), &[], None).await;
-        assert_eq!(done.status(), StatusCode::OK, "{}", done.json());
+        assert_eq!(done.status_code(), StatusCode::OK, "{}", done.json());
         let data = done.json()["data"].clone();
         assert_eq!(data["status"], "succeeded", "{data}");
         assert_eq!(data["tries"], 2);
@@ -270,7 +269,7 @@ async fn bo_nhap_chien_dich_tao_ba_ban_nhap_va_khong_bia_so() {
 
         // Banner: nháp, chữ không bịa số, link tới chương trình.
         let banner = send(&app, "GET", &format!("/banners/{}", results[1]["id"].as_str().unwrap()), Some("admin"), &[], None).await;
-        assert_eq!(banner.status(), StatusCode::OK, "{}", banner.json());
+        assert_eq!(banner.status_code(), StatusCode::OK, "{}", banner.json());
         let banner = banner.json()["data"].clone();
         assert_eq!(banner["status"], "draft");
         assert_eq!(banner["title"], "Giảm 20% cuối tháng");
@@ -291,7 +290,7 @@ async fn bo_nhap_chien_dich_tao_ba_ban_nhap_va_khong_bia_so() {
 
         // Người khác chỉ có `content.write_own`: không thấy yêu cầu của admin.
         let hidden = send(&app, "GET", &format!("/campaign-drafts/{id}"), Some("stranger"), &[], None).await;
-        assert_eq!(hidden.status(), StatusCode::NOT_FOUND);
+        assert_eq!(hidden.status_code(), StatusCode::NOT_FOUND);
     })
     .await
     .unwrap();
@@ -308,12 +307,12 @@ async fn bo_nhap_chien_dich_bao_ro_khi_thieu_module_hay_chu_hong() {
         let app = campaign_app(test, fake, promotion, &sent, false).await;
         let no_newsletter = send(&app, "POST", "/campaign-drafts", Some("admin"), &[],
             Some(json!({"promotion_id": promotion, "channels": ["newsletter"], "newsletter_list_id": Uuid::now_v7()}))).await;
-        assert_eq!(no_newsletter.status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(no_newsletter.status_code(), StatusCode::SERVICE_UNAVAILABLE);
         assert_eq!(no_newsletter.json()["code"], "content.campaign_module_unavailable");
 
         let queued = send(&app, "POST", "/campaign-drafts", Some("admin"), &[],
             Some(json!({"promotion_id": promotion, "channels": ["page", "banner"], "banner_placement": "top_strip"}))).await;
-        assert_eq!(queued.status(), StatusCode::ACCEPTED, "{}", queued.json());
+        assert_eq!(queued.status_code(), StatusCode::ACCEPTED, "{}", queued.json());
         let id = queued.json()["data"]["id"].as_str().unwrap().to_owned();
         run_jobs(&app).await;
         let data = send(&app, "GET", &format!("/campaign-drafts/{id}"), Some("admin"), &[], None).await.json()["data"].clone();

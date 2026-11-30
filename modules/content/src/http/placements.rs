@@ -6,25 +6,21 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{NoContent, Path, Query, Schema, State, ValidJson, Validate, endpoint};
 use autoxide_kernel::pagination::{NaturalOrderPageQuery, Page, PageRequest};
 use autoxide_kernel::response::{Created, Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::version::{IfMatch, Tagged};
-use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-use utoipa::ToSchema;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::banners::placements::{Placement, PlacementInput};
 use crate::banners::strings;
 use crate::service::ContentService;
 
 /// A picture ratio, width to height (e.g. 3:1).
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Ratio {
     #[schema(example = 3)]
@@ -34,7 +30,7 @@ pub(crate) struct Ratio {
 }
 
 /// A display placement: where banners go on the website and how the website draws them.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 pub(crate) struct PlacementResponse {
     id: Uuid,
     #[schema(example = "home_hero")]
@@ -109,7 +105,7 @@ pub(crate) fn placement_response(row: Placement) -> PlacementResponse {
 }
 
 /// The fields of a placement. `PUT` sends the whole placement; the key never changes.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct PlacementFields {
     /// 1 to 120 characters.
@@ -164,7 +160,7 @@ impl PlacementFields {
 }
 
 /// A new placement.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 pub(crate) struct CreatePlacementRequest {
     /// 1 to 64 lower-case letters, digits or `_`, e.g. `home_hero`.
     key: String,
@@ -177,12 +173,11 @@ pub(crate) struct CreatePlacementRequest {
 ///
 /// Requires `content.manage` or `content.banners`. Every placement of the tenant, by key (A→Z
 /// unless `order=desc`); paged with `limit` / `cursor`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/placements",
-    extensions(("x-permissions" = json!(["content.banners", "content.manage"]))),
+    permission = ["content.banners", "content.manage"],
     operation_id = "list_content_placements",
-    security(("bearer" = [])),
     params(NaturalOrderPageQuery),
     responses(
         (status = 200, description = "One page of the placements, by key.", body = Page<PlacementResponse>),
@@ -207,12 +202,11 @@ pub(crate) async fn list_placements(
 /// Create a display placement.
 ///
 /// Requires `content.manage`. Retry safely with an `Idempotency-Key` header.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/placements",
-    extensions(("x-permissions" = json!(["content.manage"]))),
+    permission = "content.manage",
     operation_id = "create_content_placement",
-    security(("bearer" = [])),
     request_body = CreatePlacementRequest,
     responses(
         (status = 201, description = "Created.", body = Data<PlacementResponse>, headers(("ETag" = String, description = "Version of the placement."))),
@@ -241,12 +235,11 @@ pub(crate) async fn create_placement(
 /// home middle, top of category, left and right columns, within content, above footer, popup)
 /// whose key the tenant does not have yet; new tenants get them already. Running it again adds
 /// nothing.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/placements/presets",
-    extensions(("x-permissions" = json!(["content.manage"]))),
+    permission = "content.manage",
     operation_id = "install_content_placement_presets",
-    security(("bearer" = [])),
     responses(
         (status = 200, description = "The placements just added (empty when none was missing).", body = Data<Vec<PlacementResponse>>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
@@ -265,12 +258,11 @@ pub(crate) async fn install_presets(
 /// Get a display placement.
 ///
 /// Requires `content.manage` or `content.banners`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/placements/{key}",
-    extensions(("x-permissions" = json!(["content.banners", "content.manage"]))),
+    permission = ["content.banners", "content.manage"],
     operation_id = "get_content_placement",
-    security(("bearer" = [])),
     params(("key" = String, Path, description = "Key of the placement, e.g. `home_hero`.")),
     responses(
         (status = 200, description = "The placement.", body = Data<PlacementResponse>, headers(("ETag" = String, description = "Version of the placement: send it in `If-Match` to replace it or to order its banners."))),
@@ -294,12 +286,11 @@ pub(crate) async fn get_placement(
 /// Requires `content.manage`. Sends the whole placement; the key stays. `If-Match` is required.
 /// Banners already saved keep their pictures even when the new size rules would refuse them;
 /// the rules apply to the next save of each banner.
-#[utoipa::path(
+#[endpoint(
     put,
     path = "/placements/{key}",
-    extensions(("x-permissions" = json!(["content.manage"]))),
+    permission = "content.manage",
     operation_id = "put_content_placement",
-    security(("bearer" = [])),
     params(("key" = String, Path, description = "Key of the placement."), ("If-Match" = String, Header, description = "Required: the `ETag` you read (or `*`).")),
     request_body = PlacementFields,
     responses(
@@ -332,12 +323,12 @@ pub(crate) async fn put_placement(
 /// Requires `content.manage`. Refused while it has banners (archived ones too).
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/placements/{key}",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["content.manage"]))),
+    approval = "agent",
+    permission = "content.manage",
     operation_id = "delete_content_placement",
-    security(("bearer" = [])),
     params(("key" = String, Path, description = "Key of the placement.")),
     responses(
         (status = 204, description = "Deleted."),
@@ -352,13 +343,13 @@ pub(crate) async fn delete_placement(
     tenant: TenantContext,
     principal: Principal,
     Path(key): Path<String>,
-) -> Result<StatusCode, Error> {
+) -> Result<NoContent, Error> {
     service.delete_placement(&tenant, &principal, &key).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(NoContent)
 }
 
 /// The new order of the banners of a placement.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct OrderRequest {
     /// Banners of the placement, first shown first. Banners left out keep their order after
@@ -372,12 +363,11 @@ pub(crate) struct OrderRequest {
 /// Requires `content.banners` for the organization units of the banners listed. Sets the order
 /// of the whole placement at once. `If-Match` is required: the placement's `ETag`; two people
 /// ordering at the same time get one `412`.
-#[utoipa::path(
+#[endpoint(
     put,
     path = "/placements/{key}/order",
-    extensions(("x-permissions" = json!(["content.banners"]))),
+    permission = "content.banners",
     operation_id = "order_content_placement",
-    security(("bearer" = [])),
     params(("key" = String, Path, description = "Key of the placement."), ("If-Match" = String, Header, description = "Required: the placement's `ETag` (or `*`).")),
     request_body = OrderRequest,
     responses(

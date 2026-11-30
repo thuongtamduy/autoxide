@@ -523,7 +523,7 @@ fn menu_not_found(key: &str, locale: &str) -> Error {
 
 // Menu cũ cho module `menus` nhập sang (D-238). Không kiểm quyền: chỉ module khác gọi, qua lệnh
 // của người vận hành máy chủ.
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl crate::api::LegacyMenus for ContentService {
     async fn legacy_menus(
         &self,

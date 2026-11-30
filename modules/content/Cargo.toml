@@ -19,9 +19,7 @@ bench-seed = ["dep:autoxide-testkit"]
 
 [dependencies]
 autoxide-testkit = { workspace = true, optional = true }
-jiff.workspace = true
 metrics.workspace = true
-async-trait.workspace = true
 autoxide-compliance.workspace = true
 autoxide-kernel = { workspace = true, features = ["unstable"] }
 autoxide-media.workspace = true
@@ -35,10 +33,7 @@ serde_json.workspace = true
 sha2.workspace = true
 tokio.workspace = true
 tracing.workspace = true
-utoipa.workspace = true
-utoipa-axum.workspace = true
 uuid.workspace = true
-validator.workspace = true
 
 [dev-dependencies]
 # Thư viện media giả dùng chung (`autoxide_media::api::testing`).

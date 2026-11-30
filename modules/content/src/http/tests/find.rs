@@ -20,7 +20,7 @@ async fn tim_nang_cao_va_mo_thang_theo_ma() {
                 Some(json!({"kind": kind, "title": title})),
             )
             .await;
-            assert_eq!(created.status(), StatusCode::CREATED, "{}", created.json());
+            assert_eq!(created.status_code(), StatusCode::CREATED, "{}", created.json());
         }
         // Trần của nguồn do testkit đặt rộng (`AUTOXIDE_SOURCE_TIMEOUT_MS`): máy bận không đẩy nguồn
         // `content` vào `incomplete`.
@@ -69,14 +69,14 @@ async fn tim_nang_cao_va_mo_thang_theo_ma() {
             .send()
             .await
             .unwrap();
-        assert_eq!(no_unit.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(no_unit.status_code(), StatusCode::UNPROCESSABLE_ENTITY);
         let resolved = app
             .get("/api/v1/kernel/resolve?code=%2Fblog%2Fda-lat-mua-hoa")
             .token("reader")
             .send()
             .await
             .unwrap();
-        assert_eq!(resolved.status(), StatusCode::OK, "{}", resolved.json());
+        assert_eq!(resolved.status_code(), StatusCode::OK, "{}", resolved.json());
         assert_eq!(
             (resolved.json()["data"]["kind"].as_str(), resolved.json()["data"]["title"].as_str()),
             (Some("content.entry"), Some("Đà Lạt mùa hoa"))
@@ -88,7 +88,7 @@ async fn tim_nang_cao_va_mo_thang_theo_ma() {
             .await
             .unwrap();
         assert_eq!(
-            (missing.status(), missing.json()["code"].as_str()),
+            (missing.status_code(), missing.json()["code"].as_str()),
             (StatusCode::NOT_FOUND, Some("kernel.code_not_found"))
         );
     })

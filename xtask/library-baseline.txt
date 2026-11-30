@@ -13,7 +13,7 @@ wrapped-libraries 7 modules/automations/Cargo.toml
 wrapped-libraries 7 modules/bookings/Cargo.toml
 wrapped-libraries 7 modules/catalog/Cargo.toml
 wrapped-libraries 7 modules/compliance/Cargo.toml
-wrapped-libraries 7 modules/content/Cargo.toml
+wrapped-libraries 2 modules/content/Cargo.toml
 wrapped-libraries 7 modules/conversations/Cargo.toml
 wrapped-libraries 7 modules/customers/Cargo.toml
 wrapped-libraries 2 modules/ghn/Cargo.toml
