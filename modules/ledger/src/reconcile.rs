@@ -789,7 +789,7 @@ impl LedgerService {
 /// Lịch `ledger.reconcile` (mỗi ngày, mọi database).
 pub(crate) struct ReconcileJob(pub Arc<LedgerService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for ReconcileJob {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         self.0.reconcile_database(&job.database).await.map(|_| ())

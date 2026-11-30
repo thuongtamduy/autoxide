@@ -815,14 +815,11 @@ dependencies = [
 name = "autoxide-ledger"
 version = "0.21.0"
 dependencies = [
- "async-trait",
  "autoxide-kernel",
  "autoxide-organizations",
  "autoxide-tax",
  "autoxide-testkit",
- "axum",
  "futures-util",
- "jiff",
  "metrics",
  "proptest",
  "rust_decimal",
@@ -832,10 +829,7 @@ dependencies = [
  "tokio",
  "tracing",
  "url",
- "utoipa",
- "utoipa-axum",
  "uuid",
- "validator",
 ]
 
 [[package]]
