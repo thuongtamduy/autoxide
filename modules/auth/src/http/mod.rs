@@ -89,11 +89,8 @@ pub(crate) fn routes(state: HttpState) -> OpenApiRouter {
         .merge(memberships::routes())
         .merge(users::routes())
         .merge(guardrails::routes())
-        .merge(mfa::routes())
         .merge(reset::routes())
         .merge(email::routes())
-        .merge(passkeys::routes())
-        .merge(passkeys::login_routes())
         .merge(sessions::routes())
         .merge(reauth::routes())
         .merge(customers::routes())
@@ -117,7 +114,13 @@ pub(crate) fn routes(state: HttpState) -> OpenApiRouter {
 /// Endpoint đã chuyển sang `#[endpoint]` của kernel (bước 71 G2; phần còn lại ở [`routes`] tới khi chuyển hết). Cùng
 /// trạng thái và cùng `Cache-Control: no-store` cho mọi response như [`routes`].
 pub(crate) fn endpoints(state: HttpState) -> autoxide_kernel::http::Routes {
-    api_keys::routes().merge(api_key_rotation::routes()).with_state(Arc::new(state)).no_store()
+    api_keys::routes()
+        .merge(api_key_rotation::routes())
+        .merge(mfa::routes())
+        .merge(passkeys::routes())
+        .merge(passkeys::login_routes())
+        .with_state(Arc::new(state))
+        .no_store()
 }
 
 async fn no_store(mut response: axum::response::Response) -> axum::response::Response {
@@ -141,6 +144,11 @@ pub(super) fn user_agent(headers: &axum::http::HeaderMap) -> Option<&str> {
     headers.get(axum::http::header::USER_AGENT).and_then(|value| value.to_str().ok())
 }
 
+/// Như [`user_agent`], từ [`Headers`](autoxide_kernel::http::Headers) của kernel (endpoint đã chuyển).
+pub(super) fn user_agent_of(headers: &autoxide_kernel::http::Headers) -> Option<&str> {
+    headers.get("user-agent")
+}
+
 /// Ghi quốc gia gần đúng của phiên vừa mở, lấy từ header của proxy tin cậy (D-272). Chỉ nhận mã
 /// hai chữ ISO 3166-1 (`XX`, `T1` — "không biết", "Tor" của Cloudflare — bị bỏ). Chỉ là thông tin
 /// để người dùng nhận ra phiên: ghi lỗi thì ghi log rồi bỏ qua, không làm hỏng lần đăng nhập.
@@ -153,9 +161,30 @@ pub(super) async fn note_country(
     let Some(name) = &state.country_header else {
         return;
     };
-    let Some(country) = headers
-        .get(name)
-        .and_then(|value| value.to_str().ok())
+    let raw = headers.get(name).and_then(|value| value.to_str().ok());
+    record_country(state, tenant, raw, session_id).await;
+}
+
+/// Như [`note_country`], từ [`Headers`](autoxide_kernel::http::Headers) của kernel (endpoint đã chuyển).
+pub(super) async fn note_country_of(
+    state: &HttpState,
+    tenant: &autoxide_kernel::tenancy::TenantContext,
+    headers: &autoxide_kernel::http::Headers,
+    session_id: uuid::Uuid,
+) {
+    let Some(name) = &state.country_header else {
+        return;
+    };
+    record_country(state, tenant, headers.get(name.as_str()), session_id).await;
+}
+
+async fn record_country(
+    state: &HttpState,
+    tenant: &autoxide_kernel::tenancy::TenantContext,
+    raw: Option<&str>,
+    session_id: uuid::Uuid,
+) {
+    let Some(country) = raw
         .map(|value| value.trim().to_ascii_uppercase())
         .filter(|code| code.len() == 2 && code.bytes().all(|byte| byte.is_ascii_uppercase()))
         .filter(|code| code != "XX")

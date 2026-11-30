@@ -6,22 +6,18 @@
 //! chủ nào hoàn tất cũng được; mỗi nghi thức dùng đúng một lần (câu `DELETE` có điều kiện
 //! quyết khi hai request cùng dùng).
 
-use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
+use autoxide_kernel::time::{Duration, Timestamp};
 use std::sync::Arc;
 
+use autoxide_kernel::db::{Queries as _, TenantKey, TenantTx, is_unique_violation};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Outbox};
-use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use sea_orm::sea_query::Expr;
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, Set, SqlErr,
-};
+use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::tenancy::TenantContext;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::entity::{ceremony, passkey};
+use super::entity::{CeremonyRow, PasskeyRow};
 use super::webauthn::{Engine, Rejected};
 use crate::config::PasskeyConfig;
 use crate::events;
@@ -33,7 +29,7 @@ const CEREMONY_MINUTES: i64 = 5;
 /// Độ dài tối đa của tên passkey.
 const NAME_MAX_LENGTH: usize = 100;
 /// Mỗi người tối đa chừng này passkey.
-const MAX_PASSKEYS: u64 = 20;
+const MAX_PASSKEYS: usize = 20;
 
 /// Nghi thức vừa bắt đầu: gửi `options` cho `navigator.credentials.create()` /
 /// `.get()` của trình duyệt, giữ `id` để hoàn tất.
@@ -121,12 +117,14 @@ impl PasskeyService {
             .get(tenant, user_id)
             .await?
             .ok_or_else(|| crate::user::user_not_found(user_id))?;
-        let existing = passkey::Entity::find()
-            .filter(passkey::Column::UserId.eq(user_id))
-            .scoped(tenant)
-            .all(tenant.database().read())
+        let existing = tenant
+            .db()
+            .read()
+            .find::<PasskeyRow>()
+            .filter(PasskeyRow::USER_ID.eq(user_id))
+            .all()
             .await?;
-        if existing.len() as u64 >= MAX_PASSKEYS {
+        if existing.len() >= MAX_PASSKEYS {
             return Err(Error::conflict(
                 "auth.passkey_limit",
                 "You already have {limit} passkeys. Remove one you no longer use first.",
@@ -171,32 +169,33 @@ impl PasskeyService {
                 )
                 .with_param("reason", reason)
             })?;
-        let transaction = tenant.database().begin_write().await?;
-        if !take_ceremony_in(&transaction, tenant, ceremony_id).await? {
+        let transaction = tenant.db().begin_write().await?;
+        if !take_ceremony_in(&transaction, ceremony_id).await? {
             transaction.rollback().await?;
             return Err(invalid_ceremony());
         }
-        let row = passkey::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            tenant_id: Set(tenant.id().as_uuid()),
-            user_id: Set(user_id),
-            credential_id: Set(registered.credential_id),
-            user_handle: Set(registered.user_handle),
-            static_state: Set(registered.static_state),
-            dynamic_state: Set(registered.dynamic_state),
-            name: Set(name),
-            created_at: Set(now()),
-            last_used_at: Set(None),
-            aaguid: Set(registered.aaguid),
-        }
-        .insert(&transaction)
-        .await
-        .map_err(|error| match error.sql_err() {
-            Some(SqlErr::UniqueConstraintViolation(_)) => Error::conflict(
-                "auth.passkey_already_registered",
-                "This passkey is already registered.",
-            ),
-            _ => Error::from(error),
+        let row = PasskeyRow {
+            id: Uuid::now_v7(),
+            tenant_id: TenantKey::new(tenant.id()),
+            user_id,
+            credential_id: registered.credential_id,
+            user_handle: registered.user_handle,
+            static_state: registered.static_state,
+            dynamic_state: registered.dynamic_state,
+            name,
+            created_at: now(),
+            last_used_at: None,
+            aaguid: registered.aaguid,
+        };
+        transaction.insert(row.clone()).exec().await.map_err(|error| {
+            if is_unique_violation(&error) {
+                Error::conflict(
+                    "auth.passkey_already_registered",
+                    "This passkey is already registered.",
+                )
+            } else {
+                error
+            }
         })?;
         let event = events::PasskeyAdded { before: None, after: Some(json!({"name": row.name})) };
         self.outbox
@@ -220,9 +219,13 @@ impl PasskeyService {
         user_id: Uuid,
         page: &PageRequest,
     ) -> Result<Page<super::Passkey>, Error> {
-        let select =
-            passkey::Entity::find().filter(passkey::Column::UserId.eq(user_id)).scoped(tenant);
-        fetch_page(select, passkey::Column::Id, |row| row.id, page, tenant.database().read()).await
+        tenant
+            .db()
+            .read()
+            .find::<PasskeyRow>()
+            .filter(PasskeyRow::USER_ID.eq(user_id))
+            .page(PasskeyRow::ID, page)
+            .await
     }
 
     /// Xoá passkey `id` của người dùng `user_id` (chính người đó gỡ).
@@ -255,10 +258,17 @@ impl PasskeyService {
         actor: Actor,
         user_id: Uuid,
     ) -> Result<u64, Error> {
-        let transaction = tenant.database().begin_write().await?;
-        let removed =
-            remove_all_in(&transaction, tenant, &self.outbox, actor, user_id, true).await?;
+        let transaction = tenant.db().begin_write().await?;
+        let rows =
+            transaction.find::<PasskeyRow>().filter(PasskeyRow::USER_ID.eq(user_id)).all().await?;
+        for row in &rows {
+            transaction.delete::<PasskeyRow>().filter(PasskeyRow::ID.eq(row.id)).exec().await?;
+            let event = removed_event(&row.name, true);
+            let subject = events::user_subject(user_id);
+            self.outbox.record(&transaction, tenant, actor, subject, &event).await?;
+        }
         transaction.commit().await?;
+        let removed = rows.len() as u64;
         tracing::info!(user_id = %user_id, removed, "passkeys removed by an administrator");
         Ok(removed)
     }
@@ -271,15 +281,17 @@ impl PasskeyService {
         id: Uuid,
         by_admin: bool,
     ) -> Result<(), Error> {
-        let transaction = tenant.database().begin_write().await?;
-        let row = passkey::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(&transaction)
+        let transaction = tenant.db().begin_write().await?;
+        let row = transaction
+            .find::<PasskeyRow>()
+            .filter(PasskeyRow::ID.eq(id))
+            .one()
             .await?
             .filter(|row| row.user_id == user_id)
             .ok_or_else(|| passkey_not_found(id))?;
-        let deleted = passkey::Entity::delete_by_id(id).scoped(tenant).exec(&transaction).await?;
-        if deleted.rows_affected == 0 {
+        let deleted =
+            transaction.delete::<PasskeyRow>().filter(PasskeyRow::ID.eq(id)).exec().await?;
+        if deleted == 0 {
             transaction.rollback().await?;
             return Err(passkey_not_found(id));
         }
@@ -339,7 +351,7 @@ impl PasskeyService {
         tenant: &TenantContext,
         ceremony_id: Uuid,
         credential: &Value,
-    ) -> Result<passkey::Model, Error> {
+    ) -> Result<PasskeyRow, Error> {
         let engine = self.engine(tenant).await?;
         // Đọc câu trả lời trước khi dùng nghi thức: JSON hỏng thì nghi thức còn dùng được.
         let assertion = engine.read_assertion(credential).map_err(|Rejected(reason)| {
@@ -349,10 +361,12 @@ impl PasskeyService {
             ])
         })?;
         let state = self.take_ceremony(tenant, ceremony_id, None).await?;
-        let stored = passkey::Entity::find()
-            .filter(passkey::Column::CredentialId.eq(assertion.credential_id()))
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let stored = tenant
+            .db()
+            .read()
+            .find::<PasskeyRow>()
+            .filter(PasskeyRow::CREDENTIAL_ID.eq(assertion.credential_id().to_vec()))
+            .one()
             .await?;
         let Some(stored) = stored else {
             tracing::info!("passkey sign-in with an unknown credential");
@@ -372,20 +386,22 @@ impl PasskeyService {
                 return Err(sign_in_failed());
             }
         };
-        let mut update = passkey::Entity::update_many()
-            .col_expr(passkey::Column::LastUsedAt, Expr::value(Some(now())))
-            .filter(passkey::Column::Id.eq(stored.id))
-            .scoped(tenant);
+        let transaction = tenant.db().begin_write().await?;
+        let mut update = transaction
+            .update::<PasskeyRow>()
+            .set(PasskeyRow::LAST_USED_AT, Some(now()))
+            .filter(PasskeyRow::ID.eq(stored.id));
         let counted = dynamic.is_some();
         if let Some(dynamic) = dynamic {
             // Ghi có điều kiện (so-và-đổi): chỉ khi bộ đếm vẫn là bản vừa kiểm. Hai lần đăng nhập
             // cùng lúc bằng cùng một chữ ký (hay một bản sao của authenticator) không cùng thắng.
             update = update
-                .col_expr(passkey::Column::DynamicState, Expr::value(dynamic))
-                .filter(passkey::Column::DynamicState.eq(stored.dynamic_state.clone()));
+                .set(PasskeyRow::DYNAMIC_STATE, dynamic)
+                .filter(PasskeyRow::DYNAMIC_STATE.eq(stored.dynamic_state.clone()));
         }
-        let written = update.exec(tenant.database().write()).await?;
-        if counted && written.rows_affected == 0 {
+        let written = update.exec().await?;
+        transaction.commit().await?;
+        if counted && written == 0 {
             tracing::info!(passkey_id = %stored.id, "passkey sign-in lost a race on its counter");
             return Err(sign_in_failed());
         }
@@ -400,15 +416,18 @@ impl PasskeyService {
         options: Value,
     ) -> Result<Ceremony, Error> {
         let id = Uuid::now_v7();
-        ceremony::ActiveModel {
-            id: Set(id),
-            tenant_id: Set(tenant.id().as_uuid()),
-            user_id: Set(user_id),
-            state: Set(state),
-            expires_at: Set(now() + SignedDuration::from_mins(CEREMONY_MINUTES)),
-        }
-        .insert(tenant.database().write())
-        .await?;
+        let transaction = tenant.db().begin_write().await?;
+        transaction
+            .insert(CeremonyRow {
+                id,
+                tenant_id: TenantKey::new(tenant.id()),
+                user_id,
+                state,
+                expires_at: now() + Duration::from_mins(CEREMONY_MINUTES),
+            })
+            .exec()
+            .await?;
+        transaction.commit().await?;
         Ok(Ceremony { id, options })
     }
 
@@ -419,10 +438,11 @@ impl PasskeyService {
         id: Uuid,
         user_id: Option<Uuid>,
     ) -> Result<Vec<u8>, Error> {
-        let row = ceremony::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(tenant.database().write())
-            .await?
+        // Transaction ghi ngắn (chỉ đọc): nghi thức vừa lưu ở máy chủ khác phải thấy ngay, không chờ read replica.
+        let transaction = tenant.db().begin_write().await?;
+        let row = transaction.find::<CeremonyRow>().filter(CeremonyRow::ID.eq(id)).one().await?;
+        transaction.rollback().await?;
+        let row = row
             .filter(|row| row.user_id == user_id && row.expires_at > now())
             .ok_or_else(invalid_ceremony)?;
         Ok(row.state)
@@ -437,7 +457,10 @@ impl PasskeyService {
         user_id: Option<Uuid>,
     ) -> Result<Vec<u8>, Error> {
         let state = self.read_ceremony(tenant, id, user_id).await?;
-        if !take_ceremony_in(tenant.database().write(), tenant, id).await? {
+        let transaction = tenant.db().begin_write().await?;
+        let taken = take_ceremony_in(&transaction, id).await?;
+        transaction.commit().await?;
+        if !taken {
             return Err(invalid_ceremony());
         }
         Ok(state)
@@ -445,17 +468,9 @@ impl PasskeyService {
 }
 
 /// Xoá nghi thức `id` trong `connection`; `false` nếu request khác đã dùng (hay đã bị xoá).
-async fn take_ceremony_in<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
-    id: Uuid,
-) -> Result<bool, Error> {
-    let deleted = ceremony::Entity::delete_many()
-        .filter(ceremony::Column::Id.eq(id))
-        .scoped(tenant)
-        .exec(connection)
-        .await?;
-    Ok(deleted.rows_affected == 1)
+async fn take_ceremony_in(transaction: &TenantTx, id: Uuid) -> Result<bool, Error> {
+    let deleted = transaction.delete::<CeremonyRow>().filter(CeremonyRow::ID.eq(id)).exec().await?;
+    Ok(deleted == 1)
 }
 
 fn check_name(name: &str) -> Result<String, Error> {
@@ -491,72 +506,15 @@ fn passkey_not_found(id: Uuid) -> Error {
     Error::not_found("auth.passkey_not_found", "You have no passkey `{id}`.").with_param("id", id)
 }
 
-fn now() -> Timestamp {
+pub(super) fn now() -> Timestamp {
     Timestamp::now()
-}
-
-/// Xoá mọi passkey của người dùng `user_id` trong `connection` (transaction của bên gọi, vd đặt
-/// lại mật khẩu — chủ tài khoản lấy lại tài khoản thì mọi cửa khác đóng cùng lúc). Mỗi passkey
-/// một event. Trả số passkey đã xoá.
-pub(crate) async fn remove_all_in<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
-    outbox: &Outbox,
-    actor: Actor,
-    user_id: Uuid,
-    by_admin: bool,
-) -> Result<u64, Error> {
-    let rows = passkey::Entity::find()
-        .filter(passkey::Column::UserId.eq(user_id))
-        .scoped(tenant)
-        .all(connection)
-        .await?;
-    for row in &rows {
-        passkey::Entity::delete_by_id(row.id).scoped(tenant).exec(connection).await?;
-        let event = removed_event(&row.name, by_admin);
-        outbox.record(connection, tenant, actor, events::user_subject(user_id), &event).await?;
-    }
-    Ok(rows.len() as u64)
 }
 
 /// Event `auth.passkey_removed`; quản trị viên gỡ thì `after.by_administrator` (như
 /// `auth.mfa_disabled`, D-159).
-fn removed_event(name: &str, by_admin: bool) -> events::PasskeyRemoved {
+pub(super) fn removed_event(name: &str, by_admin: bool) -> events::PasskeyRemoved {
     events::PasskeyRemoved {
         before: Some(json!({"name": name})),
         after: by_admin.then(|| json!({"by_administrator": true})),
     }
-}
-
-/// Bỏ mọi nghi thức đăng ký passkey đang dở của `user_id` trong `connection`: đổi mật khẩu thì
-/// nghi thức mở bằng mật khẩu cũ hết dùng được.
-pub(crate) async fn drop_ceremonies_in<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
-    user_id: Uuid,
-) -> Result<(), Error> {
-    ceremony::Entity::delete_many()
-        .filter(ceremony::Column::UserId.eq(user_id))
-        .scoped(tenant)
-        .exec(connection)
-        .await?;
-    Ok(())
-}
-
-/// Passkey `id` của `user_id` còn đó không, trong `connection` (transaction cấp phiên): đặt lại
-/// mật khẩu xoá passkey trong transaction của nó, nên passkey vừa bị xoá không mở được phiên.
-pub(crate) async fn still_registered_in<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
-    id: Uuid,
-    user_id: Uuid,
-) -> Result<bool, Error> {
-    let touched = passkey::Entity::update_many()
-        .col_expr(passkey::Column::LastUsedAt, Expr::value(Some(now())))
-        .filter(passkey::Column::Id.eq(id))
-        .filter(passkey::Column::UserId.eq(user_id))
-        .scoped(tenant)
-        .exec(connection)
-        .await?;
-    Ok(touched.rows_affected == 1)
 }
