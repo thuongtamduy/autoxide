@@ -9,9 +9,9 @@ use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
 
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext, TenantId};
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
+use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use uuid::Uuid;
 
 use crate::entity::{promotion, revision};
@@ -119,12 +119,9 @@ impl CompiledCache {
         {
             return Ok(compiled.clone());
         }
-        let read = tenant.database().read();
-        let revision = revision::Entity::find()
-            .filter(revision::Column::TenantId.eq(tenant.id().as_uuid()))
-            .one(read)
-            .await?
-            .map_or(0, |row| row.revision);
+        let read = tenant.db().read();
+        // Handle của khách tự lọc `tenant_id`: mỗi khách một dòng.
+        let revision = read.find::<revision::Model>().one().await?.map_or(0, |row| row.revision);
         if let Some((_, compiled)) = cached
             && compiled.revision == revision
         {
@@ -132,14 +129,14 @@ impl CompiledCache {
             return Ok(compiled);
         }
         let horizon = crate::service::now() + autoxide_kernel::time::Duration::from_hours(24);
-        let rows = promotion::Entity::find()
-            .filter(promotion::Column::Status.is_in(["active", "scheduled"]))
-            .filter(promotion::Column::EndsAt.gt(crate::service::now()))
-            .filter(promotion::Column::StartsAt.lt(horizon))
-            .scoped(tenant)
-            .all(read)
+        let rows = read
+            .find::<promotion::Model>()
+            .filter(promotion::Model::STATUS.is_in(["active".to_owned(), "scheduled".to_owned()]))
+            .filter(promotion::Model::ENDS_AT.gt(crate::service::now()))
+            .filter(promotion::Model::STARTS_AT.lt(horizon))
+            .all()
             .await?;
-        let views = load_children(read, tenant, rows).await?;
+        let views = load_children(&read, rows).await?;
         let compiled = Arc::new(Compiled::build(revision, views.iter().map(program_of).collect()));
         self.store(tenant.id(), compiled.clone());
         Ok(compiled)

@@ -1,28 +1,18 @@
-//! Entity (SeaORM) của các bảng `promotions_…`. Chỉ dùng trong module này. Bảng có `tenant_id`
-//! cài `TenantScoped` (lọc bằng `.scoped(tenant)`); ba bảng dữ liệu luật là mặt điều khiển.
-
-/// `impl TenantScoped` cho entity có cột `tenant_id`.
-macro_rules! tenant_scoped {
-    () => {
-        impl autoxide_kernel::tenancy::TenantScoped for Entity {
-            fn tenant_column() -> Self::Column {
-                Column::TenantId
-            }
-        }
-    };
-}
+//! Bảng `promotions_…` (lớp `db` của kernel, D-20261126-kernel-data-layer). Chỉ dùng trong module này. Bảng có
+//! `tenant_id` là record `scope = tenant`: handle `tenant.db()` tự lọc theo khách; ba bảng dữ liệu luật là mặt điều
+//! khiển (`scope = global`, đọc qua `ControlPlane`).
 
 pub(crate) mod promotion {
+    use autoxide_kernel::db::{Record, TenantKey};
     use autoxide_kernel::time::Timestamp;
-    use sea_orm::entity::prelude::*;
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "promotions_promotions")]
+    #[derive(Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "promotions_promotions", scope = tenant)]
     pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+        #[record(primary_key)]
         pub id: Uuid,
-        pub tenant_id: Uuid,
+        pub tenant_id: TenantKey,
         pub org_id: Uuid,
         pub kind: String,
         pub scope: String,
@@ -73,179 +63,152 @@ pub(crate) mod promotion {
         pub updated_at: Timestamp,
         pub activated_at: Option<Timestamp>,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
 }
 
 pub(crate) mod translation {
-    use sea_orm::entity::prelude::*;
+    use autoxide_kernel::db::{Record, TenantKey};
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "promotions_translations")]
+    #[derive(Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "promotions_translations", scope = tenant)]
     pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+        #[record(primary_key)]
         pub id: Uuid,
-        pub tenant_id: Uuid,
+        pub tenant_id: TenantKey,
         pub promotion_id: Uuid,
         pub locale: String,
         pub title: String,
         pub terms: String,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
 }
 
 pub(crate) mod target {
-    use sea_orm::entity::prelude::*;
+    use autoxide_kernel::db::{Record, TenantKey};
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "promotions_targets")]
+    #[derive(Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "promotions_targets", scope = tenant)]
     pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+        #[record(primary_key)]
         pub id: Uuid,
-        pub tenant_id: Uuid,
+        pub tenant_id: TenantKey,
         pub promotion_id: Uuid,
         pub target_type: String,
         pub target_id: Uuid,
         pub role: String,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
 }
 
 pub(crate) mod customer_group {
-    use sea_orm::entity::prelude::*;
+    use autoxide_kernel::db::{Record, TenantKey};
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "promotions_customer_groups")]
+    #[derive(Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "promotions_customer_groups", scope = tenant)]
     pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+        #[record(primary_key)]
         pub id: Uuid,
-        pub tenant_id: Uuid,
+        pub tenant_id: TenantKey,
         pub promotion_id: Uuid,
         pub group_id: Uuid,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
 }
 
 pub(crate) mod channel {
-    use sea_orm::entity::prelude::*;
+    use autoxide_kernel::db::{Record, TenantKey};
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "promotions_channels")]
+    #[derive(Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "promotions_channels", scope = tenant)]
     pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+        #[record(primary_key)]
         pub id: Uuid,
-        pub tenant_id: Uuid,
+        pub tenant_id: TenantKey,
         pub promotion_id: Uuid,
         pub channel: String,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
 }
 
 pub(crate) mod condition {
-    use sea_orm::entity::prelude::*;
+    use autoxide_kernel::db::{Record, TenantKey};
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "promotions_conditions")]
+    #[derive(Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "promotions_conditions", scope = tenant)]
     pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+        #[record(primary_key)]
         pub id: Uuid,
-        pub tenant_id: Uuid,
+        pub tenant_id: TenantKey,
         pub promotion_id: Uuid,
         pub kind: String,
         pub operator: String,
         pub values: String,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
 }
 
 pub(crate) mod schedule {
-    use sea_orm::entity::prelude::*;
+    use autoxide_kernel::db::{Record, TenantKey};
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "promotions_schedules")]
+    #[derive(Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "promotions_schedules", scope = tenant)]
     pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+        #[record(primary_key)]
         pub id: Uuid,
-        pub tenant_id: Uuid,
+        pub tenant_id: TenantKey,
         pub promotion_id: Uuid,
         pub weekdays: i32,
         pub start_minute: i32,
         pub end_minute: i32,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
 }
 
 pub(crate) mod tier {
-    use sea_orm::entity::prelude::*;
+    use autoxide_kernel::db::{Record, TenantKey};
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "promotions_tiers")]
+    #[derive(Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "promotions_tiers", scope = tenant)]
     pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+        #[record(primary_key)]
         pub id: Uuid,
-        pub tenant_id: Uuid,
+        pub tenant_id: TenantKey,
         pub promotion_id: Uuid,
         pub threshold_kind: String,
         pub threshold: i64,
         pub value_bp: Option<i32>,
         pub value_minor: Option<i64>,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
 }
 
 pub(crate) mod gift_option {
-    use sea_orm::entity::prelude::*;
+    use autoxide_kernel::db::{Record, TenantKey};
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "promotions_gift_options")]
+    #[derive(Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "promotions_gift_options", scope = tenant)]
     pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+        #[record(primary_key)]
         pub id: Uuid,
-        pub tenant_id: Uuid,
+        pub tenant_id: TenantKey,
         pub promotion_id: Uuid,
         pub variant_id: Uuid,
         pub stock_limit: Option<i64>,
         pub quantity_used: i64,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
 }
 
 pub(crate) mod code {
+    use autoxide_kernel::db::{Record, TenantKey};
     use autoxide_kernel::time::Timestamp;
-    use sea_orm::entity::prelude::*;
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "promotions_codes")]
+    #[derive(Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "promotions_codes", scope = tenant)]
     pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+        #[record(primary_key)]
         pub id: Uuid,
-        pub tenant_id: Uuid,
+        pub tenant_id: TenantKey,
         pub promotion_id: Uuid,
         pub code: String,
         pub code_key: String,
@@ -254,22 +217,19 @@ pub(crate) mod code {
         pub usage_count: i64,
         pub created_at: Timestamp,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
 }
 
 pub(crate) mod voucher {
+    use autoxide_kernel::db::{Record, TenantKey};
     use autoxide_kernel::time::Timestamp;
-    use sea_orm::entity::prelude::*;
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "promotions_vouchers")]
+    #[derive(Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "promotions_vouchers", scope = tenant)]
     pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+        #[record(primary_key)]
         pub id: Uuid,
-        pub tenant_id: Uuid,
+        pub tenant_id: TenantKey,
         pub promotion_id: Uuid,
         pub holder_user_id: Option<Uuid>,
         pub status: String,
@@ -281,21 +241,18 @@ pub(crate) mod voucher {
         pub used_order_id: Option<Uuid>,
         pub updated_at: Timestamp,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
 }
 
 pub(crate) mod flash_item {
-    use sea_orm::entity::prelude::*;
+    use autoxide_kernel::db::{Record, TenantKey};
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "promotions_flash_items")]
+    #[derive(Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "promotions_flash_items", scope = tenant)]
     pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+        #[record(primary_key)]
         pub id: Uuid,
-        pub tenant_id: Uuid,
+        pub tenant_id: TenantKey,
         pub promotion_id: Uuid,
         pub variant_id: Uuid,
         pub sale_price_minor: Option<i64>,
@@ -304,42 +261,36 @@ pub(crate) mod flash_item {
         pub quantity_used: i64,
         pub per_customer_quantity_limit: Option<i64>,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
 }
 
 pub(crate) mod funding {
-    use sea_orm::entity::prelude::*;
+    use autoxide_kernel::db::{Record, TenantKey};
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "promotions_funding")]
+    #[derive(Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "promotions_funding", scope = tenant)]
     pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+        #[record(primary_key)]
         pub id: Uuid,
-        pub tenant_id: Uuid,
+        pub tenant_id: TenantKey,
         pub promotion_id: Uuid,
         pub payer_kind: String,
         pub payer_org_id: Option<Uuid>,
         pub share_bp: i32,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
 }
 
 pub(crate) mod participation {
+    use autoxide_kernel::db::{Record, TenantKey};
     use autoxide_kernel::time::Timestamp;
-    use sea_orm::entity::prelude::*;
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "promotions_participations")]
+    #[derive(Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "promotions_participations", scope = tenant)]
     pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+        #[record(primary_key)]
         pub id: Uuid,
-        pub tenant_id: Uuid,
+        pub tenant_id: TenantKey,
         pub promotion_id: Uuid,
         pub seller_org_id: Uuid,
         pub status: String,
@@ -350,62 +301,53 @@ pub(crate) mod participation {
         pub created_at: Timestamp,
         pub updated_at: Timestamp,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
 }
 
 pub(crate) mod customer_usage {
-    use sea_orm::entity::prelude::*;
+    use autoxide_kernel::db::{Record, TenantKey};
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "promotions_customer_usage")]
+    #[derive(Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "promotions_customer_usage", scope = tenant)]
     pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+        #[record(primary_key)]
         pub id: Uuid,
-        pub tenant_id: Uuid,
+        pub tenant_id: TenantKey,
         pub promotion_id: Uuid,
         pub subject: String,
         pub buyer_key: String,
         pub period_key: String,
         pub used: i64,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
 }
 
 pub(crate) mod daily_usage {
-    use sea_orm::entity::prelude::*;
+    use autoxide_kernel::db::{Record, TenantKey};
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "promotions_daily_usage")]
+    #[derive(Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "promotions_daily_usage", scope = tenant)]
     pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+        #[record(primary_key)]
         pub id: Uuid,
-        pub tenant_id: Uuid,
+        pub tenant_id: TenantKey,
         pub promotion_id: Uuid,
         pub day: String,
         pub used: i64,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
 }
 
 pub(crate) mod redemption {
+    use autoxide_kernel::db::{Record, TenantKey};
     use autoxide_kernel::time::Timestamp;
-    use sea_orm::entity::prelude::*;
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "promotions_redemptions")]
+    #[derive(Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "promotions_redemptions", scope = tenant)]
     pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+        #[record(primary_key)]
         pub id: Uuid,
-        pub tenant_id: Uuid,
+        pub tenant_id: TenantKey,
         pub order_id: Uuid,
         pub org_id: Uuid,
         pub buyer_id: Option<Uuid>,
@@ -421,41 +363,35 @@ pub(crate) mod redemption {
         pub created_at: Timestamp,
         pub updated_at: Timestamp,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
 }
 
 pub(crate) mod hold {
-    use sea_orm::entity::prelude::*;
+    use autoxide_kernel::db::{Record, TenantKey};
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "promotions_redemption_holds")]
+    #[derive(Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "promotions_redemption_holds", scope = tenant)]
     pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+        #[record(primary_key)]
         pub id: Uuid,
-        pub tenant_id: Uuid,
+        pub tenant_id: TenantKey,
         pub redemption_id: Uuid,
         pub counter: String,
         pub counter_id: String,
         pub quantity: i64,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
 }
 
 pub(crate) mod stats {
-    use sea_orm::entity::prelude::*;
+    use autoxide_kernel::db::{Record, TenantKey};
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "promotions_stats_daily")]
+    #[derive(Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "promotions_stats_daily", scope = tenant)]
     pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+        #[record(primary_key)]
         pub id: Uuid,
-        pub tenant_id: Uuid,
+        pub tenant_id: TenantKey,
         pub promotion_id: Uuid,
         pub day: String,
         pub redemptions: i64,
@@ -464,22 +400,19 @@ pub(crate) mod stats {
         pub platform_funded_minor: i64,
         pub seller_funded_minor: i64,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
 }
 
 pub(crate) mod version {
+    use autoxide_kernel::db::{Record, TenantKey};
     use autoxide_kernel::time::Timestamp;
-    use sea_orm::entity::prelude::*;
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "promotions_versions")]
+    #[derive(Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "promotions_versions", scope = tenant)]
     pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+        #[record(primary_key)]
         pub id: Uuid,
-        pub tenant_id: Uuid,
+        pub tenant_id: TenantKey,
         pub promotion_id: Uuid,
         pub version: i32,
         pub action: String,
@@ -487,22 +420,19 @@ pub(crate) mod version {
         pub changed_by: Option<Uuid>,
         pub changed_at: Timestamp,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
 }
 
 pub(crate) mod notice {
+    use autoxide_kernel::db::{Record, TenantKey};
     use autoxide_kernel::time::Timestamp;
-    use sea_orm::entity::prelude::*;
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "promotions_notices")]
+    #[derive(Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "promotions_notices", scope = tenant)]
     pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+        #[record(primary_key)]
         pub id: Uuid,
-        pub tenant_id: Uuid,
+        pub tenant_id: TenantKey,
         pub promotion_id: Uuid,
         pub authority_code: String,
         pub status: String,
@@ -511,22 +441,19 @@ pub(crate) mod notice {
         pub submitted_by: Option<Uuid>,
         pub updated_at: Timestamp,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
 }
 
 pub(crate) mod reminder {
+    use autoxide_kernel::db::{Record, TenantKey};
     use autoxide_kernel::time::Timestamp;
-    use sea_orm::entity::prelude::*;
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "promotions_reminders")]
+    #[derive(Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "promotions_reminders", scope = tenant)]
     pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+        #[record(primary_key)]
         pub id: Uuid,
-        pub tenant_id: Uuid,
+        pub tenant_id: TenantKey,
         pub promotion_id: Uuid,
         pub user_id: Uuid,
         pub channel: String,
@@ -535,20 +462,17 @@ pub(crate) mod reminder {
         pub sent_at: Option<Timestamp>,
         pub created_at: Timestamp,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
 }
 
 pub(crate) mod legal_pack {
+    use autoxide_kernel::db::Record;
     use autoxide_kernel::time::Timestamp;
-    use sea_orm::entity::prelude::*;
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "promotions_legal_packs")]
+    #[derive(Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "promotions_legal_packs", scope = global)]
     pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+        #[record(primary_key)]
         pub id: Uuid,
         pub code: String,
         pub version: i64,
@@ -557,18 +481,16 @@ pub(crate) mod legal_pack {
         pub content_sha256: String,
         pub imported_at: Timestamp,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
 }
 
 pub(crate) mod legal_limit {
-    use sea_orm::entity::prelude::*;
+    use autoxide_kernel::db::Record;
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "promotions_legal_limits")]
+    #[derive(Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "promotions_legal_limits", scope = global)]
     pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+        #[record(primary_key)]
         pub id: Uuid,
         pub jurisdiction: String,
         pub promotion_kind: String,
@@ -583,18 +505,16 @@ pub(crate) mod legal_limit {
         pub note: String,
         pub pack_version: i64,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
 }
 
 pub(crate) mod notice_rule {
-    use sea_orm::entity::prelude::*;
+    use autoxide_kernel::db::Record;
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "promotions_notice_rules")]
+    #[derive(Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "promotions_notice_rules", scope = global)]
     pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+        #[record(primary_key)]
         pub id: Uuid,
         pub jurisdiction: String,
         pub promotion_kind: String,
@@ -607,22 +527,15 @@ pub(crate) mod notice_rule {
         pub note: String,
         pub pack_version: i64,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
 }
 
 pub(crate) mod revision {
-    use sea_orm::entity::prelude::*;
+    use autoxide_kernel::db::{Record, TenantKey};
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "promotions_revisions")]
+    #[derive(Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "promotions_revisions", scope = tenant)]
     pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
-        pub tenant_id: Uuid,
+        pub tenant_id: TenantKey,
         pub revision: i64,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
 }

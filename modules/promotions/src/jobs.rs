@@ -1,16 +1,15 @@
 //! Job định kỳ của `promotions`. Lịch chạy theo database (không có khách): mỗi job tìm khách có
-//! việc tới hạn trong database đó rồi mở ngữ cảnh khách (`DatabaseRegistry::tenant`) trước khi gọi
-//! service (D-198). Mọi việc đổi có điều kiện: hai worker chạy cùng lúc không làm hai lần.
+//! việc tới hạn trong database đó (quét mọi khách bằng `JobContext::all_tenants`, có lý do) rồi mở ngữ
+//! cảnh khách (`DatabaseRegistry::tenant`) trước khi gọi service (D-198). Mọi việc đổi có điều kiện: hai worker chạy cùng lúc không làm hai lần.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
 
-use autoxide_kernel::database::Database;
+use autoxide_kernel::db::{Cond, Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::job::{JobContext, JobHandler, JobRegistration, Schedule};
 use autoxide_kernel::tenancy::TenantId;
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect};
 use uuid::Uuid;
 
 use crate::codes::{GenerateCodes, GenerateCodesJob};
@@ -43,10 +42,10 @@ pub(crate) fn schedules() -> Vec<Schedule> {
 }
 
 /// Khách (trong database) có dòng khớp; tối đa 500 mỗi lượt.
-async fn tenants(database: &Database, rows: Vec<Uuid>) -> Vec<TenantId> {
-    let _ = database;
+fn tenants(rows: Vec<(TenantKey,)>) -> Vec<TenantId> {
     rows.into_iter()
-        .collect::<BTreeSet<_>>()
+        .map(|(key,)| key.as_uuid())
+        .collect::<BTreeSet<Uuid>>()
         .into_iter()
         .take(500)
         .map(TenantId::from_uuid)
@@ -80,27 +79,31 @@ struct Tick(Arc<PromotionsService>);
 impl JobHandler for Tick {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let at = now();
-        let rows: Vec<Uuid> = promotion::Entity::find()
-            .select_only()
-            .column(promotion::Column::TenantId)
+        let rows = job
+            .all_tenants("promotions tick sweep")
+            .read()
+            .find::<promotion::Model>()
             .filter(
-                sea_orm::Condition::any()
-                    .add(
-                        sea_orm::Condition::all()
-                            .add(promotion::Column::Status.eq("scheduled"))
-                            .add(promotion::Column::StartsAt.lte(at)),
+                Cond::any()
+                    .with(
+                        Cond::all()
+                            .with(promotion::Model::STATUS.eq("scheduled".to_owned()))
+                            .with(promotion::Model::STARTS_AT.lte(at)),
                     )
-                    .add(
-                        sea_orm::Condition::all()
-                            .add(promotion::Column::Status.is_in(["scheduled", "active", "paused"]))
-                            .add(promotion::Column::EndsAt.lte(at)),
+                    .with(
+                        Cond::all()
+                            .with(
+                                promotion::Model::STATUS
+                                    .is_in(["scheduled", "active", "paused"].map(str::to_owned)),
+                            )
+                            .with(promotion::Model::ENDS_AT.lte(at)),
                     ),
             )
             .limit(1000)
-            .into_tuple()
-            .all(job.database.read())
+            .select((promotion::Model::TENANT_ID,))
+            .all()
             .await?;
-        let ids = tenants(&job.database, rows).await;
+        let ids = tenants(rows);
         let service = &self.0;
         service
             .for_each_tenant(ids, TICK, |tenant| async move { service.tick(&tenant).await })
@@ -113,16 +116,17 @@ struct ExpireHolds(Arc<PromotionsService>);
 #[autoxide_kernel::async_trait]
 impl JobHandler for ExpireHolds {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        let rows: Vec<Uuid> = redemption::Entity::find()
-            .select_only()
-            .column(redemption::Column::TenantId)
-            .filter(redemption::Column::Status.eq("held"))
-            .filter(redemption::Column::ExpiresAt.lte(now()))
+        let rows = job
+            .all_tenants("promotions hold expiry sweep")
+            .read()
+            .find::<redemption::Model>()
+            .filter(redemption::Model::STATUS.eq("held".to_owned()))
+            .filter(redemption::Model::EXPIRES_AT.lte(Some(now())))
             .limit(1000)
-            .into_tuple()
-            .all(job.database.read())
+            .select((redemption::Model::TENANT_ID,))
+            .all()
             .await?;
-        let ids = tenants(&job.database, rows).await;
+        let ids = tenants(rows);
         let service = &self.0;
         service
             .for_each_tenant(ids, EXPIRE_HOLDS, |tenant| async move {
@@ -137,16 +141,17 @@ struct ExpireVouchers(Arc<PromotionsService>);
 #[autoxide_kernel::async_trait]
 impl JobHandler for ExpireVouchers {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        let rows: Vec<Uuid> = voucher::Entity::find()
-            .select_only()
-            .column(voucher::Column::TenantId)
-            .filter(voucher::Column::Status.eq("available"))
-            .filter(voucher::Column::ExpiresAt.lte(now()))
+        let rows = job
+            .all_tenants("promotions voucher expiry sweep")
+            .read()
+            .find::<voucher::Model>()
+            .filter(voucher::Model::STATUS.eq("available".to_owned()))
+            .filter(voucher::Model::EXPIRES_AT.lte(now()))
             .limit(1000)
-            .into_tuple()
-            .all(job.database.read())
+            .select((voucher::Model::TENANT_ID,))
+            .all()
             .await?;
-        let ids = tenants(&job.database, rows).await;
+        let ids = tenants(rows);
         let service = &self.0;
         service
             .for_each_tenant(ids, EXPIRE_VOUCHERS, |tenant| async move {
@@ -161,16 +166,17 @@ struct SendReminders(Arc<PromotionsService>);
 #[autoxide_kernel::async_trait]
 impl JobHandler for SendReminders {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        let rows: Vec<Uuid> = reminder::Entity::find()
-            .select_only()
-            .column(reminder::Column::TenantId)
-            .filter(reminder::Column::SentAt.is_null())
-            .filter(reminder::Column::RemindAt.lte(now()))
+        let rows = job
+            .all_tenants("promotions reminder sweep")
+            .read()
+            .find::<reminder::Model>()
+            .filter(reminder::Model::SENT_AT.is_null())
+            .filter(reminder::Model::REMIND_AT.lte(now()))
             .limit(1000)
-            .into_tuple()
-            .all(job.database.read())
+            .select((reminder::Model::TENANT_ID,))
+            .all()
             .await?;
-        let ids = tenants(&job.database, rows).await;
+        let ids = tenants(rows);
         let service = &self.0;
         service
             .for_each_tenant(ids, SEND_REMINDERS, |tenant| async move {
