@@ -184,7 +184,7 @@ impl ContentService {
 /// Bộ gieo cho khách mới: chỉ khi khách chưa có vị trí nào.
 pub(crate) struct Seed;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl TenantSeed for Seed {
     async fn seed(&self, tenant: &TenantContext) -> Result<(), Error> {
         let transaction = tenant.database().begin_write().await?;

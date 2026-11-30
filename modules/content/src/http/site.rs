@@ -4,26 +4,23 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{
+    Params, Path, PublicCache, Query, Schema, State, ValidJson, Validate, endpoint,
+};
 use autoxide_kernel::response::{Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::tenancy::{Site, SiteQuery};
 use autoxide_kernel::version::{IfMatch, Tagged};
-use axum::extract::{Path, Query, State};
-use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
-use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::service::{ContentService, now};
 use crate::site::{RegionKey, SiteRegion};
 
 /// A website header or footer.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 pub(crate) struct SiteRegionResponse {
     id: Uuid,
     org_id: Uuid,
@@ -60,7 +57,7 @@ fn response(row: SiteRegion) -> SiteRegionResponse {
 }
 
 /// Which header or footer.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct RegionQuery {
     /// The website (organization unit).
@@ -85,7 +82,7 @@ impl From<RegionQuery> for RegionKey {
 }
 
 /// A new draft for a header or footer.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SiteRegionRequest {
     /// A block layout, checked like a page layout (`content.logo`, `menus.menu`,
@@ -100,12 +97,11 @@ pub(crate) struct SiteRegionRequest {
 /// Requires `content.themes.manage` at the unit. `data` is `null` when none was made yet for this
 /// unit, language and variant (the website then inherits the one of a unit above, or the base
 /// theme's).
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/site-regions",
-    extensions(("x-permissions" = json!(["content.themes.manage"]))),
+    permission = "content.themes.manage",
     operation_id = "get_content_site_region",
-    security(("bearer" = [])),
     params(RegionQuery),
     responses(
         (status = 200, description = "The header or footer, or `null`.", body = Data<Option<SiteRegionResponse>>, headers(("ETag" = String, description = "Version: send it back in `If-Match` when changing it."))),
@@ -130,12 +126,11 @@ pub(crate) async fn get_site_region(
 ///
 /// Requires `content.themes.manage` at the unit; `If-Match` is required (`*` for the first draft).
 /// The website keeps showing the published layout until `POST /site-regions/{id}/publish`.
-#[utoipa::path(
+#[endpoint(
     put,
     path = "/site-regions",
-    extensions(("x-permissions" = json!(["content.themes.manage"]))),
+    permission = "content.themes.manage",
     operation_id = "put_content_site_region",
-    security(("bearer" = [])),
     params(RegionQuery, ("If-Match" = String, Header, description = "Required: the `ETag` you read (or `*`). Otherwise `412`.")),
     request_body = SiteRegionRequest,
     responses(
@@ -167,12 +162,11 @@ pub(crate) async fn put_site_region(
 ///
 /// Requires `content.themes.manage` at the unit; `If-Match` is required. Every page of the website
 /// shows it from now on (other servers within 30 seconds).
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/site-regions/{id}/publish",
-    extensions(("x-permissions" = json!(["content.themes.manage"]))),
+    permission = "content.themes.manage",
     operation_id = "publish_content_site_region",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the header or footer."), ("If-Match" = String, Header, description = "Required: the `ETag` you read (or `*`).")),
     responses(
         (status = 200, description = "Published.", body = Data<SiteRegionResponse>, headers(("ETag" = String, description = "New version."))),
@@ -197,7 +191,7 @@ pub(crate) async fn publish_site_region(
 }
 
 /// The language of the website frame.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct PublicSiteQuery {
     /// A language of the website; left out: its default.
@@ -205,7 +199,7 @@ pub(crate) struct PublicSiteQuery {
 }
 
 /// The frame of every page of the website.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 pub(crate) struct PublicSiteResponse {
     locale: String,
     /// Every theme token, flat (`color.primary` → set it as the CSS variable `--color-primary`): the
@@ -243,10 +237,10 @@ pub(crate) struct PublicSiteResponse {
 /// variant), decoration, header, footer, legal footer and other modules' parts. Call it once and
 /// reuse it for every page; `GET /public/resolve` does not repeat it. `Cache-Control: max-age` ends
 /// exactly when the theme changes next (at most 300 seconds); `ETag` / `If-None-Match` give 304.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/public/site",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "get_content_public_site",
     security((), ("bearer" = [])),
     params(PublicSiteQuery, SiteQuery),
@@ -260,22 +254,21 @@ pub(crate) async fn public_site(
     State(service): State<Arc<ContentService>>,
     tenant: TenantContext,
     site: Site,
-    headers: HeaderMap,
     Query(query): Query<PublicSiteQuery>,
-) -> Result<Response, Error> {
+) -> Result<PublicCache<Data<FrameBody>>, Error> {
     let at = now();
     let frame = service.public_site(&tenant, &site, query.locale.as_deref(), at).await?;
-    let mut response = if autoxide_kernel::version::if_none_match(&headers, &frame.etag) {
-        StatusCode::NOT_MODIFIED.into_response()
-    } else {
-        Data { data: &frame.body }.into_response()
-    };
-    let out = response.headers_mut();
-    if let Ok(value) = HeaderValue::from_str(&frame.etag) {
-        out.insert(header::ETAG, value);
+    // `If-None-Match` khớp `ETag` thì lớp 304 của kernel trả 304 (giữ `ETag`, `Cache-Control`).
+    let max_age = u32::try_from(frame.max_age(at)).unwrap_or_default();
+    let etag = Some(frame.etag.clone());
+    Ok(PublicCache::new(Data { data: FrameBody(frame) }, max_age).with_etag(etag))
+}
+
+/// Thân khung website, ghi thẳng từ bản trong cache (không chép cây JSON mỗi request).
+pub(crate) struct FrameBody(Arc<crate::site::public::PublicSite>);
+
+impl Serialize for FrameBody {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.0.body.serialize(serializer)
     }
-    if let Ok(value) = HeaderValue::from_str(&format!("public, max-age={}", frame.max_age(at))) {
-        out.insert(header::CACHE_CONTROL, value);
-    }
-    Ok(response)
 }

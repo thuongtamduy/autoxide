@@ -23,7 +23,7 @@ sách K1 của `docs/research/clusters-4-7.md` mục 5.1. Các lựa chọn:
 - `group_by_expr` nhóm theo **số thứ tự** của biểu thức trong danh sách chọn (`GROUP BY 2`) khi biểu thức đó được
   chọn: biểu thức có giá trị gắn (`CASE … THEN $1`, `COALESCE(x, $2)`) sinh tham số khác nhau ở `SELECT` và
   `GROUP BY`, Postgres coi là hai biểu thức khác và báo lỗi; SQLite thì không — số thứ tự chạy trên cả hai.
-  Biểu thức không được chọn thì nhóm theo chính nó. `Expr` vì vậy cũng là `Selectable`.
+  Biểu thức không được chọn thì nhóm theo chính nó. `Expr` là `Selectable` (bản chung, thêm cùng K2 ở #696).
 - `count_groups` = `SELECT COUNT(*) FROM (<câu nhóm, bỏ ORDER BY/LIMIT>) AS groups`; câu con giữ `WHERE` có bộ lọc
   khách của handle, nên chốt chặn lúc chạy (D-20261128-tenant-runtime-guard) thấy và chấp nhận nó như mọi câu khác.
 

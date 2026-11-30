@@ -3,14 +3,14 @@
 //! tối đa theo luật đang áp hôm nay (dữ liệu có ngày hiệu lực, luật số hai).
 
 use autoxide_kernel::error::Error;
+use autoxide_kernel::http::Schema;
 use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
 use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::tenancy::Site;
-use jiff::SignedDuration;
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder};
 use serde::Serialize;
-use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::compliance::legal_day;
@@ -20,7 +20,7 @@ use crate::model::{Kind, Status};
 use crate::service::PromotionsService;
 
 /// A running promotion, as buyers see it.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = PromotionsPublicPromotion)]
 pub(crate) struct PublicPromotion {
     pub id: Uuid,
@@ -57,7 +57,7 @@ pub(crate) struct PublicPromotion {
 }
 
 /// A promotion notice recorded with an authority.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = PromotionsPublicNotice)]
 pub(crate) struct PublicNotice {
     pub authority_code: String,
@@ -66,7 +66,7 @@ pub(crate) struct PublicNotice {
 }
 
 /// The legal discount limit in force.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = PromotionsPublicLegalLimit)]
 pub(crate) struct PublicLegalLimit {
     /// Kind of promotion under the law (`price_reduction`, `gift_value`…).
@@ -78,7 +78,7 @@ pub(crate) struct PublicLegalLimit {
 }
 
 /// A public flash sale, running or starting within a day.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = PromotionsPublicFlashSale)]
 pub(crate) struct PublicFlashSale {
     pub id: Uuid,
@@ -95,7 +95,7 @@ pub(crate) struct PublicFlashSale {
 }
 
 /// One product of a flash sale.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = PromotionsPublicFlashItem)]
 pub(crate) struct PublicFlashItem {
     pub variant_id: Uuid,
@@ -255,7 +255,7 @@ impl PromotionsService {
     ) -> Result<Page<PublicFlashSale>, Error> {
         let read = tenant.database().read();
         let now = crate::service::now();
-        let horizon = now + SignedDuration::from_hours(FLASH_SALE_HORIZON_HOURS);
+        let horizon = now + Duration::from_hours(FLASH_SALE_HORIZON_HOURS);
         let select = promotion::Entity::find()
             .filter(promotion::Column::Kind.eq(Kind::FlashSale.as_str()))
             .filter(

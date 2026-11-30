@@ -2,15 +2,15 @@
 
 use autoxide_compliance::api::ConsentKey;
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::tenancy::resolve_link_token;
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 use uuid::Uuid;
 
 use crate::api::{Category, Channel, Notification, Outcome};
-use crate::entity::message;
+use crate::entity::Message;
 use crate::permissions::{MESSAGES_READ, SEND, SEND_MARKETING};
 use crate::service::{NotificationsService, consent_subject, kind_unknown, link_invalid};
 
@@ -49,10 +49,12 @@ impl NotificationsService {
         principal: &Principal,
         filter: MessageFilter,
         page: &PageRequest,
-    ) -> Result<Page<message::Model>, Error> {
+    ) -> Result<Page<Message>, Error> {
         principal.require(&MESSAGES_READ)?;
         let mut problems = Vec::new();
-        let mut select = message::Entity::find().scoped(tenant);
+        let db = tenant.db();
+        let read = db.read();
+        let mut select = read.find::<Message>();
         if let Some(status) = &filter.status {
             if !STATUSES.contains(&status.as_str()) {
                 problems.push(
@@ -60,7 +62,7 @@ impl NotificationsService {
                         .with_param("values", STATUSES.join(", ")),
                 );
             }
-            select = select.filter(message::Column::Status.eq(status.as_str()));
+            select = select.filter(Message::STATUS.eq(status.clone()));
         }
         if let Some(channel) = &filter.channel {
             if Channel::parse(channel).is_none() {
@@ -70,18 +72,18 @@ impl NotificationsService {
                     "must be `email`, `sms`, `zns`, `web_push`, `in_app` or `mobile_push`",
                 ));
             }
-            select = select.filter(message::Column::Channel.eq(channel.as_str()));
+            select = select.filter(Message::CHANNEL.eq(channel.clone()));
         }
         if !problems.is_empty() {
             return Err(Error::validation(problems));
         }
         if let Some(kind) = &filter.kind {
-            select = select.filter(message::Column::Kind.eq(kind.as_str()));
+            select = select.filter(Message::KIND.eq(kind.clone()));
         }
         if let Some(user) = filter.user_id {
-            select = select.filter(message::Column::UserId.eq(user));
+            select = select.filter(Message::USER_ID.eq(Some(user)));
         }
-        fetch_page(select, message::Column::Id, |row| row.id, page, tenant.database().read()).await
+        select.page(Message::ID, page).await
     }
 
     pub(crate) async fn get_message(
@@ -89,11 +91,14 @@ impl NotificationsService {
         tenant: &TenantContext,
         principal: &Principal,
         id: Uuid,
-    ) -> Result<message::Model, Error> {
+    ) -> Result<Message, Error> {
         principal.require(&MESSAGES_READ)?;
-        message::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(tenant.database().read())
+        tenant
+            .db()
+            .read()
+            .find::<Message>()
+            .filter(Message::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(crate::service::message_not_found)
     }
@@ -110,10 +115,12 @@ impl NotificationsService {
         let Some((tenant, raw)) = resolve_link_token(&self.databases, request, token).await? else {
             return Err(link_invalid());
         };
-        let row = message::Entity::find()
-            .scoped(&tenant)
-            .filter(message::Column::UnsubscribeTokenHash.eq(autoxide_kernel::secret::sha256(raw)))
-            .one(tenant.database().read())
+        let row = tenant
+            .db()
+            .read()
+            .find::<Message>()
+            .filter(Message::UNSUBSCRIBE_TOKEN_HASH.eq(Some(autoxide_kernel::secret::sha256(raw))))
+            .one()
             .await?
             .ok_or_else(link_invalid)?;
         let channel = Channel::parse(&row.channel).ok_or_else(link_invalid)?;

@@ -95,7 +95,7 @@ fn type_reference(id: Uuid) -> String {
 /// Bộ đếm thật cho job đối soát hạn mức [`CUSTOM_TYPES_LIMIT`].
 pub(crate) struct TypeCounter;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl autoxide_kernel::entitlement::UsageCounter for TypeCounter {
     async fn count(&self, tenant: &TenantContext) -> Result<i64, Error> {
         let found =

@@ -6,8 +6,8 @@
 use std::sync::Arc;
 
 use autoxide_kernel::mail::Mailer;
+use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase, TestResponse, tool};
-use axum::http::{Method, StatusCode, header};
 use serde_json::{Value, json};
 
 use crate::testing::FakeMailer;
@@ -110,13 +110,13 @@ async fn raw(
     content_type: Option<&str>,
     body: Option<String>,
 ) -> TestResponse {
-    let method = Method::from_bytes(method.as_bytes()).unwrap();
+    let method = Method::from_name(method).unwrap();
     let mut request = http.request(method, &format!("/api/v1{uri}"));
     if let Some(who) = who {
         request = request.token(who);
     }
     if let Some(content_type) = content_type {
-        request = request.header(header::CONTENT_TYPE.as_str(), content_type);
+        request = request.header("content-type", content_type);
     }
     for (name, value) in headers {
         request = request.header(name, value);
@@ -130,7 +130,7 @@ async fn raw(
 async fn form_token(http: &TestApp) -> String {
     let issued =
         send(http, "GET", "/antispam/token?scope=newsletter:subscribe", None, &[], None).await;
-    assert_eq!(issued.status(), StatusCode::OK, "{}", issued.json());
+    assert_eq!(issued.status_code(), StatusCode::OK, "{}", issued.json());
     issued.json()["data"]["token"].as_str().unwrap().to_owned()
 }
 
@@ -161,12 +161,12 @@ async fn vong_doi_qua_http() {
         let app = app(test).await;
         let http = &app.http;
         let created = send(http, "POST", "/newsletter/lists", Some("admin"), &[], Some(list_body())).await;
-        assert_eq!(created.status(), StatusCode::CREATED, "{}", created.json());
+        assert_eq!(created.status_code(), StatusCode::CREATED, "{}", created.json());
         let list_id = created.json()["data"]["id"].as_str().unwrap().to_owned();
-        assert_eq!(created.header(header::LOCATION), format!("/api/v1/newsletter/lists/{list_id}"));
+        assert_eq!(created.header("location"), format!("/api/v1/newsletter/lists/{list_id}"));
         let taken = send(http, "POST", "/newsletter/lists", Some("admin"), &[], Some(list_body())).await;
-        assert_eq!((taken.status(), taken.code().as_deref()), (StatusCode::CONFLICT, Some("newsletter.list_key_taken")));
-        assert_eq!(send(http, "POST", "/newsletter/lists", Some("reader"), &[], Some(list_body())).await.status(), StatusCode::FORBIDDEN);
+        assert_eq!((taken.status_code(), taken.code().as_deref()), (StatusCode::CONFLICT, Some("newsletter.list_key_taken")));
+        assert_eq!(send(http, "POST", "/newsletter/lists", Some("reader"), &[], Some(list_body())).await.status_code(), StatusCode::FORBIDDEN);
         let public = send(http, "GET", "/newsletter/public/lists?locale=vi", None, &[], None).await;
         assert_eq!(public.json()["data"]["token_scope"], "newsletter:subscribe");
         assert_eq!(public.json()["data"]["lists"][0]["name"], "Tin hằng tuần");
@@ -174,24 +174,24 @@ async fn vong_doi_qua_http() {
         // Đăng ký: mới, lặp lại, dính bẫy — cùng mã, cùng thân.
         let body = |token: String, email: &str| json!({"email": email, "lists": ["weekly"], "locale": "vi", "consent_text": "Gửi tôi bản tin.", "form_token": token});
         let first = send(http, "POST", "/newsletter/public/subscribe", None, &[], Some(body(form_token(http).await, "ada@example.com"))).await;
-        assert_eq!(first.status(), StatusCode::ACCEPTED, "{}", first.json());
+        assert_eq!(first.status_code(), StatusCode::ACCEPTED, "{}", first.json());
         let again = send(http, "POST", "/newsletter/public/subscribe", None, &[], Some(body(form_token(http).await, "ada@example.com"))).await;
         let mut trapped = body(form_token(http).await, "bot@example.com");
         trapped["trap"] = json!("x");
         let trapped = send(http, "POST", "/newsletter/public/subscribe", None, &[], Some(trapped)).await;
         for other in [&again, &trapped] {
-            assert_eq!((other.status(), other.body()), (first.status(), first.body()));
+            assert_eq!((other.status_code(), other.body()), (first.status_code(), first.body()));
         }
         let missing = send(http, "POST", "/newsletter/public/subscribe", None, &[], Some(json!({"email": "c@example.com", "lists": ["weekly"]}))).await;
-        assert_eq!((missing.status(), missing.code().as_deref()), (StatusCode::BAD_REQUEST, Some("antispam.token_missing")));
+        assert_eq!((missing.status_code(), missing.code().as_deref()), (StatusCode::BAD_REQUEST, Some("antispam.token_missing")));
         let unknown = send(http, "POST", "/newsletter/public/subscribe", None, &[], Some(json!({"email": "c@example.com", "lists": ["nope"], "form_token": form_token(http).await}))).await;
-        assert_eq!((unknown.status(), unknown.json()["errors"][0]["field"].as_str()), (StatusCode::UNPROCESSABLE_ENTITY, Some("lists[0]")));
+        assert_eq!((unknown.status_code(), unknown.json()["errors"][0]["field"].as_str()), (StatusCode::UNPROCESSABLE_ENTITY, Some("lists[0]")));
         // Website gọi bằng API key: không cần token.
         let by_website = send(http, "POST", "/newsletter/public/subscribe", Some("website"), &[], Some(json!({"email": "web@example.com", "lists": ["weekly"]}))).await;
-        assert_eq!(by_website.status(), StatusCode::ACCEPTED);
+        assert_eq!(by_website.status_code(), StatusCode::ACCEPTED);
         // Đăng nhập mà không có `newsletter.subscribe`: như người lạ, thiếu token thì bị từ chối.
         let by_member = send(http, "POST", "/newsletter/public/subscribe", Some("member"), &[], Some(json!({"email": "member@example.com", "lists": ["weekly"]}))).await;
-        assert_eq!((by_member.status(), by_member.code().as_deref()), (StatusCode::BAD_REQUEST, Some("antispam.token_missing")));
+        assert_eq!((by_member.status_code(), by_member.code().as_deref()), (StatusCode::BAD_REQUEST, Some("antispam.token_missing")));
 
         // Worker lưu các yêu cầu và gửi mail xác nhận (D-154).
         assert!(app.mailer.to("ada@example.com").is_empty());
@@ -202,41 +202,41 @@ async fn vong_doi_qua_http() {
         assert_eq!(mails.len(), 2);
         let confirm = json!({"token": token_in(&mails[1].text)});
         let confirmed = send(http, "POST", "/newsletter/public/confirm", None, &[], Some(confirm.clone())).await;
-        assert_eq!(confirmed.status(), StatusCode::OK, "{}", confirmed.json());
+        assert_eq!(confirmed.status_code(), StatusCode::OK, "{}", confirmed.json());
         assert_eq!(confirmed.json()["data"]["lists"][0]["key"], "weekly");
         let reused = send(http, "POST", "/newsletter/public/confirm", None, &[], Some(confirm)).await;
-        assert_eq!((reused.status(), reused.code().as_deref()), (StatusCode::BAD_REQUEST, Some("newsletter.confirmation_invalid")));
+        assert_eq!((reused.status_code(), reused.code().as_deref()), (StatusCode::BAD_REQUEST, Some("newsletter.confirmation_invalid")));
 
         // Chiến dịch: người soạn tạo được nhưng không gửi được; gửi cần `If-Match`.
         let draft = json!({"list_id": list_id, "subject": "Hello", "body_text": "News of the week."});
         let campaign = send(http, "POST", "/newsletter/campaigns", Some("writer"), &[], Some(draft.clone())).await;
-        assert_eq!(campaign.status(), StatusCode::CREATED, "{}", campaign.json());
-        assert_eq!(send(http, "POST", "/newsletter/campaigns", Some("reader"), &[], Some(draft)).await.status(), StatusCode::FORBIDDEN);
+        assert_eq!(campaign.status_code(), StatusCode::CREATED, "{}", campaign.json());
+        assert_eq!(send(http, "POST", "/newsletter/campaigns", Some("reader"), &[], Some(draft)).await.status_code(), StatusCode::FORBIDDEN);
         let id = campaign.json()["data"]["id"].as_str().unwrap().to_owned();
         let read = send(http, "GET", &format!("/newsletter/campaigns/{id}"), Some("reader"), &[], None).await;
-        let etag = read.header(header::ETAG).to_owned();
+        let etag = read.header("etag").to_owned();
         let path = format!("/newsletter/campaigns/{id}/send");
-        assert_eq!(send(http, "POST", &path, Some("admin"), &[], None).await.status(), StatusCode::PRECONDITION_REQUIRED);
-        assert_eq!(send(http, "POST", &path, Some("writer"), &[("if-match", &etag)], None).await.status(), StatusCode::FORBIDDEN);
+        assert_eq!(send(http, "POST", &path, Some("admin"), &[], None).await.status_code(), StatusCode::PRECONDITION_REQUIRED);
+        assert_eq!(send(http, "POST", &path, Some("writer"), &[("if-match", &etag)], None).await.status_code(), StatusCode::FORBIDDEN);
         let edit = send(http, "PATCH", &format!("/newsletter/campaigns/{id}"), Some("writer"), &[("if-match", &etag)], Some(json!({"subject": "Hello again"}))).await;
-        assert_eq!(edit.status(), StatusCode::OK, "{}", edit.json());
-        assert_eq!(send(http, "POST", &path, Some("admin"), &[("if-match", &etag)], None).await.status(), StatusCode::PRECONDITION_FAILED);
-        let fresh = edit.header(header::ETAG).to_owned();
+        assert_eq!(edit.status_code(), StatusCode::OK, "{}", edit.json());
+        assert_eq!(send(http, "POST", &path, Some("admin"), &[("if-match", &etag)], None).await.status_code(), StatusCode::PRECONDITION_FAILED);
+        let fresh = edit.header("etag").to_owned();
         // Xem trước: thư đúng như khi gửi, kèm chân thư (đề bài giao diện B7).
         let preview = send(http, "GET", &format!("/newsletter/campaigns/{id}/preview"), Some("reader"), &[], None).await;
-        assert_eq!(preview.status(), StatusCode::OK, "{}", preview.json());
+        assert_eq!(preview.status_code(), StatusCode::OK, "{}", preview.json());
         assert_eq!(preview.json()["data"]["subject"], "Hello again");
         let text = preview.json()["data"]["body_text"].as_str().unwrap().to_owned();
         assert!(text.starts_with("News of the week.") && text.contains("Example Ltd, Hanoi"), "{text}");
         assert!(preview.json()["data"]["body_html"].is_null());
         let settings = send(http, "GET", "/newsletter/settings", Some("reader"), &[], None).await;
-        assert_eq!(settings.status(), StatusCode::OK, "{}", settings.json());
+        assert_eq!(settings.status_code(), StatusCode::OK, "{}", settings.json());
         assert_eq!(settings.json()["data"]["advertising_label"], "[QC]");
         assert_eq!(settings.json()["data"]["postal_address"], "Example Ltd, Hanoi");
         assert_eq!(settings.json()["data"]["missing"], json!([]));
-        assert_eq!(send(http, "GET", "/newsletter/settings", Some("member"), &[], None).await.status(), StatusCode::FORBIDDEN);
+        assert_eq!(send(http, "GET", "/newsletter/settings", Some("member"), &[], None).await.status_code(), StatusCode::FORBIDDEN);
         let started = send(http, "POST", &path, Some("admin"), &[("if-match", &fresh)], None).await;
-        assert_eq!((started.status(), started.json()["data"]["status"].as_str()), (StatusCode::OK, Some("sending")), "{}", started.json());
+        assert_eq!((started.status_code(), started.json()["data"]["status"].as_str()), (StatusCode::OK, Some("sending")), "{}", started.json());
         app.work().await;
         let mail = app.mailer.to("ada@example.com").pop().unwrap();
         assert_eq!(mail.subject, "Hello again");
@@ -247,11 +247,11 @@ async fn vong_doi_qua_http() {
         // Trang lựa chọn, rồi huỷ một chạm như ứng dụng mail (thân form-urlencoded).
         let token = token_in(&header);
         let prefs = send(http, "GET", &format!("/newsletter/public/preferences?token={token}"), None, &[], None).await;
-        assert_eq!((prefs.status(), prefs.json()["data"]["lists"][0]["subscribed"].as_bool()), (StatusCode::OK, Some(true)), "{}", prefs.json());
+        assert_eq!((prefs.status_code(), prefs.json()["data"]["lists"][0]["subscribed"].as_bool()), (StatusCode::OK, Some(true)), "{}", prefs.json());
         let one_click = raw(http, "POST", &format!("/newsletter/public/unsubscribe?token={token}"), None, &[], Some("application/x-www-form-urlencoded"), Some("List-Unsubscribe=One-Click".to_owned())).await;
-        assert_eq!(one_click.status(), StatusCode::OK, "{}", String::from_utf8_lossy(one_click.body()));
+        assert_eq!(one_click.status_code(), StatusCode::OK, "{}", String::from_utf8_lossy(one_click.body()));
         let unknown = raw(http, "POST", "/newsletter/public/unsubscribe?token=nope", None, &[], Some("application/x-www-form-urlencoded"), Some("List-Unsubscribe=One-Click".to_owned())).await;
-        assert_eq!((unknown.status(), unknown.body()), (one_click.status(), one_click.body()));
+        assert_eq!((unknown.status_code(), unknown.body()), (one_click.status_code(), one_click.body()));
         let left = send(http, "GET", &format!("/newsletter/subscribers?list_id={list_id}&status=unsubscribed"), Some("reader"), &[], None).await;
         assert_eq!(left.json()["data"][0]["email"], "ada@example.com", "{}", left.json());
         // Số huỷ đăng ký của chiến dịch: huỷ bằng link của chính thư.
@@ -263,13 +263,13 @@ async fn vong_doi_qua_http() {
         assert_eq!(blocked.json()["data"], json!([]), "{}", blocked.json());
         let active = send(http, "GET", "/newsletter/subscribers?blocked=false", Some("reader"), &[], None).await;
         assert_eq!(active.json()["data"].as_array().unwrap().len(), 2, "{}", active.json());
-        assert_eq!(send(http, "GET", "/newsletter/subscribers?blocked=maybe", Some("reader"), &[], None).await.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(send(http, "GET", "/newsletter/subscribers?blocked=maybe", Some("reader"), &[], None).await.status_code(), StatusCode::UNPROCESSABLE_ENTITY);
         let back = send(http, "PUT", &format!("/newsletter/public/preferences?token={token}"), None, &[], Some(json!({"lists": [{"key": "weekly", "subscribed": true}]}))).await;
         assert_eq!(back.json()["data"]["lists"][0]["status"], "confirmed", "{}", back.json());
-        assert_eq!(send(http, "GET", "/newsletter/public/preferences?token=nope", None, &[], None).await.status(), StatusCode::NOT_FOUND);
+        assert_eq!(send(http, "GET", "/newsletter/public/preferences?token=nope", None, &[], None).await.status_code(), StatusCode::NOT_FOUND);
 
         // Danh sách: sửa cần `If-Match`.
-        assert_eq!(send(http, "PATCH", &format!("/newsletter/lists/{list_id}"), Some("admin"), &[], Some(json!({"public": false}))).await.status(), StatusCode::PRECONDITION_REQUIRED);
+        assert_eq!(send(http, "PATCH", &format!("/newsletter/lists/{list_id}"), Some("admin"), &[], Some(json!({"public": false}))).await.status_code(), StatusCode::PRECONDITION_REQUIRED);
 
         // Bounce, danh sách chặn, xuất / xoá theo email.
         let bounce = send(http, "POST", "/newsletter/bounces", Some("admin"), &[], Some(json!({"email": "web@example.com", "type": "complaint"}))).await;
@@ -277,10 +277,10 @@ async fn vong_doi_qua_http() {
         let suppressions = send(http, "GET", "/newsletter/suppressions", Some("reader"), &[], None).await;
         assert_eq!(suppressions.json()["data"][0]["reason"], "complaint");
         let data = send(http, "GET", "/newsletter/data?email=ADA@example.com", Some("admin"), &[], None).await;
-        assert_eq!(data.status(), StatusCode::OK, "{}", data.json());
+        assert_eq!(data.status_code(), StatusCode::OK, "{}", data.json());
         assert_eq!(data.json()["data"]["deliveries"].as_array().unwrap().len(), 1);
-        assert_eq!(send(http, "GET", "/newsletter/data?email=ada@example.com", Some("reader"), &[], None).await.status(), StatusCode::FORBIDDEN);
-        assert_eq!(send(http, "GET", "/newsletter/data", Some("admin"), &[], None).await.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(send(http, "GET", "/newsletter/data?email=ada@example.com", Some("reader"), &[], None).await.status_code(), StatusCode::FORBIDDEN);
+        assert_eq!(send(http, "GET", "/newsletter/data", Some("admin"), &[], None).await.status_code(), StatusCode::UNPROCESSABLE_ENTITY);
         let erased = send(http, "DELETE", "/newsletter/data?email=ada@example.com", Some("admin"), &[], None).await;
         assert_eq!(erased.json()["data"]["deleted"], true);
         let after = send(http, "GET", "/newsletter/data?email=ada@example.com", Some("admin"), &[], None).await;
@@ -415,7 +415,7 @@ async fn hai_khach_cung_key_danh_sach_khong_ro_ri() {
         for (who, name) in [("admin-a", marker), ("admin-b", "List B")] {
             let body = json!({"key": "weekly", "name": {"en": name}, "public": true});
             let created = send(http, "POST", "/newsletter/lists", Some(who), &[], Some(body)).await;
-            assert_eq!(created.status(), StatusCode::CREATED, "{}", created.json());
+            assert_eq!(created.status_code(), StatusCode::CREATED, "{}", created.json());
             lists.push(created.json()["data"]["id"].as_str().unwrap().to_owned());
         }
         for (slug, name) in [("a", marker), ("b", "List B")] {
@@ -428,7 +428,7 @@ async fn hai_khach_cung_key_danh_sach_khong_ro_ri() {
                 None,
             )
             .await;
-            assert_eq!(public.status(), StatusCode::OK, "{}", public.json());
+            assert_eq!(public.status_code(), StatusCode::OK, "{}", public.json());
             assert_eq!(public.json()["data"]["lists"][0]["name"], name);
         }
 
@@ -442,7 +442,7 @@ async fn hai_khach_cung_key_danh_sach_khong_ro_ri() {
             let queued =
                 send(http, "POST", "/newsletter/public/subscribe", Some(who), &[], Some(body))
                     .await;
-            assert_eq!(queued.status(), StatusCode::ACCEPTED, "{}", queued.json());
+            assert_eq!(queued.status_code(), StatusCode::ACCEPTED, "{}", queued.json());
         }
         app.work().await;
         let a_confirm = token_in(&app.mailer.to(&email)[0].text);
@@ -462,12 +462,12 @@ async fn hai_khach_cung_key_danh_sach_khong_ro_ri() {
             format!("t{}.{}", uuid::Uuid::now_v7().simple(), raw(&a_confirm)),
         ] {
             let refused = confirm(forged).await;
-            assert_eq!(refused.status(), StatusCode::BAD_REQUEST, "{}", refused.json());
+            assert_eq!(refused.status_code(), StatusCode::BAD_REQUEST, "{}", refused.json());
             assert_eq!(refused.code().as_deref(), Some("newsletter.confirmation_invalid"));
         }
         for token in [a_confirm, b_confirm] {
             let confirmed = confirm(token).await;
-            assert_eq!(confirmed.status(), StatusCode::OK, "{}", confirmed.json());
+            assert_eq!(confirmed.status_code(), StatusCode::OK, "{}", confirmed.json());
         }
         let confirmed_b = send(
             http,
@@ -484,7 +484,7 @@ async fn hai_khach_cung_key_danh_sach_khong_ro_ri() {
         let draft = json!({"list_id": lists[0], "subject": marker, "body_text": marker});
         let campaign =
             send(http, "POST", "/newsletter/campaigns", Some("admin-a"), &[], Some(draft)).await;
-        assert_eq!(campaign.status(), StatusCode::CREATED, "{}", campaign.json());
+        assert_eq!(campaign.status_code(), StatusCode::CREATED, "{}", campaign.json());
         let campaign_id = campaign.json()["data"]["id"].as_str().unwrap().to_owned();
         let read = send(
             http,
@@ -495,11 +495,11 @@ async fn hai_khach_cung_key_danh_sach_khong_ro_ri() {
             None,
         )
         .await;
-        let etag = read.header(header::ETAG).to_owned();
+        let etag = read.header("etag").to_owned();
         let path = format!("/newsletter/campaigns/{campaign_id}/send");
         let started =
             send(http, "POST", &path, Some("admin-a"), &[("if-match", &etag)], None).await;
-        assert_eq!(started.status(), StatusCode::OK, "{}", started.json());
+        assert_eq!(started.status_code(), StatusCode::OK, "{}", started.json());
         app.work().await;
         let mail = app.mailer.to(&email).pop().unwrap();
         let header =
@@ -509,9 +509,9 @@ async fn hai_khach_cung_key_danh_sach_khong_ro_ri() {
         let forged = format!("t{b_id}.{}", raw(&token));
         let prefs = |token: &str| format!("/newsletter/public/preferences?token={token}");
         let refused = send(http, "GET", &prefs(&forged), None, &[], None).await;
-        assert_eq!(refused.status(), StatusCode::NOT_FOUND, "{}", refused.json());
+        assert_eq!(refused.status_code(), StatusCode::NOT_FOUND, "{}", refused.json());
         let mine = send(http, "GET", &prefs(&token), None, &[], None).await;
-        assert_eq!(mine.status(), StatusCode::OK, "{}", mine.json());
+        assert_eq!(mine.status_code(), StatusCode::OK, "{}", mine.json());
         // Huỷ một chạm ở tên miền chính như ứng dụng mail: huỷ thật ở khách A.
         let one_click = |token: &str| format!("/newsletter/public/unsubscribe?token={token}");
         let form = Some("application/x-www-form-urlencoded");
@@ -528,7 +528,7 @@ async fn hai_khach_cung_key_danh_sach_khong_ro_ri() {
         .await;
         assert_eq!(still.json()["data"], json!([]), "{}", still.json());
         let done = raw_send(http, &one_click(&token), form, body()).await;
-        assert_eq!(done.status(), StatusCode::OK);
+        assert_eq!(done.status_code(), StatusCode::OK);
         let left = send(
             http,
             "GET",
@@ -544,7 +544,7 @@ async fn hai_khach_cung_key_danh_sach_khong_ro_ri() {
         let suppression =
             send(http, "POST", "/newsletter/suppressions", Some("admin-a"), &[], Some(blocked))
                 .await;
-        assert_eq!(suppression.status(), StatusCode::CREATED, "{}", suppression.json());
+        assert_eq!(suppression.status_code(), StatusCode::CREATED, "{}", suppression.json());
         let suppression_id = suppression.json()["data"]["id"].as_str().unwrap().to_owned();
         let found = send(http, "GET", "/newsletter/subscribers", Some("admin-a"), &[], None).await;
         let subscriber_id = found.json()["data"][0]["id"].as_str().unwrap().to_owned();
@@ -572,7 +572,7 @@ async fn raw_send(
     body: Option<String>,
 ) -> TestResponse {
     let answer = raw(http, "POST", uri, None, &[], content_type, body).await;
-    assert_eq!(answer.status(), StatusCode::OK, "{}", String::from_utf8_lossy(answer.body()));
+    assert_eq!(answer.status_code(), StatusCode::OK, "{}", String::from_utf8_lossy(answer.body()));
     answer
 }
 
@@ -595,13 +595,13 @@ async fn sap_nguoi_dang_ky_theo_email_va_trang_thai() {
         let imported =
             send(http, "POST", "/newsletter/subscribers/import", Some("admin"), &[], Some(body))
                 .await;
-        assert!(imported.status().is_success(), "{}", imported.json());
+        assert!(imported.status_code().is_success(), "{}", imported.json());
 
         let mut seen = Vec::new();
         let mut uri = "/newsletter/subscribers?sort=email&order=asc&limit=3".to_owned();
         loop {
             let page = send(http, "GET", &uri, Some("reader"), &[], None).await;
-            assert_eq!(page.status(), StatusCode::OK, "{}", page.json());
+            assert_eq!(page.status_code(), StatusCode::OK, "{}", page.json());
             let json = page.json();
             seen.extend(
                 json["data"]
@@ -637,10 +637,10 @@ async fn sap_nguoi_dang_ky_theo_email_va_trang_thai() {
         let by_status =
             send(http, "GET", "/newsletter/subscribers?sort=status", Some("reader"), &[], None)
                 .await;
-        assert_eq!(by_status.status(), StatusCode::OK);
+        assert_eq!(by_status.status_code(), StatusCode::OK);
         let bad =
             send(http, "GET", "/newsletter/subscribers?sort=name", Some("reader"), &[], None).await;
-        assert_eq!(bad.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(bad.status_code(), StatusCode::UNPROCESSABLE_ENTITY);
     })
     .await
     .unwrap();
@@ -655,7 +655,7 @@ async fn chan_hang_loat_nguoi_dang_ky() {
         let http = &app.http;
         let list =
             send(http, "POST", "/newsletter/lists", Some("admin"), &[], Some(list_body())).await;
-        assert_eq!(list.status(), StatusCode::CREATED, "{}", list.json());
+        assert_eq!(list.status_code(), StatusCode::CREATED, "{}", list.json());
         for email in ["a@example.com", "b@example.com"] {
             let added = send(
                 http,
@@ -666,7 +666,7 @@ async fn chan_hang_loat_nguoi_dang_ky() {
                 Some(json!({"email": email, "lists": ["weekly"]})),
             )
             .await;
-            assert_eq!(added.status(), StatusCode::ACCEPTED, "{}", added.json());
+            assert_eq!(added.status_code(), StatusCode::ACCEPTED, "{}", added.json());
         }
         app.work().await;
         let listed = send(http, "GET", "/newsletter/subscribers", Some("reader"), &[], None).await;
@@ -687,7 +687,7 @@ async fn chan_hang_loat_nguoi_dang_ky() {
             Some(json!({"ids": ids})),
         )
         .await;
-        assert_eq!(denied.status(), StatusCode::FORBIDDEN);
+        assert_eq!(denied.status_code(), StatusCode::FORBIDDEN);
         for _ in 0..2 {
             let queued = send(
                 http,
@@ -698,7 +698,7 @@ async fn chan_hang_loat_nguoi_dang_ky() {
                 Some(json!({"ids": ids})),
             )
             .await;
-            assert_eq!(queued.status(), StatusCode::CREATED, "{}", queued.json());
+            assert_eq!(queued.status_code(), StatusCode::CREATED, "{}", queued.json());
             app.work().await;
         }
         let blocked =
@@ -727,7 +727,7 @@ async fn agent_khong_xoa_hang_loat_va_hen_gio_phai_cho_duyet() {
         let http = &app.http;
         let list =
             send(http, "POST", "/newsletter/lists", Some("admin"), &[], Some(list_body())).await;
-        assert_eq!(list.status(), StatusCode::CREATED, "{}", list.json());
+        assert_eq!(list.status_code(), StatusCode::CREATED, "{}", list.json());
         let added = send(
             http,
             "POST",
@@ -737,7 +737,7 @@ async fn agent_khong_xoa_hang_loat_va_hen_gio_phai_cho_duyet() {
             Some(json!({"email": "a@example.com", "lists": ["weekly"]})),
         )
         .await;
-        assert_eq!(added.status(), StatusCode::ACCEPTED, "{}", added.json());
+        assert_eq!(added.status_code(), StatusCode::ACCEPTED, "{}", added.json());
         app.work().await;
         let listed = send(http, "GET", "/newsletter/subscribers", Some("reader"), &[], None).await;
         let id = listed.json()["data"][0]["id"].as_str().unwrap().to_owned();
@@ -752,7 +752,7 @@ async fn agent_khong_xoa_hang_loat_va_hen_gio_phai_cho_duyet() {
             Some(json!({"ids": [id]})),
         )
         .await;
-        assert_eq!(refused.status(), StatusCode::FORBIDDEN);
+        assert_eq!(refused.status_code(), StatusCode::FORBIDDEN);
         assert_eq!(refused.code().as_deref(), Some("kernel.bulk_requires_person"));
         let preview = send(
             http,
@@ -763,7 +763,7 @@ async fn agent_khong_xoa_hang_loat_va_hen_gio_phai_cho_duyet() {
             Some(json!({"ids": [id], "dry_run": true})),
         )
         .await;
-        assert_eq!(preview.status(), StatusCode::OK, "{}", preview.json());
+        assert_eq!(preview.status_code(), StatusCode::OK, "{}", preview.json());
         let block = "/kernel/bulk/newsletter.list_newsletter_subscribers/block";
         let blocked = send(
             http,
@@ -774,7 +774,7 @@ async fn agent_khong_xoa_hang_loat_va_hen_gio_phai_cho_duyet() {
             Some(json!({"ids": [id]})),
         )
         .await;
-        assert_eq!(blocked.status(), StatusCode::CREATED, "{}", blocked.json());
+        assert_eq!(blocked.status_code(), StatusCode::CREATED, "{}", blocked.json());
         let one = send(
             http,
             "DELETE",
@@ -784,7 +784,7 @@ async fn agent_khong_xoa_hang_loat_va_hen_gio_phai_cho_duyet() {
             None,
         )
         .await;
-        assert_eq!(one.status(), StatusCode::ACCEPTED, "{}", one.json());
+        assert_eq!(one.status_code(), StatusCode::ACCEPTED, "{}", one.json());
         assert_eq!(one.json()["data"]["status"], "pending");
     })
     .await

@@ -12,7 +12,7 @@ use uuid::Uuid;
 
 use super::handle::Handle;
 use super::query::{Find, read_rows};
-use super::record::{Agg, Col, Expr, Record, Selectable, SubOrigin, Subs};
+use super::record::{Agg, Col, Expr, Record, Subs};
 use super::value::{DbValue, FromRow, Row, SortKey};
 use crate::error::Error;
 use crate::pagination::{Order, Page, PageRequest, Pagination, SortValue, text_key_cursor};
@@ -418,13 +418,5 @@ impl<R: Record, T: DbValue> Agg<R, T> {
     /// `aggregate <= value`.
     pub fn lte(self, value: T) -> Having<R> {
         self.compare(value, sea_query::ExprTrait::lte)
-    }
-}
-
-// Biểu thức (vd `COALESCE`) trong danh sách chọn, để đọc lại khoá của `group_by_expr`.
-impl<R: Record, T: DbValue> Selectable<R> for Expr<R, T> {
-    type Out = T;
-    fn select_expr(self) -> (sea_query::Expr, Vec<SubOrigin>) {
-        (self.inner, self.subs)
     }
 }

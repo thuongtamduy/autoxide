@@ -103,20 +103,21 @@ impl PublicLimits {
         let Ok(mut counts) = self.by_address.lock() else { return Ok(()) };
         let Counts { windows, swept_at } = &mut *counts;
         if windows.len() >= SWEEP_ABOVE
-            && swept_at.is_none_or(|at| now.duration_since(at) >= Duration::from_secs(1))
+            && swept_at.is_none_or(|at| now.saturating_duration_since(at) >= Duration::from_secs(1))
         {
-            windows.retain(|_, (start, _)| now.duration_since(*start) < WINDOW);
+            windows.retain(|_, (start, _)| now.saturating_duration_since(*start) < WINDOW);
             *swept_at = Some(now);
         }
         if windows.len() >= MAX_ADDRESSES && !windows.contains_key(key) {
             windows.clear();
         }
         let entry = windows.entry(key.to_owned()).or_insert((now, 0));
-        if now.duration_since(entry.0) >= WINDOW {
+        if now.saturating_duration_since(entry.0) >= WINDOW {
             *entry = (now, 0);
         }
         if entry.1 >= limit {
-            let wait = WINDOW.saturating_sub(now.duration_since(entry.0)).as_secs().max(1);
+            let wait =
+                WINDOW.saturating_sub(now.saturating_duration_since(entry.0)).as_secs().max(1);
             return Err(Error::too_many_requests(
                 "content.public_search_rate_limited",
                 "Too many searches from your network. Try again in {seconds} seconds.",

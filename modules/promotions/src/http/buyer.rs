@@ -5,36 +5,34 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{
+    Params, Path, Query, Routes, Schema, State, ValidJson, Validate, endpoint,
+};
 use autoxide_kernel::pagination::{NaturalOrderPageQuery, Page, PageQuery, PageRequest};
 use autoxide_kernel::reference::Submitted;
-use autoxide_kernel::response::{Created, Data, Problem};
+use autoxide_kernel::response::{Created, Data, Problem, Saved};
+use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
-use axum::extract::{Path, Query, State};
-use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
-use utoipa::{IntoParams, ToSchema};
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::api::{Cart, Evaluation, Redemption, Voucher, VoucherStatus};
 use crate::http::dto::{LegalLimitDto, NoticeRuleDto};
 use crate::permissions::{PUBLISH, READ};
 use crate::service::PromotionsService;
 
-pub(crate) fn routes(service: Arc<PromotionsService>) -> OpenApiRouter {
-    OpenApiRouter::new()
-        .routes(routes!(evaluate))
-        .routes(routes!(legal_limits))
-        .routes(routes!(notice_rules))
-        .routes(routes!(list_redemptions))
-        .routes(routes!(release_redemption))
-        .routes(routes!(my_vouchers))
-        .routes(routes!(claim_code))
-        .routes(routes!(claim))
-        .with_state(service)
+pub(crate) fn routes(service: Arc<PromotionsService>) -> Routes {
+    routes![
+        evaluate,
+        legal_limits,
+        notice_rules,
+        list_redemptions,
+        release_redemption,
+        my_vouchers,
+        claim_code,
+        claim,
+    ]
+    .with_state(service)
 }
 
 /// Thân là một `Cart` (ValidJson cần `Validate`; service kiểm giỏ).
@@ -47,12 +45,11 @@ pub(crate) struct CartBody(pub Cart);
 /// Requires `promotions.read` covering the unit of the cart (`org_id`). The same computation `orders` uses: every discount shared out to
 /// the lines with a reason the buyer can read, gifts, codes and vouchers that do not apply (with
 /// reasons, the cart still works), and the `fingerprint` to send back when the order holds them.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/evaluate",
-    extensions(("x-permissions" = json!(["promotions.read"]))),
+    permission = "promotions.read",
     operation_id = "evaluate_promotions",
-    security(("bearer" = [])),
     request_body = Cart,
     responses(
         (status = 200, description = "The promotions of the cart.", body = Data<Evaluation>),
@@ -73,7 +70,7 @@ async fn evaluate(
 }
 
 /// Date of the law data to show.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 pub(crate) struct AtQuery {
     /// Day `YYYY-MM-DD`; defaults to today.
     pub at: Option<Date>,
@@ -85,12 +82,11 @@ pub(crate) struct AtQuery {
 /// ("to be checked against the original text"); loaded with `autoxide task
 /// promotions.load_legal_data`. By promotion kind, then program kind and jurisdiction (A→Z unless
 /// `order=desc`); paged with `limit` / `cursor`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/legal-limits",
-    extensions(("x-permissions" = json!(["promotions.read"]))),
+    permission = "promotions.read",
     operation_id = "list_promotion_legal_limits",
-    security(("bearer" = [])),
     params(AtQuery, NaturalOrderPageQuery),
     responses(
         (status = 200, description = "One page of the limits in force.", body = Page<LegalLimitDto>),
@@ -116,12 +112,11 @@ async fn legal_limits(
 /// Requires `promotions.read`. Shared law data: which promotions must be notified, to whom and
 /// how many days before. By promotion kind, then jurisdiction (A→Z unless `order=desc`); paged
 /// with `limit` / `cursor`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/notice-rules",
-    extensions(("x-permissions" = json!(["promotions.read"]))),
+    permission = "promotions.read",
     operation_id = "list_promotion_notice_rules",
-    security(("bearer" = [])),
     params(AtQuery, NaturalOrderPageQuery),
     responses(
         (status = 200, description = "One page of the rules in force.", body = Page<NoticeRuleDto>),
@@ -143,7 +138,7 @@ async fn notice_rules(
 }
 
 /// Filters of the redemption list.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 pub(crate) struct RedemptionsQuery {
     /// Only the usage held for this order.
     pub order_id: Option<Uuid>,
@@ -152,7 +147,7 @@ pub(crate) struct RedemptionsQuery {
 }
 
 /// Promotion usage held for an order.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = PromotionsRedemptionItem)]
 pub(crate) struct RedemptionItem {
     pub id: Uuid,
@@ -168,12 +163,11 @@ pub(crate) struct RedemptionItem {
 /// List the promotion usage held for orders.
 ///
 /// Requires `promotions.read`; its scope decides which stores' orders you see.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/redemptions",
-    extensions(("x-permissions" = json!(["promotions.read"]))),
+    permission = "promotions.read",
     operation_id = "list_promotion_redemptions",
-    security(("bearer" = [])),
     params(RedemptionsQuery, PageQuery),
     responses(
         (status = 200, description = "One page of redemptions.", body = Page<RedemptionItem>),
@@ -210,12 +204,11 @@ async fn list_redemptions(
 /// Requires `promotions.publish` on the store. Same as an order being cancelled: held usage is
 /// given back; confirmed usage is given back when the promotion allows it, vouchers return to
 /// the wallet while valid.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/redemptions/{id}/release",
-    extensions(("x-permissions" = json!(["promotions.publish"]))),
+    permission = "promotions.publish",
     operation_id = "release_promotion_redemption",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the redemption.")),
     responses(
         (status = 200, description = "Released (or already released).", body = Data<Redemption>),
@@ -236,7 +229,7 @@ async fn release_redemption(
 }
 
 /// Filters of the wallet.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 pub(crate) struct WalletQuery {
     /// Only vouchers in this state: `available`, `held`, `used`, `expired` or `revoked`.
     pub status: Option<VoucherStatus>,
@@ -245,12 +238,12 @@ pub(crate) struct WalletQuery {
 /// List the vouchers in your wallet, soonest to expire first.
 ///
 /// For buyer accounts; a staff account needs `promotions.use`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/me/vouchers",
-    extensions(("x-permissions" = json!(["promotions.use"])), ("x-buyers" = json!(true))),
+    permission = "promotions.use",
+    extensions(("x-buyers" = json!(true))),
     operation_id = "list_my_vouchers",
-    security(("bearer" = [])),
     params(WalletQuery, PageQuery),
     responses(
         (status = 200, description = "One page of your vouchers.", body = Page<Voucher>),
@@ -272,7 +265,7 @@ async fn my_vouchers(
 }
 
 /// A claim code to enter.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = PromotionsClaimCodeRequest)]
 pub(crate) struct ClaimCodeRequest {
@@ -280,10 +273,10 @@ pub(crate) struct ClaimCodeRequest {
     pub code: String,
 }
 
-fn voucher_response(submitted: Submitted<Voucher>, location: String) -> Response {
+fn voucher_response(submitted: Submitted<Voucher>, location: String) -> Saved<Voucher> {
     match submitted {
-        Submitted::Created(voucher) => Created::new(location, voucher).into_response(),
-        Submitted::Replayed(voucher) => Data { data: voucher }.into_response(),
+        Submitted::Created(voucher) => Saved::Created(Created::new(location, voucher)),
+        Submitted::Replayed(voucher) => Saved::Existing(voucher),
     }
 }
 
@@ -292,12 +285,12 @@ fn voucher_response(submitted: Submitted<Voucher>, location: String) -> Response
 /// For buyer accounts; a staff account needs `promotions.use`. Tries are limited
 /// (`promotions.too_many_attempts`). Entering the
 /// same code again returns the voucher you already have (200).
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/me/vouchers/claim-code",
-    extensions(("x-permissions" = json!(["promotions.use"])), ("x-buyers" = json!(true))),
+    permission = "promotions.use",
+    extensions(("x-buyers" = json!(true))),
     operation_id = "claim_voucher_code",
-    security(("bearer" = [])),
     request_body = ClaimCodeRequest,
     responses(
         (status = 201, description = "The voucher is in your wallet.", body = Data<Voucher>, headers(("Location" = String, description = "Path of your wallet."))),
@@ -314,7 +307,7 @@ async fn claim_code(
     tenant: TenantContext,
     principal: Principal,
     ValidJson(body): ValidJson<ClaimCodeRequest>,
-) -> Result<Response, Error> {
+) -> Result<Saved<Voucher>, Error> {
     super::require_use(&principal)?;
     let submitted = service.claim_code(&tenant, &principal, &body.code).await?;
     Ok(voucher_response(submitted, "/promotions/me/vouchers".to_owned()))
@@ -324,12 +317,12 @@ async fn claim_code(
 ///
 /// For buyer accounts; a staff account needs `promotions.use`. Only promotions with `claimable`.
 /// Vouchers left are a real count.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/public/promotions/{id}/claim",
-    extensions(("x-permissions" = json!(["promotions.use"])), ("x-buyers" = json!(true))),
+    permission = "promotions.use",
+    extensions(("x-buyers" = json!(true))),
     operation_id = "claim_promotion_voucher",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the promotion.")),
     responses(
         (status = 201, description = "The voucher is in your wallet.", body = Data<Voucher>, headers(("Location" = String, description = "Path of your wallet."))),
@@ -345,14 +338,14 @@ async fn claim(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
-) -> Result<Response, Error> {
+) -> Result<Saved<Voucher>, Error> {
     super::require_use(&principal)?;
     let submitted = service.claim(&tenant, &principal, id).await?;
     Ok(voucher_response(submitted, "/promotions/me/vouchers".to_owned()))
 }
 
 impl Validate for CartBody {
-    fn validate(&self) -> Result<(), validator::ValidationErrors> {
+    fn check(&self) -> Result<(), Error> {
         Ok(())
     }
 }

@@ -105,3 +105,42 @@ async fn numbering_scopes_and_tenants_independent() {
     .await
     .unwrap();
 }
+
+/// Cấp số qua handle `db` của khách (`tenant.db()`, như module đã chuyển): chốt chặn khách lúc chạy
+/// (D-20261128-tenant-runtime-guard) cho câu upsert của `kernel_sequences` chạy; hai khách cùng tên dãy đếm riêng.
+#[tokio::test]
+async fn numbering_next_on_a_tenant_handle() {
+    use autoxide_kernel::db::register_tenant_tables_for_tests;
+    use autoxide_kernel::tenancy::{MAIN_PLACEMENT, TenantContext, TenantStatus};
+
+    TestDatabase::run(async |test| {
+        let database = database(test).await;
+        // Trong app thật bảng cấp khách của kernel được đăng ký lúc khởi động; ở đây đăng ký tay để chốt chặn chạy.
+        register_tenant_tables_for_tests(&["kernel_sequences"]);
+        let context = |id: TenantId| {
+            TenantContext::new(
+                id,
+                "t".to_owned(),
+                "Tenant".to_owned(),
+                TenantStatus::Active,
+                MAIN_PLACEMENT,
+                database.clone(),
+            )
+        };
+        let (a, b) = (context(tenant()), context(tenant()));
+        let issue = async |who: &TenantContext| {
+            let transaction = who.db().begin_write().await.unwrap();
+            let number = numbering::next(&transaction, who.id(), "orders:2026").await.unwrap();
+            transaction.commit().await.unwrap();
+            number
+        };
+        assert_eq!(issue(&a).await, 1);
+        assert_eq!(issue(&a).await, 2);
+        assert_eq!(issue(&b).await, 1, "the same scope of another tenant counts on its own");
+        assert_eq!(issue(&a).await, 3);
+        let read = b.db().read();
+        assert_eq!(numbering::current(&read, b.id(), "orders:2026").await.unwrap(), 1);
+    })
+    .await
+    .unwrap();
+}

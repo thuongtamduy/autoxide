@@ -4,14 +4,13 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
+use autoxide_kernel::http::{
+    Download, NoStore, Params, Path, Query, Routes, Schema, State, endpoint,
+};
 use autoxide_kernel::response::{Data, Problem};
+use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
-use axum::extract::{Path, Query, State};
-use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
-use utoipa::{IntoParams, ToSchema};
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 use uuid::Uuid;
 
 use crate::http::admin::csv_response;
@@ -19,12 +18,16 @@ use crate::notices::NoticeExport;
 use crate::permissions::COMPLIANCE;
 use crate::service::PromotionsService;
 
-pub(crate) fn routes(service: Arc<PromotionsService>) -> OpenApiRouter {
-    OpenApiRouter::new().routes(routes!(export_notice)).with_state(service)
+// Một trong hai: JSON (`Ok`) hay tệp CSV (`Err`). `Result` ở đây không phải lỗi — lớp HTTP trả được cả hai nhánh
+// (cả hai đều thành response), nên dùng nó làm kiểu "hoặc cái này hoặc cái kia" mà không cần kiểu mới.
+type JsonOrCsv = Result<Data<NoticeExport>, NoStore<Download>>;
+
+pub(crate) fn routes(service: Arc<PromotionsService>) -> Routes {
+    routes![export_notice,].with_state(service)
 }
 
 /// Format of an export.
-#[derive(Debug, Clone, Copy, Default, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Copy, Default, Deserialize, Schema)]
 #[serde(rename_all = "snake_case")]
 #[schema(as = PromotionsExportFormat)]
 pub(crate) enum ExportFormat {
@@ -34,7 +37,7 @@ pub(crate) enum ExportFormat {
 }
 
 /// Format of the notice export.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 pub(crate) struct ExportQuery {
     /// `json` (default) or `csv` (one line per authority, safe to open in a spreadsheet).
     #[param(inline)]
@@ -49,12 +52,11 @@ pub(crate) struct ExportQuery {
 /// to submit, the legal basis and what was recorded with
 /// `PATCH /api/v1/promotions/{id}/notices/{authority_code}`. People submit the notice; this only
 /// prepares the data. `rules_found` is `false` when no law data is in force for the promotion.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/promotions/{id}/notice-export",
-    extensions(("x-permissions" = json!(["promotions.compliance", "promotions.read"]))),
+    permission = ["promotions.compliance", "promotions.read"],
     operation_id = "export_promotion_notice",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the promotion."), ExportQuery),
     responses(
         (status = 200, description = "The notice data: JSON (`format=json`) or a CSV file (`format=csv`).", content(
@@ -72,11 +74,13 @@ async fn export_notice(
     principal: Principal,
     Path(id): Path<Uuid>,
     Query(query): Query<ExportQuery>,
-) -> Result<Response, Error> {
+) -> Result<JsonOrCsv, Error> {
     principal.require(&COMPLIANCE)?;
     let export = service.notice_export(&tenant, &principal, id).await?;
     Ok(match query.format.unwrap_or_default() {
-        ExportFormat::Json => Data { data: export }.into_response(),
-        ExportFormat::Csv => csv_response(export.to_csv(), &format!("promotion-{id}-notice.csv")),
+        ExportFormat::Json => Ok(Data { data: export }),
+        ExportFormat::Csv => {
+            Err(csv_response(export.to_csv(), &format!("promotion-{id}-notice.csv")))
+        }
     })
 }

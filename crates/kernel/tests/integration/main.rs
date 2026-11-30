@@ -20,6 +20,7 @@ mod compression;
 mod contribute;
 mod custom_fields_limit;
 mod database;
+mod db_expr;
 mod db_grouped;
 mod db_layer;
 mod db_within;

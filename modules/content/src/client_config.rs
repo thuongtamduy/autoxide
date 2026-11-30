@@ -3,15 +3,15 @@
 use std::sync::Arc;
 
 use autoxide_kernel::error::Error;
+use autoxide_kernel::http::Schema;
 use autoxide_kernel::module::{ClientSection, TenantClientSection};
 use autoxide_kernel::tenancy::TenantContext;
 use serde::Serialize;
-use utoipa::ToSchema;
 
 use crate::config::ContentConfig;
 
 /// Content settings an interface needs.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 #[schema(as = ContentClientConfig)]
 struct ContentClientConfig {
     /// Languages entries may be written in: the tenant's `content.locales` setting, otherwise
@@ -47,7 +47,7 @@ pub(crate) fn section(config: &ContentConfig) -> Result<Option<ClientSection>, E
 /// Ngôn ngữ của khách cho phần `content` (cấu hình `content.locales`, `content.default_locale`).
 pub(crate) struct TenantLanguages(pub(crate) Arc<crate::service::ContentService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl TenantClientSection for TenantLanguages {
     async fn overrides(
         &self,

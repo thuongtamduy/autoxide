@@ -5,21 +5,18 @@ use autoxide_kernel::time::Timestamp;
 use std::collections::{HashMap, HashSet};
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::{AcceptedBy, Queries, Tenant, TenantKey, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::pagination::{Page, PageRequest, SortValue, fetch_page, fetch_page_by};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use sea_orm::sea_query::{OnConflict, Query};
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, IntoActiveModel, QueryFilter, Set,
-};
+use autoxide_kernel::http::Schema;
+use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::tenancy::TenantContext;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
-use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::audience::lists::List;
-use crate::entity::{delivery, subscriber, subscription, suppression};
+use crate::entity::{DeliveryRow, SubscriberRow, SubscriptionRow, SuppressionRow};
 use crate::events::{self, Change};
 use crate::permissions::{NEWSLETTER_EXPORT, NEWSLETTER_MANAGE, NEWSLETTER_READ};
 use crate::service::{NewsletterService, from_json, now, subscriber_not_found, to_json};
@@ -32,7 +29,7 @@ const IMPORT_MAX: usize = 1000;
 const IMPORT_CHUNK: usize = 100;
 
 /// Where a subscriber stands on one list.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum SubscriptionStatus {
     /// Asked to join; waits for the confirmation link. Gets no campaign.
@@ -62,7 +59,7 @@ impl SubscriptionStatus {
 }
 
 /// Whether a subscriber may get mail at all.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum SubscriberStatus {
     /// Gets the campaigns of the lists they confirmed.
@@ -83,7 +80,7 @@ impl SubscriberStatus {
 /// Một đăng ký, kèm `key` của danh sách (khi danh sách còn).
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Membership {
-    pub row: subscription::Model,
+    pub row: SubscriptionRow,
     pub list_key: Option<String>,
     pub consent: Option<Value>,
 }
@@ -91,7 +88,7 @@ pub(crate) struct Membership {
 /// Một người đăng ký, kèm các đăng ký và lý do bị chặn gửi (nếu có).
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Subscriber {
-    pub row: subscriber::Model,
+    pub row: SubscriberRow,
     pub attributes: Map<String, Value>,
     pub subscriptions: Vec<Membership>,
     /// Lý do trong danh sách chặn (`hard_bounce`…), nếu địa chỉ bị chặn.
@@ -109,12 +106,12 @@ impl Subscriber {
 }
 
 /// Tóm tắt người đăng ký cho event: không có email, tên hay thuộc tính.
-pub(crate) fn summary(row: &subscriber::Model) -> Value {
+pub(crate) fn summary(row: &SubscriberRow) -> Value {
     json!({"id": row.id, "status": row.status, "locale": row.locale})
 }
 
 /// Tóm tắt một đăng ký cho event.
-pub(crate) fn subscription_summary(row: &subscription::Model, list_key: &str) -> Value {
+pub(crate) fn subscription_summary(row: &SubscriptionRow, list_key: &str) -> Value {
     json!({
         "subscriber_id": row.subscriber_id,
         "list_id": row.list_id,
@@ -138,7 +135,7 @@ pub(crate) struct SubscriberFilter {
 }
 
 /// How to sort subscribers; the direction is `order`.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Schema)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum SubscriberSort {
     /// When they were added (the default).
@@ -170,7 +167,7 @@ pub(crate) struct ImportInput {
 }
 
 /// Result of an import.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Schema)]
 pub(crate) struct ImportReport {
     /// New subscribers (addresses not known before).
     pub created: u64,
@@ -199,8 +196,8 @@ pub(crate) struct SubscriberChange {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct EmailData {
     pub subscriber: Option<Subscriber>,
-    pub deliveries: Vec<delivery::Model>,
-    pub suppression: Option<suppression::Model>,
+    pub deliveries: Vec<DeliveryRow>,
+    pub suppression: Option<SuppressionRow>,
 }
 
 impl NewsletterService {
@@ -213,51 +210,53 @@ impl NewsletterService {
         page: &PageRequest,
     ) -> Result<Page<Subscriber>, Error> {
         principal.require(&NEWSLETTER_READ)?;
-        let mut select = subscriber::Entity::find().scoped(tenant);
+        let read = tenant.db().read();
+        let mut select = read.find::<SubscriberRow>();
         if let Some(email) =
             filter.email.as_deref().map(str::trim).filter(|email| !email.is_empty())
         {
+            // Địa chỉ lưu chữ thường; `fold` chuẩn hoá chữ tìm như trước đây.
             select =
-                select.filter(autoxide_kernel::search::contains(subscriber::Column::Email, email));
+                select.filter(SubscriberRow::EMAIL.contains(&autoxide_kernel::search::fold(email)));
         }
         if let Some(blocked) = filter.blocked {
-            let status = subscriber::Column::Status;
-            select =
-                select.filter(if blocked { status.eq("blocked") } else { status.ne("blocked") });
+            let status = SubscriberRow::STATUS;
+            select = select.filter(if blocked {
+                status.eq("blocked".to_owned())
+            } else {
+                status.ne("blocked".to_owned())
+            });
         }
         if filter.list_id.is_some() || filter.status.is_some() {
-            let mut inner = Query::select();
-            inner
-                .column(subscription::Column::SubscriberId)
-                .from(subscription::Entity)
-                .and_where(subscription::Column::TenantId.eq(tenant.id().as_uuid()));
+            let mut inner = read.sub(SubscriptionRow::SUBSCRIBER_ID);
             if let Some(list_id) = filter.list_id {
-                inner.and_where(subscription::Column::ListId.eq(list_id));
+                inner = inner.filter(SubscriptionRow::LIST_ID.eq(list_id));
             }
             if let Some(status) = filter.status {
-                inner.and_where(subscription::Column::Status.eq(status.as_str()));
+                inner = inner.filter(SubscriptionRow::STATUS.eq(status.as_str().to_owned()));
             }
-            select = select.filter(subscriber::Column::Id.in_subquery(inner.to_owned()));
+            select = select.filter(SubscriberRow::ID.in_sub(inner));
         }
-        let read = tenant.database().read();
-        let id = |row: &subscriber::Model| row.id;
         let found = match filter.sort {
-            SubscriberSort::CreatedAt => {
-                fetch_page(select, subscriber::Column::Id, id, page, read).await?
-            }
+            SubscriberSort::CreatedAt => select.page(SubscriberRow::ID, page).await?,
             SubscriberSort::Email => {
-                let key = |row: &subscriber::Model| SortValue::Text(row.email.clone());
-                let column = subscriber::Column::Email;
-                fetch_page_by(select, column, key, subscriber::Column::Id, id, page, read).await?
+                select
+                    .page_by(SubscriberRow::EMAIL, |row| row.email.clone(), SubscriberRow::ID, page)
+                    .await?
             }
             SubscriberSort::Status => {
-                let key = |row: &subscriber::Model| SortValue::Text(row.status.clone());
-                let column = subscriber::Column::Status;
-                fetch_page_by(select, column, key, subscriber::Column::Id, id, page, read).await?
+                select
+                    .page_by(
+                        SubscriberRow::STATUS,
+                        |row| row.status.clone(),
+                        SubscriberRow::ID,
+                        page,
+                    )
+                    .await?
             }
         };
         let Page { data, pagination } = found;
-        let data = self.describe(tenant.database().read(), tenant, data).await?;
+        let data = self.describe(&read, data).await?;
         Ok(Page { data, pagination })
     }
 
@@ -277,45 +276,42 @@ impl NewsletterService {
         tenant: &TenantContext,
         id: Uuid,
     ) -> Result<Subscriber, Error> {
-        let row = subscriber::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let read = tenant.db().read();
+        let row = read
+            .find::<SubscriberRow>()
+            .filter(SubscriberRow::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(subscriber_not_found)?;
-        self.describe(tenant.database().read(), tenant, vec![row])
-            .await?
-            .pop()
-            .ok_or_else(subscriber_not_found)
+        self.describe(&read, vec![row]).await?.pop().ok_or_else(subscriber_not_found)
     }
 
     /// Đọc kèm đăng ký, `key` danh sách và lý do bị chặn cho `rows` (giữ thứ tự).
-    pub(crate) async fn describe<C: ConnectionTrait>(
+    pub(crate) async fn describe<H: Queries>(
         &self,
-        connection: &C,
-        tenant: &TenantContext,
-        rows: Vec<subscriber::Model>,
-    ) -> Result<Vec<Subscriber>, Error> {
+        handle: &H,
+        rows: Vec<SubscriberRow>,
+    ) -> Result<Vec<Subscriber>, Error>
+    where
+        Tenant: AcceptedBy<H::Access>,
+    {
         if rows.is_empty() {
             return Ok(Vec::new());
         }
         let ids: Vec<Uuid> = rows.iter().map(|row| row.id).collect();
-        let memberships = subscription::Entity::find()
-            .scoped(tenant)
-            .filter(subscription::Column::SubscriberId.is_in(ids))
-            .all(connection)
+        let memberships = handle
+            .find::<SubscriptionRow>()
+            .filter(SubscriptionRow::SUBSCRIBER_ID.is_in(ids))
+            .all()
             .await?;
         let lists = self
-            .lists_by_id(
-                connection,
-                tenant,
-                memberships.iter().map(|row| row.list_id).collect::<HashSet<_>>(),
-            )
+            .lists_by_id(handle, memberships.iter().map(|row| row.list_id).collect::<HashSet<_>>())
             .await?;
         let emails: Vec<String> = rows.iter().map(|row| row.email.clone()).collect();
-        let suppressed: HashMap<String, String> = suppression::Entity::find()
-            .scoped(tenant)
-            .filter(suppression::Column::Email.is_in(emails))
-            .all(connection)
+        let suppressed: HashMap<String, String> = handle
+            .find::<SuppressionRow>()
+            .filter(SuppressionRow::EMAIL.is_in(emails))
+            .all()
             .await?
             .into_iter()
             .map(|row| (row.email, row.reason))
@@ -380,9 +376,7 @@ impl NewsletterService {
         if input.list_ids.is_empty() {
             problems.push(FieldError::new("list_ids", "required", "needs at least one list"));
         }
-        let lists = self
-            .lists_by_id(tenant.database().read(), tenant, input.list_ids.iter().copied())
-            .await?;
+        let lists = self.lists_by_id(&tenant.db().read(), input.list_ids.iter().copied()).await?;
         for (index, id) in input.list_ids.iter().enumerate() {
             if !lists.contains_key(id) {
                 problems.push(FieldError::new(
@@ -421,37 +415,36 @@ impl NewsletterService {
         let mut report = ImportReport::default();
         for chunk in people.chunks(IMPORT_CHUNK) {
             let mut part = ImportReport::default();
-            let transaction = tenant.database().begin_write().await?;
+            let transaction = tenant.db().begin_write().await?;
             for person in chunk {
                 let (row, created) = upsert_subscriber(&transaction, tenant, person, now).await?;
                 if created {
                     part.created += 1;
                 } else {
-                    let mut active = row.clone().into_active_model();
+                    let mut update = transaction.update::<SubscriberRow>();
+                    let mut changed = false;
                     if let Some(name) = &person.name {
-                        active.name = Set(Some(name.clone()));
+                        update = update.set(SubscriberRow::NAME, Some(name.clone()));
+                        changed = true;
                     }
                     if let Some(locale) = person.locale {
-                        active.locale = Set(locale.as_str().to_owned());
+                        update = update.set(SubscriberRow::LOCALE, locale.as_str().to_owned());
+                        changed = true;
                     }
                     if let Some(attributes) = &person.attributes {
-                        active.attributes = Set(to_json(attributes)?);
+                        update = update.set(SubscriberRow::ATTRIBUTES, to_json(attributes)?);
+                        changed = true;
                     }
-                    if active.is_changed() {
-                        active.updated_at = Set(now);
-                        subscriber::Entity::update(active)
-                            .validate()?
-                            .scoped(tenant)
-                            .exec(&transaction)
+                    if changed {
+                        update
+                            .set(SubscriberRow::UPDATED_AT, now)
+                            .filter(SubscriberRow::ID.eq(row.id))
+                            .exec()
                             .await?;
                     }
                 }
                 for list_id in &list_ids {
-                    let existing =
-                        subscription::Entity::find_by_id((tenant.id().as_uuid(), row.id, *list_id))
-                            .scoped(tenant)
-                            .one(&transaction)
-                            .await?;
+                    let existing = find_subscription(&transaction, row.id, *list_id).await?;
                     match existing.as_ref().map(|row| SubscriptionStatus::stored(&row.status)) {
                         Some(SubscriptionStatus::Confirmed) => part.unchanged += 1,
                         Some(SubscriptionStatus::Unsubscribed) => part.kept_unsubscribed += 1,
@@ -524,11 +517,7 @@ impl NewsletterService {
             check_attributes(attributes, "attributes", &mut problems)?;
         }
         let lists = self
-            .lists_by_id(
-                tenant.database().read(),
-                tenant,
-                change.unsubscribe_list_ids.iter().copied(),
-            )
+            .lists_by_id(&tenant.db().read(), change.unsubscribe_list_ids.iter().copied())
             .await?;
         for (index, list_id) in change.unsubscribe_list_ids.iter().enumerate() {
             if !lists.contains_key(list_id) {
@@ -543,38 +532,33 @@ impl NewsletterService {
             return Err(Error::validation(problems));
         }
         let now = now();
-        let mut row = before.row.clone().into_active_model();
+        let transaction = tenant.db().begin_write().await?;
+        // Chỉ ghi cột lệnh này đổi.
+        let mut update = transaction.update::<SubscriberRow>().set(SubscriberRow::UPDATED_AT, now);
         if let Some(name) = name {
-            row.name = Set(name);
+            update = update.set(SubscriberRow::NAME, name);
         }
         if let Some(locale) = change.locale {
-            row.locale = Set(locale.as_str().to_owned());
+            update = update.set(SubscriberRow::LOCALE, locale.as_str().to_owned());
         }
         if let Some(status) = change.status {
-            row.status = Set(status.as_str().to_owned());
+            update = update.set(SubscriberRow::STATUS, status.as_str().to_owned());
             if status == SubscriberStatus::Active {
-                row.blocked_reason = Set(None);
+                update = update.set(SubscriberRow::BLOCKED_REASON, None);
             }
         }
         if let Some(reason) = reason {
-            row.blocked_reason = Set(reason);
+            update = update.set(SubscriberRow::BLOCKED_REASON, reason);
         }
         if let Some(attributes) = &change.attributes {
-            row.attributes = Set(to_json(attributes)?);
+            update = update.set(SubscriberRow::ATTRIBUTES, to_json(attributes)?);
         }
-        row.updated_at = Set(now);
-        let transaction = tenant.database().begin_write().await?;
-        let update = subscriber::Entity::update(row)
-            .validate()?
-            .scoped(tenant)
-            .filter(subscriber::Column::UpdatedAt.eq(expected.unwrap_or(before.row.updated_at)));
-        let after = match update.exec(&transaction).await {
-            Ok(after) => after,
-            Err(sea_orm::DbErr::RecordNotUpdated) => {
-                return Err(autoxide_kernel::version::changed());
-            }
-            Err(error) => return Err(error.into()),
-        };
+        let changed = update
+            .filter(SubscriberRow::ID.eq(id))
+            .filter(SubscriberRow::UPDATED_AT.eq(expected.unwrap_or(before.row.updated_at)))
+            .returning()
+            .await?;
+        let after = changed.into_iter().next().ok_or_else(autoxide_kernel::version::changed)?;
         let actor = Actor::from(principal);
         for list in lists.values() {
             self.unsubscribe_in(&transaction, tenant, actor, id, list, now).await?;
@@ -592,32 +576,28 @@ impl NewsletterService {
     }
 
     /// Huỷ đăng ký `subscriber_id` ở `list` (chưa huỷ thì thôi), kèm event. Trả `true` nếu có đổi.
-    pub(crate) async fn unsubscribe_in<C: ConnectionTrait>(
+    pub(crate) async fn unsubscribe_in(
         &self,
-        connection: &C,
+        transaction: &TenantTx,
         tenant: &TenantContext,
         actor: Actor,
         subscriber_id: Uuid,
         list: &List,
         now: Timestamp,
     ) -> Result<bool, Error> {
-        let updated = subscription::Entity::update_many()
-            .scoped(tenant)
-            .col_expr(
-                subscription::Column::Status,
-                sea_orm::sea_query::Expr::value(SubscriptionStatus::Unsubscribed.as_str()),
+        let updated = transaction
+            .update::<SubscriptionRow>()
+            .set(SubscriptionRow::STATUS, SubscriptionStatus::Unsubscribed.as_str().to_owned())
+            .set(SubscriptionRow::UNSUBSCRIBED_AT, Some(now))
+            .set(SubscriptionRow::UPDATED_AT, now)
+            .filter(SubscriptionRow::SUBSCRIBER_ID.eq(subscriber_id))
+            .filter(SubscriptionRow::LIST_ID.eq(list.row.id))
+            .filter(
+                SubscriptionRow::STATUS.ne(SubscriptionStatus::Unsubscribed.as_str().to_owned()),
             )
-            .col_expr(
-                subscription::Column::UnsubscribedAt,
-                sea_orm::sea_query::Expr::value(Some(now)),
-            )
-            .col_expr(subscription::Column::UpdatedAt, sea_orm::sea_query::Expr::value(now))
-            .filter(subscription::Column::SubscriberId.eq(subscriber_id))
-            .filter(subscription::Column::ListId.eq(list.row.id))
-            .filter(subscription::Column::Status.ne(SubscriptionStatus::Unsubscribed.as_str()))
-            .exec(connection)
+            .exec()
             .await?;
-        if updated.rows_affected == 0 {
+        if updated == 0 {
             return Ok(false);
         }
         let event = events::SubscriptionUnsubscribed(Change {
@@ -630,7 +610,7 @@ impl NewsletterService {
             })),
         });
         self.outbox
-            .record(connection, tenant, actor, events::subscriber_subject(subscriber_id), &event)
+            .record(transaction, tenant, actor, events::subscriber_subject(subscriber_id), &event)
             .await?;
         Ok(true)
     }
@@ -643,10 +623,11 @@ impl NewsletterService {
         id: Uuid,
     ) -> Result<(), Error> {
         principal.require(&NEWSLETTER_MANAGE)?;
-        let transaction = tenant.database().begin_write().await?;
-        let row = subscriber::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(&transaction)
+        let transaction = tenant.db().begin_write().await?;
+        let row = transaction
+            .find::<SubscriberRow>()
+            .filter(SubscriberRow::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(subscriber_not_found)?;
         self.erase(&transaction, tenant, Actor::from(principal), &row).await?;
@@ -663,18 +644,18 @@ impl NewsletterService {
     ) -> Result<EmailData, Error> {
         principal.require(&NEWSLETTER_EXPORT)?;
         let email = required_email(email)?;
-        let read = tenant.database().read();
-        let row = subscriber::Entity::find()
-            .scoped(tenant)
-            .filter(subscriber::Column::Email.eq(email.as_str()))
-            .one(read)
+        let read = tenant.db().read();
+        let row = read
+            .find::<SubscriberRow>()
+            .filter(SubscriberRow::EMAIL.eq(email.clone()))
+            .one()
             .await?;
         let deliveries = match &row {
             Some(row) => {
-                let mut rows = delivery::Entity::find()
-                    .scoped(tenant)
-                    .filter(delivery::Column::SubscriberId.eq(row.id))
-                    .all(read)
+                let mut rows = read
+                    .find::<DeliveryRow>()
+                    .filter(DeliveryRow::SUBSCRIBER_ID.eq(row.id))
+                    .all()
                     .await?;
                 rows.sort_by_key(|row| row.id);
                 rows
@@ -682,13 +663,13 @@ impl NewsletterService {
             None => Vec::new(),
         };
         let subscriber = match row {
-            Some(row) => self.describe(read, tenant, vec![row]).await?.pop(),
+            Some(row) => self.describe(&read, vec![row]).await?.pop(),
             None => None,
         };
-        let suppression = suppression::Entity::find()
-            .scoped(tenant)
-            .filter(suppression::Column::Email.eq(email.as_str()))
-            .one(read)
+        let suppression = read
+            .find::<SuppressionRow>()
+            .filter(SuppressionRow::EMAIL.eq(email.clone()))
+            .one()
             .await?;
         Ok(EmailData { subscriber, deliveries, suppression })
     }
@@ -704,11 +685,11 @@ impl NewsletterService {
     ) -> Result<bool, Error> {
         principal.require(&NEWSLETTER_EXPORT)?;
         let email = required_email(email)?;
-        let transaction = tenant.database().begin_write().await?;
-        let row = subscriber::Entity::find()
-            .scoped(tenant)
-            .filter(subscriber::Column::Email.eq(email.as_str()))
-            .one(&transaction)
+        let transaction = tenant.db().begin_write().await?;
+        let row = transaction
+            .find::<SubscriberRow>()
+            .filter(SubscriberRow::EMAIL.eq(email.clone()))
+            .one()
             .await?;
         let Some(row) = row else {
             return Ok(false);
@@ -720,35 +701,35 @@ impl NewsletterService {
     }
 
     /// Xoá người đăng ký `row` cùng đăng ký, lượt gửi, token, kèm event (không có email).
-    async fn erase<C: ConnectionTrait>(
+    async fn erase(
         &self,
-        connection: &C,
+        transaction: &TenantTx,
         tenant: &TenantContext,
         actor: Actor,
-        row: &subscriber::Model,
+        row: &SubscriberRow,
     ) -> Result<(), Error> {
-        let subscriptions = subscription::Entity::delete_many()
-            .scoped(tenant)
-            .filter(subscription::Column::SubscriberId.eq(row.id))
-            .exec(connection)
+        let subscriptions = transaction
+            .delete::<SubscriptionRow>()
+            .filter(SubscriptionRow::SUBSCRIBER_ID.eq(row.id))
+            .exec()
             .await?;
-        let deliveries = delivery::Entity::delete_many()
-            .scoped(tenant)
-            .filter(delivery::Column::SubscriberId.eq(row.id))
-            .exec(connection)
+        let deliveries = transaction
+            .delete::<DeliveryRow>()
+            .filter(DeliveryRow::SUBSCRIBER_ID.eq(row.id))
+            .exec()
             .await?;
-        self.tokens.forget(connection, tenant, &row.id.to_string()).await?;
-        subscriber::Entity::delete_by_id(row.id).scoped(tenant).exec(connection).await?;
+        self.tokens.forget(transaction, tenant, &row.id.to_string()).await?;
+        transaction.delete::<SubscriberRow>().filter(SubscriberRow::ID.eq(row.id)).exec().await?;
         let event = events::SubscriberErased(Change {
             before: Some(json!({
                 "id": row.id,
-                "subscriptions": subscriptions.rows_affected,
-                "deliveries": deliveries.rows_affected,
+                "subscriptions": subscriptions,
+                "deliveries": deliveries,
             })),
             after: None,
         });
         self.outbox
-            .record(connection, tenant, actor, events::subscriber_subject(row.id), &event)
+            .record(transaction, tenant, actor, events::subscriber_subject(row.id), &event)
             .await?;
         Ok(())
     }
@@ -756,41 +737,55 @@ impl NewsletterService {
 
 /// Chèn người đăng ký `person` nếu email chưa có (an toàn khi nhiều request cùng lúc), rồi đọc
 /// lại. Trả dòng và `true` nếu vừa tạo.
-pub(crate) async fn upsert_subscriber<C: ConnectionTrait>(
-    connection: &C,
+pub(crate) async fn upsert_subscriber(
+    transaction: &TenantTx,
     tenant: &TenantContext,
     person: &ImportPerson,
     now: Timestamp,
-) -> Result<(subscriber::Model, bool), Error> {
+) -> Result<(SubscriberRow, bool), Error> {
     let attributes = person.attributes.clone().unwrap_or_default();
-    let fresh = subscriber::ActiveModel {
-        id: Set(Uuid::now_v7()),
-        tenant_id: Set(tenant.id().as_uuid()),
-        email: Set(person.email.clone()),
-        name: Set(person.name.clone()),
-        locale: Set(person.locale.unwrap_or_default().as_str().to_owned()),
-        status: Set(SubscriberStatus::Active.as_str().to_owned()),
-        blocked_reason: Set(None),
-        attributes: Set(to_json(&attributes)?),
-        soft_bounces: Set(0),
-        created_at: Set(now),
-        updated_at: Set(now),
+    let fresh = SubscriberRow {
+        id: Uuid::now_v7(),
+        tenant_id: TenantKey::new(tenant.id()),
+        email: person.email.clone(),
+        name: person.name.clone(),
+        locale: person.locale.unwrap_or_default().as_str().to_owned(),
+        status: SubscriberStatus::Active.as_str().to_owned(),
+        blocked_reason: None,
+        attributes: to_json(&attributes)?,
+        soft_bounces: 0,
+        created_at: now,
+        updated_at: now,
     };
-    let inserted = subscriber::Entity::insert(fresh)
-        .on_conflict(
-            OnConflict::columns([subscriber::Column::TenantId, subscriber::Column::Email])
-                .do_nothing()
-                .to_owned(),
-        )
-        .exec_without_returning(connection)
+    let inserted = transaction
+        .insert(fresh)
+        .on_conflict_do_nothing([SubscriberRow::TENANT_ID.key(), SubscriberRow::EMAIL.key()])
+        .exec()
         .await?;
-    let row = subscriber::Entity::find()
-        .scoped(tenant)
-        .filter(subscriber::Column::Email.eq(person.email.as_str()))
-        .one(connection)
+    let row = transaction
+        .find::<SubscriberRow>()
+        .filter(SubscriberRow::EMAIL.eq(person.email.clone()))
+        .one()
         .await?
         .ok_or_else(subscriber_not_found)?;
     Ok((row, inserted > 0))
+}
+
+/// Đọc đăng ký `(subscriber_id, list_id)` của khách.
+pub(crate) async fn find_subscription<H: Queries>(
+    handle: &H,
+    subscriber_id: Uuid,
+    list_id: Uuid,
+) -> Result<Option<SubscriptionRow>, Error>
+where
+    Tenant: AcceptedBy<H::Access>,
+{
+    handle
+        .find::<SubscriptionRow>()
+        .filter(SubscriptionRow::SUBSCRIBER_ID.eq(subscriber_id))
+        .filter(SubscriptionRow::LIST_ID.eq(list_id))
+        .one()
+        .await
 }
 
 /// Trạng thái muốn đặt cho một đăng ký.
@@ -804,70 +799,66 @@ pub(crate) struct Wanted {
 
 /// Đặt đăng ký `(subscriber_id, list_id)` theo `wanted`: chèn nếu chưa có (`existing` là
 /// `None`; đụng dòng vừa được chèn song song thì cập nhật dòng đó), không thì cập nhật.
-pub(crate) async fn set_subscription<C: ConnectionTrait>(
-    connection: &C,
+pub(crate) async fn set_subscription(
+    transaction: &TenantTx,
     tenant: &TenantContext,
-    existing: Option<subscription::Model>,
+    existing: Option<SubscriptionRow>,
     (subscriber_id, list_id): (Uuid, Uuid),
     wanted: Wanted,
     now: Timestamp,
-) -> Result<subscription::Model, Error> {
+) -> Result<SubscriptionRow, Error> {
     let Wanted { status, consent, hold_reason } = wanted;
     let confirmed_at = (status == SubscriptionStatus::Confirmed).then_some(now);
-    let existing = match existing {
-        Some(row) => row,
-        None => {
-            let fresh = subscription::ActiveModel {
-                tenant_id: Set(tenant.id().as_uuid()),
-                subscriber_id: Set(subscriber_id),
-                list_id: Set(list_id),
-                status: Set(status.as_str().to_owned()),
-                consent: Set(consent.clone()),
-                hold_reason: Set(hold_reason.clone()),
-                requested_at: Set(now),
-                confirmed_at: Set(confirmed_at),
-                unsubscribed_at: Set(None),
-                updated_at: Set(now),
-                ledger_state: Set(String::new()),
-            };
-            let inserted = subscription::Entity::insert(fresh)
-                .on_conflict(
-                    OnConflict::columns([
-                        subscription::Column::TenantId,
-                        subscription::Column::SubscriberId,
-                        subscription::Column::ListId,
-                    ])
-                    .do_nothing()
-                    .to_owned(),
-                )
-                .exec_without_returning(connection)
-                .await?;
-            let row =
-                subscription::Entity::find_by_id((tenant.id().as_uuid(), subscriber_id, list_id))
-                    .scoped(tenant)
-                    .one(connection)
-                    .await?
-                    .ok_or_else(subscriber_not_found)?;
-            if inserted > 0 {
-                return Ok(row);
-            }
-            row
+    if existing.is_none() {
+        let fresh = SubscriptionRow {
+            tenant_id: TenantKey::new(tenant.id()),
+            subscriber_id,
+            list_id,
+            status: status.as_str().to_owned(),
+            consent: consent.clone(),
+            hold_reason: hold_reason.clone(),
+            requested_at: now,
+            confirmed_at,
+            unsubscribed_at: None,
+            updated_at: now,
+            ledger_state: String::new(),
+        };
+        let inserted = transaction
+            .insert(fresh)
+            .on_conflict_do_nothing([
+                SubscriptionRow::TENANT_ID.key(),
+                SubscriptionRow::SUBSCRIBER_ID.key(),
+                SubscriptionRow::LIST_ID.key(),
+            ])
+            .exec()
+            .await?;
+        if inserted > 0 {
+            return find_subscription(transaction, subscriber_id, list_id)
+                .await?
+                .ok_or_else(subscriber_not_found);
         }
-    };
-    let mut row = existing.into_active_model();
-    row.status = Set(status.as_str().to_owned());
+    }
+    // Dòng đã có (hoặc vừa được request song song chèn): cập nhật.
+    let mut update = transaction
+        .update::<SubscriptionRow>()
+        .set(SubscriptionRow::STATUS, status.as_str().to_owned())
+        .set(SubscriptionRow::HOLD_REASON, hold_reason)
+        .set(SubscriptionRow::UNSUBSCRIBED_AT, None)
+        .set(SubscriptionRow::UPDATED_AT, now);
     if consent.is_some() {
-        row.consent = Set(consent);
+        update = update.set(SubscriptionRow::CONSENT, consent);
     }
-    row.hold_reason = Set(hold_reason);
-    if status == SubscriptionStatus::Confirmed {
-        row.confirmed_at = Set(confirmed_at);
+    update = if status == SubscriptionStatus::Confirmed {
+        update.set(SubscriptionRow::CONFIRMED_AT, confirmed_at)
     } else {
-        row.requested_at = Set(now);
-    }
-    row.unsubscribed_at = Set(None);
-    row.updated_at = Set(now);
-    Ok(subscription::Entity::update(row).validate()?.scoped(tenant).exec(connection).await?)
+        update.set(SubscriptionRow::REQUESTED_AT, now)
+    };
+    let changed = update
+        .filter(SubscriptionRow::SUBSCRIBER_ID.eq(subscriber_id))
+        .filter(SubscriptionRow::LIST_ID.eq(list_id))
+        .returning()
+        .await?;
+    changed.into_iter().next().ok_or_else(subscriber_not_found)
 }
 
 /// Thuộc tính: JSON object, tối đa 16 KiB.

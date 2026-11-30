@@ -195,7 +195,7 @@ fn event_label(name: &str) -> &'static str {
     KNOWN.into_iter().find(|known| *known == name).unwrap_or("other")
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl EventHandler for OrderEvents {
     async fn handle(&self, event: &Delivered) -> Result<(), Error> {
         let after = &event.payload["after"];

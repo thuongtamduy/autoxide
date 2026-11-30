@@ -4,9 +4,8 @@
 
 use autoxide_content::api::{LegacyMenu, LegacyMenuItem, LegacyTarget};
 use autoxide_kernel::error::ErrorKind;
-use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::time::{Duration, Timestamp};
 use autoxide_testkit::TestDatabase;
-use jiff::SignedDuration;
 use uuid::Uuid;
 
 use super::{PUBLIC_IMAGE, admin, harness};
@@ -194,8 +193,8 @@ async fn nhan_het_han_tu_an() {
             Some(BadgeInput {
                 text: "-50%".into(),
                 tone: "sale".into(),
-                from: from.map(|hours| now + SignedDuration::from_hours(hours)),
-                until: until.map(|hours| now + SignedDuration::from_hours(hours)),
+                from: from.map(|hours| now + Duration::from_hours(hours)),
+                until: until.map(|hours| now + Duration::from_hours(hours)),
             })
         };
         let items = vec![
@@ -213,13 +212,13 @@ async fn nhan_het_han_tu_an() {
         assert_eq!(shown, [true, false, false, true]);
         assert_eq!(
             ready.expires_at,
-            now + SignedDuration::from_secs(60),
+            now + Duration::from_secs(60),
             "the next change is 1 hour away"
         );
 
         // Một giờ sau: "Now" tắt, nên bản đã giải chỉ dùng được tới đúng lúc đó.
         service.cache.clear(t.id());
-        let later = now + SignedDuration::from_mins(59) + SignedDuration::from_secs(30);
+        let later = now + Duration::from_mins(59) + Duration::from_secs(30);
         let ready = service
             .public_menu(
                 t,
@@ -230,14 +229,14 @@ async fn nhan_het_han_tu_an() {
             )
             .await
             .unwrap();
-        assert_eq!(ready.expires_at, now + SignedDuration::from_hours(1));
+        assert_eq!(ready.expires_at, now + Duration::from_hours(1));
         let after = service
             .public_menu(
                 t,
                 &autoxide_kernel::unstable::tenancy::Site::whole(t),
                 "main",
                 None,
-                now + SignedDuration::from_hours(1),
+                now + Duration::from_hours(1),
             )
             .await
             .unwrap();
@@ -543,7 +542,7 @@ async fn hai_khach_cung_khoa_khong_lo_menu_va_cache() {
         )
         .unwrap();
         let listed = service.list(b, &admin().in_tenant(b.id()), None, &page).await.unwrap();
-        assert!(listed.data.iter().all(|(menu, _)| menu.tenant_id == b.id().as_uuid()));
+        assert!(listed.data.iter().all(|(menu, _)| menu.tenant_id.as_uuid() == b.id().as_uuid()));
         assert_eq!(listed.data.len(), 2);
         let missing = "menus.menu_not_found";
         assert_eq!(
@@ -578,7 +577,7 @@ async fn hai_khach_cung_khoa_khong_lo_menu_va_cache() {
             .await
             .unwrap()
             .unwrap();
-        assert_eq!(old_b.tenant_id, b.id().as_uuid());
+        assert_eq!(old_b.tenant_id.as_uuid(), b.id().as_uuid());
     })
     .await
     .unwrap();
@@ -616,7 +615,7 @@ async fn lenh_nhap_theo_khach() {
 /// `OrgDirectory` giả: ngôn ngữ của website đã khai cho từng nút (D-307).
 struct SiteLanguages(autoxide_kernel::tenancy::OrgId, Vec<&'static str>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl autoxide_organizations::api::OrgDirectory for SiteLanguages {
     async fn unit(
         &self,

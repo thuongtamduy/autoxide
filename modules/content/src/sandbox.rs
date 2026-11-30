@@ -108,7 +108,7 @@ impl Pages {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl SandboxCopy for Pages {
     async fn copy(&self, context: &CopyContext<'_>) -> Result<u64, Error> {
         let rows = entry::Entity::find()
@@ -160,7 +160,7 @@ impl SandboxCopy for Pages {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl PromoteApply for Pages {
     async fn promote(
         &self,

@@ -4,20 +4,17 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{Path, Schema, State, ValidJson, Validate, endpoint};
 use autoxide_kernel::response::{Created, Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
-use axum::extract::{Path, State};
 use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
 use uuid::Uuid;
-use validator::Validate;
 
 use super::entries::{EntryFieldsInput, EntryResponse, tagged};
 use crate::service::ContentService;
 
 /// A new translation.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 pub(crate) struct TranslationRequest {
     /// The language of the translation.
     #[schema(example = "vi")]
@@ -28,7 +25,7 @@ pub(crate) struct TranslationRequest {
 }
 
 /// The categories and tags of an entry.
-#[derive(Debug, Serialize, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct EntryTerms {
     /// In order; the first category is the main one. At most 50.
@@ -36,7 +33,7 @@ pub(crate) struct EntryTerms {
 }
 
 /// The authors of an entry.
-#[derive(Debug, Serialize, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct EntryAuthors {
     /// In order; the first is the main one. At most 20.
@@ -49,12 +46,11 @@ pub(crate) struct EntryAuthors {
 /// draft entry in `locale`, linked to this one (same `translation_group_id`), with its own slug and
 /// publishing. Fields not given are copied from this entry. A page's translation goes under the
 /// translation of its parent.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/entries/{id}/translations",
-    extensions(("x-permissions" = json!(["content.write", "content.write_own"]))),
+    permission = ["content.write", "content.write_own"],
     operation_id = "create_content_translation",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the entry to translate.")),
     request_body = TranslationRequest,
     responses(
@@ -85,12 +81,11 @@ pub(crate) async fn create_translation(
 /// Requires `content.write` (or `content.write_own` for an entry you created), and
 /// `content.publish` (or `content.publish_own`) when the entry is published. Takes effect at
 /// once, also for the published version.
-#[utoipa::path(
+#[endpoint(
     put,
     path = "/entries/{id}/terms",
-    extensions(("x-permissions" = json!(["content.write", "content.write_own", "content.publish", "content.publish_own"]))),
+    permission = ["content.write", "content.write_own", "content.publish", "content.publish_own"],
     operation_id = "set_content_entry_terms",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the entry.")),
     request_body = EntryTerms,
     responses(
@@ -118,12 +113,11 @@ pub(crate) async fn set_terms(
 /// `content.publish` (or `content.publish_own`) when the entry is published. Takes effect at
 /// once, also for the published version. With only `content.write_own` you may add only author
 /// profiles linked to your own account (`user_id`); profiles already on the entry may stay.
-#[utoipa::path(
+#[endpoint(
     put,
     path = "/entries/{id}/authors",
-    extensions(("x-permissions" = json!(["content.write", "content.write_own", "content.publish", "content.publish_own"]))),
+    permission = ["content.write", "content.write_own", "content.publish", "content.publish_own"],
     operation_id = "set_content_entry_authors",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the entry.")),
     request_body = EntryAuthors,
     responses(

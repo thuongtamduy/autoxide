@@ -1,8 +1,8 @@
 //! Test passkey trên database gate đang chọn (gate chạy cả SQLite và Postgres), với
 //! authenticator phần mềm thay cho thiết bị thật.
 
+use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
 use std::sync::Arc;
 
 use autoxide_kernel::error::ErrorKind;
@@ -421,7 +421,7 @@ async fn dat_lai_mat_khau_dong_moi_cua_mo_bang_mat_khau_cu() {
             .table(sea_orm::sea_query::Alias::new("auth_tokens"))
             .value(
                 sea_orm::sea_query::Alias::new("created_at"),
-                Timestamp::now() - SignedDuration::from_mins(5),
+                Timestamp::now() - Duration::from_mins(5),
             )
             .to_owned();
         services.database.write().execute(&older).await.unwrap();

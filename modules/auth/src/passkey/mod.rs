@@ -3,10 +3,11 @@
 
 pub(crate) mod authenticators;
 pub(crate) mod entity;
+pub(crate) mod legacy;
 mod service;
 mod webauthn;
 
-pub(crate) use entity::passkey::Model as Passkey;
+pub(crate) use entity::PasskeyRow as Passkey;
 
 /// RP ID theo khách (mục 3 của đợt cấu hình theo khách, D-20261126-tenant-passkey-rp): một tên miền khách đã xác minh.
 pub(crate) const TENANT_RP_ID: autoxide_kernel::tenancy::TenantSetting =
@@ -19,9 +20,8 @@ pub(crate) const TENANT_RP_ID: autoxide_kernel::tenancy::TenantSetting =
          tenant), the server's passkey setting applies again and passkeys registered on the \
          domain stop working. Changing it makes the tenant's registered passkeys unusable.",
     );
-pub(crate) use service::{
-    Ceremony, PasskeyService, drop_ceremonies_in, remove_all_in, still_registered_in,
-};
+pub(crate) use legacy::{drop_ceremonies_in, remove_all_in, still_registered_in};
+pub(crate) use service::{Ceremony, PasskeyService};
 
 #[cfg(test)]
 mod tenant_tests;

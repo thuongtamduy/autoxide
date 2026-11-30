@@ -23,14 +23,14 @@ use uuid::Uuid;
 use crate::entity::{author, entry, published, redirect, revision, schedule};
 use crate::service::ContentService;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl PersonalData for ContentService {
     async fn export(&self, tenant: &TenantContext, user_id: Uuid) -> Result<Value, Error> {
         export(tenant, user_id).await
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl EventHandler for ContentService {
     async fn handle(&self, event: &Delivered) -> Result<(), Error> {
         forget(event, Some(&self.outbox)).await
@@ -41,14 +41,14 @@ impl EventHandler for ContentService {
 /// service, chỉ database của khách; không ghi event.
 pub(crate) struct DormantPrivacy;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl PersonalData for DormantPrivacy {
     async fn export(&self, tenant: &TenantContext, user_id: Uuid) -> Result<Value, Error> {
         export(tenant, user_id).await
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl EventHandler for DormantPrivacy {
     async fn handle(&self, event: &Delivered) -> Result<(), Error> {
         forget(event, None).await

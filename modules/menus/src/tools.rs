@@ -7,15 +7,14 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::{Error, FieldError};
+use autoxide_kernel::http::{Schema, Validate};
 use autoxide_kernel::mcp::{PageInput, Tool};
 use autoxide_kernel::pagination::Page;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::version::{IfMatch, etag};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use utoipa::ToSchema;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::http::{SiteMenu, SiteMenuItemInput, SiteMenuSummary, menu_response};
 use crate::items::ItemInput;
@@ -31,7 +30,7 @@ struct Versioned {
 }
 
 /// A menu to act on.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct MenuId {
     /// Id of the menu.
@@ -54,7 +53,7 @@ macro_rules! item_shape {
 }
 
 /// A new website menu.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CreateMenuInput {
     /// 1 to 64 lower-case letters, digits, `-` or `_`, e.g. `main` or `footer`.
@@ -70,7 +69,7 @@ pub(crate) struct CreateMenuInput {
 }
 
 /// The new item tree of a menu.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ReplaceItemsInput {
     /// Id of the menu.

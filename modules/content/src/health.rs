@@ -16,8 +16,9 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use autoxide_kernel::access::{OrgTarget, Permission, Principal};
 use autoxide_kernel::error::Error;
+use autoxide_kernel::http::Schema;
 use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext};
-use autoxide_kernel::time::{SignedDuration, Timestamp};
+use autoxide_kernel::time::{Duration, Timestamp};
 use autoxide_kernel::unstable::tenancy::Site;
 use autoxide_kernel::unstable::work::{Severity, WorkItem, WorkSource};
 use sea_orm::{
@@ -25,7 +26,6 @@ use sea_orm::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::entity::{published, redirect, site_health};
@@ -37,14 +37,14 @@ use crate::service::ContentService;
 /// Quét tối đa chừng này bản đã đăng mỗi lần (website rất lớn: phần còn lại ở lần sau).
 const MAX_ENTRIES: u64 = 5000;
 /// Mỗi website chạy lại sau ít nhất chừng này.
-const MIN_INTERVAL: SignedDuration = SignedDuration::from_hours(1);
+const MIN_INTERVAL: Duration = Duration::from_hours(1);
 /// Mỗi loại phát hiện báo tối đa chừng này mục.
 const MAX_PER_KIND: usize = 200;
 
 pub(crate) type HealthReport = site_health::Model;
 
 /// One problem found on the website.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Schema)]
 pub(crate) struct Finding {
     /// `seo_description_missing`, `title_duplicate`, `image_alt_missing`, `link_broken`,
     /// `record_not_public`, `countdown_over` or `not_found_path` (a missing address asked for often:
@@ -114,7 +114,7 @@ impl ContentService {
             .one(read)
             .await?;
         if let Some(before) = &before
-            && now - before.checked_at < MIN_INTERVAL
+            && now.since(before.checked_at) < MIN_INTERVAL
         {
             return Err(Error::too_many_requests(
                 "content.site_health_too_soon",
@@ -360,7 +360,7 @@ impl Scan {
 /// `content.site_health`: website có phát hiện ở lần kiểm gần nhất, trong phạm vi `content.write`.
 pub(crate) struct Health;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl WorkSource for Health {
     fn id(&self) -> &'static str {
         "content.site_health"
