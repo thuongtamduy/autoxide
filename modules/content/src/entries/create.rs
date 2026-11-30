@@ -44,9 +44,13 @@ impl ContentService {
         // Mục của loại tự định nghĩa (D-235): loại phải có và đang bật; slug không trùng trong loại.
         let content_type = match (input.kind, input.type_id) {
             (Kind::Custom, Some(type_id)) => {
-                let found = crate::entity::content_type::Entity::find_by_id(type_id)
-                    .scoped(tenant)
-                    .one(tenant.database().read())
+                use crate::entity::content_type::ContentTypeRow;
+                let found = tenant
+                    .db()
+                    .read()
+                    .find::<ContentTypeRow>()
+                    .filter(ContentTypeRow::ID.eq(type_id))
+                    .one()
                     .await?
                     .filter(|row| row.active);
                 if found.is_none() {
