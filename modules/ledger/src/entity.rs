@@ -400,7 +400,8 @@ pub(crate) mod exception {
         pub dedupe_key: String,
         /// `open`, `resolved`, `ignored`.
         pub status: String,
-        /// Người xử lý: `match`, `accept_received`, `ignore`, `refunded_outside`; `ledger` tự đóng: `refunded`.
+        /// Người xử lý: `match`, `accept_received`, `ignore`, `refunded_outside`; `ledger` tự đóng: `refunded`, `kept`,
+        /// `failed` (mục `refund_unknown` khi đối tác báo kết quả).
         pub resolution: Option<String>,
         pub note: Option<String>,
         pub resolved_by: Option<Uuid>,

@@ -644,9 +644,22 @@ impl LedgerService {
                 } else {
                     refund::Entity::find()
                         .scoped(tenant)
-                        .filter(refund::Column::ProviderRef.eq(reference))
+                        .filter(refund::Column::ProviderRef.eq(reference.clone()))
                         .one(database.write())
                         .await?
+                };
+                // Lượt hoàn chưa có mã của đối tác (phản hồi lúc gửi bị mất — `pending` / `unknown`): đối tác chống trùng
+                // và báo theo id lượt hoàn của `ledger` (vd MoMo dùng nó làm mã lệnh hoàn) — khớp theo id, vẫn chỉ
+                // lượt của thanh toán qua đúng đối tác này (kiểm ở dưới).
+                let found = match (found, reference.parse::<Uuid>()) {
+                    (None, Ok(refund_id)) => {
+                        refund::Entity::find_by_id(refund_id)
+                            .scoped(tenant)
+                            .filter(refund::Column::ProviderRef.is_null())
+                            .one(database.write())
+                            .await?
+                    }
+                    (found, _) => found,
                 };
                 let found = match found {
                     Some(found) => Self::find_payment(database.write(), tenant, found.payment_id)

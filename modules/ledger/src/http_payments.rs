@@ -464,9 +464,11 @@ pub(crate) struct ExceptionResponse {
     id: Uuid,
     /// `amount_mismatch`, `unmatched_credit`, `duplicate_payment`, `missing_in_statement`,
     /// `unknown_in_statement`, `late_payment` (money arrived after the payment's deadline or after the
-    /// partner reported it failed) or `refund_failed` (the partner refused a refund: the money is still
+    /// partner reported it failed), `refund_failed` (the partner refused a refund: the money is still
     /// to be returned by hand, then resolve with `refunded_outside`; it closes on its own once the
-    /// payment is refunded in full through the partner).
+    /// payment is refunded in full through the partner) or `refund_unknown` (the partner may have taken a
+    /// refund but its answer was lost: check it at the partner before doing anything by hand; it closes
+    /// on its own when the partner reports the result).
     kind: String,
     /// The record concerned, e.g. `ledger.payment:<id>`.
     subject: String,

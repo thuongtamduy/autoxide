@@ -9,5 +9,8 @@
 - Module `plans`: voiding a billing period cancels its pending payments, so money that still arrives is caught as a
   late payment and refunded.
 - Module `ledger`: a refund the partner did not answer (409, 429, server error) is sent again by the new
-  `ledger.retry_refunds` schedule every minute, for every caller; after 6 hours it fails and opens a `refund_failed`
-  item. A refund in the wrong currency no longer opens a `refund_failed` item.
+  `ledger.retry_refunds` schedule every minute, for every caller. When its result is unclear (the partner may have
+  taken it but the answer was lost, or it still cannot be sent after 6 hours) it becomes `unknown`: the amount stays
+  reserved and a new `refund_unknown` item asks to check it at the partner instead of inviting a refund by hand. A
+  partner's late result is matched by the refund id too. A refund in the wrong currency no longer opens a
+  `refund_failed` item.

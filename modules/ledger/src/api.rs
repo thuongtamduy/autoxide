@@ -380,7 +380,9 @@ pub struct Refund {
     pub id: Uuid,
     pub payment_id: Uuid,
     pub amount: Money,
-    /// `pending`, `succeeded` or `failed`.
+    /// `pending`, `succeeded`, `failed` or `unknown` (the partner may have taken it but its answer was lost: the
+    /// amount stays reserved and a `refund_unknown` item asks to check it at the partner — never refund it by hand
+    /// before that).
     pub status: String,
     pub provider_ref: Option<String>,
     pub reason: String,

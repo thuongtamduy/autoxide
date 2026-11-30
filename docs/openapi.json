@@ -29716,7 +29716,7 @@
                 "type": "string"
               },
               "kind": {
-                "description": "`amount_mismatch`, `unmatched_credit`, `duplicate_payment`, `missing_in_statement`,\n`unknown_in_statement`, `late_payment` (money arrived after the payment's deadline or after the\npartner reported it failed) or `refund_failed` (the partner refused a refund: the money is still\nto be returned by hand, then resolve with `refunded_outside`; it closes on its own once the\npayment is refunded in full through the partner).",
+                "description": "`amount_mismatch`, `unmatched_credit`, `duplicate_payment`, `missing_in_statement`,\n`unknown_in_statement`, `late_payment` (money arrived after the payment's deadline or after the\npartner reported it failed), `refund_failed` (the partner refused a refund: the money is still\nto be returned by hand, then resolve with `refunded_outside`; it closes on its own once the\npayment is refunded in full through the partner) or `refund_unknown` (the partner may have taken a\nrefund but its answer was lost: check it at the partner before doing anything by hand; it closes\non its own when the partner reports the result).",
                 "type": "string"
               },
               "note": {
@@ -30407,7 +30407,7 @@
                 "type": "string"
               },
               "status": {
-                "description": "`pending`, `succeeded` or `failed`.",
+                "description": "`pending`, `succeeded`, `failed` or `unknown` (the partner may have taken it but its answer was lost: the\namount stays reserved and a `refund_unknown` item asks to check it at the partner — never refund it by hand\nbefore that).",
                 "type": "string"
               },
               "updated_at": {
@@ -52482,7 +52482,7 @@
             "type": "string"
           },
           "kind": {
-            "description": "`amount_mismatch`, `unmatched_credit`, `duplicate_payment`, `missing_in_statement`,\n`unknown_in_statement`, `late_payment` (money arrived after the payment's deadline or after the\npartner reported it failed) or `refund_failed` (the partner refused a refund: the money is still\nto be returned by hand, then resolve with `refunded_outside`; it closes on its own once the\npayment is refunded in full through the partner).",
+            "description": "`amount_mismatch`, `unmatched_credit`, `duplicate_payment`, `missing_in_statement`,\n`unknown_in_statement`, `late_payment` (money arrived after the payment's deadline or after the\npartner reported it failed), `refund_failed` (the partner refused a refund: the money is still\nto be returned by hand, then resolve with `refunded_outside`; it closes on its own once the\npayment is refunded in full through the partner) or `refund_unknown` (the partner may have taken a\nrefund but its answer was lost: check it at the partner before doing anything by hand; it closes\non its own when the partner reports the result).",
             "type": "string"
           },
           "note": {
@@ -53342,7 +53342,7 @@
             "type": "string"
           },
           "status": {
-            "description": "`pending`, `succeeded` or `failed`.",
+            "description": "`pending`, `succeeded`, `failed` or `unknown` (the partner may have taken it but its answer was lost: the\namount stays reserved and a `refund_unknown` item asks to check it at the partner — never refund it by hand\nbefore that).",
             "type": "string"
           },
           "updated_at": {
@@ -72723,7 +72723,7 @@
                   "type": "string"
                 },
                 "kind": {
-                  "description": "`amount_mismatch`, `unmatched_credit`, `duplicate_payment`, `missing_in_statement`,\n`unknown_in_statement`, `late_payment` (money arrived after the payment's deadline or after the\npartner reported it failed) or `refund_failed` (the partner refused a refund: the money is still\nto be returned by hand, then resolve with `refunded_outside`; it closes on its own once the\npayment is refunded in full through the partner).",
+                  "description": "`amount_mismatch`, `unmatched_credit`, `duplicate_payment`, `missing_in_statement`,\n`unknown_in_statement`, `late_payment` (money arrived after the payment's deadline or after the\npartner reported it failed), `refund_failed` (the partner refused a refund: the money is still\nto be returned by hand, then resolve with `refunded_outside`; it closes on its own once the\npayment is refunded in full through the partner) or `refund_unknown` (the partner may have taken a\nrefund but its answer was lost: check it at the partner before doing anything by hand; it closes\non its own when the partner reports the result).",
                   "type": "string"
                 },
                 "note": {

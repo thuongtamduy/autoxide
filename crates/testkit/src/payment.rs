@@ -44,6 +44,11 @@ pub struct FakePaymentGateway {
     statement: Mutex<Vec<StatementLine>>,
     /// No `split` and `collection_on_behalf` (to try a cash-flow mode the gateway does not support).
     limited: AtomicBool,
+    /// Number of upcoming `refund` calls the partner takes (records) whose answer is then lost
+    /// (`payment.provider_unavailable`).
+    lost_refund_answers: AtomicUsize,
+    /// The gateway does not refund at all.
+    no_refunds: AtomicBool,
 }
 
 impl FakePaymentGateway {
@@ -59,6 +64,18 @@ impl FakePaymentGateway {
     /// Refunds wait for a webhook instead of finishing at once.
     pub fn refunds_pending(&self, pending: bool) {
         self.refunds_pending.store(pending, Ordering::SeqCst);
+    }
+
+    /// The next `count` refunds reach the partner (it records and makes them) but their answer is lost: the call
+    /// returns `payment.provider_unavailable`. Sending the same refund again then answers
+    /// `payment.refund_already_sent` (409), like partners that deduplicate on the refund id.
+    pub fn lose_refund_answers(&self, count: usize) {
+        self.lost_refund_answers.store(count, Ordering::SeqCst);
+    }
+
+    /// The gateway stops supporting refunds (`with_refunds(false)`).
+    pub fn without_refunds(&self, without: bool) {
+        self.no_refunds.store(without, Ordering::SeqCst);
     }
 
     /// Removes the gateway's ability to split money and collect on behalf (both are on by default).
@@ -138,7 +155,7 @@ impl PaymentGateway for FakePaymentGateway {
 
     fn capabilities(&self) -> GatewayCapabilities {
         let basic = GatewayCapabilities::new(&["card", "wallet", "vietqr"])
-            .with_refunds(true)
+            .with_refunds(!self.no_refunds.load(Ordering::SeqCst))
             .with_statements();
         if self.limited.load(Ordering::SeqCst) {
             basic
@@ -168,7 +185,21 @@ impl PaymentGateway for FakePaymentGateway {
     ) -> Result<GatewayRefund, Error> {
         self.take_failure()?;
         if let Ok(mut refunds) = self.refunds.lock() {
+            // Như đối tác chống trùng theo id lượt hoàn: lệnh đã nhận thì không làm lại.
+            if refunds.iter().any(|sent| sent.refund_id == intent.refund_id) {
+                return Err(Error::conflict(
+                    "payment.refund_already_sent",
+                    "The partner already received this refund.",
+                ));
+            }
             refunds.push(intent.clone());
+        }
+        let lost = self
+            .lost_refund_answers
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |left| left.checked_sub(1))
+            .is_ok();
+        if lost {
+            return Err(provider_unavailable());
         }
         let status = if self.refunds_pending.load(Ordering::SeqCst) {
             RefundStatus::Pending

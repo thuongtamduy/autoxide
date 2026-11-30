@@ -1078,7 +1078,6 @@ pub(crate) fn billing_period_not_found(id: Uuid) -> Error {
         .with_param("id", id)
 }
 
-/// `received` đủ trả `due`: cùng loại tiền và không nhỏ hơn.
 /// Một khoản `ledger` báo đã thu cho một kỳ được xử lý thế nào (D-20261130-unclaimed-payments).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PeriodClaim {
@@ -1090,6 +1089,7 @@ pub(crate) enum PeriodClaim {
     Unclaimed(&'static str),
 }
 
+/// `received` đủ trả `due`: cùng loại tiền và không nhỏ hơn.
 pub(crate) fn covers(received: Money, due: Money) -> bool {
     received.compare(due).is_ok_and(|order| order != std::cmp::Ordering::Less)
 }

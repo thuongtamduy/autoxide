@@ -14,8 +14,16 @@ khoản khác, hay khác loại tiền): module gọi `autoxide_ledger::api::ref
   N1); đã xong hay đã hỏng (mục `refund_failed` đã mở) thì xong. Như nhánh `Superseded` của `orders`.
 - Lịch `ledger.retry_refunds` (mỗi phút, mọi bên gọi kể cả `orders`): lượt hoàn `pending` chưa có mã của đối tác, đứng yên
   quá 1 phút, được gửi lại (nhận việc bằng một câu cập nhật có điều kiện trên `updated_at`: hai lượt chạy cùng lúc chỉ một
-  lượt gửi; đối tác chống trùng theo id lượt hoàn); tạo quá 6 giờ mà đối tác vẫn chưa nhận thì lượt `failed`, trả phần giữ
-  chỗ, mở mục `refund_failed`. Index `ledger_refunds_status_sweep_idx` (như lịch `check_payouts`).
+  lượt gửi; đối tác chống trùng theo id lượt hoàn). Index `ledger_refunds_status_sweep_idx` (như lịch `check_payouts`).
+- **Kết quả mơ hồ thì không bao giờ mời hoàn tay** (kiểm độc lập #698 vòng 3): đối tác có thể đã nhận lệnh hoàn mà phản
+  hồi bị mất (timeout, lỗi mạng; gửi lại thì nhận `*.refund_already_sent`, vd `momo.refund_already_sent`). Khi đó lượt hoàn
+  thành trạng thái mới `unknown`: **giữ** phần giữ chỗ (không lượt hoàn nào khác đi qua được), không gửi lại nữa, mở mục
+  mới `refund_unknown` (id lượt hoàn, mã lỗi cuối) bảo người vận hành kiểm ở phía đối tác trước khi làm gì bằng tay. Vào
+  `unknown` khi: đối tác trả `*.refund_already_sent`; hay lượt tạo quá 6 giờ, lần gửi cuối của lịch vẫn lỗi tạm. Chỉ đối tác
+  từ chối dứt khoát mới trả phần giữ chỗ và mở `refund_failed` (như trước). Đối tác báo kết quả sau đó: webhook khớp lượt
+  hoàn theo mã của đối tác, hay theo id lượt hoàn khi lượt chưa có mã (đối tác dùng id đó làm mã lệnh, vd MoMo), vẫn chỉ
+  lượt của thanh toán qua đúng đối tác; `unknown` → `succeeded` / `failed` như `pending`, mục tự đóng. Đối tác báo "đã hoàn"
+  cho lượt đã ghi `failed` thì mở mục `refund_unknown` để đối chiếu (có thể đã có người hoàn tay), sổ không tự đổi.
 - Chỉ nuốt (trả `Ok`) lỗi mà `ledger` đã mở mục `refund_failed`: không đối tác nào hoàn được, đối tác từ chối. Lỗi của
   chính yêu cầu (`validation_failed`, `reference_reused`, `ledger.refund_exceeds_payment` khi đua, `ledger.currency_mixed`,
   `ledger.payment_not_found`, `ledger.payment_state`) và lỗi tạm (409 / 429 / 5xx) trả lại để event thử lại, cuối cùng vào

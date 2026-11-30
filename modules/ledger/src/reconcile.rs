@@ -120,6 +120,15 @@ pub(crate) const LATE_PAYMENT: &str = "late_payment";
 /// Loại mục: đối tác (hay sổ) từ chối hoàn — tiền còn phải trả lại tay.
 pub(crate) const REFUND_FAILED: &str = "refund_failed";
 
+/// Lượt hoàn mà kết quả ở đối tác chưa rõ (đối tác có thể đã nhận lệnh): giữ phần giữ chỗ, người vận hành kiểm ở phía
+/// đối tác, không hoàn tay khi chưa rõ (D-20261130-unclaimed-payments, kiểm độc lập #698 vòng 3).
+pub(crate) const REFUND_UNKNOWN: &str = "refund_unknown";
+
+/// Khoá chống trùng của mục `refund_unknown` của lượt hoàn `refund`.
+pub(crate) fn refund_unknown_key(refund: Uuid) -> String {
+    format!("refund_unknown:{refund}")
+}
+
 /// Ghi chú của mục `late_payment` do `ledger` đóng khi module nguồn giữ khoản tiền.
 const CLOSED_BY_SOURCE: &str =
     "Closed by the ledger: the source module counted this payment (e.g. the order went on).";
@@ -265,7 +274,7 @@ pub(crate) async fn close_payment_items(
 
 /// Trong `transaction`: đóng các mục `items` còn mở (`resolved`, `resolution`, không người xử lý), mỗi mục phát
 /// `ledger.exception_resolved` một lần.
-async fn close_items(
+pub(crate) async fn close_items(
     transaction: &impl ConnectionTrait,
     tenant: &TenantContext,
     outbox: &autoxide_kernel::event::Outbox,

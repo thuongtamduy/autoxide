@@ -9882,9 +9882,11 @@ export type Data_LedgerExceptionResponse = {
     /**
      * `amount_mismatch`, `unmatched_credit`, `duplicate_payment`, `missing_in_statement`,
      * `unknown_in_statement`, `late_payment` (money arrived after the payment's deadline or after the
-     * partner reported it failed) or `refund_failed` (the partner refused a refund: the money is still
+     * partner reported it failed), `refund_failed` (the partner refused a refund: the money is still
      * to be returned by hand, then resolve with `refunded_outside`; it closes on its own once the
-     * payment is refunded in full through the partner).
+     * payment is refunded in full through the partner) or `refund_unknown` (the partner may have taken a
+     * refund but its answer was lost: check it at the partner before doing anything by hand; it closes
+     * on its own when the partner reports the result).
      */
     kind: string;
     note?: string | null;
@@ -10106,7 +10108,11 @@ export type Data_LedgerRefund = {
     provider_ref?: string | null;
     reason: string;
     reference: string;
-    /** `pending`, `succeeded` or `failed`. */
+    /**
+     * `pending`, `succeeded`, `failed` or `unknown` (the partner may have taken it but its answer was lost: the
+     * amount stays reserved and a `refund_unknown` item asks to check it at the partner — never refund it by hand
+     * before that).
+     */
     status: string;
     updated_at: string;
   };
@@ -17339,9 +17345,11 @@ export type LedgerExceptionResponse = {
   /**
    * `amount_mismatch`, `unmatched_credit`, `duplicate_payment`, `missing_in_statement`,
    * `unknown_in_statement`, `late_payment` (money arrived after the payment's deadline or after the
-   * partner reported it failed) or `refund_failed` (the partner refused a refund: the money is still
+   * partner reported it failed), `refund_failed` (the partner refused a refund: the money is still
    * to be returned by hand, then resolve with `refunded_outside`; it closes on its own once the
-   * payment is refunded in full through the partner).
+   * payment is refunded in full through the partner) or `refund_unknown` (the partner may have taken a
+   * refund but its answer was lost: check it at the partner before doing anything by hand; it closes
+   * on its own when the partner reports the result).
    */
   kind: string;
   note?: string | null;
@@ -17629,7 +17637,11 @@ export type LedgerRefund = {
   provider_ref?: string | null;
   reason: string;
   reference: string;
-  /** `pending`, `succeeded` or `failed`. */
+  /**
+   * `pending`, `succeeded`, `failed` or `unknown` (the partner may have taken it but its answer was lost: the
+   * amount stays reserved and a `refund_unknown` item asks to check it at the partner — never refund it by hand
+   * before that).
+   */
   status: string;
   updated_at: string;
 };
@@ -23826,9 +23838,11 @@ export type Page_LedgerExceptionResponse = {
     /**
      * `amount_mismatch`, `unmatched_credit`, `duplicate_payment`, `missing_in_statement`,
      * `unknown_in_statement`, `late_payment` (money arrived after the payment's deadline or after the
-     * partner reported it failed) or `refund_failed` (the partner refused a refund: the money is still
+     * partner reported it failed), `refund_failed` (the partner refused a refund: the money is still
      * to be returned by hand, then resolve with `refunded_outside`; it closes on its own once the
-     * payment is refunded in full through the partner).
+     * payment is refunded in full through the partner) or `refund_unknown` (the partner may have taken a
+     * refund but its answer was lost: check it at the partner before doing anything by hand; it closes
+     * on its own when the partner reports the result).
      */
     kind: string;
     note?: string | null;

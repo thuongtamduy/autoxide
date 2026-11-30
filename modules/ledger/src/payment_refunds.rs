@@ -101,9 +101,6 @@ impl LedgerService {
         reference: &Reference,
         reason: &String,
     ) -> Result<Submitted<Refund>, Error> {
-        if input.amount.currency().code() != found.amount_currency {
-            return Err(crate::service::currency_mixed());
-        }
         let fingerprint = reference::fingerprint(&json!({
             "payment": input.payment, "amount": input.amount.minor(), "reason": reason,
         }))?;
@@ -192,6 +189,12 @@ impl LedgerService {
         let intent = RefundIntent::new(row.id, provider_ref, amount, &row.reason);
         let answer = match gateway.refund(tenant.id(), &intent).await {
             Ok(answer) => answer,
+            // Đối tác đã nhận lệnh hoàn này ở lần trước (phản hồi bị mất): gửi lại không bao giờ giúp, mà cũng chưa biết
+            // kết quả — `unknown`, giữ phần giữ chỗ, mục `refund_unknown` (không mời hoàn tay).
+            Err(error) if error.code().ends_with(".refund_already_sent") => {
+                self.mark_refund_unknown(tenant, row.id, error.code()).await?;
+                return self.reload_refund(tenant, row.id).await;
+            }
             Err(error) if crate::api::refund_refused(&error) => {
                 self.fail_refund(tenant, row.id).await?;
                 return Err(error);
@@ -214,8 +217,17 @@ impl LedgerService {
             RefundStatus::Failed => self.fail_refund(tenant, row.id).await?,
             RefundStatus::Pending => {}
         }
+        self.reload_refund(tenant, row.id).await
+    }
+
+    /// Lượt hoàn `id` như vừa ghi (đọc qua đường ghi, handle `tenant.db()`).
+    pub(crate) async fn reload_refund(
+        &self,
+        tenant: &TenantContext,
+        id: Uuid,
+    ) -> Result<refund::Model, Error> {
         let transaction = tenant.db().begin_write().await?;
-        let saved = refund::Entity::find_by_id(row.id).scoped(tenant).one(&transaction).await?;
+        let saved = refund::Entity::find_by_id(id).scoped(tenant).one(&transaction).await?;
         transaction.rollback().await?;
         saved.ok_or_else(|| Error::internal("a refund vanished"))
     }
@@ -262,7 +274,13 @@ impl LedgerService {
         else {
             return Ok(());
         };
-        if current.status != "pending" {
+        if current.status == "failed" {
+            // Đối tác báo đã hoàn lượt mà `ledger` đã ghi hỏng (phần giữ chỗ đã trả, có thể đã có người hoàn tay):
+            // không tự sửa sổ, báo lên để người vận hành đối chiếu — không im lặng.
+            tracing::error!(refund_id = %id, "the partner reports a refund succeeded that the ledger recorded as failed");
+            return self.report_refund_conflict(tenant, &current).await;
+        }
+        if !matches!(current.status.as_str(), "pending" | "unknown") {
             return Ok(());
         }
         let paid = Self::find_payment(database.write(), tenant, current.payment_id)
@@ -296,13 +314,17 @@ impl LedgerService {
                 else {
                     return Ok(());
                 };
-                if row.status != "pending" {
+                if !matches!(row.status.as_str(), "pending" | "unknown") {
                     return Ok(());
                 }
+                let was_unknown = row.status == "unknown";
                 let mut active: refund::ActiveModel = row.clone().into();
                 active.status = Set("succeeded".to_owned());
                 active.updated_at = Set(now());
                 refund::Entity::update(active).exec(&transaction).await?;
+                if was_unknown {
+                    close_unknown_item(&transaction, tenant, outbox, row.id, "refunded").await?;
+                }
                 crate::reconcile::close_late_payment_if_refunded(
                     &transaction,
                     tenant,
@@ -343,8 +365,11 @@ impl LedgerService {
                 else {
                     return Ok(());
                 };
-                if row.status != "pending" {
+                if !matches!(row.status.as_str(), "pending" | "unknown") {
                     return Ok(());
+                }
+                if row.status == "unknown" {
+                    close_unknown_item(&transaction, tenant, outbox, row.id, "failed").await?;
                 }
                 rows::adjust::<payment::Entity, _>(
                     &transaction,
@@ -436,6 +461,31 @@ async fn open_refund_failed(
         &format!("ledger.payment:{payment_id}"),
         details,
         &crate::reconcile::refund_failed_key(payment_id, reference),
+    )
+    .await
+}
+
+/// Đóng mục `refund_unknown` của lượt hoàn `refund` (nếu đang mở) khi đối tác đã báo kết quả, trong `transaction`.
+async fn close_unknown_item(
+    transaction: &impl ConnectionTrait,
+    tenant: &TenantContext,
+    outbox: &autoxide_kernel::event::Outbox,
+    refund: Uuid,
+    resolution: &str,
+) -> Result<(), Error> {
+    let open = exception::Entity::find()
+        .filter(exception::Column::DedupeKey.eq(crate::reconcile::refund_unknown_key(refund)))
+        .filter(exception::Column::Status.eq("open"))
+        .scoped(tenant)
+        .all(transaction)
+        .await?;
+    crate::reconcile::close_items(
+        transaction,
+        tenant,
+        outbox,
+        open,
+        resolution,
+        "the partner reported the result of the refund",
     )
     .await
 }
