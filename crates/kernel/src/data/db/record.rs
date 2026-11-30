@@ -254,7 +254,8 @@ impl<R: Record> Col<R, String> {
     }
 }
 
-impl<R: Record> Col<R, String> {
+// Cột chữ, kể cả cột cho phép NULL (NULL không khớp mẫu nào, trên cả hai database).
+impl<R: Record, T: super::value::Text> Col<R, T> {
     /// Contains `text` exactly as written: case and accents count, `%`, `_` and `\` are ordinary characters.
     /// For a column stored already normalized ([`fold`](crate::search::fold) or
     /// [`exact_key`](crate::search::exact_key) form), where the caller normalizes `text` the same way; to ignore

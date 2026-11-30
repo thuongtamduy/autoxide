@@ -10,24 +10,21 @@
 use autoxide_kernel::time::Timestamp;
 use std::collections::{BTreeSet, HashMap};
 
-use autoxide_kernel::tenancy::{ScopeExt as _, TenantContext};
-use sea_orm::sea_query::{Expr, ExprTrait as _, Query};
-use sea_orm::{
-    ActiveModelTrait as _, ColumnTrait as _, ConnectionTrait, DatabaseTransaction,
-    EntityTrait as _, PaginatorTrait as _, QueryFilter as _, QueryOrder as _, QuerySelect as _,
-    Set, SqlErr,
+use autoxide_kernel::db::{
+    Cond, Handle, InTenant, Queries as _, TenantKey, TenantTx, is_unique_violation,
 };
+use autoxide_kernel::tenancy::TenantContext;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::entity::{group, mapping, member, scim_user};
+use super::entity::{ScimGroupRow, ScimMappingRow, ScimMemberRow, ScimUserRow};
 use super::error::ScimError;
 use super::filter::{self, Filter, Literal, Op};
 use super::group_sync::named_users;
-use super::users::text_condition;
+use super::users::{always, never, text_condition};
 use super::{BASE_PATH, GROUP_SCHEMA, LIST_SCHEMA, ScimCaller, ScimService, patch};
 use crate::events;
-use crate::user::entity as user;
+use crate::user::entity::UserRow;
 
 const NAME_MAX_LENGTH: usize = 255;
 /// Nhiều thành viên nhất trong một lần ghi nhóm.
@@ -97,24 +94,23 @@ fn parse_group(body: &Value) -> Result<GroupInput, ScimError> {
 }
 
 /// Thành viên của các nhóm `ids`: nhóm → [(ID người, tên)].
-async fn members_of<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
+async fn members_of<H: Handle<Access = InTenant>>(
+    handle: &H,
     ids: &[Uuid],
 ) -> Result<HashMap<Uuid, Vec<(Uuid, String)>>, ScimError> {
     if ids.is_empty() {
         return Ok(HashMap::new());
     }
-    let rows = member::Entity::find()
-        .filter(member::Column::GroupId.is_in(ids.iter().copied()))
-        .scoped(tenant)
-        .order_by_asc(member::Column::Id)
-        .all(connection)
+    let rows = handle
+        .find::<ScimMemberRow>()
+        .filter(ScimMemberRow::GROUP_ID.is_in(ids.iter().copied()))
+        .order_asc(ScimMemberRow::ID)
+        .all()
         .await?;
-    let names: HashMap<Uuid, String> = user::Entity::find()
-        .filter(user::Column::Id.is_in(rows.iter().map(|row| row.user_id)))
-        .scoped(tenant)
-        .all(connection)
+    let names: HashMap<Uuid, String> = handle
+        .find::<UserRow>()
+        .filter(UserRow::ID.is_in(rows.iter().map(|row| row.user_id)))
+        .all()
         .await?
         .into_iter()
         .map(|account| (account.id, account.name))
@@ -127,7 +123,7 @@ async fn members_of<C: ConnectionTrait>(
     Ok(found)
 }
 
-fn render(row: &group::Model, members: Option<&[(Uuid, String)]>) -> Value {
+fn render(row: &ScimGroupRow, members: Option<&[(Uuid, String)]>) -> Value {
     let mut body = json!({
         "schemas": [GROUP_SCHEMA],
         "id": row.id,
@@ -163,16 +159,16 @@ impl ScimService {
         if ids.is_empty() {
             return Ok(HashMap::new());
         }
-        let read = tenant.database().read();
-        let rows = member::Entity::find()
-            .filter(member::Column::UserId.is_in(ids.iter().copied()))
-            .scoped(tenant)
-            .all(read)
+        let read = tenant.db().read();
+        let rows = read
+            .find::<ScimMemberRow>()
+            .filter(ScimMemberRow::USER_ID.is_in(ids.iter().copied()))
+            .all()
             .await?;
-        let groups: HashMap<Uuid, String> = group::Entity::find()
-            .filter(group::Column::Id.is_in(rows.iter().map(|row| row.group_id)))
-            .scoped(tenant)
-            .all(read)
+        let groups: HashMap<Uuid, String> = read
+            .find::<ScimGroupRow>()
+            .filter(ScimGroupRow::ID.is_in(rows.iter().map(|row| row.group_id)))
+            .all()
             .await?
             .into_iter()
             .map(|row| (row.id, row.display_name))
@@ -197,13 +193,14 @@ impl ScimService {
     ) -> Result<Value, ScimError> {
         let tenant = &caller.tenant;
         let group_id = Uuid::try_parse(id).map_err(|_| group_not_found(id))?;
-        let read = tenant.database().read();
-        let row = group::Entity::find_by_id((tenant.id().as_uuid(), group_id))
-            .one(read)
+        let read = tenant.db().read();
+        let row = read
+            .find::<ScimGroupRow>()
+            .filter(ScimGroupRow::ID.eq(group_id))
+            .one()
             .await?
             .ok_or_else(|| group_not_found(id))?;
-        let members =
-            if with_members { Some(members_of(read, tenant, &[group_id]).await?) } else { None };
+        let members = if with_members { Some(members_of(&read, &[group_id]).await?) } else { None };
         let list = members
             .as_ref()
             .map(|members| members.get(&group_id).map(Vec::as_slice).unwrap_or_default());
@@ -220,25 +217,42 @@ impl ScimService {
         with_members: bool,
     ) -> Result<Value, ScimError> {
         let tenant = &caller.tenant;
-        let mut select = group::Entity::find().scoped(tenant);
-        if let Some(filter) = filter.map(str::trim).filter(|filter| !filter.is_empty()) {
-            select = select.filter(group_condition(&filter::parse(filter)?, tenant)?);
-        }
-        let read = tenant.database().read();
-        let total = select.clone().count(read).await?;
-        // `OFFSET` có chủ đích, như `Users` (D-20261121-scim).
+        let read = tenant.db().read();
+        let condition = match filter.map(str::trim).filter(|filter| !filter.is_empty()) {
+            Some(filter) => Some(group_condition(&read, &filter::parse(filter)?)?),
+            None => None,
+        };
+        let matching = || {
+            let select = read.find::<ScimGroupRow>();
+            match &condition {
+                Some(condition) => select.filter(condition.clone()),
+                None => select,
+            }
+        };
+        let total = matching().count().await?.unsigned_abs();
+        // Phân trang theo chỉ số có chủ đích, như `Users` (D-20261121-scim): đọc ID tới hết trang rồi bỏ phần trước.
         let rows = if count == 0 {
             Vec::new()
         } else {
-            select
-                .order_by_asc(group::Column::Id)
-                .offset(start_index.saturating_sub(1))
-                .limit(count)
-                .all(read)
+            let skip = start_index.saturating_sub(1);
+            let ids: Vec<Uuid> = matching()
+                .order_asc(ScimGroupRow::ID)
+                .limit(skip.saturating_add(count))
+                .select((ScimGroupRow::ID,))
+                .all()
+                .await?
+                .into_iter()
+                .skip(usize::try_from(skip).unwrap_or(usize::MAX))
+                .map(|(id,)| id)
+                .collect();
+            read.find::<ScimGroupRow>()
+                .filter(ScimGroupRow::ID.is_in(ids))
+                .order_asc(ScimGroupRow::ID)
+                .all()
                 .await?
         };
         let ids: Vec<Uuid> = rows.iter().map(|row| row.id).collect();
-        let members = if with_members { Some(members_of(read, tenant, &ids).await?) } else { None };
+        let members = if with_members { Some(members_of(&read, &ids).await?) } else { None };
         let resources: Vec<Value> = rows
             .iter()
             .map(|row| {
@@ -265,8 +279,7 @@ impl ScimService {
         let input = parse_group(&patch::lowercase_keys(body.clone()))?;
         let named = input.members.clone();
         let tenant = &caller.tenant;
-        let database = tenant.database();
-        let transaction = database.begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         let saved = self.save_group(&transaction, caller, None, &input).await;
         let (row, changed) = match saved {
             Ok(saved) => saved,
@@ -277,7 +290,7 @@ impl ScimService {
         };
         transaction.commit().await?;
         self.sync_group_members(caller, row.id, changed, &named).await?;
-        let members = members_of(database.write(), tenant, &[row.id]).await?;
+        let members = fresh_members(tenant, row.id).await?;
         Ok(render(&row, Some(members.get(&row.id).map(Vec::as_slice).unwrap_or_default())))
     }
 
@@ -314,17 +327,17 @@ impl ScimService {
     ) -> Result<Value, ScimError> {
         let tenant = &caller.tenant;
         let group_id = Uuid::try_parse(id).map_err(|_| group_not_found(id))?;
-        let database = tenant.database();
-        let transaction = database.begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         let result = async {
             // Khoá dòng nhóm: hai PATCH thành viên cùng lúc nối đuôi nhau (D-181).
-            let row = autoxide_kernel::rows::lock_one(
-                &transaction,
-                group::Entity::find_by_id((tenant.id().as_uuid(), group_id)),
-            )
-            .await?
-            .ok_or_else(|| group_not_found(id))?;
-            let members = members_of(&transaction, tenant, &[group_id]).await?;
+            let row = transaction
+                .find::<ScimGroupRow>()
+                .filter(ScimGroupRow::ID.eq(group_id))
+                .for_update()
+                .one()
+                .await?
+                .ok_or_else(|| group_not_found(id))?;
+            let members = members_of(&transaction, &[group_id]).await?;
             let current =
                 render(&row, Some(members.get(&group_id).map(Vec::as_slice).unwrap_or_default()));
             let input = change(current)?;
@@ -340,7 +353,7 @@ impl ScimService {
         };
         transaction.commit().await?;
         self.sync_group_members(caller, row.id, changed, &named).await?;
-        let members = members_of(database.write(), tenant, &[row.id]).await?;
+        let members = fresh_members(tenant, row.id).await?;
         Ok(render(&row, Some(members.get(&row.id).map(Vec::as_slice).unwrap_or_default())))
     }
 
@@ -353,12 +366,13 @@ impl ScimService {
     ) -> Result<(), ScimError> {
         let tenant = &caller.tenant;
         let group_id = Uuid::try_parse(id).map_err(|_| group_not_found(id))?;
-        let transaction = tenant.database().begin_write().await?;
-        let Some(row) = autoxide_kernel::rows::lock_one(
-            &transaction,
-            group::Entity::find_by_id((tenant.id().as_uuid(), group_id)),
-        )
-        .await?
+        let transaction = tenant.db().begin_write().await?;
+        let Some(row) = transaction
+            .find::<ScimGroupRow>()
+            .filter(ScimGroupRow::ID.eq(group_id))
+            .for_update()
+            .one()
+            .await?
         else {
             transaction.rollback().await?;
             return Err(group_not_found(id));
@@ -370,29 +384,25 @@ impl ScimService {
             transaction.rollback().await?;
             return Err(error);
         }
-        let former: BTreeSet<Uuid> = member::Entity::find()
-            .filter(member::Column::GroupId.eq(group_id))
-            .scoped(tenant)
-            .all(&transaction)
+        let former: BTreeSet<Uuid> = transaction
+            .find::<ScimMemberRow>()
+            .filter(ScimMemberRow::GROUP_ID.eq(group_id))
+            .all()
             .await?
             .into_iter()
             .map(|row| row.user_id)
             .collect();
-        member::Entity::delete_many()
-            .filter(member::Column::GroupId.eq(group_id))
-            .scoped(tenant)
-            .exec(&transaction)
+        transaction
+            .delete::<ScimMemberRow>()
+            .filter(ScimMemberRow::GROUP_ID.eq(group_id))
+            .exec()
             .await?;
-        mapping::Entity::delete_many()
-            .filter(mapping::Column::GroupId.eq(group_id))
-            .scoped(tenant)
-            .exec(&transaction)
+        transaction
+            .delete::<ScimMappingRow>()
+            .filter(ScimMappingRow::GROUP_ID.eq(group_id))
+            .exec()
             .await?;
-        group::Entity::delete_many()
-            .filter(group::Column::Id.eq(group_id))
-            .scoped(tenant)
-            .exec(&transaction)
-            .await?;
+        transaction.delete::<ScimGroupRow>().filter(ScimGroupRow::ID.eq(group_id)).exec().await?;
         let event = events::ScimGroupDeleted {
             before: Some(
                 json!({"id": group_id, "display_name": row.display_name, "members": former.len()}),
@@ -409,34 +419,33 @@ impl ScimService {
     /// Ghi nhóm trong `transaction`; trả dòng nhóm và những người có thành viên đổi.
     async fn save_group(
         &self,
-        transaction: &DatabaseTransaction,
+        transaction: &TenantTx,
         caller: &ScimCaller,
-        existing: Option<group::Model>,
+        existing: Option<ScimGroupRow>,
         input: &GroupInput,
-    ) -> Result<(group::Model, BTreeSet<Uuid>), ScimError> {
+    ) -> Result<(ScimGroupRow, BTreeSet<Uuid>), ScimError> {
         let tenant = &caller.tenant;
         let own_id = existing.as_ref().map(|row| row.id);
         let key = input.display_name.to_lowercase();
-        let mut taken = group::Entity::find()
-            .filter(group::Column::DisplayNameKey.eq(key.clone()))
-            .scoped(tenant);
+        let mut taken =
+            transaction.find::<ScimGroupRow>().filter(ScimGroupRow::DISPLAY_NAME_KEY.eq(key.clone()));
         if let Some(own) = own_id {
-            taken = taken.filter(group::Column::Id.ne(own));
+            taken = taken.filter(ScimGroupRow::ID.ne(own));
         }
-        if taken.one(transaction).await?.is_some() {
+        if taken.exists().await? {
             return Err(ScimError::uniqueness(format!(
                 "displayName `{}` is already used by another Group.",
                 input.display_name
             )));
         }
         if let Some(external) = &input.external_id {
-            let mut taken = group::Entity::find()
-                .filter(group::Column::ExternalId.eq(external.clone()))
-                .scoped(tenant);
+            let mut taken = transaction
+                .find::<ScimGroupRow>()
+                .filter(ScimGroupRow::EXTERNAL_ID.eq(Some(external.clone())));
             if let Some(own) = own_id {
-                taken = taken.filter(group::Column::Id.ne(own));
+                taken = taken.filter(ScimGroupRow::ID.ne(own));
             }
-            if taken.one(transaction).await?.is_some() {
+            if taken.exists().await? {
                 return Err(ScimError::uniqueness(format!(
                     "externalId `{external}` is already used by another Group."
                 )));
@@ -444,10 +453,10 @@ impl ScimService {
         }
         // Thành viên phải là User SCIM của khách này.
         if !input.members.is_empty() {
-            let known: BTreeSet<Uuid> = scim_user::Entity::find()
-                .filter(scim_user::Column::Id.is_in(input.members.iter().copied()))
-                .scoped(tenant)
-                .all(transaction)
+            let known: BTreeSet<Uuid> = transaction
+                .find::<ScimUserRow>()
+                .filter(ScimUserRow::ID.is_in(input.members.iter().copied()))
+                .all()
                 .await?
                 .into_iter()
                 .map(|row| row.id)
@@ -459,8 +468,8 @@ impl ScimService {
             }
         }
         let now = now();
-        let row = group::Model {
-            tenant_id: tenant.id().as_uuid(),
+        let row = ScimGroupRow {
+            tenant_id: TenantKey::new(tenant.id()),
             id: own_id.unwrap_or_else(Uuid::now_v7),
             display_name: input.display_name.clone(),
             display_name_key: key,
@@ -469,16 +478,29 @@ impl ScimService {
             created_at: existing.as_ref().map_or(now, |row| row.created_at),
             updated_at: now,
         };
-        let active = group::ActiveModel::from(row.clone());
-        let saved = match &existing {
-            Some(_) => active.reset_all().update(transaction).await,
-            None => active.insert(transaction).await,
-        };
-        saved.map_err(unique_to_scim)?;
-        let before: BTreeSet<Uuid> = member::Entity::find()
-            .filter(member::Column::GroupId.eq(row.id))
-            .scoped(tenant)
-            .all(transaction)
+        match &existing {
+            Some(_) => {
+                transaction
+                    .update::<ScimGroupRow>()
+                    .set(ScimGroupRow::DISPLAY_NAME, row.display_name.clone())
+                    .set(ScimGroupRow::DISPLAY_NAME_KEY, row.display_name_key.clone())
+                    .set(ScimGroupRow::EXTERNAL_ID, row.external_id.clone())
+                    .set(ScimGroupRow::EXTERNAL_KEY, row.external_key.clone())
+                    .set(ScimGroupRow::CREATED_AT, row.created_at)
+                    .set(ScimGroupRow::UPDATED_AT, row.updated_at)
+                    .filter(ScimGroupRow::ID.eq(row.id))
+                    .exec()
+                    .await
+                    .map_err(unique_to_scim)?;
+            }
+            None => {
+                transaction.insert(row.clone()).exec().await.map_err(unique_to_scim)?;
+            }
+        }
+        let before: BTreeSet<Uuid> = transaction
+            .find::<ScimMemberRow>()
+            .filter(ScimMemberRow::GROUP_ID.eq(row.id))
+            .all()
             .await?
             .into_iter()
             .map(|row| row.user_id)
@@ -495,26 +517,24 @@ impl ScimService {
             self.require_group_grantable(transaction, caller, row.id, false).await?;
         }
         if !removed.is_empty() {
-            member::Entity::delete_many()
-                .filter(member::Column::GroupId.eq(row.id))
-                .filter(member::Column::UserId.is_in(removed.iter().copied()))
-                .scoped(tenant)
-                .exec(transaction)
+            transaction
+                .delete::<ScimMemberRow>()
+                .filter(ScimMemberRow::GROUP_ID.eq(row.id))
+                .filter(ScimMemberRow::USER_ID.is_in(removed.iter().copied()))
+                .exec()
                 .await?;
         }
         for user_id in &added {
-            member::ActiveModel {
-                tenant_id: Set(tenant.id().as_uuid()),
-                id: Set(Uuid::now_v7()),
-                group_id: Set(row.id),
-                user_id: Set(*user_id),
+            let member = ScimMemberRow {
+                tenant_id: TenantKey::new(tenant.id()),
+                id: Uuid::now_v7(),
+                group_id: row.id,
+                user_id: *user_id,
                 // Luật của nhóm chỉ cấp cho thành viên mà người này cấp được role (D-20261128-scim-owners).
-                added_by: Set(Some(caller.created_by)),
-                created_at: Set(now),
-            }
-            .insert(transaction)
-            .await
-            .map_err(unique_to_scim)?;
+                added_by: Some(caller.created_by),
+                created_at: now,
+            };
+            transaction.insert(member).exec().await.map_err(unique_to_scim)?;
         }
         let subject = group_subject(row.id);
         match &existing {
@@ -551,16 +571,16 @@ impl ScimService {
     /// nhóm `group_id` cấp không (D-20261125-scim-grant-cover); không thì 403.
     async fn require_group_grantable(
         &self,
-        transaction: &DatabaseTransaction,
+        transaction: &TenantTx,
         caller: &ScimCaller,
         group_id: Uuid,
         give: bool,
     ) -> Result<(), ScimError> {
         let tenant = &caller.tenant;
-        let pairs: Vec<(Uuid, Uuid)> = mapping::Entity::find()
-            .filter(mapping::Column::GroupId.eq(group_id))
-            .scoped(tenant)
-            .all(transaction)
+        let pairs: Vec<(Uuid, Uuid)> = transaction
+            .find::<ScimMappingRow>()
+            .filter(ScimMappingRow::GROUP_ID.eq(group_id))
+            .all()
             .await?
             .into_iter()
             .map(|row| (row.org_id, row.role_id))
@@ -587,13 +607,14 @@ impl ScimService {
         user_id: Uuid,
         email: &str,
     ) -> Result<super::group_sync::SyncReport, autoxide_kernel::error::Error> {
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         // Khoá dòng nhóm như khi ghi thành viên hay luật: mọi lần đổi của một nhóm nối đuôi nhau.
-        let found = autoxide_kernel::rows::lock_one(
-            &transaction,
-            group::Entity::find_by_id((tenant.id().as_uuid(), group_id)),
-        )
-        .await?;
+        let found = transaction
+            .find::<ScimGroupRow>()
+            .filter(ScimGroupRow::ID.eq(group_id))
+            .for_update()
+            .one()
+            .await?;
         if found.is_none() {
             transaction.rollback().await?;
             return Err(super::mappings::group_not_found(group_id));
@@ -601,31 +622,32 @@ impl ScimService {
         // Khoá dòng người dùng NGAY sau dòng nhóm, trước mọi dòng khác của người đó (thứ tự khoá cố định, tránh
         // deadlock với xoá tài khoản trên Postgres), rồi so email người duyệt đã thấy với email hiện tại: người duyệt
         // bảo lãnh đúng email đó — token khác đổi email ngay trước khi duyệt thì từ chối (D-20261129-scim-link-vouch).
-        let account = autoxide_kernel::rows::lock_one(
-            &transaction,
-            user::Entity::find_by_id(user_id).scoped(tenant),
-        )
-        .await?;
+        let account = transaction
+            .find::<UserRow>()
+            .filter(UserRow::ID.eq(user_id))
+            .for_update()
+            .one()
+            .await?;
         if let Some(account) = &account
             && !account.email.eq_ignore_ascii_case(email.trim())
         {
             transaction.rollback().await?;
             return Err(super::owners::member_email_changed(user_id));
         }
-        let Some(row) = member::Entity::find()
-            .filter(member::Column::GroupId.eq(group_id))
-            .filter(member::Column::UserId.eq(user_id))
-            .scoped(tenant)
-            .one(&transaction)
+        let Some(row) = transaction
+            .find::<ScimMemberRow>()
+            .filter(ScimMemberRow::GROUP_ID.eq(group_id))
+            .filter(ScimMemberRow::USER_ID.eq(user_id))
+            .one()
             .await?
         else {
             transaction.rollback().await?;
             return Err(super::owners::member_not_found(group_id, user_id));
         };
-        let pairs: Vec<(Uuid, Uuid)> = mapping::Entity::find()
-            .filter(mapping::Column::GroupId.eq(group_id))
-            .scoped(tenant)
-            .all(&transaction)
+        let pairs: Vec<(Uuid, Uuid)> = transaction
+            .find::<ScimMappingRow>()
+            .filter(ScimMappingRow::GROUP_ID.eq(group_id))
+            .all()
             .await?
             .into_iter()
             .map(|rule| (rule.org_id, rule.role_id))
@@ -636,11 +658,11 @@ impl ScimService {
             transaction.rollback().await?;
             return Err(error);
         }
-        member::Entity::update_many()
-            .col_expr(member::Column::AddedBy, Expr::value(Some(principal.user_id())))
-            .filter(member::Column::Id.eq(row.id))
-            .scoped(tenant)
-            .exec(&transaction)
+        transaction
+            .update::<ScimMemberRow>()
+            .set(ScimMemberRow::ADDED_BY, Some(principal.user_id()))
+            .filter(ScimMemberRow::ID.eq(row.id))
+            .exec()
             .await?;
         // Người bảo lãnh tài khoản (và email của nó) cũ không cấp được role của nhóm: người duyệt nhận bảo lãnh, và mọi
         // cửa vào cũ — kể cả do email người cũ đặt — bị thu hồi trong CÙNG transaction, dưới khoá dòng người dùng (đổi
@@ -677,16 +699,15 @@ impl ScimService {
     /// `transaction` (bên gọi đã khoá dòng người dùng). Trả `true` khi đã chuyển bảo lãnh.
     async fn take_vouch(
         &self,
-        transaction: &DatabaseTransaction,
+        transaction: &TenantTx,
         tenant: &TenantContext,
         principal: &autoxide_kernel::access::Principal,
         user_id: Uuid,
         pairs: &[(Uuid, Uuid)],
     ) -> Result<bool, autoxide_kernel::error::Error> {
         // Dòng người dùng đã khoá ở `approve_member`.
-        let Some(link) = scim_user::Entity::find_by_id((tenant.id().as_uuid(), user_id))
-            .one(transaction)
-            .await?
+        let Some(link) =
+            transaction.find::<ScimUserRow>().filter(ScimUserRow::ID.eq(user_id)).one().await?
         else {
             return Ok(false);
         };
@@ -706,11 +727,11 @@ impl ScimService {
         }
         let actor = autoxide_kernel::event::Actor::from(principal);
         self.users.lock_out_in(tenant, transaction, actor, user_id).await?;
-        scim_user::Entity::update_many()
-            .col_expr(scim_user::Column::CreatedBy, Expr::value(Some(principal.user_id())))
-            .filter(scim_user::Column::Id.eq(user_id))
-            .scoped(tenant)
-            .exec(transaction)
+        transaction
+            .update::<ScimUserRow>()
+            .set(ScimUserRow::CREATED_BY, Some(principal.user_id()))
+            .filter(ScimUserRow::ID.eq(user_id))
+            .exec()
             .await?;
         tracing::warn!(%user_id, "SCIM approval vouches for an account: sign-in credentials revoked");
         Ok(true)
@@ -721,18 +742,31 @@ pub(crate) fn group_subject(id: Uuid) -> Option<String> {
     Some(format!("auth.scim_group:{id}"))
 }
 
-fn unique_to_scim(error: sea_orm::DbErr) -> ScimError {
-    match error.sql_err() {
-        Some(SqlErr::UniqueConstraintViolation(_)) => {
-            ScimError::uniqueness("displayName or externalId is already used by another Group.")
-        }
-        _ => ScimError::from(error),
+fn unique_to_scim(error: autoxide_kernel::error::Error) -> ScimError {
+    if is_unique_violation(&error) {
+        return ScimError::uniqueness("displayName or externalId is already used by another Group.");
     }
+    ScimError::from(error)
+}
+
+/// Thành viên của nhóm `group_id`, đọc trên kết nối ghi (transaction ngắn chỉ đọc): ngay sau commit và đồng bộ,
+/// read replica có thể trễ.
+async fn fresh_members(
+    tenant: &TenantContext,
+    group_id: Uuid,
+) -> Result<HashMap<Uuid, Vec<(Uuid, String)>>, ScimError> {
+    let transaction = tenant.db().begin_write().await?;
+    let members = members_of(&transaction, &[group_id]).await?;
+    transaction.commit().await?;
+    Ok(members)
 }
 
 /// Điều kiện SQL cho bộ lọc `Group`: `displayName`, `externalId`, `id`, `members` (`members.value`,
 /// chỉ `eq`).
-fn group_condition(filter: &Filter, tenant: &TenantContext) -> Result<Expr, ScimError> {
+fn group_condition<H: Handle<Access = InTenant>>(
+    handle: &H,
+    filter: &Filter,
+) -> Result<Cond<ScimGroupRow>, ScimError> {
     let text = |attribute: &str, value: &Literal| match value {
         Literal::Text(text) => Ok(text.clone()),
         _ => {
@@ -740,36 +774,36 @@ fn group_condition(filter: &Filter, tenant: &TenantContext) -> Result<Expr, Scim
         }
     };
     Ok(match filter {
-        Filter::And(left, right) => {
-            group_condition(left, tenant)?.and(group_condition(right, tenant)?)
-        }
-        Filter::Or(left, right) => {
-            group_condition(left, tenant)?.or(group_condition(right, tenant)?)
-        }
+        Filter::And(left, right) => Cond::all()
+            .with(group_condition(handle, left)?)
+            .with(group_condition(handle, right)?),
+        Filter::Or(left, right) => Cond::any()
+            .with(group_condition(handle, left)?)
+            .with(group_condition(handle, right)?),
         Filter::Present { attribute } => match attribute.as_str() {
-            "externalid" => Expr::col(group::Column::ExternalId).is_not_null(),
-            "displayname" | "id" => Expr::val(1).eq(1),
+            "externalid" => ScimGroupRow::EXTERNAL_ID.is_not_null(),
+            "displayname" | "id" => always(ScimGroupRow::ID),
             other => return Err(unknown_attribute(other)),
         },
         Filter::Compare { attribute, op, value } => match attribute.as_str() {
             "displayname" => text_condition(
-                group::Column::DisplayNameKey,
+                ScimGroupRow::DISPLAY_NAME_KEY,
                 *op,
                 &text(attribute, value)?.to_lowercase(),
             ),
             "externalid" => {
                 let wanted = text(attribute, value)?;
                 match op {
-                    Op::Eq => Expr::col(group::Column::ExternalId).eq(wanted),
-                    Op::Ne => Expr::col(group::Column::ExternalId).ne(wanted),
-                    _ => text_condition(group::Column::ExternalKey, *op, &wanted.to_lowercase()),
+                    Op::Eq => ScimGroupRow::EXTERNAL_ID.eq(Some(wanted)),
+                    Op::Ne => ScimGroupRow::EXTERNAL_ID.ne(Some(wanted)),
+                    _ => text_condition(ScimGroupRow::EXTERNAL_KEY, *op, &wanted.to_lowercase()),
                 }
             }
             "id" => match (Uuid::try_parse(&text(attribute, value)?), op) {
-                (Ok(id), Op::Eq) => Expr::col(group::Column::Id).eq(id),
-                (Ok(id), Op::Ne) => Expr::col(group::Column::Id).ne(id),
-                (Err(_), Op::Ne) => Expr::val(1).eq(1),
-                (_, Op::Eq) => Expr::val(1).eq(0),
+                (Ok(id), Op::Eq) => ScimGroupRow::ID.eq(id),
+                (Ok(id), Op::Ne) => ScimGroupRow::ID.ne(id),
+                (Err(_), Op::Ne) => always(ScimGroupRow::ID),
+                (_, Op::Eq) => never(ScimGroupRow::ID),
                 _ => return Err(ScimError::invalid_filter("`id` supports eq and ne only.")),
             },
             "members" | "members.value" => {
@@ -777,15 +811,12 @@ fn group_condition(filter: &Filter, tenant: &TenantContext) -> Result<Expr, Scim
                     return Err(ScimError::invalid_filter("`members` supports eq only."));
                 }
                 let Ok(user_id) = Uuid::try_parse(&text(attribute, value)?) else {
-                    return Ok(Expr::val(1).eq(0));
+                    return Ok(never(ScimGroupRow::ID));
                 };
-                let groups = Query::select()
-                    .column(member::Column::GroupId)
-                    .from(member::Entity)
-                    .and_where(Expr::col(member::Column::TenantId).eq(tenant.id().as_uuid()))
-                    .and_where(Expr::col(member::Column::UserId).eq(user_id))
-                    .to_owned();
-                Expr::col((group::Entity, group::Column::Id)).in_subquery(groups)
+                let groups = handle
+                    .sub(ScimMemberRow::GROUP_ID)
+                    .filter(ScimMemberRow::USER_ID.eq(user_id));
+                ScimGroupRow::ID.in_sub(groups)
             }
             other => return Err(unknown_attribute(other)),
         },

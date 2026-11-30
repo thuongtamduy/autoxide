@@ -9,23 +9,21 @@ use autoxide_kernel::time::Timestamp;
 use std::collections::HashMap;
 
 use autoxide_kernel::access::Realm;
-use autoxide_kernel::rows;
-use autoxide_kernel::tenancy::{ScopeExt as _, TenantContext};
-use sea_orm::sea_query::{Expr, ExprTrait as _, LikeExpr, Query};
-use sea_orm::{
-    ActiveModelTrait as _, ColumnTrait as _, DatabaseTransaction, EntityTrait as _,
-    PaginatorTrait as _, QueryFilter as _, QueryOrder as _, QuerySelect as _, Set, SqlErr,
+use autoxide_kernel::db::{
+    Col, Cond, Executor, Handle, InTenant, Queries as _, Record, TenantKey, TenantTx, Text,
+    is_unique_violation,
 };
+use autoxide_kernel::tenancy::TenantContext;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::entity::scim_user;
+use super::entity::ScimUserRow;
 use super::error::ScimError;
-use super::filter::{self, Filter, Literal, Op};
+use super::filter::{Filter, Literal, Op};
 use super::patch;
 use super::{BASE_PATH, LIST_SCHEMA, ScimCaller, ScimService, USER_SCHEMA};
 use crate::events;
-use crate::user::entity as user;
+use crate::user::entity::{self as user, UserRow};
 
 /// Độ dài tối đa của `userName`, `externalId`.
 const ID_MAX_LENGTH: usize = 255;
@@ -134,7 +132,7 @@ pub(crate) fn parse_user(body: &Value) -> Result<UserInput, ScimError> {
 }
 
 /// Bản JSON của một `User`.
-pub(crate) fn render(account: &user::Model, link: &scim_user::Model, groups: &[Value]) -> Value {
+pub(crate) fn render(account: &UserRow, link: &ScimUserRow, groups: &[Value]) -> Value {
     let mut name = json!({"formatted": account.name});
     if let Some(given) = &link.given_name {
         name["givenName"] = json!(given);
@@ -174,14 +172,17 @@ impl ScimService {
     pub(crate) async fn get_user(&self, caller: &ScimCaller, id: &str) -> Result<Value, ScimError> {
         let tenant = &caller.tenant;
         let user_id = Uuid::try_parse(id).map_err(|_| user_not_found(id))?;
-        let read = tenant.database().read();
-        let link = scim_user::Entity::find_by_id((tenant.id().as_uuid(), user_id))
-            .one(read)
+        let read = tenant.db().read();
+        let link = read
+            .find::<ScimUserRow>()
+            .filter(ScimUserRow::ID.eq(user_id))
+            .one()
             .await?
             .ok_or_else(|| user_not_found(id))?;
-        let account = user::Entity::find_by_id(user_id)
-            .scoped(tenant)
-            .one(read)
+        let account = read
+            .find::<UserRow>()
+            .filter(UserRow::ID.eq(user_id))
+            .one()
             .await?
             .ok_or_else(|| user_not_found(id))?;
         let groups = self.groups_of(tenant, &[user_id]).await?;
@@ -197,29 +198,47 @@ impl ScimService {
         count: u64,
     ) -> Result<Value, ScimError> {
         let tenant = &caller.tenant;
-        let mut select = scim_user::Entity::find().scoped(tenant);
-        if let Some(filter) = filter.map(str::trim).filter(|filter| !filter.is_empty()) {
-            select = select.filter(user_condition(&filter::parse(filter)?, tenant)?);
-        }
-        let read = tenant.database().read();
-        let total = select.clone().count(read).await?;
-        // `OFFSET` có chủ đích: SCIM chỉ có phân trang theo chỉ số (D-20261121-scim). Danh sách
-        // nhân viên một khách nhỏ; thứ tự theo ID (UUIDv7) ổn định giữa các trang.
+        let read = tenant.db().read();
+        let condition = match filter.map(str::trim).filter(|filter| !filter.is_empty()) {
+            Some(filter) => Some(user_condition(&read, &super::filter::parse(filter)?)?),
+            None => None,
+        };
+        let matching = || {
+            let select = read.find::<ScimUserRow>();
+            match &condition {
+                Some(condition) => select.filter(condition.clone()),
+                None => select,
+            }
+        };
+        let total = matching().count().await?.unsigned_abs();
+        // Phân trang theo chỉ số có chủ đích: SCIM chỉ có `startIndex` (D-20261121-scim). Danh sách nhân viên một
+        // khách nhỏ; thứ tự theo ID (UUIDv7) ổn định giữa các trang. Lớp `db` không có `OFFSET`: đọc ID tới hết
+        // trang (chỉ một cột) rồi bỏ phần trước `startIndex`.
         let links = if count == 0 {
             Vec::new()
         } else {
-            select
-                .order_by_asc(scim_user::Column::Id)
-                .offset(start_index.saturating_sub(1))
-                .limit(count)
-                .all(read)
+            let skip = start_index.saturating_sub(1);
+            let ids: Vec<Uuid> = matching()
+                .order_asc(ScimUserRow::ID)
+                .limit(skip.saturating_add(count))
+                .select((ScimUserRow::ID,))
+                .all()
+                .await?
+                .into_iter()
+                .skip(usize::try_from(skip).unwrap_or(usize::MAX))
+                .map(|(id,)| id)
+                .collect();
+            read.find::<ScimUserRow>()
+                .filter(ScimUserRow::ID.is_in(ids))
+                .order_asc(ScimUserRow::ID)
+                .all()
                 .await?
         };
         let ids: Vec<Uuid> = links.iter().map(|link| link.id).collect();
-        let accounts: HashMap<Uuid, user::Model> = user::Entity::find()
-            .filter(user::Column::Id.is_in(ids.iter().copied()))
-            .scoped(tenant)
-            .all(read)
+        let accounts: HashMap<Uuid, UserRow> = read
+            .find::<UserRow>()
+            .filter(UserRow::ID.is_in(ids.iter().copied()))
+            .all()
             .await?
             .into_iter()
             .map(|account| (account.id, account))
@@ -251,7 +270,7 @@ impl ScimService {
     ) -> Result<Value, ScimError> {
         let input = parse_user(&patch::lowercase_keys(body.clone()))?;
         let tenant = &caller.tenant;
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         let result = self.save(&transaction, caller, None, &input).await;
         let (account, link) = match result {
             Ok(saved) => saved,
@@ -301,14 +320,19 @@ impl ScimService {
     ) -> Result<Value, ScimError> {
         let tenant = &caller.tenant;
         let user_id = Uuid::try_parse(id).map_err(|_| user_not_found(id))?;
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         let result = async {
-            let account =
-                rows::lock_one(&transaction, user::Entity::find_by_id(user_id).scoped(tenant))
-                    .await?
-                    .ok_or_else(|| user_not_found(id))?;
-            let link = scim_user::Entity::find_by_id((tenant.id().as_uuid(), user_id))
-                .one(&transaction)
+            let account = transaction
+                .find::<UserRow>()
+                .filter(UserRow::ID.eq(user_id))
+                .for_update()
+                .one()
+                .await?
+                .ok_or_else(|| user_not_found(id))?;
+            let link = transaction
+                .find::<ScimUserRow>()
+                .filter(ScimUserRow::ID.eq(user_id))
+                .one()
                 .await?
                 .ok_or_else(|| user_not_found(id))?;
             let input = change(render(&account, &link, &[]))?;
@@ -333,12 +357,13 @@ impl ScimService {
     pub(crate) async fn delete_user(&self, caller: &ScimCaller, id: &str) -> Result<(), ScimError> {
         let tenant = &caller.tenant;
         let user_id = Uuid::try_parse(id).map_err(|_| user_not_found(id))?;
-        let read = tenant.database().read();
-        scim_user::Entity::find_by_id((tenant.id().as_uuid(), user_id))
-            .one(read)
+        let read = tenant.db().read();
+        read.find::<ScimUserRow>()
+            .filter(ScimUserRow::ID.eq(user_id))
+            .one()
             .await?
             .ok_or_else(|| user_not_found(id))?;
-        self.require_creator_covers(read, caller, user_id).await?;
+        self.require_creator_covers(&read, caller, user_id).await?;
         self.users.delete(tenant, caller.actor(), user_id).await.map_err(|error| {
             if error.code() == "auth.user_not_found" { user_not_found(id) } else { error.into() }
         })?;
@@ -349,9 +374,9 @@ impl ScimService {
     /// `Ok` nếu người tạo token SCIM của `caller` bao trùm mọi permission của tài khoản `target`
     /// (D-079): token do người quyền thấp tạo không nhận về, khoá hay đổi email tài khoản quyền cao
     /// hơn. Người tạo đã bị xoá hay khoá coi như không có permission nào.
-    async fn require_creator_covers<C: sea_orm::ConnectionTrait>(
+    async fn require_creator_covers<H: Handle<Access = InTenant> + Executor>(
         &self,
-        connection: &C,
+        connection: &H,
         caller: &ScimCaller,
         target: Uuid,
     ) -> Result<(), ScimError> {
@@ -361,12 +386,12 @@ impl ScimService {
         // `require_covers` so từng grant (nút, độ sâu) của tài khoản (D-20261128-ban-lift-scope). Thêm luật "giữ được"
         // của membership (PT-19): người tạo phải cấp được từng (nút, role) tài khoản đang giữ — cùng luật với nhóm SCIM
         // và luật ánh xạ (D-20261125-scim-grant-cover); nó còn kiểm role `admin` và lệnh cấm của role.
-        use crate::role::entity::user_role;
+        use crate::role::entity::UserRoleRow;
         let root = autoxide_kernel::tenancy::root_of(tenant.id()).as_uuid();
-        let held: Vec<(Uuid, Uuid)> = user_role::Entity::find()
-            .filter(user_role::Column::UserId.eq(target))
-            .scoped(tenant)
-            .all(connection)
+        let held: Vec<(Uuid, Uuid)> = connection
+            .find::<UserRoleRow>()
+            .filter(UserRoleRow::USER_ID.eq(target))
+            .all()
             .await?
             .into_iter()
             .map(|row| (row.org_id.unwrap_or(root), row.role_id))
@@ -412,54 +437,54 @@ impl ScimService {
     /// `transaction`.
     async fn save(
         &self,
-        transaction: &DatabaseTransaction,
+        transaction: &TenantTx,
         caller: &ScimCaller,
-        existing: Option<(user::Model, scim_user::Model)>,
+        existing: Option<(UserRow, ScimUserRow)>,
         input: &UserInput,
-    ) -> Result<(user::Model, scim_user::Model), ScimError> {
+    ) -> Result<(UserRow, ScimUserRow), ScimError> {
         let tenant = &caller.tenant;
         let actor = caller.actor();
         let own_id = existing.as_ref().map(|(account, _)| account.id);
         let user_name_key = input.user_name.to_lowercase();
         // Trùng `userName` / `externalId` với User khác: `uniqueness` (RFC 7644 §3.3). Index unique
         // vẫn chặn khi hai request đua nhau (bắt ở dưới).
-        let mut taken = scim_user::Entity::find()
-            .filter(scim_user::Column::UserNameKey.eq(user_name_key.clone()))
-            .scoped(tenant);
+        let mut taken = transaction
+            .find::<ScimUserRow>()
+            .filter(ScimUserRow::USER_NAME_KEY.eq(user_name_key.clone()));
         if let Some(own) = own_id {
-            taken = taken.filter(scim_user::Column::Id.ne(own));
+            taken = taken.filter(ScimUserRow::ID.ne(own));
         }
-        if taken.one(transaction).await?.is_some() {
+        if taken.exists().await? {
             return Err(ScimError::uniqueness(format!(
                 "userName `{}` is already used by another User.",
                 input.user_name
             )));
         }
         if let Some(external) = &input.external_id {
-            let mut taken = scim_user::Entity::find()
-                .filter(scim_user::Column::ExternalId.eq(external.clone()))
-                .scoped(tenant);
+            let mut taken = transaction
+                .find::<ScimUserRow>()
+                .filter(ScimUserRow::EXTERNAL_ID.eq(Some(external.clone())));
             if let Some(own) = own_id {
-                taken = taken.filter(scim_user::Column::Id.ne(own));
+                taken = taken.filter(ScimUserRow::ID.ne(own));
             }
-            if taken.one(transaction).await?.is_some() {
+            if taken.exists().await? {
                 return Err(ScimError::uniqueness(format!(
                     "externalId `{external}` is already used by another User."
                 )));
             }
         }
         // Tài khoản nhân sự khác đang dùng email này.
-        let mut same_email = user::Entity::find()
-            .filter(user::Column::Realm.eq("staff"))
-            .filter(user::Column::Email.eq(input.email.clone()))
-            .scoped(tenant);
+        let mut same_email = transaction
+            .find::<UserRow>()
+            .filter(UserRow::REALM.eq("staff".to_owned()))
+            .filter(UserRow::EMAIL.eq(input.email.clone()));
         if let Some(own) = own_id {
-            same_email = same_email.filter(user::Column::Id.ne(own));
+            same_email = same_email.filter(UserRow::ID.ne(own));
         }
         let now = now();
         let (before, account, link_before) = match existing {
             Some((account, link)) => {
-                if same_email.one(transaction).await?.is_some() {
+                if same_email.exists().await? {
                     return Err(ScimError::uniqueness(format!(
                         "The email `{}` belongs to another account.",
                         input.email
@@ -467,13 +492,15 @@ impl ScimService {
                 }
                 (Some(snapshot(&account)), account, Some(link))
             }
-            None => match rows::lock_one(transaction, same_email).await? {
+            None => match same_email.for_update().one().await? {
                 // Tài khoản có sẵn: nhận về, trừ khi nó đã thuộc User SCIM khác.
                 Some(account) => {
-                    let linked = scim_user::Entity::find_by_id((tenant.id().as_uuid(), account.id))
-                        .one(transaction)
+                    let linked = transaction
+                        .find::<ScimUserRow>()
+                        .filter(ScimUserRow::ID.eq(account.id))
+                        .exists()
                         .await?;
-                    if linked.is_some() {
+                    if linked {
                         return Err(ScimError::uniqueness(format!(
                             "The email `{}` belongs to another User.",
                             input.email
@@ -484,27 +511,25 @@ impl ScimService {
                     (Some(snapshot(&account)), account, None)
                 }
                 None => {
-                    let account = user::ActiveModel {
-                        id: Set(Uuid::now_v7()),
-                        tenant_id: Set(tenant.id().as_uuid()),
-                        email: Set(input.email.clone()),
-                        search_text: Set(crate::user::search_text(&input.email, &input.name)),
-                        name: Set(input.name.clone()),
-                        password_hash: Set(None),
-                        disabled_at: Set(None),
+                    let account = UserRow {
+                        id: Uuid::now_v7(),
+                        tenant_id: TenantKey::new(tenant.id()),
+                        email: input.email.clone(),
+                        search_text: crate::user::search_text(&input.email, &input.name),
+                        name: input.name.clone(),
+                        password_hash: None,
+                        disabled_at: None,
                         // Hệ thống danh tính của khách là nguồn của email nhân viên (D-20261121-scim).
-                        email_verified_at: Set(Some(now)),
-                        created_at: Set(now),
-                        updated_at: Set(now),
-                        last_sign_in_at: Set(None),
-                        locale: Set(None),
-                        time_zone: Set(None),
-                        realm: Set(user::realm_str(Realm::Staff).to_owned()),
-                        phone_key: Set(None),
-                    }
-                    .insert(transaction)
-                    .await
-                    .map_err(unique_to_scim)?;
+                        email_verified_at: Some(now),
+                        created_at: now,
+                        updated_at: now,
+                        last_sign_in_at: None,
+                        locale: None,
+                        time_zone: None,
+                        realm: user::realm_str(Realm::Staff).to_owned(),
+                        phone_key: None,
+                    };
+                    transaction.insert(account.clone()).exec().await.map_err(unique_to_scim)?;
                     (None, account, None)
                 }
             },
@@ -514,7 +539,7 @@ impl ScimService {
         // Khoá tài khoản có thể lấy đi admin cuối cùng: đếm trước (sau khi đã khoá dòng người
         // dùng — cùng thứ tự khoá với `UserService::update`, D-156).
         let admins_before = if was_active && !input.active {
-            crate::role::count_active_admins(transaction, tenant).await?
+            crate::role::count_active_admins(transaction).await?
         } else {
             0
         };
@@ -536,14 +561,12 @@ impl ScimService {
         if changed {
             self.require_creator_covers(transaction, caller, id).await?;
         }
-        let mut update = user::Entity::update_many()
-            .col_expr(user::Column::UpdatedAt, Expr::value(now))
-            .col_expr(user::Column::Name, Expr::value(input.name.clone()))
-            .col_expr(user::Column::Email, Expr::value(input.email.clone()))
-            .col_expr(
-                user::Column::SearchText,
-                Expr::value(crate::user::search_text(&input.email, &input.name)),
-            );
+        let mut update = transaction
+            .update::<UserRow>()
+            .set(UserRow::UPDATED_AT, now)
+            .set(UserRow::NAME, input.name.clone())
+            .set(UserRow::EMAIL, input.email.clone())
+            .set(UserRow::SEARCH_TEXT, crate::user::search_text(&input.email, &input.name));
         if email_changed {
             // Tài khoản do SCIM tạo (liên kết và tài khoản sinh cùng lúc): hệ thống danh tính là
             // nguồn của email (D-20261121-scim). Tài khoản có sẵn được nhận về: email mới chưa ai
@@ -551,21 +574,14 @@ impl ScimService {
             let created_by_scim =
                 link_before.as_ref().is_some_and(|link| link.created_at == account.created_at);
             let verified = created_by_scim.then_some(now);
-            update = update.col_expr(user::Column::EmailVerifiedAt, Expr::value(verified));
+            update = update.set(UserRow::EMAIL_VERIFIED_AT, verified);
         }
         update = match (was_active, input.active) {
-            (true, false) => update.col_expr(user::Column::DisabledAt, Expr::value(Some(now))),
-            (false, true) => {
-                update.col_expr(user::Column::DisabledAt, Expr::value(None::<Timestamp>))
-            }
+            (true, false) => update.set(UserRow::DISABLED_AT, Some(now)),
+            (false, true) => update.set(UserRow::DISABLED_AT, None::<Timestamp>),
             _ => update,
         };
-        update
-            .filter(user::Column::Id.eq(id))
-            .scoped(tenant)
-            .exec(transaction)
-            .await
-            .map_err(unique_to_scim)?;
+        update.filter(UserRow::ID.eq(id)).exec().await.map_err(unique_to_scim)?;
         if email_changed && link_before.is_some() {
             // Email đổi qua SCIM: mọi cách vào tài khoản gắn với email cũ đóng lại trong CÙNG
             // transaction — mật khẩu, phiên, refresh token, API key, passkey, TOTP, link đăng nhập /
@@ -578,7 +594,7 @@ impl ScimService {
         }
         if was_active && !input.active {
             // Nhân viên nghỉ: mọi đường vào đóng ngay, cùng transaction với việc khoá.
-            crate::session::SessionService::revoke_user(transaction, tenant, id).await?;
+            crate::session::SessionService::revoke_user(transaction, id).await?;
             crate::api_key::revoke_all_in(transaction, tenant, &self.outbox, actor, id).await?;
             // Token SCIM và vai người cấu hình nhà cung cấp đăng nhập của nhân viên nghỉ: thu hồi như
             // API key — bật lại tài khoản không làm chúng sống lại.
@@ -592,13 +608,13 @@ impl ScimService {
             )
             .await?;
             if admins_before > 0
-                && crate::role::count_active_admins(transaction, tenant).await? == 0
+                && crate::role::count_active_admins(transaction).await? == 0
             {
                 return Err(ScimError::from(crate::role::last_admin()));
             }
         }
-        let link = scim_user::Model {
-            tenant_id: tenant.id().as_uuid(),
+        let link = ScimUserRow {
+            tenant_id: TenantKey::new(tenant.id()),
             id,
             user_name: input.user_name.clone(),
             user_name_key,
@@ -619,18 +635,29 @@ impl ScimService {
             created_at: link_before.as_ref().map_or(now, |link| link.created_at),
             updated_at: now,
         };
-        let mut active = scim_user::ActiveModel::from(link.clone());
-        let saved = if link_before.is_some() {
-            // `from(Model)` đánh dấu mọi cột là "chưa đổi": đặt lại để `update` ghi chúng.
-            active = active.reset_all();
-            active.update(transaction).await
+        if link_before.is_some() {
+            transaction
+                .update::<ScimUserRow>()
+                .set(ScimUserRow::USER_NAME, link.user_name.clone())
+                .set(ScimUserRow::USER_NAME_KEY, link.user_name_key.clone())
+                .set(ScimUserRow::EXTERNAL_ID, link.external_id.clone())
+                .set(ScimUserRow::EXTERNAL_KEY, link.external_key.clone())
+                .set(ScimUserRow::GIVEN_NAME, link.given_name.clone())
+                .set(ScimUserRow::FAMILY_NAME, link.family_name.clone())
+                .set(ScimUserRow::CREATED_BY, link.created_by)
+                .set(ScimUserRow::CREATED_AT, link.created_at)
+                .set(ScimUserRow::UPDATED_AT, link.updated_at)
+                .filter(ScimUserRow::ID.eq(id))
+                .exec()
+                .await
+                .map_err(unique_to_scim)?;
         } else {
-            active.insert(transaction).await
-        };
-        saved.map_err(unique_to_scim)?;
-        let account = user::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(transaction)
+            transaction.insert(link.clone()).exec().await.map_err(unique_to_scim)?;
+        }
+        let account = transaction
+            .find::<UserRow>()
+            .filter(UserRow::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| user_not_found(&id.to_string()))?;
         let after = Some(snapshot(&account));
@@ -657,51 +684,54 @@ impl ScimService {
 }
 
 /// Ảnh chụp cho audit (như `UserService`): không có hash mật khẩu.
-fn snapshot(account: &user::Model) -> Value {
+fn snapshot(account: &UserRow) -> Value {
     json!({"email": account.email, "name": account.name, "disabled_at": account.disabled_at})
 }
 
 /// Vi phạm index unique (hai request đua nhau) thành `uniqueness`.
-fn unique_to_scim(error: sea_orm::DbErr) -> ScimError {
-    match error.sql_err() {
-        Some(SqlErr::UniqueConstraintViolation(_)) => ScimError::uniqueness(
+fn unique_to_scim(error: autoxide_kernel::error::Error) -> ScimError {
+    if is_unique_violation(&error) {
+        return ScimError::uniqueness(
             "userName, externalId or email is already used by another account.",
-        ),
-        _ => ScimError::from(error),
+        );
     }
+    ScimError::from(error)
 }
 
 /// Điều kiện SQL cho bộ lọc `User`. Thuộc tính lọc được: `userName`, `externalId`, `emails`
 /// (`emails.value`), `active`, `id`. Chuỗi so không phân biệt hoa thường, trừ `externalId eq`
 /// (caseExact theo RFC 7643).
-fn user_condition(filter: &Filter, tenant: &TenantContext) -> Result<Expr, ScimError> {
+fn user_condition<H: Handle<Access = InTenant>>(
+    handle: &H,
+    filter: &Filter,
+) -> Result<Cond<ScimUserRow>, ScimError> {
     Ok(match filter {
-        Filter::And(left, right) => {
-            user_condition(left, tenant)?.and(user_condition(right, tenant)?)
-        }
-        Filter::Or(left, right) => user_condition(left, tenant)?.or(user_condition(right, tenant)?),
+        Filter::And(left, right) => Cond::all()
+            .with(user_condition(handle, left)?)
+            .with(user_condition(handle, right)?),
+        Filter::Or(left, right) => Cond::any()
+            .with(user_condition(handle, left)?)
+            .with(user_condition(handle, right)?),
         Filter::Present { attribute } => match attribute.as_str() {
-            "externalid" => Expr::col(scim_user::Column::ExternalId).is_not_null(),
-            "username" | "id" | "emails" | "emails.value" | "active" => Expr::val(1).eq(1),
+            "externalid" => ScimUserRow::EXTERNAL_ID.is_not_null(),
+            "username" | "id" | "emails" | "emails.value" | "active" => always(ScimUserRow::ID),
             other => return Err(unknown_attribute(other)),
         },
         Filter::Compare { attribute, op, value } => match attribute.as_str() {
             "username" => {
-                text_condition(scim_user::Column::UserNameKey, *op, &lower_text(attribute, value)?)
+                text_condition(ScimUserRow::USER_NAME_KEY, *op, &lower_text(attribute, value)?)
             }
             "externalid" => {
                 let wanted = expect_text(attribute, value)?;
                 match op {
-                    Op::Eq => Expr::col(scim_user::Column::ExternalId).eq(wanted),
-                    Op::Ne => Expr::col(scim_user::Column::ExternalId).ne(wanted),
-                    _ => {
-                        text_condition(scim_user::Column::ExternalKey, *op, &wanted.to_lowercase())
-                    }
+                    Op::Eq => ScimUserRow::EXTERNAL_ID.eq(Some(wanted)),
+                    Op::Ne => ScimUserRow::EXTERNAL_ID.ne(Some(wanted)),
+                    _ => text_condition(ScimUserRow::EXTERNAL_KEY, *op, &wanted.to_lowercase()),
                 }
             }
             "emails" | "emails.value" => {
                 let wanted = lower_text(attribute, value)?;
-                accounts_where(tenant, text_condition(user::Column::Email, *op, &wanted))
+                accounts_where(handle, text_condition(UserRow::EMAIL, *op, &wanted))
             }
             "active" => {
                 let Literal::Bool(wanted) = value else {
@@ -715,19 +745,19 @@ fn user_condition(filter: &Filter, tenant: &TenantContext) -> Result<Expr, ScimE
                     }
                 };
                 let condition = if active {
-                    Expr::col(user::Column::DisabledAt).is_null()
+                    UserRow::DISABLED_AT.is_null()
                 } else {
-                    Expr::col(user::Column::DisabledAt).is_not_null()
+                    UserRow::DISABLED_AT.is_not_null()
                 };
-                accounts_where(tenant, condition)
+                accounts_where(handle, condition)
             }
             "id" => {
                 let wanted = expect_text(attribute, value)?;
                 match (Uuid::try_parse(&wanted), op) {
-                    (Ok(id), Op::Eq) => Expr::col(scim_user::Column::Id).eq(id),
-                    (Ok(id), Op::Ne) => Expr::col(scim_user::Column::Id).ne(id),
-                    (Err(_), Op::Ne) => Expr::val(1).eq(1),
-                    (_, Op::Eq) => Expr::val(1).eq(0),
+                    (Ok(id), Op::Eq) => ScimUserRow::ID.eq(id),
+                    (Ok(id), Op::Ne) => ScimUserRow::ID.ne(id),
+                    (Err(_), Op::Ne) => always(ScimUserRow::ID),
+                    (_, Op::Eq) => never(ScimUserRow::ID),
                     _ => return Err(ScimError::invalid_filter("`id` supports eq and ne only.")),
                 }
             }
@@ -755,22 +785,34 @@ fn lower_text(attribute: &str, value: &Literal) -> Result<String, ScimError> {
     expect_text(attribute, value).map(|text| text.to_lowercase())
 }
 
-/// So cột (đã lưu chữ thường) với `wanted` (đã chữ thường).
-pub(crate) fn text_condition<C: sea_orm::ColumnTrait>(column: C, op: Op, wanted: &str) -> Expr {
-    match filter::like_pattern(op, wanted) {
-        Some(pattern) => Expr::col(column).like(LikeExpr::new(pattern).escape('\\')),
-        None if op == Op::Ne => Expr::col(column).ne(wanted),
-        None => Expr::col(column).eq(wanted),
+/// So cột (đã lưu chữ thường) với `wanted` (đã chữ thường): so đúng từng ký tự, như `LIKE` của Postgres.
+pub(crate) fn text_condition<R: Record, T: Text>(column: Col<R, T>, op: Op, wanted: &str) -> Cond<R>
+where
+    T: From<String>,
+{
+    match op {
+        Op::Co => column.contains_verbatim(wanted),
+        Op::Sw => column.starts_with_verbatim(wanted),
+        Op::Ew => column.ends_with_verbatim(wanted),
+        Op::Ne => column.ne(T::from(wanted.to_owned())),
+        Op::Eq => column.eq(T::from(wanted.to_owned())),
     }
 }
 
-/// `auth_scim_users.id IN (SELECT id FROM auth_user WHERE <condition> AND tenant_id = …)`.
-fn accounts_where(tenant: &TenantContext, condition: Expr) -> Expr {
-    let accounts = Query::select()
-        .column(user::Column::Id)
-        .from(user::Entity)
-        .and_where(Expr::col(user::Column::TenantId).eq(tenant.id().as_uuid()))
-        .and_where(condition)
-        .to_owned();
-    Expr::col((scim_user::Entity, scim_user::Column::Id)).in_subquery(accounts)
+/// Điều kiện luôn đúng: `id` (khoá, không bao giờ NULL) có giá trị.
+pub(crate) fn always<R: Record>(id: Col<R, Uuid>) -> Cond<R> {
+    id.is_not_null()
+}
+
+/// Điều kiện luôn sai.
+pub(crate) fn never<R: Record>(id: Col<R, Uuid>) -> Cond<R> {
+    id.is_null()
+}
+
+/// `auth_scim_users.id IN (SELECT id FROM auth_user WHERE <condition>)` (cùng khách: subquery dựng từ cùng handle).
+fn accounts_where<H: Handle<Access = InTenant>>(
+    handle: &H,
+    condition: Cond<UserRow>,
+) -> Cond<ScimUserRow> {
+    ScimUserRow::ID.in_sub(handle.sub(UserRow::ID).filter(condition))
 }

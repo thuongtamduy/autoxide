@@ -171,6 +171,7 @@ pub use record::{
 };
 pub use sql::Sql;
 pub use value::{
-    DbValue, FromRow, Integer, Nullable, Row, Settable, SortKey, TenantKey, TieKey, UuidKey, Value,
+    DbValue, FromRow, Integer, Nullable, Row, Settable, SortKey, TenantKey, Text, TieKey, UuidKey,
+    Value,
 };
 pub use write::{Bounds, Delete, Insert, UNIQUE_VIOLATION, Update, is_unique_violation};

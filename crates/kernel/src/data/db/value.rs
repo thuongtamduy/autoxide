@@ -68,6 +68,19 @@ macro_rules! db_values {
     )*};
 }
 
+/// A text column type, `String` or `Option<String>`: the ones the verbatim text matches
+/// ([`Col::contains_verbatim`](super::Col::contains_verbatim)…) accept. A `NULL` matches no pattern. Sealed.
+pub trait Text: DbValue + text::Sealed {}
+
+mod text {
+    pub trait Sealed {}
+    impl Sealed for String {}
+    impl Sealed for Option<String> {}
+}
+
+impl Text for String {}
+impl Text for Option<String> {}
+
 /// A column type read from a left-joined record ([`Col::left_joined`](super::Col::left_joined)): the row may be
 /// missing, so `T` reads as `Option<T>` (and `Option<T>` stays `Option<T>`). Sealed: the kernel's column types.
 pub trait Nullable: DbValue + nullable::Sealed {
