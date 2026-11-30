@@ -103,6 +103,8 @@ struct State {
     kept: Vec<Uuid>,
     /// `(source_module, source_id, reason)` of each `cancel_payments` call, in order.
     cancelled: Vec<(String, String, String)>,
+    /// `(payment, reason)` of each `report_unclaimed` call, in order.
+    reported: Vec<(Uuid, String)>,
     /// The `return_url` the caller sent for each payment through the gateway, in order.
     return_urls: Vec<Option<String>>,
 }
@@ -257,6 +259,11 @@ impl FakeLedger {
         lock(&self.state).cancelled.clone()
     }
 
+    /// `(payment, reason)` of each [`Ledger::report_unclaimed`] call, in order.
+    pub fn reported(&self) -> Vec<(Uuid, String)> {
+        lock(&self.state).reported.clone()
+    }
+
     /// The partner collected `payment`: marks it `succeeded` as the real `ledger` does before it emits
     /// `ledger.payment_succeeded` (for tests that emit the event themselves).
     pub fn collect(&self, payment: Uuid) {
@@ -264,6 +271,7 @@ impl FakeLedger {
         if let Some(found) = state.payments.iter_mut().find(|found| found.id == payment) {
             found.status = "succeeded".to_owned();
             found.captured_at = Some(Timestamp::now());
+            found.received = Some(found.amount);
             found.updated_at = Timestamp::now();
         }
     }
@@ -298,6 +306,7 @@ impl FakeLedger {
             if let Some(found) = state.payments.iter_mut().find(|found| found.id == payment.id) {
                 found.status = "succeeded".to_owned();
                 found.captured_at = Some(Timestamp::now());
+                found.received = Some(amount);
                 found.updated_at = Timestamp::now();
             }
         }
@@ -380,6 +389,7 @@ impl FakeLedger {
             method: request.method,
             description: request.description,
             amount: request.amount,
+            received: None,
             refunded: Money::zero(request.amount.currency()),
             status: "pending".to_owned(),
             checkout_url: (!transfer).then(|| format!("https://pay.example/{id}")),
@@ -584,6 +594,16 @@ impl Ledger for FakeLedger {
 
     async fn keep_late_payment(&self, _: &TenantContext, payment: Uuid) -> Result<(), Error> {
         lock(&self.state).kept.push(payment);
+        Ok(())
+    }
+
+    async fn report_unclaimed(
+        &self,
+        _: &TenantContext,
+        payment: Uuid,
+        reason: &str,
+    ) -> Result<(), Error> {
+        lock(&self.state).reported.push((payment, reason.to_owned()));
         Ok(())
     }
 

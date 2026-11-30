@@ -766,3 +766,112 @@ async fn huy_luot_thu_cua_nguon_tien_ve_sau_la_ve_muon() {
     .await
     .unwrap();
 }
+
+/// D-20261130-unclaimed-payments, với `ledger` thật: `refund_unclaimed` hoàn đúng số đã thu, mã cố định (gọi lại không
+/// hoàn lần hai), không vượt phần còn lại (đã hoàn tay một phần), đóng mục `late_payment` khi hoàn đủ; lỗi của chính
+/// yêu cầu (khác loại tiền) trả lỗi để event thử lại. `report_unclaimed` mở mục `late_payment` một lần.
+#[tokio::test]
+async fn hoan_khoan_khong_duoc_tinh_qua_ledger_that() {
+    TestDatabase::run(async |test| {
+        let (app, gateway) = app(test).await;
+        let tenant = app.default_tenant();
+        let ledger = ledger(&app);
+        let paid = |payment: &crate::api::Payment, event: &str| {
+            gateway.paid(payment.id, vnd(100_000), event)
+        };
+
+        // Mã cố định, gọi hai lần: hoàn một lần đúng số đã thu.
+        let first = pay(&app, 100_000, "U-1").await;
+        assert_eq!(webhook(&app, paid(&first, "evt-u1")).await, StatusCode::OK);
+        drain(&app).await;
+        for _ in 0..2 {
+            crate::api::refund_unclaimed(
+                ledger.as_ref(),
+                &tenant,
+                first.id,
+                None,
+                "not counted",
+                "demo:1:unclaimed".to_owned(),
+            )
+            .await
+            .unwrap();
+        }
+        let stored = ledger.payment(&tenant, first.id).await.unwrap().unwrap();
+        assert_eq!(stored.refunded.minor(), 100_000);
+        assert_eq!(stored.received.map(|money| money.minor()), Some(100_000));
+
+        // Đã hoàn tay 30.000: chỉ hoàn phần còn lại 70.000 (không lỗi vượt số).
+        let second = pay(&app, 100_000, "U-2").await;
+        assert_eq!(webhook(&app, paid(&second, "evt-u2")).await, StatusCode::OK);
+        drain(&app).await;
+        let manual = NewRefund::new(second.id, vnd(30_000), "goodwill", "R-manual");
+        ledger.refund(&tenant, Actor::system(), manual).await.unwrap();
+        crate::api::refund_unclaimed(
+            ledger.as_ref(),
+            &tenant,
+            second.id,
+            Some(vnd(100_000)),
+            "not counted",
+            "demo:2:unclaimed".to_owned(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            ledger.payment(&tenant, second.id).await.unwrap().unwrap().refunded.minor(),
+            100_000
+        );
+
+        // Khác loại tiền với lượt thu: lỗi của yêu cầu, trả lại (event thử lại), không mở mục.
+        let third = pay(&app, 100_000, "U-3").await;
+        assert_eq!(webhook(&app, paid(&third, "evt-u3")).await, StatusCode::OK);
+        drain(&app).await;
+        let error = crate::api::refund_unclaimed(
+            ledger.as_ref(),
+            &tenant,
+            third.id,
+            Some(Money::new(100, Currency::USD)),
+            "not counted",
+            "demo:3:unclaimed".to_owned(),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(error.code(), "ledger.currency_mixed");
+        assert!(exceptions(&app).await.is_empty());
+
+        // Tiền về sau khi đối tác báo hỏng (mục `late_payment`), nguồn không tính: hoàn đủ thì mục tự đóng.
+        let late = pay(&app, 100_000, "U-4").await;
+        let provider_ref = gateway.provider_ref(late.id).unwrap();
+        let failed = gateway.webhook(&json!({
+            "event_id": "evt-u4f", "kind": "payment_failed", "provider_ref": provider_ref,
+            "payment_id": late.id, "amount": 100_000, "currency": "VND", "reason": "declined",
+        }));
+        assert_eq!(webhook(&app, failed).await, StatusCode::OK);
+        drain(&app).await;
+        assert_eq!(webhook(&app, paid(&late, "evt-u4p")).await, StatusCode::OK);
+        drain(&app).await;
+        assert_eq!(exceptions(&app).await.len(), 1);
+        crate::api::refund_unclaimed(
+            ledger.as_ref(),
+            &tenant,
+            late.id,
+            None,
+            "not counted",
+            "demo:4:unclaimed".to_owned(),
+        )
+        .await
+        .unwrap();
+        drain(&app).await;
+        assert!(exceptions(&app).await.is_empty(), "{:?}", exceptions(&app).await);
+
+        // `report_unclaimed`: một mục `late_payment`, gọi lại không mở thêm.
+        for _ in 0..2 {
+            ledger.report_unclaimed(&tenant, third.id, "underpaid").await.unwrap();
+        }
+        let open = exceptions(&app).await;
+        assert_eq!(open.len(), 1, "{open:?}");
+        assert_eq!(open[0]["kind"], "late_payment");
+        assert_eq!(open[0]["details"]["reason"], "underpaid");
+    })
+    .await
+    .unwrap();
+}

@@ -53,6 +53,19 @@ async fn renewal(app: &TestApp) -> Value {
     periods["data"].as_array().unwrap().iter().find(|p| p["kind"] == "renewal").unwrap().clone()
 }
 
+/// Lượt giao event chưa thành công (chờ thử lại hay đã vào dead-letter) của module `plans` ở khách vận hành.
+async fn failed_deliveries(app: &TestApp) -> i64 {
+    use sea_orm::ConnectionTrait;
+    let read = app.database().write();
+    let statement = autoxide_kernel::database::statement(
+        read.get_database_backend(),
+        "SELECT COUNT(*) AS n FROM kernel_event_deliveries WHERE subscriber = $1 AND delivered_at IS NULL",
+        ["plans".into()],
+    );
+    let row = read.query_one_raw(statement).await.unwrap().unwrap();
+    row.try_get::<i64>("", "n").unwrap()
+}
+
 async fn deliver(app: &TestApp) {
     let dispatcher = app.modules().dispatcher().unwrap();
     while dispatcher.run_once().await.unwrap() > 0 {}
@@ -136,8 +149,10 @@ async fn ky_da_tinh_khoan_thi_bao_ledger_giu() {
         assert_eq!(renewal(&app).await["status"], "paid");
         assert_eq!(ledger.kept(), vec![paid]);
 
-        // Thu thiếu trước đó: không tính, hoàn đúng số đã thu (D-20261130-unclaimed-payments).
-        assert_eq!(ledger.refunded(short), 150_000);
+        // Thu thiếu trước đó (người đối soát đã chấp nhận số thiếu): không tự hoàn, mở mục đối soát cho người vận
+        // hành (D-20261130-unclaimed-payments).
+        assert_eq!(ledger.refunded(short), 0);
+        assert_eq!(ledger.reported(), vec![(short, "underpaid".to_owned())]);
         assert_eq!(ledger.refunded(paid), 0);
 
         // Event đến lại của khoản đã trả kỳ: báo giữ lại, không hoàn. Khoản khác đến sau — kể cả cùng mã của đối tác
@@ -158,6 +173,14 @@ async fn ky_da_tinh_khoan_thi_bao_ledger_giu() {
         let refund =
             ledger.refunds().into_iter().find(|refund| refund.payment_id == twice).unwrap();
         assert_eq!(refund.reference, format!("plans:{id}:unclaimed:{twice}"));
+
+        // H1: kỳ trả trước khi có cột `payment_id` (null) — event cũ của khoản đã trả đến lại (thử lại sau lỗi tạm,
+        // chạy lại từ dead-letter): so mã đối tác như trước, không hoàn nhầm, báo giữ.
+        sql(&app, "UPDATE plans_billing_period SET payment_id = NULL").await;
+        succeed_payment(&ledger, &operator, id, paid, full).await;
+        deliver(&app).await;
+        assert_eq!(ledger.refunded(paid), 0);
+        assert_eq!(ledger.kept(), vec![paid, paid, paid]);
     })
     .await
     .unwrap();
@@ -199,12 +222,21 @@ async fn huy_ky_thi_huy_luot_thu_va_hoan_tien_ve_sau() {
         assert_eq!(ledger.refunded(late), 199_000, "hoàn một lần dù event đến hai lần");
         assert!(ledger.kept().is_empty());
 
-        // Đối tác không hoàn được: không lỗi — `ledger` để lại mục `refund_failed` cho người vận hành.
+        // Đối tác không hoàn được: listener trả `Ok` (`ledger` để lại mục `refund_failed` cho người vận hành) — không
+        // có lượt giao hỏng nào của `plans` chờ thử lại.
         ledger.refuse_next_refunds(1);
         let refused = Uuid::now_v7();
         succeed_payment(&ledger, &operator, id, refused, full).await;
         deliver(&app).await;
         assert_eq!(ledger.refunded(refused), 0);
+        assert_eq!(failed_deliveries(&app).await, 0);
+
+        // Lỗi tạm khi hoàn (409): listener trả lỗi — lượt giao của `plans` được giữ để thử lại.
+        ledger.conflict_next_refunds(1);
+        let busy = Uuid::now_v7();
+        succeed_payment(&ledger, &operator, id, busy, full).await;
+        deliver(&app).await;
+        assert_eq!(failed_deliveries(&app).await, 1);
     })
     .await
     .unwrap();

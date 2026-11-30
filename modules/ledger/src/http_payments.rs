@@ -549,7 +549,9 @@ async fn list_exceptions(
 pub(crate) struct ResolveRequest {
     /// `match` (record the money for `payment_id` when the partner collected exactly the amount
     /// due), `accept_received` (record the amount the partner collected for `payment_id`, even
-    /// when it differs from the amount due), `ignore`, or `refunded_outside`.
+    /// when it differs from the amount due; a module that cannot use a short amount, such as a
+    /// subscription billing period, does not refund it on its own but reopens it as a
+    /// `late_payment` item to record by hand or refund), `ignore`, or `refunded_outside`.
     action: String,
     /// With `match` and `accept_received`: the payment the item is about (the one it names, if
     /// any), still waiting for its money and in the same currency.

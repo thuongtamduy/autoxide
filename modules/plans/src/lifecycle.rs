@@ -662,13 +662,24 @@ impl PlansService {
 
     /// Kỳ `id` đã trả bằng chính lượt thu `payment` của `ledger` (id `mark_paid` đã ghi), không so mã của đối tác: hai
     /// lượt cùng mã đối tác, hay kỳ trả tay ghi đúng mã của khoản khác, không làm khoản trùng bị coi là đã tính
-    /// (D-20261130-unclaimed-payments). Đọc qua đường ghi: gọi ngay sau khi `mark_paid` thấy kỳ không còn mở, read
-    /// replica có thể chưa thấy.
-    pub(crate) async fn paid_with(&self, id: Uuid, payment: Uuid) -> Result<bool, Error> {
+    /// (D-20261130-unclaimed-payments). Kỳ trả trước khi có cột `payment_id` (null) thì so mã `reference` của event với
+    /// `provider_reference` như trước — event cũ đến lại không bị hoàn nhầm. Đọc qua đường ghi: gọi ngay sau khi
+    /// `mark_paid` thấy kỳ không còn mở, read replica có thể chưa thấy.
+    pub(crate) async fn paid_with(
+        &self,
+        id: Uuid,
+        payment: Uuid,
+        reference: &str,
+    ) -> Result<bool, Error> {
         let period =
             billing_period::Entity::find_by_id(id).one(self.databases.control().write()).await?;
-        Ok(period
-            .is_some_and(|period| period.status == "paid" && period.payment_id == Some(payment)))
+        Ok(period.is_some_and(|period| {
+            period.status == "paid"
+                && match period.payment_id {
+                    Some(paid_by) => paid_by == payment,
+                    None => period.provider_reference.as_deref() == Some(reference),
+                }
+        }))
     }
 
     /// Nhà vận hành huỷ kỳ `id` chưa trả (lập nhầm, miễn phí cho khách).

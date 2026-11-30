@@ -88,6 +88,10 @@ pub(crate) fn describe_payment(row: &payment::Model) -> Result<Payment, Error> {
         method: row.method.clone(),
         description: row.description.clone(),
         amount: money(row.amount_minor, &row.amount_currency)?,
+        received: match row.captured_at {
+            Some(_) => Some(money(collected(row), &row.amount_currency)?),
+            None => None,
+        },
         refunded: money(row.refunded_minor, &row.amount_currency)?,
         status: row.status.clone(),
         checkout_url: row.checkout_url.clone(),
@@ -878,25 +882,31 @@ impl LedgerService {
         reason: &str,
     ) -> Result<(), Error> {
         let reason: String = reason.chars().take(64).collect();
-        // Nguồn có vài lượt thu (mỗi lần thử một lượt): danh sách nhỏ, không cần chia trang. Đọc qua đường ghi
-        // (transaction ngắn, handle `tenant.db()`): lượt vừa tạo có thể chưa tới read replica.
-        let transaction = tenant.db().begin_write().await?;
-        let pending: Vec<Uuid> = payment::Entity::find()
-            .select_only()
-            .column(payment::Column::Id)
-            .filter(payment::Column::SourceModule.eq(source_module))
-            .filter(payment::Column::SourceId.eq(source_id))
-            .filter(payment::Column::Status.eq("pending"))
-            .scoped(tenant)
-            .limit(500)
-            .into_tuple()
-            .all(&transaction)
-            .await?;
-        transaction.rollback().await?;
-        for id in pending {
-            self.fail_payment(tenant, id, &reason).await?;
+        // Lặp theo trang (theo id), không bỏ sót khi nguồn có nhiều lượt; đọc qua handle `tenant.db()`. Lượt vừa tạo mà
+        // read replica chưa thấy vẫn được bắt: tiền về cho nó sau đó đi đường "không được tính" của module nguồn.
+        let mut after: Option<Uuid> = None;
+        loop {
+            let mut select = payment::Entity::find()
+                .select_only()
+                .column(payment::Column::Id)
+                .filter(payment::Column::SourceModule.eq(source_module))
+                .filter(payment::Column::SourceId.eq(source_id))
+                .filter(payment::Column::Status.eq("pending"))
+                .scoped(tenant)
+                .order_by_asc(payment::Column::Id)
+                .limit(200);
+            if let Some(last) = after {
+                select = select.filter(payment::Column::Id.gt(last));
+            }
+            let page: Vec<Uuid> = select.into_tuple().all(&tenant.db().read()).await?;
+            for id in &page {
+                self.fail_payment(tenant, *id, &reason).await?;
+            }
+            match page.last() {
+                Some(last) if page.len() == 200 => after = Some(*last),
+                _ => return Ok(()),
+            }
         }
-        Ok(())
     }
 
     /// Thanh toán `pending` quá hạn trên `database` → `expired` (job mỗi phút). Trả số đã đổi.

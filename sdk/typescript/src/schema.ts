@@ -9999,6 +9999,7 @@ export type Data_LedgerPayment = {
     provider_ref?: string | null;
     /** QR payload, when the partner gives one, or the VietQR code of a bank transfer payment. */
     qr_payload?: string | null;
+    received?: Money | null;
     reference: string;
     /** Refunded or being refunded. */
     refunded: Money;
@@ -17490,6 +17491,7 @@ export type LedgerPayment = {
   provider_ref?: string | null;
   /** QR payload, when the partner gives one, or the VietQR code of a bank transfer payment. */
   qr_payload?: string | null;
+  received?: Money | null;
   reference: string;
   /** Refunded or being refunded. */
   refunded: Money;
@@ -17647,7 +17649,9 @@ export type LedgerResolveRequest = {
   /**
    * `match` (record the money for `payment_id` when the partner collected exactly the amount
    * due), `accept_received` (record the amount the partner collected for `payment_id`, even
-   * when it differs from the amount due), `ignore`, or `refunded_outside`.
+   * when it differs from the amount due; a module that cannot use a short amount, such as a
+   * subscription billing period, does not refund it on its own but reopens it as a
+   * `late_payment` item to record by hand or refund), `ignore`, or `refunded_outside`.
    */
   action: string;
   /** Up to 500 characters. */
@@ -23917,6 +23921,7 @@ export type Page_LedgerPayment = {
     provider_ref?: string | null;
     /** QR payload, when the partner gives one, or the VietQR code of a bank transfer payment. */
     qr_payload?: string | null;
+    received?: Money | null;
     reference: string;
     /** Refunded or being refunded. */
     refunded: Money;

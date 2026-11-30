@@ -276,21 +276,16 @@ impl EventHandler for PaymentListener {
             // Khoản không thuộc lịch nào (trả hai lần, lịch không còn…): hoàn đúng số đã nhận, mã cố định
             // (D-20261130-unclaimed-payments).
             DepositClaim::Unclaimed(why) => {
-                let amount = match received {
-                    Some(amount) => amount,
-                    None => match ledger.payment(&event.tenant, payment).await? {
-                        Some(found) => found.amount,
-                        None => return Ok(()),
-                    },
-                };
                 tracing::warn!(booking_id = %id, payment_id = %payment, reason = why, "deposit payment not counted; refunding it");
-                let refund = autoxide_ledger::api::NewRefund::new(
+                autoxide_ledger::api::refund_unclaimed(
+                    ledger.as_ref(),
+                    &event.tenant,
                     payment,
-                    amount,
+                    received,
                     "Booking payment not counted",
                     format!("bookings:{id}:unclaimed:{payment}"),
-                );
-                autoxide_ledger::api::refund_unclaimed(ledger.as_ref(), &event.tenant, refund).await
+                )
+                .await
             }
         }
     }

@@ -30055,6 +30055,17 @@
                   "null"
                 ]
               },
+              "received": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Money",
+                    "description": "What the partner actually collected, once collected (can differ from `amount` when reconciliation accepted\nanother amount); `null` before. Refunds never exceed it."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "reference": {
                 "type": "string"
               },
@@ -52913,6 +52924,17 @@
               "null"
             ]
           },
+          "received": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Money",
+                "description": "What the partner actually collected, once collected (can differ from `amount` when reconciliation accepted\nanother amount); `null` before. Refunds never exceed it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "reference": {
             "type": "string"
           },
@@ -53369,7 +53391,7 @@
         "description": "How to resolve an item.",
         "properties": {
           "action": {
-            "description": "`match` (record the money for `payment_id` when the partner collected exactly the amount\ndue), `accept_received` (record the amount the partner collected for `payment_id`, even\nwhen it differs from the amount due), `ignore`, or `refunded_outside`.",
+            "description": "`match` (record the money for `payment_id` when the partner collected exactly the amount\ndue), `accept_received` (record the amount the partner collected for `payment_id`, even\nwhen it differs from the amount due; a module that cannot use a short amount, such as a\nsubscription billing period, does not refund it on its own but reopens it as a\n`late_payment` item to record by hand or refund), `ignore`, or `refunded_outside`.",
             "type": "string"
           },
           "note": {
@@ -72991,6 +73013,17 @@
                   "type": [
                     "string",
                     "null"
+                  ]
+                },
+                "received": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Money",
+                      "description": "What the partner actually collected, once collected (can differ from `amount` when reconciliation accepted\nanother amount); `null` before. Refunds never exceed it."
+                    },
+                    {
+                      "type": "null"
+                    }
                   ]
                 },
                 "reference": {

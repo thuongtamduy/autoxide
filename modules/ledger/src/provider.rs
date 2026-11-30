@@ -104,6 +104,15 @@ impl Ledger for Provider {
         self.0.keep_late_payment(tenant, payment).await
     }
 
+    async fn report_unclaimed(
+        &self,
+        tenant: &TenantContext,
+        payment: Uuid,
+        reason: &str,
+    ) -> Result<(), Error> {
+        self.0.report_unclaimed(tenant, payment, reason).await
+    }
+
     async fn cancel_payments(
         &self,
         tenant: &TenantContext,

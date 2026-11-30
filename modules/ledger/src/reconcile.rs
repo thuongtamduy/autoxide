@@ -183,6 +183,28 @@ impl LedgerService {
     }
 }
 
+impl LedgerService {
+    /// `dyn Ledger::report_unclaimed`: mở mục `late_payment` của khoản `payment` (một lần, theo khoá chống trùng) cho
+    /// người vận hành ghi tay hay hoàn — khoản module nguồn nhận mà không tính, cũng không tự hoàn được vì người đối
+    /// soát đã quyết về nó (vd chấp nhận số thiếu) (D-20261130-unclaimed-payments). Hoàn đủ sau đó thì mục tự đóng.
+    pub(crate) async fn report_unclaimed(
+        &self,
+        tenant: &TenantContext,
+        payment: Uuid,
+        reason: &str,
+    ) -> Result<(), Error> {
+        let reason: String = reason.chars().take(64).collect();
+        self.open_exception(
+            tenant,
+            LATE_PAYMENT,
+            &format!("ledger.payment:{payment}"),
+            serde_json::json!({"payment_id": payment, "reason": reason, "unclaimed": true}),
+            &late_payment_key(payment),
+        )
+        .await
+    }
+}
+
 /// Trong `transaction` của lượt hoàn vừa xong: thanh toán `paid` đã hoàn đủ số thực thu (các lượt hoàn
 /// `succeeded`) thì mục `late_payment` và các mục `refund_failed` (lượt hoàn trước bị từ chối) đang mở của
 /// nó tự đóng (`resolved`, `refunded`, không người xử lý), phát `ledger.exception_resolved` — người vận
