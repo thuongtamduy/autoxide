@@ -240,6 +240,27 @@ async fn upsert_co_bieu_thuc_khong_cham_dong_cua_khach_khac() {
             }
         }
         assert_eq!(failures(&a, "0903").await, Some(6));
+
+        // Danh sách cập nhật rỗng: lỗi rõ trước khi gửi (không phải lỗi cú pháp của database), cả hai hàm upsert.
+        let row = Strike {
+            id: Uuid::now_v7(),
+            tenant_id: TenantKey::new(a.id()),
+            phone: "0903".into(),
+            failures: 1,
+        };
+        let tx = a.db().begin_write().await.unwrap();
+        let error = tx
+            .insert(row.clone())
+            .on_conflict_set([Strike::PHONE.key()], [])
+            .exec()
+            .await
+            .unwrap_err();
+        assert!(error.to_string().contains("empty update list"), "{error:?}");
+        let error =
+            tx.insert(row).on_conflict_update([Strike::PHONE.key()], []).exec().await.unwrap_err();
+        assert!(error.to_string().contains("empty update list"), "{error:?}");
+        tx.rollback().await.unwrap();
+        assert_eq!(failures(&a, "0903").await, Some(6));
         let everyone = all_tenants_for_tests(&database);
         assert_eq!(everyone.read().find::<Strike>().count().await.unwrap(), 1);
     })

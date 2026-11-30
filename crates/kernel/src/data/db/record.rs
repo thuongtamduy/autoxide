@@ -273,8 +273,9 @@ impl<R: Record> Col<R, String> {
     }
 
     /// Starts with `prefix` exactly as written (case and accents count, matched literally), like
-    /// [`contains_verbatim`](Self::contains_verbatim). On Postgres the `LIKE 'prefix%'` part can use an index on the
-    /// column (with a `C` collation or `text_pattern_ops`).
+    /// [`contains_verbatim`](Self::contains_verbatim). Whether an index on the column helps depends on the database
+    /// and the column's collation (on Postgres, only a `C` collation or a `text_pattern_ops` index serves
+    /// `LIKE 'prefix%'`); measure before relying on it.
     pub fn starts_with_verbatim(self, prefix: &str) -> Cond<R> {
         let pattern = format!("{}%", crate::search::escape_like(prefix));
         let like = self.sq().like(LikeExpr::new(pattern).escape('\\'));

@@ -193,6 +193,7 @@ impl<A: Access, R: Record> Insert<'_, A, R> {
         target: [ColName<R>; N],
         update: [Updated<R>; M],
     ) -> Self {
+        self.refuse_empty_update(M);
         let mut conflict = OnConflict::columns(target.iter().map(|c| Alias::new(c.name)));
         conflict.update_columns(update.iter().map(|c| Alias::new(c.name)));
         if let Some(tenant) = self.tenant {
@@ -207,13 +208,15 @@ impl<A: Access, R: Record> Insert<'_, A, R> {
     /// value of its expression, whose columns read the existing row — a counter that adds up without a prior read
     /// (`[R::FAILURES.set_to(R::FAILURES.expr() + Expr::value(1))]`); concurrent upserts of the same key all count.
     /// The tenant rule is the one of [`on_conflict_update`](Self::on_conflict_update): on a tenant handle the update
-    /// only touches a row of this tenant, and a collision with a row of another tenant is [`UNIQUE_VIOLATION`].
+    /// only touches a row of this tenant, and a collision with a row of another tenant is [`UNIQUE_VIOLATION`]. An
+    /// empty `set` is an error when the insert runs (use [`on_conflict_do_nothing`](Self::on_conflict_do_nothing)).
     #[must_use]
     pub fn on_conflict_set<const N: usize, const M: usize>(
         mut self,
         target: [ColName<R>; N],
         set: [Assignment<R>; M],
     ) -> Self {
+        self.refuse_empty_update(M);
         let mut conflict = OnConflict::columns(target.iter().map(|c| Alias::new(c.name)));
         for assignment in set {
             if self.error.is_none() {
@@ -227,6 +230,20 @@ impl<A: Access, R: Record> Insert<'_, A, R> {
         }
         self.statement.on_conflict(conflict);
         self
+    }
+
+    // `DO UPDATE SET` không có cột nào là câu sai cú pháp trên cả hai database: báo lỗi rõ trước khi gửi (muốn bỏ qua
+    // dòng trùng thì dùng `on_conflict_do_nothing`).
+    fn refuse_empty_update(&mut self, columns: usize) {
+        if columns == 0 {
+            self.error.get_or_insert_with(|| {
+                Error::internal(format!(
+                    "upsert into `{}` with an empty update list: list at least one column, or use \
+                     `on_conflict_do_nothing`",
+                    R::TABLE
+                ))
+            });
+        }
     }
 
     /// Runs it; the number of rows inserted or updated.
