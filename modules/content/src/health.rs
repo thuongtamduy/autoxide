@@ -138,7 +138,7 @@ impl ContentService {
         let findings = self.check_site(tenant, site, now).await?;
         let text = serde_json::to_string(&findings).map_err(Error::internal)?;
         let count = i32::try_from(findings.len()).unwrap_or(i32::MAX);
-        let transaction = tenant.db().begin_write().await?;
+        let transaction = tenant.database().begin_write().await?;
         let saved = match before {
             Some(row) => {
                 let mut active: site_health::ActiveModel = row.into();

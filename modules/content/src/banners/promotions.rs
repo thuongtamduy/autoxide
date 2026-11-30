@@ -60,7 +60,7 @@ impl ContentService {
         id: &str,
     ) -> Result<(), Error> {
         let at = now();
-        let transaction = tenant.db().begin_write().await?;
+        let transaction = tenant.database().begin_write().await?;
         let rows = banner::Entity::find()
             .scoped(tenant)
             .filter(banner::Column::LinkKind.eq(kind))

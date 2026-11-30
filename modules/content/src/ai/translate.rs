@@ -20,15 +20,16 @@ use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler};
 use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
 use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
 use sea_orm::sea_query::Expr;
-use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, QueryOrder, Set};
+use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::ai::segments::{self, Segment};
+use crate::entity::translation_request::TranslationRequestRow;
 use crate::entity::{entry, revision, translation_request};
 use crate::entries::revisions::{self, Reason, Snapshot};
-use crate::entries::{EntryFields, is_unique_violation};
+use crate::entries::EntryFields;
 use crate::events::{self, Change};
 use crate::permissions::{self, CONTENT_READ};
 use crate::service::{ContentService, entry_not_found, invalid, now};
@@ -141,45 +142,42 @@ impl ContentService {
                 .id
             }
         };
-        let row = translation_request::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            tenant_id: Set(tenant.id().as_uuid()),
-            source_entry_id: Set(source.id),
-            source_revision_id: Set(revision_id),
-            target_locale: Set(target_locale.clone()),
-            target_entry_id: Set(target.as_ref().map(|target| target.id)),
-            target_updated_at: Set(target.as_ref().map(|target| target.updated_at)),
-            status: Set(status::QUEUED.to_owned()),
-            active_key: Set(Some(format!("{}:{target_locale}", source.translation_group_id))),
-            error_code: Set(None),
-            result_entry_id: Set(None),
-            created_by: Set(Some(principal.user_id())),
-            created_by_api_key_id: Set(principal.credential_id()),
-            created_at: Set(now),
-            updated_at: Set(now),
+        let row = TranslationRequestRow {
+            id: Uuid::now_v7(),
+            tenant_id: tenant.id().into(),
+            source_entry_id: source.id,
+            source_revision_id: revision_id,
+            target_locale: target_locale.clone(),
+            target_entry_id: target.as_ref().map(|target| target.id),
+            target_updated_at: target.as_ref().map(|target| target.updated_at),
+            status: status::QUEUED.to_owned(),
+            active_key: Some(format!("{}:{target_locale}", source.translation_group_id)),
+            error_code: None,
+            result_entry_id: None,
+            created_by: Some(principal.user_id()),
+            created_by_api_key_id: principal.credential_id(),
+            created_at: now,
+            updated_at: now,
         };
         // Yêu cầu cũ cùng ngôn ngữ đã chết (đứng yên quá lâu ở `running`): đánh dấu thất bại và
         // nhả khoá để yêu cầu này thay chỗ. Job cũ nếu còn chạy tới sẽ thấy đã xong và thôi.
-        translation_request::Entity::update_many()
-            .scoped(tenant)
-            .col_expr(translation_request::Column::Status, Expr::value(status::FAILED))
-            .col_expr(
-                translation_request::Column::ErrorCode,
-                Expr::value("content.translation_stale"),
-            )
-            .col_expr(translation_request::Column::ActiveKey, Expr::value(Option::<String>::None))
-            .col_expr(translation_request::Column::UpdatedAt, Expr::value(now))
+        transaction
+            .update::<TranslationRequestRow>()
+            .set(TranslationRequestRow::STATUS, status::FAILED.to_owned())
+            .set(TranslationRequestRow::ERROR_CODE, Some("content.translation_stale".to_owned()))
+            .set(TranslationRequestRow::ACTIVE_KEY, None)
+            .set(TranslationRequestRow::UPDATED_AT, now)
             .filter(
-                translation_request::Column::ActiveKey
-                    .eq(format!("{}:{target_locale}", source.translation_group_id)),
+                TranslationRequestRow::ACTIVE_KEY
+                    .eq(Some(format!("{}:{target_locale}", source.translation_group_id))),
             )
-            .filter(translation_request::Column::Status.eq(status::RUNNING))
-            .filter(translation_request::Column::UpdatedAt.lt(now - STALE_AFTER))
-            .exec(&transaction)
+            .filter(TranslationRequestRow::STATUS.eq(status::RUNNING.to_owned()))
+            .filter(TranslationRequestRow::UPDATED_AT.lt(now - STALE_AFTER))
+            .exec()
             .await?;
-        let request = match row.insert(&transaction).await {
-            Ok(request) => request,
-            Err(error) if is_unique_violation(&error) => {
+        let request: TranslationRequest = match transaction.insert(row.clone()).exec().await {
+            Ok(_) => row.into(),
+            Err(error) if autoxide_kernel::db::is_unique_violation(&error) => {
                 return Err(Error::conflict(
                     "content.translation_in_progress",
                     "A translation of this entry into `{locale}` is already queued or running. Wait for it to finish.",
@@ -187,7 +185,7 @@ impl ContentService {
                 .with_param("locale", &target_locale)
                 .with_param("id", source.id));
             }
-            Err(error) => return Err(error.into()),
+            Err(error) => return Err(error),
         };
         let options = EnqueueOptions::default().max_attempts(MAX_ATTEMPTS);
         self.jobs
@@ -484,7 +482,7 @@ impl ContentService {
         outcome: Result<Uuid, String>,
     ) -> Result<(), Error> {
         let now = now();
-        let transaction = tenant.db().begin_write().await?;
+        let transaction = tenant.database().begin_write().await?;
         let (state, result, code) = match &outcome {
             Ok(entry_id) => (status::SUCCEEDED, Some(*entry_id), None),
             Err(code) => (status::FAILED, None, Some(code.clone())),

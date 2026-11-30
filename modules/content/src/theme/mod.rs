@@ -187,7 +187,7 @@ impl ContentService {
         let checked = tokens::check(input).map_err(Error::validation)?;
         self.check_theme_media(tenant, &checked).await?;
         let at = now();
-        let transaction = tenant.db().begin_write().await?;
+        let transaction = tenant.database().begin_write().await?;
         principal.require_write_at(&transaction, &CONTENT_THEMES, target).await?;
         let before = theme::Entity::find()
             .scoped(tenant)

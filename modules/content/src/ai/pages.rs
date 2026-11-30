@@ -162,7 +162,7 @@ impl ContentService {
         }
         let snapshot = serde_json::to_string(&principal.snapshot()).map_err(Error::internal)?;
         let at = now();
-        let transaction = tenant.db().begin_write().await?;
+        let transaction = tenant.database().begin_write().await?;
         let turn = ai_turn::ActiveModel {
             id: Set(turn_id),
             tenant_id: Set(tenant.id().as_uuid()),
@@ -406,7 +406,7 @@ impl ContentService {
         tries: i32,
         result: Result<(Uuid, Uuid), Error>,
     ) -> Result<(), Error> {
-        let transaction = tenant.db().begin_write().await?;
+        let transaction = tenant.database().begin_write().await?;
         let mut active: ai_turn::ActiveModel = turn.clone().into();
         active.tries = Set(tries);
         active.finished_at = Set(Some(now()));

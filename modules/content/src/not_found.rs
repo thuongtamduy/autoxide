@@ -130,7 +130,7 @@ impl ContentService {
                 .add(not_found_path::Column::PathHash.eq(hash.as_str()))
                 .add(not_found_path::Column::Day.eq(day.as_str()))
         };
-        let transaction = tenant.db().begin_write().await?;
+        let transaction = tenant.database().begin_write().await?;
         let changed = rows::adjust::<not_found_path::Entity, _>(
             &transaction,
             not_found_path::Column::Hits,
@@ -335,7 +335,7 @@ impl ContentService {
         at: Timestamp,
     ) -> Result<u64, Error> {
         let oldest = day_of(at - Duration::from_hours(24 * KEEP_DAYS));
-        let transaction = tenant.db().begin_write().await?;
+        let transaction = tenant.database().begin_write().await?;
         let removed = not_found_path::Entity::delete_many()
             .scoped(tenant)
             .filter(not_found_path::Column::Day.lt(oldest))

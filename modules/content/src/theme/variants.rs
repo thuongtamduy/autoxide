@@ -180,7 +180,7 @@ impl ContentService {
         let zone = self.site_zone(tenant, site.org()).await;
         let fields = self.check_variant(tenant, &site, &zone, input, None).await?;
         let at = now();
-        let transaction = tenant.db().begin_write().await?;
+        let transaction = tenant.database().begin_write().await?;
         principal
             .require_write_at(&transaction, &CONTENT_THEMES, OrgTarget::new(site.org(), None))
             .await?;
@@ -306,7 +306,7 @@ impl ContentService {
         expected: Option<Timestamp>,
     ) -> Result<(), Error> {
         principal.require(&CONTENT_THEMES)?;
-        let transaction = tenant.db().begin_write().await?;
+        let transaction = tenant.database().begin_write().await?;
         let before = find(&transaction, tenant, id).await?;
         hidden(principal.require_at(&transaction, &CONTENT_THEMES, target(&before)).await, id)?;
         principal.require_write_at(&transaction, &CONTENT_THEMES, target(&before)).await?;
@@ -338,7 +338,7 @@ impl ContentService {
         change: impl FnOnce(&mut theme_variant::ActiveModel),
     ) -> Result<Variant, Error> {
         principal.require(&CONTENT_THEMES)?;
-        let transaction = tenant.db().begin_write().await?;
+        let transaction = tenant.database().begin_write().await?;
         let before = find(&transaction, tenant, id).await?;
         hidden(principal.require_at(&transaction, &CONTENT_THEMES, target(&before)).await, id)?;
         principal.require_write_at(&transaction, &CONTENT_THEMES, target(&before)).await?;

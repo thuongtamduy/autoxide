@@ -45,7 +45,7 @@ impl EventHandler for Listener {
             _ => return Ok(()),
         };
         let tenant = &event.tenant;
-        let transaction = tenant.db().begin_write().await?;
+        let transaction = tenant.database().begin_write().await?;
         let mut entries = entry::Entity::update_many()
             .col_expr(entry::Column::RestrictedAt, Expr::value(value))
             .filter(entry::Column::Id.eq(id))

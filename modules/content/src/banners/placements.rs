@@ -120,7 +120,7 @@ impl ContentService {
         principal.require(&CONTENT_MANAGE)?;
         let at = now();
         let row = checked(tenant, input, Uuid::now_v7(), at, None)?;
-        let transaction = tenant.db().begin_write().await?;
+        let transaction = tenant.database().begin_write().await?;
         let saved = row.into_active_model().insert(&transaction).await.map_err(|error| {
             if matches!(error.sql_err(), Some(SqlErr::UniqueConstraintViolation(_))) {
                 placement_exists()
@@ -148,7 +148,7 @@ impl ContentService {
         let at = now();
         let input = PlacementInput { key: found.key.clone(), ..input };
         let row = checked(tenant, input, found.id, at, Some(&found))?;
-        let transaction = tenant.db().begin_write().await?;
+        let transaction = tenant.database().begin_write().await?;
         // `reset_all`: mọi cột thành `Set` để câu UPDATE ghi hết; khoá chính giữ `Unchanged`.
         let mut active = row.clone().into_active_model().reset_all();
         active.id = sea_orm::ActiveValue::Unchanged(found.id);
@@ -179,7 +179,7 @@ impl ContentService {
     ) -> Result<(), Error> {
         principal.require(&CONTENT_MANAGE)?;
         let found = self.placement_by_key(tenant, key).await?;
-        let transaction = tenant.db().begin_write().await?;
+        let transaction = tenant.database().begin_write().await?;
         let banners = banner::Entity::find()
             .scoped(tenant)
             .filter(banner::Column::PlacementId.eq(found.id))

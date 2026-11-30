@@ -278,7 +278,7 @@ impl ContentService {
                 .await?;
         }
         let snapshot = serde_json::to_string(&principal.snapshot()).map_err(Error::internal)?;
-        let transaction = tenant.db().begin_write().await?;
+        let transaction = tenant.database().begin_write().await?;
         let row = campaign_draft::ActiveModel {
             id: Set(id),
             tenant_id: Set(tenant.id().as_uuid()),
@@ -562,7 +562,7 @@ impl ContentService {
         active.error_code = Set(error.as_ref().map(|error| error.code().to_owned()));
         active.results = Set(Some(serde_json::to_string(&results).map_err(Error::internal)?));
         active.finished_at = Set(Some(now()));
-        let transaction = tenant.db().begin_write().await?;
+        let transaction = tenant.database().begin_write().await?;
         active.update(&transaction).await?;
         transaction.commit().await?;
         tracing::info!(campaign_draft_id = %row.id, status, created, "campaign drafts finished");

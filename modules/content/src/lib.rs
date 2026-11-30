@@ -143,6 +143,23 @@ impl Module for ContentModule {
             RecordInfo::of::<publishing::words::IndexedWord>(),
             RecordInfo::of::<publishing::words::EntryTermLink>(),
             RecordInfo::of::<publishing::words::EntryAuthorLink>(),
+            // Bảng đã chuyển sang lớp `db` (bước 71 G2).
+            RecordInfo::of::<entity::entry::EntryRow>(),
+            RecordInfo::of::<entity::published::PublishedRow>(),
+            RecordInfo::of::<entity::revision::RevisionRow>(),
+            RecordInfo::of::<entity::schedule::ScheduleRow>(),
+            RecordInfo::of::<entity::term::TermRow>(),
+            RecordInfo::of::<entity::term_translation::TermTranslationRow>(),
+            RecordInfo::of::<entity::author::AuthorRow>(),
+            RecordInfo::of::<entity::entry_term::EntryTermRow>(),
+            RecordInfo::of::<entity::entry_author::EntryAuthorRow>(),
+            RecordInfo::of::<entity::redirect::RedirectRow>(),
+            RecordInfo::of::<entity::content_type::ContentTypeRow>(),
+            RecordInfo::of::<entity::edit_lock::EditLockRow>(),
+            RecordInfo::of::<entity::tree_lock::TreeLockRow>(),
+            RecordInfo::of::<entity::menu::MenuRow>(),
+            RecordInfo::of::<entity::menu_item::MenuItemRow>(),
+            RecordInfo::of::<entity::translation_request::TranslationRequestRow>(),
         ])
         .tenant_settings([
             config::TENANT_LOCALES,
