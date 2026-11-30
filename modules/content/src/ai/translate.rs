@@ -7,7 +7,7 @@
 //!   yêu cầu; tạo mới mà bản dịch đã có người tạo thì thôi. Cả hai: `content.translation_conflict`.
 //! - Không bao giờ tự đăng. Bản dịch mang `ai_generated = true` và `translated_from_revision_id`.
 
-use autoxide_kernel::db::Queries as _;
+use autoxide_kernel::db::{Cond, Handle, InTenant, Queries as _};
 use autoxide_kernel::time::Duration;
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -17,17 +17,15 @@ use autoxide_kernel::ai::{Effort, Part, Prompt};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler};
-use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use sea_orm::sea_query::Expr;
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder};
+use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::tenancy::TenantContext;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::ai::segments::{self, Segment};
+use crate::entity::revision::RevisionRow;
 use crate::entity::translation_request::TranslationRequestRow;
-use crate::entity::{entry, revision, translation_request};
 use crate::entries::EntryFields;
 use crate::entries::revisions::{self, Reason, Snapshot};
 use crate::events::{self, Change};
@@ -46,7 +44,7 @@ const STALE_AFTER: Duration = Duration::from_mins(15);
 /// Ước lượng ký tự mỗi token (thấp, cho chữ có dấu) để chia lô.
 const CHARS_PER_TOKEN: usize = 3;
 
-pub(crate) type TranslationRequest = translation_request::Model;
+pub(crate) type TranslationRequest = TranslationRequestRow;
 
 /// Trạng thái của một yêu cầu dịch.
 pub(crate) mod status {
@@ -79,7 +77,6 @@ impl ContentService {
         permissions::require_create(principal)?;
         self.entitlements.require_feature(tenant.id(), &crate::service::AI_SUGGESTIONS).await?;
         self.ai.ready()?;
-        let read = tenant.database().read();
         let source = tenant
             .db()
             .read()
@@ -123,12 +120,14 @@ impl ContentService {
             }
             None => self.check_parent_translated(tenant, &source, &target_locale).await?,
         }
-        let latest = revision::Entity::find()
-            .scoped(tenant)
-            .filter(revision::Column::EntryId.eq(source.id))
-            .order_by_desc(revision::Column::CreatedAt)
-            .order_by_desc(revision::Column::Id)
-            .one(read)
+        let latest = tenant
+            .db()
+            .read()
+            .find::<RevisionRow>()
+            .filter(RevisionRow::ENTRY_ID.eq(source.id))
+            .order_desc(RevisionRow::CREATED_AT)
+            .order_desc(RevisionRow::ID)
+            .one()
             .await?;
         let current = Snapshot::of(&source);
         let pinned = latest.filter(|row| {
@@ -230,9 +229,12 @@ impl ContentService {
         id: Uuid,
     ) -> Result<TranslationRequest, Error> {
         permissions::require_create(principal).or_else(|_| principal.require(&CONTENT_READ))?;
-        let request = translation_request::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let request = tenant
+            .db()
+            .read()
+            .find::<TranslationRequestRow>()
+            .filter(TranslationRequestRow::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| request_not_found(id))?;
         let own = request.created_by == Some(principal.user_id())
@@ -253,17 +255,13 @@ impl ContentService {
     ) -> Result<Page<TranslationRequest>, Error> {
         principal.require(&CONTENT_READ)?;
         self.get(tenant, principal, entry_id).await?;
-        let select = translation_request::Entity::find()
-            .scoped(tenant)
-            .filter(translation_request::Column::SourceEntryId.eq(entry_id));
-        fetch_page(
-            select,
-            translation_request::Column::Id,
-            |row| row.id,
-            page,
-            tenant.database().read(),
-        )
-        .await
+        tenant
+            .db()
+            .read()
+            .find::<TranslationRequestRow>()
+            .filter(TranslationRequestRow::SOURCE_ENTRY_ID.eq(entry_id))
+            .page(TranslationRequestRow::ID, page)
+            .await
     }
 
     /// Trang cha của `source` phải đã có bản dịch `locale` (như khi tạo bản dịch bằng tay).
@@ -274,22 +272,21 @@ impl ContentService {
         locale: &str,
     ) -> Result<(), Error> {
         let Some(parent) = source.parent_id else { return Ok(()) };
-        let read = tenant.database().read();
-        let parent = tenant
-            .db()
-            .read()
+        let db = tenant.db();
+        let read = db.read();
+        let parent = read
             .find::<crate::entries::Entry>()
             .filter(crate::entries::Entry::ID.eq(parent))
             .one()
             .await?
             .ok_or_else(|| entry_not_found(parent))?;
-        let translated = entry::Entity::find()
-            .scoped(tenant)
-            .filter(entry::Column::TranslationGroupId.eq(parent.translation_group_id))
-            .filter(entry::Column::Locale.eq(locale))
-            .one(read)
+        let translated = read
+            .find::<crate::entries::Entry>()
+            .filter(crate::entries::Entry::TRANSLATION_GROUP_ID.eq(parent.translation_group_id))
+            .filter(crate::entries::Entry::LOCALE.eq(locale.to_owned()))
+            .exists()
             .await?;
-        if translated.is_none() {
+        if !translated {
             return Err(Error::conflict(
                 "content.parent_not_translated",
                 "The parent page has no `{locale}` translation yet. Translate it first.",
@@ -306,9 +303,12 @@ impl ContentService {
         request_id: Uuid,
         attempt: i32,
     ) -> Result<(), Error> {
-        let Some(request) = translation_request::Entity::find_by_id(request_id)
-            .scoped(tenant)
-            .one(tenant.database().write())
+        // Đọc trên kết nối ghi (transaction ngắn): thấy trạng thái mới nhất, không phải bản sao đọc chậm.
+        let transaction = tenant.db().begin_write().await?;
+        let Some(request) = transaction
+            .find::<TranslationRequestRow>()
+            .filter(TranslationRequestRow::ID.eq(request_id))
+            .one()
             .await?
         else {
             return Ok(());
@@ -317,18 +317,20 @@ impl ContentService {
             return Ok(());
         }
         if request.created_by.is_none() {
+            drop(transaction);
             // Tài khoản đã yêu cầu bị xoá (huỷ ở `privacy.rs`; đây là lưới an toàn).
             return self
                 .finish(tenant, &request, Err("content.translation_canceled".to_owned()))
                 .await;
         }
-        translation_request::Entity::update_many()
-            .scoped(tenant)
-            .col_expr(translation_request::Column::Status, Expr::value(status::RUNNING))
-            .col_expr(translation_request::Column::UpdatedAt, Expr::value(now()))
-            .filter(translation_request::Column::Id.eq(request.id))
-            .exec(tenant.database().write())
+        transaction
+            .update::<TranslationRequestRow>()
+            .set(TranslationRequestRow::STATUS, status::RUNNING.to_owned())
+            .set(TranslationRequestRow::UPDATED_AT, now())
+            .filter(TranslationRequestRow::ID.eq(request.id))
+            .exec()
             .await?;
+        transaction.commit().await?;
         let outcome = match tokio::time::timeout(RUN_BUDGET, self.translate(tenant, &request)).await
         {
             Ok(outcome) => outcome,
@@ -514,30 +516,31 @@ impl ContentService {
         outcome: Result<Uuid, String>,
     ) -> Result<(), Error> {
         let now = now();
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         let (state, result, code) = match &outcome {
             Ok(entry_id) => (status::SUCCEEDED, Some(*entry_id), None),
             Err(code) => (status::FAILED, None, Some(code.clone())),
         };
         // Chỉ ghi khi yêu cầu còn đang chờ hay đang chạy: đã bị huỷ (tài khoản bị xoá) hay đã
         // được thay (yêu cầu cũ chết) thì giữ nguyên.
-        let updated = translation_request::Entity::update_many()
-            .scoped(tenant)
-            .col_expr(translation_request::Column::Status, Expr::value(state))
-            .col_expr(translation_request::Column::ResultEntryId, Expr::value(result))
-            .col_expr(translation_request::Column::ErrorCode, Expr::value(code))
-            .col_expr(translation_request::Column::ActiveKey, Expr::value(Option::<String>::None))
-            .col_expr(translation_request::Column::UpdatedAt, Expr::value(now))
-            .filter(translation_request::Column::Id.eq(request.id))
-            .filter(translation_request::Column::Status.is_in([status::QUEUED, status::RUNNING]))
-            .exec(&transaction)
+        let updated = transaction
+            .update::<TranslationRequestRow>()
+            .set(TranslationRequestRow::STATUS, state.to_owned())
+            .set(TranslationRequestRow::RESULT_ENTRY_ID, result)
+            .set(TranslationRequestRow::ERROR_CODE, code)
+            .set(TranslationRequestRow::ACTIVE_KEY, None)
+            .set(TranslationRequestRow::UPDATED_AT, now)
+            .filter(TranslationRequestRow::ID.eq(request.id))
+            .filter(pending())
+            .exec()
             .await?;
-        if updated.rows_affected == 0 {
+        if updated == 0 {
             return Ok(());
         }
-        let done = translation_request::Entity::find_by_id(request.id)
-            .scoped(tenant)
-            .one(&transaction)
+        let done = transaction
+            .find::<TranslationRequestRow>()
+            .filter(TranslationRequestRow::ID.eq(request.id))
+            .one()
             .await?
             .ok_or_else(|| request_not_found(request.id))?;
         let change = Change { before: None, after: Some(describe(&done)), published: None };
@@ -573,28 +576,31 @@ pub(crate) async fn cancel_translations_by(
     tenant: &TenantContext,
     user_id: Uuid,
 ) -> Result<u64, Error> {
-    let result = translation_request::Entity::update_many()
-        .scoped(tenant)
-        .col_expr(translation_request::Column::Status, Expr::value(status::FAILED))
-        .col_expr(
-            translation_request::Column::ErrorCode,
-            Expr::value("content.translation_canceled"),
-        )
-        .col_expr(translation_request::Column::ActiveKey, Expr::value(Option::<String>::None))
-        .col_expr(translation_request::Column::UpdatedAt, Expr::value(now()))
-        .filter(translation_request::Column::CreatedBy.eq(user_id))
-        .filter(translation_request::Column::Status.is_in([status::QUEUED, status::RUNNING]))
-        .exec(tenant.database().write())
+    let transaction = tenant.db().begin_write().await?;
+    let canceled = transaction
+        .update::<TranslationRequestRow>()
+        .set(TranslationRequestRow::STATUS, status::FAILED.to_owned())
+        .set(TranslationRequestRow::ERROR_CODE, Some("content.translation_canceled".to_owned()))
+        .set(TranslationRequestRow::ACTIVE_KEY, None)
+        .set(TranslationRequestRow::UPDATED_AT, now())
+        .filter(TranslationRequestRow::CREATED_BY.eq(Some(user_id)))
+        .filter(pending())
+        .exec()
         .await?;
-    Ok(result.rows_affected)
+    transaction.commit().await?;
+    Ok(canceled)
+}
+
+/// Yêu cầu còn chờ hay đang chạy.
+fn pending() -> Cond<TranslationRequestRow> {
+    TranslationRequestRow::STATUS.is_in([status::QUEUED.to_owned(), status::RUNNING.to_owned()])
 }
 
 /// Trong `entries`, những bản dịch AI đã cũ: nội dung bản gốc (các trường sửa được, như lưu
 /// trong revision) đã khác revision đã dịch. So nội dung, không so `updated_at` — đăng, gỡ hay
 /// xin duyệt cũng đổi `updated_at` mà không đổi chữ. Hai câu query cho cả danh sách.
-pub(crate) async fn outdated<C: sea_orm::ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
+pub(crate) async fn outdated(
+    read: &impl Handle<Access = InTenant>,
     entries: &[crate::entries::Entry],
 ) -> Result<std::collections::BTreeSet<Uuid>, Error> {
     let pinned: Vec<Uuid> =
@@ -603,19 +609,15 @@ pub(crate) async fn outdated<C: sea_orm::ConnectionTrait>(
     if pinned.is_empty() {
         return Ok(stale);
     }
-    let revisions = revision::Entity::find()
-        .scoped(tenant)
-        .filter(revision::Column::Id.is_in(pinned))
-        .all(connection)
-        .await?;
+    let revisions = read.find::<RevisionRow>().filter(RevisionRow::ID.is_in(pinned)).all().await?;
     let sources: Vec<Uuid> = revisions.iter().map(|row| row.entry_id).collect();
-    let current: BTreeMap<Uuid, Snapshot> = entry::Entity::find()
-        .scoped(tenant)
-        .filter(entry::Column::Id.is_in(sources))
-        .all(connection)
+    let current: BTreeMap<Uuid, Snapshot> = read
+        .find::<crate::entries::Entry>()
+        .filter(crate::entries::Entry::ID.is_in(sources))
+        .all()
         .await?
         .into_iter()
-        .map(|row| (row.id, Snapshot::of(&crate::entries::Entry::from(row))))
+        .map(|row| (row.id, Snapshot::of(&row)))
         .collect();
     for entry in entries {
         let Some(revision) = entry
@@ -641,7 +643,7 @@ impl ContentService {
         tenant: &TenantContext,
         entries: &[crate::entries::Entry],
     ) -> Result<std::collections::BTreeSet<Uuid>, Error> {
-        outdated(tenant.database().read(), tenant, entries).await
+        outdated(&tenant.db().read(), entries).await
     }
 }
 

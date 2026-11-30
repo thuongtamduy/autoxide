@@ -170,6 +170,10 @@ impl Module for ContentModule {
             RecordInfo::of::<entity::page_template::PageTemplateRow>(),
             RecordInfo::of::<entity::not_found_path::NotFoundPathRow>(),
             RecordInfo::of::<entity::site_health::SiteHealthRow>(),
+            RecordInfo::of::<entity::ai_turn::AiTurnRow>(),
+            RecordInfo::of::<entity::campaign_draft::CampaignDraftRow>(),
+            RecordInfo::of::<entity::embedding::EmbeddingRow>(),
+            RecordInfo::of::<entity::embedding_state::EmbeddingStateRow>(),
         ])
         .tenant_settings([
             config::TENANT_LOCALES,

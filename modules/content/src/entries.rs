@@ -510,9 +510,3 @@ fn slug_conflict(slug: &str) -> Error {
     )
     .with_param("slug", slug)
 }
-
-/// Vi phạm unique của truy vấn SeaORM (phần chưa chuyển sang lớp `db`); phần đã chuyển dùng
-/// `autoxide_kernel::db::is_unique_violation`.
-pub(crate) fn is_unique_violation(error: &sea_orm::DbErr) -> bool {
-    matches!(error.sql_err(), Some(sea_orm::SqlErr::UniqueConstraintViolation(_)))
-}

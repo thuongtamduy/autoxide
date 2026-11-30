@@ -5,9 +5,9 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::ai::{Part, Prompt};
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
 use autoxide_testkit::ai::{FakeEmbedder, FakeTextModel};
-use sea_orm::EntityTrait;
 
 use super::*;
 use crate::service::ContentService;
@@ -50,8 +50,12 @@ async fn setup(
 }
 
 async fn request(database: &Database, id: Uuid) -> crate::ai::translate::TranslationRequest {
-    crate::entity::translation_request::Entity::find_by_id(id)
-        .one(database.read())
+    use crate::entity::translation_request::TranslationRequestRow;
+    autoxide_testkit::all_tenants(database)
+        .read()
+        .find::<TranslationRequestRow>()
+        .filter(TranslationRequestRow::ID.eq(id))
+        .one()
         .await
         .unwrap()
         .unwrap()
