@@ -254,13 +254,7 @@ async fn rollback_locked(
     let current = env!("CARGO_PKG_VERSION");
     // Sổ lượt cần các cột của m0043 trên database chính. Lần lùi trước đã gỡ m0043 rồi dừng giữa chừng (vd một `down` cũ
     // từ chối): không ghi lượt lần này, vẫn lùi (khoá migration vẫn loại trừ mọi lượt khác).
-    let ledger = context
-        .migrator
-        .status(&main)
-        .await
-        .map_err(|error| format!("main: {error}"))?
-        .iter()
-        .any(|state| state.module == RUN_KIND.0 && state.name == RUN_KIND.1 && state.applied);
+    let ledger = context.placements.has_run_ledger().await.map_err(describe)?;
     let run = if ledger {
         Some(context.placements.begin_rollback_run(lock, current, target).await.map_err(describe)?)
     } else {
