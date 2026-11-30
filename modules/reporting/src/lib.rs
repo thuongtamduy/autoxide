@@ -25,13 +25,13 @@ mod service;
 mod tools;
 
 #[cfg(test)]
+mod groups_tests;
+#[cfg(test)]
+mod scope_tests;
+#[cfg(test)]
 mod test_support;
 #[cfg(test)]
 mod tests;
-#[cfg(test)]
-mod tests_groups;
-#[cfg(test)]
-mod tests_scope;
 
 use std::sync::Arc;
 use std::time::Duration;
