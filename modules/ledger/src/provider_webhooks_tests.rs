@@ -7,8 +7,8 @@ use std::sync::Arc;
 use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::provider::{ProviderAccounts, WebhookEndpoint};
 use autoxide_kernel::unstable::payment::{BankFeed, BankTransaction};
+use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{FakeBankFeed, TestApp, TestDatabase};
-use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 
 const ALL: [&str; 3] = ["ledger.read", "ledger.settings_manage", "kernel.settings.manage"];
@@ -40,7 +40,7 @@ async fn setup(test: &TestDatabase) -> TestApp {
             .send()
             .await
             .unwrap();
-        assert_eq!(answer.status(), StatusCode::CREATED, "{}", answer.text());
+        assert_eq!(answer.status_code(), StatusCode::CREATED, "{}", answer.text());
     }
     app
 }
@@ -48,7 +48,7 @@ async fn setup(test: &TestDatabase) -> TestApp {
 /// Đường dẫn webhook của khách có token đăng nhập `token`.
 async fn webhook_path(app: &TestApp, token: &str) -> String {
     let listed = app.get("/api/v1/kernel/connections/webhooks").token(token).send().await.unwrap();
-    assert_eq!(listed.status(), StatusCode::OK, "{}", listed.text());
+    assert_eq!(listed.status_code(), StatusCode::OK, "{}", listed.text());
     let listed = listed.json();
     let rows = listed["data"].as_array().unwrap();
     assert_eq!(rows.len(), 1, "{listed}");
@@ -71,7 +71,7 @@ async fn push(
     }
     let answer = request.send().await.unwrap();
     let body = if answer.body().is_empty() { Value::Null } else { answer.json() };
-    (answer.status(), body)
+    (answer.status_code(), body)
 }
 
 fn credit(id: &str) -> BankTransaction {

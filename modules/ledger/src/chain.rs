@@ -11,8 +11,8 @@
 //! / gộp khách (bước 38) đổi `tenant_id` mà không làm gãy chuỗi. Cách băm là định dạng lưu trữ —
 //! đổi nó làm mọi chuỗi thành "bị sửa"; cần đổi thì thêm `ledger-v2`, không sửa `ledger-v1`.
 
+use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::{Precision, Timestamp};
-use jiff::SignedDuration;
 use std::collections::HashMap;
 
 use autoxide_kernel::database::Database;
@@ -35,7 +35,7 @@ const BATCH: u64 = 500;
 /// Số sổ xét mỗi lần chạy job.
 const BOOKS_PER_RUN: u64 = 200;
 /// Bút toán chưa niêm phong lâu hơn ngần này thì doctor cảnh báo.
-const UNSEALED_WARNING: SignedDuration = SignedDuration::from_mins(10);
+const UNSEALED_WARNING: Duration = Duration::from_mins(10);
 /// Thời gian tối đa cho bước kiểm chuỗi của doctor: đọc lại cả sổ cái.
 pub(crate) const VERIFY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(600);
 
@@ -358,7 +358,7 @@ pub(crate) struct ChainProbe {
     pub databases: DatabaseRegistry,
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl Probe for ChainProbe {
     async fn probe(&self) -> Finding {
         let databases = match self.databases.databases().await {
@@ -399,7 +399,7 @@ pub(crate) struct BalancesProbe {
     pub databases: DatabaseRegistry,
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl Probe for BalancesProbe {
     async fn probe(&self) -> Finding {
         let databases = match self.databases.databases().await {

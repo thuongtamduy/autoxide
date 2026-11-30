@@ -6,14 +6,13 @@ use std::sync::Arc;
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::decimal::Rounding;
 use autoxide_kernel::error::Error;
+use autoxide_kernel::http::{Schema, Validate};
 use autoxide_kernel::mcp::{PageInput, Tool};
 use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::pagination::Page;
 use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
 use serde::Deserialize;
-use utoipa::ToSchema;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::api::{FlowSettings, Hold, NewPayout, NewTransferPayment, Payment, Payout};
 use crate::flows::{HoldFilter, describe_hold};
@@ -27,7 +26,7 @@ fn amount_of(amount: &str, currency: &str) -> Result<Money, Error> {
 }
 
 /// Which unit.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct FlowSettingsInput {
     /// Id of the unit; default the tenant's root.
@@ -35,7 +34,7 @@ pub(crate) struct FlowSettingsInput {
 }
 
 /// Which held amounts.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct HoldsInput {
     /// `held` or `released`.
@@ -55,7 +54,7 @@ pub(crate) struct HoldsInput {
 }
 
 /// Which hold.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ReleaseInput {
     /// Id of the hold.
@@ -63,7 +62,7 @@ pub(crate) struct ReleaseInput {
 }
 
 /// Which payouts.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct PayoutsInput {
     /// `pending`, `sent`, `succeeded` or `failed`.
@@ -79,7 +78,7 @@ pub(crate) struct PayoutsInput {
 }
 
 /// A payout to make.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct PayoutInput {
     /// The seller (unit) to pay.
@@ -95,7 +94,7 @@ pub(crate) struct PayoutInput {
 }
 
 /// A VietQR payment to create.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct VietqrInput {
     /// The unit that receives the money; default the tenant's root.

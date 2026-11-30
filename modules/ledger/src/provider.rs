@@ -21,7 +21,7 @@ use crate::service::{LedgerService, describe_entry};
 
 pub(crate) struct Provider(pub Arc<LedgerService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl Ledger for Provider {
     async fn post(
         &self,
