@@ -6,19 +6,18 @@
 //! Mọi người dùng chung một mật khẩu (`BENCH_PASSWORD`), hash MỘT lần: hash Argon2id cho mỗi người
 //! sẽ tốn hàng phút mà không đo được gì.
 
-use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
+use autoxide_kernel::time::{Duration, Timestamp};
 use std::sync::Arc;
 
 use autoxide_kernel::error::Error;
 use autoxide_kernel::task::{Task, TaskArgs, TaskRun};
-use autoxide_kernel::tenancy::{DatabaseRegistry, ScopeExt};
+use autoxide_kernel::db::{Queries as _, TenantKey};
+use autoxide_kernel::tenancy::{DatabaseRegistry, TenantId};
 use autoxide_testkit::bench_seed::{self, Pseudo, SeedArgs};
-use sea_orm::{EntityTrait, PaginatorTrait, Set};
 use uuid::Uuid;
 
 use crate::password::Passwords;
-use crate::user::entity;
+use crate::user::entity::{self, UserRow};
 
 /// Mật khẩu của mọi người dùng sinh ra (bài đo đăng nhập dùng nó).
 pub(crate) const BENCH_PASSWORD: &str = "correct horse battery staple";
@@ -48,47 +47,46 @@ impl TaskRun for Seed {
     async fn run(&self, args: &TaskArgs) -> Result<String, Error> {
         let args = SeedArgs::parse(args, 5_000)?;
         let tenant = args.tenant(&self.databases).await?;
-        let existing =
-            entity::Entity::find().scoped(&tenant).count(&tenant.db().read()).await?;
+        let existing = tenant.db().read().find::<UserRow>().count().await?;
         if existing > 1 {
             return Err(bench_seed::refused(&format!(
                 "the customer already has {existing} users; seed only a fresh database"
             )));
         }
         let hash = Passwords::new().hash(BENCH_PASSWORD.to_owned()).await?;
-        let rows = rows(tenant.id().as_uuid(), args.count, &hash, now());
-        let ids: Vec<Uuid> = rows.iter().filter_map(|row| row.id.try_as_ref().copied()).collect();
-        bench_seed::insert_all(tenant.database(), rows).await?;
+        let rows = rows(tenant.id(), args.count, &hash, now());
+        let ids: Vec<Uuid> = rows.iter().map(|row| row.id).collect();
+        bench_seed::insert_records(&tenant.db(), rows).await?;
         bench_seed::write_ids(&args.ids, IDS_KEY, &ids)?;
         Ok(format!("Made {} users; ids written to `{}`.", ids.len(), args.ids.display()))
     }
 }
 
 /// Dòng `auth_user` của `count` người dùng giả, tạo rải trong hai năm trước `now`.
-fn rows(tenant_id: Uuid, count: u64, hash: &str, now: Timestamp) -> Vec<entity::ActiveModel> {
+fn rows(tenant_id: TenantId, count: u64, hash: &str, now: Timestamp) -> Vec<UserRow> {
     let mut random = Pseudo::new(0xA17E);
     (0..count)
         .map(|index| {
             let email = format!("bench-user-{index}@example.com");
             let name = format!("{} {index}", random.sentence(2));
-            let created = now
-                - SignedDuration::from_mins(i64::try_from(random.below(1_051_200)).unwrap_or(0));
-            entity::ActiveModel {
-                id: Set(Uuid::now_v7()),
-                tenant_id: Set(tenant_id),
-                search_text: Set(autoxide_kernel::search::fold(&format!("{email} {name}"))),
-                email: Set(email),
-                name: Set(name),
-                password_hash: Set(Some(hash.to_owned())),
-                disabled_at: Set(None),
-                email_verified_at: Set(Some(created)),
-                created_at: Set(created),
-                updated_at: Set(created),
-                last_sign_in_at: Set(None),
-                locale: Set(None),
-                time_zone: Set(None),
-                realm: Set(entity::realm_str(autoxide_kernel::access::Realm::Staff).to_owned()),
-                phone_key: Set(None),
+            let created =
+                now - Duration::from_mins(i64::try_from(random.below(1_051_200)).unwrap_or(0));
+            UserRow {
+                id: Uuid::now_v7(),
+                tenant_id: TenantKey::new(tenant_id),
+                search_text: autoxide_kernel::search::fold(&format!("{email} {name}")),
+                email,
+                name,
+                password_hash: Some(hash.to_owned()),
+                disabled_at: None,
+                email_verified_at: Some(created),
+                created_at: created,
+                updated_at: created,
+                last_sign_in_at: None,
+                locale: None,
+                time_zone: None,
+                realm: entity::realm_str(autoxide_kernel::access::Realm::Staff).to_owned(),
+                phone_key: None,
             }
         })
         .collect()
@@ -120,7 +118,8 @@ mod tests {
             let report = task.run(&task.parse(&raw).unwrap()).await.unwrap();
             assert!(report.starts_with("Made 1500 users"), "{report}");
             assert_eq!(bench_seed::read_ids(&ids, IDS_KEY).unwrap().len(), 1500);
-            assert_eq!(entity::Entity::find().count(database.read()).await.unwrap(), 1500);
+            let all = autoxide_testkit::all_tenants(&database);
+            assert_eq!(all.read().find::<UserRow>().count().await.unwrap(), 1500);
             // Lần hai: database đã có dữ liệu → từ chối.
             let error = task.run(&task.parse(&raw).unwrap()).await.unwrap_err();
             assert_eq!(error.code(), "bench_seed_refused");
