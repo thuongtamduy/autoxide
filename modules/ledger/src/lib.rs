@@ -45,7 +45,7 @@ mod tests_payments;
 #[cfg(test)]
 mod tests_provider_webhooks;
 #[cfg(test)]
-mod tests_vietqr;
+mod vietqr_tests;
 
 use std::sync::Arc;
 
