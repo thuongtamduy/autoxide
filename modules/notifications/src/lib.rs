@@ -93,7 +93,9 @@ impl Module for NotificationsModule {
     }
 
     // Mẫu thông báo trong sandbox (bước 38, D-232).
-    fn sandbox_copy(&self) -> Option<Arc<dyn autoxide_kernel::tenancy::sandbox::SandboxCopy>> {
+    fn sandbox_copy(
+        &self,
+    ) -> Option<Arc<dyn autoxide_kernel::unstable::tenancy::sandbox::SandboxCopy>> {
         let service = self.service.clone()?;
         Some(Arc::new(sandbox::Templates { service }))
     }
@@ -212,10 +214,12 @@ impl Module for NotificationsModule {
             consents: context.require::<dyn autoxide_compliance::api::ConsentLedger>().ok(),
             rules: context.require::<dyn autoxide_compliance::api::ComplianceRules>().ok(),
             mailer: context.require::<dyn autoxide_kernel::mail::Mailer>().ok(),
-            sms: context.require::<dyn autoxide_kernel::sms::SmsSender>().ok(),
-            zns: context.require::<dyn autoxide_kernel::zns::ZnsSender>().ok(),
-            web_push: context.require::<dyn autoxide_kernel::push::WebPushSender>().ok(),
-            mobile_push: context.require::<dyn autoxide_kernel::push::MobilePushSender>().ok(),
+            sms: context.require::<dyn autoxide_kernel::unstable::sms::SmsSender>().ok(),
+            zns: context.require::<dyn autoxide_kernel::unstable::zns::ZnsSender>().ok(),
+            web_push: context.require::<dyn autoxide_kernel::unstable::push::WebPushSender>().ok(),
+            mobile_push: context
+                .require::<dyn autoxide_kernel::unstable::push::MobilePushSender>()
+                .ok(),
             templates: context
                 .require::<autoxide_kernel::template::TemplateEngine>()
                 .map(|engine| (*engine).clone())

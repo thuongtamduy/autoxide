@@ -5,9 +5,9 @@
 
 use autoxide_kernel::access::{OrgTarget, Permission, Principal};
 use autoxide_kernel::error::Error;
-use autoxide_kernel::find::{FinderSource, Found, SearchFilter, SearchOp, SearchQuery};
 use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
 use autoxide_kernel::time::{Date, Timestamp};
+use autoxide_kernel::unstable::find::{FinderSource, Found, SearchFilter, SearchOp, SearchQuery};
 use jiff::SignedDuration;
 use sea_orm::sea_query::{Condition, SimpleExpr};
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
@@ -143,7 +143,7 @@ fn instant(value: &str) -> Option<Timestamp> {
 pub(crate) struct BySlug;
 
 #[async_trait::async_trait]
-impl autoxide_kernel::resolve::CodeResolver for BySlug {
+impl autoxide_kernel::unstable::resolve::CodeResolver for BySlug {
     fn kind(&self) -> &'static str {
         "content.entry"
     }

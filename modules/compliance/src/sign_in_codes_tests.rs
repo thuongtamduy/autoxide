@@ -6,8 +6,8 @@ use std::sync::{Arc, Mutex};
 
 use autoxide_auth::api::{AuthExtensions, PhoneCodes};
 use autoxide_kernel::error::Error;
-use autoxide_kernel::sms::SmsSender;
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, ScopeExt};
+use autoxide_kernel::unstable::sms::SmsSender;
 use autoxide_testkit::{FakeSmsSender, TestApp, TestDatabase};
 use uuid::Uuid;
 

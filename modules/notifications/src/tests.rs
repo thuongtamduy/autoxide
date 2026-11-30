@@ -18,9 +18,9 @@ use autoxide_compliance::api::{ComplianceRules, ConsentKey, ConsentLedger, Conse
 use autoxide_kernel::access::Realm;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::mail::Mailer;
-use autoxide_kernel::push::{MobilePushSender, WebPushSender};
-use autoxide_kernel::sms::SmsSender;
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, TenantContext, TenantId};
+use autoxide_kernel::unstable::push::{MobilePushSender, WebPushSender};
+use autoxide_kernel::unstable::sms::SmsSender;
 use autoxide_testkit::{
     FakeMobilePushSender, FakeSmsSender, FakeWebPushSender, TestApp, TestDatabase,
 };

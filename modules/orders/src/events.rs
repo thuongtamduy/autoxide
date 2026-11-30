@@ -166,39 +166,39 @@ pub(crate) fn all() -> Vec<EventInfo> {
 }
 
 /// Số liệu cho báo cáo gộp (bước 38): doanh số đơn đã xác nhận và tiền đã hoàn, theo kênh.
-pub(crate) const SALES_TOTAL: autoxide_kernel::report::FactKind =
-    autoxide_kernel::report::FactKind::new(
+pub(crate) const SALES_TOTAL: autoxide_kernel::unstable::report::FactKind =
+    autoxide_kernel::unstable::report::FactKind::new(
         "orders.sales_total",
         "Total of the orders confirmed (paid, cash on delivery accepted, point of sale or channel), \
          in the currency of each order; dimension `channel` is `web`, `pos` or a channel code.",
-        autoxide_kernel::report::Measure::Amount,
+        autoxide_kernel::unstable::report::Measure::Amount,
         &["channel"],
     );
 
-pub(crate) const SALES_COUNT: autoxide_kernel::report::FactKind =
-    autoxide_kernel::report::FactKind::new(
+pub(crate) const SALES_COUNT: autoxide_kernel::unstable::report::FactKind =
+    autoxide_kernel::unstable::report::FactKind::new(
         "orders.sales_count",
         "Number of orders confirmed; dimension `channel`.",
-        autoxide_kernel::report::Measure::Quantity,
+        autoxide_kernel::unstable::report::Measure::Quantity,
         &["channel"],
     );
 
-pub(crate) const REFUNDED_TOTAL: autoxide_kernel::report::FactKind =
-    autoxide_kernel::report::FactKind::new(
+pub(crate) const REFUNDED_TOTAL: autoxide_kernel::unstable::report::FactKind =
+    autoxide_kernel::unstable::report::FactKind::new(
         "orders.refunded_total",
         "Money refunded to buyers, in the currency of each order; dimension `channel`.",
-        autoxide_kernel::report::Measure::Amount,
+        autoxide_kernel::unstable::report::Measure::Amount,
         &["channel"],
     );
 
-pub(crate) fn facts() -> Vec<autoxide_kernel::report::FactSource> {
+pub(crate) fn facts() -> Vec<autoxide_kernel::unstable::report::FactSource> {
     vec![
-        autoxide_kernel::report::FactSource::new(
+        autoxide_kernel::unstable::report::FactSource::new(
             names::ORDER_CONFIRMED,
             vec![SALES_TOTAL, SALES_COUNT],
             confirmed_facts,
         ),
-        autoxide_kernel::report::FactSource::new(
+        autoxide_kernel::unstable::report::FactSource::new(
             names::REFUND_COMPLETED,
             vec![REFUNDED_TOTAL],
             refunded_facts,
@@ -213,8 +213,8 @@ fn channel_of(after: &Value) -> String {
 /// `orders.order_confirmed` → tổng tiền và một đơn, theo kênh.
 fn confirmed_facts(
     event: &autoxide_kernel::event::Delivered,
-) -> Result<Vec<autoxide_kernel::report::Fact>, autoxide_kernel::error::Error> {
-    use autoxide_kernel::report::{Fact, money_field, org_field};
+) -> Result<Vec<autoxide_kernel::unstable::report::Fact>, autoxide_kernel::error::Error> {
+    use autoxide_kernel::unstable::report::{Fact, money_field, org_field};
     let after = &event.payload["after"];
     let org = org_field(after);
     let channel = channel_of(after);
@@ -239,8 +239,8 @@ fn confirmed_facts(
 /// `orders.refund_completed` → số tiền hoàn, theo kênh.
 fn refunded_facts(
     event: &autoxide_kernel::event::Delivered,
-) -> Result<Vec<autoxide_kernel::report::Fact>, autoxide_kernel::error::Error> {
-    use autoxide_kernel::report::{Fact, money_field, org_field};
+) -> Result<Vec<autoxide_kernel::unstable::report::Fact>, autoxide_kernel::error::Error> {
+    use autoxide_kernel::unstable::report::{Fact, money_field, org_field};
     let after = &event.payload["after"];
     let Some(amount) = money_field(after, "amount")? else { return Ok(Vec::new()) };
     Ok(vec![

@@ -4,9 +4,10 @@
 
 use std::collections::BTreeMap;
 
-use autoxide_kernel::blocks::{BlockRef, BlockRequest};
 use autoxide_kernel::error::Error;
-use autoxide_kernel::tenancy::{OrgId, Site, TenantContext};
+use autoxide_kernel::tenancy::{OrgId, TenantContext};
+use autoxide_kernel::unstable::blocks::{BlockRef, BlockRequest};
+use autoxide_kernel::unstable::tenancy::Site;
 use serde_json::{Map, Value};
 use uuid::Uuid;
 

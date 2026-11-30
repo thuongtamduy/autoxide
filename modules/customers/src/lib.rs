@@ -101,9 +101,11 @@ impl Module for CustomersModule {
         vec![("vi", include_str!("../locales/vi.json"))]
     }
 
-    fn custom_field_targets(&self) -> Vec<autoxide_kernel::custom_fields::CustomFieldTarget> {
+    fn custom_field_targets(
+        &self,
+    ) -> Vec<autoxide_kernel::unstable::custom_fields::CustomFieldTarget> {
         // Trường tự định nghĩa của hồ sơ khách (bước 51 P19, D-237): nội bộ, nhân viên điền.
-        vec![autoxide_kernel::custom_fields::CustomFieldTarget::new(
+        vec![autoxide_kernel::unstable::custom_fields::CustomFieldTarget::new(
             CUSTOMER,
             permissions::READ,
             permissions::MANAGE,

@@ -5,12 +5,12 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use autoxide_kernel::einvoice::{
+use autoxide_kernel::error::Error;
+use autoxide_kernel::tenancy::TenantId;
+use autoxide_kernel::unstable::einvoice::{
     EInvoice, EInvoiceCancel, EInvoiceCapabilities, EInvoiceFormat, EInvoiceKind, EInvoiceProvider,
     EInvoiceStatus, IssuedEInvoice, provider_unavailable,
 };
-use autoxide_kernel::error::Error;
-use autoxide_kernel::tenancy::TenantId;
 
 /// Name of the fake provider.
 pub const FAKE_EINVOICE_PROVIDER: &str = "fake";

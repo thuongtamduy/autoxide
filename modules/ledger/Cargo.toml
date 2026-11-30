@@ -19,7 +19,7 @@ testing = []
 [dependencies]
 jiff.workspace = true
 async-trait.workspace = true
-autoxide-kernel.workspace = true
+autoxide-kernel = { workspace = true, features = ["unstable"] }
 autoxide-organizations.workspace = true
 autoxide-tax.workspace = true
 axum.workspace = true
@@ -36,7 +36,7 @@ uuid.workspace = true
 validator.workspace = true
 
 [dev-dependencies]
-autoxide-testkit.workspace = true
+autoxide-testkit = { workspace = true, features = ["unstable"] }
 futures-util.workspace = true
 proptest.workspace = true
 tokio.workspace = true

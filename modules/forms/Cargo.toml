@@ -12,7 +12,7 @@ categories.workspace = true
 publish.workspace = true
 
 [dependencies]
-autoxide-kernel.workspace = true
+autoxide-kernel = { workspace = true, features = ["unstable"] }
 bytes.workspace = true
 futures-util.workspace = true
 hmac.workspace = true
@@ -24,7 +24,7 @@ uuid.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true
-autoxide-testkit.workspace = true
+autoxide-testkit = { workspace = true, features = ["unstable"] }
 tokio.workspace = true
 
 [lints]

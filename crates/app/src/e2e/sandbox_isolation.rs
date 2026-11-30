@@ -11,9 +11,10 @@ use std::time::Duration;
 use autoxide_auth::api::{Accounts, NewAccount};
 use autoxide_kernel::mail::{Mail, Mailer};
 use autoxide_kernel::money::Money;
-use autoxide_kernel::payment::{GatewayPaymentStatus, PaymentGateway, PaymentIntent};
-use autoxide_kernel::sms::{PhoneNumber, SmsMessage, SmsPurpose, SmsSender};
+use autoxide_kernel::phone::PhoneNumber;
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
+use autoxide_kernel::unstable::payment::{GatewayPaymentStatus, PaymentGateway, PaymentIntent};
+use autoxide_kernel::unstable::sms::{SmsMessage, SmsPurpose, SmsSender};
 use autoxide_testkit::{FakePaymentGateway, FakeSmsSender, TestApp, TestDatabase};
 use axum::http::{Method, StatusCode};
 use sea_orm::ConnectionTrait;
@@ -43,7 +44,7 @@ async fn app(test: &TestDatabase, dedicated: bool) -> (TestApp, Fakes) {
         .module(autoxide_auth::module())
         .provide::<dyn SmsSender>(fakes.sms.clone())
         .contribute::<dyn PaymentGateway>(fakes.gateway.clone())
-        .contribute::<dyn autoxide_kernel::voice::VoiceProvider>(fakes.voice.clone())
+        .contribute::<dyn autoxide_kernel::unstable::voice::VoiceProvider>(fakes.voice.clone())
         .build()
         .await
         .unwrap();
@@ -268,7 +269,7 @@ async fn sandbox_dung_quyen_cua_khach_goc_va_huy_hieu_ban_thu() {
 /// Gọi điện (bước 61, D-232): sandbox không gọi nhà cung cấp thoại thật; khách thật vẫn gọi.
 #[tokio::test]
 async fn thoai_trong_sandbox_la_gia() {
-    use autoxide_kernel::voice::{OutboundCall, VoiceProvider};
+    use autoxide_kernel::unstable::voice::{OutboundCall, VoiceProvider};
     TestDatabase::run(async |test| {
         let (app, fakes) = app(test, false).await;
         let shop = app.tenant("shop").await.unwrap();

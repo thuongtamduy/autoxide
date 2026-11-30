@@ -891,7 +891,7 @@ mod tests {
             role: Role::from_dir(dir),
             deps: deps
                 .iter()
-                .map(|(name, kind)| Dep { name: (*name).to_owned(), kind: *kind })
+                .map(|(name, kind)| Dep { name: (*name).to_owned(), kind: *kind, optional: false })
                 .collect(),
         }
     }

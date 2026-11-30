@@ -18,9 +18,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use autoxide_kernel::blocks::schema::BREAKPOINTS;
-use autoxide_kernel::blocks::{BlockInfo, Blocks, Children};
 use autoxide_kernel::error::FieldError;
+use autoxide_kernel::unstable::blocks::schema::BREAKPOINTS;
+use autoxide_kernel::unstable::blocks::{BlockInfo, Blocks, Children};
 use serde_json::{Map, Value};
 use uuid::Uuid;
 

@@ -299,7 +299,8 @@ impl Manifest {
         self
     }
 
-    /// Reason lists (step 51 P18, D-223), named `<module>.<action>`.
+    /// Reason lists (step 51 P18, D-223), named `<module>.<action>`. Experimental: needs the feature `unstable`.
+    #[cfg(feature = "unstable")]
     pub fn reason_lists(
         mut self,
         lists: impl IntoIterator<Item = crate::ops::reasons::ReasonList>,
@@ -308,7 +309,9 @@ impl Manifest {
         self
     }
 
-    /// Tenant-customizable texts (step 51 P21, D-235), keyed `<module>.<…>`.
+    /// Tenant-customizable texts (step 51 P21, D-235), keyed `<module>.<…>`. Experimental: needs the feature
+    /// `unstable`.
+    #[cfg(feature = "unstable")]
     pub fn overridable_texts(
         mut self,
         texts: impl IntoIterator<Item = crate::ops::texts::OverridableText>,
@@ -325,7 +328,8 @@ impl Manifest {
     }
 
     /// Declarations of the experimental tier (D-20261126-contract-tiers): their shape may change in a minor
-    /// release.
+    /// release. Needs the feature `unstable`.
+    #[cfg(feature = "unstable")]
     pub fn unstable(mut self, build: impl FnOnce(UnstableManifest) -> UnstableManifest) -> Self {
         self.unstable = build(self.unstable);
         self
@@ -356,6 +360,8 @@ pub struct UnstableManifest {
     pub(crate) blocks: Vec<crate::blocks::BlockType>,
 }
 
+// Chỉ có khi bật `unstable`: tắt feature thì module không khai được gì ở đây, kernel vẫn đọc các trường (rỗng).
+#[cfg(feature = "unstable")]
 impl UnstableManifest {
     /// Record kinds that accept custom fields (step 51 P19, D-235).
     pub fn custom_field_targets(

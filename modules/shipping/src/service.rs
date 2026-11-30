@@ -24,7 +24,7 @@ pub(crate) struct Parts {
     pub providers: autoxide_kernel::provider::ProviderAccounts,
     pub carriers: Arc<crate::registry::Registry>,
     pub ledger: Option<Arc<dyn autoxide_ledger::api::Ledger>>,
-    pub reasons: autoxide_kernel::reasons::ReasonCodes,
+    pub reasons: autoxide_kernel::unstable::reasons::ReasonCodes,
     pub catalog: Option<Arc<dyn autoxide_catalog::api::Catalog>>,
     pub orgs: Option<Arc<dyn autoxide_organizations::api::OrgDirectory>>,
     pub units: Option<Arc<dyn AdministrativeUnits>>,
@@ -71,7 +71,7 @@ pub(crate) struct ShippingService {
     /// `dyn Ledger` khi module `ledger` đã cài: ghi nghĩa vụ COD.
     pub(crate) ledger: Option<Arc<dyn autoxide_ledger::api::Ledger>>,
     /// Danh sách lý do theo khách (`shipping.cod_resolution`).
-    pub(crate) reasons: autoxide_kernel::reasons::ReasonCodes,
+    pub(crate) reasons: autoxide_kernel::unstable::reasons::ReasonCodes,
     /// `dyn Catalog` khi đã cài: biến thể cho ước tính công khai.
     pub(crate) catalog: Option<Arc<dyn autoxide_catalog::api::Catalog>>,
     /// `dyn OrgDirectory` khi đã cài: giờ mở cửa của cửa hàng nhận hàng.

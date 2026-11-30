@@ -6,11 +6,11 @@
 use std::sync::{Arc, Mutex};
 
 use autoxide_kernel::access::Permission;
-use autoxide_kernel::custom_fields::CustomFieldTarget;
 use autoxide_kernel::entitlement::{Entitlements, Limit, TenantEntitlements};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::module::Module;
 use autoxide_kernel::tenancy::TenantId;
+use autoxide_kernel::unstable::custom_fields::CustomFieldTarget;
 use autoxide_testkit::{TestApp, TestDatabase};
 use axum::http::StatusCode;
 use serde_json::json;

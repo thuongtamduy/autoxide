@@ -161,9 +161,30 @@ full list is in [`docs/research/kernel-contract-1-0.md`](research/kernel-contrac
 (§2.1); moving an item to the stable tier is a recorded decision. In a [`Manifest`](MODULE_GUIDE.md#declaring-a-module)
 the experimental concepts are declared through `Manifest::unstable`.
 
-Before 1.0 these items still live at their current paths; they move to `unstable::` (and `bench_seed` to the
-testkit) in one release before 1.0, listed under **Breaking (Rust)** in the changelog. Until then, treat the items
-in the list above as experimental wherever they are.
+Using the experimental tier: turn the feature on for the kernel (and, for the fakes of experimental contracts such as
+`FakeSmsSender` or `FakePaymentGateway`, for the testkit too), then write the `unstable::` path:
+
+```toml
+[dependencies]
+autoxide-kernel = { version = "…", features = ["unstable"] }
+
+[dev-dependencies]
+autoxide-testkit = { version = "…", features = ["unstable"] }
+```
+
+```rust
+use autoxide_kernel::unstable::sms::SmsSender;
+use autoxide_kernel::unstable::tenancy::Site;
+```
+
+Without the feature these paths do not exist, and the stable items that take or return experimental types
+(`Manifest::unstable`, the `StartContext` getters of experimental registries…) are not compiled either. Since
+0.22, `cargo semver-checks` runs with the default features, so the experimental tier is outside its report; `cargo
+xtask stable-signatures` checks that no stable item exposes an experimental type or a type of a library the kernel
+wraps (`xtask/wrapped-libraries.txt`), and `cargo xtask check` that the `api` of a core or official module never
+names `unstable::` (rule `module-api-tier`). The helpers of the benchmark data commands moved from
+`autoxide_kernel::bench_seed` to `autoxide_testkit::bench_seed`. The old paths are listed in the changelog under
+**Breaking (Rust)**.
 
 The tier of a **module** (`official` / `experimental`, [`docs/MODULES.md`](MODULES.md)) is separate from the tier of
 the kernel API: an official module may use experimental kernel items inside, but its `api` never exposes them.

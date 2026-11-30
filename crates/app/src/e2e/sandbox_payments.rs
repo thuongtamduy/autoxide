@@ -6,9 +6,9 @@
 use autoxide_auth::api::{Accounts, NewAccount};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::money::Money;
-use autoxide_kernel::payment::PaymentGateway;
 use autoxide_kernel::tenancy::{TenantContext, TenantId, root_of};
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::payment::PaymentGateway;
 use autoxide_ledger::api::{Ledger, NewPayment, Payment};
 use autoxide_testkit::{FakePaymentGateway, TestApp, TestDatabase};
 use axum::http::{Method, StatusCode};

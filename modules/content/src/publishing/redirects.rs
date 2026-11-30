@@ -374,7 +374,7 @@ impl ContentService {
     pub(crate) async fn resolve(
         &self,
         tenant: &TenantContext,
-        site: &autoxide_kernel::tenancy::Site,
+        site: &autoxide_kernel::unstable::tenancy::Site,
         locale: &str,
         path: &str,
     ) -> Result<Resolved, Error> {

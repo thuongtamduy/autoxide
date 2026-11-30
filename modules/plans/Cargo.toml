@@ -18,7 +18,7 @@ autoxide-address.workspace = true
 autoxide-auth.workspace = true
 autoxide-compliance.workspace = true
 autoxide-invoices.workspace = true
-autoxide-kernel.workspace = true
+autoxide-kernel = { workspace = true, features = ["unstable"] }
 autoxide-ledger.workspace = true
 autoxide-notifications.workspace = true
 axum.workspace = true
@@ -39,7 +39,7 @@ validator.workspace = true
 autoxide-address = { workspace = true, features = ["testing"] }
 # Sổ cái giả dùng chung (`autoxide_ledger::api::testing`).
 autoxide-ledger = { workspace = true, features = ["testing"] }
-autoxide-testkit.workspace = true
+autoxide-testkit = { workspace = true, features = ["unstable"] }
 
 [lints]
 workspace = true

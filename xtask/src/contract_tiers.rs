@@ -1,0 +1,155 @@
+//! Hai luật của ba hạng phần công khai (D-20261126-contract-tiers), chạy trong `cargo xtask check` (chỉ đọc file):
+//!
+//! - `module-api-tier`: `api` của module hạng ổn định (`core` / `official` trong bảng của `docs/MODULES.md`) không nhắc
+//!   `unstable::` — module ổn định được dùng phần thử nghiệm của kernel bên trong, nhưng hợp đồng của nó không được
+//!   lộ kiểu thử nghiệm. `api` không tham chiếu `crate::…` (D-031) nên kiểu thử nghiệm chỉ vào được `api` bằng đường
+//!   `autoxide_kernel::unstable::…` viết ra: đọc chữ là đủ, không cần dựng.
+//! - `unstable-feature`: crate dùng `autoxide_kernel::unstable::…` trong mã không phải test thì khai
+//!   `features = ["unstable"]` cho `autoxide-kernel` ở `[dependencies]`. Trong workspace cargo gộp feature (binary bật
+//!   `unstable`) nên quên khai vẫn biên dịch được — chỉ lộ ra khi người khác dựng riêng crate đó.
+
+use std::fs;
+
+/// Chỗ cũ của `module-api-tier` (cùng định dạng `security-baseline.txt`): `api` của module ổn định đã lộ kiểu thử nghiệm
+/// trước khi có luật; chỉ giảm — sửa bằng kiểu của chính module, hay module chuyển hạng thử nghiệm.
+pub const BASELINE: &str = "xtask/module-api-tier-baseline.txt";
+
+use crate::boundaries::{Violation, rust_files};
+use crate::workspace::{Role, Workspace};
+
+pub fn check(workspace: &Workspace) -> Result<Vec<Violation>, String> {
+    let mut violations = Vec::new();
+    let modules_md = fs::read_to_string(workspace.root.join("docs/MODULES.md"))
+        .map_err(|error| format!("cannot read docs/MODULES.md: {error}"))?;
+    let stable = crate::semver::stable_modules(&modules_md)?;
+    for package in &workspace.packages {
+        if !matches!(package.role, Role::Module | Role::App | Role::Host) {
+            continue;
+        }
+        let dir = workspace.root.join(&package.dir);
+        let module = package.dir.strip_prefix("modules/");
+        let is_stable = module.is_some_and(|name| stable.iter().any(|stable| stable == name));
+        let manifest = fs::read_to_string(dir.join("Cargo.toml"))
+            .map_err(|error| format!("{}/Cargo.toml: {error}", package.dir))?;
+        let declared = enables_unstable(&manifest);
+        let mut first_use = None;
+        for file in rust_files(&dir.join("src"))? {
+            // `rust_files` trả đường dẫn tương đối so với thư mục crate (`src/…`).
+            let text = fs::read_to_string(dir.join(&file))
+                .map_err(|error| format!("{}/{file}: {error}", package.dir))?;
+            let text = crate::module_contract::without_tests(&text);
+            let in_api = file == "src/api.rs" || file.starts_with("src/api/");
+            let outside_bodies = outside_fn_bodies(&text);
+            for (index, line) in text.lines().enumerate() {
+                let code = line.split("//").next().unwrap_or_default();
+                let location = format!("{}/{file}:{}", package.dir, index + 1);
+                if code.contains("autoxide_kernel::unstable") && first_use.is_none() {
+                    first_use = Some(location.clone());
+                }
+                // Thân hàm không thuộc hợp đồng: chỉ xét chữ ký, kiểu, `pub use`.
+                let signature = outside_bodies.get(index).map_or("", String::as_str);
+                if is_stable && in_api && signature.contains("unstable::") {
+                    violations.push(Violation {
+                        rule: "module-api-tier",
+                        location,
+                        message:
+                            "the `api` of a stable module exposes an experimental kernel type \
+                                  (`unstable::`)"
+                                .to_owned(),
+                    });
+                }
+            }
+        }
+        if let (Some(location), false) = (first_use, declared) {
+            violations.push(Violation {
+                rule: "unstable-feature",
+                location,
+                message: format!(
+                    "{} uses `autoxide_kernel::unstable` but its Cargo.toml does not enable the kernel's \
+                     `unstable` feature",
+                    package.name
+                ),
+            });
+        }
+    }
+    Ok(violations)
+}
+
+/// Từng dòng của `text`, bỏ phần nằm trong thân `fn` (thay bằng chuỗi rỗng); dòng mở thân giữ phần trước `{`.
+/// Đếm ngoặc nhọn thô — đủ cho mã đã qua rustfmt; chuỗi có `{` trong thân hàm chỉ làm thân dài/ngắn hơn trong dòng đó.
+fn outside_fn_bodies(text: &str) -> Vec<String> {
+    let mut kept = Vec::new();
+    let mut depth = 0_i32; // > 0: đang trong thân hàm
+    let mut pending_fn = false; // đã thấy `fn`, chưa tới `{` hay `;`
+    for line in text.lines() {
+        let code = line.split("//").next().unwrap_or_default();
+        if depth > 0 {
+            depth += brace_delta(code);
+            kept.push(String::new());
+            continue;
+        }
+        if code.contains("fn ") {
+            pending_fn = true;
+        }
+        if pending_fn {
+            if let Some(open) = code.find('{') {
+                pending_fn = false;
+                depth = brace_delta(&code[open..]);
+                kept.push(code[..open].to_owned());
+                continue;
+            }
+            if code.contains(';') {
+                pending_fn = false;
+            }
+        }
+        kept.push(code.to_owned());
+    }
+    kept
+}
+
+fn brace_delta(code: &str) -> i32 {
+    code.chars().map(|c| i32::from(c == '{') - i32::from(c == '}')).sum()
+}
+
+/// `[dependencies]` của manifest có dòng `autoxide-kernel = { … features = [… "unstable" …] }` không.
+fn enables_unstable(manifest: &str) -> bool {
+    let mut section = "";
+    for line in manifest.lines() {
+        let line = line.trim();
+        if line.starts_with('[') {
+            section = line;
+            continue;
+        }
+        if section == "[dependencies]"
+            && line.starts_with("autoxide-kernel")
+            && line.contains("\"unstable\"")
+        {
+            return true;
+        }
+    }
+    false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bo_qua_than_ham() {
+        let text = "pub trait T {\n    fn a(&self) -> unstable::X;\n}\npub fn b() -> u8 {\n    unstable::y();\n    1\n}\npub fn c(\n    x: unstable::Z,\n) {\n}\n";
+        let lines = outside_fn_bodies(text);
+        let hits: Vec<usize> =
+            (0..lines.len()).filter(|i| lines[*i].contains("unstable::")).collect();
+        assert_eq!(hits, [1, 8]);
+    }
+
+    #[test]
+    fn doc_feature_cua_kernel() {
+        let on =
+            "[dependencies]\nautoxide-kernel = { workspace = true, features = [\"unstable\"] }\n";
+        let dev = "[dev-dependencies]\nautoxide-kernel = { workspace = true, features = [\"unstable\"] }\n";
+        assert!(enables_unstable(on));
+        assert!(!enables_unstable(dev));
+        assert!(!enables_unstable("[dependencies]\nautoxide-kernel.workspace = true\n"));
+    }
+}

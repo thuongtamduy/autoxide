@@ -6,9 +6,9 @@
 use std::sync::Arc;
 
 use autoxide_kernel::access::{Permission, Principal};
-use autoxide_kernel::bulk::{BulkAction, BulkInfo, BulkOutcome};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::bulk::{BulkAction, BulkInfo, BulkOutcome};
 use uuid::Uuid;
 
 use crate::permissions::COMMENTS_MODERATE;

@@ -850,7 +850,8 @@ impl CatalogService {
         // Chuỗi nút của kernel (nút, rồi các nút trên nó, gốc cuối) đọc qua `Site` — lớp có lọc theo khách. Lỗi
         // (database, nút không có trong cây) trả ra cho người gọi: không đọc được chuỗi thì không biết người bán
         // nào đã định danh, không được đoán.
-        let chain = autoxide_kernel::tenancy::Site::of(tenant, org).await?.lineage().to_vec();
+        let chain =
+            autoxide_kernel::unstable::tenancy::Site::of(tenant, org).await?.lineage().to_vec();
         let mut refused = None;
         for node in chain.into_iter().filter(|node| *node != root) {
             let seller = autoxide_compliance::api::Subject::Org(node);

@@ -52,7 +52,7 @@ async fn bai_cong_khai_sitemap_feed() {
         let first = PageRequest::first(2, Order::Desc);
         let filter = PostFilter {
             locale: "en".into(),
-            site: autoxide_kernel::tenancy::Site::whole(&tenant).lineage_ids(),
+            site: autoxide_kernel::unstable::tenancy::Site::whole(&tenant).lineage_ids(),
             ..Default::default()
         };
         let page1 = content.public_posts(&tenant, &filter, &first).await.unwrap();
@@ -93,7 +93,7 @@ async fn bai_cong_khai_sitemap_feed() {
         let all = content
             .sitemap(
                 &tenant,
-                &autoxide_kernel::tenancy::Site::whole(&tenant),
+                &autoxide_kernel::unstable::tenancy::Site::whole(&tenant),
                 None,
                 &PageRequest::first(50, Order::Asc),
             )
@@ -111,7 +111,7 @@ async fn bai_cong_khai_sitemap_feed() {
             content
                 .sitemap(
                     &tenant,
-                    &autoxide_kernel::tenancy::Site::whole(&tenant),
+                    &autoxide_kernel::unstable::tenancy::Site::whole(&tenant),
                     Some(&["vi".to_owned()]),
                     &PageRequest::first(50, Order::Asc)
                 )
@@ -125,7 +125,7 @@ async fn bai_cong_khai_sitemap_feed() {
         let feed = content
             .feed(
                 &tenant,
-                &autoxide_kernel::tenancy::Site::whole(&tenant),
+                &autoxide_kernel::unstable::tenancy::Site::whole(&tenant),
                 "en",
                 &autoxide_kernel::pagination::PageRequest::first(
                     2,
@@ -238,7 +238,8 @@ async fn xem_truoc() {
 #[tokio::test]
 async fn bai_cua_cua_hang_a_khong_hien_tren_website_cua_cua_hang_b() {
     use autoxide_kernel::access::{Grant, Principal, Scope};
-    use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgId, OrgTree, Site};
+    use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgId, OrgTree};
+    use autoxide_kernel::unstable::tenancy::Site;
 
     TestDatabase::run(async |test| {
         let (content, _, database) = service(test, config(&[])).await;
@@ -368,7 +369,8 @@ impl autoxide_organizations::api::OrgDirectory for SiteLanguages {
 /// đưa tiếng Việt thì tiếng Anh bị từ chối trên A nhưng vẫn chạy trên B.
 #[tokio::test]
 async fn duong_dan_va_ngon_ngu_theo_website() {
-    use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgId, OrgTree, Site};
+    use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgId, OrgTree};
+    use autoxide_kernel::unstable::tenancy::Site;
 
     TestDatabase::run(async |test| {
         let (content, _, database) = service(test, config(&[])).await;

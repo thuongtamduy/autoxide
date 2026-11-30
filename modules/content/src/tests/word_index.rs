@@ -7,7 +7,8 @@ use super::*;
 use crate::entity::published;
 use crate::publishing::reading::PostFilter;
 use crate::publishing::words::{self, MATCH_CAP, Matching, WordQuery};
-use autoxide_kernel::tenancy::{ScopeExt as _, Site, TenantContext};
+use autoxide_kernel::tenancy::{ScopeExt as _, TenantContext};
+use autoxide_kernel::unstable::tenancy::Site;
 use sea_orm::sea_query::Expr;
 use sea_orm::{ColumnTrait as _, EntityTrait as _, QueryFilter as _};
 

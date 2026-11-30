@@ -124,6 +124,10 @@ const FIXES: &[(&str, &str)] = &[
         "Expand now, contract later: add the new table or a nullable column (or one with a default), copy the data, and drop or rename the old shape in a migration of a LATER release. For a deliberate contract step (or a table created in the same migration), add `// migration-safety: <why>` on the line or just above it.",
     ),
     (
+        "module-api-tier",
+        "Keep `autoxide_kernel::unstable::…` types out of the `api` of a stable (core or official) module: wrap them in a type the module owns, or move the item out of `api`; a module that must expose them is experimental.",
+    ),
+    (
         "module-contract-legacy",
         "Move the module to the manifest: implement `Module::manifest` (static declarations) and register routes, tools, subscriptions and jobs on `StartContext` in `start` (docs/MODULE_GUIDE.md, `notes` is the example); then lower or remove its line in xtask/module-contract-legacy.txt.",
     ),
@@ -172,6 +176,10 @@ const FIXES: &[(&str, &str)] = &[
         "Declare a `TenantSetting::link(…)` that names this `AUTOXIDE_…_URL` setting (so each tenant can set its own page), or add the variable to NOT_SITE_LINKS in xtask/src/site_links.rs if it is a partner API or platform address.",
     ),
     (
+        "stable-signatures",
+        "Do not use a wrapped library's type (xtask/wrapped-libraries.txt) or an `unstable::` type in a stable public item: use the kernel's own type, gate the item with `#[cfg(feature = \"unstable\")]`, or move it under `unstable::`; an old entry in xtask/stable-signatures-baseline.txt may only go down.",
+    ),
+    (
         "start-context-legacy",
         "Get kernel handles with `context.kernel::<Handle>()` and register extension points with `context.contribute::<dyn Trait>(…)` (table in docs/MODULE_GUIDE.md); then lower or remove the file's `start-context-legacy` line in xtask/module-contract-legacy.txt.",
     ),
@@ -194,6 +202,10 @@ const FIXES: &[(&str, &str)] = &[
     (
         "toolchain",
         "Change the Rust version in rust-toolchain.toml, `rust-version` in the root Cargo.toml, examples/external-module (channel and rust-version) and the Dockerfile `ARG RUST_VERSION` together.",
+    ),
+    (
+        "unstable-feature",
+        "Enable the kernel's experimental tier in the crate's Cargo.toml: `autoxide-kernel = { workspace = true, features = [\"unstable\"] }` under [dependencies] (outside this repository: `features = [\"unstable\"]` on the `autoxide-kernel` line).",
     ),
     (
         "wrapped-libraries",

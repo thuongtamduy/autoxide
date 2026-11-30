@@ -593,7 +593,7 @@ impl Ledger for FakeLedger {
         }
         if state.refuse_refunds > 0 {
             state.refuse_refunds -= 1;
-            return Err(autoxide_kernel::payment::not_supported(FAKE_LEDGER_PROVIDER));
+            return Err(autoxide_kernel::unstable::payment::not_supported(FAKE_LEDGER_PROVIDER));
         }
         if state.busy_refunds > 0 {
             state.busy_refunds -= 1;

@@ -3,8 +3,8 @@
 
 use autoxide_kernel::access::{OrgTarget, Permission, Principal};
 use autoxide_kernel::error::Error;
-use autoxide_kernel::summary::{MetricInfo, MetricValue, SummaryMetric};
 use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_kernel::unstable::summary::{MetricInfo, MetricValue, SummaryMetric};
 use sea_orm::{ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter};
 
 use crate::entity::{subscriber, suppression};

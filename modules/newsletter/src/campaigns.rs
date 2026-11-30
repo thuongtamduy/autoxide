@@ -683,7 +683,7 @@ impl NewsletterService {
         let campaign = self.find_campaign(tenant, id).await?;
         let list = self.find_list(tenant, campaign.row.list_id).await?;
         let token = autoxide_kernel::secret::random_token(32)?;
-        let token = autoxide_kernel::tenancy::link_token(tenant, &token);
+        let token = autoxide_kernel::unstable::tenancy::link_token(tenant, &token);
         let pages = self.campaign_pages(tenant, &campaign.row).await?;
         let mail =
             self.campaign_mail(&campaign.row, &list, (&email, None), &pages, &token, None).await?;

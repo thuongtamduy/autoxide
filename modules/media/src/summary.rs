@@ -3,8 +3,8 @@
 use autoxide_kernel::access::{OrgTarget, Permission, Principal};
 use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::summary::{MetricInfo, MetricValue, SummaryMetric};
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::summary::{MetricInfo, MetricValue, SummaryMetric};
 
 use crate::entity::item::Model as Item;
 use crate::permissions::MEDIA_READ;

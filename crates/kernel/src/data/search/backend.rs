@@ -7,7 +7,7 @@
 //! `AUTOXIDE_SEARCH_BACKEND`, and business modules change nothing.
 //!
 //! This differs from the "contains" box on each module's search key column ([`fold`](super::fold),
-//! [`contains`](super::contains)) and from cross-module search (`autoxide_kernel::find`): those two remain
+//! [`contains`](super::contains)) and from cross-module search (`autoxide_kernel::unstable::find`): those two remain
 //! unchanged (no API break); a module moves to the index when its table grows large enough that "contains"
 //! scans too slowly.
 

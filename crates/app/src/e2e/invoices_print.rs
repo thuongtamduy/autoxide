@@ -6,13 +6,13 @@
 use autoxide_kernel::time::{Date, Timestamp};
 use std::sync::Arc;
 
-use autoxide_kernel::einvoice::EInvoiceProvider;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::storage::Storage;
 use autoxide_kernel::tenancy::{
     DEFAULT_TENANT, OrgTree, TenantAdmin, TenantChanges, TenantContext, root_of,
 };
+use autoxide_kernel::unstable::einvoice::EInvoiceProvider;
 use autoxide_testkit::{FakeEInvoiceProvider, TestApp, TestDatabase, tool};
 use axum::http::{Method, StatusCode};
 use futures_util::TryStreamExt as _;

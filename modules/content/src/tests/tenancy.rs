@@ -119,7 +119,7 @@ async fn trung_ten_o_hai_khach_duoc_phep() {
             match content
                 .resolve(
                     tenant,
-                    &autoxide_kernel::tenancy::Site::whole(tenant),
+                    &autoxide_kernel::unstable::tenancy::Site::whole(tenant),
                     "en",
                     "/blog/hello",
                 )
@@ -326,14 +326,24 @@ async fn lich_dang_chay_dung_khach() {
         );
         assert!(matches!(
             content
-                .resolve(&b, &autoxide_kernel::tenancy::Site::whole(&b), "en", "/blog/later")
+                .resolve(
+                    &b,
+                    &autoxide_kernel::unstable::tenancy::Site::whole(&b),
+                    "en",
+                    "/blog/later"
+                )
                 .await
                 .unwrap(),
             Resolved::Entry(_)
         ));
         assert!(
             content
-                .resolve(&a, &autoxide_kernel::tenancy::Site::whole(&a), "en", "/blog/later")
+                .resolve(
+                    &a,
+                    &autoxide_kernel::unstable::tenancy::Site::whole(&a),
+                    "en",
+                    "/blog/later"
+                )
                 .await
                 .is_err()
         );

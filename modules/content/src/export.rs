@@ -5,9 +5,9 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::{Permission, Principal};
 use autoxide_kernel::error::Error;
-use autoxide_kernel::list_exports::{ExportInfo, ExportPage, ExportQuery, ExportSource};
 use autoxide_kernel::pagination::PageQuery;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::list_exports::{ExportInfo, ExportPage, ExportQuery, ExportSource};
 
 use crate::http::entries::{EntriesQuery, describe};
 use crate::http::page_request;
@@ -70,9 +70,9 @@ impl ExportSource for Entries {
 pub(crate) struct Archive(pub(crate) Arc<ContentService>);
 
 #[async_trait::async_trait]
-impl autoxide_kernel::bulk::BulkAction for Archive {
-    fn info(&self) -> autoxide_kernel::bulk::BulkInfo {
-        autoxide_kernel::bulk::BulkInfo::new(
+impl autoxide_kernel::unstable::bulk::BulkAction for Archive {
+    fn info(&self) -> autoxide_kernel::unstable::bulk::BulkInfo {
+        autoxide_kernel::unstable::bulk::BulkInfo::new(
             "content.list_content_entries",
             "archive",
             "Archive posts and pages",
@@ -88,16 +88,16 @@ impl autoxide_kernel::bulk::BulkAction for Archive {
         tenant: &TenantContext,
         principal: &Principal,
         id: &str,
-    ) -> Result<autoxide_kernel::bulk::BulkOutcome, Error> {
+    ) -> Result<autoxide_kernel::unstable::bulk::BulkOutcome, Error> {
         // Id không phải UUID thì như không có bài nào mang id đó.
         let id = id
             .parse::<uuid::Uuid>()
             .map_err(|_| crate::service::entry_not_found(uuid::Uuid::nil()))?;
         let entry = self.0.get(tenant, principal, id).await?;
         if entry.status == "archived" {
-            return Ok(autoxide_kernel::bulk::BulkOutcome::Skipped("already_archived"));
+            return Ok(autoxide_kernel::unstable::bulk::BulkOutcome::Skipped("already_archived"));
         }
         self.0.archive(tenant, principal, id, None).await?;
-        Ok(autoxide_kernel::bulk::BulkOutcome::Done)
+        Ok(autoxide_kernel::unstable::bulk::BulkOutcome::Done)
     }
 }

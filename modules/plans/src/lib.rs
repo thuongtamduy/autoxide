@@ -194,7 +194,7 @@ impl Module for PlansModule {
             guard: context.require::<autoxide_kernel::antispam::SpamGuard>()?,
             signup: config.signup.clone(),
             // Cửa hàng ứng dụng (bước 69 P4): module kết nối đăng ký TRƯỚC `plans` góp vào.
-            stores: context.contributions::<dyn autoxide_kernel::store::StorePurchases>(),
+            stores: context.contributions::<dyn autoxide_kernel::unstable::store::StorePurchases>(),
         });
         if let Some(notifier) = &service.notifier {
             notices::declare(notifier.as_ref())?;

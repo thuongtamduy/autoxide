@@ -48,9 +48,9 @@ use autoxide_kernel::job::{JobRegistration, Schedule};
 use autoxide_kernel::mcp::Tool;
 use autoxide_kernel::migration::prelude::MigrationTrait;
 use autoxide_kernel::module::{Module, StartContext};
-use autoxide_kernel::reasons::ReasonList;
 use autoxide_kernel::task::Task;
 use autoxide_kernel::tenancy::{DatabaseRegistry, Relocation};
+use autoxide_kernel::unstable::reasons::ReasonList;
 use utoipa_axum::router::OpenApiRouter;
 
 use crate::config::InventoryConfig;

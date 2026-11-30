@@ -18,7 +18,8 @@ use std::collections::BTreeMap;
 
 use autoxide_kernel::error::Error;
 use autoxide_kernel::job::{JobContext, JobHandler};
-use autoxide_kernel::tenancy::{OrgId, ScopeExt, Site, TenantContext, TenantId, root_of};
+use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext, TenantId, root_of};
+use autoxide_kernel::unstable::tenancy::Site;
 use sea_orm::sea_query::{Expr, ExprTrait};
 use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
 use uuid::Uuid;

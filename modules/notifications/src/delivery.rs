@@ -16,10 +16,13 @@ use autoxide_kernel::event::{Actor, Delivered, EventHandler};
 use autoxide_kernel::i18n::Language;
 use autoxide_kernel::job::{EnqueueOptions, JobContext, JobHandler};
 use autoxide_kernel::mail::{Mail, MailTemplate};
-use autoxide_kernel::push::{DeviceToken, PushContent, PushDelivery, WebPushSubscription};
-use autoxide_kernel::sms::{PhoneNumber, SmsMessage, SmsPurpose};
+use autoxide_kernel::phone::PhoneNumber;
 use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use autoxide_kernel::zns::ZnsMessage;
+use autoxide_kernel::unstable::push::{
+    DeviceToken, PushContent, PushDelivery, WebPushSubscription,
+};
+use autoxide_kernel::unstable::sms::{SmsMessage, SmsPurpose};
+use autoxide_kernel::unstable::zns::ZnsMessage;
 use sea_orm::sea_query::{Expr, OnConflict};
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect, Set};
 use serde_json::{Value, json};
@@ -346,7 +349,7 @@ impl NotificationsService {
                 .scoped(tenant)
                 .exec(tenant.database().write())
                 .await?;
-            let token = autoxide_kernel::tenancy::link_token(tenant, &raw);
+            let token = autoxide_kernel::unstable::tenancy::link_token(tenant, &raw);
             let url = page.replace("{token}", &token);
             let language = Language::from_tag(&row.locale).unwrap_or(Language::En);
             let footer =

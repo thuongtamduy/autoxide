@@ -229,7 +229,7 @@ async fn lifecycle(dedicated: bool) {
         write.execute(&expired).await.unwrap();
         app.registry().invalidate(TenantId::from_uuid(again.parse().unwrap()));
         // Lịch mỗi giờ đã chạy ở lượt đầu: gọi thẳng bộ chạy của nó.
-        let sandboxes = app.api::<autoxide_kernel::tenancy::TenantSandboxes>().unwrap();
+        let sandboxes = app.api::<autoxide_kernel::unstable::tenancy::TenantSandboxes>().unwrap();
         assert_eq!(sandboxes.expire_due().await.unwrap(), 1);
         assert_eq!(sandbox_status(&app, &again).await, "deleted");
     })

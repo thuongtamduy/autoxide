@@ -2,11 +2,13 @@
 //! bộ nối: mã lỗi của MoMo ánh xạ sang `code` ổn định, truy vấn trạng thái, thử kết nối. Luồng qua
 //! `ledger` (tạo giao dịch, IPN, hoàn tiền, hai khách) test ở `crates/app/src/e2e/momo.rs`.
 
-use autoxide_kernel::connections::ConnectionStatus;
 use autoxide_kernel::money::{Currency, Money};
-use autoxide_kernel::payment::{GatewayPaymentStatus, PaymentGateway, PaymentIntent, RefundIntent};
 use autoxide_kernel::provider::ProviderAccounts;
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::connections::ConnectionStatus;
+use autoxide_kernel::unstable::payment::{
+    GatewayPaymentStatus, PaymentGateway, PaymentIntent, RefundIntent,
+};
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{FakeProviderServer, ProviderRequest, TestApp, TestDatabase};
 use serde_json::{Value, json};

@@ -1,7 +1,7 @@
 //! Danh sách lý do của `orders` (bước 51 P18, D-223): service kiểm mã bằng `ReasonCodes::ensure`,
 //! dòng dữ liệu lưu mã, không lưu nhãn. Khách đổi nhãn, thêm mã, tắt mã không phải `legal`.
 
-use autoxide_kernel::reasons::{ReasonDefault, ReasonList};
+use autoxide_kernel::unstable::reasons::{ReasonDefault, ReasonList};
 
 /// Lý do ẩn đánh giá (Luật 19/2023: chỉ ẩn đánh giá trái quy định — mã `legal` không tắt được).
 pub(crate) const REVIEW_HIDDEN: &str = "orders.review_hidden";

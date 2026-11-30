@@ -1,0 +1,58 @@
+//! The experimental tier of the kernel (D-20261126-contract-tiers): parts whose shape is not settled yet. They are
+//! compiled into every build, but only reachable from outside the kernel with the cargo feature `unstable`
+//! (off by default):
+//!
+//! ```toml
+//! autoxide-kernel = { version = "…", features = ["unstable"] }
+//! ```
+//!
+//! What lives here may change in a minor release (recorded in the changelog); it is not covered by
+//! `cargo semver-checks`, which runs with the default features. Moving an item to the stable tier is a new decision:
+//! the stable path is added and the `unstable::` path stays as a deprecated alias for one minor release.
+//!
+//! A module whose own `api` is stable may use these parts internally, but must not expose their types in its `api`
+//! (`cargo xtask check`, rule `module-api-tier`).
+
+// Mô-đun gốc vẫn nằm ở nhóm riêng của nó (`contracts/`, `data/`, `ops/`); ở đây chỉ mở đường công khai. Trong kernel
+// vẫn viết `crate::blocks::…` như cũ (lib.rs giữ `pub(crate) use`), nên bật hay tắt feature không đổi code bên trong.
+
+// Hợp đồng của bộ nối nhà cung cấp.
+pub use crate::contracts::{einvoice, payment, push, sms, voice, zns};
+// Tính năng chưa chín.
+pub use crate::contracts::{analytics, blocks, moderation, report, store};
+pub use crate::data::sync;
+pub use crate::ops::{
+    automation, bulk, connections, custom_fields, find, list_exports, reasons, resolve, suggest,
+    summary, tags, texts, usages, work,
+};
+
+/// The experimental part of multi-tenancy: sandboxes, distribution to child tenants, moving a tenant, custom domains,
+/// sites, link tokens, and checking a return address against the tenant's domains. The stable part stays in
+/// [`crate::tenancy`] (including `TenantKind` and `TenantTableRows`, which stable items use).
+pub mod tenancy {
+    pub use crate::data::tenancy::domains::{
+        CHALLENGE_PREFIX, CHALLENGE_VALUE_PREFIX, DOMAINS_MANAGE, DnsTxtLookup, DomainRecord,
+        TenantDomain, TenantDomains, normalize_domain,
+    };
+    pub use crate::data::tenancy::link_token::{
+        OptionalTenant, link_token, resolve_link_token, split_link_token,
+    };
+    pub use crate::data::tenancy::moves::{
+        TENANTS_MOVE, TenantMove, TenantMoveBlocker, TenantMovePlan, TenantMoves,
+    };
+    pub use crate::data::tenancy::return_url::check_return_url;
+    pub use crate::data::tenancy::sandbox::{
+        NewSandbox, SANDBOXES_LIMIT, SANDBOXES_MANAGE, SANDBOXES_READ, Sandbox, TenantSandboxes,
+    };
+    pub use crate::data::tenancy::site::{SITE_PARAM, Site, SiteQuery, site_not_found};
+
+    /// Copying a tenant's data into a sandbox and promoting it back.
+    pub mod sandbox {
+        pub use crate::data::tenancy::sandbox::*;
+    }
+
+    /// Distributing shared records from a parent tenant to its child tenants.
+    pub mod distribution {
+        pub use crate::data::tenancy::distribution::*;
+    }
+}

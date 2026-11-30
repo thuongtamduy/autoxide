@@ -5,8 +5,8 @@
 use std::sync::Arc;
 
 use autoxide_kernel::money::{Currency, Money};
-use autoxide_kernel::payment::{BankFeed, BankTransaction};
 use autoxide_kernel::provider::{ProviderAccounts, WebhookEndpoint};
+use autoxide_kernel::unstable::payment::{BankFeed, BankTransaction};
 use autoxide_testkit::{FakeBankFeed, TestApp, TestDatabase};
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};

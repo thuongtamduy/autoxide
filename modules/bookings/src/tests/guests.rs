@@ -6,7 +6,7 @@ use jiff::SignedDuration;
 use std::sync::Arc;
 
 use autoxide_kernel::job::{EnqueueOptions, Job, JobQueue};
-use autoxide_kernel::sms::SmsSender;
+use autoxide_kernel::unstable::sms::SmsSender;
 use autoxide_notifications::api::Notifier;
 use autoxide_testkit::{FakeSmsSender, TestApp, TestDatabase, tool};
 use axum::http::StatusCode;

@@ -61,6 +61,8 @@ pub enum DepKind {
 pub struct Dep {
     pub name: String,
     pub kind: DepKind,
+    /// Khai `optional = true` (chỉ có khi bật một feature).
+    pub optional: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -114,6 +116,9 @@ struct RawDep {
     name: String,
     /// `null` = dependency thường, `"dev"`, hoặc `"build"`.
     kind: Option<String>,
+    /// `optional = true`: chỉ bật qua feature.
+    #[serde(default)]
+    optional: bool,
 }
 
 /// Chạy `cargo metadata` cho workspace hiện tại.
@@ -154,6 +159,7 @@ pub fn parse(json: &str) -> Result<Workspace, String> {
                     Some("build") => DepKind::Build,
                     _ => DepKind::Normal,
                 },
+                optional: dep.optional,
             })
             .collect();
         packages.push(Package {

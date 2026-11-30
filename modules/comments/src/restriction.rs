@@ -3,7 +3,7 @@
 //! - Sổ đối tượng: `comments` đăng ký loại `comments.comment` (bình luận có thật không, đang hiện
 //!   không, ai viết) để vụ việc kiểm đích và biết bên bị phản ánh.
 //! - Event `compliance.target_restricted` / `compliance.target_restored` (hợp đồng
-//!   `autoxide_kernel::moderation`) cho `comments.comment:<id>`: ẩn bình luận (trạng thái
+//!   `autoxide_kernel::unstable::moderation`) cho `comments.comment:<id>`: ẩn bình luận (trạng thái
 //!   `rejected`, lý do giữ `compliance`), nhớ trạng thái cũ trong `restricted_status`; hiện lại trả
 //!   đúng trạng thái cũ. Idempotent — event có thể tới lại.
 //! - Người kiểm duyệt không đổi được trạng thái bình luận đang bị ẩn vì vụ việc
@@ -15,9 +15,9 @@ use std::sync::Arc;
 use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, Delivered, EventHandler};
-use autoxide_kernel::moderation::{RestrictionChange, restriction};
 use autoxide_kernel::resource::{Resource, ResourceResolver};
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::moderation::{RestrictionChange, restriction};
 use uuid::Uuid;
 
 use crate::entity::comment;

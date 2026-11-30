@@ -452,7 +452,7 @@ impl OrgService {
     pub(crate) async fn site_profile(
         &self,
         tenant: &TenantContext,
-        site: &autoxide_kernel::tenancy::Site,
+        site: &autoxide_kernel::unstable::tenancy::Site,
     ) -> Result<Profile, Error> {
         let id = site.org().as_uuid();
         let read = tenant.database().read();
@@ -477,7 +477,7 @@ impl OrgService {
                 });
             }
             _ => {
-                return Err(autoxide_kernel::tenancy::site_not_found(site.org()));
+                return Err(autoxide_kernel::unstable::tenancy::site_not_found(site.org()));
             }
         };
         let row = entity::Entity::find_by_id((tenant.id().as_uuid(), id))

@@ -21,8 +21,8 @@ use autoxide_kernel::error::{Error, ErrorKind};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::pagination::{Page, PageRequest, SortValue, fetch_page_by};
 use autoxide_kernel::rows;
-use autoxide_kernel::store::{AppStore, PurchaseState, StorePurchase, StorePurchases};
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, TenantId};
+use autoxide_kernel::unstable::store::{AppStore, PurchaseState, StorePurchase, StorePurchases};
 use sea_orm::sea_query::OnConflict;
 use sea_orm::{ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, Set};
 use serde_json::json;
@@ -296,7 +296,7 @@ impl PlansService {
     ) -> Result<(), Error> {
         let notification = self.store(store)?.notification(headers, body).await?;
         if notification.purchase.store != store {
-            return Err(autoxide_kernel::store::signature_invalid());
+            return Err(autoxide_kernel::unstable::store::signature_invalid());
         }
         let fresh = notification::Entity::insert(notification::ActiveModel {
             id: Set(Uuid::now_v7()),

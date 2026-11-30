@@ -3,8 +3,8 @@
 
 use super::CatalogExt as _;
 use autoxide_kernel::access::Scope;
+use autoxide_kernel::phone::PhoneNumber;
 use autoxide_kernel::secret::SecretKey;
-use autoxide_kernel::sms::PhoneNumber;
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgId, TenantId};
 use autoxide_kernel::time::Timestamp;
 use autoxide_testkit::TestDatabase;

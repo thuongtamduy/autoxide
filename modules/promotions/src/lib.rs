@@ -106,7 +106,7 @@ impl Module for PromotionsModule {
         permissions::all()
     }
 
-    fn blocks(&self) -> Vec<autoxide_kernel::blocks::BlockType> {
+    fn blocks(&self) -> Vec<autoxide_kernel::unstable::blocks::BlockType> {
         blocks::all()
     }
 

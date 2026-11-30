@@ -53,8 +53,9 @@ use autoxide_kernel::idempotency::IdempotencyStore;
 use autoxide_kernel::module::{Module, Modules, Selection, StartContext};
 use autoxide_kernel::tenancy::{
     DatabaseRegistry, NewPlacement, NewTenant, OrgId, PlacementKind, TenancyConfig, TenancyMode,
-    TenantAdmin, TenantContext, TenantDomains,
+    TenantAdmin, TenantContext,
 };
+use autoxide_kernel::unstable::tenancy::TenantDomains;
 use axum::Router;
 use axum::body::Body;
 use axum::http::{HeaderMap, HeaderName, HeaderValue, Request, StatusCode, header};
@@ -266,9 +267,11 @@ impl TestApp {
         self.modules.api::<T>()
     }
 
+    // Kiểu trả về thuộc hạng thử nghiệm của kernel nên hàm cũng sau feature `unstable` của testkit.
+    #[cfg(feature = "unstable")]
     /// The block registry of the modules in the app (step 67): a test calls a module's `BlockData` the way
     /// `content` does on a public read.
-    pub fn blocks(&self) -> autoxide_kernel::blocks::Blocks {
+    pub fn blocks(&self) -> autoxide_kernel::unstable::blocks::Blocks {
         self.modules.blocks()
     }
 

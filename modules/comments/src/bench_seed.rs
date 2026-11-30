@@ -11,11 +11,11 @@ use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 
-use autoxide_kernel::bench_seed::{self, Pseudo, SeedArgs};
 use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::task::{Task, TaskArgs, TaskRun};
 use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext};
+use autoxide_testkit::bench_seed::{self, Pseudo, SeedArgs};
 use uuid::Uuid;
 
 use crate::entity::{comment, profile, target};
@@ -241,8 +241,8 @@ async fn flush(tenant: &TenantContext, batch: Batch) -> Result<(), Error> {
 
 #[cfg(test)]
 mod tests {
-    use autoxide_kernel::bench_seed::CONFIRM;
     use autoxide_testkit::TestDatabase;
+    use autoxide_testkit::bench_seed::CONFIRM;
 
     use super::*;
 

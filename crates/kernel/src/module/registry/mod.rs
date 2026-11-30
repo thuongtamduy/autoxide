@@ -693,6 +693,7 @@ impl Modules {
     /// Uses `lookup` instead of the operating system's DNS resolver when verifying a tenant's custom
     /// domains. Call before [`start`](Self::start) (the testkit uses a fake, with no real DNS queries);
     /// later calls and any one a module publishes afterwards are ignored.
+    #[cfg(feature = "unstable")]
     pub fn use_dns(&self, lookup: Arc<dyn crate::tenancy::DnsTxtLookup>) {
         self.dns.fill(Some(lookup));
     }
@@ -736,6 +737,7 @@ impl Modules {
 
     /// The block registry of every module (step 67): tests and tools read block data the way `content`
     /// does.
+    #[cfg(feature = "unstable")]
     pub fn blocks(&self) -> crate::blocks::Blocks {
         self.catalog.blocks()
     }

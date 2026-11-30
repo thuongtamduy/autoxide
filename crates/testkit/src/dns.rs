@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use autoxide_kernel::error::Error;
-use autoxide_kernel::tenancy::{CHALLENGE_PREFIX, CHALLENGE_VALUE_PREFIX, DnsTxtLookup};
+use autoxide_kernel::unstable::tenancy::{CHALLENGE_PREFIX, CHALLENGE_VALUE_PREFIX, DnsTxtLookup};
 
 /// TXT records kept in memory. Clones share the records.
 #[derive(Clone, Default)]

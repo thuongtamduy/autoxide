@@ -221,7 +221,7 @@ fn layout_tools(service: &Arc<ContentService>) -> Vec<Tool> {
                                 use_when: info.block.ai_hint,
                                 has_data: info.block.has_data,
                                 holds_blocks: info.block.children
-                                    == autoxide_kernel::blocks::Children::Blocks,
+                                    == autoxide_kernel::unstable::blocks::Children::Blocks,
                                 props_schema: info.schema.clone(),
                             })
                             .collect(),

@@ -23,13 +23,17 @@
 pub(crate) mod admin;
 mod config;
 mod current;
-pub mod distribution;
+#[cfg_attr(not(feature = "unstable"), allow(dead_code, unused_imports))]
+pub(crate) mod distribution;
+#[cfg_attr(not(feature = "unstable"), allow(dead_code, unused_imports))]
 pub(crate) mod domains;
 pub(crate) mod erasure;
 pub(crate) mod exports;
-mod link_token;
+#[cfg_attr(not(feature = "unstable"), allow(dead_code, unused_imports))]
+pub(crate) mod link_token;
 pub mod migration;
 pub(crate) mod migration_runs;
+#[cfg_attr(not(feature = "unstable"), allow(dead_code, unused_imports))]
 pub(crate) mod moves;
 pub(crate) mod org_settings;
 pub(crate) mod org_tree;
@@ -39,13 +43,16 @@ mod registry;
 pub mod relocate;
 pub(crate) mod request;
 pub(crate) mod residency;
-mod return_url;
+#[cfg_attr(not(feature = "unstable"), allow(dead_code))]
+pub(crate) mod return_url;
 mod sample;
-pub mod sandbox;
+#[cfg_attr(not(feature = "unstable"), allow(dead_code, unused_imports))]
+pub(crate) mod sandbox;
 pub(crate) mod schema;
 mod scope;
 pub(crate) mod settings;
-mod site;
+#[cfg_attr(not(feature = "unstable"), allow(dead_code, unused_imports))]
+pub(crate) mod site;
 mod verified_domains;
 
 use crate::time::Timestamp;
@@ -64,13 +71,11 @@ pub use admin::{
 };
 pub use config::{TenancyConfig, WorkerPlacements};
 pub use current::CurrentTenant;
-pub use domains::{
-    CHALLENGE_PREFIX, CHALLENGE_VALUE_PREFIX, DOMAINS_MANAGE, DnsTxtLookup, DomainRecord,
-    TenantDomain, TenantDomains, normalize_domain,
-};
+// Phần thử nghiệm (mở ra ngoài ở `crate::unstable::tenancy`); ở đây chỉ những tên mã trong kernel gọi `tenancy::X`.
+pub(crate) use domains::{DOMAINS_MANAGE, DnsTxtLookup, TenantDomains, normalize_domain};
 pub use erasure::{TENANTS_DELETE, TenantErasure};
 pub use exports::{DATA_EXPORT, TenantExport, TenantExportLink, TenantExports};
-pub use link_token::{OptionalTenant, link_token, resolve_link_token, split_link_token};
+pub(crate) use link_token::{OptionalTenant, link_token, resolve_link_token};
 pub use migration_runs::PlacementMigrationQueue;
 
 /// The `kernel.placements` check of `autoxide doctor`.
@@ -79,9 +84,9 @@ pub(crate) fn placement_health(
 ) -> std::sync::Arc<dyn crate::doctor::Probe> {
     std::sync::Arc::new(placement_health::PlacementHealth { registry })
 }
-pub use moves::{
-    TENANTS_MOVE, TenantMove, TenantMoveBlocker, TenantMovePlan, TenantMoves, TenantTableRows,
-};
+pub(crate) use moves::{TENANTS_MOVE, TenantMoves};
+// Dùng chung với xoá, xuất và tách/gộp khách (hạng ổn định), dù khai ở `moves`.
+pub use moves::TenantTableRows;
 pub use org_settings::{OrgSetting, OrgSettingCatalog, OrgSettingCheck};
 pub use org_tree::{OrgTree, nearest, root_immutable, root_of};
 pub use placements::{
@@ -99,15 +104,13 @@ pub use relocate::{
 };
 pub use request::{SignedInTenant, TENANT_HEADER, TenantHint};
 pub use residency::{Residency, parse_country};
-pub use return_url::{
-    RETURN_URL_MAX_LEN, ReturnUrlProblem, check_return_url, invalid_return_origins,
-};
+// `check_return_url` nhận `TenantDomains` (thử nghiệm) nên mở ở `crate::unstable::tenancy`.
+pub use return_url::{RETURN_URL_MAX_LEN, ReturnUrlProblem, invalid_return_origins};
 pub use sample::SampleData;
 pub(crate) use sample::{SampleSeed, SeedAsSample};
-pub use sandbox::{
-    NewSandbox, SANDBOXES_LIMIT, SANDBOXES_MANAGE, SANDBOXES_READ, Sandbox, TenantKind,
-    TenantSandboxes,
-};
+pub(crate) use sandbox::{SANDBOXES_LIMIT, SANDBOXES_MANAGE, SANDBOXES_READ};
+// Kết quả của `TenantContext::kind` (hạng ổn định), dù khai ở `sandbox`.
+pub use sandbox::TenantKind;
 pub use scope::{ScopeExt, TenantScoped};
 pub use settings::{
     BUSINESS_MODEL, BUSINESS_MODELS, CONNECTION_GROUP, DOMAIN_GROUP, EffectiveOrgSetting,
@@ -115,7 +118,7 @@ pub use settings::{
     SettingSystem, SettingValue, SettingsView, SiteLinks, StoredOrgSetting, TenantSetting,
     TenantSettings, parsed_setting,
 };
-pub use site::{SITE_PARAM, Site, SiteQuery, site_not_found};
+pub(crate) use site::Site;
 
 pub(crate) use config::read_setting;
 

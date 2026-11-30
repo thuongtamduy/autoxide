@@ -2,11 +2,11 @@
 //! secret của từng khách, kéo giao dịch theo con trỏ, lỗi của SePay, thử kết nối. Luồng trọn với
 //! `ledger` (địa chỉ webhook theo khách, khớp thanh toán VietQR) ở `crates/app/src/e2e/sepay.rs`.
 
-use autoxide_kernel::connections::ConnectionStatus;
 use autoxide_kernel::http::Headers;
-use autoxide_kernel::payment::{BankAccountRef, BankFeed};
 use autoxide_kernel::provider::{ProviderAccounts, hex, hmac_sha256};
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::connections::ConnectionStatus;
+use autoxide_kernel::unstable::payment::{BankAccountRef, BankFeed};
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{FakeProviderServer, TestApp, TestDatabase};
 use serde_json::{Value, json};

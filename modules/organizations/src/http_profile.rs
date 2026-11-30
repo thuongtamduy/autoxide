@@ -190,7 +190,7 @@ async fn update_public_profile(
     extensions(("x-public" = json!(true))),
     operation_id = "get_site_profile",
     security((), ("bearer" = [])),
-    params(autoxide_kernel::tenancy::SiteQuery),
+    params(autoxide_kernel::unstable::tenancy::SiteQuery),
     responses(
         (status = 200, description = "The public profile of the website's unit.", body = Data<PublicProfileResponse>),
         (status = 400, description = "`site` is not a UUID; code `invalid_site`.", body = Problem),
@@ -200,7 +200,7 @@ async fn update_public_profile(
 async fn get_site_profile(
     State(service): State<Arc<OrgService>>,
     tenant: TenantContext,
-    site: autoxide_kernel::tenancy::Site,
+    site: autoxide_kernel::unstable::tenancy::Site,
 ) -> Result<Data<PublicProfileResponse>, Error> {
     Ok(Data { data: service.site_profile(&tenant, &site).await?.into() })
 }
@@ -290,7 +290,7 @@ pub(crate) struct StorefrontResponse {
     extensions(("x-public" = json!(true))),
     operation_id = "get_public_storefront",
     security((), ("bearer" = [])),
-    params(autoxide_kernel::tenancy::SiteQuery),
+    params(autoxide_kernel::unstable::tenancy::SiteQuery),
     responses(
         (status = 200, description = "The store information.", body = Data<StorefrontResponse>, headers(("Cache-Control" = String, description = "`public, max-age=60`: `open_now` changes with time."))),
         (status = 400, description = "`site` is not a UUID; code `invalid_site`.", body = Problem),
@@ -300,7 +300,7 @@ pub(crate) struct StorefrontResponse {
 async fn get_public_storefront(
     State(service): State<Arc<OrgService>>,
     tenant: TenantContext,
-    site: autoxide_kernel::tenancy::Site,
+    site: autoxide_kernel::unstable::tenancy::Site,
 ) -> Result<Response, Error> {
     let found = service.public_storefront(&tenant, &site, Timestamp::now()).await?;
     let brand = found.brand;

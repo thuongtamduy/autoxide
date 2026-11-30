@@ -7,8 +7,8 @@ use jiff::SignedDuration;
 use std::sync::{Arc, Mutex};
 
 use autoxide_kernel::error::Error;
-use autoxide_kernel::sms::SmsSender;
 use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_kernel::unstable::sms::SmsSender;
 use autoxide_support::api::{
     FactIntent, FactSource, NewTicket, Requester, SupportFacts, SupportIntake, TicketRef,
 };
@@ -477,7 +477,8 @@ async fn mo_ho_tro_va_gan_don_vao_tai_khoan() {
         assert_eq!(lookups.verified_phone(&tenant, &token).await.unwrap(), Some(PHONE.to_owned()));
         assert_eq!(lookups.verified_phone(&tenant, "nope").await.unwrap(), None);
         // Bản trung lập của kernel mà `auth` dùng (D-20261122-late-apis): cùng câu trả lời.
-        let tokens = guests.shop.api::<dyn autoxide_kernel::sms::VerifiedPhoneTokens>().unwrap();
+        let tokens =
+            guests.shop.api::<dyn autoxide_kernel::unstable::sms::VerifiedPhoneTokens>().unwrap();
         let phone = tokens.verified_phone(&tenant, &token).await.unwrap().unwrap();
         assert_eq!(phone.as_str(), PHONE);
         assert!(tokens.verified_phone(&tenant, "nope").await.unwrap().is_none());

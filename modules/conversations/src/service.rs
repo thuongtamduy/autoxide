@@ -52,7 +52,7 @@ pub(crate) struct Parts {
     /// Sổ đối tượng: kiểm bản ghi được hỏi (D-123); `None` trong test dựng tay.
     pub resources: Option<autoxide_kernel::resource::ResourceDirectory>,
     /// Nhà cung cấp thoại các bộ nối đã góp (D-232); rỗng thì không gọi điện được.
-    pub voice: Vec<Arc<dyn autoxide_kernel::voice::VoiceProvider>>,
+    pub voice: Vec<Arc<dyn autoxide_kernel::unstable::voice::VoiceProvider>>,
     /// Số điện thoại đã xác thực của tài khoản (gọi lại); `None` khi không cài `compliance`.
     pub accounts: Option<Arc<dyn autoxide_compliance::api::AccountVerification>>,
     /// Nơi lưu bản ghi âm (`files`); `None` thì không lưu được bản ghi.

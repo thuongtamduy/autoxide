@@ -733,7 +733,7 @@ const NOTES_SYNC: SyncResource =
 
 fn sync_resources(&self) -> Vec<SyncResource> { vec![NOTES_SYNC] }
 // migration, ở cuối:
-autoxide_kernel::sync::changes_migration("k0002_sync_changes", "notes"),
+autoxide_kernel::unstable::sync::changes_migration("k0002_sync_changes", "notes"),
 // trong `start`:
 let sync = context.sync_log();
 ```
@@ -815,7 +815,7 @@ của nó (bước 51). Mọi mục dưới đây đều tuỳ chọn (mặc đ�
 - **Khối của trang** (bước 67): `Module::blocks` khai khối module cung cấp cho trang dựng từ khối —
   `BlockType::new("<module>.<khối>", nhóm, nhãn, gợi_ý_cho_AI, schema_props)`, kèm `.with_data()`,
   `.with_children()`, `.requires(tính_năng)`. Schema props là phần con JSON Schema của
-  `autoxide_kernel::blocks::schema` (object nào cũng đóng; `x-responsive`, `x-media`, `x-link`);
+  `autoxide_kernel::unstable::blocks::schema` (object nào cũng đóng; `x-responsive`, `x-media`, `x-link`);
   schema sai thì máy chủ không khởi động. Khối `with_data` gắn một `BlockData` trong `start` bằng
   `context.block_data(tên, …)`: trả lời mọi khối loại đó của một trang trong một lần gọi, chỉ dữ
   liệu công khai, `None` cho tham chiếu không còn công khai.

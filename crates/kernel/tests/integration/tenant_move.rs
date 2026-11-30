@@ -22,7 +22,8 @@ use autoxide_kernel::job::{
 use autoxide_kernel::migration::prelude::*;
 use autoxide_kernel::module::{Module, StartContext};
 use autoxide_kernel::tenancy::migration::adopt;
-use autoxide_kernel::tenancy::{NewPlacement, PlacementKind, TenantContext, TenantId, TenantMoves};
+use autoxide_kernel::tenancy::{NewPlacement, PlacementKind, TenantContext, TenantId};
+use autoxide_kernel::unstable::tenancy::TenantMoves;
 use autoxide_testkit::{TestApp, TestDatabase, tool};
 use sea_orm::sea_query::{Alias, Expr, Query};
 use serde::Serialize;
@@ -405,7 +406,11 @@ async fn giu_ban_cu_huy_chay_tiep_va_tu_choi() {
         let b = world.tenant("b").await;
         let main = a.database().clone();
         let code = |result: Result<_, Error>| {
-            result.map(|_: autoxide_kernel::tenancy::TenantMove| ()).unwrap_err().code().to_owned()
+            result
+                .map(|_: autoxide_kernel::unstable::tenancy::TenantMove| ())
+                .unwrap_err()
+                .code()
+                .to_owned()
         };
 
         // Từ chối.

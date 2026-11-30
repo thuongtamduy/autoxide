@@ -161,7 +161,7 @@ impl Module for ConversationsModule {
             authenticator: context.require::<dyn autoxide_kernel::access::Authenticator>().ok(),
             resources: Some(context.resources()),
             // Bộ nối nhà cung cấp thoại đăng ký TRƯỚC module này (D-232); không có thì không gọi điện.
-            voice: context.contributions::<dyn autoxide_kernel::voice::VoiceProvider>(),
+            voice: context.contributions::<dyn autoxide_kernel::unstable::voice::VoiceProvider>(),
             accounts: context.require::<dyn autoxide_compliance::api::AccountVerification>().ok(),
             storage: context.require::<dyn autoxide_kernel::storage::Storage>().ok(),
             secret: context
@@ -190,7 +190,7 @@ impl Module for ConversationsModule {
     ) -> Result<(), Error> {
         let part = Arc::new(privacy::DormantPrivacy {
             tenancy: context.tenancy(),
-            voice: context.contributions::<dyn autoxide_kernel::voice::VoiceProvider>(),
+            voice: context.contributions::<dyn autoxide_kernel::unstable::voice::VoiceProvider>(),
         });
         context.personal_data(part.clone())?;
         context.on_user_deleted(part)

@@ -7,7 +7,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::tenancy::{ScopeExt, Site, TenantContext};
+use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_kernel::unstable::tenancy::Site;
 use sea_orm::EntityTrait;
 use serde_json::{Value, json};
 

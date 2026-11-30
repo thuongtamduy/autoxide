@@ -150,10 +150,10 @@ async fn bo_ai_assisted_can_content_publish() {
     .unwrap();
 }
 
-/// Event ẩn / hiện của `compliance` (hợp đồng `autoxide_kernel::moderation`), giao thẳng cho bên nghe.
+/// Event ẩn / hiện của `compliance` (hợp đồng `autoxide_kernel::unstable::moderation`), giao thẳng cho bên nghe.
 async fn deliver(app: &TestApp, name: &'static str, entry: &str) {
     let tenant = app.tenant("default").await.unwrap();
-    let notice = autoxide_kernel::moderation::Restriction::new(
+    let notice = autoxide_kernel::unstable::moderation::Restriction::new(
         uuid::Uuid::now_v7(),
         format!("content.entry:{entry}"),
         "counterfeit",
@@ -198,7 +198,7 @@ async fn nhan_lai_event_an_khong_hong() {
         let path = "/public/resolve?locale=en&path=/blog/hang-gia";
         assert_eq!(send(&app, Method::GET, path, None, None, None).await.status(), StatusCode::OK);
 
-        let restricted = autoxide_kernel::moderation::TARGET_RESTRICTED;
+        let restricted = autoxide_kernel::unstable::moderation::TARGET_RESTRICTED;
         deliver(&app, restricted, &id).await;
         deliver(&app, restricted, &id).await;
         let hidden = send(&app, Method::GET, path, None, None, None).await;
@@ -209,7 +209,7 @@ async fn nhan_lai_event_an_khong_hong() {
         let sitemap = send(&app, Method::GET, "/public/sitemap", None, None, None).await;
         assert_eq!(sitemap.json()["data"], json!([]));
 
-        let restored = autoxide_kernel::moderation::TARGET_RESTORED;
+        let restored = autoxide_kernel::unstable::moderation::TARGET_RESTORED;
         deliver(&app, restored, &id).await;
         deliver(&app, restored, &id).await;
         assert_eq!(send(&app, Method::GET, path, None, None, None).await.status(), StatusCode::OK);

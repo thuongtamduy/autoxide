@@ -56,7 +56,7 @@ async fn go_va_luu_tru_huy_lich_dang() {
             content
                 .resolve(
                     &tenant,
-                    &autoxide_kernel::tenancy::Site::whole(&tenant),
+                    &autoxide_kernel::unstable::tenancy::Site::whole(&tenant),
                     "en",
                     "/blog/taken-down"
                 )
@@ -91,7 +91,7 @@ async fn go_va_luu_tru_huy_lich_dang() {
             content
                 .resolve(
                     &tenant,
-                    &autoxide_kernel::tenancy::Site::whole(&tenant),
+                    &autoxide_kernel::unstable::tenancy::Site::whole(&tenant),
                     "en",
                     "/blog/archived"
                 )

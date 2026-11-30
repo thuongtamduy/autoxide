@@ -4,7 +4,7 @@
 //! know the business meaning of the facts: it only holds the contract and validates declarations at startup.
 //!
 //! ```
-//! use autoxide_kernel::report::{Fact, FactKind, FactSource, Measure, money_field, org_field};
+//! use autoxide_kernel::unstable::report::{Fact, FactKind, FactSource, Measure, money_field, org_field};
 //!
 //! const ISSUED_TOTAL: FactKind = FactKind::new(
 //!     "invoices.issued_total",

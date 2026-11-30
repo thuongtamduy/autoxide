@@ -8,8 +8,10 @@ use autoxide_kernel::event::{Actor, Delivered, Event, EventInfo, Outbox};
 use autoxide_kernel::migration::prelude::MigrationTrait;
 use autoxide_kernel::module::{Module, StartContext};
 use autoxide_kernel::money::Money;
-use autoxide_kernel::report::{Fact, FactKind, FactSource, Measure, money_field, org_field};
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
+use autoxide_kernel::unstable::report::{
+    Fact, FactKind, FactSource, Measure, money_field, org_field,
+};
 use autoxide_testkit::{TestApp, TestAppBuilder};
 use serde::Serialize;
 use serde_json::json;

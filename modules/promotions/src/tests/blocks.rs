@@ -3,8 +3,8 @@
 //! khối ẩn (`null`). Chạy trên cả SQLite và Postgres.
 
 use super::CatalogExt as _;
-use autoxide_kernel::blocks::{BlockRef, BlockRequest};
-use autoxide_kernel::tenancy::Site;
+use autoxide_kernel::unstable::blocks::{BlockRef, BlockRequest};
+use autoxide_kernel::unstable::tenancy::Site;
 use autoxide_testkit::TestDatabase;
 use axum::http::StatusCode;
 use serde_json::{Value, json};

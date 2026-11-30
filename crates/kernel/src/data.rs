@@ -13,6 +13,7 @@ pub mod pagination;
 pub mod reference;
 pub mod rows;
 pub mod search;
+#[cfg_attr(not(feature = "unstable"), allow(dead_code, unused_imports))]
 pub mod sync;
 pub mod tenancy;
 pub mod transfer;

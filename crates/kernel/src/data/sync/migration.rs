@@ -7,7 +7,7 @@ use crate::migration::schema;
 /// `sync_resources` adds it to the END of its migration list:
 ///
 /// ```ignore
-/// autoxide_kernel::sync::changes_migration("m0007_create_changes", "notes"),
+/// autoxide_kernel::unstable::sync::changes_migration("m0007_create_changes", "notes"),
 /// ```
 pub fn changes_migration(name: &'static str, module: &'static str) -> Box<dyn MigrationTrait> {
     Box::new(ChangesMigration { name, module })

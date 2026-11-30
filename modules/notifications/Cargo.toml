@@ -21,7 +21,7 @@ jiff.workspace = true
 async-trait.workspace = true
 autoxide-auth.workspace = true
 autoxide-compliance.workspace = true
-autoxide-kernel.workspace = true
+autoxide-kernel = { workspace = true, features = ["unstable"] }
 axum.workspace = true
 mrml.workspace = true
 sea-orm.workspace = true
@@ -36,7 +36,7 @@ validator.workspace = true
 [dev-dependencies]
 # Sổ đồng ý giả dùng chung (`autoxide_compliance::api::testing`).
 autoxide-compliance = { workspace = true, features = ["testing"] }
-autoxide-testkit.workspace = true
+autoxide-testkit = { workspace = true, features = ["unstable"] }
 tokio.workspace = true
 
 [lints]

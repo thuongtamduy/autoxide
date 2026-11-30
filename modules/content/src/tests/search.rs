@@ -8,7 +8,8 @@ use autoxide_testkit::ai::{FakeEmbedder, FakeTextModel};
 use super::*;
 use crate::ai::semantic::SearchQuery;
 use crate::testing::service_with;
-use autoxide_kernel::tenancy::{Site, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::tenancy::Site;
 
 async fn rows_of(database: &Database, entry_id: Uuid) -> u64 {
     use sea_orm::{ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter};
@@ -237,7 +238,7 @@ async fn tim_cong_khai_co_cho_va_gioi_han_theo_dia_chi() {
 #[tokio::test]
 async fn danh_sach_co_q_va_goi_y_qua_cung_chot() {
     TestDatabase::run(async |test| {
-        use autoxide_kernel::suggest::SuggestSource as _;
+        use autoxide_kernel::unstable::suggest::SuggestSource as _;
         let (content, _, database) = service_with(
             test,
             config(&[

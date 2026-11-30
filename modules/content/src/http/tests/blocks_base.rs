@@ -6,9 +6,11 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use autoxide_kernel::ai::{Embedder, TextModel};
-use autoxide_kernel::blocks::{BlockCategory, BlockData, BlockRef, BlockRequest, BlockType};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::module::{Module, StartContext};
+use autoxide_kernel::unstable::blocks::{
+    BlockCategory, BlockData, BlockRef, BlockRequest, BlockType,
+};
 use autoxide_media::api::Media;
 use autoxide_testkit::ai::{FakeEmbedder, FakeTextModel};
 use autoxide_testkit::{TestApp, TestDatabase};

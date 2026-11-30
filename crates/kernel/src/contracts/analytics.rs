@@ -7,7 +7,7 @@
 //! only holds the contract and validates the declarations at startup.
 //!
 //! ```
-//! use autoxide_kernel::analytics::{AnalyticsEvent, Funnel, Prop, PropKind};
+//! use autoxide_kernel::unstable::analytics::{AnalyticsEvent, Funnel, Prop, PropKind};
 //!
 //! const VIEWED: AnalyticsEvent = AnalyticsEvent::browser(
 //!     "catalog.product_viewed",

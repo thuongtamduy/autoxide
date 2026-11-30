@@ -39,7 +39,7 @@ async fn chuyen_trang_dung_slug_da_dang() {
             content
                 .resolve(
                     &tenant,
-                    &autoxide_kernel::tenancy::Site::whole(&tenant),
+                    &autoxide_kernel::unstable::tenancy::Site::whole(&tenant),
                     "en",
                     "/parent/secret-draft"
                 )
@@ -50,7 +50,7 @@ async fn chuyen_trang_dung_slug_da_dang() {
             content
                 .resolve(
                     &tenant,
-                    &autoxide_kernel::tenancy::Site::whole(&tenant),
+                    &autoxide_kernel::unstable::tenancy::Site::whole(&tenant),
                     "en",
                     "/parent/about"
                 )
@@ -60,7 +60,12 @@ async fn chuyen_trang_dung_slug_da_dang() {
         ));
         assert!(matches!(
             content
-                .resolve(&tenant, &autoxide_kernel::tenancy::Site::whole(&tenant), "en", "/about")
+                .resolve(
+                    &tenant,
+                    &autoxide_kernel::unstable::tenancy::Site::whole(&tenant),
+                    "en",
+                    "/about"
+                )
                 .await
                 .unwrap(),
             Resolved::Redirect { .. }
@@ -92,7 +97,7 @@ async fn trang_con_trung_duong_dan() {
             content
                 .resolve(
                     &tenant,
-                    &autoxide_kernel::tenancy::Site::whole(&tenant),
+                    &autoxide_kernel::unstable::tenancy::Site::whole(&tenant),
                     "en",
                     "/news/hello"
                 )
@@ -202,7 +207,7 @@ async fn chuyen_huong_cung_ngon_ngu_va_luu_tru() {
                     content
                         .resolve(
                             &tenant,
-                            &autoxide_kernel::tenancy::Site::whole(&tenant),
+                            &autoxide_kernel::unstable::tenancy::Site::whole(&tenant),
                             "en",
                             old
                         )
@@ -353,7 +358,7 @@ async fn anh_tac_gia_rieng_tu_khong_lo() {
         content.publish(&tenant, &ada, entry.id, None, None, false).await.unwrap();
         let filter = PostFilter {
             locale: "en".into(),
-            site: autoxide_kernel::tenancy::Site::whole(&tenant).lineage_ids(),
+            site: autoxide_kernel::unstable::tenancy::Site::whole(&tenant).lineage_ids(),
             ..Default::default()
         };
         let page =

@@ -6,7 +6,7 @@
 
 use std::sync::Arc;
 
-use autoxide_kernel::sms::SmsSender;
+use autoxide_kernel::unstable::sms::SmsSender;
 use autoxide_testkit::{FakeSmsSender, TestApp, TestDatabase};
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};

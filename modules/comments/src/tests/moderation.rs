@@ -883,9 +883,9 @@ async fn hanh_dong_hang_loat_cua_binh_luan() {
         let tenant = &h.tenant;
         let moderator = admin();
         let approve = named("approve").apply(tenant, &moderator, &id).await.unwrap();
-        assert_eq!(approve, autoxide_kernel::bulk::BulkOutcome::Skipped("unchanged"));
+        assert_eq!(approve, autoxide_kernel::unstable::bulk::BulkOutcome::Skipped("unchanged"));
         let spam = named("spam").apply(tenant, &moderator, &id).await.unwrap();
-        assert_eq!(spam, autoxide_kernel::bulk::BulkOutcome::Done);
+        assert_eq!(spam, autoxide_kernel::unstable::bulk::BulkOutcome::Done);
         let row = h.service.find(tenant, posted.comment.row.id).await.unwrap();
         assert_eq!(row.status, "spam");
         let unknown = named("delete").apply(tenant, &moderator, "x").await.unwrap_err();
@@ -914,7 +914,7 @@ async fn vu_viec_an_roi_hien_lai_binh_luan() {
         let found = resolver.resolve(&h.tenant, &id.to_string()).await.unwrap().unwrap();
         assert!(found.public);
 
-        let notice = autoxide_kernel::moderation::Restriction::new(
+        let notice = autoxide_kernel::unstable::moderation::Restriction::new(
             uuid::Uuid::now_v7(),
             format!("comments.comment:{id}"),
             "other",
@@ -922,7 +922,7 @@ async fn vu_viec_an_roi_hien_lai_binh_luan() {
         let listener = crate::restriction::Listener(h.service.clone());
         let restrict = delivered(
             &h.database,
-            autoxide_kernel::moderation::TARGET_RESTRICTED,
+            autoxide_kernel::unstable::moderation::TARGET_RESTRICTED,
             None,
             serde_json::to_value(&notice).unwrap(),
         );
@@ -950,7 +950,7 @@ async fn vu_viec_an_roi_hien_lai_binh_luan() {
 
         let restore = delivered(
             &h.database,
-            autoxide_kernel::moderation::TARGET_RESTORED,
+            autoxide_kernel::unstable::moderation::TARGET_RESTORED,
             None,
             serde_json::to_value(&notice).unwrap(),
         );

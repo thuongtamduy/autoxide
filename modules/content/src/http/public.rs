@@ -459,7 +459,8 @@ fn fingerprint<T: Serialize>(tenant: &TenantContext, value: &T) -> Result<String
 }
 
 use autoxide_kernel::pagination::{Page, PageQuery};
-use autoxide_kernel::tenancy::{OptionalTenant, Site, SiteQuery, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::tenancy::{OptionalTenant, Site, SiteQuery};
 use axum::extract::Path;
 
 use super::page_request;

@@ -406,9 +406,9 @@ impl NewsletterService {
         item: &delivery::Model,
         to: (&str, Option<&str>),
     ) -> Result<Option<DeliveryStatus>, Error> {
-        // Database giữ bản băm của phần thô; link mang khách (`autoxide_kernel::tenancy::link_token`).
+        // Database giữ bản băm của phần thô; link mang khách (`autoxide_kernel::unstable::tenancy::link_token`).
         let token = autoxide_kernel::secret::random_token(32)?;
-        let link = autoxide_kernel::tenancy::link_token(tenant, &token);
+        let link = autoxide_kernel::unstable::tenancy::link_token(tenant, &token);
         let mail = match self.campaign_mail(row, list, to, pages, &link, Some(item.id)).await {
             Ok(mail) => mail,
             // Mẫu không dựng được với người nhận này (chiến dịch `template`): không thử lại.

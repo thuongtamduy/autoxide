@@ -2,14 +2,14 @@
 //! request đúng tài liệu, gửi lại không tạo hoá đơn thứ hai, trạng thái, tải file, thay thế và
 //! điều chỉnh, khách chưa cấu hình.
 
-use autoxide_kernel::connections::ConnectionStatus;
-use autoxide_kernel::einvoice::{
-    EInvoice, EInvoiceCancel, EInvoiceFormat, EInvoiceKind, EInvoiceLine, EInvoiceProvider,
-    EInvoiceStatus, EInvoiceTaxTotal, Party, RelatedInvoice, Relation,
-};
 use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::provider::ProviderAccounts;
 use autoxide_kernel::time::Date;
+use autoxide_kernel::unstable::connections::ConnectionStatus;
+use autoxide_kernel::unstable::einvoice::{
+    EInvoice, EInvoiceCancel, EInvoiceFormat, EInvoiceKind, EInvoiceLine, EInvoiceProvider,
+    EInvoiceStatus, EInvoiceTaxTotal, Party, RelatedInvoice, Relation,
+};
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{FakeProviderServer, TestApp, TestDatabase};
 use serde_json::{Value, json};

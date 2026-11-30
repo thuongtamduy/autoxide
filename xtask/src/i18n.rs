@@ -594,7 +594,11 @@ fn after() -> Error { Error::not_found("notes.after", "x") }
             license: None,
             dir: "modules/notes".to_owned(),
             role: Role::Module,
-            deps: vec![crate::workspace::Dep { name: "x".to_owned(), kind: DepKind::Normal }],
+            deps: vec![crate::workspace::Dep {
+                name: "x".to_owned(),
+                kind: DepKind::Normal,
+                optional: false,
+            }],
         };
         let codes = BTreeMap::from([
             ("notes.a".to_owned(), "src/a.rs:1".to_owned()),

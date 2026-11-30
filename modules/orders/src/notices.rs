@@ -11,7 +11,7 @@ use std::sync::Arc;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Delivered, EventHandler, Subscription};
 use autoxide_kernel::money::Money;
-use autoxide_kernel::sms::PhoneNumber;
+use autoxide_kernel::phone::PhoneNumber;
 use autoxide_notifications::api::{
     Category, Channel, Notification, NotificationKind, NotificationTemplate, Notifier, Recipient,
 };

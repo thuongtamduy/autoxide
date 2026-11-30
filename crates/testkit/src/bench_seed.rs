@@ -11,8 +11,8 @@
 //!   exceeded (SQLite 32,766, Postgres 65,535), one short transaction per batch.
 //!
 //! The commands are compiled only when the cargo feature `bench-seed` of the `autoxide` crate is enabled
-//! (release builds do not have it); this kernel part is small and does not touch a real database unless a
-//! command calls it.
+//! (release builds do not have it): each module's own `bench-seed` feature turns on its optional dependency on
+//! this crate. Nothing here touches a real database unless a command calls it.
 
 use std::path::{Path, PathBuf};
 
@@ -20,10 +20,10 @@ use sea_orm::{ActiveModelTrait, EntityTrait, Iterable};
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
-use crate::database::Database;
-use crate::error::Error;
-use crate::task::{TaskArgs, TaskArgument};
-use crate::tenancy::{DatabaseRegistry, TenantContext};
+use autoxide_kernel::database::Database;
+use autoxide_kernel::error::Error;
+use autoxide_kernel::task::{TaskArgs, TaskArgument};
+use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext};
 
 /// Required value of the `confirm` parameter.
 pub const CONFIRM: &str = "yes-this-is-a-benchmark-database";
@@ -163,10 +163,13 @@ where
 
 /// Like [`insert_all`], for records of the `db` layer, in the tenant of `db`: batched inserts (as many rows per
 /// statement as both databases allow for the record's columns, a transaction every so many rows).
-pub async fn insert_records<R>(db: &crate::db::TenantDb<'_>, rows: Vec<R>) -> Result<(), Error>
+pub async fn insert_records<R>(
+    db: &autoxide_kernel::db::TenantDb<'_>,
+    rows: Vec<R>,
+) -> Result<(), Error>
 where
-    R: crate::db::Record,
-    R::Scope: crate::db::AcceptedBy<crate::db::InTenant>,
+    R: autoxide_kernel::db::Record,
+    R::Scope: autoxide_kernel::db::AcceptedBy<autoxide_kernel::db::InTenant>,
 {
     let per_statement = rows_per_statement(R::COLUMNS.len());
     let mut rows = rows.into_iter().peekable();
@@ -299,11 +302,10 @@ mod tests {
 
     #[test]
     fn thieu_co_xac_nhan_thi_tu_choi() {
-        let task = arguments()
-            .into_iter()
-            .fold(crate::task::Task::new("x", "x", std::sync::Arc::new(Noop)), |task, argument| {
-                task.argument(argument)
-            });
+        let task = arguments().into_iter().fold(
+            autoxide_kernel::task::Task::new("x", "x", std::sync::Arc::new(Noop)),
+            |task, argument| task.argument(argument),
+        );
         let args = task.parse(&["confirm=yes".to_owned()]).unwrap();
         assert_eq!(SeedArgs::parse(&args, 5).unwrap_err().code(), "bench_seed_refused");
         let args = task.parse(&[format!("confirm={CONFIRM}"), "count=7".to_owned()]).unwrap();
@@ -336,7 +338,7 @@ mod tests {
     struct Noop;
 
     #[async_trait::async_trait]
-    impl crate::task::TaskRun for Noop {
+    impl autoxide_kernel::task::TaskRun for Noop {
         async fn run(&self, _: &TaskArgs) -> Result<String, Error> {
             Ok(String::new())
         }

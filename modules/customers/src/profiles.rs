@@ -8,7 +8,7 @@
 use autoxide_kernel::access::{OrgTarget, Principal};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::sms::PhoneNumber;
+use autoxide_kernel::phone::PhoneNumber;
 use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext, root_of};
 use autoxide_kernel::time::{Date, Timestamp};
 use sea_orm::sea_query::{Expr, OnConflict};

@@ -19,12 +19,13 @@ use autoxide_kernel::time::Timestamp;
 use std::net::IpAddr;
 use std::time::Duration;
 
-use autoxide_kernel::analytics::{AnalyticsEvent, ServerHit};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Delivered;
 use autoxide_kernel::http::ClientInfo;
-use autoxide_kernel::tenancy::{OrgId, Site, TenantContext, root_of};
+use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
 use autoxide_kernel::throttle::Throttle;
+use autoxide_kernel::unstable::analytics::{AnalyticsEvent, ServerHit};
+use autoxide_kernel::unstable::tenancy::Site;
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use hmac::{Hmac, KeyInit, Mac};
@@ -459,7 +460,7 @@ fn check_props(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use autoxide_kernel::analytics::{Prop, PropKind};
+    use autoxide_kernel::unstable::analytics::{Prop, PropKind};
 
     const VIEWED: AnalyticsEvent = AnalyticsEvent::browser("catalog.product_viewed", "Viewed.")
         .object_kind("catalog.product")

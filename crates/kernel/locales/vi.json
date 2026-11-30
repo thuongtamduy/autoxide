@@ -9,7 +9,6 @@
   "api_docs_disabled": "Trang tra cứu API tương tác đang tắt. Đặt AUTOXIDE_HTTP_API_DOCS=true rồi khởi động lại để bật; tài liệu OpenAPI luôn có ở /api/v1/openapi.json.",
   "approval_required": "Tool `{tool}` cần người duyệt khi agent gọi: hãy gọi endpoint REST tương ứng, nó trả 202 kèm yêu cầu duyệt.",
   "bad_request": "Request không xử lý được. Kiểm tra lại đường dẫn, tham số và thân request.",
-  "bench_seed_refused": "Lệnh sinh dữ liệu đo từ chối chạy: {reason}.",
   "conflict": "Request trái với trạng thái hiện tại của dữ liệu.",
   "db.query_timeout": "Câu truy vấn chạy quá thời gian cho phép nên đã bị dừng. Hãy thu hẹp điều kiện rồi thử lại.",
   "db.unique_violation": "Đã có một bản ghi trùng giá trị phải là duy nhất.",

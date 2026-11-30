@@ -15,7 +15,8 @@ use std::collections::{HashMap, HashSet};
 
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::resource::Resource;
-use autoxide_kernel::tenancy::{ScopeExt, Site, TenantContext};
+use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_kernel::unstable::tenancy::Site;
 use autoxide_media::api::{MediaRef, MediaVisibility};
 use sea_orm::{ColumnTrait, Condition, EntityTrait, QueryFilter, QueryOrder};
 use uuid::Uuid;

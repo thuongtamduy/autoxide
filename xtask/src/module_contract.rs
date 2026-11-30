@@ -231,7 +231,7 @@ pub fn check(workspace: &Workspace) -> Result<Vec<Violation>, String> {
 }
 
 /// Bỏ thân các `#[cfg(test)] mod x { … }` (giữ số dòng: dòng bị bỏ thành dòng trống).
-fn without_tests(text: &str) -> String {
+pub(crate) fn without_tests(text: &str) -> String {
     let lines: Vec<&str> = text.lines().collect();
     let mut kept = Vec::with_capacity(lines.len());
     let mut index = 0;

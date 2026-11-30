@@ -106,8 +106,8 @@ impl Module for ShippingModule {
         jobs::schedules()
     }
 
-    fn reason_lists(&self) -> Vec<autoxide_kernel::reasons::ReasonList> {
-        use autoxide_kernel::reasons::{ReasonDefault, ReasonList};
+    fn reason_lists(&self) -> Vec<autoxide_kernel::unstable::reasons::ReasonList> {
+        use autoxide_kernel::unstable::reasons::{ReasonDefault, ReasonList};
         vec![ReasonList::new(
             cod::RESOLUTION_LIST,
             vec![

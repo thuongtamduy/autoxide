@@ -155,9 +155,29 @@ năng chưa chốt hình dạng (`blocks`, `analytics`, `report`, `automation`, 
 một mục lên hạng ổn định là một quyết định có ghi lại. Trong [`Manifest`](MODULE_GUIDE.vi.md#khai-báo-module), khái niệm
 thử nghiệm khai qua `Manifest::unstable`.
 
-Trước 1.0 các mục này còn ở đường dẫn hiện tại; chúng chuyển sang `unstable::` (và `bench_seed` sang testkit) trong một
-bản phát hành trước 1.0, ghi ở **Breaking (Rust)** của changelog. Tới lúc đó, coi các mục trong danh sách trên là thử
-nghiệm dù đang ở đâu.
+Dùng hạng thử nghiệm: bật feature cho kernel (và cho testkit nếu dùng bản giả của hợp đồng thử nghiệm như
+`FakeSmsSender` hay `FakePaymentGateway`), rồi viết đường `unstable::`:
+
+```toml
+[dependencies]
+autoxide-kernel = { version = "…", features = ["unstable"] }
+
+[dev-dependencies]
+autoxide-testkit = { version = "…", features = ["unstable"] }
+```
+
+```rust
+use autoxide_kernel::unstable::sms::SmsSender;
+use autoxide_kernel::unstable::tenancy::Site;
+```
+
+Không bật feature thì các đường này không có, và các mục ổn định nhận hay trả kiểu thử nghiệm (`Manifest::unstable`, các
+hàm lấy registry thử nghiệm của `StartContext`…) cũng không được biên dịch. Từ 0.22, `cargo semver-checks` chạy với
+feature mặc định nên hạng thử nghiệm nằm ngoài báo cáo của nó; `cargo xtask stable-signatures` kiểm không mục ổn định nào
+lộ kiểu thử nghiệm hay kiểu của thư viện kernel bọc (`xtask/wrapped-libraries.txt`), và `cargo xtask check` kiểm `api` của
+module core hay official không bao giờ nhắc `unstable::` (luật `module-api-tier`). Phần dùng chung của các lệnh sinh dữ
+liệu đo chuyển từ `autoxide_kernel::bench_seed` sang `autoxide_testkit::bench_seed`. Đường cũ liệt kê trong changelog ở
+mục **Breaking (Rust)**.
 
 Hạng của **module** (`official` / `experimental`, [`docs/MODULES.vi.md`](MODULES.vi.md)) tách khỏi hạng của API kernel:
 module official được dùng phần thử nghiệm của kernel bên trong, nhưng `api` của nó không bao giờ lộ chúng.

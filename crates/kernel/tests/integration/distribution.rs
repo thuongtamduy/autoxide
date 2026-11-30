@@ -13,11 +13,11 @@ use autoxide_kernel::event::Actor;
 use autoxide_kernel::job::{JobRegistration, jobs_migration};
 use autoxide_kernel::migration::prelude::*;
 use autoxide_kernel::module::{Module, StartContext};
-use autoxide_kernel::tenancy::distribution::{
-    Applied, DistributionApply, DistributionItem, Distributor, Targets, distribution_migration,
-};
 use autoxide_kernel::tenancy::migration::adopt;
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
+use autoxide_kernel::unstable::tenancy::distribution::{
+    Applied, DistributionApply, DistributionItem, Distributor, Targets, distribution_migration,
+};
 use autoxide_testkit::{TestApp, TestDatabase};
 use sea_orm::sea_query::{Alias, Expr, OnConflict, Query};
 use serde_json::json;

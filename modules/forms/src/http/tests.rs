@@ -124,9 +124,9 @@ async fn vong_doi_qua_http() {
         assert_eq!(cached.status_code(), StatusCode::NOT_MODIFIED);
         // Khối `forms.embed` (bước 67): cùng định nghĩa công khai; khoá không có → `null`.
         let tenant = app.default_tenant();
-        let site = autoxide_kernel::tenancy::Site::whole(&tenant);
-        let request = autoxide_kernel::blocks::BlockRequest::new(&tenant, &site, "vi");
-        let block = |id: &str, key: &str| ("forms.embed", autoxide_kernel::blocks::BlockRef::new(id, json!({"key": key})));
+        let site = autoxide_kernel::unstable::tenancy::Site::whole(&tenant);
+        let request = autoxide_kernel::unstable::blocks::BlockRequest::new(&tenant, &site, "vi");
+        let block = |id: &str, key: &str| ("forms.embed", autoxide_kernel::unstable::blocks::BlockRef::new(id, json!({"key": key})));
         let data = app.blocks().resolve(&request, &[block("a", "contact"), block("b", "nope")]).await;
         assert_eq!(data["a"], public.json()["data"], "{data:?}");
         assert_eq!(data["b"], serde_json::Value::Null);

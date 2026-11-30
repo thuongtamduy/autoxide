@@ -18,7 +18,7 @@ autoxide-address.workspace = true
 autoxide-catalog.workspace = true
 autoxide-inventory.workspace = true
 autoxide-invoices.workspace = true
-autoxide-kernel.workspace = true
+autoxide-kernel = { workspace = true, features = ["unstable"] }
 autoxide-ledger.workspace = true
 autoxide-media.workspace = true
 autoxide-notifications.workspace = true
@@ -53,7 +53,7 @@ autoxide-catalog = { workspace = true, features = ["testing"] }
 autoxide-notifications = { workspace = true, features = ["testing"] }
 # Sổ cái giả dùng chung (`autoxide_ledger::api::testing`).
 autoxide-ledger = { workspace = true, features = ["testing"] }
-autoxide-testkit.workspace = true
+autoxide-testkit = { workspace = true, features = ["unstable"] }
 futures-util.workspace = true
 tokio.workspace = true
 

@@ -9,8 +9,9 @@
 
 use autoxide_auth::api::{Accounts, NewAccount};
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::tenancy::{TenantContext, TenantMoves};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::tenancy::TenantMoves;
 use autoxide_testkit::{TestApp, TestDatabase};
 use axum::http::{Method, StatusCode};
 use jiff::SignedDuration;

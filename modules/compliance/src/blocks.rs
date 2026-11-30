@@ -6,8 +6,10 @@
 
 use std::sync::Arc;
 
-use autoxide_kernel::blocks::{BlockCategory, BlockData, BlockRef, BlockRequest, BlockType};
 use autoxide_kernel::error::Error;
+use autoxide_kernel::unstable::blocks::{
+    BlockCategory, BlockData, BlockRef, BlockRequest, BlockType,
+};
 use serde_json::{Value, json};
 
 use crate::http_moit::{badge, owner};

@@ -67,7 +67,7 @@ async fn giai_doi_tuong_va_bo_doi_tuong_khong_cong_khai() {
         let ready = service
             .public_menu(
                 t,
-                &autoxide_kernel::tenancy::Site::whole(t),
+                &autoxide_kernel::unstable::tenancy::Site::whole(t),
                 "main",
                 Some("vi"),
                 Timestamp::now(),
@@ -167,7 +167,7 @@ async fn nhom_con_tu_lay_co_gioi_han() {
         let ready = service
             .public_menu(
                 t,
-                &autoxide_kernel::tenancy::Site::whole(t),
+                &autoxide_kernel::unstable::tenancy::Site::whole(t),
                 "main",
                 None,
                 Timestamp::now(),
@@ -206,7 +206,7 @@ async fn nhan_het_han_tu_an() {
         ];
         service.create(t, &admin(), menu("main", "en", items)).await.unwrap();
         let ready = service
-            .public_menu(t, &autoxide_kernel::tenancy::Site::whole(t), "main", None, now)
+            .public_menu(t, &autoxide_kernel::unstable::tenancy::Site::whole(t), "main", None, now)
             .await
             .unwrap();
         let shown: Vec<bool> = ready.menu.items.iter().map(|item| item.badge.is_some()).collect();
@@ -221,14 +221,20 @@ async fn nhan_het_han_tu_an() {
         service.cache.clear(t.id());
         let later = now + SignedDuration::from_mins(59) + SignedDuration::from_secs(30);
         let ready = service
-            .public_menu(t, &autoxide_kernel::tenancy::Site::whole(t), "main", None, later)
+            .public_menu(
+                t,
+                &autoxide_kernel::unstable::tenancy::Site::whole(t),
+                "main",
+                None,
+                later,
+            )
             .await
             .unwrap();
         assert_eq!(ready.expires_at, now + SignedDuration::from_hours(1));
         let after = service
             .public_menu(
                 t,
-                &autoxide_kernel::tenancy::Site::whole(t),
+                &autoxide_kernel::unstable::tenancy::Site::whole(t),
                 "main",
                 None,
                 now + SignedDuration::from_hours(1),
@@ -292,23 +298,35 @@ async fn ngon_ngu_mac_dinh_va_cache() {
             service.create(t, &admin(), menu("main", "en", vec![link("Home", "/")])).await.unwrap();
         let now = Timestamp::now();
         let ready = service
-            .public_menu(t, &autoxide_kernel::tenancy::Site::whole(t), "main", Some("VI"), now)
+            .public_menu(
+                t,
+                &autoxide_kernel::unstable::tenancy::Site::whole(t),
+                "main",
+                Some("VI"),
+                now,
+            )
             .await
             .unwrap();
         assert_eq!(ready.menu.locale, "en", "falls back to the default language");
         let error = service
-            .public_menu(t, &autoxide_kernel::tenancy::Site::whole(t), "main", Some("fr"), now)
+            .public_menu(
+                t,
+                &autoxide_kernel::unstable::tenancy::Site::whole(t),
+                "main",
+                Some("fr"),
+                now,
+            )
             .await
             .unwrap_err();
         assert_eq!(error.kind(), ErrorKind::Validation);
         let error = service
-            .public_menu(t, &autoxide_kernel::tenancy::Site::whole(t), "nope", None, now)
+            .public_menu(t, &autoxide_kernel::unstable::tenancy::Site::whole(t), "nope", None, now)
             .await
             .unwrap_err();
         assert_eq!(error.code(), "menus.public_menu_not_found");
 
         let again = service
-            .public_menu(t, &autoxide_kernel::tenancy::Site::whole(t), "main", None, now)
+            .public_menu(t, &autoxide_kernel::unstable::tenancy::Site::whole(t), "main", None, now)
             .await
             .unwrap();
         service
@@ -316,7 +334,7 @@ async fn ngon_ngu_mac_dinh_va_cache() {
             .await
             .unwrap();
         let changed = service
-            .public_menu(t, &autoxide_kernel::tenancy::Site::whole(t), "main", None, now)
+            .public_menu(t, &autoxide_kernel::unstable::tenancy::Site::whole(t), "main", None, now)
             .await
             .unwrap();
         assert_eq!(labels(&changed.menu.items), ["Start"]);
@@ -327,7 +345,13 @@ async fn ngon_ngu_mac_dinh_va_cache() {
             .await
             .unwrap();
         let vietnamese = service
-            .public_menu(t, &autoxide_kernel::tenancy::Site::whole(t), "main", Some("vi"), now)
+            .public_menu(
+                t,
+                &autoxide_kernel::unstable::tenancy::Site::whole(t),
+                "main",
+                Some("vi"),
+                now,
+            )
             .await
             .unwrap();
         assert_eq!(vietnamese.menu.locale, "vi");
@@ -387,7 +411,7 @@ async fn nhap_menu_cu_hai_lan_khong_nhan_doi() {
         assert_eq!(report.imported.len(), 2);
         assert_eq!(report.failed.len(), 1, "`fr` is not a menus language");
         let first = service
-            .find_by_key(t, &autoxide_kernel::tenancy::Site::whole(t), "main", "en")
+            .find_by_key(t, &autoxide_kernel::unstable::tenancy::Site::whole(t), "main", "en")
             .await
             .unwrap()
             .unwrap();
@@ -447,18 +471,18 @@ async fn hai_khach_cung_khoa_khong_lo_menu_va_cache() {
 
         // Khách A đọc trước (vào cache), rồi khách B: mỗi khách menu của mình.
         let cached_a = service
-            .public_menu(a, &autoxide_kernel::tenancy::Site::whole(a), "main", None, now)
+            .public_menu(a, &autoxide_kernel::unstable::tenancy::Site::whole(a), "main", None, now)
             .await
             .unwrap();
         assert_eq!(labels(&cached_a.menu.items), ["Home A"]);
         let cached_b = service
-            .public_menu(b, &autoxide_kernel::tenancy::Site::whole(b), "main", None, now)
+            .public_menu(b, &autoxide_kernel::unstable::tenancy::Site::whole(b), "main", None, now)
             .await
             .unwrap();
         assert_eq!(labels(&cached_b.menu.items), ["Home B"]);
         assert_ne!(cached_a.etag, cached_b.etag);
         let again_b = service
-            .public_menu(b, &autoxide_kernel::tenancy::Site::whole(b), "main", None, now)
+            .public_menu(b, &autoxide_kernel::unstable::tenancy::Site::whole(b), "main", None, now)
             .await
             .unwrap();
         assert!(std::sync::Arc::ptr_eq(&cached_b, &again_b), "served from the cache of B");
@@ -470,12 +494,12 @@ async fn hai_khach_cung_khoa_khong_lo_menu_va_cache() {
             .await
             .unwrap();
         let changed_b = service
-            .public_menu(b, &autoxide_kernel::tenancy::Site::whole(b), "main", None, now)
+            .public_menu(b, &autoxide_kernel::unstable::tenancy::Site::whole(b), "main", None, now)
             .await
             .unwrap();
         assert_eq!(labels(&changed_b.menu.items), ["New B"]);
         let still_a = service
-            .public_menu(a, &autoxide_kernel::tenancy::Site::whole(a), "main", None, now)
+            .public_menu(a, &autoxide_kernel::unstable::tenancy::Site::whole(a), "main", None, now)
             .await
             .unwrap();
         assert!(std::sync::Arc::ptr_eq(&cached_a, &still_a), "A's cached copy is kept");
@@ -493,11 +517,23 @@ async fn hai_khach_cung_khoa_khong_lo_menu_va_cache() {
                 .unwrap();
         }
         let footer_a = service
-            .public_menu(a, &autoxide_kernel::tenancy::Site::whole(a), "footer", None, now)
+            .public_menu(
+                a,
+                &autoxide_kernel::unstable::tenancy::Site::whole(a),
+                "footer",
+                None,
+                now,
+            )
             .await
             .unwrap();
         let footer_b = service
-            .public_menu(b, &autoxide_kernel::tenancy::Site::whole(b), "footer", None, now)
+            .public_menu(
+                b,
+                &autoxide_kernel::unstable::tenancy::Site::whole(b),
+                "footer",
+                None,
+                now,
+            )
             .await
             .unwrap();
         assert_eq!(footer_a.menu, footer_b.menu);
@@ -544,7 +580,7 @@ async fn hai_khach_cung_khoa_khong_lo_menu_va_cache() {
         let report = service.import_content_menus(a, None, false).await.unwrap();
         assert_eq!((report.imported.len(), report.skipped.len()), (0, 1));
         let old_b = service
-            .find_by_key(b, &autoxide_kernel::tenancy::Site::whole(b), "old", "en")
+            .find_by_key(b, &autoxide_kernel::unstable::tenancy::Site::whole(b), "old", "en")
             .await
             .unwrap()
             .unwrap();
@@ -572,7 +608,7 @@ async fn lenh_nhap_theo_khach() {
             .service
             .find_by_key(
                 &harness.tenant,
-                &autoxide_kernel::tenancy::Site::whole(&harness.tenant),
+                &autoxide_kernel::unstable::tenancy::Site::whole(&harness.tenant),
                 "old",
                 "en",
             )
@@ -633,7 +669,8 @@ impl autoxide_organizations::api::OrgDirectory for SiteLanguages {
 /// trên website đó; website của cả khách vẫn theo cấu hình máy chủ.
 #[tokio::test]
 async fn ngon_ngu_cua_menu_theo_website() {
-    use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgId, OrgTree, Site};
+    use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgId, OrgTree};
+    use autoxide_kernel::unstable::tenancy::Site;
     TestDatabase::run(async |test| {
         let harness = harness(test).await;
         let shop = OrgId::from_uuid(Uuid::now_v7());

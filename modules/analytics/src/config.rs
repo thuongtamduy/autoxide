@@ -67,7 +67,7 @@ pub(crate) fn tenant_allowed_hosts(
     let mut hosts = Vec::new();
     let mut bad = Vec::new();
     for item in raw.split(',').map(str::trim).filter(|item| !item.is_empty()) {
-        match autoxide_kernel::tenancy::normalize_domain(item) {
+        match autoxide_kernel::unstable::tenancy::normalize_domain(item) {
             Some(host) if !hosts.contains(&host) => hosts.push(host),
             Some(_) => {}
             None => bad.push(item.to_owned()),

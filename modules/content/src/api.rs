@@ -87,7 +87,7 @@ pub trait SiteExtension: Send + Sync {
     /// when the website shell is recomputed (at most every 30 seconds per website), not on every request.
     async fn site(
         &self,
-        request: &autoxide_kernel::blocks::BlockRequest<'_>,
+        request: &autoxide_kernel::unstable::blocks::BlockRequest<'_>,
     ) -> Result<Option<serde_json::Value>, Error>;
 }
 

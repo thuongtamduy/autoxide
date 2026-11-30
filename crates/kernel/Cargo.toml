@@ -54,6 +54,9 @@ validator.workspace = true
 zeroize.workspace = true
 
 [features]
+# The experimental tier (D-20261126-contract-tiers): opens `autoxide_kernel::unstable::…` - parts whose shape may still
+# change in a minor release. Off by default; `cargo semver-checks` checks the default features only.
+unstable = []
 # For tests only: turned on by `autoxide-testkit` to build routes WITHOUT the layer that enforces `x-permissions`, so an
 # audit can compare the documented permissions with what the services accept. Never turn it on in an application.
 permission-audit = []
@@ -70,7 +73,7 @@ divan.workspace = true
 # nào kernel bắt đầu dùng thì chuyển lên [dependencies].
 # Chỉ `path`, không `version` (nên không dùng dòng của workspace): testkit phụ thuộc kernel, và crates.io
 # không nhận vòng phụ thuộc — cargo bỏ dev-dependency không có phiên bản khi đóng gói.
-autoxide-testkit = { path = "../testkit" }
+autoxide-testkit = { path = "../testkit", features = ["unstable"] }
 tokio-tungstenite.workspace = true
 # Test đọc lại số đo bằng bộ thu cục bộ và bắt log request bằng bộ ghi JSON; bộ thu và bộ ghi thật của tiến trình
 # nằm ở `autoxide-host` (D-20261128-host-crate).

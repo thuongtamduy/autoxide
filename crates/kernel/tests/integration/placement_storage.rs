@@ -14,7 +14,8 @@ use autoxide_kernel::i18n::Language;
 use autoxide_kernel::storage::{
     ByteStream, S3Location, Storage, StorageLocation, StorageOpener, TenantStorage,
 };
-use autoxide_kernel::tenancy::{Placements, TenantContext, TenantMoves};
+use autoxide_kernel::tenancy::{Placements, TenantContext};
+use autoxide_kernel::unstable::tenancy::TenantMoves;
 use autoxide_testkit::{MemoryStorage, MemoryStorageOpener, TestApp, TestDatabase};
 use futures_util::{StreamExt as _, TryStreamExt as _};
 use sea_orm::ConnectionTrait as _;

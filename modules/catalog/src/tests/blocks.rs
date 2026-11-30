@@ -2,8 +2,8 @@
 //! tập — dữ liệu như đọc công khai, sản phẩm không còn hiện thì `None`, một lần gọi cho mọi khối
 //! cùng loại. Chạy trên cả SQLite và Postgres.
 
-use autoxide_kernel::blocks::{BlockRef, BlockRequest};
-use autoxide_kernel::tenancy::Site;
+use autoxide_kernel::unstable::blocks::{BlockRef, BlockRequest};
+use autoxide_kernel::unstable::tenancy::Site;
 use autoxide_testkit::TestDatabase;
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};

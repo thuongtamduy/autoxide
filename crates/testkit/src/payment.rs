@@ -8,14 +8,14 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use autoxide_kernel::error::Error;
 use autoxide_kernel::money::{Currency, Money};
-use autoxide_kernel::payment::{
+use autoxide_kernel::tenancy::TenantId;
+use autoxide_kernel::unstable::payment::{
     BankAccountRef, BankBatch, BankDirection, BankFeed, BankTransaction, GatewayCapabilities,
     GatewayNotification, GatewayPayment, GatewayPaymentStatus, GatewayPayout, GatewayRefund,
     NotificationKind, PaymentGateway, PaymentIntent, PayoutGateway, PayoutIntent, PayoutStatus,
     RefundIntent, RefundStatus, StatementLine, StatementPage, provider_unavailable,
     signature_invalid,
 };
-use autoxide_kernel::tenancy::TenantId;
 use axum::http::HeaderMap;
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -540,7 +540,7 @@ impl FakeExchangeRateSource {
 }
 
 #[async_trait::async_trait]
-impl autoxide_kernel::payment::ExchangeRateSource for FakeExchangeRateSource {
+impl autoxide_kernel::unstable::payment::ExchangeRateSource for FakeExchangeRateSource {
     fn provider(&self) -> &'static str {
         FAKE_RATE_PROVIDER
     }
@@ -550,7 +550,7 @@ impl autoxide_kernel::payment::ExchangeRateSource for FakeExchangeRateSource {
         _tenant: TenantId,
         base: Currency,
         on: Date,
-    ) -> Result<Vec<autoxide_kernel::payment::QuotedRate>, Error> {
+    ) -> Result<Vec<autoxide_kernel::unstable::payment::QuotedRate>, Error> {
         self.calls.fetch_add(1, Ordering::SeqCst);
         if self.failing.load(Ordering::SeqCst) {
             return Err(provider_unavailable());
@@ -559,7 +559,7 @@ impl autoxide_kernel::payment::ExchangeRateSource for FakeExchangeRateSource {
         Ok(rates
             .into_iter()
             .filter(|(b, _, _)| *b == base)
-            .map(|(b, q, rate)| autoxide_kernel::payment::QuotedRate::new(b, q, rate, on))
+            .map(|(b, q, rate)| autoxide_kernel::unstable::payment::QuotedRate::new(b, q, rate, on))
             .collect())
     }
 }

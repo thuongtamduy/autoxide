@@ -12,7 +12,7 @@ categories.workspace = true
 publish.workspace = true
 
 [dependencies]
-autoxide-kernel.workspace = true
+autoxide-kernel = { workspace = true, features = ["unstable"] }
 base64.workspace = true
 bytes.workspace = true
 reqwest.workspace = true

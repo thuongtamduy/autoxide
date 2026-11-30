@@ -1,13 +1,13 @@
 //! `EInvoiceProvider` của SePay eInvoice: gửi hoá đơn (mới, thay thế, điều chỉnh), hỏi trạng thái,
 //! tải file. Mọi lời gọi dùng tài khoản của đúng khách.
 
-use autoxide_kernel::connections::ConnectionProbe;
-use autoxide_kernel::einvoice::{
+use autoxide_kernel::error::Error;
+use autoxide_kernel::tenancy::{TenantContext, TenantId};
+use autoxide_kernel::unstable::connections::ConnectionProbe;
+use autoxide_kernel::unstable::einvoice::{
     EInvoice, EInvoiceCancel, EInvoiceCapabilities, EInvoiceFormat, EInvoiceKind, EInvoiceProvider,
     EInvoiceStatus, IssuedEInvoice, not_supported, provider_unavailable, rejected,
 };
-use autoxide_kernel::error::Error;
-use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use serde_json::Value;

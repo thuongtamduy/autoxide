@@ -11,11 +11,11 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::{Error, ErrorKind};
-use autoxide_kernel::tenancy::sandbox::{
+use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_kernel::unstable::tenancy::sandbox::{
     CopyContext, Promotable, PromoteApply, PromoteRequest, Promoted, SandboxCopy, copied,
     link_copy, promote_record_not_found, promoted_target,
 };
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder};
 use serde_json::{Value, json};
 use uuid::Uuid;

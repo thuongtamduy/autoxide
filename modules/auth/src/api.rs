@@ -189,7 +189,7 @@ pub trait PhoneCodes: Send + Sync {
         tenant: &TenantContext,
         id: Uuid,
         code: &str,
-    ) -> Result<autoxide_kernel::sms::PhoneNumber, Error>;
+    ) -> Result<autoxide_kernel::phone::PhoneNumber, Error>;
 
     /// Records the number just verified as the number of account `user_id` (so other modules learn of it
     /// through `AccountVerification`). Ignored, without error, when the tenant's rules do not allow adding an
@@ -198,7 +198,7 @@ pub trait PhoneCodes: Send + Sync {
         &self,
         tenant: &TenantContext,
         user_id: Uuid,
-        phone: &autoxide_kernel::sms::PhoneNumber,
+        phone: &autoxide_kernel::phone::PhoneNumber,
     ) -> Result<(), Error>;
 }
 

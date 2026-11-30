@@ -3,10 +3,10 @@
 //! Cấu hình theo khách của kernel (`PUT /api/v1/kernel/settings/{name}`), nhóm `sms_template`.
 
 use autoxide_kernel::error::FieldError;
-use autoxide_kernel::sms::{
+use autoxide_kernel::tenancy::{TenantContext, TenantSetting, TenantSettings};
+use autoxide_kernel::unstable::sms::{
     SMS_TEMPLATE_GROUP, check_sms_template, fill_sms_template, tenant_sms_text,
 };
-use autoxide_kernel::tenancy::{TenantContext, TenantSetting, TenantSettings};
 
 use crate::service::ComplianceService;
 

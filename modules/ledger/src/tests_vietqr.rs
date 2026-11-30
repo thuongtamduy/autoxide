@@ -7,8 +7,8 @@ use std::sync::Arc;
 
 use autoxide_kernel::job::{EnqueueOptions, Job, JobQueue};
 use autoxide_kernel::money::{Currency, Money};
-use autoxide_kernel::payment::BankFeed;
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, root_of};
+use autoxide_kernel::unstable::payment::BankFeed;
 use autoxide_testkit::{FakeBankFeed, TestApp, TestDatabase};
 use axum::http::{Method, StatusCode};
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
@@ -74,7 +74,7 @@ async fn pay(app: &TestApp, amount: i64, reference: &str) -> Value {
 
 async fn push(
     app: &TestApp,
-    transactions: &[autoxide_kernel::payment::BankTransaction],
+    transactions: &[autoxide_kernel::unstable::payment::BankTransaction],
 ) -> (StatusCode, Value) {
     let (headers, body) = FakeBankFeed::webhook(transactions);
     let mut request = app.request(Method::POST, "/api/v1/ledger/bank-feeds/fake").bytes(body);
@@ -185,10 +185,10 @@ async fn sai_so_tien_va_khong_ma_vao_hang_cho_roi_xu_ly_tay() {
         // Không có mã.
         push(&app, &[FakeBankFeed::credit("T-2", ACCOUNT, vnd(50_000), "chuyen tien hang")]).await;
         // Tiền ra: bỏ qua.
-        let debit = autoxide_kernel::payment::BankTransaction::new(
+        let debit = autoxide_kernel::unstable::payment::BankTransaction::new(
             "T-3",
             ACCOUNT,
-            autoxide_kernel::payment::BankDirection::Debit,
+            autoxide_kernel::unstable::payment::BankDirection::Debit,
             vnd(10_000),
             "phi",
             Timestamp::now(),

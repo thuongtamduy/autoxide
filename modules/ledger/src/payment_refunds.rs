@@ -5,10 +5,10 @@
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::payment::{RefundIntent, RefundStatus};
 use autoxide_kernel::reference::{self, Reference, Submitted};
 use autoxide_kernel::rows::{self, Bounds};
 use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext};
+use autoxide_kernel::unstable::payment::{RefundIntent, RefundStatus};
 use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, Set};
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -75,13 +75,13 @@ impl LedgerService {
         &self,
         found: &payment::Model,
         input: &NewRefund,
-    ) -> Result<std::sync::Arc<dyn autoxide_kernel::payment::PaymentGateway>, Error> {
+    ) -> Result<std::sync::Arc<dyn autoxide_kernel::unstable::payment::PaymentGateway>, Error> {
         let gateway = self.gateway(Some(&found.provider))?;
         let capabilities = gateway.capabilities();
         if !capabilities.refunds
             || (!capabilities.partial_refunds && input.amount.minor() != found.amount_minor)
         {
-            return Err(autoxide_kernel::payment::not_supported(gateway.provider()));
+            return Err(autoxide_kernel::unstable::payment::not_supported(gateway.provider()));
         }
         Ok(gateway)
     }
@@ -91,7 +91,7 @@ impl LedgerService {
         &self,
         tenant: &TenantContext,
         found: &payment::Model,
-        gateway: std::sync::Arc<dyn autoxide_kernel::payment::PaymentGateway>,
+        gateway: std::sync::Arc<dyn autoxide_kernel::unstable::payment::PaymentGateway>,
         input: &NewRefund,
         reference: &Reference,
         reason: &String,

@@ -8,7 +8,8 @@ use std::collections::{BTreeMap, HashMap};
 
 use autoxide_kernel::error::Error;
 use autoxide_kernel::pagination::{Page, PageRequest, SortValue, fetch_page_by};
-use autoxide_kernel::tenancy::{OrgId, OrgTree, ScopeExt, Site, TenantContext};
+use autoxide_kernel::tenancy::{OrgId, OrgTree, ScopeExt, TenantContext};
+use autoxide_kernel::unstable::tenancy::Site;
 use sea_orm::sea_query::Query;
 use sea_orm::{ColumnTrait, Condition, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
 use serde_json::Value;

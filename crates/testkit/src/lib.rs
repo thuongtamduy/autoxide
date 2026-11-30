@@ -35,9 +35,11 @@
 
 pub mod ai;
 mod app;
+pub mod bench_seed;
 mod contract;
 mod coverage;
 mod dns;
+#[cfg(feature = "unstable")]
 mod einvoice;
 pub mod http;
 mod identity;
@@ -46,9 +48,11 @@ mod mail;
 pub mod mcp;
 mod openapi_snapshot;
 mod ownership;
+#[cfg(feature = "unstable")]
 mod payment;
 mod postgres;
 mod provider;
+#[cfg(feature = "unstable")]
 mod push;
 mod s3;
 mod schema;
@@ -56,31 +60,39 @@ mod sqlite;
 mod stale;
 mod statements;
 mod storage;
+#[cfg(feature = "unstable")]
 mod store;
 mod template;
 mod tenancy;
+#[cfg(feature = "unstable")]
 mod voice;
 
 pub use app::{TestApp, TestAppBuilder, TestAppError, TestRequest, TestResponse, tool};
 pub use coverage::{TEST_API_COVERAGE, record_response};
 pub use dns::{DnsHold, FakeDns};
+#[cfg(feature = "unstable")]
 pub use einvoice::{FAKE_EINVOICE_PROVIDER, FakeEInvoiceProvider};
-pub use identity::{FAKE_IDENTITY_PROVIDER, FakeIdentityVerifier, FakeSmsSender};
+#[cfg(feature = "unstable")]
+pub use identity::FakeSmsSender;
+pub use identity::{FAKE_IDENTITY_PROVIDER, FakeIdentityVerifier};
 pub use leak::{branch_leak_check, cursor_leak_check, leak_check};
 pub use mail::FakeMailer;
 pub use openapi_snapshot::{check_openapi_snapshot, module_openapi};
 pub use ownership::schema_ownership_violations;
+#[cfg(feature = "unstable")]
 pub use payment::{
     FAKE_PROVIDER, FAKE_RATE_PROVIDER, FakeBankFeed, FakeExchangeRateSource, FakePaymentGateway,
     FakePayoutGateway, FakePayoutOutcome,
 };
 pub use provider::{FakeProviderServer, ProviderRequest, Reply};
+#[cfg(feature = "unstable")]
 pub use push::{FakeMobilePushSender, FakeWebPushSender, FakeZnsSender};
 pub use s3::{
     TEST_S3_ACCESS_KEY_ID, TEST_S3_BUCKET, TEST_S3_ENDPOINT, TEST_S3_SECRET_ACCESS_KEY, s3_settings,
 };
 pub use schema::{ColumnSnapshot, IndexSnapshot, SchemaSnapshot, TableSnapshot, schema_snapshot};
 pub use storage::{MemoryStorage, MemoryStorageOpener};
+#[cfg(feature = "unstable")]
 pub use store::FakeStorePurchases;
 pub use template::{
     TEST_DATABASE_TEMPLATE, enabled as template_enabled, prepare as prepare_from_template,
@@ -104,6 +116,7 @@ pub fn control_plane(
 ) -> autoxide_kernel::db::ControlPlane {
     autoxide_kernel::db::control_plane_for_tests(database, module)
 }
+#[cfg(feature = "unstable")]
 pub use voice::{FAKE_RECORDING, FAKE_VOICE_PROVIDER, FakeVoiceProvider};
 
 use std::fmt;

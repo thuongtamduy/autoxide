@@ -44,7 +44,7 @@ use autoxide_kernel::job::{JobRegistration, Schedule};
 use autoxide_kernel::mcp::Tool;
 use autoxide_kernel::migration::prelude::MigrationTrait;
 use autoxide_kernel::module::{Module, StartContext};
-use autoxide_kernel::report::FactSource;
+use autoxide_kernel::unstable::report::FactSource;
 use utoipa_axum::router::OpenApiRouter;
 
 use crate::config::ReportingConfig;

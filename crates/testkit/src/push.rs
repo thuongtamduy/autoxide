@@ -5,11 +5,11 @@ use std::collections::HashSet;
 use std::sync::Mutex;
 
 use autoxide_kernel::error::Error;
-use autoxide_kernel::push::{
+use autoxide_kernel::tenancy::TenantId;
+use autoxide_kernel::unstable::push::{
     DeviceToken, MobilePushSender, PushContent, PushDelivery, WebPushSender, WebPushSubscription,
 };
-use autoxide_kernel::tenancy::TenantId;
-use autoxide_kernel::zns::{ZnsMessage, ZnsSender};
+use autoxide_kernel::unstable::zns::{ZnsMessage, ZnsSender};
 
 /// A fake ZNS sender: keeps every message.
 #[derive(Default)]

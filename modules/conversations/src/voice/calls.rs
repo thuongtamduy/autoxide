@@ -8,12 +8,14 @@ use autoxide_kernel::event::Actor;
 use autoxide_kernel::i18n::Language;
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler};
 use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
+use autoxide_kernel::phone::PhoneNumber;
 use autoxide_kernel::rows::lock_one;
 use autoxide_kernel::secret::sha256;
-use autoxide_kernel::sms::PhoneNumber;
 use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext};
 use autoxide_kernel::time::Timestamp;
-use autoxide_kernel::voice::{BrowserSession, BrowserSessionRequest, CallStatus, SessionRole};
+use autoxide_kernel::unstable::voice::{
+    BrowserSession, BrowserSessionRequest, CallStatus, SessionRole,
+};
 use sea_orm::sea_query::{Expr, OnConflict};
 use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, IntoActiveModel, QueryFilter};
 use serde::{Deserialize, Serialize};

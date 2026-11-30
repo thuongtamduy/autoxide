@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::sms::PhoneNumber;
+use autoxide_kernel::phone::PhoneNumber;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_testkit::{TestApp, TestDatabase};
 use axum::http::StatusCode;
@@ -202,7 +202,7 @@ async fn xac_nhan_lai_bang_ma_cua_dung_so() {
 struct FakeTokens;
 
 #[async_trait::async_trait]
-impl autoxide_kernel::sms::VerifiedPhoneTokens for FakeTokens {
+impl autoxide_kernel::unstable::sms::VerifiedPhoneTokens for FakeTokens {
     async fn verified_phone(
         &self,
         _: &TenantContext,
@@ -213,9 +213,9 @@ impl autoxide_kernel::sms::VerifiedPhoneTokens for FakeTokens {
 }
 
 async fn with_tokens(test: &TestDatabase) -> (TestApp, Arc<FakeCodes>) {
-    let tokens: Arc<dyn autoxide_kernel::sms::VerifiedPhoneTokens> = Arc::new(FakeTokens);
+    let tokens: Arc<dyn autoxide_kernel::unstable::sms::VerifiedPhoneTokens> = Arc::new(FakeTokens);
     let (app, _) = crate::http::test_support::app_built(test, false, |builder| {
-        builder.provide::<dyn autoxide_kernel::sms::VerifiedPhoneTokens>(tokens)
+        builder.provide::<dyn autoxide_kernel::unstable::sms::VerifiedPhoneTokens>(tokens)
     })
     .await;
     let codes = Arc::new(FakeCodes::default());

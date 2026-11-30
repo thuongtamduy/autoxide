@@ -5,7 +5,7 @@
 
 pub(crate) mod data;
 
-use autoxide_kernel::blocks::{BlockCategory, BlockType};
+use autoxide_kernel::unstable::blocks::{BlockCategory, BlockType};
 
 /// Phần của trang: nền, khoảng cách, chiều rộng; chứa khối con.
 pub(crate) const SECTION: BlockType = BlockType::new(

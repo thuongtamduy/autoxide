@@ -16,9 +16,10 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use autoxide_kernel::access::{OrgTarget, Permission, Principal};
 use autoxide_kernel::error::Error;
-use autoxide_kernel::tenancy::{OrgId, ScopeExt, Site, TenantContext};
+use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext};
 use autoxide_kernel::time::{SignedDuration, Timestamp};
-use autoxide_kernel::work::{Severity, WorkItem, WorkSource};
+use autoxide_kernel::unstable::tenancy::Site;
+use autoxide_kernel::unstable::work::{Severity, WorkItem, WorkSource};
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect, Set,
 };

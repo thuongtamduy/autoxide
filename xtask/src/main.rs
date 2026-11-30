@@ -60,6 +60,7 @@ mod arazzo;
 mod baseline;
 mod boundaries;
 mod changelog;
+mod contract_tiers;
 mod coverage;
 mod decisions;
 mod deploy_metrics;
@@ -85,6 +86,7 @@ mod sdk;
 mod semver;
 mod site_links;
 mod source;
+mod stable_signatures;
 mod tenancy;
 mod tenant_scope;
 mod test_shards;
@@ -105,6 +107,7 @@ const USAGE: &str = "usage: cargo xtask check
        cargo xtask migration-releases record <X.Y.Z> [--from <file>]   record the migrations of a release (at release)
        cargo xtask api-diff [--base <ref>]       default base: the last release tag before HEAD
        cargo xtask semver [--base <rev>] [--changed <rev>] [--deny] [--markdown] [--shard <k>/<n>]
+       cargo xtask stable-signatures             the stable public API of kernel and testkit exposes no wrapped library or unstable type
        cargo xtask publish-check [--no-verify]   package every crate as for crates.io (publishes nothing)
        cargo xtask sdk [--check | --extract-examples <dir>]
        cargo xtask upgrade-test [--from <tag>] [--image <image>] [--database sqlite|postgres|both]
@@ -162,6 +165,7 @@ fn main() -> ExitCode {
         ["api-diff", "--base", base] => api_diff(Some(base)),
         ["semver", rest @ ..] => semver(rest, shard),
         ["publish-check", rest @ ..] => publish_check(rest),
+        ["stable-signatures"] => stable_signatures(),
         ["sdk"] => sdk(false),
         ["sdk", "--check"] => sdk(true),
         ["sdk", "--extract-examples", dir] => sdk_examples(dir),
@@ -405,6 +409,14 @@ fn check() -> ExitCode {
             eprintln!("{warning}");
         }
         violations.extend(time.violations);
+        // Ba hạng của phần công khai (D-20261126-contract-tiers): `api` của module ổn định không lộ `unstable::`.
+        // Chỗ cũ chờ sửa ở `module-api-tier-baseline.txt`, chỉ giảm.
+        let tiers = contract_tiers::check(&workspace)?;
+        let tiers = baseline::apply_file(&workspace.root, contract_tiers::BASELINE, tiers)?;
+        for warning in &tiers.warnings {
+            eprintln!("{warning}");
+        }
+        violations.extend(tiers.violations);
         violations.extend(library_layer::check_private_paths(&workspace)?);
         violations.extend(library_layer::check_single_copies(&workspace.root)?);
         violations.extend(library_layer::check_strict(&workspace)?);
@@ -459,6 +471,36 @@ fn check() -> ExitCode {
     }
     eprintln!("xtask check: {} violation(s)", violations.len());
     ExitCode::FAILURE
+}
+
+/// Chữ ký của phần ổn định (D-20261126-contract-tiers): rustdoc JSON của kernel và testkit với feature mặc định.
+fn stable_signatures() -> ExitCode {
+    let result = workspace::load().map_err(|error| error.to_string()).and_then(|workspace| {
+        let found = stable_signatures::run(&workspace.root)?;
+        baseline::apply_file(&workspace.root, stable_signatures::BASELINE, found)
+    });
+    match result {
+        Ok(filtered) => {
+            for warning in &filtered.warnings {
+                eprintln!("{warning}");
+            }
+            if filtered.violations.is_empty() {
+                println!(
+                    "xtask stable-signatures: the stable API exposes no wrapped library or unstable type"
+                );
+                return ExitCode::SUCCESS;
+            }
+            for violation in &filtered.violations {
+                eprintln!("{violation}");
+            }
+            eprintln!("xtask stable-signatures: {} violation(s)", filtered.violations.len());
+            ExitCode::FAILURE
+        }
+        Err(error) => {
+            eprintln!("xtask stable-signatures: {error}");
+            ExitCode::FAILURE
+        }
+    }
 }
 
 fn decisions() -> ExitCode {

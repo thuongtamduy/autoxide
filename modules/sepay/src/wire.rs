@@ -2,8 +2,8 @@
 //! `BankTransaction` của kernel. Không có I/O ở đây: test được bằng payload mẫu của tài liệu.
 
 use autoxide_kernel::money::{Currency, Money};
-use autoxide_kernel::payment::{BankDirection, BankTransaction};
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::payment::{BankDirection, BankTransaction};
 use serde::Deserialize;
 
 /// Thân webhook (JSON). Tài liệu: `id` số nguyên, không đổi qua mọi lần gửi lại; `code` có thể

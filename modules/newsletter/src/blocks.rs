@@ -3,7 +3,7 @@
 //! 91/2025/QH15 — cần đối chiếu văn bản gốc): chưa tích ô đồng ý thì không gửi gì. Không cần dữ
 //! liệu lúc đọc công khai (danh sách công khai ở `GET /public/lists`).
 
-use autoxide_kernel::blocks::{BlockCategory, BlockType};
+use autoxide_kernel::unstable::blocks::{BlockCategory, BlockType};
 
 pub(crate) const SIGNUP: BlockType = BlockType::new(
     "newsletter.signup",

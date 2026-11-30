@@ -13,8 +13,8 @@ use autoxide_kernel::http::{
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
 use autoxide_kernel::response::{Created, Data, Problem};
 use autoxide_kernel::routes;
-use autoxide_kernel::sync::{ChangesQuery, SyncChange};
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::sync::{ChangesQuery, SyncChange};
 use autoxide_kernel::version::{IfMatch, Tagged};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;

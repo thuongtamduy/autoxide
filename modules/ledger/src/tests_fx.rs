@@ -8,8 +8,8 @@ use std::sync::Arc;
 
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::money::{Currency, Money};
-use autoxide_kernel::payment::ExchangeRateSource;
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgTree, root_of};
+use autoxide_kernel::unstable::payment::ExchangeRateSource;
 use autoxide_testkit::{FakeExchangeRateSource, TestApp, TestDatabase, tool};
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};

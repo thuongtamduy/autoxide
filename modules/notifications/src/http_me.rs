@@ -11,7 +11,8 @@ use autoxide_kernel::event::Actor;
 use autoxide_kernel::http::ValidJson;
 use autoxide_kernel::pagination::{NaturalOrderPageQuery, Page, PageQuery, PageRequest, page_of};
 use autoxide_kernel::response::{Created, Data, Problem};
-use autoxide_kernel::tenancy::{OptionalTenant, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::tenancy::OptionalTenant;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
@@ -680,7 +681,8 @@ pub(crate) struct WebPushKey {
 async fn web_push_key(
     State(service): State<Arc<NotificationsService>>,
 ) -> Result<Data<WebPushKey>, Error> {
-    let sender = service.web_push.as_ref().ok_or_else(autoxide_kernel::push::web_push_disabled)?;
+    let sender =
+        service.web_push.as_ref().ok_or_else(autoxide_kernel::unstable::push::web_push_disabled)?;
     Ok(Data { data: WebPushKey { public_key: sender.public_key() } })
 }
 

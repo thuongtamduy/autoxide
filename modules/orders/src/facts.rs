@@ -5,7 +5,7 @@
 
 use autoxide_kernel::error::Error;
 use autoxide_kernel::i18n::{Language, Translations};
-use autoxide_kernel::sms::PhoneNumber;
+use autoxide_kernel::phone::PhoneNumber;
 use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
 use autoxide_support::api::{FactIntent, FactSource, Requester};
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};

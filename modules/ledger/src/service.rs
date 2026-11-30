@@ -30,13 +30,13 @@ pub(crate) struct LedgerService {
     /// Múi giờ và tiền tệ mặc định của nút (module `organizations`); không có thì UTC và VND.
     pub directory: Option<Arc<dyn OrgDirectory>>,
     /// Cổng thanh toán các module bộ nối góp vào (`StartContext::contribute`).
-    pub gateways: Vec<Arc<dyn autoxide_kernel::payment::PaymentGateway>>,
+    pub gateways: Vec<Arc<dyn autoxide_kernel::unstable::payment::PaymentGateway>>,
     /// Đối tác chi hộ (`StartContext::contribute`).
-    pub payout_gateways: Vec<Arc<dyn autoxide_kernel::payment::PayoutGateway>>,
+    pub payout_gateways: Vec<Arc<dyn autoxide_kernel::unstable::payment::PayoutGateway>>,
     /// Nguồn biến động số dư ngân hàng (`StartContext::contribute`).
-    pub bank_feeds: Vec<Arc<dyn autoxide_kernel::payment::BankFeed>>,
+    pub bank_feeds: Vec<Arc<dyn autoxide_kernel::unstable::payment::BankFeed>>,
     /// Nguồn tỉ giá (`StartContext::contribute`, D-237).
-    pub rate_sources: Vec<Arc<dyn autoxide_kernel::payment::ExchangeRateSource>>,
+    pub rate_sources: Vec<Arc<dyn autoxide_kernel::unstable::payment::ExchangeRateSource>>,
     /// Engine thuế (module `tax`, đăng ký trước) cho khấu trừ thay; không có thì không khấu trừ được.
     pub tax: Option<Arc<dyn autoxide_tax::api::TaxEngine>>,
     pub jobs: autoxide_kernel::job::JobQueue,
@@ -46,7 +46,7 @@ pub(crate) struct LedgerService {
     /// Cấu hình theo khách (cổng thanh toán mặc định khi có nhiều cổng).
     pub settings: Option<Arc<dyn autoxide_kernel::tenancy::TenantSettings>>,
     /// Tên miền đã xác minh của khách (chế độ nhiều khách): địa chỉ quay về sau khi trả (P-5).
-    pub domains: Option<Arc<autoxide_kernel::tenancy::TenantDomains>>,
+    pub domains: Option<Arc<autoxide_kernel::unstable::tenancy::TenantDomains>>,
 }
 
 /// Cổng thanh toán dùng khi một lượt thu không nêu `provider` mà máy chủ có nhiều cổng (bước 70 P8).

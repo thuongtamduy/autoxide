@@ -175,10 +175,11 @@ impl ContentService {
                     .collect();
                 let image = |id: Uuid| media.get(&(row.locale.clone(), id)).cloned();
                 PublicView {
-                    custom_fields: autoxide_kernel::custom_fields::CustomFields::pick_public(
-                        row.custom_fields.as_deref(),
-                        row.type_id.and_then(|id| type_keys.get(&id)).unwrap_or(&public_keys),
-                    ),
+                    custom_fields:
+                        autoxide_kernel::unstable::custom_fields::CustomFields::pick_public(
+                            row.custom_fields.as_deref(),
+                            row.type_id.and_then(|id| type_keys.get(&id)).unwrap_or(&public_keys),
+                        ),
                     featured: row.featured_media_id.and_then(image),
                     og: row.og_media_id.and_then(image),
                     body_media: images.iter().filter_map(|id| image(*id)).collect(),
@@ -307,7 +308,7 @@ impl ContentService {
     pub(crate) async fn sitemap(
         &self,
         tenant: &TenantContext,
-        site: &autoxide_kernel::tenancy::Site,
+        site: &autoxide_kernel::unstable::tenancy::Site,
         locales: Option<&[String]>,
         page: &PageRequest,
     ) -> Result<Page<Published>, Error> {
@@ -339,7 +340,7 @@ impl ContentService {
     pub(crate) async fn feed(
         &self,
         tenant: &TenantContext,
-        site: &autoxide_kernel::tenancy::Site,
+        site: &autoxide_kernel::unstable::tenancy::Site,
         locale: &str,
         page: &PageRequest,
     ) -> Result<Page<Published>, Error> {

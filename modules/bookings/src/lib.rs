@@ -126,7 +126,7 @@ impl Module for BookingsModule {
             databases: context.tenancy(),
             ledger: context.require::<dyn autoxide_ledger::api::Ledger>().ok(),
             notifier: context.require::<dyn autoxide_notifications::api::Notifier>().ok(),
-            sms: context.require::<dyn autoxide_kernel::sms::SmsSender>().ok(),
+            sms: context.require::<dyn autoxide_kernel::unstable::sms::SmsSender>().ok(),
             tenant_settings: context.require::<dyn autoxide_kernel::tenancy::TenantSettings>()?,
             secret: context
                 .require::<autoxide_kernel::secret::SecretKey>()

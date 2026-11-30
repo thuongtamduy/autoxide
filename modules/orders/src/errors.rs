@@ -381,7 +381,7 @@ pub(crate) fn guest_key_reused(key: &str) -> Error {
 }
 
 pub(crate) fn sms_unavailable() -> Error {
-    autoxide_kernel::sms::sms_disabled()
+    autoxide_kernel::unstable::sms::sms_disabled()
 }
 
 pub(crate) fn invoices_unavailable() -> Error {

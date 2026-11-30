@@ -18,8 +18,9 @@ use autoxide_kernel::i18n::{Language, Translations};
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler, JobQueue};
 use autoxide_kernel::mail::{MailTemplate, Mailer};
 use autoxide_kernel::secret::{random_token, sha256};
-use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext, link_token};
+use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext};
 use autoxide_kernel::tokens::{OneTimeTokens, TokenRejection};
+use autoxide_kernel::unstable::tenancy::link_token;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 

@@ -6,7 +6,7 @@ use autoxide_kernel::access::{OrgTarget, Permission, Principal};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::pagination::{Order, PageRequest, fetch_page};
 use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use autoxide_kernel::work::{Severity, WorkItem, WorkSource};
+use autoxide_kernel::unstable::work::{Severity, WorkItem, WorkSource};
 use sea_orm::{ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter};
 
 use crate::entity::{rule, run};

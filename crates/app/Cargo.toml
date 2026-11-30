@@ -33,7 +33,7 @@ autoxide-esms.workspace = true
 autoxide-mail.workspace = true
 autoxide-ai.workspace = true
 autoxide-files.workspace = true
-autoxide-kernel.workspace = true
+autoxide-kernel = { workspace = true, features = ["unstable"] }
 autoxide-host.workspace = true
 autoxide-webhooks.workspace = true
 autoxide-media.workspace = true
@@ -82,7 +82,7 @@ uuid.workspace = true
 # Danh mục hành chính giả dùng chung (`autoxide_address::api::testing`).
 autoxide-address = { workspace = true, features = ["testing"] }
 async-trait.workspace = true
-autoxide-testkit.workspace = true
+autoxide-testkit = { workspace = true, features = ["unstable"] }
 # Sổ cái giả (`autoxide_ledger::api::testing`): cho lỗi tạm của sổ cái khi test đường chạy lại.
 autoxide-ledger = { workspace = true, features = ["testing"] }
 # Module mẫu, không đăng ký trong binary: test migration chạy cả migration của nó.

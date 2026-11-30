@@ -1,0 +1,471 @@
+//! `cargo xtask stable-signatures` (D-20261126-contract-tiers, D-20261130-stable-signatures-job): chữ ký của phần ổn
+//! định trong `autoxide-kernel` và `autoxide-testkit`, đọc từ rustdoc JSON với **feature mặc định**.
+//!
+//! Hai loại vi phạm, cùng tên luật `stable-signatures`:
+//!
+//! - Item công khai mang kiểu của thư viện kernel bọc (`xtask/wrapped-libraries.txt`): module dùng item đó sẽ phải khai
+//!   thư viện, trái D-20261126-library-isolation. Chỗ cũ ở [`BASELINE`], chỉ giảm (gỡ hết ở PR 16 của lộ trình G1).
+//! - Item ổn định lộ kiểu của mô-đun thử nghiệm (vd hàm của `StartContext` trả `Blocks`): module không bật feature
+//!   vẫn gọi được, nên kiểu thử nghiệm lọt vào hợp đồng SemVer. Mô-đun thử nghiệm đọc từ các dòng `pub use crate::…`
+//!   của `crates/kernel/src/unstable.rs` (một nguồn duy nhất); kiểu cố ý không gọi tên được (trait "sealed") không bị
+//!   tính. Đường cũ chờ gỡ (hàm cũ của `Module`, getter cũ của `StartContext`) cũng nằm trong [`BASELINE`].
+//!
+//! Rustdoc JSON chỉ có trên toolchain nightly; như `cargo semver-checks`, lệnh bật `RUSTC_BOOTSTRAP=1` cho toolchain
+//! ghim. Dựng riêng ở `target/rustdoc-json` để không làm bẩn bản dựng của clippy và test. Mất một bản dựng tài liệu
+//! (~2 phút lần đầu) nên không nằm trong `cargo xtask check` (kiểm rẻ) mà là bước riêng của gate và job riêng của CI.
+//!
+//! Cách đọc JSON: bắt đầu từ mô-đun gốc, đi theo mô-đun và `pub use` công khai → tập item **đi tới được bằng đường
+//! công khai**; kiểu được nhắc trong chữ ký của chúng so theo **đường khai báo** (`paths` của rustdoc, vd
+//! `autoxide_kernel::contracts::blocks::Blocks`). Item `#[doc(hidden)]` bị rustdoc bỏ hẳn, nên không bị tính. `impl` của trait không xét: cài trait của thư viện ngoài
+//! (`impl IntoResponse for Error`) không bắt module khai thư viện đó.
+
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::path::Path;
+use std::process::Command;
+
+use serde_json::Value;
+
+use crate::boundaries::Violation;
+
+/// Chỗ cũ của `stable-signatures` (cùng định dạng `security-baseline.txt`).
+pub const BASELINE: &str = "xtask/stable-signatures-baseline.txt";
+
+/// Crate có phần ổn định được kiểm: (tên package, tên crate trong JSON).
+const CRATES: [(&str, &str); 2] =
+    [("autoxide-kernel", "autoxide_kernel"), ("autoxide-testkit", "autoxide_testkit")];
+
+/// Dựng rustdoc JSON của các crate trong [`CRATES`] rồi kiểm. `Err` là lỗi dựng / đọc, không phải vi phạm.
+pub fn run(root: &Path) -> Result<Vec<Violation>, String> {
+    let libraries = wrapped_libraries(root)?;
+    let unstable = unstable_modules(
+        &std::fs::read_to_string(root.join(UNSTABLE_FILE))
+            .map_err(|error| format!("{UNSTABLE_FILE}: {error}"))?,
+    );
+    let target_dir = root.join("target").join("rustdoc-json");
+    let mut violations = Vec::new();
+    for (package, krate) in CRATES {
+        let status = Command::new("cargo")
+            .args(["rustdoc", "-q", "--locked", "-p", package, "--lib", "--"])
+            .args(["-Z", "unstable-options", "--output-format", "json"])
+            .current_dir(root)
+            // Toolchain ghim là bản stable; rustdoc JSON còn sau `-Z` (như cargo-semver-checks làm).
+            .env("RUSTC_BOOTSTRAP", "1")
+            .env("CARGO_TARGET_DIR", &target_dir)
+            .status()
+            .map_err(|error| format!("cannot run cargo rustdoc: {error}"))?;
+        if !status.success() {
+            return Err(format!("cargo rustdoc -p {package} failed"));
+        }
+        let path = target_dir.join("doc").join(format!("{krate}.json"));
+        let text = std::fs::read_to_string(&path)
+            .map_err(|error| format!("cannot read {}: {error}", path.display()))?;
+        let json: Value = serde_json::from_str(&text)
+            .map_err(|error| format!("{}: not JSON: {error}", path.display()))?;
+        violations.extend(check(&json, &libraries, &unstable)?);
+    }
+    Ok(violations)
+}
+
+/// Nơi mở hạng thử nghiệm của kernel.
+const UNSTABLE_FILE: &str = "crates/kernel/src/unstable.rs";
+
+/// Đường khai báo của các mô-đun (hay item) thử nghiệm, từ các dòng `pub use crate::…` của [`UNSTABLE_FILE`]:
+/// `pub use crate::contracts::{sms, push};` → `autoxide_kernel::contracts::sms`, `…::push`; `pub use crate::data::sync;`
+/// → `autoxide_kernel::data::sync`; `pub use crate::data::tenancy::sandbox::*;` → `autoxide_kernel::data::tenancy::sandbox`.
+fn unstable_modules(text: &str) -> Vec<String> {
+    let code: String = text
+        .lines()
+        .map(|line| line.split("//").next().unwrap_or_default())
+        .collect::<Vec<_>>()
+        .join(" ");
+    let mut prefixes = Vec::new();
+    for statement in code.split(';') {
+        // Câu có thể mở đầu bằng phần khác (`pub mod tenancy { … pub use crate::…`): lấy từ `pub use crate::`.
+        let Some(start) = statement.find("pub use crate::") else { continue };
+        let path = &statement[start + "pub use crate::".len()..];
+        let path: String = path.chars().filter(|c| !c.is_whitespace()).collect();
+        let base = |rest: &str| format!("autoxide_kernel::{rest}");
+        if let Some((head, items)) = path.split_once("::{") {
+            for item in items.trim_end_matches('}').split(',').filter(|item| !item.is_empty()) {
+                prefixes.push(base(&format!("{head}::{item}")));
+            }
+        } else {
+            prefixes.push(base(path.trim_end_matches("::*")));
+        }
+    }
+    prefixes
+}
+
+/// Tên crate (dạng `snake_case` như trong rustdoc) của thư viện bọc.
+fn wrapped_libraries(root: &Path) -> Result<HashSet<String>, String> {
+    let file = crate::library_layer::LIBRARIES;
+    let text =
+        std::fs::read_to_string(root.join(file)).map_err(|error| format!("{file}: {error}"))?;
+    Ok(text
+        .lines()
+        .map(|line| line.split('#').next().unwrap_or_default().trim().replace('-', "_"))
+        .filter(|line| !line.is_empty())
+        .collect())
+}
+
+/// Phần không dựng gì của [`run`]: kiểm một rustdoc JSON.
+pub fn check(
+    json: &Value,
+    libraries: &HashSet<String>,
+    unstable: &[String],
+) -> Result<Vec<Violation>, String> {
+    let doc = Doc::new(json)?;
+    let reachable = doc.reachable();
+    let mut violations = Vec::new();
+    for id in &reachable.checked {
+        let Some(item) = doc.index.get(id) else { continue };
+        let mut found = BTreeSet::new();
+        references(item.get("inner").unwrap_or(&Value::Null), &mut found);
+        for reference in found {
+            if let Some(problem) = doc.problem(&reference, &reachable.ids, libraries, unstable) {
+                violations.push(Violation {
+                    rule: "stable-signatures",
+                    location: location(item),
+                    message: format!("`{}` {problem}", doc.name(item)),
+                });
+            }
+        }
+    }
+    violations.sort_by(|a, b| (&a.location, &a.message).cmp(&(&b.location, &b.message)));
+    violations.dedup();
+    Ok(violations)
+}
+
+/// Một kiểu được nhắc trong chữ ký: id trong rustdoc và đường dẫn như viết trong mã.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+struct Reference {
+    id: String,
+    path: String,
+}
+
+struct Doc<'a> {
+    root: String,
+    index: HashMap<String, &'a Value>,
+    paths: &'a serde_json::Map<String, Value>,
+    crates: &'a serde_json::Map<String, Value>,
+}
+
+/// Item đi tới được bằng đường công khai (`ids`, kể cả item của crate khác được `pub use`) và phần trong đó có chữ ký
+/// cần kiểm (`checked`).
+struct Reachable {
+    ids: HashSet<String>,
+    checked: BTreeSet<String>,
+}
+
+impl<'a> Doc<'a> {
+    fn new(json: &'a Value) -> Result<Self, String> {
+        let field = |name: &str| json.get(name).ok_or(format!("rustdoc JSON has no `{name}`"));
+        let root = id_of(field("root")?).ok_or("rustdoc JSON: `root` is not an id")?;
+        let index = field("index")?
+            .as_object()
+            .ok_or("rustdoc JSON: `index` is not an object")?
+            .iter()
+            .map(|(id, item)| (id.clone(), item))
+            .collect();
+        let paths = field("paths")?.as_object().ok_or("rustdoc JSON: `paths` is not an object")?;
+        let crates = field("external_crates")?
+            .as_object()
+            .ok_or("rustdoc JSON: `external_crates` is not an object")?;
+        Ok(Self { root, index, paths, crates })
+    }
+
+    fn reachable(&self) -> Reachable {
+        let mut reachable = Reachable { ids: HashSet::new(), checked: BTreeSet::new() };
+        let mut stack = vec![self.root.clone()];
+        while let Some(id) = stack.pop() {
+            if !reachable.ids.insert(id.clone()) {
+                continue;
+            }
+            let Some(item) = self.index.get(&id) else { continue };
+            let Some(inner) = item.get("inner").and_then(Value::as_object) else { continue };
+            for (kind, body) in inner {
+                match kind.as_str() {
+                    "module" => {
+                        for child in ids(body.get("items")) {
+                            self.visit_child(&child, &mut stack);
+                        }
+                    }
+                    "struct" => {
+                        reachable.checked.insert(id.clone());
+                        if let Some(kind) = body.get("kind") {
+                            // `plain` có `fields`, `tuple` là mảng id (có thể `null` cho trường riêng).
+                            let fields = kind
+                                .get("plain")
+                                .and_then(|plain| plain.get("fields"))
+                                .or_else(|| kind.get("tuple"));
+                            for field in ids(fields) {
+                                self.visit_public(&field, &mut stack);
+                            }
+                        }
+                        self.visit_impls(body, &mut stack);
+                    }
+                    "enum" => {
+                        reachable.checked.insert(id.clone());
+                        stack.extend(ids(body.get("variants")));
+                        self.visit_impls(body, &mut stack);
+                    }
+                    "union" => {
+                        reachable.checked.insert(id.clone());
+                        self.visit_impls(body, &mut stack);
+                    }
+                    "variant" => {
+                        let fields = body.get("kind").and_then(|kind| {
+                            kind.get("tuple")
+                                .or_else(|| kind.get("struct").and_then(|s| s.get("fields")))
+                        });
+                        stack.extend(ids(fields));
+                    }
+                    "trait" => {
+                        reachable.checked.insert(id.clone());
+                        stack.extend(ids(body.get("items")));
+                    }
+                    "impl" => {
+                        stack.extend(ids(body.get("items")));
+                    }
+                    "function" | "struct_field" | "type_alias" | "constant" | "static"
+                    | "assoc_const" | "assoc_type" => {
+                        reachable.checked.insert(id.clone());
+                    }
+                    _ => {}
+                }
+            }
+        }
+        reachable
+    }
+
+    /// Con của một mô-đun: item công khai, hay đích của `pub use` (glob thì mọi con công khai của đích).
+    fn visit_child(&self, child: &str, stack: &mut Vec<String>) {
+        let Some(item) = self.index.get(child) else { return };
+        if !is_public(item) {
+            return;
+        }
+        let Some(import) = item.get("inner").and_then(|inner| inner.get("use")) else {
+            stack.push(child.to_owned());
+            return;
+        };
+        let Some(target) = import.get("id").and_then(id_of) else { return };
+        if import.get("is_glob").and_then(Value::as_bool) == Some(true) {
+            let items = self
+                .index
+                .get(&target)
+                .and_then(|module| module.get("inner"))
+                .and_then(|inner| inner.get("module"))
+                .and_then(|module| module.get("items"));
+            for grandchild in ids(items) {
+                self.visit_child(&grandchild, stack);
+            }
+        } else {
+            stack.push(target);
+        }
+    }
+
+    fn visit_public(&self, id: &str, stack: &mut Vec<String>) {
+        if self.index.get(id).is_some_and(|item| is_public(item)) {
+            stack.push(id.to_owned());
+        }
+    }
+
+    /// `impl` riêng của kiểu (không phải `impl Trait for`): hàm công khai trong đó là chữ ký của kiểu.
+    fn visit_impls(&self, body: &Value, stack: &mut Vec<String>) {
+        for id in ids(body.get("impls")) {
+            let Some(inner) = self.index.get(&id).and_then(|item| item.get("inner")) else {
+                continue;
+            };
+            let Some(block) = inner.get("impl") else { continue };
+            let is_trait_impl = block.get("trait").is_some_and(|t| !t.is_null());
+            if is_trait_impl || block.get("is_synthetic").and_then(Value::as_bool) == Some(true) {
+                continue;
+            }
+            for item in ids(block.get("items")) {
+                self.visit_public(&item, stack);
+            }
+        }
+    }
+
+    /// Kiểu được nhắc có vấn đề không: thuộc thư viện bọc, hay thuộc mô-đun thử nghiệm của kernel.
+    fn problem(
+        &self,
+        reference: &Reference,
+        reachable: &HashSet<String>,
+        libraries: &HashSet<String>,
+        unstable: &[String],
+    ) -> Option<String> {
+        let summary = self.paths.get(&reference.id)?;
+        let krate = summary.get("crate_id").and_then(id_of)?;
+        let full = summary
+            .get("path")
+            .and_then(Value::as_array)
+            .map(|parts| parts.iter().filter_map(Value::as_str).collect::<Vec<_>>().join("::"))
+            .unwrap_or_else(|| reference.path.clone());
+        // Đường khai báo trong `paths` bắt đầu bằng tên crate (`autoxide_kernel::…`), dù là chính crate hay crate ngoài.
+        // Kiểu khai trong mô-đun thử nghiệm mà cũng có đường ổn định (`phone::PhoneNumber`, `tenancy::TenantKind`) thì
+        // không tính: `reachable` là các item đi tới được bằng đường công khai với feature mặc định.
+        let experimental = !reachable.contains(&reference.id)
+            && unstable
+                .iter()
+                .any(|prefix| full == *prefix || full.starts_with(&format!("{prefix}::")));
+        if experimental {
+            return Some(format!(
+                "exposes `{full}`, which is experimental (`autoxide_kernel::unstable::…`, feature `unstable`)"
+            ));
+        }
+        if krate == "0" {
+            return None;
+        }
+        let name = self.crates.get(&krate)?.get("name")?.as_str()?;
+        libraries
+            .contains(name)
+            .then(|| format!("exposes `{full}` from the wrapped library `{name}`"))
+    }
+
+    fn name(&self, item: &Value) -> String {
+        item.get("name").and_then(Value::as_str).unwrap_or("<unnamed>").to_owned()
+    }
+}
+
+fn is_public(item: &Value) -> bool {
+    matches!(item.get("visibility").and_then(Value::as_str), Some("public" | "default"))
+}
+
+/// Id của rustdoc: số (định dạng hiện tại) hay chuỗi (định dạng cũ).
+fn id_of(value: &Value) -> Option<String> {
+    match value {
+        Value::Number(number) => Some(number.to_string()),
+        Value::String(text) => Some(text.clone()),
+        _ => None,
+    }
+}
+
+fn ids(value: Option<&Value>) -> Vec<String> {
+    value
+        .and_then(Value::as_array)
+        .map(|list| list.iter().filter_map(id_of).collect())
+        .unwrap_or_default()
+}
+
+/// Mọi đường dẫn tới kiểu hay trait trong một phần của JSON: đối tượng có `path` (chuỗi) và `id`.
+fn references(value: &Value, found: &mut BTreeSet<Reference>) {
+    match value {
+        Value::Object(map) => {
+            if let (Some(Value::String(path)), Some(id)) =
+                (map.get("path"), map.get("id").and_then(id_of))
+            {
+                found.insert(Reference { id, path: path.clone() });
+            }
+            for child in map.values() {
+                references(child, found);
+            }
+        }
+        Value::Array(list) => {
+            for child in list {
+                references(child, found);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// `file:dòng` của item (đường dẫn tương đối so với gốc workspace, như rustdoc ghi).
+fn location(item: &Value) -> String {
+    let span = item.get("span");
+    let file = span.and_then(|span| span.get("filename")).and_then(Value::as_str).unwrap_or("?");
+    let line = span
+        .and_then(|span| span.get("begin"))
+        .and_then(Value::as_array)
+        .and_then(|begin| begin.first())
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    format!("{file}:{line}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    /// Crate giả: `pub fn open() -> Hidden` (Hidden là kiểu thử nghiệm), `pub fn conn() -> sea_orm::Db`,
+    /// `pub fn fine() -> Shown`.
+    fn doc() -> Value {
+        let function = |name: &str, output: Value| {
+            json!({"name": name, "visibility": "public", "span": {"filename": "src/lib.rs", "begin": [3, 1]},
+                   "inner": {"function": {"sig": {"inputs": [], "output": output}}}})
+        };
+        let plain = |name: &str| json!({"name": name, "visibility": "public", "inner": {"struct": {"kind": {"plain": {"fields": []}}, "impls": []}}});
+        json!({
+            "root": 0,
+            "index": {
+                "0": {"name": "k", "visibility": "public", "inner": {"module": {"items": [1, 2, 3, 4]}}},
+                "1": function("open", json!({"resolved_path": {"path": "Hidden", "id": 10, "args": null}})),
+                "2": function("conn", json!({"resolved_path": {"path": "sea_orm::Db", "id": 20, "args": null}})),
+                "3": function("fine", json!({"resolved_path": {"path": "Shown", "id": 11, "args": null}})),
+                "4": {"name": null, "visibility": "public", "inner": {"use": {"source": "x::Shown", "name": "Shown", "id": 11, "is_glob": false}}},
+                "10": plain("Hidden"),
+                "11": plain("Shown"),
+            },
+            "paths": {
+                "10": {"crate_id": 0, "path": ["k", "x", "Hidden"]},
+                "11": {"crate_id": 0, "path": ["k", "x", "Shown"]},
+                "20": {"crate_id": 7, "path": ["sea_orm", "Db"]},
+            },
+            "external_crates": {"7": {"name": "sea_orm"}},
+        })
+    }
+
+    fn unstable() -> Vec<String> {
+        vec!["k::x::Hidden".to_owned()]
+    }
+
+    #[test]
+    fn doc_danh_sach_mo_dun_thu_nghiem() {
+        let text = "// chú thích\npub use crate::contracts::{einvoice, payment};\npub use crate::data::sync;\n\
+                    pub mod tenancy {\n    pub use crate::data::tenancy::site::{Site, SiteQuery};\n    \
+                    pub mod sandbox {\n        pub use crate::data::tenancy::sandbox::*;\n    }\n}\n";
+        assert_eq!(
+            unstable_modules(text),
+            [
+                "autoxide_kernel::contracts::einvoice",
+                "autoxide_kernel::contracts::payment",
+                "autoxide_kernel::data::sync",
+                "autoxide_kernel::data::tenancy::site::Site",
+                "autoxide_kernel::data::tenancy::site::SiteQuery",
+                "autoxide_kernel::data::tenancy::sandbox",
+            ]
+        );
+    }
+
+    #[test]
+    fn bat_kieu_thu_nghiem_va_thu_vien_boc() {
+        let libraries = HashSet::from(["sea_orm".to_owned()]);
+        let found = check(&doc(), &libraries, &unstable()).unwrap();
+        let messages: Vec<&str> = found.iter().map(|v| v.message.as_str()).collect();
+        assert_eq!(found.len(), 2, "{messages:?}");
+        assert!(messages.iter().any(|m| m.starts_with("`open`") && m.contains("k::x::Hidden")));
+        assert!(messages.iter().any(|m| m.starts_with("`conn`") && m.contains("sea_orm")));
+        assert_eq!(found[0].location, "src/lib.rs:3");
+    }
+
+    #[test]
+    fn kieu_thu_nghiem_co_duong_on_dinh_thi_khong_bao() {
+        // Cả `Hidden` và `Shown` khai trong `k::x` (thử nghiệm); `Shown` có `pub use` ở gốc nên là hạng ổn định.
+        let found = check(&doc(), &HashSet::new(), &["k::x".to_owned()]).unwrap();
+        assert_eq!(found.len(), 1);
+        assert!(found[0].message.starts_with("`open`"));
+    }
+
+    #[test]
+    fn kieu_rieng_khong_thu_nghiem_thi_khong_bao() {
+        // `Hidden` không đi tới được bằng đường công khai nhưng không thuộc mô-đun thử nghiệm (như trait "sealed").
+        assert!(check(&doc(), &HashSet::new(), &[]).unwrap().is_empty());
+    }
+
+    #[test]
+    fn thu_vien_khong_boc_thi_khong_bao() {
+        let found = check(&doc(), &HashSet::new(), &unstable()).unwrap();
+        assert_eq!(found.len(), 1);
+    }
+}

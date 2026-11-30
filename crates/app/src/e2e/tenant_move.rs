@@ -10,7 +10,8 @@
 use autoxide_auth::api::{Accounts, NewAccount, Users};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::i18n::Language;
-use autoxide_kernel::tenancy::{TenantContext, TenantMoves};
+use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::tenancy::TenantMoves;
 use autoxide_testkit::{TestApp, TestDatabase};
 use axum::body::Body;
 use sea_orm::ConnectionTrait as _;

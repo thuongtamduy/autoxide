@@ -379,7 +379,7 @@ async fn da_duyet_ai_van_hien_sau_xoa_tai_khoan() {
         let (resolution, _) = super::public::resolution(
             &content,
             &tenant,
-            &autoxide_kernel::tenancy::Site::whole(&tenant),
+            &autoxide_kernel::unstable::tenancy::Site::whole(&tenant),
             "en",
             "/blog/reviewed",
         )

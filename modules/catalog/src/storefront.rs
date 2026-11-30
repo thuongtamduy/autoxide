@@ -499,7 +499,7 @@ impl CatalogService {
     ) -> Result<store_override::Model, Error> {
         let transaction = tenant.database().begin_write().await?;
         writable(principal, &transaction, &PRODUCTS_READ, &PRODUCTS_WRITE, org, || {
-            autoxide_kernel::tenancy::site_not_found(OrgId::from_uuid(org))
+            autoxide_kernel::unstable::tenancy::site_not_found(OrgId::from_uuid(org))
         })
         .await?;
         product::Entity::find_by_id(product_id)

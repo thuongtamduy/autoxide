@@ -9,9 +9,9 @@ use autoxide_kernel::event::Actor;
 use autoxide_kernel::i18n::Language;
 use autoxide_kernel::pagination::{PageQuery, PageRequest};
 use autoxide_kernel::tenancy::{
-    NewTenant, Tenant, TenantAdmin, TenantChanges, TenantFilter, TenantMove, TenantMovePlan,
-    TenantMoves, TenantRelocations,
+    NewTenant, Tenant, TenantAdmin, TenantChanges, TenantFilter, TenantRelocations,
 };
+use autoxide_kernel::unstable::tenancy::{TenantMove, TenantMovePlan, TenantMoves};
 
 use autoxide_plans::api::{ProvisionRequest, Provisioning};
 

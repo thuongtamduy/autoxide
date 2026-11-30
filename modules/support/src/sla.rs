@@ -18,7 +18,7 @@ use autoxide_kernel::event::Actor;
 use autoxide_kernel::job::{JobContext, JobHandler};
 use autoxide_kernel::pagination::{Order, PageRequest, fetch_page};
 use autoxide_kernel::tenancy::{DatabaseRegistry, ScopeExt, TenantContext, TenantId};
-use autoxide_kernel::work::{Severity, WorkItem, WorkSource};
+use autoxide_kernel::unstable::work::{Severity, WorkItem, WorkSource};
 use sea_orm::sea_query::Condition;
 use sea_orm::{
     ColumnTrait, EntityTrait, IntoActiveModel, PaginatorTrait, QueryFilter, QuerySelect, Set,

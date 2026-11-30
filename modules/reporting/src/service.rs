@@ -10,10 +10,10 @@ use autoxide_kernel::decimal::Rounding;
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::pagination::{Page, PageRequest, fetch_page, page_of};
-use autoxide_kernel::report::{FactKind, FactSource};
 use autoxide_kernel::tenancy::{
     DatabaseRegistry, OrgId, OrgTree, TenantContext, TenantId, root_of,
 };
+use autoxide_kernel::unstable::report::{FactKind, FactSource};
 use autoxide_ledger::api::Ledger;
 use autoxide_organizations::api::{OrgDirectory, OrgGroups};
 use sea_orm::sea_query::{Expr, Func};

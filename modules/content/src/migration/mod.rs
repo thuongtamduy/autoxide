@@ -168,7 +168,7 @@ pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
         Box::new(m0017_restriction::Migration),
         // Trường tự định nghĩa của khách (bước 51 P19): giá trị trên bài, index để lọc `cf.<key>`.
         Box::new(m0018_custom_fields::Migration),
-        autoxide_kernel::custom_fields::index_migration("m0019_custom_index", "content"),
+        autoxide_kernel::unstable::custom_fields::index_migration("m0019_custom_index", "content"),
         Box::new(m0020_published_custom_fields::Migration),
         // Vị trí hiển thị và banner (bước 55, D-236).
         Box::new(m0021_banners::Migration),
@@ -194,7 +194,7 @@ pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
         Box::new(m0031_type_detail_layout::Migration),
         // Index lọc `cf.<key>` theo giá trị của BẢN ĐĂNG (bảng index của kernel, tên riêng): danh sách
         // công khai không được lọc theo giá trị nháp (D-20261123-content-types-later).
-        autoxide_kernel::custom_fields::index_migration(
+        autoxide_kernel::unstable::custom_fields::index_migration(
             "m0032_published_custom_index",
             "content_published",
         ),

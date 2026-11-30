@@ -7,10 +7,10 @@
 
 use std::sync::Arc;
 
-use autoxide_kernel::blocks::{BlockData, BlockRef, BlockRequest};
-use autoxide_kernel::custom_fields::CustomFields;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::pagination::{Order, PageRequest};
+use autoxide_kernel::unstable::blocks::{BlockData, BlockRef, BlockRequest};
+use autoxide_kernel::unstable::custom_fields::CustomFields;
 use serde_json::{Map, Value, json};
 
 use crate::types::field_target;

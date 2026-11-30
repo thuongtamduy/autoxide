@@ -2,7 +2,7 @@
 //! (`/profile`). Không bao giờ trả email, dấu vết IP, lý do giữ lại hay bình luận chưa hiện.
 //!
 //! Endpoint nhận token trong link của mail (xác minh email, thôi nhận mail báo) lấy khách TỪ TOKEN
-//! khi token mang khách (`autoxide_kernel::tenancy::link_token`): người nhận bấm link có thể tới tên
+//! khi token mang khách (`autoxide_kernel::unstable::tenancy::link_token`): người nhận bấm link có thể tới tên
 //! miền chính, không header `Autoxide-Tenant`. Vì vậy chúng nhận [`OptionalTenant`] thay cho
 //! `TenantContext`.
 
@@ -16,7 +16,8 @@ use autoxide_kernel::http::{
 };
 use autoxide_kernel::pagination::{Page, PageQuery};
 use autoxide_kernel::response::{Created, Data, Problem};
-use autoxide_kernel::tenancy::{OptionalTenant, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::tenancy::OptionalTenant;
 use autoxide_kernel::version::Tagged;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;

@@ -19,9 +19,9 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::OrgTarget;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::report::{FactSource, Measure};
-use autoxide_kernel::summary::{MetricValue, SummaryMetric, SummaryMetrics};
 use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext};
+use autoxide_kernel::unstable::report::{FactSource, Measure};
+use autoxide_kernel::unstable::summary::{MetricValue, SummaryMetric, SummaryMetrics};
 use jiff::civil::Weekday;
 use jiff::tz::TimeZone;
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder};

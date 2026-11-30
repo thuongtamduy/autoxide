@@ -67,6 +67,7 @@ jobs:
       alerts: ${{ steps.plan.outputs.alerts }}
       rust: ${{ steps.plan.outputs.rust }}
       semver: ${{ steps.plan.outputs.semver }}
+      signatures: ${{ steps.plan.outputs.signatures }}
       release: ${{ steps.plan.outputs.release }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -132,6 +133,8 @@ jobs:
             echo "image=$(pr_touches '^(Dockerfile|\.dockerignore|compose(\.[a-z0-9-]+)?\.ya?ml|about\.toml|about\.hbs|rust-toolchain\.toml)$|^\.github/workflows/(release|release-image)\.yml$')"
             # OAuth cho MCP bằng client MCP chính thức (D-20261127-mcp-sdk-ci-check).
             echo "mcp=$(touches '^modules/auth/|^crates/kernel/src/(http|mcp|security|data/|module)|^crates/app/|^scripts/mcp-oauth|^Cargo\.(lock|toml)$|^\.github/workflows/ci\.yml$')"
+            # Chữ ký của phần ổn định trong kernel / testkit (D-20261130-stable-signatures-job).
+            echo "signatures=$(pr_touches '^crates/(kernel|testkit|macros)/|^xtask/|^Cargo\.(lock|toml)$|^\.github/workflows/ci\.yml$')"
             # Luật cảnh báo Prometheus.
             echo "alerts=$(touches '^deploy/prometheus/|^\.github/workflows/ci\.yml$')"
           } >> "$GITHUB_OUTPUT"
@@ -349,6 +352,28 @@ jobs:
             status
           if-no-files-found: error
           retention-days: 1
+
+  # Phần ổn định của kernel và testkit không lộ kiểu thử nghiệm (`unstable::`) hay kiểu của thư viện kernel bọc
+  # (D-20261130-stable-signatures-job): dựng rustdoc JSON với feature mặc định. Tách khỏi job lint vì cần một lần dựng tài
+  # liệu; chỉ chạy khi thay đổi chạm kernel, testkit, xtask hay thư viện.
+  stable-signatures:
+    name: stable API signatures
+    needs: plan
+    if: ${{ needs.plan.outputs.signatures == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: cargo xtask stable-signatures
 
   semver:
     name: Rust API compatibility (cargo-semver-checks)
@@ -723,6 +748,7 @@ jobs:
       - sdk
       - mcp-oauth
       - semver
+      - stable-signatures
       - publish-check
       - upgrade
       - workflows

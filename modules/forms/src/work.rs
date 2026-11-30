@@ -8,7 +8,7 @@ use autoxide_kernel::access::{OrgTarget, Permission, Principal};
 use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::work::{Severity, WorkItem, WorkSource};
+use autoxide_kernel::unstable::work::{Severity, WorkItem, WorkSource};
 use uuid::Uuid;
 
 use crate::entity::{form, submission};
@@ -108,9 +108,9 @@ impl WorkSource for NewSubmissions {
 
 /// Cùng câu đếm, làm số liệu tóm tắt (bước 51 P4).
 #[autoxide_kernel::async_trait]
-impl autoxide_kernel::summary::SummaryMetric for NewSubmissions {
-    fn info(&self) -> autoxide_kernel::summary::MetricInfo {
-        autoxide_kernel::summary::MetricInfo::new(
+impl autoxide_kernel::unstable::summary::SummaryMetric for NewSubmissions {
+    fn info(&self) -> autoxide_kernel::unstable::summary::MetricInfo {
+        autoxide_kernel::unstable::summary::MetricInfo::new(
             "forms.new_submissions",
             "New form submissions",
             "Submissions with the status `new` now, in the forms you may review at the chosen unit; spam is not counted.",
@@ -127,8 +127,8 @@ impl autoxide_kernel::summary::SummaryMetric for NewSubmissions {
         tenant: &TenantContext,
         principal: &Principal,
         target: OrgTarget,
-    ) -> Result<autoxide_kernel::summary::MetricValue, Error> {
-        Ok(autoxide_kernel::summary::MetricValue::Count(
+    ) -> Result<autoxide_kernel::unstable::summary::MetricValue, Error> {
+        Ok(autoxide_kernel::unstable::summary::MetricValue::Count(
             WorkSource::count(self, tenant, principal, target).await?,
         ))
     }

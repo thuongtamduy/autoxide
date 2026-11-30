@@ -118,7 +118,7 @@ impl Module for InvoicesModule {
         events::all()
     }
 
-    fn facts(&self) -> Vec<autoxide_kernel::report::FactSource> {
+    fn facts(&self) -> Vec<autoxide_kernel::unstable::report::FactSource> {
         events::facts()
     }
 
@@ -133,7 +133,8 @@ impl Module for InvoicesModule {
             jobs: context.jobs(),
             tax: context.require::<dyn autoxide_tax::api::TaxEngine>()?,
             ledger: context.require::<dyn autoxide_ledger::api::Ledger>()?,
-            providers: context.contributions::<dyn autoxide_kernel::einvoice::EInvoiceProvider>(),
+            providers: context
+                .contributions::<dyn autoxide_kernel::unstable::einvoice::EInvoiceProvider>(),
             templates: context.require::<autoxide_kernel::template::TemplateEngine>()?,
             storage: context.require::<dyn autoxide_kernel::storage::Storage>().ok(),
         });
