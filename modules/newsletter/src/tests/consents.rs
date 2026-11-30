@@ -127,8 +127,8 @@ async fn backfill_chay_lai_khong_trung_va_so_loi_thi_khong_gui() {
         assert!(h.mailer.sent().iter().all(|mail| mail.dedupe_key.is_none()), "no campaign mail");
 
         ledger.set_failing(false);
-        assert_eq!(h.service.backfill_consents(&h.database).await.unwrap(), 4);
-        assert_eq!(h.service.backfill_consents(&h.database).await.unwrap(), 0);
+        assert_eq!(h.service.backfill_consents(autoxide_testkit::all_tenants(&h.database)).await.unwrap(), 4);
+        assert_eq!(h.service.backfill_consents(autoxide_testkit::all_tenants(&h.database)).await.unwrap(), 0);
         assert_eq!(ledger.source_refs().len(), 4);
         assert_eq!(
             ledger

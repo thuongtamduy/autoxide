@@ -147,7 +147,9 @@ pub(crate) async fn send(h: &Harness, id: Uuid) -> Campaign {
 /// Một job chưa chạy của module (bỏ qua `run_at` nếu `any_time`).
 pub(crate) async fn next_job(database: &Database, any_time: bool) -> Option<(Uuid, String, Value)> {
     let due = if any_time { "" } else { "AND run_at <= :now " };
-    let select = autoxide_testkit::all_tenants(database).read().sql(&format!(
+    let all = autoxide_testkit::all_tenants(database);
+    let read = all.read();
+    let select = read.sql(&format!(
         "SELECT id, kind, payload FROM newsletter_jobs WHERE completed_at IS NULL {due}\
          ORDER BY run_at, id LIMIT 1"
     ));
