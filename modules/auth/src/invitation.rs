@@ -7,7 +7,6 @@
 //! khẩu nếu gửi) và đăng nhập luôn; đã có → phải đang đăng nhập đúng tài khoản đó, chỉ thêm role.
 
 use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -17,12 +16,12 @@ use autoxide_kernel::event::{Actor, Outbox};
 use autoxide_kernel::i18n::{Language, Translations};
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler, JobQueue};
 use autoxide_kernel::mail::{MailTemplate, Mailer};
-use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
-use autoxide_kernel::tenancy::{DatabaseRegistry, OrgId, ScopeExt, TenantContext, root_of};
+use autoxide_kernel::db::{Col, Queries as _, Record, TenantKey};
+use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::tenancy::{DatabaseRegistry, OrgId, TenantContext, root_of};
+use autoxide_kernel::time::Duration;
 use autoxide_kernel::tokens::{OneTimeTokens, TokenRejection};
 use autoxide_kernel::unstable::tenancy::link_token;
-use sea_orm::sea_query::Expr;
-use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, Set};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
@@ -40,45 +39,30 @@ fn tokens() -> OneTimeTokens {
     OneTimeTokens::new("auth")
 }
 
-pub(crate) mod entity {
-    use autoxide_kernel::time::Timestamp;
-    use sea_orm::entity::prelude::*;
-
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "auth_invitation")]
-    pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
-        pub tenant_id: Uuid,
-        #[sea_orm(primary_key, auto_increment = false)]
-        pub id: Uuid,
-        pub email: String,
-        pub name: String,
-        pub org_id: Uuid,
-        /// JSON: mảng ID role.
-        pub role_ids: String,
-        pub reference: Option<String>,
-        pub invited_by: Option<Uuid>,
-        /// `pending`, `accepted`, `revoked`.
-        pub status: String,
-        pub expires_at: Timestamp,
-        pub accepted_user_id: Option<Uuid>,
-        pub created_at: Timestamp,
-        pub updated_at: Timestamp,
-    }
-
-    impl ActiveModelBehavior for ActiveModel {}
-
-    impl autoxide_kernel::tenancy::TenantScoped for Entity {
-        fn tenant_column() -> Self::Column {
-            Column::TenantId
-        }
-    }
+/// Một lời mời (`auth_invitation`). Khoá chính (`tenant_id`, `id`).
+#[derive(Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "auth_invitation", scope = tenant)]
+pub(crate) struct InvitationRow {
+    pub tenant_id: TenantKey,
+    pub id: Uuid,
+    pub email: String,
+    pub name: String,
+    pub org_id: Uuid,
+    /// JSON: mảng ID role.
+    pub role_ids: String,
+    pub reference: Option<String>,
+    pub invited_by: Option<Uuid>,
+    /// `pending`, `accepted`, `revoked`.
+    pub status: String,
+    pub expires_at: Timestamp,
+    pub accepted_user_id: Option<Uuid>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
 }
 
-pub(crate) type Invitation = entity::Model;
+pub(crate) type Invitation = InvitationRow;
 
-impl entity::Model {
+impl InvitationRow {
     pub(crate) fn roles(&self) -> Vec<Uuid> {
         serde_json::from_str(&self.role_ids).unwrap_or_default()
     }
@@ -216,24 +200,24 @@ impl Invitations {
         }
         crate::role::refuse_grants(problems)?;
         let now = now();
-        let row = entity::ActiveModel {
-            tenant_id: Set(tenant.id().as_uuid()),
-            id: Set(Uuid::now_v7()),
-            email: Set(email),
-            name: Set(name),
-            org_id: Set(org_id),
-            role_ids: Set(serde_json::to_string(&roles).map_err(Error::internal)?),
-            reference: Set(input.reference),
-            invited_by: Set(principal.map(Principal::user_id)),
-            status: Set("pending".to_owned()),
-            expires_at: Set(now + SignedDuration::from_hours(24 * self.days)),
-            accepted_user_id: Set(None),
-            created_at: Set(now),
-            updated_at: Set(now),
+        let row = InvitationRow {
+            tenant_id: TenantKey::new(tenant.id()),
+            id: Uuid::now_v7(),
+            email,
+            name,
+            org_id,
+            role_ids: serde_json::to_string(&roles).map_err(Error::internal)?,
+            reference: input.reference,
+            invited_by: principal.map(Principal::user_id),
+            status: "pending".to_owned(),
+            expires_at: now + Duration::from_days(self.days),
+            accepted_user_id: None,
+            created_at: now,
+            updated_at: now,
         };
         let actor = principal.map_or_else(Actor::system, Actor::from);
         let transaction = tenant.db().begin_write().await?;
-        let row = row.insert(&transaction).await?;
+        transaction.insert(row.clone()).exec().await?;
         let event = events::InvitationCreated { before: None, after: Some(describe(&row)) };
         self.outbox.record(&transaction, tenant, actor, subject(row.id), &event).await?;
         let job = InvitationJob { invitation_id: row.id, language: language.tag().to_owned() };
@@ -244,9 +228,12 @@ impl Invitations {
     }
 
     async fn find(&self, tenant: &TenantContext, id: Uuid) -> Result<Invitation, Error> {
-        entity::Entity::find_by_id((tenant.id().as_uuid(), id))
-            .scoped(tenant)
-            .one(&tenant.db().read())
+        tenant
+            .db()
+            .read()
+            .find::<InvitationRow>()
+            .filter(InvitationRow::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| not_found(id))
     }
@@ -276,12 +263,14 @@ impl Invitations {
         status: Option<&str>,
         page: &PageRequest,
     ) -> Result<Page<Invitation>, Error> {
-        let scope = principal.scope_condition(&INVITATIONS_MANAGE, entity::Column::OrgId, None)?;
-        let mut select = entity::Entity::find().filter(scope).scoped(tenant);
+        let no_owner: Option<Col<InvitationRow, Uuid>> = None;
+        let scope = principal.scope(&INVITATIONS_MANAGE, InvitationRow::ORG_ID, no_owner)?;
+        let read = tenant.db().read();
+        let mut select = read.find::<InvitationRow>().filter(scope);
         if let Some(status) = status {
-            select = select.filter(entity::Column::Status.eq(status));
+            select = select.filter(InvitationRow::STATUS.eq(status.to_owned()));
         }
-        fetch_page(select, entity::Column::Id, |row| row.id, page, &tenant.db().read()).await
+        select.page_keyed(InvitationRow::ID, |row| row.id, page).await
     }
 
     /// Thu hồi: link đã gửi hết dùng được. Đã thu hồi: giữ nguyên.
@@ -296,15 +285,15 @@ impl Invitations {
             return if current.status == "revoked" { Ok(current) } else { Err(not_pending(id)) };
         }
         let transaction = tenant.db().begin_write().await?;
-        let revoked = entity::Entity::update_many()
-            .col_expr(entity::Column::Status, Expr::value("revoked"))
-            .col_expr(entity::Column::UpdatedAt, Expr::value(now()))
-            .filter(entity::Column::Id.eq(id))
-            .filter(entity::Column::Status.eq("pending"))
-            .scoped(tenant)
-            .exec(&transaction)
+        let revoked = transaction
+            .update::<InvitationRow>()
+            .set(InvitationRow::STATUS, "revoked".to_owned())
+            .set(InvitationRow::UPDATED_AT, now())
+            .filter(InvitationRow::ID.eq(id))
+            .filter(InvitationRow::STATUS.eq("pending".to_owned()))
+            .exec()
             .await?;
-        if revoked.rows_affected == 0 {
+        if revoked == 0 {
             // Lời mời vừa được nhận (hay vừa thu hồi) sau lúc đọc ở trên: không phát event thu hồi
             // cho một lời mời không còn `pending`.
             transaction.rollback().await?;
@@ -312,9 +301,10 @@ impl Invitations {
             return if current.status == "revoked" { Ok(current) } else { Err(not_pending(id)) };
         }
         tokens().revoke(&transaction, tenant, PURPOSE, &id.to_string()).await?;
-        let after = entity::Entity::find_by_id((tenant.id().as_uuid(), id))
-            .scoped(tenant)
-            .one(&transaction)
+        let after = transaction
+            .find::<InvitationRow>()
+            .filter(InvitationRow::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| not_found(id))?;
         let event = events::InvitationRevoked {
@@ -342,15 +332,12 @@ impl Invitations {
         }
         let now = now();
         let transaction = tenant.db().begin_write().await?;
-        entity::Entity::update_many()
-            .col_expr(
-                entity::Column::ExpiresAt,
-                Expr::value(now + SignedDuration::from_hours(24 * self.days)),
-            )
-            .col_expr(entity::Column::UpdatedAt, Expr::value(now))
-            .filter(entity::Column::Id.eq(id))
-            .scoped(tenant)
-            .exec(&transaction)
+        transaction
+            .update::<InvitationRow>()
+            .set(InvitationRow::EXPIRES_AT, now + Duration::from_days(self.days))
+            .set(InvitationRow::UPDATED_AT, now)
+            .filter(InvitationRow::ID.eq(id))
+            .exec()
             .await?;
         tokens().revoke(&transaction, tenant, PURPOSE, &id.to_string()).await?;
         let job = InvitationJob { invitation_id: id, language: language.tag().to_owned() };
@@ -379,7 +366,7 @@ impl Invitations {
         let subject = invitation.id.to_string();
         let transaction = tenant.db().begin_write().await?;
         tokens().revoke(&transaction, tenant, PURPOSE, &subject).await?;
-        let ttl = invitation.expires_at - now;
+        let ttl = invitation.expires_at.since(now);
         let raw = tokens().issue(&transaction, tenant, PURPOSE, &subject, None, ttl).await?.token;
         transaction.commit().await?;
         let token = link_token(tenant, &raw);
@@ -579,16 +566,16 @@ impl Invitations {
         // Chốt lời mời trước khi gán role, chỉ khi nó còn `pending` (D-181): quản trị vừa thu hồi
         // (`revoke` đổi có điều kiện cùng dòng) trong lúc người được mời đang nhận thì bên nhận thấy
         // lời mời đã đóng và không nhận role — không ghi đè `revoked` thành `accepted`.
-        let accepted = entity::Entity::update_many()
-            .col_expr(entity::Column::Status, Expr::value("accepted"))
-            .col_expr(entity::Column::AcceptedUserId, Expr::value(Some(user_id)))
-            .col_expr(entity::Column::UpdatedAt, Expr::value(now()))
-            .filter(entity::Column::Id.eq(id))
-            .filter(entity::Column::Status.eq("pending"))
-            .scoped(&tenant)
-            .exec(&transaction)
+        let accepted = transaction
+            .update::<InvitationRow>()
+            .set(InvitationRow::STATUS, "accepted".to_owned())
+            .set(InvitationRow::ACCEPTED_USER_ID, Some(user_id))
+            .set(InvitationRow::UPDATED_AT, now())
+            .filter(InvitationRow::ID.eq(id))
+            .filter(InvitationRow::STATUS.eq("pending".to_owned()))
+            .exec()
             .await?;
-        if accepted.rows_affected == 0 {
+        if accepted == 0 {
             transaction.rollback().await?;
             return Err(invalid().with_reason("closed"));
         }

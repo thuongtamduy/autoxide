@@ -581,6 +581,19 @@ impl Module for AuthModule {
             autoxide_kernel::db::RecordInfo::of::<oidc::provider::ProviderRow>(),
             autoxide_kernel::db::RecordInfo::of::<support::SupportGrantRow>(),
             autoxide_kernel::db::RecordInfo::of::<delegation::DelegationRow>(),
+            autoxide_kernel::db::RecordInfo::of::<invitation::InvitationRow>(),
+            autoxide_kernel::db::RecordInfo::of::<guardrail::entity::GuardrailRow>(),
+            autoxide_kernel::db::RecordInfo::of::<scim::entity::ScimTokenRow>(),
+            autoxide_kernel::db::RecordInfo::of::<scim::entity::ScimUserRow>(),
+            autoxide_kernel::db::RecordInfo::of::<scim::entity::ScimGroupRow>(),
+            autoxide_kernel::db::RecordInfo::of::<scim::entity::ScimMemberRow>(),
+            autoxide_kernel::db::RecordInfo::of::<scim::entity::ScimMappingRow>(),
+            autoxide_kernel::db::RecordInfo::of::<scim::entity::ScimGrantRow>(),
+            autoxide_kernel::db::RecordInfo::of::<session::entity::RefreshTokenRow>(),
+            autoxide_kernel::db::RecordInfo::of::<session::challenge::ChallengeRow>(),
+            autoxide_kernel::db::RecordInfo::of::<role::entity::RoleRow>(),
+            autoxide_kernel::db::RecordInfo::of::<role::entity::RolePermissionRow>(),
+            autoxide_kernel::db::RecordInfo::of::<role::entity::UserRoleRow>(),
         ]
     }
 
