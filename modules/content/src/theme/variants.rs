@@ -13,9 +13,8 @@ use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
 use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext};
-use autoxide_kernel::time::{self, Timestamp};
+use autoxide_kernel::time::{TimeZone, Timestamp};
 use autoxide_kernel::unstable::tenancy::Site;
-use jiff::tz::TimeZone;
 use sea_orm::sea_query::Condition;
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, PaginatorTrait, QueryFilter, Set,
@@ -106,7 +105,7 @@ impl ContentService {
         match orgs.setting(tenant, org, "organizations.timezone").await {
             Ok(found) => found
                 .and_then(|setting| setting.value)
-                .and_then(|value| value.as_str().and_then(time::zone))
+                .and_then(|value| value.as_str().and_then(TimeZone::get))
                 .unwrap_or(TimeZone::UTC),
             Err(error) => {
                 tracing::warn!(%error, "cannot read the time zone of a unit; using UTC");

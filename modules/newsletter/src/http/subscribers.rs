@@ -7,30 +7,28 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{
+    NoContent, Params, Path, Query, Schema, State, ValidJson, Validate, endpoint,
+};
 use autoxide_kernel::pagination::{Page, PageQuery};
 use autoxide_kernel::response::{Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::version::{IfMatch, Tagged};
-use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
-use validator::Validate;
 
 use super::{choice, page_request, present, required, uuid_param};
 use crate::audience::subscribers::{
     ImportInput, ImportPerson, ImportReport, Membership, Subscriber, SubscriberChange,
     SubscriberFilter, SubscriberSort, SubscriberStatus, SubscriptionStatus,
 };
-use crate::entity::delivery;
+use crate::entity::DeliveryRow;
 use crate::service::NewsletterService;
 use crate::text::Locale;
 
 /// A subscription of a subscriber to one list.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 pub(crate) struct SubscriptionResponse {
     pub list_id: Uuid,
     /// `null` when the list was deleted.
@@ -62,7 +60,7 @@ impl From<Membership> for SubscriptionResponse {
 }
 
 /// A subscriber (one per email address).
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 pub(crate) struct SubscriberResponse {
     pub id: Uuid,
     /// In lower case.
@@ -106,7 +104,7 @@ impl From<Subscriber> for SubscriberResponse {
 }
 
 /// Which subscribers to list.
-#[derive(Debug, Default, Deserialize, IntoParams)]
+#[derive(Debug, Default, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct SubscribersQuery {
     /// Part of the email address, any case.
@@ -127,7 +125,7 @@ pub(crate) struct SubscribersQuery {
 }
 
 /// One person to import.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ImportPersonRequest {
     #[schema(example = "ada@example.com")]
@@ -142,7 +140,7 @@ pub(crate) struct ImportPersonRequest {
 }
 
 /// People to import into lists, already agreeing to get mail.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ImportRequest {
     /// 1 to 1000 people.
@@ -159,7 +157,7 @@ pub(crate) struct ImportRequest {
 }
 
 /// Changes to a subscriber. Omitted fields stay as they are.
-#[derive(Debug, Default, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Default, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct UpdateSubscriberRequest {
     #[serde(default, deserialize_with = "present")]
@@ -184,12 +182,11 @@ pub(crate) struct UpdateSubscriberRequest {
 ///
 /// Requires `newsletter.read`. Newest first, with their subscriptions; follow
 /// `pagination.next_cursor` with the same filters for more.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/subscribers",
-    extensions(("x-permissions" = json!(["newsletter.read"]))),
+        permission = "newsletter.read",
     operation_id = "list_newsletter_subscribers",
-    security(("bearer" = [])),
     params(SubscribersQuery, PageQuery),
     responses(
         (status = 200, description = "One page of subscribers.", body = Page<SubscriberResponse>),
@@ -243,12 +240,11 @@ pub(crate) async fn list_subscribers(
 /// unsubscribed from a list stays unsubscribed there. Suppressed addresses are imported but
 /// get no mail. Every problem is reported at once (paths like `subscribers[3].email`). Retry
 /// safely with an `Idempotency-Key` header.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/subscribers/import",
-    extensions(("x-permissions" = json!(["newsletter.manage"]))),
+        permission = "newsletter.manage",
     operation_id = "import_newsletter_subscribers",
-    security(("bearer" = [])),
     request_body = ImportRequest,
     responses(
         (status = 200, description = "What the import did.", body = Data<ImportReport>),
@@ -285,12 +281,11 @@ pub(crate) async fn import_subscribers(
 /// Get a subscriber.
 ///
 /// Requires `newsletter.read`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/subscribers/{id}",
-    extensions(("x-permissions" = json!(["newsletter.read"]))),
+        permission = "newsletter.read",
     operation_id = "get_newsletter_subscriber",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the subscriber.")),
     responses(
         (status = 200, description = "The subscriber.", body = Data<SubscriberResponse>, headers(("ETag" = String, description = "Version; send it in `If-Match` to change the subscriber."))),
@@ -313,12 +308,11 @@ pub(crate) async fn get_subscriber(
 ///
 /// Requires `newsletter.manage`. `If-Match` is required. Block someone with
 /// `{"status": "blocked"}`; unsubscribe them from lists with `unsubscribe_list_ids`.
-#[utoipa::path(
+#[endpoint(
     patch,
     path = "/subscribers/{id}",
-    extensions(("x-permissions" = json!(["newsletter.manage"]))),
+        permission = "newsletter.manage",
     operation_id = "update_newsletter_subscriber",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the subscriber."), ("If-Match" = String, Header, description = "Required: the `ETag` you read (or `*`).")),
     request_body = UpdateSubscriberRequest,
     responses(
@@ -358,12 +352,12 @@ pub(crate) async fn update_subscriber(
 /// delivery history and pending confirmation links. A suppression of the address is kept.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/subscribers/{id}",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["newsletter.manage"]))),
+        permission = "newsletter.manage",
+    approval = "agent",
     operation_id = "delete_newsletter_subscriber",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the subscriber.")),
     responses(
         (status = 204, description = "Deleted."),
@@ -377,13 +371,13 @@ pub(crate) async fn delete_subscriber(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
-) -> Result<StatusCode, Error> {
+) -> Result<NoContent, Error> {
     service.delete_subscriber(&tenant, &principal, id).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(NoContent)
 }
 
 /// Whose data.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct EmailQuery {
     /// The email address of the person (any case).
@@ -392,7 +386,7 @@ pub(crate) struct EmailQuery {
 }
 
 /// One mail of a campaign to the person.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = NewsletterDelivery)]
 pub(crate) struct DeliveryResponse {
     pub campaign_id: Uuid,
@@ -403,8 +397,8 @@ pub(crate) struct DeliveryResponse {
     pub error: Option<String>,
 }
 
-impl From<delivery::Model> for DeliveryResponse {
-    fn from(row: delivery::Model) -> Self {
+impl From<DeliveryRow> for DeliveryResponse {
+    fn from(row: DeliveryRow) -> Self {
         DeliveryResponse {
             campaign_id: row.campaign_id,
             status: row.status,
@@ -415,7 +409,7 @@ impl From<delivery::Model> for DeliveryResponse {
 }
 
 /// Everything the newsletter holds about one email address.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = NewsletterEmailData)]
 pub(crate) struct EmailDataResponse {
     /// The address, as matched (lower case).
@@ -429,7 +423,7 @@ pub(crate) struct EmailDataResponse {
 }
 
 /// Result of erasing an email address.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = NewsletterErased)]
 pub(crate) struct ErasedResponse {
     /// A subscriber was deleted.
@@ -441,12 +435,11 @@ pub(crate) struct ErasedResponse {
 /// Requires `newsletter.export`. For a request of the person the data is about: the
 /// subscriber, their subscriptions with consent records, the campaign mails sent to them and
 /// a suppression of the address.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/data",
-    extensions(("x-permissions" = json!(["newsletter.export"]))),
+        permission = "newsletter.export",
     operation_id = "export_newsletter_email_data",
-    security(("bearer" = [])),
     params(EmailQuery),
     responses(
         (status = 200, description = "The data.", body = Data<EmailDataResponse>),
@@ -484,12 +477,12 @@ pub(crate) async fn get_email_data(
 /// person asks. The event `newsletter.subscriber_erased` does not carry the address.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/data",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["newsletter.export"]))),
+        permission = "newsletter.export",
+    approval = "agent",
     operation_id = "erase_newsletter_email_data",
-    security(("bearer" = [])),
     params(EmailQuery),
     responses(
         (status = 200, description = "Whether a subscriber was deleted.", body = Data<ErasedResponse>),

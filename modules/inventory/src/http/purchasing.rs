@@ -5,20 +5,17 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{
+    Params, Path, Query, Routes, Schema, State, ValidJson, Validate, endpoint,
+};
 use autoxide_kernel::money::Money;
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
 use autoxide_kernel::reference::Submitted;
-use autoxide_kernel::response::{Created, Data, Problem};
+use autoxide_kernel::response::{Created, Data, Problem, Saved};
+use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
-use axum::extract::{Path, Query, State};
-use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Deserializer, Serialize};
-use utoipa::{IntoParams, ToSchema};
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::permissions::{PURCHASING_MANAGE, PURCHASING_READ, READ, RECEIVE};
 use crate::purchasing::{
@@ -29,21 +26,27 @@ use crate::receipts::{
 };
 use crate::service::InventoryService;
 
-pub(crate) fn routes(service: Arc<InventoryService>) -> OpenApiRouter {
-    OpenApiRouter::new()
-        .routes(routes!(list_suppliers, create_supplier))
-        .routes(routes!(get_supplier, update_supplier))
-        .routes(routes!(list_purchase_orders, create_purchase_order))
-        .routes(routes!(get_purchase_order, update_purchase_order))
-        .routes(routes!(order_purchase_order))
-        .routes(routes!(close_purchase_order))
-        .routes(routes!(cancel_purchase_order))
-        .routes(routes!(list_receipts, create_receipt))
-        .routes(routes!(get_receipt))
-        .routes(routes!(retry_receipt_ledger))
-        .routes(routes!(list_supplier_returns, create_supplier_return))
-        .routes(routes!(get_supplier_return))
-        .with_state(service)
+pub(crate) fn routes() -> Routes<Arc<InventoryService>> {
+    routes![
+        list_suppliers,
+        create_supplier,
+        get_supplier,
+        update_supplier,
+        list_purchase_orders,
+        create_purchase_order,
+        get_purchase_order,
+        update_purchase_order,
+        order_purchase_order,
+        close_purchase_order,
+        cancel_purchase_order,
+        list_receipts,
+        create_receipt,
+        get_receipt,
+        retry_receipt_ledger,
+        list_supplier_returns,
+        create_supplier_return,
+        get_supplier_return,
+    ]
 }
 
 // Trường JSON có ba trạng thái: không gửi (`None`), `null` (`Some(None)`), có giá trị.
@@ -56,7 +59,7 @@ where
 }
 
 /// A supplier.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 #[schema(as = InventorySupplier)]
 pub(crate) struct SupplierResponse {
     pub id: Uuid,
@@ -104,7 +107,7 @@ impl From<Supplier> for SupplierResponse {
 }
 
 /// A supplier to create.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = InventorySupplierRequest)]
 pub(crate) struct SupplierRequest {
@@ -128,7 +131,7 @@ pub(crate) struct SupplierRequest {
 }
 
 /// Changes to a supplier; `null` clears an optional field.
-#[derive(Debug, Default, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Default, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = InventorySupplierUpdate)]
 pub(crate) struct SupplierUpdate {
@@ -155,7 +158,7 @@ pub(crate) struct SupplierUpdate {
 }
 
 /// Filters of the supplier list.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 pub(crate) struct SuppliersQuery {
     /// Words of the name, with or without Vietnamese accents.
     pub q: Option<String>,
@@ -167,12 +170,11 @@ pub(crate) struct SuppliersQuery {
 ///
 /// Requires `inventory.purchasing.read`. `payable` comes from module `ledger` in one call for the
 /// whole page.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/suppliers",
-    extensions(("x-permissions" = json!(["inventory.purchasing.read"]))),
+    permission = "inventory.purchasing.read",
     operation_id = "list_inventory_suppliers",
-    security(("bearer" = [])),
     params(SuppliersQuery, PageQuery),
     responses(
         (status = 200, description = "One page of suppliers.", body = Page<SupplierResponse>),
@@ -199,12 +201,11 @@ async fn list_suppliers(
 /// Create a supplier.
 ///
 /// Requires `inventory.purchasing.manage` on the unit and the plan feature `inventory.purchasing`.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/suppliers",
-    extensions(("x-permissions" = json!(["inventory.purchasing.manage"]))),
+    permission = "inventory.purchasing.manage",
     operation_id = "create_inventory_supplier",
-    security(("bearer" = [])),
     request_body = SupplierRequest,
     responses(
         (status = 201, description = "The supplier.", body = Data<SupplierResponse>, headers(("Location" = String, description = "Path of the supplier."))),
@@ -242,12 +243,11 @@ async fn create_supplier(
 /// Get a supplier with what you owe it.
 ///
 /// Requires `inventory.purchasing.read` covering the supplier's unit.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/suppliers/{id}",
-    extensions(("x-permissions" = json!(["inventory.purchasing.read"]))),
+    permission = "inventory.purchasing.read",
     operation_id = "get_inventory_supplier",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the supplier.")),
     responses(
         (status = 200, description = "The supplier.", body = Data<SupplierResponse>),
@@ -269,12 +269,11 @@ async fn get_supplier(
 /// Change a supplier.
 ///
 /// Requires `inventory.purchasing.manage` covering the supplier's unit.
-#[utoipa::path(
+#[endpoint(
     patch,
     path = "/suppliers/{id}",
-    extensions(("x-permissions" = json!(["inventory.purchasing.manage"]))),
+    permission = "inventory.purchasing.manage",
     operation_id = "update_inventory_supplier",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the supplier.")),
     request_body = SupplierUpdate,
     responses(
@@ -311,7 +310,7 @@ async fn update_supplier(
 }
 
 /// A variant, a quantity and a unit cost.
-#[derive(Debug, Clone, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Deserialize, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = InventoryCostLine)]
 pub(crate) struct CostLine {
@@ -323,7 +322,7 @@ pub(crate) struct CostLine {
 }
 
 /// One line of a purchase order.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 #[schema(as = InventoryPurchaseOrderLine)]
 pub(crate) struct PurchaseOrderLineResponse {
     pub variant_id: Uuid,
@@ -333,7 +332,7 @@ pub(crate) struct PurchaseOrderLineResponse {
 }
 
 /// A purchase order to a supplier.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 #[schema(as = InventoryPurchaseOrder)]
 pub(crate) struct PurchaseOrderResponse {
     pub id: Uuid,
@@ -383,7 +382,7 @@ impl TryFrom<PurchaseOrder> for PurchaseOrderResponse {
 }
 
 /// A purchase order to create or change (while a draft).
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = InventoryPurchaseOrderRequest)]
 pub(crate) struct PurchaseOrderRequest {
@@ -418,7 +417,7 @@ impl From<PurchaseOrderRequest> for PurchaseOrderInput {
 }
 
 /// Filters of the purchase order list.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 pub(crate) struct PurchaseOrdersQuery {
     /// Only purchase orders to this supplier.
     pub supplier_id: Option<Uuid>,
@@ -429,12 +428,11 @@ pub(crate) struct PurchaseOrdersQuery {
 /// List purchase orders in your scope.
 ///
 /// Requires `inventory.purchasing.read`. Newest first unless `order=asc`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/purchase-orders",
-    extensions(("x-permissions" = json!(["inventory.purchasing.read"]))),
+    permission = "inventory.purchasing.read",
     operation_id = "list_inventory_purchase_orders",
-    security(("bearer" = [])),
     params(PurchaseOrdersQuery, PageQuery),
     responses(
         (status = 200, description = "One page of purchase orders.", body = Page<PurchaseOrderResponse>),
@@ -472,12 +470,11 @@ async fn list_purchase_orders(
 ///
 /// Requires `inventory.purchasing.manage` covering the receiving warehouse and the plan feature
 /// `inventory.purchasing`. Retry safely with an `Idempotency-Key` header.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/purchase-orders",
-    extensions(("x-permissions" = json!(["inventory.purchasing.manage"]))),
+    permission = "inventory.purchasing.manage",
     operation_id = "create_inventory_purchase_order",
-    security(("bearer" = [])),
     request_body = PurchaseOrderRequest,
     responses(
         (status = 201, description = "The draft purchase order.", body = Data<PurchaseOrderResponse>, headers(("Location" = String, description = "Path of the purchase order."))),
@@ -502,12 +499,11 @@ async fn create_purchase_order(
 /// Get a purchase order.
 ///
 /// Requires `inventory.purchasing.read` covering the receiving warehouse.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/purchase-orders/{id}",
-    extensions(("x-permissions" = json!(["inventory.purchasing.read"]))),
+    permission = "inventory.purchasing.read",
     operation_id = "get_inventory_purchase_order",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the purchase order.")),
     responses(
         (status = 200, description = "The purchase order.", body = Data<PurchaseOrderResponse>),
@@ -531,12 +527,11 @@ async fn get_purchase_order(
 ///
 /// Requires `inventory.purchasing.manage` covering the receiving warehouse. The warehouse and
 /// supplier cannot change.
-#[utoipa::path(
+#[endpoint(
     patch,
     path = "/purchase-orders/{id}",
-    extensions(("x-permissions" = json!(["inventory.purchasing.manage"]))),
+    permission = "inventory.purchasing.manage",
     operation_id = "update_inventory_purchase_order",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the purchase order.")),
     request_body = PurchaseOrderRequest,
     responses(
@@ -575,12 +570,11 @@ async fn move_order(
 /// Send a draft purchase order to the supplier: its units count as `incoming`.
 ///
 /// Requires `inventory.purchasing.manage` covering the receiving warehouse.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/purchase-orders/{id}/order",
-    extensions(("x-permissions" = json!(["inventory.purchasing.manage"]))),
+    permission = "inventory.purchasing.manage",
     operation_id = "order_inventory_purchase_order",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the purchase order.")),
     responses(
         (status = 200, description = "The purchase order, now `ordered`.", body = Data<PurchaseOrderResponse>),
@@ -604,12 +598,12 @@ async fn order_purchase_order(
 /// Requires `inventory.purchasing.manage` covering the receiving warehouse.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/purchase-orders/{id}/close",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["inventory.purchasing.manage"]))),
+    permission = "inventory.purchasing.manage",
+    approval = "agent",
     operation_id = "close_inventory_purchase_order",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the purchase order.")),
     responses(
         (status = 200, description = "The purchase order, now `closed`.", body = Data<PurchaseOrderResponse>),
@@ -631,12 +625,11 @@ async fn close_purchase_order(
 /// Cancel a purchase order that is a draft, or ordered with nothing received.
 ///
 /// Requires `inventory.purchasing.manage` covering the receiving warehouse.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/purchase-orders/{id}/cancel",
-    extensions(("x-permissions" = json!(["inventory.purchasing.manage"]))),
+    permission = "inventory.purchasing.manage",
     operation_id = "cancel_inventory_purchase_order",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the purchase order.")),
     responses(
         (status = 200, description = "The purchase order, now `cancelled`.", body = Data<PurchaseOrderResponse>),
@@ -656,7 +649,7 @@ async fn cancel_purchase_order(
 }
 
 /// One line of a goods receipt.
-#[derive(Debug, Clone, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Deserialize, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = InventoryReceiptLineRequest)]
 pub(crate) struct ReceiptLineRequest {
@@ -674,7 +667,7 @@ pub(crate) struct ReceiptLineRequest {
 }
 
 /// A goods receipt.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = InventoryReceiptRequest)]
 pub(crate) struct ReceiptRequest {
@@ -691,7 +684,7 @@ pub(crate) struct ReceiptRequest {
 }
 
 /// One line of a goods receipt.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 #[schema(as = InventoryReceiptLine)]
 pub(crate) struct ReceiptLineResponse {
     pub variant_id: Uuid,
@@ -703,7 +696,7 @@ pub(crate) struct ReceiptLineResponse {
 }
 
 /// A goods receipt.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 #[schema(as = InventoryReceipt)]
 pub(crate) struct ReceiptResponse {
     pub id: Uuid,
@@ -759,7 +752,7 @@ impl TryFrom<Receipt> for ReceiptResponse {
 }
 
 /// Filter of the receipt list.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 pub(crate) struct ReceiptsQuery {
     /// Only receipts from this supplier.
     pub supplier_id: Option<Uuid>,
@@ -768,12 +761,11 @@ pub(crate) struct ReceiptsQuery {
 /// List goods receipts in your scope.
 ///
 /// Requires `inventory.receive`. Newest first unless `order=asc`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/receipts",
-    extensions(("x-permissions" = json!(["inventory.receive"]))),
+    permission = "inventory.receive",
     operation_id = "list_inventory_receipts",
-    security(("bearer" = [])),
     params(ReceiptsQuery, PageQuery),
     responses(
         (status = 200, description = "One page of goods receipts.", body = Page<ReceiptResponse>),
@@ -827,12 +819,11 @@ fn receipt_input(input: ReceiptRequest) -> ReceiptInput {
 /// average cost; a purchase order can be received in parts, never beyond what was ordered. With
 /// a supplier and module `ledger`, a job posts Debit inventory / Credit supplier payable. Send the
 /// same `reference` and content again to get the receipt already made (`200`).
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/receipts",
-    extensions(("x-permissions" = json!(["inventory.receive"]))),
+    permission = "inventory.receive",
     operation_id = "create_inventory_receipt",
-    security(("bearer" = [])),
     request_body = ReceiptRequest,
     responses(
         (status = 200, description = "The receipt was made before with this `reference` and content.", body = Data<ReceiptResponse>),
@@ -849,28 +840,25 @@ async fn create_receipt(
     tenant: TenantContext,
     principal: Principal,
     ValidJson(input): ValidJson<ReceiptRequest>,
-) -> Result<Response, Error> {
+) -> Result<Saved<ReceiptResponse>, Error> {
     principal.require(&RECEIVE)?;
     Ok(match service.create_receipt(&tenant, &principal, receipt_input(input)).await? {
         Submitted::Created(receipt) => {
             let receipt = ReceiptResponse::try_from(receipt)?;
-            Created::new(format!("/inventory/receipts/{}", receipt.id), receipt).into_response()
+            Saved::Created(Created::new(format!("/inventory/receipts/{}", receipt.id), receipt))
         }
-        Submitted::Replayed(receipt) => {
-            Data { data: ReceiptResponse::try_from(receipt)? }.into_response()
-        }
+        Submitted::Replayed(receipt) => Saved::Existing(ReceiptResponse::try_from(receipt)?),
     })
 }
 
 /// Get a goods receipt.
 ///
 /// Requires `inventory.receive` or `inventory.read` covering the warehouse.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/receipts/{id}",
-    extensions(("x-permissions" = json!(["inventory.receive", "inventory.read"]))),
+    permission = ["inventory.receive", "inventory.read"],
     operation_id = "get_inventory_receipt",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the receipt.")),
     responses(
         (status = 200, description = "The receipt.", body = Data<ReceiptResponse>),
@@ -896,12 +884,11 @@ async fn get_receipt(
 ///
 /// Requires `inventory.purchasing.manage` covering the warehouse. The receipt goes back to
 /// `pending` and the posting job runs again.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/receipts/{id}/retry-ledger",
-    extensions(("x-permissions" = json!(["inventory.purchasing.manage"]))),
+    permission = "inventory.purchasing.manage",
     operation_id = "retry_inventory_receipt_ledger",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the receipt.")),
     responses(
         (status = 200, description = "The receipt, now `pending`.", body = Data<ReceiptResponse>),
@@ -923,7 +910,7 @@ async fn retry_receipt_ledger(
 }
 
 /// One line of a supplier return.
-#[derive(Debug, Clone, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Deserialize, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = InventorySupplierReturnLineRequest)]
 pub(crate) struct ReturnLineRequest {
@@ -940,7 +927,7 @@ pub(crate) struct ReturnLineRequest {
 }
 
 /// A return of goods to a supplier.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = InventorySupplierReturnRequest)]
 pub(crate) struct ReturnRequest {
@@ -955,7 +942,7 @@ pub(crate) struct ReturnRequest {
 }
 
 /// One line of a supplier return.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 #[schema(as = InventorySupplierReturnLine)]
 pub(crate) struct ReturnLineResponse {
     pub variant_id: Uuid,
@@ -966,7 +953,7 @@ pub(crate) struct ReturnLineResponse {
 }
 
 /// A return of goods to a supplier.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 #[schema(as = InventorySupplierReturn)]
 pub(crate) struct ReturnResponse {
     pub id: Uuid,
@@ -1020,12 +1007,11 @@ impl TryFrom<SupplierReturn> for ReturnResponse {
 /// List supplier returns in your scope.
 ///
 /// Requires `inventory.purchasing.read`. Newest first unless `order=asc`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/supplier-returns",
-    extensions(("x-permissions" = json!(["inventory.purchasing.read"]))),
+    permission = "inventory.purchasing.read",
     operation_id = "list_inventory_supplier_returns",
-    security(("bearer" = [])),
     params(PageQuery),
     responses(
         (status = 200, description = "One page of supplier returns.", body = Page<ReturnResponse>),
@@ -1056,12 +1042,11 @@ async fn list_supplier_returns(
 /// for orders; with module `ledger`, a job reverses the receipt posting (Debit supplier payable /
 /// Credit inventory). Send the same `reference` and content again to get the return already made
 /// (`200`).
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/supplier-returns",
-    extensions(("x-permissions" = json!(["inventory.purchasing.manage"]))),
+    permission = "inventory.purchasing.manage",
     operation_id = "create_inventory_supplier_return",
-    security(("bearer" = [])),
     request_body = ReturnRequest,
     responses(
         (status = 200, description = "The return was made before with this `reference` and content.", body = Data<ReturnResponse>),
@@ -1078,7 +1063,7 @@ async fn create_supplier_return(
     tenant: TenantContext,
     principal: Principal,
     ValidJson(input): ValidJson<ReturnRequest>,
-) -> Result<Response, Error> {
+) -> Result<Saved<ReturnResponse>, Error> {
     principal.require(&PURCHASING_MANAGE)?;
     let input = ReturnInput {
         org_id: input.org_id,
@@ -1100,23 +1085,20 @@ async fn create_supplier_return(
     Ok(match service.create_supplier_return(&tenant, &principal, input).await? {
         Submitted::Created(found) => {
             let found = ReturnResponse::try_from(found)?;
-            Created::new(format!("/inventory/supplier-returns/{}", found.id), found).into_response()
+            Saved::Created(Created::new(format!("/inventory/supplier-returns/{}", found.id), found))
         }
-        Submitted::Replayed(found) => {
-            Data { data: ReturnResponse::try_from(found)? }.into_response()
-        }
+        Submitted::Replayed(found) => Saved::Existing(ReturnResponse::try_from(found)?),
     })
 }
 
 /// Get a supplier return.
 ///
 /// Requires `inventory.purchasing.read` covering the warehouse.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/supplier-returns/{id}",
-    extensions(("x-permissions" = json!(["inventory.purchasing.read"]))),
+    permission = "inventory.purchasing.read",
     operation_id = "get_inventory_supplier_return",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the supplier return.")),
     responses(
         (status = 200, description = "The supplier return.", body = Data<ReturnResponse>),

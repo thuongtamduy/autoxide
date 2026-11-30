@@ -29,7 +29,7 @@ pub(crate) fn restricted() -> Error {
 
 pub(crate) struct Listener;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl EventHandler for Listener {
     async fn handle(&self, event: &Delivered) -> Result<(), Error> {
         let Some((change, notice)) = restriction(event) else {

@@ -6,19 +6,16 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{
+    Download, NoContent, NoStore, Params, Path, Query, Routes, Schema, State, ValidJson, Validate,
+    endpoint,
+};
 use autoxide_kernel::pagination::{NaturalOrderPageQuery, Page, PageQuery, PageRequest};
-use autoxide_kernel::response::{Created, Data, Problem};
+use autoxide_kernel::response::{Created, Data, Problem, Saved};
+use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
-use axum::extract::{Path, Query, State};
-use axum::http::{HeaderValue, StatusCode, header};
-use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
-use utoipa::{IntoParams, ToSchema};
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::api::Voucher;
 use crate::codes::{Generated, NewCodes};
@@ -30,29 +27,34 @@ use crate::programs::transitions::Transition;
 use crate::programs::{FlashItemInput, PromotionFilter, PromotionInput, TargetInput};
 use crate::service::PromotionsService;
 
-pub(crate) fn routes(service: Arc<PromotionsService>) -> OpenApiRouter {
-    OpenApiRouter::new()
-        .routes(routes!(list_promotions, create_promotion))
-        .routes(routes!(get_promotion, update_promotion, delete_promotion))
-        .routes(routes!(put_translation))
-        .routes(routes!(put_targets))
-        .routes(routes!(put_flash_items))
-        .routes(routes!(activation_check))
-        .routes(routes!(activate))
-        .routes(routes!(pause))
-        .routes(routes!(resume))
-        .routes(routes!(end))
-        .routes(routes!(cancel))
-        .routes(routes!(list_codes, add_codes))
-        .routes(routes!(export_codes))
-        .routes(routes!(grant_voucher))
-        .routes(routes!(versions))
-        .routes(routes!(record_notice))
-        .with_state(service)
+pub(crate) fn routes(service: Arc<PromotionsService>) -> Routes {
+    routes![
+        list_promotions,
+        create_promotion,
+        get_promotion,
+        update_promotion,
+        delete_promotion,
+        put_translation,
+        put_targets,
+        put_flash_items,
+        activation_check,
+        activate,
+        pause,
+        resume,
+        end,
+        cancel,
+        list_codes,
+        add_codes,
+        export_codes,
+        grant_voucher,
+        versions,
+        record_notice,
+    ]
+    .with_state(service)
 }
 
 /// Filters of the promotion list.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 pub(crate) struct PromotionsQuery {
     /// Only promotions in this state: `draft`, `scheduled`, `active`, `paused`, `ended` or `cancelled`.
     pub status: Option<Status>,
@@ -68,12 +70,11 @@ pub(crate) struct PromotionsQuery {
 ///
 /// Requires `promotions.read`; its scope decides which units' promotions you see. Newest first
 /// unless `order=asc`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/promotions",
-    extensions(("x-permissions" = json!(["promotions.read"]))),
+    permission = "promotions.read",
     operation_id = "list_promotions",
-    security(("bearer" = [])),
     params(PromotionsQuery, PageQuery),
     responses(
         (status = 200, description = "One page of promotions.", body = Page<PromotionListItem>),
@@ -115,12 +116,11 @@ async fn list_promotions(
 ///
 /// Requires `promotions.write` on the unit. Every promotion has an end (`ends_at`). Turn it on
 /// with `POST /api/v1/promotions/{id}/activate` after checking it.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/promotions",
-    extensions(("x-permissions" = json!(["promotions.write"]))),
+    permission = "promotions.write",
     operation_id = "create_promotion",
-    security(("bearer" = [])),
     request_body = PromotionInput,
     responses(
         (status = 201, description = "Created as a draft.", body = Data<PromotionResponse>, headers(("Location" = String, description = "Path of the promotion."))),
@@ -146,12 +146,11 @@ async fn create_promotion(
 /// Get a promotion with its rule, texts, targets and counters.
 ///
 /// Requires `promotions.read` covering the promotion's unit; outside your scope answers 404.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/promotions/{id}",
-    extensions(("x-permissions" = json!(["promotions.read"]))),
+    permission = "promotions.read",
     operation_id = "get_promotion",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the promotion.")),
     responses(
         (status = 200, description = "The promotion.", body = Data<PromotionResponse>),
@@ -178,12 +177,11 @@ async fn get_promotion(
 /// turned on, only a later `ends_at`, higher `usage_limit`, `daily_usage_limit`, `voucher_quota`
 /// or `budget`, and `title` / `terms` (`promotions.locked_after_start` otherwise). Every change
 /// after it was turned on adds an entry to `GET /api/v1/promotions/{id}/versions`.
-#[utoipa::path(
+#[endpoint(
     patch,
     path = "/promotions/{id}",
-    extensions(("x-permissions" = json!(["promotions.write"]))),
+    permission = "promotions.write",
     operation_id = "update_promotion",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the promotion.")),
     request_body(content = Object, description = "Fields of `PromotionsPromotionInput` to change."),
     responses(
@@ -217,12 +215,12 @@ pub(crate) struct Patch(pub serde_json::Value);
 /// Requires `promotions.write`. Only drafts; end or cancel a promotion that was turned on.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/promotions/{id}",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["promotions.write"]))),
+    approval = "agent",
+    permission = "promotions.write",
     operation_id = "delete_promotion",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the promotion.")),
     responses(
         (status = 204, description = "Deleted."),
@@ -237,14 +235,14 @@ async fn delete_promotion(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
-) -> Result<StatusCode, Error> {
+) -> Result<NoContent, Error> {
     principal.require(&WRITE)?;
     service.delete_promotion(&tenant, &principal, id).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(NoContent)
 }
 
 /// Title and terms in one language.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = PromotionsTranslationRequest)]
 pub(crate) struct TranslationRequest {
@@ -259,12 +257,11 @@ pub(crate) struct TranslationRequest {
 ///
 /// Requires `promotions.write`. Allowed after the promotion was turned on (texts do not change
 /// the rule); the change is kept in the audit trail.
-#[utoipa::path(
+#[endpoint(
     put,
     path = "/promotions/{id}/translations/{locale}",
-    extensions(("x-permissions" = json!(["promotions.write"]))),
+    permission = "promotions.write",
     operation_id = "put_promotion_translation",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the promotion."), ("locale" = String, Path, description = "Language code, e.g. `vi`.")),
     request_body = TranslationRequest,
     responses(
@@ -290,7 +287,7 @@ async fn put_translation(
 }
 
 /// The whole set of targets of a promotion.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = PromotionsTargetsRequest)]
 pub(crate) struct TargetsRequest {
@@ -301,12 +298,11 @@ pub(crate) struct TargetsRequest {
 /// Replace the targets (products, variants, categories) of a draft promotion.
 ///
 /// Requires `promotions.write`. Categories include their subcategories.
-#[utoipa::path(
+#[endpoint(
     put,
     path = "/promotions/{id}/targets",
-    extensions(("x-permissions" = json!(["promotions.write"]))),
+    permission = "promotions.write",
     operation_id = "put_promotion_targets",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the promotion.")),
     request_body = TargetsRequest,
     responses(
@@ -331,7 +327,7 @@ async fn put_targets(
 }
 
 /// The whole set of flash-sale (or add-on deal) prices of a promotion.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = PromotionsFlashItemsRequest)]
 pub(crate) struct FlashItemsRequest {
@@ -343,12 +339,11 @@ pub(crate) struct FlashItemsRequest {
 ///
 /// Requires `promotions.write`. For `flash_sale` the variants on sale; for `add_on` the deal
 /// items. Units sold are a real count shown to buyers.
-#[utoipa::path(
+#[endpoint(
     put,
     path = "/promotions/{id}/flash-items",
-    extensions(("x-permissions" = json!(["promotions.write"]))),
+    permission = "promotions.write",
     operation_id = "put_promotion_flash_items",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the promotion.")),
     request_body = FlashItemsRequest,
     responses(
@@ -373,7 +368,7 @@ async fn put_flash_items(
 }
 
 /// Results of the checks made before turning a promotion on.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = PromotionsActivationChecks)]
 pub(crate) struct ChecksResponse {
     /// Every check; errors (`severity = error`, `ok = false`) block turning on.
@@ -385,12 +380,11 @@ pub(crate) struct ChecksResponse {
 /// Requires `promotions.publish`. Checks the legal discount limit in force (law data with
 /// effective dates), the discount days in the year, the notices to each authority, the targets,
 /// the price floors of the catalog and conflicts (warnings).
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/promotions/{id}/activation-check",
-    extensions(("x-permissions" = json!(["promotions.publish"]))),
+    permission = "promotions.publish",
     operation_id = "check_promotion_activation",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the promotion.")),
     responses(
         (status = 200, description = "The checks.", body = Data<ChecksResponse>),
@@ -411,7 +405,7 @@ async fn activation_check(
 }
 
 /// A promotion just turned on, with the warnings of its checks.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = PromotionsActivated)]
 pub(crate) struct ActivatedResponse {
     pub promotion: PromotionResponse,
@@ -424,12 +418,11 @@ pub(crate) struct ActivatedResponse {
 /// Requires `promotions.publish`. Runs the checks of `activation-check`: failing ones answer
 /// with their codes in `errors` and change nothing. The promotion becomes `scheduled` (start in
 /// the future) or `active`, and counts towards the plan limit `promotions.active_promotions`.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/promotions/{id}/activate",
-    extensions(("x-permissions" = json!(["promotions.publish"]))),
+    permission = "promotions.publish",
     operation_id = "activate_promotion",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the promotion.")),
     responses(
         (status = 200, description = "Turned on.", body = Data<ActivatedResponse>),
@@ -461,12 +454,11 @@ macro_rules! transition_handler {
         #[doc = $summary]
         #[doc = ""]
         #[doc = $detail]
-        #[utoipa::path(
+        #[endpoint(
             post,
             path = $path,
-            extensions(("x-permissions" = json!(["promotions.publish"]))),
+            permission = "promotions.publish",
             operation_id = $operation,
-            security(("bearer" = [])),
             params(("id" = Uuid, Path, description = "Id of the promotion.")),
             responses(
                 (status = 200, description = "The promotion in its new state.", body = Data<PromotionResponse>),
@@ -525,12 +517,11 @@ transition_handler!(
 /// List the codes of a promotion.
 ///
 /// Requires `promotions.codes.manage` covering the promotion's unit.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/promotions/{id}/codes",
-    extensions(("x-permissions" = json!(["promotions.codes.manage"]))),
+    permission = "promotions.codes.manage",
     operation_id = "list_promotion_codes",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the promotion."), PageQuery),
     responses(
         (status = 200, description = "One page of codes.", body = Page<CodeDto>),
@@ -556,12 +547,11 @@ async fn list_codes(
 /// Requires `promotions.codes.manage`. `redeem` codes (coupons anyone holding them can use)
 /// belong to `code` promotions; `claim` codes (put a voucher in the wallet) to `voucher`
 /// promotions. Batches over 500 codes are generated in the background.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/promotions/{id}/codes",
-    extensions(("x-permissions" = json!(["promotions.codes.manage"]))),
+    permission = "promotions.codes.manage",
     operation_id = "add_promotion_codes",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the promotion.")),
     request_body = NewCodes,
     responses(
@@ -593,12 +583,11 @@ async fn add_codes(
 /// Download every code of a promotion as CSV.
 ///
 /// Requires `promotions.codes.manage`. Cells are protected against CSV injection.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/promotions/{id}/codes/export",
-    extensions(("x-permissions" = json!(["promotions.codes.manage"]))),
+    permission = "promotions.codes.manage",
     operation_id = "export_promotion_codes",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the promotion.")),
     responses(
         (status = 200, description = "The CSV file.", body = String, content_type = "text/csv"),
@@ -612,25 +601,19 @@ async fn export_codes(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
-) -> Result<Response, Error> {
+) -> Result<NoStore<Download>, Error> {
     principal.require(&CODES_MANAGE)?;
     let csv = service.export_codes(&tenant, &principal, id).await?;
     Ok(csv_response(csv, &format!("promotion-{id}-codes.csv")))
 }
 
-pub(crate) fn csv_response(body: String, name: &str) -> Response {
-    let mut response = body.into_response();
-    let headers = response.headers_mut();
-    headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("text/csv; charset=utf-8"));
-    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    if let Ok(value) = HeaderValue::from_str(&format!("attachment; filename=\"{name}\"")) {
-        headers.insert(header::CONTENT_DISPOSITION, value);
-    }
-    response
+/// Tệp CSV tải về (`Content-Disposition: attachment`), không cho cache giữ (`no-store`).
+pub(crate) fn csv_response(body: String, name: &str) -> NoStore<Download> {
+    NoStore(Download::new(body.into_bytes(), "text/csv; charset=utf-8", name))
 }
 
 /// A voucher given by hand.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = PromotionsGrantVoucherRequest)]
 pub(crate) struct GrantRequest {
@@ -649,12 +632,12 @@ pub(crate) struct GrantRequest {
 /// the same `reference` again returns the voucher already given (200).
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/promotions/{id}/vouchers",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["promotions.vouchers.grant"]))),
+    approval = "agent",
+    permission = "promotions.vouchers.grant",
     operation_id = "grant_promotion_voucher",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the promotion.")),
     request_body = GrantRequest,
     responses(
@@ -673,18 +656,16 @@ async fn grant_voucher(
     principal: Principal,
     Path(id): Path<Uuid>,
     ValidJson(body): ValidJson<GrantRequest>,
-) -> Result<Response, Error> {
+) -> Result<Saved<Voucher>, Error> {
     principal.require(&VOUCHERS_GRANT)?;
     let granted = service
         .grant_by_hand(&tenant, &principal, id, &body.reason, body.user_id, body.reference)
         .await?;
     Ok(match granted {
         autoxide_kernel::reference::Submitted::Created(voucher) => {
-            Created::new(format!("/promotions/promotions/{id}"), voucher).into_response()
+            Saved::Created(Created::new(format!("/promotions/promotions/{id}"), voucher))
         }
-        autoxide_kernel::reference::Submitted::Replayed(voucher) => {
-            Data { data: voucher }.into_response()
-        }
+        autoxide_kernel::reference::Submitted::Replayed(voucher) => Saved::Existing(voucher),
     })
 }
 
@@ -692,12 +673,11 @@ async fn grant_voucher(
 ///
 /// Requires `promotions.read`. By version number, oldest first unless `order=desc`; paged with
 /// `limit` / `cursor`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/promotions/{id}/versions",
-    extensions(("x-permissions" = json!(["promotions.read"]))),
+    permission = "promotions.read",
     operation_id = "list_promotion_versions",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the promotion."), NaturalOrderPageQuery),
     responses(
         (status = 200, description = "One page of the versions.", body = Page<VersionDto>),
@@ -721,7 +701,7 @@ async fn versions(
 }
 
 /// A promotion notice recorded for one authority.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = PromotionsNoticeRequest)]
 pub(crate) struct NoticeRequest {
@@ -733,7 +713,7 @@ pub(crate) struct NoticeRequest {
 }
 
 /// A notice of a promotion to one authority.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = PromotionsNotice)]
 pub(crate) struct NoticeResponse {
     pub authority_code: String,
@@ -748,12 +728,11 @@ pub(crate) struct NoticeResponse {
 /// Requires `promotions.compliance`. The authority code is the one shown by `activation-check`
 /// (e.g. `province:79` for the Department of Industry and Trade of that province). People
 /// submit the notice; this only records it.
-#[utoipa::path(
+#[endpoint(
     patch,
     path = "/promotions/{id}/notices/{authority_code}",
-    extensions(("x-permissions" = json!(["promotions.compliance"]))),
+    permission = "promotions.compliance",
     operation_id = "record_promotion_notice",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the promotion."), ("authority_code" = String, Path, description = "Code of the authority.")),
     request_body = NoticeRequest,
     responses(
@@ -795,7 +774,7 @@ async fn record_notice(
 }
 
 impl Validate for Patch {
-    fn validate(&self) -> Result<(), validator::ValidationErrors> {
+    fn check(&self) -> Result<(), Error> {
         Ok(())
     }
 }

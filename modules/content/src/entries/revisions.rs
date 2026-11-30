@@ -323,7 +323,7 @@ impl ContentService {
 /// Job hằng ngày: dọn revision cũ.
 pub(crate) struct Prune(pub std::sync::Arc<ContentService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for Prune {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         self.0.prune_revisions(&job.database).await.map(|_| ())

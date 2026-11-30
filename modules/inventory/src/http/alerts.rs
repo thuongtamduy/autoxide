@@ -4,32 +4,23 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::{ClientInfo, ValidJson};
-use autoxide_kernel::response::{Data, Problem};
+use autoxide_kernel::http::{ClientInfo, Routes, Schema, State, ValidJson, Validate, endpoint};
+use autoxide_kernel::response::{Accepted, Data, Problem};
+use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::tenancy::OptionalTenant;
-use axum::extract::State;
-use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::alerts::AlertRequest;
 use crate::service::InventoryService;
 
-pub(crate) fn routes(service: Arc<InventoryService>) -> OpenApiRouter {
-    OpenApiRouter::new()
-        .routes(routes!(subscribe_restock_alert))
-        .routes(routes!(confirm_restock_alert))
-        .routes(routes!(stop_restock_alert))
-        .with_state(service)
+pub(crate) fn routes() -> Routes<Arc<InventoryService>> {
+    routes![subscribe_restock_alert, confirm_restock_alert, stop_restock_alert,]
 }
 
 /// A request for a back-in-stock alert.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RestockAlertBody {
     pub variant_id: Uuid,
@@ -60,7 +51,7 @@ pub(crate) struct RestockAlertBody {
 }
 
 /// The answer to an alert request: always the same.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 pub(crate) struct RestockAlertAccepted {
     /// Always `true`. Visitors who are not signed in get a link to confirm.
     pub accepted: bool,
@@ -73,10 +64,10 @@ pub(crate) struct RestockAlertAccepted {
 /// `AUTOXIDE_INVENTORY_RESTOCK_CONFIRM_URL`), then one message each time the item comes back in
 /// stock at that store, with a link to stop. The answer is the same `202` whether the contact is
 /// new, waiting, already confirmed or dropped by the anti-spam checks.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/public/restock-alerts",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "create_inventory_restock_alert",
     security((), ("bearer" = [])),
     request_body = RestockAlertBody,
@@ -95,7 +86,7 @@ async fn subscribe_restock_alert(
     principal: Option<Principal>,
     client: ClientInfo,
     ValidJson(input): ValidJson<RestockAlertBody>,
-) -> Result<(StatusCode, Data<RestockAlertAccepted>), Error> {
+) -> Result<Accepted<RestockAlertAccepted>, Error> {
     let request = AlertRequest {
         variant_id: input.variant_id,
         store_id: input.store_id,
@@ -110,11 +101,11 @@ async fn subscribe_restock_alert(
         challenge: input.challenge,
     };
     service.subscribe_restock(&tenant, principal.as_ref(), &client, request).await?;
-    Ok((StatusCode::ACCEPTED, Data { data: RestockAlertAccepted { accepted: true } }))
+    Ok(Accepted(RestockAlertAccepted { accepted: true }))
 }
 
 /// The token of a link in an alert message.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RestockTokenBody {
     /// The `{token}` of the link, exactly as received (it may contain a `.`).
@@ -123,7 +114,7 @@ pub(crate) struct RestockTokenBody {
 }
 
 /// The state of an alert after a link was used.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 pub(crate) struct RestockAlertState {
     /// `confirmed` or `stopped`.
     pub status: String,
@@ -133,10 +124,10 @@ pub(crate) struct RestockAlertState {
 ///
 /// No sign-in needed. The confirmation message links to the website page; the page sends the
 /// token here with `POST` (opening the link alone changes nothing). Confirming twice is fine.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/public/restock-alerts/confirm",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "confirm_inventory_restock_alert",
     security((), ("bearer" = [])),
     request_body = RestockTokenBody,
@@ -160,10 +151,10 @@ async fn confirm_restock_alert(
 ///
 /// No sign-in needed. Every alert message links to the website page with a token; the page sends
 /// it here. The token of the confirmation message works too.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/public/restock-alerts/stop",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "stop_inventory_restock_alert",
     security((), ("bearer" = [])),
     request_body = RestockTokenBody,

@@ -47,7 +47,7 @@ pub(crate) struct SetStatus {
     label: &'static str,
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl BulkAction for SetStatus {
     fn info(&self) -> BulkInfo {
         BulkInfo::new(LIST, self.action, self.label)
@@ -84,7 +84,7 @@ impl BulkAction for SetStatus {
 
 pub(crate) struct Delete(Arc<NewsletterService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl BulkAction for Delete {
     fn info(&self) -> BulkInfo {
         BulkInfo::new(LIST, "delete", "Delete subscribers")

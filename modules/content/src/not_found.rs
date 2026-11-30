@@ -19,7 +19,7 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::job::{JobContext, JobHandler};
 use autoxide_kernel::rows::{self, Bounds};
 use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext, TenantId, root_of};
-use autoxide_kernel::time::{SignedDuration, Timestamp};
+use autoxide_kernel::time::{Duration, Timestamp};
 use autoxide_kernel::unstable::tenancy::Site;
 use sea_orm::sea_query::OnConflict;
 use sea_orm::{ColumnTrait, Condition, EntityTrait, PaginatorTrait, QueryFilter, QuerySelect, Set};
@@ -40,7 +40,7 @@ const KEEP_DAYS: i64 = 30;
 /// Cửa sổ cộng lượt khi kiểm.
 const WINDOW_DAYS: i64 = 7;
 /// Website đã kiểm (theo yêu cầu hay job) gần hơn chừng này thì job hằng ngày bỏ qua.
-const DAILY_SKIP: SignedDuration = SignedDuration::from_hours(20);
+const DAILY_SKIP: Duration = Duration::from_hours(20);
 /// Mỗi lần kiểm gợi ý tối đa chừng này đường dẫn.
 const MAX_SUGGESTIONS: usize = 200;
 
@@ -198,7 +198,7 @@ impl ContentService {
         redirects: &BTreeSet<(String, String)>,
         at: Timestamp,
     ) -> Result<Vec<Finding>, Error> {
-        let since = day_of(at - SignedDuration::from_hours(24 * (WINDOW_DAYS - 1)));
+        let since = day_of(at - Duration::from_hours(24 * (WINDOW_DAYS - 1)));
         let counted = not_found_path::Entity::find()
             .scoped(tenant)
             .filter(not_found_path::Column::OrgId.eq(site.org().as_uuid()))
@@ -321,7 +321,7 @@ impl ContentService {
             .filter(site_health::Column::OrgId.eq(org))
             .one(tenant.database().read())
             .await?;
-        if before.as_ref().is_some_and(|row| at - row.checked_at < DAILY_SKIP) {
+        if before.as_ref().is_some_and(|row| at.since(row.checked_at) < DAILY_SKIP) {
             return Ok(false);
         }
         self.save_site_health(tenant, &site, before, None, at).await?;
@@ -334,7 +334,7 @@ impl ContentService {
         tenant: &TenantContext,
         at: Timestamp,
     ) -> Result<u64, Error> {
-        let oldest = day_of(at - SignedDuration::from_hours(24 * KEEP_DAYS));
+        let oldest = day_of(at - Duration::from_hours(24 * KEEP_DAYS));
         let transaction = tenant.database().begin_write().await?;
         let removed = not_found_path::Entity::delete_many()
             .scoped(tenant)
@@ -350,7 +350,7 @@ impl ContentService {
 /// Bộ chạy job hằng ngày.
 pub(crate) struct DailyHealth(pub std::sync::Arc<ContentService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for DailyHealth {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         self.0.daily_site_health(&job.database).await.map(|_| ())

@@ -4,24 +4,20 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{Path, Query, Schema, State, ValidJson, Validate, endpoint};
 use autoxide_kernel::pagination::{Page, PageQuery};
-use autoxide_kernel::response::{Data, Problem};
+use autoxide_kernel::response::{Accepted, Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
-use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
 use uuid::Uuid;
-use validator::Validate;
 
 use super::page_request;
 use crate::ai::pages::{AiTurn, TurnKind};
 use crate::service::ContentService;
 
 /// One request to the AI page builder and its outcome.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 pub(crate) struct AiTurnResponse {
     id: Uuid,
     entry_id: Uuid,
@@ -68,7 +64,7 @@ pub(crate) fn response(turn: AiTurn) -> AiTurnResponse {
 }
 
 /// A request to the AI page builder.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct AiPageRequest {
     /// What the page should be, or what to change, in plain words (1 to 2000 characters), e.g.
@@ -85,11 +81,11 @@ async fn request(
     id: Uuid,
     kind: TurnKind,
     input: AiPageRequest,
-) -> Result<(StatusCode, Data<AiTurnResponse>), Error> {
+) -> Result<Accepted<AiTurnResponse>, Error> {
     let turn = service
         .request_ai_page(tenant, principal, id, kind, &input.instruction, input.selection)
         .await?;
-    Ok((StatusCode::ACCEPTED, Data { data: response(turn) }))
+    Ok(Accepted(response(turn)))
 }
 
 /// Ask the AI to build the page's block layout.
@@ -99,12 +95,11 @@ async fn request(
 /// The AI only assembles blocks of `GET /api/v1/kernel/blocks`; its answer goes through the same
 /// layout checks as a person's and becomes a **draft** marked `ai_assisted` — never published by
 /// itself. A refused answer is retried at most twice.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/entries/{id}/ai/compose",
-    extensions(("x-permissions" = json!(["content.write", "content.write_own"]))),
+    permission = ["content.write", "content.write_own"],
     operation_id = "compose_content_page_with_ai",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the page.")),
     request_body = AiPageRequest,
     responses(
@@ -122,7 +117,7 @@ pub(crate) async fn compose_page(
     principal: Principal,
     Path(id): Path<Uuid>,
     ValidJson(input): ValidJson<AiPageRequest>,
-) -> Result<(StatusCode, Data<AiTurnResponse>), Error> {
+) -> Result<Accepted<AiTurnResponse>, Error> {
     request(&service, &tenant, &principal, id, TurnKind::Compose, input).await
 }
 
@@ -132,12 +127,11 @@ pub(crate) async fn compose_page(
 /// `content.ai_suggestions`. Like `compose`, on the current layout: say what to change ("make the
 /// hero red", "add a buy now button"); `selection` limits it to some blocks. The result is a new
 /// draft; the turn keeps the revision before it to undo.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/entries/{id}/ai/edit",
-    extensions(("x-permissions" = json!(["content.write", "content.write_own"]))),
+    permission = ["content.write", "content.write_own"],
     operation_id = "edit_content_page_with_ai",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the page.")),
     request_body = AiPageRequest,
     responses(
@@ -155,7 +149,7 @@ pub(crate) async fn edit_page(
     principal: Principal,
     Path(id): Path<Uuid>,
     ValidJson(input): ValidJson<AiPageRequest>,
-) -> Result<(StatusCode, Data<AiTurnResponse>), Error> {
+) -> Result<Accepted<AiTurnResponse>, Error> {
     request(&service, &tenant, &principal, id, TurnKind::Edit, input).await
 }
 
@@ -163,12 +157,11 @@ pub(crate) async fn edit_page(
 ///
 /// Requires `content.read`. Every request with who asked, its outcome and the revisions to compare
 /// or undo, newest first.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/entries/{id}/ai/thread",
-    extensions(("x-permissions" = json!(["content.read"]))),
+    permission = "content.read",
     operation_id = "list_content_page_ai_thread",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the page."), PageQuery),
     responses(
         (status = 200, description = "A page of turns.", body = Page<AiTurnResponse>),

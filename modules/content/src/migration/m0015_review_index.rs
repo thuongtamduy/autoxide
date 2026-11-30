@@ -13,7 +13,7 @@ impl MigrationName for Migration {
 
 const INDEX: &str = "content_entries_review_idx";
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl MigrationTrait for Migration {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         manager

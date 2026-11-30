@@ -210,6 +210,25 @@ impl<R: Record, T: super::value::Settable> Col<R, T> {
     }
 }
 
+impl<R: Record, T: super::value::Settable> Col<R, T> {
+    /// `column = expr` in the update list of [`on_conflict_set`](super::Insert::on_conflict_set), e.g.
+    /// `R::FAILURES.set_to(R::FAILURES.expr() + Expr::value(1))`: columns in `expr` read the existing row. Only
+    /// settable columns: never `tenant_id`.
+    pub fn set_to(self, expr: impl Into<Expr<R, T>>) -> Assignment<R> {
+        let expr = expr.into();
+        Assignment { name: self.name, inner: expr.inner, subs: expr.subs, _marker: PhantomData }
+    }
+}
+
+/// `column = expr` in the update list of `on_conflict_set` (`R::X.set_to(…)`).
+#[non_exhaustive]
+pub struct Assignment<R> {
+    pub(crate) name: &'static str,
+    pub(crate) inner: sea_query::Expr,
+    pub(crate) subs: Subs,
+    _marker: PhantomData<fn() -> R>,
+}
+
 /// A settable column in the update list of `on_conflict_update` (`R::X.updated()`).
 #[non_exhaustive]
 pub struct Updated<R> {
@@ -232,6 +251,45 @@ impl<R: Record> Col<R, String> {
     pub fn starts_with(self, prefix: &str) -> Cond<R> {
         let pattern = format!("{}%", crate::search::escape_like(&prefix.to_lowercase()));
         Cond::wrap(lowered(self.sq()).like(LikeExpr::new(pattern).escape('\\')))
+    }
+}
+
+impl<R: Record> Col<R, String> {
+    /// Contains `text` exactly as written: case and accents count, `%`, `_` and `\` are ordinary characters.
+    /// For a column stored already normalized ([`fold`](crate::search::fold) or
+    /// [`exact_key`](crate::search::exact_key) form), where the caller normalizes `text` the same way; to ignore
+    /// case on raw text, use [`contains`](Self::contains). Same result on both databases (SQLite's `LIKE` alone
+    /// ignores ASCII case, so the kernel adds a case-sensitive check that both databases evaluate alike).
+    pub fn contains_verbatim(self, text: &str) -> Cond<R> {
+        let pattern = format!("%{}%", crate::search::escape_like(text));
+        let like = self.sq().like(LikeExpr::new(pattern).escape('\\'));
+        if text.is_empty() {
+            return Cond::wrap(like);
+        }
+        // `REPLACE` phân biệt hoa thường trên cả hai database: chuỗi đổi khi bỏ `text` ⇔ có chứa `text`.
+        let removed: sea_query::Expr =
+            Func::cust("REPLACE").arg(self.sq()).arg(text).arg("").into();
+        Cond::wrap(like.and(removed.ne(self.sq())))
+    }
+
+    /// Starts with `prefix` exactly as written (case and accents count, matched literally), like
+    /// [`contains_verbatim`](Self::contains_verbatim). Whether an index on the column helps depends on the database
+    /// and the column's collation (on Postgres, only a `C` collation or a `text_pattern_ops` index serves
+    /// `LIKE 'prefix%'`); measure before relying on it.
+    pub fn starts_with_verbatim(self, prefix: &str) -> Cond<R> {
+        let pattern = format!("{}%", crate::search::escape_like(prefix));
+        let like = self.sq().like(LikeExpr::new(pattern).escape('\\'));
+        // Độ dài tính theo ký tự (`SUBSTR` của cả hai database đếm ký tự); `i32` vì Postgres chỉ có
+        // `substr(text, integer, integer)`, tham số `bigint` không tự ép.
+        let Ok(length) = i32::try_from(prefix.chars().count()) else {
+            return Cond::wrap(sea_query::Expr::val(1).eq(0));
+        };
+        if length == 0 {
+            return Cond::wrap(like);
+        }
+        let head: sea_query::Expr =
+            Func::cust("SUBSTR").arg(self.sq()).arg(1_i32).arg(length).into();
+        Cond::wrap(like.and(head.eq(prefix)))
     }
 }
 
@@ -361,6 +419,68 @@ impl<R: Record, T: DbValue> Expr<R, T> {
         Expr::wrap(sea_query::Expr::val(value.into_value().0))
     }
 
+    /// `COALESCE(value, fallback)`: `value` unless it is `NULL`, then `fallback`. The result has the type of
+    /// `fallback`: `T` when the fallback is never `NULL` (`coalesce(R::PAID_AT, Expr::value(now))` reads as
+    /// `Timestamp`), `Option<T>` otherwise — so `SET first_order_at = COALESCE(first_order_at, :at)` is
+    /// `set_expr(R::FIRST_ORDER_AT, Expr::coalesce(R::FIRST_ORDER_AT, Expr::value(Some(at))))`. Works in
+    /// `select((…))`, in conditions ([`eq`](Self::eq)…) and in `set_expr`.
+    pub fn coalesce<V>(
+        value: impl Into<Expr<R, Option<V>>>,
+        fallback: impl Into<Expr<R, T>>,
+    ) -> Self
+    where
+        T: Fallback<V>,
+    {
+        let (value, fallback) = (value.into(), fallback.into());
+        Expr::join(Func::coalesce([value.inner, fallback.inner]).into(), value.subs, fallback.subs)
+    }
+
+    /// `expr = other`. `other` is another expression of the same record (`R::QUANTITY.expr() - R::RELEASED.expr()`),
+    /// a column, or a constant (`Expr::value(0)`). A nullable side may face a non-nullable one (`Option<T>` against
+    /// `T`, [`Comparable`]); a `NULL` on either side never matches, on both databases (SQL semantics), for every
+    /// comparison including [`ne`](Self::ne).
+    pub fn eq<U: Comparable<T>>(self, other: impl Into<Expr<R, U>>) -> Cond<R> {
+        self.compare(other.into(), |left, right| left.eq(right))
+    }
+
+    /// `expr <> other`; see [`eq`](Self::eq).
+    pub fn ne<U: Comparable<T>>(self, other: impl Into<Expr<R, U>>) -> Cond<R> {
+        self.compare(other.into(), |left, right| left.ne(right))
+    }
+
+    /// `expr > other`; see [`eq`](Self::eq).
+    pub fn gt<U: Comparable<T>>(self, other: impl Into<Expr<R, U>>) -> Cond<R> {
+        self.compare(other.into(), |left, right| left.gt(right))
+    }
+
+    /// `expr >= other`; see [`eq`](Self::eq).
+    pub fn gte<U: Comparable<T>>(self, other: impl Into<Expr<R, U>>) -> Cond<R> {
+        self.compare(other.into(), |left, right| left.gte(right))
+    }
+
+    /// `expr < other`; see [`eq`](Self::eq).
+    pub fn lt<U: Comparable<T>>(self, other: impl Into<Expr<R, U>>) -> Cond<R> {
+        self.compare(other.into(), |left, right| left.lt(right))
+    }
+
+    /// `expr <= other`; see [`eq`](Self::eq).
+    pub fn lte<U: Comparable<T>>(self, other: impl Into<Expr<R, U>>) -> Cond<R> {
+        self.compare(other.into(), |left, right| left.lte(right))
+    }
+
+    // Điều kiện mang theo nguồn gốc subquery của cả hai vế, để query ngoài cùng vẫn kiểm được khách.
+    fn compare<U>(
+        self,
+        other: Expr<R, U>,
+        operator: impl FnOnce(sea_query::Expr, sea_query::Expr) -> sea_query::Expr,
+    ) -> Cond<R> {
+        let mut subs = self.subs;
+        subs.extend(other.subs);
+        let mut condition = Cond::wrap(operator(self.inner, other.inner));
+        condition.subs = subs;
+        condition
+    }
+
     /// `CASE WHEN condition THEN then ELSE otherwise END`.
     pub fn case_when(condition: Cond<R>, then: Expr<R, T>, otherwise: Expr<R, T>) -> Self {
         let mut subs = condition.subs;
@@ -372,6 +492,35 @@ impl<R: Record, T: DbValue> Expr<R, T> {
         )
     }
 }
+
+/// The type of the fallback of [`Expr::coalesce`] for a nullable `T`: `T` itself (the result is never `NULL`) or
+/// `Option<T>`. Sealed: only the kernel implements it.
+pub trait Fallback<T>: DbValue + fallback::Sealed<T> {}
+
+mod fallback {
+    pub trait Sealed<T> {}
+    impl<T: super::DbValue> Sealed<T> for T {}
+    impl<T: super::DbValue> Sealed<T> for Option<T> where Option<T>: super::DbValue {}
+}
+
+impl<T: DbValue> Fallback<T> for T {}
+
+/// The type of the right side of an [`Expr`] comparison whose left side is `T`: `T` itself, `Option<T>` against `T`,
+/// or `T` against `Option<T>` (a nullable column compared with a non-nullable one; `NULL` never matches). Sealed:
+/// only the kernel implements it.
+pub trait Comparable<T>: DbValue + comparable::Sealed<T> {}
+
+mod comparable {
+    pub trait Sealed<T> {}
+    impl<T: super::DbValue> Sealed<T> for T {}
+    impl<T: super::DbValue> Sealed<T> for Option<T> where Option<T>: super::DbValue {}
+    impl<T: super::DbValue> Sealed<Option<T>> for T where Option<T>: super::DbValue {}
+}
+
+impl<T: DbValue> Comparable<T> for T {}
+impl<T: DbValue> Comparable<T> for Option<T> where Option<T>: DbValue {}
+impl<T: DbValue> Comparable<Option<T>> for T where Option<T>: DbValue {}
+impl<T: DbValue> Fallback<T> for Option<T> where Option<T>: DbValue {}
 
 impl<R: Record, T: DbValue> From<Col<R, T>> for Expr<R, T> {
     fn from(column: Col<R, T>) -> Self {
@@ -480,6 +629,13 @@ impl<R: Record, T: DbValue> Selectable<R> for Col<R, T> {
     type Out = T;
     fn select_expr(self) -> (sea_query::Expr, Vec<SubOrigin>) {
         (self.sq(), Vec::new())
+    }
+}
+
+impl<R: Record, T: DbValue> Selectable<R> for Expr<R, T> {
+    type Out = T;
+    fn select_expr(self) -> (sea_query::Expr, Vec<SubOrigin>) {
+        (self.inner, self.subs)
     }
 }
 
