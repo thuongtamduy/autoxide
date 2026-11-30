@@ -4,7 +4,7 @@ use super::*;
 use crate::entity::entry::{Column, Entity};
 use autoxide_kernel::pagination::{SortValue, fetch_page, fetch_page_by};
 use autoxide_kernel::time::Timestamp;
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect};
+use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 
 impl ContentService {
     /// Tạo một mục nháp. Cần `content.write` hoặc `content.write_own` (khi đó trang cha phải là
@@ -368,16 +368,14 @@ impl ContentService {
         if ids.is_empty() {
             return Ok(std::collections::HashMap::new());
         }
-        use crate::entity::published;
-        let rows: Vec<(Uuid, String, Timestamp)> = published::Entity::find()
-            .scoped(tenant)
-            .select_only()
-            .column(published::Column::EntryId)
-            .column(published::Column::Path)
-            .column(published::Column::PublishedAt)
-            .filter(published::Column::EntryId.is_in(ids.iter().copied()))
-            .into_tuple()
-            .all(tenant.database().read())
+        use crate::publishing::Published;
+        let rows: Vec<(Uuid, String, Timestamp)> = tenant
+            .db()
+            .read()
+            .find::<Published>()
+            .filter(Published::ENTRY_ID.is_in(ids.iter().copied()))
+            .select((Published::ENTRY_ID, Published::PATH, Published::PUBLISHED_AT))
+            .all()
             .await?;
         Ok(rows.into_iter().map(|(id, path, at)| (id, (path, at))).collect())
     }
