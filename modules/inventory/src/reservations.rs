@@ -10,8 +10,8 @@
 //! Mọi chuyển trạng thái khoá dòng chỗ giữ trước (`rows::lock_one`): xác nhận, trả, xuất, hết hạn
 //! của cùng một đơn nối đuôi nhau; chỉ bên đổi được trạng thái mới cộng / trừ tồn.
 
+use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
 use std::collections::{BTreeMap, HashMap};
 
 use autoxide_catalog::api::{ProductKind, SaleMode, VariantSnapshot};
@@ -378,7 +378,7 @@ impl InventoryService {
             problems.push(FieldError::new("expires_at", "range", "must be in the future"));
         }
         fail_if_any(problems)?;
-        if request.expires_at > now() + SignedDuration::from_hours(self.config.max_hold_hours) {
+        if request.expires_at > now() + Duration::from_hours(self.config.max_hold_hours) {
             return Err(Error::new(
                 ErrorKind::Validation,
                 "inventory.hold_too_long",

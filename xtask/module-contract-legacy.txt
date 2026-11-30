@@ -13,7 +13,6 @@ module-contract-legacy 30 modules/content/src/lib.rs
 module-contract-legacy 16 modules/conversations/src/lib.rs
 module-contract-legacy 17 modules/customers/src/lib.rs
 module-contract-legacy 5 modules/ghn/src/lib.rs
-module-contract-legacy 21 modules/inventory/src/lib.rs
 module-contract-legacy 17 modules/invoices/src/lib.rs
 module-contract-legacy 19 modules/ledger/src/lib.rs
 module-contract-legacy 15 modules/menus/src/lib.rs
@@ -36,7 +35,6 @@ start-context-legacy 8 modules/compliance/src/lib.rs
 start-context-legacy 19 modules/content/src/lib.rs
 start-context-legacy 7 modules/conversations/src/lib.rs
 start-context-legacy 6 modules/customers/src/lib.rs
-start-context-legacy 5 modules/inventory/src/lib.rs
 start-context-legacy 3 modules/invoices/src/lib.rs
 start-context-legacy 3 modules/ledger/src/lib.rs
 start-context-legacy 4 modules/menus/src/lib.rs

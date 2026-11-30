@@ -159,7 +159,7 @@ pub(crate) mod migration {
         }
     }
 
-    #[async_trait::async_trait]
+    #[autoxide_kernel::async_trait]
     impl MigrationTrait for CreateLineReleases {
         async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
             let mut releases = table("inventory_line_releases");

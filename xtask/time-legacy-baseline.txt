@@ -7,7 +7,6 @@
 time-legacy 1 crates/app/src/e2e/billing.rs
 time-legacy 6 crates/app/src/e2e/bookings.rs
 time-legacy 2 crates/app/src/e2e/catalog.rs
-time-legacy 2 crates/app/src/e2e/inventory.rs
 time-legacy 6 crates/app/src/e2e/invoices.rs
 time-legacy 1 crates/app/src/e2e/orders.rs
 time-legacy 2 crates/app/src/e2e/privacy.rs
@@ -160,15 +159,6 @@ time-legacy 6 modules/customers/src/tests/stored_value.rs
 time-legacy 4 modules/customers/src/wishlist_alerts/batches.rs
 time-legacy 2 modules/customers/src/wishlist_alerts/mod.rs
 time-legacy 1 modules/ghn/src/carrier.rs
-time-legacy 2 modules/inventory/src/reservations.rs
-time-legacy 2 modules/inventory/src/tests/alerts.rs
-time-legacy 5 modules/inventory/src/tests/delivery.rs
-time-legacy 3 modules/inventory/src/tests/documents.rs
-time-legacy 2 modules/inventory/src/tests/lots.rs
-time-legacy 5 modules/inventory/src/tests/orders.rs
-time-legacy 2 modules/inventory/src/tests/preorders.rs
-time-legacy 2 modules/inventory/src/tests/public.rs
-time-legacy 4 modules/inventory/src/tests/reservations.rs
 time-legacy 2 modules/ledger/src/api/testing.rs
 time-legacy 2 modules/ledger/src/bank.rs
 time-legacy 3 modules/ledger/src/chain.rs

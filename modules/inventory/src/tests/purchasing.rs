@@ -7,8 +7,8 @@ use std::sync::Arc;
 use autoxide_ledger::api::Ledger;
 use autoxide_ledger::api::Side;
 use autoxide_ledger::api::testing::FakeLedger;
+use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::StatusCode;
 use serde_json::{Value, json};
 
 use super::{Shop, assert_consistent, call, drain, level, shop_with};
