@@ -9,56 +9,36 @@
 use autoxide_kernel::access::{AccessPath, Grant, Principal, Realm};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Outbox};
-use autoxide_kernel::pagination::{Order, Page, PageRequest, Pagination, fetch_page};
-use autoxide_kernel::tenancy::{
-    DatabaseRegistry, OrgId, OrgTree, ScopeExt, TenantContext, TenantId, root_of,
-};
+use autoxide_kernel::db::{Cond, Queries as _, Record, TenantKey};
+use autoxide_kernel::pagination::{Order, Page, PageRequest, Pagination};
+use autoxide_kernel::tenancy::{DatabaseRegistry, OrgId, OrgTree, TenantContext, TenantId, root_of};
 use autoxide_kernel::time::Timestamp;
-use sea_orm::sea_query::Expr;
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, Condition, EntityTrait, QueryFilter, QueryOrder, Set,
-};
 use serde_json::json;
 use uuid::Uuid;
 
 use crate::events;
 
-pub(crate) mod entity {
-    use autoxide_kernel::time::Timestamp;
-    use sea_orm::entity::prelude::*;
-
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "auth_delegation")]
-    pub struct Model {
-        /// Khách cha: bên cấp, giữ dòng.
-        #[sea_orm(primary_key, auto_increment = false)]
-        pub tenant_id: Uuid,
-        #[sea_orm(primary_key, auto_increment = false)]
-        pub id: Uuid,
-        pub child_tenant_id: Uuid,
-        /// Role của khách cha.
-        pub role_id: Uuid,
-        /// Nút của khách con mà quyền gắn vào.
-        pub org_id: Uuid,
-        pub reason: String,
-        pub granted_by: Option<Uuid>,
-        pub expires_at: Option<Timestamp>,
-        pub revoked_at: Option<Timestamp>,
-        pub revoked_by: Option<Uuid>,
-        pub created_at: Timestamp,
-    }
-
-    impl ActiveModelBehavior for ActiveModel {}
-
-    impl autoxide_kernel::tenancy::TenantScoped for Entity {
-        fn tenant_column() -> Self::Column {
-            Column::TenantId
-        }
-    }
+/// Một uỷ quyền (`auth_delegation`). Khoá chính (`tenant_id`, `id`).
+#[derive(Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "auth_delegation", scope = tenant)]
+pub(crate) struct DelegationRow {
+    /// Khách cha: bên cấp, giữ dòng.
+    pub tenant_id: TenantKey,
+    pub id: Uuid,
+    pub child_tenant_id: Uuid,
+    /// Role của khách cha.
+    pub role_id: Uuid,
+    /// Nút của khách con mà quyền gắn vào.
+    pub org_id: Uuid,
+    pub reason: String,
+    pub granted_by: Option<Uuid>,
+    pub expires_at: Option<Timestamp>,
+    pub revoked_at: Option<Timestamp>,
+    pub revoked_by: Option<Uuid>,
+    pub created_at: Timestamp,
 }
 
-pub(crate) type Delegation = entity::Model;
+pub(crate) type Delegation = DelegationRow;
 
 /// Uỷ quyền mới.
 pub(crate) struct NewDelegation {
@@ -83,11 +63,11 @@ fn now() -> Timestamp {
 }
 
 /// Uỷ quyền còn hiệu lực lúc `at`.
-fn live(at: Timestamp) -> Condition {
-    Condition::all().add(entity::Column::RevokedAt.is_null()).add(
-        Condition::any()
-            .add(entity::Column::ExpiresAt.is_null())
-            .add(entity::Column::ExpiresAt.gt(at)),
+fn live(at: Timestamp) -> Cond<DelegationRow> {
+    Cond::all().with(DelegationRow::REVOKED_AT.is_null()).with(
+        Cond::any()
+            .with(DelegationRow::EXPIRES_AT.is_null())
+            .with(DelegationRow::EXPIRES_AT.gt(Some(at))),
     )
 }
 
@@ -140,7 +120,7 @@ impl DelegationService {
         }
         if problems.is_empty() {
             let child = self.databases.tenant(child_id).await?;
-            let lineage = OrgTree::ancestors(child.database().read(), child_id, org).await?;
+            let lineage = OrgTree::ancestors(&child.db().read(), child_id, org).await?;
             if lineage.is_empty() && org != root_of(child_id) {
                 problems.push(FieldError::new(
                     "org_id",
@@ -152,21 +132,21 @@ impl DelegationService {
         if !problems.is_empty() {
             return Err(Error::validation(problems));
         }
-        let row = entity::ActiveModel {
-            tenant_id: Set(parent.id().as_uuid()),
-            id: Set(Uuid::now_v7()),
-            child_tenant_id: Set(input.child_tenant_id),
-            role_id: Set(input.role_id),
-            org_id: Set(org.as_uuid()),
-            reason: Set(reason),
-            granted_by: Set(Some(principal.user_id())),
-            expires_at: Set(input.expires_at),
-            revoked_at: Set(None),
-            revoked_by: Set(None),
-            created_at: Set(now),
+        let row = DelegationRow {
+            tenant_id: TenantKey::new(parent.id()),
+            id: Uuid::now_v7(),
+            child_tenant_id: input.child_tenant_id,
+            role_id: input.role_id,
+            org_id: org.as_uuid(),
+            reason,
+            granted_by: Some(principal.user_id()),
+            expires_at: input.expires_at,
+            revoked_at: None,
+            revoked_by: None,
+            created_at: now,
         };
-        let transaction = parent.database().begin_write().await?;
-        let row = row.insert(&transaction).await?;
+        let transaction = parent.db().begin_write().await?;
+        transaction.insert(row.clone()).exec().await?;
         let event = events::DelegationGranted { before: None, after: Some(describe(&row)) };
         self.outbox
             .record(&transaction, parent, Actor::from(principal), subject(row.id), &event)
@@ -183,26 +163,28 @@ impl DelegationService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<Delegation, Error> {
-        let transaction = parent.database().begin_write().await?;
-        let current = entity::Entity::find_by_id((parent.id().as_uuid(), id))
-            .scoped(parent)
-            .one(&transaction)
+        let transaction = parent.db().begin_write().await?;
+        let current = transaction
+            .find::<DelegationRow>()
+            .filter(DelegationRow::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| not_found(id))?;
         if current.revoked_at.is_some() {
             transaction.rollback().await?;
             return Ok(current);
         }
-        entity::Entity::update_many()
-            .col_expr(entity::Column::RevokedAt, Expr::value(Some(now())))
-            .col_expr(entity::Column::RevokedBy, Expr::value(Some(principal.user_id())))
-            .filter(entity::Column::Id.eq(id))
-            .scoped(parent)
-            .exec(&transaction)
+        transaction
+            .update::<DelegationRow>()
+            .set(DelegationRow::REVOKED_AT, Some(now()))
+            .set(DelegationRow::REVOKED_BY, Some(principal.user_id()))
+            .filter(DelegationRow::ID.eq(id))
+            .exec()
             .await?;
-        let after = entity::Entity::find_by_id((parent.id().as_uuid(), id))
-            .scoped(parent)
-            .one(&transaction)
+        let after = transaction
+            .find::<DelegationRow>()
+            .filter(DelegationRow::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| not_found(id))?;
         let event = events::DelegationRevoked {
@@ -224,8 +206,12 @@ impl DelegationService {
         tenant: &TenantContext,
         page: &PageRequest,
     ) -> Result<Page<Delegation>, Error> {
-        let select = entity::Entity::find().scoped(tenant);
-        fetch_page(select, entity::Column::Id, |row| row.id, page, tenant.database().read()).await
+        tenant
+            .db()
+            .read()
+            .find::<DelegationRow>()
+            .page_keyed(DelegationRow::ID, |row| row.id, page)
+            .await
     }
 
     /// Một trang uỷ quyền các khách cấp trên đã cấp cho khách `tenant` (`incoming`), mới nhất trước (trừ
@@ -242,17 +228,13 @@ impl DelegationService {
         let mut total: Option<u64> = page.wants_total().then_some(0);
         for parent in self.databases.tenant_ancestors(tenant.id()).await? {
             let parent = self.databases.tenant(parent).await?;
-            let select = entity::Entity::find()
-                .filter(entity::Column::ChildTenantId.eq(tenant.id().as_uuid()))
-                .scoped(&parent);
-            let part = fetch_page(
-                select,
-                entity::Column::Id,
-                |row| row.id,
-                page,
-                parent.database().read(),
-            )
-            .await?;
+            let part = parent
+                .db()
+                .read()
+                .find::<DelegationRow>()
+                .filter(DelegationRow::CHILD_TENANT_ID.eq(tenant.id().as_uuid()))
+                .page_keyed(DelegationRow::ID, |row| row.id, page)
+                .await?;
             more |= part.pagination.next_cursor.is_some();
             total = total.zip(part.pagination.total).map(|(sum, part)| sum.saturating_add(part));
             found.extend(part.data);
@@ -283,14 +265,15 @@ impl DelegationService {
         if roles.is_empty() {
             return Ok(Vec::new());
         }
-        let mut select = entity::Entity::find()
-            .filter(entity::Column::RoleId.is_in(roles))
-            .filter(live(now()))
-            .scoped(home);
+        let read = home.db().read();
+        let mut select = read
+            .find::<DelegationRow>()
+            .filter(DelegationRow::ROLE_ID.is_in(roles))
+            .filter(live(now()));
         if let Some(child) = child {
-            select = select.filter(entity::Column::ChildTenantId.eq(child.as_uuid()));
+            select = select.filter(DelegationRow::CHILD_TENANT_ID.eq(child.as_uuid()));
         }
-        Ok(select.order_by_asc(entity::Column::Id).all(home.database().read()).await?)
+        select.order_asc(DelegationRow::ID).all().await
     }
 
     /// Người `principal` (đã xác thực ở khách nhà) vào khách `target` bằng uỷ quyền: quyền là

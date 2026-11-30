@@ -11,7 +11,7 @@
 //!   (`email_report.rs`).
 
 use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
+use autoxide_kernel::time::Duration;
 use std::sync::Arc;
 
 use autoxide_kernel::error::{Error, FieldError};
@@ -217,7 +217,7 @@ impl EmailVerifications {
         user: &User,
     ) -> Result<Option<(String, Timestamp)>, Error> {
         let subject = user.id.to_string();
-        let live = tokens().live(tenant.database().read(), tenant, PURPOSE, &subject).await?;
+        let live = tokens().live(&tenant.db().read(), tenant, PURPOSE, &subject).await?;
         Ok(live.into_iter().find_map(|token| {
             let email = token.data.filter(|email| *email != user.email)?;
             Some((email, token.expires_at))
@@ -237,7 +237,7 @@ impl EmailVerifications {
         let Some((email, _)) = self.pending_change(tenant, &user).await? else {
             return Err(no_pending_change());
         };
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         tokens().revoke(&transaction, tenant, PURPOSE, &user_id.to_string()).await?;
         let event =
             events::EmailChangeCancelled { before: Some(json!({"email": email})), after: None };
@@ -275,7 +275,7 @@ impl EmailVerifications {
         language: Language,
     ) -> Result<User, Error> {
         let now = now();
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         let consumed = tokens().consume(&transaction, tenant, PURPOSE, token).await?;
         let found = consumed
             .and_then(|consumed| Some((consumed.subject.parse::<Uuid>().ok()?, consumed.data?)));
@@ -285,7 +285,7 @@ impl EmailVerifications {
             return Err(invalid_token().with_reason(why.as_str()));
         };
         let old =
-            self.users.apply_verified_email(tenant, &transaction, user_id, &email, now).await?;
+            self.users.apply_verified_email(&transaction, user_id, &email, now).await?;
         // Token khác của người này (mail cũ hơn, hay cho địa chỉ khác) hết dùng được.
         // Mọi token xác minh khác của người này hết hiệu lực.
         tokens().revoke(&transaction, tenant, PURPOSE, &user_id.to_string()).await?;
@@ -322,15 +322,14 @@ impl EmailVerifications {
     ) -> Result<(), Error> {
         let now = now();
         let subject = user.id.to_string();
-        let since = now - SignedDuration::from_secs(COOLDOWN_SECONDS);
-        let recent =
-            tokens().recent(tenant.database().write(), tenant, PURPOSE, &subject, since).await?;
+        let since = now - Duration::from_secs(COOLDOWN_SECONDS);
+        let transaction = tenant.db().begin_write().await?;
+        let recent = tokens().recent(&transaction, tenant, PURPOSE, &subject, since).await?;
         if recent.iter().any(|token| token.data.as_deref() == Some(email)) {
+            transaction.commit().await?;
             return Ok(());
         }
-
-        let transaction = tenant.database().begin_write().await?;
-        let ttl = SignedDuration::from_hours(TOKEN_HOURS);
+        let ttl = Duration::from_hours(TOKEN_HOURS);
         let raw =
             tokens().issue(&transaction, tenant, PURPOSE, &subject, Some(email), ttl).await?.token;
         // Token trong mail mang khách: link mở trên tên miền chính vẫn tìm được khách.
@@ -432,8 +431,8 @@ mod tests {
         use sea_orm::sea_query::{Alias, Query};
         let update = Query::update()
             .table(Alias::new("auth_tokens"))
-            .value(Alias::new("created_at"), now() - SignedDuration::from_mins(2))
-            .value(Alias::new("expires_at"), now() + SignedDuration::from_hours(24 - hours))
+            .value(Alias::new("created_at"), now() - Duration::from_mins(2))
+            .value(Alias::new("expires_at"), now() + Duration::from_hours(24 - hours))
             .to_owned();
         services.database.write().execute(&update).await.unwrap();
     }

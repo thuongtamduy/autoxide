@@ -185,9 +185,10 @@ impl OidcService {
         let row = provider.id.to_string();
         let sealed = sealer.seal(tenant.id(), STATE_PURPOSE, &row, plain.as_bytes())?;
         let ttl = Duration::from_secs(i64::try_from(STATE_TTL_SECONDS).unwrap_or(600));
-        let issued = tokens()
-            .issue(tenant.database().write(), tenant, PURPOSE, &row, Some(&sealed), ttl)
-            .await?;
+        let transaction = tenant.db().begin_write().await?;
+        let issued =
+            tokens().issue(&transaction, tenant, PURPOSE, &row, Some(&sealed), ttl).await?;
+        transaction.commit().await?;
         let state = link_token(tenant, &issued.token);
         url.query_pairs_mut()
             .append_pair("response_type", "code")
@@ -357,7 +358,7 @@ impl OidcService {
             return Err(state_invalid());
         };
         let provider = self.providers.enabled_by_slug(&tenant, slug).await?;
-        let consumed = tokens().consume(tenant.database().write(), &tenant, PURPOSE, raw).await?;
+        let consumed = crate::token::consume_once(&tokens(), &tenant, PURPOSE, raw).await?;
         let Some(consumed) =
             consumed.filter(|consumed| consumed.subject == provider.id.to_string())
         else {

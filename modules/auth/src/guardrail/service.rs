@@ -332,7 +332,7 @@ impl GuardrailService {
         child: Uuid,
         event: &E,
     ) -> Result<(), Error> {
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         let subject = Some(format!("auth.guardrail:{child}"));
         self.outbox.record(&transaction, tenant, Actor::from(caller), subject, event).await?;
         transaction.commit().await?;

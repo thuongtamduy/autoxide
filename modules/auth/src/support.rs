@@ -12,64 +12,48 @@
 //! được vào): một chỗ tra cho mọi request vào, mọi danh sách.
 
 use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
 use std::sync::Arc;
 
 use autoxide_kernel::access::{AccessPath, Grant, Principal, Realm};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::{Actor, Event, Outbox};
-use autoxide_kernel::tenancy::{DatabaseRegistry, ScopeExt, TenantContext, TenantId, root_of};
-use sea_orm::sea_query::Expr;
-use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, QueryOrder, Set};
+use autoxide_kernel::db::{Queries as _, Record, TenantKey};
+use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext, TenantId, root_of};
+use autoxide_kernel::time::Duration;
 use serde_json::json;
 use uuid::Uuid;
 
 use crate::events;
 
-pub(crate) mod entity {
-    use autoxide_kernel::time::Timestamp;
-    use sea_orm::entity::prelude::*;
-
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "auth_support_grant")]
-    pub struct Model {
-        /// Khách nền tảng (bên cấp, giữ dòng).
-        #[sea_orm(primary_key, auto_increment = false)]
-        pub tenant_id: Uuid,
-        #[sea_orm(primary_key, auto_increment = false)]
-        pub id: Uuid,
-        /// Khách được vào.
-        pub target_tenant_id: Uuid,
-        /// Nhân sự nền tảng được vào.
-        pub staff_user_id: Uuid,
-        /// Role của khách nền tảng: quyền khi vào.
-        pub role_id: Uuid,
-        /// `support` hay `legal_request`.
-        pub basis: String,
-        pub reason: String,
-        pub legal_reference: Option<String>,
-        pub granted_by: Option<Uuid>,
-        pub starts_at: Timestamp,
-        pub expires_at: Timestamp,
-        pub first_used_at: Option<Timestamp>,
-        pub revoked_at: Option<Timestamp>,
-        pub revoked_by: Option<Uuid>,
-        /// Khách tự thu hồi (D-211).
-        pub revoked_by_tenant: bool,
-        pub created_at: Timestamp,
-    }
-
-    impl ActiveModelBehavior for ActiveModel {}
-
-    impl autoxide_kernel::tenancy::TenantScoped for Entity {
-        fn tenant_column() -> Self::Column {
-            Column::TenantId
-        }
-    }
+/// Một lần cấp (`auth_support_grant`). Khoá chính (`tenant_id`, `id`).
+#[derive(Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "auth_support_grant", scope = tenant)]
+pub(crate) struct SupportGrantRow {
+    /// Khách nền tảng (bên cấp, giữ dòng).
+    pub tenant_id: TenantKey,
+    pub id: Uuid,
+    /// Khách được vào.
+    pub target_tenant_id: Uuid,
+    /// Nhân sự nền tảng được vào.
+    pub staff_user_id: Uuid,
+    /// Role của khách nền tảng: quyền khi vào.
+    pub role_id: Uuid,
+    /// `support` hay `legal_request`.
+    pub basis: String,
+    pub reason: String,
+    pub legal_reference: Option<String>,
+    pub granted_by: Option<Uuid>,
+    pub starts_at: Timestamp,
+    pub expires_at: Timestamp,
+    pub first_used_at: Option<Timestamp>,
+    pub revoked_at: Option<Timestamp>,
+    pub revoked_by: Option<Uuid>,
+    /// Khách tự thu hồi (D-211).
+    pub revoked_by_tenant: bool,
+    pub created_at: Timestamp,
 }
 
-pub(crate) type SupportGrant = entity::Model;
+pub(crate) type SupportGrant = SupportGrantRow;
 
 /// Lần cấp mới.
 pub(crate) struct NewSupportGrant {
@@ -118,7 +102,7 @@ impl SupportService {
         id: Uuid,
         event: &E,
     ) -> Result<(), Error> {
-        let transaction = target.database().begin_write().await?;
+        let transaction = target.db().begin_write().await?;
         self.outbox.record(&transaction, target, actor, subject(id), event).await?;
         transaction.commit().await?;
         Ok(())
@@ -222,26 +206,26 @@ impl SupportService {
             ));
         }
         let now = now();
-        let row = entity::ActiveModel {
-            tenant_id: Set(platform.id().as_uuid()),
-            id: Set(Uuid::now_v7()),
-            target_tenant_id: Set(input.tenant_id),
-            staff_user_id: Set(input.staff_user_id),
-            role_id: Set(input.role_id),
-            basis: Set(input.basis),
-            reason: Set(reason),
-            legal_reference: Set(reference),
-            granted_by: Set(Some(principal.user_id())),
-            starts_at: Set(now),
-            expires_at: Set(now + SignedDuration::from_hours(i64::from(input.hours))),
-            first_used_at: Set(None),
-            revoked_at: Set(None),
-            revoked_by: Set(None),
-            revoked_by_tenant: Set(false),
-            created_at: Set(now),
+        let row = SupportGrantRow {
+            tenant_id: TenantKey::new(platform.id()),
+            id: Uuid::now_v7(),
+            target_tenant_id: input.tenant_id,
+            staff_user_id: input.staff_user_id,
+            role_id: input.role_id,
+            basis: input.basis,
+            reason,
+            legal_reference: reference,
+            granted_by: Some(principal.user_id()),
+            starts_at: now,
+            expires_at: now + Duration::from_hours(i64::from(input.hours)),
+            first_used_at: None,
+            revoked_at: None,
+            revoked_by: None,
+            revoked_by_tenant: false,
+            created_at: now,
         };
-        let transaction = platform.database().begin_write().await?;
-        let row = row.insert(&transaction).await?;
+        let transaction = platform.db().begin_write().await?;
+        transaction.insert(row.clone()).exec().await?;
         let event = events::SupportAccessGranted { before: None, after: Some(describe(&row)) };
         self.outbox
             .record(&transaction, &platform, Actor::from(principal), subject(row.id), &event)
@@ -253,10 +237,9 @@ impl SupportService {
     }
 
     async fn users_staff(&self, platform: &TenantContext, user_id: Uuid) -> Result<bool, Error> {
-        let row = crate::user::entity::Entity::find_by_id(user_id)
-            .scoped(platform)
-            .one(platform.database().read())
-            .await?;
+        use crate::user::entity::UserRow;
+        let row =
+            platform.db().read().find::<UserRow>().filter(UserRow::ID.eq(user_id)).one().await?;
         Ok(row.is_some_and(|row| row.realm == "staff" && row.disabled_at.is_none()))
     }
 
@@ -271,15 +254,14 @@ impl SupportService {
             return Ok(std::collections::HashMap::new());
         }
         let platform = self.platform();
-        use sea_orm::QuerySelect as _;
-        let rows: Vec<(Uuid, String)> = crate::user::entity::Entity::find()
-            .select_only()
-            .column(crate::user::entity::Column::Id)
-            .column(crate::user::entity::Column::Name)
-            .filter(crate::user::entity::Column::Id.is_in(ids))
-            .scoped(&platform)
-            .into_tuple()
-            .all(platform.database().read())
+        use crate::user::entity::UserRow;
+        let rows: Vec<(Uuid, String)> = platform
+            .db()
+            .read()
+            .find::<UserRow>()
+            .filter(UserRow::ID.is_in(ids))
+            .select((UserRow::ID, UserRow::NAME))
+            .all()
             .await?;
         Ok(rows.into_iter().collect())
     }
@@ -292,18 +274,12 @@ impl SupportService {
         page: &autoxide_kernel::pagination::PageRequest,
     ) -> Result<autoxide_kernel::pagination::Page<SupportGrant>, Error> {
         let platform = self.platform();
-        let mut select = entity::Entity::find().scoped(&platform);
+        let read = platform.db().read();
+        let mut select = read.find::<SupportGrantRow>();
         if let Some(target) = target {
-            select = select.filter(entity::Column::TargetTenantId.eq(target.as_uuid()));
+            select = select.filter(SupportGrantRow::TARGET_TENANT_ID.eq(target.as_uuid()));
         }
-        autoxide_kernel::pagination::fetch_page(
-            select,
-            entity::Column::Id,
-            |row| row.id,
-            page,
-            platform.database().read(),
-        )
-        .await
+        select.page_keyed(SupportGrantRow::ID, |row| row.id, page).await
     }
 
     /// Thu hồi lần cấp `id` của khách `target`. `by_tenant`: khách tự thu hồi — lần cấp
@@ -316,10 +292,13 @@ impl SupportService {
         by_tenant: bool,
     ) -> Result<SupportGrant, Error> {
         let platform = self.platform();
-        let current = entity::Entity::find_by_id((platform.id().as_uuid(), id))
-            .filter(entity::Column::TargetTenantId.eq(target.as_uuid()))
-            .scoped(&platform)
-            .one(platform.database().read())
+        let current = platform
+            .db()
+            .read()
+            .find::<SupportGrantRow>()
+            .filter(SupportGrantRow::ID.eq(id))
+            .filter(SupportGrantRow::TARGET_TENANT_ID.eq(target.as_uuid()))
+            .one()
             .await?
             .ok_or_else(|| not_found(id))?;
         if current.revoked_at.is_some() {
@@ -332,19 +311,20 @@ impl SupportService {
                  tenant.",
             ));
         }
-        let transaction = platform.database().begin_write().await?;
-        entity::Entity::update_many()
-            .col_expr(entity::Column::RevokedAt, Expr::value(Some(now())))
-            .col_expr(entity::Column::RevokedBy, Expr::value(Some(principal.user_id())))
-            .col_expr(entity::Column::RevokedByTenant, Expr::value(by_tenant))
-            .filter(entity::Column::Id.eq(id))
-            .filter(entity::Column::RevokedAt.is_null())
-            .scoped(&platform)
-            .exec(&transaction)
+        let transaction = platform.db().begin_write().await?;
+        transaction
+            .update::<SupportGrantRow>()
+            .set(SupportGrantRow::REVOKED_AT, Some(now()))
+            .set(SupportGrantRow::REVOKED_BY, Some(principal.user_id()))
+            .set(SupportGrantRow::REVOKED_BY_TENANT, by_tenant)
+            .filter(SupportGrantRow::ID.eq(id))
+            .filter(SupportGrantRow::REVOKED_AT.is_null())
+            .exec()
             .await?;
-        let after = entity::Entity::find_by_id((platform.id().as_uuid(), id))
-            .scoped(&platform)
-            .one(&transaction)
+        let after = transaction
+            .find::<SupportGrantRow>()
+            .filter(SupportGrantRow::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| not_found(id))?;
         let event = events::SupportAccessRevoked {
@@ -368,16 +348,17 @@ impl SupportService {
     ) -> Result<Vec<SupportGrant>, Error> {
         let platform = self.platform();
         let now = now();
-        let mut select = entity::Entity::find()
-            .filter(entity::Column::StaffUserId.eq(user_id))
-            .filter(entity::Column::RevokedAt.is_null())
-            .filter(entity::Column::StartsAt.lte(now))
-            .filter(entity::Column::ExpiresAt.gt(now))
-            .scoped(&platform);
+        let read = platform.db().read();
+        let mut select = read
+            .find::<SupportGrantRow>()
+            .filter(SupportGrantRow::STAFF_USER_ID.eq(user_id))
+            .filter(SupportGrantRow::REVOKED_AT.is_null())
+            .filter(SupportGrantRow::STARTS_AT.lte(now))
+            .filter(SupportGrantRow::EXPIRES_AT.gt(now));
         if let Some(target) = target {
-            select = select.filter(entity::Column::TargetTenantId.eq(target.as_uuid()));
+            select = select.filter(SupportGrantRow::TARGET_TENANT_ID.eq(target.as_uuid()));
         }
-        Ok(select.order_by_asc(entity::Column::Id).all(platform.database().read()).await?)
+        select.order_asc(SupportGrantRow::ID).all().await
     }
 
     /// Nhân sự nền tảng `principal` vào khách `target` bằng lần cấp còn hạn: quyền của role được
@@ -406,14 +387,16 @@ impl SupportService {
             return Ok(None);
         };
         if grant.first_used_at.is_none() {
-            let claimed = entity::Entity::update_many()
-                .col_expr(entity::Column::FirstUsedAt, Expr::value(Some(now())))
-                .filter(entity::Column::Id.eq(grant.id))
-                .filter(entity::Column::FirstUsedAt.is_null())
-                .scoped(&platform)
-                .exec(platform.database().write())
+            let transaction = platform.db().begin_write().await?;
+            let claimed = transaction
+                .update::<SupportGrantRow>()
+                .set(SupportGrantRow::FIRST_USED_AT, Some(now()))
+                .filter(SupportGrantRow::ID.eq(grant.id))
+                .filter(SupportGrantRow::FIRST_USED_AT.is_null())
+                .exec()
                 .await?;
-            if claimed.rows_affected == 1 {
+            transaction.commit().await?;
+            if claimed == 1 {
                 let event =
                     events::SupportAccessStarted { before: None, after: Some(describe(&grant)) };
                 let actor =

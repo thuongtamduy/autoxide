@@ -49,7 +49,7 @@ impl TaskRun for Seed {
         let args = SeedArgs::parse(args, 5_000)?;
         let tenant = args.tenant(&self.databases).await?;
         let existing =
-            entity::Entity::find().scoped(&tenant).count(tenant.database().read()).await?;
+            entity::Entity::find().scoped(&tenant).count(&tenant.db().read()).await?;
         if existing > 1 {
             return Err(bench_seed::refused(&format!(
                 "the customer already has {existing} users; seed only a fresh database"

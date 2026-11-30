@@ -5,7 +5,7 @@
 //! đòi (theo đặc tả 54: việc nhạy cảm của agent đi đường duyệt).
 
 use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
+use autoxide_kernel::time::Duration;
 use std::sync::Arc;
 
 use autoxide_kernel::access::{Principal, StepUp};
@@ -36,7 +36,7 @@ fn parse_flag(raw: &str) -> Result<bool, FieldError> {
 /// Chính sách xác nhận lại của chương trình.
 pub(crate) struct StepUpPolicy {
     /// Cửa sổ sau lần xác thực (`AUTOXIDE_AUTH_STEP_UP_MINUTES`).
-    pub window: SignedDuration,
+    pub window: Duration,
     /// Cấu hình theo khách; `None` (chương trình rút gọn): luôn bật.
     pub settings: Option<Arc<dyn TenantSettings>>,
 }

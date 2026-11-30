@@ -86,7 +86,6 @@ mod verify;
 #[cfg(test)]
 mod web_tests;
 
-use jiff::SignedDuration;
 use std::sync::Arc;
 
 use autoxide_kernel::access::{Authenticator, Permission};
@@ -415,7 +414,7 @@ impl Module for AuthModule {
             databases: databases.clone(),
             delegations: delegations.clone(),
             step_up: step_up::StepUpPolicy {
-                window: SignedDuration::from_mins(config.step_up_minutes),
+                window: autoxide_kernel::time::Duration::from_mins(config.step_up_minutes),
                 settings: context.require::<dyn autoxide_kernel::tenancy::TenantSettings>().ok(),
             },
         };
@@ -460,8 +459,7 @@ impl Module for AuthModule {
             phone: phone.clone(),
             mailer: mailer.clone(),
             translations: context.translations().clone(),
-            ttl: SignedDuration::try_from(config.reauth_ttl)
-                .unwrap_or_else(|_| SignedDuration::from_mins(10)),
+            ttl: autoxide_kernel::time::Duration::from_std(config.reauth_ttl),
         });
         let login_links = Arc::new(login_link::LoginLinks {
             enabled: config.login_link,
@@ -581,6 +579,8 @@ impl Module for AuthModule {
             autoxide_kernel::db::RecordInfo::of::<oauth::entity::TokenRow>(),
             autoxide_kernel::db::RecordInfo::of::<oidc::identity::IdentityRow>(),
             autoxide_kernel::db::RecordInfo::of::<oidc::provider::ProviderRow>(),
+            autoxide_kernel::db::RecordInfo::of::<support::SupportGrantRow>(),
+            autoxide_kernel::db::RecordInfo::of::<delegation::DelegationRow>(),
         ]
     }
 
@@ -718,7 +718,7 @@ pub(crate) mod testing {
     use autoxide_kernel::time::Timestamp;
     /// Bên gửi mail giả dùng chung (testkit).
     pub use autoxide_testkit::FakeMailer;
-    use jiff::SignedDuration;
+    use autoxide_kernel::time::Duration;
 
     use std::sync::Arc;
 
@@ -898,7 +898,7 @@ pub(crate) mod testing {
             phone: phone.clone(),
             mailer: mails.clone(),
             translations: translations.clone(),
-            ttl: SignedDuration::from_mins(10),
+            ttl: Duration::from_mins(10),
         });
         Services {
             reauth,

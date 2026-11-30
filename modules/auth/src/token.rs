@@ -529,3 +529,17 @@ mod properties {
         }
     }
 }
+
+/// Dùng token một lần `raw` của `tokens` cho `purpose` trong một transaction ngắn của khách `tenant` (lệnh ghi lẻ, như
+/// trước trên kết nối ghi): `None` khi token lạ, sai mục đích, hết hạn hay đã dùng.
+pub(crate) async fn consume_once(
+    tokens: &autoxide_kernel::tokens::OneTimeTokens,
+    tenant: &TenantContext,
+    purpose: &str,
+    raw: &str,
+) -> Result<Option<autoxide_kernel::tokens::Consumed>, Error> {
+    let transaction = tenant.db().begin_write().await?;
+    let consumed = tokens.consume(&transaction, tenant, purpose, raw).await?;
+    transaction.commit().await?;
+    Ok(consumed)
+}

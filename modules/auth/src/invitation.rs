@@ -201,7 +201,7 @@ impl Invitations {
                     .with_param("max", 200),
             );
         }
-        let read = tenant.database().read();
+        let read = &tenant.db().read();
         if let Some(actor) = principal {
             actor
                 .require_at(
@@ -232,7 +232,7 @@ impl Invitations {
             updated_at: Set(now),
         };
         let actor = principal.map_or_else(Actor::system, Actor::from);
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         let row = row.insert(&transaction).await?;
         let event = events::InvitationCreated { before: None, after: Some(describe(&row)) };
         self.outbox.record(&transaction, tenant, actor, subject(row.id), &event).await?;
@@ -246,7 +246,7 @@ impl Invitations {
     async fn find(&self, tenant: &TenantContext, id: Uuid) -> Result<Invitation, Error> {
         entity::Entity::find_by_id((tenant.id().as_uuid(), id))
             .scoped(tenant)
-            .one(tenant.database().read())
+            .one(&tenant.db().read())
             .await?
             .ok_or_else(|| not_found(id))
     }
@@ -262,7 +262,7 @@ impl Invitations {
         let row = self.find(tenant, id).await?;
         let target = OrgTarget::new(OrgId::from_uuid(row.org_id), None);
         principal
-            .require_at(tenant.database().read(), &INVITATIONS_MANAGE, target)
+            .require_at(&tenant.db().read(), &INVITATIONS_MANAGE, target)
             .await
             .map_err(|_| not_found(id))?;
         Ok(row)
@@ -281,7 +281,7 @@ impl Invitations {
         if let Some(status) = status {
             select = select.filter(entity::Column::Status.eq(status));
         }
-        fetch_page(select, entity::Column::Id, |row| row.id, page, tenant.database().read()).await
+        fetch_page(select, entity::Column::Id, |row| row.id, page, &tenant.db().read()).await
     }
 
     /// Thu hồi: link đã gửi hết dùng được. Đã thu hồi: giữ nguyên.
@@ -295,7 +295,7 @@ impl Invitations {
         if current.status != "pending" {
             return if current.status == "revoked" { Ok(current) } else { Err(not_pending(id)) };
         }
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         let revoked = entity::Entity::update_many()
             .col_expr(entity::Column::Status, Expr::value("revoked"))
             .col_expr(entity::Column::UpdatedAt, Expr::value(now()))
@@ -341,7 +341,7 @@ impl Invitations {
             return Err(not_pending(id));
         }
         let now = now();
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         entity::Entity::update_many()
             .col_expr(
                 entity::Column::ExpiresAt,
@@ -377,7 +377,7 @@ impl Invitations {
         }
         .unwrap_or_else(|| tenant.name().to_owned());
         let subject = invitation.id.to_string();
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         tokens().revoke(&transaction, tenant, PURPOSE, &subject).await?;
         let ttl = invitation.expires_at - now;
         let raw = tokens().issue(&transaction, tenant, PURPOSE, &subject, None, ttl).await?.token;
@@ -428,9 +428,9 @@ impl Invitations {
             return Err(invalid().with_reason(TokenRejection::Unknown.as_str()));
         };
         // Xem token (chưa tiêu) để biết lời mời: kiểm mọi đầu vào TRƯỚC khi tiêu token.
-        let peeked = tokens().peek(tenant.database().read(), &tenant, PURPOSE, raw).await?;
+        let peeked = tokens().peek(&tenant.db().read(), &tenant, PURPOSE, raw).await?;
         let Some(id) = peeked.and_then(|token| token.subject.parse::<Uuid>().ok()) else {
-            let why = tokens().rejection(tenant.database().read(), &tenant, PURPOSE, raw).await?;
+            let why = tokens().rejection(&tenant.db().read(), &tenant, PURPOSE, raw).await?;
             return Err(invalid().with_reason(why.as_str()));
         };
         let invitation = self.find(&tenant, id).await.map_err(|_| invalid())?;
@@ -489,9 +489,9 @@ impl Invitations {
         };
         self.inviter_still_covers(&tenant, &invitation).await?;
         // Chỉ một request thắng (16 request cùng token: một thành công).
-        let consumed = tokens().consume(tenant.database().write(), &tenant, PURPOSE, raw).await?;
+        let consumed = crate::token::consume_once(&tokens(), &tenant, PURPOSE, raw).await?;
         if consumed.is_none() {
-            let why = tokens().rejection(tenant.database().read(), &tenant, PURPOSE, raw).await?;
+            let why = tokens().rejection(&tenant.db().read(), &tenant, PURPOSE, raw).await?;
             return Err(invalid().with_reason(why.as_str()));
         }
         let user_id = match new_account {
@@ -542,7 +542,7 @@ impl Invitations {
         if user.disabled_at.is_some() || user.realm != Realm::Staff {
             return Err(refused());
         }
-        let read = tenant.database().read();
+        let read = &tenant.db().read();
         let target = OrgTarget::new(OrgId::from_uuid(invitation.org_id), None);
         if actor.check(read, &INVITATIONS_MANAGE, target).await? != Decision::Allow {
             return Err(refused());
@@ -569,11 +569,11 @@ impl Invitations {
         user_agent: Option<&str>,
     ) -> Result<Accepted, Error> {
         let id = invitation.id;
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         if principal.is_none() {
             // Tài khoản mới: email nhận được mail mời là của người này.
             self.users
-                .apply_verified_email(&tenant, &transaction, user_id, &invitation.email, now())
+                .apply_verified_email(&transaction, user_id, &invitation.email, now())
                 .await?;
         }
         // Chốt lời mời trước khi gán role, chỉ khi nó còn `pending` (D-181): quản trị vừa thu hồi

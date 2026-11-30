@@ -9,7 +9,7 @@ use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::db::{
     Cond, Handle, InTenant, Queries as _, TenantKey, TenantTx, count_distinct, is_unique_violation,
 };
-use autoxide_kernel::pagination::{Order, Page, PageRequest, Pagination, SortValue};
+use autoxide_kernel::pagination::{Order, Page, PageRequest, Pagination};
 use uuid::Uuid;
 
 use super::entity::{RolePermissionRow, RoleRow, UserRoleRow};
