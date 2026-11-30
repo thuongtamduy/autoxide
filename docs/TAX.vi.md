@@ -64,13 +64,20 @@ curl -X POST https://api.example.com/api/v1/tax/quote \
   tính theo ngày lập của nó (`orders.invoice_timing`, mặc định `on_delivered`). Thuế suất đổi ở giữa thì hoá
   đơn dùng thuế suất mới và chứng từ của đơn (`GET …/orders/me/orders/{id}/documents`) hiện
   `differs_from_order: true` — xử lý chênh lệch với người mua. Cờ so thuế từng dòng và tổng tiền, bỏ qua lệch làm
-  tròn 1 đơn vị tiền nhỏ nhất mỗi dòng (2 với dòng huỷ một phần, hoá đơn làm tròn lại): đơn giá chưa thuế ghi phí giao (đã gồm thuế) lên hoá đơn bằng phần trước thuế,
-  nên tổng hoá đơn có thể lệch đơn 1 đồng. Đơn trộn giá gồm thuế và giá chưa thuế luôn được báo — một hoá đơn chỉ có
-  một chế độ giá nên không ghi đúng được. Cờ là `true` thì sửa hoá đơn bằng hoá đơn điều chỉnh
+  tròn 1 đơn vị tiền nhỏ nhất mỗi dòng (2 với dòng huỷ một phần, hoá đơn làm tròn lại): đơn giá chưa thuế ghi phí giao lên hoá đơn thành dòng giá gồm thuế
+  kèm đúng thuế đơn đã tính (`fixed_tax`), và đơn trộn giá gồm thuế và giá chưa thuế có hoá đơn mà mỗi dòng giữ chế độ giá
+  của nó, nên hoá đơn khớp đơn từng đồng. Cờ là `true` thì sửa hoá đơn bằng hoá đơn điều chỉnh
   (`POST /api/v1/invoices/documents/{id}/adjust`) hay hoá đơn thay thế (`POST /api/v1/invoices/documents/{id}/replace`). Nháp hoá đơn tính vào ngày khác được tính lại khi lập. Hoá đơn điều chỉnh, thay thế giữ ngày thuế
   (thuế suất) của hoá đơn gốc. Bút toán sổ cái của đơn và hoá đơn ghi theo cùng ngày thuế. `autoxide doctor`
   cảnh báo khi vùng thuế đã nhập không khai `tax_date.time_zone`.
 - Câu trả lời có `snapshot` (thuế suất và ID, phiên bản gói, cách làm tròn): lưu kèm chứng từ.
+- **Dòng hoá đơn: chế độ giá và thuế cố định.** Chứng từ có chế độ giá mặc định (`prices_include_tax`); một dòng
+  có thể tự đặt chế độ của nó (`lines[].prices_include_tax`), nên một hoá đơn trộn được cả hai. Dòng của chứng từ bán
+  có thể mang thuế module bán đã tính (`lines[].fixed_tax`, vd phí giao của đơn): được giữ khi lệch thuế tính cho dòng
+  theo ngày thuế của hoá đơn không quá một đơn vị tiền nhỏ nhất, lệch hơn thì dùng số tính được (thuế suất đã đổi từ
+  lúc bán). Dòng được tính thuế theo nhóm cùng chế độ giá, làm tròn một lần mỗi thuế suất trong nhóm; hoá đơn vẫn ghi
+  mỗi dòng giá chưa thuế, thuế suất và tiền thuế (NĐ 123/2020/NĐ-CP Điều 10, sửa bởi NĐ 70/2025/NĐ-CP — cần đối chiếu
+  văn bản gốc).
 
 `POST /api/v1/tax/withholding` tính số sàn khấu trừ khi trả tiền cho người bán. Tool MCP: `tax.quote`,
 `tax.rates`.

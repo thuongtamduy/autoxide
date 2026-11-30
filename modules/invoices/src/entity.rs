@@ -131,6 +131,10 @@ pub(crate) mod line {
         pub rate_percent: Option<String>,
         pub tax_minor: i64,
         pub total_minor: i64,
+        /// Chế độ giá riêng của dòng; `None`: theo chứng từ (D-20261130-invoice-line-price-mode).
+        pub tax_inclusive: Option<bool>,
+        /// Thuế module nguồn đưa cho dòng (`fixed_tax`), cùng loại tiền với chứng từ.
+        pub fixed_tax_minor: Option<i64>,
     }
 
     impl ActiveModelBehavior for ActiveModel {}

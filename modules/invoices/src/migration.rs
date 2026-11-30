@@ -19,6 +19,7 @@ pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
         ),
         Box::new(AddPrintExportArchive),
         Box::new(AddBookedBySource),
+        Box::new(AddLinePriceMode),
     ]
 }
 
@@ -415,5 +416,49 @@ impl MigrationTrait for AddBookedBySource {
                     .to_owned(),
             )
             .await
+    }
+}
+
+/// Chế độ giá theo dòng và thuế cố định của dòng (D-20261130-invoice-line-price-mode). Hai cột cho phép null (dòng cũ:
+/// theo chứng từ, không thuế cố định), nên bản đang chạy không bị ảnh hưởng. Mỗi cột một lệnh `ALTER`: SQLite chỉ thêm
+/// được một cột mỗi lệnh.
+struct AddLinePriceMode;
+
+impl MigrationName for AddLinePriceMode {
+    fn name(&self) -> &str {
+        "m0009_line_price_mode"
+    }
+}
+
+#[async_trait::async_trait]
+impl MigrationTrait for AddLinePriceMode {
+    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+        manager
+            .alter_table(
+                Table::alter()
+                    .table("invoices_lines")
+                    .add_column(schema::boolean_null("tax_inclusive"))
+                    .to_owned(),
+            )
+            .await?;
+        manager
+            .alter_table(
+                Table::alter()
+                    .table("invoices_lines")
+                    .add_column(schema::big_integer_null("fixed_tax_minor"))
+                    .to_owned(),
+            )
+            .await
+    }
+
+    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+        for column in ["fixed_tax_minor", "tax_inclusive"] {
+            manager
+                .alter_table(
+                    Table::alter().table("invoices_lines").drop_column(column).to_owned(),
+                )
+                .await?;
+        }
+        Ok(())
     }
 }

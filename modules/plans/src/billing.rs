@@ -398,6 +398,14 @@ impl PlansService {
                         if line.discount.is_positive() {
                             back.discount = Some(line.discount);
                         }
+                        // Điều chỉnh giảm toàn bộ: dòng giữ đúng chế độ giá và thuế cố định của dòng gốc
+                        // (D-20261130-invoice-line-price-mode).
+                        if let Some(include) = line.prices_include_tax {
+                            back = back.prices_include_tax(include);
+                        }
+                        if let Some(tax) = line.fixed_tax {
+                            back = back.fixed_tax(tax);
+                        }
                         Ok(back)
                     })
                     .collect::<Result<Vec<_>, Error>>()?;

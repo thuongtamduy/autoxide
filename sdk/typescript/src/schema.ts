@@ -16773,11 +16773,14 @@ export type InvoicesExportRequest = {
 export type InvoicesLine = {
   description: string;
   discount: Money;
+  fixed_tax?: Money | null;
   item_ref?: string | null;
   kind: string;
   line_no: number;
   /** Amount before taxes. */
   net: Money;
+  /** The line's own price mode (`true`: its price includes tax); `null`: the document's. */
+  prices_include_tax?: boolean | null;
   quantity: string;
   /** VAT rate applied, e.g. `"8"`; `null` when not taxed. */
   rate_percent?: string | null;
@@ -16793,10 +16796,17 @@ export type InvoicesLineInput = {
   /** 1 to 500 characters. */
   description: string;
   discount?: Money | null;
+  fixed_tax?: Money | null;
   /** Your id of the item (product code…). */
   item_ref?: string | null;
   /** `goods`, `service` or `note` (text only, no amount). */
   kind?: string;
+  /**
+   * Price mode of this line: `true` when its price includes tax, `false` when it does not. Empty: the
+   * document's `prices_include_tax`. One document can mix both (e.g. goods priced without tax and a
+   * shipping fee that includes it).
+   */
+  prices_include_tax?: boolean | null;
   quantity?: DecimalString | null;
   /** Tax category (`GET /api/v1/tax/categories`), required on sales documents. */
   tax_category?: string | null;

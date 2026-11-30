@@ -50693,6 +50693,17 @@
           "discount": {
             "$ref": "#/components/schemas/Money"
           },
+          "fixed_tax": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Money",
+                "description": "The tax the selling module gave for this line; `tax` equals it unless the rate changed since."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "item_ref": {
             "type": [
               "string",
@@ -50709,6 +50720,13 @@
           "net": {
             "$ref": "#/components/schemas/Money",
             "description": "Amount before taxes."
+          },
+          "prices_include_tax": {
+            "description": "The line's own price mode (`true`: its price includes tax); `null`: the document's.",
+            "type": [
+              "boolean",
+              "null"
+            ]
           },
           "quantity": {
             "type": "string"
@@ -50773,6 +50791,17 @@
               }
             ]
           },
+          "fixed_tax": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Money",
+                "description": "Tax the selling module already computed for this line (e.g. the shipping fee of an order), on a sales\ndocument. Kept when it is within one minor unit of the tax computed for the line on the document's tax\ndate; otherwise (the rate changed since) the computed tax is used. With a tax-inclusive price, the line\ntotal stays the line amount and the tax is taken out of it; otherwise the tax is added to it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "item_ref": {
             "description": "Your id of the item (product code…).",
             "type": [
@@ -50783,6 +50812,13 @@
           "kind": {
             "description": "`goods`, `service` or `note` (text only, no amount).",
             "type": "string"
+          },
+          "prices_include_tax": {
+            "description": "Price mode of this line: `true` when its price includes tax, `false` when it does not. Empty: the\ndocument's `prices_include_tax`. One document can mix both (e.g. goods priced without tax and a\nshipping fee that includes it).",
+            "type": [
+              "boolean",
+              "null"
+            ]
           },
           "quantity": {
             "oneOf": [

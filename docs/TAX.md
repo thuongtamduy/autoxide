@@ -67,15 +67,22 @@ curl -X POST https://api.example.com/api/v1/tax/quote \
   changes in between, the invoice uses the new rate and the order's documents
   (`GET …/orders/me/orders/{id}/documents`) show `differs_from_order: true` — settle the difference with the
   buyer. The flag compares the tax of each line and the total, ignoring one minor unit per line of rounding (two for a line partly cancelled, which the invoice rounds again): an order
-  priced without tax carries its tax-inclusive shipping fee on the invoice at the pre-tax amount, so the invoice
-  total can differ from the order by one minor unit. An order mixing tax-inclusive and tax-exclusive prices is always
-  flagged — one invoice has a single price mode and cannot carry it exactly. When the flag is `true`, correct the
+  priced without tax carries its shipping fee on the invoice as a tax-inclusive line with the tax the order already
+  computed (`fixed_tax`), and an order mixing tax-inclusive and tax-exclusive prices gets an invoice whose lines keep
+  their own price mode, so the invoice matches the order to the unit. When the flag is `true`, correct the
   invoice with an adjustment (`POST /api/v1/invoices/documents/{id}/adjust`) or a replacement
   (`POST /api/v1/invoices/documents/{id}/replace`). A draft invoice is re-taxed at issue
   when it was computed on another day. Adjustments and replacements keep the tax date (rate) of the invoice
   they correct. Ledger entries of orders and invoices are dated with the same tax date. `autoxide doctor`
   warns when an imported tax jurisdiction declares no `tax_date.time_zone`.
 - The answer has a `snapshot` (rates and their ids, pack version, rounding): keep it with the document.
+- **Invoice lines: price mode and fixed tax.** A document has a default price mode (`prices_include_tax`); a
+  line can set its own (`lines[].prices_include_tax`), so one invoice can mix both. A line of a sales document can
+  carry the tax its selling module already computed (`lines[].fixed_tax`, e.g. an order's shipping fee): it is kept
+  when it is within one minor unit of the tax computed for the line on the invoice's tax date, otherwise the computed
+  tax is used (the rate changed since the sale). Lines are taxed in groups of the same price mode, rounding once per
+  rate in each group; the invoice still shows, for every line, the amount before tax, the rate and the tax
+  (Decree 123/2020/ND-CP Article 10 as amended by Decree 70/2025/ND-CP — check the originals).
 
 `POST /api/v1/tax/withholding` computes what a platform withholds from a payment to a seller.
 MCP tools: `tax.quote`, `tax.rates`.

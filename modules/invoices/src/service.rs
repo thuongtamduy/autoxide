@@ -149,6 +149,8 @@ fn describe_line(row: &line::Model, currency: &str) -> Result<DocumentLine, Erro
         rate_percent: row.rate_percent.clone(),
         tax: money(row.tax_minor, currency)?,
         total: money(row.total_minor, currency)?,
+        prices_include_tax: row.tax_inclusive,
+        fixed_tax: row.fixed_tax_minor.map(|minor| money(minor, currency)).transpose()?,
     })
 }
 
