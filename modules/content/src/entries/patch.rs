@@ -6,15 +6,15 @@
 //! Tự viết (~150 dòng) thay vì thêm thư viện: sáu thao tác, không phụ thuộc gì ngoài `serde_json`.
 
 use autoxide_kernel::error::FieldError;
+use autoxide_kernel::http::Schema;
 use serde::Deserialize;
 use serde_json::Value;
-use utoipa::ToSchema;
 
 /// Số thao tác tối đa của một patch.
 pub(crate) const MAX_OPERATIONS: usize = 200;
 
 /// One JSON Patch operation (RFC 6902).
-#[derive(Debug, Clone, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Deserialize, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Operation {
     /// `add`, `remove`, `replace`, `move`, `copy` or `test`.

@@ -15,11 +15,11 @@ use std::sync::LazyLock;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
+use autoxide_kernel::http::Schema;
 use autoxide_kernel::template::Output;
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::entries::Entry;
@@ -59,7 +59,7 @@ const FILES: [&str; 24] = [
 ];
 
 /// A variable a template uses.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[schema(as = ContentTemplateVariable)]
 pub(crate) struct TemplateVariable {
     /// Dotted path, e.g. `owner.legal_name` or `policy.return_days`.
@@ -91,7 +91,7 @@ pub(crate) fn templates() -> &'static [TemplateFile] {
 }
 
 /// A mandatory page template.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = ContentTemplate)]
 pub(crate) struct TemplateSummary {
     /// e.g. `return_policy`; also the page kind to link in
@@ -285,7 +285,7 @@ impl ContentService {
 
 // ---- Ảnh chụp bản đã đăng (hợp đồng `api::PublishedEntries`) ---------------------------------
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl crate::api::PublishedEntries for ContentService {
     async fn published_snapshot(
         &self,

@@ -315,7 +315,7 @@ async fn danh_sach_co_q_va_goi_y_qua_cung_chot() {
 /// Mô hình vector chậm khi tính vector của câu tìm (nhà cung cấp quá tải); vector của bài thì tính ngay.
 struct SlowQueries(FakeEmbedder);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl autoxide_kernel::ai::Embedder for SlowQueries {
     fn enabled(&self) -> bool {
         self.0.enabled()

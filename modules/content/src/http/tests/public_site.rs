@@ -22,7 +22,7 @@ struct Compliance;
 
 struct Footer;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl BlockData for Footer {
     async fn resolve(
         &self,
@@ -36,7 +36,7 @@ impl BlockData for Footer {
 
 struct Cookies;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl SiteExtension for Cookies {
     async fn site(&self, request: &BlockRequest<'_>) -> Result<Option<Value>, Error> {
         Ok(Some(json!({"cookie_banner": true, "locale": request.locale})))
@@ -104,7 +104,7 @@ async fn put_region(app: &TestApp, who: &str, query: &str, body: Value) -> Value
         Some(body),
     )
     .await;
-    assert_eq!(saved.status(), StatusCode::OK, "{}", saved.json());
+    assert_eq!(saved.status_code(), StatusCode::OK, "{}", saved.json());
     saved.json()["data"].clone()
 }
 
@@ -118,12 +118,12 @@ async fn publish(app: &TestApp, who: &str, id: &str) {
         None,
     )
     .await;
-    assert_eq!(done.status(), StatusCode::OK, "{}", done.json());
+    assert_eq!(done.status_code(), StatusCode::OK, "{}", done.json());
 }
 
 async fn frame(app: &TestApp, query: &str) -> (Value, autoxide_testkit::TestResponse) {
     let answer = send(app, "GET", &format!("/public/site{query}"), None, &[], None).await;
-    assert_eq!(answer.status(), StatusCode::OK, "{}", answer.text());
+    assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.text());
     (answer.json()["data"].clone(), answer)
 }
 
@@ -166,48 +166,48 @@ async fn khung_website_dau_chan_trang_chu_de_va_cache() {
         assert_eq!(chain_view["header"]["layout"]["sections"][0]["props"]["text"], "Chain");
         // Người của cửa hàng không sửa được chuỗi.
         let out = send(&app, "PUT", &format!("/site-regions?org_id={chain_id}&region=footer&locale=en"), Some("shop"), &[("if-match", "*")], Some(layout("x"))).await;
-        assert_eq!(out.status(), StatusCode::FORBIDDEN);
+        assert_eq!(out.status_code(), StatusCode::FORBIDDEN);
         // Bản chủ đề đang chạy kèm đầu trang riêng; còn 100 giây nữa thì hết.
         let now = Timestamp::now();
-        let ends = now.checked_add(autoxide_kernel::time::SignedDuration::from_secs(100)).unwrap();
+        let ends = now.checked_add(autoxide_kernel::time::Duration::from_secs(100)).unwrap();
         let variant = json!({"org_id": chain_id, "name": "Flash", "overrides": {"color.primary": "#b91c1c"}, "effect": "confetti",
-            "schedule": {"kind": "once", "starts_at": now.checked_sub(autoxide_kernel::time::SignedDuration::from_secs(60)).unwrap(), "ends_at": ends}});
+            "schedule": {"kind": "once", "starts_at": now.checked_sub(autoxide_kernel::time::Duration::from_secs(60)).unwrap(), "ends_at": ends}});
         let created = send(&app, "POST", "/theme-variants", Some("owner"), &[], Some(variant)).await;
-        assert_eq!(created.status(), StatusCode::CREATED, "{}", created.json());
+        assert_eq!(created.status_code(), StatusCode::CREATED, "{}", created.json());
         let variant_id = created.json()["data"]["id"].as_str().unwrap().to_owned();
         let special = put_region(&app, "owner", &format!("org_id={chain_id}&region=header&locale=vi&variant_id={variant_id}"), layout("Flash header")).await;
         publish(&app, "owner", special["id"].as_str().unwrap()).await;
         let on = send(&app, "POST", &format!("/theme-variants/{variant_id}/activate"), Some("owner"), &[("if-match", "*")], None).await;
-        assert_eq!(on.status(), StatusCode::OK, "{}", on.json());
+        assert_eq!(on.status_code(), StatusCode::OK, "{}", on.json());
         let (seen, answer) = frame(&app, &format!("?site={shop_id}&locale=vi")).await;
         assert_eq!(seen["variant"]["id"], variant_id.as_str());
         assert_eq!(seen["effect"], "confetti");
         assert_eq!(seen["tokens"]["color.primary"], "#b91c1c");
         assert_eq!(seen["header"]["layout"]["sections"][0]["props"]["text"], "Flash header", "the variant's own header wins");
-        let max_age: i64 = answer.header(header::CACHE_CONTROL).trim_start_matches("public, max-age=").parse().unwrap();
+        let max_age: i64 = answer.header("cache-control").trim_start_matches("public, max-age=").parse().unwrap();
         assert!((90..=100).contains(&max_age), "max-age ends when the variant ends: {max_age}");
         assert_eq!(seen["next_change_at"], json!(ends));
 
         // Cache nóng: không một câu truy vấn; 304 với `If-None-Match`.
-        let etag = answer.header(header::ETAG).to_owned();
+        let etag = answer.header("etag").to_owned();
         let query = format!("/public/site?site={shop_id}&locale=vi");
         let (again, statements) = app.statements(send(&app, "GET", &query, None, &[], None)).await;
-        assert_eq!(again.status(), StatusCode::OK);
+        assert_eq!(again.status_code(), StatusCode::OK);
         // `site` tra cây tổ chức (extractor của kernel) trước khi tới `content`; phần của `content` không query.
         assert!(statements.iter().all(|sql| !sql.contains("content_")), "{statements:#?}");
         let not_modified = send(&app, "GET", &query, None, &[("if-none-match", &etag)], None).await;
-        assert_eq!(not_modified.status(), StatusCode::NOT_MODIFIED);
+        assert_eq!(not_modified.status_code(), StatusCode::NOT_MODIFIED);
 
         // Sửa theme trên máy này: khung đổi ngay, không chờ 30 giây.
         let theme = json!({"tokens": {"radius": "large"}});
         let saved = send(&app, "PUT", &format!("/themes/{chain_id}"), Some("owner"), &[("if-match", "*")], Some(theme)).await;
-        assert_eq!(saved.status(), StatusCode::OK, "{}", saved.json());
+        assert_eq!(saved.status_code(), StatusCode::OK, "{}", saved.json());
         let (seen, answer) = frame(&app, &format!("?site={shop_id}&locale=vi")).await;
         assert_eq!(seen["tokens"]["radius"], "large");
-        assert_ne!(answer.header(header::ETAG), etag);
+        assert_ne!(answer.header("etag"), etag);
 
         let unsupported = send(&app, "GET", "/public/site?locale=fr", None, &[], None).await;
-        assert_eq!(unsupported.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(unsupported.status_code(), StatusCode::UNPROCESSABLE_ENTITY);
     })
     .await
     .unwrap();
@@ -224,7 +224,7 @@ async fn public_site_p99_nong_va_nguoi() {
             let body = json!({"name": format!("V{index}"), "overrides": {"radius": "small"}, "priority": index,
                 "schedule": {"kind": "daily", "start": format!("{:02}:00", index % 24), "end": format!("{:02}:30", index % 24)}});
             let created = send(&app, "POST", "/theme-variants", Some("owner"), &[], Some(body)).await;
-            assert_eq!(created.status(), StatusCode::CREATED, "{}", created.json());
+            assert_eq!(created.status_code(), StatusCode::CREATED, "{}", created.json());
             let id = created.json()["data"]["id"].as_str().unwrap().to_owned();
             send(&app, "POST", &format!("/theme-variants/{id}/activate"), Some("owner"), &[("if-match", "*")], None).await;
         }
@@ -240,10 +240,10 @@ async fn public_site_p99_nong_va_nguoi() {
             let theme = json!({"tokens": {"font.size_base": 14 + round % 4}});
             send(&app, "PUT", &format!("/themes/{root}"), Some("owner"), &[("if-match", "*")], Some(theme)).await;
             let started = Instant::now();
-            assert_eq!(send(&app, "GET", "/public/site", None, &[], None).await.status(), StatusCode::OK);
+            assert_eq!(send(&app, "GET", "/public/site", None, &[], None).await.status_code(), StatusCode::OK);
             cold.push(started.elapsed());
             let started = Instant::now();
-            assert_eq!(send(&app, "GET", "/public/site", None, &[], None).await.status(), StatusCode::OK);
+            assert_eq!(send(&app, "GET", "/public/site", None, &[], None).await.status_code(), StatusCode::OK);
             warm.push(started.elapsed());
         }
         cold.sort();

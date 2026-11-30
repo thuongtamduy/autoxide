@@ -1,8 +1,8 @@
 //! View đã lưu, xuất danh sách, lưu trữ hàng loạt, hoàn giao việc, ghi chú trên bản ghi.
 
 use super::*;
+use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::{Precision, Timestamp};
-use jiff::SignedDuration;
 
 /// Schema bộ lọc và view đã lưu (bước 51 P7): danh sách bài có `x-autoxide-filters` sinh từ tham
 /// số của nó; view lưu `params` sai schema thì 422 nêu từng tham số; view chung cần quyền.
@@ -36,7 +36,7 @@ async fn view_da_luu_kiem_theo_schema_bo_loc() {
         )
         .await
         .unwrap();
-        assert_eq!(wrong.status(), StatusCode::UNPROCESSABLE_ENTITY, "{}", wrong.json());
+        assert_eq!(wrong.status_code(), StatusCode::UNPROCESSABLE_ENTITY, "{}", wrong.json());
         let mut fields: Vec<String> = wrong.json()["errors"]
             .as_array()
             .unwrap()
@@ -56,7 +56,7 @@ async fn view_da_luu_kiem_theo_schema_bo_loc() {
         )
         .await
         .unwrap();
-        assert_eq!(saved.status(), StatusCode::CREATED, "{}", saved.json());
+        assert_eq!(saved.status_code(), StatusCode::CREATED, "{}", saved.json());
         let id = saved.json()["data"]["id"].as_str().unwrap().to_owned();
         let shared = views(
             Method::POST,
@@ -66,7 +66,7 @@ async fn view_da_luu_kiem_theo_schema_bo_loc() {
         )
         .await
         .unwrap();
-        assert_eq!(shared.status(), StatusCode::FORBIDDEN, "cần kernel.views.share");
+        assert_eq!(shared.status_code(), StatusCode::FORBIDDEN, "cần kernel.views.share");
 
         let mine = views(Method::GET, "?resource=content.list_content_entries", "reader", None)
             .await
@@ -79,7 +79,7 @@ async fn view_da_luu_kiem_theo_schema_bo_loc() {
                 .unwrap();
         assert_eq!(renamed.json()["data"]["name"], "Duyệt");
         let deleted = views(Method::DELETE, &format!("/{id}"), "reader", None).await.unwrap();
-        assert_eq!(deleted.status(), StatusCode::NO_CONTENT);
+        assert_eq!(deleted.status_code(), StatusCode::NO_CONTENT);
     })
     .await
     .unwrap();
@@ -108,7 +108,7 @@ async fn xuat_danh_sach_bai_theo_bo_loc() {
             .unwrap();
         for (kind, title) in [("post", "=cmd|'/c calc'!A1"), ("post", "Bài hai"), ("page", "Giới thiệu")] {
             let created = send(&app, "POST", "/entries", Some("admin"), &[], Some(json!({"kind": kind, "title": title}))).await;
-            assert_eq!(created.status(), StatusCode::CREATED, "{}", created.json());
+            assert_eq!(created.status_code(), StatusCode::CREATED, "{}", created.json());
         }
         let export = |who: &str, body: Value| {
             app.request(Method::POST, "/api/v1/kernel/exports").token(who).json(body).send()
@@ -117,10 +117,10 @@ async fn xuat_danh_sach_bai_theo_bo_loc() {
         let bad = export("admin", json!({"resource": resource, "columns": ["title", "secret"]}))
             .await
             .unwrap();
-        assert_eq!(bad.status(), StatusCode::UNPROCESSABLE_ENTITY, "{}", bad.json());
+        assert_eq!(bad.status_code(), StatusCode::UNPROCESSABLE_ENTITY, "{}", bad.json());
         assert_eq!(bad.json()["errors"][0]["field"], "columns");
         let denied = export("nobody", json!({"resource": resource})).await.unwrap();
-        assert_eq!(denied.status(), StatusCode::FORBIDDEN);
+        assert_eq!(denied.status_code(), StatusCode::FORBIDDEN);
 
         let queued = export(
             "admin",
@@ -128,7 +128,7 @@ async fn xuat_danh_sach_bai_theo_bo_loc() {
         )
         .await
         .unwrap();
-        assert_eq!(queued.status(), StatusCode::CREATED, "{}", queued.json());
+        assert_eq!(queued.status_code(), StatusCode::CREATED, "{}", queued.json());
         let id = queued.json()["data"]["id"].as_str().unwrap().to_owned();
         assert_eq!(queued.json()["data"]["status"], "queued");
         let worker = app.modules().worker(2).unwrap();
@@ -139,14 +139,14 @@ async fn xuat_danh_sach_bai_theo_bo_loc() {
         assert_eq!(job["data"]["result"]["rows"], 2);
         let url = job["data"]["file"]["url"].as_str().unwrap().to_owned();
         let file = app.get(&url).token("admin").send().await.unwrap();
-        assert_eq!(file.status(), StatusCode::OK);
+        assert_eq!(file.status_code(), StatusCode::OK);
         let csv = file.text();
         assert_eq!(
             csv,
             "\u{feff}\"title\",\"kind\"\r\n\"'=cmd|'/c calc'!A1\",\"post\"\r\n\"Bài hai\",\"post\"\r\n"
         );
         let other = app.get(&url).token("nobody").send().await.unwrap();
-        assert_eq!(other.status(), StatusCode::NOT_FOUND, "job của người khác");
+        assert_eq!(other.status_code(), StatusCode::NOT_FOUND, "job của người khác");
         // Job xong thì kernel phát `kernel.job_finished` cho người yêu cầu (module thông báo gửi tin).
         use sea_orm::ConnectionTrait;
         let database = app.database().read();
@@ -195,11 +195,11 @@ async fn luu_tru_hang_loat_co_ket_qua_tung_bai() {
             request.send()
         };
         let no_key = bulk("admin", None, json!({"ids": [ids[0]]})).await.unwrap();
-        assert_eq!(no_key.status(), StatusCode::UNPROCESSABLE_ENTITY, "{}", no_key.json());
+        assert_eq!(no_key.status_code(), StatusCode::UNPROCESSABLE_ENTITY, "{}", no_key.json());
         let denied = bulk("reader", Some(&Uuid::now_v7().to_string()), json!({"ids": [ids[0]]}))
             .await
             .unwrap();
-        assert_eq!(denied.status(), StatusCode::FORBIDDEN);
+        assert_eq!(denied.status_code(), StatusCode::FORBIDDEN);
         let changed = bulk(
             "admin",
             Some(&Uuid::now_v7().to_string()),
@@ -208,19 +208,19 @@ async fn luu_tru_hang_loat_co_ket_qua_tung_bai() {
         .await
         .unwrap();
         assert_eq!(
-            (changed.status(), changed.json()["code"].as_str()),
+            (changed.status_code(), changed.json()["code"].as_str()),
             (StatusCode::CONFLICT, Some("kernel.bulk_count_changed"))
         );
 
         let preview = bulk("admin", None, json!({"filter": {"kind": "post"}, "dry_run": true}))
             .await
             .unwrap();
-        assert_eq!(preview.status(), StatusCode::OK, "{}", preview.json());
+        assert_eq!(preview.status_code(), StatusCode::OK, "{}", preview.json());
         assert_eq!(preview.json()["data"]["count"], 3);
         let first = bulk("admin", Some(&Uuid::now_v7().to_string()), json!({"ids": [ids[0]]}))
             .await
             .unwrap();
-        assert_eq!(first.status(), StatusCode::CREATED, "{}", first.json());
+        assert_eq!(first.status_code(), StatusCode::CREATED, "{}", first.json());
         let worker = app.modules().worker(2).unwrap();
         while worker.run_once().await.unwrap() > 0 {}
         let unknown = Uuid::now_v7().to_string();
@@ -231,7 +231,7 @@ async fn luu_tru_hang_loat_co_ket_qua_tung_bai() {
         )
         .await
         .unwrap();
-        assert_eq!(queued.status(), StatusCode::CREATED, "{}", queued.json());
+        assert_eq!(queued.status_code(), StatusCode::CREATED, "{}", queued.json());
         let job_id = queued.json()["data"]["id"].as_str().unwrap().to_owned();
         while worker.run_once().await.unwrap() > 0 {}
         let job = app
@@ -289,7 +289,7 @@ async fn hoan_giao_viec_va_buoc_thiet_lap() {
         .await;
         let id = created.json()["data"]["id"].as_str().unwrap().to_owned();
         let read = send(&app, "GET", &format!("/entries/{id}"), Some("admin"), &[], None).await;
-        let etag = read.header(header::ETAG).to_owned();
+        let etag = read.header("etag").to_owned();
         let asked = send(
             &app,
             "POST",
@@ -299,7 +299,7 @@ async fn hoan_giao_viec_va_buoc_thiet_lap() {
             None,
         )
         .await;
-        assert_eq!(asked.status(), StatusCode::OK, "{}", asked.json());
+        assert_eq!(asked.status_code(), StatusCode::OK, "{}", asked.json());
         let work =
             |query: &str| app.get(&format!("/api/v1/kernel/work{query}")).token("admin").send();
         let items = work("").await.unwrap().json();
@@ -317,23 +317,23 @@ async fn hoan_giao_viec_va_buoc_thiet_lap() {
         let past = me(Method::POST, "snooze", Some(json!({"until": "2000-01-01T00:00:00Z"})))
             .await
             .unwrap();
-        assert_eq!(past.status(), StatusCode::UNPROCESSABLE_ENTITY);
-        let later = (Timestamp::now() + SignedDuration::from_hours(24 * 30))
+        assert_eq!(past.status_code(), StatusCode::UNPROCESSABLE_ENTITY);
+        let later = (Timestamp::now() + Duration::from_hours(24 * 30))
             .to_rfc3339_opts(Precision::Seconds, true);
         let snoozed = me(Method::POST, "snooze", Some(json!({"until": later}))).await.unwrap();
-        assert_eq!(snoozed.status(), StatusCode::OK, "{}", snoozed.json());
+        assert_eq!(snoozed.status_code(), StatusCode::OK, "{}", snoozed.json());
         assert_eq!(work("").await.unwrap().json()["data"]["items"], json!([]), "đã hoãn");
         let with = work("?include_snoozed=true").await.unwrap().json();
         assert!(with["data"]["items"][0]["snoozed_until"].is_string(), "{with}");
         assert_eq!(
-            me(Method::DELETE, "snooze", None).await.unwrap().status(),
+            me(Method::DELETE, "snooze", None).await.unwrap().status_code(),
             StatusCode::NO_CONTENT
         );
 
         let refused =
             me(Method::POST, "assign", Some(json!({"user_id": Uuid::from_u128(2)}))).await.unwrap();
         assert_eq!(
-            refused.status(),
+            refused.status_code(),
             StatusCode::UNPROCESSABLE_ENTITY,
             "writer không có content.publish"
         );
@@ -350,7 +350,7 @@ async fn hoan_giao_viec_va_buoc_thiet_lap() {
             .await
             .unwrap();
         assert_eq!(
-            (unknown.status(), unknown.json()["code"].as_str()),
+            (unknown.status_code(), unknown.json()["code"].as_str()),
             (StatusCode::NOT_FOUND, Some("kernel.work_not_found"))
         );
 
@@ -368,7 +368,7 @@ async fn hoan_giao_viec_va_buoc_thiet_lap() {
             (Some(false), Some("content.entries"))
         );
         let read = send(&app, "GET", &format!("/entries/{id}"), Some("admin"), &[], None).await;
-        let etag = read.header(header::ETAG).to_owned();
+        let etag = read.header("etag").to_owned();
         let published = send(
             &app,
             "POST",
@@ -378,7 +378,7 @@ async fn hoan_giao_viec_va_buoc_thiet_lap() {
             None,
         )
         .await;
-        assert_eq!(published.status(), StatusCode::OK, "{}", published.json());
+        assert_eq!(published.status_code(), StatusCode::OK, "{}", published.json());
         let after = setup().await.unwrap().json();
         let step = after["data"]["steps"]
             .as_array()
@@ -429,16 +429,16 @@ async fn ghi_chu_tren_ban_ghi() {
         let wrong = post("admin", json!({"body": "Xem giúp", "mentions": [Uuid::from_u128(4)]}))
             .await
             .unwrap();
-        assert_eq!(wrong.status(), StatusCode::UNPROCESSABLE_ENTITY, "{}", wrong.json());
+        assert_eq!(wrong.status_code(), StatusCode::UNPROCESSABLE_ENTITY, "{}", wrong.json());
         assert_eq!(wrong.json()["errors"][0]["field"], "mentions[0]");
         let written = post("admin", json!({"body": "Xem giúp", "mentions": [Uuid::from_u128(3)]}))
             .await
             .unwrap();
-        assert_eq!(written.status(), StatusCode::CREATED, "{}", written.json());
+        assert_eq!(written.status_code(), StatusCode::CREATED, "{}", written.json());
         let note_id = written.json()["data"]["id"].as_str().unwrap().to_owned();
         let hidden = post("stranger", json!({"body": "x"})).await.unwrap();
         assert_eq!(
-            (hidden.status(), hidden.json()["code"].as_str()),
+            (hidden.status_code(), hidden.json()["code"].as_str()),
             (StatusCode::NOT_FOUND, Some("kernel.record_not_found"))
         );
         let missing = app
@@ -447,7 +447,7 @@ async fn ghi_chu_tren_ban_ghi() {
             .send()
             .await
             .unwrap();
-        assert_eq!(missing.status(), StatusCode::NOT_FOUND);
+        assert_eq!(missing.status_code(), StatusCode::NOT_FOUND);
 
         let activity = app
             .get(&format!("/api/v1/kernel/records/content.entry/{id}/activity"))
@@ -455,7 +455,7 @@ async fn ghi_chu_tren_ban_ghi() {
             .send()
             .await
             .unwrap();
-        assert_eq!(activity.status(), StatusCode::OK, "{}", activity.json());
+        assert_eq!(activity.status_code(), StatusCode::OK, "{}", activity.json());
         let first = &activity.json()["data"][0];
         assert_eq!(
             (first["kind"].as_str(), first["text"].as_str()),
@@ -463,9 +463,9 @@ async fn ghi_chu_tren_ban_ghi() {
         );
         let theirs =
             app.delete(&format!("{notes}/{note_id}")).token("editor").send().await.unwrap();
-        assert_eq!(theirs.status(), StatusCode::NOT_FOUND, "chỉ người viết xoá được");
+        assert_eq!(theirs.status_code(), StatusCode::NOT_FOUND, "chỉ người viết xoá được");
         let mine = app.delete(&format!("{notes}/{note_id}")).token("admin").send().await.unwrap();
-        assert_eq!(mine.status(), StatusCode::NO_CONTENT);
+        assert_eq!(mine.status_code(), StatusCode::NO_CONTENT);
     })
     .await
     .unwrap();

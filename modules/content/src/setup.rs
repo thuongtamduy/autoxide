@@ -12,7 +12,7 @@ use crate::permissions::CONTENT_PUBLISH;
 
 pub(crate) struct FirstPage;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl SetupStep for FirstPage {
     fn info(&self) -> SetupInfo {
         SetupInfo::new(

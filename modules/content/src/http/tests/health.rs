@@ -7,11 +7,11 @@ use super::*;
 
 async fn publish(app: &TestApp, body: Value, layout: Option<Value>) -> String {
     let created = send(app, "POST", "/entries", Some("admin"), &[], Some(body)).await;
-    assert_eq!(created.status(), StatusCode::CREATED, "{}", created.json());
+    assert_eq!(created.status_code(), StatusCode::CREATED, "{}", created.json());
     let id = created.json()["data"]["id"].as_str().unwrap().to_owned();
     let mut etag = send(app, "GET", &format!("/entries/{id}"), Some("admin"), &[], None)
         .await
-        .header(header::ETAG)
+        .header("etag")
         .to_owned();
     if let Some(layout) = layout {
         let saved = send(
@@ -23,8 +23,8 @@ async fn publish(app: &TestApp, body: Value, layout: Option<Value>) -> String {
             Some(json!({"layout": layout})),
         )
         .await;
-        assert_eq!(saved.status(), StatusCode::OK, "{}", saved.json());
-        etag = saved.header(header::ETAG).to_owned();
+        assert_eq!(saved.status_code(), StatusCode::OK, "{}", saved.json());
+        etag = saved.header("etag").to_owned();
     }
     let done = send(
         app,
@@ -35,7 +35,7 @@ async fn publish(app: &TestApp, body: Value, layout: Option<Value>) -> String {
         None,
     )
     .await;
-    assert_eq!(done.status(), StatusCode::OK, "{}", done.json());
+    assert_eq!(done.status_code(), StatusCode::OK, "{}", done.json());
     id
 }
 
@@ -57,10 +57,10 @@ async fn suc_khoe_tim_link_gay_anh_thieu_alt_va_dem_nguoc_da_qua() {
         ]}))).await;
 
         let never = send(&app, "GET", &format!("/site-health?org_id={root}"), Some("reader"), &[], None).await;
-        assert_eq!((never.status(), never.json()["data"].clone()), (StatusCode::OK, Value::Null));
-        assert_eq!(send(&app, "POST", &format!("/site-health/{root}/run"), Some("reader"), &[], None).await.status(), StatusCode::FORBIDDEN);
+        assert_eq!((never.status_code(), never.json()["data"].clone()), (StatusCode::OK, Value::Null));
+        assert_eq!(send(&app, "POST", &format!("/site-health/{root}/run"), Some("reader"), &[], None).await.status_code(), StatusCode::FORBIDDEN);
         let ran = send(&app, "POST", &format!("/site-health/{root}/run"), Some("admin"), &[], None).await;
-        assert_eq!(ran.status(), StatusCode::OK, "{}", ran.json());
+        assert_eq!(ran.status_code(), StatusCode::OK, "{}", ran.json());
         let findings = ran.json()["data"]["findings"].as_array().unwrap().clone();
         let has = |kind: &str, entry: &str, detail: &str| {
             findings.iter().any(|item| item["kind"] == kind && item["entry_id"] == entry && item["detail"].as_str().unwrap_or_default().contains(detail))
@@ -77,9 +77,9 @@ async fn suc_khoe_tim_link_gay_anh_thieu_alt_va_dem_nguoc_da_qua() {
         let stored = send(&app, "GET", &format!("/site-health?org_id={root}"), Some("reader"), &[], None).await;
         assert_eq!(stored.json()["data"]["findings"].as_array().unwrap().len(), findings.len());
         let again = send(&app, "POST", &format!("/site-health/{root}/run"), Some("admin"), &[], None).await;
-        assert_eq!((again.status(), again.json()["code"].as_str()), (StatusCode::TOO_MANY_REQUESTS, Some("content.site_health_too_soon")));
+        assert_eq!((again.status_code(), again.json()["code"].as_str()), (StatusCode::TOO_MANY_REQUESTS, Some("content.site_health_too_soon")));
         let inbox = app.get("/api/v1/kernel/work").token("admin").send().await.unwrap();
-        assert_eq!(inbox.status(), StatusCode::OK, "{}", inbox.text());
+        assert_eq!(inbox.status_code(), StatusCode::OK, "{}", inbox.text());
         assert!(inbox.text().contains("content.site_health"), "{}", inbox.text());
     })
     .await
@@ -115,20 +115,20 @@ async fn duong_dan_404_goi_y_chuyen_huong_qua_job_hang_ngay() {
                     None,
                 )
                 .await;
-                assert_eq!(missing.status(), StatusCode::NOT_FOUND);
+                assert_eq!(missing.status_code(), StatusCode::NOT_FOUND);
             }
         }
         // Trang có thật không bị đếm.
         let found =
             send(&app, "GET", "/public/resolve?locale=en&path=/ao-thun", None, &[], None).await;
-        assert_eq!(found.status(), StatusCode::OK);
+        assert_eq!(found.status_code(), StatusCode::OK);
 
         let worker = app.modules().worker(4).unwrap();
         while worker.run_once().await.unwrap() > 0 {}
         let report =
             send(&app, "GET", &format!("/site-health?org_id={root}"), Some("reader"), &[], None)
                 .await;
-        assert_eq!(report.status(), StatusCode::OK, "{}", report.json());
+        assert_eq!(report.status_code(), StatusCode::OK, "{}", report.json());
         let findings: Vec<Value> = report.json()["data"]["findings"]
             .as_array()
             .unwrap()
