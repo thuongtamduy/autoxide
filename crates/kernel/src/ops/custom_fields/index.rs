@@ -66,6 +66,7 @@ impl CustomFields {
         filter: &str,
     ) -> Result<Condition, Error> {
         let subquery = self.index_subquery(tenant, module, target, key, filter).await?;
+        let subquery = crate::db::scope_kernel_sub(subquery, tenant);
         Ok(Condition::all().add(column.in_subquery(subquery)))
     }
 
@@ -83,10 +84,11 @@ impl CustomFields {
         filter: &str,
     ) -> Result<crate::db::Cond<R>, Error> {
         let subquery = self.index_subquery(tenant, module, target, key, filter).await?;
-        Ok(id.in_kernel_sub(subquery, tenant.id().as_uuid()))
+        Ok(id.in_kernel_sub(subquery, tenant))
     }
 
-    // Câu con `SELECT record_id FROM <module>_custom_index WHERE …` của `condition` / `cond` (một nguồn cho cả hai).
+    // Câu con `SELECT record_id FROM <module>_custom_index WHERE …` của `condition` / `cond` (một nguồn cho cả hai); bộ
+    // lọc khách do `scope_kernel_sub` / `in_kernel_sub` thêm.
     async fn index_subquery(
         &self,
         tenant: &TenantContext,
@@ -136,7 +138,6 @@ impl CustomFields {
         subquery
             .column(Alias::new("record_id"))
             .from(Alias::new(&table))
-            .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
             .and_where(Expr::col(Alias::new("field_id")).eq(field.id));
         let numeric = keys.first().is_some_and(|(_, number)| number.is_some());
         match (operator, numeric) {

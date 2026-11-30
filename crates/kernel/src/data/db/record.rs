@@ -230,18 +230,29 @@ pub struct Assignment<R> {
 }
 
 impl<R: Record> Col<R, Uuid> {
-    // `column IN (câu con trên bảng của kernel)` — chỉ mục nhãn, chỉ mục trường tự định nghĩa: câu con đã lọc theo
-    // `tenant`, và điều kiện mang nguồn gốc đó như `Queries::sub`, nên query của handle khách khác (hay "mọi khách")
-    // từ chối nó.
+    // `column IN (câu con trên bảng của kernel)` — chỉ mục nhãn, chỉ mục trường tự định nghĩa. Bộ lọc khách của câu
+    // con và nguồn gốc của điều kiện cùng lấy từ `tenant` ở đây (không nhờ người gọi), nên luôn khớp nhau: query của
+    // handle khách khác (hay "mọi khách") từ chối điều kiện, như `Queries::sub`.
     pub(crate) fn in_kernel_sub(
         self,
         statement: sea_query::SelectStatement,
-        tenant: Uuid,
+        tenant: &crate::tenancy::TenantContext,
     ) -> Cond<R> {
+        let statement = scope_kernel_sub(statement, tenant);
         let mut condition = Cond::wrap(self.sq().in_subquery(statement));
-        condition.subs = vec![SubOrigin::Handle(Some(tenant))];
+        condition.subs = vec![SubOrigin::Handle(Some(tenant.id().as_uuid()))];
         condition
     }
+}
+
+// Bộ lọc khách của câu con trên một bảng chỉ mục của kernel (cột `tenant_id` của bảng duy nhất trong `FROM`): một
+// nguồn cho `in_kernel_sub` và cho bản SeaORM cũ (`TagIndex::condition`, `CustomFields::condition`).
+pub(crate) fn scope_kernel_sub(
+    mut statement: sea_query::SelectStatement,
+    tenant: &crate::tenancy::TenantContext,
+) -> sea_query::SelectStatement {
+    statement.and_where(sea_query::Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()));
+    statement
 }
 
 /// A settable column in the update list of `on_conflict_update` (`R::X.updated()`).
@@ -252,10 +263,11 @@ pub struct Updated<R> {
 }
 
 impl<R: Record> Col<R, String> {
-    /// Contains `text`, ignoring case, with `%`, `_` and `\` in `text` matched literally. What "ignoring case"
-    /// covers depends on the database's `LOWER`: on Postgres every letter (`ưu` finds `Ưu đãi`); on SQLite, whose
-    /// `LOWER` folds only ASCII, ASCII letters ignore case and other letters match as typed (`Ưu` finds `Ưu đãi`,
-    /// `ưu` does not). For the same result on both, search a column stored folded
+    /// Contains `text`, ignoring case, with `%`, `_` and `\` in `text` matched literally. ASCII letters ignore
+    /// case on both databases, and every letter matches when typed as stored (`Ưu` finds `Ưu đãi`). Other letters
+    /// in another case depend on the database's `LOWER`: SQLite folds only ASCII (`ưu` does not find `Ưu đãi`);
+    /// Postgres follows the database's locale (`LC_CTYPE`) — a UTF-8 locale folds every letter (`ưu` finds it), the
+    /// `C` locale behaves like SQLite. For the same result on both, search a column stored folded
     /// (`autoxide_kernel::search::fold`) with [`contains_verbatim`](Self::contains_verbatim).
     pub fn contains(self, text: &str) -> Cond<R> {
         self.lowered_like(text, |text| format!("%{text}%"))
@@ -267,8 +279,8 @@ impl<R: Record> Col<R, String> {
         self.lowered_like(prefix, |prefix| format!("{prefix}%"))
     }
 
-    // `LOWER(cột) LIKE <mẫu hạ hết> OR LOWER(cột) LIKE <mẫu chỉ hạ ASCII>`: vế đầu khớp trên Postgres (`LOWER` hạ mọi
-    // chữ), vế sau khớp trên SQLite (`LOWER` chỉ hạ ASCII, nên chữ có dấu phải giữ nguyên như người dùng gõ). Mẫu
+    // `LOWER(cột) LIKE <mẫu hạ hết> OR LOWER(cột) LIKE <mẫu chỉ hạ ASCII>`: vế đầu khớp trên Postgres có locale UTF-8
+    // (`LOWER` hạ mọi chữ), vế sau khớp trên SQLite và Postgres locale `C` (`LOWER` chỉ hạ ASCII, nên chữ có dấu phải giữ nguyên như người dùng gõ). Mẫu
     // không có chữ ngoài ASCII thì hai vế như nhau, chỉ gửi một.
     fn lowered_like(self, text: &str, shape: impl Fn(&str) -> String) -> Cond<R> {
         let like = |text: &str| {

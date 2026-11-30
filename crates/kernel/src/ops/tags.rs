@@ -181,9 +181,10 @@ impl TagIndex {
         any: &[Uuid],
         all: &[Uuid],
     ) -> Condition {
-        tag_subqueries(tenant, kind, any, all)
-            .into_iter()
-            .fold(Condition::all(), |condition, records| condition.add(column.in_subquery(records)))
+        tag_subqueries(kind, any, all).into_iter().fold(Condition::all(), |condition, records| {
+            let records = crate::db::scope_kernel_sub(records, tenant);
+            condition.add(column.in_subquery(records))
+        })
     }
 
     /// [`condition`](Self::condition) for the `db` layer: the rows of `R` whose record ID column `id` has any of
@@ -197,19 +198,17 @@ impl TagIndex {
         any: &[Uuid],
         all: &[Uuid],
     ) -> crate::db::Cond<R> {
-        let owner = tenant.id().as_uuid();
-        tag_subqueries(tenant, kind, any, all)
+        tag_subqueries(kind, any, all)
             .into_iter()
             .fold(crate::db::Cond::all(), |condition, records| {
-                condition.with(id.in_kernel_sub(records, owner))
+                condition.with(id.in_kernel_sub(records, tenant))
             })
     }
 }
 
 // Câu con của `condition` / `cond` (một nguồn cho cả hai): một câu cho "có nhãn nào trong `any`", mỗi nhãn của `all`
-// một câu; mọi câu lọc theo khách và loại bản ghi.
+// một câu, lọc theo loại bản ghi; bộ lọc khách do `scope_kernel_sub` / `in_kernel_sub` thêm.
 fn tag_subqueries(
-    tenant: &TenantContext,
     kind: &str,
     any: &[Uuid],
     all: &[Uuid],
@@ -218,7 +217,6 @@ fn tag_subqueries(
         SqlQuery::select()
             .column(Alias::new("record_uuid"))
             .from(Alias::new(RECORD_TAGS))
-            .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
             .and_where(Expr::col(Alias::new("kind")).eq(kind))
             .and_where(Expr::col(Alias::new("tag_id")).is_in(tags.iter().copied()))
             .to_owned()
