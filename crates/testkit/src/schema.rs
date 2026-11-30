@@ -1,5 +1,7 @@
-//! Snapshot of a database schema: tables, columns (name, type, nullable, default) and indexes (name, columns,
-//! unique) — to compare the schema before and after a migration down → up round trip (spec 31 B2).
+//! Snapshot of a database schema: tables, columns (name, type, nullable, default), indexes (name, columns,
+//! unique) and constraints (foreign keys on both databases, `CHECK` on Postgres) — to compare the schema before and
+//! after a migration down → up round trip (spec 31 B2) and to pin it in a file (`migration-schema`,
+//! D-20261126-migration-rewrite-proof).
 //!
 //! Two query branches: SQLite (`sqlite_master`, `pragma_table_info`, `pragma_index_list`,
 //! `pragma_index_info`) and Postgres (`information_schema.columns`, `pg_index`). Output is sorted
@@ -23,6 +25,9 @@ pub struct TableSnapshot {
     pub name: String,
     pub columns: Vec<ColumnSnapshot>,
     pub indexes: Vec<IndexSnapshot>,
+    /// Foreign keys (both databases) and `CHECK` constraints (Postgres only: SQLite keeps them only inside the
+    /// `CREATE TABLE` text), as `FOREIGN KEY (a) REFERENCES t(b) ON DELETE …` / `CHECK (…)`, sorted.
+    pub constraints: Vec<String>,
 }
 
 /// A column.
@@ -56,6 +61,14 @@ impl SchemaSnapshot {
 pub async fn schema_snapshot(
     connection: &DatabaseConnection,
 ) -> Result<SchemaSnapshot, TestDatabaseError> {
+    schema_snapshot_where(connection, |_| true).await
+}
+
+/// Like [`schema_snapshot`], only the tables whose name `keep` accepts (e.g. the tables of one module).
+pub async fn schema_snapshot_where(
+    connection: &DatabaseConnection,
+    keep: impl Fn(&str) -> bool,
+) -> Result<SchemaSnapshot, TestDatabaseError> {
     let backend = connection.get_database_backend();
     let tables = match backend {
         DbBackend::Sqlite => {
@@ -79,11 +92,13 @@ pub async fn schema_snapshot(
         }
     };
     let mut snapshot = SchemaSnapshot::default();
-    for name in tables {
+    for name in tables.into_iter().filter(|name| keep(name)) {
         let columns = columns(connection, backend, &name).await?;
         let mut indexes = indexes(connection, backend, &name).await?;
         indexes.sort_by(|a, b| a.name.cmp(&b.name));
-        snapshot.tables.push(TableSnapshot { name, columns, indexes });
+        let mut constraints = constraints(connection, backend, &name).await?;
+        constraints.sort();
+        snapshot.tables.push(TableSnapshot { name, columns, indexes, constraints });
     }
     Ok(snapshot)
 }
@@ -120,12 +135,18 @@ async fn columns(
             "SELECT name, lower(type), CASE WHEN \"notnull\" = 0 AND pk = 0 THEN 1 ELSE 0 END, \
              dflt_value FROM pragma_table_info('{table}') ORDER BY cid"
         ),
+        // `format_type` giữ độ dài / độ chính xác (`character varying(200)`, `numeric(12,2)`) mà
+        // `information_schema.columns.data_type` bỏ mất.
         _ => format!(
-            "SELECT column_name::text, lower(data_type::text), \
-             CASE WHEN is_nullable = 'YES' THEN 1 ELSE 0 END, column_default::text \
-             FROM information_schema.columns \
-             WHERE table_schema = current_schema() AND table_name = '{table}' \
-             ORDER BY ordinal_position"
+            "SELECT a.attname::text, lower(format_type(a.atttypid, a.atttypmod)), \
+             CASE WHEN a.attnotnull THEN 0 ELSE 1 END, pg_get_expr(d.adbin, d.adrelid)::text \
+             FROM pg_attribute a \
+             JOIN pg_class c ON c.oid = a.attrelid \
+             JOIN pg_namespace n ON n.oid = c.relnamespace \
+             LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum \
+             WHERE n.nspname = current_schema() AND c.relname = '{table}' AND c.relkind = 'r' \
+             AND a.attnum > 0 AND NOT a.attisdropped \
+             ORDER BY a.attnum"
         ),
     };
     let found = rows(connection, sql).await?;
@@ -178,6 +199,54 @@ async fn indexes(
         }
     }
     Ok(indexes)
+}
+
+async fn constraints(
+    connection: &DatabaseConnection,
+    backend: DbBackend,
+    table: &str,
+) -> Result<Vec<String>, TestDatabaseError> {
+    let table = checked(table)?;
+    if backend == DbBackend::Postgres {
+        let sql = format!(
+            "SELECT pg_get_constraintdef(c.oid)::text FROM pg_constraint c \
+             JOIN pg_class t ON t.oid = c.conrelid \
+             JOIN pg_namespace n ON n.oid = t.relnamespace \
+             WHERE n.nspname = current_schema() AND t.relname = '{table}' AND c.contype IN ('f', 'c') \
+             ORDER BY 1"
+        );
+        return Ok(names(connection, &sql).await?);
+    }
+    // SQLite: một dòng mỗi cột của khoá ngoại; gom theo `id` (khoá ngoại nhiều cột).
+    let sql = format!(
+        "SELECT id, \"from\", \"table\", \"to\", on_delete FROM pragma_foreign_key_list('{table}') \
+         ORDER BY id, seq"
+    );
+    let mut keys: Vec<(i64, Vec<String>, String, Vec<String>, String)> = Vec::new();
+    for row in &rows(connection, sql).await? {
+        let id = row.try_get_by_index::<i64>(0)?;
+        let from = row.try_get_by_index::<String>(1)?;
+        let target = row.try_get_by_index::<String>(2)?;
+        let to = row.try_get_by_index::<Option<String>>(3)?.unwrap_or_default();
+        let on_delete = row.try_get_by_index::<String>(4)?;
+        match keys.last_mut() {
+            Some(key) if key.0 == id => {
+                key.1.push(from);
+                key.3.push(to);
+            }
+            _ => keys.push((id, vec![from], target, vec![to], on_delete)),
+        }
+    }
+    Ok(keys
+        .into_iter()
+        .map(|(_, from, target, to, on_delete)| {
+            format!(
+                "FOREIGN KEY ({}) REFERENCES {target}({}) ON DELETE {on_delete}",
+                from.join(", "),
+                to.join(", ")
+            )
+        })
+        .collect())
 }
 
 #[cfg(test)]
