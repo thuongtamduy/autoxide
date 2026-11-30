@@ -226,8 +226,9 @@ async fn nhieu_khach_co_database_rieng() {
         };
         old(&["migrate", "up", "--all"]);
         old(&["placement", "add", "p1", "--url", &placement_url]);
-        old(&["tenant", "create", "--slug", "shop", "--name", "Shop", "--placement", "p1"]);
+        // Placement mới phải được migrate trước khi nhận khách (`tenant_placement_behind`).
         old(&["migrate", "up", "--all"]);
+        old(&["tenant", "create", "--slug", "shop", "--name", "Shop", "--placement", "p1"]);
         assert!(old(&["tenant", "list"]).contains("shop"));
 
         let report =
