@@ -36,6 +36,22 @@ On a fresh Linux x86_64 machine (for example a cloud agent session) run `scripts
 instead of installing by hand: it installs the pinned toolchain and `cargo-deny`, `gitleaks` and
 `cargo-nextest` from prebuilt releases, checking pinned SHA-256 checksums. It is safe to run again.
 
+### Codespaces and dev containers
+
+No local setup is needed: open the repository in a [GitHub Codespace](https://github.com/codespaces) (Code →
+Codespaces → Create) or choose "Reopen in Container" in VS Code. `.devcontainer/` starts two containers: your
+workspace (Rust image, Node for the TypeScript SDK) and `postgres:16-alpine` (the lowest PostgreSQL we support). On the
+first start it runs `scripts/cloud-setup.sh --warm`, which installs the pinned Rust toolchain and the tools of the gate
+(`cargo-deny`, `gitleaks`, `cargo-nextest`, `cargo-semver-checks`) — the versions are pinned there and nowhere else —
+then `cargo xtask doctor`. That takes a few minutes. Port 8080 (the server) is forwarded. Ask for at least 4 CPUs and
+8 GB of memory: less builds, slowly.
+
+PostgreSQL answers on `127.0.0.1:5432` (user `postgres`, password `autoxide`, for this container only). `GATE_POSTGRES_URL`
+is already set, so `./gate.sh` runs on both databases without Docker; for one test on PostgreSQL:
+`TEST_DATABASE_URL=postgres://postgres:autoxide@127.0.0.1:5432/postgres cargo test -p <crate> <name>`. Run `autoxide
+demo` with `cargo run -p autoxide -- demo` and open the forwarded port 8080. A fork or a Codespace on another CPU
+architecture: `cloud-setup.sh` only knows Linux x86_64, so install the tools by hand as above.
+
 Run `cargo xtask doctor` to check your machine: it reports each missing tool with the command that installs it,
 whether the Rust version matches `rust-toolchain.toml`, whether the optional PostgreSQL for tests
 (`TEST_DATABASE_URL`) answers, and the free disk space. It only reads; it installs nothing.

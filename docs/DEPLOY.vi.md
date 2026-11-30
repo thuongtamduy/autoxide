@@ -219,7 +219,8 @@ Chỉ khôi phục bản backup do chính bạn tạo.
 
 **Cách 1: binary dựng sẵn từ trang Release.** Tải file đúng máy bạn từ
 [trang Releases](https://github.com/thuongtamduy/autoxide/releases) (Linux: `autoxide-X.Y.Z-x86_64-unknown-linux-gnu.tar.gz`
-hoặc `…-aarch64-…`) cùng `SHA256SUMS`, rồi kiểm, giải nén và cài (thay `X.Y.Z`; muốn kiểm cả chữ ký, xem
+hoặc `…-aarch64-…`; macOS: `…-aarch64-apple-darwin.tar.gz` hoặc `…-x86_64-apple-darwin.tar.gz`; Windows:
+`…-x86_64-pc-windows-msvc.zip`) cùng `SHA256SUMS`, rồi kiểm, giải nén và cài (thay `X.Y.Z`; muốn kiểm cả chữ ký, xem
 [VERIFYING.vi.md](VERIFYING.vi.md)):
 
 ```bash
@@ -230,6 +231,12 @@ autoxide --version
 ```
 
 Nếu `autoxide --version` báo `GLIBC_2.… not found`, hệ thống của bạn cũ hơn máy dựng: dùng cách 2 hoặc bộ Docker (C).
+
+Trên macOS các lệnh giống nhau (thiếu `sha256sum` thì dùng `shasum -a 256 --check --ignore-missing SHA256SUMS`). Trên
+Windows, giải nén file `.zip` rồi chạy `autoxide.exe`. File macOS và Windows dành cho chạy thử và phát triển; máy chủ
+production nên chạy trên Linux. Chúng không ký bằng chứng chỉ của Apple hay Microsoft: xem
+[VERIFYING.vi.md](VERIFYING.vi.md#binary-macos-và-windows) và
+[GETTING-STARTED.vi.md](GETTING-STARTED.vi.md#1-demo-khoảng-hai-phút).
 
 **Cách 2: tự build.** Cài Rust từ [rustup.rs](https://rustup.rs) (đúng phiên bản được chọn theo
 `rust-toolchain.toml`) và một trình biên dịch C — SQLite và libwebp được biên dịch vào binary

@@ -15,14 +15,15 @@ Thay `X.Y.Z` dưới đây bằng phiên bản bạn cài (vd `1.0.0` hay `1.0.0
 | Thành phần của bản phát hành                                  | Chứng thực nguồn gốc build (SLSA) | Chữ ký cosign                  |
 | ------------------------------------------------------------- | --------------------------------- | ------------------------------ |
 | Image Docker `ghcr.io/thuongtamduy/autoxide:X.Y.Z`            | có, kèm chứng thực SBOM           | có, trên image                 |
-| Binary Linux `autoxide-X.Y.Z-<target>.tar.gz`                 | có, cho từng file                 | qua `SHA256SUMS`               |
+| Binary Linux, macOS, Windows `autoxide-X.Y.Z-<target>.tar.gz` / `.zip` | có, cho từng file        | qua `SHA256SUMS`               |
 | SDK TypeScript `autoxide-sdk-X.Y.Z.tgz`                       | có                                | qua `SHA256SUMS`               |
 | SBOM của image `sbom.spdx.json`                               | có                                | qua `SHA256SUMS`               |
 | SBOM của các crate Rust `autoxide.cdx.json` (CycloneDX)       | có                                | qua `SHA256SUMS`               |
 | Văn bản giấy phép crate bên thứ ba `THIRD-PARTY-LICENSES.html` | có                                | qua `SHA256SUMS`               |
 | `SHA256SUMS` (mã băm của các file trên)                       | —                                 | `SHA256SUMS.sigstore.json` (bundle Sigstore) |
 
-Binary Linux, `SHA256SUMS` và chữ ký cosign có từ các bản sau 0.18.0. Bản cũ hơn chỉ có chứng thực của image.
+Binary Linux, `SHA256SUMS` và chữ ký cosign có từ các bản sau 0.18.0, binary macOS và Windows từ bản 0.20.0 (xem
+bên dưới). Bản cũ hơn chỉ có chứng thực của image.
 
 Bạn cần [GitHub CLI](https://cli.github.com/) (`gh` 2.49 trở lên) hoặc
 [cosign](https://docs.sigstore.dev/cosign/system_config/installation/) (3.0 trở lên). Một trong hai là đủ.
@@ -94,6 +95,24 @@ gh attestation verify autoxide-X.Y.Z-x86_64-unknown-linux-gnu.tar.gz --repo thuo
 `autoxide-X.Y.Z-aarch64-unknown-linux-gnu.tar.gz` (ARM 64-bit) chứa đúng chương trình `autoxide` trong image Docker,
 chép ra từ image, kèm file giấy phép. Nó build trên Debian 13 nên cần hệ Linux có thư viện C (glibc) mới ít nhất bằng
 của Debian 13. `./autoxide --version` báo `GLIBC_2.… not found` thì dùng image Docker.
+
+## Binary macOS và Windows
+
+| File                                                | Dành cho                                 |
+| --------------------------------------------------- | ---------------------------------------- |
+| `autoxide-X.Y.Z-aarch64-apple-darwin.tar.gz`        | Mac chip Apple (M1 trở lên)              |
+| `autoxide-X.Y.Z-x86_64-apple-darwin.tar.gz`         | Mac chip Intel                           |
+| `autoxide-X.Y.Z-x86_64-pc-windows-msvc.zip`         | Windows 10 hoặc 11, Intel và AMD 64-bit  |
+
+Chúng do cùng workflow dựng trên máy macOS và Windows của chính GitHub (không giả lập), bằng toolchain Rust đã ghim, và
+có cùng mã băm, chứng thực nguồn gốc build và chữ ký `SHA256SUMS` như file Linux. Nền tảng nào dựng hỏng thì file đó
+vắng khỏi bản phát hành và ghi chú bản phát hành nói rõ; các file còn lại vẫn được đăng.
+
+Chúng **không ký bằng chứng chỉ của Apple hay Microsoft** (cần chứng chỉ nhà phát triển trả phí), nên hệ điều hành cảnh
+báo ở lần chạy đầu: việc này tách khỏi các bước kiểm ở trên — các bước đó cho biết file đúng là file repo này dựng. Kiểm
+trước, rồi làm theo [`GETTING-STARTED.vi.md`](GETTING-STARTED.vi.md#1-demo-khoảng-hai-phút) để cho hệ điều hành mở file.
+Trên Windows, kiểm bằng `Get-FileHash autoxide-X.Y.Z-x86_64-pc-windows-msvc.zip -Algorithm SHA256` rồi so với dòng
+trong `SHA256SUMS`; `gh attestation verify` và `cosign` chạy giống nhau trên mọi hệ điều hành.
 
 ## Bản thử (release candidate)
 
