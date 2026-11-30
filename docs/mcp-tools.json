@@ -11843,7 +11843,7 @@
         "description": "The partner's answer to simulate for a sandbox payment.",
         "properties": {
           "amount_minor": {
-            "description": "The amount the partner reports collected, in the smallest unit of the payment's currency\n(e.g. `150000` for 150,000 VND); omit for exactly the amount due. Another amount puts the\npayment in `needs_review`.",
+            "description": "The amount the partner reports collected, in the smallest unit of the payment's currency\n(e.g. `150000` for 150,000 VND); omit for exactly the amount due. Another amount puts the\npayment in `needs_review`. Must be omitted when `outcome` is `failed`.",
             "format": "int64",
             "type": [
               "integer",

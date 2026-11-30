@@ -26,6 +26,16 @@ pub(crate) fn now() -> Timestamp {
     Timestamp::now()
 }
 
+/// Phiên bản (`updated_at`) mới của một dòng đang ở phiên bản `previous`: bây giờ, nhưng luôn lớn hơn `previous` ít
+/// nhất một micro giây — hai lượt sửa trong cùng micro giây vẫn ra hai phiên bản khác nhau (`ETag` / `If-Match`).
+pub(crate) fn next_version(previous: Timestamp) -> Timestamp {
+    let at = now();
+    match previous.as_unix_micros().checked_add(1).and_then(Timestamp::from_unix_micros) {
+        Some(after) if after > at => after,
+        _ => at,
+    }
+}
+
 pub(crate) struct InvoicesService {
     pub databases: DatabaseRegistry,
     pub outbox: Outbox,
