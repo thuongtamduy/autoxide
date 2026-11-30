@@ -446,3 +446,47 @@ async fn outbox_count(app: &TestApp) -> i64 {
         autoxide_testkit::all_tenants(app.database()).read().sql(sql).all().await.unwrap();
     rows[0].0
 }
+
+/// Thân của `publish` không bắt buộc: rỗng thì như mặc định; có thân thì đọc như mọi thân JSON (`ValidJson`):
+/// JSON hỏng 400 `invalid_json`, trường lạ 422 `invalid_body`.
+#[tokio::test]
+async fn dang_bai_than_tuy_chon() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        let created = send(
+            &app,
+            "POST",
+            "/entries",
+            Some("admin"),
+            &[],
+            Some(json!({"kind": "post", "title": "Hi"})),
+        )
+        .await;
+        let id = created.json()["data"]["id"].as_str().unwrap().to_owned();
+        let uri = format!("/api/v1/content/entries/{id}/publish");
+        let raw = async |body: &str| {
+            app.request(Method::POST, &uri)
+                .token("admin")
+                .header("if-match", "*")
+                .header("content-type", "application/json")
+                .chunks([body.as_bytes().to_vec()])
+                .send()
+                .await
+                .unwrap()
+        };
+        let broken = raw("{not json").await;
+        assert_eq!(
+            (broken.status_code(), broken.json()["code"].as_str()),
+            (StatusCode::BAD_REQUEST, Some("invalid_json"))
+        );
+        let unknown = raw(r#"{"surprise": 1}"#).await;
+        assert_eq!(
+            (unknown.status_code(), unknown.json()["code"].as_str()),
+            (StatusCode::UNPROCESSABLE_ENTITY, Some("invalid_body"))
+        );
+        let empty = raw("  ").await;
+        assert_eq!(empty.status_code(), StatusCode::OK, "{}", empty.json());
+    })
+    .await
+    .unwrap();
+}

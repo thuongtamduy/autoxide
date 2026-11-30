@@ -67,8 +67,6 @@ use autoxide_kernel::resource::{ResourceChange, ResourceEvent};
 use autoxide_kernel::unstable::custom_fields::CustomFieldTarget;
 use autoxide_kernel::unstable::texts::OverridableText;
 use autoxide_media::api::Media;
-// `Deprecation::new` của kernel còn nhận `Method` của axum: chưa có kiểu thay ở kernel.
-use axum::http::Method;
 
 use crate::ai::{semantic, translate};
 use crate::config::ContentConfig;
@@ -108,16 +106,10 @@ impl Module for ContentModule {
         const SINCE: &str = "2026-11-14";
         const SUNSET: &str = "2027-05-14";
         let deprecations = [
-            Deprecation::new(Method::GET, "/menus", SINCE)
-                .sunset(SUNSET)
-                .successor("/api/v1/menus"),
-            Deprecation::new(Method::GET, "/menus/{key}", SINCE)
-                .sunset(SUNSET)
-                .successor("/api/v1/menus/{id}"),
-            Deprecation::new(Method::PUT, "/menus/{key}", SINCE)
-                .sunset(SUNSET)
-                .successor("/api/v1/menus/{id}"),
-            Deprecation::new(Method::GET, "/public/menus/{key}", SINCE)
+            Deprecation::get("/menus", SINCE).sunset(SUNSET).successor("/api/v1/menus"),
+            Deprecation::get("/menus/{key}", SINCE).sunset(SUNSET).successor("/api/v1/menus/{id}"),
+            Deprecation::put("/menus/{key}", SINCE).sunset(SUNSET).successor("/api/v1/menus/{id}"),
+            Deprecation::get("/public/menus/{key}", SINCE)
                 .sunset(SUNSET)
                 .successor("/api/v1/menus/public/{key}"),
         ];
