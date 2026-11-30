@@ -24,7 +24,7 @@ impl OrgValues {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl OrgDirectory for OrgValues {
     async fn unit(&self, _: &TenantContext, _: OrgId) -> Result<Option<Unit>, Error> {
         Ok(None)

@@ -54,7 +54,7 @@ fn uuid(event: &Delivered, field: &str) -> Option<Uuid> {
     event.payload[field].as_str().and_then(|raw| raw.parse().ok())
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl EventHandler for SandboxAccess {
     async fn handle(&self, event: &Delivered) -> Result<(), Error> {
         // Event ghi ở khách gốc: `event.tenant` là khách cấp uỷ quyền.
@@ -140,7 +140,7 @@ pub(crate) struct StaffRecipients {
     pub(crate) databases: DatabaseRegistry,
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl SandboxRecipients for StaffRecipients {
     async fn allowed(&self, sandbox: &TenantContext, email: &str) -> Result<bool, Error> {
         let Some(source_id) = sandbox.sandbox_of() else { return Ok(false) };
@@ -184,7 +184,7 @@ pub(crate) struct RoleCopy {
 /// Loại bản ghi của bảng nối sandbox.
 const ROLE_KIND: &str = "auth.role";
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl autoxide_kernel::unstable::tenancy::sandbox::SandboxCopy for RoleCopy {
     async fn copy(
         &self,

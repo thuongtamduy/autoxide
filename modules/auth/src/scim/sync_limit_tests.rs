@@ -45,7 +45,7 @@ impl Members {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl Entitlements for Members {
     async fn snapshot(&self, _: TenantId) -> Result<Arc<TenantEntitlements>, Error> {
         Ok(Arc::new(

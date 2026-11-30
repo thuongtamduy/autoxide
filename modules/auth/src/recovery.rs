@@ -29,7 +29,7 @@ impl OperatorRecovery {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl AccountRecovery for OperatorRecovery {
     async fn reset_mfa(&self, tenant: &TenantContext, email: &str) -> Result<User, Error> {
         let user = self.account(tenant, email).await?;

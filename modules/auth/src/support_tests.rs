@@ -288,7 +288,7 @@ async fn khach_tu_thu_hoi_tru_yeu_cau_co_tham_quyen() {
 /// `OrgDirectory` giả: khách tắt `auth.support_access`.
 struct SupportOff;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl autoxide_organizations::api::OrgDirectory for SupportOff {
     async fn unit(
         &self,

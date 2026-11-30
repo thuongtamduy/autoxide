@@ -75,7 +75,7 @@ impl Job for ResetJob {
 /// Bên chạy job [`SEND_RESET`].
 pub(crate) struct ResetMailer(pub Arc<PasswordResets>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for ResetMailer {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let tenant = job

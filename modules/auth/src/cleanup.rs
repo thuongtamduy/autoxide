@@ -27,7 +27,7 @@ pub(crate) fn schedule() -> Schedule {
 /// bằng các index `…_sweep_idx`; không ghi event nên không cần biết khách của từng dòng.
 pub(crate) struct Cleanup;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for Cleanup {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let now = Timestamp::now();

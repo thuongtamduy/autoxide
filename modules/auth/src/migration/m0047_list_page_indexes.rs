@@ -59,7 +59,7 @@ const ROOT_NULL_MEMBERSHIPS: [&str; 3] = [
     "UPDATE auth_user_role SET org_id = tenant_id WHERE org_id IS NULL",
 ];
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl MigrationTrait for Migration {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         root_null_memberships(manager.get_connection()).await?;

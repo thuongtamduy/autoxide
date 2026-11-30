@@ -21,7 +21,7 @@ const PASSWORD: &str = "correct horse battery staple";
 /// Cây tổ chức giả: mọi nút là cửa hàng "Store 1".
 struct Stores;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl OrgDirectory for Stores {
     async fn unit(&self, _: &TenantContext, id: OrgId) -> Result<Option<Unit>, Error> {
         Ok(Some(Unit::new(id, None, "store", "Store 1")))

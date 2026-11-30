@@ -396,7 +396,7 @@ pub(crate) fn subscriptions(service: Option<Arc<GuardrailService>>) -> Vec<Subsc
 /// mới trong transaction mở khách mới — không có lúc nào khách mới chạy mà chưa có rào.
 pub(crate) struct GuardrailSwitch(pub(crate) Arc<GuardrailService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl autoxide_kernel::tenancy::SwitchHook for GuardrailSwitch {
     async fn switch(
         &self,
@@ -415,7 +415,7 @@ impl autoxide_kernel::tenancy::SwitchHook for GuardrailSwitch {
 /// khách mới. Gộp: khách bị gộp mất cùng rào của nó; dữ liệu của nó theo rào của khách nhận.
 struct CarryOnSplit(Arc<GuardrailService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl EventHandler for CarryOnSplit {
     async fn handle(&self, event: &Delivered) -> Result<(), Error> {
         if event.payload["kind"].as_str() != Some("split") {
@@ -433,7 +433,7 @@ impl EventHandler for CarryOnSplit {
 // `None` trước `Module::start`: event chỉ được giao sau khi module đã chạy.
 struct ForgetDeletedTenant(Option<Arc<GuardrailService>>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl EventHandler for ForgetDeletedTenant {
     // Event ghi ở khách nền tảng, nơi lưu rào. Chạy lại được: xoá thêm lần nữa không đổi gì.
     async fn handle(&self, event: &Delivered) -> Result<(), Error> {

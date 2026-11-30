@@ -87,7 +87,7 @@ impl Job for EmailChangedJob {
 /// Bên chạy job [`SEND_EMAIL_CHANGED`].
 pub(crate) struct EmailChangedMailer(pub Arc<EmailVerifications>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for EmailChangedMailer {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let tenant = job

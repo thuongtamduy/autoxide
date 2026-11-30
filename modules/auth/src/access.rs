@@ -55,7 +55,7 @@ pub(crate) struct RequestAuthenticator {
     pub step_up: crate::step_up::StepUpPolicy,
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl Authenticator for RequestAuthenticator {
     // `_hint` (tên miền, header) không dùng để định tuyến: khách lấy từ credential; kernel tự so
     // nó với khách của credential sau bước này.

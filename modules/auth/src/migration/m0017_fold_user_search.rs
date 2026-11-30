@@ -12,7 +12,7 @@ impl MigrationName for Migration {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl MigrationTrait for Migration {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         // Dùng chính hàm của kernel: đổi cách bỏ dấu về sau thì phải thêm migration tính
