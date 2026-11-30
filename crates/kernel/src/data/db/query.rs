@@ -10,7 +10,7 @@ use super::record::{
     Col, Cond, On, Record, Scope as _, Selection, SubOrigin, Subs, count, foreign_sub,
     global_check, global_refused, table, tenant_filter,
 };
-use super::value::{DbValue, FromRow, Row, SortKey, UuidKey};
+use super::value::{DbValue, FromRow, Row, SortKey, TieKey, UuidKey};
 use crate::error::Error;
 use crate::pagination::{Order, Page, PageRequest, Pagination, SortValue};
 
@@ -228,6 +228,32 @@ impl<'h, H: Handle, R: Record> Find<'h, H, R> {
     /// composite and has a `uid` column for the cursor): `key_of` reads that column from a row. The column may be
     /// declared nullable (`Option<Uuid>`, a column added to an existing table and filled by a migration) but must
     /// be filled on every row: the two databases place `NULL` differently.
+    ///
+    /// `tenant_id` is not a key (every row of the tenant has the same value: the second page would always be empty):
+    ///
+    /// ```compile_fail,E0277
+    /// # use autoxide_kernel::db::{Queries as _, Record, TenantKey, TenantRead};
+    /// # use autoxide_kernel::pagination::PageRequest;
+    /// #[derive(Record)]
+    /// #[record(table = "kernel_doc_note", scope = tenant)]
+    /// struct Note { #[record(primary_key)] id: uuid::Uuid, tenant_id: TenantKey }
+    /// async fn list(read: &TenantRead<'_>, page: &PageRequest) {
+    ///     let _ = read.find::<Note>().page_keyed(Note::TENANT_ID, |n| n.tenant_id.as_uuid(), page).await;
+    /// }
+    /// ```
+    ///
+    /// Control (one token differs, it compiles):
+    ///
+    /// ```no_run
+    /// # use autoxide_kernel::db::{Queries as _, Record, TenantKey, TenantRead};
+    /// # use autoxide_kernel::pagination::PageRequest;
+    /// #[derive(Record)]
+    /// #[record(table = "kernel_doc_note", scope = tenant)]
+    /// struct Note { #[record(primary_key)] id: uuid::Uuid, tenant_id: TenantKey }
+    /// async fn list(read: &TenantRead<'_>, page: &PageRequest) {
+    ///     let _ = read.find::<Note>().page_keyed(Note::ID, |n| n.id, page).await;
+    /// }
+    /// ```
     pub async fn page_keyed<K: UuidKey>(
         self,
         key: Col<R, K>,
@@ -309,6 +335,21 @@ impl<'h, H: Handle, R: Record> Find<'h, H, R> {
     where
         R: HasId,
     {
+        self.page_by_keyed(sort, sort_of, id, HasId::id, request).await
+    }
+
+    /// Like [`page_by`](Self::page_by), with another UUID column than `id` breaking ties (as
+    /// [`page_keyed`](Self::page_keyed) is to [`page`](Self::page)): a table whose primary key is composite, e.g.
+    /// `(tenant_id, org_id)` ordered by `position` then `org_id`, or `(tenant_id, code)` ordered by `code` with
+    /// `tenant_id` as the (never deciding) tie-breaker. `key_of` reads the tie column from a row.
+    pub async fn page_by_keyed<T: SortKey, K: TieKey>(
+        self,
+        sort: Col<R, T>,
+        sort_of: impl Fn(&R) -> T,
+        key: Col<R, K>,
+        key_of: impl Fn(&R) -> Uuid,
+        request: &PageRequest,
+    ) -> Result<Page<R>, Error> {
         if let Some(error) = self.error {
             return Err(error);
         }
@@ -319,11 +360,12 @@ impl<'h, H: Handle, R: Record> Find<'h, H, R> {
             let value = T::from_sort_value(&value).ok_or_else(|| {
                 Error::internal("page cursor value checked a moment ago no longer fits")
             })?;
+            let after_key = <K as TieKey>::from_uuid(after_id);
             // `col >= v AND (col > v OR id > id0)` như `fetch_page_by`: cận trước cho database nhảy thẳng tới
             // điểm trong index (cột lọc, col, id) thay vì quét từ đầu phần lọc.
             let (bound, after, tie) = match request.order() {
-                Order::Asc => (sort.gte(value.clone()), sort.gt(value), id.gt(after_id)),
-                Order::Desc => (sort.lte(value.clone()), sort.lt(value), id.lt(after_id)),
+                Order::Asc => (sort.gte(value.clone()), sort.gt(value), key.gt(after_key)),
+                Order::Desc => (sort.lte(value.clone()), sort.lt(value), key.lt(after_key)),
             };
             statement.cond_where(bound.inner);
             statement.cond_where(sea_query::Condition::any().add(after.inner).add(tie.inner));
@@ -333,7 +375,7 @@ impl<'h, H: Handle, R: Record> Find<'h, H, R> {
             Order::Desc => sea_query::Order::Desc,
         };
         statement.order_by_expr(sort.sq(), direction.clone());
-        statement.order_by_expr(id.sq(), direction);
+        statement.order_by_expr(key.sq(), direction);
         statement.limit(u64::from(request.limit()) + 1);
         let mut rows = read_rows(self.handle, &statement, self.within, R::read).await?;
         let limit = request.limit() as usize;
@@ -343,7 +385,7 @@ impl<'h, H: Handle, R: Record> Find<'h, H, R> {
             (true, Some(row)) => Some(crate::pagination::key_cursor(
                 sort.name(),
                 sort_of(row).into_sort_value(),
-                row.id(),
+                key_of(row),
             )),
             _ => None,
         };

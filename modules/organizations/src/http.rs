@@ -6,44 +6,47 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{
+    NoContent, Params, Path, Query, Routes, Schema, State, ValidJson, Validate, endpoint,
+};
 use autoxide_kernel::pagination::{NaturalOrderPageQuery, Page, PageQuery, PageRequest, page_of};
 use autoxide_kernel::response::{Created, Data, Problem};
+use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::version::{IfMatch, Tagged};
-use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
-use utoipa::{IntoParams, ToSchema};
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::permissions::{SETTINGS_WRITE, TYPES_MANAGE, UNITS_MANAGE, UNITS_READ, UNITS_WRITE};
 use crate::service::{
     NewUnit, NewUnitType, OrgService, UnitChanges, UnitFilter, UnitRow, UnitTypeRow,
 };
 
-pub(crate) fn routes(service: Arc<OrgService>) -> OpenApiRouter {
-    OpenApiRouter::new()
-        .routes(routes!(list_units, create_unit))
-        .routes(routes!(get_unit, update_unit))
-        .routes(routes!(list_ancestors))
-        .routes(routes!(move_unit))
-        .routes(routes!(change_unit_status))
-        .routes(routes!(list_unit_types, create_unit_type))
-        .routes(routes!(update_unit_type, delete_unit_type))
-        .routes(routes!(list_settings))
-        .routes(routes!(get_unit_settings))
-        .routes(routes!(set_unit_setting, clear_unit_setting))
-        .merge(crate::http_profile::routes())
-        .merge(crate::http_groups::routes())
-        .with_state(service)
+pub(crate) fn routes(service: Arc<OrgService>) -> Routes {
+    routes![
+        list_units,
+        create_unit,
+        get_unit,
+        update_unit,
+        list_ancestors,
+        move_unit,
+        change_unit_status,
+        list_unit_types,
+        create_unit_type,
+        update_unit_type,
+        delete_unit_type,
+        list_settings,
+        get_unit_settings,
+        set_unit_setting,
+        clear_unit_setting,
+    ]
+    .merge(crate::http_profile::routes())
+    .merge(crate::http_groups::routes())
+    .with_state(service)
 }
 
 /// Status of a unit. Only an `active` unit whose units above are all `active` can be written to.
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, Schema)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum UnitStatusValue {
     Pending,
@@ -53,7 +56,7 @@ pub(crate) enum UnitStatusValue {
 }
 
 /// A unit of the organization tree of the tenant (head office, region, store, warehouse…).
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct UnitResponse {
     /// Id of the unit. The root unit has the id of the tenant.
     id: Uuid,
@@ -92,7 +95,7 @@ impl From<UnitRow> for UnitResponse {
 }
 
 /// A kind of unit the tenant uses, e.g. `store` or `warehouse`.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct UnitTypeResponse {
     #[schema(example = "store")]
     code: String,
@@ -116,7 +119,7 @@ impl From<UnitTypeRow> for UnitTypeResponse {
 }
 
 /// Which units to list.
-#[derive(Debug, Default, Deserialize, IntoParams)]
+#[derive(Debug, Default, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct UnitsQuery {
     /// Only the units directly below this unit.
@@ -144,7 +147,7 @@ impl From<UnitsQuery> for UnitFilter {
 }
 
 /// A new unit.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CreateUnitRequest {
     /// The unit to place it under; you need `organizations.units.write` there.
@@ -171,7 +174,7 @@ impl From<CreateUnitRequest> for NewUnit {
 }
 
 /// Changes to a unit; omitted fields stay as they are.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct UpdateUnitRequest {
     /// New name, 1 to 200 characters.
@@ -190,7 +193,7 @@ impl From<UpdateUnitRequest> for UnitChanges {
 }
 
 /// Where to move a unit.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct MoveUnitRequest {
     /// The new parent; you need `organizations.units.write` there too.
@@ -198,7 +201,7 @@ pub(crate) struct MoveUnitRequest {
 }
 
 /// A new status for a unit.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct UnitStatusRequest {
     #[schema(value_type = UnitStatusValue)]
@@ -208,7 +211,7 @@ pub(crate) struct UnitStatusRequest {
 }
 
 /// A new unit type.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CreateUnitTypeRequest {
     /// A lower-case letter, then up to 31 lower-case letters, digits or `_`. `tenant` is reserved.
@@ -229,7 +232,7 @@ impl From<CreateUnitTypeRequest> for NewUnitType {
 }
 
 /// Changes to a unit type; omitted fields stay as they are.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct UpdateUnitTypeRequest {
     /// 1 to 100 characters.
@@ -242,12 +245,11 @@ pub(crate) struct UpdateUnitTypeRequest {
 ///
 /// Requires `organizations.units.read`; you see the units your scope covers (your unit, the units
 /// below it, or the whole tenant). Newest first unless `order=asc`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/units",
-    extensions(("x-permissions" = json!(["organizations.units.read"]))),
+    permission = "organizations.units.read",
     operation_id = "list_units",
-    security(("bearer" = [])),
     params(UnitsQuery, PageQuery),
     responses(
         (status = 200, description = "One page of units.", body = Page<UnitResponse>),
@@ -274,12 +276,11 @@ async fn list_units(
 /// Requires `organizations.units.write` at the parent. The unit is `active` when you also have
 /// `organizations.units.manage` at the parent; otherwise it is `pending` until someone who has
 /// approves it (`POST /units/{id}/status`).
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/units",
-    extensions(("x-permissions" = json!(["organizations.units.write"]))),
+    permission = "organizations.units.write",
     operation_id = "create_unit",
-    security(("bearer" = [])),
     request_body = CreateUnitRequest,
     responses(
         (status = 201, description = "Created.", body = Data<UnitResponse>),
@@ -304,12 +305,11 @@ async fn create_unit(
 /// Get an organization unit.
 ///
 /// Requires `organizations.units.read` covering the unit; a unit outside your scope answers 404.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/units/{id}",
-    extensions(("x-permissions" = json!(["organizations.units.read"]))),
+    permission = "organizations.units.read",
     operation_id = "get_unit",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the unit.")),
     responses(
         (status = 200, description = "The unit.", body = Data<UnitResponse>, headers(("ETag" = String, description = "Version of the record: send it back in `If-Match` when changing it."))),
@@ -333,12 +333,11 @@ async fn get_unit(
 ///
 /// Requires `organizations.units.write` covering the unit; the unit and every unit above it must
 /// be active.
-#[utoipa::path(
+#[endpoint(
     patch,
     path = "/units/{id}",
-    extensions(("x-permissions" = json!(["organizations.units.write"]))),
+    permission = "organizations.units.write",
     operation_id = "update_unit",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the unit."), ("If-Match" = Option<String>, Header, description = "The `ETag` you read. When given, the change is made only if nobody changed the record since; otherwise `412`.")),
     request_body = UpdateUnitRequest,
     responses(
@@ -369,12 +368,11 @@ async fn update_unit(
 ///
 /// Requires `organizations.units.read` covering the unit. Nearest first, ending with the root
 /// (`order=desc`: from the root down); paged with `limit` / `cursor`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/units/{id}/ancestors",
-    extensions(("x-permissions" = json!(["organizations.units.read"]))),
+    permission = "organizations.units.read",
     operation_id = "list_unit_ancestors",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the unit."), NaturalOrderPageQuery),
     responses(
         (status = 200, description = "One page of the units above, nearest first; empty for the root.", body = Page<UnitResponse>),
@@ -404,12 +402,11 @@ async fn list_ancestors(
 /// Move an organization unit, with everything below it, under another parent.
 ///
 /// Requires `organizations.units.write` covering the unit and the new parent; both must be active.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/units/{id}/move",
-    extensions(("x-permissions" = json!(["organizations.units.write"]))),
+    permission = "organizations.units.write",
     operation_id = "move_unit",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the unit.")),
     request_body = MoveUnitRequest,
     responses(
@@ -438,12 +435,11 @@ async fn move_unit(
 /// Requires `organizations.units.manage` covering the unit. Allowed: `pending → active`,
 /// `active ↔ suspended`, `active` or `suspended → archived`, `archived → active`. While a unit is
 /// not active, nothing can be written to it or to any unit below it.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/units/{id}/status",
-    extensions(("x-permissions" = json!(["organizations.units.manage"]))),
+    permission = "organizations.units.manage",
     operation_id = "change_unit_status",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the unit.")),
     request_body = UnitStatusRequest,
     responses(
@@ -471,12 +467,11 @@ async fn change_unit_status(
 ///
 /// Requires `organizations.units.read`. By code (in the database's text order) unless
 /// `order=desc`; paged with `limit` / `cursor`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/unit-types",
-    extensions(("x-permissions" = json!(["organizations.units.read"]))),
+    permission = "organizations.units.read",
     operation_id = "list_unit_types",
-    security(("bearer" = [])),
     params(NaturalOrderPageQuery),
     responses(
         (status = 200, description = "One page of the unit types of the tenant, by code.", body = Page<UnitTypeResponse>),
@@ -500,12 +495,11 @@ async fn list_unit_types(
 /// Create a unit type.
 ///
 /// Requires `organizations.types.manage`.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/unit-types",
-    extensions(("x-permissions" = json!(["organizations.types.manage"]))),
+    permission = "organizations.types.manage",
     operation_id = "create_unit_type",
-    security(("bearer" = [])),
     request_body = CreateUnitTypeRequest,
     responses(
         (status = 201, description = "Created.", body = Data<UnitTypeResponse>),
@@ -529,12 +523,11 @@ async fn create_unit_type(
 /// Rename a unit type or change its description.
 ///
 /// Requires `organizations.types.manage`.
-#[utoipa::path(
+#[endpoint(
     put,
     path = "/unit-types/{code}",
-    extensions(("x-permissions" = json!(["organizations.types.manage"]))),
+    permission = "organizations.types.manage",
     operation_id = "update_unit_type",
-    security(("bearer" = [])),
     params(("code" = String, Path, description = "Code of the unit type.")),
     request_body = UpdateUnitTypeRequest,
     responses(
@@ -563,12 +556,12 @@ async fn update_unit_type(
 /// Requires `organizations.types.manage`. A type still used by a unit cannot be deleted.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/unit-types/{code}",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["organizations.types.manage"]))),
+    permission = "organizations.types.manage",
+    approval = "agent",
     operation_id = "delete_unit_type",
-    security(("bearer" = [])),
     params(("code" = String, Path, description = "Code of the unit type.")),
     responses(
         (status = 204, description = "Deleted."),
@@ -583,14 +576,14 @@ async fn delete_unit_type(
     tenant: TenantContext,
     principal: Principal,
     Path(code): Path<String>,
-) -> Result<StatusCode, Error> {
+) -> Result<NoContent, Error> {
     principal.require(&TYPES_MANAGE)?;
     service.delete_type(&tenant, &principal, &code).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(NoContent)
 }
 
 /// A setting that units can set and the units below them inherit.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct SettingResponse {
     /// `<module>.<name>`, e.g. `organizations.timezone`.
     #[schema(example = "organizations.timezone")]
@@ -607,7 +600,7 @@ pub(crate) struct SettingResponse {
 }
 
 /// The value of a setting at a unit.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct UnitSettingResponse {
     /// Key of the setting.
     #[schema(example = "organizations.timezone")]
@@ -633,7 +626,7 @@ impl From<crate::api::EffectiveSetting> for UnitSettingResponse {
 }
 
 /// A new value for a setting.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SettingValueRequest {
     /// The value, checked by the setting (see its description).
@@ -645,12 +638,11 @@ pub(crate) struct SettingValueRequest {
 ///
 /// Any signed-in user. Modules declare them; each unit inherits the value of the nearest unit
 /// above that sets it, or the default. By key unless `order=desc`; paged with `limit` / `cursor`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/settings",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "list_org_settings",
-    security(("bearer" = [])),
     params(NaturalOrderPageQuery),
     responses(
         (status = 200, description = "One page of the settings, by key.", body = Page<SettingResponse>),
@@ -683,12 +675,11 @@ async fn list_settings(
 /// Requires `organizations.units.read` covering the unit. Each value says where it comes from:
 /// this unit, a unit above, or the default. By key unless `order=desc`; paged with `limit` /
 /// `cursor`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/units/{id}/settings",
-    extensions(("x-permissions" = json!(["organizations.units.read"]))),
+    permission = "organizations.units.read",
     operation_id = "get_unit_settings",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the unit."), NaturalOrderPageQuery),
     responses(
         (status = 200, description = "One page of the settings at this unit, by key.", body = Page<UnitSettingResponse>),
@@ -728,12 +719,11 @@ pub(crate) async fn unit_settings_page(
 ///
 /// Requires `organizations.settings.write` covering the unit; the unit must be active. Units
 /// below it follow, unless they set their own value.
-#[utoipa::path(
+#[endpoint(
     put,
     path = "/units/{id}/settings/{key}",
-    extensions(("x-permissions" = json!(["organizations.settings.write"]))),
+    permission = "organizations.settings.write",
     operation_id = "set_unit_setting",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the unit."), ("key" = String, Path, description = "Key of the setting, e.g. `organizations.timezone`.")),
     request_body = SettingValueRequest,
     responses(
@@ -762,12 +752,12 @@ async fn set_unit_setting(
 /// setting the unit does not set changes nothing.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/units/{id}/settings/{key}",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["organizations.settings.write"]))),
+    permission = "organizations.settings.write",
+    approval = "agent",
     operation_id = "clear_unit_setting",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the unit."), ("key" = String, Path, description = "Key of the setting.")),
     responses(
         (status = 200, description = "The setting at this unit, now inherited.", body = Data<UnitSettingResponse>),

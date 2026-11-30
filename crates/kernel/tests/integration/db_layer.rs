@@ -879,6 +879,51 @@ async fn trang_theo_cot_tu_nhien() {
             .await
             .unwrap_err();
         assert_eq!(error.code(), "validation_failed");
+
+        // `page_by_keyed`: cột phá hoà là cột UUID khác `id` — ở đây `tenant_id` (bằng nhau trên mọi dòng của một
+        // khách, như bảng khoá `(tenant_id, code)`): `code` quyết thứ tự, không lặp không sót, dòng khách B không lộ.
+        let walk_keyed = async |order: &str| {
+            let mut seen = Vec::new();
+            let mut cursor = None;
+            loop {
+                let query =
+                    NaturalOrderPageQuery::new(Some("2".into()), cursor, Some(order.into()));
+                let request = PageRequest::try_from(query).unwrap();
+                let page = read
+                    .find::<Level>()
+                    .page_by_keyed(
+                        Level::CODE,
+                        |row| row.code.clone(),
+                        Level::TENANT_ID,
+                        |row| row.tenant_id.as_uuid(),
+                        &request,
+                    )
+                    .await
+                    .unwrap();
+                assert!(page.data.len() <= 2);
+                seen.extend(page.data.iter().map(|row| row.code.clone()));
+                match page.pagination.next_cursor {
+                    Some(next) => cursor = Some(next),
+                    None => return seen,
+                }
+            }
+        };
+        let codes: Vec<String> =
+            ["P-3001", "P-3002", "P-3003", "P-3004", "P-3005"].map(String::from).into();
+        assert_eq!(walk_keyed("asc").await, codes);
+        let mut reversed = codes.clone();
+        reversed.reverse();
+        assert_eq!(walk_keyed("desc").await, reversed);
+        // Phá hoà bằng `id` qua `page_by_keyed` cho cùng thứ tự với `page_by`.
+        let request =
+            PageRequest::try_from(NaturalOrderPageQuery::new(Some("10".into()), None, None))
+                .unwrap();
+        let keyed = read
+            .find::<Level>()
+            .page_by_keyed(Level::ON_HAND, |row| row.on_hand, Level::ID, |row| row.id, &request)
+            .await
+            .unwrap();
+        assert_eq!(keyed.data.iter().map(|row| row.id).collect::<Vec<_>>(), ascending);
     })
     .await
     .unwrap();
