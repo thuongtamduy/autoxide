@@ -101,6 +101,7 @@
 
 mod bounded;
 mod check;
+mod grouped;
 mod guard;
 mod handle;
 mod query;
@@ -134,7 +135,8 @@ pub use handle::{
 #[cfg(feature = "testing")]
 #[doc(hidden)]
 pub use handle::{all_tenants_for_tests, control_plane_for_tests};
-pub use query::{Find, Grouped, HasId, Queries, Sub};
+pub use grouped::{GroupKey, Grouped, Having};
+pub use query::{Find, HasId, Queries, Sub};
 pub use record::{
     Agg, Col, ColName, Cond, Expr, Global, On, Record, Scope, Selectable, Selection, Tenant,
     Updated, count, count_distinct, max, min, sum,

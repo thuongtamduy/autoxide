@@ -1,0 +1,489 @@
+//! Tổng hợp đầy đủ của `Grouped` (K1, D-20261130-grouped-aggregates): `having`, `limit`, sắp theo tổng,
+//! `count_groups`, `page_ranked` (hoà ở ranh giới trang, đảo chiều), `group_by_expr` có giá trị gắn — và cách ly khách
+//! (tổng, số nhóm, trang) — chạy giống nhau trên SQLite và Postgres. Chốt chặn lúc chạy bật cho bảng của file, nên
+//! câu con của `count_groups` cũng đi qua nó.
+
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use autoxide_kernel::config::{ConfigReader, ConfigSource, DatabaseConfig};
+use autoxide_kernel::database::Database;
+use autoxide_kernel::db::{
+    Expr, Having, Queries as _, Record, TenantKey, all_tenants_for_tests, count,
+    register_tenant_tables_for_tests, sum,
+};
+use autoxide_kernel::pagination::{NaturalOrderPageQuery, PageRequest, text_key_cursor};
+use autoxide_kernel::tenancy::{MAIN_PLACEMENT, TenantContext, TenantId, TenantStatus};
+use autoxide_testkit::TestDatabase;
+use uuid::Uuid;
+
+#[derive(Record, Debug, Clone, PartialEq)]
+#[record(table = "kernel_t_sale", scope = tenant)]
+struct Sale {
+    #[record(primary_key)]
+    id: Uuid,
+    tenant_id: TenantKey,
+    product_id: Uuid,
+    channel: String,
+    amount_minor: i64,
+}
+
+async fn open(test: &TestDatabase) -> Database {
+    let source = ConfigSource::from_pairs(vec![("DATABASE_URL", test.url())]);
+    let mut reader = ConfigReader::new(&source);
+    let config = DatabaseConfig::read(&mut reader);
+    let database = Database::connect(&reader.finish(config).unwrap().0).await.unwrap();
+    register_tenant_tables_for_tests(&["kernel_t_sale"]);
+    let tx = all_tenants_for_tests(&database).begin_write().await.unwrap();
+    tx.sql(
+        "CREATE TABLE kernel_t_sale (id uuid PRIMARY KEY, tenant_id uuid NOT NULL, product_id uuid NOT NULL, \
+         channel varchar(20) NOT NULL, amount_minor bigint NOT NULL)",
+    )
+    .execute()
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    database
+}
+
+fn tenant(database: &Database, n: u128) -> TenantContext {
+    TenantContext::new(
+        TenantId::from_uuid(Uuid::from_u128(n)),
+        format!("t{n}"),
+        format!("Tenant {n}"),
+        TenantStatus::Active,
+        MAIN_PLACEMENT,
+        database.clone(),
+    )
+}
+
+fn product(n: u128) -> Uuid {
+    Uuid::from_u128(0x100 + n)
+}
+
+async fn insert(owner: &TenantContext, rows: &[(u128, &str, i64)]) {
+    let tx = owner.db().begin_write().await.unwrap();
+    for (n, channel, amount) in rows {
+        let row = Sale {
+            id: Uuid::now_v7(),
+            tenant_id: TenantKey::new(owner.id()),
+            product_id: product(*n),
+            channel: (*channel).to_owned(),
+            amount_minor: *amount,
+        };
+        tx.insert(row).exec().await.unwrap();
+    }
+    tx.commit().await.unwrap();
+}
+
+/// Khách A: tổng theo sản phẩm P1=50, P2=P3=P4=30, P5=P6=10, P7=5 (hai dòng). Khách B: cùng mã P1 và P2 với tổng
+/// rất lớn — lọt sang A thì tổng, số nhóm và thứ hạng đều đổi.
+async fn seed(a: &TenantContext, b: &TenantContext) {
+    insert(
+        a,
+        &[
+            (1, "web", 50),
+            (2, "web", 30),
+            (3, "shop", 30),
+            (4, "web", 20),
+            (4, "shop", 10),
+            (5, "shop", 10),
+            (6, "web", 10),
+            (7, "web", 2),
+            (7, "shop", 3),
+        ],
+    )
+    .await;
+    insert(b, &[(1, "web", 1000), (2, "shop", 999), (9, "web", 40)]).await;
+}
+
+fn request(limit: u32, cursor: Option<String>, order: &str, counted: bool) -> PageRequest {
+    let query = NaturalOrderPageQuery::new(Some(limit.to_string()), cursor, Some(order.into()))
+        .with_count(counted);
+    PageRequest::try_from(query).unwrap()
+}
+
+// Đi hết các trang xếp hạng của `owner`, trả các nhóm theo thứ tự và `total` của trang đầu.
+async fn walk(owner: &TenantContext, order: &str) -> (Vec<(Uuid, i64)>, Option<u64>) {
+    let read = owner.db().read();
+    let mut seen = Vec::new();
+    let mut total = None;
+    let mut cursor = None;
+    let mut first = true;
+    loop {
+        let page = read
+            .find::<Sale>()
+            .select((Sale::PRODUCT_ID, sum(Sale::AMOUNT_MINOR)))
+            .group_by(Sale::PRODUCT_ID)
+            .page_ranked(
+                sum(Sale::AMOUNT_MINOR),
+                |row| row.1,
+                Sale::PRODUCT_ID,
+                |row| row.0,
+                &request(2, cursor, order, true),
+            )
+            .await
+            .unwrap();
+        assert!(page.data.len() <= 2);
+        if first {
+            total = page.pagination.total;
+            first = false;
+        } else {
+            assert_eq!(page.pagination.total, None, "chỉ trang đầu có total");
+        }
+        seen.extend(page.data);
+        match page.pagination.next_cursor {
+            Some(next) => cursor = Some(next),
+            None => break,
+        }
+        assert!(seen.len() < 20, "trang không dừng");
+    }
+    (seen, total)
+}
+
+#[tokio::test]
+async fn having_limit_va_sap_theo_tong() {
+    TestDatabase::run(async |test| {
+        let database = open(test).await;
+        let (a, b) = (tenant(&database, 0xA), tenant(&database, 0xB));
+        seed(&a, &b).await;
+        let read = a.db().read();
+
+        // Top 3 có tổng ≥ 10, nhiều trước, cùng tổng thì mã sản phẩm tăng dần.
+        let top: Vec<(Uuid, i64)> = read
+            .find::<Sale>()
+            .select((Sale::PRODUCT_ID, sum(Sale::AMOUNT_MINOR)))
+            .group_by(Sale::PRODUCT_ID)
+            .having(sum(Sale::AMOUNT_MINOR).gte(10))
+            .order_by_agg_desc(sum(Sale::AMOUNT_MINOR))
+            .order_asc(Sale::PRODUCT_ID)
+            .limit(3)
+            .all()
+            .await
+            .unwrap();
+        assert_eq!(top, vec![(product(1), 50), (product(2), 30), (product(3), 30)]);
+
+        // Ít trước, theo số dòng rồi theo tổng: P7 và P4 có hai dòng nên đứng sau mọi nhóm một dòng.
+        let fewest: Vec<(Uuid, i64)> = read
+            .find::<Sale>()
+            .select((Sale::PRODUCT_ID, count()))
+            .group_by(Sale::PRODUCT_ID)
+            .order_by_agg_asc(count())
+            .order_by_agg_asc(sum(Sale::AMOUNT_MINOR))
+            .order_asc(Sale::PRODUCT_ID)
+            .all()
+            .await
+            .unwrap();
+        let order: Vec<Uuid> = fewest.iter().map(|row| row.0).collect();
+        assert_eq!(
+            order,
+            vec![
+                product(5),
+                product(6),
+                product(2),
+                product(3),
+                product(1),
+                product(4),
+                product(7)
+            ]
+        );
+
+        // `any` / `!` của `Having`: tổng = 50 hoặc dưới 10; rồi phủ định của nó.
+        let edges =
+            Having::any().with(sum(Sale::AMOUNT_MINOR).eq(50)).with(sum(Sale::AMOUNT_MINOR).lt(10));
+        let picked: Vec<(Uuid,)> = read
+            .find::<Sale>()
+            .select((Sale::PRODUCT_ID,))
+            .group_by(Sale::PRODUCT_ID)
+            .having(edges.clone())
+            .order_asc(Sale::PRODUCT_ID)
+            .all()
+            .await
+            .unwrap();
+        assert_eq!(picked, vec![(product(1),), (product(7),)]);
+        let rest = read
+            .find::<Sale>()
+            .select((Sale::PRODUCT_ID,))
+            .group_by(Sale::PRODUCT_ID)
+            .having(!edges)
+            .count_groups()
+            .await
+            .unwrap();
+        assert_eq!(rest, 5);
+
+        // Hai `having` cộng dồn (AND), cùng `ne` / `gt` / `lte`.
+        let middle = read
+            .find::<Sale>()
+            .select((Sale::PRODUCT_ID,))
+            .group_by(Sale::PRODUCT_ID)
+            .having(Having::all().with(sum(Sale::AMOUNT_MINOR).gt(5)))
+            .having(sum(Sale::AMOUNT_MINOR).lte(30))
+            .having(sum(Sale::AMOUNT_MINOR).ne(10))
+            .count_groups()
+            .await
+            .unwrap();
+        assert_eq!(middle, 3, "P2, P3, P4");
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn count_groups_va_tong_rong() {
+    TestDatabase::run(async |test| {
+        let database = open(test).await;
+        let (a, b) = (tenant(&database, 0xA), tenant(&database, 0xB));
+        let read = a.db().read();
+        let none = read
+            .find::<Sale>()
+            .select((Sale::PRODUCT_ID, sum(Sale::AMOUNT_MINOR)))
+            .group_by(Sale::PRODUCT_ID)
+            .count_groups()
+            .await
+            .unwrap();
+        assert_eq!(none, 0, "không có dòng: 0 nhóm");
+        // Tổng không nhóm trên tập rỗng là 0, không NULL, trên cả hai database.
+        let empty: Vec<(i64, i64)> =
+            read.find::<Sale>().select((sum(Sale::AMOUNT_MINOR), count())).all().await.unwrap();
+        assert_eq!(empty, vec![(0, 0)]);
+
+        seed(&a, &b).await;
+        // `limit` không đổi số nhóm.
+        let groups = read
+            .find::<Sale>()
+            .select((Sale::PRODUCT_ID, sum(Sale::AMOUNT_MINOR)))
+            .group_by(Sale::PRODUCT_ID)
+            .order_by_agg_desc(sum(Sale::AMOUNT_MINOR))
+            .limit(2)
+            .count_groups()
+            .await
+            .unwrap();
+        assert_eq!(groups, 7);
+        let filtered = read
+            .find::<Sale>()
+            .filter(Sale::CHANNEL.eq("shop".into()))
+            .select((Sale::PRODUCT_ID,))
+            .group_by(Sale::PRODUCT_ID)
+            .count_groups()
+            .await
+            .unwrap();
+        assert_eq!(filtered, 4, "P3, P4, P5, P7");
+        let nothing = read
+            .find::<Sale>()
+            .filter(Sale::CHANNEL.eq("phone".into()))
+            .select((sum(Sale::AMOUNT_MINOR),))
+            .all()
+            .await
+            .unwrap();
+        assert_eq!(nothing, vec![(0,)]);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn trang_xep_hang_hoa_o_ranh_gioi_va_dao_chieu() {
+    TestDatabase::run(async |test| {
+        let database = open(test).await;
+        let (a, b) = (tenant(&database, 0xA), tenant(&database, 0xB));
+        seed(&a, &b).await;
+
+        // Trang 2 dòng: [P1 50, P2 30] | [P3 30, P4 30] | [P5 10, P6 10] | [P7 5] — tổng 30 vắt qua ranh giới
+        // trang 1/2, tổng 10 nằm trọn trang 3 nhưng con trỏ ở P4 (30) phải nhảy đúng sang 10.
+        let (most_first, total) = walk(&a, "asc").await;
+        let expected = vec![
+            (product(1), 50),
+            (product(2), 30),
+            (product(3), 30),
+            (product(4), 30),
+            (product(5), 10),
+            (product(6), 10),
+            (product(7), 5),
+        ];
+        assert_eq!(most_first, expected);
+        assert_eq!(total, Some(7));
+
+        // `desc`: đúng thứ tự ngược lại (ít trước, cùng tổng thì khoá giảm dần).
+        let (fewest_first, _) = walk(&a, "desc").await;
+        let mut reversed = expected.clone();
+        reversed.reverse();
+        assert_eq!(fewest_first, reversed);
+
+        // Con trỏ của danh sách khác, hay khoá hỏng: 422 ở `cursor`, không chạm database.
+        for bad in [
+            text_key_cursor("rank:channel", "[30,{\"s\":\"x\"}]"),
+            text_key_cursor("rank:product_id", "[30,{\"i\":3}]"),
+            text_key_cursor("rank:product_id", "not json"),
+        ] {
+            let error = a
+                .db()
+                .read()
+                .find::<Sale>()
+                .select((Sale::PRODUCT_ID, sum(Sale::AMOUNT_MINOR)))
+                .group_by(Sale::PRODUCT_ID)
+                .page_ranked(
+                    sum(Sale::AMOUNT_MINOR),
+                    |row| row.1,
+                    Sale::PRODUCT_ID,
+                    |row| row.0,
+                    &request(2, Some(bad), "asc", false),
+                )
+                .await
+                .unwrap_err();
+            assert_eq!(error.kind().status(), 422);
+        }
+
+        // Xếp theo khoá chữ (kênh) cũng chạy: web 50+30+20+10+2 = 112, shop 30+10+10+3 = 53.
+        let channels = a
+            .db()
+            .read()
+            .find::<Sale>()
+            .select((Sale::CHANNEL, sum(Sale::AMOUNT_MINOR)))
+            .group_by(Sale::CHANNEL)
+            .page_ranked(
+                sum(Sale::AMOUNT_MINOR),
+                |row| row.1,
+                Sale::CHANNEL,
+                |row| row.0.clone(),
+                &request(1, None, "asc", false),
+            )
+            .await
+            .unwrap();
+        assert_eq!(channels.data, vec![("web".to_owned(), 112)]);
+        let next = a
+            .db()
+            .read()
+            .find::<Sale>()
+            .select((Sale::CHANNEL, sum(Sale::AMOUNT_MINOR)))
+            .group_by(Sale::CHANNEL)
+            .page_ranked(
+                sum(Sale::AMOUNT_MINOR),
+                |row| row.1,
+                Sale::CHANNEL,
+                |row| row.0.clone(),
+                &request(1, channels.pagination.next_cursor, "asc", false),
+            )
+            .await
+            .unwrap();
+        assert_eq!(next.data, vec![("shop".to_owned(), 53)]);
+        assert_eq!(next.pagination.next_cursor, None);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn nhom_theo_bieu_thuc_co_gia_tri_gan() {
+    TestDatabase::run(async |test| {
+        let database = open(test).await;
+        let (a, b) = (tenant(&database, 0xA), tenant(&database, 0xB));
+        seed(&a, &b).await;
+        // Biểu thức mang giá trị gắn (tham số) ở cả SELECT và GROUP BY: Postgres chỉ nhận khi nhóm theo vị trí.
+        let bucket = || {
+            Expr::case_when(
+                Sale::CHANNEL.eq("web".into()),
+                Expr::value("online".to_owned()),
+                Expr::value("store".to_owned()),
+            )
+        };
+        let read = a.db().read();
+        let rows: Vec<(String, i64)> = read
+            .find::<Sale>()
+            .select((bucket(), sum(Sale::AMOUNT_MINOR)))
+            .group_by_expr(bucket())
+            .order_by_agg_desc(sum(Sale::AMOUNT_MINOR))
+            .all()
+            .await
+            .unwrap();
+        assert_eq!(rows, vec![("online".to_owned(), 112), ("store".to_owned(), 53)]);
+        let groups = read
+            .find::<Sale>()
+            .select((bucket(), sum(Sale::AMOUNT_MINOR)))
+            .group_by_expr(bucket())
+            .count_groups()
+            .await
+            .unwrap();
+        assert_eq!(groups, 2);
+        // Nhóm theo biểu thức không chọn: vẫn chạy, nhóm theo chính biểu thức.
+        let totals: Vec<(i64,)> = read
+            .find::<Sale>()
+            .select((sum(Sale::AMOUNT_MINOR),))
+            .group_by_expr(bucket())
+            .order_by_agg_asc(sum(Sale::AMOUNT_MINOR))
+            .all()
+            .await
+            .unwrap();
+        assert_eq!(totals, vec![(53,), (112,)]);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn khach_khong_thay_nhom_cua_khach_khac() {
+    TestDatabase::run(async |test| {
+        let database = open(test).await;
+        let (a, b) = (tenant(&database, 0xA), tenant(&database, 0xB));
+        seed(&a, &b).await;
+
+        // Tổng: P1 của A là 50 dù B có P1 = 1000.
+        let p1: Vec<(i64,)> = a
+            .db()
+            .read()
+            .find::<Sale>()
+            .filter(Sale::PRODUCT_ID.eq(product(1)))
+            .select((sum(Sale::AMOUNT_MINOR),))
+            .all()
+            .await
+            .unwrap();
+        assert_eq!(p1, vec![(50,)]);
+
+        // HAVING: tổng ≥ 100 không có nhóm nào của A (các nhóm của B đều ≥ 999 trừ P9).
+        let big = a
+            .db()
+            .read()
+            .find::<Sale>()
+            .select((Sale::PRODUCT_ID,))
+            .group_by(Sale::PRODUCT_ID)
+            .having(sum(Sale::AMOUNT_MINOR).gte(100))
+            .count_groups()
+            .await
+            .unwrap();
+        assert_eq!(big, 0);
+
+        // Số nhóm (câu con) và trang xếp hạng của B: chỉ nhóm của B.
+        let (ranked, total) = walk(&b, "asc").await;
+        assert_eq!(ranked, vec![(product(1), 1000), (product(2), 999), (product(9), 40)]);
+        assert_eq!(total, Some(3));
+
+        // Con trỏ lấy từ trang của B đưa cho A: chỉ là một vị trí (tổng, khoá) — A vẫn chỉ thấy nhóm của mình.
+        let from_b = b
+            .db()
+            .read()
+            .find::<Sale>()
+            .select((Sale::PRODUCT_ID, sum(Sale::AMOUNT_MINOR)))
+            .group_by(Sale::PRODUCT_ID)
+            .page_ranked(
+                sum(Sale::AMOUNT_MINOR),
+                |row| row.1,
+                Sale::PRODUCT_ID,
+                |row| row.0,
+                &request(1, None, "asc", false),
+            )
+            .await
+            .unwrap();
+        let on_a = a
+            .db()
+            .read()
+            .find::<Sale>()
+            .select((Sale::PRODUCT_ID, sum(Sale::AMOUNT_MINOR)))
+            .group_by(Sale::PRODUCT_ID)
+            .page_ranked(
+                sum(Sale::AMOUNT_MINOR),
+                |row| row.1,
+                Sale::PRODUCT_ID,
+                |row| row.0,
+                &request(50, from_b.pagination.next_cursor, "asc", true),
+            )
+            .await
+            .unwrap();
+        assert!(on_a.data.iter().all(|(id, _)| *id != product(9)));
+        assert_eq!(on_a.data.len(), 7, "mọi nhóm của A đều < 1000, không nhóm nào của B");
+    })
+    .await;
+}
