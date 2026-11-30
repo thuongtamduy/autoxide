@@ -3,17 +3,18 @@
 //! giá trị của BẢN ĐĂNG (bảng index `content_published_custom_index`, ghi lúc đăng) — không bao giờ
 //! theo giá trị nháp (D-20261123-content-types-later).
 
+use autoxide_kernel::db::{Queries as _, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::pagination::{Page, PageRequest, SortValue, fetch_page_by};
 use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
 use autoxide_kernel::unstable::tenancy::Site;
-use sea_orm::sea_query::Alias;
 use sea_orm::sea_query::{Expr, ExprTrait, Query};
-use sea_orm::{ColumnTrait, Condition, ConnectionTrait, EntityTrait, QueryFilter};
+use sea_orm::{ColumnTrait, Condition, EntityTrait, QueryFilter};
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
 use super::{ContentType, field_target, type_not_found};
+use crate::entity::content_type::ContentTypeRow;
 use crate::entity::{content_type, published};
 use crate::publishing::Published;
 use crate::publishing::reading::on_site;
@@ -55,19 +56,19 @@ impl ContentService {
         if !filters.is_empty() {
             select = select.filter(self.public_filters(tenant, &row, filters).await?);
         }
-        let sort = |entry: &Published| SortValue::Time(entry.published_at);
+        let sort = |entry: &published::Model| SortValue::Time(entry.published_at);
         let read = tenant.database().read();
         let page = fetch_page_by(
             select,
             published::Column::PublishedAt,
             sort,
             published::Column::EntryId,
-            |entry| entry.entry_id,
+            |entry: &published::Model| entry.entry_id,
             page,
             read,
         )
         .await?;
-        Ok((row, page))
+        Ok((row, page.map(Published::from)))
     }
 }
 
@@ -114,24 +115,27 @@ impl ContentService {
 
     /// Ghi index lọc của bản đăng của mục `entry_id` (loại `type_id`) theo giá trị trường đã đăng
     /// `stored` — cùng transaction với bản đăng.
-    pub(crate) async fn write_published_index<C: ConnectionTrait>(
+    pub(crate) async fn write_published_index(
         &self,
-        connection: &C,
+        transaction: &TenantTx,
         tenant: &TenantContext,
         type_id: Uuid,
         entry_id: Uuid,
         stored: Option<&str>,
     ) -> Result<(), Error> {
-        let Some(row) =
-            content_type::Entity::find_by_id(type_id).scoped(tenant).one(connection).await?
+        let Some(row) = transaction
+            .find::<ContentTypeRow>()
+            .filter(ContentTypeRow::ID.eq(type_id))
+            .one()
+            .await?
         else {
-            return remove_published_index(connection, tenant, entry_id).await;
+            return self.remove_published_index(transaction, tenant, entry_id).await;
         };
         let values: Map<String, Value> =
             stored.and_then(|text| serde_json::from_str(text).ok()).unwrap_or_default();
         self.custom_fields
             .write_index(
-                connection,
+                transaction,
                 tenant,
                 PUBLISHED_INDEX,
                 &field_target(&row.key),
@@ -140,19 +144,17 @@ impl ContentService {
             )
             .await
     }
-}
 
-/// Bỏ index lọc của bản đăng của mục `entry_id` (gỡ, xoá mục).
-pub(crate) async fn remove_published_index<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
-    entry_id: Uuid,
-) -> Result<(), Error> {
-    let delete = Query::delete()
-        .from_table(Alias::new(format!("{PUBLISHED_INDEX}_custom_index")))
-        .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
-        .and_where(Expr::col(Alias::new("record_id")).eq(entry_id))
-        .to_owned();
-    connection.execute(&delete).await?;
-    Ok(())
+    /// Bỏ index lọc của bản đăng của mục `entry_id` (gỡ, xoá mục): ghi lại index với không giá trị nào
+    /// (kernel xoá mọi dòng của bản ghi trước khi ghi).
+    pub(crate) async fn remove_published_index(
+        &self,
+        transaction: &TenantTx,
+        tenant: &TenantContext,
+        entry_id: Uuid,
+    ) -> Result<(), Error> {
+        self.custom_fields
+            .write_index(transaction, tenant, PUBLISHED_INDEX, "", entry_id, &Map::new())
+            .await
+    }
 }

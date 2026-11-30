@@ -7,28 +7,29 @@ use autoxide_kernel::time::Timestamp;
 use std::collections::HashMap;
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::{Handle, InTenant, Queries as _, TenantTx, count};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
 use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
 use autoxide_kernel::unstable::tenancy::Site;
 use sea_orm::sea_query::Query;
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, ConnectionTrait, DatabaseTransaction, EntityTrait,
-    IntoActiveModel, PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, Set,
-};
+use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
+use crate::entity::entry_term::EntryTermRow;
+use crate::entity::term::TermRow;
+use crate::entity::term_translation::TermTranslationRow;
 use crate::entity::{entry, entry_term, published, term, term_translation};
 use crate::events::{self, Change};
 use crate::permissions::{CONTENT_MANAGE, CONTENT_READ};
 use crate::publishing::Published;
 use crate::service::{ContentService, check_length, invalid, now};
 
-pub(crate) type Term = term::Model;
-pub(crate) type TermText = term_translation::Model;
+pub(crate) type Term = TermRow;
+pub(crate) type TermText = TermTranslationRow;
 
 const NAME_MAX: usize = 200;
 const DESCRIPTION_MAX: usize = 5000;
@@ -113,20 +114,19 @@ pub(crate) fn published_has_term(
 }
 
 /// ID term của từng mục trong `ids`, theo thứ tự gắn.
-pub(crate) async fn term_ids_of<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
+pub(crate) async fn term_ids_of(
+    connection: &impl Handle<Access = InTenant>,
     ids: &[Uuid],
 ) -> Result<HashMap<Uuid, Vec<Uuid>>, Error> {
     let mut found: HashMap<Uuid, Vec<Uuid>> = HashMap::new();
     if ids.is_empty() {
         return Ok(found);
     }
-    let links = entry_term::Entity::find()
-        .scoped(tenant)
-        .filter(entry_term::Column::EntryId.is_in(ids.to_vec()))
-        .order_by_asc(entry_term::Column::SortOrder)
-        .all(connection)
+    let links = connection
+        .find::<EntryTermRow>()
+        .filter(EntryTermRow::ENTRY_ID.is_in(ids.iter().copied()))
+        .order_asc(EntryTermRow::SORT_ORDER)
+        .all()
         .await?;
     for link in links {
         found.entry(link.entry_id).or_default().push(link.term_id);
@@ -141,28 +141,24 @@ impl ContentService {
         tenant: &TenantContext,
         ids: &[Uuid],
     ) -> Result<HashMap<Uuid, Vec<Uuid>>, Error> {
-        term_ids_of(tenant.database().read(), tenant, ids).await
+        term_ids_of(&tenant.db().read(), ids).await
     }
 }
 
 /// Term của từng bản công khai trong `rows` (theo thứ tự gắn), tên theo ngôn ngữ của mục.
-pub(crate) async fn terms_of<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
+pub(crate) async fn terms_of(
+    connection: &impl Handle<Access = InTenant>,
     ids: &[Uuid],
     default_locale: &str,
     rows: &[Published],
 ) -> Result<HashMap<Uuid, Vec<TermRef>>, Error> {
-    let links = term_ids_of(connection, tenant, ids).await?;
+    let links = term_ids_of(connection, ids).await?;
     let term_ids: Vec<Uuid> = links.values().flatten().copied().collect();
     if term_ids.is_empty() {
         return Ok(HashMap::new());
     }
-    let texts = term_translation::Entity::find()
-        .scoped(tenant)
-        .filter(term_translation::Column::TermId.is_in(term_ids))
-        .all(connection)
-        .await?;
+    let texts =
+        connection.find::<TermText>().filter(TermText::TERM_ID.is_in(term_ids)).all().await?;
     let mut found = HashMap::new();
     for row in rows {
         let refs = links
@@ -203,22 +199,17 @@ impl ContentService {
         page: &PageRequest,
     ) -> Result<Page<TermWithTexts>, Error> {
         principal.require(&CONTENT_READ)?;
-        let mut select = term::Entity::find().scoped(tenant);
+        let read = tenant.db().read();
+        let mut select = read.find::<Term>();
         if let Some(taxonomy) = taxonomy {
-            select = select.filter(term::Column::Taxonomy.eq(taxonomy.as_str()));
+            select = select.filter(Term::TAXONOMY.eq(taxonomy.as_str().to_owned()));
         }
         if let Some(search) = search.map(str::trim).filter(|search| !search.is_empty()) {
             // Tên nằm ở bảng bản dịch, không có cột tìm dạng bỏ dấu: so trong bộ nhớ bằng
             // `search::fold` (cùng cách tìm bài) — danh mục và thẻ của một khách không nhiều.
             let wanted = autoxide_kernel::search::fold(search);
-            let names: Vec<(Uuid, String)> = term_translation::Entity::find()
-                .scoped(tenant)
-                .select_only()
-                .column(term_translation::Column::TermId)
-                .column(term_translation::Column::Name)
-                .into_tuple()
-                .all(tenant.database().read())
-                .await?;
+            let names: Vec<(Uuid, String)> =
+                read.find::<TermText>().select((TermText::TERM_ID, TermText::NAME)).all().await?;
             let mut ids: Vec<Uuid> = names
                 .into_iter()
                 .filter(|(_, name)| autoxide_kernel::search::fold(name).contains(&wanted))
@@ -226,11 +217,9 @@ impl ContentService {
                 .collect();
             ids.sort_unstable();
             ids.dedup();
-            select = select.filter(term::Column::Id.is_in(ids));
+            select = select.filter(Term::ID.is_in(ids));
         }
-        let page =
-            fetch_page(select, term::Column::Id, |row| row.id, page, tenant.database().read())
-                .await?;
+        let page = select.page(Term::ID, page).await?;
         let ids: Vec<Uuid> = page.data.iter().map(|term| term.id).collect();
         let mut texts = self.texts_of(tenant, &ids).await?;
         Ok(page
@@ -246,15 +235,14 @@ impl ContentService {
         if ids.is_empty() {
             return Ok(HashMap::new());
         }
-        let rows: Vec<(Uuid, i64)> = entry_term::Entity::find()
-            .scoped(tenant)
-            .select_only()
-            .column(entry_term::Column::TermId)
-            .column_as(entry_term::Column::EntryId.count(), "entries")
-            .filter(entry_term::Column::TermId.is_in(ids.iter().copied()))
-            .group_by(entry_term::Column::TermId)
-            .into_tuple()
-            .all(tenant.database().read())
+        let rows: Vec<(Uuid, i64)> = tenant
+            .db()
+            .read()
+            .find::<EntryTermRow>()
+            .filter(EntryTermRow::TERM_ID.is_in(ids.iter().copied()))
+            .select((EntryTermRow::TERM_ID, count::<EntryTermRow>()))
+            .group_by(EntryTermRow::TERM_ID)
+            .all()
             .await?;
         Ok(rows.into_iter().map(|(id, count)| (id, u64::try_from(count).unwrap_or(0))).collect())
     }
@@ -292,36 +280,27 @@ impl ContentService {
             );
         }
         let parent = input.parent_id.flatten();
-        self.check_term_parent(
-            tenant,
-            tenant.database().read(),
-            taxonomy,
-            None,
-            parent,
-            &mut problems,
-        )
-        .await?;
+        self.check_term_parent(&tenant.db().read(), taxonomy, None, parent, &mut problems).await?;
         let id = Uuid::now_v7();
         let text = Self::term_text(tenant, id, taxonomy, &locale, None, &input, &mut problems)?;
         if !problems.is_empty() {
             return Err(invalid(problems));
         }
         let now = now();
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         self.recheck_term_parent(tenant, &transaction, taxonomy, None, parent).await?;
-        let row = term::ActiveModel {
-            id: Set(id),
-            tenant_id: Set(tenant.id().as_uuid()),
-            taxonomy: Set(taxonomy.as_str().to_owned()),
-            parent_id: Set(parent),
-            created_at: Set(now),
-            updated_at: Set(now),
-        }
-        .insert(&transaction)
-        .await?;
-        let text = text
-            .into_active_model()
-            .insert(&transaction)
+        let row = Term {
+            id,
+            tenant_id: tenant.id().into(),
+            taxonomy: taxonomy.as_str().to_owned(),
+            parent_id: parent,
+            created_at: now,
+            updated_at: now,
+        };
+        transaction.insert(row.clone()).exec().await?;
+        transaction
+            .insert(text.clone())
+            .exec()
             .await
             .map_err(|error| slug_conflict(error, &input))?;
         let change = Change {
@@ -357,15 +336,8 @@ impl ContentService {
             if before.term.taxonomy == "category" { Taxonomy::Category } else { Taxonomy::Tag };
         let mut problems = Vec::new();
         if let Some(parent) = input.parent_id {
-            self.check_term_parent(
-                tenant,
-                tenant.database().read(),
-                taxonomy,
-                Some(id),
-                parent,
-                &mut problems,
-            )
-            .await?;
+            self.check_term_parent(&tenant.db().read(), taxonomy, Some(id), parent, &mut problems)
+                .await?;
         }
         let text = match &input.locale {
             None if input.name.is_some() || input.slug.is_some() || input.description.is_some() => {
@@ -409,42 +381,32 @@ impl ContentService {
             return Err(invalid(problems));
         }
         let now = now();
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         if let Some(parent) = input.parent_id {
             self.recheck_term_parent(tenant, &transaction, taxonomy, Some(id), parent).await?;
         }
-        let mut row = before.term.clone().into_active_model();
+        let mut update = transaction.update::<Term>().set(Term::UPDATED_AT, now);
         if let Some(parent) = input.parent_id {
-            row.parent_id = Set(parent);
+            update = update.set(Term::PARENT_ID, parent);
         }
-        row.updated_at = Set(now);
-        let after = term::Entity::update(row)
-            .validate()?
-            .scoped(tenant)
-            .filter(term::Column::UpdatedAt.eq(expected.unwrap_or(before.term.updated_at)))
-            .exec(&transaction)
-            .await
-            .map_err(|error| match error {
-                sea_orm::DbErr::RecordNotUpdated => autoxide_kernel::version::changed(),
-                error => error.into(),
-            })?;
+        let after = update
+            .filter(Term::ID.eq(id))
+            .filter(Term::UPDATED_AT.eq(expected.unwrap_or(before.term.updated_at)))
+            .returning()
+            .await?
+            .into_iter()
+            .next()
+            .ok_or_else(autoxide_kernel::version::changed)?;
         if let Some(text) = text {
-            term_translation::Entity::delete_many()
-                .scoped(tenant)
-                .filter(term_translation::Column::TermId.eq(id))
-                .filter(term_translation::Column::Locale.eq(text.locale.as_str()))
-                .exec(&transaction)
+            transaction
+                .delete::<TermText>()
+                .filter(TermText::TERM_ID.eq(id))
+                .filter(TermText::LOCALE.eq(text.locale.clone()))
+                .exec()
                 .await?;
-            text.into_active_model()
-                .insert(&transaction)
-                .await
-                .map_err(|error| slug_conflict(error, &input))?;
+            transaction.insert(text).exec().await.map_err(|error| slug_conflict(error, &input))?;
         }
-        let texts = term_translation::Entity::find()
-            .scoped(tenant)
-            .filter(term_translation::Column::TermId.eq(id))
-            .all(&transaction)
-            .await?;
+        let texts = transaction.find::<TermText>().filter(TermText::TERM_ID.eq(id)).all().await?;
         let change = Change {
             before: Some(term_summary(&before.term, &before.texts)),
             after: Some(term_summary(&after, &texts)),
@@ -472,20 +434,17 @@ impl ContentService {
     ) -> Result<(), Error> {
         principal.require(&CONTENT_MANAGE)?;
         let before = self.term_with_texts(tenant, id).await?;
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         // Cùng khoá với tạo / đổi cha của danh mục: không tạo được danh mục con dưới một danh
         // mục đang bị xoá.
         lock_categories(&transaction, tenant).await?;
-        let deleted = term::Entity::delete_by_id(id).scoped(tenant).exec(&transaction).await?;
-        if deleted.rows_affected == 0 {
+        let deleted = transaction.delete::<Term>().filter(Term::ID.eq(id)).exec().await?;
+        if deleted == 0 {
             transaction.rollback().await?;
             return Err(term_not_found(id));
         }
-        let children = term::Entity::find()
-            .scoped(tenant)
-            .filter(term::Column::ParentId.eq(id))
-            .count(&transaction)
-            .await?;
+        let children =
+            transaction.find::<Term>().filter(Term::PARENT_ID.eq(Some(id))).count().await?;
         if children > 0 {
             transaction.rollback().await?;
             return Err(Error::conflict(
@@ -494,16 +453,8 @@ impl ContentService {
             )
             .with_param("count", children));
         }
-        term_translation::Entity::delete_many()
-            .scoped(tenant)
-            .filter(term_translation::Column::TermId.eq(id))
-            .exec(&transaction)
-            .await?;
-        entry_term::Entity::delete_many()
-            .scoped(tenant)
-            .filter(entry_term::Column::TermId.eq(id))
-            .exec(&transaction)
-            .await?;
+        transaction.delete::<TermText>().filter(TermText::TERM_ID.eq(id)).exec().await?;
+        transaction.delete::<EntryTermRow>().filter(EntryTermRow::TERM_ID.eq(id)).exec().await?;
         let change = Change {
             before: Some(term_summary(&before.term, &before.texts)),
             after: None,
@@ -550,11 +501,11 @@ impl ContentService {
                     .with_param("max_per_entry", MAX_PER_ENTRY),
             ]));
         }
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         // Khoá dòng mục trước khi xoá rồi chèn lại liên kết: hai lệnh gắn cùng lúc chạy lần lượt
         // (không vấp unique thành lỗi 500 trên Postgres), và lệnh xoá mục chạy cùng lúc không để
         // lại liên kết mồ côi. Trạng thái (cần quyền đăng không) đọc lại sau khi khoá.
-        let entry = crate::entries::lock_entry(&transaction, tenant, entry.id).await?;
+        let entry = crate::entries::lock_entry(&transaction, entry.id).await?;
         if crate::entries::Status::of(&entry) == crate::entries::Status::Published {
             // Gắn có hiệu lực ngay cả trên bản công khai: như mọi thay đổi người đọc thấy, mục
             // đang công khai thì cần quyền đăng.
@@ -567,37 +518,28 @@ impl ContentService {
             )
             .await?;
         }
-        let known = term::Entity::find()
-            .scoped(tenant)
-            .filter(term::Column::Id.is_in(ids.clone()))
-            .count(&transaction)
-            .await?;
-        if known != ids.len() as u64 {
+        let known = transaction.find::<Term>().filter(Term::ID.is_in(ids.clone())).count().await?;
+        if usize::try_from(known).ok() != Some(ids.len()) {
             return Err(invalid(vec![FieldError::new(
                 "term_ids",
                 "not_found",
                 "every id must be an existing category or tag",
             )]));
         }
-        let before = term_ids_of(&transaction, tenant, &[entry_id])
-            .await?
-            .remove(&entry_id)
-            .unwrap_or_default();
-        entry_term::Entity::delete_many()
-            .scoped(tenant)
-            .filter(entry_term::Column::EntryId.eq(entry_id))
-            .exec(&transaction)
+        let before =
+            term_ids_of(&transaction, &[entry_id]).await?.remove(&entry_id).unwrap_or_default();
+        transaction
+            .delete::<EntryTermRow>()
+            .filter(EntryTermRow::ENTRY_ID.eq(entry_id))
+            .exec()
             .await?;
-        for (order, term_id) in ids.iter().enumerate() {
-            entry_term::ActiveModel {
-                tenant_id: Set(tenant.id().as_uuid()),
-                entry_id: Set(entry_id),
-                term_id: Set(*term_id),
-                sort_order: Set(i32::try_from(order).unwrap_or(i32::MAX)),
-            }
-            .insert(&transaction)
-            .await?;
-        }
+        let links = ids.iter().enumerate().map(|(order, term_id)| EntryTermRow {
+            tenant_id: tenant.id().into(),
+            entry_id,
+            term_id: *term_id,
+            sort_order: i32::try_from(order).unwrap_or(i32::MAX),
+        });
+        transaction.insert_many(links).exec().await?;
         self.record_link_change(
             tenant,
             &transaction,
@@ -611,21 +553,17 @@ impl ContentService {
     }
 
     /// Event "mục đổi" khi term / tác giả đổi; mục đang công khai thì kèm dữ liệu làm mới cache.
-    pub(crate) async fn record_link_change<C: ConnectionTrait>(
+    pub(crate) async fn record_link_change(
         &self,
         tenant: &TenantContext,
-        transaction: &C,
+        transaction: &TenantTx,
         principal: &Principal,
         entry: &crate::entries::Entry,
         link: LinkChange<'_>,
     ) -> Result<(), Error> {
         let LinkChange { field, before, after } = link;
-        let path = published::Entity::find()
-            .scoped(tenant)
-            .filter(published::Column::EntryId.eq(entry.id))
-            .one(transaction)
-            .await?
-            .map(|row| row.path);
+        let path =
+            crate::publishing::paths::paths(transaction, &[entry.id]).await?.remove(&entry.id);
         let change = Change {
             before: Some(json!({ field: before })),
             after: Some(json!({ field: after })),
@@ -686,9 +624,11 @@ impl ContentService {
         if let Some(taxonomy) = taxonomy {
             select = select.filter(term::Column::Taxonomy.eq(taxonomy.as_str()));
         }
+        // Còn SeaORM (đọc công khai, đi cùng `reading.rs`): đổi sang `Record` ở biên.
         let found =
             fetch_page(select, term::Column::Id, |row| row.id, page, tenant.database().read())
-                .await?;
+                .await?
+                .map(Term::from);
         let ids: Vec<Uuid> = found.data.iter().map(|term| term.id).collect();
         let counts: HashMap<Uuid, i64> = if ids.is_empty() {
             HashMap::new()
@@ -744,7 +684,8 @@ impl ContentService {
                 .filter(term_translation::Column::Locale.eq(language))
                 .filter(term_translation::Column::Slug.eq(slug))
                 .one(read)
-                .await?;
+                .await?
+                .map(TermText::from);
             if found.is_some() {
                 break;
             }
@@ -777,9 +718,12 @@ impl ContentService {
         tenant: &TenantContext,
         id: Uuid,
     ) -> Result<TermWithTexts, Error> {
-        let term = term::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let term = tenant
+            .db()
+            .read()
+            .find::<Term>()
+            .filter(Term::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| term_not_found(id))?;
         let texts = self.texts_of(tenant, &[id]).await?.remove(&id).unwrap_or_default();
@@ -795,11 +739,13 @@ impl ContentService {
         if ids.is_empty() {
             return Ok(found);
         }
-        for text in term_translation::Entity::find()
-            .scoped(tenant)
-            .filter(term_translation::Column::TermId.is_in(ids.to_vec()))
-            .order_by_asc(term_translation::Column::Locale)
-            .all(tenant.database().read())
+        for text in tenant
+            .db()
+            .read()
+            .find::<TermText>()
+            .filter(TermText::TERM_ID.is_in(ids.iter().copied()))
+            .order_asc(TermText::LOCALE)
+            .all()
             .await?
         {
             found.entry(text.term_id).or_default().push(text);
@@ -813,7 +759,7 @@ impl ContentService {
     async fn recheck_term_parent(
         &self,
         tenant: &TenantContext,
-        transaction: &DatabaseTransaction,
+        transaction: &autoxide_kernel::db::TenantTx,
         taxonomy: Taxonomy,
         id: Option<Uuid>,
         parent: Option<Uuid>,
@@ -823,15 +769,14 @@ impl ContentService {
         }
         lock_categories(transaction, tenant).await?;
         let mut problems = Vec::new();
-        self.check_term_parent(tenant, transaction, taxonomy, id, parent, &mut problems).await?;
+        self.check_term_parent(transaction, taxonomy, id, parent, &mut problems).await?;
         if problems.is_empty() { Ok(()) } else { Err(invalid(problems)) }
     }
 
     /// Cha của danh mục: là danh mục, có thật, không tạo vòng. Thẻ không có cha.
-    async fn check_term_parent<C: ConnectionTrait>(
+    async fn check_term_parent(
         &self,
-        tenant: &TenantContext,
-        connection: &C,
+        connection: &impl Handle<Access = InTenant>,
         taxonomy: Taxonomy,
         id: Option<Uuid>,
         parent: Option<Uuid>,
@@ -857,7 +802,7 @@ impl ContentService {
                 ));
                 return Ok(());
             }
-            match term::Entity::find_by_id(here).scoped(tenant).one(connection).await? {
+            match connection.find::<Term>().filter(Term::ID.eq(here)).one().await? {
                 Some(row) if row.taxonomy == "category" => current = row.parent_id,
                 _ => {
                     problems.push(FieldError::new(
@@ -883,7 +828,7 @@ impl ContentService {
         problems: &mut Vec<FieldError>,
     ) -> Result<TermText, Error> {
         let mut text = existing.unwrap_or_else(|| TermText {
-            tenant_id: tenant.id().as_uuid(),
+            tenant_id: tenant.id().into(),
             term_id: id,
             locale: locale.to_owned(),
             taxonomy: taxonomy.as_str().to_owned(),
@@ -937,15 +882,15 @@ fn term_summary(term: &Term, texts: &[TermText]) -> Value {
     })
 }
 
-fn slug_conflict(error: sea_orm::DbErr, input: &TermInput) -> Error {
-    if crate::entries::is_unique_violation(&error) {
+fn slug_conflict(error: Error, input: &TermInput) -> Error {
+    if autoxide_kernel::db::is_unique_violation(&error) {
         Error::conflict(
             "content.slug_taken",
             "Another category or tag already uses this slug in this language.",
         )
         .with_param("slug", input.slug.clone().unwrap_or_default())
     } else {
-        error.into()
+        error
     }
 }
 
@@ -963,9 +908,6 @@ pub(crate) struct LinkChange<'a> {
 
 /// Khoá chung cho cây danh mục (mọi ngôn ngữ dùng một cây): dùng lại bảng khoá cây trang với
 /// một khoá không thể trùng mã ngôn ngữ BCP 47.
-async fn lock_categories(
-    transaction: &DatabaseTransaction,
-    tenant: &TenantContext,
-) -> Result<(), Error> {
+async fn lock_categories(transaction: &TenantTx, tenant: &TenantContext) -> Result<(), Error> {
     crate::publishing::paths::lock_tree(transaction, tenant, "#categories").await
 }

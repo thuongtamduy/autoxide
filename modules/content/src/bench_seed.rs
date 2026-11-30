@@ -333,7 +333,7 @@ impl Seed {
                 sort_order: Set(0),
             });
         }
-        batch.entries.push(row.into_active_model());
+        batch.entries.push(entry::Model::from(row).into_active_model());
         Ok(())
     }
 }
