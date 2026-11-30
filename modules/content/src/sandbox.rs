@@ -10,17 +10,16 @@
 use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::{Error, ErrorKind};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::tenancy::sandbox::{
     CopyContext, Promotable, PromoteApply, PromoteRequest, Promoted, SandboxCopy, copied,
     link_copy, promote_record_not_found, promoted_target,
 };
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::entity::entry;
 use crate::entries::{Entry, EntryFields, Kind, NewEntry};
 use crate::service::ContentService;
 
@@ -75,12 +74,14 @@ pub(crate) struct Pages {
 
 impl Pages {
     async fn find(tenant: &TenantContext, id: Uuid) -> Result<Option<Entry>, Error> {
-        Ok(entry::Entity::find_by_id(id)
-            .filter(entry::Column::Kind.eq(Kind::Page.as_str()))
-            .scoped(tenant)
-            .one(tenant.database().read())
-            .await?
-            .map(Entry::from))
+        tenant
+            .db()
+            .read()
+            .find::<Entry>()
+            .filter(Entry::ID.eq(id))
+            .filter(Entry::KIND.eq(Kind::Page.as_str().to_owned()))
+            .one()
+            .await
     }
 
     async fn copy_one(
@@ -112,16 +113,16 @@ impl Pages {
 #[autoxide_kernel::async_trait]
 impl SandboxCopy for Pages {
     async fn copy(&self, context: &CopyContext<'_>) -> Result<u64, Error> {
-        let rows = entry::Entity::find()
-            .filter(entry::Column::Kind.eq(Kind::Page.as_str()))
-            .filter(entry::Column::Status.ne("archived"))
-            .scoped(context.source)
-            .order_by_asc(entry::Column::Id)
-            .all(context.source.database().read())
-            .await?
-            .into_iter()
-            .map(Entry::from)
-            .collect::<Vec<_>>();
+        let rows = context
+            .source
+            .db()
+            .read()
+            .find::<Entry>()
+            .filter(Entry::KIND.eq(Kind::Page.as_str().to_owned()))
+            .filter(Entry::STATUS.ne("archived".to_owned()))
+            .order_asc(Entry::ID)
+            .all()
+            .await?;
         // Trang cha trước trang con: mỗi lượt sao các trang mà cha đã có ở sandbox (hay không có
         // cha); cây sâu tối đa 5 cấp nên vài lượt là xong.
         let mut pending = rows;
