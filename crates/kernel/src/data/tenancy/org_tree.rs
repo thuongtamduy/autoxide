@@ -484,14 +484,19 @@ impl OrgTree {
     }
 
     /// The `db` layer's condition "column `column` is a node in the branch of one of `roots`", the same subquery
-    /// as [`subtree_condition`](Self::subtree_condition): `query.filter(OrgTree::subtree(tenant, &roots,
-    /// Row::ORG_ID))`.
+    /// as [`subtree_condition`](Self::subtree_condition): `query.filter(OrgTree::subtree(&tenant, &roots,
+    /// Row::ORG_ID))`. It carries `tenant`: a query of another tenant's handle refuses it.
     pub fn subtree<R: crate::db::Record>(
-        tenant: TenantId,
+        tenant: &super::TenantContext,
         roots: &[OrgId],
         column: crate::db::Col<R, Uuid>,
     ) -> crate::db::Cond<R> {
-        crate::db::Cond::from_condition(Self::subtree_condition_on(tenant, roots, column.sq()))
+        let descendants = Query::select()
+            .column(closure::Column::DescendantId)
+            .from(closure::Entity)
+            .and_where(closure::Column::AncestorId.is_in(roots.iter().map(OrgId::as_uuid)))
+            .to_owned();
+        column.in_kernel_sub(descendants, tenant)
     }
 
     /// [`subtree_condition`](Self::subtree_condition) on a column given as an expression (the `db` layer).

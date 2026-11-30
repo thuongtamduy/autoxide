@@ -5,32 +5,25 @@ use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::{ClientInfo, ValidJson};
-use autoxide_kernel::response::{Data, Problem};
+use autoxide_kernel::http::{
+    ClientInfo, Headers, Routes, Schema, State, ValidJson, Validate, endpoint,
+};
+use autoxide_kernel::response::{Accepted, Data, Problem, WithStatus};
+use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
-use axum::extract::State;
-use axum::http::{HeaderMap, StatusCode};
-use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 use uuid::Uuid;
-use validator::Validate;
 
 use super::HttpState;
 use super::session::{MfaChallengeResponse, TokenResponse};
 use crate::session::LoginOutcome;
 
-pub(super) fn routes() -> OpenApiRouter<Arc<HttpState>> {
-    OpenApiRouter::new()
-        .routes(routes!(send_phone_code))
-        .routes(routes!(phone_login))
-        .routes(routes!(phone_signup))
+pub(super) fn routes() -> Routes<Arc<HttpState>> {
+    routes![send_phone_code, phone_login, phone_signup]
 }
 
 /// A phone number to send a sign-in code to.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct PhoneCodeRequest {
     /// Mobile number, e.g. `0912345678` or `+84912345678`.
@@ -40,7 +33,7 @@ pub(crate) struct PhoneCodeRequest {
 }
 
 /// A sign-in code was sent.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 pub(crate) struct PhoneCodeResponse {
     /// Send this with the code to `POST /api/v1/auth/phone/login`.
     challenge_id: Uuid,
@@ -49,7 +42,7 @@ pub(crate) struct PhoneCodeResponse {
 }
 
 /// A sign-in code to check.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct PhoneLoginRequest {
     /// The `challenge_id` from `POST /api/v1/auth/phone/codes`.
@@ -68,8 +61,8 @@ pub(crate) struct PhoneLoginRequest {
 /// Public, for buyers. The answer is the same whether the number already has an account or not. The
 /// number must be a mobile number the shop accepts. Codes per number, per address and per hour are
 /// limited.
-#[utoipa::path(
-    post, path = "/phone/codes", extensions(("x-public" = json!(true))),
+#[endpoint(
+    post, path = "/phone/codes", public,
     operation_id = "send_phone_sign_in_code", request_body = PhoneCodeRequest,
     responses(
         (status = 202, description = "The code was sent.", body = Data<PhoneCodeResponse>),
@@ -84,10 +77,10 @@ async fn send_phone_code(
     tenant: TenantContext,
     client: ClientInfo,
     ValidJson(input): ValidJson<PhoneCodeRequest>,
-) -> Result<Response, Error> {
+) -> Result<Accepted<PhoneCodeResponse>, Error> {
     let sent = state.phone.send_code(&tenant, &input.phone, client.ip).await?;
     let data = PhoneCodeResponse { challenge_id: sent.id, expires_at: sent.expires_at };
-    Ok((StatusCode::ACCEPTED, Data { data }).into_response())
+    Ok(Accepted(data))
 }
 
 /// Sign in, or create a buyer account, with a code sent by SMS.
@@ -96,8 +89,8 @@ async fn send_phone_code(
 /// creates an account without email or password when the shop lets buyers create accounts (201).
 /// When the account has two-step sign-in on, answers 202: continue with
 /// `POST /api/v1/auth/login/mfa`. Each code works once and allows a few wrong tries.
-#[utoipa::path(
-    post, path = "/phone/login", extensions(("x-public" = json!(true))),
+#[endpoint(
+    post, path = "/phone/login", public,
     operation_id = "phone_login", request_body = PhoneLoginRequest,
     responses(
         (status = 200, description = "Signed in.", body = Data<TokenResponse>),
@@ -113,29 +106,29 @@ async fn send_phone_code(
 async fn phone_login(
     State(state): State<Arc<HttpState>>,
     tenant: TenantContext,
-    headers: HeaderMap,
+    headers: Headers,
     ValidJson(input): ValidJson<PhoneLoginRequest>,
-) -> Result<Response, Error> {
-    let user_agent = super::user_agent(&headers);
+) -> Result<WithStatus, Error> {
+    let user_agent = super::user_agent_of(&headers);
     let login = state
         .phone
         .login(&tenant, input.challenge_id, &input.code, input.name.as_deref(), user_agent)
         .await?;
     Ok(match login.outcome {
         LoginOutcome::Tokens(tokens) => {
-            super::note_country(&state, &tenant, &headers, tokens.session_id).await;
-            let status = if login.created { StatusCode::CREATED } else { StatusCode::OK };
-            (status, Data { data: TokenResponse::from(tokens) }).into_response()
+            super::note_country_of(&state, &tenant, &headers, tokens.session_id).await;
+            let status = if login.created { 201 } else { 200 };
+            WithStatus::data(status, &TokenResponse::from(tokens))
         }
         LoginOutcome::MfaRequired { mfa_token, expires_in } => {
             let data = MfaChallengeResponse::new(mfa_token, expires_in);
-            (StatusCode::ACCEPTED, Data { data }).into_response()
+            WithStatus::data(202, &data)
         }
     })
 }
 
 /// A verified phone token to create an account from.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct PhoneSignupRequest {
     /// The order lookup token from `POST /api/v1/orders/public/orders/lookup/{id}/confirm` (the buyer
@@ -154,8 +147,8 @@ pub(crate) struct PhoneSignupRequest {
 /// sent by SMS (`POST /api/v1/auth/phone/codes`) or a passkey added to the account. Next, call
 /// `POST /api/v1/orders/me/orders/claim` with the same token to move the guest orders to the
 /// account. Limited per address per hour.
-#[utoipa::path(
-    post, path = "/phone-signups", extensions(("x-public" = json!(true))),
+#[endpoint(
+    post, path = "/phone-signups", public,
     operation_id = "phone_signup", request_body = PhoneSignupRequest,
     responses(
         (status = 201, description = "A new buyer account was created and signed in.", body = Data<TokenResponse>),
@@ -170,23 +163,23 @@ async fn phone_signup(
     State(state): State<Arc<HttpState>>,
     tenant: TenantContext,
     client: ClientInfo,
-    headers: HeaderMap,
+    headers: Headers,
     ValidJson(input): ValidJson<PhoneSignupRequest>,
-) -> Result<Response, Error> {
-    let user_agent = super::user_agent(&headers);
+) -> Result<WithStatus, Error> {
+    let user_agent = super::user_agent_of(&headers);
     let outcome = state
         .phone
         .sign_up(&tenant, &input.lookup_token, input.name.as_deref(), client.ip, user_agent)
         .await?;
     Ok(match outcome {
         LoginOutcome::Tokens(tokens) => {
-            super::note_country(&state, &tenant, &headers, tokens.session_id).await;
-            (StatusCode::CREATED, Data { data: TokenResponse::from(tokens) }).into_response()
+            super::note_country_of(&state, &tenant, &headers, tokens.session_id).await;
+            WithStatus::data(201, &TokenResponse::from(tokens))
         }
         // Tài khoản vừa tạo chưa bật hai bước; nhánh này để khớp kiểu.
         LoginOutcome::MfaRequired { mfa_token, expires_in } => {
             let data = MfaChallengeResponse::new(mfa_token, expires_in);
-            (StatusCode::ACCEPTED, Data { data }).into_response()
+            WithStatus::data(202, &data)
         }
     })
 }

@@ -171,7 +171,8 @@ impl TagIndex {
     }
 
     /// Condition "column `column` (record ID, UUID type) has any of the tags `any` and all the tags `all`",
-    /// as a subquery on the kernel's tag tables — a plain SQL statement, identical on both databases.
+    /// as a subquery on the kernel's tag tables — a plain SQL statement, identical on both databases. For the
+    /// `db` layer, use [`cond`](Self::cond).
     pub fn condition<Col: ColumnTrait>(
         &self,
         tenant: &TenantContext,
@@ -180,48 +181,54 @@ impl TagIndex {
         any: &[Uuid],
         all: &[Uuid],
     ) -> Condition {
-        Self::condition_on(tenant, kind, Expr::col((column.entity_name(), column)), any, all)
+        tag_subqueries(kind, any, all).into_iter().fold(Condition::all(), |condition, records| {
+            let records = crate::db::scope_kernel_sub(records, tenant);
+            condition.add(column.in_subquery(records))
+        })
     }
 
-    /// The `db` layer's form of [`condition`](Self::condition): `query.filter(tags.tagged(&tenant, kind,
-    /// Row::ID, &any, &all))`.
-    pub fn tagged<R: crate::db::Record>(
+    /// [`condition`](Self::condition) for the `db` layer: the rows of `R` whose record ID column `id` has any of
+    /// the tags `any` and all the tags `all` (both empty: every row). The subquery reads the kernel's tag table of
+    /// `tenant` only, and the condition is refused by a query of another tenant's handle (like `Queries::sub`).
+    pub fn cond<R: crate::db::Record>(
         &self,
         tenant: &TenantContext,
         kind: &str,
-        column: crate::db::Col<R, Uuid>,
+        id: crate::db::Col<R, Uuid>,
         any: &[Uuid],
         all: &[Uuid],
     ) -> crate::db::Cond<R> {
-        crate::db::Cond::from_condition(Self::condition_on(tenant, kind, column.sq(), any, all))
+        tag_subqueries(kind, any, all)
+            .into_iter()
+            .fold(crate::db::Cond::all(), |condition, records| {
+                condition.with(id.in_kernel_sub(records, tenant))
+            })
     }
+}
 
-    fn condition_on(
-        tenant: &TenantContext,
-        kind: &str,
-        column: Expr,
-        any: &[Uuid],
-        all: &[Uuid],
-    ) -> Condition {
-        let records = |tags: &[Uuid]| {
-            SqlQuery::select()
-                .column(Alias::new("record_uuid"))
-                .from(Alias::new(RECORD_TAGS))
-                .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
-                .and_where(Expr::col(Alias::new("kind")).eq(kind))
-                .and_where(Expr::col(Alias::new("tag_id")).is_in(tags.iter().copied()))
-                .to_owned()
-        };
-        let mut condition = Condition::all();
-        if !any.is_empty() {
-            condition = condition.add(column.clone().in_subquery(records(any)));
-        }
-        for tag in all {
-            condition =
-                condition.add(column.clone().in_subquery(records(std::slice::from_ref(tag))));
-        }
-        condition
+// Câu con của `condition` / `cond` (một nguồn cho cả hai): một câu cho "có nhãn nào trong `any`", mỗi nhãn của `all`
+// một câu, lọc theo loại bản ghi; bộ lọc khách do `scope_kernel_sub` / `in_kernel_sub` thêm.
+fn tag_subqueries(
+    kind: &str,
+    any: &[Uuid],
+    all: &[Uuid],
+) -> Vec<sea_orm::sea_query::SelectStatement> {
+    let records = |tags: &[Uuid]| {
+        SqlQuery::select()
+            .column(Alias::new("record_uuid"))
+            .from(Alias::new(RECORD_TAGS))
+            .and_where(Expr::col(Alias::new("kind")).eq(kind))
+            .and_where(Expr::col(Alias::new("tag_id")).is_in(tags.iter().copied()))
+            .to_owned()
+    };
+    let mut subqueries = Vec::new();
+    if !any.is_empty() {
+        subqueries.push(records(any));
     }
+    for tag in all {
+        subqueries.push(records(std::slice::from_ref(tag)));
+    }
+    subqueries
 }
 
 fn now() -> Timestamp {

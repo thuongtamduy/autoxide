@@ -5,37 +5,28 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
-use autoxide_kernel::response::{Data, Problem};
+use autoxide_kernel::http::{
+    Headers, NoContent, Routes, Schema, State, ValidJson, Validate, endpoint,
+};
+use autoxide_kernel::response::{Data, Problem, WithStatus};
+use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::tenancy::OptionalTenant;
-use axum::extract::State;
-use axum::http::{HeaderMap, StatusCode};
-use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 use uuid::Uuid;
-use validator::Validate;
 
 use super::HttpState;
 use crate::session::{LoginOutcome, Tokens};
 
-pub(super) fn routes() -> OpenApiRouter<Arc<HttpState>> {
-    OpenApiRouter::new()
-        .routes(routes!(login))
-        .routes(routes!(login_mfa))
-        .routes(routes!(refresh))
-        .routes(routes!(logout))
+pub(super) fn routes() -> Routes<Arc<HttpState>> {
+    routes![login, login_mfa, refresh, logout]
         // Khách chỉ đọc: người dùng vẫn đăng nhập để xem và xuất dữ liệu (A-3.11).
-        .layer(autoxide_kernel::tenancy::allowed_while_read_only())
-        .routes(routes!(me, update_me))
-        .routes(routes!(change_password))
+        .allowed_while_read_only()
+        .merge(routes![me, update_me, change_password])
 }
 
 /// The current password and the new one.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ChangePasswordRequest {
     current_password: String,
@@ -49,7 +40,7 @@ pub(crate) struct ChangePasswordRequest {
 }
 
 /// Email and password of an account.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct LoginRequest {
     /// Email of the account. Case and surrounding spaces do not matter.
@@ -66,7 +57,7 @@ pub(crate) struct LoginRequest {
 }
 
 /// Two-step sign-in: the password was right, a code is needed.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct MfaChallengeResponse {
     /// Send this with the code to `POST /api/v1/auth/login/mfa`. Works once.
     mfa_token: String,
@@ -87,7 +78,7 @@ impl MfaChallengeResponse {
 }
 
 /// The second step of signing in.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct LoginMfaRequest {
     /// The `mfa_token` returned by `POST /api/v1/auth/login`.
@@ -100,7 +91,7 @@ pub(crate) struct LoginMfaRequest {
 }
 
 /// A refresh token, as returned by sign-in or by the previous refresh.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RefreshRequest {
     #[validate(length(min = 1, max = 256))]
@@ -108,7 +99,7 @@ pub(crate) struct RefreshRequest {
 }
 
 /// A new pair of tokens.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct TokenResponse {
     /// Send this with every request: `Authorization: Bearer <access_token>`.
     access_token: String,
@@ -142,7 +133,7 @@ impl From<Tokens> for TokenResponse {
 }
 
 /// The signed-in user and what they may do.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct MeResponse {
     id: Uuid,
     /// Normalized email: lower case, no surrounding spaces.
@@ -191,7 +182,7 @@ pub(crate) struct MeResponse {
 }
 
 /// An email change waiting for its confirmation link.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 pub(crate) struct PendingEmail {
     #[schema(example = "ada@new.example")]
     email: String,
@@ -250,10 +241,10 @@ impl MeResponse {
 /// even for the right password. On a server with several tenants, sign in on the
 /// tenant's domain or with the `Autoxide-Tenant` header; the tokens returned name
 /// their tenant, so later requests need neither.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/login",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "login",
     request_body = LoginRequest,
     responses(
@@ -269,10 +260,10 @@ async fn login(
     State(state): State<Arc<HttpState>>,
     tenant: TenantContext,
     client: autoxide_kernel::http::ClientInfo,
-    headers: HeaderMap,
+    headers: Headers,
     ValidJson(input): ValidJson<LoginRequest>,
-) -> Result<Response, Error> {
-    let user_agent = super::user_agent(&headers);
+) -> Result<WithStatus, Error> {
+    let user_agent = super::user_agent_of(&headers);
     // Hai kết quả, hai hình dạng: `Response` là kiểu chung của mọi response.
     Ok(
         match state
@@ -281,8 +272,8 @@ async fn login(
             .await?
         {
             LoginOutcome::Tokens(tokens) => {
-                super::note_country(&state, &tenant, &headers, tokens.session_id).await;
-                Data { data: TokenResponse::from(tokens) }.into_response()
+                super::note_country_of(&state, &tenant, &headers, tokens.session_id).await;
+                WithStatus::data(200, &TokenResponse::from(tokens))
             }
             LoginOutcome::MfaRequired { mfa_token, expires_in } => {
                 let data = MfaChallengeResponse {
@@ -290,7 +281,7 @@ async fn login(
                     expires_in,
                     methods: METHODS.map(String::from).to_vec(),
                 };
-                (StatusCode::ACCEPTED, Data { data }).into_response()
+                WithStatus::data(202, &data)
             }
         },
     )
@@ -305,10 +296,10 @@ const METHODS: [&str; 2] = ["totp", "recovery_code"];
 /// seconds. Each `mfa_token` allows five wrong codes; wrong codes also count
 /// towards the sign-in lock of the account. Needs no tenant header: the `mfa_token`
 /// names its tenant.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/login/mfa",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "login_mfa",
     request_body = LoginMfaRequest,
     responses(
@@ -322,16 +313,16 @@ const METHODS: [&str; 2] = ["totp", "recovery_code"];
 async fn login_mfa(
     State(state): State<Arc<HttpState>>,
     OptionalTenant(tenant): OptionalTenant,
-    headers: HeaderMap,
+    headers: Headers,
     ValidJson(input): ValidJson<LoginMfaRequest>,
 ) -> Result<Data<TokenResponse>, Error> {
-    let user_agent = super::user_agent(&headers);
+    let user_agent = super::user_agent_of(&headers);
     // Khách lấy từ `mfa_token`: chạy cả trên tên miền chính không header.
     let (tenant, tokens) = state
         .sessions
         .complete_mfa(tenant.as_ref(), &input.mfa_token, &input.code, user_agent)
         .await?;
-    super::note_country(&state, &tenant, &headers, tokens.session_id).await;
+    super::note_country_of(&state, &tenant, &headers, tokens.session_id).await;
     Ok(Data { data: tokens.into() })
 }
 
@@ -340,10 +331,10 @@ async fn login_mfa(
 /// The refresh token sent is used up. Sending a used refresh token again ends the
 /// whole session (it may have been stolen): sign in again. Needs no tenant header:
 /// the refresh token names its tenant (a header of another tenant makes it invalid).
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/refresh",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "refresh",
     request_body = RefreshRequest,
     responses(
@@ -368,10 +359,10 @@ async fn refresh(
 /// Every refresh token of the session stops working; access tokens already issued
 /// keep working until they expire. Safe to repeat. Needs no tenant header: the
 /// refresh token names its tenant.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/logout",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "logout",
     request_body = RefreshRequest,
     responses(
@@ -383,19 +374,18 @@ async fn logout(
     State(state): State<Arc<HttpState>>,
     OptionalTenant(tenant): OptionalTenant,
     ValidJson(input): ValidJson<RefreshRequest>,
-) -> Result<StatusCode, Error> {
+) -> Result<NoContent, Error> {
     // Khách lấy từ refresh token: chạy cả trên tên miền chính không header.
     state.sessions.logout(tenant.as_ref(), &input.refresh_token).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(NoContent)
 }
 
 /// Get the signed-in user and their permissions.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/me",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "me",
-    security(("bearer" = [])),
     responses(
         (status = 200, description = "The user the access token belongs to, with the permissions of their roles in the tenant of the request — also in a tenant entered through a delegation or a support grant (`access`, `home_tenant_id`).", body = Data<MeResponse>),
         (status = 401, description = "The access token is missing (code `auth.missing_token`), invalid (`auth.invalid_token`) or expired (`auth.token_expired`; get a new one with `POST /api/v1/auth/refresh`), or its session was signed out or revoked (`auth.session_ended`). Without a usable refresh token, sign in with `POST /api/v1/auth/login`.", body = Problem),
@@ -420,7 +410,7 @@ where
 }
 
 /// Your own changes: display name, preferred language and time zone.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct UpdateMeRequest {
     /// New display name, 1 to 100 characters (spaces around are removed).
@@ -441,12 +431,11 @@ pub(crate) struct UpdateMeRequest {
 /// Any signed-in user, for their own account. Fields left out stay as they are; `null` clears
 /// the language or time zone. Mails sent later (password reset, invitations…) use the
 /// preferred language instead of the one of the request that caused them.
-#[utoipa::path(
+#[endpoint(
     patch,
     path = "/me",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "update_me",
-    security(("bearer" = [])),
     request_body = UpdateMeRequest,
     responses(
         (status = 200, description = "Your account after the change.", body = Data<MeResponse>),
@@ -484,12 +473,11 @@ async fn update_me(
 /// API keys, passkeys and external sign-in links keep working unless
 /// `revoke_other_credentials` is `true`; after a suspected compromise set it (or recover the
 /// password by email, which removes them too).
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/me/password",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "change_password",
-    security(("bearer" = [])),
     request_body = ChangePasswordRequest,
     responses(
         (status = 200, description = "Changed; use these tokens from now on.", body = Data<TokenResponse>),
@@ -504,11 +492,11 @@ async fn change_password(
     State(state): State<Arc<HttpState>>,
     tenant: TenantContext,
     principal: Principal,
-    headers: HeaderMap,
+    headers: Headers,
     ValidJson(input): ValidJson<ChangePasswordRequest>,
 ) -> Result<Data<TokenResponse>, Error> {
     super::require_session(&principal)?;
-    let user_agent = super::user_agent(&headers);
+    let user_agent = super::user_agent_of(&headers);
     let tokens = state
         .sessions
         .change_password(
@@ -520,7 +508,7 @@ async fn change_password(
             user_agent,
         )
         .await?;
-    super::note_country(&state, &tenant, &headers, tokens.session_id).await;
+    super::note_country_of(&state, &tenant, &headers, tokens.session_id).await;
     Ok(Data { data: tokens.into() })
 }
 

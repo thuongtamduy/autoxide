@@ -7,18 +7,16 @@ use std::sync::Arc;
 use autoxide_kernel::access::{Principal, Realm};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{
+    Params, Path, Query, Routes, Schema, State, ValidJson, Validate, endpoint,
+};
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
 use autoxide_kernel::response::{Data, Problem};
+use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::version::{IfMatch, Tagged};
-use axum::extract::{Path, Query, State};
 use serde::{Deserialize, Serialize};
-use utoipa::{IntoParams, ToSchema};
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 use uuid::Uuid;
-use validator::Validate;
 
 use super::HttpState;
 use super::users::UserStatusFilter;
@@ -26,14 +24,12 @@ use crate::api::User;
 use crate::permissions::{CUSTOMERS_MANAGE, CUSTOMERS_READ};
 use crate::user::{UserChanges, UserStatus};
 
-pub(super) fn routes() -> OpenApiRouter<Arc<HttpState>> {
-    OpenApiRouter::new()
-        .routes(routes!(list_customers))
-        .routes(routes!(get_customer, update_customer))
+pub(super) fn routes() -> Routes<Arc<HttpState>> {
+    routes![list_customers, get_customer, update_customer]
 }
 
 /// A customer account of the tenant's shop.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct CustomerResponse {
     id: Uuid,
     #[schema(example = "buyer@example.com")]
@@ -63,7 +59,7 @@ impl From<User> for CustomerResponse {
 }
 
 /// Filters for the customer list.
-#[derive(Debug, Deserialize, Validate, IntoParams)]
+#[derive(Debug, Deserialize, Validate, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct CustomerQuery {
     /// Only customers whose email or name contains this text, without regard to case or accents.
@@ -75,7 +71,7 @@ pub(crate) struct CustomerQuery {
 }
 
 /// Changes to a customer account. Omitted fields stay as they are.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct UpdateCustomerRequest {
     /// New display name, 1 to 200 characters.
@@ -87,12 +83,11 @@ pub(crate) struct UpdateCustomerRequest {
 /// List or search the customer accounts of the shop.
 ///
 /// Requires `auth.customers.read`. Newest first unless `order=asc`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/customers",
-    extensions(("x-permissions" = json!(["auth.customers.read"]))),
+    permission = "auth.customers.read",
     operation_id = "list_customers",
-    security(("bearer" = [])),
     params(CustomerQuery, PageQuery),
     responses(
         (status = 200, description = "One page of customer accounts.", body = Page<CustomerResponse>),
@@ -109,7 +104,7 @@ async fn list_customers(
     Query(query): Query<PageQuery>,
 ) -> Result<Page<CustomerResponse>, Error> {
     principal.require(&CUSTOMERS_READ)?;
-    filter.validate().map_err(Error::from)?;
+    filter.check()?;
     let page = PageRequest::try_from(query)?;
     let status = filter.status.map(UserStatus::from);
     let found =
@@ -129,12 +124,11 @@ async fn customer(state: &HttpState, tenant: &TenantContext, id: Uuid) -> Result
 /// Get a customer account.
 ///
 /// Requires `auth.customers.read`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/customers/{id}",
-    extensions(("x-permissions" = json!(["auth.customers.read"]))),
+    permission = "auth.customers.read",
     operation_id = "get_customer",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the customer account.")),
     responses(
         (status = 200, description = "The account.", body = Data<CustomerResponse>, headers(("ETag" = String, description = "Version of the record: send it back in `If-Match` when changing it."))),
@@ -157,12 +151,11 @@ async fn get_customer(
 /// Rename, disable or enable a customer account.
 ///
 /// Requires `auth.customers.manage`. Disabling signs the customer out everywhere.
-#[utoipa::path(
+#[endpoint(
     patch,
     path = "/customers/{id}",
-    extensions(("x-permissions" = json!(["auth.customers.manage"]))),
+    permission = "auth.customers.manage",
     operation_id = "update_customer",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the customer account.")),
     request_body = UpdateCustomerRequest,
     responses(

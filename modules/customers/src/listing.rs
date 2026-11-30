@@ -42,7 +42,7 @@ impl CustomersService {
         }
         if !filter.tag_ids.is_empty() {
             // CẦN KERNEL: bản `db` của `TagIndex::condition` (trả `Cond<R>` trên cột `Col<R, Uuid>`).
-            select = select.filter(autoxide_kernel::unstable::tags::TagIndex.tagged(
+            select = select.filter(autoxide_kernel::unstable::tags::TagIndex.cond(
                 tenant,
                 CUSTOMER,
                 profile::Model::ID,

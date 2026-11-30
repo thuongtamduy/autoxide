@@ -4,12 +4,11 @@
 //! dòng lưu vết.
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::{Cond, Queries as _};
 use autoxide_kernel::entitlement::Limit;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use sea_orm::sea_query::Expr;
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
+use autoxide_kernel::tenancy::TenantContext;
 use serde_json::json;
 use uuid::Uuid;
 
@@ -73,9 +72,9 @@ impl PromotionsService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<Vec<Check>, Error> {
-        let read = tenant.database().read();
-        let view = store::load(read, tenant, id).await?.ok_or_else(|| not_found(id))?;
-        readable(principal, read, &PUBLISH, view.row.org_id, || not_found(id)).await?;
+        let read = tenant.db().read();
+        let view = store::load(&read, id).await?.ok_or_else(|| not_found(id))?;
+        readable(principal, &read, &PUBLISH, view.row.org_id, || not_found(id)).await?;
         self.activation_checks(tenant, &crate::compiled::program_of(&view)).await
     }
 
@@ -87,9 +86,9 @@ impl PromotionsService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<Activated, Error> {
-        let read = tenant.database().read();
-        let view = store::load(read, tenant, id).await?.ok_or_else(|| not_found(id))?;
-        readable(principal, read, &PUBLISH, view.row.org_id, || not_found(id)).await?;
+        let read = tenant.db().read();
+        let view = store::load(&read, id).await?.ok_or_else(|| not_found(id))?;
+        readable(principal, &read, &PUBLISH, view.row.org_id, || not_found(id)).await?;
         if view.status() != Status::Draft {
             return Err(invalid_transition(view.status(), Status::Active));
         }
@@ -123,9 +122,8 @@ impl PromotionsService {
     ) -> Result<PromotionView, Error> {
         let id = checked.row.id;
         let actor = Actor::from(principal);
-        let transaction = tenant.database().begin_write().await?;
-        let view =
-            store::load_locked(&transaction, tenant, id).await?.ok_or_else(|| not_found(id))?;
+        let transaction = tenant.db().begin_write().await?;
+        let view = store::load_locked(&transaction, id).await?.ok_or_else(|| not_found(id))?;
         writable(principal, &transaction, &PUBLISH, view.row.org_id, || not_found(id)).await?;
         if view.status() != Status::Draft {
             return Err(invalid_transition(view.status(), Status::Active));
@@ -142,23 +140,23 @@ impl PromotionsService {
         lock_revision(&transaction, tenant).await?;
         if let Some(limit) = limit {
             let program = crate::compiled::program_of(&view);
-            let duration = self.duration_check(&transaction, tenant, &program, limit).await?;
+            let duration = self.duration_check(&transaction, &program, limit).await?;
             if !duration.ok {
                 return Err(activation_error(&[&duration]));
             }
         }
         let at = now();
         let next = if view.row.starts_at > at { Status::Scheduled } else { Status::Active };
-        promotion::Entity::update_many()
-            .col_expr(promotion::Column::Status, Expr::value(next.as_str()))
-            .col_expr(promotion::Column::ActivatedAt, Expr::value(Some(at)))
-            .col_expr(promotion::Column::UpdatedAt, Expr::value(at))
-            .filter(promotion::Column::Id.eq(id))
-            .filter(promotion::Column::Status.eq(Status::Draft.as_str()))
-            .scoped(tenant)
-            .exec(&transaction)
+        transaction
+            .update::<promotion::Model>()
+            .set(promotion::Model::STATUS, next.as_str().to_owned())
+            .set(promotion::Model::ACTIVATED_AT, Some(at))
+            .set(promotion::Model::UPDATED_AT, at)
+            .filter(promotion::Model::ID.eq(id))
+            .filter(promotion::Model::STATUS.eq(Status::Draft.as_str().to_owned()))
+            .exec()
             .await?;
-        let after = store::load(&transaction, tenant, id).await?.ok_or_else(|| not_found(id))?;
+        let after = store::load(&transaction, id).await?.ok_or_else(|| not_found(id))?;
         record_version(&transaction, tenant, &after, "activated", &actor).await?;
         bump_revision(&transaction, tenant).await?;
         let subject = events::promotion_subject(id);
@@ -199,9 +197,8 @@ impl PromotionsService {
         transition: Transition,
     ) -> Result<PromotionView, Error> {
         let actor = Actor::from(principal);
-        let transaction = tenant.database().begin_write().await?;
-        let view =
-            store::load_locked(&transaction, tenant, id).await?.ok_or_else(|| not_found(id))?;
+        let transaction = tenant.db().begin_write().await?;
+        let view = store::load_locked(&transaction, id).await?.ok_or_else(|| not_found(id))?;
         writable(principal, &transaction, &PUBLISH, view.row.org_id, || not_found(id)).await?;
         let from = view.status();
         let at = now();
@@ -220,20 +217,20 @@ impl PromotionsService {
             (Transition::End, _) => return Err(invalid_transition(from, Status::Ended)),
             (Transition::Cancel, _) => return Err(invalid_transition(from, Status::Cancelled)),
         };
-        let mut update = promotion::Entity::update_many()
-            .col_expr(promotion::Column::Status, Expr::value(to.as_str()))
-            .col_expr(promotion::Column::UpdatedAt, Expr::value(at));
+        let mut update = transaction
+            .update::<promotion::Model>()
+            .set(promotion::Model::STATUS, to.as_str().to_owned())
+            .set(promotion::Model::UPDATED_AT, at);
         // Kết thúc sớm: thời điểm kết thúc công bố thành bây giờ (đếm ngày giảm giá đúng).
         if to == Status::Ended && view.row.ends_at > at {
-            update = update.col_expr(promotion::Column::EndsAt, Expr::value(at));
+            update = update.set(promotion::Model::ENDS_AT, at);
         }
         update
-            .filter(promotion::Column::Id.eq(id))
-            .filter(promotion::Column::Status.eq(from.as_str()))
-            .scoped(tenant)
-            .exec(&transaction)
+            .filter(promotion::Model::ID.eq(id))
+            .filter(promotion::Model::STATUS.eq(from.as_str().to_owned()))
+            .exec()
             .await?;
-        let after = store::load(&transaction, tenant, id).await?.ok_or_else(|| not_found(id))?;
+        let after = store::load(&transaction, id).await?.ok_or_else(|| not_found(id))?;
         if from != Status::Draft {
             record_version(&transaction, tenant, &after, to.as_str(), &actor).await?;
         }
@@ -289,42 +286,43 @@ impl PromotionsService {
     /// lần.
     pub(crate) async fn tick(&self, tenant: &TenantContext) -> Result<u64, Error> {
         let at = now();
-        let read = tenant.database().read();
-        let due = promotion::Entity::find()
+        let read = tenant.db().read();
+        let due = read
+            .find::<promotion::Model>()
             .filter(
-                sea_orm::Condition::any()
-                    .add(
-                        sea_orm::Condition::all()
-                            .add(promotion::Column::Status.eq(Status::Scheduled.as_str()))
-                            .add(promotion::Column::StartsAt.lte(at)),
+                Cond::any()
+                    .with(
+                        Cond::all()
+                            .with(
+                                promotion::Model::STATUS.eq(Status::Scheduled.as_str().to_owned()),
+                            )
+                            .with(promotion::Model::STARTS_AT.lte(at)),
                     )
-                    .add(
-                        sea_orm::Condition::all()
-                            .add(promotion::Column::Status.is_in([
-                                Status::Scheduled.as_str(),
-                                Status::Active.as_str(),
-                                Status::Paused.as_str(),
+                    .with(
+                        Cond::all()
+                            .with(promotion::Model::STATUS.is_in([
+                                Status::Scheduled.as_str().to_owned(),
+                                Status::Active.as_str().to_owned(),
+                                Status::Paused.as_str().to_owned(),
                             ]))
-                            .add(promotion::Column::EndsAt.lte(at)),
+                            .with(promotion::Model::ENDS_AT.lte(at)),
                     ),
             )
-            .scoped(tenant)
-            .all(read)
+            .all()
             .await?;
         let mut changed = 0;
         for row in due {
             let from = Status::parse(&row.status).unwrap_or(Status::Draft);
             let to = if row.ends_at <= at { Status::Ended } else { Status::Active };
-            let transaction = tenant.database().begin_write().await?;
-            let done = promotion::Entity::update_many()
-                .col_expr(promotion::Column::Status, Expr::value(to.as_str()))
-                .col_expr(promotion::Column::UpdatedAt, Expr::value(at))
-                .filter(promotion::Column::Id.eq(row.id))
-                .filter(promotion::Column::Status.eq(from.as_str()))
-                .scoped(tenant)
-                .exec(&transaction)
-                .await?
-                .rows_affected;
+            let transaction = tenant.db().begin_write().await?;
+            let done = transaction
+                .update::<promotion::Model>()
+                .set(promotion::Model::STATUS, to.as_str().to_owned())
+                .set(promotion::Model::UPDATED_AT, at)
+                .filter(promotion::Model::ID.eq(row.id))
+                .filter(promotion::Model::STATUS.eq(from.as_str().to_owned()))
+                .exec()
+                .await?;
             if done == 0 {
                 continue;
             }
@@ -334,7 +332,7 @@ impl PromotionsService {
             let subject = events::promotion_subject(row.id);
             // Bắt đầu hay hết hạn khi đang chạy: giá giảm tự động đổi (catalog tính lại giá).
             if from == Status::Active || to == Status::Active {
-                let view = super::store::load(&transaction, tenant, row.id).await?;
+                let view = super::store::load(&transaction, row.id).await?;
                 if let Some(prices) = view.as_ref().and_then(events::automatic_prices_changed) {
                     self.outbox
                         .record(&transaction, tenant, Actor::system(), subject.clone(), &prices)

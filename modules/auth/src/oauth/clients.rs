@@ -12,19 +12,19 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
-use autoxide_kernel::tenancy::{ScopeExt as _, TenantContext};
+use autoxide_kernel::http::{Schema, Validate};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
-use axum::http::StatusCode;
 use reqwest::Url;
-use sea_orm::{ActiveModelTrait as _, ColumnTrait as _, EntityTrait as _, QueryFilter as _, Set};
 use serde::Deserialize;
 use serde_json::Value;
 use tokio::sync::Semaphore;
 use uuid::Uuid;
 
 use super::OAuthError;
-use super::entity::client as entity;
+use super::entity::ClientRow;
 
 /// Tiền tố `client_id` của client đăng ký động.
 pub(crate) const DYNAMIC_PREFIX: &str = "axdc_";
@@ -188,10 +188,12 @@ impl ClientDirectory {
             return self.metadata_document(client_id).await;
         }
         if client_id.starts_with(DYNAMIC_PREFIX) {
-            let row = entity::Entity::find()
-                .filter(entity::Column::ClientId.eq(client_id))
-                .scoped(platform)
-                .one(&platform.db().read())
+            let row = platform
+                .db()
+                .read()
+                .find::<ClientRow>()
+                .filter(ClientRow::CLIENT_ID.eq(client_id.to_owned()))
+                .one()
                 .await?;
             if let Some(row) = row {
                 touch(platform, &row).await;
@@ -220,7 +222,7 @@ impl ClientDirectory {
         if self.host_blocked(&host) {
             return self.stale(client_id).ok_or_else(|| {
                 OAuthError::new(
-                    StatusCode::SERVICE_UNAVAILABLE,
+                    503,
                     "temporarily_unavailable",
                     "Too many failed client metadata fetches for this host; retry in a minute.",
                 )
@@ -228,7 +230,7 @@ impl ClientDirectory {
         }
         let Ok(_permit) = self.fetches.try_acquire() else {
             return Err(OAuthError::new(
-                StatusCode::SERVICE_UNAVAILABLE,
+                503,
                 "temporarily_unavailable",
                 "Too many client metadata documents are being fetched; retry in a moment.",
             ));
@@ -258,10 +260,10 @@ impl ClientDirectory {
         let Ok(mut hosts) = self.hosts.lock() else { return };
         let now = Instant::now();
         if hosts.len() >= MAX_CACHED {
-            hosts.retain(|_, (_, since)| now.duration_since(*since) < HOST_WINDOW);
+            hosts.retain(|_, (_, since)| now - *since < HOST_WINDOW);
         }
         let entry = hosts.entry(host.to_owned()).or_insert((0, now));
-        if now.duration_since(entry.1) >= HOST_WINDOW {
+        if now - entry.1 >= HOST_WINDOW {
             *entry = (0, now);
         }
         entry.0 += 1;
@@ -398,18 +400,21 @@ impl ClientDirectory {
 
 /// Ghi lần dùng của client đăng ký động, nhiều nhất mỗi ngày một lần (job dọn client bỏ rơi đọc nó). Hỏng thì chỉ ghi
 /// log.
-async fn touch(platform: &TenantContext, row: &entity::Model) {
+async fn touch(platform: &TenantContext, row: &ClientRow) {
     let now = Timestamp::now();
-    if row.last_used_at.is_some_and(|last| last + jiff::SignedDuration::from_hours(24) > now) {
+    if row
+        .last_used_at
+        .is_some_and(|last| last + autoxide_kernel::time::Duration::from_hours(24) > now)
+    {
         return;
     }
     let result: Result<(), Error> = async {
         let transaction = platform.db().begin_write().await?;
-        entity::Entity::update_many()
-            .col_expr(entity::Column::LastUsedAt, sea_orm::sea_query::Expr::value(Some(now)))
-            .filter(entity::Column::TenantId.eq(platform.id().as_uuid()))
-            .filter(entity::Column::Id.eq(row.id))
-            .exec(&transaction)
+        transaction
+            .update::<ClientRow>()
+            .set(ClientRow::LAST_USED_AT, Some(now))
+            .filter(ClientRow::ID.eq(row.id))
+            .exec()
             .await?;
         transaction.commit().await
     }
@@ -500,11 +505,11 @@ fn max_age(value: &str) -> Option<Duration> {
 
 /// Dynamic client registration request (RFC 7591 §2). Unknown fields are ignored (RFC 7591 §3.1).
 //
-// Kiểm bằng `validator` nhưng không qua `ValidJson`: endpoint này trả lỗi theo RFC 7591 §3.2.2
+// Kiểm bằng `Validate` của kernel nhưng không qua `ValidJson`: endpoint này trả lỗi theo RFC 7591 §3.2.2
 // (`{error, error_description}`), không theo `Problem` (ngoại lệ định dạng của D-20261126-mcp-oauth mục 10).
 // Trần ở đây chặn đầu vào quá cỡ trước mọi xử lý; luật nội dung (scheme, loopback, độ dài từng URI) ở
 // `checked_redirects`.
-#[derive(Debug, Deserialize, utoipa::ToSchema, validator::Validate)]
+#[derive(Debug, Deserialize, Schema, Validate)]
 #[schema(as = OAuthClientRegistration)]
 pub(crate) struct Registration {
     /// Where the browser comes back with the code: `https` URLs, or `http` to a loopback address. 1 to 10.
@@ -526,7 +531,7 @@ pub(crate) struct Registration {
 }
 
 /// Answer of dynamic registration (RFC 7591 §3.2.1).
-#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+#[derive(Debug, serde::Serialize, Schema)]
 #[schema(as = OAuthClientRegistered)]
 pub(crate) struct RegistrationResponse {
     /// Use it as `client_id` in the authorization and token requests.
@@ -560,17 +565,17 @@ pub(crate) async fn register(
     platform: &TenantContext,
     input: Registration,
 ) -> Result<RegisteredClient, OAuthError> {
-    let metadata = |description: String| {
-        OAuthError::new(StatusCode::BAD_REQUEST, "invalid_client_metadata", description)
-    };
-    if let Err(errors) = validator::Validate::validate(&input) {
+    let metadata =
+        |description: String| OAuthError::new(400, "invalid_client_metadata", description);
+    if let Err(errors) = input.check() {
         // Tên trường theo thứ tự cố định để thông báo ổn định.
-        let fields_by_name = errors.field_errors();
-        let mut fields: Vec<&str> = fields_by_name.keys().map(|name| name.as_ref()).collect();
+        let mut fields: Vec<&str> =
+            errors.fields().iter().map(|problem| problem.field.as_str()).collect();
         fields.sort_unstable();
+        fields.dedup();
         let description = format!("These fields are out of bounds: {}.", fields.join(", "));
         return Err(if fields == ["redirect_uris"] {
-            OAuthError::new(StatusCode::BAD_REQUEST, "invalid_redirect_uri", description)
+            OAuthError::new(400, "invalid_redirect_uri", description)
         } else {
             metadata(description)
         });
@@ -590,25 +595,25 @@ pub(crate) async fn register(
     if input.response_types.as_ref().is_some_and(|types| types.iter().any(|kind| kind != "code")) {
         return Err(metadata("response_types can only be `code`.".to_owned()));
     }
-    let redirect_uris = checked_redirects(input.redirect_uris).map_err(|description| {
-        OAuthError::new(StatusCode::BAD_REQUEST, "invalid_redirect_uri", description)
-    })?;
+    let redirect_uris = checked_redirects(input.redirect_uris)
+        .map_err(|description| OAuthError::new(400, "invalid_redirect_uri", description))?;
     let name = input.client_name.map(|name| clip(&name)).filter(|name| !name.is_empty());
     let name = name.unwrap_or_else(|| "Unnamed MCP client".to_owned());
     let id = Uuid::now_v7();
     let client_id = format!("{DYNAMIC_PREFIX}{}", id.simple());
     let transaction = platform.db().begin_write().await?;
-    entity::ActiveModel {
-        tenant_id: Set(platform.id().as_uuid()),
-        id: Set(id),
-        client_id: Set(client_id.clone()),
-        client_name: Set(name.clone()),
-        redirect_uris: Set(serde_json::to_string(&redirect_uris).map_err(Error::internal)?),
-        created_at: Set(Timestamp::now()),
-        last_used_at: Set(None),
-    }
-    .insert(&transaction)
-    .await?;
+    transaction
+        .insert(ClientRow {
+            tenant_id: TenantKey::new(platform.id()),
+            id,
+            client_id: client_id.clone(),
+            client_name: name.clone(),
+            redirect_uris: serde_json::to_string(&redirect_uris).map_err(Error::internal)?,
+            created_at: Timestamp::now(),
+            last_used_at: None,
+        })
+        .exec()
+        .await?;
     transaction.commit().await?;
     tracing::info!(client_id, "OAuth client registered");
     Ok(RegisteredClient { client_id, name, redirect_uris, registration: "dynamic" })

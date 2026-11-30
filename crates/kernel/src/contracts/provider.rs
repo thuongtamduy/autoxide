@@ -125,6 +125,60 @@ impl axum::response::IntoResponse for WebhookAck {
     }
 }
 
+/// What a webhook receiver answers: the provider's own acknowledgement when it declares one
+/// ([`WebhookAck`], from the trait's `webhook_ack`), otherwise the standard `{"data": …}` envelope with `data`.
+///
+/// ```ignore
+/// Ok(WebhookReply::new(feed.webhook_ack(), Receipt { stored }))
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum WebhookReply<T> {
+    /// The provider's expected answer.
+    Ack(WebhookAck),
+    /// `200` with `{"data": …}`.
+    Data(T),
+}
+
+impl<T> WebhookReply<T> {
+    /// `ack` when the provider declares one, else `data` in the standard envelope.
+    pub fn new(ack: Option<WebhookAck>, data: T) -> Self {
+        match ack {
+            Some(ack) => WebhookReply::Ack(ack),
+            None => WebhookReply::Data(data),
+        }
+    }
+}
+
+impl<T: serde::Serialize> axum::response::IntoResponse for WebhookReply<T> {
+    fn into_response(self) -> axum::response::Response {
+        match self {
+            WebhookReply::Ack(ack) => ack.into_response(),
+            WebhookReply::Data(data) => crate::response::Data { data }.into_response(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod webhook_reply_tests {
+    use super::*;
+    use axum::response::IntoResponse as _;
+
+    #[test]
+    fn tra_loi_theo_doi_tac_hay_phong_bi_chuan() {
+        let ack = WebhookReply::new(Some(WebhookAck::no_content()), 1).into_response();
+        assert_eq!(ack.status().as_u16(), 204);
+        let data = WebhookReply::<i32>::new(None, 7).into_response();
+        assert_eq!(data.status().as_u16(), 200);
+        let partner = WebhookReply::new(Some(WebhookAck::json(200, r#"{"success":true}"#)), 1)
+            .into_response();
+        assert_eq!(
+            partner.headers().get("content-type").and_then(|v| v.to_str().ok()),
+            Some("application/json")
+        );
+    }
+}
+
 struct Inner {
     settings: Arc<dyn TenantSettings>,
     registry: DatabaseRegistry,

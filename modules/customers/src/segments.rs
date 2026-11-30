@@ -106,7 +106,7 @@ impl GroupRule {
         }
         if !self.tags_any.is_empty() {
             // CẦN KERNEL: bản `db` của `TagIndex::condition` (trả `Cond<R>` trên cột `Col<R, Uuid>`).
-            condition = condition.with(autoxide_kernel::unstable::tags::TagIndex.tagged(
+            condition = condition.with(autoxide_kernel::unstable::tags::TagIndex.cond(
                 tenant,
                 CUSTOMER,
                 profile::Model::ID,
@@ -117,8 +117,7 @@ impl GroupRule {
         if !self.org_in.is_empty() {
             let roots: Vec<OrgId> = self.org_in.iter().copied().map(OrgId::from_uuid).collect();
             // CẦN KERNEL: bản `db` của `OrgTree::subtree_condition` (trả `Cond<R>`).
-            condition =
-                condition.with(OrgTree::subtree(tenant.id(), &roots, profile::Model::ORG_ID));
+            condition = condition.with(OrgTree::subtree(tenant, &roots, profile::Model::ORG_ID));
         }
         condition
     }
@@ -152,7 +151,7 @@ pub(crate) fn group_condition(
     let mut condition = rule.condition(tenant);
     if row.org_id != root_of(tenant.id()).as_uuid() {
         condition = condition.with(OrgTree::subtree(
-            tenant.id(),
+            tenant,
             &[OrgId::from_uuid(row.org_id)],
             profile::Model::ORG_ID,
         ));

@@ -229,6 +229,32 @@ pub struct Assignment<R> {
     _marker: PhantomData<fn() -> R>,
 }
 
+impl<R: Record> Col<R, Uuid> {
+    // `column IN (câu con trên bảng của kernel)` — chỉ mục nhãn, chỉ mục trường tự định nghĩa. Bộ lọc khách của câu
+    // con và nguồn gốc của điều kiện cùng lấy từ `tenant` ở đây (không nhờ người gọi), nên luôn khớp nhau: query của
+    // handle khách khác (hay "mọi khách") từ chối điều kiện, như `Queries::sub`.
+    pub(crate) fn in_kernel_sub(
+        self,
+        statement: sea_query::SelectStatement,
+        tenant: &crate::tenancy::TenantContext,
+    ) -> Cond<R> {
+        let statement = scope_kernel_sub(statement, tenant);
+        let mut condition = Cond::wrap(self.sq().in_subquery(statement));
+        condition.subs = vec![SubOrigin::Handle(Some(tenant.id().as_uuid()))];
+        condition
+    }
+}
+
+// Bộ lọc khách của câu con trên một bảng chỉ mục của kernel (cột `tenant_id` của bảng duy nhất trong `FROM`): một
+// nguồn cho `in_kernel_sub` và cho bản SeaORM cũ (`TagIndex::condition`, `CustomFields::condition`).
+pub(crate) fn scope_kernel_sub(
+    mut statement: sea_query::SelectStatement,
+    tenant: &crate::tenancy::TenantContext,
+) -> sea_query::SelectStatement {
+    statement.and_where(sea_query::Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()));
+    statement
+}
+
 /// A settable column in the update list of `on_conflict_update` (`R::X.updated()`).
 #[non_exhaustive]
 pub struct Updated<R> {
@@ -236,51 +262,54 @@ pub struct Updated<R> {
     _marker: PhantomData<fn() -> R>,
 }
 
-// Thân chung của `contains` / `contains_verbatim` cho cột `String` và `Option<String>`.
-fn contains_lowered<R>(column: sea_query::Expr, text: &str) -> Cond<R> {
-    let pattern = format!("%{}%", crate::search::escape_like(&text.to_lowercase()));
-    Cond::wrap(lowered(column).like(LikeExpr::new(pattern).escape('\\')))
-}
-
-fn contains_exact<R>(column: sea_query::Expr, text: &str) -> Cond<R> {
-    let pattern = format!("%{}%", crate::search::escape_like(text));
-    let like = column.clone().like(LikeExpr::new(pattern).escape('\\'));
-    if text.is_empty() {
-        return Cond::wrap(like);
-    }
-    // `REPLACE` phân biệt hoa thường trên cả hai database: chuỗi đổi khi bỏ `text` ⇔ có chứa `text`.
-    let removed: sea_query::Expr =
-        Func::cust("REPLACE").arg(column.clone()).arg(text).arg("").into();
-    Cond::wrap(like.and(removed.ne(column)))
-}
-
-/// The text searches of a nullable text column: a `NULL` value never matches.
+/// The text searches of a nullable text column, the same as on a `String` column: a `NULL` value never matches.
 impl<R: Record> Col<R, Option<String>> {
+    // Cùng cột, xem như `String`: `LIKE` / so sánh trên `NULL` cho `NULL`, nên dòng `NULL` không bao giờ khớp.
+    fn as_text(self) -> Col<R, String> {
+        Col::new(self.name)
+    }
+
     /// Like [`Col::contains`] on a `String` column; `NULL` never matches.
     pub fn contains(self, text: &str) -> Cond<R> {
-        contains_lowered(self.sq(), text)
+        self.as_text().contains(text)
     }
 
     /// Like [`Col::contains_verbatim`] on a `String` column; `NULL` never matches.
     pub fn contains_verbatim(self, text: &str) -> Cond<R> {
-        contains_exact(self.sq(), text)
+        self.as_text().contains_verbatim(text)
     }
 }
 
 impl<R: Record> Col<R, String> {
-    /// Contains `text`, ignoring case (`LOWER(column) LIKE '%text%'`), with `%`, `_` and `\` in `text` matched
-    /// literally. Both databases compare lowercased values (SQLite's `LIKE` alone ignores ASCII case, Postgres'
-    /// does not, so the kernel lowers both sides). SQLite's `LOWER` folds only ASCII letters: for text with
-    /// accents, search a column stored folded (`autoxide_kernel::search::fold`), which both databases treat alike.
+    /// Contains `text`, ignoring case, with `%`, `_` and `\` in `text` matched literally. ASCII letters ignore
+    /// case on both databases, and every letter matches when typed as stored (`Ưu` finds `Ưu đãi`). Other letters
+    /// in another case depend on the database's `LOWER`: SQLite folds only ASCII (`ưu` does not find `Ưu đãi`);
+    /// Postgres follows the database's locale (`LC_CTYPE`) — a UTF-8 locale folds every letter (`ưu` finds it), the
+    /// `C` locale behaves like SQLite. For the same result on both, search a column stored folded
+    /// (`autoxide_kernel::search::fold`) with [`contains_verbatim`](Self::contains_verbatim).
     pub fn contains(self, text: &str) -> Cond<R> {
-        contains_lowered(self.sq(), text)
+        self.lowered_like(text, |text| format!("%{text}%"))
     }
 
     /// Starts with `prefix`, ignoring case like [`contains`](Self::contains), matched literally. `LOWER(column)`
     /// does not use a plain index on the column: on a large table, search a column stored folded and indexed.
     pub fn starts_with(self, prefix: &str) -> Cond<R> {
-        let pattern = format!("{}%", crate::search::escape_like(&prefix.to_lowercase()));
-        Cond::wrap(lowered(self.sq()).like(LikeExpr::new(pattern).escape('\\')))
+        self.lowered_like(prefix, |prefix| format!("{prefix}%"))
+    }
+
+    // `LOWER(cột) LIKE <mẫu hạ hết> OR LOWER(cột) LIKE <mẫu chỉ hạ ASCII>`: vế đầu khớp trên Postgres có locale UTF-8
+    // (`LOWER` hạ mọi chữ), vế sau khớp trên SQLite và Postgres locale `C` (`LOWER` chỉ hạ ASCII, nên chữ có dấu phải giữ nguyên như người dùng gõ). Mẫu
+    // không có chữ ngoài ASCII thì hai vế như nhau, chỉ gửi một.
+    fn lowered_like(self, text: &str, shape: impl Fn(&str) -> String) -> Cond<R> {
+        let like = |text: &str| {
+            let pattern = shape(&crate::search::escape_like(text));
+            lowered(self.sq()).like(LikeExpr::new(pattern).escape('\\'))
+        };
+        let (full, ascii) = (text.to_lowercase(), text.to_ascii_lowercase());
+        if full == ascii {
+            return Cond::wrap(like(&full));
+        }
+        Cond::from_condition(sea_query::Condition::any().add(like(&full)).add(like(&ascii)))
     }
 }
 
@@ -291,7 +320,15 @@ impl<R: Record> Col<R, String> {
     /// case on raw text, use [`contains`](Self::contains). Same result on both databases (SQLite's `LIKE` alone
     /// ignores ASCII case, so the kernel adds a case-sensitive check that both databases evaluate alike).
     pub fn contains_verbatim(self, text: &str) -> Cond<R> {
-        contains_exact(self.sq(), text)
+        let pattern = format!("%{}%", crate::search::escape_like(text));
+        let like = self.sq().like(LikeExpr::new(pattern).escape('\\'));
+        if text.is_empty() {
+            return Cond::wrap(like);
+        }
+        // `REPLACE` phân biệt hoa thường trên cả hai database: chuỗi đổi khi bỏ `text` ⇔ có chứa `text`.
+        let removed: sea_query::Expr =
+            Func::cust("REPLACE").arg(self.sq()).arg(text).arg("").into();
+        Cond::wrap(like.and(removed.ne(self.sq())))
     }
 
     /// Starts with `prefix` exactly as written (case and accents count, matched literally), like
