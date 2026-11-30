@@ -240,6 +240,12 @@ cargo build --release --locked -p autoxide
 sudo install -m 755 target/release/autoxide /usr/local/bin/autoxide
 ```
 
+Build trong repo như trên: `.cargo/config.toml` của repo build SQLite đi kèm với
+`LIBSQLITE3_FLAGS="-DSQLITE_ENABLE_QPSG"`, để SQLite dùng lại câu SQL đã biên dịch thay vì biên dịch lại ở mỗi lần chạy
+(khoảng nửa CPU mỗi request trên SQLite; kết quả không đổi). Binary build ở chỗ khác — workspace riêng có thêm module,
+`cargo install` — cần cùng cài đặt đó: chép file ấy, hoặc đặt biến môi trường đó khi chạy `cargo build`.
+`autoxide doctor` cảnh báo khi thiếu.
+
 ### 2. Chuẩn bị thư mục
 
 ```bash

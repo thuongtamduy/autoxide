@@ -19,6 +19,7 @@ Một repo, hai crate: module và máy chủ. Muốn sinh sẵn cả bố cục 
 acme/
 ├── Cargo.toml          the workspace
 ├── rust-toolchain.toml
+├── .cargo/config.toml  cờ build cho SQLite đi kèm
 ├── clippy.toml
 ├── check.sh            format, lints, tests on both databases
 ├── README.md, README.vi.md
@@ -64,7 +65,7 @@ Ba điều cần biết:
 - **Thư viện bên dưới core không thuộc hợp đồng module.** `sea-orm`, `axum`, `utoipa`… lên phiên bản lớn mới thì kernel sửa, module của bạn không phải sửa: module chạm chúng qua các lớp của kernel (`autoxide_kernel::db`, `autoxide_kernel::http`, `autoxide_kernel::time` — xem "Độ ổn định của hợp đồng module" trong [`MODULE_GUIDE.vi.md`](../MODULE_GUIDE.vi.md)). Chỉ các thư viện từ vựng (`serde`, `serde_json`, `uuid`, `tokio`, `tracing`…) là dùng chung với core; giữ đúng phiên bản lớn của chúng. Tới 1.0 ví dụ này còn khai vài thư viện đã bọc (nó có trước các lớp đó và chuyển cùng các module chính thức); trong lúc còn dùng thì giữ đúng phiên bản lớn của chúng, và viết code mới theo các lớp của kernel. Core đã bật các feature nó cần (driver database, runtime async); bạn chỉ thêm thứ code của bạn dùng. Với `sea-orm`, tắt feature mặc định như trên.
 - **Phiên bản thư viện.** Phụ thuộc bằng git không mang theo `Cargo.lock` của core: cargo chọn bản tương thích mới nhất của từng thư viện. Để bắt đầu từ đúng các phiên bản mà bản phát hành đã được kiểm, chép `Cargo.lock` của tag đó vào repo của bạn trước lần build đầu (cargo tự bỏ phần bạn không dùng). Hãy commit `Cargo.lock` của bạn.
 
-[`Cargo.toml` của ví dụ](../../examples/external-module/Cargo.toml) còn đặt các lint của core (không `unsafe`, không `unwrap` ngoài test) và một profile build giữ cho chương trình test nhỏ; hãy chép cả hai, cùng [`clippy.toml`](../../examples/external-module/clippy.toml).
+[`Cargo.toml` của ví dụ](../../examples/external-module/Cargo.toml) còn đặt các lint của core (không `unsafe`, không `unwrap` ngoài test) và một profile build giữ cho chương trình test nhỏ; hãy chép cả hai, cùng [`clippy.toml`](../../examples/external-module/clippy.toml) và [`.cargo/config.toml`](../../examples/external-module/.cargo/config.toml): file này build SQLite đi kèm với `SQLITE_ENABLE_QPSG`, thiếu nó SQLite biên dịch lại hầu hết câu SQL ở mỗi lần chạy (khoảng gấp đôi CPU mỗi request; `autoxide doctor` cảnh báo).
 
 ## 2. Crate của module
 

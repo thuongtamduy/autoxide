@@ -278,6 +278,23 @@ impl Database {
         row.try_get("", "version")
     }
 
+    /// Whether the SQLite library in use was compiled with `option` (a name from `PRAGMA compile_options`, without
+    /// the `SQLITE_` prefix, such as `ENABLE_QPSG`). `None` on PostgreSQL. Used by `autoxide doctor` to check how
+    /// the bundled SQLite was built.
+    pub async fn sqlite_compile_option(&self, option: &str) -> Result<Option<bool>, DbErr> {
+        if self.backend != DatabaseBackend::Sqlite {
+            return Ok(None);
+        }
+        let sql = "SELECT sqlite_compileoption_used(?) AS used";
+        let backend = self.read.get_database_backend();
+        let row = self.read.query_one_raw(statement(backend, sql, [option.into()])).await?;
+        let used: i32 = match row {
+            Some(row) => row.try_get("", "used")?,
+            None => 0,
+        };
+        Ok(Some(used == 1))
+    }
+
     /// Closes both pools and waits for the connections to close fully. Call on graceful shutdown.
     pub async fn close(self) -> Result<(), DbErr> {
         // Đóng phía đọc trước: trên SQLite, kết nối ĐÓNG CUỐI CÙNG là kết nối gộp
