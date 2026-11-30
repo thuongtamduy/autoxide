@@ -575,7 +575,8 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
 - [ ] Test viết tay còn dùng `Statement::from_string` (vd `crates/kernel/tests/integration/multi_server.rs`, #661) → dựng
       bằng `autoxide_kernel::database::statement`
 - [ ] Hiệu năng (đo 29/11 trên `main` db820ccb, máy cloud 4 CPU dùng chung; không N+1, không lỗi):
-  - [ ] Mỗi request đã đăng nhập tốn ~2 ms CPU — **nguyên nhân đã tìm (flamegraph 30/11)**: SQLite biên dịch lại câu SQL
+  - [x] Mỗi request đã đăng nhập tốn ~2 ms CPU — **xong qua #691** (SQLite build với QPSG, D-20261130-sqlite-qpsg; `auth/me`
+        1,79 → 0,99 ms CPU, 1 786 → 3 156 req/s trên máy cloud 4 vCPU). **Nguyên nhân đã tìm (flamegraph 30/11)**: SQLite biên dịch lại câu SQL
         ở mọi lần chạy (~32% CPU, ≈0,7 ms/request): SQLite 3.54.1 (`libsqlite3-sys` 0.40, nâng 21/11, commit `13600c80`)
         đánh dấu câu `cột = ?` "biên dịch lại khi bind", và sqlx 0.9.1 gọi `sqlite3_clear_bindings` trước mỗi lần chạy
         (`sqlx-sqlite-0.9.1/src/connection/execute.rs:86`, `src/statement/virtual.rs:137`) làm SQLite bỏ bản đã biên dịch;
