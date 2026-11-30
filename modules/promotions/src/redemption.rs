@@ -1,6 +1,6 @@
 //! Giữ → xác nhận → trả lượt dùng cho một đơn (D-222): như tồn kho. Mọi bộ đếm (lượt của chương
 //! trình, của mã, ngân sách, lượt theo ngày, mỗi khoá người mua, suất flash sale, quà) đổi bằng
-//! `rows::adjust` có trần trong MỘT transaction, theo thứ tự (`counter`, `counter_id`) cố định —
+//! `Update::adjust` có trần trong MỘT transaction, theo thứ tự (`counter`, `counter_id`) cố định —
 //! đủ hết hoặc không giữ gì; voucher đổi trạng thái bằng `UPDATE` có điều kiện. Mỗi bộ đếm đã cộng
 //! ghi một dòng `promotions_redemption_holds`; trả lại đúng các dòng đó.
 //!
@@ -10,16 +10,11 @@
 use autoxide_kernel::time::{Date, Duration, Timestamp};
 use std::collections::BTreeMap;
 
+use autoxide_kernel::db::{Bounds, Col, Cond, Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::reference::Submitted;
-use autoxide_kernel::rows::{self, Bounds};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use sea_orm::ExprTrait;
-use sea_orm::sea_query::{Expr, OnConflict};
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QueryOrder, Set,
-};
+use autoxide_kernel::tenancy::TenantContext;
 use serde_json::json;
 use uuid::Uuid;
 
@@ -31,7 +26,7 @@ use crate::entity::{
 use crate::evaluate::{Options, Outcome, canonical_cart};
 use crate::events::{self, Change};
 use crate::model::{Kind, Period};
-use crate::service::{PromotionsService, is_unique_violation, now};
+use crate::service::{PromotionsService, now};
 
 /// Một bộ đếm cần cộng khi giữ.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -273,7 +268,7 @@ impl PromotionsService {
             .sum();
         let evaluation_json = serde_json::to_string(&outcome.evaluation)
             .map_err(|_| Error::internal("cannot store the promotion evaluation"))?;
-        let database = tenant.database();
+        let database = tenant.db();
         let (counters, request_fingerprint, evaluation_json, day) =
             (&counters, &request_fingerprint, &evaluation_json, &day);
         let outcome = &outcome;
@@ -281,30 +276,34 @@ impl PromotionsService {
             .write_with_retry(move || async move {
                 let transaction = database.begin_write().await?;
                 let id = Uuid::now_v7();
-                let inserted = redemption::ActiveModel {
-                    id: Set(id),
-                    tenant_id: Set(tenant.id().as_uuid()),
-                    order_id: Set(request.order_id),
-                    org_id: Set(request.cart.org_id.as_uuid()),
-                    buyer_id: Set(request.cart.buyer_id),
-                    status: Set("held".to_owned()),
-                    fingerprint: Set(outcome.evaluation.fingerprint.clone()),
-                    request_fingerprint: Set(request_fingerprint.clone()),
-                    evaluation: Set(evaluation_json.clone()),
-                    total_discount_minor: Set(outcome.evaluation.total_discount.minor()),
-                    order_value_minor: Set(order_value),
-                    currency: Set(request.cart.currency.code().to_owned()),
-                    day: Set(day.clone()),
-                    expires_at: Set(Some(crate::service::micros(request.expires_at))),
-                    created_at: Set(now()),
-                    updated_at: Set(now()),
-                }
-                .insert(&transaction)
-                .await;
-                match inserted {
-                    Err(error) if is_unique_violation(&error) => return Ok(None),
-                    Err(error) => return Err(error.into()),
-                    Ok(_) => {}
+                // Unique `(tenant_id, order_id)`: một request khác cùng đơn vừa giữ thì không chèn (0 dòng).
+                let inserted = transaction
+                    .insert(redemption::Model {
+                        id,
+                        tenant_id: TenantKey::new(tenant.id()),
+                        order_id: request.order_id,
+                        org_id: request.cart.org_id.as_uuid(),
+                        buyer_id: request.cart.buyer_id,
+                        status: "held".to_owned(),
+                        fingerprint: outcome.evaluation.fingerprint.clone(),
+                        request_fingerprint: request_fingerprint.clone(),
+                        evaluation: evaluation_json.clone(),
+                        total_discount_minor: outcome.evaluation.total_discount.minor(),
+                        order_value_minor: order_value,
+                        currency: request.cart.currency.code().to_owned(),
+                        day: day.clone(),
+                        expires_at: Some(crate::service::micros(request.expires_at)),
+                        created_at: now(),
+                        updated_at: now(),
+                    })
+                    .on_conflict_do_nothing([
+                        redemption::Model::TENANT_ID.key(),
+                        redemption::Model::ORDER_ID.key(),
+                    ])
+                    .exec()
+                    .await?;
+                if inserted == 0 {
+                    return Ok(None);
                 }
                 let mut exhausted_budgets = Vec::new();
                 for counter in counters {
@@ -312,20 +311,21 @@ impl PromotionsService {
                         return Err(exhausted(counter));
                     }
                     if counter.counter == "budget"
-                        && budget_full(&transaction, tenant, counter.promotion).await?
+                        && budget_full(&transaction, counter.promotion).await?
                     {
                         exhausted_budgets.push(counter.promotion);
                     }
-                    hold::ActiveModel {
-                        id: Set(Uuid::now_v7()),
-                        tenant_id: Set(tenant.id().as_uuid()),
-                        redemption_id: Set(id),
-                        counter: Set(counter.counter.to_owned()),
-                        counter_id: Set(counter.counter_id.clone()),
-                        quantity: Set(counter.quantity),
-                    }
-                    .insert(&transaction)
-                    .await?;
+                    transaction
+                        .insert(hold::Model {
+                            id: Uuid::now_v7(),
+                            tenant_id: TenantKey::new(tenant.id()),
+                            redemption_id: id,
+                            counter: counter.counter.to_owned(),
+                            counter_id: counter.counter_id.clone(),
+                            quantity: counter.quantity,
+                        })
+                        .exec()
+                        .await?;
                 }
                 for promotion_id in exhausted_budgets {
                     self.outbox
@@ -362,11 +362,14 @@ impl PromotionsService {
         tenant: &TenantContext,
         order_id: Uuid,
     ) -> Result<Option<redemption::Model>, Error> {
-        Ok(redemption::Entity::find()
-            .filter(redemption::Column::OrderId.eq(order_id))
-            .scoped(tenant)
-            .one(tenant.database().write())
-            .await?)
+        // Đọc qua transaction ghi (không qua kết nối đọc): vừa giữ xong ở request khác thì thấy ngay, kể cả khi
+        // kết nối đọc là read replica còn trễ.
+        let rows = crate::service::read_fresh(
+            tenant,
+            Cond::all().with(redemption::Model::ORDER_ID.eq(order_id)),
+        )
+        .await?;
+        Ok(rows.into_iter().next())
     }
 
     /// Giữ → đã dùng.
@@ -375,14 +378,11 @@ impl PromotionsService {
         tenant: &TenantContext,
         order_id: Uuid,
     ) -> Result<Redemption, Error> {
-        let database = tenant.database();
+        let database = tenant.db();
         database
             .write_with_retry(move || async move {
                 let transaction = database.begin_write().await?;
-                let row = redemption::Entity::find()
-                    .filter(redemption::Column::OrderId.eq(order_id))
-                    .scoped(tenant)
-                    .one(&transaction)
+                let row = transaction.find::<redemption::Model>().filter(redemption::Model::ORDER_ID.eq(order_id)).one()
                     .await?
                     .ok_or_else(redemption_not_found)?;
                 match row.status.as_str() {
@@ -391,29 +391,28 @@ impl PromotionsService {
                     _ => return Err(redemption_expired()),
                 }
                 let at = now();
-                let changed = redemption::Entity::update_many()
-                    .col_expr(redemption::Column::Status, Expr::value("confirmed"))
-                    .col_expr(redemption::Column::UpdatedAt, Expr::value(at))
-                    .filter(redemption::Column::Id.eq(row.id))
-                    .filter(redemption::Column::Status.eq("held"))
-                    .filter(redemption::Column::ExpiresAt.gt(at))
-                    .scoped(tenant)
-                    .exec(&transaction)
-                    .await?
-                    .rows_affected;
+                let changed = transaction
+                    .update::<redemption::Model>()
+                    .set(redemption::Model::STATUS, "confirmed".to_owned())
+                    .set(redemption::Model::UPDATED_AT, at)
+                    .filter(redemption::Model::ID.eq(row.id))
+                    .filter(redemption::Model::STATUS.eq("held".to_owned()))
+                    .filter(redemption::Model::EXPIRES_AT.gt(Some(at)))
+                    .exec()
+                    .await?;
                 if changed == 0 {
                     return Err(redemption_expired());
                 }
-                let holds = holds_of(&transaction, tenant, row.id).await?;
+                let holds = holds_of(&transaction, row.id).await?;
                 for found in holds.iter().filter(|found| found.counter == "voucher") {
                     let voucher_id = first_uuid(&found.counter_id);
-                    voucher::Entity::update_many()
-                        .col_expr(voucher::Column::Status, Expr::value("used"))
-                        .col_expr(voucher::Column::UpdatedAt, Expr::value(at))
-                        .filter(voucher::Column::Id.eq(voucher_id))
-                        .filter(voucher::Column::Status.eq("held"))
-                        .scoped(tenant)
-                        .exec(&transaction)
+                    transaction
+                        .update::<voucher::Model>()
+                        .set(voucher::Model::STATUS, "used".to_owned())
+                        .set(voucher::Model::UPDATED_AT, at)
+                        .filter(voucher::Model::ID.eq(voucher_id))
+                        .filter(voucher::Model::STATUS.eq("held".to_owned()))
+                        .exec()
                         .await?;
                     self.outbox
                         .record(
@@ -457,14 +456,14 @@ impl PromotionsService {
         order_id: Uuid,
         expired: bool,
     ) -> Result<Option<Redemption>, Error> {
-        let database = tenant.database();
+        let database = tenant.db();
         database
             .write_with_retry(move || async move {
                 let transaction = database.begin_write().await?;
-                let Some(row) = redemption::Entity::find()
-                    .filter(redemption::Column::OrderId.eq(order_id))
-                    .scoped(tenant)
-                    .one(&transaction)
+                let Some(row) = transaction
+                    .find::<redemption::Model>()
+                    .filter(redemption::Model::ORDER_ID.eq(order_id))
+                    .one()
                     .await?
                 else {
                     return Ok(None);
@@ -477,20 +476,20 @@ impl PromotionsService {
                 let at = now();
                 let next = if expired { "expired" } else { "released" };
                 // Đổi có điều kiện: hai lần `release` đua nhau chỉ một lần trả bộ đếm.
-                let changed = redemption::Entity::update_many()
-                    .col_expr(redemption::Column::Status, Expr::value(next))
-                    .col_expr(redemption::Column::UpdatedAt, Expr::value(at))
-                    .filter(redemption::Column::Id.eq(row.id))
-                    .filter(redemption::Column::Status.eq(row.status.clone()))
-                    .scoped(tenant)
-                    .exec(&transaction)
-                    .await?
-                    .rows_affected;
+                let changed = transaction
+                    .update::<redemption::Model>()
+                    .set(redemption::Model::STATUS, next.to_owned())
+                    .set(redemption::Model::UPDATED_AT, at)
+                    .filter(redemption::Model::ID.eq(row.id))
+                    .filter(redemption::Model::STATUS.eq(row.status.clone()))
+                    .exec()
+                    .await?;
                 if changed == 0 {
                     // Lần trả khác vừa xong trước: trả trạng thái mới, không cộng lại lần nữa.
-                    let fresh = redemption::Entity::find_by_id(row.id)
-                        .scoped(tenant)
-                        .one(&transaction)
+                    let fresh = transaction
+                        .find::<redemption::Model>()
+                        .filter(redemption::Model::ID.eq(row.id))
+                        .one()
                         .await?;
                     return fresh.as_ref().map(present).transpose();
                 }
@@ -506,9 +505,9 @@ impl PromotionsService {
                 } else {
                     Vec::new()
                 };
-                let holds = holds_of(&transaction, tenant, row.id).await?;
+                let holds = holds_of(&transaction, row.id).await?;
                 for found in &holds {
-                    give_back(&transaction, tenant, found, &keep_usage, at).await?;
+                    give_back(&transaction, found, &keep_usage, at).await?;
                 }
                 if was_confirmed {
                     record_stats(&transaction, tenant, &row, &redemption, -1).await?;
@@ -536,12 +535,14 @@ impl PromotionsService {
 
     /// Job `promotions.expire_holds`: lượt giữ quá hạn → `expired`, trả bộ đếm.
     pub(crate) async fn expire_holds(&self, tenant: &TenantContext) -> Result<u64, Error> {
-        let due = redemption::Entity::find()
-            .filter(redemption::Column::Status.eq("held"))
-            .filter(redemption::Column::ExpiresAt.lte(now()))
-            .scoped(tenant)
-            .order_by_asc(redemption::Column::ExpiresAt)
-            .all(tenant.database().read())
+        let due = tenant
+            .db()
+            .read()
+            .find::<redemption::Model>()
+            .filter(redemption::Model::STATUS.eq("held".to_owned()))
+            .filter(redemption::Model::EXPIRES_AT.lte(Some(now())))
+            .order_asc(redemption::Model::EXPIRES_AT)
+            .all()
             .await?;
         let mut count = 0;
         for row in due {
@@ -577,53 +578,56 @@ fn part_uuid(text: &str, index: usize) -> Uuid {
     text.split('|').nth(index).and_then(|part| part.parse().ok()).unwrap_or_default()
 }
 
-async fn holds_of<C: ConnectionTrait>(
-    transaction: &C,
-    tenant: &TenantContext,
-    redemption_id: Uuid,
-) -> Result<Vec<hold::Model>, Error> {
-    Ok(hold::Entity::find()
-        .filter(hold::Column::RedemptionId.eq(redemption_id))
-        .scoped(tenant)
-        .order_by_asc(hold::Column::Counter)
-        .order_by_asc(hold::Column::CounterId)
-        .all(transaction)
-        .await?)
+async fn holds_of(transaction: &TenantTx, redemption_id: Uuid) -> Result<Vec<hold::Model>, Error> {
+    transaction
+        .find::<hold::Model>()
+        .filter(hold::Model::REDEMPTION_ID.eq(redemption_id))
+        .order_asc(hold::Model::COUNTER)
+        .order_asc(hold::Model::COUNTER_ID)
+        .all()
+        .await
 }
 
 /// Ngân sách của chương trình đã dùng hết chưa (để phát event).
-async fn budget_full<C: ConnectionTrait>(
-    transaction: &C,
-    tenant: &TenantContext,
-    id: Uuid,
-) -> Result<bool, Error> {
-    let row = promotion::Entity::find_by_id(id).scoped(tenant).one(transaction).await?;
+async fn budget_full(transaction: &TenantTx, id: Uuid) -> Result<bool, Error> {
+    let row =
+        transaction.find::<promotion::Model>().filter(promotion::Model::ID.eq(id)).one().await?;
     Ok(row
         .is_some_and(|row| row.budget_minor.is_some_and(|budget| row.budget_used_minor >= budget)))
 }
 
+/// `SET column = column + delta` trên các dòng khớp `filter`, chỉ khi kết quả nằm trong `bounds` (một câu `UPDATE`,
+/// không đọc trước: trên Postgres hai lần trừ cùng lúc xếp hàng trên dòng, bên sau xét lại điều kiện trên giá trị
+/// mới). Số dòng đã đổi; `0` = không có dòng hay vượt cận.
+async fn adjust<R: autoxide_kernel::db::Record<Scope = autoxide_kernel::db::Tenant>>(
+    transaction: &TenantTx,
+    column: Col<R, i64>,
+    filter: Cond<R>,
+    delta: i64,
+    bounds: Bounds,
+) -> Result<u64, Error> {
+    transaction.update::<R>().adjust(column, delta, bounds).filter(filter).exec().await
+}
+
 /// Cộng một bộ đếm trong transaction; `false` khi vượt giới hạn (đọc trong cùng transaction).
-async fn take<C: ConnectionTrait>(
-    transaction: &C,
+async fn take(
+    transaction: &TenantTx,
     tenant: &TenantContext,
     counter: &Counter,
     request: &ReserveRequest,
 ) -> Result<bool, Error> {
-    let tenant_id = tenant.id().as_uuid();
-    let tenant_filter = |column: sea_orm::sea_query::SimpleExpr| column;
     let pid = counter.promotion;
     let quantity = counter.quantity;
-    let row = promotion::Entity::find_by_id(pid).scoped(tenant).one(transaction).await?;
+    let row =
+        transaction.find::<promotion::Model>().filter(promotion::Model::ID.eq(pid)).one().await?;
     let Some(program) = row else { return Ok(false) };
     let changed = match counter.counter {
         "promotion" => {
             let ceiling = program.usage_limit.unwrap_or(i64::MAX);
-            rows::adjust::<promotion::Entity, _>(
+            adjust(
                 transaction,
-                promotion::Column::UsageCount,
-                tenant_filter(
-                    promotion::Column::Id.eq(pid).and(promotion::Column::TenantId.eq(tenant_id)),
-                ),
+                promotion::Model::USAGE_COUNT,
+                promotion::Model::ID.eq(pid),
                 quantity,
                 Bounds::new(0, ceiling),
             )
@@ -631,10 +635,10 @@ async fn take<C: ConnectionTrait>(
         }
         "budget" => {
             let ceiling = program.budget_minor.unwrap_or(i64::MAX);
-            rows::adjust::<promotion::Entity, _>(
+            adjust(
                 transaction,
-                promotion::Column::BudgetUsedMinor,
-                promotion::Column::Id.eq(pid).and(promotion::Column::TenantId.eq(tenant_id)),
+                promotion::Model::BUDGET_USED_MINOR,
+                promotion::Model::ID.eq(pid),
                 quantity,
                 Bounds::new(0, ceiling),
             )
@@ -642,31 +646,27 @@ async fn take<C: ConnectionTrait>(
         }
         "daily" => {
             let day = counter.counter_id.split('|').nth(1).unwrap_or_default().to_owned();
-            daily_usage::Entity::insert(daily_usage::ActiveModel {
-                id: Set(Uuid::now_v7()),
-                tenant_id: Set(tenant_id),
-                promotion_id: Set(pid),
-                day: Set(day.clone()),
-                used: Set(0),
-            })
-            .on_conflict(
-                OnConflict::columns([
-                    daily_usage::Column::TenantId,
-                    daily_usage::Column::PromotionId,
-                    daily_usage::Column::Day,
+            transaction
+                .insert(daily_usage::Model {
+                    id: Uuid::now_v7(),
+                    tenant_id: TenantKey::new(tenant.id()),
+                    promotion_id: pid,
+                    day: day.clone(),
+                    used: 0,
+                })
+                .on_conflict_do_nothing([
+                    daily_usage::Model::TENANT_ID.key(),
+                    daily_usage::Model::PROMOTION_ID.key(),
+                    daily_usage::Model::DAY.key(),
                 ])
-                .do_nothing()
-                .to_owned(),
-            )
-            .exec_without_returning(transaction)
-            .await?;
-            rows::adjust::<daily_usage::Entity, _>(
+                .exec()
+                .await?;
+            adjust(
                 transaction,
-                daily_usage::Column::Used,
-                daily_usage::Column::TenantId
-                    .eq(tenant_id)
-                    .and(daily_usage::Column::PromotionId.eq(pid))
-                    .and(daily_usage::Column::Day.eq(day)),
+                daily_usage::Model::USED,
+                Cond::all()
+                    .with(daily_usage::Model::PROMOTION_ID.eq(pid))
+                    .with(daily_usage::Model::DAY.eq(day)),
                 quantity,
                 Bounds::new(0, program.daily_usage_limit.unwrap_or(i64::MAX)),
             )
@@ -685,46 +685,42 @@ async fn take<C: ConnectionTrait>(
                 program.per_customer_limit.unwrap_or(i64::MAX)
             } else {
                 let variant: Uuid = subject.parse().unwrap_or_default();
-                flash_item::Entity::find()
-                    .filter(flash_item::Column::PromotionId.eq(pid))
-                    .filter(flash_item::Column::VariantId.eq(variant))
-                    .scoped(tenant)
-                    .one(transaction)
+                transaction
+                    .find::<flash_item::Model>()
+                    .filter(flash_item::Model::PROMOTION_ID.eq(pid))
+                    .filter(flash_item::Model::VARIANT_ID.eq(variant))
+                    .one()
                     .await?
                     .and_then(|item| item.per_customer_quantity_limit)
                     .unwrap_or(i64::MAX)
             };
-            customer_usage::Entity::insert(customer_usage::ActiveModel {
-                id: Set(Uuid::now_v7()),
-                tenant_id: Set(tenant_id),
-                promotion_id: Set(pid),
-                subject: Set(subject.clone()),
-                buyer_key: Set(key.clone()),
-                period_key: Set(period.clone()),
-                used: Set(0),
-            })
-            .on_conflict(
-                OnConflict::columns([
-                    customer_usage::Column::TenantId,
-                    customer_usage::Column::PromotionId,
-                    customer_usage::Column::Subject,
-                    customer_usage::Column::BuyerKey,
-                    customer_usage::Column::PeriodKey,
+            transaction
+                .insert(customer_usage::Model {
+                    id: Uuid::now_v7(),
+                    tenant_id: TenantKey::new(tenant.id()),
+                    promotion_id: pid,
+                    subject: subject.clone(),
+                    buyer_key: key.clone(),
+                    period_key: period.clone(),
+                    used: 0,
+                })
+                .on_conflict_do_nothing([
+                    customer_usage::Model::TENANT_ID.key(),
+                    customer_usage::Model::PROMOTION_ID.key(),
+                    customer_usage::Model::SUBJECT.key(),
+                    customer_usage::Model::BUYER_KEY.key(),
+                    customer_usage::Model::PERIOD_KEY.key(),
                 ])
-                .do_nothing()
-                .to_owned(),
-            )
-            .exec_without_returning(transaction)
-            .await?;
-            rows::adjust::<customer_usage::Entity, _>(
+                .exec()
+                .await?;
+            adjust(
                 transaction,
-                customer_usage::Column::Used,
-                customer_usage::Column::TenantId
-                    .eq(tenant_id)
-                    .and(customer_usage::Column::PromotionId.eq(pid))
-                    .and(customer_usage::Column::Subject.eq(subject))
-                    .and(customer_usage::Column::BuyerKey.eq(key))
-                    .and(customer_usage::Column::PeriodKey.eq(period)),
+                customer_usage::Model::USED,
+                Cond::all()
+                    .with(customer_usage::Model::PROMOTION_ID.eq(pid))
+                    .with(customer_usage::Model::SUBJECT.eq(subject))
+                    .with(customer_usage::Model::BUYER_KEY.eq(key))
+                    .with(customer_usage::Model::PERIOD_KEY.eq(period)),
                 quantity,
                 Bounds::new(0, ceiling),
             )
@@ -732,17 +728,17 @@ async fn take<C: ConnectionTrait>(
         }
         "flash" => {
             let variant = part_uuid(&counter.counter_id, 1);
-            let item = flash_item::Entity::find()
-                .filter(flash_item::Column::PromotionId.eq(pid))
-                .filter(flash_item::Column::VariantId.eq(variant))
-                .scoped(tenant)
-                .one(transaction)
+            let item = transaction
+                .find::<flash_item::Model>()
+                .filter(flash_item::Model::PROMOTION_ID.eq(pid))
+                .filter(flash_item::Model::VARIANT_ID.eq(variant))
+                .one()
                 .await?;
             let Some(item) = item else { return Ok(false) };
-            rows::adjust::<flash_item::Entity, _>(
+            adjust(
                 transaction,
-                flash_item::Column::QuantityUsed,
-                flash_item::Column::Id.eq(item.id),
+                flash_item::Model::QUANTITY_USED,
+                flash_item::Model::ID.eq(item.id),
                 quantity,
                 Bounds::new(0, item.quantity_limit.unwrap_or(i64::MAX)),
             )
@@ -750,17 +746,17 @@ async fn take<C: ConnectionTrait>(
         }
         "gift" => {
             let variant = part_uuid(&counter.counter_id, 1);
-            let gift = gift_option::Entity::find()
-                .filter(gift_option::Column::PromotionId.eq(pid))
-                .filter(gift_option::Column::VariantId.eq(variant))
-                .scoped(tenant)
-                .one(transaction)
+            let gift = transaction
+                .find::<gift_option::Model>()
+                .filter(gift_option::Model::PROMOTION_ID.eq(pid))
+                .filter(gift_option::Model::VARIANT_ID.eq(variant))
+                .one()
                 .await?;
             let Some(gift) = gift else { return Ok(false) };
-            rows::adjust::<gift_option::Entity, _>(
+            adjust(
                 transaction,
-                gift_option::Column::QuantityUsed,
-                gift_option::Column::Id.eq(gift.id),
+                gift_option::Model::QUANTITY_USED,
+                gift_option::Model::ID.eq(gift.id),
                 quantity,
                 Bounds::new(0, gift.stock_limit.unwrap_or(i64::MAX)),
             )
@@ -768,12 +764,13 @@ async fn take<C: ConnectionTrait>(
         }
         "code" => {
             let code_id = first_uuid(&counter.counter_id);
-            let found = code::Entity::find_by_id(code_id).scoped(tenant).one(transaction).await?;
+            let found =
+                transaction.find::<code::Model>().filter(code::Model::ID.eq(code_id)).one().await?;
             let Some(found) = found else { return Ok(false) };
-            rows::adjust::<code::Entity, _>(
+            adjust(
                 transaction,
-                code::Column::UsageCount,
-                code::Column::Id.eq(code_id),
+                code::Model::USAGE_COUNT,
+                code::Model::ID.eq(code_id),
                 quantity,
                 Bounds::new(0, found.usage_limit.unwrap_or(i64::MAX)),
             )
@@ -781,17 +778,18 @@ async fn take<C: ConnectionTrait>(
         }
         "voucher" => {
             let voucher_id = first_uuid(&counter.counter_id);
-            let mut update = voucher::Entity::update_many()
-                .col_expr(voucher::Column::Status, Expr::value("held"))
-                .col_expr(voucher::Column::UsedOrderId, Expr::value(Some(request.order_id)))
-                .col_expr(voucher::Column::UpdatedAt, Expr::value(now()))
-                .filter(voucher::Column::Id.eq(voucher_id))
-                .filter(voucher::Column::Status.eq("available"));
-            update = match request.cart.buyer_id {
-                Some(buyer) => update.filter(voucher::Column::HolderUserId.eq(buyer)),
-                None => return Ok(false),
-            };
-            update.scoped(tenant).exec(transaction).await?.rows_affected
+            let Some(buyer) = request.cart.buyer_id else { return Ok(false) };
+            // Đổi có điều kiện: chỉ voucher còn `available` của đúng người mua; hai đơn đua nhau thì một bên 0 dòng.
+            transaction
+                .update::<voucher::Model>()
+                .set(voucher::Model::STATUS, "held".to_owned())
+                .set(voucher::Model::USED_ORDER_ID, Some(request.order_id))
+                .set(voucher::Model::UPDATED_AT, now())
+                .filter(voucher::Model::ID.eq(voucher_id))
+                .filter(voucher::Model::STATUS.eq("available".to_owned()))
+                .filter(voucher::Model::HOLDER_USER_ID.eq(Some(buyer)))
+                .exec()
+                .await?
         }
         _ => 0,
     };
@@ -799,14 +797,12 @@ async fn take<C: ConnectionTrait>(
 }
 
 /// Trả một bộ đếm (giữ lượt của chương trình trong `keep_usage`; voucher còn hạn về ví).
-async fn give_back<C: ConnectionTrait>(
-    transaction: &C,
-    tenant: &TenantContext,
+async fn give_back(
+    transaction: &TenantTx,
     found: &hold::Model,
     keep_usage: &[Uuid],
     at: Timestamp,
 ) -> Result<(), Error> {
-    let tenant_id = tenant.id().as_uuid();
     let quantity = -found.quantity;
     let pid = match found.counter.as_str() {
         "code" | "voucher" => part_uuid(&found.counter_id, 1),
@@ -817,19 +813,19 @@ async fn give_back<C: ConnectionTrait>(
         // Voucher về ví nếu còn hạn, không thì hết hạn.
         for (status, still_valid) in [("available", true), ("expired", false)] {
             let expiry = if still_valid {
-                voucher::Column::ExpiresAt.gt(at)
+                voucher::Model::EXPIRES_AT.gt(at)
             } else {
-                voucher::Column::ExpiresAt.lte(at)
+                voucher::Model::EXPIRES_AT.lte(at)
             };
-            voucher::Entity::update_many()
-                .col_expr(voucher::Column::Status, Expr::value(status))
-                .col_expr(voucher::Column::UsedOrderId, Expr::value(Option::<Uuid>::None))
-                .col_expr(voucher::Column::UpdatedAt, Expr::value(at))
-                .filter(voucher::Column::Id.eq(voucher_id))
-                .filter(voucher::Column::Status.is_in(["held", "used"]))
+            transaction
+                .update::<voucher::Model>()
+                .set(voucher::Model::STATUS, status.to_owned())
+                .set(voucher::Model::USED_ORDER_ID, None)
+                .set(voucher::Model::UPDATED_AT, at)
+                .filter(voucher::Model::ID.eq(voucher_id))
+                .filter(voucher::Model::STATUS.is_in(["held".to_owned(), "used".to_owned()]))
                 .filter(expiry)
-                .scoped(tenant)
-                .exec(transaction)
+                .exec()
                 .await?;
         }
         return Ok(());
@@ -840,14 +836,14 @@ async fn give_back<C: ConnectionTrait>(
     match found.counter.as_str() {
         "promotion" | "budget" => {
             let column = if found.counter == "promotion" {
-                promotion::Column::UsageCount
+                promotion::Model::USAGE_COUNT
             } else {
-                promotion::Column::BudgetUsedMinor
+                promotion::Model::BUDGET_USED_MINOR
             };
-            rows::adjust::<promotion::Entity, _>(
+            adjust(
                 transaction,
                 column,
-                promotion::Column::Id.eq(pid).and(promotion::Column::TenantId.eq(tenant_id)),
+                promotion::Model::ID.eq(pid),
                 quantity,
                 Bounds::NON_NEGATIVE,
             )
@@ -855,13 +851,12 @@ async fn give_back<C: ConnectionTrait>(
         }
         "daily" => {
             let day = found.counter_id.split('|').nth(1).unwrap_or_default().to_owned();
-            rows::adjust::<daily_usage::Entity, _>(
+            adjust(
                 transaction,
-                daily_usage::Column::Used,
-                daily_usage::Column::TenantId
-                    .eq(tenant_id)
-                    .and(daily_usage::Column::PromotionId.eq(pid))
-                    .and(daily_usage::Column::Day.eq(day)),
+                daily_usage::Model::USED,
+                Cond::all()
+                    .with(daily_usage::Model::PROMOTION_ID.eq(pid))
+                    .with(daily_usage::Model::DAY.eq(day)),
                 quantity,
                 Bounds::NON_NEGATIVE,
             )
@@ -871,55 +866,52 @@ async fn give_back<C: ConnectionTrait>(
             let mut parts = found.counter_id.splitn(4, '|');
             let (_, subject, period, key) =
                 (parts.next(), parts.next(), parts.next(), parts.next());
-            rows::adjust::<customer_usage::Entity, _>(
+            adjust(
                 transaction,
-                customer_usage::Column::Used,
-                customer_usage::Column::TenantId
-                    .eq(tenant_id)
-                    .and(customer_usage::Column::PromotionId.eq(pid))
-                    .and(customer_usage::Column::Subject.eq(subject.unwrap_or("-")))
-                    .and(customer_usage::Column::PeriodKey.eq(period.unwrap_or_default()))
-                    .and(customer_usage::Column::BuyerKey.eq(key.unwrap_or_default())),
+                customer_usage::Model::USED,
+                Cond::all()
+                    .with(customer_usage::Model::PROMOTION_ID.eq(pid))
+                    .with(customer_usage::Model::SUBJECT.eq(subject.unwrap_or("-").to_owned()))
+                    .with(
+                        customer_usage::Model::PERIOD_KEY.eq(period.unwrap_or_default().to_owned()),
+                    )
+                    .with(customer_usage::Model::BUYER_KEY.eq(key.unwrap_or_default().to_owned())),
                 quantity,
                 Bounds::NON_NEGATIVE,
             )
             .await?;
         }
-        "flash" | "gift" => {
+        "flash" => {
             let variant = part_uuid(&found.counter_id, 1);
-            if found.counter == "flash" {
-                rows::adjust::<flash_item::Entity, _>(
-                    transaction,
-                    flash_item::Column::QuantityUsed,
-                    flash_item::Column::TenantId
-                        .eq(tenant_id)
-                        .and(flash_item::Column::PromotionId.eq(pid))
-                        .and(flash_item::Column::VariantId.eq(variant)),
-                    quantity,
-                    Bounds::NON_NEGATIVE,
-                )
-                .await?;
-            } else {
-                rows::adjust::<gift_option::Entity, _>(
-                    transaction,
-                    gift_option::Column::QuantityUsed,
-                    gift_option::Column::TenantId
-                        .eq(tenant_id)
-                        .and(gift_option::Column::PromotionId.eq(pid))
-                        .and(gift_option::Column::VariantId.eq(variant)),
-                    quantity,
-                    Bounds::NON_NEGATIVE,
-                )
-                .await?;
-            }
+            adjust(
+                transaction,
+                flash_item::Model::QUANTITY_USED,
+                Cond::all()
+                    .with(flash_item::Model::PROMOTION_ID.eq(pid))
+                    .with(flash_item::Model::VARIANT_ID.eq(variant)),
+                quantity,
+                Bounds::NON_NEGATIVE,
+            )
+            .await?;
+        }
+        "gift" => {
+            let variant = part_uuid(&found.counter_id, 1);
+            adjust(
+                transaction,
+                gift_option::Model::QUANTITY_USED,
+                Cond::all()
+                    .with(gift_option::Model::PROMOTION_ID.eq(pid))
+                    .with(gift_option::Model::VARIANT_ID.eq(variant)),
+                quantity,
+                Bounds::NON_NEGATIVE,
+            )
+            .await?;
         }
         "code" => {
-            rows::adjust::<code::Entity, _>(
+            adjust(
                 transaction,
-                code::Column::UsageCount,
-                code::Column::Id
-                    .eq(first_uuid(&found.counter_id))
-                    .and(code::Column::TenantId.eq(tenant_id)),
+                code::Model::USAGE_COUNT,
+                code::Model::ID.eq(first_uuid(&found.counter_id)),
                 quantity,
                 Bounds::NON_NEGATIVE,
             )
@@ -931,8 +923,8 @@ async fn give_back<C: ConnectionTrait>(
 }
 
 /// Cộng (`sign` = 1) hay trừ (−1) số liệu ngày của mỗi chương trình đã áp, cùng transaction.
-async fn record_stats<C: ConnectionTrait>(
-    transaction: &C,
+async fn record_stats(
+    transaction: &TenantTx,
     tenant: &TenantContext,
     row: &redemption::Model,
     redemption: &Redemption,
@@ -964,52 +956,37 @@ async fn record_stats<C: ConnectionTrait>(
     for applied in &redemption.evaluation.applied {
         by_program.entry(applied.promotion_id).or_default();
     }
-    let tenant_id = tenant.id().as_uuid();
     for (promotion_id, (discount, platform, seller)) in by_program {
-        stats::Entity::insert(stats::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            tenant_id: Set(tenant_id),
-            promotion_id: Set(promotion_id),
-            day: Set(row.day.clone()),
-            redemptions: Set(0),
-            discount_minor: Set(0),
-            order_value_minor: Set(0),
-            platform_funded_minor: Set(0),
-            seller_funded_minor: Set(0),
-        })
-        .on_conflict(
-            OnConflict::columns([
-                stats::Column::TenantId,
-                stats::Column::PromotionId,
-                stats::Column::Day,
+        transaction
+            .insert(stats::Model {
+                id: Uuid::now_v7(),
+                tenant_id: TenantKey::new(tenant.id()),
+                promotion_id,
+                day: row.day.clone(),
+                redemptions: 0,
+                discount_minor: 0,
+                order_value_minor: 0,
+                platform_funded_minor: 0,
+                seller_funded_minor: 0,
+            })
+            .on_conflict_do_nothing([
+                stats::Model::TENANT_ID.key(),
+                stats::Model::PROMOTION_ID.key(),
+                stats::Model::DAY.key(),
             ])
-            .do_nothing()
-            .to_owned(),
-        )
-        .exec_without_returning(transaction)
-        .await?;
-        stats::Entity::update_many()
-            .col_expr(stats::Column::Redemptions, Expr::col(stats::Column::Redemptions).add(sign))
-            .col_expr(
-                stats::Column::DiscountMinor,
-                Expr::col(stats::Column::DiscountMinor).add(sign * discount),
-            )
-            .col_expr(
-                stats::Column::OrderValueMinor,
-                Expr::col(stats::Column::OrderValueMinor).add(sign * row.order_value_minor),
-            )
-            .col_expr(
-                stats::Column::PlatformFundedMinor,
-                Expr::col(stats::Column::PlatformFundedMinor).add(sign * platform),
-            )
-            .col_expr(
-                stats::Column::SellerFundedMinor,
-                Expr::col(stats::Column::SellerFundedMinor).add(sign * seller),
-            )
-            .filter(stats::Column::TenantId.eq(tenant_id))
-            .filter(stats::Column::PromotionId.eq(promotion_id))
-            .filter(stats::Column::Day.eq(row.day.clone()))
-            .exec(transaction)
+            .exec()
+            .await?;
+        // Số liệu thống kê: cộng / trừ không cận (chỉ chặn tràn `i64`).
+        transaction
+            .update::<stats::Model>()
+            .adjust(stats::Model::REDEMPTIONS, sign, Bounds::ANY)
+            .adjust(stats::Model::DISCOUNT_MINOR, sign * discount, Bounds::ANY)
+            .adjust(stats::Model::ORDER_VALUE_MINOR, sign * row.order_value_minor, Bounds::ANY)
+            .adjust(stats::Model::PLATFORM_FUNDED_MINOR, sign * platform, Bounds::ANY)
+            .adjust(stats::Model::SELLER_FUNDED_MINOR, sign * seller, Bounds::ANY)
+            .filter(stats::Model::PROMOTION_ID.eq(promotion_id))
+            .filter(stats::Model::DAY.eq(row.day.clone()))
+            .exec()
             .await?;
     }
     Ok(())
@@ -1025,27 +1002,24 @@ impl PromotionsService {
         status: Option<String>,
         page: &autoxide_kernel::pagination::PageRequest,
     ) -> Result<autoxide_kernel::pagination::Page<redemption::Model>, Error> {
-        let mut condition = sea_orm::Condition::all().add(principal.scope_condition(
+        let mut condition = Cond::all().with(principal.scope(
             &crate::permissions::READ,
-            redemption::Column::OrgId,
-            None,
+            redemption::Model::ORG_ID,
+            None::<Col<redemption::Model, Uuid>>,
         )?);
         if let Some(order) = order_id {
-            condition = condition.add(redemption::Column::OrderId.eq(order));
+            condition = condition.with(redemption::Model::ORDER_ID.eq(order));
         }
         if let Some(status) = status {
-            condition = condition.add(redemption::Column::Status.eq(status));
+            condition = condition.with(redemption::Model::STATUS.eq(status));
         }
-        let select = redemption::Entity::find().filter(condition).scoped(tenant);
-        let read = tenant.database().read();
-        autoxide_kernel::pagination::fetch_page(
-            select,
-            redemption::Column::Id,
-            |row| row.id,
-            page,
-            read,
-        )
-        .await
+        tenant
+            .db()
+            .read()
+            .find::<redemption::Model>()
+            .filter(condition)
+            .page(redemption::Model::ID, page)
+            .await
     }
 
     /// Gỡ kẹt bằng tay: trả lượt giữ `id` như khi huỷ đơn (`promotions.publish` ở cửa hàng).
@@ -1057,10 +1031,11 @@ impl PromotionsService {
     ) -> Result<Redemption, Error> {
         // Kiểm quyền ghi trong transaction ghi: `writable` khoá nút tổ chức (`FOR SHARE`, nút không bị
         // khoá trong lúc ghi), Postgres cấm khoá trên kết nối đọc. `release` mở transaction riêng của nó.
-        let check = tenant.database().begin_write().await?;
-        let row = redemption::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(&check)
+        let check = tenant.db().begin_write().await?;
+        let row = check
+            .find::<redemption::Model>()
+            .filter(redemption::Model::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(redemption_not_found)?;
         crate::service::writable(

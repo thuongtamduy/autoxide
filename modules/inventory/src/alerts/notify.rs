@@ -8,15 +8,14 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use autoxide_catalog::api::VariantSnapshot;
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Delivered, EventHandler, Subscription};
 use autoxide_kernel::secret::{random_token, sha256};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext, root_of};
+use autoxide_kernel::tenancy::{TenantContext, root_of};
 use autoxide_notifications::api::{
     Category, Channel, Notification, NotificationKind, NotificationTemplate, Notifier,
 };
-use sea_orm::sea_query::Expr;
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -127,13 +126,15 @@ impl InventoryService {
         variant: Uuid,
         armed: bool,
     ) -> Result<Vec<restock_alert::Model>, Error> {
-        Ok(restock_alert::Entity::find()
-            .filter(restock_alert::Column::VariantId.eq(variant))
-            .filter(restock_alert::Column::Status.eq(CONFIRMED))
-            .filter(restock_alert::Column::Armed.eq(armed))
-            .scoped(tenant)
-            .all(tenant.database().read())
-            .await?)
+        tenant
+            .db()
+            .read()
+            .find::<restock_alert::Model>()
+            .filter(restock_alert::Model::VARIANT_ID.eq(variant))
+            .filter(restock_alert::Model::STATUS.eq(CONFIRMED.to_owned()))
+            .filter(restock_alert::Model::ARMED.eq(armed))
+            .all()
+            .await
     }
 
     /// Một đợt có hàng của `variant`: báo mỗi đăng ký đang chờ ở cửa hàng nay bán được, một lần.
@@ -166,18 +167,19 @@ impl InventoryService {
             // Giành lượt gửi trước: chỉ một lần giao event (hay một máy) thắng câu `UPDATE` này.
             let count = row.sent_count + 1;
             let raw = random_token(24)?;
-            let won = restock_alert::Entity::update_many()
-                .col_expr(restock_alert::Column::Armed, Expr::value(false))
-                .col_expr(restock_alert::Column::SentCount, Expr::value(count))
-                .col_expr(restock_alert::Column::TokenHash, Expr::value(Some(sha256(&raw))))
-                .col_expr(restock_alert::Column::UpdatedAt, Expr::value(now()))
-                .filter(restock_alert::Column::Id.eq(row.id))
-                .filter(restock_alert::Column::Armed.eq(true))
-                .filter(restock_alert::Column::SentCount.eq(row.sent_count))
-                .scoped(tenant)
-                .exec(tenant.database().write())
-                .await?
-                .rows_affected;
+            let transaction = tenant.db().begin_write().await?;
+            let won = transaction
+                .update::<restock_alert::Model>()
+                .set(restock_alert::Model::ARMED, false)
+                .set(restock_alert::Model::SENT_COUNT, count)
+                .set(restock_alert::Model::TOKEN_HASH, Some(sha256(&raw)))
+                .set(restock_alert::Model::UPDATED_AT, now())
+                .filter(restock_alert::Model::ID.eq(row.id))
+                .filter(restock_alert::Model::ARMED.eq(true))
+                .filter(restock_alert::Model::SENT_COUNT.eq(row.sent_count))
+                .exec()
+                .await?;
+            transaction.commit().await?;
             if won == 0 {
                 continue;
             }
@@ -195,14 +197,16 @@ impl InventoryService {
             }
             if let Err(error) = notifier.notify(tenant.id(), notification).await {
                 // Trả lượt lại để lần giao event sau gửi được (cùng khoá chống trùng).
-                restock_alert::Entity::update_many()
-                    .col_expr(restock_alert::Column::Armed, Expr::value(true))
-                    .col_expr(restock_alert::Column::SentCount, Expr::value(row.sent_count))
-                    .filter(restock_alert::Column::Id.eq(row.id))
-                    .filter(restock_alert::Column::SentCount.eq(count))
-                    .scoped(tenant)
-                    .exec(tenant.database().write())
+                let transaction = tenant.db().begin_write().await?;
+                transaction
+                    .update::<restock_alert::Model>()
+                    .set(restock_alert::Model::ARMED, true)
+                    .set(restock_alert::Model::SENT_COUNT, row.sent_count)
+                    .filter(restock_alert::Model::ID.eq(row.id))
+                    .filter(restock_alert::Model::SENT_COUNT.eq(count))
+                    .exec()
                     .await?;
+                transaction.commit().await?;
                 return Err(error);
             }
         }
@@ -231,14 +235,15 @@ impl InventoryService {
         if out.is_empty() {
             return Ok(());
         }
-        restock_alert::Entity::update_many()
-            .col_expr(restock_alert::Column::Armed, Expr::value(true))
-            .col_expr(restock_alert::Column::UpdatedAt, Expr::value(now()))
-            .filter(restock_alert::Column::Id.is_in(out))
-            .filter(restock_alert::Column::Status.eq(CONFIRMED))
-            .scoped(tenant)
-            .exec(tenant.database().write())
+        let transaction = tenant.db().begin_write().await?;
+        transaction
+            .update::<restock_alert::Model>()
+            .set(restock_alert::Model::ARMED, true)
+            .set(restock_alert::Model::UPDATED_AT, now())
+            .filter(restock_alert::Model::ID.is_in(out))
+            .filter(restock_alert::Model::STATUS.eq(CONFIRMED.to_owned()))
+            .exec()
             .await?;
-        Ok(())
+        transaction.commit().await
     }
 }

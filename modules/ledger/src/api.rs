@@ -9,12 +9,12 @@
 use autoxide_kernel::decimal::DecimalString;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
+use autoxide_kernel::http::Schema;
 use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::reference::Submitted;
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use autoxide_kernel::time::{Date, Timestamp};
 use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
 use uuid::Uuid;
 
 /// Fake ledger for other modules' tests (feature `testing`).
@@ -22,7 +22,7 @@ use uuid::Uuid;
 pub mod testing;
 
 /// Debit or credit.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Schema)]
 #[serde(rename_all = "snake_case")]
 #[schema(as = LedgerSide)]
 pub enum Side {
@@ -89,7 +89,7 @@ pub fn normal_side_of(purpose: &str) -> Option<Side> {
 }
 
 /// The other party an account is kept for (a seller, a customer, a carrier…).
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, Schema)]
 #[schema(as = LedgerCounterparty)]
 #[non_exhaustive]
 pub struct Counterparty {
@@ -285,7 +285,7 @@ impl NewReversal {
 }
 
 /// One line of an entry.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[schema(as = LedgerEntryLine)]
 #[non_exhaustive]
 pub struct EntryLine {
@@ -300,7 +300,7 @@ pub struct EntryLine {
 }
 
 /// A ledger entry.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[schema(as = LedgerEntry)]
 #[non_exhaustive]
 pub struct Entry {
@@ -330,7 +330,7 @@ pub struct Entry {
 }
 
 /// A payment collected through a licensed partner.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[schema(as = LedgerPayment)]
 #[non_exhaustive]
 pub struct Payment {
@@ -370,7 +370,7 @@ pub struct Payment {
 }
 
 /// A refund of (part of) a payment.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[schema(as = LedgerRefund)]
 #[non_exhaustive]
 pub struct Refund {
@@ -496,7 +496,7 @@ impl NewRefund {
 // ---- Dòng tiền (bước 36 mục 4, D-187, D-216, D-218) ------------------------------------------
 
 /// How money flows for a unit (D-187: the platform never holds buyers' money).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Schema)]
 #[serde(rename_all = "snake_case")]
 #[schema(as = LedgerFlowMode)]
 pub enum FlowMode {
@@ -530,7 +530,7 @@ impl FlowMode {
 }
 
 /// Where cash on delivery goes (D-216): never to the marketplace operator's own account.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Schema)]
 #[serde(rename_all = "snake_case")]
 #[schema(as = LedgerCodRemittance)]
 pub enum CodRemittance {
@@ -559,7 +559,7 @@ impl CodRemittance {
 }
 
 /// The money-flow settings in force for a unit (set on it or inherited from the nearest unit above).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[schema(as = LedgerFlowSettings)]
 #[non_exhaustive]
 pub struct FlowSettings {
@@ -683,7 +683,7 @@ pub struct Settled {
 }
 
 /// The seller's share of a sale held until the return window ends.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[schema(as = LedgerHold)]
 #[non_exhaustive]
 pub struct Hold {
@@ -709,7 +709,7 @@ pub struct Hold {
 }
 
 /// A payout of a seller's available balance through the payout partner.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[schema(as = LedgerPayout)]
 #[non_exhaustive]
 pub struct Payout {
@@ -813,7 +813,7 @@ impl NewTransferPayment {
 }
 
 /// An exchange rate in force from a day: 1 `base` = `rate` `quote`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[schema(as = LedgerExchangeRate)]
 #[non_exhaustive]
 pub struct ExchangeRate {
@@ -872,7 +872,7 @@ impl JournalQuery {
 }
 
 /// One line of the general journal, with its entry and account.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[schema(as = LedgerJournalLine)]
 #[non_exhaustive]
 pub struct JournalLine {
@@ -906,7 +906,7 @@ pub struct JournalLine {
 /// Writes and reads the ledger.
 //
 // `#[async_trait]`: gọi hàm `async` qua `dyn Trait`.
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 pub trait Ledger: Send + Sync {
     /// Records an entry. The same `reference` + same content → `Replayed` (nothing more is written); the same
     /// `reference` with different content → `reference_reused`.

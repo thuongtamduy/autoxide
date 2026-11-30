@@ -4,35 +4,30 @@
 //! cùng `source` + `source_ref` trả voucher cũ, không cấp thêm (unique index quyết định).
 //!
 //! Số voucher phát (`voucher_quota`) và số lần mỗi người nhận (`per_user_claim_limit`) là bộ đếm
-//! `rows::adjust` có trần trong transaction cấp: hai người nhận cùng lúc không vượt. Dữ liệu cá
+//! `Update::adjust` có trần trong transaction cấp: hai người nhận cùng lúc không vượt. Dữ liệu cá
 //! nhân: ví có trong bản xuất; xoá tài khoản thì voucher chưa dùng bị thu hồi, voucher đã dùng giữ
 //! cho chứng từ nhưng bỏ liên kết người.
 
 use std::time::Duration;
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::{Bounds, Col, Cond, Queries as _, TenantKey};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::{Actor, Delivered, EventHandler};
-use autoxide_kernel::pagination::{Page, PageRequest, SortValue, fetch_page_by};
+use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::privacy::{PersonalData, deleted_user};
 use autoxide_kernel::reference::Submitted;
-use autoxide_kernel::rows::{self, Bounds};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::throttle::Throttle;
-use sea_orm::sea_query::{Expr, OnConflict};
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, EntityTrait, ExprTrait, QueryFilter, QueryOrder, QuerySelect,
-    Set,
-};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::api::{GrantVoucher, Voucher, VoucherSource, VoucherStatus};
-use crate::entity::{code, customer_usage, promotion, voucher};
+use crate::entity::{code, customer_usage, promotion, reminder, voucher};
 use crate::evaluate::code_key;
 use crate::events::{self, Change};
 use crate::model::{Purpose, Status, Trigger};
-use crate::service::{PromotionsService, is_unique_violation, now};
+use crate::service::{PromotionsService, now, read_fresh};
 
 pub(crate) fn voucher_not_found() -> Error {
     Error::not_found("promotions.voucher_not_found", "There is no such voucher.")
@@ -146,25 +141,26 @@ impl PromotionsService {
         reason: Option<&str>,
     ) -> Result<Submitted<Voucher>, Error> {
         let existing = || async {
-            Ok::<_, Error>(
-                voucher::Entity::find()
-                    .filter(voucher::Column::PromotionId.eq(promotion_id))
-                    .filter(voucher::Column::HolderUserId.eq(user_id))
-                    .filter(voucher::Column::Source.eq(source_str(source)))
-                    .filter(voucher::Column::SourceRef.eq(source_ref))
-                    .scoped(tenant)
-                    .one(tenant.database().write())
-                    .await?,
+            let found = read_fresh(
+                tenant,
+                Cond::all()
+                    .with(voucher::Model::PROMOTION_ID.eq(promotion_id))
+                    .with(voucher::Model::HOLDER_USER_ID.eq(Some(user_id)))
+                    .with(voucher::Model::SOURCE.eq(source_str(source).to_owned()))
+                    .with(voucher::Model::SOURCE_REF.eq(source_ref.to_owned())),
             )
+            .await?;
+            Ok::<_, Error>(found.into_iter().next())
         };
         if let Some(found) = existing().await? {
             return Ok(Submitted::Replayed(present(&found)));
         }
         let at = now();
-        let transaction = tenant.database().begin_write().await?;
-        let program = promotion::Entity::find_by_id(promotion_id)
-            .scoped(tenant)
-            .one(&transaction)
+        let transaction = tenant.db().begin_write().await?;
+        let program = transaction
+            .find::<promotion::Model>()
+            .filter(promotion::Model::ID.eq(promotion_id))
+            .one()
             .await?
             .ok_or_else(|| crate::programs::not_found(promotion_id))?;
         let status = Status::parse(&program.status).unwrap_or(Status::Draft);
@@ -174,15 +170,17 @@ impl PromotionsService {
         {
             return Err(crate::programs::transitions::invalid_transition(status, Status::Active));
         }
-        let tenant_id = tenant.id().as_uuid();
-        let issued = rows::adjust::<promotion::Entity, _>(
-            &transaction,
-            promotion::Column::IssuedCount,
-            promotion::Column::Id.eq(promotion_id).and(promotion::Column::TenantId.eq(tenant_id)),
-            1,
-            Bounds::new(0, program.voucher_quota.unwrap_or(i64::MAX)),
-        )
-        .await?;
+        let tenant_id = TenantKey::new(tenant.id());
+        let issued = transaction
+            .update::<promotion::Model>()
+            .adjust(
+                promotion::Model::ISSUED_COUNT,
+                1,
+                Bounds::new(0, program.voucher_quota.unwrap_or(i64::MAX)),
+            )
+            .filter(promotion::Model::ID.eq(promotion_id))
+            .exec()
+            .await?;
         if issued == 0 {
             return Err(Error::conflict(
                 "promotions.voucher_quota_exhausted",
@@ -194,41 +192,34 @@ impl PromotionsService {
             && let Some(limit) = program.per_user_claim_limit
         {
             let key = format!("user:{user_id}");
-            customer_usage::Entity::insert(customer_usage::ActiveModel {
-                id: Set(Uuid::now_v7()),
-                tenant_id: Set(tenant_id),
-                promotion_id: Set(promotion_id),
-                subject: Set("claim".to_owned()),
-                buyer_key: Set(key.clone()),
-                period_key: Set("lifetime".to_owned()),
-                used: Set(0),
-            })
-            .on_conflict(
-                OnConflict::columns([
-                    customer_usage::Column::TenantId,
-                    customer_usage::Column::PromotionId,
-                    customer_usage::Column::Subject,
-                    customer_usage::Column::BuyerKey,
-                    customer_usage::Column::PeriodKey,
+            transaction
+                .insert(customer_usage::Model {
+                    id: Uuid::now_v7(),
+                    tenant_id,
+                    promotion_id,
+                    subject: "claim".to_owned(),
+                    buyer_key: key.clone(),
+                    period_key: "lifetime".to_owned(),
+                    used: 0,
+                })
+                .on_conflict_do_nothing([
+                    customer_usage::Model::TENANT_ID.key(),
+                    customer_usage::Model::PROMOTION_ID.key(),
+                    customer_usage::Model::SUBJECT.key(),
+                    customer_usage::Model::BUYER_KEY.key(),
+                    customer_usage::Model::PERIOD_KEY.key(),
                 ])
-                .do_nothing()
-                .to_owned(),
-            )
-            .exec_without_returning(&transaction)
-            .await?;
-            let claimed = rows::adjust::<customer_usage::Entity, _>(
-                &transaction,
-                customer_usage::Column::Used,
-                customer_usage::Column::TenantId
-                    .eq(tenant_id)
-                    .and(customer_usage::Column::PromotionId.eq(promotion_id))
-                    .and(customer_usage::Column::Subject.eq("claim"))
-                    .and(customer_usage::Column::BuyerKey.eq(key))
-                    .and(customer_usage::Column::PeriodKey.eq("lifetime")),
-                1,
-                Bounds::new(0, i64::from(limit)),
-            )
-            .await?;
+                .exec()
+                .await?;
+            let claimed = transaction
+                .update::<customer_usage::Model>()
+                .adjust(customer_usage::Model::USED, 1, Bounds::new(0, i64::from(limit)))
+                .filter(customer_usage::Model::PROMOTION_ID.eq(promotion_id))
+                .filter(customer_usage::Model::SUBJECT.eq("claim".to_owned()))
+                .filter(customer_usage::Model::BUYER_KEY.eq(key))
+                .filter(customer_usage::Model::PERIOD_KEY.eq("lifetime".to_owned()))
+                .exec()
+                .await?;
             if claimed == 0 {
                 return Err(Error::conflict(
                     "promotions.claim_limit_reached",
@@ -245,33 +236,40 @@ impl PromotionsService {
             )
         });
         let id = Uuid::now_v7();
-        let inserted = voucher::ActiveModel {
-            id: Set(id),
-            tenant_id: Set(tenant_id),
-            promotion_id: Set(promotion_id),
-            holder_user_id: Set(Some(user_id)),
-            status: Set("available".to_owned()),
-            source: Set(source_str(source).to_owned()),
-            source_ref: Set(source_ref.to_owned()),
-            valid_from: Set(valid_from),
-            expires_at: Set(expires_at),
-            issued_at: Set(at),
-            used_order_id: Set(None),
-            updated_at: Set(at),
-        }
-        .insert(&transaction)
-        .await;
-        let row = match inserted {
-            Ok(row) => row,
-            Err(error) if is_unique_violation(&error) => {
-                drop(transaction);
-                return existing()
-                    .await?
-                    .map(|found| Submitted::Replayed(present(&found)))
-                    .ok_or_else(voucher_not_found);
-            }
-            Err(error) => return Err(error.into()),
+        let row = voucher::Model {
+            id,
+            tenant_id,
+            promotion_id,
+            holder_user_id: Some(user_id),
+            status: "available".to_owned(),
+            source: source_str(source).to_owned(),
+            source_ref: source_ref.to_owned(),
+            valid_from,
+            expires_at,
+            issued_at: at,
+            used_order_id: None,
+            updated_at: at,
         };
+        // Unique (`tenant_id`, `promotion_id`, `holder_user_id`, `source`, `source_ref`): lần gọi đua cùng khoá đã
+        // chèn trước thì không chèn, bỏ transaction (trả lại số đã phát) và trả voucher có sẵn.
+        let inserted = transaction
+            .insert(row.clone())
+            .on_conflict_do_nothing([
+                voucher::Model::TENANT_ID.key(),
+                voucher::Model::PROMOTION_ID.key(),
+                voucher::Model::HOLDER_USER_ID.key(),
+                voucher::Model::SOURCE.key(),
+                voucher::Model::SOURCE_REF.key(),
+            ])
+            .exec()
+            .await?;
+        if inserted == 0 {
+            transaction.rollback().await?;
+            return existing()
+                .await?
+                .map(|found| Submitted::Replayed(present(&found)))
+                .ok_or_else(voucher_not_found);
+        }
         self.outbox
             .record(
                 &transaction,
@@ -295,9 +293,12 @@ impl PromotionsService {
         principal: &Principal,
         promotion_id: Uuid,
     ) -> Result<Submitted<Voucher>, Error> {
-        let program = promotion::Entity::find_by_id(promotion_id)
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let program = tenant
+            .db()
+            .read()
+            .find::<promotion::Model>()
+            .filter(promotion::Model::ID.eq(promotion_id))
+            .one()
             .await?
             .filter(|row| row.claimable && row.public)
             .ok_or_else(|| crate::programs::not_found(promotion_id))?;
@@ -311,14 +312,15 @@ impl PromotionsService {
         }
         let user = principal.user_id();
         // Mỗi lần lưu một `source_ref` mới; số lần do `per_user_claim_limit` chặn.
-        let taken = voucher::Entity::find()
-            .filter(voucher::Column::PromotionId.eq(promotion_id))
-            .filter(voucher::Column::HolderUserId.eq(user))
-            .filter(voucher::Column::Source.eq("claim"))
-            .scoped(tenant)
-            .all(tenant.database().write())
-            .await?
-            .len();
+        let taken = read_fresh(
+            tenant,
+            Cond::all()
+                .with(voucher::Model::PROMOTION_ID.eq(promotion_id))
+                .with(voucher::Model::HOLDER_USER_ID.eq(Some(user)))
+                .with(voucher::Model::SOURCE.eq("claim".to_owned())),
+        )
+        .await?
+        .len();
         let source_ref = if program.per_user_claim_limit.unwrap_or(1) <= 1 {
             "claim".to_owned()
         } else {
@@ -354,11 +356,13 @@ impl PromotionsService {
             ));
         }
         let key = code_key(entered);
-        let found = code::Entity::find()
-            .filter(code::Column::CodeKey.eq(key))
-            .filter(code::Column::Purpose.eq(Purpose::Claim.as_str()))
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let found = tenant
+            .db()
+            .read()
+            .find::<code::Model>()
+            .filter(code::Model::CODE_KEY.eq(key))
+            .filter(code::Model::PURPOSE.eq(Purpose::Claim.as_str().to_owned()))
+            .one()
             .await?
             .ok_or_else(|| {
                 Error::new(
@@ -408,20 +412,23 @@ impl PromotionsService {
         if ids.is_empty() {
             return Ok(vouchers);
         }
-        let visible: Vec<Uuid> = promotion::Entity::find()
-            .select_only()
-            .column(promotion::Column::Id)
-            .filter(promotion::Column::Id.is_in(ids))
-            .filter(principal.scope_condition(
+        let visible: Vec<(Uuid,)> = tenant
+            .db()
+            .read()
+            .find::<promotion::Model>()
+            .filter(promotion::Model::ID.is_in(ids))
+            .filter(principal.scope(
                 &crate::permissions::READ,
-                promotion::Column::OrgId,
-                None,
+                promotion::Model::ORG_ID,
+                None::<Col<promotion::Model, Uuid>>,
             )?)
-            .scoped(tenant)
-            .into_tuple()
-            .all(tenant.database().read())
+            .select((promotion::Model::ID,))
+            .all()
             .await?;
-        Ok(vouchers.into_iter().filter(|voucher| visible.contains(&voucher.promotion_id)).collect())
+        Ok(vouchers
+            .into_iter()
+            .filter(|voucher| visible.contains(&(voucher.promotion_id,)))
+            .collect())
     }
 
     /// Một trang ví voucher (hết hạn gần nhất trước).
@@ -432,22 +439,15 @@ impl PromotionsService {
         status: Option<VoucherStatus>,
         page: &PageRequest,
     ) -> Result<Page<Voucher>, Error> {
-        let mut select = voucher::Entity::find()
-            .filter(voucher::Column::HolderUserId.eq(user_id))
-            .scoped(tenant);
+        let read = tenant.db().read();
+        let mut select =
+            read.find::<voucher::Model>().filter(voucher::Model::HOLDER_USER_ID.eq(Some(user_id)));
         if let Some(status) = status {
-            select = select.filter(voucher::Column::Status.eq(status_str(status)));
+            select = select.filter(voucher::Model::STATUS.eq(status_str(status).to_owned()));
         }
-        let page = fetch_page_by(
-            select,
-            voucher::Column::ExpiresAt,
-            |row| SortValue::Time(row.expires_at),
-            voucher::Column::Id,
-            |row| row.id,
-            page,
-            tenant.database().read(),
-        )
-        .await?;
+        let page = select
+            .page_by(voucher::Model::EXPIRES_AT, |row| row.expires_at, voucher::Model::ID, page)
+            .await?;
         Ok(page.map(|row| present(&row)))
     }
 
@@ -455,15 +455,17 @@ impl PromotionsService {
     /// theo lô, không phát event cho từng voucher.
     pub(crate) async fn expire_vouchers(&self, tenant: &TenantContext) -> Result<u64, Error> {
         let at = now();
-        Ok(voucher::Entity::update_many()
-            .col_expr(voucher::Column::Status, Expr::value("expired"))
-            .col_expr(voucher::Column::UpdatedAt, Expr::value(at))
-            .filter(voucher::Column::Status.eq("available"))
-            .filter(voucher::Column::ExpiresAt.lte(at))
-            .scoped(tenant)
-            .exec(tenant.database().write())
-            .await?
-            .rows_affected)
+        let transaction = tenant.db().begin_write().await?;
+        let expired = transaction
+            .update::<voucher::Model>()
+            .set(voucher::Model::STATUS, "expired".to_owned())
+            .set(voucher::Model::UPDATED_AT, at)
+            .filter(voucher::Model::STATUS.eq("available".to_owned()))
+            .filter(voucher::Model::EXPIRES_AT.lte(at))
+            .exec()
+            .await?;
+        transaction.commit().await?;
+        Ok(expired)
     }
 }
 
@@ -471,10 +473,12 @@ impl PromotionsService {
 impl PersonalData for PromotionsPrivacy {
     async fn export(&self, tenant: &TenantContext, user_id: Uuid) -> Result<Value, Error> {
         let vouchers = wallet(tenant, user_id, None).await?;
-        let reminders = crate::entity::reminder::Entity::find()
-            .filter(crate::entity::reminder::Column::UserId.eq(user_id))
-            .scoped(tenant)
-            .all(tenant.database().read())
+        let reminders = tenant
+            .db()
+            .read()
+            .find::<reminder::Model>()
+            .filter(reminder::Model::USER_ID.eq(user_id))
+            .all()
             .await?;
         Ok(json!({
             "vouchers": vouchers,
@@ -505,26 +509,26 @@ impl EventHandler for PromotionsPrivacy {
 /// Thu hồi voucher chưa dùng và bỏ liên kết người của tài khoản đã xoá.
 pub(crate) async fn erase_user(tenant: &TenantContext, user_id: Uuid) -> Result<(), Error> {
     let at = now();
-    let transaction = tenant.database().begin_write().await?;
-    voucher::Entity::update_many()
-        .col_expr(voucher::Column::Status, Expr::value("revoked"))
-        .col_expr(voucher::Column::UpdatedAt, Expr::value(at))
-        .filter(voucher::Column::HolderUserId.eq(user_id))
-        .filter(voucher::Column::Status.eq("available"))
-        .scoped(tenant)
-        .exec(&transaction)
+    let transaction = tenant.db().begin_write().await?;
+    transaction
+        .update::<voucher::Model>()
+        .set(voucher::Model::STATUS, "revoked".to_owned())
+        .set(voucher::Model::UPDATED_AT, at)
+        .filter(voucher::Model::HOLDER_USER_ID.eq(Some(user_id)))
+        .filter(voucher::Model::STATUS.eq("available".to_owned()))
+        .exec()
         .await?;
-    voucher::Entity::update_many()
-        .col_expr(voucher::Column::HolderUserId, Expr::value(Option::<Uuid>::None))
-        .col_expr(voucher::Column::UpdatedAt, Expr::value(at))
-        .filter(voucher::Column::HolderUserId.eq(user_id))
-        .scoped(tenant)
-        .exec(&transaction)
+    transaction
+        .update::<voucher::Model>()
+        .set(voucher::Model::HOLDER_USER_ID, None)
+        .set(voucher::Model::UPDATED_AT, at)
+        .filter(voucher::Model::HOLDER_USER_ID.eq(Some(user_id)))
+        .exec()
         .await?;
-    crate::entity::reminder::Entity::delete_many()
-        .filter(crate::entity::reminder::Column::UserId.eq(user_id))
-        .scoped(tenant)
-        .exec(&transaction)
+    transaction
+        .delete::<reminder::Model>()
+        .filter(reminder::Model::USER_ID.eq(user_id))
+        .exec()
         .await?;
     transaction.commit().await?;
     Ok(())
@@ -551,7 +555,7 @@ impl PromotionsService {
         let program = self.promotion(tenant, principal, id).await?;
         crate::service::readable(
             principal,
-            tenant.database().read(),
+            &tenant.db().read(),
             &crate::permissions::VOUCHERS_GRANT,
             program.row.org_id,
             || crate::programs::not_found(id),
@@ -580,15 +584,16 @@ async fn wallet(
     user_id: Uuid,
     status: Option<VoucherStatus>,
 ) -> Result<Vec<Voucher>, Error> {
+    let read = tenant.db().read();
     let mut select =
-        voucher::Entity::find().filter(voucher::Column::HolderUserId.eq(user_id)).scoped(tenant);
+        read.find::<voucher::Model>().filter(voucher::Model::HOLDER_USER_ID.eq(Some(user_id)));
     if let Some(status) = status {
-        select = select.filter(voucher::Column::Status.eq(status_str(status)));
+        select = select.filter(voucher::Model::STATUS.eq(status_str(status).to_owned()));
     }
     Ok(select
-        .order_by_asc(voucher::Column::ExpiresAt)
-        .order_by_asc(voucher::Column::Id)
-        .all(tenant.database().read())
+        .order_asc(voucher::Model::EXPIRES_AT)
+        .order_asc(voucher::Model::ID)
+        .all()
         .await?
         .iter()
         .map(present)

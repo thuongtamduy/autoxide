@@ -5,20 +5,17 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{
+    Params, Path, Query, Routes, Schema, State, ValidJson, Validate, endpoint,
+};
 use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
 use autoxide_kernel::reference::Submitted;
-use autoxide_kernel::response::{Created, Data, Problem};
+use autoxide_kernel::response::{Created, Data, Problem, Saved};
+use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
-use axum::extract::{Path, Query, State};
-use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Deserializer, Serialize};
-use utoipa::{IntoParams, ToSchema};
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::api::{
     AccountKey, Counterparty, Entry, LineAccount, NewEntry, NewLine, NewReversal, Side,
@@ -30,21 +27,26 @@ use crate::service::{
     AccountChange, AccountFilter, AccountView, EntryFilter, LedgerService, money,
 };
 
-pub(crate) fn routes(service: Arc<LedgerService>) -> OpenApiRouter {
-    OpenApiRouter::new()
-        .routes(routes!(list_books, create_book))
-        .routes(routes!(get_book))
-        .routes(routes!(list_accounts, open_account))
-        .routes(routes!(get_account, update_account))
-        .routes(routes!(account_lines))
-        .routes(routes!(account_balance))
-        .routes(routes!(list_entries, post_entry))
-        .routes(routes!(get_entry))
-        .routes(routes!(reverse_entry))
-        .routes(routes!(list_periods))
-        .routes(routes!(close_period))
-        .routes(routes!(trial_balance))
-        .with_state(service)
+pub(crate) fn routes(service: Arc<LedgerService>) -> Routes {
+    routes![
+        list_books,
+        create_book,
+        get_book,
+        list_accounts,
+        open_account,
+        get_account,
+        update_account,
+        account_lines,
+        account_balance,
+        list_entries,
+        post_entry,
+        get_entry,
+        reverse_entry,
+        list_periods,
+        close_period,
+        trial_balance,
+    ]
+    .with_state(service)
 }
 
 // Trường JSON có ba trạng thái: không gửi (`None`), `null` (`Some(None)`), có giá trị.
@@ -57,19 +59,19 @@ where
 }
 
 /// 201 + `Location` lần đầu; 200 khi gửi lại cùng `reference` và cùng nội dung.
-fn submitted(outcome: Submitted<Entry>) -> Response {
+fn submitted(outcome: Submitted<Entry>) -> Saved<Entry> {
     match outcome {
         Submitted::Created(entry) => {
-            Created::new(format!("/ledger/entries/{}", entry.id), entry).into_response()
+            Saved::Created(Created::new(format!("/ledger/entries/{}", entry.id), entry))
         }
-        Submitted::Replayed(entry) => Data { data: entry }.into_response(),
+        Submitted::Replayed(entry) => Saved::Existing(entry),
     }
 }
 
 // ---- Sổ -----------------------------------------------------------------------------------------
 
 /// A book: the ledger of one organization unit (an accounting entity).
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = LedgerBookResponse)]
 pub(crate) struct BookResponse {
     id: Uuid,
@@ -99,7 +101,7 @@ impl From<book::Model> for BookResponse {
 }
 
 /// A book to open.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = LedgerBookRequest)]
 pub(crate) struct BookRequest {
@@ -115,12 +117,11 @@ pub(crate) struct BookRequest {
 /// List the books in your scope.
 ///
 /// Requires `ledger.read`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/books",
-    extensions(("x-permissions" = json!(["ledger.read"]))),
+    permission = "ledger.read",
     operation_id = "list_ledger_books",
-    security(("bearer" = [])),
     params(PageQuery),
     responses(
         (status = 200, description = "One page of books.", body = Page<BookResponse>),
@@ -145,12 +146,11 @@ async fn list_books(
 ///
 /// Requires `ledger.accounts_manage` on the unit. A unit has at most one book; modules that post
 /// entries open it on first use.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/books",
-    extensions(("x-permissions" = json!(["ledger.accounts_manage"]))),
+    permission = "ledger.accounts_manage",
     operation_id = "create_ledger_book",
-    security(("bearer" = [])),
     request_body = BookRequest,
     responses(
         (status = 201, description = "The book.", body = Data<BookResponse>, headers(("Location" = String, description = "Path of the new book."))),
@@ -176,12 +176,11 @@ async fn create_book(
 /// Get a book.
 ///
 /// Requires `ledger.read` on the book's unit.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/books/{id}",
-    extensions(("x-permissions" = json!(["ledger.read"]))),
+    permission = "ledger.read",
     operation_id = "get_ledger_book",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the book.")),
     responses(
         (status = 200, description = "The book.", body = Data<BookResponse>),
@@ -202,7 +201,7 @@ async fn get_book(
 // ---- Tài khoản ------------------------------------------------------------------------------------
 
 /// A ledger account: one purpose, for one counterparty, in one currency, in one book.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = LedgerAccountResponse)]
 pub(crate) struct AccountResponse {
     id: Uuid,
@@ -257,7 +256,7 @@ fn describe_account(view: AccountView) -> Result<AccountResponse, Error> {
 }
 
 /// Which accounts.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct AccountsQuery {
     /// The book (required).
@@ -271,7 +270,7 @@ pub(crate) struct AccountsQuery {
 }
 
 /// An account to open.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = LedgerAccountRequest)]
 pub(crate) struct AccountRequest {
@@ -294,7 +293,7 @@ pub(crate) struct AccountRequest {
 }
 
 /// Changes to an account. Omitted fields stay; `null` clears.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = LedgerAccountChange)]
 pub(crate) struct AccountChangeRequest {
@@ -316,12 +315,11 @@ pub(crate) struct AccountChangeRequest {
 /// List the accounts of a book.
 ///
 /// Requires `ledger.read` on the book's unit.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/accounts",
-    extensions(("x-permissions" = json!(["ledger.read"]))),
+    permission = "ledger.read",
     operation_id = "list_ledger_accounts",
-    security(("bearer" = [])),
     params(AccountsQuery, PageQuery),
     responses(
         (status = 200, description = "One page of accounts with their balances.", body = Page<AccountResponse>),
@@ -357,12 +355,11 @@ async fn list_accounts(
 ///
 /// Requires `ledger.accounts_manage` on the unit. The same purpose, counterparty and currency
 /// again gives back the existing account (`200`).
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/accounts",
-    extensions(("x-permissions" = json!(["ledger.accounts_manage"]))),
+    permission = "ledger.accounts_manage",
     operation_id = "open_ledger_account",
-    security(("bearer" = [])),
     request_body = AccountRequest,
     responses(
         (status = 200, description = "The account existed already.", body = Data<AccountResponse>),
@@ -377,7 +374,7 @@ async fn open_account(
     tenant: TenantContext,
     principal: Principal,
     ValidJson(input): ValidJson<AccountRequest>,
-) -> Result<Response, Error> {
+) -> Result<Saved<AccountResponse>, Error> {
     let org = input.org_id.map_or_else(|| root_of(tenant.id()), OrgId::from_uuid);
     let currency = Currency::parse(&input.currency).map_err(|_| {
         Error::validation(vec![autoxide_kernel::error::FieldError::new(
@@ -404,21 +401,20 @@ async fn open_account(
     let id = view.account.id;
     let data = describe_account(view)?;
     Ok(if created {
-        Created::new(format!("/ledger/accounts/{id}"), data).into_response()
+        Saved::Created(Created::new(format!("/ledger/accounts/{id}"), data))
     } else {
-        Data { data }.into_response()
+        Saved::Existing(data)
     })
 }
 
 /// Get an account with its balance.
 ///
 /// Requires `ledger.read` on the book's unit.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/accounts/{id}",
-    extensions(("x-permissions" = json!(["ledger.read"]))),
+    permission = "ledger.read",
     operation_id = "get_ledger_account",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the account.")),
     responses(
         (status = 200, description = "The account.", body = Data<AccountResponse>),
@@ -441,12 +437,11 @@ async fn get_account(
 ///
 /// Requires `ledger.accounts_manage` on the book's unit. Purpose, counterparty and currency never
 /// change.
-#[utoipa::path(
+#[endpoint(
     patch,
     path = "/accounts/{id}",
-    extensions(("x-permissions" = json!(["ledger.accounts_manage"]))),
+    permission = "ledger.accounts_manage",
     operation_id = "update_ledger_account",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the account.")),
     request_body = AccountChangeRequest,
     responses(
@@ -475,7 +470,7 @@ async fn update_account(
 }
 
 /// One line on an account.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = LedgerAccountLine)]
 pub(crate) struct LineResponse {
     id: Uuid,
@@ -505,12 +500,11 @@ fn describe_line(row: line::Model) -> Result<LineResponse, Error> {
 /// List the entry lines on an account.
 ///
 /// Requires `ledger.read` on the book's unit.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/accounts/{id}/lines",
-    extensions(("x-permissions" = json!(["ledger.read"]))),
+    permission = "ledger.read",
     operation_id = "list_ledger_account_lines",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the account."), PageQuery),
     responses(
         (status = 200, description = "One page of lines, newest first by default.", body = Page<LineResponse>),
@@ -537,7 +531,7 @@ async fn account_lines(
 }
 
 /// The balance of an account.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = LedgerBalanceResponse)]
 pub(crate) struct BalanceResponse {
     account_id: Uuid,
@@ -548,7 +542,7 @@ pub(crate) struct BalanceResponse {
 }
 
 /// Which day.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct BalanceQuery {
     /// End of this day, `YYYY-MM-DD`; omit for the current balance.
@@ -558,12 +552,11 @@ pub(crate) struct BalanceQuery {
 /// Get the balance of an account, now or at the end of a day.
 ///
 /// Requires `ledger.read` on the book's unit.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/accounts/{id}/balance",
-    extensions(("x-permissions" = json!(["ledger.read"]))),
+    permission = "ledger.read",
     operation_id = "get_ledger_account_balance",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the account."), BalanceQuery),
     responses(
         (status = 200, description = "The balance.", body = Data<BalanceResponse>),
@@ -587,7 +580,7 @@ async fn account_balance(
 // ---- Bút toán ------------------------------------------------------------------------------------
 
 /// One line of a manual entry.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = LedgerLineRequest)]
 pub(crate) struct LineRequest {
@@ -598,7 +591,7 @@ pub(crate) struct LineRequest {
 }
 
 /// A manual entry to post.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = LedgerEntryRequest)]
 pub(crate) struct EntryRequest {
@@ -623,7 +616,7 @@ pub(crate) struct EntryRequest {
 }
 
 /// Which entries.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct EntriesQuery {
     /// Only the book of this unit.
@@ -639,7 +632,7 @@ pub(crate) struct EntriesQuery {
 }
 
 /// A reversal.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = LedgerReversalRequest)]
 pub(crate) struct ReversalRequest {
@@ -652,12 +645,11 @@ pub(crate) struct ReversalRequest {
 /// List entries in your scope.
 ///
 /// Requires `ledger.read`. Each entry comes with its lines.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/entries",
-    extensions(("x-permissions" = json!(["ledger.read"]))),
+    permission = "ledger.read",
     operation_id = "list_ledger_entries",
-    security(("bearer" = [])),
     params(EntriesQuery, PageQuery),
     responses(
         (status = 200, description = "One page of entries.", body = Page<Entry>),
@@ -692,12 +684,12 @@ async fn list_entries(
 /// already posted (`200`).
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/entries",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["ledger.post"]))),
+    permission = "ledger.post",
+    approval = "agent",
     operation_id = "post_ledger_entry",
-    security(("bearer" = [])),
     request_body = EntryRequest,
     responses(
         (status = 200, description = "The entry was posted before with this `reference` and content.", body = Data<Entry>),
@@ -714,7 +706,7 @@ async fn post_entry(
     tenant: TenantContext,
     principal: Principal,
     ValidJson(input): ValidJson<EntryRequest>,
-) -> Result<Response, Error> {
+) -> Result<Saved<Entry>, Error> {
     let org = input.org_id.map_or_else(|| root_of(tenant.id()), OrgId::from_uuid);
     let lines = input
         .lines
@@ -741,12 +733,11 @@ async fn post_entry(
 /// Get an entry with its lines.
 ///
 /// Requires `ledger.read` on the book's unit.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/entries/{id}",
-    extensions(("x-permissions" = json!(["ledger.read"]))),
+    permission = "ledger.read",
     operation_id = "get_ledger_entry",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the entry.")),
     responses(
         (status = 200, description = "The entry.", body = Data<Entry>),
@@ -770,12 +761,12 @@ async fn get_entry(
 /// dated in an open period. An entry is reversed at most once (a reversal may itself be reversed).
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/entries/{id}/reverse",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["ledger.reverse"]))),
+    permission = "ledger.reverse",
+    approval = "agent",
     operation_id = "reverse_ledger_entry",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the entry to reverse.")),
     request_body = ReversalRequest,
     responses(
@@ -794,7 +785,7 @@ async fn reverse_entry(
     principal: Principal,
     Path(id): Path<Uuid>,
     ValidJson(input): ValidJson<ReversalRequest>,
-) -> Result<Response, Error> {
+) -> Result<Saved<Entry>, Error> {
     let mut reversal = NewReversal::new("ledger", input.reference);
     reversal.effective_date = input.effective_date;
     Ok(submitted(service.reverse_manual(&tenant, &principal, id, reversal).await?))
@@ -803,7 +794,7 @@ async fn reverse_entry(
 // ---- Kỳ, bảng cân đối thử -------------------------------------------------------------------------
 
 /// An accounting period (a calendar month).
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = LedgerPeriodResponse)]
 pub(crate) struct PeriodResponse {
     id: Uuid,
@@ -841,7 +832,7 @@ impl From<PeriodView> for PeriodResponse {
 }
 
 /// Which book.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct BookQuery {
     /// The book (required).
@@ -851,12 +842,11 @@ pub(crate) struct BookQuery {
 /// List the periods of a book.
 ///
 /// Requires `ledger.read` on the book's unit. A period exists once an entry is dated in it.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/periods",
-    extensions(("x-permissions" = json!(["ledger.read"]))),
+    permission = "ledger.read",
     operation_id = "list_ledger_periods",
-    security(("bearer" = [])),
     params(BookQuery, PageQuery),
     responses(
         (status = 200, description = "One page of periods.", body = Page<PeriodResponse>),
@@ -888,12 +878,12 @@ async fn list_periods(
 /// in it afterwards. Cannot be undone; closing a closed period again returns it.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/periods/{id}/close",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["ledger.periods_close"]))),
+    permission = "ledger.periods_close",
+    approval = "agent",
     operation_id = "close_ledger_period",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the period.")),
     responses(
         (status = 200, description = "The closed period.", body = Data<PeriodResponse>),
@@ -914,7 +904,7 @@ async fn close_period(
 }
 
 /// One account in a trial balance.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = LedgerTrialBalanceRow)]
 pub(crate) struct TrialRowResponse {
     account_id: Uuid,
@@ -933,7 +923,7 @@ pub(crate) struct TrialRowResponse {
 }
 
 /// Debits and credits in one currency: always equal.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = LedgerTrialBalanceTotal)]
 pub(crate) struct TrialTotal {
     currency: String,
@@ -942,7 +932,7 @@ pub(crate) struct TrialTotal {
 }
 
 /// A trial balance.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = LedgerTrialBalanceResponse)]
 pub(crate) struct TrialBalanceResponse {
     book_id: Uuid,
@@ -954,7 +944,7 @@ pub(crate) struct TrialBalanceResponse {
 }
 
 /// Which book and days.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct TrialQuery {
     /// The book.
@@ -1009,12 +999,11 @@ pub(crate) fn describe_trial(
 ///
 /// Requires `ledger.read` on the book's unit. Per account: opening balance, debits, credits and
 /// closing balance; per currency, total debits equal total credits.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/trial-balance",
-    extensions(("x-permissions" = json!(["ledger.read"]))),
+    permission = "ledger.read",
     operation_id = "get_ledger_trial_balance",
-    security(("bearer" = [])),
     params(TrialQuery),
     responses(
         (status = 200, description = "The trial balance.", body = Data<TrialBalanceResponse>),

@@ -11,8 +11,8 @@
 //! Thứ tự khoá trong transaction (giống mọi đường ghi, không deadlock): dòng tạm giữ → dòng sổ (chia
 //! sẻ) → số dư theo `account_id` tăng dần.
 
+use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::{Date, Timestamp};
-use jiff::SignedDuration;
 use std::sync::Arc;
 
 use autoxide_kernel::access::{OrgTarget, Principal};
@@ -999,7 +999,7 @@ async fn settle_in(
     }
     if let Some(amount) = create_hold {
         let at = now();
-        let release_at = at + SignedDuration::from_hours(24 * (i64::from(plan.hold_days)));
+        let release_at = at + Duration::from_hours(24 * (i64::from(plan.hold_days)));
         hold::Entity::insert(hold::ActiveModel {
             id: Set(Uuid::now_v7()),
             tenant_id: Set(tenant.id().as_uuid()),
@@ -1063,7 +1063,7 @@ fn debtor_account(debtor: &Debtor, book: OrgId, seller: OrgId, amount: Money) ->
 /// Lịch `ledger.release_holds` (5 phút, mọi database).
 pub(crate) struct ReleaseHoldsJob(pub Arc<LedgerService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for ReleaseHoldsJob {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         self.0.release_due_holds(&job.database).await.map(|_| ())

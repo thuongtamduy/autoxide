@@ -357,7 +357,16 @@ impl ContentService {
             updated_by => UPDATED_BY,
             updated_at => UPDATED_AT,
         });
-        update.filter(Variant::ID.eq(id)).exec().await?;
+        // Chỉ ghi khi dòng còn đúng bản đã đọc: ghi cả mọi cột từ `before`, nên một thay đổi đồng thời (Postgres
+        // READ COMMITTED) không được bị ghi đè.
+        let changed = update
+            .filter(Variant::ID.eq(id))
+            .filter(Variant::UPDATED_AT.eq(before.updated_at))
+            .exec()
+            .await?;
+        if changed == 0 {
+            return Err(autoxide_kernel::version::changed());
+        }
         self.record_variant(&transaction, tenant, principal, Some(&before), Some(&after)).await?;
         transaction.commit().await?;
         Ok(after)

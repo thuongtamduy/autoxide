@@ -9,12 +9,11 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
+use autoxide_kernel::db::{Handle, InTenant, Queries as _, sum};
 use autoxide_kernel::doctor::{Check, Finding, Probe};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::task::{Task, TaskArgs, TaskArgument, TaskRun};
-use autoxide_kernel::tenancy::{DatabaseRegistry, ScopeExt, TenantContext};
-use sea_orm::sea_query::Expr;
-use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
+use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext};
 use uuid::Uuid;
 
 use crate::entity::{level, movement, reservation, reservation_line};
@@ -45,20 +44,20 @@ impl InventoryService {
         org: Option<Uuid>,
         limit: Option<u64>,
     ) -> Result<Vec<Mismatch>, Error> {
-        let snapshot = tenant.database().begin_snapshot().await?;
-        let mut select = level::Entity::find().scoped(tenant).order_by_asc(level::Column::Id);
+        let snapshot = tenant.db().begin_snapshot().await?;
+        let mut select = snapshot.find::<level::Model>().order_asc(level::Model::ID);
         if let Some(org) = org {
-            select = select.filter(level::Column::OrgId.eq(org));
+            select = select.filter(level::Model::ORG_ID.eq(org));
         }
         if let Some(limit) = limit {
             select = select.limit(limit);
         }
-        let levels = select.all(&snapshot).await?;
+        let levels = select.all().await?;
         let mut mismatches = Vec::new();
         for chunk in levels.chunks(500) {
             let ids: Vec<Uuid> = chunk.iter().map(|row| row.id).collect();
-            let ledger = ledger_sums(&snapshot, tenant, &ids).await?;
-            let held = crate::verify::held_sums(&snapshot, tenant, &ids).await?;
+            let ledger = ledger_sums(&snapshot, &ids).await?;
+            let held = crate::verify::held_sums(&snapshot, &ids).await?;
             for row in chunk {
                 let sum = ledger.get(&row.id).copied().unwrap_or(0);
                 let expected = row.on_hand - held.get(&row.id).copied().unwrap_or(0);
@@ -75,61 +74,55 @@ impl InventoryService {
                 }
             }
         }
+        snapshot.finish().await?;
         Ok(mismatches)
     }
 }
 
-/// Tổng `quantity` của sổ biến động theo dòng tồn. `CAST(… AS BIGINT)`: Postgres trả `numeric`
-/// cho `SUM(bigint)`.
-async fn ledger_sums<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
+/// Tổng `quantity` của sổ biến động theo dòng tồn (`db::sum`: `i64` trên cả hai database).
+async fn ledger_sums<H: Handle<Access = InTenant>>(
+    handle: &H,
     ids: &[Uuid],
 ) -> Result<HashMap<Uuid, i64>, Error> {
-    let rows: Vec<(Uuid, i64)> = movement::Entity::find()
-        .select_only()
-        .column(movement::Column::LevelId)
-        .column_as(Expr::cust("CAST(COALESCE(SUM(quantity), 0) AS BIGINT)"), "total")
-        .filter(movement::Column::LevelId.is_in(ids.iter().copied()))
-        .scoped(tenant)
-        .group_by(movement::Column::LevelId)
-        .into_tuple()
-        .all(connection)
+    let rows: Vec<(Uuid, i64)> = handle
+        .find::<movement::Model>()
+        .filter(movement::Model::LEVEL_ID.is_in(ids.iter().copied()))
+        .select((movement::Model::LEVEL_ID, sum(movement::Model::QUANTITY)))
+        .group_by(movement::Model::LEVEL_ID)
+        .all()
         .await?;
     Ok(rows.into_iter().collect())
 }
 
 /// Số đang giữ (chưa xuất, chưa trả) theo dòng tồn: dòng của chỗ giữ `held` / `confirmed`.
-pub(crate) async fn held_sums<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
+pub(crate) async fn held_sums<H: Handle<Access = InTenant>>(
+    handle: &H,
     ids: &[Uuid],
 ) -> Result<HashMap<Uuid, i64>, Error> {
-    let open: Vec<Uuid> = reservation::Entity::find()
-        .select_only()
-        .column(reservation::Column::Id)
-        .filter(reservation::Column::Status.is_in(["held", "confirmed"]))
-        .scoped(tenant)
-        .into_tuple()
-        .all(connection)
-        .await?;
+    let open: Vec<Uuid> = handle
+        .find::<reservation::Model>()
+        .filter(reservation::Model::STATUS.is_in(["held".to_owned(), "confirmed".to_owned()]))
+        .select((reservation::Model::ID,))
+        .all()
+        .await?
+        .into_iter()
+        .map(|(id,)| id)
+        .collect();
     let mut held = HashMap::new();
     for chunk in open.chunks(500) {
-        let rows: Vec<(Uuid, i64)> = reservation_line::Entity::find()
-            .select_only()
-            .column(reservation_line::Column::LevelId)
-            .column_as(
-                Expr::cust(
-                    "CAST(COALESCE(SUM(quantity - fulfilled_quantity - released_quantity), 0) AS BIGINT)",
-                ),
-                "total",
-            )
-            .filter(reservation_line::Column::ReservationId.is_in(chunk.iter().copied()))
-            .filter(reservation_line::Column::LevelId.is_in(ids.iter().copied()))
-            .scoped(tenant)
-            .group_by(reservation_line::Column::LevelId)
-            .into_tuple()
-            .all(connection)
+        use reservation_line::Model as Line;
+        let rows: Vec<(Uuid, i64)> = handle
+            .find::<Line>()
+            .filter(Line::RESERVATION_ID.is_in(chunk.iter().copied()))
+            .filter(Line::LEVEL_ID.is_in(ids.iter().copied()))
+            .select((
+                Line::LEVEL_ID,
+                sum(Line::QUANTITY.expr()
+                    - Line::FULFILLED_QUANTITY.expr()
+                    - Line::RELEASED_QUANTITY.expr()),
+            ))
+            .group_by(Line::LEVEL_ID)
+            .all()
             .await?;
         for (level, total) in rows {
             *held.entry(level).or_insert(0) += total;
