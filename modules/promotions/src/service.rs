@@ -9,7 +9,7 @@ use autoxide_kernel::access::{OrgTarget, Permission, Principal, Scope};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Outbox;
 use autoxide_kernel::tenancy::{DatabaseRegistry, OrgId, TenantContext, root_of};
-use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::time::{TimeUnit, TimeZone, Timestamp};
 use sea_orm::{ConnectionTrait, DbErr, SqlErr};
 use uuid::Uuid;
 
@@ -19,7 +19,6 @@ use autoxide_catalog::api::Catalog;
 use autoxide_kernel::entitlement::EntitlementsHandle;
 use autoxide_kernel::i18n::Translations;
 use autoxide_organizations::api::OrgDirectory;
-use jiff::tz::TimeZone;
 
 use crate::compiled::CompiledCache;
 use crate::config::PromotionsConfig;
@@ -69,8 +68,8 @@ impl PromotionsService {
         Ok(self
             .setting(tenant, org, "organizations.timezone")
             .await?
-            .and_then(|value| value.as_str().and_then(autoxide_kernel::time::zone))
-            .or_else(|| autoxide_kernel::time::zone("Asia/Ho_Chi_Minh"))
+            .and_then(|value| value.as_str().and_then(TimeZone::get))
+            .or_else(|| TimeZone::get("Asia/Ho_Chi_Minh"))
             .unwrap_or(TimeZone::UTC))
     }
 }
@@ -83,7 +82,7 @@ pub(crate) fn now() -> Timestamp {
 
 /// Cắt một thời điểm client gửi tới micro giây (như [`now`]).
 pub(crate) fn micros(at: Timestamp) -> Timestamp {
-    at.truncate(jiff::Unit::Microsecond)
+    at.truncate_to(TimeUnit::Microsecond)
 }
 
 /// Nút của chương trình mới khi người tạo không nêu: gốc nếu họ có `permission` cho cả khách; nút

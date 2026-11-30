@@ -24,24 +24,19 @@ mod relocation;
 mod sample;
 mod service;
 mod tools;
+mod usages;
 
 #[cfg(test)]
 mod tests;
-mod usages;
 
 use std::sync::Arc;
 
 use autoxide_content::api::LegacyMenus;
-use autoxide_kernel::access::Permission;
 use autoxide_kernel::config::{ConfigReader, Invalid};
+use autoxide_kernel::db::RecordInfo;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::event::EventInfo;
-use autoxide_kernel::mcp::Tool;
-use autoxide_kernel::migration::prelude::MigrationTrait;
-use autoxide_kernel::module::{Module, StartContext};
-use autoxide_kernel::task::Task;
+use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_media::api::Media;
-use utoipa_axum::router::OpenApiRouter;
 
 use crate::config::MenusConfig;
 use crate::service::{Dependencies, MenuService};
@@ -54,64 +49,37 @@ pub fn module() -> impl Module {
 #[derive(Default)]
 struct MenusModule {
     config: Option<MenusConfig>,
-    /// Có sau `start`.
-    service: Option<Arc<MenuService>>,
-    /// Sổ database, có sau `start`: lệnh nhập menu cũ tra ngữ cảnh của khách được nêu.
-    databases: Option<autoxide_kernel::tenancy::DatabaseRegistry>,
 }
 
+// Hợp đồng module (D-20261126-module-manifest): `manifest` khai mọi thứ tĩnh, `start` dựng service rồi đăng ký những
+// gì cần service (route, tool MCP, khối, lệnh nhập menu cũ, cấu hình cho giao diện…).
 impl Module for MenusModule {
-    fn navigation(&self) -> autoxide_kernel::module::navigation::Navigation {
+    fn manifest(&self) -> Manifest {
         use autoxide_kernel::module::navigation::{NavGroup, NavItem, Navigation};
-        Navigation::default().group(NavGroup::new("content", "Content", "file", 50)).item(
-            NavItem::new("content.menus", "content", "Menus", 30)
-                .permissions(&[crate::permissions::MENUS_READ]),
+        // Không nhầm với sổ điều hướng của trang quản trị: đây chính là sổ đó, mục "Menus" của nhóm nội dung.
+        let navigation =
+            Navigation::default().group(NavGroup::new("content", "Content", "file", 50)).item(
+                NavItem::new("content.menus", "content", "Menus", 30)
+                    .permissions(&[crate::permissions::MENUS_READ]),
+            );
+        Manifest::new(
+            "menus",
+            "Website menus (top bar, mega menu, footer) whose items point to addresses or to \
+             records of any module.",
         )
-    }
-
-    fn name(&self) -> &'static str {
-        "menus"
-    }
-
-    // Module buộc phải có (`context.require::<…>()?` trong `start`); bật module này thì chúng được
-    // bật kèm (bước 70 P1). Thứ dùng "nếu có" (`.ok()`) không khai ở đây.
-    fn depends_on(&self) -> Vec<&'static str> {
-        vec!["media"]
-    }
-
-    fn description(&self) -> &'static str {
-        "Website menus (top bar, mega menu, footer) whose items point to addresses or to \
-         records of any module."
-    }
-
-    fn migrations(&self) -> Vec<Box<dyn MigrationTrait>> {
-        migration::all()
-    }
-
-    fn permissions(&self) -> Vec<Permission> {
-        permissions::all()
-    }
-
-    fn events(&self) -> Vec<EventInfo> {
-        events::all()
-    }
-
-    fn client_config(
-        &self,
-    ) -> Result<Option<autoxide_kernel::module::ClientSection>, autoxide_kernel::error::Error> {
-        let Some(config) = &self.config else { return Ok(None) };
-        let section = client_config::section(config)?;
-        // Ngôn ngữ là cấu hình theo khách: request xác định được khách thì lấy của khách.
-        Ok(match &self.service {
-            Some(service) => section.map(|section| {
-                section.per_tenant(Arc::new(client_config::TenantLanguages(service.clone())))
-            }),
-            None => section,
-        })
-    }
-
-    fn tenant_settings(&self) -> Vec<autoxide_kernel::tenancy::TenantSetting> {
-        vec![config::TENANT_LOCALES, config::TENANT_DEFAULT_LOCALE]
+        .navigation(navigation)
+        // Module buộc phải có (`context.require::<…>()?` trong `start`); bật module này thì chúng được
+        // bật kèm (bước 70 P1). Thứ dùng "nếu có" (`.ok()`) không khai ở đây.
+        .depends_on(["media"])
+        // Tách / gộp khách (bước 38): chính sách ở `relocation.rs`.
+        .relocation(relocation::relocation())
+        .migrations(migration::all)
+        .records([RecordInfo::of::<entity::menu::Menu>(), RecordInfo::of::<entity::item::Item>()])
+        .tenant_settings([config::TENANT_LOCALES, config::TENANT_DEFAULT_LOCALE])
+        .permissions(permissions::all())
+        .events(events::all())
+        .translation("vi", include_str!("../locales/vi.json"))
+        .unstable(|unstable| unstable.blocks(blocks::all()))
     }
 
     fn configure(&mut self, reader: &mut ConfigReader<'_>) -> Result<(), Invalid> {
@@ -119,21 +87,14 @@ impl Module for MenusModule {
         Ok(())
     }
 
-    fn blocks(&self) -> Vec<autoxide_kernel::unstable::blocks::BlockType> {
-        blocks::all()
-    }
-
-    fn translations(&self) -> Vec<(&'static str, &'static str)> {
-        vec![("vi", include_str!("../locales/vi.json"))]
-    }
-
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
         let config = self
             .config
             .clone()
             .ok_or_else(|| Error::internal("module `menus` started before it was configured"))?;
+        let databases: autoxide_kernel::tenancy::DatabaseRegistry = context.kernel()?;
         let dependencies = Dependencies {
-            resources: context.resources(),
+            resources: context.kernel()?,
             media: context.require::<dyn Media>()?,
             // Không có `content` thì không có menu cũ để nhập: module vẫn chạy, chỉ lệnh nhập báo
             // không có nguồn.
@@ -150,36 +111,24 @@ impl Module for MenusModule {
                 move |view| config::locales_fit(view, &server_locales),
             ),
         )?;
-        let service = Arc::new(MenuService::new(context.outbox()?, dependencies, config));
-        context.reference_source(Arc::new(usages::Menus));
+        let service = Arc::new(MenuService::new(context.kernel()?, dependencies, config.clone()));
+        context.contribute::<dyn autoxide_kernel::unstable::usages::ReferenceSource>(Arc::new(
+            usages::Menus,
+        ))?;
         // Khối `menus.menu` của trang dựng từ khối (bước 67).
         context.block_data(blocks::MENU.name, Arc::new(blocks::MenuBlocks(service.clone())))?;
         // Dữ liệu mẫu cho khách mới (gói có `sample_data`) và cho `autoxide demo`.
         context.contribute::<dyn autoxide_kernel::tenancy::SampleData>(Arc::new(
             sample::SampleMenus(service.clone()),
         ))?;
-        self.service = Some(service);
-        self.databases = Some(context.tenancy());
-        Ok(())
-    }
-
-    fn routes(&self) -> OpenApiRouter {
-        self.service.clone().map_or_else(OpenApiRouter::new, http::routes)
-    }
-
-    fn tools(&self) -> Vec<Tool> {
-        self.service.as_ref().map_or_else(Vec::new, tools::all)
-    }
-
-    fn tasks(&self) -> Vec<Task> {
-        match (self.service.clone(), self.databases.clone()) {
-            (Some(service), Some(databases)) => vec![legacy::task(service, databases)],
-            _ => Vec::new(),
+        // Ngôn ngữ là cấu hình theo khách: request xác định được khách thì lấy của khách.
+        if let Some(section) = client_config::section(&config)? {
+            context.client_config(
+                section.per_tenant(Arc::new(client_config::TenantLanguages(service.clone()))),
+            )?;
         }
-    }
-
-    // Tách / gộp khách (bước 38): chính sách ở `relocation.rs`.
-    fn relocation(&self) -> autoxide_kernel::tenancy::Relocation {
-        relocation::relocation()
+        context.task(legacy::task(service.clone(), databases))?;
+        context.tools(tools::all(&service))?;
+        context.routes(http::routes(service))
     }
 }

@@ -264,7 +264,7 @@ impl InventoryService {
 
 pub(crate) struct Allocate(pub Arc<InventoryService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for Allocate {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let tenant =

@@ -8,6 +8,7 @@ use std::sync::Arc;
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
+use autoxide_kernel::http::Schema;
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler};
 use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
 use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
@@ -16,7 +17,6 @@ use sea_orm::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::entity::{code, promotion};
@@ -34,7 +34,9 @@ const ALPHABET: &[u8] = b"23456789ABCDEFGHJKMNPQRSTUVWXYZ";
 pub(crate) const INLINE_LIMIT: u32 = 500;
 
 /// Codes to add to a promotion.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, validator::Validate)]
+#[derive(
+    Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Schema, autoxide_kernel::http::Validate,
+)]
 #[serde(deny_unknown_fields)]
 #[schema(as = PromotionsNewCodes)]
 pub(crate) struct NewCodes {
@@ -332,7 +334,7 @@ impl PromotionsService {
 /// Bộ chạy job `promotions.generate_codes`.
 pub(crate) struct GenerateCodesJob(pub Arc<PromotionsService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for GenerateCodesJob {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let payload: GenerateCodes =

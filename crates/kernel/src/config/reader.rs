@@ -334,6 +334,16 @@ where
     }
 }
 
+/// Reads a yes/no setting: `true` or `false` (surrounding spaces ignored, nothing else accepted); use it with
+/// [`ConfigReader::get_with`]. The error message states the two valid values.
+pub fn parse_bool(raw: &str) -> Result<bool, String> {
+    match raw.trim() {
+        "true" => Ok(true),
+        "false" => Ok(false),
+        _ => Err("must be `true` or `false`".to_owned()),
+    }
+}
+
 /// `raw` with the user name and password of a URL (`scheme://user:pw@host…`) replaced by `***`, so an invalid address
 /// setting never prints a password in an error.
 fn without_userinfo(raw: &str) -> std::borrow::Cow<'_, str> {

@@ -126,7 +126,7 @@ pub(crate) struct SimulateInput {
     outcome: String,
     /// The amount the partner reports collected, in the smallest unit of the payment's currency
     /// (e.g. `150000` for 150,000 VND); omit for exactly the amount due. Another amount puts the
-    /// payment in `needs_review`.
+    /// payment in `needs_review`. Must be omitted when `outcome` is `failed`.
     amount_minor: Option<i64>,
 }
 

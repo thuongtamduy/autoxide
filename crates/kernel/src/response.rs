@@ -50,6 +50,35 @@ impl<T: Serialize> IntoResponse for Accepted<T> {
     }
 }
 
+/// Like [`Accepted`], with a `Location` header pointing to where the client follows the work (a request it can
+/// poll): `202 Accepted`, body `{"data": ...}`. `path` is relative to the API root, as for [`Created`]:
+/// `Ok(AcceptedAt::new(format!("/content/translation-requests/{id}"), request))`. Declare the header in the
+/// endpoint's `202` response (`headers(("Location" = String, description = "…"))`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct AcceptedAt<T> {
+    pub path: String,
+    pub data: T,
+}
+
+impl<T> AcceptedAt<T> {
+    pub fn new(path: impl Into<String>, data: T) -> Self {
+        AcceptedAt { path: path.into(), data }
+    }
+}
+
+impl<T: Serialize> IntoResponse for AcceptedAt<T> {
+    fn into_response(self) -> Response {
+        let location = format!("{}{}", crate::http::API_PREFIX, self.path);
+        let mut response = Accepted(self.data).into_response();
+        // Đường dẫn do code ghép từ id: không bao giờ sai; phòng hờ thì vẫn trả 202, không `Location`.
+        if let Ok(value) = axum::http::HeaderValue::from_str(&location) {
+            response.headers_mut().insert(axum::http::header::LOCATION, value);
+        }
+        response
+    }
+}
+
 /// The result of a command that creates a record or finds it already done (completing an upload twice):
 /// [`Created`] answers 201 with `Location`, `Existing` answers 200 with `{"data": ...}`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -251,6 +280,22 @@ impl IntoResponse for Error {
 mod tests {
     use super::*;
     use crate::error::FieldError;
+
+    #[test]
+    fn accepted_at_tra_202_kem_location_va_than_data() {
+        let response =
+            AcceptedAt::new("/content/translation-requests/7", serde_json::json!({"id": 7}))
+                .into_response();
+        assert_eq!(response.status(), axum::http::StatusCode::ACCEPTED);
+        assert_eq!(
+            response.headers()[axum::http::header::LOCATION],
+            "/api/v1/content/translation-requests/7"
+        );
+        // Đường dẫn không làm được header: vẫn 202, không `Location`.
+        let response = AcceptedAt::new("/x\n", 1).into_response();
+        assert_eq!(response.status(), axum::http::StatusCode::ACCEPTED);
+        assert!(!response.headers().contains_key(axum::http::header::LOCATION));
+    }
 
     async fn body_json(response: Response) -> serde_json::Value {
         let bytes = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();

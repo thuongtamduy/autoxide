@@ -19,7 +19,6 @@ use autoxide_kernel::resource::ResourceDirectory;
 use autoxide_kernel::secret::SecretKey;
 use autoxide_kernel::tenancy::DatabaseRegistry;
 use autoxide_kernel::tokens::OneTimeTokens;
-use sea_orm::{DbErr, SqlErr};
 use uuid::Uuid;
 
 use crate::config::NewsletterConfig;
@@ -126,10 +125,6 @@ impl NewsletterService {
 /// Bây giờ, cắt tới micro giây để hai database trả cùng giá trị.
 pub(crate) fn now() -> Timestamp {
     Timestamp::now()
-}
-
-pub(crate) fn is_unique_violation(error: &DbErr) -> bool {
-    matches!(error.sql_err(), Some(SqlErr::UniqueConstraintViolation(_)))
 }
 
 /// Đọc cột JSON đã do chính module ghi; hỏng là lỗi nội bộ.

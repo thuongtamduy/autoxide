@@ -42,7 +42,7 @@ fn too_many(count: usize) -> Result<(), Error> {
     Ok(())
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl Inventory for InventoryService {
     async fn availability(
         &self,
@@ -229,7 +229,7 @@ pub(crate) fn schedules() -> Vec<Schedule> {
 /// Ghi phiếu nhập (`false`) hay trả hàng nhà cung cấp (`true`) vào sổ cái.
 struct PostToLedger(Arc<InventoryService>, bool);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for PostToLedger {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let tenant =
@@ -248,7 +248,7 @@ impl JobHandler for PostToLedger {
 
 struct ExpireLots(Arc<InventoryService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for ExpireLots {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         self.0.expire_lots(&job.database).await.map(|_| ())
@@ -257,7 +257,7 @@ impl JobHandler for ExpireLots {
 
 struct ExpireReservations(Arc<InventoryService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for ExpireReservations {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         self.0.expire_due(&job.database).await.map(|_| ())
@@ -270,7 +270,7 @@ pub(crate) fn subscriptions(service: &Arc<InventoryService>) -> Vec<Subscription
 
 struct Listener(Arc<InventoryService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl EventHandler for Listener {
     async fn handle(&self, event: &Delivered) -> Result<(), Error> {
         if event.name == PROFILE_UPDATED {

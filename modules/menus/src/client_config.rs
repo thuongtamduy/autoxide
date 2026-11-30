@@ -1,14 +1,14 @@
 //! Phần của `menus` trong cấu hình cho giao diện (D-271).
 
 use autoxide_kernel::error::Error;
+use autoxide_kernel::http::Schema;
 use autoxide_kernel::module::ClientSection;
 use serde::Serialize;
-use utoipa::ToSchema;
 
 use crate::config::MenusConfig;
 
 /// Menu settings an interface needs.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 #[schema(as = MenusClientConfig)]
 struct MenusClientConfig {
     /// Languages menus may be written in (tenant setting `menus.locales`, otherwise
@@ -32,7 +32,7 @@ pub(crate) fn section(config: &MenusConfig) -> Result<Option<ClientSection>, Err
 /// Ngôn ngữ menu của khách (cấu hình `menus.locales`, `menus.default_locale`).
 pub(crate) struct TenantLanguages(pub(crate) std::sync::Arc<crate::service::MenuService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl autoxide_kernel::module::TenantClientSection for TenantLanguages {
     async fn overrides(
         &self,
