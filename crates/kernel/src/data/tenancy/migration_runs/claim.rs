@@ -223,18 +223,19 @@ pub(crate) async fn finish(
     error: Option<String>,
 ) -> Result<(), Error> {
     let status = if error.is_some() { "failed" } else { "done" };
-    let mut active = entity::ActiveModel {
-        id: Set(id),
-        status: Set(status.to_owned()),
-        updated_at: Set(now()),
-        active_key: Set(None),
-        error: Set(error),
-        ..Default::default()
-    };
+    // `UPDATE` không đọc lại dòng (khác `ActiveModel::update`, đọc lại MỌI cột của entity): `rollback --to` đóng lượt sau
+    // khi đã lùi database chính, lúc cột mới hơn bản đích (vd `backup` của m0045) đã bị gỡ.
+    let mut update = Entity::update_many()
+        .col_expr(Column::Status, sea_orm::sea_query::Expr::value(status))
+        .col_expr(Column::UpdatedAt, sea_orm::sea_query::Expr::value(now()))
+        .col_expr(Column::ActiveKey, sea_orm::sea_query::Expr::value(Option::<String>::None))
+        .col_expr(Column::Error, sea_orm::sea_query::Expr::value(error))
+        .filter(Column::Id.eq(id));
     if let Some(applied) = applied {
-        active.result = Set(serde_json::to_string(applied).map_err(Error::internal)?);
+        let result = serde_json::to_string(applied).map_err(Error::internal)?;
+        update = update.col_expr(Column::Result, sea_orm::sea_query::Expr::value(result));
     }
-    active.update(control.write()).await?;
+    update.exec(control.write()).await?;
     tracing::info!(run_id = %id, status, "placement migration run finished");
     Ok(())
 }
