@@ -35,6 +35,7 @@ mod filter_parse;
 mod find_limits;
 mod health;
 mod http;
+mod index_conds;
 mod job;
 mod job_lease;
 mod job_runs;

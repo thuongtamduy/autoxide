@@ -229,6 +229,21 @@ pub struct Assignment<R> {
     _marker: PhantomData<fn() -> R>,
 }
 
+impl<R: Record> Col<R, Uuid> {
+    // `column IN (câu con trên bảng của kernel)` — chỉ mục nhãn, chỉ mục trường tự định nghĩa: câu con đã lọc theo
+    // `tenant`, và điều kiện mang nguồn gốc đó như `Queries::sub`, nên query của handle khách khác (hay "mọi khách")
+    // từ chối nó.
+    pub(crate) fn in_kernel_sub(
+        self,
+        statement: sea_query::SelectStatement,
+        tenant: Uuid,
+    ) -> Cond<R> {
+        let mut condition = Cond::wrap(self.sq().in_subquery(statement));
+        condition.subs = vec![SubOrigin::Handle(Some(tenant))];
+        condition
+    }
+}
+
 /// A settable column in the update list of `on_conflict_update` (`R::X.updated()`).
 #[non_exhaustive]
 pub struct Updated<R> {
