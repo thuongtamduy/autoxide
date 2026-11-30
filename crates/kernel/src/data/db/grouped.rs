@@ -172,9 +172,9 @@ impl<H: Handle, R: Record, Out: FromRow> Grouped<'_, H, R, Out> {
                 (total().gt(count), tie.lt(key))
             };
             statement.cond_having(
-                sea_query::Condition::any().add(beyond).add(
-                    sea_query::Condition::all().add(total().eq(count)).add(tie_past.inner),
-                ),
+                sea_query::Condition::any()
+                    .add(beyond)
+                    .add(sea_query::Condition::all().add(total().eq(count)).add(tie_past.inner)),
             );
         }
         let (rank_order, tie_order) = if most_first {
