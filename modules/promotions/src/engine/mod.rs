@@ -20,6 +20,7 @@ mod tests;
 use std::collections::{BTreeMap, HashMap};
 
 use autoxide_kernel::money::Money;
+use autoxide_kernel::time::DateTime;
 use uuid::Uuid;
 
 use crate::api::{Cart, GiftChoice, PromotionClass};
@@ -68,7 +69,7 @@ pub(crate) struct Input<'a> {
     /// Chuỗi nút của cửa hàng, gồm chính nó.
     pub ancestors: &'a [Uuid],
     /// `cart.at` theo giờ địa phương của cửa hàng (khung giờ).
-    pub local: jiff::civil::DateTime,
+    pub local: DateTime,
     pub best_for_buyer: bool,
     pub max_vouchers_per_class: usize,
     /// promotion_id → mã / voucher đã kiểm hợp lệ.
@@ -402,12 +403,14 @@ fn best_for_buyer<'p>(
 }
 
 /// Khung giờ: không có dòng nào = cả ngày.
-pub(crate) fn in_windows(program: &Program, local: jiff::civil::DateTime) -> bool {
+pub(crate) fn in_windows(program: &Program, local: DateTime) -> bool {
     if program.windows.is_empty() {
         return true;
     }
-    let day_bit = 1 << local.weekday().to_monday_zero_offset();
-    let minute = i32::from(local.hour()) * 60 + i32::from(local.minute());
+    // Bit 0 = thứ Hai … bit 6 = Chủ nhật.
+    let day_bit = 1 << (local.day_of_week().number_from_monday() - 1);
+    let time = local.time();
+    let minute = i32::from(time.hour()) * 60 + i32::from(time.minute());
     program.windows.iter().any(|window| {
         window.weekdays & day_bit != 0
             && minute >= window.start_minute

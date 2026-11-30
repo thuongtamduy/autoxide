@@ -3,6 +3,7 @@
 
 use autoxide_catalog::api::PriceQuery;
 use autoxide_kernel::error::Error;
+use autoxide_kernel::http::Schema;
 use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::pagination::{Page, PageRequest, page_of};
 use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
@@ -10,7 +11,6 @@ use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::tenancy::Site;
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
 use serde::Serialize;
-use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::api::{Cart, CartLine};
@@ -23,7 +23,7 @@ use crate::service::PromotionsService;
 const CODES_PER_PROGRAM: u64 = 3;
 
 /// A public coupon that lowers the price of a product.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = PromotionsProductCode)]
 pub(crate) struct ProductCode {
     /// The coupon to enter at checkout.

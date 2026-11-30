@@ -6,14 +6,13 @@ use std::sync::Arc;
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::decimal::Rounding;
 use autoxide_kernel::error::{Error, FieldError};
+use autoxide_kernel::http::{Schema, Validate};
 use autoxide_kernel::mcp::Tool;
 use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::pagination::{NaturalOrderPageQuery, Page, PageRequest, page_of};
 use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
 use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::api::{PriceMode, TaxQuote, TaxQuoteRequest, TaxableLine};
 use crate::http::rate_sort_key;
@@ -23,7 +22,7 @@ use crate::service::TaxService;
 // Trường phẳng (client MCP không đọc `$ref`): dòng khai inline, số tiền là chữ thập phân theo đơn
 // vị chính trong `currency` của chứng từ.
 /// One line to tax.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct LineInput {
     /// Your id of the line.
@@ -37,7 +36,7 @@ pub(crate) struct LineInput {
 }
 
 /// A document to tax.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct QuoteInput {
     /// Tax jurisdiction, e.g. `VN`.
@@ -56,7 +55,7 @@ pub(crate) struct QuoteInput {
 }
 
 /// Which rates.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RatesInput {
     /// Tax jurisdiction, e.g. `VN`.
@@ -74,7 +73,7 @@ pub(crate) struct RatesInput {
 }
 
 /// A rate in force.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 pub(crate) struct RateItem {
     category: String,
     tax_kind: String,

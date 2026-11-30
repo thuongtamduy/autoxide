@@ -13,10 +13,10 @@ use std::collections::{BTreeMap, HashMap};
 
 use autoxide_catalog::api::{ProductKind, ProductStatus, SaleMode, VariantSnapshot};
 use autoxide_kernel::error::{Error, FieldError};
+use autoxide_kernel::http::Schema;
 use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect};
 use serde::Serialize;
-use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::api::MAX_IDS;
@@ -29,7 +29,7 @@ pub(crate) const MAX_PUBLIC_VARIANTS: usize = 100;
 const MAX_STORES: u64 = 200;
 
 /// How much of a variant a store can sell, without revealing large stock numbers.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Schema)]
 #[serde(rename_all = "snake_case")]
 #[schema(as = InventoryPublicStockLevel)]
 pub(crate) enum StockLevel {
@@ -44,7 +44,7 @@ pub(crate) enum StockLevel {
 }
 
 /// Availability of one variant at one store.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Schema)]
 #[schema(as = InventoryPublicAvailability)]
 pub(crate) struct PublicAvailability {
     pub variant_id: Uuid,

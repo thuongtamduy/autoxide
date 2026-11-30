@@ -4,17 +4,16 @@
 //! cảnh báo không chặn. Hạn mức là dữ liệu (`promotions_legal_limits`); không có dữ liệu thì không
 //! tự cho qua (`promotions.no_legal_data`).
 
-use autoxide_kernel::time::{Date, Timestamp};
-use jiff::SignedDuration;
+use autoxide_kernel::time::{Date, Duration, TimeZone, Timestamp};
 use std::collections::{BTreeMap, BTreeSet};
 
 use autoxide_catalog::api::{FloorAction, PriceQuery};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
+use autoxide_kernel::http::Schema;
 use autoxide_kernel::money::Currency;
 use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext};
 use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter};
 use serde::Serialize;
-use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::entity::{notice, promotion};
@@ -23,7 +22,7 @@ use crate::model::{Exclusivity, Kind, Program, RewardSelection, Scope, Status};
 use crate::service::PromotionsService;
 
 /// How serious a failed check is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Schema)]
 #[serde(rename_all = "snake_case")]
 #[schema(as = PromotionsCheckSeverity)]
 pub(crate) enum Severity {
@@ -34,7 +33,7 @@ pub(crate) enum Severity {
 }
 
 /// One check made before a promotion is turned on.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Schema)]
 #[schema(as = PromotionsActivationCheck)]
 pub(crate) struct Check {
     /// What was checked, or the error code when it failed: `legal_limit` /
@@ -66,16 +65,14 @@ pub(crate) fn legal_day(at: Timestamp) -> Date {
 
 /// Đầu ngày `day` theo giờ của vùng luật, đổi ra UTC.
 pub(crate) fn day_start(day: Date) -> Timestamp {
-    let midnight = day.to_jiff().to_datetime(jiff::civil::Time::midnight());
     // Việt Nam không đổi giờ theo mùa: luôn có đúng một thời điểm; nhánh dự phòng chỉ để không
     // phải `unwrap`.
-    autoxide_kernel::time::from_local(&legal_zone(), midnight)
-        .unwrap_or_else(|| day.start_of_day_utc())
+    day.start_of_day_in(&legal_zone()).unwrap_or_else(|| day.start_of_day_utc())
 }
 
 /// Múi giờ của vùng luật. Dữ liệu múi giờ đóng gói sẵn nên luôn có; UTC chỉ để không phải `unwrap`.
-fn legal_zone() -> jiff::tz::TimeZone {
-    autoxide_kernel::time::zone("Asia/Ho_Chi_Minh").unwrap_or(jiff::tz::TimeZone::UTC)
+fn legal_zone() -> TimeZone {
+    TimeZone::get("Asia/Ho_Chi_Minh").unwrap_or(TimeZone::UTC)
 }
 
 /// Số ngày (theo lịch) chương trình chạy trong năm `year`.
@@ -84,7 +81,7 @@ fn days_in_year(starts_at: Timestamp, ends_at: Timestamp, year: i16) -> i64 {
         return 0;
     };
     let from = legal_day(starts_at).max(first);
-    let to = legal_day(ends_at - SignedDuration::from_micros(1)).min(last);
+    let to = legal_day(ends_at - Duration::from_micros(1)).min(last);
     if to < from { 0 } else { to.days_since(from) + 1 }
 }
 
@@ -437,12 +434,12 @@ impl PromotionsService {
                 .filter(promotion::Column::EndsAt.gt(program.starts_at));
         } else {
             let year = legal_day(program.starts_at).year();
-            let first = Date::new(year, 1, 1)
-                .map(|day| day.start_of_day_utc() - SignedDuration::from_hours(7));
+            let first =
+                Date::new(year, 1, 1).map(|day| day.start_of_day_utc() - Duration::from_hours(7));
             if let Some(first) = first {
-                select = select.filter(promotion::Column::EndsAt.gt(first)).filter(
-                    promotion::Column::StartsAt.lt(first + SignedDuration::from_hours(24 * 366)),
-                );
+                select = select
+                    .filter(promotion::Column::EndsAt.gt(first))
+                    .filter(promotion::Column::StartsAt.lt(first + Duration::from_hours(24 * 366)));
             }
         }
         let rows = select.all(read).await?;

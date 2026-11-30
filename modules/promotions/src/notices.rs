@@ -5,11 +5,11 @@
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
+use autoxide_kernel::http::Schema;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::{Date, Timestamp};
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder};
 use serde::Serialize;
-use utoipa::ToSchema;
 use uuid::Uuid;
 
 use autoxide_kernel::tenancy::ScopeExt;
@@ -21,7 +21,7 @@ use crate::legal::legal_kind;
 use crate::service::PromotionsService;
 
 /// The data of a promotion notice, one entry per authority.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = PromotionsNoticeExport)]
 pub(crate) struct NoticeExport {
     pub promotion_id: Uuid,
@@ -58,7 +58,7 @@ pub(crate) struct NoticeExport {
 }
 
 /// The notice to one authority.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = PromotionsNoticeEntry)]
 pub(crate) struct NoticeEntry {
     /// Authority, e.g. `province:79` (the provincial Department of Industry and Trade).

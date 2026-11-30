@@ -38,20 +38,10 @@ mod tests;
 
 use std::sync::Arc;
 
-use autoxide_kernel::access::Permission;
 use autoxide_kernel::config::{ConfigReader, Invalid};
-use autoxide_kernel::doctor::Check;
-use autoxide_kernel::entitlement::{Feature, Limit};
 use autoxide_kernel::error::Error;
-use autoxide_kernel::event::{EventInfo, Subscription};
-use autoxide_kernel::job::{JobRegistration, Schedule};
-use autoxide_kernel::mcp::Tool;
-use autoxide_kernel::migration::prelude::MigrationTrait;
-use autoxide_kernel::module::{Module, StartContext};
-use autoxide_kernel::task::Task;
-use autoxide_kernel::tenancy::{DatabaseRegistry, Relocation};
-use autoxide_kernel::unstable::reasons::ReasonList;
-use utoipa_axum::router::OpenApiRouter;
+use autoxide_kernel::event::Subscription;
+use autoxide_kernel::module::{Manifest, Module, Stability, StartContext};
 
 use crate::config::InventoryConfig;
 use crate::service::{InventoryService, Parts};
@@ -64,71 +54,34 @@ pub fn module() -> impl Module {
 #[derive(Default)]
 struct InventoryModule {
     config: Option<InventoryConfig>,
-    /// Có sau `start`.
-    service: Option<Arc<InventoryService>>,
-    databases: Option<DatabaseRegistry>,
 }
 
+// Hợp đồng module (D-20261126-module-manifest): `manifest` khai mọi thứ tĩnh, `start` dựng service rồi đăng ký những
+// gì cần service (route, tool MCP, job, event nghe, lệnh kiểm, trait cho module khác).
 impl Module for InventoryModule {
-    fn name(&self) -> &'static str {
-        "inventory"
-    }
-
-    // Thử nghiệm từ bước 71 G1 (D-20261130-module-tiers-1-0): chưa có người dùng thật. Chỉ chạy khi
-    // `AUTOXIDE_MODULES` nêu tên.
-    fn stability(&self) -> autoxide_kernel::module::Stability {
-        autoxide_kernel::module::Stability::Experimental
-    }
-
-    // Module buộc phải có (`context.require::<…>()?` trong `start`); bật module này thì chúng được
-    // bật kèm (bước 70 P1). Thứ dùng "nếu có" (`.ok()`) không khai ở đây.
-    fn depends_on(&self) -> Vec<&'static str> {
-        vec!["catalog"]
-    }
-
-    fn description(&self) -> &'static str {
-        "Stock per variant and warehouse with an append-only movement ledger, reservations that \
-         never oversell, transfers, stock counts, lots, serials and purchasing."
-    }
-
-    fn migrations(&self) -> Vec<Box<dyn MigrationTrait>> {
-        migration::all()
-    }
-
-    fn permissions(&self) -> Vec<Permission> {
-        permissions::all()
-    }
-
-    fn events(&self) -> Vec<EventInfo> {
-        events::all()
-    }
-
-    fn translations(&self) -> Vec<(&'static str, &'static str)> {
-        vec![("vi", include_str!("../locales/vi.json"))]
-    }
-
-    fn features(&self) -> Vec<Feature> {
-        service::features()
-    }
-
-    fn limits(&self) -> Vec<Limit> {
-        vec![service::WAREHOUSES_LIMIT]
-    }
-
-    fn relocation(&self) -> Relocation {
-        relocation::relocation()
-    }
-
-    fn org_settings(&self) -> Vec<autoxide_kernel::tenancy::OrgSetting> {
-        vec![lots::EXPIRING_DAYS]
-    }
-
-    fn reason_lists(&self) -> Vec<ReasonList> {
-        levels::reason_lists()
-    }
-
-    fn tenant_settings(&self) -> Vec<autoxide_kernel::tenancy::TenantSetting> {
-        vec![config::RESTOCK_CONFIRM_LINK]
+    fn manifest(&self) -> Manifest {
+        Manifest::new(
+            "inventory",
+            "Stock per variant and warehouse with an append-only movement ledger, reservations that \
+             never oversell, transfers, stock counts, lots, serials and purchasing.",
+        )
+        // Thử nghiệm từ bước 71 G1 (D-20261130-module-tiers-1-0): chưa có người dùng thật. Chỉ chạy khi
+        // `AUTOXIDE_MODULES` nêu tên.
+        .stability(Stability::Experimental)
+        // Module buộc phải có (`context.require::<…>()?` trong `start`); bật module này thì chúng được
+        // bật kèm (bước 70 P1). Thứ dùng "nếu có" (`.ok()`) không khai ở đây.
+        .depends_on(["catalog"])
+        .migrations(migration::all)
+        .permissions(permissions::all())
+        .events(events::all())
+        .translation("vi", include_str!("../locales/vi.json"))
+        .features(service::features())
+        .limits([service::WAREHOUSES_LIMIT])
+        .relocation(relocation::relocation())
+        .org_settings([lots::EXPIRING_DAYS])
+        .reason_lists(levels::reason_lists())
+        .tenant_settings([config::RESTOCK_CONFIRM_LINK])
+        .schedules(contract::schedules())
     }
 
     fn configure(&mut self, reader: &mut ConfigReader<'_>) -> Result<(), Invalid> {
@@ -138,16 +91,17 @@ impl Module for InventoryModule {
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
         let config = self.config.clone().unwrap_or_default();
-        let databases = context.tenancy();
+        // `kernel::<…>()`: một cách lấy mọi handle của kernel; kiểu đích cho trình biên dịch biết lấy handle nào.
+        let databases: autoxide_kernel::tenancy::DatabaseRegistry = context.kernel()?;
         let parts = Parts {
-            outbox: context.outbox()?,
-            entitlements: context.entitlements(),
+            outbox: context.kernel()?,
+            entitlements: context.kernel()?,
             databases: databases.clone(),
             // `catalog` đăng ký trước `inventory` và là bắt buộc: tồn là của biến thể.
             catalog: context.require::<dyn autoxide_catalog::api::Catalog>()?,
             // `organizations` không bắt buộc: thiếu thì không kiểm loại nút kho.
             orgs: context.require::<dyn autoxide_organizations::api::OrgDirectory>().ok(),
-            reasons: context.reason_codes(),
+            reasons: context.kernel()?,
             // `ledger` không bắt buộc: thiếu thì phiếu nhập không ghi sổ cái (`not_applicable`).
             ledger: context.require::<dyn autoxide_ledger::api::Ledger>().ok(),
             // `notifications` không bắt buộc: thiếu thì không có báo khi có hàng lại.
@@ -162,25 +116,30 @@ impl Module for InventoryModule {
             alerts::declare(notifier.as_ref())?;
         }
         let service = Arc::new(InventoryService::new(parts, config));
-        self.service = Some(service.clone());
-        self.databases = Some(databases);
         // Đăng ký báo có hàng gắn tài khoản: vào bản xuất dữ liệu cá nhân (rà soát bảo mật 2026-11).
-        context.personal_data(Arc::new(alerts::AlertPrivacy))?;
-        // `Arc<InventoryService>` tự đổi thành `Arc<dyn Inventory>`: module khác chỉ thấy trait.
-        context.provide::<dyn api::Inventory>(service)
-    }
-
-    fn subscriptions(&self) -> Vec<Subscription> {
-        let Some(service) = &self.service else { return Vec::new() };
-        let mut subscriptions = contract::subscriptions(service);
-        subscriptions.extend(orders_events::subscriptions(service));
-        subscriptions.extend(alerts::subscriptions(service));
+        context.contribute::<dyn autoxide_kernel::privacy::PersonalData>(Arc::new(
+            alerts::AlertPrivacy,
+        ))?;
+        let mut subscriptions = contract::subscriptions(&service);
+        subscriptions.extend(orders_events::subscriptions(&service));
+        subscriptions.extend(alerts::subscriptions(&service));
         // Tài khoản bị xoá: xoá đăng ký báo có hàng gắn tài khoản đó.
         subscriptions.push(Subscription::new(
             autoxide_kernel::privacy::USER_DELETED,
             Arc::new(alerts::AlertPrivacy),
         ));
-        subscriptions
+        for subscription in subscriptions {
+            context.subscribe(subscription)?;
+        }
+        for job in contract::registrations(&service) {
+            context.job(job)?;
+        }
+        context.task(verify::task(service.clone(), databases.clone()))?;
+        context.check(verify::check(service.clone(), databases))?;
+        context.routes(http::routes(service.clone()))?;
+        context.tools(tools::all(&service))?;
+        // `Arc<InventoryService>` tự đổi thành `Arc<dyn Inventory>`: module khác chỉ thấy trait.
+        context.provide::<dyn api::Inventory>(service)
     }
 
     // Chế độ "nghỉ" (bước 70 P9): module tắt vẫn xuất / xoá đăng ký báo có hàng gắn tài khoản.
@@ -190,39 +149,5 @@ impl Module for InventoryModule {
     ) -> Result<(), Error> {
         context.personal_data(Arc::new(alerts::AlertPrivacy))?;
         context.on_user_deleted(Arc::new(alerts::AlertPrivacy))
-    }
-
-    fn jobs(&self) -> Vec<JobRegistration> {
-        self.service.as_ref().map_or_else(Vec::new, contract::registrations)
-    }
-
-    fn schedules(&self) -> Vec<Schedule> {
-        contract::schedules()
-    }
-
-    fn routes(&self) -> OpenApiRouter {
-        self.service.clone().map_or_else(OpenApiRouter::new, http::routes)
-    }
-
-    fn tools(&self) -> Vec<Tool> {
-        self.service.as_ref().map_or_else(Vec::new, tools::all)
-    }
-
-    fn tasks(&self) -> Vec<Task> {
-        match (&self.service, &self.databases) {
-            (Some(service), Some(databases)) => {
-                vec![verify::task(service.clone(), databases.clone())]
-            }
-            _ => Vec::new(),
-        }
-    }
-
-    fn checks(&self) -> Vec<Check> {
-        match (&self.service, &self.databases) {
-            (Some(service), Some(databases)) => {
-                vec![verify::check(service.clone(), databases.clone())]
-            }
-            _ => Vec::new(),
-        }
     }
 }
