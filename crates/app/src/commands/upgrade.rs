@@ -179,6 +179,10 @@ pub(crate) struct Report {
     /// Lần chạy trước tới cùng bản chưa xong (vài placement hỏng): chỗ nó đã sao lưu — đường lui của lần nâng này.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) earlier_backup: Option<String>,
+    /// Lần chạy này làm tiếp một lần nâng dở: bản sao lưu của lần này (nếu có) có database chính đã ở bản mới, không
+    /// phải đường lui.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) continues_earlier: bool,
     /// Số placement migrate cùng lúc (sau khi áp giới hạn của SQLite).
     pub(crate) parallel: usize,
     /// `main` trước, rồi từng placement theo tên.
@@ -227,6 +231,7 @@ impl Report {
             backup: None,
             recent_backups: Vec::new(),
             earlier_backup: None,
+            continues_earlier: false,
             parallel: 1,
             databases: Vec::new(),
             doctor_failed: Vec::new(),
@@ -378,6 +383,7 @@ async fn locked(
         error: None,
     });
     // Placement chỉ có ở chế độ `multi`, và sổ placement chỉ có khi database chính đã có bảng của kernel.
+    report.continues_earlier = earlier.is_some();
     report.earlier_backup = earlier.and_then(|earlier| earlier.backup);
     if context.multi && installed != Installed::Fresh {
         let (placements, oldest, refusal) = plan_placements(context, arguments).await?;
@@ -484,7 +490,7 @@ async fn locked(
         .parallel(report.parallel)
         // Bản sao lưu TRƯỚC khi nâng là của lần chạy đầu; lần chạy lại sao lưu database chính đã ở bản mới, không khôi
         // phục được bằng binary bản cũ — giữ bản của lần đầu trong sổ.
-        .backup(report.earlier_backup.clone().or(backup));
+        .backup(if report.continues_earlier { report.earlier_backup.clone() } else { backup });
     match context.placements.upgrade_report(main_lock, &run).await {
         Ok(migrated) => {
             for done in migrated.done.iter().filter(|done| done.name != "main") {
@@ -758,6 +764,15 @@ fn rollback_plan(report: &Report) -> Vec<String> {
         ));
     }
     // Chạy lại: bản sao lưu của lần chạy đầu (trước khi nâng) là đường lui; bản của lần này có database chính đã ở bản mới.
+    if report.continues_earlier && report.earlier_backup.is_none() {
+        steps.push(
+            "No backup was taken before the first run of this upgrade (it ran with `--no-backup`); a backup this \
+             run took holds the main database already upgraded, so the earlier release cannot restore it: go \
+             back with `rollback --to` above, or your own backup from before the upgrade."
+                .to_owned(),
+        );
+        return steps;
+    }
     match (report.earlier_backup.as_deref(), backup) {
         (Some(earlier), _) => steps.push(format!(
             "Or restore the backup the first run of this upgrade took before it migrated anything ({earlier}) \

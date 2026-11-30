@@ -45,8 +45,10 @@ pub struct RollbackPlan {
     pub steps: Vec<RollbackStep>,
     /// Tables and columns that disappear, with the data they hold.
     pub data_loss: Vec<LostData>,
-    /// Schema reverts the dry run could not run: they need a data upgrade of their module reverted first, which the
-    /// dry run does not run. Their data loss is not in [`data_loss`](Self::data_loss).
+    /// Reverts the dry run could not check: the revert of the migration a skipped data upgrade runs after failed on
+    /// the data (it needs that upgrade reverted first, which the dry run does not run), and every older step of the
+    /// same module. Their data loss is unknown (not in [`data_loss`](Self::data_loss)) and the real rollback may stop
+    /// partway through them.
     pub unmeasured: Vec<RollbackStep>,
 }
 

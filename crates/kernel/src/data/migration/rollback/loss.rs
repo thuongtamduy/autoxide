@@ -244,16 +244,32 @@ async fn run_downs(
         counts.push((table.clone(), count(connection, backend, table, None).await?));
     }
     let oids_before = oids(connection).await?;
-    // Module có data upgrade đã bỏ qua (chạy thử không chạy data upgrade): `down` schema sau đó của module có thể dựa
-    // vào việc data upgrade đã lùi (vd `webhooks/m0007_widen_secret` thu cột về 100 ký tự sau khi `u0001` giải mã
-    // secret). Hỏng ở đó VÌ DỮ LIỆU (giá trị quá dài, trùng khoá…) thì không phải dữ liệu mất: huỷ savepoint, ghi là
-    // "không đo được", đo tiếp. Hỏng vì schema (bảng / cột không có) thì vẫn là lỗi: lùi thật cũng sẽ hỏng.
-    let mut skipped_upgrade: Vec<&str> = Vec::new();
+    // Chạy thử không chạy data upgrade. `down` của ĐÚNG migration mà một data upgrade bị bỏ qua chạy ngay sau
+    // (`DataUpgrade::after`) có thể dựa vào việc upgrade đó đã lùi (vd `webhooks/m0007_widen_secret` thu cột về 100 ký
+    // tự sau khi `u0001_seal_secrets` giải mã secret). Hỏng ở đó VÌ DỮ LIỆU (giá trị quá dài, trùng khoá…, không phải
+    // bảng / cột không có) thì bước đó và mọi bước cũ hơn của module (schema đã sai từ đó) là "không đo được": lệnh
+    // rollback đòi `--accept-data-loss` cho chúng (chưa biết mất gì, có thể dừng giữa chừng). Mọi lỗi khác vẫn từ chối.
+    let mut skipped_after: Vec<(&str, &str)> = Vec::new();
+    let mut blocked: Vec<&str> = Vec::new();
     let mut unmeasured = Vec::new();
+    let skip = |set: &ModuleMigrations, entry: &Entry, unmeasured: &mut Vec<RollbackStep>| {
+        unmeasured.push(RollbackStep {
+            module: set.module,
+            name: entry.name().to_owned(),
+            upgrade: matches!(entry, Entry::Upgrade(_)),
+        });
+    };
     for (set, entry) in steps {
-        let Entry::Schema(migration) = entry else {
-            skipped_upgrade.push(set.module);
+        if blocked.contains(&set.module) {
+            skip(set, entry, &mut unmeasured);
             continue;
+        }
+        let migration = match entry {
+            Entry::Schema(migration) => migration,
+            Entry::Upgrade(upgrade) => {
+                skipped_after.push((set.module, upgrade.after()));
+                continue;
+            }
         };
         let nested = connection.begin().await?;
         let outcome = async {
@@ -263,7 +279,10 @@ async fn run_downs(
         .await;
         match outcome {
             Ok(()) => nested.commit().await?,
-            Err(error) if skipped_upgrade.contains(&set.module) && about_data(&error) => {
+            Err(error)
+                if skipped_after.contains(&(set.module, migration.name()))
+                    && about_data(&error) =>
+            {
                 nested.rollback().await?;
                 tracing::info!(
                     module = set.module,
@@ -271,11 +290,8 @@ async fn run_downs(
                     %error,
                     "rollback dry run: this revert needs a data upgrade reverted first; not measured"
                 );
-                unmeasured.push(RollbackStep {
-                    module: set.module,
-                    name: migration.name().to_owned(),
-                    upgrade: false,
-                });
+                blocked.push(set.module);
+                skip(set, entry, &mut unmeasured);
             }
             Err(error) => return Err(error),
         }

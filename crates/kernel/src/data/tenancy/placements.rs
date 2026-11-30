@@ -439,6 +439,17 @@ impl Placements {
         }
     }
 
+    /// Whether the control database still has the migration-run ledger (`kernel/m0043_migration_run_kind`
+    /// applied): an earlier rollback that stopped partway may have reverted it, and then
+    /// [`begin_rollback_run`](Self::begin_rollback_run) cannot record a run.
+    pub async fn has_run_ledger(&self) -> Result<bool, Error> {
+        let states =
+            self.migrator.status(self.registry.control()).await.map_err(migration_error)?;
+        Ok(states.iter().any(|state| {
+            state.module == "kernel" && state.name == "m0043_migration_run_kind" && state.applied
+        }))
+    }
+
     /// Records a rollback (`autoxide rollback --to`) as a `kernel_migration_runs` row of kind `rollback`, holding
     /// the `active` slot so no placement run starts meanwhile. `held` is the placements lock ([`lock`](Self::lock))
     /// the caller holds for the whole rollback. A run left unfinished by a stopped process is closed first;
