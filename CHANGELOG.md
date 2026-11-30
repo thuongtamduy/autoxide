@@ -437,6 +437,17 @@ endpoints are marked deprecated with a sunset date first.
   counted in `kernel_tenant_guard_blocked_total`. This covers the query builder, hand-written `handle.sql(…)`
   (a `:tenant` that only sits in a comment no longer passes) and SeaORM statements run on a tenant handle.
 
+### Breaking (Rust)
+
+- `autoxide-kernel` — enum marked #[non_exhaustive] (`enum_marked_non_exhaustive`)
+- `autoxide-kernel` — pub fn removed or renamed (`function_missing`)
+- `autoxide-kernel` — pub method removed or renamed (`inherent_method_missing`)
+- `autoxide-kernel` — method now requires a different number of generic type parameters (`method_requires_different_generic_type_params`)
+- `autoxide-kernel` — pub module removed or renamed (`module_missing`)
+- `autoxide-kernel` — struct marked #[non_exhaustive] (`struct_marked_non_exhaustive`)
+- `autoxide-kernel` — pub struct removed or renamed (`struct_missing`)
+- `autoxide-kernel` — trait method #[deprecated] added (`trait_method_marked_deprecated`)
+
 ## [0.20.0] - 2026-11-27
 
 ### Added
