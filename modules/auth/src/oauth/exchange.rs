@@ -14,18 +14,12 @@
 //! Hạn mức theo agent: giới hạn tốc độ theo credential của kernel đếm theo id grant, nên mỗi grant con có hạn mức riêng
 //! (một client giữ tối đa 21 hạn mức: grant gốc và 20 grant con — chấp nhận, ghi trong quyết định).
 
+use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::secret::random_token;
-use autoxide_kernel::tenancy::ScopeExt as _;
 use autoxide_kernel::time::Timestamp;
-use axum::http::StatusCode;
-use sea_orm::sea_query::Expr;
-use sea_orm::{
-    ActiveModelTrait as _, ColumnTrait as _, EntityTrait as _, PaginatorTrait as _,
-    QueryFilter as _, Set,
-};
 use uuid::Uuid;
 
-use super::entity::{grant, token};
+use super::entity::{GrantRow, TokenRow};
 use super::tokens::{ACCESS_PREFIX, TokenForm, TokenResponse};
 use super::{OAuthError, OAuthService, token_digest};
 
@@ -34,7 +28,7 @@ pub(crate) const GRANT_TYPE: &str = "urn:ietf:params:oauth:grant-type:token-exch
 /// Loại token duy nhất nhận và phát (RFC 8693 §3).
 pub(crate) const ACCESS_TOKEN_TYPE: &str = "urn:ietf:params:oauth:token-type:access_token";
 /// Số grant con còn sống tối đa của một grant cha: chặn một client sinh vô hạn dòng.
-pub(crate) const MAX_LIVE_CHILDREN: u64 = 20;
+pub(crate) const MAX_LIVE_CHILDREN: i64 = 20;
 /// Độ dài tối đa của `actor_name`.
 const MAX_ACTOR_NAME: usize = 100;
 
@@ -75,18 +69,16 @@ impl OAuthService {
             .tenant(OAuthService::tenant_in(subject, ACCESS_PREFIX).ok_or_else(invalid)?)
             .await?;
         let now = Timestamp::now();
-        let row = token::Entity::find()
-            .filter(token::Column::TokenHash.eq(token_digest(subject)))
-            .filter(token::Column::Kind.eq("access"))
-            .filter(token::Column::ExpiresAt.gt(now))
-            .scoped(&tenant)
-            .one(&tenant.db().read())
+        let read = tenant.db().read();
+        let row = read
+            .find::<TokenRow>()
+            .filter(TokenRow::TOKEN_HASH.eq(token_digest(subject)))
+            .filter(TokenRow::KIND.eq("access".to_owned()))
+            .filter(TokenRow::EXPIRES_AT.gt(now))
+            .one()
             .await?
             .ok_or_else(invalid)?;
-        let parent = self
-            .live_grant(&tenant.db().read(), &tenant, row.grant_id)
-            .await?
-            .ok_or_else(invalid)?;
+        let parent = self.live_grant(&read, row.grant_id).await?.ok_or_else(invalid)?;
         // Chỉ client giữ token mới đổi được (cùng `client_id`) — client công khai không có secret, nên đây là kiểm
         // khớp chứ không phải xác thực; người giữ token vốn đã làm được mọi việc token cho phép.
         if parent.client_id != client_id {
@@ -103,7 +95,7 @@ impl OAuthService {
             self.resource_of(Some(target)).as_deref() != Some(parent.resource.as_str())
         }) {
             return Err(OAuthError::new(
-                StatusCode::BAD_REQUEST,
+                400,
                 "invalid_target",
                 "resource or audience does not match the original token's; an exchanged token keeps its \
                  resource.",
@@ -120,27 +112,19 @@ impl OAuthService {
         let transaction = tenant.db().begin_write().await?;
         // Giữ dòng cha trước khi ghi con (như `issue`): thu hồi cha đồng thời hoặc xong trước — ta thấy 0 dòng — hoặc
         // chờ ta commit rồi thấy luôn grant con để thu hồi theo. Không bao giờ còn grant con sống của cha đã thu hồi.
-        let held = grant::Entity::update_many()
-            .col_expr(grant::Column::LastUsedAt, Expr::value(Some(now)))
-            .filter(grant::Column::TenantId.eq(tenant.id().as_uuid()))
-            .filter(grant::Column::Id.eq(parent.id))
-            .filter(grant::Column::RevokedAt.is_null())
-            .filter(grant::Column::ExpiresAt.gt(now))
-            .exec(&transaction)
-            .await?;
-        if held.rows_affected != 1 {
+        if !super::tokens::hold_grant(&transaction, parent.id, now).await? {
             return Err(invalid());
         }
-        let live_children = grant::Entity::find()
-            .filter(grant::Column::ParentGrantId.eq(parent.id))
-            .filter(grant::Column::RevokedAt.is_null())
-            .filter(grant::Column::ExpiresAt.gt(now))
-            .scoped(&tenant)
-            .count(&transaction)
+        let live_children = transaction
+            .find::<GrantRow>()
+            .filter(GrantRow::PARENT_GRANT_ID.eq(Some(parent.id)))
+            .filter(GrantRow::REVOKED_AT.is_null())
+            .filter(GrantRow::EXPIRES_AT.gt(now))
+            .count()
             .await?;
         if live_children >= MAX_LIVE_CHILDREN {
             return Err(OAuthError::new(
-                StatusCode::BAD_REQUEST,
+                400,
                 "invalid_request",
                 format!(
                     "This approval already has {MAX_LIVE_CHILDREN} exchanged tokens alive; wait for one to \
@@ -148,39 +132,42 @@ impl OAuthService {
                 ),
             ));
         }
-        grant::ActiveModel {
-            tenant_id: Set(tenant.id().as_uuid()),
-            id: Set(child_id),
-            user_id: Set(parent.user_id),
-            client_id: Set(parent.client_id.clone()),
-            client_name: Set(parent.client_name.clone()),
-            registration: Set(parent.registration.clone()),
-            redirect_uri: Set(parent.redirect_uri.clone()),
-            resource: Set(parent.resource.clone()),
-            // Không có mã uỷ quyền nào cho grant con: không giá trị PKCE nào khớp chuỗi rỗng.
-            code_challenge: Set(String::new()),
-            scope: Set(scope.clone()),
-            created_at: Set(now),
-            expires_at: Set(expires_at),
-            last_used_at: Set(None),
-            revoked_at: Set(None),
-            parent_grant_id: Set(Some(parent.id)),
-            actor_name: Set(Some(actor_name.clone())),
-        }
-        .insert(&transaction)
-        .await?;
-        token::ActiveModel {
-            tenant_id: Set(tenant.id().as_uuid()),
-            id: Set(Uuid::now_v7()),
-            grant_id: Set(child_id),
-            kind: Set("access".to_owned()),
-            token_hash: Set(token_digest(&access)),
-            expires_at: Set(expires_at),
-            used_at: Set(None),
-            created_at: Set(now),
-        }
-        .insert(&transaction)
-        .await?;
+        let tenant_key = TenantKey::new(tenant.id());
+        transaction
+            .insert(GrantRow {
+                tenant_id: tenant_key,
+                id: child_id,
+                user_id: parent.user_id,
+                client_id: parent.client_id.clone(),
+                client_name: parent.client_name.clone(),
+                registration: parent.registration.clone(),
+                redirect_uri: parent.redirect_uri.clone(),
+                resource: parent.resource.clone(),
+                // Không có mã uỷ quyền nào cho grant con: không giá trị PKCE nào khớp chuỗi rỗng.
+                code_challenge: String::new(),
+                scope: scope.clone(),
+                created_at: now,
+                expires_at,
+                last_used_at: None,
+                revoked_at: None,
+                parent_grant_id: Some(parent.id),
+                actor_name: Some(actor_name.clone()),
+            })
+            .exec()
+            .await?;
+        transaction
+            .insert(TokenRow {
+                tenant_id: tenant_key,
+                id: Uuid::now_v7(),
+                grant_id: child_id,
+                kind: "access".to_owned(),
+                token_hash: token_digest(&access),
+                expires_at,
+                used_at: None,
+                created_at: now,
+            })
+            .exec()
+            .await?;
         transaction.commit().await?;
         metrics::counter!("auth_oauth_token_exchanges_total").increment(1);
         tracing::info!(
@@ -202,11 +189,11 @@ impl OAuthService {
 
 /// `scope` của đổi token: bắt buộc, không rỗng, mọi permission nằm trong grant cha. Trả chuỗi đã chuẩn hoá (bỏ trùng,
 /// theo thứ tự của grant cha).
-fn narrowed(scope: Option<&str>, parent: &grant::Model) -> Result<String, OAuthError> {
+fn narrowed(scope: Option<&str>, parent: &GrantRow) -> Result<String, OAuthError> {
     let asked: Vec<&str> = scope.unwrap_or_default().split_whitespace().collect();
     if asked.is_empty() {
         return Err(OAuthError::new(
-            StatusCode::BAD_REQUEST,
+            400,
             "invalid_scope",
             "scope is required: list the permissions the agent needs, a subset of the original token's.",
         ));
@@ -214,7 +201,7 @@ fn narrowed(scope: Option<&str>, parent: &grant::Model) -> Result<String, OAuthE
     let approved = parent.permissions();
     if asked.iter().any(|item| !approved.iter().any(|name| name == item)) {
         return Err(OAuthError::new(
-            StatusCode::BAD_REQUEST,
+            400,
             "invalid_scope",
             "scope lists a permission the original token does not have.",
         ));
@@ -245,10 +232,10 @@ fn actor_name(raw: Option<&str>) -> Result<String, OAuthError> {
 mod tests {
     use super::*;
 
-    fn parent(scope: &str) -> grant::Model {
+    fn parent(scope: &str) -> GrantRow {
         let now = Timestamp::now();
-        grant::Model {
-            tenant_id: Uuid::nil(),
+        GrantRow {
+            tenant_id: TenantKey::new(autoxide_kernel::tenancy::TenantId::from_uuid(Uuid::nil())),
             id: Uuid::nil(),
             user_id: Uuid::nil(),
             client_id: "c".to_owned(),

@@ -6,26 +6,21 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{NoContent, Routes, Schema, State, ValidJson, Validate, endpoint};
 use autoxide_kernel::response::{Data, Problem};
+use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
-use axum::extract::State;
-use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use utoipa::ToSchema;
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
-use validator::Validate;
 
 use super::HttpState;
 
-pub(super) fn routes() -> OpenApiRouter<Arc<HttpState>> {
-    OpenApiRouter::new().routes(routes!(export_personal_data)).routes(routes!(delete_own_account))
+pub(super) fn routes() -> Routes<Arc<HttpState>> {
+    routes![export_personal_data, delete_own_account]
 }
 
 /// Confirms deleting your own account.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct DeleteAccountRequest {
     /// Your current password.
@@ -39,7 +34,7 @@ pub(crate) struct DeleteAccountRequest {
 
 /// Everything the server keeps about you: one entry per module that keeps personal
 /// data, named after the module.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 #[schema(example = json!({"auth": {"profile": {"email": "ada@example.com"}}, "files": []}))]
 pub(crate) struct PersonalDataResponse {
     /// Your profile, roles, sessions, API keys, passkeys and two-step sign-in status.
@@ -57,12 +52,11 @@ pub(crate) struct PersonalDataResponse {
 /// one entry per module that keeps personal data, named after the module (`auth` holds
 /// your profile, roles, sessions, API keys, passkeys and two-step sign-in status).
 /// Secrets — password, tokens, keys — are never included.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/me/export",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "export_personal_data",
-    security(("bearer" = [])),
     responses(
         (status = 200, description = "Your data, by module.", body = Data<PersonalDataResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
@@ -93,12 +87,11 @@ async fn export_personal_data(
 /// `POST /api/v1/auth/password-reset`: the mail to its own address sets a first password too). The account, its sessions, keys and passkeys
 /// go at once; data kept by other modules (notes, files…) is deleted shortly after.
 /// This cannot be undone: download your data first with `GET /api/v1/auth/me/export`.
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/me",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "delete_own_account",
-    security(("bearer" = [])),
     request_body = DeleteAccountRequest,
     responses(
         (status = 204, description = "The account was deleted."),
@@ -115,11 +108,11 @@ async fn delete_own_account(
     tenant: TenantContext,
     principal: Principal,
     ValidJson(input): ValidJson<DeleteAccountRequest>,
-) -> Result<StatusCode, Error> {
+) -> Result<NoContent, Error> {
     super::require_session(&principal)?;
     let confirm = super::confirm(&input.current_password, input.reauth_token.as_deref())?;
     state.sessions.delete_own_account(&tenant, principal.user_id(), confirm).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(NoContent)
 }
 
 #[cfg(test)]

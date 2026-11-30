@@ -5,32 +5,26 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{
+    Params, Path, Query, Routes, Schema, State, ValidJson, Validate, endpoint,
+};
 use autoxide_kernel::pagination::{NaturalOrderPageQuery, Page, PageQuery, PageRequest, page_of};
 use autoxide_kernel::response::{Created, Data, Problem};
+use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
-use axum::extract::{Path, Query, State};
 use serde::{Deserialize, Serialize};
-use utoipa::{IntoParams, ToSchema};
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 use uuid::Uuid;
-use validator::Validate;
 
 use super::HttpState;
 use crate::delegation::{Delegation, NewDelegation};
 use crate::permissions::{DELEGATIONS_MANAGE, DELEGATIONS_READ};
 
-pub(super) fn routes() -> OpenApiRouter<Arc<HttpState>> {
-    OpenApiRouter::new()
-        .routes(routes!(list_delegations, grant_delegation))
-        .routes(routes!(revoke_delegation))
-        .routes(routes!(my_tenants))
-        .routes(routes!(list_child_tenants))
+pub(super) fn routes() -> Routes<Arc<HttpState>> {
+    routes![list_delegations, grant_delegation, revoke_delegation, my_tenants, list_child_tenants]
 }
 
 /// A delegation: holders of a role of the parent tenant work in a child tenant with it.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct DelegationResponse {
     id: Uuid,
     /// The tenant that granted it (owner of the role).
@@ -67,7 +61,7 @@ impl From<Delegation> for DelegationResponse {
 }
 
 /// Which delegations to list.
-#[derive(Debug, Clone, Copy, Default, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Copy, Default, Deserialize, Schema)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum Direction {
     /// Given by this tenant to its children (default).
@@ -77,7 +71,7 @@ pub(crate) enum Direction {
     Incoming,
 }
 
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct DelegationQuery {
     /// `outgoing` (default) or `incoming`.
@@ -87,7 +81,7 @@ pub(crate) struct DelegationQuery {
 }
 
 /// A new delegation to a child tenant.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct DelegationRequest {
     /// A tenant below this one (its child, or a child of a child).
@@ -107,12 +101,11 @@ pub(crate) struct DelegationRequest {
 ///
 /// Requires `auth.delegations.read`. `outgoing`: given to child tenants; `incoming`: received
 /// from the tenants above. Newest first unless `order=asc`; paged with `limit` / `cursor`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/delegations",
-    extensions(("x-permissions" = json!(["auth.delegations.read"]))),
+    permission = "auth.delegations.read",
     operation_id = "list_delegations",
-    security(("bearer" = [])),
     params(DelegationQuery, PageQuery),
     responses(
         (status = 200, description = "One page of delegations, newest first.", body = Page<DelegationResponse>),
@@ -138,7 +131,7 @@ async fn list_delegations(
 }
 
 /// A tenant below this one (a child, or a child of a child…).
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct ChildTenantResponse {
     id: Uuid,
     /// The tenant right above it (this tenant for a direct child).
@@ -156,12 +149,11 @@ pub(crate) struct ChildTenantResponse {
 /// Requires `auth.delegations.manage`. Children first, then their children, each level sorted
 /// by slug; at most 16 levels down (`order=desc` reverses the whole list); paged with `limit` /
 /// `cursor`. Only names and states — nothing of their data.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/delegations/tenants",
-    extensions(("x-permissions" = json!(["auth.delegations.manage"]))),
+    permission = "auth.delegations.manage",
     operation_id = "list_child_tenants",
-    security(("bearer" = [])),
     params(NaturalOrderPageQuery),
     responses(
         (status = 200, description = "One page of the tenants below this one, level by level.", body = Page<ChildTenantResponse>),
@@ -212,12 +204,11 @@ async fn list_child_tenants(
 /// Revoking takes effect at their next request.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/delegations",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["auth.delegations.manage"]))),
+    permission = "auth.delegations.manage", approval = "agent",
     operation_id = "grant_delegation",
-    security(("bearer" = [])),
     request_body = DelegationRequest,
     responses(
         (status = 201, description = "The delegation is in force.", body = Data<DelegationResponse>, headers(("Location" = String, description = "Address of the new delegation."))),
@@ -249,12 +240,11 @@ async fn grant_delegation(
 ///
 /// Requires `auth.delegations.manage` in the parent tenant that granted it. The people it let
 /// in lose access at their next request. Revoking again changes nothing.
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/delegations/{id}",
-    extensions(("x-permissions" = json!(["auth.delegations.manage"]))),
+    permission = "auth.delegations.manage",
     operation_id = "revoke_delegation",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the delegation.")),
     responses(
         (status = 200, description = "The delegation, revoked.", body = Data<DelegationResponse>),
@@ -275,7 +265,7 @@ async fn revoke_delegation(
 }
 
 /// A tenant you can work in.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct MyTenantResponse {
     /// Send it in the header `Autoxide-Tenant` to work there.
     id: Uuid,
@@ -295,12 +285,11 @@ pub(crate) struct MyTenantResponse {
 /// Any signed-in user. Your own tenant first, then the ones you may enter through a delegation,
 /// then through a support grant (send the header `Autoxide-Tenant: <id>` with your usual
 /// credentials); `order=desc` reverses the list; paged with `limit` / `cursor`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/me/tenants",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "list_my_tenants",
-    security(("bearer" = [])),
     params(NaturalOrderPageQuery),
     responses(
         (status = 200, description = "One page of the tenants, your own first.", body = Page<MyTenantResponse>),

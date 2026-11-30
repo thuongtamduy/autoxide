@@ -5,36 +5,35 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{
+    Headers, Params, Path, Query, Routes, Schema, State, ValidJson, Validate, endpoint,
+};
 use autoxide_kernel::i18n::Language;
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
 use autoxide_kernel::response::{Created, Data, Problem};
+use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::tenancy::OptionalTenant;
-use axum::extract::{Path, Query, State};
-use axum::http::HeaderMap;
 use serde::{Deserialize, Serialize};
-use utoipa::{IntoParams, ToSchema};
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 use uuid::Uuid;
-use validator::Validate;
 
 use super::HttpState;
 use super::session::TokenResponse;
 use crate::invitation::{Invitation, NewInvitation};
 use crate::permissions::INVITATIONS_MANAGE;
 
-pub(super) fn routes() -> OpenApiRouter<Arc<HttpState>> {
-    OpenApiRouter::new()
-        .routes(routes!(list_invitations, create_invitation))
-        .routes(routes!(revoke_invitation))
-        .routes(routes!(resend_invitation))
-        .routes(routes!(accept_invitation))
+pub(super) fn routes() -> Routes<Arc<HttpState>> {
+    routes![
+        list_invitations,
+        create_invitation,
+        revoke_invitation,
+        resend_invitation,
+        accept_invitation
+    ]
 }
 
 /// An invitation to work in this tenant.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct InvitationResponse {
     id: Uuid,
     #[schema(example = "new.colleague@example.com")]
@@ -76,7 +75,7 @@ impl From<Invitation> for InvitationResponse {
 }
 
 /// A new invitation.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct InvitationRequest {
     #[schema(example = "new.colleague@example.com")]
@@ -92,7 +91,7 @@ pub(crate) struct InvitationRequest {
     reference: Option<String>,
 }
 
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct InvitationQuery {
     /// Only `pending`, `accepted` or `revoked` invitations.
@@ -101,7 +100,7 @@ pub(crate) struct InvitationQuery {
 }
 
 /// Accept an invitation.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct AcceptInvitationRequest {
     /// The token from the invitation mail.
@@ -115,7 +114,7 @@ pub(crate) struct AcceptInvitationRequest {
 }
 
 /// The result of accepting.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct AcceptedResponse {
     /// The account that now has the roles.
     user_id: Uuid,
@@ -128,12 +127,11 @@ pub(crate) struct AcceptedResponse {
 ///
 /// Requires `auth.invitations.manage`; only invitations at units in your scope. Newest first
 /// unless `order=asc`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/invitations",
-    extensions(("x-permissions" = json!(["auth.invitations.manage"]))),
+    permission = "auth.invitations.manage",
     operation_id = "list_invitations",
-    security(("bearer" = [])),
     params(InvitationQuery, PageQuery),
     responses(
         (status = 200, description = "One page of invitations.", body = Page<InvitationResponse>),
@@ -163,12 +161,11 @@ async fn list_invitations(
 /// `AUTOXIDE_AUTH_INVITATION_DAYS` days.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/invitations",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["auth.invitations.manage"]))),
+    permission = "auth.invitations.manage", approval = "agent",
     operation_id = "create_invitation",
-    security(("bearer" = [])),
     request_body = InvitationRequest,
     responses(
         (status = 201, description = "The invitation; its mail is on its way.", body = Data<InvitationResponse>, headers(("Location" = String, description = "Address of the invitation."))),
@@ -201,12 +198,11 @@ async fn create_invitation(
 ///
 /// Requires `auth.invitations.manage` at its unit. Its link stops working. Revoking again
 /// changes nothing; an accepted invitation cannot be revoked.
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/invitations/{id}",
-    extensions(("x-permissions" = json!(["auth.invitations.manage"]))),
+    permission = "auth.invitations.manage",
     operation_id = "revoke_invitation",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the invitation.")),
     responses(
         (status = 200, description = "The invitation, revoked.", body = Data<InvitationResponse>),
@@ -231,12 +227,11 @@ async fn revoke_invitation(
 ///
 /// Requires `auth.invitations.manage` at its unit. The old link stops working; the new one is
 /// valid for `AUTOXIDE_AUTH_INVITATION_DAYS` days from now.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/invitations/{id}/resend",
-    extensions(("x-permissions" = json!(["auth.invitations.manage"]))),
+    permission = "auth.invitations.manage",
     operation_id = "resend_invitation",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the invitation.")),
     responses(
         (status = 200, description = "The invitation; a new mail is on its way.", body = Data<InvitationResponse>),
@@ -263,10 +258,10 @@ async fn resend_invitation(
 /// No sign-in needed for a new account: it is created (its email counts as verified) and signed
 /// in. When the email already has an account, sign in with it first and call this with your
 /// access token: the roles are added to it. The token works once.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/invitations/accept",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "accept_invitation",
     security((), ("bearer" = [])),
     request_body = AcceptInvitationRequest,
@@ -282,10 +277,10 @@ async fn accept_invitation(
     State(state): State<Arc<HttpState>>,
     OptionalTenant(tenant): OptionalTenant,
     principal: Option<Principal>,
-    headers: HeaderMap,
+    headers: Headers,
     ValidJson(input): ValidJson<AcceptInvitationRequest>,
 ) -> Result<Data<AcceptedResponse>, Error> {
-    let user_agent = super::user_agent(&headers);
+    let user_agent = super::user_agent_of(&headers);
     let accepted = state
         .invitations
         .accept(
@@ -298,7 +293,7 @@ async fn accept_invitation(
         )
         .await?;
     if let Some(tokens) = &accepted.tokens {
-        super::note_country(&state, &accepted.tenant, &headers, tokens.session_id).await;
+        super::note_country_of(&state, &accepted.tenant, &headers, tokens.session_id).await;
     }
     Ok(Data {
         data: AcceptedResponse {
