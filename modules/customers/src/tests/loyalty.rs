@@ -3,11 +3,11 @@
 
 use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::tenancy::root_of;
+use autoxide_kernel::time::Duration as Span;
 use autoxide_kernel::time::Timestamp;
 use autoxide_ledger::api::{AccountKey, Ledger};
 use autoxide_testkit::TestDatabase;
-use axum::http::StatusCode;
-use jiff::SignedDuration;
+use autoxide_testkit::http::StatusCode;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -181,7 +181,7 @@ async fn points_hold_released_when_order_cancelled_or_hold_expires() {
         let tenant = shop.default_tenant();
         let tender = shop.points_tender();
         let buyer = Some(Uuid::from_u128(BUYER));
-        let until = Timestamp::now() + SignedDuration::from_mins(30);
+        let until = Timestamp::now() + Span::from_mins(30);
 
         // Đơn bị huỷ → điểm về.
         let cancelled = Order::of(BUYER, shop.tree.a, 200_000);
@@ -274,7 +274,7 @@ async fn concurrent_redemptions_never_overdraw() {
             let tenant = tenant.clone();
             tasks.spawn(async move {
                 let reference = format!("orders:{}", Uuid::now_v7());
-                let until = Timestamp::now() + SignedDuration::from_mins(30);
+                let until = Timestamp::now() + Span::from_mins(30);
                 tender
                     .hold(
                         &tenant,
@@ -316,7 +316,7 @@ async fn points_ledger_liability_equals_outstanding_points_value() {
         let order = completed_order(&shop, 3_000_000).await; // 300 điểm × 1.000
         let tenant = shop.default_tenant();
         let paid = Order::of(BUYER, shop.tree.a, 1_000_000);
-        let until = Timestamp::now() + SignedDuration::from_mins(30);
+        let until = Timestamp::now() + Span::from_mins(30);
         shop.points_tender()
             .hold(
                 &tenant,
@@ -432,7 +432,7 @@ async fn voucher_sinh_nhat_moi_nam_mot_lan() {
     TestDatabase::run(async |test| {
         let shop = shop(test).await;
         reward(&shop, "birthday", json!({})).await;
-        let today = (Timestamp::now() + SignedDuration::from_hours(7)).date_utc();
+        let today = (Timestamp::now() + Span::from_hours(7)).date_utc();
         let birthday = format!("1990-{:02}-{:02}", today.month(), today.day());
         let (status, body) =
             call(&shop, "PUT", "/me", "buyer", Some(json!({"birthday": birthday}))).await;
@@ -538,7 +538,7 @@ async fn bao_gia_gio_biet_so_diem_toi_da_dung_duoc() {
         // Số dư là trần khi đơn lớn; dùng được đúng số đó.
         let limit = tender.limit(&tenant, buyer, vnd(1_000_000)).await.unwrap().unwrap();
         assert_eq!(limit.units, Some(100));
-        let until = Timestamp::now() + SignedDuration::from_mins(30);
+        let until = Timestamp::now() + Span::from_mins(30);
         let held = tender
             .hold(&tenant, "orders:max", buyer, &json!({"points": 100}), vnd(1_000_000), until)
             .await

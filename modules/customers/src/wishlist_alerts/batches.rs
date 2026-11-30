@@ -3,8 +3,8 @@
 //! đồng ý, còn hàng / còn giảm đủ, còn bán. Transaction ngắn đánh dấu "đã báo" có điều kiện (worker
 //! khác đã báo thì bỏ dòng đó), rồi sau commit mới gọi `Notifier` với `dedupe_key` theo lô.
 
+use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
 use std::collections::HashMap;
 
 use autoxide_kernel::error::Error;
@@ -50,7 +50,7 @@ fn inside(window: &Value, offset: i64, at: Timestamp) -> bool {
     ) else {
         return false;
     };
-    let local = at + SignedDuration::from_mins(offset);
+    let local = at + Duration::from_mins(offset);
     let now_minutes = local.as_unix_seconds().rem_euclid(86_400) / 60;
     if from <= to {
         (from..to).contains(&now_minutes)
@@ -125,7 +125,7 @@ impl CustomersService {
             .into_tuple()
             .all(tenant.database().read())
             .await?;
-        let day = (at + SignedDuration::from_mins(offset)).date_utc().to_string();
+        let day = (at + Duration::from_mins(offset)).date_utc().to_string();
         for profile in profiles {
             if self.alert_profile(tenant, profile, &day, at).await? {
                 sent += 1;
@@ -197,7 +197,7 @@ impl CustomersService {
         // Transaction ngắn: đánh dấu "đã báo" có điều kiện, đặt mốc mới, xoá hàng đợi, ghi lô.
         let transaction = tenant.database().begin_write().await?;
         let mut lines = Vec::new();
-        let cutoff = at - SignedDuration::from_hours(24 * COOLDOWN_DAYS);
+        let cutoff = at - Duration::from_hours(24 * COOLDOWN_DAYS);
         for item in &items {
             let (column, price_drop) = if item.queue.kind == PRICE_DROP {
                 (wishlist_item::Column::PriceDropAlertedAt, true)

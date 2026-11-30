@@ -2,11 +2,11 @@
 //! đã che (D-226); chỉ `GET /{id}/contact` và `/me` trả liên hệ đầy đủ.
 
 use autoxide_kernel::error::Error;
+use autoxide_kernel::http::Schema;
 use autoxide_kernel::money::Money;
 use autoxide_kernel::time::{Date, Timestamp};
 use serde::Serialize;
 use serde_json::{Map, Value};
-use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::entity::{group, order_fact, profile};
@@ -14,7 +14,7 @@ use crate::segments::{GroupRule, GroupView};
 use crate::service::{mask_email, mask_phone};
 
 /// A customer profile, as staff see it: phone and email are masked.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = CustomerProfile)]
 pub(crate) struct CustomerResponse {
     pub id: Uuid,
@@ -78,7 +78,7 @@ impl CustomerResponse {
 }
 
 /// The buyer's own profile: nothing is masked.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 pub(crate) struct MyCustomerProfile {
     pub id: Uuid,
     pub full_name: Option<String>,
@@ -111,7 +111,7 @@ impl MyCustomerProfile {
 }
 
 /// Full contact details of a customer.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 pub(crate) struct CustomerContact {
     /// E.164 form, e.g. `+84912345678`.
     pub phone: Option<String>,
@@ -119,7 +119,7 @@ pub(crate) struct CustomerContact {
 }
 
 /// One order in a customer's purchase history.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 pub(crate) struct CustomerOrder {
     pub order_id: Uuid,
     pub number: String,
@@ -153,7 +153,7 @@ impl CustomerOrder {
 }
 
 /// A customer group.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 pub(crate) struct CustomerGroupResponse {
     pub id: Uuid,
     /// Unit of the group; the root unit means the whole shop.
@@ -198,7 +198,7 @@ impl From<GroupView> for CustomerGroupResponse {
 }
 
 /// How many customers match a group now.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 pub(crate) struct CustomerGroupPreview {
     pub matching: u64,
 }

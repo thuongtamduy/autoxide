@@ -11,7 +11,7 @@ use crate::service::mask_phone;
 
 pub(crate) struct CustomerResolver;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl ResourceResolver for CustomerResolver {
     async fn resolve(&self, tenant: &TenantContext, id: &str) -> Result<Option<Resource>, Error> {
         let Ok(id) = id.parse::<uuid::Uuid>() else {

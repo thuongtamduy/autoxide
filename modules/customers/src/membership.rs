@@ -421,7 +421,7 @@ async fn insert_member<C: ConnectionTrait>(
 /// Cài `Customers` cho module khác và `BuyerGroups` cho `orders`.
 pub(crate) struct Provider(pub Arc<CustomersService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl Customers for Provider {
     async fn find_by_user(
         &self,
@@ -452,7 +452,7 @@ impl Customers for Provider {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl BuyerGroups for Provider {
     async fn profile_of(&self, tenant: &TenantContext, buyer: Uuid) -> Result<BuyerProfile, Error> {
         let read = tenant.database().read();
@@ -500,7 +500,7 @@ fn tenant_of(job: &JobContext) -> Result<&TenantContext, Error> {
 
 struct GroupJob(Arc<CustomersService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for GroupJob {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let input: EvaluateGroup =
@@ -512,7 +512,7 @@ impl JobHandler for GroupJob {
 /// Lịch hằng đêm (theo database): mọi nhóm quy tắc của mọi khách trong database.
 struct NightlyJob(Arc<CustomersService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for NightlyJob {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let rows: Vec<(Uuid, Uuid)> = group::Entity::find()

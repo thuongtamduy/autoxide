@@ -8,8 +8,8 @@ use autoxide_kernel::error::{Error, ErrorKind};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
 use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_kernel::time::Duration;
 use autoxide_promotions::api::{GrantVoucher, VoucherSource};
-use jiff::SignedDuration;
 use sea_orm::sea_query::{Expr, OnConflict};
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QueryOrder, Set,
@@ -124,7 +124,7 @@ impl CustomersService {
         let profile = self.me(tenant, user).await?;
         if profile.orders_count > 0
             || profile.created_at
-                < now() - SignedDuration::from_hours(24 * self.config.referral_apply_days)
+                < now() - Duration::from_hours(24 * self.config.referral_apply_days)
         {
             return Err(not_eligible());
         }

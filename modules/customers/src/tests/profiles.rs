@@ -2,7 +2,7 @@
 //! dữ liệu cá nhân.
 
 use autoxide_testkit::TestDatabase;
-use axum::http::StatusCode;
+use autoxide_testkit::http::StatusCode;
 use serde_json::json;
 use uuid::Uuid;
 
@@ -228,7 +228,7 @@ async fn update_checks_values_once_and_if_match() {
         assert_eq!(problem["errors"].as_array().unwrap().len(), 3, "{problem}");
 
         let answer = shop
-            .request(axum::http::Method::PUT, &format!("/api/v1/customers/{id}"))
+            .request(autoxide_testkit::http::Method::PUT, &format!("/api/v1/customers/{id}"))
             .token("boss")
             .header("If-Match", "\"2000-01-01T00:00:00Z\"")
             .json(json!({"full_name": "Lan"}))

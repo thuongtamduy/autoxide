@@ -18,7 +18,7 @@ use crate::entity::{
     wishlist_alert_queue, wishlist_alert_setting, wishlist_item,
 };
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl PersonalData for CustomerPrivacy {
     async fn export(&self, tenant: &TenantContext, user_id: Uuid) -> Result<Value, Error> {
         let read = tenant.database().read();
@@ -97,7 +97,7 @@ impl PersonalData for CustomerPrivacy {
 /// đang tắt (chế độ "nghỉ", bước 70 P9).
 pub(crate) struct CustomerPrivacy;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl EventHandler for CustomerPrivacy {
     async fn handle(&self, event: &Delivered) -> Result<(), Error> {
         let Some(user_id) = deleted_user(event) else {

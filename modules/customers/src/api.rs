@@ -51,7 +51,7 @@ pub struct CustomerSummary {
 //
 // `#[async_trait]`: Rust chưa cho gọi hàm `async` của trait qua `dyn Trait`; macro này đổi hàm
 // `async` thành hàm trả `Box<dyn Future>` để gọi được.
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 pub trait Customers: Send + Sync {
     /// The profile linked to buyer account `user_id`, or `None` (none is created).
     async fn find_by_user(

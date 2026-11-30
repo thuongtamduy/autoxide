@@ -100,7 +100,7 @@ impl CustomersService {
 
 pub(crate) struct PostLedgerJob(pub Arc<CustomersService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for PostLedgerJob {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let Some(ledger) = &self.0.ledger else { return Ok(()) };

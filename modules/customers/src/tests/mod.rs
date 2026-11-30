@@ -12,9 +12,9 @@ mod stored_value;
 mod wishlist_alerts;
 
 pub(crate) use autoxide_compliance::api::testing::FakeConsentLedger;
+use autoxide_kernel::time::Duration as Span;
 use autoxide_kernel::time::Timestamp;
 pub(crate) use autoxide_notifications::api::testing::FakeNotifier;
-use jiff::SignedDuration;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
@@ -27,8 +27,8 @@ use autoxide_kernel::module::{Module, StartContext};
 use autoxide_kernel::phone::PhoneNumber;
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgId, OrgTree, TenantId, root_of};
 use autoxide_orders::api::{BuyerGroups, OrderExtensions, SellerSplit, Tender};
+use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -71,7 +71,7 @@ impl OrderExtensions for FakeExtensions {
 #[derive(Default)]
 pub(crate) struct FakeAccounts(pub Mutex<HashMap<Uuid, String>>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl AccountVerification for FakeAccounts {
     async fn level(&self, _: TenantId, _: Uuid) -> Result<VerificationLevel, Error> {
         Ok(VerificationLevel::None)
@@ -438,14 +438,14 @@ pub(crate) async fn call(
     who: &str,
     body: Option<Value>,
 ) -> (StatusCode, Value) {
-    let method = Method::from_bytes(method.as_bytes()).unwrap();
+    let method = Method::from_name(method).unwrap();
     let mut request = app.request(method, &format!("/api/v1/customers{uri}")).token(who);
     if let Some(body) = body {
         request = request.json(body);
     }
     let answer = request.send().await.unwrap();
     let body = if answer.body().is_empty() { Value::Null } else { answer.json() };
-    (answer.status(), body)
+    (answer.status_code(), body)
 }
 
 /// Số event `name` trong outbox của `customers`.
@@ -484,7 +484,7 @@ pub(crate) struct FakePromotions {
     pub fail: Mutex<bool>,
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl autoxide_promotions::api::Promotions for FakePromotions {
     async fn evaluate(
         &self,
@@ -548,7 +548,7 @@ impl autoxide_promotions::api::Promotions for FakePromotions {
         let voucher: autoxide_promotions::api::Voucher = serde_json::from_value(json!({
             "id": Uuid::now_v7(), "promotion_id": request.promotion_id, "holder_user_id": request.user_id,
             "status": "available", "source": request.source, "source_ref": request.source_ref,
-            "valid_from": Timestamp::now(), "expires_at": Timestamp::now() + SignedDuration::from_hours(24 * 30),
+            "valid_from": Timestamp::now(), "expires_at": Timestamp::now() + Span::from_hours(24 * 30),
             "issued_at": Timestamp::now(), "used_order_id": null,
         }))
         .unwrap();
@@ -581,7 +581,7 @@ impl autoxide_promotions::api::Promotions for FakePromotions {
 pub(crate) async fn age_points(app: &TestApp) {
     use sea_orm::ConnectionTrait;
     let write = app.database().write();
-    let past = Timestamp::now() - SignedDuration::from_hours(24);
+    let past = Timestamp::now() - Span::from_hours(24);
     for table in ["customers_points_lots", "customers_point_holds"] {
         let statement = sea_orm::sea_query::Query::update()
             .table(sea_orm::sea_query::Alias::new(table))
@@ -623,7 +623,7 @@ impl FakeRules {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl autoxide_compliance::api::ComplianceRules for FakeRules {
     async fn effective(
         &self,
@@ -635,8 +635,7 @@ impl autoxide_compliance::api::ComplianceRules for FakeRules {
             return Ok(None);
         }
         // Giờ UTC (lệch 0): khung mở = 2 giờ trước tới 2 giờ sau; khung đóng = 3 tới 5 giờ sau.
-        let hhmm =
-            |hours: i64| (at + SignedDuration::from_hours(hours)).format("%H:%M").to_string();
+        let hhmm = |hours: i64| (at + Span::from_hours(hours)).format("%H:%M").to_string();
         let window = if *self.0.lock().unwrap() {
             json!({"from": hhmm(-2), "to": hhmm(2)})
         } else {
@@ -688,7 +687,7 @@ pub(crate) async fn jobs_due_now(app: &TestApp) {
     use sea_orm::ConnectionTrait;
     use sea_orm::sea_query::ExprTrait as _;
     let write = app.database().write();
-    let past = Timestamp::now() - SignedDuration::from_mins(1);
+    let past = Timestamp::now() - Span::from_mins(1);
     let statement = sea_orm::sea_query::Query::update()
         .table(sea_orm::sea_query::Alias::new("customers_jobs"))
         .value(sea_orm::sea_query::Alias::new("run_at"), sea_orm::Value::from(past))

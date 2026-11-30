@@ -17,15 +17,15 @@ pub(crate) mod vouchers;
 
 use autoxide_kernel::error::Error;
 use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use autoxide_kernel::time::Timestamp;
-use jiff::tz::{Offset, TimeZone};
+use autoxide_kernel::time::{TimeOfDay, TimeZone, Timestamp};
 use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QueryOrder};
 
 use crate::entity::{loyalty_rule, tier};
 
 /// Múi giờ tính hạn điểm và ngày sinh: giờ Việt Nam (UTC+7). Lưu UTC.
 pub(crate) fn local_offset() -> TimeZone {
-    TimeZone::fixed(Offset::constant(7))
+    // 7 giờ dưới 24 giờ nên `fixed` luôn trả `Some`; nhánh UTC chỉ để không phải `unwrap`.
+    TimeZone::fixed(7 * 3_600).unwrap_or(TimeZone::UTC)
 }
 
 /// Cuối ngày (23:59:59 giờ Việt Nam) của `months` tháng sau `from`.
@@ -37,8 +37,10 @@ pub(crate) fn expiry_after(from: Timestamp, months: i32) -> Timestamp {
         .checked_add_months(months.max(1))
         .or_else(|| today.checked_add_days(365))
         .unwrap_or(today);
-    let end = later.to_jiff().at(23, 59, 59, 0);
-    autoxide_kernel::time::from_local(&zone, end).unwrap_or(from)
+    let Some(end) = TimeOfDay::new(23, 59, 59) else {
+        return from;
+    };
+    zone.to_timestamp(later.at(end)).unwrap_or(from)
 }
 
 /// Quy tắc đang hiệu lực lúc `at` (dòng có `effective_from` muộn nhất không sau `at`).

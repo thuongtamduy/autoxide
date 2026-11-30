@@ -72,7 +72,7 @@ fn not_available() -> Error {
 /// `Tender` loại `points` cho `orders`.
 pub(crate) struct PointsTender(pub Arc<CustomersService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl Tender for PointsTender {
     fn kind(&self) -> &'static str {
         "points"
@@ -443,7 +443,7 @@ impl CustomersService {
 /// Bên nghe `orders.order_confirmed` / `orders.order_cancelled`: xác nhận / trả điểm đã giữ.
 pub(crate) struct OrderHolds(pub Arc<CustomersService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl EventHandler for OrderHolds {
     async fn handle(&self, event: &Delivered) -> Result<(), Error> {
         let Some(reference) = event.payload["after"]["hold_reference"].as_str() else {

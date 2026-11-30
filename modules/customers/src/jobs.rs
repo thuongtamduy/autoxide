@@ -174,7 +174,7 @@ impl Sweep {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for Sweep {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         if let Some(tenant) = &job.tenant {

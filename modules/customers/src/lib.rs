@@ -39,12 +39,9 @@ mod tests;
 
 use std::sync::Arc;
 
-use autoxide_kernel::access::Permission;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::event::{EventInfo, Subscription};
-use autoxide_kernel::migration::prelude::MigrationTrait;
-use autoxide_kernel::module::{Module, StartContext};
-use utoipa_axum::router::OpenApiRouter;
+use autoxide_kernel::event::Subscription;
+use autoxide_kernel::module::{Manifest, Module, StartContext};
 
 use crate::service::{CUSTOMER, CustomersService};
 
@@ -56,30 +53,14 @@ pub fn module() -> impl Module {
 #[derive(Default)]
 struct CustomersModule {
     config: Option<config::CustomersConfig>,
-    /// Có sau `start`.
-    service: Option<Arc<CustomersService>>,
 }
 
+// Hợp đồng module (D-20261126-module-manifest): `manifest` khai mọi thứ tĩnh, `start` dựng service rồi đăng ký những
+// gì cần service (route, tool MCP, job, event nghe, kiểm tra, trait cho module khác).
 impl Module for CustomersModule {
-    fn name(&self) -> &'static str {
-        "customers"
-    }
-
-    // Thử nghiệm từ bước 71 G1 (D-20261130-module-tiers-1-0): chưa có người dùng thật. Chỉ chạy khi
-    // `AUTOXIDE_MODULES` nêu tên.
-    fn stability(&self) -> autoxide_kernel::module::Stability {
-        autoxide_kernel::module::Stability::Experimental
-    }
-
-    fn description(&self) -> &'static str {
-        "Customer profiles keyed by buyer account or phone number, purchase history from orders, \
-         masked contact details with audited reveal, and manual or rule-based customer groups for \
-         price lists and promotions."
-    }
-
-    fn navigation(&self) -> autoxide_kernel::module::navigation::Navigation {
+    fn manifest(&self) -> Manifest {
         use autoxide_kernel::module::navigation::{NavGroup, NavItem, Navigation};
-        Navigation::default()
+        let navigation = Navigation::default()
             .group(NavGroup::new("customers", "Customers", "users", 60))
             .item(
                 NavItem::new("customers.list", "customers", "Customers", 20)
@@ -88,34 +69,40 @@ impl Module for CustomersModule {
             .item(
                 NavItem::new("customers.groups", "customers", "Customer groups", 30)
                     .permissions(&[permissions::SEGMENTS_MANAGE]),
-            )
-    }
-
-    fn migrations(&self) -> Vec<Box<dyn MigrationTrait>> {
-        migration::all()
-    }
-
-    fn permissions(&self) -> Vec<Permission> {
-        permissions::all()
-    }
-
-    fn events(&self) -> Vec<EventInfo> {
-        events::all()
-    }
-
-    fn translations(&self) -> Vec<(&'static str, &'static str)> {
-        vec![("vi", include_str!("../locales/vi.json"))]
-    }
-
-    fn custom_field_targets(
-        &self,
-    ) -> Vec<autoxide_kernel::unstable::custom_fields::CustomFieldTarget> {
+            );
+        let mut schedules = membership::schedules();
+        schedules.extend(jobs::schedules());
+        Manifest::new(
+            "customers",
+            "Customer profiles keyed by buyer account or phone number, purchase history from orders, \
+             masked contact details with audited reveal, and manual or rule-based customer groups for \
+             price lists and promotions.",
+        )
+        // Thử nghiệm từ bước 71 G1 (D-20261130-module-tiers-1-0): chưa có người dùng thật. Chỉ chạy khi
+        // `AUTOXIDE_MODULES` nêu tên.
+        .stability(autoxide_kernel::module::Stability::Experimental)
+        .navigation(navigation)
+        .relocation(relocation::relocation())
+        .migrations(migration::all)
+        .permissions(permissions::all())
+        .events(events::all())
+        .features([
+            stored_value::GIFT_CARDS,
+            stored_value::STORE_CREDIT,
+            wishlist_alerts::WISHLIST_ALERTS,
+        ])
+        .schedules(schedules)
+        .translation("vi", include_str!("../locales/vi.json"))
         // Trường tự định nghĩa của hồ sơ khách (bước 51 P19, D-237): nội bộ, nhân viên điền.
-        vec![autoxide_kernel::unstable::custom_fields::CustomFieldTarget::new(
-            CUSTOMER,
-            permissions::READ,
-            permissions::MANAGE,
-        )]
+        .unstable(|unstable| {
+            unstable.custom_field_targets([
+                autoxide_kernel::unstable::custom_fields::CustomFieldTarget::new(
+                    CUSTOMER,
+                    permissions::READ,
+                    permissions::MANAGE,
+                ),
+            ])
+        })
     }
 
     fn configure(
@@ -132,14 +119,15 @@ impl Module for CustomersModule {
             notifier.declare(engagement::CART_REMINDER)?;
             notifier.declare(wishlist_alerts::WISHLIST_ALERT)?;
         }
+        // `kernel::<…>()`: một cách lấy mọi handle của kernel; kiểu đích cho trình biên dịch biết lấy handle nào.
         let service = Arc::new(CustomersService {
-            databases: context.tenancy(),
-            outbox: context.outbox()?,
-            jobs: context.jobs(),
+            databases: context.kernel()?,
+            outbox: context.kernel()?,
+            jobs: context.kernel()?,
             secret: (*context.require::<autoxide_kernel::secret::SecretKey>()?).clone(),
             // `compliance` đăng ký trước; thiếu thì không gắn hồ sơ theo số đã xác thực.
             accounts: context.require::<dyn autoxide_compliance::api::AccountVerification>().ok(),
-            custom_fields: context.custom_fields(),
+            custom_fields: context.kernel()?,
             ledger: context.require::<dyn autoxide_ledger::api::Ledger>().ok(),
             promotions: context.require::<dyn autoxide_promotions::api::Promotions>().ok(),
             consents: context.require::<dyn autoxide_compliance::api::ConsentLedger>().ok(),
@@ -148,12 +136,27 @@ impl Module for CustomersModule {
             catalog: context.require::<dyn autoxide_catalog::api::Catalog>().ok(),
             inventory: context.require::<dyn autoxide_inventory::api::Inventory>().ok(),
             rules: context.require::<dyn autoxide_compliance::api::ComplianceRules>().ok(),
-            entitlements: context.entitlements(),
+            entitlements: context.kernel()?,
         });
-        context.personal_data(Arc::new(privacy::CustomerPrivacy))?;
+        context.contribute::<dyn autoxide_kernel::privacy::PersonalData>(Arc::new(
+            privacy::CustomerPrivacy,
+        ))?;
         // Hồ sơ là một loại đối tượng: nhãn và ghi chú nội bộ của bước 51 gắn lên nó (D-237).
         context.resource_type(CUSTOMER, Arc::new(resource::CustomerResolver))?;
         context.taggable(CUSTOMER, permissions::MANAGE)?;
+        context.routes(http::routes(service.clone()))?;
+        context.tools(tools::all(&service))?;
+        for job in
+            membership::registrations(&service).into_iter().chain(jobs::registrations(&service))
+        {
+            context.job(job)?;
+        }
+        context.check(autoxide_kernel::doctor::Check::new(
+            "customers.stored_value",
+            "Gift cards and store credit stay off unless the operator turned them on on purpose.",
+            Arc::new(stored_value::StoredValueCheck(service.config.stored_value_enabled)),
+        ))?;
+        subscribe(context, &service)?;
         let provider = Arc::new(membership::Provider(service.clone()));
         context.provide::<dyn api::Customers>(provider.clone())?;
         // `orders` đăng ký trước nên không `require` được `customers`: tự cắm nhóm khách vào điểm cắm
@@ -165,11 +168,9 @@ impl Module for CustomersModule {
             // Thẻ quà tặng / số dư: TẮT mặc định — tắt thì không cắm tender (D-194).
             if service.config.stored_value_enabled {
                 extensions.add_tender(Arc::new(stored_value::GiftCardTender(service.clone())))?;
-                extensions
-                    .add_tender(Arc::new(stored_value::StoreCreditTender(service.clone())))?;
+                extensions.add_tender(Arc::new(stored_value::StoreCreditTender(service)))?;
             }
         }
-        self.service = Some(service);
         Ok(())
     }
 
@@ -181,73 +182,36 @@ impl Module for CustomersModule {
         context.personal_data(Arc::new(privacy::CustomerPrivacy))?;
         context.on_user_deleted(Arc::new(privacy::CustomerPrivacy))
     }
+}
 
-    fn subscriptions(&self) -> Vec<Subscription> {
-        let Some(service) = self.service.clone() else {
-            return Vec::new();
-        };
-        use autoxide_orders::api::events as orders;
-        let handler = Arc::new(facts::OrderEvents(service.clone()));
-        let holds = Arc::new(loyalty::tender::OrderHolds(service.clone()));
-        let engagement = Arc::new(engagement::EngagementEvents(service.clone()));
-        let alerts = Arc::new(wishlist_alerts::signals::AlertSignals(service));
-        use autoxide_catalog::api::events as catalog;
-        vec![
-            Subscription::new(
-                autoxide_kernel::privacy::USER_DELETED,
-                Arc::new(privacy::CustomerPrivacy),
-            ),
-            Subscription::optional(orders::ORDER_PLACED, handler.clone()),
-            Subscription::optional(orders::ORDER_STATUS_CHANGED, handler.clone()),
-            Subscription::optional(orders::REFUND_COMPLETED, handler),
-            Subscription::optional(orders::ORDER_CONFIRMED, holds.clone()),
-            Subscription::optional(orders::ORDER_CANCELLED, holds),
-            Subscription::optional(orders::CART_ABANDONED, engagement.clone()),
-            Subscription::optional(autoxide_compliance::api::CONSENT_WITHDRAWN, engagement),
-            // Báo yêu thích (D-233): tín hiệu giá / tồn.
-            Subscription::optional(catalog::DISPLAY_PRICE_CHANGED, alerts.clone()),
-            Subscription::optional(catalog::PRICE_CHANGED, alerts.clone()),
-            Subscription::optional(catalog::PRICE_EFFECTIVE, alerts.clone()),
-            Subscription::optional(autoxide_inventory::api::events::LEVEL_CHANGED, alerts),
-        ]
+/// Event module nghe: tài khoản bị xoá, đơn hàng (lịch sử mua, giữ điểm), giỏ bỏ dở, rút đồng ý, tín hiệu giá / tồn.
+fn subscribe(context: &mut StartContext<'_>, service: &Arc<CustomersService>) -> Result<(), Error> {
+    use autoxide_catalog::api::events as catalog;
+    use autoxide_orders::api::events as orders;
+    let handler = Arc::new(facts::OrderEvents(service.clone()));
+    let holds = Arc::new(loyalty::tender::OrderHolds(service.clone()));
+    let engagement = Arc::new(engagement::EngagementEvents(service.clone()));
+    let alerts = Arc::new(wishlist_alerts::signals::AlertSignals(service.clone()));
+    let all = [
+        Subscription::new(
+            autoxide_kernel::privacy::USER_DELETED,
+            Arc::new(privacy::CustomerPrivacy),
+        ),
+        Subscription::optional(orders::ORDER_PLACED, handler.clone()),
+        Subscription::optional(orders::ORDER_STATUS_CHANGED, handler.clone()),
+        Subscription::optional(orders::REFUND_COMPLETED, handler),
+        Subscription::optional(orders::ORDER_CONFIRMED, holds.clone()),
+        Subscription::optional(orders::ORDER_CANCELLED, holds),
+        Subscription::optional(orders::CART_ABANDONED, engagement.clone()),
+        Subscription::optional(autoxide_compliance::api::CONSENT_WITHDRAWN, engagement),
+        // Báo yêu thích (D-233): tín hiệu giá / tồn.
+        Subscription::optional(catalog::DISPLAY_PRICE_CHANGED, alerts.clone()),
+        Subscription::optional(catalog::PRICE_CHANGED, alerts.clone()),
+        Subscription::optional(catalog::PRICE_EFFECTIVE, alerts.clone()),
+        Subscription::optional(autoxide_inventory::api::events::LEVEL_CHANGED, alerts),
+    ];
+    for subscription in all {
+        context.subscribe(subscription)?;
     }
-
-    fn jobs(&self) -> Vec<autoxide_kernel::job::JobRegistration> {
-        self.service.as_ref().map_or_else(Vec::new, |service| {
-            let mut all = membership::registrations(service);
-            all.extend(jobs::registrations(service));
-            all
-        })
-    }
-
-    fn schedules(&self) -> Vec<autoxide_kernel::job::Schedule> {
-        let mut all = membership::schedules();
-        all.extend(jobs::schedules());
-        all
-    }
-
-    fn tools(&self) -> Vec<autoxide_kernel::mcp::Tool> {
-        self.service.as_ref().map_or_else(Vec::new, tools::all)
-    }
-
-    fn routes(&self) -> OpenApiRouter {
-        self.service.clone().map_or_else(OpenApiRouter::new, http::routes)
-    }
-
-    fn features(&self) -> Vec<autoxide_kernel::entitlement::Feature> {
-        vec![stored_value::GIFT_CARDS, stored_value::STORE_CREDIT, wishlist_alerts::WISHLIST_ALERTS]
-    }
-
-    fn checks(&self) -> Vec<autoxide_kernel::doctor::Check> {
-        let enabled = self.config.as_ref().is_some_and(|config| config.stored_value_enabled);
-        vec![autoxide_kernel::doctor::Check::new(
-            "customers.stored_value",
-            "Gift cards and store credit stay off unless the operator turned them on on purpose.",
-            Arc::new(stored_value::StoredValueCheck(enabled)),
-        )]
-    }
-
-    fn relocation(&self) -> autoxide_kernel::tenancy::Relocation {
-        relocation::relocation()
-    }
+    Ok(())
 }

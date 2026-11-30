@@ -7,8 +7,8 @@ use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
 use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext};
+use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
 use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, QueryOrder, Set};
 use uuid::Uuid;
 
@@ -92,7 +92,7 @@ fn effective(from: Option<Timestamp>) -> Result<Timestamp, Error> {
     let at = now();
     match from {
         None => Ok(at),
-        Some(from) if from < at - SignedDuration::from_mins(1) => Err(past_effective()),
+        Some(from) if from < at - Duration::from_mins(1) => Err(past_effective()),
         Some(from) => Ok(from),
     }
 }

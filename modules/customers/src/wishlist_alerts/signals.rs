@@ -220,7 +220,7 @@ impl AlertSignals {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl EventHandler for AlertSignals {
     async fn handle(&self, event: &Delivered) -> Result<(), Error> {
         use autoxide_catalog::api::events as catalog;

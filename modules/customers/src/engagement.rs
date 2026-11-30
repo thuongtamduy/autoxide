@@ -5,8 +5,8 @@
 //! mua có đồng ý `marketing` trong sổ đồng ý của `compliance`, kiểm lại ngay trước khi gửi, dừng ngay
 //! khi rút đồng ý hay khi người đó đặt đơn; `notifications` áp khung giờ và link huỷ nhận.
 
+use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
 use std::sync::Arc;
 
 use autoxide_compliance::api::{ConsentKey, ConsentSubject};
@@ -213,7 +213,7 @@ impl CustomersService {
             .filter(recent_view::Column::ProfileId.eq(profile.id))
             .filter(
                 recent_view::Column::ViewedAt
-                    .gte(now() - SignedDuration::from_hours(24 * self.config.recent_views_days)),
+                    .gte(now() - Duration::from_hours(24 * self.config.recent_views_days)),
             )
             .scoped(tenant);
         // Theo lúc xem rồi sản phẩm (duy nhất trong danh sách của một hồ sơ: khoá chính tenant, hồ sơ, sản
@@ -290,7 +290,7 @@ impl CustomersService {
         &self,
         connection: &C,
     ) -> Result<u64, Error> {
-        let cutoff = now() - SignedDuration::from_hours(24 * self.config.recent_views_days);
+        let cutoff = now() - Duration::from_hours(24 * self.config.recent_views_days);
         // tenant-scope: job hằng ngày, xoá lượt xem cũ của mọi khách trên database.
         Ok(recent_view::Entity::delete_many()
             .filter(recent_view::Column::ViewedAt.lt(cutoff))
@@ -402,7 +402,7 @@ impl CustomersService {
             vec![(0, 0)]
         };
         for (step, minutes) in rows {
-            let run_at = at + SignedDuration::from_mins(minutes);
+            let run_at = at + Duration::from_mins(minutes);
             let inserted = cart_reminder::Entity::insert(cart_reminder::ActiveModel {
                 id: Set(Uuid::now_v7()),
                 tenant_id: Set(tenant.id().as_uuid()),
@@ -554,7 +554,7 @@ impl Job for SendCartReminder {
 
 pub(crate) struct SendCartReminderJob(pub Arc<CustomersService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for SendCartReminderJob {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let tenant =
@@ -567,7 +567,7 @@ impl JobHandler for SendCartReminderJob {
 
 pub(crate) struct PurgeRecentViewsJob(pub Arc<CustomersService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for PurgeRecentViewsJob {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let removed = self.0.purge_recent_views(job.database.write()).await?;
@@ -581,7 +581,7 @@ impl JobHandler for PurgeRecentViewsJob {
 /// Bên nghe `orders.cart_abandoned`, `orders.order_placed` (huỷ nhắc) và `compliance.consent_withdrawn`.
 pub(crate) struct EngagementEvents(pub Arc<CustomersService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl EventHandler for EngagementEvents {
     async fn handle(&self, event: &Delivered) -> Result<(), Error> {
         let tenant = &event.tenant;

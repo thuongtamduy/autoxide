@@ -8,16 +8,16 @@
 use autoxide_kernel::access::{OrgTarget, Principal};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
+use autoxide_kernel::http::Schema;
 use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
 use autoxide_kernel::tenancy::{OrgId, OrgTree, ScopeExt, TenantContext, root_of};
-use jiff::SignedDuration;
+use autoxide_kernel::time::Duration;
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, Condition, ConnectionTrait, EntityTrait, PaginatorTrait,
     QueryFilter, Set,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::entity::{group, group_member, profile};
@@ -30,7 +30,7 @@ pub(crate) const MANUAL: &str = "manual";
 pub(crate) const RULE: &str = "rule";
 
 /// Rule of a rule group: a customer belongs when ALL given conditions hold.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[schema(as = CustomerGroupRule)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct GroupRule {
@@ -99,9 +99,8 @@ impl GroupRule {
             condition = condition.add(profile::Column::OrdersCount.gte(min));
         }
         if let Some(days) = self.last_order_within_days {
-            condition = condition.add(
-                profile::Column::LastOrderAt.gte(now() - SignedDuration::from_hours(24 * days)),
-            );
+            condition = condition
+                .add(profile::Column::LastOrderAt.gte(now() - Duration::from_hours(24 * days)));
         }
         if !self.tier_in.is_empty() {
             condition = condition.add(profile::Column::TierCode.is_in(self.tier_in.clone()));

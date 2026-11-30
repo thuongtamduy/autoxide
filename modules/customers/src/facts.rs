@@ -30,7 +30,7 @@ const CANCELLED: &str = "cancelled";
 /// Bên nghe `orders.order_placed`, `orders.order_status_changed`, `orders.refund_completed`.
 pub(crate) struct OrderEvents(pub Arc<CustomersService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl EventHandler for OrderEvents {
     async fn handle(&self, event: &Delivered) -> Result<(), Error> {
         let after = &event.payload["after"];

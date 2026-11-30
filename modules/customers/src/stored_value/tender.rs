@@ -19,7 +19,7 @@ use super::{
 /// `Tender` loại `gift_card`: `input = {"code": "…"}`.
 pub(crate) struct GiftCardTender(pub Arc<CustomersService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl Tender for GiftCardTender {
     fn kind(&self) -> &'static str {
         GIFT_CARD
@@ -64,7 +64,7 @@ impl Tender for GiftCardTender {
 /// `Tender` loại `store_credit`: số dư của chính người mua; `input = {"amount": <tối đa>}` (tuỳ chọn).
 pub(crate) struct StoreCreditTender(pub Arc<CustomersService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl Tender for StoreCreditTender {
     fn kind(&self) -> &'static str {
         CREDIT
@@ -106,7 +106,7 @@ impl Tender for StoreCreditTender {
 /// `autoxide doctor`: cảnh báo khi thẻ quà tặng / số dư đã bật (cần đối chiếu NĐ 52/2024).
 pub(crate) struct StoredValueCheck(pub bool);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl autoxide_kernel::doctor::Probe for StoredValueCheck {
     async fn probe(&self) -> autoxide_kernel::doctor::Finding {
         if self.0 {
