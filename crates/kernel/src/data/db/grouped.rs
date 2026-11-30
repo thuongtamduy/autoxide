@@ -330,32 +330,32 @@ impl<R: Record, T: DbValue> Agg<R, T> {
 
     /// `aggregate = value`.
     pub fn eq(self, value: T) -> Having<R> {
-        self.compare(value, |a, b| sea_query::ExprTrait::eq(a, b))
+        self.compare(value, sea_query::ExprTrait::eq)
     }
 
     /// `aggregate <> value`.
     pub fn ne(self, value: T) -> Having<R> {
-        self.compare(value, |a, b| sea_query::ExprTrait::ne(a, b))
+        self.compare(value, sea_query::ExprTrait::ne)
     }
 
     /// `aggregate > value`.
     pub fn gt(self, value: T) -> Having<R> {
-        self.compare(value, |a, b| sea_query::ExprTrait::gt(a, b))
+        self.compare(value, sea_query::ExprTrait::gt)
     }
 
     /// `aggregate >= value`.
     pub fn gte(self, value: T) -> Having<R> {
-        self.compare(value, |a, b| sea_query::ExprTrait::gte(a, b))
+        self.compare(value, sea_query::ExprTrait::gte)
     }
 
     /// `aggregate < value`.
     pub fn lt(self, value: T) -> Having<R> {
-        self.compare(value, |a, b| sea_query::ExprTrait::lt(a, b))
+        self.compare(value, sea_query::ExprTrait::lt)
     }
 
     /// `aggregate <= value`.
     pub fn lte(self, value: T) -> Having<R> {
-        self.compare(value, |a, b| sea_query::ExprTrait::lte(a, b))
+        self.compare(value, sea_query::ExprTrait::lte)
     }
 }
 
