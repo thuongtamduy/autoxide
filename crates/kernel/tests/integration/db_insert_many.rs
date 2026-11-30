@@ -191,3 +191,68 @@ async fn dong_cua_khach_khac_o_lo_sau_van_bi_tu_choi() {
     .await
     .unwrap();
 }
+
+#[tokio::test]
+async fn upsert_mot_lo_va_dong_khach_khac_khong_ghi_dong_nao_cua_lo() {
+    TestDatabase::run(async |test| {
+        let database = open(test).await;
+        let (a, b) = (tenant(&database, 0xA), tenant(&database, 0xB));
+        let tx = a.db().begin_write().await.unwrap();
+        let of_a = Bulk {
+            id: Uuid::from_u128(1),
+            tenant_id: TenantKey::new(a.id()),
+            code: "x".into(),
+            amount: 7,
+        };
+        tx.insert(of_a).exec().await.unwrap();
+        tx.commit().await.unwrap();
+
+        // Một câu: hai dòng mới của B ghi được, dòng thứ ba va mã của A. Cả câu bị gỡ, transaction dùng tiếp được.
+        let key = TenantKey::new(b.id());
+        let list: Vec<Bulk> = ["new-1", "new-2", "x"]
+            .iter()
+            .zip(10_u128..)
+            .map(|(code, n)| Bulk {
+                id: Uuid::from_u128(n),
+                tenant_id: key,
+                code: (*code).into(),
+                amount: 1,
+            })
+            .collect();
+        let tx = b.db().begin_write().await.unwrap();
+        let error = tx
+            .insert_many(list)
+            .on_conflict_update([Bulk::CODE.key()], [Bulk::AMOUNT.updated()])
+            .exec()
+            .await
+            .unwrap_err();
+        assert!(is_unique_violation(&error), "{error:?}");
+        assert_eq!(tx.find::<Bulk>().count().await.unwrap(), 0);
+        let more = Bulk { id: Uuid::from_u128(20), tenant_id: key, code: "more".into(), amount: 1 };
+        tx.insert(more).exec().await.unwrap();
+        tx.commit().await.unwrap();
+        assert_eq!(count(&b).await, 1);
+        let read = a.db().read();
+        assert_eq!(read.find::<Bulk>().filter(Bulk::AMOUNT.eq(7)).count().await.unwrap(), 1);
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn bien_mot_cau_day_cong_mot_dong() {
+    TestDatabase::run(async |test| {
+        let database = open(test).await;
+        let a = tenant(&database, 0xA);
+        // Bốn cột: một câu mang 2 500 dòng; 2 501 dòng là hai câu (2 500 + 1).
+        let list: Vec<Bulk> = rows(&a, "a", 1).into_iter().take(2_501).collect();
+        let tx = a.db().begin_write().await.unwrap();
+        assert_eq!(tx.insert_many(list.clone()).exec().await.unwrap(), 2_501);
+        let again = tx.insert_many(list).on_conflict_do_nothing([Bulk::CODE.key()]).exec().await;
+        assert_eq!(again.unwrap(), 0);
+        tx.commit().await.unwrap();
+        assert_eq!(count(&a).await, 2_501);
+    })
+    .await
+    .unwrap();
+}

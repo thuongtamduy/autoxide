@@ -5,8 +5,12 @@ Chủ đề: Database, dữ liệu, job, event
 Quyết định: `Tx::insert_many` của lớp `db` (kể cả upsert `on_conflict_update` / `on_conflict_do_nothing`) gửi danh
 sách dài thành nhiều câu `INSERT`, mỗi câu tối đa 10 000 giá trị gắn (số dòng = 10 000 / số cột, ít nhất 1). Có
 từ hai câu trở lên thì chạy trong `SAVEPOINT kernel_insert_many` trên transaction của người gọi: lỗi ở câu nào thì
-`ROLLBACK TO SAVEPOINT` gỡ mọi câu trước rồi trả lỗi — giống một câu duy nhất: không dòng nào còn lại và transaction
-dùng tiếp được (Postgres cũng thoát trạng thái lỗi). Một câu thì không mở savepoint. Số dòng trả về là tổng các câu;
+`ROLLBACK TO SAVEPOINT` gỡ mọi câu trước rồi trả lỗi: không dòng nào còn lại và transaction dùng tiếp được trên cả
+hai database (Postgres thoát trạng thái lỗi). Upsert có điều kiện khách (`on_conflict_update` trên handle của khách)
+cũng chạy trong savepoint kể cả khi chỉ một câu: câu đó chạy xong nhưng bỏ dòng va khách khác, phải gỡ cả các dòng nó
+đã ghi. Danh sách thường vừa một câu thì không mở savepoint: lỗi thì không dòng nào được ghi, nhưng trên Postgres
+transaction hỏng (25P02) và chỉ còn rollback được, SQLite thì vẫn dùng tiếp — như trước thay đổi này. Không chạy hai
+`exec` song song trên cùng một `Tx` (savepoint trùng tên). Số dòng trả về là tổng các câu;
 upsert có điều kiện khách kiểm "đổi đủ số dòng gửi" theo từng câu; dòng của khách khác bị từ chối trước khi gửi câu nào.
 
 Lý do: một câu gom mọi dòng vượt trần tham số của SQLite (32 766) sớm hơn Postgres (65 535): cùng đầu vào, một

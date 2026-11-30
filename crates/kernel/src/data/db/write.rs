@@ -72,9 +72,13 @@ impl<A: Access> Tx<A> {
     /// `INSERT` several rows (an empty list does nothing). A long list is sent as several statements of at most
     /// 10 000 bound values each — one statement holding every row would exceed the limit of
     /// SQLite (32 766 values) or PostgreSQL (65 535) and fail on one database but not the other. The statements run
-    /// in order on this transaction inside a savepoint: either every row is written or, on an error, none of them
-    /// (the transaction stays usable, as after a failed single statement). The count from
-    /// [`exec`](Insert::exec) is the sum over the statements.
+    /// in order on this transaction inside a savepoint: either every row is written or, on an error, none of them,
+    /// and the transaction stays usable on both databases. The same holds for a tenant-guarded upsert
+    /// ([`on_conflict_update`](Insert::on_conflict_update) on a tenant handle), even in one statement. A plain
+    /// list that fits in one statement runs without a savepoint: on an error none of its rows is written, but on
+    /// PostgreSQL the transaction is then aborted and only a rollback is accepted (SQLite keeps it usable). The
+    /// count from [`exec`](Insert::exec) is the sum over the statements. Do not run two `exec` of one [`Tx`]
+    /// concurrently (e.g. with `join!`): their savepoints share one name.
     pub fn insert_many<R: Record>(&self, rows: impl IntoIterator<Item = R>) -> Insert<'_, A, R>
     where
         R::Scope: AcceptedBy<A>,
@@ -246,8 +250,10 @@ impl<A: Access, R: Record> Insert<'_, A, R> {
         let connection = self.tx.connection();
         match self.chunks.as_slice() {
             [] => Ok(0),
-            // Một câu: database tự bảo đảm câu đó trọn vẹn hay không có gì, không cần savepoint.
-            [chunk] => run_chunk(&connection, chunk, self.guarded).await,
+            // Một câu không có điều kiện khách: database tự bảo đảm câu đó trọn vẹn hay không có gì.
+            [chunk] if !self.guarded => run_chunk(&connection, chunk, false).await,
+            // Nhiều câu, hay upsert có điều kiện khách (câu chạy xong nhưng bỏ dòng của khách khác thì phải gỡ cả
+            // những dòng nó đã ghi): bọc savepoint.
             chunks => {
                 let savepoint = |verb: &str| {
                     connection.execute(sea_orm::Statement::from_string(
@@ -288,7 +294,7 @@ async fn run_chunk(
     let changed = connection.execute(connection.build(&chunk.statement)).await?;
     if guarded && changed < chunk.rows {
         // `DO UPDATE … WHERE tenant_id = <khách>` bỏ qua dòng nào thì dòng đó đụng dòng của khách khác: báo
-        // lỗi (cả lô rollback cùng transaction), không lặng lẽ bỏ dòng.
+        // lỗi (`exec` gỡ savepoint), không lặng lẽ bỏ dòng.
         return Err(unique_violation());
     }
     Ok(changed)
