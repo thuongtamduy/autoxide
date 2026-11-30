@@ -322,26 +322,28 @@ impl S3Location {
 
     /// Sets [`prefix`](Self::prefix).
     #[must_use]
-    pub fn with_prefix(mut self, prefix: Option<String>) -> Self {
+    pub fn prefix(mut self, prefix: Option<String>) -> Self {
         self.prefix = prefix;
         self
     }
 
     /// Sets [`endpoint`](Self::endpoint).
     #[must_use]
-    pub fn with_endpoint(mut self, endpoint: Option<String>) -> Self {
+    pub fn endpoint(mut self, endpoint: Option<String>) -> Self {
         self.endpoint = endpoint;
         self
     }
 
-    /// Sets [`access_key_id`](Self::access_key_id) and [`secret_access_key`](Self::secret_access_key).
+    /// Sets [`access_key_id`](Self::access_key_id).
     #[must_use]
-    pub fn with_keys(
-        mut self,
-        access_key_id: Option<String>,
-        secret_access_key: Option<String>,
-    ) -> Self {
+    pub fn access_key_id(mut self, access_key_id: Option<String>) -> Self {
         self.access_key_id = access_key_id;
+        self
+    }
+
+    /// Sets [`secret_access_key`](Self::secret_access_key).
+    #[must_use]
+    pub fn secret_access_key(mut self, secret_access_key: Option<String>) -> Self {
         self.secret_access_key = secret_access_key;
         self
     }

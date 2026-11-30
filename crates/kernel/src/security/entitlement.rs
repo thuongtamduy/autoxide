@@ -187,21 +187,21 @@ impl TenantEntitlements {
 
     /// Adds an enabled module.
     #[must_use]
-    pub fn with_module(mut self, module: impl Into<String>) -> Self {
+    pub fn enable_module(mut self, module: impl Into<String>) -> Self {
         self.modules.insert(module.into());
         self
     }
 
     /// Adds an enabled feature.
     #[must_use]
-    pub fn with_feature(mut self, feature: impl Into<String>) -> Self {
+    pub fn enable_feature(mut self, feature: impl Into<String>) -> Self {
         self.features.insert(feature.into());
         self
     }
 
     /// Sets the limit `key` (`None`: unlimited).
     #[must_use]
-    pub fn with_limit(mut self, key: impl Into<String>, limit: Option<i64>) -> Self {
+    pub fn set_limit(mut self, key: impl Into<String>, limit: Option<i64>) -> Self {
         self.limits.insert(key.into(), limit);
         self
     }

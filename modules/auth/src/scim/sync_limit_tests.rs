@@ -51,8 +51,8 @@ impl Entitlements for Members {
     async fn snapshot(&self, _: TenantId) -> Result<Arc<TenantEntitlements>, Error> {
         Ok(Arc::new(
             TenantEntitlements::default()
-                .with_feature("auth.scim")
-                .with_limit("auth.members", None),
+                .enable_feature("auth.scim")
+                .set_limit("auth.members", None),
         ))
     }
 

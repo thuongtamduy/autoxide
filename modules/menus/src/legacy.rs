@@ -104,7 +104,10 @@ fn convert(old: &LegacyMenuItem) -> ItemInput {
         }
         LegacyTarget::Url(url) => (Some(url.clone()), None),
         // `LegacyTarget` is `#[non_exhaustive]`: a target this build does not know becomes an item with no link.
-        _ => (None, None),
+        _ => {
+            tracing::warn!(label = %old.label, "old menu item with a target kind this build does not know was imported without a link");
+            (None, None)
+        }
     };
     ItemInput {
         id: None,

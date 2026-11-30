@@ -61,7 +61,6 @@ pub(crate) fn endpoint(invoice: &EInvoice) -> Result<(&'static str, Map<String, 
             extra.insert("adjustment_type".to_owned(), json!(adjustment_type(&invoice.lines)));
             Ok(("/v1/invoices/adjust", extra))
         }
-        _ => Err(rejected("SePay eInvoice does not support this kind of related invoice")),
     }
 }
 

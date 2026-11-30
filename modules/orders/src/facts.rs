@@ -64,8 +64,6 @@ impl OrderFacts {
                 matches!((asked, own), (Some(asked), Some(own)) if asked == own)
             }
             Requester::VerifiedEmail(_) => false,
-            // `Requester` is `#[non_exhaustive]`: an asker this build cannot identify owns no order.
-            _ => false,
         }
     }
 }

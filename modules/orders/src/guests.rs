@@ -819,9 +819,9 @@ impl OrdersService {
             message,
             format!("orders.order:{}:{reference}", row.id),
         )
-        .with_requester_name(contact.map(|contact| contact.name).unwrap_or_default())
-        .with_category("order")
-        .with_links(vec![format!("orders.order:{}", row.id)]);
+        .requester_name(contact.map(|contact| contact.name).unwrap_or_default())
+        .category("order")
+        .links(vec![format!("orders.order:{}", row.id)]);
         intake.open(tenant, ticket).await
     }
 

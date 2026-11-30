@@ -17,7 +17,6 @@ use autoxide_kernel::tenancy::{
 use autoxide_testkit::TestDatabase;
 use sea_orm::ConnectionTrait;
 use sea_orm::sea_query::{Alias, Expr, Query};
-use serde_json::json;
 
 /// `shop_item`, rồi `shop_order` — migration thứ hai hỏng nếu database có bảng `shop_blocker`
 /// (như một placement có dữ liệu lạ làm migration chết giữa chừng).
@@ -113,7 +112,7 @@ async fn connect(url: &str) -> Database {
 }
 
 fn new_tenant(slug: &str, placement: &str) -> NewTenant {
-    serde_json::from_value(json!({"slug": slug, "name": slug, "placement": placement})).unwrap()
+    NewTenant::new(slug, slug).placement(Some(placement.to_owned()))
 }
 
 async fn stored(setup: &Setup, column: &str, name: &str) -> String {

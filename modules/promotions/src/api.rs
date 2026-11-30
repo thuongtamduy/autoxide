@@ -229,7 +229,6 @@ pub struct Reason {
 )]
 #[serde(rename_all = "snake_case")]
 #[schema(as = PromotionsPayerKind)]
-#[non_exhaustive]
 pub enum PayerKind {
     Platform,
     Seller,
@@ -327,7 +326,6 @@ pub enum GiftReturnPolicy {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 #[schema(as = PromotionsClawbackMode)]
-#[non_exhaustive]
 pub enum ClawbackMode {
     // Không thu lại (mặc định).
     None,

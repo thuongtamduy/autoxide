@@ -79,7 +79,7 @@ struct Plan;
 #[async_trait::async_trait]
 impl Entitlements for Plan {
     async fn snapshot(&self, _tenant: TenantId) -> Result<Arc<TenantEntitlements>, Error> {
-        Ok(Arc::new(TenantEntitlements::default().with_module("shop")))
+        Ok(Arc::new(TenantEntitlements::default().enable_module("shop")))
     }
 
     async fn reserve(&self, _: TenantId, _: &Limit, _: i64, _: &str) -> Result<(), Error> {

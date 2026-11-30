@@ -59,8 +59,8 @@ pub(crate) async fn admin_token(runtime: &Runtime, email: &str) -> String {
     let accounts = runtime.modules.api::<dyn Accounts>().unwrap();
     let password = "correct horse battery staple";
     let account = NewAccount::new(email.to_owned(), "Admin".to_owned())
-        .with_password(Some(password.to_owned()))
-        .with_admin(true);
+        .password(Some(password.to_owned()))
+        .admin(true);
     accounts.create(&TenantContext::default_on(runtime.database.clone()), account).await.unwrap();
     let login = json!({"email": email, "password": password}).to_string();
     let (_, _, body) = call(

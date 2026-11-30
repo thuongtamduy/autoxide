@@ -69,11 +69,11 @@ pub(super) fn split_input(
     reason: Option<String>,
 ) -> RelocationInput {
     RelocationInput::new(RelocationKind::Split, tenant, reason.unwrap_or_default())
-        .with_org_id(org)
-        .with_slug(slug)
-        .with_name(name)
-        .with_placement(placement)
-        .with_keep_parent(!no_keep_parent)
+        .org_id(org)
+        .slug(slug)
+        .name(name)
+        .placement(placement)
+        .keep_parent(!no_keep_parent)
 }
 
 /// Đầu vào của `tenant merge`.
@@ -84,8 +84,8 @@ pub(super) fn merge_input(
     reason: Option<String>,
 ) -> RelocationInput {
     RelocationInput::new(RelocationKind::Merge, tenant, reason.unwrap_or_default())
-        .with_into(into)
-        .with_under_org(under_org)
+        .into(into)
+        .under_org(under_org)
 }
 
 fn describe_plan(plan: &RelocationPlan) -> String {

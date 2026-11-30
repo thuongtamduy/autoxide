@@ -249,8 +249,8 @@ impl autoxide_kernel::entitlement::Entitlements for NoSeats {
     > {
         Ok(std::sync::Arc::new(
             autoxide_kernel::entitlement::TenantEntitlements::unrestricted()
-                .with_limit("auth.members", Some(0))
-                .with_feature("auth.oidc"),
+                .set_limit("auth.members", Some(0))
+                .enable_feature("auth.oidc"),
         ))
     }
 

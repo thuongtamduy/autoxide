@@ -439,7 +439,7 @@ mod tests {
             let dispatcher = settings.modules.dispatcher().unwrap();
 
             let account =
-                NewAccount::new("ada@example.com".to_owned(), "Ada".to_owned()).with_admin(true);
+                NewAccount::new("ada@example.com".to_owned(), "Ada".to_owned()).admin(true);
             let ada =
                 accounts.create(&TenantContext::default_on(db.clone()), account).await.unwrap();
             assert_eq!(dispatcher.run_once().await.unwrap(), 1);
@@ -534,8 +534,8 @@ mod tests {
             let password = "correct horse battery staple";
             let account = |email: &str, admin: bool| {
                 NewAccount::new(email.to_owned(), "Someone".to_owned())
-                    .with_password(Some(password.to_owned()))
-                    .with_admin(admin)
+                    .password(Some(password.to_owned()))
+                    .admin(admin)
             };
             let root = accounts
                 .create(

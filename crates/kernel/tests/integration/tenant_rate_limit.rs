@@ -152,7 +152,7 @@ impl autoxide_kernel::entitlement::Entitlements for Rate {
         let level = (*self.limited.lock().unwrap() == Some(tenant)).then_some(1);
         Ok(std::sync::Arc::new(
             autoxide_kernel::entitlement::TenantEntitlements::default()
-                .with_limit("kernel.api_rate_per_minute", level),
+                .set_limit("kernel.api_rate_per_minute", level),
         ))
     }
 

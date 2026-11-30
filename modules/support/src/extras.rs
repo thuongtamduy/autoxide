@@ -192,14 +192,14 @@ impl SupportService {
                     before.org_id,
                     claim,
                 )
-                .with_reporter_user_id(before.requester_user_id)
-                .with_contact(
+                .reporter_user_id(before.requester_user_id)
+                .name(
                     Some(before.requester_name.clone())
                         .filter(|name| !name.trim().is_empty())
                         .or_else(|| Some("Customer".to_owned())),
-                    before.requester_email.clone(),
-                    before.requester_phone.clone(),
-                );
+                )
+                .email(before.requester_email.clone())
+                .phone(before.requester_phone.clone());
                 // Gọi lại cùng phiếu: `compliance` trả vụ việc cũ, không tạo vụ thứ hai.
                 Some(intake.open(tenant, complaint).await?.id)
             }

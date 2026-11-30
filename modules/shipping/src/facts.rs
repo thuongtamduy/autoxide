@@ -138,8 +138,6 @@ impl FactSource for ShippingFacts {
                     phone_key(&row.recipient_phone) == phone_key(phone)
                 }
                 Requester::VerifiedEmail(_) => false,
-                // `Requester` is `#[non_exhaustive]`: an asker this build cannot identify sees no parcels.
-                _ => false,
             })
             .collect();
         let [row] = mine.as_slice() else {

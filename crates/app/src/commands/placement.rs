@@ -182,9 +182,10 @@ async fn execute(placements: &Placements, action: Action) -> Result<String, Stri
                     };
                     Some(StorageLocation::S3(
                         S3Location::new(bucket, s3_region)
-                            .with_prefix(s3_prefix)
-                            .with_endpoint(s3_endpoint)
-                            .with_keys(s3_access_key_id, secret),
+                            .prefix(s3_prefix)
+                            .endpoint(s3_endpoint)
+                            .access_key_id(s3_access_key_id)
+                            .secret_access_key(secret),
                     ))
                 }
                 (None, None, false) => {

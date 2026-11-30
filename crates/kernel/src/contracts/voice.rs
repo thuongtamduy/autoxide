@@ -36,25 +36,29 @@ impl VoiceCapabilities {
     }
 
     /// Sets [`browser_calls`](Self::browser_calls).
-    pub fn with_browser_calls(mut self, value: bool) -> Self {
+    #[must_use]
+    pub const fn browser_calls(mut self, value: bool) -> Self {
         self.browser_calls = value;
         self
     }
 
     /// Sets [`outbound`](Self::outbound).
-    pub fn with_outbound(mut self, value: bool) -> Self {
+    #[must_use]
+    pub const fn outbound(mut self, value: bool) -> Self {
         self.outbound = value;
         self
     }
 
     /// Sets [`recording`](Self::recording).
-    pub fn with_recording(mut self, value: bool) -> Self {
+    #[must_use]
+    pub const fn recording(mut self, value: bool) -> Self {
         self.recording = value;
         self
     }
 
     /// Sets [`recording_notice`](Self::recording_notice).
-    pub fn with_recording_notice(mut self, value: bool) -> Self {
+    #[must_use]
+    pub const fn recording_notice(mut self, value: bool) -> Self {
         self.recording_notice = value;
         self
     }
@@ -93,14 +97,14 @@ impl BrowserSessionRequest {
 
     /// Sets [`call_id`](Self::call_id).
     #[must_use]
-    pub fn with_call_id(mut self, call_id: Option<Uuid>) -> Self {
+    pub const fn call_id(mut self, call_id: Option<Uuid>) -> Self {
         self.call_id = call_id;
         self
     }
 
     /// Sets [`recording_notice`](Self::recording_notice).
     #[must_use]
-    pub fn with_recording_notice(mut self, notice: Option<String>) -> Self {
+    pub fn recording_notice(mut self, notice: Option<String>) -> Self {
         self.recording_notice = notice;
         self
     }
@@ -155,10 +159,17 @@ impl OutboundCall {
         }
     }
 
-    /// Sets [`record`](Self::record) and [`recording_notice`](Self::recording_notice) (required when recording).
+    /// Sets [`record`](Self::record): the call is recorded (then [`recording_notice`](Self::recording_notice) is
+    /// required).
     #[must_use]
-    pub fn with_recording(mut self, record: bool, notice: Option<String>) -> Self {
+    pub const fn record(mut self, record: bool) -> Self {
         self.record = record;
+        self
+    }
+
+    /// Sets [`recording_notice`](Self::recording_notice).
+    #[must_use]
+    pub fn recording_notice(mut self, notice: Option<String>) -> Self {
         self.recording_notice = notice;
         self
     }
@@ -274,25 +285,29 @@ impl VoiceNotification {
     }
 
     /// Sets [`call_id`](Self::call_id).
-    pub fn with_call_id(mut self, call_id: Option<Uuid>) -> Self {
+    #[must_use]
+    pub const fn call_id(mut self, call_id: Option<Uuid>) -> Self {
         self.call_id = call_id;
         self
     }
 
     /// Sets [`agent_identity`](Self::agent_identity).
-    pub fn with_agent_identity(mut self, agent_identity: Option<String>) -> Self {
+    #[must_use]
+    pub fn agent_identity(mut self, agent_identity: Option<String>) -> Self {
         self.agent_identity = agent_identity;
         self
     }
 
     /// Sets [`duration_seconds`](Self::duration_seconds).
-    pub fn with_duration_seconds(mut self, seconds: Option<u32>) -> Self {
+    #[must_use]
+    pub const fn duration_seconds(mut self, seconds: Option<u32>) -> Self {
         self.duration_seconds = seconds;
         self
     }
 
     /// Sets [`provider_recording_id`](Self::provider_recording_id).
-    pub fn with_provider_recording_id(mut self, id: Option<String>) -> Self {
+    #[must_use]
+    pub fn provider_recording_id(mut self, id: Option<String>) -> Self {
         self.provider_recording_id = id;
         self
     }

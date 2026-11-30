@@ -93,9 +93,10 @@ async fn noi_luu_rieng_luu_ma_hoa_va_khong_bao_gio_lo_khoa() {
         let placements = world.placements();
         let s3 = StorageLocation::S3(
             S3Location::new("spare-files", "eu-west-1")
-                .with_prefix(Some("eu".to_owned()))
-                .with_endpoint(Some("https://s3.example.test".to_owned()))
-                .with_keys(Some("KEY-ID-1234".to_owned()), Some("SECRET-VALUE-5678".to_owned())),
+                .prefix(Some("eu".to_owned()))
+                .endpoint(Some("https://s3.example.test".to_owned()))
+                .access_key_id(Some("KEY-ID-1234".to_owned()))
+                .secret_access_key(Some("SECRET-VALUE-5678".to_owned())),
         );
         let placement = placements.set_storage("spare", Some(s3), false).await.unwrap();
         let storage = placement.storage.unwrap();
@@ -131,9 +132,8 @@ async fn noi_luu_rieng_luu_ma_hoa_va_khong_bao_gio_lo_khoa() {
         assert_eq!(error.fields()[0].field, "placement");
         let error = placements.set_storage("nope", local("x"), false).await.unwrap_err();
         assert_eq!(error.code(), "tenant_placement_not_found");
-        let bad = StorageLocation::S3(
-            S3Location::new("No", " ").with_endpoint(Some("ftp://x".to_owned())),
-        );
+        let bad =
+            StorageLocation::S3(S3Location::new("No", " ").endpoint(Some("ftp://x".to_owned())));
         let error = placements.set_storage("spare", Some(bad), false).await.unwrap_err();
         let fields: Vec<&str> = error.fields().iter().map(|field| field.field.as_str()).collect();
         assert_eq!(fields, ["s3_bucket", "s3_region", "s3_endpoint"]);

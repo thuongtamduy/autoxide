@@ -63,28 +63,28 @@ impl User {
 
     /// Sets [`disabled_at`](Self::disabled_at).
     #[must_use]
-    pub fn with_disabled_at(mut self, disabled_at: Option<Timestamp>) -> Self {
+    pub const fn disabled_at(mut self, disabled_at: Option<Timestamp>) -> Self {
         self.disabled_at = disabled_at;
         self
     }
 
     /// Sets [`email_verified_at`](Self::email_verified_at).
     #[must_use]
-    pub fn with_email_verified_at(mut self, verified_at: Option<Timestamp>) -> Self {
+    pub const fn email_verified_at(mut self, verified_at: Option<Timestamp>) -> Self {
         self.email_verified_at = verified_at;
         self
     }
 
     /// Sets [`locale`](Self::locale).
     #[must_use]
-    pub fn with_locale(mut self, locale: Option<String>) -> Self {
+    pub fn locale(mut self, locale: Option<String>) -> Self {
         self.locale = locale;
         self
     }
 
     /// Sets [`time_zone`](Self::time_zone).
     #[must_use]
-    pub fn with_time_zone(mut self, time_zone: Option<String>) -> Self {
+    pub fn time_zone(mut self, time_zone: Option<String>) -> Self {
         self.time_zone = time_zone;
         self
     }
@@ -137,14 +137,14 @@ impl NewAccount {
 
     /// Sets [`password`](Self::password).
     #[must_use]
-    pub fn with_password(mut self, password: Option<String>) -> Self {
+    pub fn password(mut self, password: Option<String>) -> Self {
         self.password = password;
         self
     }
 
     /// Sets [`admin`](Self::admin).
     #[must_use]
-    pub fn with_admin(mut self, admin: bool) -> Self {
+    pub const fn admin(mut self, admin: bool) -> Self {
         self.admin = admin;
         self
     }

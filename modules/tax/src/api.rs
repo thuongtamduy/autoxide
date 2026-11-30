@@ -17,7 +17,6 @@ use uuid::Uuid;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 #[schema(as = TaxBuyerKind)]
-#[non_exhaustive]
 pub enum BuyerKind {
     Consumer,
     Business,
@@ -27,7 +26,6 @@ pub enum BuyerKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 #[schema(as = TaxPriceMode)]
-#[non_exhaustive]
 pub enum PriceMode {
     /// Amounts include the taxes; they are split out.
     Inclusive,
@@ -39,7 +37,6 @@ pub enum PriceMode {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 #[schema(as = TaxInvoiceType)]
-#[non_exhaustive]
 pub enum InvoiceType {
     /// VAT invoice: VAT shown per rate (seller declares VAT by credit).
     VatInvoice,

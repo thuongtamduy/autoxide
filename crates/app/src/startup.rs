@@ -312,8 +312,8 @@ async fn bootstrap_admin(runtime: &Runtime, admin: &AdminBootstrap) -> Result<()
         PasswordSource::Generate => (crate::commands::user::generate_password()?, true),
     };
     let account = NewAccount::new(admin.email.clone(), ADMIN_NAME.to_owned())
-        .with_password(Some(password.clone()))
-        .with_admin(true);
+        .password(Some(password.clone()))
+        .admin(true);
     let user = accounts
         .create(&tenant, account)
         .await

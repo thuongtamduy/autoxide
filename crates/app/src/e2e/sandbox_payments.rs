@@ -81,8 +81,8 @@ async fn owner(app: &TestApp, shop: &TenantContext) -> String {
 /// xác minh, đã đăng nhập; trả access token.
 async fn account(app: &TestApp, shop: &TenantContext, email: &str, admin: bool) -> String {
     let account = NewAccount::new(email.to_owned(), "Staff".to_owned())
-        .with_password(Some(PASSWORD.to_owned()))
-        .with_admin(admin);
+        .password(Some(PASSWORD.to_owned()))
+        .admin(admin);
     app.api::<dyn Accounts>().unwrap().create(shop, account).await.unwrap();
     let verified = sea_orm::sea_query::Query::update()
         .table(sea_orm::sea_query::Alias::new("auth_user"))

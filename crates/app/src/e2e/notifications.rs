@@ -60,7 +60,7 @@ async fn call(
 
 /// Tài khoản thật trong khách `tenant`.
 async fn account(app: &TestApp, tenant: &TenantContext, email: &str, admin: bool) -> Uuid {
-    let account = NewAccount::new(email.to_owned(), email.to_owned()).with_admin(admin);
+    let account = NewAccount::new(email.to_owned(), email.to_owned()).admin(admin);
     app.api::<dyn Accounts>().unwrap().create(tenant, account).await.unwrap().id
 }
 

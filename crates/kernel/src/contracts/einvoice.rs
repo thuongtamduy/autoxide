@@ -178,7 +178,6 @@ impl EInvoiceTaxTotal {
 
 /// Relationship to an already issued invoice (Decree 123/2020 Article 19, amended by Decree 70/2025; needs verification).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum Relation {
     Adjustment,
     Replacement,

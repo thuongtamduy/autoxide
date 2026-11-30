@@ -11,7 +11,6 @@ use uuid::Uuid;
 
 /// The asker of a ticket.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum Requester {
     /// An account (a signed-in buyer).
     User(Uuid),
@@ -64,21 +63,21 @@ impl NewTicket {
 
     /// Sets [`requester_name`](Self::requester_name).
     #[must_use]
-    pub fn with_requester_name(mut self, name: impl Into<String>) -> Self {
+    pub fn requester_name(mut self, name: impl Into<String>) -> Self {
         self.requester_name = name.into();
         self
     }
 
     /// Sets [`category`](Self::category).
     #[must_use]
-    pub fn with_category(mut self, category: impl Into<String>) -> Self {
+    pub fn category(mut self, category: impl Into<String>) -> Self {
         self.category = category.into();
         self
     }
 
     /// Sets [`links`](Self::links).
     #[must_use]
-    pub fn with_links(mut self, links: Vec<String>) -> Self {
+    pub fn links(mut self, links: Vec<String>) -> Self {
         self.links = links;
         self
     }
@@ -104,7 +103,7 @@ impl TicketRef {
 
     /// Sets [`access_token`](Self::access_token).
     #[must_use]
-    pub fn with_access_token(mut self, access_token: Option<String>) -> Self {
+    pub fn access_token(mut self, access_token: Option<String>) -> Self {
         self.access_token = access_token;
         self
     }

@@ -136,12 +136,16 @@ impl FileService {
         let reference = storage_reference(id);
         let amount = i64::try_from(input.size).map_err(Error::internal)?;
         self.entitlements.reserve(tenant.id(), &STORAGE_LIMIT, amount, &reference).await?;
-        let new = NewDirectUpload::new(id, principal.user_id(), key, link.expires_at).with_file(
-            name,
-            content_type,
+        let new = NewDirectUpload::new(
+            id,
+            principal.user_id(),
+            key,
             input.size,
             autoxide_kernel::upload::hex(&digest),
-        );
+            link.expires_at,
+        )
+        .name(name)
+        .content_type(content_type);
         let inserted = async {
             let transaction = tenant.db().begin_write().await?;
             let upload = self.uploads.insert(&transaction, tenant, new).await?;

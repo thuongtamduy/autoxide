@@ -247,7 +247,6 @@ pub trait AcceptanceGate: Send + Sync {
 
 /// Who consents.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub enum ConsentSubject {
     User(Uuid),
     Email(String),
@@ -309,7 +308,7 @@ impl ConsentEvidence {
 
     /// Sets [`ip_fingerprint`](Self::ip_fingerprint).
     #[must_use]
-    pub fn with_ip_fingerprint(mut self, ip_fingerprint: Option<String>) -> Self {
+    pub fn ip_fingerprint(mut self, ip_fingerprint: Option<String>) -> Self {
         self.ip_fingerprint = ip_fingerprint;
         self
     }
@@ -414,14 +413,14 @@ impl Rule {
 
     /// Sets [`effective_to`](Self::effective_to).
     #[must_use]
-    pub fn with_effective_to(mut self, effective_to: Option<Timestamp>) -> Self {
+    pub const fn effective_to(mut self, effective_to: Option<Timestamp>) -> Self {
         self.effective_to = effective_to;
         self
     }
 
     /// Sets [`needs_legal_review`](Self::needs_legal_review).
     #[must_use]
-    pub fn with_needs_legal_review(mut self, needs_legal_review: bool) -> Self {
+    pub const fn needs_legal_review(mut self, needs_legal_review: bool) -> Self {
         self.needs_legal_review = needs_legal_review;
         self
     }
@@ -560,21 +559,28 @@ impl ComplaintFromTicket {
 
     /// Sets [`reporter_user_id`](Self::reporter_user_id).
     #[must_use]
-    pub fn with_reporter_user_id(mut self, reporter_user_id: Option<Uuid>) -> Self {
+    pub const fn reporter_user_id(mut self, reporter_user_id: Option<Uuid>) -> Self {
         self.reporter_user_id = reporter_user_id;
         self
     }
 
-    /// Sets the reporter's [`name`](Self::name), [`email`](Self::email) and [`phone`](Self::phone).
+    /// Sets the reporter's [`name`](Self::name).
     #[must_use]
-    pub fn with_contact(
-        mut self,
-        name: Option<String>,
-        email: Option<String>,
-        phone: Option<String>,
-    ) -> Self {
+    pub fn name(mut self, name: Option<String>) -> Self {
         self.name = name;
+        self
+    }
+
+    /// Sets the reporter's [`email`](Self::email).
+    #[must_use]
+    pub fn email(mut self, email: Option<String>) -> Self {
         self.email = email;
+        self
+    }
+
+    /// Sets the reporter's [`phone`](Self::phone).
+    #[must_use]
+    pub fn phone(mut self, phone: Option<String>) -> Self {
         self.phone = phone;
         self
     }

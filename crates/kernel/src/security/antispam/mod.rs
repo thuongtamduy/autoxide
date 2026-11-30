@@ -381,7 +381,6 @@ impl Limits {
 
 /// Conclusion for a submission.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum Verdict {
     /// Accept.
     Accept,

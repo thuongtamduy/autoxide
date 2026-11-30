@@ -76,8 +76,8 @@ async fn call(
 async fn owner(app: &TestApp, shop: &TenantContext) -> String {
     let email = "owner@shop.example";
     let account = NewAccount::new(email.to_owned(), "Owner".to_owned())
-        .with_password(Some(PASSWORD.to_owned()))
-        .with_admin(true);
+        .password(Some(PASSWORD.to_owned()))
+        .admin(true);
     app.api::<dyn Accounts>().unwrap().create(shop, account).await.unwrap();
     let write = shop.database().write();
     let verified = sea_orm::sea_query::Query::update()

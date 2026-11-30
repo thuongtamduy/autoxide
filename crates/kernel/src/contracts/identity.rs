@@ -124,7 +124,6 @@ impl VerificationRequest {
 
 /// How the user continues the verification attempt.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum VerificationSession {
     /// Opens the provider's page.
     Redirect { provider_reference: String, url: String, expires_at: Timestamp },

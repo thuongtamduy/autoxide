@@ -165,7 +165,6 @@ impl OpenAccount {
 
 /// Account of an entry line: by ID, or by key (opened if missing — base purposes only).
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum LineAccount {
     Id(Uuid),
     Key(AccountKey),
@@ -534,7 +533,6 @@ impl FlowMode {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 #[schema(as = LedgerCodRemittance)]
-#[non_exhaustive]
 pub enum CodRemittance {
     /// The carrier pays the cash into the licensed partner's collection account.
     PartnerCollection,
@@ -585,7 +583,6 @@ pub struct FlowSettings {
 
 /// Money route of a collection / refund.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum Collection {
     /// Through payment gateway `provider` (the partner's `clearing.gateway` account).
     Gateway { provider: String },

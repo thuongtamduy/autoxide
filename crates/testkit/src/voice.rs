@@ -156,10 +156,10 @@ impl VoiceProvider for FakeVoiceProvider {
 
     fn capabilities(&self) -> VoiceCapabilities {
         VoiceCapabilities::new()
-            .with_browser_calls(true)
-            .with_outbound(true)
-            .with_recording(true)
-            .with_recording_notice(self.recording_notice.load(Ordering::SeqCst))
+            .browser_calls(true)
+            .outbound(true)
+            .recording(true)
+            .recording_notice(self.recording_notice.load(Ordering::SeqCst))
     }
 
     async fn browser_session(
@@ -217,14 +217,14 @@ impl VoiceProvider for FakeVoiceProvider {
                     CallStatus::parse(&text(item, "status")?).ok_or_else(signature_invalid)?,
                     at,
                 )
-                .with_call_id(item["call_id"].as_str().and_then(|raw| raw.parse().ok()))
-                .with_agent_identity(item["agent_identity"].as_str().map(str::to_owned))
-                .with_duration_seconds(
+                .call_id(item["call_id"].as_str().and_then(|raw| raw.parse().ok()))
+                .agent_identity(item["agent_identity"].as_str().map(str::to_owned))
+                .duration_seconds(
                     item["duration_seconds"]
                         .as_u64()
                         .and_then(|seconds| u32::try_from(seconds).ok()),
                 )
-                .with_provider_recording_id(item["recording_id"].as_str().map(str::to_owned)))
+                .provider_recording_id(item["recording_id"].as_str().map(str::to_owned)))
             })
             .collect()
     }

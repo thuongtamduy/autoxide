@@ -372,7 +372,7 @@ impl ConversationsService {
             if body.trim().is_empty() { "(chat)".to_owned() } else { body },
             format!("conversations.thread:{id}"),
         )
-        .with_links(links);
+        .links(links);
         // Ngoài transaction ghi: gọi module khác.
         let opened = intake.open(tenant, ticket).await?;
         if before.ticket_id == Some(opened.id) {

@@ -17,8 +17,8 @@ async fn app(test: &TestDatabase) -> (TestApp, String, String) {
     }
     let app = builder.build().await.unwrap();
     let account = NewAccount::new("admin@example.com".to_owned(), "Admin".to_owned())
-        .with_password(Some("correct horse battery staple".to_owned()))
-        .with_admin(true);
+        .password(Some("correct horse battery staple".to_owned()))
+        .admin(true);
     let admin = app
         .api::<dyn Accounts>()
         .unwrap()

@@ -100,11 +100,14 @@ pub struct NewDirectUpload {
 }
 
 impl NewDirectUpload {
-    /// An attempt with no file details yet: add them with [`with_file`](Self::with_file).
+    /// An attempt for a file of `size` bytes with the declared SHA-256 `sha256`; the name and content type are set
+    /// with [`name`](Self::name) and [`content_type`](Self::content_type).
     pub fn new(
         id: Uuid,
         owner_id: Uuid,
         storage_key: impl Into<String>,
+        size: u64,
+        sha256: impl Into<String>,
         expires_at: Timestamp,
     ) -> Self {
         Self {
@@ -114,37 +117,37 @@ impl NewDirectUpload {
             storage_key: storage_key.into(),
             name: String::new(),
             content_type: String::new(),
-            size: 0,
-            sha256: String::new(),
+            size,
+            sha256: sha256.into(),
             details: serde_json::Value::Null,
             expires_at,
         }
     }
 
-    /// Sets the declared file: [`name`](Self::name), [`content_type`](Self::content_type), [`size`](Self::size) and
-    /// [`sha256`](Self::sha256).
-    pub fn with_file(
-        mut self,
-        name: impl Into<String>,
-        content_type: impl Into<String>,
-        size: u64,
-        sha256: impl Into<String>,
-    ) -> Self {
+    /// Sets [`name`](Self::name).
+    #[must_use]
+    pub fn name(mut self, name: impl Into<String>) -> Self {
         self.name = name.into();
+        self
+    }
+
+    /// Sets [`content_type`](Self::content_type).
+    #[must_use]
+    pub fn content_type(mut self, content_type: impl Into<String>) -> Self {
         self.content_type = content_type.into();
-        self.size = size;
-        self.sha256 = sha256.into();
         self
     }
 
     /// Sets [`org_id`](Self::org_id).
-    pub fn with_org_id(mut self, org_id: Option<Uuid>) -> Self {
+    #[must_use]
+    pub const fn org_id(mut self, org_id: Option<Uuid>) -> Self {
         self.org_id = org_id;
         self
     }
 
     /// Sets [`details`](Self::details).
-    pub fn with_details(mut self, details: serde_json::Value) -> Self {
+    #[must_use]
+    pub fn details(mut self, details: serde_json::Value) -> Self {
         self.details = details;
         self
     }

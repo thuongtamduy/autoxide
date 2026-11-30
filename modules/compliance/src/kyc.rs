@@ -315,8 +315,6 @@ impl ComplianceService {
                 ("sdk", None, Some(token), Some(expires_at))
             }
             VerificationSession::Pending { .. } => ("pending", None, None, None),
-            // `VerificationSession` is `#[non_exhaustive]`: a kind this build does not know cannot be stored.
-            _ => return Err(Error::internal("unsupported verification session")),
         };
         Ok(KycSession {
             profile_id: profile.id,

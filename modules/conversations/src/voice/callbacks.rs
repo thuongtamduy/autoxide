@@ -440,7 +440,8 @@ impl ConversationsService {
                 .place_call(
                     tenant.id(),
                     &OutboundCall::new(call_id, from, to, principal.user_id().to_string())
-                        .with_recording(record, notice),
+                        .record(record)
+                        .recording_notice(notice),
                 )
                 .await
         };

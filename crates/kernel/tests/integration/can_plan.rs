@@ -57,7 +57,7 @@ struct Basic;
 impl Entitlements for Basic {
     async fn snapshot(&self, _: TenantId) -> Result<Arc<TenantEntitlements>, Error> {
         Ok(Arc::new(
-            TenantEntitlements::default().with_module("shop").with_limit("shop.items", Some(3)),
+            TenantEntitlements::default().enable_module("shop").set_limit("shop.items", Some(3)),
         ))
     }
 

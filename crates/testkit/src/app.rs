@@ -616,8 +616,8 @@ impl<'a> TestAppBuilder<'a> {
                     ),
                 };
                 let input = NewTenant::new(slug.clone(), slug.clone())
-                    .with_parent_id(parent_id)
-                    .with_placement(dedicated.then(|| slug.clone()));
+                    .parent_id(parent_id)
+                    .placement(dedicated.then(|| slug.clone()));
                 let actor = autoxide_kernel::event::Actor::system();
                 admin.create(actor, input).await.map_err(|e| fail("tenant", e))?;
             }

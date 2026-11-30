@@ -117,7 +117,7 @@ fn missing_non_exhaustive(raw: &str) -> Vec<(String, usize)> {
             if keyword == "struct" && !has_public_field(&source.code, at + keyword.len()) {
                 continue;
             }
-            if attributes_before(&source.code, at).contains("non_exhaustive") {
+            if has_non_exhaustive(&attributes_before(&source.code, at)) {
                 continue;
             }
             found.push((name, source.line_of(at)));
@@ -146,34 +146,38 @@ fn public_item_name(code: &str, at: usize, keyword: &str) -> Option<String> {
 /// Struct có `pub` ở trường (cấp thứ nhất của thân `{…}` hay `(…)`), không tính `pub(crate)`.
 fn has_public_field(code: &str, from: usize) -> bool {
     let rest = &code[from..];
-    let Some(open) = rest.find(['{', '(', ';']) else {
+    let Some((open, opener)) = body_start(rest) else {
         return false;
     };
-    let opener = rest.as_bytes()[open];
     if opener == b';' {
         return false;
     }
-    // `where` hay tham số kiểu có thể chứa `(` (vd `Fn(A)`): chỉ nhận mở ngoặc trước khi gặp `;`/`{` đầu tiên của thân.
     let closer = if opener == b'{' { b'}' } else { b')' };
-    let mut depth = 0usize;
     let body = &rest[open..];
     let bytes = body.as_bytes();
+    // Độ sâu của `{ ( [` và của `< >` đếm riêng: `->` và `=>` không phải dấu đóng ngoặc nhọn.
+    let mut depth = 0usize;
+    let mut angle = 0usize;
     let mut index = 0;
     while index < bytes.len() {
-        match bytes[index] {
-            b'{' | b'(' | b'[' | b'<' => depth += 1,
-            b'}' | b')' | b']' | b'>' => {
-                if bytes[index] == closer && depth == 1 {
+        let byte = bytes[index];
+        let after_arrow = index > 0 && matches!(bytes[index - 1], b'-' | b'=');
+        match byte {
+            b'{' | b'(' | b'[' => depth += 1,
+            b'}' | b')' | b']' => {
+                if byte == closer && depth == 1 {
                     return false;
                 }
                 depth = depth.saturating_sub(1);
             }
-            b'p' if depth == 1 && body[index..].starts_with("pub") => {
-                let after = body[index + 3..].trim_start();
+            b'<' => angle += 1,
+            b'>' if !after_arrow => angle = angle.saturating_sub(1),
+            b'p' if depth == 1 && angle == 0 && body[index..].starts_with("pub") => {
                 let boundary = index == 0 || !crate::source::is_ident_byte(bytes[index - 1]);
+                let after = &body[index + 3..];
                 if boundary
-                    && !after.starts_with('(')
-                    && body[index + 3..].starts_with(char::is_whitespace)
+                    && after.starts_with(char::is_whitespace)
+                    && !after.trim_start().starts_with('(')
                 {
                     return true;
                 }
@@ -183,6 +187,33 @@ fn has_public_field(code: &str, from: usize) -> bool {
         index += 1;
     }
     false
+}
+
+/// Chỗ mở thân của struct sau tên: bỏ qua tham số kiểu `<…>` (có thể chứa `Fn(A) -> B`) và mệnh đề `where`.
+/// `(` hay `{` hay `;` đầu tiên ở ngoài `<…>`; gặp `where` thì thân là `{` hay `;` kế tiếp.
+fn body_start(rest: &str) -> Option<(usize, u8)> {
+    let bytes = rest.as_bytes();
+    let mut angle = 0usize;
+    let mut in_where = false;
+    for (index, &byte) in bytes.iter().enumerate() {
+        let after_arrow = index > 0 && matches!(bytes[index - 1], b'-' | b'=');
+        match byte {
+            b'<' => angle += 1,
+            b'>' if !after_arrow => angle = angle.saturating_sub(1),
+            b'w' if angle == 0
+                && !in_where
+                && rest[index..].starts_with("where")
+                && (index == 0 || !crate::source::is_ident_byte(bytes[index - 1]))
+                && !rest[index + 5..].starts_with(|c: char| c.is_alphanumeric() || c == '_') =>
+            {
+                in_where = true;
+            }
+            b'{' | b';' if angle == 0 => return Some((index, byte)),
+            b'(' if angle == 0 && !in_where => return Some((index, byte)),
+            _ => {}
+        }
+    }
+    None
 }
 
 /// Chữ của các thuộc tính (`#[…]`) liền trên dòng `at`: lùi tới khi gặp dòng kết thúc một mục khác.
@@ -202,26 +233,45 @@ fn attributes_before(code: &str, at: usize) -> String {
     collected
 }
 
-/// Vi phạm `deprecated-note` trong một file.
+/// Có thuộc tính `#[non_exhaustive]` thật sự — `#[cfg_attr(…, non_exhaustive)]` chỉ có điều kiện nên không tính.
+fn has_non_exhaustive(attributes: &str) -> bool {
+    let mut rest = attributes;
+    while let Some(at) = rest.find("#[") {
+        let inner = rest[at + 2..].trim_start();
+        if inner.starts_with("non_exhaustive") {
+            let after = inner["non_exhaustive".len()..].trim_start();
+            if after.starts_with(']') {
+                return true;
+            }
+        }
+        rest = &rest[at + 2..];
+    }
+    false
+}
+
+/// Vi phạm `deprecated-note` trong một file: `#[deprecated]` và `#[cfg_attr(…, deprecated(…))]`.
 fn deprecated_notes(file: &str, raw: &str) -> Vec<Violation> {
     let source = Source::new(raw);
     let mut violations = Vec::new();
-    // Dùng bản gốc cho `note` (chuỗi bị che trong `code`), bản `code` để biết chỗ thật sự là attribute.
     let mut from = 0;
-    while let Some(offset) = source.code[from..].find("#[deprecated") {
+    while let Some(offset) = source.code[from..].find("#[") {
         let start = from + offset;
-        from = start + 1;
-        let end = crate::source::expression_end(&source.code, start + 1).max(start + 12);
-        let end = source.raw[start..]
-            .find("]\n")
-            .map_or(end, |i| (start + i + 1).max(end.min(start + i + 1)));
-        let attribute = &source.raw[start..end.min(source.raw.len())];
-        let line = source.line_of(start);
-        let problem = if !attribute.contains("note") {
+        from = start + 2;
+        // Đóng `]` tìm trên bản đã che chuỗi và comment: `]` trong chuỗi không đánh lừa.
+        let Some(end) = matching_bracket(&source.code, start + 1) else {
+            continue;
+        };
+        let code_attr = &source.code[start..=end];
+        if !declares_deprecated(code_attr) {
+            continue;
+        }
+        let attribute = &source.raw[start..=end];
+        let notes = note_text(attribute);
+        let problem = if !code_attr.contains("note") {
             Some("has no `note`")
-        } else if !note_text(attribute).to_ascii_lowercase().contains("use") {
+        } else if !contains_word(&notes, "use") {
             Some("`note` does not name the replacement (say \"use `…` instead\")")
-        } else if note_text(attribute).chars().any(|c| VIETNAMESE.contains(c)) {
+        } else if notes.chars().any(|c| VIETNAMESE.contains(c)) {
             Some("`note` is not in English")
         } else {
             None
@@ -229,12 +279,52 @@ fn deprecated_notes(file: &str, raw: &str) -> Vec<Violation> {
         if let Some(problem) = problem {
             violations.push(Violation {
                 rule: "deprecated-note",
-                location: format!("{file}:{line}"),
+                location: format!("{file}:{}", source.line_of(start)),
                 message: format!("`#[deprecated]` {problem}"),
             });
         }
     }
     violations
+}
+
+/// Vị trí `]` đóng của `[` ở `open`.
+fn matching_bracket(code: &str, open: usize) -> Option<usize> {
+    let mut depth = 0usize;
+    for (offset, byte) in code.as_bytes()[open..].iter().enumerate() {
+        match byte {
+            b'[' => depth += 1,
+            b']' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(open + offset);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// Thuộc tính là `#[deprecated…]` hay `#[cfg_attr(…, deprecated…)]`.
+fn declares_deprecated(attribute: &str) -> bool {
+    let inner = attribute[2..].trim_start();
+    let is_word_at = |text: &str| {
+        text.strip_prefix("deprecated")
+            .is_some_and(|after| !after.starts_with(|c: char| c.is_alphanumeric() || c == '_'))
+    };
+    if is_word_at(inner) {
+        return true;
+    }
+    inner.starts_with("cfg_attr(")
+        && attribute.match_indices("deprecated").any(|(at, _)| {
+            let before = attribute[..at].trim_end();
+            before.ends_with(',') && is_word_at(&attribute[at..])
+        })
+}
+
+/// `word` đứng riêng thành một từ (không phải đoạn của "because", "used"), không phân biệt hoa thường.
+fn contains_word(text: &str, word: &str) -> bool {
+    text.split(|c: char| !c.is_alphanumeric()).any(|piece| piece.eq_ignore_ascii_case(word))
 }
 
 /// Chữ trong các chuỗi `"…"` của attribute (phần `note = "…"`, `since = "…"`).
@@ -298,5 +388,40 @@ mod tests {
         assert!(!bad("#[deprecated(since = \"0.1.0\", note = \"use `b` instead\")]\nfn a() {}\n"));
         assert!(!bad("#[deprecated(\n    note = \"use `b`\"\n)]\nfn a() {}\n"));
         assert!(!bad("// #[deprecated]\nfn a() {}\n"));
+    }
+
+    #[test]
+    fn truong_kieu_ham_va_generic_co_dau_mui_ten() {
+        let found = |raw: &str| missing_non_exhaustive(raw).len();
+        // `->` không làm lệch độ sâu `<>`: trường `pub` phía sau vẫn thấy.
+        assert_eq!(found("pub struct A { f: fn(u8) -> u8, pub g: u8 }\n"), 1);
+        assert_eq!(found("pub struct B { f: Box<dyn Fn(u8) -> u8>, pub g: u8 }\n"), 1);
+        assert_eq!(found("pub struct C { pub f: Box<dyn Fn(u8) -> u8> }\n"), 1);
+        // Không có `pub` thì không bị báo dù có `->`.
+        assert_eq!(found("pub struct D { f: Box<dyn Fn(u8) -> u8> }\n"), 0);
+        // `(` trong tham số kiểu hay `where` không bị nhầm là thân tuple struct.
+        assert_eq!(found("pub struct E<F: Fn(u8)> { pub f: F }\n"), 1);
+        assert_eq!(found("pub struct F<T> where T: Fn(u8) -> u8 { pub f: T }\n"), 1);
+        assert_eq!(found("pub struct G<T>(T);\n"), 0);
+    }
+
+    #[test]
+    fn cfg_attr_non_exhaustive_khong_tinh() {
+        assert_eq!(
+            missing_non_exhaustive("#[cfg_attr(docsrs, non_exhaustive)]\npub enum A { X }\n").len(),
+            1
+        );
+        assert!(missing_non_exhaustive("#[non_exhaustive ]\npub enum A { X }\n").is_empty());
+    }
+
+    #[test]
+    fn deprecated_kiem_tu_use_va_nhan_cfg_attr() {
+        let bad = |raw: &str| !deprecated_notes("f.rs", raw).is_empty();
+        assert!(bad("#[deprecated(note = \"because it is old\")]\nfn a() {}\n"));
+        assert!(bad("#[deprecated(note = \"it was used before\")]\nfn a() {}\n"));
+        assert!(!bad("#[deprecated(note = \"Use `b` instead\")]\nfn a() {}\n"));
+        assert!(bad("#[cfg_attr(feature = \"x\", deprecated(note = \"old\"))]\nfn a() {}\n"));
+        assert!(!bad("#[cfg_attr(feature = \"x\", deprecated(note = \"use `b`\"))]\nfn a() {}\n"));
+        assert!(!bad("#[cfg_attr(feature = \"x\", derive(Debug))]\nstruct A;\n"));
     }
 }

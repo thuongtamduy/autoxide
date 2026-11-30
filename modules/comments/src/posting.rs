@@ -387,8 +387,6 @@ impl CommentsService {
                 None => (Status::Published, None),
                 Some(reason) => (Status::Pending, Some(reason.to_owned())),
             },
-            // `Verdict` is `#[non_exhaustive]`: a verdict this build does not know is held for review, never accepted.
-            _ => (Status::Spam, Some("unknown_verdict".to_owned())),
         };
 
         // Mail xác minh (khi xin mail báo trả lời): đếm số mail tới địa chỉ này TRƯỚC transaction

@@ -483,9 +483,9 @@ impl autoxide_kernel::entitlement::Entitlements for DailyTokens {
     ) -> Result<Arc<autoxide_kernel::entitlement::TenantEntitlements>, autoxide_kernel::error::Error>
     {
         let mut entitlements =
-            autoxide_kernel::entitlement::TenantEntitlements::default().with_module("ai");
+            autoxide_kernel::entitlement::TenantEntitlements::default().enable_module("ai");
         if *self.limited.lock().unwrap() == Some(tenant) {
-            entitlements = entitlements.with_limit("ai.daily_tokens", Some(5));
+            entitlements = entitlements.set_limit("ai.daily_tokens", Some(5));
         }
         Ok(Arc::new(entitlements))
     }

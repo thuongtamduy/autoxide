@@ -223,7 +223,7 @@ pub(super) async fn send(app: &TestApp, probe: &Probe, token: Option<&str>) -> (
 async fn nobody(app: &TestApp) -> String {
     let password = "correct horse battery staple";
     let account = NewAccount::new("nobody@example.com".to_owned(), "Nobody".to_owned())
-        .with_password(Some(password.to_owned()));
+        .password(Some(password.to_owned()));
     app.api::<dyn Accounts>()
         .unwrap()
         .create(&TenantContext::default_on(app.database().clone()), account)

@@ -72,7 +72,7 @@ fn evidence_of(stored: Option<&str>) -> ConsentEvidence {
         text("source")
             .map_or_else(|| "newsletter".to_owned(), |source| format!("newsletter:{source}")),
     )
-    .with_ip_fingerprint(text("ip_fingerprint").map(str::to_owned))
+    .ip_fingerprint(text("ip_fingerprint").map(str::to_owned))
 }
 
 impl NewsletterService {

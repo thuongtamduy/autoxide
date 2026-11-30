@@ -9,7 +9,7 @@ use autoxide_kernel::find::{FinderSource, Found, SearchFilter, SearchOp, SearchQ
 use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
 use autoxide_kernel::time::{Date, Timestamp};
 use jiff::SignedDuration;
-use sea_orm::sea_query::{Condition, SimpleExpr};
+use sea_orm::sea_query::{Condition, Expr, ExprTrait, SimpleExpr};
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
 
 use crate::entity::entry::{Column, Entity};
@@ -118,8 +118,9 @@ fn condition(filter: &SearchFilter) -> Option<Condition> {
                 }
                 return Some(both);
             }
-            // `SearchOp` is `#[non_exhaustive]`: an operator this build does not know matches nothing here.
-            _ => return None,
+            // `SearchOp` is `#[non_exhaustive]`: an operator this build does not know matches nothing (a condition that
+            // is always false), never "no filter".
+            _ => return Some(Condition::all().add(Expr::val(1).eq(0))),
         }))
     };
     let condition = match filter.field.as_str() {

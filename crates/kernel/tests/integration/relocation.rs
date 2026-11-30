@@ -364,10 +364,10 @@ fn split(north: OrgId) -> RelocationInput {
         "a".to_owned(),
         "The north branch becomes its own company (contract 2026-11).".to_owned(),
     )
-    .with_org_id(Some(north.as_uuid()))
-    .with_slug(Some("a-north".to_owned()))
-    .with_name(Some("A North".to_owned()))
-    .with_placement(Some("spare".to_owned()))
+    .org_id(Some(north.as_uuid()))
+    .slug(Some("a-north".to_owned()))
+    .name(Some("A North".to_owned()))
+    .placement(Some("spare".to_owned()))
 }
 
 fn merge(root: OrgId) -> RelocationInput {
@@ -376,8 +376,8 @@ fn merge(root: OrgId) -> RelocationInput {
         "a-north".to_owned(),
         "The north branch comes back.".to_owned(),
     )
-    .with_into(Some("a".to_owned()))
-    .with_under_org(Some(root.as_uuid()))
+    .into(Some("a".to_owned()))
+    .under_org(Some(root.as_uuid()))
 }
 
 fn table<'a>(plan: &'a Value, name: &str) -> &'a Value {

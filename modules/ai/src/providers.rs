@@ -166,8 +166,13 @@ impl Anthropic {
                     "type": "image",
                     "source": {"type": "base64", "media_type": media_type, "data": STANDARD.encode(bytes)}
                 })),
-                // `Part` is `#[non_exhaustive]`: a kind this provider does not send is skipped.
-                _ => None,
+                Part::Text(_) => None,
+                // `Part` is `#[non_exhaustive]`: a kind this provider cannot send is dropped, and said so in the log
+                // (the content is never logged).
+                _ => {
+                    tracing::warn!("AI prompt part of an unsupported kind was left out of the request");
+                    None
+                }
             })
             .collect();
         content.extend(prompt.input.iter().filter_map(|part| match part {
@@ -285,7 +290,15 @@ impl OpenAi {
             .iter()
             .filter_map(|part| match part {
                 Part::Text(text) => Some(json!({"type": "text", "text": text})),
-                _ => None,
+                Part::Image { .. } => None,
+                // `Part` is `#[non_exhaustive]`: a kind this provider cannot send is dropped, and said so in the log
+                // (the content is never logged).
+                _ => {
+                    tracing::warn!(
+                        "AI prompt part of an unsupported kind was left out of the request"
+                    );
+                    None
+                }
             })
             .collect();
         content.extend(prompt.input.iter().filter_map(|part| match part {

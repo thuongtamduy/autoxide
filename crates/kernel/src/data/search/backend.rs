@@ -159,21 +159,21 @@ impl SearchRequest {
 
     /// Sets [`filters`](Self::filters).
     #[must_use]
-    pub fn with_filters(mut self, filters: BTreeMap<String, String>) -> Self {
+    pub fn filters(mut self, filters: BTreeMap<String, String>) -> Self {
         self.filters = filters;
         self
     }
 
     /// Sets [`locale`](Self::locale).
     #[must_use]
-    pub fn with_locale(mut self, locale: Option<String>) -> Self {
+    pub fn locale(mut self, locale: Option<String>) -> Self {
         self.locale = locale;
         self
     }
 
     /// Sets [`scope`](Self::scope).
     #[must_use]
-    pub fn with_scope(mut self, scope: Option<OrgScope>) -> Self {
+    pub fn scope(mut self, scope: Option<OrgScope>) -> Self {
         self.scope = scope;
         self
     }

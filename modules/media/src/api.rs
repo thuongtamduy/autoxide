@@ -69,25 +69,37 @@ impl MediaRef {
         }
     }
 
-    /// Sets the pixel size ([`width`](Self::width) and [`height`](Self::height)).
+    /// Sets [`width`](Self::width).
     #[must_use]
-    pub fn with_size(mut self, width: Option<i32>, height: Option<i32>) -> Self {
+    pub const fn width(mut self, width: Option<i32>) -> Self {
         self.width = width;
+        self
+    }
+
+    /// Sets [`height`](Self::height).
+    #[must_use]
+    pub const fn height(mut self, height: Option<i32>) -> Self {
         self.height = height;
         self
     }
 
-    /// Sets [`alt`](Self::alt) and [`alt_ai_assisted`](Self::alt_ai_assisted).
+    /// Sets [`alt`](Self::alt).
     #[must_use]
-    pub fn with_alt(mut self, alt: impl Into<String>, ai_assisted: bool) -> Self {
+    pub fn alt(mut self, alt: impl Into<String>) -> Self {
         self.alt = alt.into();
-        self.alt_ai_assisted = ai_assisted;
+        self
+    }
+
+    /// Sets [`alt_ai_assisted`](Self::alt_ai_assisted).
+    #[must_use]
+    pub const fn alt_ai_assisted(mut self, alt_ai_assisted: bool) -> Self {
+        self.alt_ai_assisted = alt_ai_assisted;
         self
     }
 
     /// Sets [`variants`](Self::variants).
     #[must_use]
-    pub fn with_variants(mut self, variants: Vec<MediaVariant>) -> Self {
+    pub fn variants(mut self, variants: Vec<MediaVariant>) -> Self {
         self.variants = variants;
         self
     }
@@ -115,14 +127,16 @@ impl MediaVariant {
         Self { width, height, url: url.into(), webp_url: None, avif_url: None }
     }
 
-    /// Sets [`webp_url`](Self::webp_url) and [`avif_url`](Self::avif_url).
+    /// Sets [`webp_url`](Self::webp_url).
     #[must_use]
-    pub fn with_modern_formats(
-        mut self,
-        webp_url: Option<String>,
-        avif_url: Option<String>,
-    ) -> Self {
+    pub fn webp_url(mut self, webp_url: Option<String>) -> Self {
         self.webp_url = webp_url;
+        self
+    }
+
+    /// Sets [`avif_url`](Self::avif_url).
+    #[must_use]
+    pub fn avif_url(mut self, avif_url: Option<String>) -> Self {
         self.avif_url = avif_url;
         self
     }

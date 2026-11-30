@@ -125,7 +125,6 @@ pub fn hold_reference(order_id: Uuid) -> String {
 /// Status of an order (state machine, spec 45).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-#[non_exhaustive]
 pub enum OrderStatus {
     PendingPayment,
     Confirmed,
@@ -177,7 +176,6 @@ impl fmt::Display for OrderStatus {
 /// `ChannelCollect`: an external sales channel (step 48) collects the money then returns it to the seller.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-#[non_exhaustive]
 pub enum FundsFlow {
     SelfCollect,
     PartnerCollect,

@@ -266,8 +266,8 @@ async fn app(test: &TestDatabase) -> TestApp {
     }
     let app = builder.build().await.unwrap();
     let account = NewAccount::new(ADMIN_EMAIL.to_owned(), "Admin".to_owned())
-        .with_password(Some(ADMIN_PASSWORD.to_owned()))
-        .with_admin(true);
+        .password(Some(ADMIN_PASSWORD.to_owned()))
+        .admin(true);
     app.api::<dyn Accounts>()
         .unwrap()
         .create(&TenantContext::default_on(app.database().clone()), account)

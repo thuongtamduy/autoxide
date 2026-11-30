@@ -193,7 +193,6 @@ impl GatewayRefund {
 
 /// Status of a collection at the partner.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum GatewayPaymentStatus {
     Pending,
     /// `amount` collected (may differ from the amount requested).

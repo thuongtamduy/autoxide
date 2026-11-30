@@ -190,8 +190,8 @@ impl ConversationsService {
             .ok_or_else(|| Error::internal("the hotline is not E.164"))?;
         let request =
             BrowserSessionRequest::new(SessionRole::Customer, customer.to_string(), hotline)
-                .with_call_id(Some(id))
-                .with_recording_notice(
+                .call_id(Some(id))
+                .recording_notice(
                     line.recording_enabled.then(|| self.recording_notice(thread.locale.as_deref())),
                 );
         // Ngoài transaction ghi: gọi nhà cung cấp.

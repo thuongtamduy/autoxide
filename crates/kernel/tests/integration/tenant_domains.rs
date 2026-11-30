@@ -332,10 +332,7 @@ async fn request_theo_ten_mien_da_xac_minh() {
         assert_eq!(allowed(&app, "shop-locked.test").await, StatusCode::OK);
         let admin = app.api::<autoxide_kernel::tenancy::TenantAdmin>().unwrap();
         let locked = app.tenant("locked").await.unwrap();
-        let changes = serde_json::from_value::<autoxide_kernel::tenancy::TenantChanges>(
-            serde_json::json!({"status": "suspended"}),
-        )
-        .unwrap();
+        let changes = autoxide_kernel::tenancy::TenantChanges::new().status("suspended");
         let actor = autoxide_kernel::event::Actor::system();
         admin.update(actor, locked.id().as_uuid(), changes, None).await.unwrap();
         assert_eq!(allowed(&app, "shop-locked.test").await, StatusCode::NOT_FOUND);

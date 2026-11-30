@@ -154,7 +154,6 @@ pub enum Realm {
 /// commands when an agent calls. A signed-in user is `Human` (the value `user` in the audit, kept as before).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
-#[non_exhaustive]
 pub enum ActorKind {
     /// A person (signed in, or through an API key of kind `human`).
     #[default]
