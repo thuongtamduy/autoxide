@@ -328,6 +328,13 @@ fn render_plans(target: &str, plans: &[(String, RollbackPlan)]) -> String {
             };
             output.push_str(&line);
         }
+        for step in &plan.unmeasured {
+            output.push_str(&format!(
+                "Not measured: {}/{} (it needs a data upgrade of `{}` reverted first, which the dry run does not \
+                 run)\n",
+                step.module, step.name, step.module
+            ));
+        }
     }
     output
 }
