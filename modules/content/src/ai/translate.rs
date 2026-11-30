@@ -188,7 +188,7 @@ impl ContentService {
             .exec()
             .await?;
         let request: TranslationRequest = match transaction.insert(row.clone()).exec().await {
-            Ok(_) => row.into(),
+            Ok(_) => row,
             Err(error) if autoxide_kernel::db::is_unique_violation(&error) => {
                 return Err(Error::conflict(
                     "content.translation_in_progress",
