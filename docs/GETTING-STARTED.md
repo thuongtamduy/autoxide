@@ -24,8 +24,10 @@ docker run --rm -it -p 127.0.0.1:8080:8080 -v autoxide-demo:/var/lib/autoxide/da
   ghcr.io/thuongtamduy/autoxide:latest demo --dir data
 ```
 
-With a downloaded binary: take the file for your system from the
-[release page](https://github.com/thuongtamduy/autoxide/releases/latest), unpack it and run
+With a downloaded binary (no Docker and no Rust needed): take the file for your system from the
+[release page](https://github.com/thuongtamduy/autoxide/releases/latest) — `x86_64-unknown-linux-gnu` or
+`aarch64-unknown-linux-gnu` for Linux, `aarch64-apple-darwin` (Apple silicon) or `x86_64-apple-darwin` (Intel) for a Mac,
+`x86_64-pc-windows-msvc` (`.zip`) for Windows — unpack it and run
 `./autoxide demo` (`autoxide.exe demo` on Windows). The release files have a checksum and a build
 attestation: [`VERIFYING.md`](VERIFYING.md). The macOS and Windows files are not signed with an Apple
 or Microsoft certificate, so the system may warn the first time:
@@ -102,8 +104,9 @@ Docker Compose, a volume for the data, secrets of your own: see the Quickstart i
 
 ## 3. Working on Autoxide itself
 
-Open the repository in a Codespace or a dev container (`.devcontainer/` is ready), or on your own machine
-check what is missing:
+Open the repository in a Codespace (on GitHub: Code → Codespaces → Create) or in a VS Code dev container
+(`.devcontainer/` is ready: the pinned Rust toolchain, the tools of the gate and a PostgreSQL for the tests, port 8080
+forwarded), or on your own machine check what is missing:
 
 ```bash
 cargo xtask doctor      # read-only: lists the tools you need, with one install command each

@@ -4,13 +4,12 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
+use autoxide_kernel::http::{Schema, Validate};
 use autoxide_kernel::mcp::{PageInput, Tool};
 use autoxide_kernel::pagination::Page;
 use autoxide_kernel::tenancy::TenantContext;
 use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::groups::GroupView;
 use crate::http_groups::{AddMembersRequest, CreateGroupRequest, GroupResponse};
@@ -18,7 +17,7 @@ use crate::permissions::{GROUPS_MANAGE, UNITS_READ};
 use crate::service::OrgService;
 
 /// Which unit groups to list.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ListGroupsInput {
     /// Words in the name; accents and case are ignored.
@@ -34,7 +33,7 @@ pub(crate) struct ListGroupsInput {
 }
 
 /// Units to add to a group.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct AddMembersInput {
     /// Id of the group.
@@ -44,7 +43,7 @@ pub(crate) struct AddMembersInput {
 }
 
 /// A unit to remove from a group.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RemoveMemberInput {
     /// Id of the group.
@@ -54,7 +53,7 @@ pub(crate) struct RemoveMemberInput {
 }
 
 /// Result of adding units to a group.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 pub(crate) struct AddedOutput {
     /// Units that were not in the group before.
     added: u64,
@@ -63,7 +62,7 @@ pub(crate) struct AddedOutput {
 }
 
 /// Result of removing a unit.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 pub(crate) struct RemovedOutput {
     /// Always `true`: the unit is not in the group (any more).
     removed: bool,

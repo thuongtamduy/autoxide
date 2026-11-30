@@ -4,66 +4,25 @@
 
 use autoxide_address::api::{Address, AddressInput};
 use autoxide_kernel::access::{OrgTarget, Principal};
+use autoxide_kernel::db::{Queries, TenantKey};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::pagination::{Page, PageRequest, SortValue, fetch_page_by};
-use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext};
-use autoxide_kernel::time::{Date, Timestamp};
-use sea_orm::sea_query::OnConflict;
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect, QueryTrait, Set};
+use autoxide_kernel::http::Schema;
+use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::tenancy::{OrgId, TenantContext};
+use autoxide_kernel::time::{Date, TimeOfDay, Timestamp};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::collections::BTreeSet;
-use utoipa::ToSchema;
 use uuid::Uuid;
 
-use crate::entity::unit;
+use crate::entity::{ProfileRow, Unit};
 use crate::events::{self, Change};
 use crate::permissions::PROFILE_MANAGE;
 use crate::service::OrgService;
 
-pub(crate) mod entity {
-    use autoxide_kernel::time::Timestamp;
-    use sea_orm::entity::prelude::*;
-
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "organizations_profile")]
-    pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
-        pub tenant_id: Uuid,
-        #[sea_orm(primary_key, auto_increment = false)]
-        pub org_id: Uuid,
-        pub public: bool,
-        pub position: i32,
-        pub display_name: Option<String>,
-        pub address_country: Option<String>,
-        pub address_province_code: Option<String>,
-        pub address_province_name: Option<String>,
-        pub address_commune_code: Option<String>,
-        pub address_commune_name: Option<String>,
-        pub address_line: Option<String>,
-        /// JSON: `[OpeningHours]`.
-        pub opening_hours: String,
-        /// JSON: `[SpecialDay]`.
-        pub special_days: String,
-        pub pickup: bool,
-        pub cover_media_id: Option<Uuid>,
-        pub updated_by: Option<Uuid>,
-        pub updated_at: Timestamp,
-    }
-
-    impl ActiveModelBehavior for ActiveModel {}
-
-    impl autoxide_kernel::tenancy::TenantScoped for Entity {
-        fn tenant_column() -> Self::Column {
-            Column::TenantId
-        }
-    }
-}
-
 /// Opening hours on one day of the week; a day can have several ranges.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Schema)]
 pub(crate) struct OpeningHours {
     /// ISO day of the week: 1 Monday … 7 Sunday.
     #[schema(minimum = 1, maximum = 7, example = 1)]
@@ -77,7 +36,7 @@ pub(crate) struct OpeningHours {
 }
 
 /// A day with other hours than usual (holiday, event).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Schema)]
 pub(crate) struct SpecialDay {
     /// `YYYY-MM-DD`.
     #[schema(example = "2026-02-17")]
@@ -121,8 +80,8 @@ pub(crate) struct ProfileChanges {
     pub cover_media_id: Option<Option<Uuid>>,
 }
 
-fn time(raw: &str) -> Option<jiff::civil::Time> {
-    autoxide_kernel::time::parse_clock(raw)
+fn time(raw: &str) -> Option<TimeOfDay> {
+    TimeOfDay::parse_hm(raw)
 }
 
 /// Kiểm giờ mở cửa và ngày đặc biệt; báo mọi lỗi một lần.
@@ -203,7 +162,7 @@ fn invalid_hours(problems: Vec<FieldError>) -> Error {
     error
 }
 
-fn address_of(row: &entity::Model) -> Option<Address> {
+fn address_of(row: &ProfileRow) -> Option<Address> {
     let (Some(country), Some(province_code), Some(commune_code)) =
         (&row.address_country, &row.address_province_code, &row.address_commune_code)
     else {
@@ -232,7 +191,7 @@ fn parse_list<T: serde::de::DeserializeOwned>(raw: &str) -> Vec<T> {
     serde_json::from_str(raw).unwrap_or_default()
 }
 
-fn profile_of(unit: &unit::Model, row: Option<&entity::Model>) -> Profile {
+fn profile_of(unit: &Unit, row: Option<&ProfileRow>) -> Profile {
     Profile {
         unit_id: unit.id,
         unit_type: unit.unit_type.clone(),
@@ -258,10 +217,7 @@ impl OrgService {
         tenant: &TenantContext,
         unit_id: Uuid,
     ) -> Result<Option<Vec<crate::api::OpeningRange>>, Error> {
-        let row = entity::Entity::find_by_id((tenant.id().as_uuid(), unit_id))
-            .scoped(tenant)
-            .one(tenant.database().read())
-            .await?;
+        let row = find_profile(&tenant.db().read(), unit_id).await?;
         let hours: Vec<OpeningHours> = row
             .map(|row| serde_json::from_str(&row.opening_hours).unwrap_or_default())
             .unwrap_or_default();
@@ -286,10 +242,7 @@ impl OrgService {
         unit_id: Uuid,
     ) -> Result<Profile, Error> {
         let unit = self.get(tenant, principal, unit_id).await?;
-        let row = entity::Entity::find_by_id((tenant.id().as_uuid(), unit_id))
-            .scoped(tenant)
-            .one(tenant.database().read())
-            .await?;
+        let row = find_profile(&tenant.db().read(), unit_id).await?;
         Ok(profile_of(&unit, row.as_ref()))
     }
 
@@ -354,7 +307,7 @@ impl OrgService {
             return Err(Error::validation(problems));
         }
         let now = Timestamp::now();
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         principal
             .require_write_at(
                 &transaction,
@@ -362,67 +315,62 @@ impl OrgService {
                 OrgTarget::new(OrgId::from_uuid(unit_id), None),
             )
             .await?;
-        let before = entity::Entity::find_by_id((tenant.id().as_uuid(), unit_id))
-            .scoped(tenant)
-            .one(&transaction)
-            .await?;
+        let before = find_profile(&transaction, unit_id).await?;
         let address = match address {
             Some(found) => found,
             None => before.as_ref().and_then(address_of),
         };
-        let row = entity::ActiveModel {
-            tenant_id: Set(tenant.id().as_uuid()),
-            org_id: Set(unit_id),
-            public: Set(changes.public.unwrap_or(current.public)),
-            position: Set(changes.position.unwrap_or(current.position)),
-            display_name: Set(match display_name {
+        let row = ProfileRow {
+            tenant_id: TenantKey::new(tenant.id()),
+            org_id: unit_id,
+            public: changes.public.unwrap_or(current.public),
+            position: changes.position.unwrap_or(current.position),
+            display_name: match display_name {
                 Some(name) => name,
                 None => before.as_ref().and_then(|row| row.display_name.clone()),
-            }),
-            address_country: Set(address.as_ref().map(|a| a.country.clone())),
-            address_province_code: Set(address.as_ref().map(|a| a.province_code.clone())),
-            address_province_name: Set(address.as_ref().map(|a| a.province_name.clone())),
-            address_commune_code: Set(address.as_ref().map(|a| a.commune_code.clone())),
-            address_commune_name: Set(address.as_ref().map(|a| a.commune_name.clone())),
-            address_line: Set(address.as_ref().map(|a| a.line.clone())),
-            opening_hours: Set(serde_json::to_string(&hours).map_err(Error::internal)?),
-            special_days: Set(serde_json::to_string(&days).map_err(Error::internal)?),
-            pickup: Set(changes.pickup.unwrap_or(current.pickup)),
-            cover_media_id: Set(match changes.cover_media_id {
+            },
+            address_country: address.as_ref().map(|a| a.country.clone()),
+            address_province_code: address.as_ref().map(|a| a.province_code.clone()),
+            address_province_name: address.as_ref().map(|a| a.province_name.clone()),
+            address_commune_code: address.as_ref().map(|a| a.commune_code.clone()),
+            address_commune_name: address.as_ref().map(|a| a.commune_name.clone()),
+            address_line: address.as_ref().map(|a| a.line.clone()),
+            opening_hours: serde_json::to_string(&hours).map_err(Error::internal)?,
+            special_days: serde_json::to_string(&days).map_err(Error::internal)?,
+            pickup: changes.pickup.unwrap_or(current.pickup),
+            cover_media_id: match changes.cover_media_id {
                 Some(id) => id,
                 None => current.cover_media_id,
-            }),
-            updated_by: Set(Some(principal.user_id())),
-            updated_at: Set(now),
+            },
+            updated_by: Some(principal.user_id()),
+            updated_at: now,
         };
-        let conflict = OnConflict::columns([entity::Column::TenantId, entity::Column::OrgId])
-            .update_columns([
-                entity::Column::Public,
-                entity::Column::Position,
-                entity::Column::DisplayName,
-                entity::Column::AddressCountry,
-                entity::Column::AddressProvinceCode,
-                entity::Column::AddressProvinceName,
-                entity::Column::AddressCommuneCode,
-                entity::Column::AddressCommuneName,
-                entity::Column::AddressLine,
-                entity::Column::OpeningHours,
-                entity::Column::SpecialDays,
-                entity::Column::Pickup,
-                entity::Column::CoverMediaId,
-                entity::Column::UpdatedBy,
-                entity::Column::UpdatedAt,
-            ])
-            .to_owned();
-        entity::Entity::insert(row)
-            .on_conflict(conflict)
-            .exec_without_returning(&transaction)
+        transaction
+            .insert(row)
+            .on_conflict_update(
+                [ProfileRow::TENANT_ID.key(), ProfileRow::ORG_ID.key()],
+                [
+                    ProfileRow::PUBLIC.updated(),
+                    ProfileRow::POSITION.updated(),
+                    ProfileRow::DISPLAY_NAME.updated(),
+                    ProfileRow::ADDRESS_COUNTRY.updated(),
+                    ProfileRow::ADDRESS_PROVINCE_CODE.updated(),
+                    ProfileRow::ADDRESS_PROVINCE_NAME.updated(),
+                    ProfileRow::ADDRESS_COMMUNE_CODE.updated(),
+                    ProfileRow::ADDRESS_COMMUNE_NAME.updated(),
+                    ProfileRow::ADDRESS_LINE.updated(),
+                    ProfileRow::OPENING_HOURS.updated(),
+                    ProfileRow::SPECIAL_DAYS.updated(),
+                    ProfileRow::PICKUP.updated(),
+                    ProfileRow::COVER_MEDIA_ID.updated(),
+                    ProfileRow::UPDATED_BY.updated(),
+                    ProfileRow::UPDATED_AT.updated(),
+                ],
+            )
+            .exec()
             .await?;
-        let after = entity::Entity::find_by_id((tenant.id().as_uuid(), unit_id))
-            .scoped(tenant)
-            .one(&transaction)
-            .await?;
-        let describe = |row: Option<&entity::Model>| {
+        let after = find_profile(&transaction, unit_id).await?;
+        let describe = |row: Option<&ProfileRow>| {
             row.map(|row| {
                 json!({
                     "public": row.public,
@@ -455,8 +403,8 @@ impl OrgService {
         site: &autoxide_kernel::unstable::tenancy::Site,
     ) -> Result<Profile, Error> {
         let id = site.org().as_uuid();
-        let read = tenant.database().read();
-        let unit = unit::Entity::find_by_id(id).scoped(tenant).one(read).await?;
+        let read = tenant.db().read();
+        let unit = read.find::<Unit>().filter(Unit::ID.eq(id)).one().await?;
         let unit = match unit {
             Some(unit) if unit.status == "active" => unit,
             // Khách chưa từng mở cây tổ chức: chưa có dòng của nút gốc — trả tên khách, không ghi gì
@@ -480,10 +428,7 @@ impl OrgService {
                 return Err(autoxide_kernel::unstable::tenancy::site_not_found(site.org()));
             }
         };
-        let row = entity::Entity::find_by_id((tenant.id().as_uuid(), id))
-            .scoped(tenant)
-            .one(read)
-            .await?;
+        let row = find_profile(&read, id).await?;
         Ok(profile_of(&unit, row.as_ref()))
     }
 
@@ -491,18 +436,18 @@ impl OrgService {
         &self,
         tenant: &TenantContext,
     ) -> Result<Vec<Profile>, Error> {
-        let read = tenant.database().read();
-        let rows = entity::Entity::find()
-            .filter(entity::Column::Public.eq(true))
-            .scoped(tenant)
-            .order_by_asc(entity::Column::Position)
-            .all(read)
+        let read = tenant.db().read();
+        let rows = read
+            .find::<ProfileRow>()
+            .filter(ProfileRow::PUBLIC.eq(true))
+            .order_asc(ProfileRow::POSITION)
+            .all()
             .await?;
-        let units = unit::Entity::find()
-            .filter(unit::Column::Id.is_in(rows.iter().map(|row| row.org_id)))
-            .filter(unit::Column::Status.eq("active"))
-            .scoped(tenant)
-            .all(read)
+        let units = read
+            .find::<Unit>()
+            .filter(Unit::ID.is_in(rows.iter().map(|row| row.org_id)))
+            .filter(Unit::STATUS.eq("active".to_owned()))
+            .all()
             .await?;
         let mut found: Vec<Profile> = rows
             .iter()
@@ -527,31 +472,24 @@ impl OrgService {
         tenant: &TenantContext,
         page: &PageRequest,
     ) -> Result<Page<Profile>, Error> {
-        let read = tenant.database().read();
-        let active = unit::Entity::find()
-            .select_only()
-            .column(unit::Column::Id)
-            .filter(unit::Column::Status.eq("active"))
-            .scoped(tenant)
-            .into_query();
-        let select = entity::Entity::find()
-            .filter(entity::Column::Public.eq(true))
-            .filter(entity::Column::OrgId.in_subquery(active))
-            .scoped(tenant);
-        let rows = fetch_page_by(
-            select,
-            entity::Column::Position,
-            |row| SortValue::Integer(i64::from(row.position)),
-            entity::Column::OrgId,
-            |row| row.org_id,
-            page,
-            read,
-        )
-        .await?;
-        let units = unit::Entity::find()
-            .filter(unit::Column::Id.is_in(rows.data.iter().map(|row| row.org_id)))
-            .scoped(tenant)
-            .all(read)
+        let read = tenant.db().read();
+        let active = read.sub(Unit::ID).filter(Unit::STATUS.eq("active".to_owned()));
+        let rows = read
+            .find::<ProfileRow>()
+            .filter(ProfileRow::PUBLIC.eq(true))
+            .filter(ProfileRow::ORG_ID.in_sub(active))
+            .page_by_keyed(
+                ProfileRow::POSITION,
+                |row| row.position,
+                ProfileRow::ORG_ID,
+                |row| row.org_id,
+                page,
+            )
+            .await?;
+        let units = read
+            .find::<Unit>()
+            .filter(Unit::ID.is_in(rows.data.iter().map(|row| row.org_id)))
+            .all()
             .await?;
         // Mỗi dòng của trang có nút active (lọc ở câu trên); nút vừa bị đổi trạng thái giữa hai câu thì bỏ.
         let pagination = rows.pagination;
@@ -575,7 +513,7 @@ pub(crate) const STORE: &str = "organizations.store";
 
 pub(crate) struct StoreResolver;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl autoxide_kernel::resource::ResourceResolver for StoreResolver {
     async fn resolve(
         &self,
@@ -583,14 +521,11 @@ impl autoxide_kernel::resource::ResourceResolver for StoreResolver {
         id: &str,
     ) -> Result<Option<autoxide_kernel::resource::Resource>, Error> {
         let Ok(id) = id.parse::<Uuid>() else { return Ok(None) };
-        let read = tenant.database().read();
-        let Some(unit) = unit::Entity::find_by_id(id).scoped(tenant).one(read).await? else {
+        let read = tenant.db().read();
+        let Some(unit) = read.find::<Unit>().filter(Unit::ID.eq(id)).one().await? else {
             return Ok(None);
         };
-        let row = entity::Entity::find_by_id((tenant.id().as_uuid(), id))
-            .scoped(tenant)
-            .one(read)
-            .await?;
+        let row = find_profile(&read, id).await?;
         let profile = profile_of(&unit, row.as_ref());
         let shown = profile.public && unit.status == "active";
         let mut resource = autoxide_kernel::resource::Resource::new(if shown {
@@ -609,4 +544,12 @@ impl autoxide_kernel::resource::ResourceResolver for StoreResolver {
         }
         Ok(Some(resource))
     }
+}
+
+// Hồ sơ của nút `unit_id`, đọc qua handle đọc hay transaction ghi của khách (handle tự lọc theo khách).
+async fn find_profile<H: Queries>(handle: &H, unit_id: Uuid) -> Result<Option<ProfileRow>, Error>
+where
+    autoxide_kernel::db::Tenant: autoxide_kernel::db::AcceptedBy<H::Access>,
+{
+    handle.find::<ProfileRow>().filter(ProfileRow::ORG_ID.eq(unit_id)).one().await
 }

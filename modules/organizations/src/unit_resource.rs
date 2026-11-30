@@ -5,19 +5,19 @@
 
 use std::collections::HashMap;
 
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::resource::{Resource, ResourceResolver};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect};
+use autoxide_kernel::tenancy::TenantContext;
 use uuid::Uuid;
 
-use crate::entity::unit::{Column, Entity};
+use crate::entity::Unit;
 
 pub(crate) const UNIT: &str = "organizations.unit";
 
 pub(crate) struct UnitResolver;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl ResourceResolver for UnitResolver {
     async fn resolve(&self, tenant: &TenantContext, id: &str) -> Result<Option<Resource>, Error> {
         Ok(self.resolve_many(tenant, &[id.to_owned()], None).await?.remove(id))
@@ -34,14 +34,13 @@ impl ResourceResolver for UnitResolver {
         if ids.is_empty() {
             return Ok(HashMap::new());
         }
-        let rows: Vec<(Uuid, String)> = Entity::find()
-            .select_only()
-            .column(Column::Id)
-            .column(Column::Name)
-            .filter(Column::Id.is_in(ids))
-            .scoped(tenant)
-            .into_tuple()
-            .all(tenant.database().read())
+        let rows: Vec<(Uuid, String)> = tenant
+            .db()
+            .read()
+            .find::<Unit>()
+            .filter(Unit::ID.is_in(ids))
+            .select((Unit::ID, Unit::NAME))
+            .all()
             .await?;
         Ok(rows.into_iter().map(|(id, name)| (id.to_string(), Resource::new(name))).collect())
     }

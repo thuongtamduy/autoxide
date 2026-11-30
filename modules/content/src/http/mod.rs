@@ -6,7 +6,11 @@ mod actions;
 pub(crate) mod ai_pages;
 mod assist;
 mod banners;
+#[cfg(test)]
+mod banners_tests;
 pub(crate) mod campaign_drafts;
+#[cfg(test)]
+mod compliance_tests;
 mod edit_lock;
 pub(crate) mod entries;
 pub(crate) mod health;
@@ -24,18 +28,14 @@ mod shared_sections;
 mod site;
 mod templates;
 #[cfg(test)]
+mod tenancy_tests;
+#[cfg(test)]
 mod tests;
-#[cfg(test)]
-mod tests_banners;
-#[cfg(test)]
-mod tests_compliance;
-#[cfg(test)]
-mod tests_tenancy;
-#[cfg(test)]
-mod tests_web;
 pub(crate) mod theme_variants;
 mod themes;
 pub(crate) mod types;
+#[cfg(test)]
+mod web_tests;
 
 use std::collections::HashMap;
 use std::sync::Arc;
