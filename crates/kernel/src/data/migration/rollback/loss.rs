@@ -246,7 +246,8 @@ async fn run_downs(
     let oids_before = oids(connection).await?;
     // Module có data upgrade đã bỏ qua (chạy thử không chạy data upgrade): `down` schema sau đó của module có thể dựa
     // vào việc data upgrade đã lùi (vd `webhooks/m0007_widen_secret` thu cột về 100 ký tự sau khi `u0001` giải mã
-    // secret). Hỏng ở đó thì không phải dữ liệu mất: huỷ savepoint, ghi là "không đo được", đo tiếp phần còn lại.
+    // secret). Hỏng ở đó VÌ DỮ LIỆU (giá trị quá dài, trùng khoá…) thì không phải dữ liệu mất: huỷ savepoint, ghi là
+    // "không đo được", đo tiếp. Hỏng vì schema (bảng / cột không có) thì vẫn là lỗi: lùi thật cũng sẽ hỏng.
     let mut skipped_upgrade: Vec<&str> = Vec::new();
     let mut unmeasured = Vec::new();
     for (set, entry) in steps {
@@ -262,7 +263,7 @@ async fn run_downs(
         .await;
         match outcome {
             Ok(()) => nested.commit().await?,
-            Err(error) if skipped_upgrade.contains(&set.module) => {
+            Err(error) if skipped_upgrade.contains(&set.module) && about_data(&error) => {
                 nested.rollback().await?;
                 tracing::info!(
                     module = set.module,
@@ -419,4 +420,14 @@ fn is_volatile(default: &str) -> bool {
     ["nextval(", "now(", "current_timestamp", "random(", "gen_random_uuid(", "clock_timestamp("]
         .iter()
         .any(|call| lower.contains(call))
+}
+
+// Lỗi do DỮ LIỆU (không phải do schema): Postgres SQLSTATE lớp 22 (data exception: giá trị quá dài, sai kiểu) và 23 (vi
+// phạm ràng buộc: trùng khoá, NOT NULL, CHECK); SQLite nhóm `SQLITE_CONSTRAINT` (19, kể cả mã mở rộng: mã % 256 = 19).
+fn about_data(error: &DbErr) -> bool {
+    let Some(code) = crate::database::database_code(error) else { return false };
+    if code.starts_with("22") || code.starts_with("23") {
+        return code.len() == 5;
+    }
+    code.parse::<u32>().is_ok_and(|number| number % 256 == 19)
 }
