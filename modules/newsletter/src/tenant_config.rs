@@ -11,7 +11,7 @@ use autoxide_kernel::tenancy::{TenantContext, TenantSetting, TenantSettings, par
 use serde_json::Value;
 
 use crate::campaigns::postal_address_missing;
-use crate::entity::campaign;
+use crate::entity::CampaignRow;
 use crate::service::NewsletterService;
 
 pub(crate) const CONFIRM_LINK: TenantSetting = TenantSetting::link(
@@ -131,7 +131,7 @@ impl NewsletterService {
     pub(crate) async fn check_ready(
         &self,
         tenant: &TenantContext,
-        row: &campaign::Model,
+        row: &CampaignRow,
     ) -> Result<(), Error> {
         self.campaign_pages(tenant, row).await.map(|_| ())
     }
@@ -141,7 +141,7 @@ impl NewsletterService {
     pub(crate) async fn campaign_pages(
         &self,
         tenant: &TenantContext,
-        row: &campaign::Model,
+        row: &CampaignRow,
     ) -> Result<CampaignPages, Error> {
         self.public_url.base()?;
         let preferences = self.preferences_page(tenant).await?;
@@ -193,7 +193,7 @@ mod tests {
     /// Hồ sơ pháp lý giả: chỉ khách `owner` có hồ sơ.
     struct OneProfile(TenantId);
 
-    #[async_trait::async_trait]
+    #[autoxide_kernel::async_trait]
     impl LegalProfiles for OneProfile {
         async fn template_variables(
             &self,

@@ -1,8 +1,7 @@
 //! Sửa bài: update, update_inner và apply (áp thay đổi lên bản ghi).
 
 use super::*;
-use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
+use autoxide_kernel::time::{Duration, Timestamp};
 
 impl ContentService {
     /// Sửa bản nháp của mục `id`. Cần `content.write`. Mục đang công khai thì bật
@@ -77,7 +76,7 @@ impl ContentService {
         }
         let reason = if forced.is_some() {
             forced
-        } else if now - before.revised_at > SignedDuration::from_mins(BACKGROUND_SAVE_MINUTES) {
+        } else if now.since(before.revised_at) > Duration::from_mins(BACKGROUND_SAVE_MINUTES) {
             Some(Reason::BackgroundSave)
         } else {
             None

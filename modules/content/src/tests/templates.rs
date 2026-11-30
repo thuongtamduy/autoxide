@@ -13,7 +13,7 @@ use crate::templates::TemplateDraft;
 
 struct FakeLegal;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl autoxide_compliance::api::LegalProfiles for FakeLegal {
     async fn template_variables(
         &self,

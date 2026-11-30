@@ -5,12 +5,11 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
+use autoxide_kernel::http::{Schema, Validate};
 use autoxide_kernel::mcp::Tool;
 use autoxide_kernel::tenancy::TenantContext;
 use serde::Deserialize;
-use utoipa::ToSchema;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::ai::campaign::CampaignRequest;
 use crate::http::campaign_drafts::{CampaignDraftsResponse, response};
@@ -18,7 +17,7 @@ use crate::permissions::{CONTENT_READ, CONTENT_WRITE, CONTENT_WRITE_OWN};
 use crate::service::ContentService;
 
 /// A request for campaign drafts made from one promotion.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CampaignDraftsInput {
     /// The promotion (module `promotions`) to draft the campaign for.
@@ -38,7 +37,7 @@ pub(crate) struct CampaignDraftsInput {
 }
 
 /// A request to read.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CampaignDraftsId {
     /// Id of the request (from `create_campaign_drafts`).

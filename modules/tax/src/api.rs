@@ -6,15 +6,15 @@
 
 use autoxide_kernel::decimal::{Decimal, DecimalString};
 use autoxide_kernel::error::Error;
+use autoxide_kernel::http::Schema;
 use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use autoxide_kernel::time::{Date, Timestamp};
 use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
 use uuid::Uuid;
 
 /// Who buys.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[serde(rename_all = "snake_case")]
 #[schema(as = TaxBuyerKind)]
 pub enum BuyerKind {
@@ -23,7 +23,7 @@ pub enum BuyerKind {
 }
 
 /// Whether the line amounts include the taxes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[serde(rename_all = "snake_case")]
 #[schema(as = TaxPriceMode)]
 pub enum PriceMode {
@@ -34,7 +34,7 @@ pub enum PriceMode {
 }
 
 /// Kind of invoice the seller issues.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[serde(rename_all = "snake_case")]
 #[schema(as = TaxInvoiceType)]
 pub enum InvoiceType {
@@ -45,7 +45,7 @@ pub enum InvoiceType {
 }
 
 /// One line to tax.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[non_exhaustive]
 pub struct TaxableLine {
     /// The caller's id of the line, given back in the answer.
@@ -112,7 +112,7 @@ impl TaxQuoteRequest {
 }
 
 /// One tax on a line.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[non_exhaustive]
 pub struct TaxComponent {
     /// `vat`, `excise`, `pit`…
@@ -127,7 +127,7 @@ pub struct TaxComponent {
 }
 
 /// A line with its taxes.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[non_exhaustive]
 pub struct TaxedLine {
     pub line_id: String,
@@ -140,7 +140,7 @@ pub struct TaxedLine {
 }
 
 /// Total of one tax at one rate on the whole document.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[non_exhaustive]
 pub struct TaxTotal {
     pub tax_kind: String,
@@ -152,7 +152,7 @@ pub struct TaxTotal {
 }
 
 /// Taxes of a document.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Schema)]
 #[non_exhaustive]
 pub struct TaxQuote {
     pub lines: Vec<TaxedLine>,
@@ -205,7 +205,7 @@ impl WithholdingRequest {
 }
 
 /// Taxes to withhold.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Schema)]
 #[non_exhaustive]
 pub struct WithholdingQuote {
     pub components: Vec<TaxComponent>,
@@ -215,7 +215,7 @@ pub struct WithholdingQuote {
 }
 
 /// Tax profile of an organization unit.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[non_exhaustive]
 pub struct TaxProfile {
     /// The unit the profile is set on (the unit asked about, or the nearest one above it).
@@ -239,7 +239,7 @@ pub struct TaxProfile {
 }
 
 /// What the seller must do about invoices.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[non_exhaustive]
 pub struct InvoiceRequirements {
     /// Invoices must come from a cash register connected to the tax authority.
@@ -250,7 +250,7 @@ pub struct InvoiceRequirements {
 
 /// Which invoice the seller issues for a sale, decided by the tax data of the seller's jurisdiction (see
 /// [`TaxEngine::invoice_advice`]).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[non_exhaustive]
 pub struct InvoiceAdvice {
     /// `false` when the law does not make the seller issue e-invoices (Vietnam: a household business with revenue
@@ -276,7 +276,7 @@ impl InvoiceAdvice {
 /// Tax engine (published by the `tax` module).
 //
 // `#[async_trait]`: gọi hàm `async` qua `dyn Trait`.
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 pub trait TaxEngine: Send + Sync {
     /// Tax of a document. Errors: `tax.jurisdiction_unknown`, `tax.category_unknown`,
     /// `tax.rate_missing` (a tax rate is never guessed), `validation_failed`.

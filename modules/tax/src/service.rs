@@ -6,22 +6,22 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use autoxide_kernel::access::{OrgTarget, Principal};
+use autoxide_kernel::db::{Col, ControlPlane, Queries as _, TenantKey};
 use autoxide_kernel::decimal::{Decimal, Rounding, from_column, to_column};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::{Actor, Outbox};
 use autoxide_kernel::money::{Currency, Money};
-use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
-use autoxide_kernel::tenancy::{DatabaseRegistry, OrgId, OrgTree, ScopeExt, TenantContext};
-use sea_orm::sea_query::OnConflict;
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, Set};
+use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::tenancy::{DatabaseRegistry, OrgId, OrgTree, TenantContext};
 use serde_json::json;
+use uuid::Uuid;
 
 use crate::api::{
     InvoiceAdvice, InvoiceRequirements, InvoiceType, TaxComponent, TaxProfile, TaxQuote,
     TaxQuoteRequest, WithholdingQuote, WithholdingRequest,
 };
 use crate::engine::{Basis, ResolvedRate, compute};
-use crate::entity::{category, jurisdiction, profile, rate, rule, withholding};
+use crate::entity::{Category, Jurisdiction, Profile, Rate, Rule, Withholding};
 use crate::events;
 use crate::permissions::{PROFILES_MANAGE, READ};
 
@@ -32,11 +32,11 @@ pub(crate) fn now() -> Timestamp {
 /// Mọi bảng thuế (mặt điều khiển) trong bộ nhớ: vài trăm dòng.
 #[derive(Debug, Default)]
 pub(crate) struct Tables {
-    pub jurisdictions: Vec<jurisdiction::Model>,
-    pub categories: Vec<category::Model>,
-    pub rates: Vec<rate::Model>,
-    pub withholding: Vec<withholding::Model>,
-    pub rules: Vec<rule::Model>,
+    pub jurisdictions: Vec<Jurisdiction>,
+    pub categories: Vec<Category>,
+    pub rates: Vec<Rate>,
+    pub withholding: Vec<Withholding>,
+    pub rules: Vec<Rule>,
 }
 
 /// Bộ nhớ đệm bảng thuế. Nhập gói ở máy chủ này thì xoá ngay; máy chủ khác thấy sau tối đa [`TTL`].
@@ -69,6 +69,9 @@ impl TablesCache {
 }
 
 pub(crate) struct TaxService {
+    /// Handle của database điều khiển: bảng luật thuế là bảng mặt điều khiển (D-253).
+    pub control: ControlPlane,
+    /// Chỉ để lấy khách nền tảng cho event nhập gói.
     pub databases: DatabaseRegistry,
     pub outbox: Outbox,
     pub tables: TablesCache,
@@ -139,7 +142,7 @@ pub(crate) fn profile_not_found() -> Error {
 /// module không phụ thuộc thẳng thư viện thời gian (D-20261126-kernel-data-layer).
 pub(crate) fn rule_date(raw: &str, at: Timestamp) -> Option<Date> {
     let value: serde_json::Value = serde_json::from_str(raw).ok()?;
-    let zone = value["time_zone"].as_str().and_then(autoxide_kernel::time::zone)?;
+    let zone = value["time_zone"].as_str().and_then(autoxide_kernel::time::TimeZone::get)?;
     Some(at.date_in(&zone))
 }
 
@@ -172,7 +175,7 @@ pub(crate) struct ProfileInput {
     pub address: Option<autoxide_address::api::AddressInput>,
 }
 
-pub(crate) fn describe_profile(row: &profile::Model) -> TaxProfile {
+pub(crate) fn describe_profile(row: &Profile) -> TaxProfile {
     let annual_revenue = match (row.annual_revenue_minor, &row.annual_revenue_currency) {
         (Some(minor), Some(currency)) => Money::from_columns(minor, currency).ok(),
         _ => None,
@@ -217,7 +220,7 @@ fn without_time_zone(tables: &Tables, at: Timestamp) -> Vec<String> {
 
 /// Thuế suất kết thúc trong (`today`, `today` + `warning_days`] mà không có bản nối tiếp (xem
 /// [`TaxService::expiring_rates`]); sắp xếp theo chữ. `None`: chưa có thuế suất nào.
-fn expiring(rates: &[rate::Model], today: Date, warning_days: i64) -> Option<Vec<String>> {
+fn expiring(rates: &[Rate], today: Date, warning_days: i64) -> Option<Vec<String>> {
     if rates.is_empty() {
         return None;
     }
@@ -252,13 +255,13 @@ impl TaxService {
         if let Some(found) = self.tables.get() {
             return Ok(found);
         }
-        let read = self.databases.control().read();
+        let read = self.control.read();
         let tables = Arc::new(Tables {
-            jurisdictions: jurisdiction::Entity::find().all(read).await?,
-            categories: category::Entity::find().all(read).await?,
-            rates: rate::Entity::find().all(read).await?,
-            withholding: withholding::Entity::find().all(read).await?,
-            rules: rule::Entity::find().all(read).await?,
+            jurisdictions: read.find::<Jurisdiction>().all().await?,
+            categories: read.find::<Category>().all().await?,
+            rates: read.find::<Rate>().all().await?,
+            withholding: read.find::<Withholding>().all().await?,
+            rules: read.find::<Rule>().all().await?,
         });
         self.tables.put(tables.clone());
         Ok(tables)
@@ -313,16 +316,16 @@ impl TaxService {
         &self,
         tenant: &TenantContext,
         org: OrgId,
-    ) -> Result<Option<profile::Model>, Error> {
-        let read = tenant.database().read();
-        let mut lineage = OrgTree::ancestors(read, tenant.id(), org).await?;
+    ) -> Result<Option<Profile>, Error> {
+        let read = tenant.db().read();
+        let mut lineage = OrgTree::ancestors(&read, tenant.id(), org).await?;
         if lineage.is_empty() {
             lineage.push(org);
         }
-        let found = profile::Entity::find()
-            .scoped(tenant)
-            .filter(profile::Column::OrgId.is_in(lineage.iter().map(|id| id.as_uuid())))
-            .all(read)
+        let found = read
+            .find::<Profile>()
+            .filter(Profile::ORG_ID.is_in(lineage.iter().map(|id| id.as_uuid())))
+            .all()
             .await?;
         Ok(autoxide_kernel::tenancy::nearest(
             &lineage,
@@ -338,7 +341,7 @@ impl TaxService {
         principal: &Principal,
         seller: OrgId,
     ) -> Result<(), Error> {
-        principal.require_at(tenant.database().read(), &READ, OrgTarget::new(seller, None)).await
+        principal.require_at(&tenant.db().read(), &READ, OrgTarget::new(seller, None)).await
     }
 
     pub(crate) async fn quote(
@@ -620,9 +623,9 @@ impl TaxService {
         if let Some(orgs) = &self.orgs {
             match orgs.setting(tenant, org, "organizations.timezone").await {
                 Ok(found) => {
-                    let zone = found
-                        .and_then(|found| found.value)
-                        .and_then(|value| value.as_str().and_then(autoxide_kernel::time::zone));
+                    let zone = found.and_then(|found| found.value).and_then(|value| {
+                        value.as_str().and_then(autoxide_kernel::time::TimeZone::get)
+                    });
                     if let Some(zone) = zone {
                         return Ok(at.date_in(&zone));
                     }
@@ -670,9 +673,9 @@ impl TaxService {
         tenant: &TenantContext,
         principal: &Principal,
         org: OrgId,
-    ) -> Result<profile::Model, Error> {
-        let read = tenant.database().read();
-        principal.require_at(read, &READ, OrgTarget::new(org, None)).await.map_err(|error| {
+    ) -> Result<Profile, Error> {
+        let read = tenant.db().read();
+        principal.require_at(&read, &READ, OrgTarget::new(org, None)).await.map_err(|error| {
             if error.code() == "org_out_of_scope" { profile_not_found() } else { error }
         })?;
         self.nearest_profile(tenant, org).await?.ok_or_else(profile_not_found)
@@ -683,10 +686,12 @@ impl TaxService {
         tenant: &TenantContext,
         principal: &Principal,
         page: &PageRequest,
-    ) -> Result<Page<profile::Model>, Error> {
-        let condition = principal.scope_condition(&READ, profile::Column::OrgId, None)?;
-        let select = profile::Entity::find().scoped(tenant).filter(condition);
-        fetch_page(select, profile::Column::OrgId, |row| row.org_id, page, tenant.database().read())
+    ) -> Result<Page<Profile>, Error> {
+        let condition = principal.scope(&READ, Profile::ORG_ID, None::<Col<Profile, Uuid>>)?;
+        let read = tenant.db().read();
+        read.find::<Profile>()
+            .filter(condition)
+            .page_keyed(Profile::ORG_ID, |row| row.org_id, page)
             .await
     }
 
@@ -698,7 +703,7 @@ impl TaxService {
         org: OrgId,
         input: ProfileInput,
         expected: Option<Timestamp>,
-    ) -> Result<profile::Model, Error> {
+    ) -> Result<Profile, Error> {
         // Không có permission ở đâu cả: từ chối trước khi kiểm dữ liệu (phạm vi nút kiểm trong
         // transaction bên dưới).
         principal.require(&PROFILES_MANAGE)?;
@@ -780,61 +785,62 @@ impl TaxService {
         let mut lines = input.business_lines;
         lines.sort();
         lines.dedup();
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         principal
             .require_write_at(&transaction, &PROFILES_MANAGE, OrgTarget::new(org, None))
             .await?;
         // Khoá hồ sơ trước khi so `If-Match` (D-181): hai lần sửa cùng phiên bản từng cùng qua
         // trên Postgres, bản sau đè mất bản trước.
-        let current = autoxide_kernel::rows::lock_one(
-            &transaction,
-            profile::Entity::find().scoped(tenant).filter(profile::Column::OrgId.eq(org.as_uuid())),
-        )
-        .await?;
+        let current = transaction
+            .find::<Profile>()
+            .filter(Profile::ORG_ID.eq(org.as_uuid()))
+            .for_update()
+            .one()
+            .await?;
         if let (Some(expected), Some(current)) = (expected, &current)
             && expected != current.updated_at
         {
             return Err(autoxide_kernel::version::changed());
         }
-        let row = profile::ActiveModel {
-            tenant_id: Set(tenant.id().as_uuid()),
-            org_id: Set(org.as_uuid()),
-            jurisdiction: Set(input.jurisdiction),
-            tax_code: Set(tax_code),
-            regime: Set(input.regime),
-            business_lines: Set(serde_json::to_string(&lines).map_err(Error::internal)?),
-            annual_revenue_minor: Set(input.annual_revenue.map(Money::minor)),
-            annual_revenue_currency: Set(input
+        let row = Profile {
+            tenant_id: TenantKey::new(tenant.id()),
+            org_id: org.as_uuid(),
+            jurisdiction: input.jurisdiction,
+            tax_code,
+            regime: input.regime,
+            business_lines: serde_json::to_string(&lines).map_err(Error::internal)?,
+            annual_revenue_minor: input.annual_revenue.map(Money::minor),
+            annual_revenue_currency: input
                 .annual_revenue
-                .map(|money| money.currency().code().to_owned())),
-            legal_name: Set(legal_name),
-            address: Set(address),
-            updated_by: Set(Some(principal.user_id())),
-            updated_at: Set(now()),
+                .map(|money| money.currency().code().to_owned()),
+            legal_name,
+            address,
+            updated_by: Some(principal.user_id()),
+            updated_at: now(),
         };
-        profile::Entity::insert(row)
-            .on_conflict(
-                OnConflict::columns([profile::Column::TenantId, profile::Column::OrgId])
-                    .update_columns([
-                        profile::Column::Jurisdiction,
-                        profile::Column::TaxCode,
-                        profile::Column::Regime,
-                        profile::Column::BusinessLines,
-                        profile::Column::AnnualRevenueMinor,
-                        profile::Column::AnnualRevenueCurrency,
-                        profile::Column::LegalName,
-                        profile::Column::Address,
-                        profile::Column::UpdatedBy,
-                        profile::Column::UpdatedAt,
-                    ])
-                    .to_owned(),
+        transaction
+            .insert(row)
+            .on_conflict_update(
+                [Profile::TENANT_ID.key(), Profile::ORG_ID.key()],
+                [
+                    Profile::JURISDICTION.updated(),
+                    Profile::TAX_CODE.updated(),
+                    Profile::REGIME.updated(),
+                    Profile::BUSINESS_LINES.updated(),
+                    Profile::ANNUAL_REVENUE_MINOR.updated(),
+                    Profile::ANNUAL_REVENUE_CURRENCY.updated(),
+                    Profile::LEGAL_NAME.updated(),
+                    Profile::ADDRESS.updated(),
+                    Profile::UPDATED_BY.updated(),
+                    Profile::UPDATED_AT.updated(),
+                ],
             )
-            .exec_without_returning(&transaction)
+            .exec()
             .await?;
-        let saved = profile::Entity::find()
-            .scoped(tenant)
-            .filter(profile::Column::OrgId.eq(org.as_uuid()))
-            .one(&transaction)
+        let saved = transaction
+            .find::<Profile>()
+            .filter(Profile::ORG_ID.eq(org.as_uuid()))
+            .one()
             .await?
             .ok_or_else(|| Error::internal("tax profile vanished after it was written"))?;
         // Event không mang mã số thuế hay địa chỉ: chỉ nút và chế độ thuế.

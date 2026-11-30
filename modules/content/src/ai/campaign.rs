@@ -128,7 +128,7 @@ impl Job for CampaignJob {
 /// Bộ chạy job.
 pub(crate) struct CampaignDrafts(pub(crate) std::sync::Arc<ContentService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for CampaignDrafts {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let tenant = job.tenant.as_ref().ok_or_else(|| {

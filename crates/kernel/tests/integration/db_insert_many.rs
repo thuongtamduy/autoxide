@@ -4,7 +4,7 @@
 use autoxide_kernel::config::{ConfigReader, ConfigSource, DatabaseConfig};
 use autoxide_kernel::database::Database;
 use autoxide_kernel::db::{
-    Queries as _, Record, TenantKey, all_tenants_for_tests, is_unique_violation,
+    Expr, Queries as _, Record, TenantKey, all_tenants_for_tests, is_unique_violation,
     register_tenant_tables_for_tests,
 };
 use autoxide_kernel::tenancy::{MAIN_PLACEMENT, TenantContext, TenantId, TenantStatus};
@@ -141,9 +141,19 @@ async fn upsert_nhieu_lo_cap_nhat_va_bo_qua_dung_so_dong() {
             .exec()
             .await;
         assert_eq!(updated.unwrap(), 10_000);
+        // `DO UPDATE SET cột = biểu thức` nhiều lô: cộng dồn trên dòng có sẵn, 2 + 10 = 12.
+        let added = tx
+            .insert_many(rows(&a, "a", 10))
+            .on_conflict_set(
+                [Bulk::CODE.key()],
+                [Bulk::AMOUNT.set_to(Bulk::AMOUNT.expr() + Expr::value(10))],
+            )
+            .exec()
+            .await;
+        assert_eq!(added.unwrap(), 10_000);
         tx.commit().await.unwrap();
         let read = a.db().read();
-        assert_eq!(read.find::<Bulk>().filter(Bulk::AMOUNT.eq(2)).count().await.unwrap(), 10_000);
+        assert_eq!(read.find::<Bulk>().filter(Bulk::AMOUNT.eq(12)).count().await.unwrap(), 10_000);
         assert_eq!(count(&a).await, 10_000);
     })
     .await

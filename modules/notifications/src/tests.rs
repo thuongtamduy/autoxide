@@ -6,9 +6,9 @@
 //! `crates/app/src/e2e/notifications.rs`.
 
 use autoxide_compliance::api::testing::FakeConsentLedger;
-use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::db::Queries as _;
+use autoxide_kernel::time::{Duration as Span, TimeUnit, Timestamp};
 use autoxide_testkit::FakeMailer;
-use jiff::SignedDuration;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -21,12 +21,11 @@ use autoxide_kernel::mail::Mailer;
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, TenantContext, TenantId};
 use autoxide_kernel::unstable::push::{MobilePushSender, WebPushSender};
 use autoxide_kernel::unstable::sms::SmsSender;
+use autoxide_testkit::all_tenants;
+use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{
     FakeMobilePushSender, FakeSmsSender, FakeWebPushSender, TestApp, TestDatabase,
 };
-use axum::http::{Method, StatusCode};
-use sea_orm::ConnectionTrait;
-use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Query};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -37,6 +36,7 @@ use crate::api::{
 
 mod mobile;
 mod pages;
+mod purge;
 mod templates;
 
 // Bọc `NotificationTemplate::new` để `cargo xtask check` không đòi bản dịch cho loại chỉ có trong test.
@@ -101,14 +101,14 @@ fn user(id: u128, email: &str) -> User {
 /// Người dùng và quản trị viên giả.
 struct People(HashMap<Uuid, User>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl Users for People {
     async fn find(&self, _tenant: &TenantContext, id: Uuid) -> Result<Option<User>, Error> {
         Ok(self.0.get(&id).cloned())
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl TenantAdmins for People {
     async fn admins(&self, _tenant: &TenantContext) -> Result<Vec<User>, Error> {
         Ok(self.0.values().filter(|user| user.email.starts_with("admin")).cloned().collect())
@@ -118,7 +118,7 @@ impl TenantAdmins for People {
 /// Quy tắc giả: thân quy tắc theo khoá.
 struct Rules(Mutex<HashMap<String, Value>>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl ComplianceRules for Rules {
     async fn effective(
         &self,
@@ -127,7 +127,7 @@ impl ComplianceRules for Rules {
         at: Timestamp,
     ) -> Result<Option<Rule>, Error> {
         Ok(self.0.lock().unwrap().get(key).map(|body| {
-            Rule::new("vn", key, 1, at - SignedDuration::from_hours(24), body.clone(), "Test")
+            Rule::new("vn", key, 1, at - Span::from_hours(24), body.clone(), "Test")
                 .needs_legal_review(true)
         }))
     }
@@ -211,14 +211,14 @@ async fn call(
     who: &str,
     body: Option<Value>,
 ) -> (StatusCode, Value) {
-    let method = Method::from_bytes(method.as_bytes()).unwrap();
+    let method = Method::from_name(method).unwrap();
     let mut request = app.request(method, &format!("/api/v1/notifications{uri}")).token(who);
     if let Some(body) = body {
         request = request.json(body);
     }
     let answer = request.send().await.unwrap();
     let body = if answer.body().is_empty() { Value::Null } else { answer.json() };
-    (answer.status(), body)
+    (answer.status_code(), body)
 }
 
 async fn run_jobs(app: &TestApp) {
@@ -423,18 +423,21 @@ async fn quang_cao_can_dong_y_kiem_lai_truoc_khi_gui_va_link_huy_nhan() {
 
 /// Đặt mọi job của `notifications` tới hạn và lùi giờ tạo tin `key` đi `hours` giờ.
 async fn age(app: &TestApp, key: &str, hours: i64) {
-    let database = app.database();
-    let jobs = Query::update()
-        .table(Alias::new("notifications_jobs"))
-        .value(Alias::new("run_at"), Timestamp::now() - SignedDuration::from_mins(1))
-        .to_owned();
-    database.write().execute(&jobs).await.unwrap();
-    let messages = Query::update()
-        .table(Alias::new("notifications_messages"))
-        .value(Alias::new("created_at"), Timestamp::now() - SignedDuration::from_hours(hours))
-        .and_where(Expr::col(Alias::new("dedupe_key")).eq(key))
-        .to_owned();
-    database.write().execute(&messages).await.unwrap();
+    let transaction = all_tenants(app.database()).begin_write().await.unwrap();
+    transaction
+        .sql("UPDATE notifications_jobs SET run_at = :at")
+        .bind("at", Timestamp::now() - Span::from_mins(1))
+        .execute()
+        .await
+        .unwrap();
+    transaction
+        .update::<crate::entity::Message>()
+        .set(crate::entity::Message::CREATED_AT, Timestamp::now() - Span::from_hours(hours))
+        .filter(crate::entity::Message::DEDUPE_KEY.eq(key.to_owned()))
+        .exec()
+        .await
+        .unwrap();
+    transaction.commit().await.unwrap();
 }
 
 #[tokio::test]
@@ -443,8 +446,8 @@ async fn ngoai_khung_gio_thi_hoan_qua_24_gio_thi_bo() {
         let fx = fixture(test).await;
         // Khung SMS quảng cáo mở sau 2 giờ nữa (giờ UTC): bây giờ là ngoài khung.
         let now = Timestamp::now();
-        let from = (now + SignedDuration::from_hours(2)).truncate(jiff::Unit::Hour);
-        let to = from + SignedDuration::from_hours(1);
+        let from = (now + Span::from_hours(2)).truncate_to(TimeUnit::Hour);
+        let to = from + Span::from_hours(1);
         let window =
             json!({"from": from.format("%H:%M").to_string(), "to": to.format("%H:%M").to_string()});
         fx.rules.0.lock().unwrap().insert(
@@ -470,10 +473,7 @@ async fn ngoai_khung_gio_thi_hoan_qua_24_gio_thi_bo() {
         let row = &page["data"][0];
         assert_eq!(row["channel"], "sms", "{page}");
         let not_before: Timestamp = row["not_before"].as_str().unwrap().parse().unwrap();
-        assert!(
-            not_before > now && not_before <= now + SignedDuration::from_hours(3),
-            "{not_before}"
-        );
+        assert!(not_before > now && not_before <= now + Span::from_hours(3), "{not_before}");
 
         // Tới giờ mở khung nhưng tin đã chờ hơn 24 giờ: bỏ.
         age(&fx.app, "late-1", 30).await;
@@ -553,16 +553,14 @@ async fn day_bi_mat_thi_xoa_dang_ky() {
         assert_eq!(status, StatusCode::CREATED, "{created}");
         assert!(!created.to_string().contains("device-token-1"));
         // Secret lưu đã mã hoá.
-        let stored = fx
-            .app
-            .database()
+        let stored = all_tenants(fx.app.database())
             .read()
-            .query_one(&Query::select().column(Alias::new("auth_secret")).from(Alias::new("notifications_push_subscriptions")).to_owned())
+            .find::<crate::entity::PushSubscription>()
+            .one()
             .await
             .unwrap()
             .unwrap()
-            .try_get::<String>("", "auth_secret")
-            .unwrap();
+            .auth_secret;
         assert!(stored.starts_with("sealed:"), "{stored}");
 
         fx.web_push.mark_gone(endpoint);

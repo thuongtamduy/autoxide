@@ -19,7 +19,7 @@ pub(crate) const PROMOTION: &str = "promotions.promotion";
 
 pub(crate) struct PromotionResolver;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl ResourceResolver for PromotionResolver {
     async fn resolve(&self, tenant: &TenantContext, id: &str) -> Result<Option<Resource>, Error> {
         Ok(self.resolve_many(tenant, &[id.to_owned()], None).await?.remove(id))

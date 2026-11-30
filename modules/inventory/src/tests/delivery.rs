@@ -2,8 +2,8 @@
 //! huỷ không xuất, hàng theo serial chờ số serial, lô quá hạn vẫn xuất được — event tới hai lần vẫn một lần.
 
 use super::CatalogExt as _;
+use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
 use std::sync::{Arc, Mutex};
 
 use autoxide_kernel::event::Outbox;
@@ -51,12 +51,8 @@ async fn stock(app: &super::Shop, variant: Uuid) -> (i64, i64) {
 async fn reserve(shop: &super::Shop, order: Uuid, lines: Vec<ReserveLine>) {
     let api = shop.api::<dyn Inventory>().unwrap();
     let tenant = shop.default_tenant();
-    let request = ReserveRequest::new(
-        order,
-        shop.tree.a,
-        Timestamp::now() + SignedDuration::from_mins(30),
-        lines,
-    );
+    let request =
+        ReserveRequest::new(order, shop.tree.a, Timestamp::now() + Duration::from_mins(30), lines);
     api.reserve(&tenant, &request).await.unwrap();
     api.confirm(&tenant, order).await.unwrap();
 }
@@ -397,7 +393,7 @@ async fn giao_hang_serial_hai_kho() {
         let request = ReserveRequest::new(
             order,
             shop.tree.store,
-            Timestamp::now() + SignedDuration::from_mins(30),
+            Timestamp::now() + Duration::from_mins(30),
             vec![ReserveLine::new("p", phone, 2), ReserveLine::new("i", item, 1)],
         );
         let held = api.reserve(&tenant, &request).await.unwrap().into_inner();
@@ -427,7 +423,7 @@ async fn giao_hang_serial_hai_kho() {
         let request = ReserveRequest::new(
             other,
             shop.tree.store,
-            Timestamp::now() + SignedDuration::from_mins(30),
+            Timestamp::now() + Duration::from_mins(30),
             vec![ReserveLine::new("p", phone, 1), ReserveLine::new("i", item, 1)],
         );
         api.reserve(&tenant, &request).await.unwrap();
@@ -494,7 +490,7 @@ async fn giao_hang_khi_cho_giu_da_tra_van_tru_ton() {
             ReserveRequest::new(
                 order,
                 shop.tree.a,
-                Timestamp::now() + SignedDuration::from_mins(30),
+                Timestamp::now() + Duration::from_mins(30),
                 vec![ReserveLine::new("1", item, 3)],
             )
         };

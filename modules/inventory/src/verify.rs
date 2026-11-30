@@ -178,7 +178,7 @@ struct Verify {
     databases: DatabaseRegistry,
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl TaskRun for Verify {
     async fn run(&self, args: &TaskArgs) -> Result<String, Error> {
         let tenant = match args.get("tenant") {
@@ -224,7 +224,7 @@ struct Sample {
     databases: DatabaseRegistry,
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl Probe for Sample {
     async fn probe(&self) -> Finding {
         let tenants = match self.databases.all_tenants().await {

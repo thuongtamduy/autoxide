@@ -2,7 +2,7 @@
 //! kiểm từ chối mặc định với mọi lỗi một lần, theo cỡ màn hình, theo ngôn ngữ, revision và đăng dùng
 //! lại cơ chế của `content`. Gate chạy trên cả SQLite và Postgres.
 
-use axum::http::{StatusCode, header};
+use autoxide_testkit::http::StatusCode;
 use serde_json::{Value, json};
 
 use super::{app, send};
@@ -35,10 +35,10 @@ async fn page(app: &autoxide_testkit::TestApp, kind: &str, title: &str) -> (Stri
         Some(json!({"kind": kind, "title": title})),
     )
     .await;
-    assert_eq!(created.status(), StatusCode::CREATED, "{}", created.json());
+    assert_eq!(created.status_code(), StatusCode::CREATED, "{}", created.json());
     let id = created.json()["data"]["id"].as_str().unwrap().to_owned();
     let read = send(app, "GET", &format!("/entries/{id}"), Some("admin"), &[], None).await;
-    (id, read.header(header::ETAG).to_owned())
+    (id, read.header("etag").to_owned())
 }
 
 #[tokio::test]
@@ -66,7 +66,7 @@ async fn bo_cuc_khoi_kiem_tu_choi_mac_dinh_va_sua_tung_phan() {
             {"id": "bad id!", "block": "content.section", "html": "<script>"}
         ]));
         let refused = send(&app, "PUT", &uri, Some("admin"), &[("if-match", &etag)], Some(wrong)).await;
-        assert_eq!(refused.status(), StatusCode::UNPROCESSABLE_ENTITY, "{}", refused.json());
+        assert_eq!(refused.status_code(), StatusCode::UNPROCESSABLE_ENTITY, "{}", refused.json());
         let found = fields(&refused.json());
         for (field, code) in [
             ("body.sections[0].props.padding.xl", "unknown"),
@@ -92,20 +92,20 @@ async fn bo_cuc_khoi_kiem_tu_choi_mac_dinh_va_sua_tung_phan() {
              "children": [{"id": "title", "block": "content.heading", "props": {"text": "Giảm giá mùa hè", "level": 1}}]}
         ]));
         let saved = send(&app, "PUT", &uri, Some("admin"), &[("if-match", &etag)], Some(good)).await;
-        assert_eq!(saved.status(), StatusCode::OK, "{}", saved.json());
+        assert_eq!(saved.status_code(), StatusCode::OK, "{}", saved.json());
         assert_eq!(saved.json()["data"]["body"]["sections"][0]["children"][0]["id"], "title");
-        let etag = saved.header(header::ETAG).to_owned();
+        let etag = saved.header("etag").to_owned();
 
         // JSON Patch: cần `If-Match`, đúng phiên bản; patch hỏng không đổi gì; kết quả kiểm lại cả trang.
         let rename = json!([{"op": "replace", "path": "/sections/0/children/0/props/text", "value": "Sale 50%"}]);
         let missing = send(&app, "PATCH", &uri, Some("admin"), &[], Some(rename.clone())).await;
-        assert_eq!(missing.status(), StatusCode::PRECONDITION_REQUIRED);
+        assert_eq!(missing.status_code(), StatusCode::PRECONDITION_REQUIRED);
         let patched = send(&app, "PATCH", &uri, Some("admin"), &[("if-match", &etag)], Some(rename.clone())).await;
-        assert_eq!(patched.status(), StatusCode::OK, "{}", patched.json());
+        assert_eq!(patched.status_code(), StatusCode::OK, "{}", patched.json());
         assert_eq!(patched.json()["data"]["body"]["sections"][0]["children"][0]["props"]["text"], "Sale 50%");
         let stale = send(&app, "PATCH", &uri, Some("admin"), &[("if-match", &etag)], Some(rename)).await;
-        assert_eq!(stale.status(), StatusCode::PRECONDITION_FAILED);
-        let etag = patched.header(header::ETAG).to_owned();
+        assert_eq!(stale.status_code(), StatusCode::PRECONDITION_FAILED);
+        let etag = patched.header("etag").to_owned();
         let broken = json!([
             {"op": "add", "path": "/sections/-", "value": {"id": "more", "block": "content.heading", "props": {"text": "Thêm"}}},
             {"op": "remove", "path": "/sections/9"}
@@ -116,13 +116,13 @@ async fn bo_cuc_khoi_kiem_tu_choi_mac_dinh_va_sua_tung_phan() {
         let duplicate = send(&app, "PATCH", &uri, Some("admin"), &[("if-match", &etag)], Some(invalid)).await;
         assert_eq!(fields(&duplicate.json()), [("body.sections[0].children[1].id".to_owned(), "duplicate".to_owned())]);
         let reader = send(&app, "PATCH", &uri, Some("reader"), &[("if-match", &etag)], Some(json!([]))).await;
-        assert_eq!(reader.status(), StatusCode::FORBIDDEN);
+        assert_eq!(reader.status_code(), StatusCode::FORBIDDEN);
 
         // Đăng: bản công khai mang bố cục; nháp mới không lộ.
         let published = send(&app, "POST", &format!("/entries/{id}/publish"), Some("admin"), &[("if-match", &etag)], None).await;
-        assert_eq!(published.status(), StatusCode::OK, "{}", published.json());
+        assert_eq!(published.status_code(), StatusCode::OK, "{}", published.json());
         let public = send(&app, "GET", "/public/resolve?locale=en&path=/khuyen-mai-he", None, &[], None).await;
-        assert_eq!(public.status(), StatusCode::OK, "{}", public.json());
+        assert_eq!(public.status_code(), StatusCode::OK, "{}", public.json());
         assert_eq!(public.json()["data"]["entry"]["body"]["type"], "layout");
 
         // Lịch sử: thay bố cục có `save_revision` ghi revision, khôi phục được bằng cơ chế sẵn có.
@@ -136,15 +136,15 @@ async fn bo_cuc_khoi_kiem_tu_choi_mac_dinh_va_sua_tung_phan() {
         let (rich, rich_etag) = page(&app, "page", "Trang chữ").await;
         let text = json!({"body": {"type": "doc", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "Xin chào"}]}]}});
         let written = send(&app, "PATCH", &format!("/entries/{rich}"), Some("admin"), &[("if-match", &rich_etag)], Some(text)).await;
-        let rich_etag = written.header(header::ETAG).to_owned();
+        let rich_etag = written.header("etag").to_owned();
         let conflict = send(&app, "PATCH", &format!("/entries/{rich}/layout"), Some("admin"), &[("if-match", &rich_etag)], Some(json!([]))).await;
-        assert_eq!((conflict.status(), conflict.json()["code"].as_str()), (StatusCode::CONFLICT, Some("content.not_layout")));
+        assert_eq!((conflict.status_code(), conflict.json()["code"].as_str()), (StatusCode::CONFLICT, Some("content.not_layout")));
 
         // Trang mới (thân `rich` trống): PATCH bắt đầu từ bố cục trống.
         let (fresh, fresh_etag) = page(&app, "page", "Trang mới").await;
         let first = json!([{"op": "add", "path": "/sections/-", "value": {"id": "a", "block": "content.heading", "props": {"text": "Xin chào"}}}]);
         let started = send(&app, "PATCH", &format!("/entries/{fresh}/layout"), Some("admin"), &[("if-match", &fresh_etag)], Some(first)).await;
-        assert_eq!(started.status(), StatusCode::OK, "{}", started.json());
+        assert_eq!(started.status_code(), StatusCode::OK, "{}", started.json());
         assert_eq!(started.json()["data"]["word_count"], 2);
     })
     .await

@@ -5,17 +5,14 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{Params, Path, Query, Schema, State, ValidJson, Validate, endpoint};
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
 use autoxide_kernel::response::{Created, Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::version::{IfMatch, Tagged};
-use axum::extract::{Path, Query, State};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use utoipa::ToSchema;
 use uuid::Uuid;
-use validator::Validate;
 
 use super::entries::{EntryResponse, tagged};
 use super::page_request;
@@ -24,7 +21,7 @@ use crate::publishing::schedules::{Action, Schedule};
 use crate::service::ContentService;
 
 /// A revision: a full copy of the editable fields of an entry at one moment.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 pub(crate) struct RevisionResponse {
     id: Uuid,
     entry_id: Uuid,
@@ -69,7 +66,7 @@ async fn with_names(
 }
 
 /// A scheduled publish or take-down.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 pub(crate) struct ScheduleResponse {
     id: Uuid,
     entry_id: Uuid,
@@ -107,7 +104,7 @@ impl From<Schedule> for ScheduleResponse {
 }
 
 /// A new schedule.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ScheduleRequest {
     action: Action,
@@ -123,12 +120,11 @@ pub(crate) struct ScheduleRequest {
 ///
 /// Requires `content.read`. Newest first unless `order=asc`; without the snapshots (get one
 /// revision to see its fields).
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/entries/{id}/revisions",
-    extensions(("x-permissions" = json!(["content.read"]))),
+    permission = "content.read",
     operation_id = "list_content_revisions",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the entry."), PageQuery),
     responses(
         (status = 200, description = "One page of revisions.", body = Page<RevisionResponse>),
@@ -156,12 +152,11 @@ pub(crate) async fn list_revisions(
 /// Get one revision of an entry, with its fields.
 ///
 /// Requires `content.read`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/entries/{id}/revisions/{revision_id}",
-    extensions(("x-permissions" = json!(["content.read"]))),
+    permission = "content.read",
     operation_id = "get_content_revision",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the entry."), ("revision_id" = Uuid, Path, description = "Id of the revision.")),
     responses(
         (status = 200, description = "The revision.", body = Data<RevisionResponse>),
@@ -189,12 +184,11 @@ pub(crate) async fn get_revision(
 /// Requires `content.read`, and `content.write` (or `content.write_own` for an entry you
 /// created). Does not publish. Categories, tags, authors and the parent page
 /// are not part of revisions and stay as they are. `If-Match` is required.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/entries/{id}/revisions/{revision_id}/restore",
-    extensions(("x-permissions" = json!(["content.write", "content.write_own"]))),
+    permission = ["content.write", "content.write_own"],
     operation_id = "restore_content_revision",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the entry."), ("revision_id" = Uuid, Path, description = "Id of the revision."), ("If-Match" = String, Header, description = "Required: the `ETag` of the entry (or `*`).")),
     responses(
         (status = 200, description = "The draft, now with the revision's fields.", body = Data<EntryResponse>),
@@ -224,7 +218,7 @@ pub(crate) async fn restore_revision(
 }
 
 /// Which schedules to list.
-#[derive(Debug, Clone, Default, Deserialize, utoipa::IntoParams)]
+#[derive(Debug, Clone, Default, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct SchedulesQuery {
     /// `scheduled` (waiting), `succeeded`, `failed` or `canceled`.
@@ -237,12 +231,11 @@ pub(crate) struct SchedulesQuery {
 /// Requires `content.read`. Sorted by `run_at`, latest first unless `order=asc` (soonest
 /// first — what is about to be published or taken down). Filter with `status=scheduled` for the
 /// ones still waiting.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/schedules",
-    extensions(("x-permissions" = json!(["content.read"]))),
+    permission = "content.read",
     operation_id = "list_all_content_schedules",
-    security(("bearer" = [])),
     params(SchedulesQuery, PageQuery),
     responses(
         (status = 200, description = "One page of schedules.", body = Page<ScheduleResponse>),
@@ -277,12 +270,11 @@ pub(crate) async fn list_all_schedules(
 /// List the schedules of an entry.
 ///
 /// Requires `content.read`. Newest first unless `order=asc`; paged with `limit` / `cursor`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/entries/{id}/schedules",
-    extensions(("x-permissions" = json!(["content.read"]))),
+    permission = "content.read",
     operation_id = "list_content_schedules",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the entry."), PageQuery),
     responses(
         (status = 200, description = "One page of the schedules, newest first.", body = Page<ScheduleResponse>),
@@ -312,12 +304,11 @@ pub(crate) async fn list_schedules(
 /// it is edited later; it fails (`content.schedule_outdated`) when the entry was published by
 /// other means after the schedule was made. At most one pending schedule of each action per
 /// entry. `If-Match` is required.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/entries/{id}/schedules",
-    extensions(("x-permissions" = json!(["content.publish"]))),
+    permission = "content.publish",
     operation_id = "create_content_schedule",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the entry."), ("If-Match" = String, Header, description = "Required: the `ETag` of the entry (or `*`).")),
     request_body = ScheduleRequest,
     responses(
@@ -361,12 +352,12 @@ pub(crate) async fn create_schedule(
 /// Requires `content.publish`.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/schedules/{id}",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["content.publish"]))),
+    approval = "agent",
+    permission = "content.publish",
     operation_id = "cancel_content_schedule",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the schedule.")),
     responses(
         (status = 200, description = "Canceled.", body = Data<ScheduleResponse>),
