@@ -775,4 +775,33 @@ mod tests {
         .await
         .unwrap();
     }
+
+    /// Database chính đã lùi qua m0045 (cột `kernel_migration_runs.backup` mất) mà lượt chưa xong, vd một `down` cũ từ
+    /// chối giữa chừng: sổ lượt vẫn dùng được — mở, nhận, dọn và đóng lượt không chạm cột đó (chạy lại `rollback --to`
+    /// từng hỏng `no such column`).
+    #[tokio::test]
+    async fn so_luot_dung_duoc_khi_da_lui_qua_cot_moi() {
+        TestDatabase::run(async |test| {
+            let setup = setup(test).await;
+            let source = ConfigSource::from_pairs([("DATABASE_URL", test.url())]);
+            let settings = crate::settings::read(&source).unwrap();
+            let migrator = settings.modules.migrator().unwrap().keyed_on(&setup.database);
+            let reverted = migrator.down(&setup.database, "kernel", 1).await.unwrap();
+            let names: Vec<&str> = reverted.iter().map(|state| state.name.as_str()).collect();
+            assert_eq!(names, ["m0045_upgrade_records"], "migration mới nhất của kernel");
+            let lock = setup.placements.lock(LOCK_WAIT).await.unwrap();
+            // Lượt bỏ dở của một tiến trình đã dừng: lượt sau dọn nó (đọc + đóng), rồi mở lượt mới.
+            let stale = setup.placements.begin_rollback_run(&lock, "0.0.2", "0.0.1").await.unwrap();
+            let run = setup.placements.begin_rollback_run(&lock, "0.0.2", "0.0.1").await.unwrap();
+            assert_ne!(stale, run);
+            setup.placements.finish_run(run, None).await.unwrap();
+            lock.release().await.unwrap();
+            // Lượt migrate placement thường (claim, chạy, đóng) cũng vậy.
+            setup.placements.up_placements(None).await.unwrap();
+            migrator.up(&setup.database).await.unwrap();
+            setup.database.close().await.unwrap();
+        })
+        .await
+        .unwrap();
+    }
 }

@@ -66,8 +66,6 @@ mod entity {
         /// Release the run goes from / to (rollback, upgrade).
         pub from_version: Option<String>,
         pub to_version: Option<String>,
-        /// Where `autoxide upgrade` backed up before migrating (m0045); `None` for other kinds.
-        pub backup: Option<String>,
     }
 
     impl ActiveModelBehavior for ActiveModel {}
@@ -187,19 +185,29 @@ pub struct PlacementMigrationList {
     pub migrations: Vec<String>,
 }
 
-/// Newest run of kind `upgrade` to release `to`, when it failed: `(from_version, backup)`.
+/// Newest run of kind `upgrade` to release `to`, when it failed: `(from_version, backup)`. Reads the column `backup`
+/// (m0045) by name: it is not part of the entity, so the ledger keeps working on a database rolled back past m0045.
 pub(crate) async fn unfinished_upgrade(
     control: &crate::database::Database,
     to: &str,
 ) -> Result<Option<(Option<String>, Option<String>)>, Error> {
-    use sea_orm::QueryOrder as _;
-    let newest = Entity::find()
-        .filter(Column::Kind.eq(kind::UPGRADE))
-        .filter(Column::ToVersion.eq(to))
-        .order_by_desc(Column::CreatedAt)
-        .one(control.read())
-        .await?;
-    Ok(newest.filter(|row| row.status == "failed").map(|row| (row.from_version, row.backup)))
+    use sea_orm::ConnectionTrait as _;
+    use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Order, Query};
+    let select = Query::select()
+        .columns(["status", "from_version", "backup"].map(Alias::new))
+        .from(Alias::new("kernel_migration_runs"))
+        .and_where(Expr::col(Alias::new("kind")).eq(kind::UPGRADE))
+        .and_where(Expr::col(Alias::new("to_version")).eq(to))
+        .order_by(Alias::new("created_at"), Order::Desc)
+        .order_by(Alias::new("id"), Order::Desc)
+        .limit(1)
+        .to_owned();
+    let Some(row) = control.read().query_one(&select).await? else { return Ok(None) };
+    let status: String = row.try_get("", "status")?;
+    if status != "failed" {
+        return Ok(None);
+    }
+    Ok(Some((row.try_get("", "from_version")?, row.try_get("", "backup")?)))
 }
 
 pub(crate) fn lists(
@@ -335,7 +343,6 @@ impl MigrationRuns {
             kind: Set(kind::PLACEMENTS.to_owned()),
             from_version: Set(None),
             to_version: Set(None),
-            backup: Set(None),
         }
         .insert(&transaction)
         .await;
