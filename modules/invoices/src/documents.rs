@@ -19,7 +19,8 @@ use crate::api::{Buyer, Document, KINDS, NewDocument, NewDocumentLine, is_sales_
 use crate::entity::{document, line};
 use crate::permissions::{READ, WRITE};
 use crate::service::{
-    InvoicesService, describe, document_not_found, not_draft, now, retention_hold, valid_tax_code,
+    InvoicesService, describe, document_not_found, next_version, not_draft, now, retention_hold,
+    valid_tax_code,
 };
 
 /// Một dòng đã tính.
@@ -552,14 +553,30 @@ impl InvoicesService {
     }
 
     /// Sửa chứng từ nháp; chứng từ bị từ chối chỉ sửa được người mua (gửi lại cùng số).
+    ///
+    /// `expected`: phiên bản (`updated_at`, từ `If-Match`) người gọi đã đọc. Dù có gửi hay không, lúc khoá dòng vẫn
+    /// so `updated_at` với bản đã đọc ở đầu hàm: các dòng giữ nguyên được tính lại từ bản đọc đó, nên một PATCH khác
+    /// ghi xen giữa (vd đổi dòng trong khi lượt này chỉ đổi người mua) thì lượt này trả 412 thay vì ghi đè dòng
+    /// của lượt kia (G15).
     pub(crate) async fn update_draft(
         &self,
         tenant: &TenantContext,
         principal: &Principal,
         id: Uuid,
         change: DraftChange,
+        expected: Option<Timestamp>,
     ) -> Result<Document, Error> {
         let found = self.document_for(tenant, principal, &WRITE, id).await?;
+        // Bản làm gốc cho lượt sửa đọc qua đường ghi, không qua read replica: replica trễ sẽ làm lượt sửa ngay sau
+        // lượt trước luôn trả 412 (bản đọc cũ hơn dòng đang khoá) — và `stored_lines` cũng đọc qua đường ghi.
+        // Transaction ngắn chỉ đọc qua handle `tenant.db()` của kernel (luật raw-database).
+        let fresh = tenant.db().begin_write().await?;
+        let found = document::Entity::find_by_id(found.id).scoped(tenant).one(&fresh).await?;
+        fresh.rollback().await?;
+        let found = found.ok_or_else(document_not_found)?;
+        if expected.is_some_and(|version| version != found.updated_at) {
+            return Err(autoxide_kernel::version::changed());
+        }
         let rejected = found.status == "rejected";
         if found.status != "draft" && !rejected {
             return Err(not_draft());
@@ -641,6 +658,12 @@ impl InvoicesService {
         if row.status != found.status {
             return Err(not_draft());
         }
+        if row.updated_at != found.updated_at {
+            return Err(autoxide_kernel::version::changed());
+        }
+        // Phiên bản mới luôn lớn hơn bản cũ, kể cả khi hai lượt sửa rơi vào cùng một micro giây: `ETag` cũ không
+        // bao giờ khớp lại bản đã đổi.
+        let version = next_version(row.updated_at);
         let mut active: document::ActiveModel = row.into();
         active.buyer = Set(serde_json::to_string(&buyer).map_err(Error::internal)?);
         if let Some(series) = change.series {
@@ -655,7 +678,7 @@ impl InvoicesService {
             active.tax_snapshot = Set(computed.snapshot.to_string());
             Self::write_lines(&transaction, tenant, id, computed).await?;
         }
-        active.updated_at = Set(now());
+        active.updated_at = Set(version);
         let saved = document::Entity::update(active).exec(&transaction).await?;
         let described = describe(&transaction, tenant, saved).await?;
         transaction.commit().await?;

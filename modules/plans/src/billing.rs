@@ -476,17 +476,33 @@ impl EventHandler for PaymentListener {
             }
             _ => None,
         };
-        match self.0.mark_paid(Actor::system(), period, reference, None, received).await {
-            Ok(_) => Ok(()),
-            // Thu thiếu: kỳ vẫn mở (khách trả nốt hay nhà vận hành thu tay); ghi lại để đối soát.
+        let payment = event.payload["payment_id"].as_str().and_then(|id| id.parse::<Uuid>().ok());
+        let counted = match self
+            .0
+            .mark_paid(Actor::system(), period, reference.clone(), None, received)
+            .await
+        {
+            Ok(_) => true,
+            // Thu thiếu: kỳ vẫn mở (khách trả nốt hay nhà vận hành thu tay); ghi lại để đối soát. Không báo giữ:
+            // mục `late_payment` (nếu có) còn mở cho người vận hành.
             Err(error) if error.code() == "plans.billing_period_underpaid" => {
                 tracing::warn!(billing_period_id = %period, "payment does not cover the billing period");
-                Ok(())
+                false
             }
-            // Đã trả / đã huỷ (event đến lại): không làm gì.
-            Err(error) if error.code() == "plans.billing_period_not_payable" => Ok(()),
-            Err(error) if error.code() == "plans.billing_period_not_found" => Ok(()),
-            Err(error) => Err(error),
+            // Đã trả / đã huỷ (event đến lại): chỉ báo giữ khi chính khoản này đã trả kỳ (lần trước có thể lỗi ở
+            // bước báo giữ); kỳ đã huỷ hay trả bằng khoản khác thì để mục cho người vận hành.
+            Err(error) if error.code() == "plans.billing_period_not_payable" => {
+                self.0.paid_with(period, &reference).await?
+            }
+            Err(error) if error.code() == "plans.billing_period_not_found" => false,
+            Err(error) => return Err(error),
+        };
+        // Một luật "muộn" như `orders` (rà #591 C1): `plans` đã tính khoản vào kỳ thì báo `ledger` giữ — mục
+        // `late_payment` (tiền về sau hạn của lượt thu, hay sau khi đối tác báo hỏng) đóng `kept`, không ai hoàn tay
+        // tiền của kỳ đã trả. Lỗi thì event thử lại (`not_payable` + `paid_with` gọi lại).
+        if counted && let (Some(ledger), Some(payment)) = (&self.0.ledger, payment) {
+            ledger.keep_late_payment(&event.tenant, payment).await?;
         }
+        Ok(())
     }
 }

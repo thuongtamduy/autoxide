@@ -4,16 +4,15 @@
 //! ngay; key xoay vòng giữ trạng thái của key nó thay (cấu hình y hệt). Từ chối là thu hồi key.
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext, TenantSetting, parsed_setting};
+use autoxide_kernel::tenancy::{TenantContext, TenantSetting, parsed_setting};
 use autoxide_kernel::time::Timestamp;
-use sea_orm::sea_query::Expr;
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 use serde_json::json;
 use uuid::Uuid;
 
-use super::entity::api_key;
+use super::entity::KeyRow;
 use super::service::{ApiKey, ApiKeyService, api_key_not_found, permissions_of, to_api_key};
 use crate::events;
 
@@ -73,23 +72,25 @@ impl ApiKeyService {
             ));
         }
         let now = Timestamp::now();
-        let transaction = tenant.database().begin_write().await?;
-        let row = api_key::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(&transaction)
+        let db = tenant.db();
+        let transaction = db.begin_write().await?;
+        let row = transaction
+            .find::<KeyRow>()
+            .filter(KeyRow::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| api_key_not_found(id))?;
         // Điều kiện trạng thái lặp lại trong câu UPDATE: hai người duyệt cùng lúc thì một bên ghi.
-        let updated = api_key::Entity::update_many()
-            .col_expr(api_key::Column::Status, Expr::value(ACTIVE))
-            .col_expr(api_key::Column::ApprovedBy, Expr::value(Some(caller.user_id())))
-            .col_expr(api_key::Column::ApprovedAt, Expr::value(Some(now)))
-            .filter(api_key::Column::Id.eq(id))
-            .filter(api_key::Column::Status.eq(PENDING))
-            .scoped(tenant)
-            .exec(&transaction)
+        let updated = transaction
+            .update::<KeyRow>()
+            .set(KeyRow::STATUS, ACTIVE.to_owned())
+            .set(KeyRow::APPROVED_BY, Some(caller.user_id()))
+            .set(KeyRow::APPROVED_AT, Some(now))
+            .filter(KeyRow::ID.eq(id))
+            .filter(KeyRow::STATUS.eq(PENDING.to_owned()))
+            .exec()
             .await?;
-        if updated.rows_affected == 0 {
+        if updated == 0 {
             transaction.rollback().await?;
             return Err(Error::conflict(
                 "auth.api_key_not_pending",
@@ -103,13 +104,14 @@ impl ApiKeyService {
         self.outbox.record(&transaction, tenant, Actor::from(caller), subject, &event).await?;
         transaction.commit().await?;
         tracing::info!(api_key_id = %id, "API key approved");
-        let read = tenant.database().read();
-        let row = api_key::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(read)
+        let read = db.read();
+        let row = read
+            .find::<KeyRow>()
+            .filter(KeyRow::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| api_key_not_found(id))?;
-        let permissions = permissions_of(read, tenant, [id]).await?.remove(&id).unwrap_or_default();
+        let permissions = permissions_of(&read, [id]).await?.remove(&id).unwrap_or_default();
         Ok(to_api_key(row, permissions))
     }
 }

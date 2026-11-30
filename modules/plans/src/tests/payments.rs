@@ -30,9 +30,20 @@ async fn app(test: &TestDatabase, ledger: FakeLedgerModule) -> TestApp {
 /// `ledger.payment_succeeded` của kỳ `period` với số thực thu `amount` (lượt thu không qua sổ giả:
 /// `plans` nhận kỳ qua `source_id`). Chưa giao: cần chạy dispatcher.
 async fn succeed(ledger: &FakeLedger, tenant: &TenantContext, period: Uuid, amount: Money) {
+    succeed_payment(ledger, tenant, period, Uuid::now_v7(), amount).await;
+}
+
+/// Như [`succeed`], với ID lượt thu `payment` của `ledger` (`provider_ref` theo ID — event đến lại thì trùng).
+async fn succeed_payment(
+    ledger: &FakeLedger,
+    tenant: &TenantContext,
+    period: Uuid,
+    payment: Uuid,
+    amount: Money,
+) {
     let payload = json!({
-        "payment_id": Uuid::now_v7(), "source_module": "plans", "source_id": period.to_string(),
-        "provider_ref": format!("ref-{}", amount.minor()), "amount": amount,
+        "payment_id": payment, "source_module": "plans", "source_id": period.to_string(),
+        "provider_ref": format!("ref-{payment}"), "amount": amount,
     });
     ledger.record_payment_succeeded(tenant, payload).await.unwrap();
 }
@@ -86,6 +97,50 @@ async fn thu_thieu_khong_danh_dau_ky_da_tra() {
         deliver(&app).await;
         let paid = renewal(&app).await;
         assert_eq!(paid["status"], "paid", "{paid}");
+    })
+    .await
+    .unwrap();
+}
+
+/// G15: `plans` tính khoản vào kỳ thì báo `ledger` giữ (`keep_late_payment`) — mục `late_payment` của khoản về muộn
+/// đóng `kept`, không ai hoàn tay tiền của kỳ đã trả. Thu thiếu, event của khách khác, hay khoản khác đến sau khi kỳ
+/// đã trả: không báo giữ (mục còn cho người vận hành). Event đến lại của chính khoản đã trả: báo lại (vô hại).
+#[tokio::test]
+async fn ky_da_tinh_khoan_thi_bao_ledger_giu() {
+    TestDatabase::run(async |test| {
+        let ledger = Arc::new(FakeLedger::new());
+        let app = app(test, ledger.module()).await;
+        let pro = priced(&app, "pro", 199_000, 0).await;
+        let tenant = app.tenant("acme").await.unwrap().id();
+        let body = json!({"plan_id": pro.0, "price_id": pro.1, "trial": false});
+        let uri = format!("/plans/tenants/{tenant}/subscription");
+        ok(&app, Method::PUT, &uri, "ops", Some(body)).await;
+        sql(&app, "UPDATE plans_subscription SET current_period_end = '2000-01-01T00:00:00Z'")
+            .await;
+        tick(&app).await;
+        let id: Uuid = renewal(&app).await["id"].as_str().unwrap().parse().unwrap();
+        let operator = app.default_tenant();
+        let acme = app.tenant("acme").await.unwrap();
+        let full = Money::parse("199000", "VND").unwrap();
+
+        succeed_payment(&ledger, &acme, id, Uuid::now_v7(), full).await;
+        let short = Uuid::now_v7();
+        succeed_payment(&ledger, &operator, id, short, Money::parse("150000", "VND").unwrap())
+            .await;
+        deliver(&app).await;
+        assert!(ledger.kept().is_empty(), "{:?}", ledger.kept());
+
+        let paid = Uuid::now_v7();
+        succeed_payment(&ledger, &operator, id, paid, full).await;
+        deliver(&app).await;
+        assert_eq!(renewal(&app).await["status"], "paid");
+        assert_eq!(ledger.kept(), vec![paid]);
+
+        // Event đến lại của khoản đã trả kỳ: báo giữ lại; khoản khác đến sau: không.
+        succeed_payment(&ledger, &operator, id, paid, full).await;
+        succeed_payment(&ledger, &operator, id, Uuid::now_v7(), full).await;
+        deliver(&app).await;
+        assert_eq!(ledger.kept(), vec![paid, paid]);
     })
     .await
     .unwrap();
