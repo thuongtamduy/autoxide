@@ -7,14 +7,14 @@ use autoxide_kernel::time::Timestamp;
 use std::collections::HashMap;
 
 use autoxide_kernel::access::Principal;
-use autoxide_kernel::db::{Handle, InTenant, Queries as _, TenantTx, count};
+use autoxide_kernel::db::{Cond, Handle, InTenant, Queries as _, TenantTx, count};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::tenancy::Site;
+use sea_orm::ColumnTrait;
 use sea_orm::sea_query::Query;
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -22,7 +22,7 @@ use uuid::Uuid;
 use crate::entity::entry_term::EntryTermRow;
 use crate::entity::term::TermRow;
 use crate::entity::term_translation::TermTranslationRow;
-use crate::entity::{entry, entry_term, published, term, term_translation};
+use crate::entity::{entry, entry_term};
 use crate::events::{self, Change};
 use crate::permissions::{CONTENT_MANAGE, CONTENT_READ};
 use crate::publishing::Published;
@@ -98,19 +98,13 @@ pub(crate) fn has_term(tenant: &TenantContext, term_id: Uuid) -> sea_orm::sea_qu
     )
 }
 
-/// Như [`has_term`], cho bảng bản công khai.
+/// Như [`has_term`], cho bảng bản công khai (lớp `db`; subquery từ cùng handle với câu đọc).
 pub(crate) fn published_has_term(
-    tenant: &TenantContext,
+    read: &impl Handle<Access = InTenant>,
     term_id: Uuid,
-) -> sea_orm::sea_query::SimpleExpr {
-    published::Column::EntryId.in_subquery(
-        Query::select()
-            .column(entry_term::Column::EntryId)
-            .from(entry_term::Entity)
-            .and_where(entry_term::Column::TenantId.eq(tenant.id().as_uuid()))
-            .and_where(entry_term::Column::TermId.eq(term_id))
-            .to_owned(),
-    )
+) -> Cond<Published> {
+    Published::ENTRY_ID
+        .in_sub(read.sub(EntryTermRow::ENTRY_ID).filter(EntryTermRow::TERM_ID.eq(term_id)))
 }
 
 /// ID term của từng mục trong `ids`, theo thứ tự gắn.
@@ -601,48 +595,33 @@ impl ContentService {
         }
         // Chỉ bài người đọc thấy được (PT-11): không bị ẩn (D-363), hiện trên website này (D-307) — thuật ngữ chỉ gắn
         // với bài bị ẩn hay bài của website khác không lộ ra.
+        let db = tenant.db();
+        let read = db.read();
         let lineage = site.lineage_ids();
+        let on_site = crate::publishing::reading::on_site(&read, &lineage, Some(&locale)).await?;
         let posts = || {
-            Query::select()
-                .column(published::Column::EntryId)
-                .from(published::Entity)
-                .and_where(published::Column::TenantId.eq(tenant.id().as_uuid()))
-                .and_where(published::Column::Kind.eq("post"))
-                .and_where(published::Column::Locale.eq(locale.as_str()))
-                .and_where(published::Column::RestrictedAt.is_null())
-                .cond_where(crate::publishing::reading::on_site(&lineage))
-                .to_owned()
+            read.sub(Published::ENTRY_ID)
+                .filter(Published::KIND.eq("post".to_owned()))
+                .filter(Published::LOCALE.eq(locale.clone()))
+                .filter(Published::RESTRICTED_AT.is_null())
+                .filter(on_site.clone())
         };
-        let used = Query::select()
-            .column(entry_term::Column::TermId)
-            .from(entry_term::Entity)
-            .and_where(entry_term::Column::TenantId.eq(tenant.id().as_uuid()))
-            .and_where(entry_term::Column::EntryId.in_subquery(posts()))
-            .to_owned();
-        let mut select =
-            term::Entity::find().scoped(tenant).filter(term::Column::Id.in_subquery(used));
+        let used = read.sub(EntryTermRow::TERM_ID).filter(EntryTermRow::ENTRY_ID.in_sub(posts()));
+        let mut select = read.find::<Term>().filter(Term::ID.in_sub(used));
         if let Some(taxonomy) = taxonomy {
-            select = select.filter(term::Column::Taxonomy.eq(taxonomy.as_str()));
+            select = select.filter(Term::TAXONOMY.eq(taxonomy.as_str().to_owned()));
         }
-        // Còn SeaORM (đọc công khai, đi cùng `reading.rs`): đổi sang `Record` ở biên.
-        let found =
-            fetch_page(select, term::Column::Id, |row| row.id, page, tenant.database().read())
-                .await?
-                .map(Term::from);
+        let found = select.page(Term::ID, page).await?;
         let ids: Vec<Uuid> = found.data.iter().map(|term| term.id).collect();
         let counts: HashMap<Uuid, i64> = if ids.is_empty() {
             HashMap::new()
         } else {
-            entry_term::Entity::find()
-                .scoped(tenant)
-                .select_only()
-                .column(entry_term::Column::TermId)
-                .column_as(entry_term::Column::EntryId.count(), "posts")
-                .filter(entry_term::Column::TermId.is_in(ids.iter().copied()))
-                .filter(entry_term::Column::EntryId.in_subquery(posts()))
-                .group_by(entry_term::Column::TermId)
-                .into_tuple::<(Uuid, i64)>()
-                .all(tenant.database().read())
+            read.find::<EntryTermRow>()
+                .filter(EntryTermRow::TERM_ID.is_in(ids.iter().copied()))
+                .filter(EntryTermRow::ENTRY_ID.in_sub(posts()))
+                .select((EntryTermRow::TERM_ID, count::<EntryTermRow>()))
+                .group_by(EntryTermRow::TERM_ID)
+                .all()
                 .await?
                 .into_iter()
                 .collect()
@@ -675,17 +654,17 @@ impl ContentService {
         if !problems.is_empty() {
             return Err(Error::validation(problems));
         }
-        let read = tenant.database().read();
+        let db = tenant.db();
+        let read = db.read();
         let mut found = None;
         for language in [locale.as_str(), languages.default.as_str()] {
-            found = term_translation::Entity::find()
-                .scoped(tenant)
-                .filter(term_translation::Column::Taxonomy.eq(taxonomy.as_str()))
-                .filter(term_translation::Column::Locale.eq(language))
-                .filter(term_translation::Column::Slug.eq(slug))
-                .one(read)
-                .await?
-                .map(TermText::from);
+            found = read
+                .find::<TermText>()
+                .filter(TermText::TAXONOMY.eq(taxonomy.as_str().to_owned()))
+                .filter(TermText::LOCALE.eq(language.to_owned()))
+                .filter(TermText::SLUG.eq(slug.to_owned()))
+                .one()
+                .await?;
             if found.is_some() {
                 break;
             }
@@ -697,14 +676,15 @@ impl ContentService {
         let text = found.ok_or_else(not_found)?;
         // Như danh sách (PT-11): thuật ngữ chưa gắn với bài nào người đọc thấy được trên website này thì như không có —
         // không lộ tên, mô tả của thuật ngữ đang soạn.
-        let shown_post = published::Entity::find()
-            .scoped(tenant)
-            .filter(published::Column::RestrictedAt.is_null())
-            .filter(crate::publishing::reading::on_site(&site.lineage_ids()))
-            .filter(published_has_term(tenant, text.term_id))
-            .one(read)
+        let on_site = crate::publishing::reading::on_site(&read, &site.lineage_ids(), None).await?;
+        let shown_post = read
+            .find::<Published>()
+            .filter(Published::RESTRICTED_AT.is_null())
+            .filter(on_site)
+            .filter(published_has_term(&read, text.term_id))
+            .exists()
             .await?;
-        if shown_post.is_none() {
+        if !shown_post {
             return Err(not_found());
         }
         let full = self.term_with_texts(tenant, text.term_id).await?;

@@ -6,7 +6,7 @@ use autoxide_kernel::time::Timestamp;
 use std::collections::HashMap;
 
 use autoxide_kernel::access::Principal;
-use autoxide_kernel::db::{Handle, InTenant, Queries as _, count};
+use autoxide_kernel::db::{Cond, Handle, InTenant, Queries as _, count};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Outbox};
 use autoxide_kernel::pagination::{Page, PageRequest};
@@ -18,7 +18,7 @@ use uuid::Uuid;
 
 use crate::entity::author::AuthorRow;
 use crate::entity::entry_author::EntryAuthorRow;
-use crate::entity::{entry, entry_author, published};
+use crate::entity::{entry, entry_author};
 use crate::events::{self, Change};
 use crate::permissions::{CONTENT_MANAGE, CONTENT_READ};
 use crate::service::{ContentService, check_length, check_url, invalid, now};
@@ -56,12 +56,13 @@ pub(crate) fn has_author(
     entry::Column::Id.in_subquery(by_author(tenant, author_id))
 }
 
-/// Như [`has_author`], cho bảng bản công khai.
+/// Như [`has_author`], cho bảng bản công khai (lớp `db`; subquery từ cùng handle với câu đọc).
 pub(crate) fn published_has_author(
-    tenant: &TenantContext,
+    read: &impl Handle<Access = InTenant>,
     author_id: Uuid,
-) -> sea_orm::sea_query::SimpleExpr {
-    published::Column::EntryId.in_subquery(by_author(tenant, author_id))
+) -> Cond<crate::publishing::Published> {
+    crate::publishing::Published::ENTRY_ID
+        .in_sub(read.sub(EntryAuthorRow::ENTRY_ID).filter(EntryAuthorRow::AUTHOR_ID.eq(author_id)))
 }
 
 fn by_author(tenant: &TenantContext, author_id: Uuid) -> sea_orm::sea_query::SelectStatement {

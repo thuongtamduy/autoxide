@@ -3,7 +3,7 @@
 //! giá trị của BẢN ĐĂNG (bảng index `content_published_custom_index`, ghi lúc đăng) — không bao giờ
 //! theo giá trị nháp (D-20261123-content-types-later).
 
-use autoxide_kernel::db::{Queries as _, TenantTx};
+use autoxide_kernel::db::{Cond, Handle, InTenant, Queries as _, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::pagination::{Page, PageRequest, SortValue, fetch_page_by};
 use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
@@ -15,22 +15,57 @@ use uuid::Uuid;
 
 use super::{ContentType, field_target, type_not_found};
 use crate::entity::content_type::ContentTypeRow;
-use crate::entity::{content_type, published};
+use crate::entity::published;
 use crate::publishing::Published;
-use crate::publishing::reading::on_site;
 use crate::service::ContentService;
 
-/// Mục `kind = custom` chỉ công khai khi loại của nó đang bật (`subquery`, như nhau trên hai database).
-pub(crate) fn type_is_active(tenant: &TenantContext) -> Condition {
-    let active = Query::select()
-        .column(content_type::Column::Id)
-        .from(content_type::Entity)
-        .and_where(Expr::col(content_type::Column::TenantId).eq(tenant.id().as_uuid()))
-        .and_where(Expr::col(content_type::Column::Active).eq(true))
-        .to_owned();
-    Condition::any()
-        .add(published::Column::TypeId.is_null())
-        .add(published::Column::TypeId.in_subquery(active))
+/// Mục `kind = custom` chỉ công khai khi loại của nó đang bật. Đọc trước ID các loại đang bật (mỗi khách chỉ vài
+/// loại) thay cho subquery: cột `type_id` của bản đăng cho phép `NULL`, subquery có kiểu của lớp `db` không so được nó
+/// với `id` của loại.
+pub(crate) async fn type_is_active(
+    read: &impl Handle<Access = InTenant>,
+) -> Result<Cond<Published>, Error> {
+    let active: Vec<(Uuid,)> = read
+        .find::<ContentTypeRow>()
+        .filter(ContentTypeRow::ACTIVE.eq(true))
+        .select((ContentTypeRow::ID,))
+        .all()
+        .await?;
+    Ok(Cond::any()
+        .with(Published::TYPE_ID.is_null())
+        .with(Published::TYPE_ID.is_in(active.into_iter().map(|(id,)| Some(id)))))
+}
+
+/// [`on_site`](crate::publishing::reading::on_site) cho câu đọc SeaORM còn lại của file này (danh sách công khai của
+/// loại tự định nghĩa: bộ lọc `cf.<key>` của kernel còn trả điều kiện SeaORM). Bỏ khi kernel có điều kiện của index
+/// trường tự định nghĩa trên lớp `db`.
+fn on_site(lineage: &[Uuid]) -> Condition {
+    use sea_orm::sea_query::Alias;
+    let mut any = Condition::any();
+    for (at, org) in lineage.iter().enumerate() {
+        let mut here = Condition::all().add(published::Column::OrgId.eq(*org));
+        let nearer = &lineage[..at];
+        if !nearer.is_empty() {
+            let shadow = Alias::new("shadow");
+            let same = |column: published::Column| {
+                Expr::col((shadow.clone(), column)).equals((published::Entity, column))
+            };
+            let mut covered = Query::select();
+            covered
+                .expr(Expr::val(1))
+                .from_as(published::Entity, shadow.clone())
+                .and_where(same(published::Column::TenantId))
+                .and_where(same(published::Column::Locale))
+                .and_where(same(published::Column::Path))
+                .and_where(
+                    Expr::col((shadow.clone(), published::Column::OrgId))
+                        .is_in(nearer.iter().copied()),
+                );
+            here = here.add(Expr::exists(covered).not());
+        }
+        any = any.add(here);
+    }
+    any
 }
 
 impl ContentService {

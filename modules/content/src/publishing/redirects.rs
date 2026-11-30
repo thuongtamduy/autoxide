@@ -7,14 +7,12 @@ use autoxide_kernel::db::{Handle, InTenant, Queries as _};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::pagination::{Page, PageRequest};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 use serde_json::json;
 use uuid::Uuid;
 
 use crate::entity::redirect::RedirectRow;
-use crate::entity::{entry, published, redirect};
 use crate::entries::Status;
 use crate::events::{self, Change};
 use crate::permissions::CONTENT_MANAGE;
@@ -411,18 +409,19 @@ impl ContentService {
         let Some(path) = normalized.filter(|_| problems.is_empty()) else {
             return Err(Error::validation(problems));
         };
-        let read = tenant.database().read();
+        let db = tenant.db();
+        let read = db.read();
         // Website (bước 34): chỉ bài của nút của website và của các nút cấp trên.
         // Nhiều nút trên chuỗi cùng có đường dẫn này (D-307): nút gần website nhất thắng.
         let lineage = site.lineage_ids();
-        let found = published::Entity::find()
-            .scoped(tenant)
-            .filter(published::Column::Locale.eq(locale.as_str()))
-            .filter(published::Column::Path.eq(path.as_str()))
-            .filter(published::Column::OrgId.is_in(lineage.clone()))
+        let found = read
+            .find::<Published>()
+            .filter(Published::LOCALE.eq(locale.clone()))
+            .filter(Published::PATH.eq(path.clone()))
+            .filter(Published::ORG_ID.is_in(lineage.iter().copied().map(Some)))
             // Mục của loại tự định nghĩa đã tắt ngừng công khai (D-235), không mất dữ liệu.
-            .filter(crate::types::public::type_is_active(tenant))
-            .all(read)
+            .filter(crate::types::public::type_is_active(&read).await?)
+            .all()
             .await?;
         if let Some(found) = lineage
             .iter()
@@ -432,13 +431,13 @@ impl ContentService {
             if found.restricted_at.is_some() {
                 return Err(crate::restriction::restricted());
             }
-            return Ok(Resolved::Entry(Box::new(found.into())));
+            return Ok(Resolved::Entry(Box::new(found)));
         }
-        let Some(found) = redirect::Entity::find()
-            .scoped(tenant)
-            .filter(redirect::Column::Locale.eq(locale.as_str()))
-            .filter(redirect::Column::FromPath.eq(path.as_str()))
-            .one(read)
+        let Some(found) = read
+            .find::<Redirect>()
+            .filter(Redirect::LOCALE.eq(locale.clone()))
+            .filter(Redirect::FROM_PATH.eq(path.clone()))
+            .one()
             .await?
         else {
             return Err(not_found());
@@ -448,19 +447,17 @@ impl ContentService {
         }
         let location = match (found.to_entry_id, found.to_url) {
             (Some(id), _) => {
-                match published::Entity::find()
-                    .scoped(tenant)
-                    .filter(published::Column::EntryId.eq(id))
-                    .one(read)
-                    .await?
-                {
+                match read.find::<Published>().filter(Published::ENTRY_ID.eq(id)).one().await? {
                     Some(row) => Some(row.path),
                     // Đích đã lưu trữ: gỡ hẳn, đường dẫn cũ cũng "đã gỡ" như đường dẫn của nó.
-                    None if entry::Entity::find_by_id(id)
-                        .scoped(tenant)
-                        .one(read)
-                        .await?
-                        .is_some_and(|entry| entry.status == Status::Archived.as_str()) =>
+                    None if read
+                        .find::<crate::entries::Entry>()
+                        .filter(crate::entries::Entry::ID.eq(id))
+                        .filter(
+                            crate::entries::Entry::STATUS.eq(Status::Archived.as_str().to_owned()),
+                        )
+                        .exists()
+                        .await? =>
                     {
                         return Ok(Resolved::Gone);
                     }

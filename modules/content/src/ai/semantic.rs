@@ -24,6 +24,7 @@ use std::time::{Duration, Instant};
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::ai::{EmbedKind, vector};
 use autoxide_kernel::database::Database;
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler};
 use autoxide_kernel::tenancy::{ScopeExt, TenantContext, TenantId};
@@ -572,31 +573,42 @@ impl ContentService {
         let mut hits = self.describe_hits(tenant, scope, &ids, query.kind, &fused).await?;
         // Tìm bản nháp: chỉ mục trong phạm vi `content.read` của người gọi (bước 34).
         if let (false, Some(principal)) = (public, principal) {
-            let scope = principal.scope_condition(
+            let scope = principal.scope(
                 &CONTENT_READ,
-                entry::Column::OrgId,
-                Some(entry::Column::CreatedBy),
+                crate::entries::Entry::ORG_ID,
+                Some(crate::entries::Entry::CREATED_BY),
             )?;
-            let permitted: std::collections::HashSet<Uuid> = entry::Entity::find()
+            let permitted: std::collections::HashSet<Uuid> = tenant
+                .db()
+                .read()
+                .find::<crate::entries::Entry>()
                 .filter(scope)
-                .filter(entry::Column::Id.is_in(hits.iter().map(|hit| hit.entry_id)))
-                .scoped(tenant)
-                .all(tenant.database().read())
+                .filter(crate::entries::Entry::ID.is_in(hits.iter().map(|hit| hit.entry_id)))
+                .select((crate::entries::Entry::ID,))
+                .all()
                 .await?
                 .into_iter()
-                .map(|row| row.id)
+                .map(|(id,)| id)
                 .collect();
             hits.retain(|hit| permitted.contains(&hit.entry_id));
         }
         if let Some(site) = site {
-            let shown: std::collections::HashSet<Uuid> = published::Entity::find()
-                .filter(crate::publishing::reading::on_site(&site.lineage_ids()))
-                .filter(published::Column::EntryId.is_in(hits.iter().map(|hit| hit.entry_id)))
-                .scoped(tenant)
-                .all(tenant.database().read())
+            let db = tenant.db();
+            let read = db.read();
+            let on_site =
+                crate::publishing::reading::on_site(&read, &site.lineage_ids(), None).await?;
+            let shown: std::collections::HashSet<Uuid> = read
+                .find::<crate::publishing::Published>()
+                .filter(on_site)
+                .filter(
+                    crate::publishing::Published::ENTRY_ID
+                        .is_in(hits.iter().map(|hit| hit.entry_id)),
+                )
+                .select((crate::publishing::Published::ENTRY_ID,))
+                .all()
                 .await?
                 .into_iter()
-                .map(|row| row.entry_id)
+                .map(|(id,)| id)
                 .collect();
             hits.retain(|hit| shown.contains(&hit.entry_id));
         }
