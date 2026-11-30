@@ -1,0 +1,6 @@
+# Build the bundled SQLite with the query planner stability guarantee (QPSG). Without it SQLite
+# re-compiles statements such as `col = ?` and `LIMIT ?` on every run, which roughly doubles the CPU
+# each request costs on SQLite. Results are the same either way. Autoxide's own repository sets the
+# same flag; keep this file when you copy the example. `autoxide doctor` warns when it is missing.
+[env]
+LIBSQLITE3_FLAGS = "-DSQLITE_ENABLE_QPSG"
