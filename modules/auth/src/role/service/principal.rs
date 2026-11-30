@@ -10,35 +10,32 @@ impl RoleService {
         tenant: &TenantContext,
         user_id: Uuid,
     ) -> Result<Principal, Error> {
-        use sea_orm::sea_query::ExprTrait as _;
         // MỘT câu cho mọi request đã đăng nhập (đường nóng): mỗi dòng là một role của
         // người dùng kèm một permission của role đó (NULL nếu role không có permission
         // nào). Trước đây là hai câu — trên Postgres mỗi câu thêm một vòng mạng (D-076).
-        let mut select = Query::select();
-        select
-            .column((role::Entity, role::Column::AllPermissions))
-            .column((role::Entity, role::Column::RequiresMfa))
-            .column((user_role::Entity, user_role::Column::OrgId))
-            .column((role_permission::Entity, role_permission::Column::Permission))
-            .column((role_permission::Entity, role_permission::Column::Scope))
-            .column((role_permission::Entity, role_permission::Column::Effect))
-            .from(user_role::Entity)
-            .inner_join(
-                role::Entity,
-                Expr::col((role::Entity, role::Column::Id))
-                    .equals((user_role::Entity, user_role::Column::RoleId)),
-            )
-            .left_join(
-                role_permission::Entity,
-                Expr::col((role_permission::Entity, role_permission::Column::RoleId))
-                    .equals((role::Entity, role::Column::Id)),
-            )
-            .and_where(Expr::col((user_role::Entity, user_role::Column::UserId)).eq(user_id))
-            .and_where(
-                Expr::col((user_role::Entity, user_role::Column::TenantId))
-                    .eq(tenant.id().as_uuid()),
-            );
-        let rows = tenant.database().read().query_all(&select).await?;
+        let rows = tenant
+            .db()
+            .read()
+            .find::<UserRoleRow>()
+            .filter(UserRoleRow::USER_ID.eq(user_id))
+            .join(UserRoleRow::ROLE_ID.eq_col(RoleRow::ID))
+            .left_join(RoleRow::ID.eq_col(RolePermissionRow::ROLE_ID))
+            .select((
+                RoleRow::ALL_PERMISSIONS.joined(),
+                RoleRow::REQUIRES_MFA.joined(),
+                UserRoleRow::ORG_ID,
+                RolePermissionRow::PERMISSION.left_joined(),
+                RolePermissionRow::SCOPE.left_joined(),
+                RolePermissionRow::EFFECT.left_joined(),
+            ))
+            .all()
+            .await?;
+        let rows: Vec<GrantRow> = rows
+            .into_iter()
+            .map(|(all, mfa, org, permission, scope, effect)| {
+                (Some(all), Some(mfa), org, permission, scope, effect)
+            })
+            .collect();
         principal_from_rows(tenant, user_id, &rows, &self.catalog).await
     }
 
@@ -73,62 +70,58 @@ impl RoleService {
         user_id: Uuid,
         session: Option<Uuid>,
     ) -> Result<Option<(User, Principal, bool)>, Error> {
-        use crate::session::entity as refresh;
-        use sea_orm::FromQueryResult as _;
-        use sea_orm::sea_query::{Alias, Asterisk, ExprTrait as _};
-        let tenant_id = tenant.id().as_uuid();
-        // Mỗi dòng: cả dòng người dùng, kèm một role và một permission của role đó. Người dùng
-        // không có role nào vẫn ra một dòng (LEFT JOIN), cột role là NULL.
-        let mut select = Query::select();
-        select
-            .column((user::Entity, Asterisk))
-            .column((role::Entity, role::Column::AllPermissions))
-            .column((role::Entity, role::Column::RequiresMfa))
-            .column((user_role::Entity, user_role::Column::OrgId))
-            .column((role_permission::Entity, role_permission::Column::Permission))
-            .column((role_permission::Entity, role_permission::Column::Scope))
-            .column((role_permission::Entity, role_permission::Column::Effect))
-            .from(user::Entity)
-            .left_join(
-                user_role::Entity,
-                Expr::col((user_role::Entity, user_role::Column::UserId))
-                    .equals((user::Entity, user::Column::Id))
-                    .and(Expr::col((user_role::Entity, user_role::Column::TenantId)).eq(tenant_id)),
-            )
-            .left_join(
-                role::Entity,
-                Expr::col((role::Entity, role::Column::Id))
-                    .equals((user_role::Entity, user_role::Column::RoleId)),
-            )
-            .left_join(
-                role_permission::Entity,
-                Expr::col((role_permission::Entity, role_permission::Column::RoleId))
-                    .equals((role::Entity, role::Column::Id)),
-            )
-            .and_where(Expr::col((user::Entity, user::Column::Id)).eq(user_id))
-            .and_where(Expr::col((user::Entity, user::Column::TenantId)).eq(tenant_id));
-        if let Some(session) = session {
-            // Phiên còn sống = họ còn refresh token chưa dùng, chưa thu hồi. Đăng xuất thu hồi cả
-            // họ; đổi mật khẩu, khoá tài khoản thu hồi token chưa dùng của mọi họ. Index
-            // `auth_refresh_token_family_idx` (tenant_id, family_id).
-            let mut live = Query::select();
-            live.expr(Expr::val(1))
-                .from(refresh::Entity)
-                .and_where(Expr::col((refresh::Entity, refresh::Column::TenantId)).eq(tenant_id))
-                .and_where(Expr::col((refresh::Entity, refresh::Column::FamilyId)).eq(session))
-                .and_where(Expr::col((refresh::Entity, refresh::Column::UsedAt)).is_null())
-                .and_where(Expr::col((refresh::Entity, refresh::Column::RevokedAt)).is_null());
-            select.expr_as(Expr::exists(live), Alias::new(SESSION_LIVE));
-        }
-        let rows = tenant.database().read().query_all(&select).await?;
-        let Some(first) = rows.first() else {
+        use crate::session::entity::RefreshTokenRow;
+        use autoxide_kernel::db::Expr;
+        let read = tenant.db().read();
+        // Phiên còn sống = họ còn refresh token chưa dùng, chưa thu hồi. Đăng xuất thu hồi cả họ; đổi mật khẩu, khoá
+        // tài khoản thu hồi token chưa dùng của mọi họ. Index `auth_refresh_token_family_idx` (tenant_id, family_id).
+        // Viết thành "khách của dòng nằm trong khách của các token còn sống của họ" (cùng nghĩa với `EXISTS`): cờ
+        // `'x'` khi còn, NULL khi không; không có phiên thì cờ luôn `'x'`.
+        let live_flag = match session {
+            Some(session) => {
+                let live = read
+                    .sub(RefreshTokenRow::TENANT_ID)
+                    .filter(RefreshTokenRow::FAMILY_ID.eq(session))
+                    .filter(RefreshTokenRow::USED_AT.is_null())
+                    .filter(RefreshTokenRow::REVOKED_AT.is_null());
+                Expr::case_when(
+                    UserRow::TENANT_ID.in_sub(live),
+                    Expr::value(Some(LIVE.to_owned())),
+                    Expr::value(None),
+                )
+            }
+            None => Expr::value(Some(LIVE.to_owned())),
+        };
+        // Mỗi dòng: cả dòng người dùng, kèm một role và một permission của role đó. Người dùng không có role nào vẫn
+        // ra một dòng (LEFT JOIN, bộ lọc khách nằm trong ON), cột role là NULL.
+        let rows = read
+            .find::<UserRow>()
+            .filter(UserRow::ID.eq(user_id))
+            .left_join(UserRow::ID.eq_col(UserRoleRow::USER_ID))
+            .left_join(UserRoleRow::ROLE_ID.eq_col(RoleRow::ID))
+            .left_join(RoleRow::ID.eq_col(RolePermissionRow::ROLE_ID))
+            .with((
+                RoleRow::ALL_PERMISSIONS.left_joined(),
+                RoleRow::REQUIRES_MFA.left_joined(),
+                UserRoleRow::ORG_ID.left_joined(),
+                RolePermissionRow::PERMISSION.left_joined(),
+                RolePermissionRow::SCOPE.left_joined(),
+                RolePermissionRow::EFFECT.left_joined(),
+                live_flag,
+            ))
+            .all()
+            .await?;
+        let Some((first, _)) = rows.first() else {
             return Ok(None);
         };
-        let user = User::from(user::Model::from_query_result(first, "")?);
-        let live = match session {
-            Some(_) => first.try_get::<bool>("", SESSION_LIVE)?,
-            None => true,
-        };
+        let user = User::from(first.clone());
+        let live = rows.first().is_some_and(|(_, extra)| extra.6.is_some());
+        let rows: Vec<GrantRow> = rows
+            .into_iter()
+            .map(|(_, (all, mfa, org, permission, scope, effect, _))| {
+                (all, mfa, org, permission, scope, effect)
+            })
+            .collect();
         let principal = principal_from_rows(tenant, user_id, &rows, &self.catalog).await?;
         Ok(Some((user, principal, live)))
     }
@@ -166,8 +159,8 @@ impl RoleService {
     }
 }
 
-/// Tên cột "phiên còn sống" trong câu của [`RoleService::session_principal`].
-const SESSION_LIVE: &str = "session_live";
+/// Giá trị cờ "phiên còn sống" trong câu của [`RoleService::session_principal`].
+const LIVE: &str = "x";
 
 /// Giá trị cột `effect` của `auth_role_permission`.
 pub(super) const ALLOW: &str = "allow";
