@@ -1,11 +1,11 @@
-//! A handler's inputs besides the JSON body ([`ValidJson`](super::ValidJson)): [`Path`], [`Query`], [`State`], and
-//! the [`Validate`] check every body and tool input passes.
+//! A handler's inputs besides the JSON body ([`ValidJson`](super::ValidJson)): [`Path`], [`Query`], [`State`],
+//! [`Body`], and the [`Validate`] check every body and tool input passes.
 
 // Ba extractor bọc extractor cùng tên của axum: module không khai `axum`, kernel đổi được thư viện bên dưới. Lỗi đọc
 // đầu vào trả nguyên response của axum; lớp `problem` của kernel đổi nó thành `Problem` như trước (không đổi hành vi).
 // utoipa (feature `axum_extras`) nhận extractor theo TÊN kiểu (`Path`, `Query`), nên tài liệu OpenAPI không đổi.
 
-use axum::extract::{FromRef, FromRequestParts};
+use axum::extract::{FromRef, FromRequest, FromRequestParts};
 use axum::http::request::Parts;
 use axum::response::{IntoResponse, Response};
 use serde::de::DeserializeOwned;
@@ -64,6 +64,31 @@ where
 
     async fn from_request_parts(_parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
         Ok(State(T::from_ref(state)))
+    }
+}
+
+/// The raw bytes of the request body, for an endpoint whose body another standard defines (a form-encoded OAuth
+/// request, RFC 6749) and that the handler parses itself. The kernel's body limit applies (`Module::body_limits`);
+/// a JSON body is read with [`ValidJson`](super::ValidJson) instead. `body: Body`, then `&body.0`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Body(pub bytes::Bytes);
+
+// Bọc extractor `Bytes` của axum (thân đã qua lớp giới hạn của kernel); lỗi đọc trả response của axum, lớp `problem`
+// đổi thành `Problem` như các extractor khác.
+impl<S> FromRequest<S> for Body
+where
+    S: Send + Sync,
+{
+    type Rejection = Response;
+
+    async fn from_request(
+        request: axum::extract::Request,
+        state: &S,
+    ) -> Result<Self, Self::Rejection> {
+        bytes::Bytes::from_request(request, state)
+            .await
+            .map(Body)
+            .map_err(IntoResponse::into_response)
     }
 }
 

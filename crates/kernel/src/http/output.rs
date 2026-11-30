@@ -1,5 +1,5 @@
-//! Responses besides the envelopes of [`response`](crate::response): [`NoContent`], [`Download`], [`PublicCache`]
-//! and the [`NoStore`] wrapper. A file sent as a stream is [`StreamedDownload`](super::StreamedDownload).
+//! Responses besides the envelopes of [`response`](crate::response): [`NoContent`], [`Redirect`], [`Download`],
+//! [`PublicCache`] and the [`NoStore`] wrapper. A file sent as a stream is [`StreamedDownload`](super::StreamedDownload).
 
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
@@ -13,6 +13,42 @@ pub struct NoContent;
 impl IntoResponse for NoContent {
     fn into_response(self) -> Response {
         StatusCode::NO_CONTENT.into_response()
+    }
+}
+
+/// `302 Found` to `location` (`Location` header): send a browser on, e.g. from an OAuth authorization endpoint to a
+/// consent page or back to the client. The handler builds `location` itself; a value that is not a valid header
+/// (a line break) answers `500` instead of sending it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Redirect {
+    location: String,
+}
+
+impl Redirect {
+    /// `302 Found` to `location`.
+    pub fn found(location: impl Into<String>) -> Self {
+        Redirect { location: location.into() }
+    }
+
+    /// Where it sends the client.
+    pub fn location(&self) -> &str {
+        &self.location
+    }
+}
+
+impl IntoResponse for Redirect {
+    fn into_response(self) -> Response {
+        match HeaderValue::from_str(&self.location) {
+            Ok(location) => {
+                let mut response = StatusCode::FOUND.into_response();
+                response.headers_mut().insert(header::LOCATION, location);
+                response
+            }
+            Err(_) => {
+                crate::error::Error::internal("redirect location is not a valid header value")
+                    .into_response()
+            }
+        }
     }
 }
 
@@ -117,6 +153,16 @@ impl<T: IntoResponse> IntoResponse for PublicCache<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn chuyen_huong_302_va_location_hong_thanh_500() {
+        let response = Redirect::found("https://example.com/consent?t=1").into_response();
+        assert_eq!(response.status(), StatusCode::FOUND);
+        assert_eq!(response.headers()[header::LOCATION], "https://example.com/consent?t=1");
+        let response = Redirect::found("https://example.com/\r\nSet-Cookie: x").into_response();
+        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        assert!(response.headers().get(header::LOCATION).is_none());
+    }
 
     #[test]
     fn tra_204_va_tep_tai_ve() {

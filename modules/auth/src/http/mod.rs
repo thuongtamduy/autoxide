@@ -103,7 +103,6 @@ pub(crate) fn routes(state: HttpState) -> OpenApiRouter {
         .merge(scim::routes())
         .merge(scim_admin::routes())
         .merge(scim_groups::routes())
-        .merge(oauth::routes())
         .with_state(Arc::new(state))
         // Response của `auth` hay chứa secret chỉ trả một lần (token, API key mới, secret TOTP,
         // mã khôi phục): không ai được lưu lại — proxy, trình duyệt, lớp idempotency (RFC 6749
@@ -119,6 +118,7 @@ pub(crate) fn endpoints(state: HttpState) -> autoxide_kernel::http::Routes {
         .merge(mfa::routes())
         .merge(passkeys::routes())
         .merge(passkeys::login_routes())
+        .merge(oauth::routes())
         .with_state(Arc::new(state))
         .no_store()
 }

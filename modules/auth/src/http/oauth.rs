@@ -9,17 +9,15 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::{ClientInfo, ValidJson};
+use autoxide_kernel::http::{
+    Body, ClientInfo, Path, Query, Redirect, Routes, State, ValidJson, endpoint,
+};
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
 use autoxide_kernel::response::{Data, Problem};
+use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
-use axum::body::Bytes;
-use axum::extract::{Path, Query, State};
-use axum::http::{HeaderValue, StatusCode, header};
-use axum::response::{IntoResponse, Response};
+use autoxide_kernel::unstable::http::Reply;
 use serde_json::json;
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 use uuid::Uuid;
 
 use super::HttpState;
@@ -41,26 +39,26 @@ const READ_LIMIT: usize = 64 * 1024;
 
 /// Giới hạn thân request của các endpoint OAuth (đường dẫn trong module `auth`).
 pub(crate) fn body_limits() -> Vec<autoxide_kernel::http::BodyLimit> {
-    use axum::http::Method;
     ["/oauth/token", "/oauth/revoke", "/oauth/register"]
         .into_iter()
-        .map(|path| autoxide_kernel::http::BodyLimit::new(Method::POST, path, READ_LIMIT))
+        .map(|path| autoxide_kernel::http::BodyLimit::post(path, READ_LIMIT))
         .collect()
 }
 
-pub(super) fn routes() -> OpenApiRouter<Arc<HttpState>> {
-    OpenApiRouter::new()
-        .routes(routes!(authorize))
-        .routes(routes!(token))
-        .routes(routes!(revoke))
-        .routes(routes!(register))
-        .routes(routes!(describe_request))
-        .routes(routes!(approve_request))
-        .routes(routes!(deny_request))
-        .routes(routes!(list_my_grants))
-        .routes(routes!(revoke_my_grant))
-        .routes(routes!(list_grants))
-        .routes(routes!(revoke_grant))
+pub(super) fn routes() -> Routes<Arc<HttpState>> {
+    routes![
+        authorize,
+        token,
+        revoke,
+        register,
+        describe_request,
+        approve_request,
+        deny_request,
+        list_my_grants,
+        revoke_my_grant,
+        list_grants,
+        revoke_grant
+    ]
 }
 
 fn service(state: &HttpState) -> Result<&Arc<OAuthService>, Error> {
@@ -78,10 +76,10 @@ fn oauth_service(state: &HttpState) -> Result<&Arc<OAuthService>, OAuthError> {
 /// redirect. Then checks the rest (`response_type=code`, PKCE `S256`, `resource`, `scope`): when wrong, redirects
 /// back to the client with `error`, `state` and `iss`. When valid, redirects to the interface's consent page
 /// (`AUTOXIDE_AUTH_OAUTH_CONSENT_URL`) with the request token.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/oauth/authorize",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "oauth_authorize",
     params(AuthorizeQuery),
     responses(
@@ -95,12 +93,9 @@ async fn authorize(
     State(state): State<Arc<HttpState>>,
     client: ClientInfo,
     Query(query): Query<AuthorizeQuery>,
-) -> Result<Response, Error> {
+) -> Result<Redirect, Error> {
     let location = service(&state)?.authorize(query, client.ip).await?;
-    let mut response = StatusCode::FOUND.into_response();
-    let location = HeaderValue::from_str(&location).map_err(Error::internal)?;
-    response.headers_mut().insert(header::LOCATION, location);
-    Ok(response)
+    Ok(Redirect::found(location))
 }
 
 /// Exchange a code or a refresh token for tokens (OAuth 2.1 token endpoint).
@@ -110,10 +105,10 @@ async fn authorize(
 /// and `client_id`. Every refresh returns a new refresh token; using an old one again revokes the approval, so
 /// refresh one at a time (two parallel refreshes with the same token count as reuse). Errors
 /// follow RFC 6749 §5.2: `{"error": …, "error_description": …}`.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/oauth/token",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "oauth_token",
     request_body(content = TokenForm, content_type = "application/x-www-form-urlencoded"),
     responses(
@@ -122,20 +117,16 @@ async fn authorize(
         (status = 404, description = "OAuth sign-in is off on this server (`invalid_request`).", body = crate::oauth::ErrorBody),
     )
 )]
-async fn token(State(state): State<Arc<HttpState>>, body: Bytes) -> Response {
+async fn token(State(state): State<Arc<HttpState>>, body: Body) -> Reply {
     let outcome = async {
         let service = oauth_service(&state)?;
-        let form = form_of::<TokenForm>(&body)?;
+        let form = form_of::<TokenForm>(&body.0)?;
         service.token(form).await
     }
     .await;
     match outcome {
-        Ok(tokens) => {
-            let mut response = axum::Json(tokens).into_response();
-            response.headers_mut().insert(header::PRAGMA, HeaderValue::from_static("no-cache"));
-            response
-        }
-        Err(error) => error.into_response(),
+        Ok(tokens) => Reply::json(200, &tokens).header("Pragma", "no-cache"),
+        Err(error) => error.reply(),
     }
 }
 
@@ -143,10 +134,10 @@ async fn token(State(state): State<Arc<HttpState>>, body: Bytes) -> Response {
 ///
 /// Form-encoded `token` (access or refresh token) and `client_id`. Revokes the whole approval the token belongs
 /// to. Answers 200 even for an unknown token.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/oauth/revoke",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "oauth_revoke",
     request_body(content = RevokeForm, content_type = "application/x-www-form-urlencoded"),
     responses(
@@ -154,17 +145,17 @@ async fn token(State(state): State<Arc<HttpState>>, body: Bytes) -> Response {
         (status = 400, description = "RFC 6749 error: `invalid_request` (no `token`).", body = crate::oauth::ErrorBody),
     )
 )]
-async fn revoke(State(state): State<Arc<HttpState>>, body: Bytes) -> Response {
+async fn revoke(State(state): State<Arc<HttpState>>, body: Body) -> Reply {
     let outcome = async {
         let service = oauth_service(&state)?;
-        let form = form_of::<RevokeForm>(&body)?;
+        let form = form_of::<RevokeForm>(&body.0)?;
         let token = form.token.ok_or_else(|| OAuthError::invalid_request("token is missing."))?;
         service.revoke_token(&token, form.client_id.as_deref()).await
     }
     .await;
     match outcome {
-        Ok(()) => StatusCode::OK.into_response(),
-        Err(error) => error.into_response(),
+        Ok(()) => Reply::empty(200),
+        Err(error) => error.reply(),
     }
 }
 
@@ -173,10 +164,10 @@ async fn revoke(State(state): State<Arc<HttpState>>, body: Bytes) -> Response {
 /// For clients that cannot use a client metadata document (MCP 2026-07-28 deprecates dynamic registration). Only
 /// public clients (`token_endpoint_auth_method` `none`, PKCE). Unknown fields are ignored. Errors follow RFC 7591
 /// §3.2.2.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/oauth/register",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "oauth_register",
     request_body = Registration,
     responses(
@@ -186,40 +177,29 @@ async fn revoke(State(state): State<Arc<HttpState>>, body: Bytes) -> Response {
         (status = 429, description = "Too many registrations from this address (`slow_down`).", body = crate::oauth::ErrorBody),
     )
 )]
-async fn register(
-    State(state): State<Arc<HttpState>>,
-    client: ClientInfo,
-    body: Bytes,
-) -> Response {
+async fn register(State(state): State<Arc<HttpState>>, client: ClientInfo, body: Body) -> Reply {
     let outcome = async {
         let service = oauth_service(&state)?;
         if !service.config.dynamic_registration {
             return Err(OAuthError::unavailable());
         }
-        if body.len() > MAX_BODY {
+        if body.0.len() > MAX_BODY {
             return Err(OAuthError::new(
-                StatusCode::BAD_REQUEST,
+                400,
                 "invalid_client_metadata",
                 format!("The body must be at most {MAX_BODY} bytes."),
             ));
         }
         // Đọc vào struct có kiểu (không thực thi gì); giới hạn và luật từng trường kiểm ở `service.register`.
-        let input: Registration = serde_json::from_slice(&body).map_err(|_| {
-            OAuthError::new(
-                StatusCode::BAD_REQUEST,
-                "invalid_client_metadata",
-                "The body is not a JSON object.",
-            )
+        let input: Registration = serde_json::from_slice(&body.0).map_err(|_| {
+            OAuthError::new(400, "invalid_client_metadata", "The body is not a JSON object.")
         })?;
         service.register(input, client.ip).await
     }
     .await;
     match outcome {
-        Ok(client) => {
-            let body = RegistrationResponse::from(client);
-            (StatusCode::CREATED, axum::Json(body)).into_response()
-        }
-        Err(error) => error.into_response(),
+        Ok(client) => Reply::json(201, &RegistrationResponse::from(client)),
+        Err(error) => error.reply(),
     }
 }
 
@@ -228,12 +208,11 @@ async fn register(
 /// For the interface's consent page. Signed in with a password session only. Show `client_host` and
 /// `redirect_host` (the client chose its name itself), warn when `localhost_redirect` is true, and let the person
 /// choose permissions from `permissions`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/oauth/requests/{token}",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "describe_oauth_request",
-    security(("bearer" = [])),
     params(("token" = String, Path, description = "The request token the consent page received.")),
     responses(
         (status = 200, description = "The request.", body = Data<RequestView>),
@@ -256,12 +235,11 @@ async fn describe_request(
 /// Signed in with a password session only. Permissions that can delete data, touch money or read personal data
 /// need `reauth_token` from `POST /api/v1/auth/me/reauth`. Answers where to send the browser: the client's
 /// `redirect_uri` with the code. The client then never has more than you currently have.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/oauth/requests/{token}/approve",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "approve_oauth_request",
-    security(("bearer" = [])),
     params(("token" = String, Path, description = "The request token the consent page received.")),
     request_body = Decision,
     responses(
@@ -287,12 +265,11 @@ async fn approve_request(
 ///
 /// Signed in with a password session only. Answers where to send the browser: the client's `redirect_uri` with
 /// `error=access_denied`.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/oauth/requests/{token}/deny",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "deny_oauth_request",
-    security(("bearer" = [])),
     params(("token" = String, Path, description = "The request token the consent page received.")),
     responses(
         (status = 200, description = "Declined; open `redirect_to` in the browser.", body = Data<DecisionResult>),
@@ -313,12 +290,11 @@ async fn deny_request(
 /// List the MCP / OAuth clients you approved.
 ///
 /// Newest first, including revoked and expired approvals.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/me/oauth-grants",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "list_my_oauth_grants",
-    security(("bearer" = [])),
     params(PageQuery),
     responses(
         (status = 200, description = "One page of your approvals, newest first.", body = Page<GrantView>),
@@ -340,12 +316,11 @@ async fn list_my_grants(
 /// Revoke a client you approved.
 ///
 /// Signed in with a password session only. Its tokens stop working at once. Safe to repeat.
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/me/oauth-grants/{id}",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "revoke_my_oauth_grant",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "ID of the approval.")),
     responses(
         (status = 200, description = "Revoked; the approval as it is now.", body = Data<GrantView>),
@@ -366,12 +341,11 @@ async fn revoke_my_grant(
 /// List every approval people gave to MCP / OAuth clients.
 ///
 /// Requires `auth.oauth_grants.manage`. Newest first, including revoked and expired approvals.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/oauth-grants",
-    extensions(("x-permissions" = json!(["auth.oauth_grants.manage"]))),
+    permission = "auth.oauth_grants.manage",
     operation_id = "list_oauth_grants",
-    security(("bearer" = [])),
     params(PageQuery),
     responses(
         (status = 200, description = "One page of approvals, newest first.", body = Page<GrantView>),
@@ -396,12 +370,11 @@ async fn list_grants(
 ///
 /// Requires `auth.oauth_grants.manage`, signed in with a password session. Its tokens stop working at once. Safe
 /// to repeat.
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/oauth-grants/{id}",
-    extensions(("x-permissions" = json!(["auth.oauth_grants.manage"]))),
+    permission = "auth.oauth_grants.manage",
     operation_id = "revoke_oauth_grant",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "ID of the approval.")),
     responses(
         (status = 200, description = "Revoked; the approval as it is now.", body = Data<GrantView>),
