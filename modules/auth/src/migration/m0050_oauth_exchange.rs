@@ -12,7 +12,7 @@ impl MigrationName for Migration {
     }
 }
 
-#[autoxide_kernel::async_trait]
+#[async_trait::async_trait]
 impl MigrationTrait for Migration {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         // SQLite chỉ thêm được một cột mỗi lệnh `ALTER TABLE`.

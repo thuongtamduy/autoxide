@@ -16,7 +16,7 @@ impl MigrationName for Migration {
     }
 }
 
-#[autoxide_kernel::async_trait]
+#[async_trait::async_trait]
 impl MigrationTrait for Migration {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         tokens_migration("m0019_move_tokens", "auth").up(manager).await?;
@@ -87,7 +87,7 @@ mod tests {
     use autoxide_kernel::secret::sha256;
     use autoxide_kernel::tokens::OneTimeTokens;
     use autoxide_testkit::TestDatabase;
-    use autoxide_kernel::time::Duration;
+    use jiff::SignedDuration;
 
     use super::*;
 
@@ -125,7 +125,7 @@ mod tests {
                 ])
                 .to_owned();
             database.write().execute(&insert_user).await.unwrap();
-            let later = now + Duration::from_hours(1);
+            let later = now + SignedDuration::from_hours(1);
             let rows: [(&str, Vec<&str>, Vec<sea_orm::Value>); 3] = [
                 (
                     "auth_password_reset",

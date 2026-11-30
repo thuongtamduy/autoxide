@@ -17,7 +17,7 @@ const INDEXES: [(&str, &str, &[&str]); 2] = [
     ("auth_refresh_token_revoked_idx", "auth_refresh_token", &["revoked_at"]),
 ];
 
-#[autoxide_kernel::async_trait]
+#[async_trait::async_trait]
 impl MigrationTrait for Migration {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         for (name, table, columns) in INDEXES {

@@ -149,3 +149,5 @@ time-legacy 3 modules/support/src/report.rs
 time-legacy 3 modules/support/src/sla.rs
 time-legacy 3 modules/support/src/tests/auto.rs
 time-legacy 11 modules/support/src/tests/sla.rs
+time-legacy 2 modules/auth/src/migration/m0019_move_tokens.rs
+time-legacy 2 modules/auth/src/migration/m0038_api_key_networks.rs

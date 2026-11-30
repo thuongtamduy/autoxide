@@ -12,7 +12,7 @@ impl MigrationName for Migration {
     }
 }
 
-#[autoxide_kernel::async_trait]
+#[async_trait::async_trait]
 impl MigrationTrait for Migration {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         // Client đăng ký động (RFC 7591). Client nhận diện bằng tài liệu metadata (CIMD) không lưu ở đây.
