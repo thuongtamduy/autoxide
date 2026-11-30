@@ -660,26 +660,52 @@ impl PlansService {
         Ok(paid)
     }
 
-    /// Kỳ `id` đã trả bằng chính lượt thu `payment` của `ledger` (id `mark_paid` đã ghi), không so mã của đối tác: hai
-    /// lượt cùng mã đối tác, hay kỳ trả tay ghi đúng mã của khoản khác, không làm khoản trùng bị coi là đã tính
-    /// (D-20261130-unclaimed-payments). Kỳ trả trước khi có cột `payment_id` (null) thì so mã `reference` của event với
-    /// `provider_reference` như trước — event cũ đến lại không bị hoàn nhầm. Đọc qua đường ghi: gọi ngay sau khi
-    /// `mark_paid` thấy kỳ không còn mở, read replica có thể chưa thấy.
-    pub(crate) async fn paid_with(
+    /// Khoản `payment` (`ledger` báo đã thu `received`, mã của đối tác `reference`) đến cho kỳ `id` mà kỳ không còn mở
+    /// (`mark_paid` trả `not_payable`): quyết tính, mở mục đối soát hay hoàn (D-20261130-unclaimed-payments).
+    ///
+    /// - Kỳ đã trả bằng chính khoản này → tính (event đến lại; bên gọi báo `ledger` giữ). So theo id lượt thu `ledger`,
+    ///   không theo mã đối tác; kỳ trả trước khi có cột `payment_id` (null) thì so mã `reference` với
+    ///   `provider_reference` như trước — event cũ đến lại không bị hoàn nhầm (kiểm độc lập #698, H1).
+    /// - Khoản thu thiếu (số nhận nhỏ hơn số của kỳ, hay khác loại tiền) → mục đối soát: người đối soát đã chấp nhận số
+    ///   đó, không tự hoàn trái quyết định của họ (M2, N4) — ở mọi trạng thái của kỳ.
+    /// - Kỳ đã huỷ, hay đã trả bằng một lượt thu khác của `ledger` → hoàn.
+    /// - Kỳ trả tay (không có lượt thu `ledger`) mà mã không khớp → mục đối soát, không tự hoàn (N2): có thể chính là
+    ///   khoản người vận hành đã ghi tay.
+    ///
+    /// Đọc qua đường ghi: gọi ngay sau khi `mark_paid` thấy kỳ không còn mở, read replica có thể chưa thấy.
+    pub(crate) async fn claim_closed_period(
         &self,
         id: Uuid,
-        payment: Uuid,
+        payment: Option<Uuid>,
         reference: &str,
-    ) -> Result<bool, Error> {
-        let period =
-            billing_period::Entity::find_by_id(id).one(self.databases.control().write()).await?;
-        Ok(period.is_some_and(|period| {
-            period.status == "paid"
-                && match period.payment_id {
-                    Some(paid_by) => paid_by == payment,
-                    None => period.provider_reference.as_deref() == Some(reference),
-                }
-        }))
+        received: Option<Money>,
+    ) -> Result<PeriodClaim, Error> {
+        let Some(period) =
+            billing_period::Entity::find_by_id(id).one(self.databases.control().write()).await?
+        else {
+            return Ok(PeriodClaim::Unclaimed("period_not_found"));
+        };
+        let paid_by_this = period.status == "paid"
+            && match (period.payment_id, payment) {
+                (Some(paid_by), Some(payment)) => paid_by == payment,
+                (Some(_), None) => false,
+                (None, _) => period.provider_reference.as_deref() == Some(reference),
+            };
+        if paid_by_this {
+            return Ok(PeriodClaim::Counted);
+        }
+        if let Some(received) = received {
+            let due = Money::from_columns(period.amount_minor, &period.amount_currency)?;
+            if !covers(received, due) {
+                return Ok(PeriodClaim::Review("underpaid"));
+            }
+        }
+        Ok(match (period.status.as_str(), period.payment_id) {
+            ("void", _) => PeriodClaim::Unclaimed("period_voided"),
+            ("paid", Some(_)) => PeriodClaim::Unclaimed("paid_by_another_payment"),
+            ("paid", None) => PeriodClaim::Review("paid_by_hand"),
+            _ => PeriodClaim::Review("period_not_open"),
+        })
     }
 
     /// Nhà vận hành huỷ kỳ `id` chưa trả (lập nhầm, miễn phí cho khách).
@@ -1053,6 +1079,17 @@ pub(crate) fn billing_period_not_found(id: Uuid) -> Error {
 }
 
 /// `received` đủ trả `due`: cùng loại tiền và không nhỏ hơn.
+/// Một khoản `ledger` báo đã thu cho một kỳ được xử lý thế nào (D-20261130-unclaimed-payments).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PeriodClaim {
+    /// Tính vào kỳ: báo `ledger` giữ khoản.
+    Counted,
+    /// Không tính, cũng không tự hoàn (lý do): mở mục đối soát cho người vận hành (`report_unclaimed`).
+    Review(&'static str),
+    /// Không tính (lý do): hoàn qua `refund_unclaimed`.
+    Unclaimed(&'static str),
+}
+
 pub(crate) fn covers(received: Money, due: Money) -> bool {
     received.compare(due).is_ok_and(|order| order != std::cmp::Ordering::Less)
 }

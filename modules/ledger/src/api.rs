@@ -480,7 +480,8 @@ pub fn refund_refused(error: &Error) -> bool {
 /// - Amount: `received` (what the source module was told was collected), else what the ledger recorded as collected,
 ///   capped at what is left of the payment (already refunded parts count). Nothing left: done.
 /// - `reference` must be fixed for that payment (e.g. `<module>:<id>:unclaimed:<payment>`): a redelivered event never
-///   refunds twice (`reference_reused` means this refund was already sent, with another amount: done).
+///   refunds twice. A refund already sent with it is sent again as stored (same amount and reason) while it is still
+///   `pending` — the partner had not answered —, and is done once it succeeded or failed.
 /// - No partner can refund it, or the partner refused it: the ledger has opened a `refund_failed` reconciliation item
 ///   for the operator, and this returns `Ok` so the event is not retried.
 /// - Any other error (a passing 409 / 429 / 5xx, a mistake in the request such as another currency, an unknown
@@ -493,6 +494,16 @@ pub async fn refund_unclaimed(
     reason: &str,
     reference: String,
 ) -> Result<(), Error> {
+    // Lượt hoàn cùng mã đã có: gửi lại đúng số và lý do đã lưu (`ledger` gửi lại lượt còn `pending` tới đối tác) —
+    // không tính lại trần, vì phần đang treo đã nằm trong `refunded` (kiểm độc lập #698, N1). Đã xong hay đã hỏng (mục
+    // `refund_failed` đã mở): xong.
+    if let Some(stored) = ledger.refund_by_reference(tenant, payment, &reference).await? {
+        if stored.status != "pending" {
+            return Ok(());
+        }
+        let again = NewRefund::new(payment, stored.amount, stored.reason, reference);
+        return finish_unclaimed(payment, ledger.refund(tenant, Actor::system(), again).await);
+    }
     let amount = match ledger.payment(tenant, payment).await? {
         Some(found) => {
             let collected = found.received.unwrap_or(found.amount);
@@ -512,9 +523,13 @@ pub async fn refund_unclaimed(
     }
     tracing::warn!(payment_id = %payment, amount = amount.minor(), "refunding a payment its source did not count");
     let refund = NewRefund::new(payment, amount, reason, reference);
-    match ledger.refund(tenant, Actor::system(), refund).await {
+    finish_unclaimed(payment, ledger.refund(tenant, Actor::system(), refund).await)
+}
+
+// Kết quả của một lượt `refund` của `refund_unclaimed`: chỉ nuốt lỗi mà `ledger` đã mở mục `refund_failed`.
+fn finish_unclaimed(payment: Uuid, result: Result<Submitted<Refund>, Error>) -> Result<(), Error> {
+    match result {
         Ok(_) => Ok(()),
-        Err(error) if error.code() == "reference_reused" => Ok(()),
         Err(error) if refund_refused(&error) && !REQUEST_ERRORS.contains(&error.code()) => {
             // Không đối tác nào hoàn được / đối tác từ chối: `ledger` đã mở mục `refund_failed` cho người vận hành.
             tracing::warn!(
@@ -529,8 +544,9 @@ pub async fn refund_unclaimed(
 }
 
 // Lỗi của chính yêu cầu hoàn (không mở mục đối soát nào): `refund_unclaimed` trả lại để event thử lại.
-const REQUEST_ERRORS: [&str; 5] = [
+const REQUEST_ERRORS: [&str; 6] = [
     "validation_failed",
+    "reference_reused",
     "ledger.refund_exceeds_payment",
     "ledger.currency_mixed",
     "ledger.payment_not_found",
@@ -1047,6 +1063,19 @@ pub trait Ledger: Send + Sync {
         // Mặc định không làm gì: giữ tương thích cho bên ngoài tự cài `Ledger` (thêm hàm không phá vỡ).
         let _ = (tenant, payment);
         Ok(())
+    }
+
+    /// The refund of `payment` sent with `reference`, if any (in whatever status: `pending` when the partner has not
+    /// answered yet — sending the same refund again resends it).
+    async fn refund_by_reference(
+        &self,
+        tenant: &TenantContext,
+        payment: Uuid,
+        reference: &str,
+    ) -> Result<Option<Refund>, Error> {
+        // Mặc định: không tra được (bên ngoài tự cài `Ledger` cũ) — `refund_unclaimed` tính như lượt hoàn mới.
+        let _ = (tenant, payment, reference);
+        Ok(None)
     }
 
     /// The source module no longer wants the payments it asked for `source_module` / `source_id` (for example a

@@ -27,6 +27,7 @@ mod permissions;
 mod posting;
 mod provider;
 mod reconcile;
+mod refund_retry;
 mod return_url;
 mod service;
 mod simulate;
@@ -300,6 +301,10 @@ impl Module for LedgerModule {
                 Arc::new(payouts::CheckPayoutsJob(service.clone())),
             ));
             jobs.push(JobRegistration::new(
+                refund_retry::RETRY_REFUNDS,
+                Arc::new(refund_retry::RetryRefundsJob(service.clone())),
+            ));
+            jobs.push(JobRegistration::new(
                 bank::MATCH_BANK_TRANSACTION,
                 Arc::new(bank::MatchBankTransactionJob(service.clone())),
             ));
@@ -327,6 +332,11 @@ impl Module for LedgerModule {
             ),
             Schedule::new(flows::RELEASE_HOLDS, flows::RELEASE_HOLDS, Duration::from_secs(300)),
             Schedule::new(payouts::CHECK_PAYOUTS, payouts::CHECK_PAYOUTS, Duration::from_secs(300)),
+            Schedule::new(
+                refund_retry::RETRY_REFUNDS,
+                refund_retry::RETRY_REFUNDS,
+                Duration::from_secs(60),
+            ),
             Schedule::new(
                 bank::POLL_BANK_FEED,
                 bank::POLL_BANK_FEED,

@@ -875,3 +875,129 @@ async fn hoan_khoan_khong_duoc_tinh_qua_ledger_that() {
     .await
     .unwrap();
 }
+
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+struct RetryRefundsNow {}
+
+impl autoxide_kernel::job::Job for RetryRefundsNow {
+    const KIND: &'static str = crate::refund_retry::RETRY_REFUNDS;
+}
+
+/// Đưa lượt hoàn `pending` về quá mốc "đứng yên" của lịch gửi lại.
+async fn age_refunds(app: &TestApp, minutes: i64) {
+    use sea_orm::ConnectionTrait;
+    let write = app.database().write();
+    let at = Timestamp::now() - jiff::SignedDuration::from_mins(minutes);
+    let statement = autoxide_kernel::database::statement(
+        write.get_database_backend(),
+        "UPDATE ledger_refunds SET updated_at = $1 WHERE status = 'pending'",
+        [at.into()],
+    );
+    write.execute_raw(statement).await.unwrap();
+}
+
+/// Kiểm độc lập #698, N1: đối tác không trả lời lần đầu (lượt hoàn đã giữ chỗ, `pending`, chưa mã đối tác) — gọi lại
+/// `refund_unclaimed` gửi lại đúng lượt đó (không tính lại trần rồi bỏ cuộc); lượt treo không ai gọi lại thì lịch
+/// `ledger.retry_refunds` gửi lại. Hai lượt chạy lịch cùng lúc chỉ gửi một lần; đối tác hoàn đúng một lần mỗi lượt.
+#[tokio::test]
+async fn luot_hoan_treo_duoc_gui_lai_dung_mot_lan() {
+    TestDatabase::run(async |test| {
+        let (app, gateway) = app(test).await;
+        let tenant = app.default_tenant();
+        let ledger = ledger(&app);
+        let sent = |id: Uuid| {
+            let provider_ref = gateway.provider_ref(id).unwrap();
+            gateway.refunds.lock().unwrap().iter().filter(|intent| intent.payment_provider_ref == provider_ref).count()
+        };
+
+        // Gọi lại `refund_unclaimed`.
+        let first = pay(&app, 100_000, "T-1").await;
+        assert_eq!(webhook(&app, gateway.paid(first.id, vnd(100_000), "evt-t1")).await, StatusCode::OK);
+        drain(&app).await;
+        gateway.fail_next(1);
+        let reference = "demo:t1:unclaimed".to_owned();
+        let error = crate::api::refund_unclaimed(ledger.as_ref(), &tenant, first.id, None, "not counted", reference.clone())
+            .await
+            .unwrap_err();
+        assert!(!crate::api::refund_refused(&error), "{}", error.code());
+        let stored = ledger.refund_by_reference(&tenant, first.id, &reference).await.unwrap().unwrap();
+        assert_eq!(stored.status, "pending");
+        crate::api::refund_unclaimed(ledger.as_ref(), &tenant, first.id, None, "not counted", reference.clone())
+            .await
+            .unwrap();
+        let stored = ledger.refund_by_reference(&tenant, first.id, &reference).await.unwrap().unwrap();
+        assert_eq!(stored.status, "succeeded");
+        assert_eq!(stored.amount.minor(), 100_000);
+        assert_eq!(sent(first.id), 1);
+
+        // Lịch gửi lại, chạy hai lượt cùng lúc.
+        let second = pay(&app, 100_000, "T-2").await;
+        assert_eq!(webhook(&app, gateway.paid(second.id, vnd(100_000), "evt-t2")).await, StatusCode::OK);
+        drain(&app).await;
+        gateway.fail_next(1);
+        let refund = NewRefund::new(second.id, vnd(100_000), "superseded", "orders:x:superseded");
+        ledger.refund(&tenant, Actor::system(), refund).await.unwrap_err();
+        assert_eq!(sent(second.id), 0);
+        // Chưa đứng yên đủ lâu: lịch không gửi.
+        run_retry_job(&app).await;
+        assert_eq!(sent(second.id), 0);
+        // Hai lượt chạy lịch cùng lúc (hai job, worker chạy song song): chỉ một lượt nhận việc và gửi.
+        age_refunds(&app, 2).await;
+        for _ in 0..2 {
+            autoxide_kernel::job::JobQueue::new("ledger")
+                .enqueue_database(
+                    app.database().write(),
+                    &RetryRefundsNow {},
+                    autoxide_kernel::job::EnqueueOptions::default(),
+                )
+                .await
+                .unwrap();
+        }
+        drain(&app).await;
+        let stored = ledger.refund_by_reference(&tenant, second.id, "orders:x:superseded").await.unwrap().unwrap();
+        assert_eq!(stored.status, "succeeded");
+        assert_eq!(sent(second.id), 1, "sent once");
+        assert_eq!(ledger.payment(&tenant, second.id).await.unwrap().unwrap().refunded.minor(), 100_000);
+
+        // Treo quá lâu (đối tác không nhận suốt 6 giờ): thôi gửi, trả phần giữ chỗ, mở `refund_failed`.
+        let third = pay(&app, 100_000, "T-3").await;
+        assert_eq!(webhook(&app, gateway.paid(third.id, vnd(100_000), "evt-t3")).await, StatusCode::OK);
+        drain(&app).await;
+        gateway.fail_next(1);
+        let refund = NewRefund::new(third.id, vnd(100_000), "superseded", "orders:y:superseded");
+        ledger.refund(&tenant, Actor::system(), refund).await.unwrap_err();
+        {
+            use sea_orm::ConnectionTrait;
+            let write = app.database().write();
+            let at = Timestamp::now() - jiff::SignedDuration::from_hours(7);
+            let statement = autoxide_kernel::database::statement(
+                write.get_database_backend(),
+                "UPDATE ledger_refunds SET created_at = $1, updated_at = $1 WHERE status = 'pending'",
+                [at.into()],
+            );
+            write.execute_raw(statement).await.unwrap();
+        }
+        run_retry_job(&app).await;
+        let stored = ledger.refund_by_reference(&tenant, third.id, "orders:y:superseded").await.unwrap().unwrap();
+        assert_eq!(stored.status, "failed");
+        assert_eq!(sent(third.id), 0);
+        assert_eq!(ledger.payment(&tenant, third.id).await.unwrap().unwrap().refunded.minor(), 0);
+        let open = exceptions(&app).await;
+        assert!(open.iter().any(|item| item["kind"] == "refund_failed"), "{open:?}");
+    })
+    .await
+    .unwrap();
+}
+
+/// Lịch `ledger.retry_refunds` chạy qua hàng đợi job như khi máy chủ chạy thật.
+async fn run_retry_job(app: &TestApp) {
+    autoxide_kernel::job::JobQueue::new("ledger")
+        .enqueue_database(
+            app.database().write(),
+            &RetryRefundsNow {},
+            autoxide_kernel::job::EnqueueOptions::default(),
+        )
+        .await
+        .unwrap();
+    drain(app).await;
+}

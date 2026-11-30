@@ -8,21 +8,36 @@ khoản khác, hay khác loại tiền): module gọi `autoxide_ledger::api::ref
 
 - Số hoàn: số event báo, không có thì số `ledger` ghi đã thu (`Payment.received`, mới), không vượt phần còn lại sau các
   lượt hoàn trước; còn 0 thì xong.
-- Mã tham chiếu cố định `<module>:<id>:unclaimed:<payment>`: event đến lại gửi lại cùng mã, không hoàn hai lần;
-  `reference_reused` nghĩa là lượt hoàn này đã gửi (với số khác) — xong. Như nhánh `Superseded` của `orders`.
+- Mã tham chiếu cố định `<module>:<id>:unclaimed:<payment>`: event đến lại gửi lại cùng mã, không hoàn hai lần. Lượt
+  hoàn cùng mã đã có (`Ledger::refund_by_reference`, mới, mặc định `None`) thì gửi lại **đúng số và lý do đã lưu** khi nó
+  còn `pending` — `ledger` giữ chỗ số hoàn trước khi gọi đối tác, nên tính lại trần sẽ ra 0 và bỏ cuộc (kiểm độc lập #698,
+  N1); đã xong hay đã hỏng (mục `refund_failed` đã mở) thì xong. Như nhánh `Superseded` của `orders`.
+- Lịch `ledger.retry_refunds` (mỗi phút, mọi bên gọi kể cả `orders`): lượt hoàn `pending` chưa có mã của đối tác, đứng yên
+  quá 1 phút, được gửi lại (nhận việc bằng một câu cập nhật có điều kiện trên `updated_at`: hai lượt chạy cùng lúc chỉ một
+  lượt gửi; đối tác chống trùng theo id lượt hoàn); tạo quá 6 giờ mà đối tác vẫn chưa nhận thì lượt `failed`, trả phần giữ
+  chỗ, mở mục `refund_failed`. Index `ledger_refunds_status_sweep_idx` (như lịch `check_payouts`).
 - Chỉ nuốt (trả `Ok`) lỗi mà `ledger` đã mở mục `refund_failed`: không đối tác nào hoàn được, đối tác từ chối. Lỗi của
-  chính yêu cầu (`validation_failed`, `ledger.refund_exceeds_payment` khi đua, `ledger.currency_mixed`,
+  chính yêu cầu (`validation_failed`, `reference_reused`, `ledger.refund_exceeds_payment` khi đua, `ledger.currency_mixed`,
   `ledger.payment_not_found`, `ledger.payment_state`) và lỗi tạm (409 / 429 / 5xx) trả lại để event thử lại, cuối cùng vào
-  dead-letter — không bao giờ coi là "đã có mục". Mọi nhánh ghi `tracing::warn!` có trường (id chứng từ, id khoản, mã lỗi).
+  dead-letter — không bao giờ coi là "đã có mục". `ledger` kiểm loại tiền trước khả năng hoàn của cổng, để sai loại tiền
+  không mở `refund_failed` với số sai (N5). Mọi nhánh ghi `tracing::warn!` có trường (id chứng từ, id khoản, mã lỗi).
 
 **Thu thiếu thì không tự hoàn** (phiên điều phối quyết sau kiểm độc lập #698, M2): `ledger` chỉ phát
 `ledger.payment_succeeded` với số thiếu sau khi người đối soát chấp nhận (`accept_received`); tự hoàn ngay là đi ngược
 quyết định của người đó. Module nguồn không dùng được số thiếu (kỳ `plans`) gọi `Ledger::report_unclaimed` (mới, mặc định
 không làm gì — thêm hàm không phá vỡ bên tự cài trait): mở mục `late_payment` của khoản (một lần, chi tiết ghi lý do) để
-người vận hành ghi tay hay hoàn; hoàn đủ sau đó thì mục tự đóng. Tiền không nằm im vì có mục hiện ra.
+người vận hành ghi tay hay hoàn; hoàn đủ sau đó thì mục tự đóng. Tiền không nằm im vì có mục hiện ra. Ở `plans`, mọi khoản
+nhận nhỏ hơn số của kỳ (hay khác loại tiền) đi đường này, kể cả khi kỳ đã không còn mở (N4). Kỳ trả tay (không có lượt thu
+`ledger`) mà khoản của cổng đến với mã khác cũng đi đường này, không tự hoàn: có thể chính là khoản người vận hành đã ghi
+tay (phiên điều phối quyết, N2). `plans` chỉ tự hoàn khi kỳ đã huỷ, hay đã trả bằng một lượt thu khác của `ledger`.
+
+`bookings` **giữ** việc tự hoàn cọc thu thiếu (có từ trước bản này), cố ý: lịch không xác nhận được khi cọc thiếu và chỗ
+được nhả khi hết hạn giữ — không có "trả nốt" hay thứ gì để tính khoản đó vào, nên giữ tiền chỉ là để người vận hành hoàn
+tay; hoàn ngay đúng số đã thu là điều người mua chờ. Kỳ `plans` thì khác: kỳ vẫn mở, khách trả nốt hay người vận hành ghi
+tay được, nên quyết định của người đối soát còn ý nghĩa.
 
 Thêm `Ledger::cancel_payments(tenant, source_module, source_id, reason)` (mặc định không làm gì): mọi lượt thu `pending`
-của nguồn đó thành `failed` (lý do `cancelled`…), phát `ledger.payment_failed`; duyệt theo trang, không bỏ sót.
+của nguồn đó thành `failed` (lý do do bên gọi đặt — `plans` dùng `period_voided`), phát `ledger.payment_failed`; duyệt theo trang, không bỏ sót.
 `plans::void_period` gọi nó sau khi huỷ kỳ: link thanh toán còn hạn không còn là lượt thu "đang chờ"; nếu tiền vẫn về (đối
 tác đã thu), `ledger` thấy tiền về sau khi lượt đã hỏng → mở mục `late_payment`, rồi `plans` hoàn (khoản không tính) và
 mục tự đóng khi hoàn đủ.

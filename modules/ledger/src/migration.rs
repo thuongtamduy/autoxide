@@ -3,6 +3,8 @@
 
 use autoxide_kernel::migration::prelude::*;
 
+mod m0014_refund_retry_index;
+
 pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
     vec![
         Box::new(CreateLedger),
@@ -25,6 +27,8 @@ pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
         Box::new(AddBankPaymentIndex),
         Box::new(AddCapturedAmount),
         Box::new(AddSandboxFlag),
+        // Quét lượt hoàn treo để gửi lại (D-20261130-unclaimed-payments).
+        Box::new(m0014_refund_retry_index::Migration),
     ]
 }
 

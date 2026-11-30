@@ -104,6 +104,15 @@ impl Ledger for Provider {
         self.0.keep_late_payment(tenant, payment).await
     }
 
+    async fn refund_by_reference(
+        &self,
+        tenant: &TenantContext,
+        payment: Uuid,
+        reference: &str,
+    ) -> Result<Option<Refund>, Error> {
+        self.0.refund_by_reference(tenant, payment, reference).await
+    }
+
     async fn report_unclaimed(
         &self,
         tenant: &TenantContext,

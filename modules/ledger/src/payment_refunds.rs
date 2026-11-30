@@ -54,6 +54,11 @@ impl LedgerService {
         let found = Self::find_payment(tenant.database().read(), tenant, input.payment)
             .await?
             .ok_or_else(payment_not_found)?;
+        // Sai loại tiền là lỗi của chính yêu cầu: kiểm trước khả năng hoàn của cổng, để không mở `refund_failed` bảo
+        // hoàn tay một số sai loại tiền (kiểm độc lập #698, N5).
+        if input.amount.currency().code() != found.amount_currency {
+            return Err(crate::service::currency_mixed());
+        }
         // Không ai hoàn được khoản này qua đối tác (chưa cấu hình đối tác — vd khoản chuyển khoản —, đối tác
         // không hoàn / không hoàn một phần): tiền vẫn phải trả lại — mở `refund_failed` (rà #591 C2). Chỉ những
         // lỗi này: lỗi của chính yêu cầu (vượt số còn lại, sai tiền tệ, mã dùng lại) chỉ trả lỗi, không mở mục
@@ -163,43 +168,75 @@ impl LedgerService {
         })
         .await?;
         let created = matches!(submitted, Submitted::Created(_));
-        let mut row = submitted.into_inner();
-        if row.status == "pending" && row.provider_ref.is_none() {
-            let provider_ref = found.provider_ref.clone().unwrap_or_default();
-            let amount = money(row.amount_minor, &row.amount_currency)?;
-            let intent = RefundIntent::new(row.id, provider_ref, amount, &row.reason);
-            let answer = match gateway.refund(tenant.id(), &intent).await {
-                Ok(answer) => answer,
-                // Đối tác từ chối hẳn (4xx trừ 409 / 429): lượt hoàn `failed`, trả lại phần đã giữ chỗ — không
-                // để dòng `pending` giữ `refunded_minor` mãi. Lỗi tạm (5xx, 409, 429) giữ `pending` để gửi
-                // lại cùng mã.
-                Err(error) if crate::api::refund_refused(&error) => {
-                    self.fail_refund(tenant, row.id).await?;
-                    return Err(error);
-                }
-                Err(error) => return Err(error),
-            };
-            refund::Entity::update_many()
-                .scoped(tenant)
-                .col_expr(refund::Column::ProviderRef, Some(answer.provider_ref.clone()).into())
-                .col_expr(refund::Column::UpdatedAt, now().into())
-                .filter(refund::Column::Id.eq(row.id))
-                .filter(refund::Column::ProviderRef.is_null())
-                .exec(database.write())
-                .await?;
-            match answer.status {
-                RefundStatus::Succeeded => self.complete_refund(tenant, row.id).await?,
-                RefundStatus::Failed => self.fail_refund(tenant, row.id).await?,
-                RefundStatus::Pending => {}
-            }
-            row = refund::Entity::find_by_id(row.id)
-                .scoped(tenant)
-                .one(database.write())
-                .await?
-                .ok_or_else(|| Error::internal("a refund vanished"))?;
-        }
+        let row = self.send_refund(tenant, found, gateway.as_ref(), submitted.into_inner()).await?;
         let described = describe_refund(&row)?;
         Ok(if created { Submitted::Created(described) } else { Submitted::Replayed(described) })
+    }
+
+    /// Gửi lượt hoàn `row` (còn `pending`, chưa có mã của đối tác) tới đối tác và ghi kết quả; lượt đã có mã hay đã
+    /// xong thì trả nguyên. Đối tác từ chối hẳn (4xx trừ 409 / 429): lượt `failed`, trả phần đã giữ chỗ, mở
+    /// `refund_failed`. Lỗi tạm (5xx, 409, 429): giữ `pending` — gửi lại cùng mã, hay lịch `ledger.retry_refunds`
+    /// gửi lại (D-20261130-unclaimed-payments).
+    pub(crate) async fn send_refund(
+        &self,
+        tenant: &TenantContext,
+        found: &payment::Model,
+        gateway: &dyn autoxide_kernel::unstable::payment::PaymentGateway,
+        row: refund::Model,
+    ) -> Result<refund::Model, Error> {
+        if row.status != "pending" || row.provider_ref.is_some() {
+            return Ok(row);
+        }
+        let provider_ref = found.provider_ref.clone().unwrap_or_default();
+        let amount = money(row.amount_minor, &row.amount_currency)?;
+        let intent = RefundIntent::new(row.id, provider_ref, amount, &row.reason);
+        let answer = match gateway.refund(tenant.id(), &intent).await {
+            Ok(answer) => answer,
+            Err(error) if crate::api::refund_refused(&error) => {
+                self.fail_refund(tenant, row.id).await?;
+                return Err(error);
+            }
+            Err(error) => return Err(error),
+        };
+        // Handle `tenant.db()` của kernel (luật raw-database): transaction ngắn, không gọi mạng bên trong.
+        let transaction = tenant.db().begin_write().await?;
+        refund::Entity::update_many()
+            .scoped(tenant)
+            .col_expr(refund::Column::ProviderRef, Some(answer.provider_ref.clone()).into())
+            .col_expr(refund::Column::UpdatedAt, now().into())
+            .filter(refund::Column::Id.eq(row.id))
+            .filter(refund::Column::ProviderRef.is_null())
+            .exec(&transaction)
+            .await?;
+        transaction.commit().await?;
+        match answer.status {
+            RefundStatus::Succeeded => self.complete_refund(tenant, row.id).await?,
+            RefundStatus::Failed => self.fail_refund(tenant, row.id).await?,
+            RefundStatus::Pending => {}
+        }
+        let transaction = tenant.db().begin_write().await?;
+        let saved = refund::Entity::find_by_id(row.id).scoped(tenant).one(&transaction).await?;
+        transaction.rollback().await?;
+        saved.ok_or_else(|| Error::internal("a refund vanished"))
+    }
+
+    /// `dyn Ledger::refund_by_reference`: lượt hoàn `reference` của thanh toán `payment`. Đọc qua đường ghi: bên gọi
+    /// quyết gửi lại hay không theo trạng thái vừa ghi.
+    pub(crate) async fn refund_by_reference(
+        &self,
+        tenant: &TenantContext,
+        payment: Uuid,
+        reference: &str,
+    ) -> Result<Option<Refund>, Error> {
+        let transaction = tenant.db().begin_write().await?;
+        let found = refund::Entity::find()
+            .filter(refund::Column::PaymentId.eq(payment))
+            .filter(refund::Column::Reference.eq(reference))
+            .scoped(tenant)
+            .one(&transaction)
+            .await?;
+        transaction.rollback().await?;
+        found.as_ref().map(describe_refund).transpose()
     }
 
     /// Hoàn qua REST / MCP: cần `ledger.refunds_create` ở nút nhận tiền.
