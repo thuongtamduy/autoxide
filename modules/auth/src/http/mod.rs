@@ -77,7 +77,7 @@ pub(crate) struct HttpState {
     pub self_registration: bool,
     /// Header mang quốc gia của người gọi do proxy tin cậy đặt (`AUTOXIDE_AUTH_COUNTRY_HEADER`,
     /// D-272); `None`: phiên không có quốc gia.
-    pub country_header: Option<axum::http::HeaderName>,
+    pub country_header: Option<String>,
 }
 
 /// Mọi endpoint của module (`#[endpoint]` của kernel). Response của `auth` hay chứa secret chỉ trả một lần (token,

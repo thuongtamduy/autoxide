@@ -555,11 +555,7 @@ impl Module for AuthModule {
         // `/register` báo 409 khi email đã có tài khoản; `/registrations` trả lời như nhau
         // (D-20261121-registration-uniform). Hành vi cũ giữ tới ngày sunset.
         vec![
-            autoxide_kernel::http::Deprecation::new(
-                axum::http::Method::POST,
-                "/register",
-                "2026-11-21",
-            )
+            autoxide_kernel::http::Deprecation::post("/register", "2026-11-21")
             .sunset("2027-05-21")
             .successor("/api/v1/auth/registrations"),
         ]
