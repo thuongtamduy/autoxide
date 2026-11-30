@@ -177,6 +177,9 @@ không tool MCP, không job, không nhận event khác, nhưng:
   ví dụ, sau khi nâng cấp lên bản đổi module đó sang thử nghiệm. Tự viết `official` hay `core` không
   tính là tắt: nêu tên module kèm dấu trừ (`AUTOXIDE_MODULES=official,-catalog`). Khi đó máy chủ khởi
   động, module tắt ở chế độ nghỉ (ở trên), log khởi động và `doctor` chỉ nhắc tới nó.
+  Nếu `autoxide serve` không xem được (lỗi database, hay không kết nối được database của một
+  placement) thì cũng không khởi động: nêu dấu trừ cho mọi module không chọn để khởi động mà không
+  cần xem.
 - `autoxide copy`, `autoxide backup` và `autoxide restore` từ chối chạy khi còn dữ
   liệu như vậy, vì chúng chỉ xử lý module đang bật. Chạy chúng với module đó bật, hoặc với
   `AUTOXIDE_MODULES=all`.
@@ -201,8 +204,10 @@ nghiệm**: `catalog`, `inventory`, `promotions`, `shipping`, `orders`, `custome
 2. Quên cũng không mất gì: `autoxide serve` từ chối khởi động và in dòng cần thêm, `autoxide doctor`
    báo nó ở `modules_turned_off`.
 3. Không có `ledger` và `invoices`, `plans` vẫn bán gói và chạy thuê bao, nhưng kỳ thanh toán không có
-   hoá đơn và không trả trực tuyến được: `POST /api/v1/plans/billing-periods/{id}/pay` trả `503` với mã
-   `plans.invoicing_unavailable` (thay `plans.payments_unavailable`).
+   hoá đơn và không trả trực tuyến được (trả tiền cần cả hai module: tiền thu phải có hoá đơn):
+   `POST /api/v1/plans/billing-periods/{id}/pay` trả `409` với mã `plans.invoicing_unavailable` (thay
+   `plans.payments_unavailable`); gọi lại không giúp. Kỳ đã có hoá đơn không huỷ được khi `invoices` tắt
+   (cùng mã).
 
 ## Nâng cấp từ 0.17 trở về trước
 

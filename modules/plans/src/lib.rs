@@ -202,7 +202,7 @@ impl Module for PlansModule {
         // `invoices` / `ledger` là module thử nghiệm (bước 71 G1), không bật mặc định: nói rõ phần thu phí nào
         // không chạy thay vì để người vận hành tự đoán.
         if service.invoices.is_none() || service.ledger.is_none() {
-            tracing::warn!(
+            tracing::info!(
                 invoices = service.invoices.is_some(),
                 ledger = service.ledger.is_some(),
                 "plans: billing periods get no invoice and cannot be paid online while the `invoices` \

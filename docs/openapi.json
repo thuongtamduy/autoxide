@@ -248958,7 +248958,7 @@
     },
     "/api/v1/plans/billing-periods/{id}/pay": {
       "post": {
-        "description": "Requires `plans.billing.manage` and a billing profile. Starts a payment with the operator's\npayment partner and returns its checkout page; the period is marked paid when the partner reports\nthe payment. Calling again returns the payment still waiting, or starts a new one when the last\none expired.\n\nDepends on the `ledger` module (and `invoices` for the period's invoice), both experimental and off\nby default: when they are off this answers 503 `plans.invoicing_unavailable`; the operator turns\nthem on with `tax,ledger,invoices` in `AUTOXIDE_MODULES`.\n\nAn AI agent's call waits for a person's approval (202, see `x-approval`).",
+        "description": "Requires `plans.billing.manage` and a billing profile. Starts a payment with the operator's\npayment partner and returns its checkout page; the period is marked paid when the partner reports\nthe payment. Calling again returns the payment still waiting, or starts a new one when the last\none expired.\n\nDepends on the `ledger` and `invoices` modules (money taken must be invoiced), both experimental and\noff by default: when either is off this answers 409 `plans.invoicing_unavailable`, and retrying does\nnot help; the operator turns them on with `tax,ledger,invoices` in `AUTOXIDE_MODULES`.\n\nAn AI agent's call waits for a person's approval (202, see `x-approval`).",
         "operationId": "plans_pay_billing_period",
         "parameters": [
           {
@@ -249066,7 +249066,7 @@
                 }
               }
             },
-            "description": "Already paid or void (`plans.billing_period_not_payable`), or no billing profile (`plans.billing_profile_required`)."
+            "description": "Already paid or void (`plans.billing_period_not_payable`), no billing profile (`plans.billing_profile_required`), or the `ledger` / `invoices` modules are turned off on this server (`plans.invoicing_unavailable`; retrying does not help, the operator must turn them on)."
           },
           "422": {
             "content": {
@@ -249089,7 +249089,7 @@
                 }
               }
             },
-            "description": "The `ledger` and `invoices` modules are turned off on this server (`plans.invoicing_unavailable`) or the partner did not answer (`payment.provider_unavailable`)."
+            "description": "The payment partner did not answer (`payment.provider_unavailable`)."
           },
           "default": {
             "$ref": "#/components/responses/Problem"
@@ -249115,7 +249115,7 @@
     },
     "/api/v1/plans/billing-periods/{id}/void": {
       "post": {
-        "description": "Platform staff with `plans.subscriptions.manage`. When the period already has an invoice, it is cancelled\nafterwards by a background job, not within this request: an e-invoice the tax rules no longer let cancel\n(Vietnam since 2025-06-01) gets a full decrease adjustment instead. Read the invoice later to see the result.\n\nAn AI agent's call waits for a person's approval (202, see `x-approval`).",
+        "description": "Platform staff with `plans.subscriptions.manage`. When the period already has an invoice, it is cancelled\nafterwards by a background job, not within this request: an e-invoice the tax rules no longer let cancel\n(Vietnam since 2025-06-01) gets a full decrease adjustment instead. Read the invoice later to see the result.\nA period that has an invoice cannot be voided while the `invoices` module is turned off.\n\nAn AI agent's call waits for a person's approval (202, see `x-approval`).",
         "operationId": "plans_void_billing_period",
         "parameters": [
           {
@@ -249213,7 +249213,7 @@
                 }
               }
             },
-            "description": "Already paid or void; code `plans.billing_period_not_payable`."
+            "description": "Already paid or void (`plans.billing_period_not_payable`), or the period has an invoice and the `invoices` module is turned off on this server (`plans.invoicing_unavailable`; retrying does not help, the operator must turn it on)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"

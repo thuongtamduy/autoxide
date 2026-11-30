@@ -91,10 +91,10 @@ async fn thu_thieu_khong_danh_dau_ky_da_tra() {
     .unwrap();
 }
 
-/// Bước 71 G1: `ledger` / `invoices` là module thử nghiệm, không bật mặc định, còn `plans` vẫn chính thức. Trả tiền
-/// một kỳ cần `ledger`: có thì lập lượt thu, tắt thì trả `503 plans.invoicing_unavailable` nói rõ cách bật — không
-/// lỗi lạ, kỳ vẫn mở. Cả SQLite và Postgres.
-async fn pay_case(test: &TestDatabase, with_ledger: bool) {
+/// Bước 71 G1 (D-20261130-module-tiers-1-0): `ledger` / `invoices` là module thử nghiệm, không bật mặc định, còn
+/// `plans` vẫn chính thức. Trả tiền một kỳ cần cả hai (tiền thu phải có hoá đơn): đủ thì lập lượt thu, thiếu một thì
+/// `409 plans.invoicing_unavailable` nói rõ cách bật — gọi lại không giúp, kỳ vẫn mở. Cả SQLite và Postgres.
+async fn pay_case(test: &TestDatabase, with_ledger: bool, with_invoices: bool) {
     let mut builder = TestApp::builder(test)
         .setting("AUTOXIDE_PLANS_CACHE_SECONDS", "0")
         .provide::<dyn autoxide_address::api::AdministrativeUnits>(Arc::new(
@@ -103,6 +103,11 @@ async fn pay_case(test: &TestDatabase, with_ledger: bool) {
     let ledger = Arc::new(FakeLedger::new());
     if with_ledger {
         builder = builder.module(ledger.module());
+    }
+    if with_invoices {
+        let invoices: Arc<dyn autoxide_invoices::api::Invoices> =
+            Arc::new(super::invoicing::NoCancelInvoices::default());
+        builder = builder.provide::<dyn autoxide_invoices::api::Invoices>(invoices);
     }
     let app = builder
         .module(crate::module())
@@ -121,8 +126,10 @@ async fn pay_case(test: &TestDatabase, with_ledger: bool) {
     tick(&app).await;
     let period = renewal(&app).await;
     assert_eq!(period["status"], "open");
-    // Không có `invoices`: kỳ không có hoá đơn, không lỗi.
-    assert!(period["invoice_id"].is_null(), "{period}");
+    if !with_invoices {
+        // Không có `invoices`: kỳ không có hoá đơn, không lỗi.
+        assert!(period["invoice_id"].is_null(), "{period}");
+    }
     let profile = json!({
         "legal_name": "Cong ty TNHH Acme",
         "tax_code": "0101234567-001",
@@ -134,11 +141,11 @@ async fn pay_case(test: &TestDatabase, with_ledger: bool) {
     let pay = format!("/plans/billing-periods/{}/pay", period["id"].as_str().unwrap());
     let (status, answer) =
         call(&app, Method::POST, &pay, "owner", Some(json!({"method": "vietqr"}))).await;
-    if with_ledger {
+    if with_ledger && with_invoices {
         assert_eq!(status, StatusCode::OK, "{answer}");
         assert_eq!(answer["data"]["status"], "pending", "{answer}");
     } else {
-        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{answer}");
+        assert_eq!(status, StatusCode::CONFLICT, "{answer}");
         assert_eq!(answer["code"], "plans.invoicing_unavailable", "{answer}");
         let detail = answer["detail"].as_str().unwrap();
         assert!(detail.contains("`tax,ledger,invoices`"), "{detail}");
@@ -148,11 +155,16 @@ async fn pay_case(test: &TestDatabase, with_ledger: bool) {
 }
 
 #[tokio::test]
-async fn tra_ky_khi_ledger_bat_thi_lap_luot_thu() {
-    TestDatabase::run(async |test| pay_case(test, true).await).await.unwrap();
+async fn tra_ky_khi_ledger_va_invoices_bat_thi_lap_luot_thu() {
+    TestDatabase::run(async |test| pay_case(test, true, true).await).await.unwrap();
+}
+
+#[tokio::test]
+async fn tra_ky_khi_ledger_bat_ma_invoices_tat_thi_tu_choi() {
+    TestDatabase::run(async |test| pay_case(test, true, false).await).await.unwrap();
 }
 
 #[tokio::test]
 async fn tra_ky_khi_ledger_tat_thi_bao_ro_cach_bat() {
-    TestDatabase::run(async |test| pay_case(test, false).await).await.unwrap();
+    TestDatabase::run(async |test| pay_case(test, false, false).await).await.unwrap();
 }

@@ -39,7 +39,7 @@
   "plans.billing_profile_required": "Hãy điền hồ sơ thanh toán (tên, email) trước khi thanh toán.",
   "plans.invalid_transition": "Thuê bao đang `{status}` nên không làm được việc này.",
   "plans.invitations_unavailable": "Mời quản trị viên cần module `auth`.",
-  "plans.invoicing_unavailable": "Thu phí thuê bao cần module `invoices` và `ledger`, hai module này đang tắt trên máy chủ. Nhà vận hành bật bằng cách thêm `tax,ledger,invoices` vào `AUTOXIDE_MODULES` rồi khởi động lại; trong lúc chờ, hãy chuyển khoản theo thoả thuận với nhà vận hành.",
+  "plans.invoicing_unavailable": "Thu phí thuê bao cần module `invoices` và `ledger`, hai module này đang tắt trên máy chủ; gọi lại không giúp. Nhà vận hành bật bằng cách thêm `tax,ledger,invoices` vào `AUTOXIDE_MODULES` rồi khởi động lại; trong lúc chờ, hãy chuyển khoản theo thoả thuận với nhà vận hành.",
   "plans.kyc_required": "Gói `{code}` cần xác thực danh tính trước khi tạo khách: khách tự đăng ký (`POST /api/v1/plans/signups`) và qua bước định danh ở đó.",
   "plans.kyc_unavailable": "Máy chủ hiện không định danh được; hãy thử lại sau.",
   "plans.mail.overdue.subject": "Khoản thanh toán thuê bao đã quá hạn",

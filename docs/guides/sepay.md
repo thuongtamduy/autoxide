@@ -9,7 +9,7 @@ Vietnamese: [`sepay.vi.md`](sepay.vi.md).
 > **Experimental.** This adapter was written from the provider's public documentation; not yet verified
 > against the live service. Try it with a small real transfer (or SePay's test mode) before relying on it.
 
-The operator turns the adapter on by naming it: `AUTOXIDE_MODULES=official,ledger,sepay` (experimental modules
+The operator turns the adapter on by naming it: `AUTOXIDE_MODULES=official,tax,ledger,invoices,sepay` (experimental modules
 are off by default). Each tenant connects **its own** SePay account. Nothing here is a server-wide setting, and the secrets you
 store are encrypted and never shown again.
 

@@ -555,16 +555,34 @@ async fn nang_cap_tu_ban_phat_hanh_truoc_giu_nguyen_du_lieu() {
         // --- bản hiện tại, cùng database ---
         // Không đặt `AUTOXIDE_MODULES` thì module hạng thử nghiệm không chạy nữa
         // (D-20261121-module-selection). Bản cũ đã ghi dữ liệu vào một module như vậy (`newsletter`):
-        // người nâng cấp không được mất chức năng trong im lặng — `doctor` phải nêu tên module và
-        // đúng dòng cấu hình cần thêm. Test làm như người nâng cấp: thêm đúng dòng đó rồi chạy tiếp.
+        // người nâng cấp không được mất chức năng trong im lặng — `doctor` THẤT BẠI ở `modules_turned_off`
+        // (D-20261130-module-tiers-1-0; `serve` cũng từ chối khởi động), nêu tên module và đúng dòng cấu hình cần
+        // thêm. Test làm như người nâng cấp: thêm đúng dòng đó rồi chạy tiếp, `doctor` xanh.
         // Nâng bằng `autoxide upgrade` (bước 71 G3). `--no-backup`: bản sao lưu đã làm ở trên, và với module đang tắt
         // còn dữ liệu (`newsletter`) bước sao lưu của lệnh từ chối — đúng trường hợp DEPLOY ghi.
         let upgraded = current(directory.path(), &environment, &["upgrade", "--no-backup", "--json"]);
         assert!(upgraded.status.success(), "new `upgrade`: {}", text(&upgraded));
         let upgraded: Value = serde_json::from_slice(&upgraded.stdout).unwrap();
         assert!(matches!(upgraded["outcome"].as_str(), Some("done" | "up_to_date")), "{upgraded}");
-        let doctor = current(directory.path(), &environment, &["doctor"]);
-        assert!(doctor.status.success(), "new `doctor`: {}", text(&doctor));
+        let doctor = current(directory.path(), &environment, &["doctor", "--json"]);
+        assert!(!doctor.status.success(), "new `doctor` must fail: {}", text(&doctor));
+        let checks: Value = serde_json::from_slice(&doctor.stdout).unwrap();
+        let turned_off = checks["checks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|check| check["name"] == "modules_turned_off")
+            .cloned()
+            .unwrap_or_else(|| panic!("doctor must report the modules: {checks}"));
+        assert_eq!(turned_off["status"], "failed", "{turned_off}");
+        // `doctor` là bước duy nhất hỏng (`autoxide upgrade` liệt kê nó sau khi nâng).
+        let failed: Vec<&Value> = checks["checks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|check| check["status"] == "failed")
+            .collect();
+        assert_eq!(failed.len(), 1, "{checks}");
         let report = text(&current(directory.path(), &environment, &["doctor"]));
         assert!(report.contains("modules_turned_off"), "doctor must report the modules: {report}");
         let setting = report

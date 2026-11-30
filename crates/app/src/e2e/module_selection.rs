@@ -466,7 +466,18 @@ async fn catalog_co_du_lieu_ma_ban_moi_khong_chon_thi_bao_loi_va_khong_mat_du_li
             .to_owned();
         assert!(line.split(',').any(|entry| entry == "catalog"), "{line}");
         assert!(refused.contains(&format!("`AUTOXIDE_MODULES={line}`")), "{refused}");
-        new.database.close().await.unwrap();
+        // Không xem được database (ở đây: đã đóng kết nối) thì cũng không khởi động — không biết thì không tắt.
+        new.database.clone().close().await.unwrap();
+        let blind =
+            crate::modules::check_at_start(&new.modules, &new.database).await.unwrap_err();
+        assert!(blind.contains("cannot check whether the database holds data"), "{blind}");
+        assert!(blind.contains("-catalog"), "{blind}");
+
+        // Đường thật của `autoxide serve` (`serve::prepare`): từ chối khởi động, cùng câu lỗi.
+        let served = crate::commands::serve::serve(installed(test.url(), None).unwrap(), async {})
+            .await
+            .unwrap_err();
+        assert!(served.contains(&format!("`AUTOXIDE_MODULES={line}`")), "{served}");
 
         // Thêm đúng dòng được gợi ý: khởi động được, sản phẩm còn nguyên.
         let again = serve(test.url(), Some(&line)).await;

@@ -182,6 +182,9 @@ So that data is not lost by accident:
   the module experimental. Writing `official` or `core` yourself does not count as turning it
   off: name the module with a minus (`AUTOXIDE_MODULES=official,-catalog`). Then the server starts,
   the module stays off in dormant mode (above), and the startup log and `doctor` only mention it.
+  If `autoxide serve` cannot look (a database error, or the database of a placement cannot be
+  reached), it does not start either: name every module that is not selected with a minus to
+  start without looking.
 - `autoxide copy`, `autoxide backup` and `autoxide restore` refuse to run while
   such data exists, because they only handle the modules that are on. Run them with the module
   turned on, or with `AUTOXIDE_MODULES=all`.
@@ -207,8 +210,10 @@ run.
 2. If you forget, nothing is lost: `autoxide serve` refuses to start and prints the line to add, and
    `autoxide doctor` reports it under `modules_turned_off`.
 3. Without `ledger` and `invoices`, `plans` still sells plans and runs subscriptions, but a billing
-   period gets no invoice and cannot be paid online: `POST /api/v1/plans/billing-periods/{id}/pay`
-   answers `503` with the code `plans.invoicing_unavailable` (it replaces `plans.payments_unavailable`).
+   period gets no invoice and cannot be paid online (paying needs both modules: money taken must be
+   invoiced): `POST /api/v1/plans/billing-periods/{id}/pay` answers `409` with the code
+   `plans.invoicing_unavailable` (it replaces `plans.payments_unavailable`); retrying does not help.
+   A period that already has an invoice cannot be voided while `invoices` is off (same code).
 
 ## Upgrading from 0.17 or earlier
 

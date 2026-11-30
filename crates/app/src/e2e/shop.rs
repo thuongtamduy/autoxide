@@ -18,7 +18,9 @@ use crate::e2e::media::{admin_token, call, start};
 use crate::runtime::Runtime;
 
 /// Như dòng `.env` của người mở cửa hàng: bộ module mẫu (`crate::modules::SAMPLE_MODULES`) cộng bốn bộ nối.
-const MODULES: &str = "official,tax,ledger,invoices,catalog,inventory,shipping,promotions,orders,customers,momo,ghn,esms,einvoice_sepay";
+fn modules() -> String {
+    format!("{},momo,ghn,esms,einvoice_sepay", crate::modules::SAMPLE_MODULES)
+}
 const PUBLIC: &str = "https://shop.example";
 const PHONE: &str = "0912345678";
 
@@ -102,7 +104,7 @@ async fn open(test: &TestDatabase, providers: &Providers) -> Shop {
     let dir = std::env::temp_dir().join(format!("autoxide-shop-{}", Uuid::now_v7()));
     let pairs = [
         ("AUTOXIDE_FILES_DIR", dir.display().to_string()),
-        ("AUTOXIDE_MODULES", MODULES.to_owned()),
+        ("AUTOXIDE_MODULES", modules()),
         ("AUTOXIDE_HTTP_PUBLIC_URL", PUBLIC.to_owned()),
         // Chỉ test mới đổi địa chỉ của nhà cung cấp (mặc định là địa chỉ thật của họ).
         ("AUTOXIDE_MOMO_API_URL", providers.momo.url().to_owned()),
