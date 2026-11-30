@@ -368,3 +368,27 @@ async fn adopt_tu_choi_khi_quen_index_cu() {
     .await
     .unwrap();
 }
+
+/// Dòng `NO_TENANT` (việc của cả database, vd job theo lịch) không phải của khách nào: `down` giữ nó, không từ chối
+/// (ma trận nâng cấp: `rollback --to 0.14.0` từng hỏng vì job theo lịch trong `newsletter_jobs`).
+#[tokio::test]
+async fn adopt_down_giu_dong_cua_ca_database() {
+    TestDatabase::run(async |test| {
+        let (database, _, _) = seeded(test).await;
+        full().up(&database).await.unwrap();
+        run(
+            &database,
+            "INSERT INTO demo_parent (tenant_id, id, name) VALUES (?, ?, ?)",
+            vec![
+                autoxide_kernel::tenancy::NO_TENANT.as_uuid().into(),
+                Uuid::now_v7().into(),
+                "whole database".into(),
+            ],
+        )
+        .await;
+        full().down(&database, "demo", 1).await.unwrap();
+        assert_eq!(count(&database, "SELECT COUNT(*) FROM demo_parent").await, 2);
+    })
+    .await
+    .unwrap();
+}
