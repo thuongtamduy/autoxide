@@ -61,7 +61,8 @@ impl ContentService {
         let read = tenant.db().read();
         let mut select = read.find::<Redirect>();
         if let Some(q) = q.map(str::trim).filter(|q| !q.is_empty()) {
-            select = select.filter(Redirect::SEARCH_KEY.contains(q));
+            select =
+                select.filter(Redirect::SEARCH_KEY.contains(&autoxide_kernel::search::fold(q)));
         }
         if let Some(locale) = locale {
             select = select.filter(Redirect::LOCALE.eq(locale.to_owned()));
