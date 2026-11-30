@@ -96,6 +96,14 @@ async fn seed(a: &TenantContext, b: &TenantContext) {
     insert(b, &[(1, "web", 1000), (2, "shop", 999), (9, "web", 40)]).await;
 }
 
+// Tên danh sách (`c`) trong con trỏ: base64url của JSON `{"c": …, "v": …, "id": …}`.
+fn cursor_column(cursor: &str) -> String {
+    use base64::Engine as _;
+    let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(cursor).unwrap();
+    let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    json["c"].as_str().unwrap().to_owned()
+}
+
 fn request(limit: u32, cursor: Option<String>, order: &str, counted: bool) -> PageRequest {
     let query = NaturalOrderPageQuery::new(Some(limit.to_string()), cursor, Some(order.into()))
         .with_count(counted);
@@ -116,9 +124,7 @@ async fn walk(owner: &TenantContext, order: &str) -> (Vec<(Uuid, i64)>, Option<u
             .group_by(Sale::PRODUCT_ID)
             .page_ranked(
                 sum(Sale::AMOUNT_MINOR),
-                |row| row.1,
                 Sale::PRODUCT_ID,
-                |row| row.0,
                 &request(2, cursor, order, true),
             )
             .await
@@ -308,29 +314,62 @@ async fn trang_xep_hang_hoa_o_ranh_gioi_va_dao_chieu() {
         reversed.reverse();
         assert_eq!(fewest_first, reversed);
 
-        // Con trỏ của danh sách khác, hay khoá hỏng: 422 ở `cursor`, không chạm database.
-        for bad in [
-            text_key_cursor("rank:channel", "[30,{\"s\":\"x\"}]"),
-            text_key_cursor("rank:product_id", "[30,{\"i\":3}]"),
-            text_key_cursor("rank:product_id", "not json"),
+        // Con trỏ của bảng xếp hạng khác (tổng khác, chiều khác, khoá khác), hay khoá hỏng: 422 ở `cursor`, không
+        // chạm database.
+        let ranked = |rank: autoxide_kernel::db::Agg<Sale, i64>, cursor: String, order: &str| {
+            let read = a.db().read();
+            let order = order.to_owned();
+            async move {
+                read.find::<Sale>()
+                    .select((Sale::PRODUCT_ID, sum(Sale::AMOUNT_MINOR)))
+                    .group_by(Sale::PRODUCT_ID)
+                    .page_ranked(rank, Sale::PRODUCT_ID, &request(2, Some(cursor), &order, false))
+                    .await
+            }
+        };
+        let first = a
+            .db()
+            .read()
+            .find::<Sale>()
+            .select((Sale::PRODUCT_ID, sum(Sale::AMOUNT_MINOR)))
+            .group_by(Sale::PRODUCT_ID)
+            .page_ranked(sum(Sale::AMOUNT_MINOR), Sale::PRODUCT_ID, &request(2, None, "asc", false))
+            .await
+            .unwrap();
+        let cursor = first.pagination.next_cursor.unwrap();
+        let name = cursor_column(&cursor);
+        assert!(ranked(sum(Sale::AMOUNT_MINOR), cursor.clone(), "asc").await.is_ok());
+        for (rank, bad, order) in [
+            (count(), cursor.clone(), "asc"),
+            (sum(Sale::AMOUNT_MINOR), cursor.clone(), "desc"),
+            (sum(Sale::AMOUNT_MINOR), text_key_cursor("rank:channel", "[30,{\"s\":\"x\"}]"), "asc"),
+            (sum(Sale::AMOUNT_MINOR), text_key_cursor(&name, "[30,{\"i\":3}]"), "asc"),
+            (sum(Sale::AMOUNT_MINOR), text_key_cursor(&name, "not json"), "asc"),
         ] {
-            let error = a
-                .db()
-                .read()
-                .find::<Sale>()
-                .select((Sale::PRODUCT_ID, sum(Sale::AMOUNT_MINOR)))
-                .group_by(Sale::PRODUCT_ID)
-                .page_ranked(
-                    sum(Sale::AMOUNT_MINOR),
-                    |row| row.1,
-                    Sale::PRODUCT_ID,
-                    |row| row.0,
-                    &request(2, Some(bad), "asc", false),
-                )
-                .await
-                .unwrap_err();
-            assert_eq!(error.kind().status(), 422);
+            let error = ranked(rank, bad, order).await.unwrap_err();
+            assert_eq!(error.kind().status(), 422, "{error:?}");
         }
+
+        // Khoá chữ chứa NUL (lồng trong JSON của con trỏ): 422, không tới database (Postgres sẽ lỗi 500).
+        let by_channel = |cursor: Option<String>| {
+            let read = a.db().read();
+            async move {
+                read.find::<Sale>()
+                    .select((Sale::CHANNEL, sum(Sale::AMOUNT_MINOR)))
+                    .group_by(Sale::CHANNEL)
+                    .page_ranked(
+                        sum(Sale::AMOUNT_MINOR),
+                        Sale::CHANNEL,
+                        &request(1, cursor, "asc", false),
+                    )
+                    .await
+            }
+        };
+        let channel_cursor = by_channel(None).await.unwrap().pagination.next_cursor.unwrap();
+        let channel_name = cursor_column(&channel_cursor);
+        let nul = text_key_cursor(&channel_name, "[112,{\"s\":\"web\\u0000\"}]");
+        let error = by_channel(Some(nul)).await.unwrap_err();
+        assert_eq!(error.kind().status(), 422, "{error:?}");
 
         // Xếp theo khoá chữ (kênh) cũng chạy: web 50+30+20+10+2 = 112, shop 30+10+10+3 = 53.
         let channels = a
@@ -339,13 +378,7 @@ async fn trang_xep_hang_hoa_o_ranh_gioi_va_dao_chieu() {
             .find::<Sale>()
             .select((Sale::CHANNEL, sum(Sale::AMOUNT_MINOR)))
             .group_by(Sale::CHANNEL)
-            .page_ranked(
-                sum(Sale::AMOUNT_MINOR),
-                |row| row.1,
-                Sale::CHANNEL,
-                |row| row.0.clone(),
-                &request(1, None, "asc", false),
-            )
+            .page_ranked(sum(Sale::AMOUNT_MINOR), Sale::CHANNEL, &request(1, None, "asc", false))
             .await
             .unwrap();
         assert_eq!(channels.data, vec![("web".to_owned(), 112)]);
@@ -357,9 +390,7 @@ async fn trang_xep_hang_hoa_o_ranh_gioi_va_dao_chieu() {
             .group_by(Sale::CHANNEL)
             .page_ranked(
                 sum(Sale::AMOUNT_MINOR),
-                |row| row.1,
                 Sale::CHANNEL,
-                |row| row.0.clone(),
                 &request(1, channels.pagination.next_cursor, "asc", false),
             )
             .await
@@ -462,13 +493,7 @@ async fn khach_khong_thay_nhom_cua_khach_khac() {
             .find::<Sale>()
             .select((Sale::PRODUCT_ID, sum(Sale::AMOUNT_MINOR)))
             .group_by(Sale::PRODUCT_ID)
-            .page_ranked(
-                sum(Sale::AMOUNT_MINOR),
-                |row| row.1,
-                Sale::PRODUCT_ID,
-                |row| row.0,
-                &request(1, None, "asc", false),
-            )
+            .page_ranked(sum(Sale::AMOUNT_MINOR), Sale::PRODUCT_ID, &request(1, None, "asc", false))
             .await
             .unwrap();
         let on_a = a
@@ -479,15 +504,124 @@ async fn khach_khong_thay_nhom_cua_khach_khac() {
             .group_by(Sale::PRODUCT_ID)
             .page_ranked(
                 sum(Sale::AMOUNT_MINOR),
-                |row| row.1,
                 Sale::PRODUCT_ID,
-                |row| row.0,
                 &request(50, from_b.pagination.next_cursor, "asc", true),
             )
             .await
             .unwrap();
         assert!(on_a.data.iter().all(|(id, _)| *id != product(9)));
         assert_eq!(on_a.data.len(), 7, "mọi nhóm của A đều < 1000, không nhóm nào của B");
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn page_ranked_tu_choi_cau_dung_sai() {
+    TestDatabase::run(async |test| {
+        let database = open(test).await;
+        let (a, b) = (tenant(&database, 0xA), tenant(&database, 0xB));
+        seed(&a, &b).await;
+        let read = a.db().read();
+        let page = request(2, None, "asc", false);
+        let grouped = || {
+            read.find::<Sale>()
+                .select((Sale::PRODUCT_ID, sum(Sale::AMOUNT_MINOR)))
+                .group_by(Sale::PRODUCT_ID)
+        };
+        // Câu đã có thứ tự hay trần: lỗi nội bộ trước khi chạy (trang sẽ lặp / bỏ nhóm).
+        let ordered = grouped()
+            .order_asc(Sale::PRODUCT_ID)
+            .page_ranked(sum(Sale::AMOUNT_MINOR), Sale::PRODUCT_ID, &page)
+            .await
+            .unwrap_err();
+        assert!(ordered.to_string().contains("page_ranked"), "{ordered:?}");
+        let by_total = grouped()
+            .order_by_agg_desc(sum(Sale::AMOUNT_MINOR))
+            .page_ranked(sum(Sale::AMOUNT_MINOR), Sale::PRODUCT_ID, &page)
+            .await;
+        assert!(by_total.is_err());
+        let limited =
+            grouped().limit(3).page_ranked(sum(Sale::AMOUNT_MINOR), Sale::PRODUCT_ID, &page).await;
+        assert!(limited.is_err());
+        // Khoá phụ không thuộc GROUP BY: lỗi nội bộ trên cả hai database (SQLite lẽ ra vẫn chạy).
+        let loose =
+            grouped().page_ranked(sum(Sale::AMOUNT_MINOR), Sale::CHANNEL, &page).await.unwrap_err();
+        assert!(loose.to_string().contains("group_by"), "{loose:?}");
+        // `Out` của người gọi không cần chứa tổng hay khoá: kernel tự đọc ở cuối dòng.
+        let ids_only = read
+            .find::<Sale>()
+            .select((Sale::PRODUCT_ID,))
+            .group_by(Sale::PRODUCT_ID)
+            .page_ranked(sum(Sale::AMOUNT_MINOR), Sale::PRODUCT_ID, &page)
+            .await
+            .unwrap();
+        assert_eq!(ids_only.data, vec![(product(1),), (product(2),)]);
+        let next = read
+            .find::<Sale>()
+            .select((Sale::PRODUCT_ID,))
+            .group_by(Sale::PRODUCT_ID)
+            .page_ranked(
+                sum(Sale::AMOUNT_MINOR),
+                Sale::PRODUCT_ID,
+                &request(2, ids_only.pagination.next_cursor, "asc", false),
+            )
+            .await
+            .unwrap();
+        assert_eq!(next.data, vec![(product(3),), (product(4),)]);
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn cau_con_cua_khach_khac_bi_tu_choi_o_moi_duong_moi() {
+    TestDatabase::run(async |test| {
+        let database = open(test).await;
+        let (a, b) = (tenant(&database, 0xA), tenant(&database, 0xB));
+        seed(&a, &b).await;
+        let (read, read_b) = (a.db().read(), b.db().read());
+        // Một biểu thức mang câu con dựng từ handle của khách B.
+        let foreign = || {
+            Expr::case_when(
+                Sale::PRODUCT_ID.in_sub(read_b.sub(Sale::PRODUCT_ID)),
+                Sale::AMOUNT_MINOR.expr(),
+                Expr::value(0),
+            )
+        };
+        let grouped = || {
+            read.find::<Sale>()
+                .select((Sale::PRODUCT_ID, sum(Sale::AMOUNT_MINOR)))
+                .group_by(Sale::PRODUCT_ID)
+        };
+        let refused = |error: autoxide_kernel::error::Error| {
+            assert!(error.to_string().contains("another handle"), "{error:?}");
+        };
+        refused(grouped().having(sum(foreign()).gt(0)).all().await.unwrap_err());
+        refused(grouped().having(sum(foreign()).gt(0)).count_groups().await.unwrap_err());
+        refused(grouped().order_by_agg_desc(sum(foreign())).all().await.unwrap_err());
+        refused(
+            grouped()
+                .page_ranked(sum(foreign()), Sale::PRODUCT_ID, &request(2, None, "asc", true))
+                .await
+                .unwrap_err(),
+        );
+        refused(
+            read.find::<Sale>()
+                .select((sum(Sale::AMOUNT_MINOR),))
+                .group_by_expr(foreign())
+                .all()
+                .await
+                .unwrap_err(),
+        );
+        // Chọn biểu thức đó (đường `Selectable` của `Expr`) cũng bị từ chối.
+        refused(
+            read.find::<Sale>()
+                .select((foreign(), sum(Sale::AMOUNT_MINOR)))
+                .all()
+                .await
+                .unwrap_err(),
+        );
     })
     .await
     .unwrap();
