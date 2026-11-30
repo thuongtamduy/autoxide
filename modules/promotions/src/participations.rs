@@ -7,19 +7,15 @@ use autoxide_kernel::time::Timestamp;
 use std::collections::{BTreeMap, BTreeSet};
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::{Col, Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
+use autoxide_kernel::http::Schema;
+use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::reference::Submitted;
-use autoxide_kernel::rows;
-use autoxide_kernel::tenancy::{OrgId, OrgTree, ScopeExt, TenantContext};
-use sea_orm::sea_query::OnConflict;
-use sea_orm::{
-    ActiveModelTrait, ActiveValue::Set, ColumnTrait, DatabaseTransaction, EntityTrait, QueryFilter,
-};
+use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::entity::{flash_item, participation, promotion};
@@ -33,7 +29,7 @@ use crate::service::{PromotionsService, bump_revision, now, readable, writable};
 const MAX_ITEMS: usize = 500;
 
 /// One product a seller puts into a platform promotion.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = PromotionsParticipationItem)]
 pub(crate) struct ParticipationItem {
@@ -49,7 +45,7 @@ pub(crate) struct ParticipationItem {
 }
 
 /// A seller's application to join a platform promotion.
-#[derive(Debug, Deserialize, ToSchema)]
+#[derive(Debug, Deserialize, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = PromotionsParticipationRequest)]
 pub(crate) struct ParticipationRequest {
@@ -60,7 +56,7 @@ pub(crate) struct ParticipationRequest {
 }
 
 /// A seller's application, as it stands.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = PromotionsParticipation)]
 pub(crate) struct ParticipationView {
     pub id: Uuid,
@@ -116,12 +112,12 @@ fn already_reviewed() -> Error {
 }
 
 /// Đọc và khoá dòng chương trình `id` tới hết `transaction` ghi.
-async fn locked_program(
-    transaction: &DatabaseTransaction,
-    tenant: &TenantContext,
-    id: Uuid,
-) -> Result<promotion::Model, Error> {
-    rows::lock_one(transaction, promotion::Entity::find_by_id(id).scoped(tenant))
+async fn locked_program(transaction: &TenantTx, id: Uuid) -> Result<promotion::Model, Error> {
+    transaction
+        .find::<promotion::Model>()
+        .filter(promotion::Model::ID.eq(id))
+        .for_update()
+        .one()
         .await?
         .ok_or_else(|| not_found(id))
 }
@@ -189,10 +185,10 @@ impl PromotionsService {
             return Err(Error::validation(problems));
         }
         let seller = request.org_id;
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         // Khoá dòng chương trình (D-181): đăng ký, duyệt và đổi trạng thái chương trình nối đuôi
         // nhau trên Postgres — người bán không sửa được lần đăng ký đang được duyệt.
-        let program = locked_program(&transaction, tenant, id).await?;
+        let program = locked_program(&transaction, id).await?;
         // Người bán thấy chương trình của sàn ở nút cấp trên của mình; nút khác thì như không có.
         let lineage =
             OrgTree::ancestors(&transaction, tenant.id(), OrgId::from_uuid(seller)).await?;
@@ -203,19 +199,19 @@ impl PromotionsService {
         if !open_for_sellers(&program) {
             return Err(closed());
         }
-        let existing = participation::Entity::find()
-            .filter(participation::Column::PromotionId.eq(id))
-            .filter(participation::Column::SellerOrgId.eq(seller))
-            .scoped(tenant)
-            .one(&transaction)
+        let existing = transaction
+            .find::<participation::Model>()
+            .filter(participation::Model::PROMOTION_ID.eq(id))
+            .filter(participation::Model::SELLER_ORG_ID.eq(seller))
+            .one()
             .await?;
         if existing.as_ref().is_some_and(|found| found.status == "approved") {
             return Err(already_reviewed());
         }
-        let taken: BTreeSet<Uuid> = flash_item::Entity::find()
-            .filter(flash_item::Column::PromotionId.eq(id))
-            .scoped(tenant)
-            .all(&transaction)
+        let taken: BTreeSet<Uuid> = transaction
+            .find::<flash_item::Model>()
+            .filter(flash_item::Model::PROMOTION_ID.eq(id))
+            .all()
             .await?
             .into_iter()
             .map(|row| row.variant_id)
@@ -240,44 +236,52 @@ impl PromotionsService {
         let at = now();
         let result = match existing {
             Some(found) => {
-                let mut row: participation::ActiveModel = found.into();
-                row.items = Set(items);
-                row.status = Set("pending".to_owned());
-                row.reviewed_by = Set(None);
-                row.reviewed_at = Set(None);
-                row.updated_at = Set(at);
-                Submitted::Replayed(row.update(&transaction).await?)
+                transaction
+                    .update::<participation::Model>()
+                    .set(participation::Model::ITEMS, items.clone())
+                    .set(participation::Model::STATUS, "pending".to_owned())
+                    .set(participation::Model::REVIEWED_BY, None)
+                    .set(participation::Model::REVIEWED_AT, None)
+                    .set(participation::Model::UPDATED_AT, at)
+                    .filter(participation::Model::ID.eq(found.id))
+                    .exec()
+                    .await?;
+                Submitted::Replayed(participation::Model {
+                    items,
+                    status: "pending".to_owned(),
+                    reviewed_by: None,
+                    reviewed_at: None,
+                    updated_at: at,
+                    ..found
+                })
             }
             None => {
                 // Hai lần đăng ký cùng lúc: khoá duy nhất (khách, chương trình, người bán) giữ một dòng.
-                participation::Entity::insert(participation::ActiveModel {
-                    id: Set(Uuid::now_v7()),
-                    tenant_id: Set(tenant.id().as_uuid()),
-                    promotion_id: Set(id),
-                    seller_org_id: Set(seller),
-                    status: Set("pending".to_owned()),
-                    items: Set(items),
-                    reviewed_by: Set(None),
-                    reviewed_at: Set(None),
-                    created_at: Set(at),
-                    updated_at: Set(at),
-                })
-                .on_conflict(
-                    OnConflict::columns([
-                        participation::Column::TenantId,
-                        participation::Column::PromotionId,
-                        participation::Column::SellerOrgId,
+                transaction
+                    .insert(participation::Model {
+                        id: Uuid::now_v7(),
+                        tenant_id: TenantKey::new(tenant.id()),
+                        promotion_id: id,
+                        seller_org_id: seller,
+                        status: "pending".to_owned(),
+                        items,
+                        reviewed_by: None,
+                        reviewed_at: None,
+                        created_at: at,
+                        updated_at: at,
+                    })
+                    .on_conflict_do_nothing([
+                        participation::Model::TENANT_ID.key(),
+                        participation::Model::PROMOTION_ID.key(),
+                        participation::Model::SELLER_ORG_ID.key(),
                     ])
-                    .do_nothing()
-                    .to_owned(),
-                )
-                .exec_without_returning(&transaction)
-                .await?;
-                let row = participation::Entity::find()
-                    .filter(participation::Column::PromotionId.eq(id))
-                    .filter(participation::Column::SellerOrgId.eq(seller))
-                    .scoped(tenant)
-                    .one(&transaction)
+                    .exec()
+                    .await?;
+                let row = transaction
+                    .find::<participation::Model>()
+                    .filter(participation::Model::PROMOTION_ID.eq(id))
+                    .filter(participation::Model::SELLER_ORG_ID.eq(seller))
+                    .one()
                     .await?
                     .ok_or_else(|| {
                         Error::internal("the application just written cannot be read")
@@ -301,24 +305,24 @@ impl PromotionsService {
         id: Uuid,
         page: &PageRequest,
     ) -> Result<Page<ParticipationView>, Error> {
-        let read = tenant.database().read();
-        let program = promotion::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(read)
+        let read = tenant.db().read();
+        let program = read
+            .find::<promotion::Model>()
+            .filter(promotion::Model::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| not_found(id))?;
-        let mut select = participation::Entity::find()
-            .filter(participation::Column::PromotionId.eq(id))
-            .scoped(tenant);
-        if readable(principal, read, &READ, program.org_id, || not_found(id)).await.is_err() {
-            select = select.filter(principal.scope_condition(
+        let mut select =
+            read.find::<participation::Model>().filter(participation::Model::PROMOTION_ID.eq(id));
+        if readable(principal, &read, &READ, program.org_id, || not_found(id)).await.is_err() {
+            select = select.filter(principal.scope(
                 &PARTICIPATE,
-                participation::Column::SellerOrgId,
-                None,
+                participation::Model::SELLER_ORG_ID,
+                None::<Col<participation::Model, Uuid>>,
             )?);
         }
         // Theo thứ tự tạo (id UUIDv7), keyset trong database (index `promotions_participations_page_idx`).
-        let rows = fetch_page(select, participation::Column::Id, |row| row.id, page, read).await?;
+        let rows = select.page(participation::Model::ID, page).await?;
         Ok(rows.map(|row| present(&row)))
     }
 
@@ -332,15 +336,16 @@ impl PromotionsService {
         approve: bool,
     ) -> Result<ParticipationView, Error> {
         let actor = Actor::from(principal);
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         // Khoá dòng chương trình trước khi đọc lần đăng ký (D-181): duyệt và từ chối cùng lúc từng
         // cùng thấy `pending` trên Postgres — suất flash sale đã thêm nhưng hồ sơ ghi `rejected`.
-        let program = locked_program(&transaction, tenant, id).await?;
+        let program = locked_program(&transaction, id).await?;
         writable(principal, &transaction, &PUBLISH, program.org_id, || not_found(id)).await?;
-        let found = participation::Entity::find_by_id(participation_id)
-            .filter(participation::Column::PromotionId.eq(id))
-            .scoped(tenant)
-            .one(&transaction)
+        let found = transaction
+            .find::<participation::Model>()
+            .filter(participation::Model::ID.eq(participation_id))
+            .filter(participation::Model::PROMOTION_ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| not_found(id))?;
         if found.status == "approved" {
@@ -352,39 +357,46 @@ impl PromotionsService {
         let at = now();
         if approve {
             for item in items_of(&found) {
-                flash_item::Entity::insert(flash_item::ActiveModel {
-                    id: Set(Uuid::now_v7()),
-                    tenant_id: Set(tenant.id().as_uuid()),
-                    promotion_id: Set(id),
-                    variant_id: Set(item.variant_id),
-                    sale_price_minor: Set(item.sale_price_minor),
-                    value_bp: Set(item.value_bp),
-                    quantity_limit: Set(item.quantity_limit),
-                    quantity_used: Set(0),
-                    per_customer_quantity_limit: Set(item.per_customer_quantity_limit),
-                })
-                .on_conflict(
-                    OnConflict::columns([
-                        flash_item::Column::TenantId,
-                        flash_item::Column::PromotionId,
-                        flash_item::Column::VariantId,
+                transaction
+                    .insert(flash_item::Model {
+                        id: Uuid::now_v7(),
+                        tenant_id: TenantKey::new(tenant.id()),
+                        promotion_id: id,
+                        variant_id: item.variant_id,
+                        sale_price_minor: item.sale_price_minor,
+                        value_bp: item.value_bp,
+                        quantity_limit: item.quantity_limit,
+                        quantity_used: 0,
+                        per_customer_quantity_limit: item.per_customer_quantity_limit,
+                    })
+                    .on_conflict_do_nothing([
+                        flash_item::Model::TENANT_ID.key(),
+                        flash_item::Model::PROMOTION_ID.key(),
+                        flash_item::Model::VARIANT_ID.key(),
                     ])
-                    .do_nothing()
-                    .to_owned(),
-                )
-                .exec_without_returning(&transaction)
-                .await?;
+                    .exec()
+                    .await?;
             }
         }
         let status = if approve { "approved" } else { "rejected" };
-        let mut row: participation::ActiveModel = found.into();
-        row.status = Set(status.to_owned());
-        row.reviewed_by = Set(Some(principal.user_id()));
-        row.reviewed_at = Set(Some(at));
-        row.updated_at = Set(at);
-        let row = row.update(&transaction).await?;
+        transaction
+            .update::<participation::Model>()
+            .set(participation::Model::STATUS, status.to_owned())
+            .set(participation::Model::REVIEWED_BY, Some(principal.user_id()))
+            .set(participation::Model::REVIEWED_AT, Some(at))
+            .set(participation::Model::UPDATED_AT, at)
+            .filter(participation::Model::ID.eq(found.id))
+            .exec()
+            .await?;
+        let row = participation::Model {
+            status: status.to_owned(),
+            reviewed_by: Some(principal.user_id()),
+            reviewed_at: Some(at),
+            updated_at: at,
+            ..found
+        };
         if program.status != Status::Draft.as_str() {
-            let view = crate::programs::store_load(&transaction, tenant, id)
+            let view = crate::programs::store_load(&transaction, id)
                 .await?
                 .ok_or_else(|| not_found(id))?;
             record_version(&transaction, tenant, &view, "participation", &actor).await?;

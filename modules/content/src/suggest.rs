@@ -19,7 +19,7 @@ use crate::publishing::words;
 /// Bài viết và trang đang công khai. Giữ service để dùng chung chốt số lượt tìm công khai cùng lúc.
 pub(crate) struct Entries(pub(crate) std::sync::Arc<crate::service::ContentService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl SuggestSource for Entries {
     fn kind(&self) -> &'static str {
         "content.entry"

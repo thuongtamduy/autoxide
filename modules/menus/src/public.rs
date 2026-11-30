@@ -16,27 +16,26 @@
 //! bao giờ nhận menu của nhau; mỗi khách một bộ đếm thế hệ, nên lệnh ghi của khách này không làm
 //! mất cache của khách khác. `ETag` tính cả ID khách.
 
-use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use autoxide_kernel::error::Error;
+use autoxide_kernel::http::Schema;
 use autoxide_kernel::resource::{Resource, ResourceRef};
 use autoxide_kernel::response::Data;
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
+use autoxide_kernel::time::{Duration, Timestamp};
 use autoxide_kernel::unstable::tenancy::Site;
 use autoxide_media::api::{MediaRef, MediaVisibility};
 use serde::Serialize;
-use utoipa::ToSchema;
 use uuid::Uuid;
 
-use crate::entity::item;
+use crate::entity::item::Item;
 use crate::items::{Node, tree};
 use crate::service::MenuService;
 
 /// A website menu ready to show: links worked out, hidden targets left out.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Schema)]
 pub(crate) struct PublicSiteMenu {
     #[schema(example = "main")]
     pub key: String,
@@ -47,7 +46,7 @@ pub(crate) struct PublicSiteMenu {
 }
 
 /// An item of a public menu.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Schema)]
 pub(crate) struct PublicSiteMenuItem {
     /// The label set on the item, or else the title of the object it points to.
     pub label: String,
@@ -71,7 +70,7 @@ pub(crate) struct PublicSiteMenuItem {
 }
 
 /// An object of a module, as a resource type and an id.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Schema)]
 pub(crate) struct PublicMenuTarget {
     #[schema(example = "content.term")]
     pub kind: String,
@@ -79,7 +78,7 @@ pub(crate) struct PublicMenuTarget {
 }
 
 /// A small label on a menu item.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Schema)]
 pub(crate) struct PublicMenuBadge {
     #[schema(example = "-50%")]
     pub text: String,
@@ -88,7 +87,7 @@ pub(crate) struct PublicMenuBadge {
 }
 
 /// An object featured in a drop-down panel.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Schema)]
 pub(crate) struct PublicMenuFeature {
     #[serde(rename = "ref")]
     pub target: PublicMenuTarget,
@@ -100,7 +99,7 @@ pub(crate) struct PublicMenuFeature {
 }
 
 /// A public picture.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Schema)]
 pub(crate) struct PublicMenuImage {
     /// Address of the picture; it changes when the picture changes, so it may be cached long.
     pub url: String,
@@ -195,12 +194,12 @@ impl MenuService {
                 .await?
                 .ok_or_else(|| public_not_found(key, &locale))?,
         };
-        let items = self.items_of(tenant.database().read(), tenant, found.id).await?;
+        let items = self.items_of(&tenant.db().read(), found.id).await?;
         let next_change = next_badge_change(&items, now);
         let resolved = self.resolve(tenant, &tree(items), &found.locale, now).await?;
         let menu = PublicSiteMenu { key: found.key, locale: found.locale, items: resolved };
         let etag = fingerprint(tenant.id(), &Data { data: &menu })?;
-        let mut expires_at = now + SignedDuration::from_secs(ttl);
+        let mut expires_at = now + Duration::from_secs(ttl);
         if let Some(next_change) = next_change {
             expires_at = expires_at.min(next_change);
         }
@@ -282,7 +281,7 @@ impl MenuService {
 
 // Tình trạng hiện tại của một đích (màn quản trị, `include=targets`).
 /// How the object of a menu item stands now.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Schema)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum TargetState {
     Public,
@@ -355,7 +354,7 @@ struct Context<'a> {
     now: Timestamp,
 }
 
-fn collect<'a>(nodes: &'a [Node], rows: &mut Vec<&'a item::Model>) {
+fn collect<'a>(nodes: &'a [Node], rows: &mut Vec<&'a Item>) {
     for node in nodes {
         rows.push(&node.item);
         collect(&node.children, rows);
@@ -447,7 +446,7 @@ fn build_one(node: &Node, context: &Context<'_>) -> Option<PublicSiteMenuItem> {
 }
 
 /// Mốc gần nhất sau `now` mà một nhãn nổi bật bật hay tắt: cache không được giữ quá mốc đó.
-fn next_badge_change(items: &[item::Model], now: Timestamp) -> Option<Timestamp> {
+fn next_badge_change(items: &[Item], now: Timestamp) -> Option<Timestamp> {
     items
         .iter()
         .filter(|row| row.badge_text.is_some())

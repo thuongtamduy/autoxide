@@ -2,12 +2,11 @@
 //! (`inventory_settings`); quản trị chỗ giữ (xem, gỡ kẹt bằng tay).
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::{Col, Queries as _};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use sea_orm::sea_query::OnConflict;
-use sea_orm::{ActiveValue::Set, ColumnTrait, EntityTrait, QueryFilter, QueryOrder};
+use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::tenancy::TenantContext;
 use uuid::Uuid;
 
 use crate::api::{ReleaseReason, Reservation, ReservationStatus};
@@ -41,14 +40,15 @@ impl InventoryService {
         principal: &Principal,
         selling: Uuid,
     ) -> Result<Vec<SourceInput>, Error> {
-        let read = tenant.database().read();
-        principal.require_at(read, &SETTINGS_MANAGE, crate::service::at(selling)).await?;
-        let rows = source::Entity::find()
-            .filter(source::Column::SellingOrgId.eq(selling))
-            .scoped(tenant)
-            .order_by_asc(source::Column::Priority)
-            .order_by_asc(source::Column::Id)
-            .all(read)
+        let db = tenant.db();
+        let read = db.read();
+        principal.require_at(&read, &SETTINGS_MANAGE, crate::service::at(selling)).await?;
+        let rows = read
+            .find::<source::Model>()
+            .filter(source::Model::SELLING_ORG_ID.eq(selling))
+            .order_asc(source::Model::PRIORITY)
+            .order_asc(source::Model::ID)
+            .all()
             .await?;
         Ok(rows
             .into_iter()
@@ -88,24 +88,25 @@ impl InventoryService {
         for item in &sources {
             self.check_stock_unit(tenant, item.warehouse_org_id).await?;
         }
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         writable(principal, &transaction, &SETTINGS_MANAGE, selling).await?;
-        source::Entity::delete_many()
-            .filter(source::Column::SellingOrgId.eq(selling))
-            .scoped(tenant)
-            .exec(&transaction)
+        transaction
+            .delete::<source::Model>()
+            .filter(source::Model::SELLING_ORG_ID.eq(selling))
+            .exec()
             .await?;
         for item in &sources {
-            source::Entity::insert(source::ActiveModel {
-                id: Set(Uuid::now_v7()),
-                tenant_id: Set(tenant.id().as_uuid()),
-                selling_org_id: Set(selling),
-                warehouse_org_id: Set(item.warehouse_org_id),
-                priority: Set(item.priority),
-                active: Set(item.active),
-            })
-            .exec_without_returning(&transaction)
-            .await?;
+            transaction
+                .insert(source::Model {
+                    id: Uuid::now_v7(),
+                    tenant_id: tenant.id().into(),
+                    selling_org_id: selling,
+                    warehouse_org_id: item.warehouse_org_id,
+                    priority: item.priority,
+                    active: item.active,
+                })
+                .exec()
+                .await?;
         }
         transaction.commit().await?;
         self.sources(tenant, principal, selling).await
@@ -117,13 +118,11 @@ impl InventoryService {
         principal: &Principal,
         org: Uuid,
     ) -> Result<StoreSettings, Error> {
-        let read = tenant.database().read();
-        principal.require_at(read, &SETTINGS_MANAGE, crate::service::at(org)).await?;
-        let row = settings::Entity::find()
-            .filter(settings::Column::OrgId.eq(org))
-            .scoped(tenant)
-            .one(read)
-            .await?;
+        let db = tenant.db();
+        let read = db.read();
+        principal.require_at(&read, &SETTINGS_MANAGE, crate::service::at(org)).await?;
+        let row =
+            read.find::<settings::Model>().filter(settings::Model::ORG_ID.eq(org)).one().await?;
         Ok(row.map_or_else(StoreSettings::default, |row| StoreSettings {
             prefer_nearby: row.prefer_nearby,
             allow_split: row.allow_split,
@@ -137,29 +136,29 @@ impl InventoryService {
         org: Uuid,
         input: StoreSettings,
     ) -> Result<StoreSettings, Error> {
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         writable(principal, &transaction, &SETTINGS_MANAGE, org).await?;
-        settings::Entity::insert(settings::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            tenant_id: Set(tenant.id().as_uuid()),
-            org_id: Set(org),
-            prefer_nearby: Set(input.prefer_nearby),
-            allow_split: Set(input.allow_split),
-            province_code: Set(None),
-            pickup: Set(false),
-            updated_at: Set(now()),
-        })
-        .on_conflict(
-            OnConflict::columns([settings::Column::TenantId, settings::Column::OrgId])
-                .update_columns([
-                    settings::Column::PreferNearby,
-                    settings::Column::AllowSplit,
-                    settings::Column::UpdatedAt,
-                ])
-                .to_owned(),
-        )
-        .exec_without_returning(&transaction)
-        .await?;
+        transaction
+            .insert(settings::Model {
+                id: Uuid::now_v7(),
+                tenant_id: tenant.id().into(),
+                org_id: org,
+                prefer_nearby: input.prefer_nearby,
+                allow_split: input.allow_split,
+                province_code: None,
+                pickup: false,
+                updated_at: now(),
+            })
+            .on_conflict_update(
+                [settings::Model::TENANT_ID.key(), settings::Model::ORG_ID.key()],
+                [
+                    settings::Model::PREFER_NEARBY.updated(),
+                    settings::Model::ALLOW_SPLIT.updated(),
+                    settings::Model::UPDATED_AT.updated(),
+                ],
+            )
+            .exec()
+            .await?;
         transaction.commit().await?;
         Ok(input)
     }
@@ -172,23 +171,24 @@ impl InventoryService {
         status: Option<ReservationStatus>,
         page: &PageRequest,
     ) -> Result<Page<Reservation>, Error> {
-        let scope = principal.scope_condition(
+        let scope = principal.scope(
             &RESERVATIONS_READ,
-            reservation::Column::SellingOrgId,
-            None,
+            reservation::Model::SELLING_ORG_ID,
+            None::<Col<reservation::Model, Uuid>>,
         )?;
-        let mut select = reservation::Entity::find().scoped(tenant).filter(scope);
+        let db = tenant.db();
+        let read = db.read();
+        let mut select = read.find::<reservation::Model>().filter(scope);
         if let Some(order) = order {
-            select = select.filter(reservation::Column::OrderId.eq(order));
+            select = select.filter(reservation::Model::ORDER_ID.eq(order));
         }
         if let Some(status) = status {
-            select = select.filter(reservation::Column::Status.eq(status.as_str()));
+            select = select.filter(reservation::Model::STATUS.eq(status.as_str().to_owned()));
         }
-        let read = tenant.database().read();
-        let found = fetch_page(select, reservation::Column::Id, |row| row.id, page, read).await?;
+        let found = select.page(reservation::Model::ID, page).await?;
         let mut data = Vec::with_capacity(found.data.len());
         for row in found.data {
-            data.push(load(read, tenant, row).await?);
+            data.push(load(&read, row).await?);
         }
         Ok(Page { data, pagination: found.pagination })
     }
@@ -200,15 +200,17 @@ impl InventoryService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<Reservation, Error> {
-        let read = tenant.database().read();
-        let row = reservation::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(read)
+        let db = tenant.db();
+        let read = db.read();
+        let row = read
+            .find::<reservation::Model>()
+            .filter(reservation::Model::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| not_found(id))?;
-        readable(principal, read, &ADJUST, row.selling_org_id, || not_found(id)).await?;
+        readable(principal, &read, &ADJUST, row.selling_org_id, || not_found(id)).await?;
         {
-            let transaction = tenant.database().begin_write().await?;
+            let transaction = db.begin_write().await?;
             writable(principal, &transaction, &ADJUST, row.selling_org_id).await?;
         }
         let order = row.order_id;

@@ -1,5 +1,5 @@
-//! Responses besides the envelopes of [`response`](crate::response): [`NoContent`], [`Download`], [`PublicCache`]
-//! and the [`NoStore`] wrapper. A file sent as a stream is [`StreamedDownload`](super::StreamedDownload).
+//! Responses besides the envelopes of [`response`](crate::response): [`NoContent`], [`Redirect`], [`Download`],
+//! [`PublicCache`] and the [`NoStore`] wrapper. A file sent as a stream is [`StreamedDownload`](super::StreamedDownload).
 
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
@@ -13,6 +13,54 @@ pub struct NoContent;
 impl IntoResponse for NoContent {
     fn into_response(self) -> Response {
         StatusCode::NO_CONTENT.into_response()
+    }
+}
+
+/// `302 Found` to `location` (`Location` header): send a browser on, e.g. from an OAuth authorization endpoint to a
+/// consent page or back to the client. The handler builds `location` itself; a value that is not a valid header
+/// (a line break) answers `500` instead of sending it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Redirect {
+    location: String,
+}
+
+impl Redirect {
+    /// `302 Found` to `location`.
+    pub fn found(location: impl Into<String>) -> Self {
+        Redirect { location: location.into() }
+    }
+
+    /// Where it sends the client.
+    pub fn location(&self) -> &str {
+        &self.location
+    }
+}
+
+impl IntoResponse for Redirect {
+    fn into_response(self) -> Response {
+        match HeaderValue::from_str(&self.location) {
+            Ok(location) => {
+                let mut response = StatusCode::FOUND.into_response();
+                response.headers_mut().insert(header::LOCATION, location);
+                response
+            }
+            Err(_) => {
+                crate::error::Error::internal("redirect location is not a valid header value")
+                    .into_response()
+            }
+        }
+    }
+}
+
+/// `202 Accepted` with no body: the server took the request on and finishes it later, and there is nothing to
+/// describe yet (a test mail handed to the mail queue, for example). With something to report, use
+/// [`Accepted`](crate::response::Accepted).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Queued;
+
+impl IntoResponse for Queued {
+    fn into_response(self) -> Response {
+        StatusCode::ACCEPTED.into_response()
     }
 }
 
@@ -76,18 +124,28 @@ impl IntoResponse for Download {
 ///
 /// The handler picks `max_age` itself, so `AUTOXIDE_HTTP_PUBLIC_CACHE_SECONDS` does not apply and no
 /// `Vary: Accept-Language` is added: use it only for bodies that do not depend on the language and that may be
-/// kept that long. Content that can change at any time uses the `public, no-cache` convention of the cache layer.
+/// kept that long. Content that can change at any time uses [`PublicCache::revalidate`] instead.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PublicCache<T> {
     body: T,
     etag: Option<String>,
-    max_age: u32,
+    // `None`: `public, no-cache` (hàm `revalidate`) — lớp cache của kernel đổi thành chính sách CDN đã cấu hình.
+    max_age: Option<u32>,
 }
 
 impl<T> PublicCache<T> {
     /// `body`, cacheable for `max_age` seconds.
     pub fn new(body: T, max_age: u32) -> Self {
-        PublicCache { body, etag: None, max_age }
+        PublicCache { body, etag: None, max_age: Some(max_age) }
+    }
+
+    /// `body` for a public read whose content can change at any time: `Cache-Control: public, no-cache`. For an
+    /// anonymous request the kernel's cache layer turns it into its configured public policy
+    /// (`AUTOXIDE_HTTP_PUBLIC_CACHE_SECONDS` for a CDN, browsers always revalidate) and adds
+    /// `Vary: Accept-Language, Accept-Encoding`; give an `ETag` with [`with_etag`](Self::with_etag) so a client
+    /// that has the same body gets `304`.
+    pub fn revalidate(body: T) -> Self {
+        PublicCache { body, etag: None, max_age: None }
     }
 
     /// With the `ETag` header `etag` (a quoted string such as `"abc123"`); `None` sends none. A value that is not
@@ -107,7 +165,11 @@ impl<T: IntoResponse> IntoResponse for PublicCache<T> {
         if let Some(value) = self.etag.and_then(|etag| HeaderValue::from_str(&etag).ok()) {
             headers.insert(header::ETAG, value);
         }
-        if let Ok(value) = HeaderValue::from_str(&format!("public, max-age={}", self.max_age)) {
+        let cache_control = match self.max_age {
+            Some(seconds) => format!("public, max-age={seconds}"),
+            None => "public, no-cache".to_owned(),
+        };
+        if let Ok(value) = HeaderValue::from_str(&cache_control) {
             headers.insert(header::CACHE_CONTROL, value);
         }
         response
@@ -119,8 +181,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn chuyen_huong_302_va_location_hong_thanh_500() {
+        let response = Redirect::found("https://example.com/consent?t=1").into_response();
+        assert_eq!(response.status(), StatusCode::FOUND);
+        assert_eq!(response.headers()[header::LOCATION], "https://example.com/consent?t=1");
+        let response = Redirect::found("https://example.com/\r\nSet-Cookie: x").into_response();
+        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        assert!(response.headers().get(header::LOCATION).is_none());
+    }
+
+    #[test]
     fn tra_204_va_tep_tai_ve() {
         assert_eq!(NoContent.into_response().status(), StatusCode::NO_CONTENT);
+        assert_eq!(Queued.into_response().status(), StatusCode::ACCEPTED);
         let response = Download::new(b"a,b\n".to_vec(), "text/csv; charset=utf-8", "đơn hàng.csv")
             .into_response();
         assert_eq!(response.status(), StatusCode::OK);
@@ -149,5 +222,10 @@ mod tests {
             .into_response();
         assert!(response.headers().get(header::ETAG).is_none());
         assert_eq!(response.headers()[header::CACHE_CONTROL], "public, max-age=60");
+        let response = PublicCache::revalidate(NoContent)
+            .with_etag(Some("\"abc\"".to_owned()))
+            .into_response();
+        assert_eq!(response.headers()[header::ETAG], "\"abc\"");
+        assert_eq!(response.headers()[header::CACHE_CONTROL], "public, no-cache");
     }
 }

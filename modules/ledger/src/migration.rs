@@ -68,7 +68,7 @@ const TABLES: [&str; 9] = [
     "ledger_books",
 ];
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl MigrationTrait for CreateLedger {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         manager
@@ -375,7 +375,7 @@ const PAYMENT_TABLES: [&str; 6] = [
     "ledger_payments",
 ];
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl MigrationTrait for CreatePayments {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         manager
@@ -636,7 +636,7 @@ const FLOW_TABLES: [&str; 5] = [
     "ledger_flow_settings",
 ];
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl MigrationTrait for CreateFlows {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         manager
@@ -928,7 +928,7 @@ impl MigrationName for CreateExchangeRates {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl MigrationTrait for CreateExchangeRates {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         manager
@@ -990,7 +990,7 @@ impl MigrationName for AddListIndexes {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl MigrationTrait for AddListIndexes {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         index(
@@ -1034,7 +1034,7 @@ impl MigrationName for AddBankPaymentIndex {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl MigrationTrait for AddBankPaymentIndex {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         index(
@@ -1069,7 +1069,7 @@ impl MigrationName for AddCapturedAmount {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl MigrationTrait for AddCapturedAmount {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         manager
@@ -1101,7 +1101,7 @@ impl MigrationName for AddSandboxFlag {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl MigrationTrait for AddSandboxFlag {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         manager

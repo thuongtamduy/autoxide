@@ -5,31 +5,25 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{
+    NoContent, Path, Query, Routes, Schema, State, ValidJson, Validate, endpoint,
+};
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
 use autoxide_kernel::response::{Data, Problem};
+use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
-use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 use uuid::Uuid;
-use validator::Validate;
 
 use super::HttpState;
 use crate::guardrail::GuardrailView;
 
-pub(super) fn routes() -> OpenApiRouter<Arc<HttpState>> {
-    OpenApiRouter::new()
-        .routes(routes!(list_guardrails))
-        .routes(routes!(applied_guardrails))
-        .routes(routes!(set_guardrail, remove_guardrail))
+pub(super) fn routes() -> Routes<Arc<HttpState>> {
+    routes![list_guardrails, applied_guardrails, set_guardrail, remove_guardrail]
 }
 
 /// The most permissions a tenant below this one can use.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct GuardrailResponse {
     /// The tenant limited by the guardrail (and every tenant below it).
     tenant_id: Uuid,
@@ -57,7 +51,7 @@ impl From<GuardrailView> for GuardrailResponse {
 }
 
 /// The guardrails that limit this tenant.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct AppliedGuardrailsResponse {
     /// The most permissions anyone can use in this tenant: what every guardrail allows together,
     /// sorted by name. `null` when no guardrail limits this tenant.
@@ -68,7 +62,7 @@ pub(crate) struct AppliedGuardrailsResponse {
 }
 
 /// A guardrail to set.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct GuardrailRequest {
     /// The permissions roles of that tenant may grant at most (see
@@ -80,12 +74,11 @@ pub(crate) struct GuardrailRequest {
 /// List the guardrails this tenant set for tenants below it.
 ///
 /// Requires `auth.guardrails.manage`. Newest first unless `order=asc`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/guardrails",
-    extensions(("x-permissions" = json!(["auth.guardrails.manage"]))),
+    permission = "auth.guardrails.manage",
     operation_id = "list_guardrails",
-    security(("bearer" = [])),
     params(PageQuery),
     responses(
         (status = 200, description = "One page of guardrails.", body = Page<GuardrailResponse>),
@@ -109,12 +102,11 @@ async fn list_guardrails(
 ///
 /// Requires `auth.roles.read`. Tenants above this one may set the most permissions anyone here can
 /// use; this lists them and what they allow together.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/guardrails/applied",
-    extensions(("x-permissions" = json!(["auth.roles.read"]))),
+    permission = "auth.roles.read",
     operation_id = "applied_guardrails",
-    security(("bearer" = [])),
     responses(
         (status = 200, description = "The guardrails on this tenant.", body = Data<AppliedGuardrailsResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
@@ -141,12 +133,11 @@ async fn applied_guardrails(
 /// check that tenant's roles for bans you want back before widening.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     put,
     path = "/guardrails/{tenant_id}",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["auth.guardrails.manage"]))),
+    permission = "auth.guardrails.manage", approval = "agent",
     operation_id = "set_guardrail",
-    security(("bearer" = [])),
     params(("tenant_id" = Uuid, Path, description = "Id of the tenant below this one.")),
     request_body = GuardrailRequest,
     responses(
@@ -172,12 +163,11 @@ async fn set_guardrail(
 /// Requires `auth.guardrails.manage`. Guardrails set by other tenants above stay.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/guardrails/{tenant_id}",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["auth.guardrails.manage"]))),
+    permission = "auth.guardrails.manage", approval = "agent",
     operation_id = "remove_guardrail",
-    security(("bearer" = [])),
     params(("tenant_id" = Uuid, Path, description = "Id of the tenant below this one.")),
     responses(
         (status = 204, description = "The guardrail was removed."),
@@ -191,7 +181,7 @@ async fn remove_guardrail(
     tenant: TenantContext,
     principal: Principal,
     Path(child): Path<Uuid>,
-) -> Result<StatusCode, Error> {
+) -> Result<NoContent, Error> {
     state.guardrails.remove(&tenant, &principal, child).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(NoContent)
 }

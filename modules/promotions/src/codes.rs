@@ -6,17 +6,15 @@
 use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::{Executor, Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
+use autoxide_kernel::http::Schema;
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler};
-use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QueryOrder, Set,
-};
+use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::tenancy::TenantContext;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::entity::{code, promotion};
@@ -25,7 +23,7 @@ use crate::events::{self, Change};
 use crate::model::{Purpose, Trigger};
 use crate::permissions::CODES_MANAGE;
 use crate::programs::not_found;
-use crate::service::{PromotionsService, is_unique_violation, now, readable, writable};
+use crate::service::{PromotionsService, now, readable, writable};
 
 /// Bảng chữ của mã sinh: không có `0`, `O`, `1`, `I`, `L`.
 const ALPHABET: &[u8] = b"23456789ABCDEFGHJKMNPQRSTUVWXYZ";
@@ -34,7 +32,9 @@ const ALPHABET: &[u8] = b"23456789ABCDEFGHJKMNPQRSTUVWXYZ";
 pub(crate) const INLINE_LIMIT: u32 = 500;
 
 /// Codes to add to a promotion.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, validator::Validate)]
+#[derive(
+    Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Schema, autoxide_kernel::http::Validate,
+)]
 #[serde(deny_unknown_fields)]
 #[schema(as = PromotionsNewCodes)]
 pub(crate) struct NewCodes {
@@ -115,33 +115,33 @@ fn check(input: &NewCodes) -> Result<(), Error> {
     if problems.is_empty() { Ok(()) } else { Err(Error::validation(problems)) }
 }
 
-/// Chèn một mã; `Ok(None)` khi trùng.
-async fn insert_code<C: ConnectionTrait>(
-    connection: &C,
+/// Chèn một mã; `Ok(None)` khi trùng. `ON CONFLICT DO NOTHING` trên unique `(tenant_id, code_key)`: trùng thì không
+/// chèn mà transaction vẫn dùng tiếp được (trên Postgres một câu lỗi làm hỏng cả transaction).
+async fn insert_code(
+    transaction: &TenantTx,
     tenant: &TenantContext,
     promotion_id: Uuid,
     text: &str,
     purpose: Purpose,
     usage_limit: Option<i64>,
 ) -> Result<Option<code::Model>, Error> {
-    let inserted = code::ActiveModel {
-        id: Set(Uuid::now_v7()),
-        tenant_id: Set(tenant.id().as_uuid()),
-        promotion_id: Set(promotion_id),
-        code: Set(text.to_owned()),
-        code_key: Set(code_key(text)),
-        purpose: Set(purpose.as_str().to_owned()),
-        usage_limit: Set(usage_limit),
-        usage_count: Set(0),
-        created_at: Set(now()),
-    }
-    .insert(connection)
-    .await;
-    match inserted {
-        Ok(row) => Ok(Some(row)),
-        Err(error) if is_unique_violation(&error) => Ok(None),
-        Err(error) => Err(error.into()),
-    }
+    let row = code::Model {
+        id: Uuid::now_v7(),
+        tenant_id: TenantKey::new(tenant.id()),
+        promotion_id,
+        code: text.to_owned(),
+        code_key: code_key(text),
+        purpose: purpose.as_str().to_owned(),
+        usage_limit,
+        usage_count: 0,
+        created_at: now(),
+    };
+    let inserted = transaction
+        .insert(row.clone())
+        .on_conflict_do_nothing([code::Model::TENANT_ID.key(), code::Model::CODE_KEY.key()])
+        .exec()
+        .await?;
+    Ok((inserted == 1).then_some(row))
 }
 
 impl PromotionsService {
@@ -155,10 +155,11 @@ impl PromotionsService {
     ) -> Result<Generated, Error> {
         check(input)?;
         let actor = Actor::from(principal);
-        let transaction = tenant.database().begin_write().await?;
-        let program = promotion::Entity::find_by_id(promotion_id)
-            .scoped(tenant)
-            .one(&transaction)
+        let transaction = tenant.db().begin_write().await?;
+        let program = transaction
+            .find::<promotion::Model>()
+            .filter(promotion::Model::ID.eq(promotion_id))
+            .one()
             .await?
             .ok_or_else(|| not_found(promotion_id))?;
         writable(principal, &transaction, &CODES_MANAGE, program.org_id, || {
@@ -219,9 +220,9 @@ impl PromotionsService {
         Ok(Generated::Created(rows))
     }
 
-    async fn insert_batch<C: ConnectionTrait>(
+    async fn insert_batch(
         &self,
-        connection: &C,
+        connection: &TenantTx,
         tenant: &TenantContext,
         job: &GenerateCodes,
     ) -> Result<Vec<code::Model>, Error> {
@@ -249,7 +250,7 @@ impl PromotionsService {
         Ok(rows)
     }
 
-    async fn codes_event<C: ConnectionTrait>(
+    async fn codes_event<C: Executor>(
         &self,
         transaction: &C,
         tenant: &TenantContext,
@@ -276,17 +277,19 @@ impl PromotionsService {
         promotion_id: Uuid,
         page: &PageRequest,
     ) -> Result<Page<code::Model>, Error> {
-        let read = tenant.database().read();
-        let program = promotion::Entity::find_by_id(promotion_id)
-            .scoped(tenant)
-            .one(read)
+        let read = tenant.db().read();
+        let program = read
+            .find::<promotion::Model>()
+            .filter(promotion::Model::ID.eq(promotion_id))
+            .one()
             .await?
             .ok_or_else(|| not_found(promotion_id))?;
-        readable(principal, read, &CODES_MANAGE, program.org_id, || not_found(promotion_id))
+        readable(principal, &read, &CODES_MANAGE, program.org_id, || not_found(promotion_id))
             .await?;
-        let select =
-            code::Entity::find().filter(code::Column::PromotionId.eq(promotion_id)).scoped(tenant);
-        fetch_page(select, code::Column::Id, |row| row.id, page, read).await
+        read.find::<code::Model>()
+            .filter(code::Model::PROMOTION_ID.eq(promotion_id))
+            .page(code::Model::ID, page)
+            .await
     }
 
     /// Mọi mã của chương trình dạng CSV (chống CSV injection bằng `autoxide_kernel::csv`).
@@ -296,19 +299,20 @@ impl PromotionsService {
         principal: &Principal,
         promotion_id: Uuid,
     ) -> Result<String, Error> {
-        let read = tenant.database().read();
-        let program = promotion::Entity::find_by_id(promotion_id)
-            .scoped(tenant)
-            .one(read)
+        let read = tenant.db().read();
+        let program = read
+            .find::<promotion::Model>()
+            .filter(promotion::Model::ID.eq(promotion_id))
+            .one()
             .await?
             .ok_or_else(|| not_found(promotion_id))?;
-        readable(principal, read, &CODES_MANAGE, program.org_id, || not_found(promotion_id))
+        readable(principal, &read, &CODES_MANAGE, program.org_id, || not_found(promotion_id))
             .await?;
-        let rows = code::Entity::find()
-            .filter(code::Column::PromotionId.eq(promotion_id))
-            .scoped(tenant)
-            .order_by_asc(code::Column::Id)
-            .all(read)
+        let rows = read
+            .find::<code::Model>()
+            .filter(code::Model::PROMOTION_ID.eq(promotion_id))
+            .order_asc(code::Model::ID)
+            .all()
             .await?;
         let header: Vec<String> = ["code", "purpose", "usage_limit", "usage_count", "created_at"]
             .map(str::to_owned)
@@ -332,14 +336,14 @@ impl PromotionsService {
 /// Bộ chạy job `promotions.generate_codes`.
 pub(crate) struct GenerateCodesJob(pub Arc<PromotionsService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for GenerateCodesJob {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let payload: GenerateCodes =
             serde_json::from_value(job.payload.clone()).map_err(Error::internal)?;
         let tenant =
             job.tenant.as_ref().ok_or_else(|| Error::internal("code job without a tenant"))?;
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         let rows = self.0.insert_batch(&transaction, tenant, &payload).await?;
         self.0
             .codes_event(&transaction, tenant, Actor::system(), payload.promotion_id, rows.len())

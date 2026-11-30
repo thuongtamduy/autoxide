@@ -3,17 +3,15 @@
 //! phải công khai). Chưa đặt gì thì dùng khung mặc định.
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
-use sea_orm::EntityTrait;
-use sea_orm::Set;
-use sea_orm::sea_query::OnConflict;
 use serde_json::{Value, json};
 
 use crate::custom::require_read;
-use crate::entity::branding;
+use crate::entity::Branding;
 use crate::events;
 use crate::layout::{Brand, DEFAULT_BACKGROUND, DEFAULT_PRIMARY, valid_color};
 use crate::permissions::BRANDING_MANAGE;
@@ -30,9 +28,9 @@ pub(crate) struct BrandingInput {
 }
 
 /// Dòng mặc định khi khách chưa đặt.
-fn default_row(tenant: &TenantContext) -> branding::Model {
-    branding::Model {
-        tenant_id: tenant.id().as_uuid(),
+fn default_row(tenant: &TenantContext) -> Branding {
+    Branding {
+        tenant_id: TenantKey::new(tenant.id()),
         brand_name: None,
         logo_url: None,
         primary_color: DEFAULT_PRIMARY.to_owned(),
@@ -52,12 +50,15 @@ impl NotificationsService {
         &self,
         tenant: &TenantContext,
         principal: &Principal,
-    ) -> Result<branding::Model, Error> {
+    ) -> Result<Branding, Error> {
         if !principal.has(&BRANDING_MANAGE) {
             require_read(principal)?;
         }
-        Ok(branding::Entity::find_by_id(tenant.id().as_uuid())
-            .one(tenant.database().read())
+        Ok(tenant
+            .db()
+            .read()
+            .find::<Branding>()
+            .one()
             .await?
             .unwrap_or_else(|| default_row(tenant)))
     }
@@ -67,7 +68,7 @@ impl NotificationsService {
         tenant: &TenantContext,
         principal: &Principal,
         input: BrandingInput,
-    ) -> Result<branding::Model, Error> {
+    ) -> Result<Branding, Error> {
         principal.require(&BRANDING_MANAGE)?;
         let brand_name = blank_to_none(input.brand_name);
         let logo_url = blank_to_none(input.logo_url);
@@ -106,8 +107,8 @@ impl NotificationsService {
         if !problems.is_empty() {
             return Err(Error::validation(problems));
         }
-        let row = branding::Model {
-            tenant_id: tenant.id().as_uuid(),
+        let row = Branding {
+            tenant_id: TenantKey::new(tenant.id()),
             brand_name,
             logo_url,
             primary_color: primary.to_ascii_lowercase(),
@@ -116,32 +117,23 @@ impl NotificationsService {
             updated_by: Some(principal.user_id()),
             updated_at: now(),
         };
-        let transaction = tenant.database().begin_write().await?;
-        branding::Entity::insert(branding::ActiveModel {
-            tenant_id: Set(row.tenant_id),
-            brand_name: Set(row.brand_name.clone()),
-            logo_url: Set(row.logo_url.clone()),
-            primary_color: Set(row.primary_color.clone()),
-            background_color: Set(row.background_color.clone()),
-            footer_text: Set(row.footer_text.clone()),
-            updated_by: Set(row.updated_by),
-            updated_at: Set(row.updated_at),
-        })
-        .on_conflict(
-            OnConflict::column(branding::Column::TenantId)
-                .update_columns([
-                    branding::Column::BrandName,
-                    branding::Column::LogoUrl,
-                    branding::Column::PrimaryColor,
-                    branding::Column::BackgroundColor,
-                    branding::Column::FooterText,
-                    branding::Column::UpdatedBy,
-                    branding::Column::UpdatedAt,
-                ])
-                .to_owned(),
-        )
-        .exec_without_returning(&transaction)
-        .await?;
+        let transaction = tenant.db().begin_write().await?;
+        transaction
+            .insert(row.clone())
+            .on_conflict_update(
+                [Branding::TENANT_ID.key()],
+                [
+                    Branding::BRAND_NAME.updated(),
+                    Branding::LOGO_URL.updated(),
+                    Branding::PRIMARY_COLOR.updated(),
+                    Branding::BACKGROUND_COLOR.updated(),
+                    Branding::FOOTER_TEXT.updated(),
+                    Branding::UPDATED_BY.updated(),
+                    Branding::UPDATED_AT.updated(),
+                ],
+            )
+            .exec()
+            .await?;
         self.outbox
             .record(
                 &transaction,
@@ -157,8 +149,11 @@ impl NotificationsService {
 
     /// Thương hiệu cho khung mail lúc gửi / xem trước.
     pub(crate) async fn brand(&self, tenant: &TenantContext) -> Result<Brand, Error> {
-        let row = branding::Entity::find_by_id(tenant.id().as_uuid())
-            .one(tenant.database().read())
+        let row = tenant
+            .db()
+            .read()
+            .find::<Branding>()
+            .one()
             .await?
             .unwrap_or_else(|| default_row(tenant));
         let mut footer_lines: Vec<String> = row.footer_text.iter().cloned().collect();

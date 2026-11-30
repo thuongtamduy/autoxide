@@ -4,33 +4,26 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{Path, Query, Routes, State, ValidJson, Validate, endpoint};
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
 use autoxide_kernel::reference::Submitted;
-use autoxide_kernel::response::{Created, Data, Problem};
+use autoxide_kernel::response::{Created, Data, Problem, Saved};
+use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
-use axum::extract::{Path, Query, State};
-use axum::response::{IntoResponse, Response};
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::participations::{ParticipationRequest, ParticipationView};
 use crate::permissions::{PARTICIPATE, PUBLISH, READ};
 use crate::service::PromotionsService;
 
-pub(crate) fn routes(service: Arc<PromotionsService>) -> OpenApiRouter {
-    OpenApiRouter::new()
-        .routes(routes!(list_participations, participate))
-        .routes(routes!(approve_participation))
-        .routes(routes!(reject_participation))
+pub(crate) fn routes(service: Arc<PromotionsService>) -> Routes {
+    routes![list_participations, participate, approve_participation, reject_participation,]
         .with_state(service)
 }
 
 // Service kiểm mọi trường và gom lỗi một lần (D-083).
 impl Validate for ParticipationRequest {
-    fn validate(&self) -> Result<(), validator::ValidationErrors> {
+    fn check(&self) -> Result<(), Error> {
         Ok(())
     }
 }
@@ -42,12 +35,11 @@ impl Validate for ParticipationRequest {
 /// platform reviews it; once approved, the products join the flash sale and you pay their
 /// discount. Applying again before the review replaces the products (200). Only flash sales that
 /// have not started take applications.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/promotions/{id}/participations",
-    extensions(("x-permissions" = json!(["promotions.participate"]))),
+    permission = "promotions.participate",
     operation_id = "apply_to_promotion",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the platform promotion.")),
     request_body = ParticipationRequest,
     responses(
@@ -66,12 +58,12 @@ async fn participate(
     principal: Principal,
     Path(id): Path<Uuid>,
     ValidJson(body): ValidJson<ParticipationRequest>,
-) -> Result<Response, Error> {
+) -> Result<Saved<ParticipationView>, Error> {
     principal.require(&PARTICIPATE)?;
     let location = format!("/api/v1/promotions/promotions/{id}/participations");
     Ok(match service.participate(&tenant, &principal, id, &body).await? {
-        Submitted::Created(view) => Created::new(location, view).into_response(),
-        Submitted::Replayed(view) => Data { data: view }.into_response(),
+        Submitted::Created(view) => Saved::Created(Created::new(location, view)),
+        Submitted::Replayed(view) => Saved::Existing(view),
     })
 }
 
@@ -80,12 +72,11 @@ async fn participate(
 /// Requires `promotions.read` on the promotion's unit (every application) or
 /// `promotions.participate` (the applications of your units). Newest first unless `order=asc`;
 /// paged with `limit` / `cursor`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/promotions/{id}/participations",
-    extensions(("x-permissions" = json!(["promotions.read", "promotions.participate"]))),
+    permission = ["promotions.read", "promotions.participate"],
     operation_id = "list_promotion_participations",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the platform promotion."), PageQuery),
     responses(
         (status = 200, description = "One page of the applications.", body = Page<ParticipationView>),
@@ -113,12 +104,11 @@ async fn list_participations(
 ///
 /// Requires `promotions.publish` on the promotion's unit. The products join the flash sale at
 /// the prices offered; their discount is paid by the seller. Only before the sale starts.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/promotions/{id}/participations/{participation_id}/approve",
-    extensions(("x-permissions" = json!(["promotions.publish"]))),
+    permission = "promotions.publish",
     operation_id = "approve_promotion_participation",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the platform promotion."), ("participation_id" = Uuid, Path, description = "Id of the application.")),
     responses(
         (status = 200, description = "Approved.", body = Data<ParticipationView>),
@@ -144,12 +134,11 @@ async fn approve_participation(
 ///
 /// Requires `promotions.publish` on the promotion's unit. The seller can apply again with other
 /// products or prices.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/promotions/{id}/participations/{participation_id}/reject",
-    extensions(("x-permissions" = json!(["promotions.publish"]))),
+    permission = "promotions.publish",
     operation_id = "reject_promotion_participation",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the platform promotion."), ("participation_id" = Uuid, Path, description = "Id of the application.")),
     responses(
         (status = 200, description = "Rejected.", body = Data<ParticipationView>),

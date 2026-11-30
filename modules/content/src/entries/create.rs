@@ -1,7 +1,10 @@
 //! Tạo, ghi và đọc bài: create / insert / get / list / published_paths.
 
 use super::*;
+use crate::entity::entry::{Column, Entity};
+use autoxide_kernel::pagination::{SortValue, fetch_page, fetch_page_by};
 use autoxide_kernel::time::Timestamp;
+use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 
 impl ContentService {
     /// Tạo một mục nháp. Cần `content.write` hoặc `content.write_own` (khi đó trang cha phải là
@@ -17,7 +20,7 @@ impl ContentService {
         if let Some(parent) = input.parent_id {
             // Trang cha không có thì `check_parent` báo bên dưới, cùng các lỗi khác.
             if let Some(row) =
-                Entity::find_by_id(parent).scoped(tenant).one(tenant.database().read()).await?
+                tenant.db().read().find::<Entry>().filter(Entry::ID.eq(parent)).one().await?
             {
                 permissions::require_parent(principal, &row)?;
             }
@@ -113,8 +116,7 @@ impl ContentService {
         self.apply(tenant, &mut candidate, fields, &mut problems).await?;
         mark_agent_written(principal, &mut candidate);
         if let Some(parent) = input.parent_id {
-            self.check_parent(tenant, tenant.database().read(), &candidate, parent, &mut problems)
-                .await?;
+            self.check_parent(&tenant.db().read(), &candidate, parent, &mut problems).await?;
         }
         if !problems.is_empty() {
             return Err(invalid(problems));
@@ -135,7 +137,7 @@ impl ContentService {
         let base = candidate.slug.clone();
         let field_target = self.entry_field_target(tenant, &candidate).await?;
         for _ in 0..SLUG_ATTEMPTS {
-            let transaction = tenant.database().begin_write().await?;
+            let transaction = tenant.db().begin_write().await?;
             // Nút của mục mới phải trong phạm vi viết của người tạo, và đang hoạt động (bước 34).
             permissions::require_write_at(principal, &transaction, tenant, &candidate).await?;
             if let Some(parent) = candidate.parent_id {
@@ -146,12 +148,12 @@ impl ContentService {
                 crate::publishing::paths::lock_tree(&transaction, tenant, &candidate.locale)
                     .await?;
                 let mut problems = Vec::new();
-                self.check_parent(tenant, &transaction, &candidate, parent, &mut problems).await?;
+                self.check_parent(&transaction, &candidate, parent, &mut problems).await?;
                 if !problems.is_empty() {
                     transaction.rollback().await?;
                     return Err(invalid(problems));
                 }
-                if !lock(&transaction, tenant, parent).await? {
+                if !lock(&transaction, parent).await? {
                     return Err(invalid(vec![FieldError::new(
                         "parent_id",
                         "not_found",
@@ -160,14 +162,14 @@ impl ContentService {
                 }
             }
             if auto_slug {
-                candidate.slug = free_slug(&transaction, tenant, &candidate, &base).await?;
-            } else if slug_taken(&transaction, tenant, &candidate).await? {
+                candidate.slug = free_slug(&transaction, &candidate, &base).await?;
+            } else if slug_taken(&transaction, &candidate).await? {
                 return Err(slug_conflict(&candidate.slug));
             }
-            let inserted = candidate.clone().into_active_model().insert(&transaction).await;
+            let inserted = transaction.insert(candidate.clone()).exec().await;
             let entry = match inserted {
-                Ok(entry) => entry,
-                Err(error) if is_unique_violation(&error) => {
+                Ok(_) => candidate.clone(),
+                Err(error) if autoxide_kernel::db::is_unique_violation(&error) => {
                     transaction.rollback().await?;
                     if self.translation_taken(tenant, &candidate).await? {
                         return Err(Error::conflict(
@@ -181,7 +183,7 @@ impl ContentService {
                     }
                     continue;
                 }
-                Err(error) => return Err(error.into()),
+                Err(error) => return Err(error),
             };
             if let Some(values) = stored_custom(&entry) {
                 self.custom_fields
@@ -228,9 +230,12 @@ impl ContentService {
         id: Uuid,
     ) -> Result<Entry, Error> {
         principal.require(&CONTENT_READ)?;
-        let entry = Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let entry = tenant
+            .db()
+            .read()
+            .find::<Entry>()
+            .filter(Entry::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| entry_not_found(id))?;
         permissions::require_org(principal, tenant, &entry, permissions::Need::Read).await?;
@@ -341,15 +346,17 @@ impl ContentService {
                 .to_owned();
             select = select.filter(Column::TranslationGroupId.not_in_subquery(translated));
         }
+        // Còn SeaORM: lọc theo trường tự định nghĩa và nhãn chưa có bản của lớp `db` ở kernel.
         let read = tenant.database().read();
-        match filter.sort {
+        let page = match filter.sort {
             EntrySort::CreatedAt => fetch_page(select, Column::Id, |row| row.id, page, read).await,
             EntrySort::UpdatedAt => {
-                let key = |row: &Entry| SortValue::Time(row.updated_at);
+                let key = |row: &entry::Model| SortValue::Time(row.updated_at);
                 fetch_page_by(select, Column::UpdatedAt, key, Column::Id, |row| row.id, page, read)
                     .await
             }
-        }
+        }?;
+        Ok(page.map(Entry::from))
     }
 
     /// Đường dẫn và lúc đăng của bản công khai của từng mục trong `ids` (một câu cho cả trang).
@@ -361,16 +368,14 @@ impl ContentService {
         if ids.is_empty() {
             return Ok(std::collections::HashMap::new());
         }
-        use crate::entity::published;
-        let rows: Vec<(Uuid, String, Timestamp)> = published::Entity::find()
-            .scoped(tenant)
-            .select_only()
-            .column(published::Column::EntryId)
-            .column(published::Column::Path)
-            .column(published::Column::PublishedAt)
-            .filter(published::Column::EntryId.is_in(ids.iter().copied()))
-            .into_tuple()
-            .all(tenant.database().read())
+        use crate::publishing::Published;
+        let rows: Vec<(Uuid, String, Timestamp)> = tenant
+            .db()
+            .read()
+            .find::<Published>()
+            .filter(Published::ENTRY_ID.is_in(ids.iter().copied()))
+            .select((Published::ENTRY_ID, Published::PATH, Published::PUBLISHED_AT))
+            .all()
             .await?;
         Ok(rows.into_iter().map(|(id, path, at)| (id, (path, at))).collect())
     }

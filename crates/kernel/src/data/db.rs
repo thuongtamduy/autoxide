@@ -96,11 +96,42 @@
 //! struct Order { id: uuid::Uuid, tenant_id: TenantKey }
 //! ```
 //!
+//! A nullable `id` column (`Option<Uuid>`: a column added to an old table, which SQLite cannot make NOT NULL) has
+//! no [`HasId`], so `page` does not take it; such a list pages with `page_keyed` / `page_by_keyed`:
+//!
+//! ```compile_fail,E0277
+//! # use autoxide_kernel::db::{HasId, Record, TenantKey};
+//! #[derive(Record)]
+//! #[record(table = "kernel_doc_note", scope = tenant)]
+//! struct Note { id: Option<uuid::Uuid>, tenant_id: TenantKey }
+//! fn needs_id<R: HasId>() {}
+//! needs_id::<Note>();
+//! ```
+//!
+//! Control (the column is `Uuid`, it compiles; the nullable one pages with `page_keyed`):
+//!
+//! ```no_run
+//! # use autoxide_kernel::db::{HasId, Queries as _, Record, TenantKey, TenantRead};
+//! # use autoxide_kernel::pagination::PageRequest;
+//! #[derive(Record)]
+//! #[record(table = "kernel_doc_note", scope = tenant)]
+//! struct Note { id: uuid::Uuid, tenant_id: TenantKey }
+//! #[derive(Record)]
+//! #[record(table = "kernel_doc_old", scope = tenant)]
+//! struct Old { id: Option<uuid::Uuid>, tenant_id: TenantKey }
+//! fn needs_id<R: HasId>() {}
+//! needs_id::<Note>();
+//! async fn list(read: &TenantRead<'_>, page: &PageRequest) {
+//!     let _ = read.find::<Old>().page_keyed(Old::ID, |row| row.id.unwrap_or_default(), page).await;
+//! }
+//! ```
+//!
 //! The library types stay inside the kernel. Kernel functions that write alongside a module take
 //! `&impl Executor`, which every handle is.
 
 mod bounded;
 mod check;
+mod grouped;
 mod guard;
 mod handle;
 mod query;
@@ -119,6 +150,7 @@ pub(crate) use check::register_control_plane;
 #[cfg(feature = "testing")]
 #[doc(hidden)]
 pub use check::register_control_plane_for_tests;
+pub use grouped::{GroupKey, Grouped, Having};
 #[cfg(feature = "testing")]
 #[doc(hidden)]
 pub use guard::register_tenant_tables_for_tests;
@@ -134,10 +166,11 @@ pub use handle::{
 #[cfg(feature = "testing")]
 #[doc(hidden)]
 pub use handle::{all_tenants_for_tests, control_plane_for_tests};
-pub use query::{Find, Grouped, HasId, Queries, Sub};
+pub use query::{Find, HasId, Queries, Sub};
+pub(crate) use record::scope_kernel_sub;
 pub use record::{
-    Agg, Col, ColName, Cond, Expr, Global, On, Record, Scope, Selectable, Selection, Tenant,
-    Updated, count, count_distinct, max, min, sum,
+    Agg, Assignment, Col, ColName, Comparable, Cond, Expr, Fallback, Global, On, Record, Scope,
+    Selectable, Selection, Tenant, Updated, count, count_distinct, max, min, sum,
 };
 pub use sql::Sql;
 pub use value::{

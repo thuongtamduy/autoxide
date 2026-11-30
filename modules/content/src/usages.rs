@@ -50,7 +50,7 @@ fn referrer_of(row: entry::Model, media: Option<Uuid>) -> KeyedReferrer {
     )
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl ReferenceSource for Entries {
     async fn referrers(
         &self,

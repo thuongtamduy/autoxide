@@ -4,14 +4,12 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use autoxide_kernel::database::Database;
+use autoxide_kernel::db::{AllTenants, Queries as _};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, Delivered, EventHandler, Subscription};
 use autoxide_kernel::job::{JobContext, JobHandler, JobRegistration, Schedule};
 use autoxide_kernel::reference::Submitted;
-use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext, TenantId};
-use sea_orm::sea_query::OnConflict;
-use sea_orm::{ActiveValue::Set, ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
+use autoxide_kernel::tenancy::{OrgId, TenantContext, TenantId};
 use uuid::Uuid;
 
 use crate::api::{
@@ -42,7 +40,7 @@ fn too_many(count: usize) -> Result<(), Error> {
     Ok(())
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl Inventory for InventoryService {
     async fn availability(
         &self,
@@ -52,11 +50,13 @@ impl Inventory for InventoryService {
     ) -> Result<Vec<Availability>, Error> {
         too_many(variant_ids.len())?;
         let (orgs, _) = self.candidates(tenant, selling_org_id.as_uuid(), None, None).await?;
-        let rows = level::Entity::find()
-            .filter(level::Column::OrgId.is_in(orgs.clone()))
-            .filter(level::Column::VariantId.is_in(variant_ids.to_vec()))
-            .scoped(tenant)
-            .all(tenant.database().read())
+        let rows = tenant
+            .db()
+            .read()
+            .find::<level::Model>()
+            .filter(level::Model::ORG_ID.is_in(orgs.clone()))
+            .filter(level::Model::VARIANT_ID.is_in(variant_ids.to_vec()))
+            .all()
             .await?;
         let mut found = Vec::with_capacity(rows.len());
         for org in &orgs {
@@ -138,23 +138,23 @@ impl Inventory for InventoryService {
 }
 
 impl InventoryService {
-    /// Trả chỗ giữ `held` quá hạn trong `database` (mọi khách), tối đa `EXPIRE_BATCH` một lượt;
-    /// mỗi chỗ một transaction.
-    pub(crate) async fn expire_due(&self, database: &Database) -> Result<u64, Error> {
-        let due: Vec<(Uuid, Uuid)> = reservation::Entity::find()
-            .select_only()
-            .column(reservation::Column::TenantId)
-            .column(reservation::Column::OrderId)
-            .filter(reservation::Column::Status.eq(ReservationStatus::Held.as_str()))
-            .filter(reservation::Column::ExpiresAt.lte(now()))
-            .order_by_asc(reservation::Column::ExpiresAt)
+    /// Trả chỗ giữ `held` quá hạn trên database của `all` (mọi khách), tối đa `EXPIRE_BATCH` một lượt;
+    /// mỗi chỗ một transaction (của đúng khách, qua `tenant.db()`).
+    pub(crate) async fn expire_due(&self, all: AllTenants<'_>) -> Result<u64, Error> {
+        // Quét mọi khách của database: job lịch chạy một lần cho cả database (D-20261128-job-all-tenants).
+        let due: Vec<(autoxide_kernel::db::TenantKey, Uuid)> = all
+            .read()
+            .find::<reservation::Model>()
+            .filter(reservation::Model::STATUS.eq(ReservationStatus::Held.as_str().to_owned()))
+            .filter(reservation::Model::EXPIRES_AT.lte(Some(now())))
+            .order_asc(reservation::Model::EXPIRES_AT)
             .limit(self.config.expire_batch)
-            .into_tuple()
-            .all(database.read())
+            .select((reservation::Model::TENANT_ID, reservation::Model::ORDER_ID))
+            .all()
             .await?;
         let mut expired = 0;
         for (tenant, order) in due {
-            let tenant = self.databases.tenant(TenantId::from_uuid(tenant)).await?;
+            let tenant = self.databases.tenant(TenantId::from_uuid(tenant.as_uuid())).await?;
             match self.release(&tenant, order, ReleaseReason::Expired, &Actor::system()).await {
                 Ok(Some(found)) if found.status == ReservationStatus::Expired => expired += 1,
                 Ok(_) => {}
@@ -174,29 +174,31 @@ impl InventoryService {
         province: Option<String>,
         pickup: bool,
     ) -> Result<(), Error> {
-        let row = settings::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            tenant_id: Set(tenant.id().as_uuid()),
-            org_id: Set(org),
-            prefer_nearby: Set(false),
-            allow_split: Set(false),
-            province_code: Set(province),
-            pickup: Set(pickup),
-            updated_at: Set(now()),
+        let row = settings::Model {
+            id: Uuid::now_v7(),
+            tenant_id: tenant.id().into(),
+            org_id: org,
+            prefer_nearby: false,
+            allow_split: false,
+            province_code: province,
+            pickup,
+            updated_at: now(),
         };
-        settings::Entity::insert(row)
-            .on_conflict(
-                OnConflict::columns([settings::Column::TenantId, settings::Column::OrgId])
-                    .update_columns([
-                        settings::Column::ProvinceCode,
-                        settings::Column::Pickup,
-                        settings::Column::UpdatedAt,
-                    ])
-                    .to_owned(),
+        // Một câu upsert: transaction ghi ngắn, như `Database::write()` trước đây.
+        let transaction = tenant.db().begin_write().await?;
+        transaction
+            .insert(row)
+            .on_conflict_update(
+                [settings::Model::TENANT_ID.key(), settings::Model::ORG_ID.key()],
+                [
+                    settings::Model::PROVINCE_CODE.updated(),
+                    settings::Model::PICKUP.updated(),
+                    settings::Model::UPDATED_AT.updated(),
+                ],
             )
-            .exec_without_returning(tenant.database().write())
+            .exec()
             .await?;
-        Ok(())
+        transaction.commit().await
     }
 }
 
@@ -229,7 +231,7 @@ pub(crate) fn schedules() -> Vec<Schedule> {
 /// Ghi phiếu nhập (`false`) hay trả hàng nhà cung cấp (`true`) vào sổ cái.
 struct PostToLedger(Arc<InventoryService>, bool);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for PostToLedger {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let tenant =
@@ -248,19 +250,19 @@ impl JobHandler for PostToLedger {
 
 struct ExpireLots(Arc<InventoryService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for ExpireLots {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        self.0.expire_lots(&job.database).await.map(|_| ())
+        self.0.expire_lots(job.all_tenants("inventory lot expiry")).await.map(|_| ())
     }
 }
 
 struct ExpireReservations(Arc<InventoryService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for ExpireReservations {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        self.0.expire_due(&job.database).await.map(|_| ())
+        self.0.expire_due(job.all_tenants("inventory reservation expiry")).await.map(|_| ())
     }
 }
 
@@ -270,7 +272,7 @@ pub(crate) fn subscriptions(service: &Arc<InventoryService>) -> Vec<Subscription
 
 struct Listener(Arc<InventoryService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl EventHandler for Listener {
     async fn handle(&self, event: &Delivered) -> Result<(), Error> {
         if event.name == PROFILE_UPDATED {

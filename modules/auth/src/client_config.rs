@@ -2,14 +2,14 @@
 //! nào máy chủ cho dùng, để trang đăng nhập chỉ hiện nút dùng được. Không có secret nào.
 
 use autoxide_kernel::error::Error;
+use autoxide_kernel::http::Schema;
 use autoxide_kernel::module::ClientSection;
 use serde::Serialize;
-use utoipa::ToSchema;
 
 use crate::config::AuthConfig;
 
 /// Sign-in settings an interface needs.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 #[schema(as = AuthClientConfig)]
 struct AuthClientConfig {
     /// `true` when people can sign in with a link sent by email (`AUTOXIDE_AUTH_LOGIN_LINK`,

@@ -53,7 +53,8 @@ Trong sandbox:
 - **Mail** chỉ tới email đã xác minh của nhân viên vào được sandbox. Mail tới người khác bị giữ lại,
   không gửi.
 - **Webhook** chỉ gửi tới URL bắt đầu bằng một tiền tố trong cài đặt khách `kernel.sandbox.webhook_urls`
-  (đặt trong sandbox; mặc định rỗng). Lần giao khác nhận trạng thái `sandboxed`.
+  (đặt trong sandbox; mặc định rỗng). Lần giao khác nhận trạng thái `sandboxed`. Mọi lần giao gửi từ sandbox
+  mang header `Autoxide-Sandbox: true`, để bên nhận phân biệt dữ liệu thử với dữ liệu thật.
 
 Mọi thứ bị giữ lại nằm trong hộp thư giả của sandbox:
 
@@ -83,10 +84,13 @@ curl -sS "$API/api/v1/ledger/payments/$LEDGER_PAYMENT_ID/simulate" \
 ```
 
 Lệnh đi đúng đường của thông báo từ đối tác: khoản thành `succeeded` và đơn thành `confirmed` ngay sau
-đó. `{"outcome": "failed"}` làm khoản hỏng; `amount` khác số phải thu
+đó. `{"outcome": "failed"}` làm khoản hỏng (không gửi kèm `amount`: khoản hỏng không thu được gì, nên
+`amount` bị từ chối với `422`); `amount` khác số phải thu
 (`{"outcome": "succeeded", "amount": {"amount": "100000", "currency": "VND"}}`) đưa khoản vào
-`needs_review`, để tập gỡ chênh lệch. Chỉ giả lập được khoản `pending` tạo trong sandbox; chưa hỗ trợ
-thanh toán chuyển khoản (VietQR). AI agent dùng tool MCP `ledger.simulate_payment`.
+`needs_review`, để tập gỡ chênh lệch. Chỉ giả lập được khoản `pending` tạo trong sandbox, mỗi khoản một
+lần: hai yêu cầu gửi cùng lúc thì yêu cầu sau trả `409` (`ledger.payment_already_simulated` hay
+`ledger.payment_state`) và không đổi gì. Chưa hỗ trợ thanh toán chuyển khoản (VietQR). AI agent dùng tool MCP
+`ledger.simulate_payment`.
 
 ## Đem thay đổi về
 

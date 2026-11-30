@@ -6,13 +6,13 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
+use autoxide_kernel::http::Schema;
+use autoxide_kernel::http::Validate;
 use autoxide_kernel::mcp::{PageInput, Tool};
 use autoxide_kernel::pagination::Page;
 use autoxide_kernel::tenancy::TenantContext;
 use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::api::{Cart, Evaluation, Voucher, VoucherStatus};
 use crate::codes::{Generated, NewCodes};
@@ -24,7 +24,7 @@ use crate::programs::{PromotionFilter, PromotionInput};
 use crate::service::PromotionsService;
 
 /// Promotions to list.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = PromotionsListInput)]
 pub(crate) struct ListInput {
@@ -44,7 +44,7 @@ pub(crate) struct ListInput {
 }
 
 /// A promotion to act on.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = PromotionsPromotionId)]
 pub(crate) struct PromotionId {
@@ -53,7 +53,7 @@ pub(crate) struct PromotionId {
 }
 
 /// Codes to add to a promotion.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = PromotionsGenerateCodesInput)]
 pub(crate) struct GenerateCodesInput {
@@ -67,7 +67,7 @@ pub(crate) struct GenerateCodesInput {
 }
 
 /// A cart to compute.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = PromotionsEvaluateInput)]
 pub(crate) struct EvaluateInput {
@@ -77,7 +77,7 @@ pub(crate) struct EvaluateInput {
 }
 
 /// A promotion to create.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = PromotionsCreateInput)]
 pub(crate) struct CreateInput {
@@ -100,7 +100,7 @@ fn parse<T: serde::de::DeserializeOwned>(
 }
 
 /// Sample carts to try a promotion on.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = PromotionsSimulateInput)]
 pub(crate) struct SimulateInput {
@@ -112,7 +112,7 @@ pub(crate) struct SimulateInput {
 }
 
 /// A voucher to give by hand.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = PromotionsGrantVoucherInput)]
 pub(crate) struct GrantInput {
@@ -126,7 +126,7 @@ pub(crate) struct GrantInput {
 }
 
 /// Whose wallet to read.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = PromotionsVouchersOfUserInput)]
 pub(crate) struct VouchersOfUserInput {

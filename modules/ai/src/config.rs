@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use autoxide_kernel::config::{ConfigReader, Invalid, Setting, parse_in_range};
+use autoxide_kernel::config::{ConfigReader, Invalid, Setting, parse_bool, parse_in_range};
 
 pub(crate) const PROVIDER: Setting = Setting::new(
     "AUTOXIDE_AI_PROVIDER",
@@ -328,14 +328,6 @@ fn url(raw: &str) -> Result<String, String> {
             Ok(trimmed.to_owned())
         }
         _ => Err("must be an address starting with `https://` or `http://`".to_owned()),
-    }
-}
-
-fn parse_bool(raw: &str) -> Result<bool, String> {
-    match raw.trim() {
-        "true" => Ok(true),
-        "false" => Ok(false),
-        _ => Err("must be `true` or `false`".to_owned()),
     }
 }
 

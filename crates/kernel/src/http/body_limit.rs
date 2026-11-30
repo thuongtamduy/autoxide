@@ -117,7 +117,25 @@ pub(super) async fn limit(limits: Arc<BodyLimits>, request: Request, next: Next)
     if declared.is_some_and(|length| length > u64::try_from(limit).unwrap_or(u64::MAX)) {
         return too_large(limit).into_response();
     }
-    next.run(request.map(|body| Body::new(Limited::new(body, limit)))).await
+    let mut request = request.map(|body| Body::new(Limited::new(body, limit)));
+    // Extractor đọc thân (`ValidJson`, `RawBody`) lấy lại con số để lỗi 413 khi đếm dần (không `Content-Length`) cũng
+    // điền `{limit}` như lỗi trả ngay ở trên.
+    request.extensions_mut().insert(AppliedLimit(limit));
+    next.run(request).await
+}
+
+/// The body limit the layer applied to a request (in its extensions).
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct AppliedLimit(pub(crate) usize);
+
+/// The 413 error for a body that went past the limit while it was read: with `{limit}` when the layer recorded it,
+/// else axum's description (`detail`).
+pub(crate) fn too_large_while_reading(applied: Option<AppliedLimit>, detail: String) -> Error {
+    match applied {
+        Some(AppliedLimit(limit)) => too_large(limit),
+        None => Error::new(ErrorKind::PayloadTooLarge, "payload_too_large", "{detail}")
+            .with_param("detail", detail),
+    }
 }
 
 /// Whether `error` (an error while reading the request body) was caused by exceeding the limit.

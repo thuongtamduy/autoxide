@@ -276,7 +276,7 @@ impl LoginLinks {
         crate::passkey::remove_all_in(transaction, tenant, &self.outbox, actor, user_id, false)
             .await?;
         crate::api_key::revoke_all_in(transaction, tenant, &self.outbox, actor, user_id).await?;
-        crate::mfa::service::remove_in(transaction, tenant, &self.outbox, actor, user_id, false)
+        crate::mfa::legacy::remove_in(transaction, tenant, &self.outbox, actor, user_id, false)
             .await?;
         crate::oidc::identity::delete_for_user(transaction, tenant, user_id).await?;
         let reason = "locked_out";

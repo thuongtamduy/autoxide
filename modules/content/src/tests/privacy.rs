@@ -1,8 +1,7 @@
 use autoxide_kernel::event::{Delivered, EventHandler};
 use autoxide_kernel::privacy::PersonalData;
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
+use autoxide_kernel::time::{Duration, Timestamp};
 
 use super::*;
 use crate::publishing::schedules::Action;
@@ -37,7 +36,7 @@ async fn xoa_tai_khoan_va_xuat_du_lieu() {
                 &ada,
                 entry.id,
                 Action::Publish,
-                Timestamp::now() + SignedDuration::from_hours(24),
+                Timestamp::now() + Duration::from_hours(24),
                 None,
             )
             .await
@@ -60,10 +59,9 @@ async fn xoa_tai_khoan_va_xuat_du_lieu() {
         content.handle(&deleted).await.unwrap();
         content.handle(&deleted).await.unwrap();
 
-        let left =
-            crate::taxonomy::authors::author_ids_of(tenant.database().read(), &tenant, &[entry.id])
-                .await
-                .unwrap();
+        let left = crate::taxonomy::authors::author_ids_of(&tenant.db().read(), &[entry.id])
+            .await
+            .unwrap();
         assert_eq!(left[&entry.id], [kept.id], "profile and its link removed, others kept");
         assert_eq!(
             content.get(&tenant, &other, entry.id).await.unwrap().created_by,

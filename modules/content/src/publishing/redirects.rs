@@ -3,25 +3,26 @@
 //! Đích là mục thì trỏ theo ID, nên đổi đường dẫn của mục đích không làm chuỗi chuyển hướng.
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::{Handle, InTenant, Queries as _};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
+use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
 use autoxide_kernel::time::Timestamp;
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, IntoActiveModel, QueryFilter,
-};
+use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 use serde_json::json;
 use uuid::Uuid;
 
+use crate::entity::redirect::RedirectRow;
 use crate::entity::{entry, published, redirect};
 use crate::entries::Status;
 use crate::events::{self, Change};
 use crate::permissions::CONTENT_MANAGE;
+use crate::publishing::Published;
 use crate::publishing::paths;
 use crate::service::{ContentService, invalid, now};
 
-pub(crate) type Redirect = redirect::Model;
+pub(crate) type Redirect = RedirectRow;
 
 /// Mã trạng thái được nhận.
 const STATUSES: [i32; 5] = [301, 302, 307, 308, 410];
@@ -41,7 +42,7 @@ pub(crate) struct RedirectInput {
 /// Đường dẫn trả về cho website: mục công khai, chuyển hướng, hay đã gỡ.
 #[derive(Debug, Clone)]
 pub(crate) enum Resolved {
-    Entry(Box<published::Model>),
+    Entry(Box<crate::publishing::Published>),
     Redirect { status: i32, location: String },
     Gone,
 }
@@ -57,18 +58,19 @@ impl ContentService {
         page: &PageRequest,
     ) -> Result<Page<Redirect>, Error> {
         principal.require(&CONTENT_MANAGE)?;
-        let mut select = redirect::Entity::find().scoped(tenant);
+        let read = tenant.db().read();
+        let mut select = read.find::<Redirect>();
         if let Some(q) = q.map(str::trim).filter(|q| !q.is_empty()) {
             select =
-                select.filter(autoxide_kernel::search::contains(redirect::Column::SearchKey, q));
+                select.filter(Redirect::SEARCH_KEY.contains(&autoxide_kernel::search::fold(q)));
         }
         if let Some(locale) = locale {
-            select = select.filter(redirect::Column::Locale.eq(locale));
+            select = select.filter(Redirect::LOCALE.eq(locale.to_owned()));
         }
         if let Some(source) = source {
-            select = select.filter(redirect::Column::Source.eq(source));
+            select = select.filter(Redirect::SOURCE.eq(source.to_owned()));
         }
-        fetch_page(select, redirect::Column::Id, |row| row.id, page, tenant.database().read()).await
+        select.page(Redirect::ID, page).await
     }
 
     pub(crate) async fn get_redirect(
@@ -78,9 +80,12 @@ impl ContentService {
         id: Uuid,
     ) -> Result<Redirect, Error> {
         principal.require(&CONTENT_MANAGE)?;
-        redirect::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(tenant.database().read())
+        tenant
+            .db()
+            .read()
+            .find::<Redirect>()
+            .filter(Redirect::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| redirect_not_found(id))
     }
@@ -96,21 +101,22 @@ impl ContentService {
         let now = now();
         let row =
             self.check_redirect(tenant, Uuid::now_v7(), input, principal.user_id(), now).await?;
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         // Khoá chung của ngôn ngữ: hai chuyển hướng trỏ vào nhau ghi cùng lúc không thể cùng
         // qua bước kiểm vòng lặp (Postgres); cùng khoá với mọi thay đổi đường dẫn.
         paths::lock_tree(&transaction, tenant, &row.locale).await?;
-        self.check_loop(tenant, &transaction, &row).await?;
-        let saved = row.into_active_model().insert(&transaction).await.map_err(|error| {
-            if crate::entries::is_unique_violation(&error) {
+        self.check_loop(&transaction, &row).await?;
+        transaction.insert(row.clone()).exec().await.map_err(|error| {
+            if autoxide_kernel::db::is_unique_violation(&error) {
                 Error::conflict(
                     "content.redirect_exists",
                     "A redirect from this address already exists; change it instead.",
                 )
             } else {
-                error.into()
+                error
             }
         })?;
+        let saved = row;
         let change =
             Change { before: None, after: Some(redirect_summary(&saved)), published: None };
         self.outbox
@@ -140,29 +146,35 @@ impl ContentService {
         let now = now();
         let mut row = self.check_redirect(tenant, id, input, principal.user_id(), now).await?;
         row.created_at = before.created_at;
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         // Khoá chung của ngôn ngữ: hai chuyển hướng trỏ vào nhau ghi cùng lúc không thể cùng
         // qua bước kiểm vòng lặp (Postgres); cùng khoá với mọi thay đổi đường dẫn.
         paths::lock_tree(&transaction, tenant, &row.locale).await?;
-        self.check_loop(tenant, &transaction, &row).await?;
-        let mut active = row.into_active_model().reset_all();
-        active.id = sea_orm::ActiveValue::Unchanged(id);
-        let update = redirect::Entity::update(active)
-            .validate()?
-            .scoped(tenant)
-            .filter(redirect::Column::UpdatedAt.eq(expected.unwrap_or(before.updated_at)));
-        let after = match update.exec(&transaction).await {
-            Ok(after) => after,
-            Err(sea_orm::DbErr::RecordNotUpdated) => {
-                return Err(autoxide_kernel::version::changed());
-            }
-            Err(error) if crate::entries::is_unique_violation(&error) => {
+        self.check_loop(&transaction, &row).await?;
+        // Mọi cột theo dòng mới (khoá chính giữ nguyên), chỉ khi chưa ai sửa từ lúc đọc.
+        let update = transaction
+            .update::<Redirect>()
+            .set(Redirect::LOCALE, row.locale.clone())
+            .set(Redirect::FROM_PATH, row.from_path.clone())
+            .set(Redirect::TO_ENTRY_ID, row.to_entry_id)
+            .set(Redirect::TO_URL, row.to_url.clone())
+            .set(Redirect::STATUS_CODE, row.status_code)
+            .set(Redirect::SOURCE, row.source.clone())
+            .set(Redirect::SEARCH_KEY, row.search_key.clone())
+            .set(Redirect::CREATED_BY, row.created_by)
+            .set(Redirect::CREATED_AT, row.created_at)
+            .set(Redirect::UPDATED_AT, row.updated_at)
+            .filter(Redirect::ID.eq(id))
+            .filter(Redirect::UPDATED_AT.eq(expected.unwrap_or(before.updated_at)));
+        let after = match update.returning().await {
+            Ok(rows) => rows.into_iter().next().ok_or_else(autoxide_kernel::version::changed)?,
+            Err(error) if autoxide_kernel::db::is_unique_violation(&error) => {
                 return Err(Error::conflict(
                     "content.redirect_exists",
                     "A redirect from this address already exists.",
                 ));
             }
-            Err(error) => return Err(error.into()),
+            Err(error) => return Err(error),
         };
         let change = Change {
             before: Some(redirect_summary(&before)),
@@ -189,13 +201,14 @@ impl ContentService {
         id: Uuid,
     ) -> Result<(), Error> {
         principal.require(&CONTENT_MANAGE)?;
-        let transaction = tenant.database().begin_write().await?;
-        let before = redirect::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(&transaction)
+        let transaction = tenant.db().begin_write().await?;
+        let before = transaction
+            .find::<Redirect>()
+            .filter(Redirect::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| redirect_not_found(id))?;
-        redirect::Entity::delete_by_id(id).scoped(tenant).exec(&transaction).await?;
+        transaction.delete::<Redirect>().filter(Redirect::ID.eq(id)).exec().await?;
         let change =
             Change { before: Some(redirect_summary(&before)), after: None, published: None };
         self.outbox
@@ -269,9 +282,12 @@ impl ContentService {
             }
         }
         if let Some(target) = input.to_entry_id {
-            match entry::Entity::find_by_id(target)
-                .scoped(tenant)
-                .one(tenant.database().read())
+            match tenant
+                .db()
+                .read()
+                .find::<crate::entries::Entry>()
+                .filter(crate::entries::Entry::ID.eq(target))
+                .one()
                 .await?
             {
                 None => problems.push(FieldError::new(
@@ -292,9 +308,7 @@ impl ContentService {
         let Some(from) = from.filter(|_| problems.is_empty()) else {
             return Err(invalid(problems));
         };
-        if paths::path_used(tenant.database().read(), tenant, None, &locale, &from, Uuid::nil())
-            .await?
-        {
+        if paths::path_used(&tenant.db().read(), None, &locale, &from, Uuid::nil()).await? {
             return Err(Error::conflict(
                 "content.path_taken",
                 "A published entry is at `{path}`; a redirect there would never be used.",
@@ -304,7 +318,7 @@ impl ContentService {
         let search_key = search_key(&from, to_url.as_deref());
         Ok(Redirect {
             id,
-            tenant_id: tenant.id().as_uuid(),
+            tenant_id: tenant.id().into(),
             locale,
             from_path: from,
             to_entry_id: input.to_entry_id,
@@ -319,13 +333,12 @@ impl ContentService {
     }
 
     /// Đi theo chuyển hướng từ đích của `row`; quay về đường dẫn gốc thì là vòng lặp.
-    async fn check_loop<C: ConnectionTrait>(
+    async fn check_loop(
         &self,
-        tenant: &TenantContext,
-        connection: &C,
+        connection: &impl Handle<Access = InTenant>,
         row: &Redirect,
     ) -> Result<(), Error> {
-        let mut next = self.target_path(tenant, connection, row).await?;
+        let mut next = self.target_path(connection, row).await?;
         for _ in 0..MAX_HOPS {
             let Some(path) = next else { return Ok(()) };
             if path == row.from_path {
@@ -334,14 +347,14 @@ impl ContentService {
                     "This redirect would lead back to its own address.",
                 ));
             }
-            let found = redirect::Entity::find()
-                .scoped(tenant)
-                .filter(redirect::Column::Locale.eq(row.locale.as_str()))
-                .filter(redirect::Column::FromPath.eq(path.as_str()))
-                .one(connection)
+            let found = connection
+                .find::<Redirect>()
+                .filter(Redirect::LOCALE.eq(row.locale.clone()))
+                .filter(Redirect::FROM_PATH.eq(path.clone()))
+                .one()
                 .await?;
             next = match found {
-                Some(found) => self.target_path(tenant, connection, &found).await?,
+                Some(found) => self.target_path(connection, &found).await?,
                 None => None,
             };
         }
@@ -352,19 +365,21 @@ impl ContentService {
     }
 
     /// Đường dẫn trong site mà chuyển hướng `row` trỏ tới, nếu có.
-    async fn target_path<C: ConnectionTrait>(
+    async fn target_path(
         &self,
-        tenant: &TenantContext,
-        connection: &C,
+        connection: &impl Handle<Access = InTenant>,
         row: &Redirect,
     ) -> Result<Option<String>, Error> {
         if let Some(id) = row.to_entry_id {
-            return Ok(published::Entity::find()
-                .scoped(tenant)
-                .filter(published::Column::EntryId.eq(id))
-                .one(connection)
+            return Ok(connection
+                .find::<Published>()
+                .filter(Published::ENTRY_ID.eq(id))
+                .select((Published::PATH,))
+                .all()
                 .await?
-                .map(|row| row.path));
+                .into_iter()
+                .next()
+                .map(|(path,)| path));
         }
         Ok(row.to_url.as_deref().and_then(paths::normalize))
     }
@@ -417,7 +432,7 @@ impl ContentService {
             if found.restricted_at.is_some() {
                 return Err(crate::restriction::restricted());
             }
-            return Ok(Resolved::Entry(Box::new(found)));
+            return Ok(Resolved::Entry(Box::new(found.into())));
         }
         let Some(found) = redirect::Entity::find()
             .scoped(tenant)

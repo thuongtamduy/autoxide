@@ -5,8 +5,6 @@
 //! nó thành Problem.
 
 use autoxide_kernel::error::{Error, ErrorKind};
-use axum::http::{HeaderValue, StatusCode, header};
-use axum::response::{IntoResponse, Response};
 use serde_json::json;
 
 /// Content-type của mọi response SCIM (RFC 7644 §3.1).
@@ -43,23 +41,20 @@ impl ScimType {
 /// Một lỗi SCIM: mã trạng thái, `scimType` (khi chuẩn có loại phù hợp) và `detail` cho người đọc.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ScimError {
-    pub status: StatusCode,
+    /// Mã HTTP.
+    pub status: u16,
     pub scim_type: Option<ScimType>,
     pub detail: String,
 }
 
 impl ScimError {
-    pub(crate) fn new(
-        status: StatusCode,
-        scim_type: Option<ScimType>,
-        detail: impl Into<String>,
-    ) -> Self {
+    pub(crate) fn new(status: u16, scim_type: Option<ScimType>, detail: impl Into<String>) -> Self {
         ScimError { status, scim_type, detail: detail.into() }
     }
 
     /// 400 với `scimType`.
     pub(crate) fn bad(scim_type: ScimType, detail: impl Into<String>) -> Self {
-        Self::new(StatusCode::BAD_REQUEST, Some(scim_type), detail)
+        Self::new(400, Some(scim_type), detail)
     }
 
     pub(crate) fn invalid_filter(detail: impl Into<String>) -> Self {
@@ -71,16 +66,16 @@ impl ScimError {
     }
 
     pub(crate) fn uniqueness(detail: impl Into<String>) -> Self {
-        Self::new(StatusCode::CONFLICT, Some(ScimType::Uniqueness), detail)
+        Self::new(409, Some(ScimType::Uniqueness), detail)
     }
 
     pub(crate) fn not_found(kind: &str, id: &str) -> Self {
-        Self::new(StatusCode::NOT_FOUND, None, format!("{kind} {id} not found"))
+        Self::new(404, None, format!("{kind} {id} not found"))
     }
 
     pub(crate) fn unauthorized() -> Self {
         Self::new(
-            StatusCode::UNAUTHORIZED,
+            401,
             None,
             "Send a SCIM token of this tenant in `Authorization: Bearer axscim1_…`; create one with \
              `POST /api/v1/auth/scim/tokens`.",
@@ -91,7 +86,7 @@ impl ScimError {
     pub(crate) fn body(&self) -> serde_json::Value {
         let mut body = json!({
             "schemas": [ERROR_SCHEMA],
-            "status": self.status.as_u16().to_string(),
+            "status": self.status.to_string(),
             "detail": self.detail,
         });
         if let Some(scim_type) = self.scim_type {
@@ -122,13 +117,9 @@ impl From<Error> for ScimError {
             ErrorKind::Internal => {
                 // Chi tiết nội bộ không ra ngoài; ghi log để người vận hành tra.
                 tracing::error!(%error, "SCIM request failed");
-                ScimError::new(StatusCode::INTERNAL_SERVER_ERROR, None, "Internal error.")
+                ScimError::new(500, None, "Internal error.")
             }
-            kind => ScimError::new(
-                StatusCode::from_u16(kind.status()).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
-                None,
-                detail,
-            ),
+            kind => ScimError::new(kind.status(), None, detail),
         }
     }
 }
@@ -139,14 +130,11 @@ impl From<sea_orm::DbErr> for ScimError {
     }
 }
 
-impl IntoResponse for ScimError {
-    fn into_response(self) -> Response {
-        let body = self.body().to_string();
-        let mut response = (self.status, body).into_response();
-        response
-            .headers_mut()
-            .insert(header::CONTENT_TYPE, HeaderValue::from_static(SCIM_CONTENT_TYPE));
-        response.extensions_mut().insert(autoxide_kernel::http::StandardErrorBody);
-        response
+impl ScimError {
+    /// Câu trả lời SCIM (RFC 7644 §3.12): thân lỗi SCIM, `application/scim+json`; lớp chuẩn hoá lỗi của kernel giữ
+    /// nguyên thân này.
+    pub(crate) fn reply(self) -> autoxide_kernel::unstable::http::Reply {
+        autoxide_kernel::unstable::http::Reply::json(self.status, &self.body())
+            .content_type(SCIM_CONTENT_TYPE)
     }
 }

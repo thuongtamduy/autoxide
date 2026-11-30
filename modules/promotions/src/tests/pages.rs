@@ -2,10 +2,10 @@
 //! (keyset trong database), hạn mức luật (`page_of`); theo `next_cursor` tới hết không trùng, không sót, cả hai
 //! chiều; lỗi khoảng ngày và lỗi tham số trang báo một lần.
 
+use autoxide_kernel::db::TenantKey;
 use autoxide_kernel::time::{Date, Timestamp};
 use autoxide_testkit::TestDatabase;
-use axum::http::StatusCode;
-use sea_orm::{ActiveModelTrait, Set};
+use autoxide_testkit::http::StatusCode;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -37,42 +37,45 @@ async fn so_lieu_va_phien_ban_theo_trang_ca_hai_chieu() {
         let setup = setup(test, true).await;
         let id = running(&setup, body(setup.tree.a, json!({}))).await;
         let tenant = setup.tenant();
-        let write = tenant.database().write();
+        let write = tenant.db().begin_write().await.unwrap();
         let first = Date::new(2026, 3, 1).unwrap();
         let days: Vec<Date> =
             (0..5).map(|offset| first.checked_add_days(offset).unwrap()).collect();
         for day in &days {
-            stats::ActiveModel {
-                id: Set(Uuid::now_v7()),
-                tenant_id: Set(tenant.id().as_uuid()),
-                promotion_id: Set(id),
-                day: Set(day.to_string()),
-                redemptions: Set(1),
-                discount_minor: Set(1_000),
-                order_value_minor: Set(10_000),
-                platform_funded_minor: Set(0),
-                seller_funded_minor: Set(0),
-            }
-            .insert(write)
-            .await
-            .unwrap();
+            write
+                .insert(stats::Model {
+                    id: Uuid::now_v7(),
+                    tenant_id: TenantKey::new(tenant.id()),
+                    promotion_id: id,
+                    day: day.to_string(),
+                    redemptions: 1,
+                    discount_minor: 1_000,
+                    order_value_minor: 10_000,
+                    platform_funded_minor: 0,
+                    seller_funded_minor: 0,
+                })
+                .exec()
+                .await
+                .unwrap();
         }
         // Đã có phiên bản 1 (`activated`); thêm 2…5.
         for number in 2..=5 {
-            version::ActiveModel {
-                id: Set(Uuid::now_v7()),
-                tenant_id: Set(tenant.id().as_uuid()),
-                promotion_id: Set(id),
-                version: Set(number),
-                action: Set("updated".to_owned()),
-                snapshot: Set("{}".to_owned()),
-                changed_by: Set(None),
-                changed_at: Set(Timestamp::now()),
-            }
-            .insert(write)
-            .await
-            .unwrap();
+            write
+                .insert(version::Model {
+                    id: Uuid::now_v7(),
+                    tenant_id: TenantKey::new(tenant.id()),
+                    promotion_id: id,
+                    version: number,
+                    action: "updated".to_owned(),
+                    snapshot: "{}".to_owned(),
+                    changed_by: None,
+                    changed_at: Timestamp::now(),
+                })
+                .exec()
+                .await
+                .unwrap();
         }
+        write.commit().await.unwrap();
         let range = format!("/promotions/{id}/stats?from={}&to={}", days[0], days[4]);
         let expected: Vec<Value> = days.iter().map(|day| json!(day.to_string())).collect();
         assert_eq!(walk(&setup, &format!("{range}&limit=2"), "day").await, expected);
@@ -158,21 +161,21 @@ async fn tham_gia_theo_trang_ca_hai_chieu() {
         let tenant = setup.tenant();
         let mut made = Vec::new();
         for _ in 0..5 {
-            let row = crate::entity::participation::ActiveModel {
-                id: Set(Uuid::now_v7()),
-                tenant_id: Set(tenant.id().as_uuid()),
-                promotion_id: Set(id),
-                seller_org_id: Set(Uuid::now_v7()),
-                status: Set("pending".to_owned()),
-                items: Set("[]".to_owned()),
-                reviewed_by: Set(None),
-                reviewed_at: Set(None),
-                created_at: Set(Timestamp::now()),
-                updated_at: Set(Timestamp::now()),
-            }
-            .insert(tenant.database().write())
-            .await
-            .unwrap();
+            let row = crate::entity::participation::Model {
+                id: Uuid::now_v7(),
+                tenant_id: TenantKey::new(tenant.id()),
+                promotion_id: id,
+                seller_org_id: Uuid::now_v7(),
+                status: "pending".to_owned(),
+                items: "[]".to_owned(),
+                reviewed_by: None,
+                reviewed_at: None,
+                created_at: Timestamp::now(),
+                updated_at: Timestamp::now(),
+            };
+            let write = tenant.db().begin_write().await.unwrap();
+            write.insert(row.clone()).exec().await.unwrap();
+            write.commit().await.unwrap();
             made.push(json!(row.id.to_string()));
         }
         let uri = format!("/promotions/{id}/participations?limit=2&order=asc");

@@ -50,6 +50,84 @@ impl<T: Serialize> IntoResponse for Accepted<T> {
     }
 }
 
+/// `{"data": ...}` (or no body) with a success status the handler picks at run time, when one endpoint answers
+/// with different statuses (signing in: 200 with tokens, 201 when the account was just made, 202 when a second
+/// factor is still needed). A status outside `200..=299` answers `500`. Use [`Data`], [`Created`], [`Accepted`],
+/// `Queued` or `NoContent` when the status is fixed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WithStatus {
+    status: u16,
+    body: Option<Vec<u8>>,
+}
+
+impl WithStatus {
+    /// Status `status`, body `{"data": data}`.
+    pub fn data(status: u16, data: &impl Serialize) -> Self {
+        // Tuần tự hoá ngay (kiểu của `data` có thể khác nhau giữa các nhánh của handler); hỏng thì 500.
+        match serde_json::to_vec(&Data { data }) {
+            Ok(body) => WithStatus { status, body: Some(body) },
+            Err(_) => WithStatus { status: 500, body: None },
+        }
+    }
+
+    /// The status.
+    pub fn status(&self) -> u16 {
+        self.status
+    }
+}
+
+impl IntoResponse for WithStatus {
+    fn into_response(self) -> Response {
+        let status = match axum::http::StatusCode::from_u16(self.status) {
+            Ok(status) if status.is_success() => status,
+            _ => {
+                return Error::internal("WithStatus with a status that is not 2xx").into_response();
+            }
+        };
+        match self.body {
+            Some(body) => (
+                status,
+                [(
+                    axum::http::header::CONTENT_TYPE,
+                    axum::http::HeaderValue::from_static("application/json"),
+                )],
+                body,
+            )
+                .into_response(),
+            None => status.into_response(),
+        }
+    }
+}
+
+/// Like [`Accepted`], with a `Location` header pointing to where the client follows the work (a request it can
+/// poll): `202 Accepted`, body `{"data": ...}`. `path` is relative to the API root, as for [`Created`]:
+/// `Ok(AcceptedAt::new(format!("/content/translation-requests/{id}"), request))`. Declare the header in the
+/// endpoint's `202` response (`headers(("Location" = String, description = "…"))`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct AcceptedAt<T> {
+    pub path: String,
+    pub data: T,
+}
+
+impl<T> AcceptedAt<T> {
+    pub fn new(path: impl Into<String>, data: T) -> Self {
+        AcceptedAt { path: path.into(), data }
+    }
+}
+
+impl<T: Serialize> IntoResponse for AcceptedAt<T> {
+    fn into_response(self) -> Response {
+        let location = format!("{}{}", crate::http::API_PREFIX, self.path);
+        let mut response = Accepted(self.data).into_response();
+        // Đường dẫn do code ghép từ id: không bao giờ sai; phòng hờ thì vẫn trả 202, không `Location`.
+        if let Ok(value) = axum::http::HeaderValue::from_str(&location) {
+            response.headers_mut().insert(axum::http::header::LOCATION, value);
+        }
+        response
+    }
+}
+
 /// The result of a command that creates a record or finds it already done (completing an upload twice):
 /// [`Created`] answers 201 with `Location`, `Existing` answers 200 with `{"data": ...}`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -252,9 +330,42 @@ mod tests {
     use super::*;
     use crate::error::FieldError;
 
+    #[test]
+    fn accepted_at_tra_202_kem_location_va_than_data() {
+        let response =
+            AcceptedAt::new("/content/translation-requests/7", serde_json::json!({"id": 7}))
+                .into_response();
+        assert_eq!(response.status(), axum::http::StatusCode::ACCEPTED);
+        assert_eq!(
+            response.headers()[axum::http::header::LOCATION],
+            "/api/v1/content/translation-requests/7"
+        );
+        // Đường dẫn không làm được header: vẫn 202, không `Location`.
+        let response = AcceptedAt::new("/x\n", 1).into_response();
+        assert_eq!(response.status(), axum::http::StatusCode::ACCEPTED);
+        assert!(!response.headers().contains_key(axum::http::header::LOCATION));
+    }
+
     async fn body_json(response: Response) -> serde_json::Value {
         let bytes = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
         serde_json::from_slice(&bytes).unwrap()
+    }
+
+    #[tokio::test]
+    async fn with_status_chon_ma_luc_chay() {
+        let response =
+            WithStatus::data(202, &serde_json::json!({"mfa_token": "t"})).into_response();
+        assert_eq!(response.status(), StatusCode::ACCEPTED);
+        assert_eq!(response.headers()[header::CONTENT_TYPE], "application/json");
+        assert_eq!(body_json(response).await, serde_json::json!({"data": {"mfa_token": "t"}}));
+        let created = WithStatus::data(201, &1).into_response();
+        assert_eq!(created.status(), StatusCode::CREATED);
+        assert!(created.headers().get(header::LOCATION).is_none());
+        // Không phải 2xx: lỗi nội bộ, không gửi mã sai.
+        assert_eq!(
+            WithStatus::data(404, &1).into_response().status(),
+            StatusCode::INTERNAL_SERVER_ERROR
+        );
     }
 
     #[tokio::test]

@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::entity::{ai_turn, entry, revision};
+use crate::entity::{ai_turn, revision};
 use crate::entries::revisions::{self, Reason, Snapshot};
 use crate::entries::{EntryFields, body, layout, patch};
 use crate::events::{self, Change};
@@ -63,7 +63,7 @@ impl Job for AiPageJob {
 /// Bộ chạy job.
 pub(crate) struct AiPages(pub(crate) std::sync::Arc<ContentService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for AiPages {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let tenant = job
@@ -369,7 +369,7 @@ impl ContentService {
         &self,
         tenant: &TenantContext,
         principal: &Principal,
-        current: &entry::Model,
+        current: &crate::entries::Entry,
     ) -> Result<Uuid, Error> {
         let latest = revision::Entity::find()
             .scoped(tenant)
@@ -384,7 +384,7 @@ impl ContentService {
         }) {
             return Ok(row.id);
         }
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         let row = revisions::record(
             &transaction,
             tenant,

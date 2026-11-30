@@ -17,21 +17,14 @@ publish.workspace = true
 testing = []
 
 [dependencies]
-jiff.workspace = true
-async-trait.workspace = true
 autoxide-auth.workspace = true
 autoxide-compliance.workspace = true
 autoxide-kernel = { workspace = true, features = ["unstable"] }
-axum.workspace = true
 mrml.workspace = true
-sea-orm.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
-utoipa.workspace = true
-utoipa-axum.workspace = true
 uuid.workspace = true
-validator.workspace = true
 
 [dev-dependencies]
 # Sổ đồng ý giả dùng chung (`autoxide_compliance::api::testing`).

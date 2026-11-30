@@ -4,15 +4,13 @@
 //! và ghi nhận. Bản CSV chống CSV injection bằng `autoxide_kernel::csv`.
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
+use autoxide_kernel::http::Schema;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::{Date, Timestamp};
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder};
 use serde::Serialize;
-use utoipa::ToSchema;
 use uuid::Uuid;
-
-use autoxide_kernel::tenancy::ScopeExt;
 
 use crate::compiled::program_of;
 use crate::compliance::legal_day;
@@ -21,7 +19,7 @@ use crate::legal::legal_kind;
 use crate::service::PromotionsService;
 
 /// The data of a promotion notice, one entry per authority.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = PromotionsNoticeExport)]
 pub(crate) struct NoticeExport {
     pub promotion_id: Uuid,
@@ -58,7 +56,7 @@ pub(crate) struct NoticeExport {
 }
 
 /// The notice to one authority.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = PromotionsNoticeEntry)]
 pub(crate) struct NoticeEntry {
     /// Authority, e.g. `province:79` (the provincial Department of Industry and Trade).
@@ -96,11 +94,13 @@ impl PromotionsService {
         let start_day = legal_day(program.starts_at);
         let legal = self.legal().await?;
         let rule = legal.rule(&self.config.jurisdiction, kind, start_day).cloned();
-        let recorded = notice::Entity::find()
-            .filter(notice::Column::PromotionId.eq(id))
-            .scoped(tenant)
-            .order_by_asc(notice::Column::AuthorityCode)
-            .all(tenant.database().read())
+        let recorded = tenant
+            .db()
+            .read()
+            .find::<notice::Model>()
+            .filter(notice::Model::PROMOTION_ID.eq(id))
+            .order_asc(notice::Model::AUTHORITY_CODE)
+            .all()
             .await?;
         let mut authorities = Vec::new();
         if let Some(rule) = &rule {

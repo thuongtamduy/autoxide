@@ -65,12 +65,19 @@ fn table_name(line: &str) -> Option<&str> {
     rest.split('"').next()
 }
 
-/// Chuỗi trong thân `fn control_plane_tables`.
+/// Chuỗi trong thân `fn control_plane_tables` (hàm cũ của `Module`) hay trong `.control_plane_tables([…])` của
+/// `Manifest` (D-20261126-module-manifest).
 fn control_plane_tables(text: &str) -> Vec<String> {
-    let Some(start) = text.find("fn control_plane_tables") else { return Vec::new() };
-    let body = &text[start..];
-    let body = &body[..body.find("\n    }").unwrap_or(body.len())];
-    quoted(body)
+    let mut tables = Vec::new();
+    if let Some(start) = text.find("fn control_plane_tables") {
+        let body = &text[start..];
+        tables.extend(quoted(&body[..body.find("\n    }").unwrap_or(body.len())]));
+    }
+    if let Some(start) = text.find(".control_plane_tables(") {
+        let body = &text[start..];
+        tables.extend(quoted(&body[..body.find(')').unwrap_or(body.len())]));
+    }
+    tables
 }
 
 fn quoted(text: &str) -> Vec<String> {
@@ -113,5 +120,7 @@ pub struct Model {
     fn doc_danh_sach_mien() {
         let module = "    fn control_plane_tables(&self) -> Vec<&'static str> {\n        // x\n        vec![\"a_b\", \"a_c\"]\n    }\n";
         assert_eq!(control_plane_tables(module), ["a_b", "a_c"]);
+        let manifest = "        .control_plane_tables([\n            \"a_b\",\n            \"a_c\",\n        ])\n        .org_settings(x(\"no\"))\n";
+        assert_eq!(control_plane_tables(manifest), ["a_b", "a_c"]);
     }
 }

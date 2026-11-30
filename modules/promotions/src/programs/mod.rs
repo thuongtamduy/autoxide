@@ -10,15 +10,15 @@ pub(crate) use store::load as store_load;
 pub(crate) mod transitions;
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::{Col, Cond, Executor, Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::{Actor, Outbox};
-use autoxide_kernel::pagination::{Page, PageRequest, SortValue, fetch_page, fetch_page_by};
-use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext};
+use autoxide_kernel::http::Schema;
+use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use autoxide_kernel::time::Timestamp;
-use sea_orm::{ColumnTrait, Condition, ConnectionTrait, EntityTrait, QueryFilter, QueryOrder};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::entity::{
@@ -34,7 +34,7 @@ pub(crate) use input::PromotionInput;
 pub(crate) use store::{input_of, load_children};
 
 /// A product, variant or category a promotion targets.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = PromotionsTargetInput)]
 pub(crate) struct TargetInput {
@@ -46,7 +46,7 @@ pub(crate) struct TargetInput {
 }
 
 /// The sale price of a variant in a flash sale or the deal price of an add-on.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = PromotionsFlashItemInput)]
 pub(crate) struct FlashItemInput {
@@ -128,32 +128,32 @@ pub(crate) fn locked_after_start() -> Error {
 }
 
 /// Ghi một dòng lưu vết (chỉ thêm) và tăng số phiên bản của chương trình.
-pub(crate) async fn record_version<C: ConnectionTrait>(
-    transaction: &C,
+pub(crate) async fn record_version(
+    transaction: &TenantTx,
     tenant: &TenantContext,
     view: &PromotionView,
     action: &str,
     actor: &Actor,
 ) -> Result<i32, Error> {
-    use sea_orm::{ActiveModelTrait, Set};
     let next = view.row.version + 1;
-    version::ActiveModel {
-        id: Set(Uuid::now_v7()),
-        tenant_id: Set(tenant.id().as_uuid()),
-        promotion_id: Set(view.row.id),
-        version: Set(next),
-        action: Set(action.to_owned()),
-        snapshot: Set(view.snapshot().to_string()),
-        changed_by: Set(actor.user_id),
-        changed_at: Set(crate::service::now()),
-    }
-    .insert(transaction)
-    .await?;
-    promotion::Entity::update_many()
-        .col_expr(promotion::Column::Version, sea_orm::sea_query::Expr::value(next))
-        .filter(promotion::Column::Id.eq(view.row.id))
-        .scoped(tenant)
-        .exec(transaction)
+    transaction
+        .insert(version::Model {
+            id: Uuid::now_v7(),
+            tenant_id: TenantKey::new(tenant.id()),
+            promotion_id: view.row.id,
+            version: next,
+            action: action.to_owned(),
+            snapshot: view.snapshot().to_string(),
+            changed_by: actor.user_id,
+            changed_at: crate::service::now(),
+        })
+        .exec()
+        .await?;
+    transaction
+        .update::<promotion::Model>()
+        .set(promotion::Model::VERSION, next)
+        .filter(promotion::Model::ID.eq(view.row.id))
+        .exec()
         .await?;
     Ok(next)
 }
@@ -173,10 +173,10 @@ impl PromotionsService {
         };
         let id = Uuid::now_v7();
         let actor = Actor::from(principal);
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         principal.require_write_at(&transaction, &WRITE, crate::service::at(org.as_uuid())).await?;
         store::insert_promotion(&transaction, tenant, id, org, currency, &input, &actor).await?;
-        let view = store::load(&transaction, tenant, id).await?.ok_or_else(|| not_found(id))?;
+        let view = store::load(&transaction, id).await?.ok_or_else(|| not_found(id))?;
         bump_revision(&transaction, tenant).await?;
         self.outbox
             .record(
@@ -199,9 +199,9 @@ impl PromotionsService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<PromotionView, Error> {
-        let read = tenant.database().read();
-        let view = store::load(read, tenant, id).await?.ok_or_else(|| not_found(id))?;
-        readable(principal, read, &READ, view.row.org_id, || not_found(id)).await?;
+        let read = tenant.db().read();
+        let view = store::load(&read, id).await?.ok_or_else(|| not_found(id))?;
+        readable(principal, &read, &READ, view.row.org_id, || not_found(id)).await?;
         Ok(view)
     }
 
@@ -213,52 +213,54 @@ impl PromotionsService {
         filter: &PromotionFilter,
         page: &PageRequest,
     ) -> Result<Page<(promotion::Model, String)>, Error> {
-        let read = tenant.database().read();
-        let mut condition = Condition::all().add(principal.scope_condition(
+        let read = tenant.db().read();
+        let mut condition = Cond::all().with(principal.scope(
             &READ,
-            promotion::Column::OrgId,
-            None,
+            promotion::Model::ORG_ID,
+            None::<Col<promotion::Model, Uuid>>,
         )?);
         if let Some(status) = filter.status {
-            condition = condition.add(promotion::Column::Status.eq(status.as_str()));
+            condition = condition.with(promotion::Model::STATUS.eq(status.as_str().to_owned()));
         }
         if let Some(kind) = filter.kind {
-            condition = condition.add(promotion::Column::Kind.eq(kind.as_str()));
+            condition = condition.with(promotion::Model::KIND.eq(kind.as_str().to_owned()));
         }
         if let Some(org) = filter.org_id {
-            condition = condition.add(promotion::Column::OrgId.eq(org));
+            condition = condition.with(promotion::Model::ORG_ID.eq(org));
         }
         if let Some((from, to)) = filter.window {
             condition = condition
-                .add(promotion::Column::StartsAt.lt(to))
-                .add(promotion::Column::EndsAt.gt(from))
-                .add(
-                    promotion::Column::Status
-                        .is_not_in([Status::Draft.as_str(), Status::Cancelled.as_str()]),
-                );
+                .with(promotion::Model::STARTS_AT.lt(to))
+                .with(promotion::Model::ENDS_AT.gt(from))
+                .with(!promotion::Model::STATUS.is_in([
+                    Status::Draft.as_str().to_owned(),
+                    Status::Cancelled.as_str().to_owned(),
+                ]));
         }
         if let Some(q) = filter.q.as_deref().map(str::trim).filter(|q| !q.is_empty()) {
-            let ids: Vec<Uuid> = translation::Entity::find()
-                .filter(
-                    translation::Column::Title
-                        .like(sea_orm::sea_query::LikeExpr::new(contains_pattern(q)).escape('\\')),
-                )
-                .scoped(tenant)
-                .all(read)
+            // `contains`: `%`, `_`, `\` người dùng gõ là chữ thường (kernel thoát ký tự đại diện), không phân biệt hoa
+            // thường trên cả hai database.
+            let ids: Vec<Uuid> = read
+                .find::<translation::Model>()
+                .filter(translation::Model::TITLE.contains(q))
+                .all()
                 .await?
                 .into_iter()
                 .map(|row| row.promotion_id)
                 .collect();
-            condition = condition.add(promotion::Column::Id.is_in(ids));
+            condition = condition.with(promotion::Model::ID.is_in(ids));
         }
-        let select = promotion::Entity::find().filter(condition).scoped(tenant);
-        let page = fetch_page(select, promotion::Column::Id, |row| row.id, page, read).await?;
+        let page = read
+            .find::<promotion::Model>()
+            .filter(condition)
+            .page(promotion::Model::ID, page)
+            .await?;
         let ids: Vec<Uuid> = page.data.iter().map(|row| row.id).collect();
-        let texts = translation::Entity::find()
-            .filter(translation::Column::PromotionId.is_in(ids))
-            .scoped(tenant)
-            .order_by_asc(translation::Column::Id)
-            .all(read)
+        let texts = read
+            .find::<translation::Model>()
+            .filter(translation::Model::PROMOTION_ID.is_in(ids))
+            .order_asc(translation::Model::ID)
+            .all()
             .await?;
         Ok(page.map(|row| {
             let title = texts
@@ -288,11 +290,10 @@ impl PromotionsService {
             )]));
         };
         let actor = Actor::from(principal);
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         // Khoá chương trình: trạng thái quyết phần nào còn sửa được (khoá sau khi bắt đầu) — chương
         // trình vừa được kích hoạt thì lần sửa này thấy trạng thái mới.
-        let before =
-            store::load_locked(&transaction, tenant, id).await?.ok_or_else(|| not_found(id))?;
+        let before = store::load_locked(&transaction, id).await?.ok_or_else(|| not_found(id))?;
         writable(principal, &transaction, &WRITE, before.row.org_id, || not_found(id)).await?;
         let current = store::input_of(&before);
         let mut merged = serde_json::to_value(&current).unwrap_or(Value::Null);
@@ -326,7 +327,7 @@ impl PromotionsService {
             }
         }
         store::update_promotion(&transaction, tenant, &before, currency, &next).await?;
-        let after = store::load(&transaction, tenant, id).await?.ok_or_else(|| not_found(id))?;
+        let after = store::load(&transaction, id).await?.ok_or_else(|| not_found(id))?;
         if status != Status::Draft {
             record_version(&transaction, tenant, &after, "updated", &actor).await?;
         }
@@ -352,9 +353,8 @@ impl PromotionsService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<(), Error> {
-        let transaction = tenant.database().begin_write().await?;
-        let view =
-            store::load_locked(&transaction, tenant, id).await?.ok_or_else(|| not_found(id))?;
+        let transaction = tenant.db().begin_write().await?;
+        let view = store::load_locked(&transaction, id).await?.ok_or_else(|| not_found(id))?;
         writable(principal, &transaction, &WRITE, view.row.org_id, || not_found(id)).await?;
         if view.status() != Status::Draft {
             return Err(Error::new(
@@ -363,7 +363,7 @@ impl PromotionsService {
                 "Only a draft promotion can be deleted; end or cancel it instead.",
             ));
         }
-        store::delete_promotion(&transaction, tenant, id).await?;
+        store::delete_promotion(&transaction, id).await?;
         bump_revision(&transaction, tenant).await?;
         transaction.commit().await?;
         self.compiled.invalidate(tenant.id());
@@ -474,11 +474,10 @@ impl PromotionsService {
             ChildChange::FlashItems(_) => ("flash_items", false),
         };
         let actor = Actor::from(principal);
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         // Khoá chương trình: trạng thái quyết phần nào còn sửa được (khoá sau khi bắt đầu) — chương
         // trình vừa được kích hoạt thì lần sửa này thấy trạng thái mới.
-        let before =
-            store::load_locked(&transaction, tenant, id).await?.ok_or_else(|| not_found(id))?;
+        let before = store::load_locked(&transaction, id).await?.ok_or_else(|| not_found(id))?;
         writable(principal, &transaction, &WRITE, before.row.org_id, || not_found(id)).await?;
         let status = before.status();
         if matches!(status, Status::Ended | Status::Cancelled) {
@@ -498,7 +497,7 @@ impl PromotionsService {
                 store::put_flash_items(&transaction, tenant, &before, items).await?;
             }
         }
-        let after = store::load(&transaction, tenant, id).await?.ok_or_else(|| not_found(id))?;
+        let after = store::load(&transaction, id).await?.ok_or_else(|| not_found(id))?;
         if status != Status::Draft {
             record_version(&transaction, tenant, &after, action, &actor).await?;
         }
@@ -520,19 +519,13 @@ impl PromotionsService {
         let view = self.promotion(tenant, principal, id).await?;
         // Keyset trong database theo (`version`, id); `version` duy nhất trong một chương trình nên index unique
         // `promotions_versions_unique` (tenant_id, promotion_id, version) đã đủ cho trang.
-        let select = version::Entity::find()
-            .filter(version::Column::PromotionId.eq(view.row.id))
-            .scoped(tenant);
-        fetch_page_by(
-            select,
-            version::Column::Version,
-            |row| SortValue::Integer(i64::from(row.version)),
-            version::Column::Id,
-            |row| row.id,
-            page,
-            tenant.database().read(),
-        )
-        .await
+        tenant
+            .db()
+            .read()
+            .find::<version::Model>()
+            .filter(version::Model::PROMOTION_ID.eq(view.row.id))
+            .page_by(version::Model::VERSION, |row| row.version, version::Model::ID, page)
+            .await
     }
 }
 
@@ -543,7 +536,7 @@ enum ChildChange {
     FlashItems(Vec<FlashItemInput>),
 }
 
-async fn record_change<C: ConnectionTrait>(
+async fn record_change<C: Executor>(
     outbox: &Outbox,
     transaction: &C,
     tenant: &TenantContext,
@@ -563,19 +556,4 @@ async fn record_change<C: ConnectionTrait>(
             }),
         )
         .await
-}
-
-/// Mẫu `LIKE … ESCAPE '\'` "chứa `text`": `%`, `_`, `\` người dùng gõ là chữ thường, không phải ký tự
-/// đại diện.
-fn contains_pattern(text: &str) -> String {
-    let mut pattern = String::with_capacity(text.len() + 2);
-    pattern.push('%');
-    for character in text.chars() {
-        if matches!(character, '\\' | '%' | '_') {
-            pattern.push('\\');
-        }
-        pattern.push(character);
-    }
-    pattern.push('%');
-    pattern
 }

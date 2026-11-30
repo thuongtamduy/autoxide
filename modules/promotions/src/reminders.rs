@@ -5,32 +5,28 @@
 
 use autoxide_compliance::api::{ConsentEvidence, ConsentKey, ConsentSubject};
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::{Cond, Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::Error;
+use autoxide_kernel::http::Schema;
 use autoxide_kernel::reference::Submitted;
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
 use autoxide_notifications::api::{
     Category, Channel, Notification, NotificationKind, NotificationTemplate, Recipient,
 };
-use jiff::SignedDuration;
-use sea_orm::QuerySelect;
-use sea_orm::sea_query::{Expr, OnConflict};
-use sea_orm::{
-    ActiveValue::Set, ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder,
-};
 use serde::Serialize;
 use serde_json::json;
-use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::entity::{promotion, reminder, translation};
 use crate::model::Kind;
-use crate::service::{PromotionsService, now};
+use crate::service::{PromotionsService, now, read_fresh};
 
 /// Gửi trước giờ mở bấy nhiêu phút.
 pub(crate) const REMINDER_LEAD_MINUTES: i64 = 10;
 /// Số lời nhắc chưa gửi tối đa của một người.
-pub(crate) const MAX_REMINDERS_PER_USER: u64 = 50;
+pub(crate) const MAX_REMINDERS_PER_USER: i64 = 50;
 /// Mục đích trong sổ đồng ý: chỉ cho lời nhắc này, không phải quảng cáo.
 const CONSENT_PURPOSE: &str = "promotions.flash_sale_reminder";
 
@@ -47,7 +43,7 @@ pub(crate) const FLASH_SALE_STARTING: NotificationKind = NotificationKind::new(
 );
 
 /// A reminder of a flash sale.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = PromotionsReminder)]
 pub(crate) struct ReminderView {
     pub promotion_id: Uuid,
@@ -73,9 +69,12 @@ impl PromotionsService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<Submitted<ReminderView>, Error> {
-        let program = promotion::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let program = tenant
+            .db()
+            .read()
+            .find::<promotion::Model>()
+            .filter(promotion::Model::ID.eq(id))
+            .one()
             .await?
             .filter(|row| {
                 row.public
@@ -91,16 +90,25 @@ impl PromotionsService {
             ));
         }
         let user = principal.user_id();
-        let write = tenant.database().write();
-        if let Some(found) = find(tenant, write, id, user).await? {
-            return Ok(Submitted::Replayed(present(&found)));
+        let existing = read_fresh(
+            tenant,
+            Cond::all()
+                .with(reminder::Model::PROMOTION_ID.eq(id))
+                .with(reminder::Model::USER_ID.eq(user)),
+        )
+        .await?;
+        if let Some(found) = existing.first() {
+            return Ok(Submitted::Replayed(present(found)));
         }
-        let pending = reminder::Entity::find()
-            .filter(reminder::Column::UserId.eq(user))
-            .filter(reminder::Column::SentAt.is_null())
-            .scoped(tenant)
-            .count(write)
+        // Đếm qua transaction ghi ngắn (như `read_fresh`): thấy lời nhắc request khác vừa ghi.
+        let check = tenant.db().begin_write().await?;
+        let pending = check
+            .find::<reminder::Model>()
+            .filter(reminder::Model::USER_ID.eq(user))
+            .filter(reminder::Model::SENT_AT.is_null())
+            .count()
             .await?;
+        check.rollback().await?;
         if pending >= MAX_REMINDERS_PER_USER {
             return Err(Error::conflict(
                 "promotions.too_many_reminders",
@@ -129,34 +137,32 @@ impl PromotionsService {
             ),
             None => None,
         };
-        let remind_at =
-            (program.starts_at - SignedDuration::from_mins(REMINDER_LEAD_MINUTES)).max(at);
+        let remind_at = (program.starts_at - Duration::from_mins(REMINDER_LEAD_MINUTES)).max(at);
         // Hai lần bấm cùng lúc: khoá duy nhất (khách, chương trình, người) giữ một dòng.
-        reminder::Entity::insert(reminder::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            tenant_id: Set(tenant.id().as_uuid()),
-            promotion_id: Set(id),
-            user_id: Set(user),
-            channel: Set("any".to_owned()),
-            consent_id: Set(consent_id),
-            remind_at: Set(remind_at),
-            sent_at: Set(None),
-            created_at: Set(at),
-        })
-        .on_conflict(
-            OnConflict::columns([
-                reminder::Column::TenantId,
-                reminder::Column::PromotionId,
-                reminder::Column::UserId,
+        let transaction = tenant.db().begin_write().await?;
+        transaction
+            .insert(reminder::Model {
+                id: Uuid::now_v7(),
+                tenant_id: TenantKey::new(tenant.id()),
+                promotion_id: id,
+                user_id: user,
+                channel: "any".to_owned(),
+                consent_id,
+                remind_at,
+                sent_at: None,
+                created_at: at,
+            })
+            .on_conflict_do_nothing([
+                reminder::Model::TENANT_ID.key(),
+                reminder::Model::PROMOTION_ID.key(),
+                reminder::Model::USER_ID.key(),
             ])
-            .do_nothing()
-            .to_owned(),
-        )
-        .exec_without_returning(write)
-        .await?;
-        let row = find(tenant, write, id, user)
+            .exec()
+            .await?;
+        let row = find(&transaction, id, user)
             .await?
             .ok_or_else(|| Error::internal("the reminder just written cannot be read back"))?;
+        transaction.commit().await?;
         Ok(Submitted::Created(present(&row)))
     }
 
@@ -168,14 +174,15 @@ impl PromotionsService {
         id: Uuid,
     ) -> Result<(), Error> {
         let user = principal.user_id();
-        let removed = reminder::Entity::delete_many()
-            .filter(reminder::Column::PromotionId.eq(id))
-            .filter(reminder::Column::UserId.eq(user))
-            .filter(reminder::Column::SentAt.is_null())
-            .scoped(tenant)
-            .exec(tenant.database().write())
-            .await?
-            .rows_affected;
+        let transaction = tenant.db().begin_write().await?;
+        let removed = transaction
+            .delete::<reminder::Model>()
+            .filter(reminder::Model::PROMOTION_ID.eq(id))
+            .filter(reminder::Model::USER_ID.eq(user))
+            .filter(reminder::Model::SENT_AT.is_null())
+            .exec()
+            .await?;
+        transaction.commit().await?;
         if removed > 0
             && let Some(ledger) = &self.consents
         {
@@ -199,29 +206,32 @@ impl PromotionsService {
             return Ok(0);
         };
         let at = now();
-        let read = tenant.database().read();
-        let due = reminder::Entity::find()
-            .filter(reminder::Column::SentAt.is_null())
-            .filter(reminder::Column::RemindAt.lte(at))
-            .scoped(tenant)
-            .order_by_asc(reminder::Column::RemindAt)
+        let read = tenant.db().read();
+        let due = read
+            .find::<reminder::Model>()
+            .filter(reminder::Model::SENT_AT.is_null())
+            .filter(reminder::Model::REMIND_AT.lte(at))
+            .order_asc(reminder::Model::REMIND_AT)
             .limit(500)
-            .all(read)
+            .all()
             .await?;
         let mut sent = 0;
         for row in due {
-            let program =
-                promotion::Entity::find_by_id(row.promotion_id).scoped(tenant).one(read).await?;
+            let program = read
+                .find::<promotion::Model>()
+                .filter(promotion::Model::ID.eq(row.promotion_id))
+                .one()
+                .await?;
             // Chương trình đã huỷ, kết thúc hay tạm dừng: không nhắc, chỉ đánh dấu xong.
             let live = program.as_ref().is_some_and(|found| {
                 matches!(found.status.as_str(), "scheduled" | "active") && found.ends_at > at
             });
             if live && let Some(program) = &program {
-                let title = translation::Entity::find()
-                    .filter(translation::Column::PromotionId.eq(program.id))
-                    .scoped(tenant)
-                    .order_by_asc(translation::Column::Id)
-                    .one(read)
+                let title = read
+                    .find::<translation::Model>()
+                    .filter(translation::Model::PROMOTION_ID.eq(program.id))
+                    .order_asc(translation::Model::ID)
+                    .one()
                     .await?
                     .map(|text| text.title)
                     .unwrap_or_default();
@@ -234,14 +244,15 @@ impl PromotionsService {
                 notification.link = Some(format!("/promotions/{}", program.id));
                 notifier.notify(tenant.id(), notification).await?;
             }
-            let marked = reminder::Entity::update_many()
-                .col_expr(reminder::Column::SentAt, Expr::value(Some(at)))
-                .filter(reminder::Column::Id.eq(row.id))
-                .filter(reminder::Column::SentAt.is_null())
-                .scoped(tenant)
-                .exec(tenant.database().write())
-                .await?
-                .rows_affected;
+            let transaction = tenant.db().begin_write().await?;
+            let marked = transaction
+                .update::<reminder::Model>()
+                .set(reminder::Model::SENT_AT, Some(at))
+                .filter(reminder::Model::ID.eq(row.id))
+                .filter(reminder::Model::SENT_AT.is_null())
+                .exec()
+                .await?;
+            transaction.commit().await?;
             if live && marked > 0 {
                 sent += 1;
             }
@@ -250,17 +261,16 @@ impl PromotionsService {
     }
 }
 
-/// Lời nhắc của người `user` cho chương trình `promotion` (đọc trên kết nối ghi: vừa ghi xong).
-async fn find<C: sea_orm::ConnectionTrait>(
-    tenant: &TenantContext,
-    connection: &C,
+/// Lời nhắc của người `user` cho chương trình `promotion` (đọc trong transaction ghi: vừa ghi xong).
+async fn find(
+    transaction: &TenantTx,
     promotion: Uuid,
     user: Uuid,
 ) -> Result<Option<reminder::Model>, Error> {
-    Ok(reminder::Entity::find()
-        .filter(reminder::Column::PromotionId.eq(promotion))
-        .filter(reminder::Column::UserId.eq(user))
-        .scoped(tenant)
-        .one(connection)
-        .await?)
+    transaction
+        .find::<reminder::Model>()
+        .filter(reminder::Model::PROMOTION_ID.eq(promotion))
+        .filter(reminder::Model::USER_ID.eq(user))
+        .one()
+        .await
 }

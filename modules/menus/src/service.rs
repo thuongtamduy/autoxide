@@ -4,35 +4,35 @@
 //! Mỗi lệnh ghi đi cùng một event trong CÙNG transaction (luật kiến trúc 3). Kiểm đối tượng đích
 //! (sổ đối tượng, có thể gọi module khác) chạy TRƯỚC transaction: transaction ghi phải ngắn.
 
-use autoxide_kernel::time::Timestamp;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use autoxide_content::api::LegacyMenus;
 use autoxide_kernel::access::{OrgTarget, Principal};
+use autoxide_kernel::db::{
+    AcceptedBy, Col, Queries, Tenant, TenantKey, TenantTx, count, is_unique_violation,
+};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::{Actor, Outbox};
-use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
+use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::resource::ResourceDirectory;
-use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext, root_of};
+use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
+use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::tenancy::Site;
 use autoxide_media::api::Media;
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, IntoActiveModel, PaginatorTrait,
-    QueryFilter, QueryOrder, QuerySelect, SqlErr,
-};
 use serde_json::json;
 use uuid::Uuid;
 
 use crate::config::{MenusConfig, canonical_locale};
-use crate::entity::{item, menu};
+use crate::entity::item::Item;
+use crate::entity::menu::Menu as MenuRow;
 use crate::events::{self, Change};
 use crate::items::{Flat, ItemInput, Node, flatten, micros, tree};
 use crate::permissions::{MENUS_MANAGE, MENUS_READ};
 use crate::public::PublicCache;
 
 /// Một menu (dòng của `menus_menus`).
-pub(crate) type Menu = menu::Model;
+pub(crate) type Menu = MenuRow;
 
 /// Dữ liệu để tạo menu.
 #[derive(Debug, Clone, Default)]
@@ -93,26 +93,22 @@ impl MenuService {
         page: &PageRequest,
     ) -> Result<Page<(Menu, u64)>, Error> {
         principal.require(&MENUS_READ)?;
-        let read = tenant.database().read();
-        let scope = principal.scope_condition(&MENUS_READ, menu::Column::OrgId, None)?;
-        let mut select = menu::Entity::find().filter(scope).scoped(tenant);
+        let read = tenant.db().read();
+        let scope = principal.scope(&MENUS_READ, MenuRow::ORG_ID, None::<Col<MenuRow, Uuid>>)?;
+        let mut select = read.find::<MenuRow>().filter(scope);
         if let Some(org) = owner_org {
-            select = select.filter(menu::Column::OrgId.eq(org));
+            select = select.filter(MenuRow::ORG_ID.eq(Some(org)));
         }
-        let page = fetch_page(select, menu::Column::Id, |row| row.id, page, read).await?;
+        let page = select.page(MenuRow::ID, page).await?;
         let ids: Vec<Uuid> = page.data.iter().map(|menu| menu.id).collect();
         let counts: HashMap<Uuid, i64> = if ids.is_empty() {
             HashMap::new()
         } else {
-            item::Entity::find()
-                .scoped(tenant)
-                .select_only()
-                .column(item::Column::MenuId)
-                .column_as(item::Column::Id.count(), "items")
-                .filter(item::Column::MenuId.is_in(ids))
-                .group_by(item::Column::MenuId)
-                .into_tuple::<(Uuid, i64)>()
-                .all(read)
+            read.find::<Item>()
+                .filter(Item::MENU_ID.is_in(ids))
+                .select((Item::MENU_ID, count()))
+                .group_by(Item::MENU_ID)
+                .all()
                 .await?
                 .into_iter()
                 .collect()
@@ -132,9 +128,9 @@ impl MenuService {
     ) -> Result<(Menu, Vec<Node>), Error> {
         principal.require(&MENUS_READ)?;
         let found = self.find(tenant, id).await?;
-        let read = tenant.database().read();
-        hidden(principal.require_at(read, &MENUS_READ, target(tenant, &found)).await, id)?;
-        let items = self.items_of(read, tenant, id).await?;
+        let read = tenant.db().read();
+        hidden(principal.require_at(&read, &MENUS_READ, target(tenant, &found)).await, id)?;
+        let items = self.items_of(&read, id).await?;
         Ok((found, tree(items)))
     }
 
@@ -172,7 +168,7 @@ impl MenuService {
                 "must be 1 to 64 lower-case letters, digits, `-` or `_`",
             ));
         }
-        let flat = flatten(&input.items, &mut problems);
+        let flat = flatten(&input.items, tenant.id(), &mut problems);
         // Menu mới chưa có mục nào để giữ id.
         for entry in flat.iter().filter(|entry| entry.kept) {
             problems.push(FieldError::new(
@@ -186,33 +182,26 @@ impl MenuService {
             return Err(invalid(problems));
         }
         let now = micros(Timestamp::now());
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         // Website do người gọi nêu: ngoài phạm vi → 403; nút đang khoá → `org_frozen`.
         if let Some(principal) = principal {
             let at = OrgTarget::new(org, None);
             principal.require_write_at(&transaction, &MENUS_MANAGE, at).await?;
         }
-        let saved = menu::Model {
+        let saved = MenuRow {
             id: Uuid::now_v7(),
-            tenant_id: tenant.id().as_uuid(),
+            tenant_id: TenantKey::new(tenant.id()),
             org_id: Some(org.as_uuid()),
             key: key.clone(),
             locale: locale.clone(),
             created_at: now,
             updated_at: now,
             updated_by: actor.user_id,
-        }
-        .into_active_model()
-        .insert(&transaction)
-        .await
-        .map_err(|error| {
-            if matches!(error.sql_err(), Some(SqlErr::UniqueConstraintViolation(_))) {
-                menu_exists(&key, &locale)
-            } else {
-                error.into()
-            }
+        };
+        transaction.insert(saved.clone()).exec().await.map_err(|error| {
+            if is_unique_violation(&error) { menu_exists(&key, &locale) } else { error }
         })?;
-        let rows = insert_items(&transaction, tenant, saved.id, flat).await?;
+        let rows = insert_items(&transaction, saved.id, flat).await?;
         let event =
             events::MenuCreated(Change { before: None, after: Some(snapshot(&saved, rows.len())) });
         self.outbox
@@ -236,21 +225,20 @@ impl MenuService {
     ) -> Result<(Menu, Vec<Node>), Error> {
         principal.require(&MENUS_MANAGE)?;
         let found = self.find(tenant, id).await?;
-        let read = tenant.database().read();
-        hidden(principal.require_at(read, &MENUS_READ, target(tenant, &found)).await, id)?;
+        let read = tenant.db().read();
+        hidden(principal.require_at(&read, &MENUS_READ, target(tenant, &found)).await, id)?;
         let mut problems = Vec::new();
-        let flat = flatten(&items, &mut problems);
+        let flat = flatten(&items, tenant.id(), &mut problems);
         // Chỉ giữ được id của mục đang thuộc chính menu này.
         if flat.iter().any(|entry| entry.kept) {
-            let current: std::collections::HashSet<Uuid> = item::Entity::find()
-                .scoped(tenant)
-                .select_only()
-                .column(item::Column::Id)
-                .filter(item::Column::MenuId.eq(id))
-                .into_tuple::<Uuid>()
-                .all(tenant.database().read())
+            let current: std::collections::HashSet<Uuid> = read
+                .find::<Item>()
+                .filter(Item::MENU_ID.eq(id))
+                .select((Item::ID,))
+                .all()
                 .await?
                 .into_iter()
+                .map(|(id,)| id)
                 .collect();
             for entry in flat.iter().filter(|entry| entry.kept && !current.contains(&entry.row.id))
             {
@@ -266,38 +254,30 @@ impl MenuService {
             return Err(invalid(problems));
         }
         let now = micros(Timestamp::now());
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         principal.require_write_at(&transaction, &MENUS_MANAGE, target(tenant, &found)).await?;
         // Kiểm phiên bản trong chính câu UPDATE: hai người sửa cùng lúc thì một người nhận 412.
         let editor = Actor::from(principal).user_id;
-        let updated = menu::Entity::update_many()
-            .col_expr(menu::Column::UpdatedAt, sea_orm::sea_query::Expr::value(now))
-            .col_expr(menu::Column::UpdatedBy, sea_orm::sea_query::Expr::value(editor))
-            .scoped(tenant)
-            .filter(menu::Column::Id.eq(id))
-            .filter(menu::Column::UpdatedAt.eq(expected.unwrap_or(found.updated_at)))
-            .exec(&transaction)
+        let updated = transaction
+            .update::<MenuRow>()
+            .set(MenuRow::UPDATED_AT, now)
+            .set(MenuRow::UPDATED_BY, editor)
+            .filter(MenuRow::ID.eq(id))
+            .filter(MenuRow::UPDATED_AT.eq(expected.unwrap_or(found.updated_at)))
+            .exec()
             .await?;
-        if updated.rows_affected == 0 {
+        if updated == 0 {
             // Không còn menu (vừa bị xoá) hoặc đã bị sửa.
             return Err(
-                match menu::Entity::find_by_id(id).scoped(tenant).one(&transaction).await? {
+                match transaction.find::<MenuRow>().filter(MenuRow::ID.eq(id)).one().await? {
                     Some(_) => autoxide_kernel::version::changed(),
                     None => menu_not_found(id),
                 },
             );
         }
-        let before = item::Entity::find()
-            .scoped(tenant)
-            .filter(item::Column::MenuId.eq(id))
-            .count(&transaction)
-            .await?;
-        item::Entity::delete_many()
-            .scoped(tenant)
-            .filter(item::Column::MenuId.eq(id))
-            .exec(&transaction)
-            .await?;
-        let rows = insert_items(&transaction, tenant, id, flat).await?;
+        let before = transaction.find::<Item>().filter(Item::MENU_ID.eq(id)).count().await?;
+        transaction.delete::<Item>().filter(Item::MENU_ID.eq(id)).exec().await?;
+        let rows = insert_items(&transaction, id, flat).await?;
         let saved = Menu { updated_at: now, updated_by: editor, ..found };
         let event = events::MenuReplaced(Change {
             before: Some(snapshot(&saved, usize::try_from(before).unwrap_or(usize::MAX))),
@@ -320,25 +300,17 @@ impl MenuService {
         id: Uuid,
     ) -> Result<(), Error> {
         principal.require(&MENUS_MANAGE)?;
-        let transaction = tenant.database().begin_write().await?;
-        let found = menu::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(&transaction)
+        let transaction = tenant.db().begin_write().await?;
+        let found = transaction
+            .find::<MenuRow>()
+            .filter(MenuRow::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| menu_not_found(id))?;
         hidden(principal.require_at(&transaction, &MENUS_READ, target(tenant, &found)).await, id)?;
         principal.require_write_at(&transaction, &MENUS_MANAGE, target(tenant, &found)).await?;
-        let count = item::Entity::delete_many()
-            .scoped(tenant)
-            .filter(item::Column::MenuId.eq(id))
-            .exec(&transaction)
-            .await?
-            .rows_affected;
-        menu::Entity::delete_many()
-            .scoped(tenant)
-            .filter(menu::Column::Id.eq(id))
-            .exec(&transaction)
-            .await?;
+        let count = transaction.delete::<Item>().filter(Item::MENU_ID.eq(id)).exec().await?;
+        transaction.delete::<MenuRow>().filter(MenuRow::ID.eq(id)).exec().await?;
         let event = events::MenuDeleted(Change {
             before: Some(snapshot(&found, usize::try_from(count).unwrap_or(usize::MAX))),
             after: None,
@@ -362,12 +334,14 @@ impl MenuService {
         key: &str,
         locale: &str,
     ) -> Result<Option<Menu>, Error> {
-        let found = menu::Entity::find()
-            .scoped(tenant)
-            .filter(menu::Column::Key.eq(key))
-            .filter(menu::Column::Locale.eq(locale))
-            .filter(menu::Column::OrgId.is_in(site.lineage_ids()))
-            .all(tenant.database().read())
+        let found = tenant
+            .db()
+            .read()
+            .find::<MenuRow>()
+            .filter(MenuRow::KEY.eq(key.to_owned()))
+            .filter(MenuRow::LOCALE.eq(locale.to_owned()))
+            .filter(MenuRow::ORG_ID.is_in(site.lineage_ids().into_iter().map(Some)))
+            .all()
             .await?;
         let root = root_of(tenant.id()).as_uuid();
         let nearest = autoxide_kernel::tenancy::nearest(
@@ -377,24 +351,30 @@ impl MenuService {
         Ok(nearest.map(|(_, menu)| menu))
     }
 
-    pub(crate) async fn items_of<C: ConnectionTrait>(
+    // `H`: handle đọc hay transaction ghi của khách — handle tự lọc theo khách.
+    pub(crate) async fn items_of<H: Queries>(
         &self,
-        connection: &C,
-        tenant: &TenantContext,
+        handle: &H,
         menu_id: Uuid,
-    ) -> Result<Vec<item::Model>, Error> {
-        Ok(item::Entity::find()
-            .scoped(tenant)
-            .filter(item::Column::MenuId.eq(menu_id))
-            .order_by_asc(item::Column::Position)
-            .all(connection)
-            .await?)
+    ) -> Result<Vec<Item>, Error>
+    where
+        Tenant: AcceptedBy<H::Access>,
+    {
+        handle
+            .find::<Item>()
+            .filter(Item::MENU_ID.eq(menu_id))
+            .order_asc(Item::POSITION)
+            .all()
+            .await
     }
 
     async fn find(&self, tenant: &TenantContext, id: Uuid) -> Result<Menu, Error> {
-        menu::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(tenant.database().read())
+        tenant
+            .db()
+            .read()
+            .find::<MenuRow>()
+            .filter(MenuRow::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| menu_not_found(id))
     }
@@ -549,19 +529,14 @@ impl MenuService {
 }
 
 /// Ghi các dòng mục của menu `menu_id` của khách `tenant` (trong transaction của người gọi).
-async fn insert_items<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
+async fn insert_items(
+    transaction: &TenantTx,
     menu_id: Uuid,
     flat: Vec<Flat>,
-) -> Result<Vec<item::Model>, Error> {
-    let tenant_id = tenant.id().as_uuid();
-    let rows: Vec<item::Model> =
-        flat.into_iter().map(|entry| item::Model { tenant_id, menu_id, ..entry.row }).collect();
+) -> Result<Vec<Item>, Error> {
+    let rows: Vec<Item> = flat.into_iter().map(|entry| Item { menu_id, ..entry.row }).collect();
     if !rows.is_empty() {
-        item::Entity::insert_many(rows.iter().cloned().map(IntoActiveModel::into_active_model))
-            .exec(connection)
-            .await?;
+        transaction.insert_many(rows.iter().cloned()).exec().await?;
     }
     Ok(rows)
 }
