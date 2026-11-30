@@ -11,8 +11,8 @@
 //! đã có ở nút gốc (hay trùng nhau) bị bỏ trước để không vi phạm unique (tenant_id, user_id, org_id, role_id).
 //! Chạy lại không đổi gì; `down` không đặt lại NULL (sửa dữ liệu, không có trạng thái cũ để quay về).
 
+use autoxide_kernel::migration::prelude::sea_orm::{ConnectionTrait, Statement};
 use autoxide_kernel::migration::prelude::*;
-use sea_orm::{ConnectionTrait, Statement};
 
 pub(crate) struct Migration;
 
@@ -59,7 +59,7 @@ const ROOT_NULL_MEMBERSHIPS: [&str; 3] = [
     "UPDATE auth_user_role SET org_id = tenant_id WHERE org_id IS NULL",
 ];
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl MigrationTrait for Migration {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         root_null_memberships(manager.get_connection()).await?;

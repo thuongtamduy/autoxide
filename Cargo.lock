@@ -371,7 +371,6 @@ name = "autoxide-auth"
 version = "0.21.0"
 dependencies = [
  "argon2",
- "async-trait",
  "autoxide-kernel",
  "autoxide-organizations",
  "autoxide-testkit",
@@ -379,7 +378,6 @@ dependencies = [
  "base64 0.23.1",
  "getrandom 0.4.3",
  "hmac 0.13.0",
- "jiff",
  "metrics",
  "p256",
  "proptest",

@@ -45,6 +45,8 @@ mod login_link;
 mod login_policy_tests;
 mod mfa;
 mod migration;
+#[cfg(test)]
+mod migration_data_tests;
 mod oauth;
 mod oidc;
 #[cfg(test)]
@@ -556,8 +558,8 @@ impl Module for AuthModule {
         // (D-20261121-registration-uniform). Hành vi cũ giữ tới ngày sunset.
         vec![
             autoxide_kernel::http::Deprecation::post("/register", "2026-11-21")
-            .sunset("2027-05-21")
-            .successor("/api/v1/auth/registrations"),
+                .sunset("2027-05-21")
+                .successor("/api/v1/auth/registrations"),
         ]
     }
 

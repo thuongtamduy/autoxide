@@ -19,9 +19,7 @@ bench-seed = ["dep:autoxide-testkit"]
 
 [dependencies]
 autoxide-testkit = { workspace = true, optional = true }
-jiff.workspace = true
 argon2.workspace = true
-async-trait.workspace = true
 autoxide-kernel = { workspace = true, features = ["unstable"] }
 autoxide-organizations.workspace = true
 axum.workspace = true
