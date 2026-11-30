@@ -579,6 +579,8 @@ impl Module for AuthModule {
             autoxide_kernel::db::RecordInfo::of::<oauth::entity::ClientRow>(),
             autoxide_kernel::db::RecordInfo::of::<oauth::entity::GrantRow>(),
             autoxide_kernel::db::RecordInfo::of::<oauth::entity::TokenRow>(),
+            autoxide_kernel::db::RecordInfo::of::<oidc::identity::IdentityRow>(),
+            autoxide_kernel::db::RecordInfo::of::<oidc::provider::ProviderRow>(),
         ]
     }
 

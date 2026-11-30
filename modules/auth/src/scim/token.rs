@@ -5,18 +5,13 @@ use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::secret as token;
-use autoxide_kernel::tenancy::{ScopeExt as _, TenantContext, TenantId, ensure_serving};
-use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
-use sea_orm::sea_query::Expr;
-use sea_orm::{
-    ActiveModelTrait as _, ColumnTrait as _, EntityTrait as _, PaginatorTrait as _,
-    QueryFilter as _,
-};
+use autoxide_kernel::db::{Queries as _, TenantKey, TenantTx};
+use autoxide_kernel::tenancy::{TenantContext, TenantId, ensure_serving};
+use autoxide_kernel::time::{Duration, Timestamp};
 use serde_json::json;
 use uuid::Uuid;
 
-use super::entity::token as entity;
+use super::entity::ScimTokenRow;
 use super::error::ScimError;
 use super::{SCIM_FEATURE, ScimCaller, ScimService};
 use crate::events;
@@ -33,7 +28,7 @@ const TOUCH_EVERY_MINUTES: i64 = 5;
 const NAME_MAX_LENGTH: usize = 100;
 
 /// Một token SCIM, không có secret.
-pub(crate) type ScimToken = entity::Model;
+pub(crate) type ScimToken = ScimTokenRow;
 
 /// Token vừa tạo: secret chỉ có ở đây, một lần.
 pub(crate) struct CreatedScimToken {
@@ -106,14 +101,12 @@ impl ScimService {
         tenant: &TenantContext,
         page: &autoxide_kernel::pagination::PageRequest,
     ) -> Result<autoxide_kernel::pagination::Page<ScimToken>, Error> {
-        autoxide_kernel::pagination::fetch_page(
-            entity::Entity::find().scoped(tenant),
-            entity::Column::Id,
-            |row| row.id,
-            page,
-            tenant.database().read(),
-        )
-        .await
+        tenant
+            .db()
+            .read()
+            .find::<ScimTokenRow>()
+            .page_keyed(ScimTokenRow::ID, |row| row.id, page)
+            .await
     }
 
     /// Tạo token mới tên `name`; cần tính năng `auth.scim` của gói.
@@ -138,8 +131,8 @@ impl ScimService {
         let secret = format!("{TOKEN_PREFIX}{}_{random}", tenant.id().as_uuid().simple());
         let tail: String =
             random.chars().rev().take(4).collect::<Vec<_>>().into_iter().rev().collect();
-        let row = entity::Model {
-            tenant_id: tenant.id().as_uuid(),
+        let row = ScimTokenRow {
+            tenant_id: TenantKey::new(tenant.id()),
             id: Uuid::now_v7(),
             name,
             prefix: format!("{TOKEN_PREFIX}…{tail}"),
@@ -148,11 +141,11 @@ impl ScimService {
             created_at: now(),
             last_used_at: None,
         };
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         // Đếm trong transaction ghi: hai lần tạo đồng thời không vượt trần (SQLite một bên ghi;
         // Postgres khoá theo thứ tự nhờ dòng đếm không có — trần chỉ là chặn nhầm, không bảo mật).
-        let existing = entity::Entity::find().scoped(tenant).count(&transaction).await?;
-        if existing >= MAX_TOKENS {
+        let existing = transaction.find::<ScimTokenRow>().count().await?;
+        if existing.unsigned_abs() >= MAX_TOKENS {
             transaction.rollback().await?;
             return Err(Error::conflict(
                 "auth.scim_token_limit",
@@ -160,7 +153,7 @@ impl ScimService {
             )
             .with_param("limit", MAX_TOKENS));
         }
-        entity::ActiveModel::from(row.clone()).insert(&transaction).await?;
+        transaction.insert(row.clone()).exec().await?;
         let event = events::ScimTokenCreated {
             before: None,
             after: Some(json!({"id": row.id, "name": row.name, "prefix": row.prefix})),
@@ -179,22 +172,16 @@ impl ScimService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<(), Error> {
-        let transaction = tenant.database().begin_write().await?;
-        let Some(row) = entity::Entity::find()
-            .filter(entity::Column::Id.eq(id))
-            .scoped(tenant)
-            .one(&transaction)
-            .await?
+        let transaction = tenant.db().begin_write().await?;
+        let Some(row) =
+            transaction.find::<ScimTokenRow>().filter(ScimTokenRow::ID.eq(id)).one().await?
         else {
             transaction.rollback().await?;
             return Err(token_not_found(id));
         };
-        let deleted = entity::Entity::delete_many()
-            .filter(entity::Column::Id.eq(id))
-            .scoped(tenant)
-            .exec(&transaction)
-            .await?;
-        if deleted.rows_affected == 0 {
+        let deleted =
+            transaction.delete::<ScimTokenRow>().filter(ScimTokenRow::ID.eq(id)).exec().await?;
+        if deleted == 0 {
             transaction.rollback().await?;
             return Err(token_not_found(id));
         }
@@ -226,25 +213,32 @@ impl ScimService {
             Err(error) => return Err(error.into()),
         };
         ensure_serving(&tenant)?;
-        let row = entity::Entity::find()
-            .filter(entity::Column::TokenHash.eq(token::sha256(secret)))
-            .scoped(&tenant)
-            .one(tenant.database().read())
+        let row = tenant
+            .db()
+            .read()
+            .find::<ScimTokenRow>()
+            .filter(ScimTokenRow::TOKEN_HASH.eq(token::sha256(secret)))
+            .one()
             .await?
             .ok_or_else(ScimError::unauthorized)?;
         self.entitlements.require_feature(tenant.id(), &SCIM_FEATURE).await?;
         let now = now();
         if row
             .last_used_at
-            .is_none_or(|used| used < now - SignedDuration::from_mins(TOUCH_EVERY_MINUTES))
+            .is_none_or(|used| used < now - Duration::from_mins(TOUCH_EVERY_MINUTES))
         {
             // Ghi lỗi thì chỉ ghi log: dấu "dùng lần cuối" không đáng làm hỏng lần đồng bộ.
-            let touched = entity::Entity::update_many()
-                .col_expr(entity::Column::LastUsedAt, Expr::value(Some(now)))
-                .filter(entity::Column::Id.eq(row.id))
-                .scoped(&tenant)
-                .exec(tenant.database().write())
-                .await;
+            let touched = async {
+                let transaction = tenant.db().begin_write().await?;
+                transaction
+                    .update::<ScimTokenRow>()
+                    .set(ScimTokenRow::LAST_USED_AT, Some(now))
+                    .filter(ScimTokenRow::ID.eq(row.id))
+                    .exec()
+                    .await?;
+                transaction.commit().await
+            }
+            .await;
             if let Err(error) = touched {
                 tracing::warn!(token_id = %row.id, %error, "could not record the use of a SCIM token");
             }
@@ -254,34 +248,30 @@ impl ScimService {
     }
 }
 
-/// Thu hồi mọi token SCIM do người `user_id` tạo, trong `connection` (transaction khoá tài khoản),
+/// Thu hồi mọi token SCIM do người `user_id` tạo, trong `transaction` (transaction khoá tài khoản),
 /// mỗi token một event `auth.scim_token_revoked`. Token SCIM mạnh đúng bằng người tạo lúc dùng: tài
 /// khoản bị khoá hết đường vào (đổi email qua SCIM, "không phải tôi"…) mà token nó tạo còn sống thì
 /// kẻ đã giữ tài khoản vẫn hành động với quyền sau này của tài khoản (D-20261125-scim-sync-report).
-pub(crate) async fn revoke_created_by_in<C: sea_orm::ConnectionTrait>(
-    connection: &C,
+pub(crate) async fn revoke_created_by_in(
+    transaction: &TenantTx,
     tenant: &TenantContext,
     outbox: &autoxide_kernel::event::Outbox,
     actor: Actor,
     user_id: Uuid,
 ) -> Result<(), Error> {
-    let rows = entity::Entity::find()
-        .filter(entity::Column::CreatedBy.eq(user_id))
-        .scoped(tenant)
-        .all(connection)
+    let rows = transaction
+        .find::<ScimTokenRow>()
+        .filter(ScimTokenRow::CREATED_BY.eq(user_id))
+        .all()
         .await?;
     for row in rows {
-        entity::Entity::delete_many()
-            .filter(entity::Column::Id.eq(row.id))
-            .scoped(tenant)
-            .exec(connection)
-            .await?;
+        transaction.delete::<ScimTokenRow>().filter(ScimTokenRow::ID.eq(row.id)).exec().await?;
         let event = events::ScimTokenRevoked {
             before: Some(json!({"id": row.id, "name": row.name, "prefix": row.prefix})),
             after: None,
         };
         let subject = Some(format!("auth.scim_token:{}", row.id));
-        outbox.record(connection, tenant, actor, subject, &event).await?;
+        outbox.record(transaction, tenant, actor, subject, &event).await?;
         tracing::info!(token_id = %row.id, %user_id, "SCIM token revoked with its creator's credentials");
     }
     Ok(())

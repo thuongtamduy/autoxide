@@ -28,7 +28,8 @@ mod tests;
 mod unlink_tests;
 
 use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
+use autoxide_kernel::db::{Queries as _, TenantTx};
+use autoxide_kernel::time::Duration;
 use std::sync::Arc;
 
 use autoxide_kernel::access::Realm;
@@ -183,7 +184,7 @@ impl OidcService {
         let sealer = self.secrets.sealer().await?;
         let row = provider.id.to_string();
         let sealed = sealer.seal(tenant.id(), STATE_PURPOSE, &row, plain.as_bytes())?;
-        let ttl = SignedDuration::from_secs(i64::try_from(STATE_TTL_SECONDS).unwrap_or(600));
+        let ttl = Duration::from_secs(i64::try_from(STATE_TTL_SECONDS).unwrap_or(600));
         let issued = tokens()
             .issue(tenant.database().write(), tenant, PURPOSE, &row, Some(&sealed), ttl)
             .await?;
@@ -291,32 +292,27 @@ impl OidcService {
         user_id: Uuid,
         id: Uuid,
     ) -> Result<(), Error> {
-        use crate::passkey::entity::passkey;
-        use crate::user::entity as user;
-        use autoxide_kernel::tenancy::ScopeExt as _;
-        use sea_orm::{ColumnTrait as _, EntityTrait as _, PaginatorTrait as _, QueryFilter as _};
+        use crate::passkey::entity::PasskeyRow;
+        use crate::user::entity::UserRow;
 
-        let transaction = tenant.database().begin_write().await?;
-        let Some(account) = autoxide_kernel::rows::lock_one(
-            &transaction,
-            user::Entity::find_by_id(user_id).scoped(tenant),
-        )
-        .await?
+        let transaction = tenant.db().begin_write().await?;
+        let Some(account) = transaction
+            .find::<UserRow>()
+            .filter(UserRow::ID.eq(user_id))
+            .for_update()
+            .one()
+            .await?
         else {
             transaction.rollback().await?;
             return Err(identity::not_found(id));
         };
-        let linked = identity::for_user_in(&transaction, tenant, user_id).await?;
+        let linked = identity::for_user_in(&transaction, user_id).await?;
         let Some(target) = linked.iter().find(|identity| identity.id == id) else {
             transaction.rollback().await?;
             return Err(identity::not_found(id));
         };
-        let has_passkey = passkey::Entity::find()
-            .filter(passkey::Column::UserId.eq(user_id))
-            .scoped(tenant)
-            .count(&transaction)
-            .await?
-            > 0;
+        let has_passkey =
+            transaction.find::<PasskeyRow>().filter(PasskeyRow::USER_ID.eq(user_id)).exists().await?;
         if account.password_hash.is_none() && !has_passkey && linked.len() <= 1 {
             transaction.rollback().await?;
             return Err(Error::conflict(
@@ -325,7 +321,7 @@ impl OidcService {
                  add a passkey first.",
             ));
         }
-        if !identity::delete_one(&transaction, tenant, user_id, id).await? {
+        if !identity::delete_one(&transaction, user_id, id).await? {
             transaction.rollback().await?;
             return Err(identity::not_found(id));
         }
@@ -657,8 +653,8 @@ impl OidcService {
             .default_org_id
             .unwrap_or_else(|| autoxide_kernel::tenancy::root_of(tenant.id()).as_uuid());
         let roles = std::collections::BTreeSet::from([role]);
-        let read = tenant.database().read();
-        let problems = crate::role::grant_problems(read, tenant, &actor, "", org, &roles).await?;
+        let read = tenant.db().read();
+        let problems = crate::role::grant_problems(&read, tenant, &actor, "", org, &roles).await?;
         if !problems.is_empty() {
             tracing::info!(provider_id = %provider.id, "sign-up refused: configurer cannot give the default role");
             return Err(refused());
@@ -675,7 +671,7 @@ impl OidcService {
         external: &External,
         reason: &str,
     ) -> Result<Identity, Error> {
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         let row = identity::insert(&transaction, tenant, user_id, provider.id, external).await?;
         self.record_link(&transaction, tenant, user_id, provider, &row, reason).await?;
         transaction.commit().await?;
@@ -685,7 +681,7 @@ impl OidcService {
 
     async fn record_link(
         &self,
-        transaction: &sea_orm::DatabaseTransaction,
+        transaction: &TenantTx,
         tenant: &TenantContext,
         user_id: Uuid,
         provider: &Provider,
@@ -809,9 +805,9 @@ impl OidcService {
         email: &str,
     ) -> Result<(), Error> {
         let now = Timestamp::now();
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         // Nhà cung cấp đã xác minh email: tài khoản mới mang email đã xác minh.
-        self.users.apply_verified_email(tenant, &transaction, user_id, email, now).await?;
+        self.users.apply_verified_email(&transaction, user_id, email, now).await?;
         let row = identity::insert(&transaction, tenant, user_id, provider.id, external).await?;
         if let Some(role) = provider.default_role_id {
             let org = provider

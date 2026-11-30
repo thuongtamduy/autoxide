@@ -4,13 +4,12 @@
 use std::collections::BTreeSet;
 
 use autoxide_kernel::access::Principal;
-use autoxide_kernel::tenancy::{ScopeExt as _, TenantContext};
-use sea_orm::sea_query::{Expr, ExprTrait as _, Query};
-use sea_orm::{ColumnTrait as _, EntityTrait as _, QueryFilter as _};
+use autoxide_kernel::db::{Cond, Queries as _};
+use autoxide_kernel::tenancy::TenantContext;
 use serde_json::Value;
 use uuid::Uuid;
 
-use super::entity::{mapping, member};
+use super::entity::{ScimMappingRow, ScimMemberRow};
 use super::error::ScimError;
 use super::owners::Owners;
 use super::{ScimCaller, ScimService};
@@ -106,8 +105,7 @@ impl ScimService {
     ) -> SyncReport {
         let mut report = SyncReport::default();
         // Một handle database cho cả lần đồng bộ (đọc qua kết nối ghi: ngay sau commit, replica có thể trễ).
-        let database = tenant.database();
-        let mut owners = Owners::new(self, tenant, database);
+        let mut owners = Owners::new(self, tenant);
         for user_id in users {
             let owners = &mut owners;
             let synced = async {
@@ -176,46 +174,47 @@ async fn pending_members(
     group_id: Uuid,
     authority: &Principal,
 ) -> Result<BTreeSet<Uuid>, ScimError> {
-    use crate::role::entity::user_role;
-    let database = tenant.database();
-    let connection = database.write();
-    let mut owners = Owners::new(service, tenant, database);
+    use crate::role::entity::UserRoleRow;
+    let mut owners = Owners::new(service, tenant);
     let root = autoxide_kernel::tenancy::root_of(tenant.id()).as_uuid();
-    let rules = mapping::Entity::find()
-        .filter(mapping::Column::GroupId.eq(group_id))
-        .scoped(tenant)
-        .all(connection)
+    // Đọc trong một transaction ngắn (kết nối ghi), rồi mới hỏi `owners` (nó tự mở transaction của nó).
+    let transaction = tenant.db().begin_write().await?;
+    let rules = transaction
+        .find::<ScimMappingRow>()
+        .filter(ScimMappingRow::GROUP_ID.eq(group_id))
+        .all()
         .await?;
-    let mut pending = BTreeSet::new();
+    let mut candidates = Vec::new();
     for rule in rules {
         let pair = (rule.org_id, rule.role_id);
-        if !crate::role::grantable(connection, tenant, authority, pair, true).await? {
+        if !crate::role::grantable(&transaction, tenant, authority, pair, true).await? {
             continue;
         }
-        let holders = Query::select()
-            .column(user_role::Column::UserId)
-            .from(user_role::Entity)
-            .and_where(Expr::col(user_role::Column::TenantId).eq(tenant.id().as_uuid()))
-            // Dòng cũ (trước bước 34) để `org_id` NULL nghĩa là nút gốc.
-            .and_where(if rule.org_id == root {
-                Expr::col(user_role::Column::OrgId)
-                    .eq(rule.org_id)
-                    .or(Expr::col(user_role::Column::OrgId).is_null())
-            } else {
-                Expr::col(user_role::Column::OrgId).eq(rule.org_id)
-            })
-            .and_where(Expr::col(user_role::Column::RoleId).eq(rule.role_id))
-            .to_owned();
-        let missing = member::Entity::find()
-            .filter(member::Column::GroupId.eq(group_id))
-            .filter(Expr::col((member::Entity, member::Column::UserId)).not_in_subquery(holders))
-            .scoped(tenant)
-            .all(connection)
+        // Dòng cũ (trước bước 34) để `org_id` NULL nghĩa là nút gốc.
+        let at_node = if rule.org_id == root {
+            Cond::any()
+                .with(UserRoleRow::ORG_ID.eq(Some(rule.org_id)))
+                .with(UserRoleRow::ORG_ID.is_null())
+        } else {
+            UserRoleRow::ORG_ID.eq(Some(rule.org_id))
+        };
+        let holders = transaction
+            .sub(UserRoleRow::USER_ID)
+            .filter(at_node)
+            .filter(UserRoleRow::ROLE_ID.eq(rule.role_id));
+        let missing = transaction
+            .find::<ScimMemberRow>()
+            .filter(ScimMemberRow::GROUP_ID.eq(group_id))
+            .filter(!ScimMemberRow::USER_ID.in_sub(holders))
+            .all()
             .await?;
-        for row in missing {
-            if owners.can_give(row.added_by, pair).await? {
-                pending.insert(row.user_id);
-            }
+        candidates.extend(missing.into_iter().map(|row| (row, pair)));
+    }
+    transaction.commit().await?;
+    let mut pending = BTreeSet::new();
+    for (row, pair) in candidates {
+        if owners.can_give(row.added_by, pair).await? {
+            pending.insert(row.user_id);
         }
     }
     Ok(pending)
