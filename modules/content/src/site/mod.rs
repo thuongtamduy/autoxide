@@ -150,7 +150,7 @@ impl ContentService {
         }
         let after = match &before {
             Some(row) => {
-                transaction
+                let changed = transaction
                     .update::<SiteRegion>()
                     .set(SiteRegion::DRAFT_LAYOUT, Some(text.clone()))
                     .set(SiteRegion::UPDATED_BY, Some(principal.user_id()))
@@ -158,6 +158,9 @@ impl ContentService {
                     .filter(SiteRegion::ID.eq(row.id))
                     .exec()
                     .await?;
+                if changed == 0 {
+                    return Err(autoxide_kernel::version::changed());
+                }
                 SiteRegion {
                     draft_layout: Some(text),
                     updated_by: Some(principal.user_id()),
@@ -227,7 +230,7 @@ impl ContentService {
             ));
         };
         let at = now();
-        transaction
+        let changed = transaction
             .update::<SiteRegion>()
             .set(SiteRegion::LAYOUT, Some(draft.clone()))
             .set(SiteRegion::PUBLISHED_AT, Some(at))
@@ -236,6 +239,9 @@ impl ContentService {
             .filter(SiteRegion::ID.eq(id))
             .exec()
             .await?;
+        if changed == 0 {
+            return Err(autoxide_kernel::version::changed());
+        }
         let after = SiteRegion {
             layout: Some(draft),
             published_at: Some(at),

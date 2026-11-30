@@ -199,7 +199,7 @@ impl ContentService {
         let text = serde_json::to_string(&checked).unwrap_or_else(|_| "{}".to_owned());
         let written = match &before {
             Some(row) => {
-                transaction
+                let changed = transaction
                     .update::<ThemeRow>()
                     .set(ThemeRow::TOKENS, text.clone())
                     .set(ThemeRow::UPDATED_BY, Some(principal.user_id()))
@@ -207,6 +207,9 @@ impl ContentService {
                     .filter(ThemeRow::ID.eq(row.id))
                     .exec()
                     .await?;
+                if changed == 0 {
+                    return Err(autoxide_kernel::version::changed());
+                }
                 ThemeRow {
                     tokens: text,
                     updated_by: Some(principal.user_id()),

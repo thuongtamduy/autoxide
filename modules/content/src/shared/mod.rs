@@ -125,7 +125,7 @@ impl ContentService {
         if expected.is_some_and(|expected| expected != before.updated_at) {
             return Err(autoxide_kernel::version::changed());
         }
-        transaction
+        let changed = transaction
             .update::<SharedSection>()
             .set(SharedSection::NAME, name.clone())
             .set(SharedSection::LAYOUT, text.clone())
@@ -133,6 +133,10 @@ impl ContentService {
             .filter(SharedSection::ID.eq(id))
             .exec()
             .await?;
+        // Khu vừa bị xoá đồng thời: như mọi thay đổi đồng thời của bản đã đọc.
+        if changed == 0 {
+            return Err(autoxide_kernel::version::changed());
+        }
         let after = SharedSection { name, layout: text, updated_at: at, ..before.clone() };
         let pages = self.pages_using(&transaction, id).await?;
         self.record_section(&transaction, tenant, principal, Some(&before), Some(&after), pages)

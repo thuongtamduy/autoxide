@@ -135,7 +135,7 @@ impl ContentService {
         let transaction = tenant.db().begin_write().await?;
         let saved = match before {
             Some(row) => {
-                transaction
+                let changed = transaction
                     .update::<HealthReport>()
                     .set(HealthReport::FINDINGS, text.clone())
                     .set(HealthReport::FINDINGS_COUNT, count)
@@ -144,6 +144,9 @@ impl ContentService {
                     .filter(HealthReport::ID.eq(row.id))
                     .exec()
                     .await?;
+                if changed == 0 {
+                    return Err(Error::internal("the website check report was removed meanwhile"));
+                }
                 HealthReport {
                     findings: text,
                     findings_count: count,
