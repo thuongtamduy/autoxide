@@ -636,6 +636,25 @@ pub(crate) async fn lock_grant<C: ConnectionTrait>(
     Ok(rows::lock_one(connection, select).await?.is_some())
 }
 
+/// Như [`lock_grant`], trong transaction ghi của lớp `db` (vùng đã chuyển sang handle của kernel). Khoá dòng người dùng
+/// tới hết transaction: đổi mật khẩu hay khoá tài khoản xen giữa thì chờ, rồi thấy đúng trạng thái.
+pub(crate) async fn lock_grant_in(
+    transaction: &autoxide_kernel::db::TenantTx,
+    user_id: Uuid,
+    password_hash: Option<&str>,
+) -> Result<bool, Error> {
+    use crate::user::entity::UserRow;
+    use autoxide_kernel::db::Queries as _;
+    let mut find = transaction
+        .find::<UserRow>()
+        .filter(UserRow::ID.eq(user_id))
+        .filter(UserRow::DISABLED_AT.is_null());
+    if let Some(hash) = password_hash {
+        find = find.filter(UserRow::PASSWORD_HASH.eq(Some(hash.to_owned())));
+    }
+    Ok(find.for_update().one().await?.is_some())
+}
+
 /// Khoá dòng người dùng `user_id` (xem [`lock_user_row`]).
 async fn lock_user<C: ConnectionTrait>(
     connection: &C,
