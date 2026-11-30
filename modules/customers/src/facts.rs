@@ -10,14 +10,12 @@
 use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 
+use autoxide_kernel::db::{Bounds, Cond, Expr, Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, Delivered, EventHandler};
 use autoxide_kernel::money::Money;
-use autoxide_kernel::rows::{self, Bounds};
-use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext};
+use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use autoxide_orders::api::events as orders;
-use sea_orm::sea_query::{Expr, OnConflict};
-use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, Set};
 use serde_json::Value;
 use uuid::Uuid;
 
@@ -112,68 +110,69 @@ impl CustomersService {
     }
 
     /// Ghi dòng lịch sử của đơn (lần đầu thấy đơn: cộng số đơn). Trả dòng hiện có.
-    async fn ensure_fact<C: ConnectionTrait>(
+    async fn ensure_fact(
         &self,
-        connection: &C,
+        connection: &TenantTx,
         tenant: &TenantContext,
         profile_id: Uuid,
         order: &OrderInfo,
     ) -> Result<order_fact::Model, Error> {
         let at = now();
-        let inserted = order_fact::Entity::insert(order_fact::ActiveModel {
-            tenant_id: Set(tenant.id().as_uuid()),
-            order_id: Set(order.order_id),
-            profile_id: Set(profile_id),
-            org_id: Set(order.org_id),
-            number: Set(order.number.clone()),
-            channel: Set(order.channel.clone()),
-            status: Set(order.status.clone()),
-            currency: Set(order.goods_paid.currency().code().to_owned()),
-            net_minor: Set(order.goods_paid.minor()),
-            refunded_minor: Set(0),
-            placed_at: Set(order.placed_at),
-            completed_at: Set(None),
-            updated_at: Set(at),
-        })
-        .on_conflict(
-            OnConflict::columns([order_fact::Column::TenantId, order_fact::Column::OrderId])
-                .do_nothing()
-                .to_owned(),
-        )
-        .exec_without_returning(connection)
-        .await?;
-        if inserted == 1 && order.status != CANCELLED {
-            rows::adjust::<profile::Entity, _>(
-                connection,
-                profile::Column::OrdersCount,
-                profile::Column::Id.eq(profile_id),
-                1,
-                Bounds::NON_NEGATIVE,
-            )
+        let inserted = connection
+            .insert(order_fact::Model {
+                tenant_id: TenantKey::new(tenant.id()),
+                order_id: order.order_id,
+                profile_id,
+                org_id: order.org_id,
+                number: order.number.clone(),
+                channel: order.channel.clone(),
+                status: order.status.clone(),
+                currency: order.goods_paid.currency().code().to_owned(),
+                net_minor: order.goods_paid.minor(),
+                refunded_minor: 0,
+                placed_at: order.placed_at,
+                completed_at: None,
+                updated_at: at,
+            })
+            .on_conflict_do_nothing([
+                order_fact::Model::TENANT_ID.key(),
+                order_fact::Model::ORDER_ID.key(),
+            ])
+            .exec()
             .await?;
-            // `if_null` (COALESCE) là hàm của trait `ExprTrait`; nhập trong khối này để `max`/`min`
-            // của số nguyên ở chỗ khác không bị nhầm.
-            use sea_orm::sea_query::ExprTrait as _;
-            profile::Entity::update_many()
-                .col_expr(
-                    profile::Column::FirstOrderAt,
-                    Expr::col(profile::Column::FirstOrderAt).if_null(order.placed_at),
+        if inserted == 1 && order.status != CANCELLED {
+            connection
+                .update::<profile::Model>()
+                .adjust(profile::Model::ORDERS_COUNT, 1, Bounds::NON_NEGATIVE)
+                .filter(profile::Model::ID.eq(profile_id))
+                .exec()
+                .await?;
+            // `first_order_at = COALESCE(first_order_at, :placed_at)`: chỉ đặt lần đầu.
+            connection
+                .update::<profile::Model>()
+                .set_expr(
+                    profile::Model::FIRST_ORDER_AT,
+                    Expr::coalesce(
+                        profile::Model::FIRST_ORDER_AT,
+                        Expr::value(Some(order.placed_at)),
+                    ),
                 )
-                .col_expr(profile::Column::LastOrderAt, Expr::value(order.placed_at))
-                .col_expr(profile::Column::UpdatedAt, Expr::value(at))
-                .filter(profile::Column::Id.eq(profile_id))
+                .set(profile::Model::LAST_ORDER_AT, Some(order.placed_at))
+                .set(profile::Model::UPDATED_AT, at)
+                .filter(profile::Model::ID.eq(profile_id))
                 .filter(
-                    sea_orm::Condition::any()
-                        .add(profile::Column::LastOrderAt.is_null())
-                        .add(profile::Column::LastOrderAt.lt(order.placed_at)),
+                    Cond::any()
+                        .with(profile::Model::LAST_ORDER_AT.is_null())
+                        .with(profile::Model::LAST_ORDER_AT.lt(Some(order.placed_at))),
                 )
-                .scoped(tenant)
-                .exec(connection)
+                .exec()
                 .await?;
             self.schedule_evaluation(connection, tenant, profile_id).await?;
         }
-        order_fact::Entity::find_by_id((tenant.id().as_uuid(), order.order_id))
-            .one(connection)
+        connection
+            .find::<order_fact::Model>()
+            .filter(order_fact::Model::ORDER_ID.eq(order.order_id))
+            .one()
             .await?
             .ok_or_else(|| Error::internal("customer order fact vanished"))
     }
@@ -181,7 +180,7 @@ impl CustomersService {
     async fn order_seen(&self, tenant: &TenantContext, after: &Value) -> Result<(), Error> {
         let Some(order) = read(after)? else { return Ok(()) };
         let Some(profile) = self.buyer_profile(tenant, &order).await? else { return Ok(()) };
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         self.ensure_fact(&transaction, tenant, profile.id, &order).await?;
         transaction.commit().await?;
         // Người mua đã đặt đơn: thôi nhắc giỏ bỏ dở.
@@ -194,25 +193,21 @@ impl CustomersService {
     async fn order_status(&self, tenant: &TenantContext, after: &Value) -> Result<(), Error> {
         let Some(order) = read(after)? else { return Ok(()) };
         let Some(profile) = self.buyer_profile(tenant, &order).await? else { return Ok(()) };
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         let fact = self.ensure_fact(&transaction, tenant, profile.id, &order).await?;
         let at = now();
         // Đơn đã huỷ / hoàn tất không đổi nữa (máy trạng thái của `orders`); điều kiện này cũng làm
         // event nhận lại thành không làm gì.
-        let changed = order_fact::Entity::update_many()
-            .col_expr(order_fact::Column::Status, Expr::value(order.status.as_str()))
-            .col_expr(order_fact::Column::UpdatedAt, Expr::value(at))
-            .col_expr(
-                order_fact::Column::CompletedAt,
-                Expr::value((order.status == COMPLETED).then_some(at)),
-            )
-            .filter(order_fact::Column::OrderId.eq(order.order_id))
-            .filter(order_fact::Column::Status.is_not_in([COMPLETED, CANCELLED]))
-            .filter(order_fact::Column::Status.ne(order.status.as_str()))
-            .scoped(tenant)
-            .exec(&transaction)
-            .await?
-            .rows_affected;
+        let changed = transaction
+            .update::<order_fact::Model>()
+            .set(order_fact::Model::STATUS, order.status.clone())
+            .set(order_fact::Model::UPDATED_AT, at)
+            .set(order_fact::Model::COMPLETED_AT, (order.status == COMPLETED).then_some(at))
+            .filter(order_fact::Model::ORDER_ID.eq(order.order_id))
+            .filter(!order_fact::Model::STATUS.is_in([COMPLETED.to_owned(), CANCELLED.to_owned()]))
+            .filter(order_fact::Model::STATUS.ne(order.status.clone()))
+            .exec()
+            .await?;
         let completed = changed == 1 && order.status == COMPLETED;
         let referral = if completed {
             self.qualify_referral(&transaction, tenant, &fact).await?
@@ -223,14 +218,12 @@ impl CustomersService {
             match order.status.as_str() {
                 COMPLETED => self.add_spent(&transaction, tenant, &fact).await?,
                 CANCELLED => {
-                    rows::adjust::<profile::Entity, _>(
-                        &transaction,
-                        profile::Column::OrdersCount,
-                        profile::Column::Id.eq(fact.profile_id),
-                        -1,
-                        Bounds::NON_NEGATIVE,
-                    )
-                    .await?;
+                    transaction
+                        .update::<profile::Model>()
+                        .adjust(profile::Model::ORDERS_COUNT, -1, Bounds::NON_NEGATIVE)
+                        .filter(profile::Model::ID.eq(fact.profile_id))
+                        .exec()
+                        .await?;
                     self.schedule_evaluation(&transaction, tenant, fact.profile_id).await?;
                 }
                 _ => {}
@@ -249,9 +242,9 @@ impl CustomersService {
     }
 
     /// Đơn vừa hoàn tất: cộng tiền hàng (trừ phần đã hoàn) vào tổng chi của hồ sơ.
-    async fn add_spent<C: ConnectionTrait>(
+    async fn add_spent(
         &self,
-        connection: &C,
+        connection: &TenantTx,
         tenant: &TenantContext,
         fact: &order_fact::Model,
     ) -> Result<(), Error> {
@@ -265,40 +258,38 @@ impl CustomersService {
 
     /// Cộng `delta` vào tổng chi (tiền tệ đầu tiên của hồ sơ; đơn tiền tệ khác không cộng — tổng
     /// chi một số, không cộng lẫn hai đồng tiền).
-    async fn change_spent<C: ConnectionTrait>(
+    async fn change_spent(
         &self,
-        connection: &C,
+        connection: &TenantTx,
         tenant: &TenantContext,
         profile_id: Uuid,
         currency: &str,
         delta: i64,
     ) -> Result<(), Error> {
-        profile::Entity::update_many()
-            .col_expr(profile::Column::Currency, Expr::value(currency))
-            .filter(profile::Column::Id.eq(profile_id))
-            .filter(profile::Column::Currency.is_null())
-            .scoped(tenant)
-            .exec(connection)
+        connection
+            .update::<profile::Model>()
+            .set(profile::Model::CURRENCY, Some(currency.to_owned()))
+            .filter(profile::Model::ID.eq(profile_id))
+            .filter(profile::Model::CURRENCY.is_null())
+            .exec()
             .await?;
-        let same_currency = sea_orm::Condition::all()
-            .add(profile::Column::Id.eq(profile_id))
-            .add(profile::Column::Currency.eq(currency))
-            .add(profile::Column::TenantId.eq(tenant.id().as_uuid()));
-        let changed = rows::adjust::<profile::Entity, _>(
-            connection,
-            profile::Column::TotalSpentMinor,
-            same_currency.clone(),
-            delta,
-            Bounds::NON_NEGATIVE,
-        )
-        .await?;
+        // Handle của khách tự lọc theo khách (không cần điều kiện `tenant_id`).
+        let same_currency = Cond::all()
+            .with(profile::Model::ID.eq(profile_id))
+            .with(profile::Model::CURRENCY.eq(Some(currency.to_owned())));
+        let changed = connection
+            .update::<profile::Model>()
+            .adjust(profile::Model::TOTAL_SPENT_MINOR, delta, Bounds::NON_NEGATIVE)
+            .filter(same_currency.clone())
+            .exec()
+            .await?;
         if changed == 0 && delta < 0 {
             // Hoàn nhiều hơn phần còn tính: tổng chi về 0, không âm.
-            profile::Entity::update_many()
-                .col_expr(profile::Column::TotalSpentMinor, Expr::value(0_i64))
+            connection
+                .update::<profile::Model>()
+                .set(profile::Model::TOTAL_SPENT_MINOR, 0_i64)
                 .filter(same_currency)
-                .scoped(tenant)
-                .exec(connection)
+                .exec()
                 .await?;
         } else if changed == 0 {
             tracing::warn!(
@@ -318,39 +309,37 @@ impl CustomersService {
         };
         let amount: Money =
             serde_json::from_value(after["amount"].clone()).map_err(Error::internal)?;
-        let transaction = tenant.database().begin_write().await?;
-        let Some(fact) = order_fact::Entity::find_by_id((tenant.id().as_uuid(), order_id))
-            .one(&transaction)
+        let transaction = tenant.db().begin_write().await?;
+        let Some(fact) = transaction
+            .find::<order_fact::Model>()
+            .filter(order_fact::Model::ORDER_ID.eq(order_id))
+            .one()
             .await?
         else {
             // Đơn đặt trước khi cài `customers`: không có lịch sử để trừ.
             return Ok(());
         };
-        let inserted = refund_fact::Entity::insert(refund_fact::ActiveModel {
-            tenant_id: Set(tenant.id().as_uuid()),
-            refund_id: Set(refund_id),
-            order_id: Set(order_id),
-            amount_minor: Set(amount.minor()),
-            created_at: Set(now()),
-        })
-        .on_conflict(
-            OnConflict::columns([refund_fact::Column::TenantId, refund_fact::Column::RefundId])
-                .do_nothing()
-                .to_owned(),
-        )
-        .exec_without_returning(&transaction)
-        .await?;
-        if inserted == 1 {
-            rows::adjust::<order_fact::Entity, _>(
-                &transaction,
-                order_fact::Column::RefundedMinor,
-                sea_orm::Condition::all()
-                    .add(order_fact::Column::OrderId.eq(order_id))
-                    .add(order_fact::Column::TenantId.eq(tenant.id().as_uuid())),
-                amount.minor(),
-                Bounds::NON_NEGATIVE,
-            )
+        let inserted = transaction
+            .insert(refund_fact::Model {
+                tenant_id: TenantKey::new(tenant.id()),
+                refund_id,
+                order_id,
+                amount_minor: amount.minor(),
+                created_at: now(),
+            })
+            .on_conflict_do_nothing([
+                refund_fact::Model::TENANT_ID.key(),
+                refund_fact::Model::REFUND_ID.key(),
+            ])
+            .exec()
             .await?;
+        if inserted == 1 {
+            transaction
+                .update::<order_fact::Model>()
+                .adjust(order_fact::Model::REFUNDED_MINOR, amount.minor(), Bounds::NON_NEGATIVE)
+                .filter(order_fact::Model::ORDER_ID.eq(order_id))
+                .exec()
+                .await?;
             if fact.status == COMPLETED {
                 // Phần đã cộng vào tổng chi: trừ lại (không trừ quá tiền hàng của đơn).
                 let counted = (fact.net_minor - fact.refunded_minor).max(0);

@@ -583,7 +583,6 @@ dependencies = [
  "autoxide-promotions",
  "autoxide-testkit",
  "getrandom 0.4.3",
- "sea-orm",
  "serde",
  "serde_json",
  "tokio",

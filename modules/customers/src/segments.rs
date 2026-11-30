@@ -6,16 +6,13 @@
 //! đánh giá một hồ sơ và đánh giá cả nhóm dùng cùng một điều kiện, chạy như nhau trên hai database.
 
 use autoxide_kernel::access::{OrgTarget, Principal};
+use autoxide_kernel::db::{Col, Cond, Handle, InTenant, Queries as _, TenantKey};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::http::Schema;
-use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
-use autoxide_kernel::tenancy::{OrgId, OrgTree, ScopeExt, TenantContext, root_of};
+use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext, root_of};
 use autoxide_kernel::time::Duration;
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, Condition, ConnectionTrait, EntityTrait, PaginatorTrait,
-    QueryFilter, Set,
-};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
@@ -90,37 +87,38 @@ impl GroupRule {
     }
 
     /// Điều kiện trên bảng hồ sơ.
-    pub(crate) fn condition(&self, tenant: &TenantContext) -> Condition {
-        let mut condition = Condition::all();
+    pub(crate) fn condition(&self, tenant: &TenantContext) -> Cond<profile::Model> {
+        let mut condition = Cond::all();
         if let Some(min) = self.total_spent_min {
-            condition = condition.add(profile::Column::TotalSpentMinor.gte(min));
+            condition = condition.with(profile::Model::TOTAL_SPENT_MINOR.gte(min));
         }
         if let Some(min) = self.orders_count_min {
-            condition = condition.add(profile::Column::OrdersCount.gte(min));
+            condition = condition.with(profile::Model::ORDERS_COUNT.gte(min));
         }
         if let Some(days) = self.last_order_within_days {
-            condition = condition
-                .add(profile::Column::LastOrderAt.gte(now() - Duration::from_hours(24 * days)));
+            condition = condition.with(
+                profile::Model::LAST_ORDER_AT.gte(Some(now() - Duration::from_hours(24 * days))),
+            );
         }
         if !self.tier_in.is_empty() {
-            condition = condition.add(profile::Column::TierCode.is_in(self.tier_in.clone()));
+            condition = condition
+                .with(profile::Model::TIER_CODE.is_in(self.tier_in.iter().cloned().map(Some)));
         }
         if !self.tags_any.is_empty() {
-            condition = condition.add(autoxide_kernel::unstable::tags::TagIndex.condition(
+            // CẦN KERNEL: bản `db` của `TagIndex::condition` (trả `Cond<R>` trên cột `Col<R, Uuid>`).
+            condition = condition.with(autoxide_kernel::unstable::tags::TagIndex.tagged(
                 tenant,
                 CUSTOMER,
-                profile::Column::Id,
+                profile::Model::ID,
                 &self.tags_any,
                 &[],
             ));
         }
         if !self.org_in.is_empty() {
             let roots: Vec<OrgId> = self.org_in.iter().copied().map(OrgId::from_uuid).collect();
-            condition = condition.add(OrgTree::subtree_condition(
-                tenant.id(),
-                &roots,
-                profile::Column::OrgId,
-            ));
+            // CẦN KERNEL: bản `db` của `OrgTree::subtree_condition` (trả `Cond<R>`).
+            condition =
+                condition.with(OrgTree::subtree(tenant.id(), &roots, profile::Model::ORG_ID));
         }
         condition
     }
@@ -146,14 +144,17 @@ pub(crate) struct GroupView {
 }
 
 /// Điều kiện của nhóm `row` trên bảng hồ sơ: quy tắc và nhánh của nhóm. `None`: nhóm tay.
-pub(crate) fn group_condition(tenant: &TenantContext, row: &group::Model) -> Option<Condition> {
+pub(crate) fn group_condition(
+    tenant: &TenantContext,
+    row: &group::Model,
+) -> Option<Cond<profile::Model>> {
     let rule: GroupRule = serde_json::from_str(row.rule.as_deref()?).ok()?;
     let mut condition = rule.condition(tenant);
     if row.org_id != root_of(tenant.id()).as_uuid() {
-        condition = condition.add(OrgTree::subtree_condition(
+        condition = condition.with(OrgTree::subtree(
             tenant.id(),
             &[OrgId::from_uuid(row.org_id)],
-            profile::Column::OrgId,
+            profile::Model::ORG_ID,
         ));
     }
     Some(condition)
@@ -213,14 +214,16 @@ impl CustomersService {
         permission: &autoxide_kernel::access::Permission,
         id: Uuid,
     ) -> Result<group::Model, Error> {
-        let read = tenant.database().read();
-        let row = group::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(read)
+        let db = tenant.db();
+        let read = db.read();
+        let row = read
+            .find::<group::Model>()
+            .filter(group::Model::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(errors::group_not_found)?;
         principal
-            .require_at(read, permission, OrgTarget::new(OrgId::from_uuid(row.org_id), None))
+            .require_at(&read, permission, OrgTarget::new(OrgId::from_uuid(row.org_id), None))
             .await
             .map_err(|error| {
                 if error.code() == "org_out_of_scope" { errors::group_not_found() } else { error }
@@ -228,17 +231,17 @@ impl CustomersService {
         Ok(row)
     }
 
-    async fn name_taken<C: ConnectionTrait>(
-        connection: &C,
-        tenant: &TenantContext,
+    async fn name_taken<H: Handle<Access = InTenant>>(
+        handle: &H,
         name: &str,
         except: Option<Uuid>,
     ) -> Result<bool, Error> {
-        let mut select = group::Entity::find().filter(group::Column::Name.eq(name)).scoped(tenant);
+        let mut select =
+            handle.find::<group::Model>().filter(group::Model::NAME.eq(name.to_owned()));
         if let Some(id) = except {
-            select = select.filter(group::Column::Id.ne(id));
+            select = select.filter(group::Model::ID.ne(id));
         }
-        Ok(select.count(connection).await? > 0)
+        select.exists().await
     }
 
     /// Tạo nhóm ở nút `org_id` (mặc định nút gốc) — `customers.segments.manage` ở đó.
@@ -256,28 +259,27 @@ impl CustomersService {
         }
         let name = input.name.clone().unwrap_or_default().trim().to_owned();
         let org = OrgId::from_uuid(input.org_id.unwrap_or_else(|| root_of(tenant.id()).as_uuid()));
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         principal
             .require_write_at(&transaction, &SEGMENTS_MANAGE, OrgTarget::new(org, None))
             .await?;
-        if Self::name_taken(&transaction, tenant, &name, None).await? {
+        if Self::name_taken(&transaction, &name, None).await? {
             return Err(errors::group_name_taken(&name));
         }
         let at = now();
-        let row = group::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            tenant_id: Set(tenant.id().as_uuid()),
-            org_id: Set(org.as_uuid()),
-            name: Set(name),
-            description: Set(input.description.filter(|text| !text.trim().is_empty())),
-            kind: Set(kind),
-            rule: Set(input.rule.map(|rule| json!(rule).to_string())),
-            price_group: Set(input.price_group.filter(|code| !code.is_empty())),
-            created_at: Set(at),
-            updated_at: Set(at),
-        }
-        .insert(&transaction)
-        .await?;
+        let row = group::Model {
+            id: Uuid::now_v7(),
+            tenant_id: TenantKey::new(tenant.id()),
+            org_id: org.as_uuid(),
+            name,
+            description: input.description.filter(|text| !text.trim().is_empty()),
+            kind,
+            rule: input.rule.map(|rule| json!(rule).to_string()),
+            price_group: input.price_group.filter(|code| !code.is_empty()),
+            created_at: at,
+            updated_at: at,
+        };
+        transaction.insert(row.clone()).exec().await?;
         self.group_event(&transaction, tenant, principal, &row, "created").await?;
         if row.kind == RULE {
             self.schedule_group_evaluation(&transaction, tenant, row.id).await?;
@@ -310,33 +312,46 @@ impl CustomersService {
         if !problems.is_empty() {
             return Err(Error::validation(problems));
         }
-        let transaction = tenant.database().begin_write().await?;
-        let current = autoxide_kernel::rows::lock_one(
-            &transaction,
-            group::Entity::find_by_id(id).scoped(tenant),
-        )
-        .await?
-        .ok_or_else(errors::group_not_found)?;
-        let mut row: group::ActiveModel = current.clone().into();
+        let transaction = tenant.db().begin_write().await?;
+        let mut row = transaction
+            .find::<group::Model>()
+            .filter(group::Model::ID.eq(id))
+            .for_update()
+            .one()
+            .await?
+            .ok_or_else(errors::group_not_found)?;
         if let Some(name) = &input.name {
             let name = name.trim().to_owned();
-            if Self::name_taken(&transaction, tenant, &name, Some(id)).await? {
+            if Self::name_taken(&transaction, &name, Some(id)).await? {
                 return Err(errors::group_name_taken(&name));
             }
-            row.name = Set(name);
+            row.name = name;
         }
         if let Some(description) = input.description {
-            row.description = Set((!description.trim().is_empty()).then_some(description));
+            row.description = (!description.trim().is_empty()).then_some(description);
         }
         let rule_changed = input.rule.is_some();
         if let Some(rule) = input.rule {
-            row.rule = Set(Some(json!(rule).to_string()));
+            row.rule = Some(json!(rule).to_string());
         }
         if let Some(code) = input.price_group {
-            row.price_group = Set((!code.is_empty()).then_some(code));
+            row.price_group = (!code.is_empty()).then_some(code);
         }
-        row.updated_at = Set(now());
-        let updated = row.update(&transaction).await?;
+        row.updated_at = now();
+        // Ghi mọi cột sửa được (cột không đổi ghi lại giá trị cũ — dòng đang khoá).
+        let updated = transaction
+            .update::<group::Model>()
+            .set(group::Model::NAME, row.name)
+            .set(group::Model::DESCRIPTION, row.description)
+            .set(group::Model::RULE, row.rule)
+            .set(group::Model::PRICE_GROUP, row.price_group)
+            .set(group::Model::UPDATED_AT, row.updated_at)
+            .filter(group::Model::ID.eq(id))
+            .returning()
+            .await?
+            .into_iter()
+            .next()
+            .ok_or_else(errors::group_not_found)?;
         self.group_event(&transaction, tenant, principal, &updated, "updated").await?;
         if rule_changed {
             self.schedule_group_evaluation(&transaction, tenant, id).await?;
@@ -354,25 +369,21 @@ impl CustomersService {
         id: Uuid,
     ) -> Result<(), Error> {
         let current = self.group_in_scope(tenant, principal, id).await?;
-        let transaction = tenant.database().begin_write().await?;
-        group_member::Entity::delete_many()
-            .filter(group_member::Column::GroupId.eq(id))
-            .scoped(tenant)
-            .exec(&transaction)
+        let transaction = tenant.db().begin_write().await?;
+        transaction
+            .delete::<group_member::Model>()
+            .filter(group_member::Model::GROUP_ID.eq(id))
+            .exec()
             .await?;
-        group::Entity::delete_many()
-            .filter(group::Column::Id.eq(id))
-            .scoped(tenant)
-            .exec(&transaction)
-            .await?;
+        transaction.delete::<group::Model>().filter(group::Model::ID.eq(id)).exec().await?;
         self.group_event(&transaction, tenant, principal, &current, "deleted").await?;
         transaction.commit().await?;
         Ok(())
     }
 
-    async fn group_event<C: ConnectionTrait>(
+    async fn group_event(
         &self,
-        connection: &C,
+        connection: &autoxide_kernel::db::TenantTx,
         tenant: &TenantContext,
         principal: &Principal,
         row: &group::Model,
@@ -399,12 +410,14 @@ impl CustomersService {
         id: Uuid,
     ) -> Result<GroupView, Error> {
         let row = self.group_in_scope(tenant, principal, id).await?;
-        let members = group_member::Entity::find()
-            .filter(group_member::Column::GroupId.eq(id))
-            .scoped(tenant)
-            .count(tenant.database().read())
+        let members = tenant
+            .db()
+            .read()
+            .find::<group_member::Model>()
+            .filter(group_member::Model::GROUP_ID.eq(id))
+            .count()
             .await?;
-        Ok(GroupView { row, members })
+        Ok(GroupView { row, members: u64::try_from(members).unwrap_or_default() })
     }
 
     /// Một trang nhóm trong phạm vi `customers.segments.manage` (hay `customers.read`: nhân viên
@@ -420,9 +433,9 @@ impl CustomersService {
         } else {
             &crate::permissions::READ
         };
-        let scope = principal.scope_condition(permission, group::Column::OrgId, None)?;
-        let select = group::Entity::find().filter(scope).scoped(tenant);
-        fetch_page(select, group::Column::Id, |row| row.id, page, tenant.database().read()).await
+        let scope =
+            principal.scope(permission, group::Model::ORG_ID, None::<Col<group::Model, Uuid>>)?;
+        tenant.db().read().find::<group::Model>().filter(scope).page(group::Model::ID, page).await
     }
 
     /// Số hồ sơ khớp quy tắc của nhóm `id` lúc này (xem trước, không ghi gì) — với
@@ -448,16 +461,17 @@ impl CustomersService {
         tenant: &TenantContext,
         row: &group::Model,
     ) -> Result<u64, Error> {
-        let read = tenant.database().read();
-        match group_condition(tenant, row) {
-            Some(condition) => {
-                Ok(profile::Entity::find().filter(condition).scoped(tenant).count(read).await?)
+        let db = tenant.db();
+        let read = db.read();
+        let count = match group_condition(tenant, row) {
+            Some(condition) => read.find::<profile::Model>().filter(condition).count().await?,
+            None => {
+                read.find::<group_member::Model>()
+                    .filter(group_member::Model::GROUP_ID.eq(row.id))
+                    .count()
+                    .await?
             }
-            None => Ok(group_member::Entity::find()
-                .filter(group_member::Column::GroupId.eq(row.id))
-                .scoped(tenant)
-                .count(read)
-                .await?),
-        }
+        };
+        Ok(u64::try_from(count).unwrap_or_default())
     }
 }

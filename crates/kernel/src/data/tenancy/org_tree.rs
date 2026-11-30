@@ -483,6 +483,17 @@ impl OrgTree {
         Self::subtree_condition_on(tenant, roots, Expr::col((column.entity_name(), column)))
     }
 
+    /// The `db` layer's condition "column `column` is a node in the branch of one of `roots`", the same subquery
+    /// as [`subtree_condition`](Self::subtree_condition): `query.filter(OrgTree::subtree(tenant, &roots,
+    /// Row::ORG_ID))`.
+    pub fn subtree<R: crate::db::Record>(
+        tenant: TenantId,
+        roots: &[OrgId],
+        column: crate::db::Col<R, Uuid>,
+    ) -> crate::db::Cond<R> {
+        crate::db::Cond::from_condition(Self::subtree_condition_on(tenant, roots, column.sq()))
+    }
+
     /// [`subtree_condition`](Self::subtree_condition) on a column given as an expression (the `db` layer).
     pub(crate) fn subtree_condition_on(
         tenant: TenantId,

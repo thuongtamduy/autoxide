@@ -1,10 +1,10 @@
 //! Loại đối tượng `customers.customer` trong sổ đối tượng (D-123): nhãn, ghi chú và trường tự định
 //! nghĩa của bước 51 gắn lên hồ sơ qua loại này (D-237). Tiêu đề không mang liên hệ đầy đủ.
 
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::resource::{Resource, ResourceResolver};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use sea_orm::EntityTrait;
+use autoxide_kernel::tenancy::TenantContext;
 
 use crate::entity::profile;
 use crate::service::mask_phone;
@@ -17,8 +17,13 @@ impl ResourceResolver for CustomerResolver {
         let Ok(id) = id.parse::<uuid::Uuid>() else {
             return Ok(None);
         };
-        let row =
-            profile::Entity::find_by_id(id).scoped(tenant).one(tenant.database().read()).await?;
+        let row = tenant
+            .db()
+            .read()
+            .find::<profile::Model>()
+            .filter(profile::Model::ID.eq(id))
+            .one()
+            .await?;
         Ok(row.map(|row| {
             let title = row
                 .full_name

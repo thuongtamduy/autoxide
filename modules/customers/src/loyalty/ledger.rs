@@ -13,13 +13,13 @@
 
 use std::sync::Arc;
 
+use autoxide_kernel::db::TenantTx;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler};
 use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::tenancy::{TenantContext, root_of};
 use autoxide_ledger::api::{AccountKey, LineAccount, NewEntry, NewLine, OpenAccount, Side};
-use sea_orm::ConnectionTrait;
 use serde::{Deserialize, Serialize};
 
 use crate::service::CustomersService;
@@ -67,11 +67,11 @@ impl Job for PostLedger {
 }
 
 impl CustomersService {
-    /// Đưa bút toán vào hàng đợi cùng transaction `connection`. Không có `ledger` (chưa cài): bỏ
+    /// Đưa bút toán vào hàng đợi cùng transaction `transaction`. Không có `ledger` (chưa cài): bỏ
     /// qua. Dòng 0 đồng bị bỏ; còn ít hơn hai dòng thì không ghi gì.
-    pub(crate) async fn queue_posting<C: ConnectionTrait>(
+    pub(crate) async fn queue_posting(
         &self,
-        connection: &C,
+        transaction: &TenantTx,
         tenant: &TenantContext,
         reference: String,
         description: &str,
@@ -92,7 +92,7 @@ impl CustomersService {
             lines,
         };
         self.jobs
-            .enqueue(connection, tenant, &job, EnqueueOptions::default().unique_key(reference))
+            .enqueue(transaction, tenant, &job, EnqueueOptions::default().unique_key(reference))
             .await?;
         Ok(())
     }

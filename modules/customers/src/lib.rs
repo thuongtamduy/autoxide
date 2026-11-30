@@ -84,6 +84,7 @@ impl Module for CustomersModule {
         .navigation(navigation)
         .relocation(relocation::relocation())
         .migrations(migration::all)
+        .records(entity::all())
         .permissions(permissions::all())
         .events(events::all())
         .features([

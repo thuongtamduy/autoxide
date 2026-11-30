@@ -180,6 +180,29 @@ impl TagIndex {
         any: &[Uuid],
         all: &[Uuid],
     ) -> Condition {
+        Self::condition_on(tenant, kind, Expr::col((column.entity_name(), column)), any, all)
+    }
+
+    /// The `db` layer's form of [`condition`](Self::condition): `query.filter(tags.tagged(&tenant, kind,
+    /// Row::ID, &any, &all))`.
+    pub fn tagged<R: crate::db::Record>(
+        &self,
+        tenant: &TenantContext,
+        kind: &str,
+        column: crate::db::Col<R, Uuid>,
+        any: &[Uuid],
+        all: &[Uuid],
+    ) -> crate::db::Cond<R> {
+        crate::db::Cond::from_condition(Self::condition_on(tenant, kind, column.sq(), any, all))
+    }
+
+    fn condition_on(
+        tenant: &TenantContext,
+        kind: &str,
+        column: Expr,
+        any: &[Uuid],
+        all: &[Uuid],
+    ) -> Condition {
         let records = |tags: &[Uuid]| {
             SqlQuery::select()
                 .column(Alias::new("record_uuid"))
@@ -191,10 +214,11 @@ impl TagIndex {
         };
         let mut condition = Condition::all();
         if !any.is_empty() {
-            condition = condition.add(column.in_subquery(records(any)));
+            condition = condition.add(column.clone().in_subquery(records(any)));
         }
         for tag in all {
-            condition = condition.add(column.in_subquery(records(std::slice::from_ref(tag))));
+            condition =
+                condition.add(column.clone().in_subquery(records(std::slice::from_ref(tag))));
         }
         condition
     }

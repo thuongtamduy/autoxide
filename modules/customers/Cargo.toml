@@ -21,7 +21,6 @@ autoxide-ledger.workspace = true
 autoxide-notifications.workspace = true
 autoxide-orders.workspace = true
 autoxide-promotions.workspace = true
-sea-orm.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true

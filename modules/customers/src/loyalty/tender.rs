@@ -12,14 +12,12 @@
 use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 
+use autoxide_kernel::db::{Expr, Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::{Error, ErrorKind};
 use autoxide_kernel::event::{Actor, Delivered, EventHandler};
 use autoxide_kernel::money::Money;
-use autoxide_kernel::rows;
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_orders::api::{Tender, TenderLimit, events as orders};
-use sea_orm::sea_query::{Expr, ExprTrait as _};
-use sea_orm::{ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, Set};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -127,20 +125,21 @@ impl CustomersService {
         buyer: Uuid,
         max: Money,
     ) -> Result<Option<TenderLimit>, Error> {
-        let read = tenant.database().read();
-        let Some(rule) = current_rule(read, tenant, now()).await? else {
+        let db = tenant.db();
+        let read = db.read();
+        let Some(rule) = current_rule(&read, now()).await? else {
             return Ok(None);
         };
         if rule.currency != max.currency().code() || rule.point_value_minor <= 0 {
             return Ok(None);
         }
-        let profile = profile::Entity::find()
-            .filter(profile::Column::UserId.eq(buyer))
-            .scoped(tenant)
-            .one(read)
+        let profile = read
+            .find::<profile::Model>()
+            .filter(profile::Model::USER_ID.eq(Some(buyer)))
+            .one()
             .await?;
         let balance = match profile {
-            Some(profile) => self.balance_of(read, tenant, profile.id).await?.0,
+            Some(profile) => self.balance_of(&read, profile.id).await?.0,
             None => 0,
         };
         let cap = super::mul_div(max.minor(), i64::from(rule.max_redeem_ratio_bp), 10_000);
@@ -161,15 +160,17 @@ impl CustomersService {
         max: Money,
         expires_at: Timestamp,
     ) -> Result<Money, Error> {
-        let read = tenant.database().read();
-        if let Some(existing) =
-            point_hold::Entity::find_by_id((tenant.id().as_uuid(), reference.to_owned()))
-                .one(read)
-                .await?
+        let db = tenant.db();
+        let read = db.read();
+        if let Some(existing) = read
+            .find::<point_hold::Model>()
+            .filter(point_hold::Model::REFERENCE.eq(reference.to_owned()))
+            .one()
+            .await?
         {
             return Money::from_columns(existing.amount_minor, &existing.currency);
         }
-        let rule = current_rule(read, tenant, now()).await?.ok_or_else(not_available)?;
+        let rule = current_rule(&read, now()).await?.ok_or_else(not_available)?;
         if rule.currency != max.currency().code() {
             return Err(not_available());
         }
@@ -181,58 +182,51 @@ impl CustomersService {
         if amount > limit {
             return Err(above_limit(i64::from(rule.max_redeem_ratio_bp) / 100));
         }
-        let profile = profile::Entity::find()
-            .filter(profile::Column::UserId.eq(buyer))
-            .scoped(tenant)
-            .one(read)
+        let profile = read
+            .find::<profile::Model>()
+            .filter(profile::Model::USER_ID.eq(Some(buyer)))
+            .one()
             .await?
             .ok_or_else(|| insufficient(0, points))?;
-        let database = tenant.database();
-        let transaction = database.begin_write().await?;
+        let transaction = db.begin_write().await?;
         self.ensure_balance(&transaction, tenant, profile.id).await?;
         // Trừ số dư TRƯỚC (một câu có điều kiện): không đủ thì dừng trước khi đụng lô.
         if !self
-            .adjust_balance(
-                &transaction,
-                tenant,
-                profile.id,
-                points_balance::Column::Balance,
-                -points,
-            )
+            .adjust_balance(&transaction, profile.id, points_balance::Model::BALANCE, -points)
             .await?
         {
-            let (available, _) = self.balance_of(&transaction, tenant, profile.id).await?;
+            let (available, _) = self.balance_of(&transaction, profile.id).await?;
             return Err(insufficient(available, points));
         }
-        self.adjust_balance(&transaction, tenant, profile.id, points_balance::Column::Held, points)
-            .await?;
-        let lots = self.lock_lots(&transaction, tenant, profile.id).await?;
+        self.adjust_balance(&transaction, profile.id, points_balance::Model::HELD, points).await?;
+        let lots = self.lock_lots(&transaction, profile.id).await?;
         let taken = Self::allocate(&lots, points)?;
         for part in &taken {
-            points_lot::Entity::update_many()
-                .col_expr(
-                    points_lot::Column::Held,
-                    Expr::col(points_lot::Column::Held).add(part.points),
+            transaction
+                .update::<points_lot::Model>()
+                .set_expr(
+                    points_lot::Model::HELD,
+                    points_lot::Model::HELD.expr() + Expr::value(part.points),
                 )
-                .filter(points_lot::Column::Id.eq(part.lot_id))
-                .scoped(tenant)
-                .exec(&transaction)
+                .filter(points_lot::Model::ID.eq(part.lot_id))
+                .exec()
                 .await?;
         }
-        point_hold::ActiveModel {
-            tenant_id: Set(tenant.id().as_uuid()),
-            reference: Set(reference.to_owned()),
-            profile_id: Set(profile.id),
-            points: Set(points),
-            amount_minor: Set(amount),
-            currency: Set(rule.currency.clone()),
-            lots: Set(serde_json::to_string(&taken).map_err(Error::internal)?),
-            status: Set(HELD.to_owned()),
-            expires_at: Set(expires_at),
-            created_at: Set(now()),
-        }
-        .insert(&transaction)
-        .await?;
+        transaction
+            .insert(point_hold::Model {
+                tenant_id: TenantKey::new(tenant.id()),
+                reference: reference.to_owned(),
+                profile_id: profile.id,
+                points,
+                amount_minor: amount,
+                currency: rule.currency.clone(),
+                lots: serde_json::to_string(&taken).map_err(Error::internal)?,
+                status: HELD.to_owned(),
+                expires_at,
+                created_at: now(),
+            })
+            .exec()
+            .await?;
         self.record_entry(
             &transaction,
             tenant,
@@ -253,30 +247,30 @@ impl CustomersService {
 
     /// Đổi trạng thái chỗ giữ `reference` từ `held` sang `to` (một câu có điều kiện). Trả chỗ giữ
     /// khi đổi được, `None` khi không còn ở `held`.
-    async fn take_hold<C: ConnectionTrait>(
+    async fn take_hold(
         &self,
-        connection: &C,
-        tenant: &TenantContext,
+        transaction: &TenantTx,
         reference: &str,
         to: &str,
     ) -> Result<Option<(point_hold::Model, Vec<Taken>)>, Error> {
-        let Some(row) = rows::lock_one(
-            connection,
-            point_hold::Entity::find_by_id((tenant.id().as_uuid(), reference.to_owned())),
-        )
-        .await?
+        let Some(row) = transaction
+            .find::<point_hold::Model>()
+            .filter(point_hold::Model::REFERENCE.eq(reference.to_owned()))
+            .for_update()
+            .one()
+            .await?
         else {
             return Ok(None);
         };
         if row.status != HELD {
             return Ok(None);
         }
-        point_hold::Entity::update_many()
-            .col_expr(point_hold::Column::Status, Expr::value(to))
-            .filter(point_hold::Column::Reference.eq(reference))
-            .filter(point_hold::Column::Status.eq(HELD))
-            .scoped(tenant)
-            .exec(connection)
+        transaction
+            .update::<point_hold::Model>()
+            .set(point_hold::Model::STATUS, to.to_owned())
+            .filter(point_hold::Model::REFERENCE.eq(reference.to_owned()))
+            .filter(point_hold::Model::STATUS.eq(HELD.to_owned()))
+            .exec()
             .await?;
         let taken: Vec<Taken> = serde_json::from_str(&row.lots).map_err(Error::internal)?;
         Ok(Some((row, taken)))
@@ -288,35 +282,27 @@ impl CustomersService {
         tenant: &TenantContext,
         reference: &str,
     ) -> Result<(), Error> {
-        let transaction = tenant.database().begin_write().await?;
-        let Some((row, taken)) = self.take_hold(&transaction, tenant, reference, RELEASED).await?
-        else {
+        let transaction = tenant.db().begin_write().await?;
+        let Some((row, taken)) = self.take_hold(&transaction, reference, RELEASED).await? else {
             return Ok(());
         };
         for part in &taken {
-            points_lot::Entity::update_many()
-                .col_expr(
-                    points_lot::Column::Held,
-                    Expr::col(points_lot::Column::Held).sub(part.points),
+            transaction
+                .update::<points_lot::Model>()
+                .set_expr(
+                    points_lot::Model::HELD,
+                    points_lot::Model::HELD.expr() - Expr::value(part.points),
                 )
-                .filter(points_lot::Column::Id.eq(part.lot_id))
-                .scoped(tenant)
-                .exec(&transaction)
+                .filter(points_lot::Model::ID.eq(part.lot_id))
+                .exec()
                 .await?;
         }
+        self.adjust_balance(&transaction, row.profile_id, points_balance::Model::HELD, -row.points)
+            .await?;
         self.adjust_balance(
             &transaction,
-            tenant,
             row.profile_id,
-            points_balance::Column::Held,
-            -row.points,
-        )
-        .await?;
-        self.adjust_balance(
-            &transaction,
-            tenant,
-            row.profile_id,
-            points_balance::Column::Balance,
+            points_balance::Model::BALANCE,
             row.points,
         )
         .await?;
@@ -344,25 +330,24 @@ impl CustomersService {
         tenant: &TenantContext,
         reference: &str,
     ) -> Result<(), Error> {
-        let transaction = tenant.database().begin_write().await?;
-        let Some((row, taken)) = self.take_hold(&transaction, tenant, reference, CONFIRMED).await?
-        else {
+        let transaction = tenant.db().begin_write().await?;
+        let Some((row, taken)) = self.take_hold(&transaction, reference, CONFIRMED).await? else {
             return Ok(());
         };
         let mut liability = 0_i64;
         for part in &taken {
-            points_lot::Entity::update_many()
-                .col_expr(
-                    points_lot::Column::Held,
-                    Expr::col(points_lot::Column::Held).sub(part.points),
+            transaction
+                .update::<points_lot::Model>()
+                .set_expr(
+                    points_lot::Model::HELD,
+                    points_lot::Model::HELD.expr() - Expr::value(part.points),
                 )
-                .col_expr(
-                    points_lot::Column::Remaining,
-                    Expr::col(points_lot::Column::Remaining).sub(part.points),
+                .set_expr(
+                    points_lot::Model::REMAINING,
+                    points_lot::Model::REMAINING.expr() - Expr::value(part.points),
                 )
-                .filter(points_lot::Column::Id.eq(part.lot_id))
-                .scoped(tenant)
-                .exec(&transaction)
+                .filter(points_lot::Model::ID.eq(part.lot_id))
+                .exec()
                 .await?;
             let value = part.points.saturating_mul(part.value);
             liability = liability.saturating_add(value);
@@ -381,14 +366,8 @@ impl CustomersService {
             )
             .await?;
         }
-        self.adjust_balance(
-            &transaction,
-            tenant,
-            row.profile_id,
-            points_balance::Column::Held,
-            -row.points,
-        )
-        .await?;
+        self.adjust_balance(&transaction, row.profile_id, points_balance::Model::HELD, -row.points)
+            .await?;
         // Nghĩa vụ giải phóng theo giá trị lúc tích; người mua được trừ theo giá trị hiện hành;
         // chênh lệch là chi phí (hay giảm chi phí) của chương trình.
         let mut lines =
@@ -426,11 +405,13 @@ impl CustomersService {
 
     /// Trả mọi chỗ giữ quá hạn của khách.
     pub(crate) async fn release_expired_holds(&self, tenant: &TenantContext) -> Result<u64, Error> {
-        let due = point_hold::Entity::find()
-            .filter(point_hold::Column::Status.eq(HELD))
-            .filter(point_hold::Column::ExpiresAt.lte(now()))
-            .scoped(tenant)
-            .all(tenant.database().read())
+        let due = tenant
+            .db()
+            .read()
+            .find::<point_hold::Model>()
+            .filter(point_hold::Model::STATUS.eq(HELD.to_owned()))
+            .filter(point_hold::Model::EXPIRES_AT.lte(now()))
+            .all()
             .await?;
         let count = due.len() as u64;
         for row in due {

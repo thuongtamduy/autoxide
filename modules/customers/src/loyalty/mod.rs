@@ -2,7 +2,7 @@
 //!
 //! - Quy tắc tích / đổi và hạng là dữ liệu có ngày hiệu lực, chỉ thêm (`admin.rs`).
 //! - Mỗi lần tích là một **lô** có hạn riêng; đổi điểm tiêu lô hết hạn sớm nhất trước (`points.rs`).
-//! - Số dư (`customers_points_balances`) đổi bằng `rows::adjust` với `Bounds::NON_NEGATIVE`: hai
+//! - Số dư (`customers_points_balances`) đổi bằng `adjust` của lớp `db` với `Bounds::NON_NEGATIVE`: hai
 //!   lần đổi cùng lúc không bao giờ làm âm.
 //! - Điểm là một cách trả tiền của `orders` (`Tender` loại `points`, `tender.rs`).
 //! - Điểm chưa dùng là nghĩa vụ trong sổ cái, ghi theo giá trị điểm LÚC TÍCH lưu trên lô
@@ -15,10 +15,9 @@ pub(crate) mod tender;
 pub(crate) mod tiers;
 pub(crate) mod vouchers;
 
+use autoxide_kernel::db::{Handle, InTenant, Queries as _};
 use autoxide_kernel::error::Error;
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
 use autoxide_kernel::time::{TimeOfDay, TimeZone, Timestamp};
-use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QueryOrder};
 
 use crate::entity::{loyalty_rule, tier};
 
@@ -43,32 +42,30 @@ pub(crate) fn expiry_after(from: Timestamp, months: i32) -> Timestamp {
     zone.to_timestamp(later.at(end)).unwrap_or(from)
 }
 
-/// Quy tắc đang hiệu lực lúc `at` (dòng có `effective_from` muộn nhất không sau `at`).
-pub(crate) async fn current_rule<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
+/// Quy tắc đang hiệu lực lúc `at` (dòng có `effective_from` muộn nhất không sau `at`). `db`: handle đọc
+/// hay transaction ghi của khách (handle tự lọc theo khách).
+pub(crate) async fn current_rule<H: Handle<Access = InTenant>>(
+    db: &H,
     at: Timestamp,
 ) -> Result<Option<loyalty_rule::Model>, Error> {
-    Ok(loyalty_rule::Entity::find()
-        .filter(loyalty_rule::Column::EffectiveFrom.lte(at))
-        .scoped(tenant)
-        .order_by_desc(loyalty_rule::Column::EffectiveFrom)
-        .order_by_desc(loyalty_rule::Column::Id)
-        .one(connection)
-        .await?)
+    db.find::<loyalty_rule::Model>()
+        .filter(loyalty_rule::Model::EFFECTIVE_FROM.lte(at))
+        .order_desc(loyalty_rule::Model::EFFECTIVE_FROM)
+        .order_desc(loyalty_rule::Model::ID)
+        .one()
+        .await
 }
 
 /// Bản đang hiệu lực của mỗi hạng lúc `at`, hạng cao trước.
-pub(crate) async fn current_tiers<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
+pub(crate) async fn current_tiers<H: Handle<Access = InTenant>>(
+    db: &H,
     at: Timestamp,
 ) -> Result<Vec<tier::Model>, Error> {
-    let rows = tier::Entity::find()
-        .filter(tier::Column::EffectiveFrom.lte(at))
-        .scoped(tenant)
-        .order_by_desc(tier::Column::EffectiveFrom)
-        .all(connection)
+    let rows = db
+        .find::<tier::Model>()
+        .filter(tier::Model::EFFECTIVE_FROM.lte(at))
+        .order_desc(tier::Model::EFFECTIVE_FROM)
+        .all()
         .await?;
     let mut seen = std::collections::BTreeSet::new();
     let mut current: Vec<tier::Model> =

@@ -10,13 +10,13 @@ use autoxide_kernel::http::{NoContent, Path, Query, Schema, State, ValidJson, Va
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
 use autoxide_kernel::response::{Created, Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
-use sea_orm::Set;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::engagement::WishlistEntry;
 use crate::entity::{recent_view, referral_rule, reminder_rule, wishlist_item};
 use crate::permissions::ENGAGEMENT_MANAGE;
+use crate::referrals::NewReferralRule;
 use crate::service::CustomersService;
 
 /// A product (or one variant of it) in the wishlist.
@@ -470,14 +470,13 @@ pub(crate) async fn create_referral_rule(
     ValidJson(input): ValidJson<CreateReferralRuleRequest>,
 ) -> Result<Created<ReferralRule>, Error> {
     principal.require(&ENGAGEMENT_MANAGE)?;
-    let rule = referral_rule::ActiveModel {
-        referrer_points: Set(input.referrer_points),
-        referee_points: Set(input.referee_points),
-        referrer_promotion_id: Set(input.referrer_promotion_id),
-        referee_promotion_id: Set(input.referee_promotion_id),
-        min_first_order_minor: Set(input.min_first_order_minor),
-        currency: Set(input.currency.to_ascii_uppercase()),
-        ..Default::default()
+    let rule = NewReferralRule {
+        referrer_points: input.referrer_points,
+        referee_points: input.referee_points,
+        referrer_promotion_id: input.referrer_promotion_id,
+        referee_promotion_id: input.referee_promotion_id,
+        min_first_order_minor: input.min_first_order_minor,
+        currency: input.currency.to_ascii_uppercase(),
     };
     let row = service.add_referral_rule(&tenant, rule).await?;
     Ok(Created::new("/customers/referral-rules".to_owned(), row.into()))

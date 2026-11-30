@@ -6,13 +6,12 @@
 //! số của tài khoản đã xác thực (bước 37) — không thì ai cũng nhận được lịch sử, điểm của người khác.
 
 use autoxide_kernel::access::{OrgTarget, Principal};
+use autoxide_kernel::db::{Cond, Handle, InTenant, Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::phone::PhoneNumber;
-use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext, root_of};
+use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
 use autoxide_kernel::time::{Date, Timestamp};
-use sea_orm::sea_query::{Expr, OnConflict};
-use sea_orm::{ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, Set};
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
@@ -63,38 +62,36 @@ pub(crate) struct ProfileFilter {
 }
 
 impl CustomersService {
-    /// Hồ sơ `id` của khách, không kiểm quyền.
-    pub(crate) async fn find_profile<C: ConnectionTrait>(
+    /// Hồ sơ `id` của khách, không kiểm quyền. `handle`: kết nối đọc hay transaction ghi của khách
+    /// (handle đã lọc theo khách).
+    pub(crate) async fn find_profile<H: Handle<Access = InTenant>>(
         &self,
-        connection: &C,
-        tenant: &TenantContext,
+        handle: &H,
         id: Uuid,
     ) -> Result<Option<profile::Model>, Error> {
-        Ok(profile::Entity::find_by_id(id).scoped(tenant).one(connection).await?)
+        handle.find::<profile::Model>().filter(profile::Model::ID.eq(id)).one().await
     }
 
-    async fn by_user<C: ConnectionTrait>(
-        connection: &C,
-        tenant: &TenantContext,
+    async fn by_user<H: Handle<Access = InTenant>>(
+        handle: &H,
         user_id: Uuid,
     ) -> Result<Option<profile::Model>, Error> {
-        Ok(profile::Entity::find()
-            .filter(profile::Column::UserId.eq(user_id))
-            .scoped(tenant)
-            .one(connection)
-            .await?)
+        handle
+            .find::<profile::Model>()
+            .filter(profile::Model::USER_ID.eq(Some(user_id)))
+            .one()
+            .await
     }
 
-    async fn by_phone_key<C: ConnectionTrait>(
-        connection: &C,
-        tenant: &TenantContext,
+    async fn by_phone_key<H: Handle<Access = InTenant>>(
+        handle: &H,
         key: &str,
     ) -> Result<Option<profile::Model>, Error> {
-        Ok(profile::Entity::find()
-            .filter(profile::Column::PhoneKey.eq(key))
-            .scoped(tenant)
-            .one(connection)
-            .await?)
+        handle
+            .find::<profile::Model>()
+            .filter(profile::Model::PHONE_KEY.eq(Some(key.to_owned())))
+            .one()
+            .await
     }
 
     /// Hồ sơ của tài khoản `user_id`, tạo khi chưa có (`org` là nút của lần gặp đầu). Số đã xác
@@ -106,7 +103,7 @@ impl CustomersService {
         org: OrgId,
         actor: Actor,
     ) -> Result<profile::Model, Error> {
-        if let Some(found) = Self::by_user(tenant.database().read(), tenant, user_id).await? {
+        if let Some(found) = Self::by_user(&tenant.db().read(), user_id).await? {
             return Ok(found);
         }
         // Gọi ra ngoài transaction ghi: đọc số đã xác thực của `compliance`.
@@ -118,27 +115,25 @@ impl CustomersService {
             Some(phone) => Some(self.phone_key(tenant.id(), phone).await?),
             None => None,
         };
-        let database = tenant.database();
-        let transaction = database.begin_write().await?;
-        if let Some(found) = Self::by_user(&transaction, tenant, user_id).await? {
+        let transaction = tenant.db().begin_write().await?;
+        if let Some(found) = Self::by_user(&transaction, user_id).await? {
             return Ok(found);
         }
         let at = now();
         if let (Some(phone), Some(key)) = (&verified, &key) {
             // Hồ sơ theo số chưa có chủ: gắn vào tài khoản (câu cập nhật có điều kiện — hai lần gắn
             // cùng lúc chỉ một bên thắng).
-            let linked = profile::Entity::update_many()
-                .col_expr(profile::Column::UserId, Expr::value(user_id))
-                .col_expr(profile::Column::Phone, Expr::value(phone.as_str()))
-                .col_expr(profile::Column::UpdatedAt, Expr::value(at))
-                .filter(profile::Column::PhoneKey.eq(key.as_str()))
-                .filter(profile::Column::UserId.is_null())
-                .scoped(tenant)
-                .exec(&transaction)
-                .await?
-                .rows_affected;
+            let linked = transaction
+                .update::<profile::Model>()
+                .set(profile::Model::USER_ID, Some(user_id))
+                .set(profile::Model::PHONE, Some(phone.as_str().to_owned()))
+                .set(profile::Model::UPDATED_AT, at)
+                .filter(profile::Model::PHONE_KEY.eq(Some(key.clone())))
+                .filter(profile::Model::USER_ID.is_null())
+                .exec()
+                .await?;
             if linked == 1 {
-                let row = Self::by_user(&transaction, tenant, user_id)
+                let row = Self::by_user(&transaction, user_id)
                     .await?
                     .ok_or_else(|| Error::internal("linked customer profile vanished"))?;
                 self.outbox
@@ -158,7 +153,7 @@ impl CustomersService {
         }
         // Số đã thuộc hồ sơ của tài khoản khác: tạo hồ sơ không mang số.
         let key = match &key {
-            Some(key) if Self::by_phone_key(&transaction, tenant, key).await?.is_none() => {
+            Some(key) if Self::by_phone_key(&transaction, key).await?.is_none() => {
                 Some(key.clone())
             }
             _ => None,
@@ -168,10 +163,12 @@ impl CustomersService {
         let Some(row) = self.insert_profile(&transaction, tenant, row, actor, "account").await?
         else {
             drop(transaction);
-            // Request khác vừa tạo hồ sơ của tài khoản (hay vừa lấy số này): đọc lại.
-            return Self::by_user(tenant.database().write(), tenant, user_id)
-                .await?
-                .ok_or_else(errors::busy);
+            // Request khác vừa tạo hồ sơ của tài khoản (hay vừa lấy số này): đọc lại trên kết nối ghi
+            // (transaction ngắn) để thấy dòng vừa được commit.
+            let reread = tenant.db().begin_write().await?;
+            let found = Self::by_user(&reread, user_id).await?;
+            reread.commit().await?;
+            return found.ok_or_else(errors::busy);
         };
         transaction.commit().await?;
         Ok(row)
@@ -184,11 +181,11 @@ impl CustomersService {
         key: &str,
         org: OrgId,
     ) -> Result<profile::Model, Error> {
-        if let Some(found) = Self::by_phone_key(tenant.database().read(), tenant, key).await? {
+        if let Some(found) = Self::by_phone_key(&tenant.db().read(), key).await? {
             return Ok(found);
         }
-        let transaction = tenant.database().begin_write().await?;
-        if let Some(found) = Self::by_phone_key(&transaction, tenant, key).await? {
+        let transaction = tenant.db().begin_write().await?;
+        if let Some(found) = Self::by_phone_key(&transaction, key).await? {
             return Ok(found);
         }
         let row = new_row(tenant, org, None, Some(key.to_owned()), None, now());
@@ -196,35 +193,33 @@ impl CustomersService {
             self.insert_profile(&transaction, tenant, row, Actor::system(), "order").await?
         else {
             drop(transaction);
-            return Self::by_phone_key(tenant.database().write(), tenant, key)
-                .await?
-                .ok_or_else(|| Error::internal("customer profile by phone vanished"));
+            let reread = tenant.db().begin_write().await?;
+            let found = Self::by_phone_key(&reread, key).await?;
+            reread.commit().await?;
+            return found.ok_or_else(|| Error::internal("customer profile by phone vanished"));
         };
         transaction.commit().await?;
         Ok(row)
     }
 
-    async fn insert_profile<C: ConnectionTrait>(
+    async fn insert_profile(
         &self,
-        connection: &C,
+        connection: &TenantTx,
         tenant: &TenantContext,
-        row: profile::ActiveModel,
+        row: profile::Model,
         actor: Actor,
         source: &str,
     ) -> Result<Option<profile::Model>, Error> {
         // Chèn "trùng thì bỏ qua" (unique theo tài khoản / theo số): hai request tạo cùng lúc trên
-        // Postgres không thành lỗi 500; bên thua đọc lại hồ sơ của bên thắng.
-        let id =
-            row.id.clone().take().ok_or_else(|| Error::internal("customer profile without id"))?;
-        let inserted = profile::Entity::insert(row)
-            .on_conflict(OnConflict::new().do_nothing().to_owned())
-            .exec_without_returning(connection)
-            .await?;
+        // Postgres không thành lỗi 500; bên thua đọc lại hồ sơ của bên thắng. Đích xung đột rỗng
+        // (`ON CONFLICT DO NOTHING`): bỏ qua khi trùng BẤT KỲ khoá unique nào (tài khoản hay số).
+        let id = row.id;
+        let inserted = connection.insert(row).on_conflict_do_nothing([]).exec().await?;
         if inserted == 0 {
             return Ok(None);
         }
         let row = self
-            .find_profile(connection, tenant, id)
+            .find_profile(connection, id)
             .await?
             .ok_or_else(|| Error::internal("new customer profile vanished"))?;
         self.outbox
@@ -268,9 +263,9 @@ impl CustomersService {
         };
         let org = OrgId::from_uuid(input.org_id.unwrap_or_else(|| root_of(tenant.id()).as_uuid()));
         let key = self.phone_key(tenant.id(), &phone).await?;
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         principal.require_write_at(&transaction, &MANAGE, OrgTarget::new(org, None)).await?;
-        if let Some(existing) = Self::by_phone_key(&transaction, tenant, &key).await? {
+        if let Some(existing) = Self::by_phone_key(&transaction, &key).await? {
             return Err(errors::phone_taken(existing.id));
         }
         let mut row =
@@ -282,7 +277,9 @@ impl CustomersService {
         else {
             drop(transaction);
             // Request khác vừa đăng ký cùng số.
-            let existing = Self::by_phone_key(tenant.database().write(), tenant, &key).await?;
+            let reread = tenant.db().begin_write().await?;
+            let existing = Self::by_phone_key(&reread, &key).await?;
+            reread.commit().await?;
             return Err(existing.map_or_else(errors::busy, |row| errors::phone_taken(row.id)));
         };
         transaction.commit().await?;
@@ -306,11 +303,11 @@ impl CustomersService {
         permission: &autoxide_kernel::access::Permission,
         id: Uuid,
     ) -> Result<profile::Model, Error> {
-        let read = tenant.database().read();
-        let row =
-            self.find_profile(read, tenant, id).await?.ok_or_else(errors::profile_not_found)?;
+        let db = tenant.db();
+        let read = db.read();
+        let row = self.find_profile(&read, id).await?.ok_or_else(errors::profile_not_found)?;
         principal
-            .require_at(read, permission, OrgTarget::new(OrgId::from_uuid(row.org_id), None))
+            .require_at(&read, permission, OrgTarget::new(OrgId::from_uuid(row.org_id), None))
             .await
             .map_err(|error| {
                 if error.code() == "org_out_of_scope" { errors::profile_not_found() } else { error }
@@ -411,22 +408,40 @@ impl CustomersService {
         details: Details,
         expected: Option<Timestamp>,
     ) -> Result<profile::Model, Error> {
-        let transaction = tenant.database().begin_write().await?;
-        let current = autoxide_kernel::rows::lock_one(
-            &transaction,
-            profile::Entity::find_by_id(id).scoped(tenant),
-        )
-        .await?
-        .ok_or_else(errors::profile_not_found)?;
+        let transaction = tenant.db().begin_write().await?;
+        let current = transaction
+            .find::<profile::Model>()
+            .filter(profile::Model::ID.eq(id))
+            .for_update()
+            .one()
+            .await?
+            .ok_or_else(errors::profile_not_found)?;
         if let Some(expected) = expected
             && expected != current.updated_at
         {
             return Err(autoxide_kernel::version::changed());
         }
-        let mut row: profile::ActiveModel = current.clone().into();
+        let mut row = current;
         let changed = apply_details(&mut row, details);
-        row.updated_at = Set(now());
-        let updated = row.update(&transaction).await?;
+        row.updated_at = now();
+        // Ghi mọi cột `apply_details` có thể đổi (cột không đổi ghi lại giá trị cũ — dòng đang khoá).
+        let updated = transaction
+            .update::<profile::Model>()
+            .set(profile::Model::FULL_NAME, row.full_name)
+            .set(profile::Model::FULL_NAME_SEARCH, row.full_name_search)
+            .set(profile::Model::EMAIL, row.email)
+            .set(profile::Model::EMAIL_LOWER, row.email_lower)
+            .set(profile::Model::BIRTHDAY, row.birthday)
+            .set(profile::Model::BIRTHDAY_MD, row.birthday_md)
+            .set(profile::Model::GENDER, row.gender)
+            .set(profile::Model::CUSTOM_FIELDS, row.custom_fields)
+            .set(profile::Model::UPDATED_AT, row.updated_at)
+            .filter(profile::Model::ID.eq(id))
+            .returning()
+            .await?
+            .into_iter()
+            .next()
+            .ok_or_else(errors::profile_not_found)?;
         self.outbox
             .record(
                 &transaction,
@@ -451,7 +466,7 @@ impl CustomersService {
     ) -> Result<Contact, Error> {
         let row = self.visible(tenant, principal, &crate::permissions::CONTACT_REVEAL, id).await?;
         let reason = reason.map(|text| text.chars().take(200).collect::<String>());
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         self.outbox
             .record(
                 &transaction,
@@ -501,21 +516,20 @@ impl CustomersService {
         &self,
         tenant: &TenantContext,
         q: &str,
-    ) -> Result<sea_orm::Condition, Error> {
+    ) -> Result<Cond<profile::Model>, Error> {
         let q = q.trim();
         let digits = q.chars().filter(char::is_ascii_digit).count();
         if digits >= 8
             && let Some(phone) = PhoneNumber::parse(q, DEFAULT_COUNTRY)
         {
             let key = self.phone_key(tenant.id(), &phone).await?;
-            return Ok(sea_orm::Condition::all().add(profile::Column::PhoneKey.eq(key)));
+            return Ok(profile::Model::PHONE_KEY.eq(Some(key)));
         }
         if q.contains('@') {
-            return Ok(sea_orm::Condition::all()
-                .add(profile::Column::EmailLower.eq(autoxide_kernel::email::normalize(q))));
+            return Ok(profile::Model::EMAIL_LOWER.eq(Some(autoxide_kernel::email::normalize(q))));
         }
-        Ok(sea_orm::Condition::all()
-            .add(autoxide_kernel::search::contains(profile::Column::FullNameSearch, q)))
+        // Cột lưu dạng `fold` (thường, không dấu): so nguyên văn với `fold(q)`, NULL không khớp.
+        Ok(profile::Model::FULL_NAME_SEARCH.contains_verbatim(&autoxide_kernel::search::fold(q)))
     }
 }
 
@@ -531,59 +545,59 @@ fn new_row(
     phone_key: Option<String>,
     phone: Option<String>,
     at: Timestamp,
-) -> profile::ActiveModel {
-    profile::ActiveModel {
-        id: Set(Uuid::now_v7()),
-        tenant_id: Set(tenant.id().as_uuid()),
-        org_id: Set(org.as_uuid()),
-        user_id: Set(user_id),
-        phone_key: Set(phone_key),
-        phone: Set(phone),
-        email: Set(None),
-        email_lower: Set(None),
-        full_name: Set(None),
-        full_name_search: Set(None),
-        birthday: Set(None),
-        gender: Set(None),
-        tier_code: Set(None),
-        currency: Set(None),
-        total_spent_minor: Set(0),
-        orders_count: Set(0),
-        first_order_at: Set(None),
-        last_order_at: Set(None),
-        custom_fields: Set("{}".to_owned()),
-        birthday_md: Set(None),
-        created_at: Set(at),
-        updated_at: Set(at),
+) -> profile::Model {
+    profile::Model {
+        id: Uuid::now_v7(),
+        tenant_id: TenantKey::new(tenant.id()),
+        org_id: org.as_uuid(),
+        user_id,
+        phone_key,
+        phone,
+        email: None,
+        email_lower: None,
+        full_name: None,
+        full_name_search: None,
+        birthday: None,
+        gender: None,
+        tier_code: None,
+        currency: None,
+        total_spent_minor: 0,
+        orders_count: 0,
+        first_order_at: None,
+        last_order_at: None,
+        custom_fields: "{}".to_owned(),
+        birthday_md: None,
+        created_at: at,
+        updated_at: at,
     }
 }
 
 /// Ghi `details` vào dòng; trả tên các trường đã đổi (cho event, không mang giá trị).
-fn apply_details(row: &mut profile::ActiveModel, details: Details) -> Vec<&'static str> {
+fn apply_details(row: &mut profile::Model, details: Details) -> Vec<&'static str> {
     let mut changed = Vec::new();
     if let Some(name) = details.full_name {
         let empty = name.is_empty();
-        row.full_name_search = Set((!empty).then(|| autoxide_kernel::search::fold(&name)));
-        row.full_name = Set((!empty).then_some(name));
+        row.full_name_search = (!empty).then(|| autoxide_kernel::search::fold(&name));
+        row.full_name = (!empty).then_some(name);
         changed.push("full_name");
     }
     if let Some(email) = details.email {
         let empty = email.is_empty();
-        row.email_lower = Set((!empty).then(|| autoxide_kernel::email::normalize(&email)));
-        row.email = Set((!empty).then_some(email));
+        row.email_lower = (!empty).then(|| autoxide_kernel::email::normalize(&email));
+        row.email = (!empty).then_some(email);
         changed.push("email");
     }
     if let Some(birthday) = details.birthday {
-        row.birthday = Set(Some(birthday));
-        row.birthday_md = Set(Some(birthday.format("%m-%d").to_string()));
+        row.birthday = Some(birthday);
+        row.birthday_md = Some(birthday.format("%m-%d").to_string());
         changed.push("birthday");
     }
     if let Some(gender) = details.gender {
-        row.gender = Set((!gender.is_empty()).then_some(gender));
+        row.gender = (!gender.is_empty()).then_some(gender);
         changed.push("gender");
     }
     if let Some(values) = details.custom_fields {
-        row.custom_fields = Set(Value::Object(values).to_string());
+        row.custom_fields = Value::Object(values).to_string();
         changed.push("custom_fields");
     }
     changed

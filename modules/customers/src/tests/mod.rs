@@ -12,6 +12,7 @@ mod stored_value;
 mod wishlist_alerts;
 
 pub(crate) use autoxide_compliance::api::testing::FakeConsentLedger;
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::time::Duration as Span;
 use autoxide_kernel::time::Timestamp;
 pub(crate) use autoxide_notifications::api::testing::FakeNotifier;
@@ -22,7 +23,7 @@ use autoxide_compliance::api::{AccountVerification, VerificationLevel};
 use autoxide_kernel::access::{Principal, Scope};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, Event, EventInfo, Outbox};
-use autoxide_kernel::migration::prelude::MigrationTrait;
+use autoxide_kernel::migration::MigrationTrait;
 use autoxide_kernel::module::{Module, StartContext};
 use autoxide_kernel::phone::PhoneNumber;
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgId, OrgTree, TenantId, root_of};
@@ -450,27 +451,14 @@ pub(crate) async fn call(
 
 /// Số event `name` trong outbox của `customers`.
 pub(crate) async fn events_named(app: &TestApp, name: &str) -> Vec<Value> {
-    use sea_orm::ConnectionTrait;
-    let read = app.database().read();
-    let statement = autoxide_kernel::database::statement(
-        read.get_database_backend(),
-        match read.get_database_backend() {
-            sea_orm::DatabaseBackend::Postgres => {
-                "SELECT payload FROM customers_events WHERE name = $1 ORDER BY id"
-            }
-            _ => "SELECT payload FROM customers_events WHERE name = ? ORDER BY id",
-        },
-        [name.into()],
-    );
-    read.query_all_raw(statement)
+    let rows: Vec<(String,)> = autoxide_testkit::all_tenants(app.database())
+        .read()
+        .sql("SELECT payload FROM customers_events WHERE name = :name ORDER BY id")
+        .bind("name", name.to_owned())
+        .all()
         .await
-        .unwrap()
-        .into_iter()
-        .map(|row| {
-            let text: String = row.try_get("", "payload").unwrap();
-            serde_json::from_str(&text).unwrap()
-        })
-        .collect()
+        .unwrap();
+    rows.into_iter().map(|(text,)| serde_json::from_str(&text).unwrap()).collect()
 }
 
 pub(crate) fn minor(value: &Value) -> i64 {
@@ -579,16 +567,17 @@ impl autoxide_promotions::api::Promotions for FakePromotions {
 
 /// Đẩy mốc hết hạn của mọi lô điểm và chỗ giữ về quá khứ (giả lập thời gian trôi).
 pub(crate) async fn age_points(app: &TestApp) {
-    use sea_orm::ConnectionTrait;
-    let write = app.database().write();
     let past = Timestamp::now() - Span::from_hours(24);
+    let transaction = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
     for table in ["customers_points_lots", "customers_point_holds"] {
-        let statement = sea_orm::sea_query::Query::update()
-            .table(sea_orm::sea_query::Alias::new(table))
-            .value(sea_orm::sea_query::Alias::new("expires_at"), sea_orm::Value::from(past))
-            .to_owned();
-        write.execute(&statement).await.unwrap();
+        transaction
+            .sql(&format!("UPDATE {table} SET expires_at = :past"))
+            .bind("past", past)
+            .execute()
+            .await
+            .unwrap();
     }
+    transaction.commit().await.unwrap();
 }
 
 /// Job định kỳ chạy ngay: mỗi loại một kiểu (`Job::KIND` là hằng).
@@ -684,16 +673,13 @@ pub(crate) fn alert_subscribers(consents: &FakeConsentLedger) -> Vec<Uuid> {
 
 /// Cho mọi job đang chờ của `customers` tới hạn ngay (giả lập thời gian trôi).
 pub(crate) async fn jobs_due_now(app: &TestApp) {
-    use sea_orm::ConnectionTrait;
-    use sea_orm::sea_query::ExprTrait as _;
-    let write = app.database().write();
     let past = Timestamp::now() - Span::from_mins(1);
-    let statement = sea_orm::sea_query::Query::update()
-        .table(sea_orm::sea_query::Alias::new("customers_jobs"))
-        .value(sea_orm::sea_query::Alias::new("run_at"), sea_orm::Value::from(past))
-        .and_where(
-            sea_orm::sea_query::Expr::col(sea_orm::sea_query::Alias::new("completed_at")).is_null(),
-        )
-        .to_owned();
-    write.execute(&statement).await.unwrap();
+    let transaction = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+    transaction
+        .sql("UPDATE customers_jobs SET run_at = :past WHERE completed_at IS NULL")
+        .bind("past", past)
+        .execute()
+        .await
+        .unwrap();
+    transaction.commit().await.unwrap();
 }

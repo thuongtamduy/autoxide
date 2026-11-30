@@ -6,24 +6,19 @@
 //! khi rút đồng ý hay khi người đó đặt đơn; `notifications` áp khung giờ và link huỷ nhận.
 
 use autoxide_kernel::time::Duration;
-use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 
 use autoxide_compliance::api::{ConsentKey, ConsentSubject};
+use autoxide_kernel::db::{AllTenants, Queries as _, TenantKey};
 use autoxide_kernel::error::{Error, ErrorKind};
 use autoxide_kernel::event::{Actor, Delivered, EventHandler};
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler};
-use autoxide_kernel::pagination::{Page, PageRequest, SortValue, fetch_page, fetch_page_by};
-use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext, root_of};
+use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
 use autoxide_notifications::api::{
     Category, Channel, Notification, NotificationKind, NotificationTemplate, Recipient,
 };
 use autoxide_orders::api::events as orders;
-use sea_orm::sea_query::{Expr, OnConflict};
-use sea_orm::{
-    ColumnTrait, ConnectionTrait, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder,
-    QuerySelect, Set,
-};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -88,11 +83,13 @@ impl CustomersService {
         page: &PageRequest,
     ) -> Result<Page<wishlist_item::Model>, Error> {
         let profile = self.me(tenant, user).await?;
-        let select = wishlist_item::Entity::find()
-            .filter(wishlist_item::Column::ProfileId.eq(profile.id))
-            .scoped(tenant);
-        let read = tenant.database().read();
-        fetch_page(select, wishlist_item::Column::Id, |row| row.id, page, read).await
+        tenant
+            .db()
+            .read()
+            .find::<wishlist_item::Model>()
+            .filter(wishlist_item::Model::PROFILE_ID.eq(profile.id))
+            .page_keyed(wishlist_item::Model::ID, |row| row.id.unwrap_or_default(), page)
+            .await
     }
 
     /// Cả danh sách sau khi thêm / gộp (trả về cho `POST`): có trần `wishlist_max` lúc ghi, đọc bằng
@@ -103,13 +100,15 @@ impl CustomersService {
         user: Uuid,
     ) -> Result<Vec<wishlist_item::Model>, Error> {
         let profile = self.me(tenant, user).await?;
-        Ok(wishlist_item::Entity::find()
-            .filter(wishlist_item::Column::ProfileId.eq(profile.id))
-            .scoped(tenant)
-            .order_by_desc(wishlist_item::Column::Id)
+        tenant
+            .db()
+            .read()
+            .find::<wishlist_item::Model>()
+            .filter(wishlist_item::Model::PROFILE_ID.eq(profile.id))
+            .order_desc(wishlist_item::Model::ID)
             .limit(self.config.wishlist_max)
-            .all(tenant.database().read())
-            .await?)
+            .all()
+            .await
     }
 
     /// Thêm các dòng vào danh sách (bỏ trùng). `strict`: vượt trần → lỗi; không thì thêm tới trần
@@ -122,23 +121,25 @@ impl CustomersService {
         strict: bool,
     ) -> Result<Vec<wishlist_item::Model>, Error> {
         let profile = self.me(tenant, user).await?;
-        let transaction = tenant.database().begin_write().await?;
-        let mut count = wishlist_item::Entity::find()
-            .filter(wishlist_item::Column::ProfileId.eq(profile.id))
-            .scoped(tenant)
-            .count(&transaction)
-            .await?;
+        let transaction = tenant.db().begin_write().await?;
+        // `count()` trả `i64` (không bao giờ âm); so với trần kiểu `u64`.
+        let mut count = u64::try_from(
+            transaction
+                .find::<wishlist_item::Model>()
+                .filter(wishlist_item::Model::PROFILE_ID.eq(profile.id))
+                .count()
+                .await?,
+        )
+        .unwrap_or(0);
         for entry in entries {
             let key = variant_key(entry.variant_id);
-            let exists = wishlist_item::Entity::find_by_id((
-                tenant.id().as_uuid(),
-                profile.id,
-                entry.product_id,
-                key.clone(),
-            ))
-            .one(&transaction)
-            .await?
-            .is_some();
+            let exists = transaction
+                .find::<wishlist_item::Model>()
+                .filter(wishlist_item::Model::PROFILE_ID.eq(profile.id))
+                .filter(wishlist_item::Model::PRODUCT_ID.eq(entry.product_id))
+                .filter(wishlist_item::Model::VARIANT_KEY.eq(key.clone()))
+                .exists()
+                .await?;
             if exists {
                 continue;
             }
@@ -148,32 +149,29 @@ impl CustomersService {
                 }
                 break;
             }
-            wishlist_item::Entity::insert(wishlist_item::ActiveModel {
-                id: Set(Uuid::now_v7()),
-                tenant_id: Set(tenant.id().as_uuid()),
-                profile_id: Set(profile.id),
-                product_id: Set(entry.product_id),
-                variant_key: Set(key),
-                variant_id: Set(entry.variant_id),
-                added_at: Set(now()),
-                baseline_price_minor: Set(None),
-                baseline_currency: Set(None),
-                baseline_at: Set(None),
-                back_in_stock_alerted_at: Set(None),
-                price_drop_alerted_at: Set(None),
-            })
-            .on_conflict(
-                OnConflict::columns([
-                    wishlist_item::Column::TenantId,
-                    wishlist_item::Column::ProfileId,
-                    wishlist_item::Column::ProductId,
-                    wishlist_item::Column::VariantKey,
+            transaction
+                .insert(wishlist_item::Model {
+                    id: Some(Uuid::now_v7()),
+                    tenant_id: TenantKey::new(tenant.id()),
+                    profile_id: profile.id,
+                    product_id: entry.product_id,
+                    variant_key: key,
+                    variant_id: entry.variant_id,
+                    added_at: now(),
+                    baseline_price_minor: None,
+                    baseline_currency: None,
+                    baseline_at: None,
+                    back_in_stock_alerted_at: None,
+                    price_drop_alerted_at: None,
+                })
+                .on_conflict_do_nothing([
+                    wishlist_item::Model::TENANT_ID.key(),
+                    wishlist_item::Model::PROFILE_ID.key(),
+                    wishlist_item::Model::PRODUCT_ID.key(),
+                    wishlist_item::Model::VARIANT_KEY.key(),
                 ])
-                .do_nothing()
-                .to_owned(),
-            )
-            .exec_without_returning(&transaction)
-            .await?;
+                .exec()
+                .await?;
             count += 1;
         }
         transaction.commit().await?;
@@ -193,13 +191,14 @@ impl CustomersService {
         product: Uuid,
     ) -> Result<(), Error> {
         let profile = self.me(tenant, user).await?;
-        wishlist_item::Entity::delete_many()
-            .filter(wishlist_item::Column::ProfileId.eq(profile.id))
-            .filter(wishlist_item::Column::ProductId.eq(product))
-            .scoped(tenant)
-            .exec(tenant.database().write())
+        let transaction = tenant.db().begin_write().await?;
+        transaction
+            .delete::<wishlist_item::Model>()
+            .filter(wishlist_item::Model::PROFILE_ID.eq(profile.id))
+            .filter(wishlist_item::Model::PRODUCT_ID.eq(product))
+            .exec()
             .await?;
-        Ok(())
+        transaction.commit().await
     }
 
     pub(crate) async fn recently_viewed(
@@ -209,27 +208,28 @@ impl CustomersService {
         page: &PageRequest,
     ) -> Result<Page<recent_view::Model>, Error> {
         let profile = self.me(tenant, user).await?;
-        let select = recent_view::Entity::find()
-            .filter(recent_view::Column::ProfileId.eq(profile.id))
+        let db = tenant.db();
+        let read = db.read();
+        let select = read
+            .find::<recent_view::Model>()
+            .filter(recent_view::Model::PROFILE_ID.eq(profile.id))
             .filter(
-                recent_view::Column::ViewedAt
+                recent_view::Model::VIEWED_AT
                     .gte(now() - Duration::from_hours(24 * self.config.recent_views_days)),
-            )
-            .scoped(tenant);
+            );
         // Theo lúc xem rồi sản phẩm (duy nhất trong danh sách của một hồ sơ: khoá chính tenant, hồ sơ, sản
         // phẩm), keyset trong database (index `customers_recent_views_page`). Số dòng đã có trần lúc ghi
         // (`record_view` giữ tối đa `recent_views_max`). Xem lại một sản phẩm đưa nó lên đầu: trong lúc
         // duyệt nó có thể nhảy trang — chấp nhận, như mọi danh sách sắp theo giá trị đổi được.
-        fetch_page_by(
-            select,
-            recent_view::Column::ViewedAt,
-            |row| SortValue::Time(row.viewed_at),
-            recent_view::Column::ProductId,
-            |row| row.product_id,
-            page,
-            tenant.database().read(),
-        )
-        .await
+        select
+            .page_by_keyed(
+                recent_view::Model::VIEWED_AT,
+                |row| row.viewed_at,
+                recent_view::Model::PRODUCT_ID,
+                |row| row.product_id,
+                page,
+            )
+            .await
     }
 
     /// Ghi một lần xem (xem lại: đưa lên đầu); giữ tối đa `RECENT_VIEWS_MAX` sản phẩm.
@@ -240,33 +240,30 @@ impl CustomersService {
         product: Uuid,
     ) -> Result<(), Error> {
         let profile = self.me(tenant, user).await?;
-        let transaction = tenant.database().begin_write().await?;
-        recent_view::Entity::insert(recent_view::ActiveModel {
-            tenant_id: Set(tenant.id().as_uuid()),
-            profile_id: Set(profile.id),
-            product_id: Set(product),
-            viewed_at: Set(now()),
-        })
-        .on_conflict(
-            OnConflict::columns([
-                recent_view::Column::TenantId,
-                recent_view::Column::ProfileId,
-                recent_view::Column::ProductId,
-            ])
-            .update_column(recent_view::Column::ViewedAt)
-            .to_owned(),
-        )
-        .exec_without_returning(&transaction)
-        .await?;
-        let all: Vec<(Uuid, Timestamp)> = recent_view::Entity::find()
-            .filter(recent_view::Column::ProfileId.eq(profile.id))
-            .scoped(tenant)
-            .select_only()
-            .column(recent_view::Column::ProductId)
-            .column(recent_view::Column::ViewedAt)
-            .order_by_desc(recent_view::Column::ViewedAt)
-            .into_tuple()
-            .all(&transaction)
+        let transaction = tenant.db().begin_write().await?;
+        transaction
+            .insert(recent_view::Model {
+                tenant_id: TenantKey::new(tenant.id()),
+                profile_id: profile.id,
+                product_id: product,
+                viewed_at: now(),
+            })
+            .on_conflict_update(
+                [
+                    recent_view::Model::TENANT_ID.key(),
+                    recent_view::Model::PROFILE_ID.key(),
+                    recent_view::Model::PRODUCT_ID.key(),
+                ],
+                [recent_view::Model::VIEWED_AT.updated()],
+            )
+            .exec()
+            .await?;
+        let all: Vec<(Uuid, autoxide_kernel::time::Timestamp)> = transaction
+            .find::<recent_view::Model>()
+            .filter(recent_view::Model::PROFILE_ID.eq(profile.id))
+            .select((recent_view::Model::PRODUCT_ID, recent_view::Model::VIEWED_AT))
+            .order_desc(recent_view::Model::VIEWED_AT)
+            .all()
             .await?;
         let old: Vec<Uuid> = all
             .into_iter()
@@ -274,11 +271,11 @@ impl CustomersService {
             .map(|(id, _)| id)
             .collect();
         if !old.is_empty() {
-            recent_view::Entity::delete_many()
-                .filter(recent_view::Column::ProfileId.eq(profile.id))
-                .filter(recent_view::Column::ProductId.is_in(old))
-                .scoped(tenant)
-                .exec(&transaction)
+            transaction
+                .delete::<recent_view::Model>()
+                .filter(recent_view::Model::PROFILE_ID.eq(profile.id))
+                .filter(recent_view::Model::PRODUCT_ID.is_in(old))
+                .exec()
                 .await?;
         }
         transaction.commit().await?;
@@ -286,17 +283,17 @@ impl CustomersService {
     }
 
     /// Xoá lần xem cũ hơn `RECENT_VIEWS_DAYS` của mọi khách trong database (job hằng ngày).
-    pub(crate) async fn purge_recent_views<C: ConnectionTrait>(
-        &self,
-        connection: &C,
-    ) -> Result<u64, Error> {
+    pub(crate) async fn purge_recent_views(&self, all: AllTenants<'_>) -> Result<u64, Error> {
         let cutoff = now() - Duration::from_hours(24 * self.config.recent_views_days);
-        // tenant-scope: job hằng ngày, xoá lượt xem cũ của mọi khách trên database.
-        Ok(recent_view::Entity::delete_many()
-            .filter(recent_view::Column::ViewedAt.lt(cutoff))
-            .exec(connection)
-            .await?
-            .rows_affected)
+        // Job hằng ngày, xoá lượt xem cũ của mọi khách trên database (handle `all_tenants`).
+        let transaction = all.begin_write().await?;
+        let removed = transaction
+            .delete::<recent_view::Model>()
+            .filter(recent_view::Model::VIEWED_AT.lt(cutoff))
+            .exec()
+            .await?;
+        transaction.commit().await?;
+        Ok(removed)
     }
 
     // --- Nhắc giỏ bỏ dở ----------------------------------------------------------------------
@@ -325,18 +322,18 @@ impl CustomersService {
         delays.sort_unstable();
         delays.dedup();
         let at = now();
-        Ok(sea_orm::ActiveModelTrait::insert(
-            reminder_rule::ActiveModel {
-                id: Set(Uuid::now_v7()),
-                tenant_id: Set(tenant.id().as_uuid()),
-                delays_minutes: Set(json!(delays).to_string()),
-                enabled: Set(enabled),
-                effective_from: Set(at),
-                created_at: Set(at),
-            },
-            tenant.database().write(),
-        )
-        .await?)
+        let rule = reminder_rule::Model {
+            id: Uuid::now_v7(),
+            tenant_id: TenantKey::new(tenant.id()),
+            delays_minutes: json!(delays).to_string(),
+            enabled,
+            effective_from: at,
+            created_at: at,
+        };
+        let transaction = tenant.db().begin_write().await?;
+        transaction.insert(rule.clone()).exec().await?;
+        transaction.commit().await?;
+        Ok(rule)
     }
 
     pub(crate) async fn reminder_rules(
@@ -346,9 +343,7 @@ impl CustomersService {
     ) -> Result<Page<reminder_rule::Model>, Error> {
         // Mỗi phiên bản có hiệu lực từ lúc tạo (`effective_from` = `created_at`, đặt cùng lúc sinh id
         // UUIDv7), nên thứ tự id là thứ tự hiệu lực: keyset theo id (index `customers_reminder_rules_page`).
-        let select = reminder_rule::Entity::find().scoped(tenant);
-        fetch_page(select, reminder_rule::Column::Id, |row| row.id, page, tenant.database().read())
-            .await
+        tenant.db().read().find::<reminder_rule::Model>().page(reminder_rule::Model::ID, page).await
     }
 
     async fn has_marketing_consent(
@@ -373,11 +368,13 @@ impl CustomersService {
             // Khách vãng lai: không có đồng ý ghi trong sổ — không nhắc.
             return Ok(());
         };
-        let Some(rule) = reminder_rule::Entity::find()
-            .filter(reminder_rule::Column::EffectiveFrom.lte(now()))
-            .scoped(tenant)
-            .order_by_desc(reminder_rule::Column::EffectiveFrom)
-            .one(tenant.database().read())
+        let Some(rule) = tenant
+            .db()
+            .read()
+            .find::<reminder_rule::Model>()
+            .filter(reminder_rule::Model::EFFECTIVE_FROM.lte(now()))
+            .order_desc(reminder_rule::Model::EFFECTIVE_FROM)
+            .one()
             .await?
             .filter(|rule| rule.enabled)
         else {
@@ -391,7 +388,7 @@ impl CustomersService {
         let consent = self.has_marketing_consent(tenant, user).await?;
         let delays: Vec<i64> = serde_json::from_str(&rule.delays_minutes).unwrap_or_default();
         let at = now();
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         let rows: Vec<(i32, i64)> = if consent {
             delays
                 .iter()
@@ -403,29 +400,26 @@ impl CustomersService {
         };
         for (step, minutes) in rows {
             let run_at = at + Duration::from_mins(minutes);
-            let inserted = cart_reminder::Entity::insert(cart_reminder::ActiveModel {
-                id: Set(Uuid::now_v7()),
-                tenant_id: Set(tenant.id().as_uuid()),
-                cart_id: Set(cart),
-                profile_id: Set(profile.id),
-                user_id: Set(user),
-                step: Set(step),
-                run_at: Set(run_at),
-                status: Set(if consent { SCHEDULED } else { SKIPPED }.to_owned()),
-                created_at: Set(at),
-                updated_at: Set(at),
-            })
-            .on_conflict(
-                OnConflict::columns([
-                    cart_reminder::Column::TenantId,
-                    cart_reminder::Column::CartId,
-                    cart_reminder::Column::Step,
+            let inserted = transaction
+                .insert(cart_reminder::Model {
+                    id: Uuid::now_v7(),
+                    tenant_id: TenantKey::new(tenant.id()),
+                    cart_id: cart,
+                    profile_id: profile.id,
+                    user_id: user,
+                    step,
+                    run_at,
+                    status: if consent { SCHEDULED } else { SKIPPED }.to_owned(),
+                    created_at: at,
+                    updated_at: at,
+                })
+                .on_conflict_do_nothing([
+                    cart_reminder::Model::TENANT_ID.key(),
+                    cart_reminder::Model::CART_ID.key(),
+                    cart_reminder::Model::STEP.key(),
                 ])
-                .do_nothing()
-                .to_owned(),
-            )
-            .exec_without_returning(&transaction)
-            .await?;
+                .exec()
+                .await?;
             if inserted == 1 && consent {
                 let job = SendCartReminder { cart_id: cart, step };
                 let options = EnqueueOptions::default()
@@ -444,15 +438,17 @@ impl CustomersService {
         tenant: &TenantContext,
         user: Uuid,
     ) -> Result<u64, Error> {
-        Ok(cart_reminder::Entity::update_many()
-            .col_expr(cart_reminder::Column::Status, Expr::value(CANCELLED))
-            .col_expr(cart_reminder::Column::UpdatedAt, Expr::value(now()))
-            .filter(cart_reminder::Column::UserId.eq(user))
-            .filter(cart_reminder::Column::Status.eq(SCHEDULED))
-            .scoped(tenant)
-            .exec(tenant.database().write())
-            .await?
-            .rows_affected)
+        let transaction = tenant.db().begin_write().await?;
+        let cancelled = transaction
+            .update::<cart_reminder::Model>()
+            .set(cart_reminder::Model::STATUS, CANCELLED.to_owned())
+            .set(cart_reminder::Model::UPDATED_AT, now())
+            .filter(cart_reminder::Model::USER_ID.eq(user))
+            .filter(cart_reminder::Model::STATUS.eq(SCHEDULED.to_owned()))
+            .exec()
+            .await?;
+        transaction.commit().await?;
+        Ok(cancelled)
     }
 
     /// Rút đồng ý `marketing`: người nào có nhắc đang chờ mà không còn đồng ý thì huỷ ngay.
@@ -464,15 +460,19 @@ impl CustomersService {
         if payload["purpose"].as_str() != Some("marketing") {
             return Ok(());
         }
-        let users: Vec<Uuid> = cart_reminder::Entity::find()
-            .filter(cart_reminder::Column::Status.eq(SCHEDULED))
-            .scoped(tenant)
-            .select_only()
-            .column(cart_reminder::Column::UserId)
-            .distinct()
-            .into_tuple()
-            .all(tenant.database().read())
-            .await?;
+        // Mỗi người một lần (`GROUP BY` thay `DISTINCT`).
+        let users: Vec<Uuid> = tenant
+            .db()
+            .read()
+            .find::<cart_reminder::Model>()
+            .filter(cart_reminder::Model::STATUS.eq(SCHEDULED.to_owned()))
+            .select((cart_reminder::Model::USER_ID,))
+            .group_by(cart_reminder::Model::USER_ID)
+            .all()
+            .await?
+            .into_iter()
+            .map(|(value,)| value)
+            .collect();
         for user in users {
             if !self.has_marketing_consent(tenant, user).await? {
                 self.cancel_reminders(tenant, user).await?;
@@ -489,11 +489,13 @@ impl CustomersService {
         cart: Uuid,
         step: i32,
     ) -> Result<(), Error> {
-        let Some(row) = cart_reminder::Entity::find()
-            .filter(cart_reminder::Column::CartId.eq(cart))
-            .filter(cart_reminder::Column::Step.eq(step))
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let Some(row) = tenant
+            .db()
+            .read()
+            .find::<cart_reminder::Model>()
+            .filter(cart_reminder::Model::CART_ID.eq(cart))
+            .filter(cart_reminder::Model::STEP.eq(step))
+            .one()
             .await?
         else {
             return Ok(());
@@ -513,16 +515,15 @@ impl CustomersService {
             format!("customers.cart_reminder:{cart}:{step}"),
         );
         notifier.notify(tenant.id(), notification).await?;
-        let transaction = tenant.database().begin_write().await?;
-        let changed = cart_reminder::Entity::update_many()
-            .col_expr(cart_reminder::Column::Status, Expr::value(SENT))
-            .col_expr(cart_reminder::Column::UpdatedAt, Expr::value(now()))
-            .filter(cart_reminder::Column::Id.eq(row.id))
-            .filter(cart_reminder::Column::Status.eq(SCHEDULED))
-            .scoped(tenant)
-            .exec(&transaction)
-            .await?
-            .rows_affected;
+        let transaction = tenant.db().begin_write().await?;
+        let changed = transaction
+            .update::<cart_reminder::Model>()
+            .set(cart_reminder::Model::STATUS, SENT.to_owned())
+            .set(cart_reminder::Model::UPDATED_AT, now())
+            .filter(cart_reminder::Model::ID.eq(row.id))
+            .filter(cart_reminder::Model::STATUS.eq(SCHEDULED.to_owned()))
+            .exec()
+            .await?;
         if changed == 1 {
             self.outbox
                 .record(
@@ -570,7 +571,8 @@ pub(crate) struct PurgeRecentViewsJob(pub Arc<CustomersService>);
 #[autoxide_kernel::async_trait]
 impl JobHandler for PurgeRecentViewsJob {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        let removed = self.0.purge_recent_views(job.database.write()).await?;
+        let all = job.all_tenants("recently viewed products past retention, every tenant");
+        let removed = self.0.purge_recent_views(all).await?;
         if removed > 0 {
             tracing::info!(removed, "old recently viewed products removed");
         }
