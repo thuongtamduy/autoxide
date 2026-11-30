@@ -88,7 +88,8 @@ PostgreSQL, several servers and HTTPS, see
 The released image contains every module of the `autoxide` binary (all of `modules/` except the
 sample `notes`). The server runs the core and official ones by default; the experimental ones
 (marked \* below) are off until you name them in `AUTOXIDE_MODULES` — see
-[`docs/MODULES.md`](docs/MODULES.md) for the tiers and how to choose.
+[`docs/MODULES.md`](docs/MODULES.md) for the tiers and how to choose. The quickstart turns on the
+commerce modules, `tax`, `ledger` and `invoices` for you (`AUTOXIDE_MODULES` in `compose.quickstart.yml`).
 `GET /api/v1/kernel/modules` lists what runs on your server. Each module answers under
 `/api/v1/<module>`.
 
@@ -97,7 +98,7 @@ sample `notes`). The server runs the core and official ones by default; the expe
 | Accounts and access | `auth` (sign-in, roles, API keys, two-step sign-in, passkeys), `organizations` (tenants, units, stores), `audit`, `idempotency` |
 | Platform | `files`, `mail`, `notifications`, `webhooks`, `ai` (off until you configure a provider), `address` (Vietnamese administrative units), `compliance`, `plans` (plans and subscriptions), `reporting`\*, `automations`\* |
 | Website | `content` (posts, pages), `media`, `menus`, `forms`, `newsletter`\*, `comments`\*, `analytics`\* |
-| Commerce | `catalog`, `inventory`, `promotions`, `shipping`, `orders`, `customers`, `tax`, `ledger` (money), `invoices` |
+| Commerce | `catalog`\*, `inventory`\*, `promotions`\*, `shipping`\*, `orders`\*, `customers`\*, `tax`\*, `ledger`\* (money), `invoices`\* |
 | Service | `bookings`\*, `support`\*, `conversations`\* |
 
 Nothing has to be turned on to try the core and official modules, and a module whose data you

@@ -17,8 +17,8 @@ use uuid::Uuid;
 use crate::e2e::media::{admin_token, call, start};
 use crate::runtime::Runtime;
 
-/// Như dòng `.env` của người mở cửa hàng: module chính thức cộng bốn bộ nối.
-const MODULES: &str = "official,momo,ghn,esms,einvoice_sepay";
+/// Như dòng `.env` của người mở cửa hàng: bộ module mẫu (`crate::modules::SAMPLE_MODULES`) cộng bốn bộ nối.
+const MODULES: &str = "official,tax,ledger,invoices,catalog,inventory,shipping,promotions,orders,customers,momo,ghn,esms,einvoice_sepay";
 const PUBLIC: &str = "https://shop.example";
 const PHONE: &str = "0912345678";
 

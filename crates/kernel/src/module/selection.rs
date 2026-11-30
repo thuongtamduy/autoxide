@@ -33,10 +33,13 @@ pub const MODULES: Setting = Setting::new(
      module name to add it, `-name` to leave it out. A module that an enabled module depends on \
      is enabled with it. A module that is left out serves no routes, MCP tools, jobs or events; \
      its migrations run only on a database that already has its tables, and it still exports and \
-     deletes a person's data there. See docs/MODULES.md for the list of modules.",
+     deletes a person's data there. Experimental modules (commerce, tax, ledger and invoices \
+     among them) run only when named, e.g. `official,tax,ledger,invoices`. A module whose tables \
+     hold rows must be selected or left out with `-name`, or the server refuses to start. See \
+     docs/MODULES.md for the list of modules.",
 )
 .with_default("official")
-.with_example("official,bookings,-plans");
+.with_example("official,tax,ledger,invoices,-plans");
 
 const CORE: &str = "core";
 const OFFICIAL: &str = "official";

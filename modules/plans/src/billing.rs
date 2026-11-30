@@ -68,11 +68,15 @@ pub(crate) fn billing_profile_required() -> Error {
     )
 }
 
-pub(crate) fn payments_unavailable() -> Error {
+/// Thao tác cần hoá đơn / sổ (`invoices`, `ledger`) mà hai module đó đang tắt (`AUTOXIDE_MODULES`). Từ bước 71
+/// G1 cả hai là module thử nghiệm, không bật mặc định, còn `plans` vẫn chính thức: `plans` giảm tính năng rõ ràng
+/// thay vì lỗi lạ, và câu báo nói đúng cách bật.
+pub(crate) fn invoicing_unavailable() -> Error {
     Error::unavailable(
-        "plans.payments_unavailable",
-        "Online payment is not set up on this server. Pay by bank transfer as agreed with the \
-         operator.",
+        "plans.invoicing_unavailable",
+        "Billing needs the `invoices` and `ledger` modules, which are turned off on this server. \
+         The operator turns them on by adding `tax,ledger,invoices` to `AUTOXIDE_MODULES` and \
+         restarting; until then, pay by bank transfer as agreed with the operator.",
     )
 }
 
@@ -248,7 +252,7 @@ impl PlansService {
         if period.status != "open" {
             return Err(crate::lifecycle::billing_period_not_payable());
         }
-        let Some(ledger) = &self.ledger else { return Err(payments_unavailable()) };
+        let Some(ledger) = &self.ledger else { return Err(invoicing_unavailable()) };
         let profile =
             self.billing_profile(tenant.id()).await?.ok_or_else(billing_profile_required)?;
         if profile.legal_name.trim().is_empty() || profile.email.trim().is_empty() {

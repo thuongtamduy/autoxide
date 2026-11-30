@@ -32,12 +32,12 @@ Vietnamese: [`shop.vi.md`](shop.vi.md).
 
 ## 1. Turn on the connectors
 
-The quickstart runs the official modules only. Add these lines to `.env` next to
+The quickstart runs the official modules plus tax, ledger, invoices and the commerce modules. Add these lines to `.env` next to
 `compose.quickstart.yml`, then start again:
 
 ```bash
 cat >> .env <<'EOF'
-AUTOXIDE_MODULES=official,momo,ghn,esms,einvoice_sepay
+AUTOXIDE_MODULES=official,tax,ledger,invoices,catalog,inventory,shipping,promotions,orders,customers,momo,ghn,esms,einvoice_sepay
 AUTOXIDE_HTTP_PUBLIC_URL=https://shop-api.example.com
 EOF
 docker compose -f compose.quickstart.yml up -d

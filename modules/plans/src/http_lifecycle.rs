@@ -63,7 +63,8 @@ pub(crate) struct BillingPeriodResponse {
     /// The payment provider's reference (or the bank transfer's), when paid.
     provider_reference: Option<String>,
     /// The operator's invoice for the period (`GET /api/v1/invoices/documents/{id}` for the
-    /// operator), and its series and number.
+    /// operator), and its series and number. Always `null` while the `invoices` module is turned off
+    /// (it is experimental and off by default): periods opened then get no invoice.
     invoice_id: Option<Uuid>,
     invoice_number: Option<String>,
     created_at: Timestamp,
@@ -513,6 +514,10 @@ pub(crate) struct PayRequest {
 /// the payment. Calling again returns the payment still waiting, or starts a new one when the last
 /// one expired.
 ///
+/// Depends on the `ledger` module (and `invoices` for the period's invoice), both experimental and off
+/// by default: when they are off this answers 503 `plans.invoicing_unavailable`; the operator turns
+/// them on with `tax,ledger,invoices` in `AUTOXIDE_MODULES`.
+///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
 #[utoipa::path(
     post,
@@ -529,7 +534,7 @@ pub(crate) struct PayRequest {
         (status = 404, description = "No such billing period of your tenant; code `plans.billing_period_not_found`.", body = Problem),
         (status = 409, description = "Already paid or void (`plans.billing_period_not_payable`), or no billing profile (`plans.billing_profile_required`).", body = Problem),
         (status = 422, description = "The method is not supported (`validation_failed`) or the partner refused (`payment.provider_rejected`).", body = Problem),
-        (status = 503, description = "Online payment is not set up (`plans.payments_unavailable`) or the partner did not answer (`payment.provider_unavailable`).", body = Problem),
+        (status = 503, description = "The `ledger` and `invoices` modules are turned off on this server (`plans.invoicing_unavailable`) or the partner did not answer (`payment.provider_unavailable`).", body = Problem),
     )
 )]
 async fn pay_period(

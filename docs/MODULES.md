@@ -44,9 +44,9 @@ and stock holds from `inventory`), and simply offers less when they are off.
 | `organizations` | official | — | The organization tree inside each tenant (head office, regions, stores, sellers…), its unit types, life cycle and settings. |
 | `audit` | official | — | Append-only audit log: who changed what, on which record, when, before and after. |
 | `webhooks` | official | — | Signed webhooks (Standard Webhooks) that send module events to other systems, with retries and delivery history. |
-| `tax` | official | — | Tax engine: tax groups and rates as dated data, tax profiles per organization unit, withholding and invoice requirements. |
-| `ledger` | official | — | Double-entry ledger per organization unit: accounts, append-only entries, balances, holds, payouts and payments through licensed partners. |
-| `invoices` | official | `tax`, `ledger` | Accounting documents and e-invoices: drafts, numbered issue, adjustment, replacement and cancellation. |
+| `tax` | experimental | — | Tax engine: tax groups and rates as dated data, tax profiles per organization unit, withholding and invoice requirements. |
+| `ledger` | experimental | — | Double-entry ledger per organization unit: accounts, append-only entries, balances, holds, payouts and payments through licensed partners. |
+| `invoices` | experimental | `tax`, `ledger` | Accounting documents and e-invoices: drafts, numbered issue, adjustment, replacement and cancellation. |
 | `compliance` | official | — | Vietnamese compliance basics: identity checks, legal documents and acceptances, website registration, personal data requests and incidents. |
 | `notifications` | official | — | Notifications to users by email, SMS, Zalo ZNS, web push, mobile push and an in-app inbox, with templates and preferences. |
 | `plans` | official | — | Plans that sell modules, features and limits per tenant, with add-ons, overrides, subscriptions and usage. |
@@ -54,12 +54,12 @@ and stock holds from `inventory`), and simply offers less when they are off.
 | `content` | official | `ai`, `media` | Posts and pages of a website in several languages: drafts, revisions, scheduling, categories, tags, authors and redirects. |
 | `forms` | official | `mail`, `files` | Forms with typed fields, public submissions behind spam protection, an inbox, CSV export and retention. |
 | `menus` | official | `media` | Website menus (top bar, mega menu, footer) whose items point to addresses or to records of any module. |
-| `catalog` | official | — | Products, variants, category tree, price lists with history and price floors: the product catalog every commerce module reads. |
-| `inventory` | official | `catalog` | Stock per variant and warehouse with an append-only movement ledger, reservations that never oversell, transfers, stock counts, lots, serials and purchasing. |
-| `shipping` | official | — | Shipping: buyer address books, shipping rates set by each shop (zones by province, weight tiers, free shipping, store pickup), carriers plugged in as connectors, shipments with parcels and tracking, and cash-on-delivery reconciliation. |
-| `promotions` | official | `catalog` | Promotions as rules: automatic discounts, coupons and vouchers, flash sales, tiers, bundles and gifts, stacking in three classes, usage holds for orders and legal limits as dated data. |
-| `orders` | official | `catalog` | Orders: carts for buyers and guests, checkout with time-limited holds of stock and promotions, orders with sequential numbers and a lifecycle, payments through licensed partners, returns and refunds, electronic invoices, point of sale, product reviews. |
-| `customers` | official | — | Customer profiles keyed by buyer account or phone number, purchase history from orders, masked contact details with audited reveal, and manual or rule-based customer groups for price lists and promotions. |
+| `catalog` | experimental | — | Products, variants, category tree, price lists with history and price floors: the product catalog every commerce module reads. |
+| `inventory` | experimental | `catalog` | Stock per variant and warehouse with an append-only movement ledger, reservations that never oversell, transfers, stock counts, lots, serials and purchasing. |
+| `shipping` | experimental | — | Shipping: buyer address books, shipping rates set by each shop (zones by province, weight tiers, free shipping, store pickup), carriers plugged in as connectors, shipments with parcels and tracking, and cash-on-delivery reconciliation. |
+| `promotions` | experimental | `catalog` | Promotions as rules: automatic discounts, coupons and vouchers, flash sales, tiers, bundles and gifts, stacking in three classes, usage holds for orders and legal limits as dated data. |
+| `orders` | experimental | `catalog` | Orders: carts for buyers and guests, checkout with time-limited holds of stock and promotions, orders with sequential numbers and a lifecycle, payments through licensed partners, returns and refunds, electronic invoices, point of sale, product reviews. |
+| `customers` | experimental | — | Customer profiles keyed by buyer account or phone number, purchase history from orders, masked contact details with audited reveal, and manual or rule-based customer groups for price lists and promotions. |
 | `sepay` | experimental | — | Confirms VietQR bank transfers from SePay's bank transaction notifications, with one SePay account per tenant (experimental: written from the provider's public documentation; not yet verified against the live service). |
 | `momo` | experimental | — | MoMo payment gateway (Vietnam) with one MoMo account per tenant: payment links, payment notifications, status checks and refunds. Written from the provider's public documentation; not yet verified against the live service. See the [MoMo guide](guides/providers/momo.md). |
 | `einvoice_sepay` | experimental | — | Sends e-invoices to the Vietnamese tax authority through SePay eInvoice, with one SePay eInvoice account per tenant (experimental: written from the provider's public documentation; not yet verified against the live service). |
@@ -101,19 +101,22 @@ AUTOXIDE_MODULES=official
 # Official modules plus two experimental ones.
 AUTOXIDE_MODULES=official,bookings,support
 
+# A shop: official modules plus tax, ledger, invoices and the commerce modules (experimental).
+AUTOXIDE_MODULES=official,tax,ledger,invoices,catalog,inventory,shipping,promotions,orders,customers
+
 # A website backend: sign-in, pages and posts, media, forms, menus. `media`, `files`, `ai`
 # and `mail` come along because `content`, `forms` and `menus` need them.
 AUTOXIDE_MODULES=content,forms,menus
 
-# Everything official except plans and the commerce modules that are not needed here.
-AUTOXIDE_MODULES=official,-plans,-customers,-orders
+# Everything official except plans and the forms module.
+AUTOXIDE_MODULES=official,-plans,-forms
 ```
 
 Mistakes are reported at startup, by every command, with what to write instead:
 
 - a name that is not a module lists the valid names;
 - `-name` for a module that an enabled module needs names the modules to leave out too
-  (`official,-catalog` answers: leave out `-inventory,-orders,-promotions` as well, or remove
+  (`all,-catalog` answers: leave out `-inventory,-orders,-promotions` as well, or remove
   `-catalog`);
 - `-auth` or another core module is refused.
 
@@ -172,10 +175,13 @@ do while off:
 
 So that data is not lost by accident:
 
-- `autoxide serve` logs a warning at startup, and `autoxide doctor` reports
-  `modules_turned_off`, when the database holds rows of a module that is off — with the exact
-  `AUTOXIDE_MODULES=…` line that turns it back on. (When you set `AUTOXIDE_MODULES` yourself the
-  message is informational: you chose.)
+- A module is never turned off silently while it holds data. When the database holds rows of a
+  module that is not selected, `autoxide serve` **refuses to start** and `autoxide doctor` reports
+  `modules_turned_off` as failed — with the exact `AUTOXIDE_MODULES=…` line that turns it back on,
+  and the line that turns it off on purpose. This happens, for example, after an upgrade that made
+  the module experimental. Writing `official` or `core` yourself does not count as turning it
+  off: name the module with a minus (`AUTOXIDE_MODULES=official,-catalog`). Then the server starts,
+  the module stays off in dormant mode (above), and the startup log and `doctor` only mention it.
 - `autoxide copy`, `autoxide backup` and `autoxide restore` refuse to run while
   such data exists, because they only handle the modules that are on. Run them with the module
   turned on, or with `AUTOXIDE_MODULES=all`.
@@ -187,6 +193,22 @@ while the module is off (this drops its tables — back up first). `autoxide mig
 of a turned-off module up to date where they exist, and never creates them elsewhere. `migrate down` has
 no `--all`: it acts on the main database only, so the module's tables in the database of a placement stay
 (and `migrate up --all` keeps updating them) until you run it against that database too.
+
+## Upgrading to the release that made commerce, tax, ledger and invoices experimental
+
+Before 1.0 the modules that have no real users yet, or whose rules still wait for a legal review,
+became **experimental**: `catalog`, `inventory`, `promotions`, `shipping`, `orders`, `customers`,
+`tax`, `ledger` and `invoices`. With `AUTOXIDE_MODULES` not set (or set to `official`) they no longer
+run.
+
+1. If you use any of them, add them to `AUTOXIDE_MODULES` before you update. The line that keeps
+   everything that ran before is `AUTOXIDE_MODULES=official,tax,ledger,invoices,catalog,inventory,shipping,promotions,orders,customers` (add the experimental modules
+   you had already named). `compose.yml`, `compose.quickstart.yml` and `autoxide demo` already use it.
+2. If you forget, nothing is lost: `autoxide serve` refuses to start and prints the line to add, and
+   `autoxide doctor` reports it under `modules_turned_off`.
+3. Without `ledger` and `invoices`, `plans` still sells plans and runs subscriptions, but a billing
+   period gets no invoice and cannot be paid online: `POST /api/v1/plans/billing-periods/{id}/pay`
+   answers `503` with the code `plans.invoicing_unavailable` (it replaces `plans.payments_unavailable`).
 
 ## Upgrading from 0.17 or earlier
 

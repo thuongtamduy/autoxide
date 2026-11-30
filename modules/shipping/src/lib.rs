@@ -72,6 +72,12 @@ impl Module for ShippingModule {
         "shipping"
     }
 
+    // Thử nghiệm từ bước 71 G1 (D-20261130-module-tiers-1-0): chưa có người dùng thật. Chỉ chạy khi
+    // `AUTOXIDE_MODULES` nêu tên.
+    fn stability(&self) -> autoxide_kernel::module::Stability {
+        autoxide_kernel::module::Stability::Experimental
+    }
+
     fn description(&self) -> &'static str {
         "Shipping: buyer address books, shipping rates set by each shop (zones by province, weight \
          tiers, free shipping, store pickup), carriers plugged in as connectors, shipments with \

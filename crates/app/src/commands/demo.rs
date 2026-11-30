@@ -167,11 +167,14 @@ fn demo_source(
     if !keep_external_services {
         // Dịch vụ ngoài: thư gửi đi, kho file, telemetry, nhà cung cấp AI. Bỏ chúng thì mail ghi ra file `data/mail`
         // và file nằm ở `data/files` (mặc định của các module đó). Module bộ nối nhà cung cấp là module thử nghiệm,
-        // tắt trừ khi `AUTOXIDE_MODULES` nêu tên: ép về `official`.
+        // tắt trừ khi `AUTOXIDE_MODULES` nêu tên: ép về bộ module mẫu (chính thức + thuế, sổ, chứng từ, thương mại;
+        // không bộ nối nào).
         for name in EXTERNAL_SERVICE_SETTINGS {
             source = source.without(name);
         }
-        source = source.with_value("AUTOXIDE_MODULES", "official");
+        source = source.with_value("AUTOXIDE_MODULES", crate::modules::SAMPLE_MODULES);
+    } else {
+        source = source.with_default("AUTOXIDE_MODULES", crate::modules::SAMPLE_MODULES);
     }
     // Mật khẩu đã đặt bằng file thì không đặt thêm mặc định `_PASSWORD`: cấu hình cấm đặt cả hai.
     let password_file_set = source.get("AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD_FILE").is_some();
@@ -454,6 +457,19 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// Cấu hình mẫu bật cùng một bộ module với demo (D-20261130-module-tiers-1-0): người mới không mất tính năng
+    /// vì thuế, sổ, chứng từ và module thương mại là module thử nghiệm.
+    #[test]
+    fn cau_hinh_mau_bat_cung_bo_module_voi_demo() {
+        let expected = format!("${{AUTOXIDE_MODULES:-{}}}", crate::modules::SAMPLE_MODULES);
+        for (path, text) in [
+            ("compose.yml", include_str!("../../../../compose.yml")),
+            ("compose.quickstart.yml", include_str!("../../../../compose.quickstart.yml")),
+        ] {
+            assert!(text.contains(&expected), "{path} must default AUTOXIDE_MODULES to {expected}");
+        }
+    }
+
     #[test]
     fn dich_vu_ngoai_bi_bo_tru_khi_xin_giu() {
         let user = ConfigSource::from_pairs([
@@ -468,7 +484,7 @@ mod tests {
         for name in EXTERNAL_SERVICE_SETTINGS {
             assert_eq!(off.get(name), None, "{name}");
         }
-        assert_eq!(off.get("AUTOXIDE_MODULES"), Some("official"));
+        assert_eq!(off.get("AUTOXIDE_MODULES"), Some(crate::modules::SAMPLE_MODULES));
         let kept = demo_source(user, &state(), None, true);
         assert_eq!(kept.get("AUTOXIDE_MAIL_SMTP_URL"), Some("smtp://real"));
         assert_eq!(kept.get("AUTOXIDE_MODULES"), Some("official,momo"));

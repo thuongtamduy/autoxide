@@ -15,7 +15,7 @@ chủ, và các khoá bạn lưu được mã hoá, không bao giờ hiện lạ
 
 ## Trước khi bắt đầu
 
-- Người vận hành máy chủ bật module: `AUTOXIDE_MODULES=official,momo` (xem
+- Người vận hành máy chủ bật module: `AUTOXIDE_MODULES=official,ledger,momo` (xem
   [`docs/MODULES.vi.md`](../../MODULES.vi.md)).
 - Người vận hành máy chủ đặt `AUTOXIDE_HTTP_PUBLIC_URL` là địa chỉ mà internet gọi tới API
   (`https://…`). MoMo gửi kết quả thanh toán về địa chỉ đó.

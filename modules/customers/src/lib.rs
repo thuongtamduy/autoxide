@@ -65,6 +65,12 @@ impl Module for CustomersModule {
         "customers"
     }
 
+    // Thử nghiệm từ bước 71 G1 (D-20261130-module-tiers-1-0): chưa có người dùng thật. Chỉ chạy khi
+    // `AUTOXIDE_MODULES` nêu tên.
+    fn stability(&self) -> autoxide_kernel::module::Stability {
+        autoxide_kernel::module::Stability::Experimental
+    }
+
     fn description(&self) -> &'static str {
         "Customer profiles keyed by buyer account or phone number, purchase history from orders, \
          masked contact details with audited reveal, and manual or rule-based customer groups for \

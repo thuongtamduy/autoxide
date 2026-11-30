@@ -95,6 +95,12 @@ impl Module for LedgerModule {
         "ledger"
     }
 
+    // Thử nghiệm từ bước 71 G1 (D-20261130-module-tiers-1-0): chưa có người dùng thật; quy định thuế, hoá đơn, kế toán còn chờ rà pháp lý (71-G12). Chỉ chạy khi
+    // `AUTOXIDE_MODULES` nêu tên.
+    fn stability(&self) -> autoxide_kernel::module::Stability {
+        autoxide_kernel::module::Stability::Experimental
+    }
+
     // Tách / gộp khách (bước 38, D-20261118-step38-relocation).
     fn relocation(&self) -> autoxide_kernel::tenancy::Relocation {
         use autoxide_kernel::tenancy::Relocation;

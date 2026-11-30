@@ -701,7 +701,8 @@ export type BillingPeriodResponse = {
   id: string;
   /**
    * The operator's invoice for the period (`GET /api/v1/invoices/documents/{id}` for the
-   * operator), and its series and number.
+   * operator), and its series and number. Always `null` while the `invoices` module is turned off
+   * (it is experimental and off by default): periods opened then get no invoice.
    */
   invoice_id?: string | null;
   invoice_number?: string | null;
@@ -6266,7 +6267,8 @@ export type Data_BillingPeriodResponse = {
     id: string;
     /**
      * The operator's invoice for the period (`GET /api/v1/invoices/documents/{id}` for the
-     * operator), and its series and number.
+     * operator), and its series and number. Always `null` while the `invoices` module is turned off
+     * (it is experimental and off by default): periods opened then get no invoice.
      */
     invoice_id?: string | null;
     invoice_number?: string | null;
@@ -21126,7 +21128,8 @@ export type Page_BillingPeriodResponse = {
     id: string;
     /**
      * The operator's invoice for the period (`GET /api/v1/invoices/documents/{id}` for the
-     * operator), and its series and number.
+     * operator), and its series and number. Always `null` while the `invoices` module is turned off
+     * (it is experimental and off by default): periods opened then get no invoice.
      */
     invoice_id?: string | null;
     invoice_number?: string | null;
