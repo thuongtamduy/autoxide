@@ -6,34 +6,32 @@ use std::sync::Arc;
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{
+    NoContent, Path, Routes, Schema, State, ValidJson, Validate, endpoint,
+};
 use autoxide_kernel::response::{Data, Problem};
+use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
-use axum::extract::{Path, State};
-use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 use uuid::Uuid;
-use validator::Validate;
 
 use super::{HttpState, require_session};
 use crate::mfa::MfaStatus;
 use crate::permissions::USERS_MANAGE;
 
-pub(super) fn routes() -> OpenApiRouter<Arc<HttpState>> {
-    OpenApiRouter::new()
-        .routes(routes!(mfa_status))
-        .routes(routes!(start_totp))
-        .routes(routes!(confirm_totp))
-        .routes(routes!(disable_totp))
-        .routes(routes!(regenerate_recovery_codes))
-        .routes(routes!(reset_user_mfa))
+pub(super) fn routes() -> Routes<Arc<HttpState>> {
+    routes![
+        mfa_status,
+        start_totp,
+        confirm_totp,
+        disable_totp,
+        regenerate_recovery_codes,
+        reset_user_mfa
+    ]
 }
 
 /// Your two-step sign-in settings.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct MfaStatusResponse {
     /// Sign-in asks for a code from an authenticator app.
     totp_enabled: bool,
@@ -51,7 +49,7 @@ impl From<MfaStatus> for MfaStatusResponse {
 }
 
 /// One-time recovery codes. Shown only once.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct RecoveryCodesResponse {
     /// Each code signs in once in place of an authenticator code, e.g. after losing
     /// the phone. Store them somewhere safe, away from the phone.
@@ -60,7 +58,7 @@ pub(crate) struct RecoveryCodesResponse {
 }
 
 /// What to enter in the authenticator app.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct TotpSetupResponse {
     /// The secret, base32, for typing by hand.
     #[schema(example = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP")]
@@ -73,7 +71,7 @@ pub(crate) struct TotpSetupResponse {
 }
 
 /// Confirms starting two-step sign-in.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct StartTotpRequest {
     /// Your current password.
@@ -86,7 +84,7 @@ pub(crate) struct StartTotpRequest {
 }
 
 /// A code from the authenticator app, or (where stated) a recovery code.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CodeRequest {
     /// The 6-digit code currently shown by the app, or a recovery code where the
@@ -97,12 +95,11 @@ pub(crate) struct CodeRequest {
 }
 
 /// Get your two-step sign-in settings.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/me/mfa",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "get_mfa",
-    security(("bearer" = [])),
     responses(
         (status = 200, description = "Your settings.", body = Data<MfaStatusResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
@@ -123,12 +120,11 @@ async fn mfa_status(
 /// unconfirmed secret. Needs a password session, not an API key, and your current password:
 /// a stolen access token alone cannot tie someone else's authenticator app to your account.
 /// A wrong password counts as a failed sign-in.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/me/mfa/totp",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "start_totp",
-    security(("bearer" = [])),
     request_body = StartTotpRequest,
     responses(
         (status = 200, description = "Add this secret to the authenticator app, then confirm.", body = Data<TotpSetupResponse>),
@@ -160,12 +156,11 @@ async fn start_totp(
 ///
 /// From now on, signing in asks for a code. The response holds ten one-time
 /// recovery codes, shown only this once. Needs a password session.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/me/mfa/totp/confirm",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "confirm_totp",
-    security(("bearer" = [])),
     request_body = CodeRequest,
     responses(
         (status = 200, description = "Two-step sign-in is on; store the recovery codes now.", body = Data<RecoveryCodesResponse>),
@@ -190,12 +185,11 @@ async fn confirm_totp(
 ///
 /// The old codes stop working. Needs a current authenticator code (not a recovery
 /// code) and a password session.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/me/mfa/recovery-codes",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "regenerate_recovery_codes",
-    security(("bearer" = [])),
     request_body = CodeRequest,
     responses(
         (status = 200, description = "The new codes; store them now.", body = Data<RecoveryCodesResponse>),
@@ -221,12 +215,11 @@ async fn regenerate_recovery_codes(
 ///
 /// Needs a current authenticator code or an unused recovery code, and a password
 /// session. Remaining recovery codes are deleted.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/me/mfa/totp/disable",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "disable_totp",
-    security(("bearer" = [])),
     request_body = CodeRequest,
     responses(
         (status = 200, description = "Two-step sign-in is off.", body = Data<MfaStatusResponse>),
@@ -253,12 +246,11 @@ async fn disable_totp(
 /// set up a new device. Check who is asking before using this.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/users/{id}/mfa",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["auth.users.manage"]))),
+    permission = "auth.users.manage", approval = "agent",
     operation_id = "reset_user_mfa",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the user.")),
     responses(
         (status = 204, description = "Two-step sign-in is off for this user (also when it was not on)."),
@@ -272,12 +264,12 @@ async fn reset_user_mfa(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
-) -> Result<StatusCode, Error> {
+) -> Result<NoContent, Error> {
     principal.require(&USERS_MANAGE)?;
     state.users.get(&tenant, id).await?.ok_or_else(|| crate::user::user_not_found(id))?;
     state.roles.require_covers(&tenant, &principal, id).await?;
     state.mfa.reset(&tenant, Actor::from(&principal), id).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(NoContent)
 }
 
 #[cfg(test)]

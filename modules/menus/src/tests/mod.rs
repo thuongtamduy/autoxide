@@ -33,7 +33,7 @@ pub(crate) const PRIVATE_IMAGE: Uuid = Uuid::from_u128(0x2);
 /// theo ngôn ngữ (`<id>@<locale>`); `p-img` có ảnh công khai, `p-private` có ảnh riêng tư.
 pub(crate) struct Items;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl ResourceResolver for Items {
     async fn resolve(&self, tenant: &TenantContext, id: &str) -> Result<Option<Resource>, Error> {
         Ok(self.resolve_many(tenant, &[id.to_owned()], None).await?.remove(id))
@@ -71,7 +71,7 @@ impl ResourceResolver for Items {
 /// `shop.category`: có cây. `c` có năm con `c1`…`c5`, trong đó `c3` đang ẩn (`h3`).
 pub(crate) struct Categories;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl ResourceResolver for Categories {
     async fn resolve(&self, _tenant: &TenantContext, id: &str) -> Result<Option<Resource>, Error> {
         let public = !id.starts_with('h');
@@ -108,7 +108,7 @@ impl ResourceResolver for Categories {
 /// Mọi ID là bài viết / danh mục có thật (cho test nhập menu cũ).
 pub(crate) struct Anything;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl ResourceResolver for Anything {
     async fn resolve(&self, _tenant: &TenantContext, id: &str) -> Result<Option<Resource>, Error> {
         Ok(Some(Resource::new(format!("Old {id}")).public(true).url(Some(format!("/old/{id}")))))
@@ -142,7 +142,7 @@ pub(crate) fn directory() -> ResourceDirectory {
 #[derive(Default)]
 pub(crate) struct FakeLegacy(pub Mutex<Vec<LegacyMenu>>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl LegacyMenus for FakeLegacy {
     async fn legacy_menus(&self, _tenant: &TenantContext) -> Result<Vec<LegacyMenu>, Error> {
         Ok(self.0.lock().unwrap().clone())

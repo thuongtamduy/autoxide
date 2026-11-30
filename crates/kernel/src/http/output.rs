@@ -16,6 +16,18 @@ impl IntoResponse for NoContent {
     }
 }
 
+/// `202 Accepted` with no body: the server took the request on and finishes it later, and there is nothing to
+/// describe yet (a test mail handed to the mail queue, for example). With something to report, use
+/// [`Accepted`](crate::response::Accepted).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Queued;
+
+impl IntoResponse for Queued {
+    fn into_response(self) -> Response {
+        StatusCode::ACCEPTED.into_response()
+    }
+}
+
 /// A response that carries a secret shown only once (a new API key, a webhook signing secret): the wrapped
 /// response with `Cache-Control: no-store`, so no proxy or browser keeps it and the idempotency layer does not
 /// store it in the database - a retry with the same `Idempotency-Key` gets `409 idempotency_result_not_kept`
@@ -135,6 +147,7 @@ mod tests {
     #[test]
     fn tra_204_va_tep_tai_ve() {
         assert_eq!(NoContent.into_response().status(), StatusCode::NO_CONTENT);
+        assert_eq!(Queued.into_response().status(), StatusCode::ACCEPTED);
         let response = Download::new(b"a,b\n".to_vec(), "text/csv; charset=utf-8", "đơn hàng.csv")
             .into_response();
         assert_eq!(response.status(), StatusCode::OK);

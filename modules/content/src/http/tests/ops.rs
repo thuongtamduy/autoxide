@@ -21,7 +21,7 @@ async fn restore_tra_lai_trang_thai_truoc() {
         let etag_of = async |id: &str| {
             send(&app, "GET", &format!("/entries/{id}"), Some("admin"), &[], None)
                 .await
-                .header(header::ETAG)
+                .header("etag")
                 .to_owned()
         };
         let etag = etag_of(&id).await;
@@ -35,7 +35,7 @@ async fn restore_tra_lai_trang_thai_truoc() {
         )
         .await;
         assert_eq!(
-            (early.status(), early.json()["code"].as_str()),
+            (early.status_code(), early.json()["code"].as_str()),
             (StatusCode::CONFLICT, Some("content.not_archived"))
         );
         let archived = send(
@@ -58,7 +58,7 @@ async fn restore_tra_lai_trang_thai_truoc() {
             None,
         )
         .await;
-        assert_eq!(denied.status(), StatusCode::FORBIDDEN);
+        assert_eq!(denied.status_code(), StatusCode::FORBIDDEN);
         let restored = send(
             &app,
             "POST",
@@ -68,7 +68,7 @@ async fn restore_tra_lai_trang_thai_truoc() {
             None,
         )
         .await;
-        assert_eq!(restored.status(), StatusCode::OK, "{}", restored.json());
+        assert_eq!(restored.status_code(), StatusCode::OK, "{}", restored.json());
         let data = restored.json()["data"].clone();
         assert_eq!(
             (data["status"].as_str(), data["title"].as_str(), data["excerpt"].as_str()),
@@ -102,7 +102,7 @@ async fn dry_run_khong_ghi_khong_phat_event() {
             .send()
             .await
             .unwrap();
-        assert_eq!(preview.status(), StatusCode::OK, "{}", preview.json());
+        assert_eq!(preview.status_code(), StatusCode::OK, "{}", preview.json());
         assert_eq!(preview.json()["data"]["count"], 2);
         assert_eq!(outbox_count(&app).await, before, "không phát event");
         let list = send(&app, "GET", "/entries?status=archived", Some("admin"), &[], None).await;
@@ -149,7 +149,7 @@ async fn gan_nhan_hang_loat() {
             .send()
             .await
             .unwrap();
-        assert_eq!(tagged.status(), StatusCode::OK, "{}", tagged.json());
+        assert_eq!(tagged.status_code(), StatusCode::OK, "{}", tagged.json());
         let tag = tagged.json()["data"][0]["id"].as_str().unwrap().to_owned();
         let apply = |who: &'static str, body: Value| {
             let app = &app;
@@ -160,7 +160,7 @@ async fn gan_nhan_hang_loat() {
         let added =
             apply("admin", json!({"kind": "content.entry", "add": [ids[0], ids[1], missing]}))
                 .await;
-        assert_eq!(added.status(), StatusCode::OK, "{}", added.json());
+        assert_eq!(added.status_code(), StatusCode::OK, "{}", added.json());
         assert_eq!(added.json()["data"]["added"], json!([ids[0], ids[1]]));
         assert_eq!(added.json()["data"]["skipped"], json!([missing]));
         let again =
@@ -176,11 +176,11 @@ async fn gan_nhan_hang_loat() {
         assert_eq!(found.len(), 2);
         assert!(found.contains(&ids[0].as_str()) && !found.contains(&ids[1].as_str()));
         assert_eq!(
-            apply("reader", json!({"kind": "content.entry", "add": [ids[1]]})).await.status(),
+            apply("reader", json!({"kind": "content.entry", "add": [ids[1]]})).await.status_code(),
             StatusCode::FORBIDDEN
         );
         assert_eq!(
-            apply("admin", json!({"kind": "content.entry"})).await.status(),
+            apply("admin", json!({"kind": "content.entry"})).await.status_code(),
             StatusCode::UNPROCESSABLE_ENTITY
         );
     })
@@ -214,9 +214,9 @@ async fn truong_cong_khai_va_cot_xuat() {
             .unwrap();
         let define = |body: Value| app.post("/api/v1/kernel/custom-fields").token("admin").json(body).send();
         let teaser = define(json!({"target": "content.entry", "key": "teaser", "data_type": "text", "labels": {"en": "Teaser"}, "visibility": "public"})).await.unwrap();
-        assert_eq!(teaser.status(), StatusCode::CREATED, "{}", teaser.json());
+        assert_eq!(teaser.status_code(), StatusCode::CREATED, "{}", teaser.json());
         let owner = define(json!({"target": "content.entry", "key": "owner", "data_type": "text", "labels": {"en": "Owner"}})).await.unwrap();
-        assert_eq!(owner.status(), StatusCode::CREATED);
+        assert_eq!(owner.status_code(), StatusCode::CREATED);
         let created = send(
             &app,
             "POST",
@@ -226,21 +226,21 @@ async fn truong_cong_khai_va_cot_xuat() {
             Some(json!({"kind": "post", "title": "Truong cong khai", "custom_fields": {"teaser": "Đọc ngay", "owner": "Ann"}})),
         )
         .await;
-        assert_eq!(created.status(), StatusCode::CREATED, "{}", created.json());
+        assert_eq!(created.status_code(), StatusCode::CREATED, "{}", created.json());
         let id = created.json()["data"]["id"].as_str().unwrap().to_owned();
-        let etag = send(&app, "GET", &format!("/entries/{id}"), Some("admin"), &[], None).await.header(header::ETAG).to_owned();
+        let etag = send(&app, "GET", &format!("/entries/{id}"), Some("admin"), &[], None).await.header("etag").to_owned();
         let published = send(&app, "POST", &format!("/entries/{id}/publish"), Some("admin"), &[("if-match", &etag)], None).await;
-        assert_eq!(published.status(), StatusCode::OK, "{}", published.json());
+        assert_eq!(published.status_code(), StatusCode::OK, "{}", published.json());
         let found = send(&app, "GET", "/public/resolve?locale=en&path=/blog/truong-cong-khai", None, &[], None).await;
-        assert_eq!(found.status(), StatusCode::OK, "{}", found.json());
+        assert_eq!(found.status_code(), StatusCode::OK, "{}", found.json());
         assert_eq!(found.json()["data"]["entry"]["custom_fields"], json!({"teaser": "Đọc ngay"}), "trường nội bộ không lộ");
 
         let export = |body: Value| app.request(Method::POST, "/api/v1/kernel/exports").token("admin").json(body).send();
         let resource = "content.list_content_entries";
         let bad = export(json!({"resource": resource, "columns": ["title", "cf.nothing"]})).await.unwrap();
-        assert_eq!(bad.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(bad.status_code(), StatusCode::UNPROCESSABLE_ENTITY);
         let queued = export(json!({"resource": resource, "columns": ["title", "cf.owner", "cf.teaser"]})).await.unwrap();
-        assert_eq!(queued.status(), StatusCode::CREATED, "{}", queued.json());
+        assert_eq!(queued.status_code(), StatusCode::CREATED, "{}", queued.json());
         let job_id = queued.json()["data"]["id"].as_str().unwrap().to_owned();
         let worker = app.modules().worker(2).unwrap();
         while worker.run_once().await.unwrap() > 0 {}
@@ -285,7 +285,7 @@ async fn dang_dung_o_dau_chia_trang() {
                 Some(json!({"kind": "post", "title": format!("Bài {n}"), "body": body})),
             )
             .await;
-            assert_eq!(user.status(), StatusCode::CREATED, "{}", user.json());
+            assert_eq!(user.status_code(), StatusCode::CREATED, "{}", user.json());
             users.push(user.json()["data"]["id"].as_str().unwrap().to_owned());
         }
         let mut seen = Vec::new();
@@ -297,7 +297,7 @@ async fn dang_dung_o_dau_chia_trang() {
                 None => uri.push_str("&count=true"),
             }
             let page = app.get(&uri).token("admin").send().await.unwrap();
-            assert_eq!(page.status(), StatusCode::OK, "{}", page.json());
+            assert_eq!(page.status_code(), StatusCode::OK, "{}", page.json());
             let page = page.json();
             if cursor.is_none() {
                 assert_eq!(page["pagination"]["total"], 5, "{page}");
@@ -318,7 +318,7 @@ async fn dang_dung_o_dau_chia_trang() {
             .send()
             .await
             .unwrap();
-        assert_eq!(wrong.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(wrong.status_code(), StatusCode::UNPROCESSABLE_ENTITY);
     })
     .await
     .unwrap();
@@ -341,7 +341,7 @@ async fn dang_dung_o_dau() {
             Some(json!({"kind": "post", "title": "Bài nhúng", "body": embed_body(&[("content.entry", target.as_str())])})),
         )
         .await;
-        assert_eq!(user.status(), StatusCode::CREATED, "{}", user.json());
+        assert_eq!(user.status_code(), StatusCode::CREATED, "{}", user.json());
         let user = user.json()["data"]["id"].as_str().unwrap().to_owned();
         let usages = app
             .get(&format!("/api/v1/kernel/records/content.entry/{target}/usages"))
@@ -349,7 +349,7 @@ async fn dang_dung_o_dau() {
             .send()
             .await
             .unwrap();
-        assert_eq!(usages.status(), StatusCode::OK, "{}", usages.json());
+        assert_eq!(usages.status_code(), StatusCode::OK, "{}", usages.json());
         assert_eq!(
             usages.json()["data"],
             json!([{"kind": "content.entry", "id": user, "title": "Bài nhúng", "field": "body"}])
@@ -367,7 +367,7 @@ async fn dang_dung_o_dau() {
             .send()
             .await
             .unwrap();
-        assert_eq!(missing.status(), StatusCode::NOT_FOUND);
+        assert_eq!(missing.status_code(), StatusCode::NOT_FOUND);
     })
     .await
     .unwrap();

@@ -100,15 +100,15 @@ impl PromotionsService {
         if let Some(found) = existing.first() {
             return Ok(Submitted::Replayed(present(found)));
         }
-        let pending = read_fresh(
-            tenant,
-            Cond::all()
-                .with(reminder::Model::USER_ID.eq(user))
-                .with(reminder::Model::SENT_AT.is_null()),
-        )
-        .await?
-        .len();
-        let pending = i64::try_from(pending).unwrap_or(i64::MAX);
+        // Đếm qua transaction ghi ngắn (như `read_fresh`): thấy lời nhắc request khác vừa ghi.
+        let check = tenant.db().begin_write().await?;
+        let pending = check
+            .find::<reminder::Model>()
+            .filter(reminder::Model::USER_ID.eq(user))
+            .filter(reminder::Model::SENT_AT.is_null())
+            .count()
+            .await?;
+        check.rollback().await?;
         if pending >= MAX_REMINDERS_PER_USER {
             return Err(Error::conflict(
                 "promotions.too_many_reminders",

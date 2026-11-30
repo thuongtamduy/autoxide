@@ -19,7 +19,7 @@ const ADDED: [(&str, [&str; 4]); 2] = [
     ("menus_items_feature_idx", ["tenant_id", "feature_kind", "feature_id", "id"]),
 ];
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl MigrationTrait for Migration {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         for (name, columns) in ADDED {

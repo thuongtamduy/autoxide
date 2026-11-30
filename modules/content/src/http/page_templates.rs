@@ -5,18 +5,16 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{
+    NoContent, Params, Path, Query, Schema, State, ValidJson, Validate, endpoint,
+};
 use autoxide_kernel::pagination::{Page, PageQuery};
 use autoxide_kernel::response::{Created, Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
-use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
-use validator::Validate;
 
 use super::entries::{EntryResponse, tagged};
 use super::page_request;
@@ -24,7 +22,7 @@ use crate::page_templates::{FromTemplate, PageTemplate, SaveTemplate};
 use crate::service::ContentService;
 
 /// A page template: a block layout to start a page from.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 pub(crate) struct PageTemplateResponse {
     id: Uuid,
     org_id: Uuid,
@@ -61,7 +59,7 @@ fn response(row: PageTemplate) -> PageTemplateResponse {
 }
 
 /// Which templates to list.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct TemplatesQuery {
     /// Only this industry: `retail`, `fnb`, `services`, `events`, `recruiting`, `other`.
@@ -74,12 +72,11 @@ pub(crate) struct TemplatesQuery {
 ///
 /// Requires `content.read`. Install the templates shipped with the server once with
 /// `POST /page-templates/presets`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/page-templates",
-    extensions(("x-permissions" = json!(["content.read"]))),
+    permission = "content.read",
     operation_id = "list_content_page_templates",
-    security(("bearer" = [])),
     params(TemplatesQuery, PageQuery),
     responses(
         (status = 200, description = "A page of templates.", body = Page<PageTemplateResponse>),
@@ -109,7 +106,7 @@ pub(crate) async fn list_page_templates(
 }
 
 /// A page to keep as a template.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SaveTemplateRequest {
     /// A page with a block layout; its current draft is copied.
@@ -126,12 +123,11 @@ pub(crate) struct SaveTemplateRequest {
 ///
 /// Requires `content.read` on the page and `content.write` at its unit. The template keeps the
 /// page's language and unit.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/page-templates",
-    extensions(("x-permissions" = json!(["content.write"]))),
+    permission = "content.write",
     operation_id = "create_content_page_template",
-    security(("bearer" = [])),
     request_body = SaveTemplateRequest,
     responses(
         (status = 201, description = "Created.", body = Data<PageTemplateResponse>, headers(("Location" = String, description = "Address of the templates list."))),
@@ -163,12 +159,11 @@ pub(crate) async fn save_page_template(
 /// Requires `content.write` for the whole tenant. Adds the templates (retail, food and drink,
 /// services, events, recruiting) missing in each language the tenant writes in; running it again
 /// adds nothing twice. Returns only what was added.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/page-templates/presets",
-    extensions(("x-permissions" = json!(["content.write"]))),
+    permission = "content.write",
     operation_id = "install_content_page_templates",
-    security(("bearer" = [])),
     responses(
         (status = 200, description = "The templates added (empty when all were there).", body = Data<Vec<PageTemplateResponse>>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
@@ -189,12 +184,12 @@ pub(crate) async fn install_page_templates(
 /// Requires `content.write` at the template's unit. Pages made from it are not changed.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/page-templates/{id}",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["content.write"]))),
+    approval = "agent",
+    permission = "content.write",
     operation_id = "delete_content_page_template",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the template.")),
     responses(
         (status = 204, description = "Deleted."),
@@ -208,13 +203,13 @@ pub(crate) async fn delete_page_template(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
-) -> Result<StatusCode, Error> {
+) -> Result<NoContent, Error> {
     service.delete_page_template(&tenant, &principal, id).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(NoContent)
 }
 
 /// A new page from a template.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct FromTemplateRequest {
     template_id: Uuid,
@@ -227,7 +222,7 @@ pub(crate) struct FromTemplateRequest {
 }
 
 /// The draft made from a template.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 pub(crate) struct FromTemplateResponse {
     entry: EntryResponse,
     /// Blocks of the template left out because the tenant cannot use them (module off, or a plan
@@ -239,12 +234,11 @@ pub(crate) struct FromTemplateResponse {
 ///
 /// Requires `content.read` and `content.write` (or `content.write_own`). The page is a draft in the
 /// template's language with a copy of its layout; edit and publish it as any page.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/entries/from-template",
-    extensions(("x-permissions" = json!(["content.write", "content.write_own"]))),
+    permission = ["content.write", "content.write_own"],
     operation_id = "create_content_entry_from_template",
-    security(("bearer" = [])),
     request_body = FromTemplateRequest,
     responses(
         (status = 201, description = "The draft page.", body = Data<FromTemplateResponse>, headers(("Location" = String, description = "Address of the new page."))),

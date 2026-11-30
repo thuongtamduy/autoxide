@@ -2,16 +2,16 @@
 //! link, người đã đăng nhập báo vào tài khoản.
 
 use super::CatalogExt as _;
+use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
 use autoxide_notifications::api::testing::FakeNotifier;
-use jiff::SignedDuration;
 use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, root_of};
 use autoxide_notifications::api::{Notification, Notifier, Recipient};
+use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -27,14 +27,14 @@ async fn post(app: &TestApp, uri: &str, token: Option<&str>, body: Value) -> (St
         request = request.token(token);
     }
     let answer = request.send().await.unwrap();
-    let status = answer.status();
+    let status = answer.status_code();
     (status, if answer.body().is_empty() { Value::Null } else { answer.json() })
 }
 
 async fn form_token(app: &TestApp) -> String {
     let issued =
         app.get("/api/v1/antispam/token?scope=inventory:restock_alerts").send().await.unwrap();
-    assert_eq!(issued.status(), StatusCode::OK, "{}", issued.text());
+    assert_eq!(issued.status_code(), StatusCode::OK, "{}", issued.text());
     issued.json()["data"]["token"].as_str().unwrap().to_owned()
 }
 
@@ -48,7 +48,7 @@ async fn sell_all(shop: &Shop, variant: Uuid, quantity: i64) {
     let request = ReserveRequest::new(
         Uuid::now_v7(),
         shop.tree.store,
-        Timestamp::now() + SignedDuration::from_mins(30),
+        Timestamp::now() + Duration::from_mins(30),
         vec![ReserveLine::new("1", variant, quantity)],
     );
     api.reserve(&shop.default_tenant(), &request).await.unwrap();

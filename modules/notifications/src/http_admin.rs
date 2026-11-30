@@ -7,42 +7,42 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{
+    NoContent, Params, Path, Query, Routes, Schema, State, ValidJson, Validate, endpoint,
+};
 use autoxide_kernel::pagination::{NaturalOrderPageQuery, Page, PageQuery, PageRequest};
-use autoxide_kernel::response::{Data, Problem};
+use autoxide_kernel::response::{Accepted, Data, Problem};
+use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
-use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use utoipa::{IntoParams, ToSchema};
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::api::{Notification, Outcome, Recipient};
-use crate::entity::{message, template};
+use crate::entity::{Message, Template};
 use crate::messages::MessageFilter;
 use crate::permissions::{SEND, TEMPLATES_MANAGE};
 use crate::platform::NewPlatformNotice;
 use crate::service::NotificationsService;
 use crate::templates::TemplateInput;
 
-pub(crate) fn routes(service: Arc<NotificationsService>) -> OpenApiRouter {
-    OpenApiRouter::new()
-        .routes(routes!(list_templates))
-        .routes(routes!(put_template, delete_template))
-        .routes(routes!(send_notification, list_messages))
-        .routes(routes!(get_message))
-        .routes(routes!(send_platform_notice))
-        .with_state(service)
+pub(crate) fn routes(service: Arc<NotificationsService>) -> Routes {
+    routes![
+        list_templates,
+        put_template,
+        delete_template,
+        send_notification,
+        list_messages,
+        get_message,
+        send_platform_notice,
+    ]
+    .with_state(service)
 }
 
 // ---- Mẫu -----------------------------------------------------------------------------------------
 
 /// A text of the tenant that replaces the default text of a kind on one channel and language.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = NotificationTemplate)]
 pub(crate) struct TemplateResponse {
     kind: String,
@@ -57,8 +57,8 @@ pub(crate) struct TemplateResponse {
     updated_at: Timestamp,
 }
 
-impl From<template::Model> for TemplateResponse {
-    fn from(row: template::Model) -> Self {
+impl From<Template> for TemplateResponse {
+    fn from(row: Template) -> Self {
         TemplateResponse {
             kind: row.kind,
             channel: row.channel,
@@ -74,7 +74,7 @@ impl From<template::Model> for TemplateResponse {
 
 /// A text to replace the default one. Use only the `{name}` values of the default text (and
 /// `{link}`).
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = NotificationTemplateRequest)]
 pub(crate) struct TemplateRequest {
@@ -90,12 +90,11 @@ pub(crate) struct TemplateRequest {
 /// Requires `notifications.templates.manage`. Kinds and channels without a row use the default text.
 /// By kind, then in the order the texts were first saved (`order=desc` reverses it); paged with
 /// `limit` / `cursor`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/templates",
-    extensions(("x-permissions" = json!(["notifications.templates.manage"]))),
+    permission = "notifications.templates.manage",
     operation_id = "list_notification_templates",
-    security(("bearer" = [])),
     params(NaturalOrderPageQuery),
     responses(
         (status = 200, description = "One page of the replaced texts, by kind.", body = Page<TemplateResponse>),
@@ -120,12 +119,11 @@ async fn list_templates(
 ///
 /// Requires `notifications.templates.manage`. Advertising always gets the label and the
 /// unsubscribe link added; a text cannot remove them.
-#[utoipa::path(
+#[endpoint(
     put,
     path = "/templates/{kind}/{channel}/{locale}",
-    extensions(("x-permissions" = json!(["notifications.templates.manage"]))),
+    permission = "notifications.templates.manage",
     operation_id = "set_notification_template",
-    security(("bearer" = [])),
     params(
         ("kind" = String, Path, description = "Key of the kind, e.g. `orders.order_shipped`."),
         ("channel" = String, Path, description = "One channel of the kind, e.g. `email`."),
@@ -161,12 +159,12 @@ async fn put_template(
 /// Requires `notifications.templates.manage`.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/templates/{kind}/{channel}/{locale}",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["notifications.templates.manage"]))),
+    permission = "notifications.templates.manage",
+    approval = "agent",
     operation_id = "delete_notification_template",
-    security(("bearer" = [])),
     params(
         ("kind" = String, Path, description = "Key of the kind."),
         ("channel" = String, Path, description = "Channel."),
@@ -185,15 +183,15 @@ async fn delete_template(
     tenant: TenantContext,
     principal: Principal,
     Path((kind, channel, locale)): Path<(String, String, String)>,
-) -> Result<StatusCode, Error> {
+) -> Result<NoContent, Error> {
     service.delete_template(&tenant, &principal, (&kind, &channel, &locale)).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(NoContent)
 }
 
 // ---- Gửi và nhật ký ------------------------------------------------------------------------------
 
 /// Who gets it: exactly one of the fields.
-#[derive(Debug, Default, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Default, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = NotificationRecipient)]
 pub(crate) struct RecipientRequest {
@@ -235,7 +233,7 @@ impl RecipientRequest {
 }
 
 /// A notification to send.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = NotificationRequest)]
 pub(crate) struct SendRequest {
@@ -261,12 +259,11 @@ pub(crate) struct SendRequest {
 /// Requires `notifications.send`; advertising also `notifications.send_marketing`. Channels without
 /// consent, preference, address or provider are skipped and listed in `skipped`. Delivery runs in
 /// the background; follow it with `GET /messages/{id}`.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/messages",
-    extensions(("x-permissions" = json!(["notifications.send"]))),
+    permission = "notifications.send",
     operation_id = "send_notification",
-    security(("bearer" = [])),
     request_body = SendRequest,
     responses(
         (status = 200, description = "What was queued and what was skipped.", body = Data<Outcome>),
@@ -295,7 +292,7 @@ async fn send_notification(
 }
 
 /// One message of the send log (one notification on one channel).
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = NotificationMessage)]
 pub(crate) struct MessageResponse {
     id: Uuid,
@@ -322,8 +319,8 @@ pub(crate) struct MessageResponse {
     sent_at: Option<Timestamp>,
 }
 
-impl From<message::Model> for MessageResponse {
-    fn from(row: message::Model) -> Self {
+impl From<Message> for MessageResponse {
+    fn from(row: Message) -> Self {
         MessageResponse {
             id: row.id,
             kind: row.kind,
@@ -346,7 +343,7 @@ impl From<message::Model> for MessageResponse {
 }
 
 /// Send log filters.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct MessageQuery {
     /// Only messages of this notification kind, e.g. `orders.order_shipped`.
@@ -362,12 +359,11 @@ pub(crate) struct MessageQuery {
 /// List the send log.
 ///
 /// Requires `notifications.messages.read` (it shows addresses).
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/messages",
-    extensions(("x-permissions" = json!(["notifications.messages.read"]))),
+    permission = "notifications.messages.read",
     operation_id = "list_notification_messages",
-    security(("bearer" = [])),
     params(MessageQuery, PageQuery),
     responses(
         (status = 200, description = "One page of messages, newest first.", body = Page<MessageResponse>),
@@ -398,12 +394,11 @@ async fn list_messages(
 /// Get one message of the send log.
 ///
 /// Requires `notifications.messages.read`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/messages/{id}",
-    extensions(("x-permissions" = json!(["notifications.messages.read"]))),
+    permission = "notifications.messages.read",
     operation_id = "get_notification_message",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the message.")),
     responses(
         (status = 200, description = "The message.", body = Data<MessageResponse>),
@@ -424,7 +419,7 @@ async fn get_message(
 // ---- Thông báo của nền tảng ----------------------------------------------------------------------
 
 /// A notice from the platform to the admins of every tenant.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = PlatformNoticeRequest)]
 pub(crate) struct PlatformNoticeRequest {
@@ -438,7 +433,7 @@ pub(crate) struct PlatformNoticeRequest {
 }
 
 /// A queued platform notice.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = PlatformNotice)]
 pub(crate) struct PlatformNoticeResponse {
     notice_id: Uuid,
@@ -449,12 +444,11 @@ pub(crate) struct PlatformNoticeResponse {
 /// Requires `notifications.platform_notices.send` and an account of the platform tenant. Goes in
 /// the background, tenant by tenant, to the inbox and email of every active admin; running again
 /// never sends twice to the same person.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/platform-notices",
-    extensions(("x-permissions" = json!(["notifications.platform_notices.send"]))),
+    permission = "notifications.platform_notices.send",
     operation_id = "send_platform_notice",
-    security(("bearer" = [])),
     request_body = PlatformNoticeRequest,
     responses(
         (status = 202, description = "Queued.", body = Data<PlatformNoticeResponse>),
@@ -467,7 +461,7 @@ async fn send_platform_notice(
     State(service): State<Arc<NotificationsService>>,
     principal: Principal,
     ValidJson(input): ValidJson<PlatformNoticeRequest>,
-) -> Result<(StatusCode, Data<PlatformNoticeResponse>), Error> {
+) -> Result<Accepted<PlatformNoticeResponse>, Error> {
     let notice = NewPlatformNotice {
         category: input.category,
         title: input.title,
@@ -475,5 +469,5 @@ async fn send_platform_notice(
         link: input.link,
     };
     let notice_id = service.queue_platform_notice(&principal, notice).await?;
-    Ok((StatusCode::ACCEPTED, Data { data: PlatformNoticeResponse { notice_id } }))
+    Ok(Accepted(PlatformNoticeResponse { notice_id }))
 }

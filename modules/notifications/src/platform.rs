@@ -95,7 +95,7 @@ impl NotificationsService {
             link: input.link,
             cursor: None,
         };
-        let transaction = platform.database().begin_write().await?;
+        let transaction = platform.db().begin_write().await?;
         self.jobs
             .enqueue(
                 &transaction,
@@ -171,15 +171,17 @@ impl NotificationsService {
         if let Some(next) = page.pagination.next_cursor {
             let platform = self.databases.default_tenant();
             let following = PlatformNoticeJob { cursor: Some(next.clone()), ..job.clone() };
+            let transaction = platform.db().begin_write().await?;
             self.jobs
                 .enqueue(
-                    platform.database().write(),
+                    &transaction,
                     &platform,
                     &following,
                     EnqueueOptions::default()
                         .unique_key(format!("platform_notice:{}:{next}", job.notice_id)),
                 )
                 .await?;
+            transaction.commit().await?;
         }
         Ok(())
     }
@@ -188,7 +190,7 @@ impl NotificationsService {
 /// Bộ chạy job `notifications.platform_notice`.
 pub(crate) struct PlatformNoticeRunner(pub Arc<NotificationsService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for PlatformNoticeRunner {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let Ok(notice) = serde_json::from_value::<PlatformNoticeJob>(job.payload.clone()) else {

@@ -4,19 +4,18 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
+use autoxide_kernel::http::{Params, Path, Query, Schema, State, endpoint};
 use autoxide_kernel::response::{Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
-use axum::extract::{Path, Query, State};
 use serde::{Deserialize, Serialize};
-use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use crate::health::{Finding, HealthReport};
 use crate::service::{ContentService, now};
 
 /// The last check of a website.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 pub(crate) struct HealthResponse {
     /// The website (organization unit).
     org_id: Uuid,
@@ -35,7 +34,7 @@ pub(crate) fn response(row: HealthReport) -> HealthResponse {
 }
 
 /// Which website.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct HealthQuery {
     /// The website (organization unit).
@@ -45,12 +44,11 @@ pub(crate) struct HealthQuery {
 /// Get the last health check of a website.
 ///
 /// Requires `content.read` at the unit. `data` is `null` when the website was never checked.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/site-health",
-    extensions(("x-permissions" = json!(["content.read"]))),
+    permission = "content.read",
     operation_id = "get_content_site_health",
-    security(("bearer" = [])),
     params(HealthQuery),
     responses(
         (status = 200, description = "The last check, or `null`.", body = Data<Option<HealthResponse>>),
@@ -74,12 +72,11 @@ pub(crate) async fn get_site_health(
 /// posts and pages of the website for a missing SEO description, duplicate titles, images without
 /// `alt`, broken links inside the site, embedded records that are no longer public and pages whose
 /// countdown is over. The result also feeds the work inbox (`content.site_health`).
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/site-health/{org_id}/run",
-    extensions(("x-permissions" = json!(["content.write"]))),
+    permission = "content.write",
     operation_id = "run_content_site_health",
-    security(("bearer" = [])),
     params(("org_id" = Uuid, Path, description = "The website (organization unit).")),
     responses(
         (status = 200, description = "The check.", body = Data<HealthResponse>),

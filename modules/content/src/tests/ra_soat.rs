@@ -8,8 +8,7 @@ use crate::publishing::schedules::Action;
 use crate::taxonomy::authors::AuthorInput;
 use crate::taxonomy::terms::{Taxonomy, TermInput};
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
+use autoxide_kernel::time::{Duration, Timestamp};
 
 fn redirect(locale: &str, from: &str, to: Uuid) -> RedirectInput {
     RedirectInput {
@@ -294,7 +293,7 @@ async fn lich_go_ghi_revision_va_huy_lich_co_event() {
         let ada = editor();
         let entry = content.create(&tenant, &ada, post("Planned")).await.unwrap();
         content.publish(&tenant, &ada, entry.id, None, None, false).await.unwrap();
-        let at = Timestamp::now() + SignedDuration::from_hours(1);
+        let at = Timestamp::now() + Duration::from_hours(1);
         let down = content
             .create_schedule(&tenant, &ada, entry.id, Action::Unpublish, at, None)
             .await

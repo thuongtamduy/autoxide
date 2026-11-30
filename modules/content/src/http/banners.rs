@@ -6,17 +6,15 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{
+    NoContent, Params, Path, Query, Schema, State, ValidJson, Validate, endpoint,
+};
 use autoxide_kernel::pagination::{Page, PageQuery};
 use autoxide_kernel::response::{Created, Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::version::{IfMatch, Tagged};
-use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
-use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
-use validator::Validate;
 
 use super::{page_request, present};
 use crate::banners::items::{
@@ -27,7 +25,7 @@ use crate::banners::strings;
 use crate::service::ContentService;
 
 /// Where a banner links to: give `url`, or `kind` and `id`.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct BannerLink {
     /// An `https://` or `http://` address, or a path on the website starting with `/`.
@@ -73,7 +71,7 @@ impl BannerLink {
 }
 
 /// A page the banner shows on: an object of the object directory (e.g. a product category).
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct BannerPage {
     #[schema(example = "catalog.category")]
@@ -82,7 +80,7 @@ pub(crate) struct BannerPage {
 }
 
 /// A banner of a display placement.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 pub(crate) struct BannerResponse {
     id: Uuid,
     /// Key of its placement.
@@ -157,7 +155,7 @@ pub(crate) fn banner_response(row: Banner, placement: &str) -> BannerResponse {
 }
 
 /// A new banner.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CreateBannerRequest {
     /// Key of the placement, e.g. `home_hero`.
@@ -204,7 +202,7 @@ pub(crate) struct CreateBannerRequest {
 }
 
 /// Changes to a banner: fields left out stay; `null` clears a field that may be empty.
-#[derive(Debug, Default, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Default, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct UpdateBannerRequest {
     kind: Option<String>,
@@ -303,7 +301,7 @@ impl UpdateBannerRequest {
 }
 
 /// Which banners to list.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct BannersQuery {
     /// Only this placement (key).
@@ -319,12 +317,11 @@ pub(crate) struct BannersQuery {
 /// List banners.
 ///
 /// Requires `content.banners` (or `content.read`); only banners of units within reach are listed.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/banners",
-    extensions(("x-permissions" = json!(["content.banners", "content.read"]))),
+    permission = ["content.banners", "content.read"],
     operation_id = "list_content_banners",
-    security(("bearer" = [])),
     params(BannersQuery, PageQuery),
     responses(
         (status = 200, description = "One page of banners, by id.", body = Page<BannerResponse>),
@@ -360,12 +357,11 @@ pub(crate) async fn list_banners(
 ///
 /// Requires `content.banners` for its organization unit. It goes last in its placement. Retry
 /// safely with an `Idempotency-Key` header.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/banners",
-    extensions(("x-permissions" = json!(["content.banners"]))),
+    permission = "content.banners",
     operation_id = "create_content_banner",
-    security(("bearer" = [])),
     request_body = CreateBannerRequest,
     responses(
         (status = 201, description = "Created.", body = Data<BannerResponse>, headers(("ETag" = String, description = "Version of the banner."))),
@@ -392,12 +388,11 @@ pub(crate) async fn create_banner(
 /// Get a banner.
 ///
 /// Requires `content.banners` for its organization unit.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/banners/{id}",
-    extensions(("x-permissions" = json!(["content.banners"]))),
+    permission = "content.banners",
     operation_id = "get_content_banner",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the banner.")),
     responses(
         (status = 200, description = "The banner.", body = Data<BannerResponse>, headers(("ETag" = String, description = "Version of the banner: send it in `If-Match` to change it."))),
@@ -420,12 +415,11 @@ pub(crate) async fn get_banner(
 ///
 /// Requires `content.banners` for its organization unit. Fields left out stay as they are.
 /// `If-Match` is required. Set `status` to `active` to show it, `archived` to retire it.
-#[utoipa::path(
+#[endpoint(
     patch,
     path = "/banners/{id}",
-    extensions(("x-permissions" = json!(["content.banners"]))),
+    permission = "content.banners",
     operation_id = "update_content_banner",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the banner."), ("If-Match" = String, Header, description = "Required: the `ETag` you read (or `*`).")),
     request_body = UpdateBannerRequest,
     responses(
@@ -460,12 +454,12 @@ pub(crate) async fn update_banner(
 /// instead (`PATCH` with `status` = `archived`).
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/banners/{id}",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["content.banners"]))),
+    approval = "agent",
+    permission = "content.banners",
     operation_id = "delete_content_banner",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the banner.")),
     responses(
         (status = 204, description = "Deleted."),
@@ -479,7 +473,7 @@ pub(crate) async fn delete_banner(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
-) -> Result<StatusCode, Error> {
+) -> Result<NoContent, Error> {
     service.delete_banner(&tenant, &principal, id).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(NoContent)
 }

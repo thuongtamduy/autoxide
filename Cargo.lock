@@ -520,7 +520,6 @@ dependencies = [
 name = "autoxide-content"
 version = "0.21.0"
 dependencies = [
- "async-trait",
  "autoxide-compliance",
  "autoxide-kernel",
  "autoxide-media",
@@ -529,7 +528,6 @@ dependencies = [
  "axum",
  "base64 0.23.1",
  "hmac 0.13.0",
- "jiff",
  "metrics",
  "proptest",
  "sea-orm",
@@ -538,10 +536,7 @@ dependencies = [
  "sha2 0.11.1",
  "tokio",
  "tracing",
- "utoipa",
- "utoipa-axum",
  "uuid",
- "validator",
 ]
 
 [[package]]
@@ -720,26 +715,20 @@ dependencies = [
 name = "autoxide-inventory"
 version = "0.21.0"
 dependencies = [
- "async-trait",
  "autoxide-catalog",
  "autoxide-kernel",
  "autoxide-ledger",
  "autoxide-notifications",
  "autoxide-organizations",
  "autoxide-testkit",
- "axum",
  "futures-util",
- "jiff",
  "metrics",
  "sea-orm",
  "serde",
  "serde_json",
  "tokio",
  "tracing",
- "utoipa",
- "utoipa-axum",
  "uuid",
- "validator",
 ]
 
 [[package]]
@@ -901,25 +890,18 @@ dependencies = [
 name = "autoxide-menus"
 version = "0.21.0"
 dependencies = [
- "async-trait",
  "autoxide-content",
  "autoxide-kernel",
  "autoxide-media",
  "autoxide-organizations",
  "autoxide-testkit",
- "axum",
  "base64 0.23.1",
- "jiff",
- "sea-orm",
  "serde",
  "serde_json",
  "sha2 0.11.1",
  "tokio",
  "tracing",
- "utoipa",
- "utoipa-axum",
  "uuid",
- "validator",
 ]
 
 [[package]]
@@ -939,21 +921,15 @@ dependencies = [
 name = "autoxide-newsletter"
 version = "0.21.0"
 dependencies = [
- "async-trait",
  "autoxide-compliance",
  "autoxide-kernel",
  "autoxide-testkit",
- "axum",
- "jiff",
- "sea-orm",
+ "bytes",
  "serde",
  "serde_json",
  "tokio",
  "tracing",
- "utoipa",
- "utoipa-axum",
  "uuid",
- "validator",
 ]
 
 [[package]]
@@ -973,23 +949,16 @@ dependencies = [
 name = "autoxide-notifications"
 version = "0.21.0"
 dependencies = [
- "async-trait",
  "autoxide-auth",
  "autoxide-compliance",
  "autoxide-kernel",
  "autoxide-testkit",
- "axum",
- "jiff",
  "mrml",
- "sea-orm",
  "serde",
  "serde_json",
  "tokio",
  "tracing",
- "utoipa",
- "utoipa-axum",
  "uuid",
- "validator",
 ]
 
 [[package]]
@@ -1185,23 +1154,17 @@ dependencies = [
 name = "autoxide-tax"
 version = "0.21.0"
 dependencies = [
- "async-trait",
  "autoxide-address",
  "autoxide-kernel",
  "autoxide-organizations",
  "autoxide-testkit",
- "axum",
  "proptest",
  "rust_decimal",
- "sea-orm",
  "serde",
  "serde_json",
  "tokio",
  "tracing",
- "utoipa",
- "utoipa-axum",
  "uuid",
- "validator",
 ]
 
 [[package]]

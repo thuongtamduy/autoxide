@@ -2,17 +2,16 @@
 //! của khách (`notifications_templates`, chỉ chỗ điền `{tên}`), rồi mẫu mặc định theo i18n.
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::{Cond, Queries as _, TenantKey};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::i18n::Language;
-use autoxide_kernel::pagination::{Page, PageRequest, SortValue, fetch_page_by};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use sea_orm::sea_query::OnConflict;
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, Set};
+use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::tenancy::TenantContext;
 use serde_json::json;
 
 use crate::api::{Channel, NotificationKind};
-use crate::entity::{message, template};
+use crate::entity::{Message, Template};
 use crate::events;
 use crate::permissions::TEMPLATES_MANAGE;
 use crate::service::{NotificationsService, kind_unknown, now};
@@ -102,6 +101,14 @@ pub(crate) struct TemplateInput {
     pub zns_template_id: Option<String>,
 }
 
+/// Câu thay thế của (loại, kênh, ngôn ngữ); khách do handle lọc.
+fn template_key(kind: &str, channel: &str, locale: &str) -> Cond<Template> {
+    Cond::all()
+        .with(Template::KIND.eq(kind.to_owned()))
+        .with(Template::CHANNEL.eq(channel.to_owned()))
+        .with(Template::LOCALE.eq(locale.to_owned()))
+}
+
 impl NotificationsService {
     /// Nội dung của tin `row`: câu thay thế của khách (đúng loại, kênh, ngôn ngữ) nếu điền được, rồi bản
     /// dịch của mẫu mặc định, rồi câu tiếng Anh của mẫu mặc định.
@@ -109,7 +116,7 @@ impl NotificationsService {
         &self,
         tenant: &TenantContext,
         kind: &NotificationKind,
-        row: &message::Model,
+        row: &Message,
     ) -> Result<Rendered, Error> {
         // Mẫu khách tự soạn đang dùng (ngoài transaction). Lỗi dựng → mẫu mặc định, không bỏ tin.
         let mut fallback = false;
@@ -130,14 +137,13 @@ impl NotificationsService {
                 }
             }
         }
-        let custom = template::Entity::find_by_id((
-            tenant.id().as_uuid(),
-            row.kind.clone(),
-            row.channel.clone(),
-            row.locale.clone(),
-        ))
-        .one(tenant.database().read())
-        .await?;
+        let custom = tenant
+            .db()
+            .read()
+            .find::<Template>()
+            .filter(template_key(&row.kind, &row.channel, &row.locale))
+            .one()
+            .await?;
         let mut params = NotificationsService::params_of(&row.params);
         if let Some(link) = &row.link {
             params.push(("link".to_owned(), link.clone()));
@@ -194,18 +200,21 @@ impl NotificationsService {
         tenant: &TenantContext,
         principal: &Principal,
         page: &PageRequest,
-    ) -> Result<Page<template::Model>, Error> {
+    ) -> Result<Page<Template>, Error> {
         principal.require(&TEMPLATES_MANAGE)?;
-        fetch_page_by(
-            template::Entity::find().scoped(tenant),
-            template::Column::Kind,
-            |row| SortValue::Text(row.kind.clone()),
-            template::Column::Id,
-            |row| row.id,
-            page,
-            tenant.database().read(),
-        )
-        .await
+        // Theo loại rồi `id` (index `notifications_templates_page`); `id` luôn có (m0011).
+        tenant
+            .db()
+            .read()
+            .find::<Template>()
+            .page_by_keyed(
+                Template::KIND,
+                |row| row.kind.clone(),
+                Template::ID,
+                |row| row.id.unwrap_or_default(),
+                page,
+            )
+            .await
     }
 
     /// Kiểm (loại, kênh, ngôn ngữ) của đường dẫn mẫu; trả loại và ngôn ngữ chuẩn.
@@ -249,7 +258,7 @@ impl NotificationsService {
         principal: &Principal,
         target: (&str, &str, &str),
         input: TemplateInput,
-    ) -> Result<template::Model, Error> {
+    ) -> Result<Template, Error> {
         principal.require(&TEMPLATES_MANAGE)?;
         let (kind, channel, locale) = self.template_target(target.0, target.1, target.2)?;
         let mut problems = Vec::new();
@@ -291,46 +300,40 @@ impl NotificationsService {
         if !unknown.is_empty() {
             return Err(template_invalid(&unknown));
         }
-        let transaction = tenant.database().begin_write().await?;
-        template::Entity::insert(template::ActiveModel {
-            // Ghi lại cùng (loại, kênh, ngôn ngữ) đi nhánh `ON CONFLICT` bên dưới, không đổi `id`.
-            id: Set(uuid::Uuid::now_v7()),
-            tenant_id: Set(tenant.id().as_uuid()),
-            kind: Set(kind.key().to_owned()),
-            channel: Set(channel.as_str().to_owned()),
-            locale: Set(locale.to_owned()),
-            title: Set(input.title),
-            body: Set(input.body),
-            short: Set(input.short),
-            zns_template_id: Set(input.zns_template_id),
-            updated_by: Set(Some(principal.user_id())),
-            updated_at: Set(now()),
-        })
-        .on_conflict(
-            OnConflict::columns([
-                template::Column::TenantId,
-                template::Column::Kind,
-                template::Column::Channel,
-                template::Column::Locale,
-            ])
-            .update_columns([
-                template::Column::Title,
-                template::Column::Body,
-                template::Column::Short,
-                template::Column::ZnsTemplateId,
-                template::Column::UpdatedBy,
-                template::Column::UpdatedAt,
-            ])
-            .to_owned(),
-        )
-        .exec_without_returning(&transaction)
-        .await?;
-        let key = (
-            tenant.id().as_uuid(),
-            kind.key().to_owned(),
-            channel.as_str().to_owned(),
-            locale.to_owned(),
-        );
+        let transaction = tenant.db().begin_write().await?;
+        // Ghi lại (upsert) giữ `id` của dòng: `id` không nằm trong danh sách cột cập nhật.
+        transaction
+            .insert(Template {
+                tenant_id: TenantKey::new(tenant.id()),
+                kind: kind.key().to_owned(),
+                channel: channel.as_str().to_owned(),
+                locale: locale.to_owned(),
+                id: Some(uuid::Uuid::now_v7()),
+                title: input.title,
+                body: input.body,
+                short: input.short,
+                zns_template_id: input.zns_template_id,
+                updated_by: Some(principal.user_id()),
+                updated_at: now(),
+            })
+            .on_conflict_update(
+                [
+                    Template::TENANT_ID.key(),
+                    Template::KIND.key(),
+                    Template::CHANNEL.key(),
+                    Template::LOCALE.key(),
+                ],
+                [
+                    Template::TITLE.updated(),
+                    Template::BODY.updated(),
+                    Template::SHORT.updated(),
+                    Template::ZNS_TEMPLATE_ID.updated(),
+                    Template::UPDATED_BY.updated(),
+                    Template::UPDATED_AT.updated(),
+                ],
+            )
+            .exec()
+            .await?;
         let event = events::TemplateUpdated(
             json!({"kind": kind.key(), "channel": channel.as_str(), "locale": locale}),
         );
@@ -343,9 +346,10 @@ impl NotificationsService {
                 &event,
             )
             .await?;
-        let saved = template::Entity::find_by_id(key)
-            .scoped(tenant)
-            .one(&transaction)
+        let saved = transaction
+            .find::<Template>()
+            .filter(template_key(kind.key(), channel.as_str(), locale))
+            .one()
             .await?
             .ok_or_else(|| Error::internal("a notification template vanished"))?;
         transaction.commit().await?;
@@ -360,15 +364,12 @@ impl NotificationsService {
     ) -> Result<(), Error> {
         principal.require(&TEMPLATES_MANAGE)?;
         let (kind, channel, locale) = self.template_target(target.0, target.1, target.2)?;
-        let transaction = tenant.database().begin_write().await?;
-        let deleted = template::Entity::delete_many()
-            .filter(template::Column::Kind.eq(kind.key()))
-            .filter(template::Column::Channel.eq(channel.as_str()))
-            .filter(template::Column::Locale.eq(locale))
-            .scoped(tenant)
-            .exec(&transaction)
-            .await?
-            .rows_affected;
+        let transaction = tenant.db().begin_write().await?;
+        let deleted = transaction
+            .delete::<Template>()
+            .filter(template_key(kind.key(), channel.as_str(), locale))
+            .exec()
+            .await?;
         if deleted == 0 {
             return Err(template_not_found());
         }

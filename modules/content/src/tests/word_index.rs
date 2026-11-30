@@ -174,7 +174,7 @@ async fn website_khac_nhieu_bai_khop_khong_lap_ket_qua() {
             .unwrap()
             .unwrap();
         // Hơn `MATCH_CAP` bài khớp mới hơn ở nút B (chép thẳng vào bảng: nhanh, như đã đăng).
-        let newer = template.published_at + jiff::SignedDuration::from_hours(1);
+        let newer = template.published_at + autoxide_kernel::time::Duration::from_hours(1);
         let rows: Vec<published::ActiveModel> = (0..MATCH_CAP + 50)
             .map(|n| {
                 sea_orm::IntoActiveModel::into_active_model(published::Model {
@@ -392,7 +392,7 @@ async fn tu_pho_bien_khong_quet_het_chi_muc() {
                     slug: format!("p-{n}"),
                     title: format!("Bài {n}"),
                     published_at: template.published_at
-                        + jiff::SignedDuration::from_secs(i64::try_from(n).unwrap() + 1),
+                        + autoxide_kernel::time::Duration::from_secs(i64::try_from(n).unwrap() + 1),
                     ..template.clone()
                 })
             })

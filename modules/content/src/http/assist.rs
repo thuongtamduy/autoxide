@@ -6,25 +6,22 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{Params, Path, Query, Schema, State, ValidJson, Validate, endpoint};
 use autoxide_kernel::i18n::{Language, Translations};
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
 use autoxide_kernel::response::{Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
-use axum::extract::{Path, Query, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::ai::seo::{Finding, Level, Suggestion};
 use crate::ai::translate::TranslationRequest;
 use crate::service::ContentService;
 
 /// How serious a finding is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum FindingLevel {
     /// Fix it before publishing (for example an image without a text alternative).
@@ -34,7 +31,7 @@ pub(crate) enum FindingLevel {
 }
 
 /// Something to fix or review.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 pub(crate) struct SeoFinding {
     /// Stable code for machines, e.g. `seo.meta_title_too_long`, `seo.image_alt_missing`,
     /// `seo.heading_skipped`, `seo.title_duplicate`, `seo.translation_missing`.
@@ -65,7 +62,7 @@ impl SeoFinding {
 }
 
 /// The SEO findings of a draft.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 pub(crate) struct SeoReport {
     /// Empty when there is nothing to fix.
     findings: Vec<SeoFinding>,
@@ -86,7 +83,7 @@ impl SeoReport {
 }
 
 /// Suggestions of the AI model; nothing was changed.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 pub(crate) struct SeoSuggestion {
     /// Title for search engines (aims at 60 characters or fewer).
     meta_title: String,
@@ -118,12 +115,11 @@ impl From<Suggestion> for SeoSuggestion {
 /// search engines, missing summary or sharing image, images without a text alternative (in the
 /// body and the main image), skipped heading levels, the same title as another entry of the
 /// language, `noindex` on a published entry, missing translations. Changes nothing.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/entries/{id}/seo-check",
-    extensions(("x-permissions" = json!(["content.read"]))),
+    permission = "content.read",
     operation_id = "check_content_seo",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the entry.")),
     responses(
         (status = 200, description = "The findings; an empty list when there is nothing to fix.", body = Data<SeoReport>),
@@ -151,12 +147,11 @@ pub(crate) async fn seo_check(
 /// Nothing is saved: show the suggestions, then apply the ones a person accepts with
 /// `PATCH /entries/{id}` (and `PUT /entries/{id}/terms`). Uses AI tokens; see
 /// `GET /api/v1/ai/status`.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/entries/{id}/seo-suggestions",
-    extensions(("x-permissions" = json!(["content.write", "content.write_own"]))),
+    permission = ["content.write", "content.write_own"],
     operation_id = "suggest_content_seo",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the entry.")),
     responses(
         (status = 200, description = "The suggestions; nothing was changed.", body = Data<SeoSuggestion>),
@@ -178,7 +173,7 @@ pub(crate) async fn seo_suggestions(
 }
 
 /// The language to translate into.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct TranslateRequest {
     /// One of the languages of `AUTOXIDE_CONTENT_LOCALES`, other than the entry's.
@@ -187,7 +182,7 @@ pub(crate) struct TranslateRequest {
 }
 
 /// Where an AI translation is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum TranslationStatus {
     /// Waiting for a worker.
@@ -201,7 +196,7 @@ pub(crate) enum TranslationStatus {
 }
 
 /// An AI translation request.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 pub(crate) struct TranslationRequestResponse {
     id: Uuid,
     /// The entry being translated.
@@ -275,12 +270,11 @@ impl IntoResponse for Accepted {
 /// `ai_generated`. Follow the request with `GET /api/v1/content/translation-requests/{id}`, or
 /// subscribe a webhook to `content.translation_succeeded` / `content.translation_failed`.
 /// Retry safely with an `Idempotency-Key` header. Uses AI tokens.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/entries/{id}/translate",
-    extensions(("x-permissions" = json!(["content.write", "content.write_own"]))),
+    permission = ["content.write", "content.write_own"],
     operation_id = "translate_content_entry",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the entry to translate.")),
     request_body = TranslateRequest,
     responses(
@@ -307,12 +301,11 @@ pub(crate) async fn translate(
 /// Get an AI translation request.
 ///
 /// Requires `content.read`, or being the one who made the request.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/translation-requests/{id}",
-    extensions(("x-permissions" = json!(["content.read", "content.write", "content.write_own"]))),
+    permission = ["content.read", "content.write", "content.write_own"],
     operation_id = "get_content_translation_request",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the translation request.")),
     responses(
         (status = 200, description = "The request.", body = Data<TranslationRequestResponse>),
@@ -333,12 +326,11 @@ pub(crate) async fn get_translation_request(
 /// List the AI translation requests of an entry.
 ///
 /// Requires `content.read`. The requests in which this entry is the source, newest first.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/entries/{id}/translation-requests",
-    extensions(("x-permissions" = json!(["content.read"]))),
+    permission = "content.read",
     operation_id = "list_content_translation_requests",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the source entry."), PageQuery),
     responses(
         (status = 200, description = "One page of requests.", body = Page<TranslationRequestResponse>),
@@ -362,7 +354,7 @@ pub(crate) async fn list_translation_requests(
 }
 
 /// What to search for.
-#[derive(Debug, Clone, Deserialize, utoipa::IntoParams)]
+#[derive(Debug, Clone, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct SearchParams {
     /// Words or a question, 1 to 200 characters. Matches by meaning (when embeddings are on) and
@@ -396,7 +388,7 @@ impl SearchParams {
 }
 
 /// How a result matched.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum MatchedBy {
     /// Close in meaning (embeddings).
@@ -406,7 +398,7 @@ pub(crate) enum MatchedBy {
 }
 
 /// A search result.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 pub(crate) struct SearchHit {
     entry_id: Uuid,
     kind: crate::entries::Kind,
@@ -469,12 +461,11 @@ fn page_of(hits: Vec<crate::ai::semantic::Hit>, limit: Option<u32>) -> Page<Sear
 /// embeddings on) and by words (ignoring case and accents), combined into one ranking. Each
 /// result tells how it matched and gives the best passage. The best `limit` results come in one
 /// page (`next_cursor` is always `null`).
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/search",
-    extensions(("x-permissions" = json!(["content.read"]))),
+    permission = "content.read",
     operation_id = "search_content",
-    security(("bearer" = [])),
     params(SearchParams),
     responses(
         (status = 200, description = "The best results, best first.", body = Page<SearchHit>),
@@ -503,10 +494,10 @@ pub(crate) async fn search(
 /// are also limited per client address and per server, and stopped after 3 seconds. The word part
 /// matches whole words and word prefixes from 3 letters, ignoring case and accents (not any
 /// substring), among the newest matching entries.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/public/search",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "search_public_content",
     security((), ("bearer" = [])),
     params(SearchParams, autoxide_kernel::unstable::tenancy::SiteQuery),

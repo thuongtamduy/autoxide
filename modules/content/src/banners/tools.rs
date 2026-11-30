@@ -2,6 +2,7 @@
 //! không bật banner: chỉ tạo / sửa bản nháp, người dùng bật lên (D-109). Chữ do agent viết mặc
 //! định mang dấu `ai_assisted`.
 
+use autoxide_kernel::http::{Schema, Validate};
 use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 
@@ -12,9 +13,7 @@ use autoxide_kernel::pagination::{Page, PageQuery};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::version::{IfMatch, etag};
 use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
 use uuid::Uuid;
-use validator::Validate;
 
 use super::items::{BannerFields, BannerFilter, BannerPatch, Link, NewBanner, PageTarget, Via};
 use crate::http::{BannerResponse, banner_response, page_request};
@@ -22,7 +21,7 @@ use crate::permissions::{CONTENT_BANNERS, CONTENT_READ};
 use crate::service::ContentService;
 
 /// Filters and paging of the banner list; omitted fields do not filter.
-#[derive(Debug, Default, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Default, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ListBannersInput {
     /// Key of a placement, e.g. `home_hero`.
@@ -46,7 +45,7 @@ pub(crate) struct ListBannersInput {
 
 /// A banner to draft. Without `id`: a new draft in `placement`. With `id` and `version`: change
 /// that banner (fields left out stay as they are).
-#[derive(Debug, Default, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Default, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SaveBannerInput {
     /// The banner to change; omit to create one.
@@ -96,7 +95,7 @@ pub(crate) struct SaveBannerInput {
 }
 
 /// The new order of a placement's banners.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct OrderPlacementInput {
     /// Key of the placement.

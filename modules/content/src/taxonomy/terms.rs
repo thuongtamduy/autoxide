@@ -2,6 +2,7 @@
 //! (D-102). Tên, slug, mô tả theo từng ngôn ngữ (`content_term_translations`); thiếu bản dịch
 //! thì hiển thị bằng ngôn ngữ mặc định và ghi rõ ngôn ngữ thật đã trả.
 
+use autoxide_kernel::http::Schema;
 use autoxide_kernel::time::Timestamp;
 use std::collections::HashMap;
 
@@ -18,7 +19,6 @@ use sea_orm::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::entity::{entry, entry_term, published, term, term_translation};
@@ -36,7 +36,7 @@ const DESCRIPTION_MAX: usize = 5000;
 const MAX_PER_ENTRY: usize = 50;
 
 /// What a term groups.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum Taxonomy {
     /// Categories nest (a parent is allowed).

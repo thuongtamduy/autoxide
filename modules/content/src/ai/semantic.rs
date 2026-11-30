@@ -773,7 +773,9 @@ impl ContentService {
         let Ok(mut budgets) = self.search_cache.public_budget.lock() else { return false };
         let now = Instant::now();
         // Bỏ phút đã qua của mọi khách: bảng không lớn dần theo số khách từng tìm.
-        budgets.retain(|_, (start, _)| now.duration_since(*start) < Duration::from_secs(60));
+        budgets.retain(|_, (start, _)| {
+            now.saturating_duration_since(*start) < Duration::from_secs(60)
+        });
         let (start, used) = budgets.get(&tenant.id()).copied().unwrap_or((now, 0));
         if used >= self.config.public_search_per_minute {
             return false;
@@ -1092,7 +1094,7 @@ async fn stamp<C: ConnectionTrait>(
 /// Bộ chạy job lập index của một mục.
 pub(crate) struct Indexer(pub Arc<ContentService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for Indexer {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let tenant = job
@@ -1108,7 +1110,7 @@ impl JobHandler for Indexer {
 /// Bộ chạy job lập index còn thiếu (theo lịch: một lần cho mỗi database).
 pub(crate) struct CatchUp(pub Arc<ContentService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for CatchUp {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         self.0.catch_up_embeddings(&job.database).await.map(|_| ())

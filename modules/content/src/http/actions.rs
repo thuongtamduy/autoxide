@@ -6,22 +6,18 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{NoContent, Path, Schema, State, ValidJson, Validate, endpoint};
 use autoxide_kernel::response::{Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::version::{IfMatch, Tagged};
-use axum::extract::{Path, State};
-use axum::http::StatusCode;
 use serde::Deserialize;
-use utoipa::ToSchema;
 use uuid::Uuid;
-use validator::Validate;
 
 use super::entries::{EntryResponse, tagged};
 use crate::service::ContentService;
 
 /// Options of a publish.
-#[derive(Debug, Default, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Default, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct PublishRequest {
     /// The date shown as the publication date. Default: unchanged, or now on first publish.
@@ -37,7 +33,7 @@ pub(crate) struct PublishRequest {
 }
 
 /// Where to move a page.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct MoveRequest {
     /// The new parent page; `null` moves it to the top level.
@@ -56,12 +52,11 @@ const IF_MATCH: &str = "Required: the `ETag` of the entry (or `*`). Done only if
 /// plus the slug for pages). If the address changed, the old one (and those of published
 /// subpages) redirect with 301. Every media item it uses must be public. `If-Match` is
 /// required. Retry safely with an `Idempotency-Key` header.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/entries/{id}/publish",
-    extensions(("x-permissions" = json!(["content.publish", "content.publish_own"]))),
+    permission = ["content.publish", "content.publish_own"],
     operation_id = "publish_content_entry",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the entry."), ("If-Match" = String, Header, description = IF_MATCH)),
     request_body(content = PublishRequest, description = "Optional; may be omitted."),
     responses(
@@ -111,12 +106,11 @@ pub(crate) async fn publish_entry(
 /// see it (its address answers 404); it is a draft again and may be published later. A pending
 /// scheduled publish of the entry is canceled. A page with published subpages cannot be taken
 /// down. `If-Match` is required.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/entries/{id}/unpublish",
-    extensions(("x-permissions" = json!(["content.publish", "content.publish_own"]))),
+    permission = ["content.publish", "content.publish_own"],
     operation_id = "unpublish_content_entry",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the entry."), ("If-Match" = String, Header, description = IF_MATCH)),
     responses(
         (status = 200, description = "Taken down.", body = Data<EntryResponse>),
@@ -144,12 +138,11 @@ pub(crate) async fn unpublish_entry(
 /// Requires `content.publish`. Takes it down for good: its address answers 410 (gone) so
 /// search engines drop it. Pending schedules of the entry are canceled. It can still be
 /// published again (with `content.publish`). `If-Match` is required.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/entries/{id}/archive",
-    extensions(("x-permissions" = json!(["content.publish"]))),
+    permission = "content.publish",
     operation_id = "archive_content_entry",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the entry."), ("If-Match" = String, Header, description = IF_MATCH)),
     responses(
         (status = 200, description = "Archived.", body = Data<EntryResponse>),
@@ -177,12 +170,11 @@ pub(crate) async fn archive_entry(
 /// Requires `content.publish`. The undo of archiving: the entry becomes a draft again, unchanged.
 /// Its old address keeps answering 410 until it is published again (an archived entry may also be
 /// published directly). `If-Match` is required.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/entries/{id}/unarchive",
-    extensions(("x-permissions" = json!(["content.publish"]))),
+    permission = "content.publish",
     operation_id = "unarchive_content_entry",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the entry."), ("If-Match" = String, Header, description = IF_MATCH)),
     responses(
         (status = 200, description = "A draft again.", body = Data<EntryResponse>),
@@ -211,12 +203,11 @@ pub(crate) async fn unarchive_entry(
 /// created), and `content.publish` when the page is published. Takes effect at once for the draft and the published version: the
 /// page's address and those of its subpages change, and the old ones redirect with 301. `If-Match`
 /// is required.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/entries/{id}/move",
-    extensions(("x-permissions" = json!(["content.write", "content.write_own", "content.publish"]))),
+    permission = ["content.write", "content.write_own", "content.publish"],
     operation_id = "move_content_page",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the page."), ("If-Match" = String, Header, description = IF_MATCH)),
     request_body = MoveRequest,
     responses(
@@ -252,12 +243,12 @@ pub(crate) async fn move_entry(
 /// Requires `content.delete`. Its revisions and schedules go too. A page with subpages
 /// cannot be deleted. If it was published, its address answers 410. `If-Match` is required. An
 /// AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/entries/{id}",
-    extensions(("x-permissions" = json!(["content.delete"])), ("x-approval" = json!("agent"))),
+    permission = "content.delete",
+    approval = "agent",
     operation_id = "delete_content_entry",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the entry."), ("If-Match" = String, Header, description = IF_MATCH)),
     responses(
         (status = 204, description = "Deleted."),
@@ -275,10 +266,10 @@ pub(crate) async fn delete_entry(
     principal: Principal,
     Path(id): Path<Uuid>,
     if_match: IfMatch,
-) -> Result<StatusCode, Error> {
+) -> Result<NoContent, Error> {
     let expected = if_match.required()?;
     service.delete(&tenant, &principal, id, expected).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(NoContent)
 }
 
 /// Ask for a review of the draft.
@@ -288,12 +279,11 @@ pub(crate) async fn delete_entry(
 /// `content.review_requested`, which webhooks can forward to editors. The mark is cleared when
 /// the entry is published or the request is withdrawn. Meant for AI agents that may write but
 /// not publish. `If-Match` is required.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/entries/{id}/request-review",
-    extensions(("x-permissions" = json!(["content.write", "content.write_own"]))),
+    permission = ["content.write", "content.write_own"],
     operation_id = "request_content_review",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the entry."), ("If-Match" = String, Header, description = IF_MATCH)),
     responses(
         (status = 200, description = "Review requested.", body = Data<EntryResponse>, headers(("ETag" = String, description = "New version of the entry."))),
@@ -324,12 +314,11 @@ pub(crate) async fn request_review(
 ///
 /// Requires `content.write`, or `content.write_own` for an entry you created. Clears
 /// `review_requested_at` and emits `content.review_withdrawn`. `If-Match` is required.
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/entries/{id}/request-review",
-    extensions(("x-permissions" = json!(["content.write", "content.write_own"]))),
+    permission = ["content.write", "content.write_own"],
     operation_id = "withdraw_content_review",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the entry."), ("If-Match" = String, Header, description = IF_MATCH)),
     responses(
         (status = 200, description = "Review request withdrawn.", body = Data<EntryResponse>, headers(("ETag" = String, description = "New version of the entry."))),
