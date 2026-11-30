@@ -40,7 +40,9 @@ pub(crate) struct EntryTermRow {
 impl From<Model> for EntryTermRow {
     fn from(row: Model) -> Self {
         EntryTermRow {
-            tenant_id: autoxide_kernel::db::TenantKey::new(autoxide_kernel::tenancy::TenantId::from_uuid(row.tenant_id)),
+            tenant_id: autoxide_kernel::db::TenantKey::new(
+                autoxide_kernel::tenancy::TenantId::from_uuid(row.tenant_id),
+            ),
             entry_id: row.entry_id,
             term_id: row.term_id,
             sort_order: row.sort_order,

@@ -73,7 +73,9 @@ impl From<Model> for ContentTypeRow {
     fn from(row: Model) -> Self {
         ContentTypeRow {
             id: row.id,
-            tenant_id: autoxide_kernel::db::TenantKey::new(autoxide_kernel::tenancy::TenantId::from_uuid(row.tenant_id)),
+            tenant_id: autoxide_kernel::db::TenantKey::new(
+                autoxide_kernel::tenancy::TenantId::from_uuid(row.tenant_id),
+            ),
             org_id: row.org_id,
             key: row.key,
             labels: row.labels,

@@ -50,7 +50,9 @@ impl From<Model> for MenuItemRow {
     fn from(row: Model) -> Self {
         MenuItemRow {
             id: row.id,
-            tenant_id: autoxide_kernel::db::TenantKey::new(autoxide_kernel::tenancy::TenantId::from_uuid(row.tenant_id)),
+            tenant_id: autoxide_kernel::db::TenantKey::new(
+                autoxide_kernel::tenancy::TenantId::from_uuid(row.tenant_id),
+            ),
             menu_id: row.menu_id,
             parent_id: row.parent_id,
             sort_order: row.sort_order,

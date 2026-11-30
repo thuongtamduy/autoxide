@@ -33,8 +33,7 @@ impl ContentService {
         crate::publishing::check_version(&entry, expected)?;
         let now = now();
         let transaction = tenant.db().begin_write().await?;
-        let current =
-            self.reload(&transaction, id, expected.unwrap_or(entry.updated_at)).await?;
+        let current = self.reload(&transaction, id, expected.unwrap_or(entry.updated_at)).await?;
         let mut after = current.clone();
         if withdraw {
             after.review_requested_at = None;

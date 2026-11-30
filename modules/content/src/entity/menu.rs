@@ -45,7 +45,9 @@ impl From<Model> for MenuRow {
     fn from(row: Model) -> Self {
         MenuRow {
             id: row.id,
-            tenant_id: autoxide_kernel::db::TenantKey::new(autoxide_kernel::tenancy::TenantId::from_uuid(row.tenant_id)),
+            tenant_id: autoxide_kernel::db::TenantKey::new(
+                autoxide_kernel::tenancy::TenantId::from_uuid(row.tenant_id),
+            ),
             key: row.key,
             locale: row.locale,
             created_at: row.created_at,

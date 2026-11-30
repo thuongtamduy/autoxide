@@ -13,10 +13,10 @@ use autoxide_kernel::time::Timestamp;
 use std::collections::BTreeSet;
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::{Cond, Handle, InTenant, Queries as _, TenantTx, Update};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::pagination::{Page, PageRequest};
-use autoxide_kernel::db::{Cond, Handle, InTenant, Queries as _, TenantTx, Update};
 use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -395,7 +395,10 @@ pub(crate) async fn lock_entry(transaction: &TenantTx, id: Uuid) -> Result<Entry
 }
 
 /// Cấp của trang `id` trong cây (trang gốc: 1).
-pub(crate) async fn depth(handle: &impl Handle<Access = InTenant>, id: Uuid) -> Result<usize, Error> {
+pub(crate) async fn depth(
+    handle: &impl Handle<Access = InTenant>,
+    id: Uuid,
+) -> Result<usize, Error> {
     let mut current = Some(id);
     let mut level = 0;
     while let Some(id) = current {

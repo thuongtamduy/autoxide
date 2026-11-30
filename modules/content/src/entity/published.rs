@@ -126,7 +126,9 @@ pub(crate) struct PublishedRow {
 impl From<Model> for PublishedRow {
     fn from(row: Model) -> Self {
         PublishedRow {
-            tenant_id: autoxide_kernel::db::TenantKey::new(autoxide_kernel::tenancy::TenantId::from_uuid(row.tenant_id)),
+            tenant_id: autoxide_kernel::db::TenantKey::new(
+                autoxide_kernel::tenancy::TenantId::from_uuid(row.tenant_id),
+            ),
             org_id: row.org_id,
             entry_id: row.entry_id,
             kind: row.kind,

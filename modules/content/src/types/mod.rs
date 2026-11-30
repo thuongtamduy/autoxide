@@ -11,9 +11,9 @@ pub(crate) mod suggest;
 use std::collections::BTreeMap;
 
 use autoxide_kernel::access::{OrgTarget, Principal};
+use autoxide_kernel::db::{Handle, InTenant, Queries as _, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::db::{Handle, InTenant, Queries as _, TenantTx};
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
 use autoxide_kernel::time::Timestamp;
@@ -157,9 +157,7 @@ impl ContentService {
         entry: &Entry,
     ) -> Result<Option<ContentType>, Error> {
         match entry.type_id {
-            Some(id) => {
-                connection.find::<ContentType>().filter(ContentType::ID.eq(id)).one().await
-            }
+            Some(id) => connection.find::<ContentType>().filter(ContentType::ID.eq(id)).one().await,
             None => Ok(None),
         }
     }

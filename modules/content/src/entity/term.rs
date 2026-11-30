@@ -47,7 +47,9 @@ impl From<Model> for TermRow {
     fn from(row: Model) -> Self {
         TermRow {
             id: row.id,
-            tenant_id: autoxide_kernel::db::TenantKey::new(autoxide_kernel::tenancy::TenantId::from_uuid(row.tenant_id)),
+            tenant_id: autoxide_kernel::db::TenantKey::new(
+                autoxide_kernel::tenancy::TenantId::from_uuid(row.tenant_id),
+            ),
             taxonomy: row.taxonomy,
             parent_id: row.parent_id,
             created_at: row.created_at,

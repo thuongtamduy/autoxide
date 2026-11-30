@@ -6,9 +6,9 @@ use autoxide_kernel::time::Timestamp;
 use std::collections::HashMap;
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::{Handle, InTenant, Queries as _, count};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Outbox};
-use autoxide_kernel::db::{Handle, InTenant, Queries as _, count};
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::TenantContext;
 use sea_orm::ColumnTrait;
@@ -364,10 +364,8 @@ impl ContentService {
                 "every id must be an existing author",
             )]));
         }
-        let before = author_ids_of(&transaction, &[entry_id])
-            .await?
-            .remove(&entry_id)
-            .unwrap_or_default();
+        let before =
+            author_ids_of(&transaction, &[entry_id]).await?.remove(&entry_id).unwrap_or_default();
         if crate::permissions::write_own_only(principal)
             && profiles.iter().any(|profile| {
                 profile.user_id != Some(principal.user_id()) && !before.contains(&profile.id)

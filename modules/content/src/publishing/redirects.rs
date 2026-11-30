@@ -3,9 +3,9 @@
 //! Đích là mục thì trỏ theo ID, nên đổi đường dẫn của mục đích không làm chuỗi chuyển hướng.
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::{Handle, InTenant, Queries as _};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::db::{Handle, InTenant, Queries as _};
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
 use autoxide_kernel::time::Timestamp;
@@ -15,10 +15,10 @@ use uuid::Uuid;
 
 use crate::entity::redirect::RedirectRow;
 use crate::entity::{entry, published, redirect};
-use crate::publishing::Published;
 use crate::entries::Status;
 use crate::events::{self, Change};
 use crate::permissions::CONTENT_MANAGE;
+use crate::publishing::Published;
 use crate::publishing::paths;
 use crate::service::{ContentService, invalid, now};
 
@@ -307,9 +307,7 @@ impl ContentService {
         let Some(from) = from.filter(|_| problems.is_empty()) else {
             return Err(invalid(problems));
         };
-        if paths::path_used(&tenant.db().read(), None, &locale, &from, Uuid::nil())
-            .await?
-        {
+        if paths::path_used(&tenant.db().read(), None, &locale, &from, Uuid::nil()).await? {
             return Err(Error::conflict(
                 "content.path_taken",
                 "A published entry is at `{path}`; a redirect there would never be used.",

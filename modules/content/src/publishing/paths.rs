@@ -30,7 +30,11 @@ pub(crate) async fn lock_tree(
 ) -> Result<(), Error> {
     // Dòng khoá của (khách, ngôn ngữ) tạo khi cần lần đầu (khách mới không phải gieo trước).
     transaction
-        .insert(TreeLockRow { tenant_id: tenant.id().into(), locale: locale.to_owned(), version: 0 })
+        .insert(TreeLockRow {
+            tenant_id: tenant.id().into(),
+            locale: locale.to_owned(),
+            version: 0,
+        })
         .on_conflict_do_nothing([TreeLockRow::TENANT_ID.key(), TreeLockRow::LOCALE.key()])
         .exec()
         .await?;

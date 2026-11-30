@@ -38,7 +38,9 @@ pub(crate) struct TreeLockRow {
 impl From<Model> for TreeLockRow {
     fn from(row: Model) -> Self {
         TreeLockRow {
-            tenant_id: autoxide_kernel::db::TenantKey::new(autoxide_kernel::tenancy::TenantId::from_uuid(row.tenant_id)),
+            tenant_id: autoxide_kernel::db::TenantKey::new(
+                autoxide_kernel::tenancy::TenantId::from_uuid(row.tenant_id),
+            ),
             locale: row.locale,
             version: row.version,
         }
@@ -47,10 +49,6 @@ impl From<Model> for TreeLockRow {
 
 impl From<TreeLockRow> for Model {
     fn from(row: TreeLockRow) -> Self {
-        Model {
-            tenant_id: row.tenant_id.as_uuid(),
-            locale: row.locale,
-            version: row.version,
-        }
+        Model { tenant_id: row.tenant_id.as_uuid(), locale: row.locale, version: row.version }
     }
 }

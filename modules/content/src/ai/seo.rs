@@ -4,9 +4,9 @@
 
 use std::collections::BTreeSet;
 
-use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::ai::{Effort, Part, Prompt};
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
 use sea_orm::{ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter, QuerySelect};
@@ -95,7 +95,13 @@ impl ContentService {
         id: Uuid,
     ) -> Result<Vec<Finding>, Error> {
         principal.require(&CONTENT_READ)?;
-        let entry = tenant.db().read().find::<crate::entries::Entry>().filter(crate::entries::Entry::ID.eq(id)).one().await?
+        let entry = tenant
+            .db()
+            .read()
+            .find::<crate::entries::Entry>()
+            .filter(crate::entries::Entry::ID.eq(id))
+            .one()
+            .await?
             .ok_or_else(|| entry_not_found(id))?;
         crate::permissions::require_org(principal, tenant, &entry, crate::permissions::Need::Read)
             .await?;
@@ -166,7 +172,13 @@ impl ContentService {
         id: Uuid,
     ) -> Result<Suggestion, Error> {
         permissions::require_create(principal)?;
-        let entry = tenant.db().read().find::<crate::entries::Entry>().filter(crate::entries::Entry::ID.eq(id)).one().await?
+        let entry = tenant
+            .db()
+            .read()
+            .find::<crate::entries::Entry>()
+            .filter(crate::entries::Entry::ID.eq(id))
+            .one()
+            .await?
             .ok_or_else(|| entry_not_found(id))?;
         permissions::require_write(principal, &entry)?;
         permissions::require_org(principal, tenant, &entry, permissions::Need::Write).await?;

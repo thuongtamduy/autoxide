@@ -15,10 +15,10 @@ use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::{Queries as _, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Outbox};
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler};
-use autoxide_kernel::db::{Queries as _, TenantTx};
 use autoxide_kernel::tenancy::TenantContext;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -153,9 +153,8 @@ impl ContentService {
         if !lock(&transaction, entry_id).await? {
             return Err(entry_not_found(entry_id));
         }
-        let current = self
-            .reload(&transaction, entry_id, expected.unwrap_or(entry.updated_at))
-            .await?;
+        let current =
+            self.reload(&transaction, entry_id, expected.unwrap_or(entry.updated_at)).await?;
         let pending = transaction
             .find::<Schedule>()
             .filter(Schedule::ENTRY_ID.eq(entry_id))
@@ -537,8 +536,7 @@ impl ContentService {
             .await?;
         let mut canceled = 0;
         for before in pending {
-            let Some(after) =
-                set_schedule_status(transaction, before.id, "canceled", None).await?
+            let Some(after) = set_schedule_status(transaction, before.id, "canceled", None).await?
             else {
                 continue;
             };
@@ -583,8 +581,7 @@ pub(crate) async fn cancel_schedules_by(
     // chạy hay vừa bị huỷ ở nơi khác thì bỏ qua: nhận lại event xoá tài khoản cũng an toàn.
     for before in pending {
         let transaction = tenant.db().begin_write().await?;
-        let Some(after) =
-            set_schedule_status(&transaction, before.id, "canceled", None).await?
+        let Some(after) = set_schedule_status(&transaction, before.id, "canceled", None).await?
         else {
             transaction.rollback().await?;
             continue;

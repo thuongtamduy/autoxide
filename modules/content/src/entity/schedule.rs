@@ -65,7 +65,9 @@ impl From<Model> for ScheduleRow {
     fn from(row: Model) -> Self {
         ScheduleRow {
             id: row.id,
-            tenant_id: autoxide_kernel::db::TenantKey::new(autoxide_kernel::tenancy::TenantId::from_uuid(row.tenant_id)),
+            tenant_id: autoxide_kernel::db::TenantKey::new(
+                autoxide_kernel::tenancy::TenantId::from_uuid(row.tenant_id),
+            ),
             entry_id: row.entry_id,
             action: row.action,
             revision_id: row.revision_id,

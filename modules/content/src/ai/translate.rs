@@ -28,8 +28,8 @@ use uuid::Uuid;
 use crate::ai::segments::{self, Segment};
 use crate::entity::translation_request::TranslationRequestRow;
 use crate::entity::{entry, revision, translation_request};
-use crate::entries::revisions::{self, Reason, Snapshot};
 use crate::entries::EntryFields;
+use crate::entries::revisions::{self, Reason, Snapshot};
 use crate::events::{self, Change};
 use crate::permissions::{self, CONTENT_READ};
 use crate::service::{ContentService, entry_not_found, invalid, now};
@@ -80,7 +80,13 @@ impl ContentService {
         self.entitlements.require_feature(tenant.id(), &crate::service::AI_SUGGESTIONS).await?;
         self.ai.ready()?;
         let read = tenant.database().read();
-        let source = tenant.db().read().find::<crate::entries::Entry>().filter(crate::entries::Entry::ID.eq(source_id)).one().await?
+        let source = tenant
+            .db()
+            .read()
+            .find::<crate::entries::Entry>()
+            .filter(crate::entries::Entry::ID.eq(source_id))
+            .one()
+            .await?
             .ok_or_else(|| entry_not_found(source_id))?;
         permissions::require_write(principal, &source)?;
         permissions::require_org(principal, tenant, &source, permissions::Need::Write).await?;
@@ -101,7 +107,14 @@ impl ContentService {
         if !problems.is_empty() {
             return Err(invalid(problems));
         }
-        let target = tenant.db().read().find::<crate::entries::Entry>().filter(crate::entries::Entry::TRANSLATION_GROUP_ID.eq(source.translation_group_id)).filter(crate::entries::Entry::LOCALE.eq(target_locale.clone())).one().await?;
+        let target = tenant
+            .db()
+            .read()
+            .find::<crate::entries::Entry>()
+            .filter(crate::entries::Entry::TRANSLATION_GROUP_ID.eq(source.translation_group_id))
+            .filter(crate::entries::Entry::LOCALE.eq(target_locale.clone()))
+            .one()
+            .await?;
         match &target {
             Some(target) => {
                 permissions::require_write(principal, target)?;
@@ -262,7 +275,13 @@ impl ContentService {
     ) -> Result<(), Error> {
         let Some(parent) = source.parent_id else { return Ok(()) };
         let read = tenant.database().read();
-        let parent = tenant.db().read().find::<crate::entries::Entry>().filter(crate::entries::Entry::ID.eq(parent)).one().await?
+        let parent = tenant
+            .db()
+            .read()
+            .find::<crate::entries::Entry>()
+            .filter(crate::entries::Entry::ID.eq(parent))
+            .one()
+            .await?
             .ok_or_else(|| entry_not_found(parent))?;
         let translated = entry::Entity::find()
             .scoped(tenant)
@@ -342,9 +361,22 @@ impl ContentService {
             .await?
             .ok_or_else(|| revisions::revision_not_found(request.source_revision_id))?;
         let snapshot: Snapshot = serde_json::from_str(&pinned.snapshot).map_err(Error::internal)?;
-        let source = tenant.db().read().find::<crate::entries::Entry>().filter(crate::entries::Entry::ID.eq(request.source_entry_id)).one().await?
+        let source = tenant
+            .db()
+            .read()
+            .find::<crate::entries::Entry>()
+            .filter(crate::entries::Entry::ID.eq(request.source_entry_id))
+            .one()
+            .await?
             .ok_or_else(|| entry_not_found(request.source_entry_id))?;
-        let existing = tenant.db().read().find::<crate::entries::Entry>().filter(crate::entries::Entry::TRANSLATION_GROUP_ID.eq(source.translation_group_id)).filter(crate::entries::Entry::LOCALE.eq(request.target_locale.clone())).one().await?;
+        let existing = tenant
+            .db()
+            .read()
+            .find::<crate::entries::Entry>()
+            .filter(crate::entries::Entry::TRANSLATION_GROUP_ID.eq(source.translation_group_id))
+            .filter(crate::entries::Entry::LOCALE.eq(request.target_locale.clone()))
+            .one()
+            .await?;
         // Job chạy lại sau khi đã TẠO bản dịch (tiến trình chết trước khi đánh dấu xong): đã có
         // kết quả. Chỉ với bản dịch mới — bản dịch có sẵn thì một lần sửa tay sau yêu cầu cũng
         // khớp điều kiện này, nên để bước ghi (kiểm `updated_at`) báo xung đột.

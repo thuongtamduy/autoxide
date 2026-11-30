@@ -40,7 +40,9 @@ pub(crate) struct EntryAuthorRow {
 impl From<Model> for EntryAuthorRow {
     fn from(row: Model) -> Self {
         EntryAuthorRow {
-            tenant_id: autoxide_kernel::db::TenantKey::new(autoxide_kernel::tenancy::TenantId::from_uuid(row.tenant_id)),
+            tenant_id: autoxide_kernel::db::TenantKey::new(
+                autoxide_kernel::tenancy::TenantId::from_uuid(row.tenant_id),
+            ),
             entry_id: row.entry_id,
             author_id: row.author_id,
             sort_order: row.sort_order,

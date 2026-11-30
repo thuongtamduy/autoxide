@@ -67,8 +67,7 @@ impl ContentService {
                 type_keys.insert(row.id, self.custom_fields.public_keys(tenant, &target).await?);
             }
         }
-        let mut authors =
-            crate::taxonomy::authors::authors_of(&tenant.db().read(), &ids).await?;
+        let mut authors = crate::taxonomy::authors::authors_of(&tenant.db().read(), &ids).await?;
         // Ảnh đại diện của tác giả cũng tra qua `media`: ảnh riêng tư thì không lộ cả ID.
         let avatars: Vec<Uuid> =
             authors.values().flatten().filter_map(|author| author.avatar_media_id).collect();
@@ -115,14 +114,9 @@ impl ContentService {
                 .all(tenant.database().read())
                 .await?
         };
-        let mut terms = crate::taxonomy::terms::terms_of(
-            tenant.database().read(),
-            tenant,
-            &ids,
-            &default_locale,
-            &rows,
-        )
-        .await?;
+        let mut terms =
+            crate::taxonomy::terms::terms_of(&tenant.db().read(), &ids, &default_locale, &rows)
+                .await?;
         // Bản ghi nhúng: mỗi (ngôn ngữ, loại) một lần tra; chỉ giữ đối tượng còn công khai.
         let body_records: Vec<Vec<(String, String)>> =
             rows.iter().map(|row| crate::entries::body::stored_records(&row.body)).collect();

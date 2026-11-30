@@ -11,9 +11,9 @@ pub(crate) mod schedules;
 pub(crate) mod words;
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::{Handle, InTenant, Queries as _, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::db::{Handle, InTenant, Queries as _, TenantTx};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
 use serde_json::{Value, json};
@@ -100,12 +100,10 @@ impl ContentService {
         let by = Some(principal.user_id());
         let transaction = tenant.db().begin_write().await?;
         paths::lock_tree(&transaction, tenant, &entry.locale).await?;
-        let current =
-            self.reload(&transaction, id, expected.unwrap_or(entry.updated_at)).await?;
+        let current = self.reload(&transaction, id, expected.unwrap_or(entry.updated_at)).await?;
         if own_only
             && let Ok(path) =
-                paths::path_of(&transaction, &current, &self.config.post_path_prefix)
-                    .await?
+                paths::path_of(&transaction, &current, &self.config.post_path_prefix).await?
             && paths::manual_redirect_at(&transaction, &current.locale, &path).await?
         {
             // `resolve` xem bản công khai trước chuyển hướng: đăng ở đây sẽ lặng lẽ vô hiệu một
@@ -197,8 +195,7 @@ impl ContentService {
         }
         let now = now();
         let transaction = tenant.db().begin_write().await?;
-        let current =
-            self.reload(&transaction, id, expected.unwrap_or(entry.updated_at)).await?;
+        let current = self.reload(&transaction, id, expected.unwrap_or(entry.updated_at)).await?;
         if Status::of(&current) != Status::Archived {
             transaction.rollback().await?;
             return Err(Error::conflict("content.not_archived", "The entry is not archived."));
@@ -255,8 +252,7 @@ impl ContentService {
         let by = Some(principal.user_id());
         let transaction = tenant.db().begin_write().await?;
         paths::lock_tree(&transaction, tenant, &entry.locale).await?;
-        let current =
-            self.reload(&transaction, id, expected.unwrap_or(entry.updated_at)).await?;
+        let current = self.reload(&transaction, id, expected.unwrap_or(entry.updated_at)).await?;
         let removed = self
             .remove_published(tenant, &transaction, &current, to == Status::Archived, by, now)
             .await?;
@@ -315,10 +311,8 @@ impl ContentService {
         let by = Some(principal.user_id());
         let transaction = tenant.db().begin_write().await?;
         paths::lock_tree(&transaction, tenant, &entry.locale).await?;
-        let current =
-            self.reload(&transaction, id, expected.unwrap_or(entry.updated_at)).await?;
-        let children =
-            transaction.find::<Entry>().filter(Entry::PARENT_KEY.eq(id)).count().await?;
+        let current = self.reload(&transaction, id, expected.unwrap_or(entry.updated_at)).await?;
+        let children = transaction.find::<Entry>().filter(Entry::PARENT_KEY.eq(id)).count().await?;
         if children > 0 {
             transaction.rollback().await?;
             return Err(Error::conflict(
@@ -400,8 +394,7 @@ impl ContentService {
         let by = Some(principal.user_id());
         let transaction = tenant.db().begin_write().await?;
         paths::lock_tree(&transaction, tenant, &entry.locale).await?;
-        let current =
-            self.reload(&transaction, id, expected.unwrap_or(entry.updated_at)).await?;
+        let current = self.reload(&transaction, id, expected.unwrap_or(entry.updated_at)).await?;
         if let Some(parent) = parent {
             if let Some(row) =
                 transaction.find::<Entry>().filter(Entry::ID.eq(parent)).one().await?
@@ -436,12 +429,10 @@ impl ContentService {
             // Đường dẫn công khai mới tính từ slug ĐÃ ĐĂNG: slug của nháp chỉ ra ngoài khi đăng.
             let mut moved_entry = after.clone();
             moved_entry.slug.clone_from(&old.slug);
-            let new =
-                paths::path_of(&transaction, &moved_entry, &self.config.post_path_prefix)
-                    .await?
-                    .map_err(|()| parent_not_published())?;
-            if paths::path_used(&transaction, after.org_id, &after.locale, &new, id).await?
-            {
+            let new = paths::path_of(&transaction, &moved_entry, &self.config.post_path_prefix)
+                .await?
+                .map_err(|()| parent_not_published())?;
+            if paths::path_used(&transaction, after.org_id, &after.locale, &new, id).await? {
                 return Err(path_taken(&new));
             }
             transaction
@@ -456,8 +447,7 @@ impl ContentService {
             if old.path != new {
                 moved.push((id, old.path.clone(), new.clone()));
                 moved.extend(
-                    paths::repath_descendants(&transaction, id, &old.path, &new, now)
-                        .await?,
+                    paths::repath_descendants(&transaction, id, &old.path, &new, now).await?,
                 );
                 paths::redirect_moved(&transaction, tenant, &after.locale, &moved, by, now).await?;
             }
@@ -495,13 +485,15 @@ impl ContentService {
         let path = paths::path_of(transaction, version, &self.config.post_path_prefix)
             .await?
             .map_err(|()| parent_not_published())?;
-        if paths::path_used(transaction, version.org_id, &version.locale, &path, version.id)
-            .await?
+        if paths::path_used(transaction, version.org_id, &version.locale, &path, version.id).await?
         {
             return Err(path_taken(&path));
         }
-        let old =
-            transaction.find::<Published>().filter(Published::ENTRY_ID.eq(version.id)).one().await?;
+        let old = transaction
+            .find::<Published>()
+            .filter(Published::ENTRY_ID.eq(version.id))
+            .one()
+            .await?;
         let row = Published {
             entry_id: version.id,
             tenant_id: tenant.id().into(),
@@ -591,8 +583,7 @@ impl ContentService {
         {
             moved.push((version.id, old.path.clone(), path.clone()));
             moved.extend(
-                paths::repath_descendants(transaction, version.id, &old.path, &path, now)
-                    .await?,
+                paths::repath_descendants(transaction, version.id, &old.path, &path, now).await?,
             );
         }
         // Chỉ mục từ của bản công khai (PT-15): cùng transaction với bản đăng.

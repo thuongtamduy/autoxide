@@ -79,7 +79,9 @@ impl From<Model> for TranslationRequestRow {
     fn from(row: Model) -> Self {
         TranslationRequestRow {
             id: row.id,
-            tenant_id: autoxide_kernel::db::TenantKey::new(autoxide_kernel::tenancy::TenantId::from_uuid(row.tenant_id)),
+            tenant_id: autoxide_kernel::db::TenantKey::new(
+                autoxide_kernel::tenancy::TenantId::from_uuid(row.tenant_id),
+            ),
             source_entry_id: row.source_entry_id,
             source_revision_id: row.source_revision_id,
             target_locale: row.target_locale,

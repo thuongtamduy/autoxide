@@ -67,7 +67,9 @@ impl From<Model> for RedirectRow {
     fn from(row: Model) -> Self {
         RedirectRow {
             id: row.id,
-            tenant_id: autoxide_kernel::db::TenantKey::new(autoxide_kernel::tenancy::TenantId::from_uuid(row.tenant_id)),
+            tenant_id: autoxide_kernel::db::TenantKey::new(
+                autoxide_kernel::tenancy::TenantId::from_uuid(row.tenant_id),
+            ),
             locale: row.locale,
             from_path: row.from_path,
             to_entry_id: row.to_entry_id,

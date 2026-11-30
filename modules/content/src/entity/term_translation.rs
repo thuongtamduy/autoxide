@@ -50,7 +50,9 @@ pub(crate) struct TermTranslationRow {
 impl From<Model> for TermTranslationRow {
     fn from(row: Model) -> Self {
         TermTranslationRow {
-            tenant_id: autoxide_kernel::db::TenantKey::new(autoxide_kernel::tenancy::TenantId::from_uuid(row.tenant_id)),
+            tenant_id: autoxide_kernel::db::TenantKey::new(
+                autoxide_kernel::tenancy::TenantId::from_uuid(row.tenant_id),
+            ),
             term_id: row.term_id,
             locale: row.locale,
             taxonomy: row.taxonomy,

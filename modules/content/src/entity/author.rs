@@ -55,7 +55,9 @@ impl From<Model> for AuthorRow {
     fn from(row: Model) -> Self {
         AuthorRow {
             id: row.id,
-            tenant_id: autoxide_kernel::db::TenantKey::new(autoxide_kernel::tenancy::TenantId::from_uuid(row.tenant_id)),
+            tenant_id: autoxide_kernel::db::TenantKey::new(
+                autoxide_kernel::tenancy::TenantId::from_uuid(row.tenant_id),
+            ),
             user_id: row.user_id,
             display_name: row.display_name,
             slug: row.slug,

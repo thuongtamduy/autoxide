@@ -123,8 +123,11 @@ impl ContentService {
         entry_id: Uuid,
         stored: Option<&str>,
     ) -> Result<(), Error> {
-        let Some(row) =
-            transaction.find::<ContentTypeRow>().filter(ContentTypeRow::ID.eq(type_id)).one().await?
+        let Some(row) = transaction
+            .find::<ContentTypeRow>()
+            .filter(ContentTypeRow::ID.eq(type_id))
+            .one()
+            .await?
         else {
             return self.remove_published_index(transaction, tenant, entry_id).await;
         };
@@ -155,4 +158,3 @@ impl ContentService {
             .await
     }
 }
-

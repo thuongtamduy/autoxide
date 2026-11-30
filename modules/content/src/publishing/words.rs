@@ -21,7 +21,6 @@ use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
 use uuid::Uuid;
 
-
 /// Số ID tối đa một lần tìm trả về (mới đăng trước): kết quả tìm chữ phủ chừng này bài khớp mới nhất.
 pub(crate) const MATCH_CAP: u64 = 1_000;
 /// Trần thời gian của câu chạm chỉ mục.
