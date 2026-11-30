@@ -53,27 +53,27 @@ mod verification;
 mod websites;
 
 #[cfg(test)]
+mod cases_tests;
+#[cfg(test)]
 mod kyc_details_tests;
 #[cfg(test)]
+mod moit_tests;
+#[cfg(test)]
+mod pages_tests;
+#[cfg(test)]
+mod privacy_tests;
+#[cfg(test)]
 mod sign_in_codes_tests;
+#[cfg(test)]
+mod sms_templates_tests;
 #[cfg(test)]
 mod subject_requests_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
-mod tests_cases;
+mod tracking_tests;
 #[cfg(test)]
-mod tests_moit;
-#[cfg(test)]
-mod tests_pages;
-#[cfg(test)]
-mod tests_privacy;
-#[cfg(test)]
-mod tests_sms_templates;
-#[cfg(test)]
-mod tests_tracking;
-#[cfg(test)]
-mod tests_verification;
+mod verification_tests;
 
 use std::sync::Arc;
 use std::time::Duration;
