@@ -3,33 +3,31 @@
 
 use std::sync::Arc;
 
-use axum::body::Bytes;
-use axum::extract::{Path, Query, State};
-use axum::http::{HeaderMap, StatusCode};
-use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 use serde_json::Value;
-use utoipa::ToSchema;
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 
 use super::HttpState;
 use super::scim::{
     ScimErrorBody, ScimListQuery, ScimListResponse, ScimPatch, caller, created, json_body, respond,
 };
+use autoxide_kernel::http::{Body, Headers, Path, Query, Routes, Schema, State, endpoint};
+use autoxide_kernel::routes;
+use autoxide_kernel::unstable::http::Reply;
 
-pub(super) fn routes() -> OpenApiRouter<Arc<HttpState>> {
-    OpenApiRouter::new().routes(routes!(scim_list_groups, scim_create_group)).routes(routes!(
+pub(super) fn routes() -> Routes<Arc<HttpState>> {
+    routes![
+        scim_list_groups,
+        scim_create_group,
         scim_get_group,
         scim_replace_group,
         scim_patch_group,
         scim_delete_group
-    ))
+    ]
 }
 
 /// A SCIM Group (RFC 7643 §4.2): a group of the identity provider. Mapping rules of the tenant
 /// (`/api/v1/auth/scim/group-mappings`) turn its members into holders of roles at units.
-#[derive(Debug, Deserialize, ToSchema)]
+#[derive(Debug, Deserialize, Schema)]
 #[schema(example = json!({
     "schemas": ["urn:ietf:params:scim:schemas:core:2.0:Group"],
     "displayName": "Sales",
@@ -56,11 +54,11 @@ pub(crate) struct ScimGroup {
 ///
 /// Filter by `displayName`, `externalId`, `id` or `members` (`eq` only). `excludedAttributes=members`
 /// leaves the members out, as Entra ID asks.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/scim/v2/Groups",
     // Không đăng nhập Autoxide: xác thực bằng token SCIM của khách (D-20261121-scim).
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "scim_list_groups",
     security(("bearer" = [])),
     params(ScimListQuery),
@@ -73,27 +71,27 @@ pub(crate) struct ScimGroup {
 )]
 async fn scim_list_groups(
     State(state): State<Arc<HttpState>>,
-    headers: HeaderMap,
+    headers: Headers,
     Query(query): Query<ScimListQuery>,
-) -> Response {
+) -> Reply {
     let result = async {
         let caller = caller(&state, &headers).await?;
         let (start, count) = query.page();
         let members = !query.excludes("members");
         state.scim.list_groups(&caller, query.filter.as_deref(), start, count, members).await
     };
-    respond(StatusCode::OK, result.await)
+    respond(200, result.await)
 }
 
 /// Create a SCIM Group.
 ///
 /// Members must be SCIM Users of the tenant. Members get the roles the tenant's mapping rules give
 /// for this group.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/scim/v2/Groups",
     // Không đăng nhập Autoxide: xác thực bằng token SCIM của khách (D-20261121-scim).
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "scim_create_group",
     security(("bearer" = [])),
     request_body(content = ScimGroup, content_type = "application/scim+json"),
@@ -107,22 +105,22 @@ async fn scim_list_groups(
 )]
 async fn scim_create_group(
     State(state): State<Arc<HttpState>>,
-    headers: HeaderMap,
-    body: Bytes,
-) -> Response {
+    headers: Headers,
+    body: Body,
+) -> Reply {
     let result = async {
         let caller = caller(&state, &headers).await?;
-        state.scim.create_group(&caller, &json_body(&body)?).await
+        state.scim.create_group(&caller, &json_body(&body.0)?).await
     };
     created(result.await)
 }
 
 /// Get a SCIM Group.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/scim/v2/Groups/{id}",
     // Không đăng nhập Autoxide: xác thực bằng token SCIM của khách (D-20261121-scim).
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "scim_get_group",
     security(("bearer" = [])),
     params(("id" = String, Path, description = "Id of the Group."), ScimListQuery),
@@ -135,26 +133,26 @@ async fn scim_create_group(
 )]
 async fn scim_get_group(
     State(state): State<Arc<HttpState>>,
-    headers: HeaderMap,
+    headers: Headers,
     Path(id): Path<String>,
     Query(query): Query<ScimListQuery>,
-) -> Response {
+) -> Reply {
     let result = async {
         let caller = caller(&state, &headers).await?;
         state.scim.get_group(&caller, &id, !query.excludes("members")).await
     };
-    respond(StatusCode::OK, result.await)
+    respond(200, result.await)
 }
 
 /// Replace a SCIM Group.
 ///
 /// The name, `externalId` and the whole member list are replaced; members who leave lose the
 /// roles the group gave them.
-#[utoipa::path(
+#[endpoint(
     put,
     path = "/scim/v2/Groups/{id}",
     // Không đăng nhập Autoxide: xác thực bằng token SCIM của khách (D-20261121-scim).
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "scim_replace_group",
     security(("bearer" = [])),
     params(("id" = String, Path, description = "Id of the Group.")),
@@ -170,15 +168,15 @@ async fn scim_get_group(
 )]
 async fn scim_replace_group(
     State(state): State<Arc<HttpState>>,
-    headers: HeaderMap,
+    headers: Headers,
     Path(id): Path<String>,
-    body: Bytes,
-) -> Response {
+    body: Body,
+) -> Reply {
     let result = async {
         let caller = caller(&state, &headers).await?;
-        state.scim.replace_group(&caller, &id, &json_body(&body)?).await
+        state.scim.replace_group(&caller, &id, &json_body(&body.0)?).await
     };
-    respond(StatusCode::OK, result.await)
+    respond(200, result.await)
 }
 
 /// Change a SCIM Group with PATCH operations.
@@ -186,11 +184,11 @@ async fn scim_replace_group(
 /// RFC 7644 §3.5.2, e.g. `add` / `remove` `members`, `remove` `members[value eq "…"]`, `replace`
 /// `displayName`. Membership changes reach the members' roles at once; the token's creator must be
 /// able to give (adding) or take away (removing) every role the Group's mapping rules give.
-#[utoipa::path(
+#[endpoint(
     patch,
     path = "/scim/v2/Groups/{id}",
     // Không đăng nhập Autoxide: xác thực bằng token SCIM của khách (D-20261121-scim).
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "scim_patch_group",
     security(("bearer" = [])),
     params(("id" = String, Path, description = "Id of the Group.")),
@@ -206,26 +204,26 @@ async fn scim_replace_group(
 )]
 async fn scim_patch_group(
     State(state): State<Arc<HttpState>>,
-    headers: HeaderMap,
+    headers: Headers,
     Path(id): Path<String>,
-    body: Bytes,
-) -> Response {
+    body: Body,
+) -> Reply {
     let result = async {
         let caller = caller(&state, &headers).await?;
-        state.scim.patch_group(&caller, &id, &json_body(&body)?).await
+        state.scim.patch_group(&caller, &id, &json_body(&body.0)?).await
     };
-    respond(StatusCode::OK, result.await)
+    respond(200, result.await)
 }
 
 /// Delete a SCIM Group.
 ///
 /// Its mapping rules go with it; its members lose the roles it gave them. The token's creator must be
 /// able to take away every role the Group's mapping rules give.
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/scim/v2/Groups/{id}",
     // Không đăng nhập Autoxide: xác thực bằng token SCIM của khách (D-20261121-scim).
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "scim_delete_group",
     security(("bearer" = [])),
     params(("id" = String, Path, description = "Id of the Group.")),
@@ -239,15 +237,15 @@ async fn scim_patch_group(
 )]
 async fn scim_delete_group(
     State(state): State<Arc<HttpState>>,
-    headers: HeaderMap,
+    headers: Headers,
     Path(id): Path<String>,
-) -> Response {
+) -> Reply {
     let result = async {
         let caller = caller(&state, &headers).await?;
         state.scim.delete_group(&caller, &id).await
     };
     match result.await {
-        Ok(()) => StatusCode::NO_CONTENT.into_response(),
-        Err(error) => error.into_response(),
+        Ok(()) => Reply::empty(204),
+        Err(error) => error.reply(),
     }
 }

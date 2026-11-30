@@ -6,33 +6,33 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{
+    Params, Path, Query, Routes, Schema, State, ValidJson, Validate, endpoint,
+};
 use autoxide_kernel::pagination::{NaturalOrderPageQuery, Page, PageQuery, PageRequest, page_of};
 use autoxide_kernel::response::{Data, Problem};
+use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
-use axum::extract::{Path, Query, State};
 use serde::{Deserialize, Serialize};
-use utoipa::{IntoParams, ToSchema};
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 use uuid::Uuid;
-use validator::Validate;
 
 use super::HttpState;
 use super::roles::RoleResponse;
 use crate::permissions::{ROLES_MANAGE, USERS_READ};
 use crate::role::{Membership, MembershipFilter, MembershipRow};
 
-pub(super) fn routes() -> OpenApiRouter<Arc<HttpState>> {
-    OpenApiRouter::new()
-        .routes(routes!(get_user_memberships, replace_user_memberships))
-        .routes(routes!(list_memberships))
-        .routes(routes!(count_memberships))
-        .routes(routes!(get_my_memberships))
+pub(super) fn routes() -> Routes<Arc<HttpState>> {
+    routes![
+        get_user_memberships,
+        replace_user_memberships,
+        list_memberships,
+        count_memberships,
+        get_my_memberships
+    ]
 }
 
 /// The roles a user has in one organization unit.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct MembershipResponse {
     /// The unit; the root unit has the id of the tenant.
     org_id: Uuid,
@@ -61,7 +61,7 @@ impl From<Membership> for MembershipResponse {
 }
 
 /// One role a user has in one unit.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct MembershipRowResponse {
     id: Uuid,
     user_id: Uuid,
@@ -91,7 +91,7 @@ impl From<MembershipRow> for MembershipRowResponse {
 }
 
 /// The roles to give in one unit.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct MembershipRequest {
     /// The unit (see `GET /api/v1/organizations/units`); the id of the tenant is the root.
@@ -101,7 +101,7 @@ pub(crate) struct MembershipRequest {
 }
 
 /// Every unit a user should work in, with the roles there.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct MembershipsRequest {
     /// Replaces every membership the user had; `[]` removes all.
@@ -109,7 +109,7 @@ pub(crate) struct MembershipsRequest {
 }
 
 /// Which memberships to list.
-#[derive(Debug, Default, Deserialize, IntoParams)]
+#[derive(Debug, Default, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct MembershipsQuery {
     /// Only memberships on this unit (with `inherited=true`: also on the units above it).
@@ -159,12 +159,11 @@ pub(crate) async fn memberships(
 ///
 /// Requires `auth.users.read`. One entry per unit, by unit id (`order=desc` reverses it); paged
 /// with `limit` / `cursor`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/users/{id}/memberships",
-    extensions(("x-permissions" = json!(["auth.users.read"]))),
+    permission = "auth.users.read",
     operation_id = "get_user_memberships",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the user."), NaturalOrderPageQuery),
     responses(
         (status = 200, description = "One page of units, by unit id.", body = Page<MembershipResponse>),
@@ -195,12 +194,11 @@ async fn get_user_memberships(
 /// user's next request. The last user with the `admin` role cannot lose it.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     put,
     path = "/users/{id}/memberships",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["auth.roles.manage"]))),
+    permission = "auth.roles.manage", approval = "agent",
     operation_id = "replace_user_memberships",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the user.")),
     request_body = MembershipsRequest,
     responses(
@@ -231,12 +229,11 @@ async fn replace_user_memberships(
 /// Requires `auth.users.read`. Filter by unit, role or user; with `org_id` and `inherited=true`,
 /// memberships on the units above also count (marked `inherited`). Newest first unless
 /// `order=asc`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/memberships",
-    extensions(("x-permissions" = json!(["auth.users.read"]))),
+    permission = "auth.users.read",
     operation_id = "list_memberships",
-    security(("bearer" = [])),
     params(MembershipsQuery, PageQuery),
     responses(
         (status = 200, description = "One page of memberships.", body = Page<MembershipRowResponse>),
@@ -265,7 +262,7 @@ async fn list_memberships(
 }
 
 /// How many people work in one organization unit.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct MemberCountResponse {
     org_id: Uuid,
     /// People with a membership on this unit itself (each person once, whatever their roles).
@@ -280,12 +277,11 @@ pub(crate) struct MemberCountResponse {
 /// Requires `auth.users.read`. One entry per unit of the tree, the root first then by unit id
 /// (`order=desc` reverses it; paged with `limit` / `cursor`), including units nobody works in —
 /// for showing a number next to each unit without reading every membership.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/memberships/counts",
-    extensions(("x-permissions" = json!(["auth.users.read"]))),
+    permission = "auth.users.read",
     operation_id = "count_memberships",
-    security(("bearer" = [])),
     params(NaturalOrderPageQuery),
     responses(
         (status = 200, description = "One page of counts, one entry per unit, the root first.", body = Page<MemberCountResponse>),
@@ -340,12 +336,11 @@ impl From<crate::role::MemberCount> for MemberCountResponse {
 ///
 /// Any signed-in user. One entry per unit, by unit id (`order=desc` reverses it); paged with
 /// `limit` / `cursor`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/me/memberships",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "get_my_memberships",
-    security(("bearer" = [])),
     params(NaturalOrderPageQuery),
     responses(
         (status = 200, description = "One page of units, by unit id. Empty in a tenant entered through a delegation or a support grant: what you may do there is in `GET /api/v1/auth/me`.", body = Page<MembershipResponse>),
