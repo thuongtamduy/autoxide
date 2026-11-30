@@ -19,6 +19,9 @@ use std::process::{Child, Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
 use autoxide_testkit::TestDatabase;
+
+// Kịch bản chỉ chạy từ bản phát hành ngay trước (ma trận nâng cấp của CI).
+mod matrix;
 use sea_orm::DbBackend;
 use serde_json::{Value, json};
 

@@ -17,14 +17,16 @@
 # it with dashes, `0-17-0`), the bucket, the domain. Then:
 #
 #   kubectl -n autoxide apply -f deploy/kubernetes/autoxide.yaml
-#   kubectl -n autoxide wait --for=condition=complete job/autoxide-migrate-<version> --timeout=10m
+#   kubectl -n autoxide wait --for=condition=complete job/autoxide-upgrade-<version> --timeout=30m
 #   kubectl -n autoxide rollout status deployment/autoxide
 #
 # On each update, change `<version>` in its three places (the Job's name too: a Job cannot be changed
-# once created) and apply again: the new Job migrates, then wait for it as above, then the Deployment
-# rolls over without dropping requests (readinessProbe, drain, terminationGracePeriodSeconds). Apply
-# the Job first and the Deployment after it completes when a release notes a migration the old
-# version cannot run with (CHANGELOG.md).
+# once created) and apply again: the new Job runs `autoxide upgrade` (the one upgrade step: checks the
+# release can be upgraded, migrates the main database then every tenant database, checks again), then
+# wait for it as above, then the Deployment rolls over without dropping requests (readinessProbe,
+# drain, terminationGracePeriodSeconds). Apply the Job first and the Deployment after it completes when
+# a release notes a migration the old version cannot run with (CHANGELOG.md). `kubectl -n autoxide logs
+# job/autoxide-upgrade-<version>` prints its report, with the way back.
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -46,12 +48,16 @@ data:
   # AWS_ENDPOINT_URL: "https://<account>.r2.cloudflarestorage.com"   # for an S3-compatible service
   AUTOXIDE_MAIL_FROM: "Autoxide <no-reply@example.com>"
 ---
-# Migrations run once per release, before the new pods start (the server refuses to start while one is
-# pending). A new release needs a new Job name.
+# The upgrade runs once per release, before the new pods start (the server refuses to start while a
+# migration is pending). A new release needs a new Job name. The pods keep nothing on disk, so the
+# backup before migrating is the scheduled backup in S3 (AUTOXIDE_BACKUP_INTERVAL_HOURS, every 24 hours
+# by default): `--backup recent` refuses to migrate unless each database has a good one from the last
+# 30 hours. Refused: wait for the next one, or take one with `autoxide backup` to a volume and run the
+# Job once with `--no-backup` instead.
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: autoxide-migrate-<version>
+  name: autoxide-upgrade-<version>
 spec:
   backoffLimit: 2
   template:
@@ -64,9 +70,9 @@ spec:
         seccompProfile:
           type: RuntimeDefault
       containers:
-        - name: migrate
+        - name: upgrade
           image: ghcr.io/thuongtamduy/autoxide:<version>
-          args: ["migrate", "up", "--all"]
+          args: ["upgrade", "--backup", "recent", "--backup-max-age-hours", "30"]
           envFrom:
             - configMapRef:
                 name: autoxide
