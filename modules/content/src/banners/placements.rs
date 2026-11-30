@@ -4,14 +4,10 @@
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::pagination::{Page, PageRequest, SortValue, fetch_page_by};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_kernel::db::{Queries as _, TenantTx};
+use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
-use sea_orm::sea_query::Expr;
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, EntityTrait, IntoActiveModel, PaginatorTrait, QueryFilter,
-    SqlErr,
-};
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
@@ -19,12 +15,14 @@ use super::{
     ACCEPTS, DEVICES, DISPLAYS, MAX_ITEMS, check_choice, check_display_settings, check_page_kinds,
     invalid, is_key, placement_not_found,
 };
-use crate::entity::{banner, placement};
+use crate::entity::banner::BannerRow;
+use crate::entity::placement::PlacementRow;
+use crate::entity::set_fields;
 use crate::events::{self, Change};
 use crate::permissions::{CONTENT_BANNERS, CONTENT_MANAGE};
 use crate::service::{ContentService, check_length, now};
 
-pub(crate) type Placement = placement::Model;
+pub(crate) type Placement = PlacementRow;
 
 /// Dữ liệu của một vị trí (tạo hay thay toàn bộ).
 #[derive(Debug, Clone, Default)]
@@ -61,16 +59,12 @@ impl ContentService {
     ) -> Result<Page<Placement>, Error> {
         require_read(principal)?;
         // Theo khoá (duy nhất trong khách) rồi id, keyset trong database (index `content_placements_page_idx`).
-        fetch_page_by(
-            placement::Entity::find().scoped(tenant),
-            placement::Column::Key,
-            |row| SortValue::Text(row.key.clone()),
-            placement::Column::Id,
-            |row| row.id,
-            page,
-            tenant.database().read(),
-        )
-        .await
+        tenant
+            .db()
+            .read()
+            .find::<Placement>()
+            .page_by(Placement::KEY, |row| row.key.clone(), Placement::ID, page)
+            .await
     }
 
     pub(crate) async fn get_placement(
@@ -88,12 +82,14 @@ impl ContentService {
         &self,
         tenant: &TenantContext,
     ) -> Result<std::collections::HashMap<Uuid, String>, Error> {
-        Ok(placement::Entity::find()
-            .scoped(tenant)
-            .all(tenant.database().read())
+        Ok(tenant
+            .db()
+            .read()
+            .find::<Placement>()
+            .select((Placement::ID, Placement::KEY))
+            .all()
             .await?
             .into_iter()
-            .map(|row| (row.id, row.key))
             .collect())
     }
 
@@ -102,10 +98,12 @@ impl ContentService {
         tenant: &TenantContext,
         key: &str,
     ) -> Result<Placement, Error> {
-        placement::Entity::find()
-            .scoped(tenant)
-            .filter(placement::Column::Key.eq(key))
-            .one(tenant.database().read())
+        tenant
+            .db()
+            .read()
+            .find::<Placement>()
+            .filter(Placement::KEY.eq(key.to_owned()))
+            .one()
             .await?
             .ok_or_else(|| placement_not_found(key))
     }
@@ -120,14 +118,11 @@ impl ContentService {
         principal.require(&CONTENT_MANAGE)?;
         let at = now();
         let row = checked(tenant, input, Uuid::now_v7(), at, None)?;
-        let transaction = tenant.database().begin_write().await?;
-        let saved = row.into_active_model().insert(&transaction).await.map_err(|error| {
-            if matches!(error.sql_err(), Some(SqlErr::UniqueConstraintViolation(_))) {
-                placement_exists()
-            } else {
-                error.into()
-            }
+        let transaction = tenant.db().begin_write().await?;
+        transaction.insert(row.clone()).exec().await.map_err(|error| {
+            if autoxide_kernel::db::is_unique_violation(&error) { placement_exists() } else { error }
         })?;
+        let saved = row;
         self.record_placement(&transaction, tenant, principal, None, Some(&saved)).await?;
         transaction.commit().await?;
         tracing::info!(placement_id = %saved.id, "display placement created");
@@ -148,21 +143,36 @@ impl ContentService {
         let at = now();
         let input = PlacementInput { key: found.key.clone(), ..input };
         let row = checked(tenant, input, found.id, at, Some(&found))?;
-        let transaction = tenant.database().begin_write().await?;
-        // `reset_all`: mọi cột thành `Set` để câu UPDATE ghi hết; khoá chính giữ `Unchanged`.
-        let mut active = row.clone().into_active_model().reset_all();
-        active.id = sea_orm::ActiveValue::Unchanged(found.id);
-        active.tenant_id = sea_orm::ActiveValue::Unchanged(found.tenant_id);
-        active.created_at = sea_orm::ActiveValue::Unchanged(found.created_at);
-        // Kiểm phiên bản trong chính câu UPDATE: hai người sửa cùng lúc thì một người nhận 412.
-        let updated = placement::Entity::update_many()
-            .set(active)
-            .scoped(tenant)
-            .filter(placement::Column::Id.eq(found.id))
-            .filter(placement::Column::UpdatedAt.eq(expected.unwrap_or(found.updated_at)))
-            .exec(&transaction)
+        let transaction = tenant.db().begin_write().await?;
+        // Mọi cột trừ khoá chính, khách và lúc tạo. Kiểm phiên bản trong chính câu UPDATE: hai người sửa cùng lúc thì
+        // một người nhận 412.
+        let update = set_fields!(transaction.update::<Placement>(), row, Placement {
+            key => KEY,
+            name => NAME,
+            description => DESCRIPTION,
+            max_items => MAX_ITEMS,
+            audience => AUDIENCE,
+            display => DISPLAY,
+            display_settings => DISPLAY_SETTINGS,
+            accepts => ACCEPTS,
+            ratio_w => RATIO_W,
+            ratio_h => RATIO_H,
+            mobile_ratio_w => MOBILE_RATIO_W,
+            mobile_ratio_h => MOBILE_RATIO_H,
+            min_width => MIN_WIDTH,
+            min_height => MIN_HEIGHT,
+            devices => DEVICES,
+            page_kinds => PAGE_KINDS,
+            preset_key => PRESET_KEY,
+            active => ACTIVE,
+            updated_at => UPDATED_AT,
+        });
+        let updated = update
+            .filter(Placement::ID.eq(found.id))
+            .filter(Placement::UPDATED_AT.eq(expected.unwrap_or(found.updated_at)))
+            .exec()
             .await?;
-        if updated.rows_affected == 0 {
+        if updated == 0 {
             return Err(autoxide_kernel::version::changed());
         }
         self.record_placement(&transaction, tenant, principal, Some(&found), Some(&row)).await?;
@@ -179,12 +189,9 @@ impl ContentService {
     ) -> Result<(), Error> {
         principal.require(&CONTENT_MANAGE)?;
         let found = self.placement_by_key(tenant, key).await?;
-        let transaction = tenant.database().begin_write().await?;
-        let banners = banner::Entity::find()
-            .scoped(tenant)
-            .filter(banner::Column::PlacementId.eq(found.id))
-            .count(&transaction)
-            .await?;
+        let transaction = tenant.db().begin_write().await?;
+        let banners =
+            transaction.find::<BannerRow>().filter(BannerRow::PLACEMENT_ID.eq(found.id)).count().await?;
         if banners > 0 {
             return Err(Error::conflict(
                 "content.placement_in_use",
@@ -192,11 +199,7 @@ impl ContentService {
             )
             .with_param("count", banners));
         }
-        placement::Entity::delete_many()
-            .scoped(tenant)
-            .filter(placement::Column::Id.eq(found.id))
-            .exec(&transaction)
-            .await?;
+        transaction.delete::<Placement>().filter(Placement::ID.eq(found.id)).exec().await?;
         self.record_placement(&transaction, tenant, principal, Some(&found), None).await?;
         transaction.commit().await?;
         tracing::info!(placement_id = %found.id, "display placement deleted");
@@ -204,30 +207,29 @@ impl ContentService {
     }
 
     /// Đánh dấu vị trí đã đổi (đặt lại thứ tự banner): `updated_at` mới nếu còn đúng `expected`.
-    pub(crate) async fn touch_placement<C: sea_orm::ConnectionTrait>(
+    pub(crate) async fn touch_placement(
         &self,
-        connection: &C,
-        tenant: &TenantContext,
+        transaction: &TenantTx,
         found: &Placement,
         expected: Option<Timestamp>,
         at: Timestamp,
     ) -> Result<(), Error> {
-        let updated = placement::Entity::update_many()
-            .col_expr(placement::Column::UpdatedAt, Expr::value(at))
-            .scoped(tenant)
-            .filter(placement::Column::Id.eq(found.id))
-            .filter(placement::Column::UpdatedAt.eq(expected.unwrap_or(found.updated_at)))
-            .exec(connection)
+        let updated = transaction
+            .update::<Placement>()
+            .set(Placement::UPDATED_AT, at)
+            .filter(Placement::ID.eq(found.id))
+            .filter(Placement::UPDATED_AT.eq(expected.unwrap_or(found.updated_at)))
+            .exec()
             .await?;
-        if updated.rows_affected == 0 {
+        if updated == 0 {
             return Err(autoxide_kernel::version::changed());
         }
         Ok(())
     }
 
-    async fn record_placement<C: sea_orm::ConnectionTrait>(
+    async fn record_placement(
         &self,
-        connection: &C,
+        connection: &TenantTx,
         tenant: &TenantContext,
         principal: &Principal,
         before: Option<&Placement>,
@@ -337,7 +339,7 @@ pub(crate) fn checked(
     }
     Ok(Placement {
         id,
-        tenant_id: tenant.id().as_uuid(),
+        tenant_id: tenant.id().into(),
         key,
         name,
         description: input.description.trim().to_owned(),

@@ -15,16 +15,15 @@ use std::collections::{HashMap, HashSet};
 
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::resource::Resource;
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_kernel::db::{Cond, Queries as _};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::tenancy::Site;
 use autoxide_media::api::{MediaRef, MediaVisibility};
-use sea_orm::{ColumnTrait, Condition, EntityTrait, QueryFilter, QueryOrder};
 use uuid::Uuid;
 
 use super::items::{Banner, Link, link_of, page_targets};
 use super::placements::Placement;
 use super::{MAX_KEYS, PAGE_KINDS, placement_not_found, strings};
-use crate::entity::{banner, placement};
 use crate::service::ContentService;
 
 /// `max-age` tối đa của đọc công khai: banner đổi thì website thấy sau tối đa chừng này giây.
@@ -110,13 +109,13 @@ impl ContentService {
         if !problems.is_empty() {
             return Err(Error::validation(problems));
         }
-        let read = tenant.database().read();
-        let mut found = placement::Entity::find()
-            .scoped(tenant)
-            .filter(placement::Column::Key.is_in(wanted.clone()))
-            .filter(placement::Column::Active.eq(true))
-            .filter(placement::Column::Audience.eq("site"))
-            .all(read)
+        let read = tenant.db().read();
+        let mut found = read
+            .find::<Placement>()
+            .filter(Placement::KEY.is_in(wanted.clone()))
+            .filter(Placement::ACTIVE.eq(true))
+            .filter(Placement::AUDIENCE.eq("site".to_owned()))
+            .all()
             .await?;
         if strict && found.is_empty() {
             return Err(placement_not_found(wanted.first().map_or("", String::as_str)));
@@ -128,20 +127,17 @@ impl ContentService {
         let rows = if ids.is_empty() {
             Vec::new()
         } else {
-            banner::Entity::find()
-                .scoped(tenant)
-                .filter(banner::Column::PlacementId.is_in(ids))
-                .filter(banner::Column::Status.eq("active"))
-                .filter(banner::Column::Locale.eq(locale.clone()))
-                .filter(banner::Column::OrgId.is_in(lineage))
+            read.find::<Banner>()
+                .filter(Banner::PLACEMENT_ID.is_in(ids))
+                .filter(Banner::STATUS.eq("active".to_owned()))
+                .filter(Banner::LOCALE.eq(locale.clone()))
+                .filter(Banner::ORG_ID.is_in(lineage))
                 .filter(
-                    Condition::any()
-                        .add(banner::Column::EndsAt.is_null())
-                        .add(banner::Column::EndsAt.gt(now)),
+                    Cond::any().with(Banner::ENDS_AT.is_null()).with(Banner::ENDS_AT.gt(Some(now))),
                 )
-                .order_by_asc(banner::Column::Position)
-                .order_by_asc(banner::Column::Id)
-                .all(read)
+                .order_asc(Banner::POSITION)
+                .order_asc(Banner::ID)
+                .all()
                 .await?
         };
         // Mốc gần nhất trong tương lai: banner sắp bắt đầu hay sắp kết thúc.

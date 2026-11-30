@@ -8,25 +8,22 @@ use std::collections::{HashMap, HashSet};
 use autoxide_kernel::access::{OrgTarget, Principal};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
-use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext, root_of};
-use sea_orm::sea_query::Expr;
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, IntoActiveModel, PaginatorTrait,
-    QueryFilter, QueryOrder, QuerySelect,
-};
+use autoxide_kernel::db::{Handle, InTenant, Queries as _, TenantTx, max};
+use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::placements::Placement;
 use super::{banner_not_found, check_choice, strings};
-use crate::entity::{banner, placement};
+use crate::entity::banner::BannerRow;
+use crate::entity::set_fields;
 use crate::events::{self, Change};
 use crate::permissions::{CONTENT_BANNERS, CONTENT_READ};
 use crate::service::{ContentService, now};
 
-pub(crate) type Banner = banner::Model;
+pub(crate) type Banner = BannerRow;
 
 /// Trạng thái của banner.
 pub(crate) const STATUSES: [&str; 3] = ["draft", "active", "archived"];
@@ -138,22 +135,23 @@ impl ContentService {
         if !problems.is_empty() {
             return Err(Error::validation(problems));
         }
-        let scope = principal.scope_condition(permission, banner::Column::OrgId, None)?;
-        let mut select = banner::Entity::find().filter(scope).scoped(tenant);
+        let scope = principal.scope(permission, Banner::ORG_ID, None::<autoxide_kernel::db::Col<Banner, Uuid>>)?;
+        let read = tenant.db().read();
+        let mut select = read.find::<Banner>().filter(scope);
         if let Some(key) = &filter.placement {
             let found = self.placement_by_key(tenant, key).await?;
-            select = select.filter(banner::Column::PlacementId.eq(found.id));
+            select = select.filter(Banner::PLACEMENT_ID.eq(found.id));
         }
         if let Some(org) = filter.org_id {
-            select = select.filter(banner::Column::OrgId.eq(org));
+            select = select.filter(Banner::ORG_ID.eq(org));
         }
         if let Some(status) = filter.status {
-            select = select.filter(banner::Column::Status.eq(status));
+            select = select.filter(Banner::STATUS.eq(status));
         }
         if let Some(locale) = filter.locale {
-            select = select.filter(banner::Column::Locale.eq(locale));
+            select = select.filter(Banner::LOCALE.eq(locale));
         }
-        fetch_page(select, banner::Column::Id, |row| row.id, page, tenant.database().read()).await
+        select.page(Banner::ID, page).await
     }
 
     /// Banner `id` kèm vị trí của nó. Ngoài phạm vi của người gọi: như không có.
@@ -164,11 +162,9 @@ impl ContentService {
         id: Uuid,
     ) -> Result<(Banner, Placement), Error> {
         principal.require(&CONTENT_BANNERS)?;
-        let found = self.find_banner(tenant.database().read(), tenant, id).await?;
-        hidden(
-            principal.require_at(tenant.database().read(), &CONTENT_BANNERS, target(&found)).await,
-            id,
-        )?;
+        let read = tenant.db().read();
+        let found = self.find_banner(&read, id).await?;
+        hidden(principal.require_at(&read, &CONTENT_BANNERS, target(&found)).await, id)?;
         let placement = self.placement_of(tenant, &found).await?;
         Ok((found, placement))
     }
@@ -190,20 +186,21 @@ impl ContentService {
         let at = now();
         let mut row = self.check_banner(tenant, &placement, fields, None).await?;
         row.id = Uuid::now_v7();
-        row.tenant_id = tenant.id().as_uuid();
+        row.tenant_id = tenant.id().into();
         row.placement_id = placement.id;
         row.org_id = org.as_uuid();
         row.created_by = Actor::from(principal).user_id;
         row.created_at = at;
         row.updated_at = at;
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         principal.require_write_at(&transaction, &CONTENT_BANNERS, target(&row)).await?;
-        lock_placement(&transaction, tenant, placement.id).await?;
+        lock_placement(&transaction, placement.id).await?;
         if row.status != "archived" {
-            ensure_room(&transaction, tenant, &placement, &row, None).await?;
+            ensure_room(&transaction, &placement, &row, None).await?;
         }
-        row.position = next_position(&transaction, tenant, placement.id).await?;
-        let saved = row.into_active_model().insert(&transaction).await?;
+        row.position = next_position(&transaction, placement.id).await?;
+        transaction.insert(row.clone()).exec().await?;
+        let saved = row;
         self.record_banner(&transaction, tenant, principal, None, Some(&saved)).await?;
         transaction.commit().await?;
         tracing::info!(banner_id = %saved.id, placement_id = %placement.id, "banner created");
@@ -241,23 +238,45 @@ impl ContentService {
         row.created_by = found.created_by;
         row.created_at = found.created_at;
         row.updated_at = at;
-        let transaction = tenant.database().begin_write().await?;
-        lock_placement(&transaction, tenant, placement.id).await?;
+        let transaction = tenant.db().begin_write().await?;
+        lock_placement(&transaction, placement.id).await?;
         principal.require_write_at(&transaction, &CONTENT_BANNERS, target(&found)).await?;
         if row.status != "archived" && (found.status == "archived" || row.locale != found.locale) {
-            ensure_room(&transaction, tenant, &placement, &row, Some(found.id)).await?;
+            ensure_room(&transaction, &placement, &row, Some(found.id)).await?;
         }
-        // `reset_all`: mọi cột thành `Set` để câu UPDATE ghi hết; khoá chính giữ `Unchanged`.
-        let mut active = row.clone().into_active_model().reset_all();
-        active.id = sea_orm::ActiveValue::Unchanged(found.id);
-        let updated = banner::Entity::update_many()
-            .set(active)
-            .scoped(tenant)
-            .filter(banner::Column::Id.eq(found.id))
-            .filter(banner::Column::UpdatedAt.eq(expected.unwrap_or(found.updated_at)))
-            .exec(&transaction)
+        // Mọi cột trừ khoá chính và khách (các cột giữ nguyên đã chép từ `found` ở trên).
+        let update = set_fields!(transaction.update::<Banner>(), row, Banner {
+            placement_id => PLACEMENT_ID,
+            org_id => ORG_ID,
+            locale => LOCALE,
+            kind => KIND,
+            title => TITLE,
+            subtitle => SUBTITLE,
+            cta_label => CTA_LABEL,
+            tone => TONE,
+            media_id => MEDIA_ID,
+            mobile_media_id => MOBILE_MEDIA_ID,
+            alt => ALT,
+            page_kinds => PAGE_KINDS,
+            page_targets => PAGE_TARGETS,
+            link_kind => LINK_KIND,
+            link_url => LINK_URL,
+            link_id => LINK_ID,
+            starts_at => STARTS_AT,
+            ends_at => ENDS_AT,
+            position => POSITION,
+            status => STATUS,
+            ai_assisted => AI_ASSISTED,
+            created_by => CREATED_BY,
+            created_at => CREATED_AT,
+            updated_at => UPDATED_AT,
+        });
+        let updated = update
+            .filter(Banner::ID.eq(found.id))
+            .filter(Banner::UPDATED_AT.eq(expected.unwrap_or(found.updated_at)))
+            .exec()
             .await?;
-        if updated.rows_affected == 0 {
+        if updated == 0 {
             return Err(autoxide_kernel::version::changed());
         }
         self.record_banner(&transaction, tenant, principal, Some(&found), Some(&row)).await?;
@@ -272,15 +291,11 @@ impl ContentService {
         id: Uuid,
     ) -> Result<(), Error> {
         principal.require(&CONTENT_BANNERS)?;
-        let transaction = tenant.database().begin_write().await?;
-        let found = self.find_banner(&transaction, tenant, id).await?;
+        let transaction = tenant.db().begin_write().await?;
+        let found = self.find_banner(&transaction, id).await?;
         hidden(principal.require_at(&transaction, &CONTENT_BANNERS, target(&found)).await, id)?;
         principal.require_write_at(&transaction, &CONTENT_BANNERS, target(&found)).await?;
-        banner::Entity::delete_many()
-            .scoped(tenant)
-            .filter(banner::Column::Id.eq(id))
-            .exec(&transaction)
-            .await?;
+        transaction.delete::<Banner>().filter(Banner::ID.eq(id)).exec().await?;
         self.record_banner(&transaction, tenant, principal, Some(&found), None).await?;
         transaction.commit().await?;
         tracing::info!(banner_id = %id, "banner deleted");
@@ -312,13 +327,13 @@ impl ContentService {
             }
         }
         let at = now();
-        let transaction = tenant.database().begin_write().await?;
-        let rows = banner::Entity::find()
-            .scoped(tenant)
-            .filter(banner::Column::PlacementId.eq(found.id))
-            .order_by_asc(banner::Column::Position)
-            .order_by_asc(banner::Column::Id)
-            .all(&transaction)
+        let transaction = tenant.db().begin_write().await?;
+        let rows = transaction
+            .find::<Banner>()
+            .filter(Banner::PLACEMENT_ID.eq(found.id))
+            .order_asc(Banner::POSITION)
+            .order_asc(Banner::ID)
+            .all()
             .await?;
         let by_id: HashMap<Uuid, &Banner> = rows.iter().map(|row| (row.id, row)).collect();
         for (index, id) in ids.iter().enumerate() {
@@ -352,7 +367,7 @@ impl ContentService {
             let at_org = OrgTarget::new(OrgId::from_uuid(org), None);
             principal.require_write_at(&transaction, &CONTENT_BANNERS, at_org).await?;
         }
-        self.touch_placement(&transaction, tenant, &found, expected, at).await?;
+        self.touch_placement(&transaction, &found, expected, at).await?;
         let order: Vec<Uuid> = ids
             .iter()
             .copied()
@@ -363,11 +378,11 @@ impl ContentService {
             if by_id.get(id).is_some_and(|row| row.position == position) {
                 continue;
             }
-            banner::Entity::update_many()
-                .col_expr(banner::Column::Position, Expr::value(position))
-                .scoped(tenant)
-                .filter(banner::Column::Id.eq(*id))
-                .exec(&transaction)
+            transaction
+                .update::<Banner>()
+                .set(Banner::POSITION, position)
+                .filter(Banner::ID.eq(*id))
+                .exec()
                 .await?;
         }
         let event = events::BannerChanged(Change {
@@ -388,30 +403,33 @@ impl ContentService {
         Ok(Placement { updated_at: at, ..found })
     }
 
-    async fn find_banner<C: ConnectionTrait>(
+    async fn find_banner(
         &self,
-        connection: &C,
-        tenant: &TenantContext,
+        connection: &impl Handle<Access = InTenant>,
         id: Uuid,
     ) -> Result<Banner, Error> {
-        banner::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(connection)
+        connection
+            .find::<Banner>()
+            .filter(Banner::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| banner_not_found(id))
     }
 
     async fn placement_of(&self, tenant: &TenantContext, row: &Banner) -> Result<Placement, Error> {
-        placement::Entity::find_by_id(row.placement_id)
-            .scoped(tenant)
-            .one(tenant.database().read())
+        tenant
+            .db()
+            .read()
+            .find::<Placement>()
+            .filter(Placement::ID.eq(row.placement_id))
+            .one()
             .await?
             .ok_or_else(|| Error::internal("a banner points to a missing placement"))
     }
 
-    async fn record_banner<C: ConnectionTrait>(
+    async fn record_banner(
         &self,
-        connection: &C,
+        connection: &TenantTx,
         tenant: &TenantContext,
         principal: &Principal,
         before: Option<&Banner>,
@@ -474,24 +492,23 @@ pub(crate) fn page_targets(raw: &str) -> Vec<PageTarget> {
 }
 
 /// Vị trí còn chỗ cho banner `row` (đếm banner chưa lưu trữ cùng nút và ngôn ngữ, trừ `except`).
-async fn ensure_room<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
+async fn ensure_room(
+    transaction: &TenantTx,
     placement: &Placement,
     row: &Banner,
     except: Option<Uuid>,
 ) -> Result<(), Error> {
-    let mut select = banner::Entity::find()
-        .scoped(tenant)
-        .filter(banner::Column::PlacementId.eq(placement.id))
-        .filter(banner::Column::OrgId.eq(row.org_id))
-        .filter(banner::Column::Locale.eq(row.locale.clone()))
-        .filter(banner::Column::Status.ne("archived"));
+    let mut select = transaction
+        .find::<Banner>()
+        .filter(Banner::PLACEMENT_ID.eq(placement.id))
+        .filter(Banner::ORG_ID.eq(row.org_id))
+        .filter(Banner::LOCALE.eq(row.locale.clone()))
+        .filter(Banner::STATUS.ne("archived".to_owned()));
     if let Some(id) = except {
-        select = select.filter(banner::Column::Id.ne(id));
+        select = select.filter(Banner::ID.ne(id));
     }
-    let count = select.count(connection).await?;
-    if count >= u64::try_from(placement.max_items).unwrap_or(0) {
+    let count = select.count().await?;
+    if count >= i64::from(placement.max_items) {
         return Err(Error::conflict(
             "content.placement_full",
             "The placement already has {max} banners; archive one first.",
@@ -504,33 +521,21 @@ async fn ensure_room<C: ConnectionTrait>(
 /// Khoá dòng vị trí banner tới hết `transaction` ghi (D-181): đếm số banner (`max_items`) và lấy
 /// `position` kế tiếp rồi mới ghi — hai lần tạo cùng lúc từng cùng đếm thiếu trên Postgres, vượt
 /// `max_items` và trùng `position`.
-async fn lock_placement(
-    transaction: &sea_orm::DatabaseTransaction,
-    tenant: &TenantContext,
-    placement_id: Uuid,
-) -> Result<(), Error> {
-    autoxide_kernel::rows::lock_one(
-        transaction,
-        placement::Entity::find_by_id(placement_id).scoped(tenant),
-    )
-    .await?;
+async fn lock_placement(transaction: &TenantTx, placement_id: Uuid) -> Result<(), Error> {
+    transaction.find::<Placement>().for_update().filter(Placement::ID.eq(placement_id)).one().await?;
     Ok(())
 }
 
-async fn next_position<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
-    placement_id: Uuid,
-) -> Result<i32, Error> {
-    let last: Option<i32> = banner::Entity::find()
-        .scoped(tenant)
-        .select_only()
-        .column_as(banner::Column::Position.max(), "position")
-        .filter(banner::Column::PlacementId.eq(placement_id))
-        .into_tuple::<Option<i32>>()
-        .one(connection)
+async fn next_position(transaction: &TenantTx, placement_id: Uuid) -> Result<i32, Error> {
+    let last: Option<i32> = transaction
+        .find::<Banner>()
+        .filter(Banner::PLACEMENT_ID.eq(placement_id))
+        .select((max(Banner::POSITION),))
+        .all()
         .await?
-        .flatten();
+        .into_iter()
+        .next()
+        .and_then(|(last,)| last);
     Ok(last.map_or(0, |last| last.saturating_add(1)))
 }
 
