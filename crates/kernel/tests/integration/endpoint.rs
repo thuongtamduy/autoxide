@@ -219,3 +219,44 @@ fn matchit_khop_voi_axum() {
         assert_eq!(axum_conflict, conflict, "axum {first} {second}");
     }
 }
+
+/// Fails: the error answer must not be stored either.
+#[endpoint(get, path = "/secret-error", public, responses((status = 404, description = "Not found.", body = autoxide_kernel::response::Problem)))]
+async fn secret_error() -> Result<&'static str, autoxide_kernel::error::Error> {
+    Err(autoxide_kernel::error::Error::not_found("probe.not_found", "No such thing."))
+}
+
+struct Secrets;
+
+impl Module for Secrets {
+    fn name(&self) -> &'static str {
+        "secrets"
+    }
+
+    fn endpoints(&self) -> Routes {
+        // `nested` khai sau `no_store`: không được đánh dấu.
+        let marked: Routes = routes![ping, secret_error];
+        marked.no_store().merge(routes![nested])
+    }
+}
+
+#[tokio::test]
+async fn no_store_danh_dau_moi_response_ke_ca_loi() {
+    TestDatabase::run(async |test| {
+        let app = TestApp::builder(test).module(Secrets).build().await.unwrap();
+        let ok = app.get("/api/v1/secrets/ping").send().await.unwrap();
+        assert_eq!(ok.status(), StatusCode::OK);
+        assert_eq!(ok.headers()["cache-control"], "no-store");
+        let error = app.get("/api/v1/secrets/secret-error").send().await.unwrap();
+        assert_eq!(error.status(), StatusCode::NOT_FOUND);
+        assert_eq!(error.headers()["cache-control"], "no-store");
+        let other = app.get("/api/v1/secrets").send().await.unwrap();
+        assert_eq!(other.status(), StatusCode::OK);
+        assert_ne!(
+            other.headers().get("cache-control").and_then(|value| value.to_str().ok()),
+            Some("no-store")
+        );
+    })
+    .await
+    .unwrap();
+}

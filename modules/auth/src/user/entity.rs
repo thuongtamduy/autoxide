@@ -78,3 +78,26 @@ pub(crate) fn realm_str(realm: autoxide_kernel::access::Realm) -> &'static str {
         autoxide_kernel::access::Realm::Staff => "staff",
     }
 }
+
+/// Một dòng của `auth_user` trên lớp `db` của kernel (D-20261126-kernel-data-layer). Vùng đã chuyển đọc / khoá dòng
+/// người dùng qua bản ghi này; [`Model`] (SeaORM) còn cho phần chưa chuyển của module.
+#[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "auth_user", scope = tenant)]
+pub(crate) struct UserRow {
+    #[record(primary_key)]
+    pub id: Uuid,
+    pub tenant_id: autoxide_kernel::db::TenantKey,
+    pub email: String,
+    pub name: String,
+    pub password_hash: Option<String>,
+    pub disabled_at: Option<Timestamp>,
+    pub email_verified_at: Option<Timestamp>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+    pub last_sign_in_at: Option<Timestamp>,
+    pub search_text: String,
+    pub locale: Option<String>,
+    pub time_zone: Option<String>,
+    pub realm: String,
+    pub phone_key: Option<String>,
+}
