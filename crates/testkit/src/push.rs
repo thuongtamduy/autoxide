@@ -13,6 +13,7 @@ use autoxide_kernel::unstable::zns::{ZnsMessage, ZnsSender};
 
 /// A fake ZNS sender: keeps every message.
 #[derive(Default)]
+#[non_exhaustive]
 pub struct FakeZnsSender {
     pub sent: Mutex<Vec<ZnsMessage>>,
 }
@@ -45,6 +46,7 @@ impl ZnsSender for FakeZnsSender {
 
 /// A fake web push: keeps the (endpoint, content) sent; an endpoint in `gone` returns [`PushDelivery::Gone`].
 #[derive(Default)]
+#[non_exhaustive]
 pub struct FakeWebPushSender {
     pub sent: Mutex<Vec<(String, PushContent)>>,
     gone: Mutex<HashSet<String>>,
@@ -96,6 +98,7 @@ impl WebPushSender for FakeWebPushSender {
 
 /// A fake mobile push: keeps the (token, content) sent; a token in `gone` returns [`PushDelivery::Gone`].
 #[derive(Default)]
+#[non_exhaustive]
 pub struct FakeMobilePushSender {
     pub sent: Mutex<Vec<(String, PushContent)>>,
     gone: Mutex<HashSet<String>>,

@@ -48,6 +48,7 @@ pub const PLACEMENT_STORAGE: &str = "kernel.placement_storage";
 /// A file storage and the tenants that use it (the orphan-file cleanup job scans each storage): the shared
 /// storage (`placement = None`) or a placement's own storage.
 #[derive(Clone)]
+#[non_exhaustive]
 pub struct FileStore {
     pub placement: Option<PlacementId>,
     pub storage: Arc<dyn Storage>,

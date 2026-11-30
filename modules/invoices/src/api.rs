@@ -38,6 +38,7 @@ pub fn is_sales_kind(kind: &str) -> bool {
 /// The buyer printed on a document (a copy taken when the document is written).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[schema(as = InvoicesBuyer)]
+#[non_exhaustive]
 pub struct Buyer {
     /// `consumer` or `business`.
     #[serde(default = "consumer")]
@@ -240,6 +241,7 @@ impl NewDocument {
 /// One line of a document.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[schema(as = InvoicesLine)]
+#[non_exhaustive]
 pub struct DocumentLine {
     pub line_no: i32,
     pub kind: String,
@@ -261,6 +263,7 @@ pub struct DocumentLine {
 /// An accounting document (invoice, receipt, note…).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[schema(as = InvoicesDocument)]
+#[non_exhaustive]
 pub struct Document {
     pub id: Uuid,
     /// The unit that writes the document.
@@ -317,6 +320,7 @@ pub struct Document {
 
 /// Print format.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum RenderFormat {
     /// HTML built from the tenant's template (or the default template).
     Html,

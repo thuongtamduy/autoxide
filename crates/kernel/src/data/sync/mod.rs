@@ -188,6 +188,7 @@ pub(crate) fn logs(
 /// Where to start reading a change feed.
 #[derive(Debug, Clone, Default, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
+#[non_exhaustive]
 pub struct ChangesQuery {
     /// The `cursor` of the last change you applied. Leave it out the first time: you get every
     /// change the server still keeps (load the list endpoint first — changes carry the current
@@ -512,6 +513,7 @@ mod change {
     #[sea_orm::model]
     #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
     #[sea_orm(table_name = "sync_change")]
+    #[non_exhaustive]
     pub struct Model {
         #[sea_orm(primary_key, auto_increment = false)]
         pub id: Uuid,

@@ -43,6 +43,7 @@ pub const FUNNEL_STEPS_MAX: usize = 10;
 
 /// Value type of a property.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum PropKind {
     /// String, at most 100 characters.
     Text,
@@ -76,6 +77,7 @@ pub const PROP_TEXT_MAX: usize = 100;
 
 /// A property allowed on an event type.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Prop {
     pub name: &'static str,
     pub kind: PropKind,
@@ -129,6 +131,7 @@ pub type ExtractHit = fn(&Delivered) -> Result<Option<ServerHit>, Error>;
 
 /// Source of an event type.
 #[derive(Clone, Copy)]
+#[non_exhaustive]
 pub enum Source {
     /// The website sends it through the public endpoint.
     Browser,
@@ -147,6 +150,7 @@ impl std::fmt::Debug for Source {
 
 /// An event type declared by a module.
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct AnalyticsEvent {
     /// `<module>.<event>`, e.g. `catalog.product_viewed`.
     pub key: &'static str,
@@ -203,6 +207,7 @@ impl AnalyticsEvent {
 
 /// A funnel declared by a module: the steps are event types (of any module), in order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Funnel {
     /// `<module>.<funnel>`, e.g. `orders.checkout`.
     pub key: &'static str,

@@ -43,6 +43,7 @@ fn cell_text(value: &str) -> String {
 
 /// Error when reading CSV. `line` is the file's line number (counted from 1) where the error occurred.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum CsvError {
     /// An opening quote that is not closed by the end of the file.
     UnterminatedQuote { line: usize },

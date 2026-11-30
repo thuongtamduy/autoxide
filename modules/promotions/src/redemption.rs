@@ -612,7 +612,7 @@ async fn take<C: ConnectionTrait>(
                     promotion::Column::Id.eq(pid).and(promotion::Column::TenantId.eq(tenant_id)),
                 ),
                 quantity,
-                Bounds { floor: 0, ceiling },
+                Bounds::new(0, ceiling),
             )
             .await?
         }
@@ -623,7 +623,7 @@ async fn take<C: ConnectionTrait>(
                 promotion::Column::BudgetUsedMinor,
                 promotion::Column::Id.eq(pid).and(promotion::Column::TenantId.eq(tenant_id)),
                 quantity,
-                Bounds { floor: 0, ceiling },
+                Bounds::new(0, ceiling),
             )
             .await?
         }
@@ -655,7 +655,7 @@ async fn take<C: ConnectionTrait>(
                     .and(daily_usage::Column::PromotionId.eq(pid))
                     .and(daily_usage::Column::Day.eq(day)),
                 quantity,
-                Bounds { floor: 0, ceiling: program.daily_usage_limit.unwrap_or(i64::MAX) },
+                Bounds::new(0, program.daily_usage_limit.unwrap_or(i64::MAX)),
             )
             .await?
         }
@@ -713,7 +713,7 @@ async fn take<C: ConnectionTrait>(
                     .and(customer_usage::Column::BuyerKey.eq(key))
                     .and(customer_usage::Column::PeriodKey.eq(period)),
                 quantity,
-                Bounds { floor: 0, ceiling },
+                Bounds::new(0, ceiling),
             )
             .await?
         }
@@ -731,7 +731,7 @@ async fn take<C: ConnectionTrait>(
                 flash_item::Column::QuantityUsed,
                 flash_item::Column::Id.eq(item.id),
                 quantity,
-                Bounds { floor: 0, ceiling: item.quantity_limit.unwrap_or(i64::MAX) },
+                Bounds::new(0, item.quantity_limit.unwrap_or(i64::MAX)),
             )
             .await?
         }
@@ -749,7 +749,7 @@ async fn take<C: ConnectionTrait>(
                 gift_option::Column::QuantityUsed,
                 gift_option::Column::Id.eq(gift.id),
                 quantity,
-                Bounds { floor: 0, ceiling: gift.stock_limit.unwrap_or(i64::MAX) },
+                Bounds::new(0, gift.stock_limit.unwrap_or(i64::MAX)),
             )
             .await?
         }
@@ -762,7 +762,7 @@ async fn take<C: ConnectionTrait>(
                 code::Column::UsageCount,
                 code::Column::Id.eq(code_id),
                 quantity,
-                Bounds { floor: 0, ceiling: found.usage_limit.unwrap_or(i64::MAX) },
+                Bounds::new(0, found.usage_limit.unwrap_or(i64::MAX)),
             )
             .await?
         }

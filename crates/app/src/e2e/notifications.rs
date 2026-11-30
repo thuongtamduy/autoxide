@@ -60,8 +60,7 @@ async fn call(
 
 /// Tài khoản thật trong khách `tenant`.
 async fn account(app: &TestApp, tenant: &TenantContext, email: &str, admin: bool) -> Uuid {
-    let account =
-        NewAccount { email: email.to_owned(), name: email.to_owned(), password: None, admin };
+    let account = NewAccount::new(email.to_owned(), email.to_owned()).admin(admin);
     app.api::<dyn Accounts>().unwrap().create(tenant, account).await.unwrap().id
 }
 
@@ -191,12 +190,7 @@ async fn rut_dong_y_huy_tin_quang_cao_dang_cho() {
         let ledger = app.api::<dyn ConsentLedger>().unwrap();
         let subject = ConsentSubject::Email("buyer@example.com".to_owned());
         let key = ConsentKey::new("marketing", "", "");
-        let evidence = ConsentEvidence {
-            text: "Tôi đồng ý nhận tin khuyến mãi.".to_owned(),
-            text_version: "1".to_owned(),
-            source: "checkout".to_owned(),
-            ip_fingerprint: None,
-        };
+        let evidence = ConsentEvidence::new("Tôi đồng ý nhận tin khuyến mãi.", "1", "checkout");
         ledger.grant(DEFAULT_TENANT, subject.clone(), key.clone(), evidence, "e2e:grant").await.unwrap();
         let notification = Notification::new(PROMO.key(), Recipient::Email("buyer@example.com".to_owned()), json!({}), "promo-1");
         let outcome = notifier.notify(DEFAULT_TENANT, notification).await.unwrap();

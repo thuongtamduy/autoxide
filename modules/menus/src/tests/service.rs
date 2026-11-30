@@ -369,25 +369,23 @@ async fn nhap_menu_cu_hai_lan_khong_nhan_doi() {
         let (service, t) = (&harness.service, &harness.tenant);
         let entry = Uuid::now_v7();
         let term = Uuid::now_v7();
-        let old = |key: &str, locale: &str| LegacyMenu {
-            key: key.into(),
-            locale: locale.into(),
-            items: vec![
-                LegacyMenuItem {
-                    label: "About".into(),
-                    target: LegacyTarget::Entry(entry),
-                    children: vec![LegacyMenuItem {
-                        label: "Docs".into(),
-                        target: LegacyTarget::Url("/docs".into()),
-                        children: vec![],
-                    }],
-                },
-                LegacyMenuItem {
-                    label: "Travel".into(),
-                    target: LegacyTarget::Term(term),
-                    children: vec![],
-                },
-            ],
+        let old = |key: &str, locale: &str| {
+            LegacyMenu::new(
+                key,
+                locale,
+                vec![
+                    LegacyMenuItem::new(
+                        "About",
+                        LegacyTarget::Entry(entry),
+                        vec![LegacyMenuItem::new(
+                            "Docs",
+                            LegacyTarget::Url("/docs".into()),
+                            vec![],
+                        )],
+                    ),
+                    LegacyMenuItem::new("Travel", LegacyTarget::Term(term), vec![]),
+                ],
+            )
         };
         *harness.legacy.0.lock().unwrap() =
             vec![old("main", "en"), old("footer", "vi"), old("main", "fr")];
@@ -562,15 +560,11 @@ async fn hai_khach_cung_khoa_khong_lo_menu_va_cache() {
         assert_eq!(nodes[0].item.label, "Home A");
 
         // Nhập menu cũ: mỗi khách một bản, chạy lại ở một khách không nhân đôi.
-        *harness.legacy.0.lock().unwrap() = vec![LegacyMenu {
-            key: "old".into(),
-            locale: "en".into(),
-            items: vec![LegacyMenuItem {
-                label: "Docs".into(),
-                target: LegacyTarget::Url("/docs".into()),
-                children: vec![],
-            }],
-        }];
+        *harness.legacy.0.lock().unwrap() = vec![LegacyMenu::new(
+            "old",
+            "en",
+            vec![LegacyMenuItem::new("Docs", LegacyTarget::Url("/docs".into()), vec![])],
+        )];
         for tenant in [a, b] {
             assert_eq!(
                 service.import_content_menus(tenant, None, false).await.unwrap().imported.len(),
@@ -596,8 +590,7 @@ async fn hai_khach_cung_khoa_khong_lo_menu_va_cache() {
 async fn lenh_nhap_theo_khach() {
     TestDatabase::run(async |test| {
         let harness = harness(test).await;
-        *harness.legacy.0.lock().unwrap() =
-            vec![LegacyMenu { key: "old".into(), locale: "en".into(), items: vec![] }];
+        *harness.legacy.0.lock().unwrap() = vec![LegacyMenu::new("old", "en", vec![])];
         let registry = autoxide_kernel::tenancy::DatabaseRegistry::single(harness.database.clone());
         let task = crate::legacy::task(harness.service.clone(), registry);
         let unknown = task.parse(&["tenant=nope".to_owned()]).unwrap();

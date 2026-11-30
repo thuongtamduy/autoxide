@@ -438,12 +438,8 @@ mod tests {
             let accounts = settings.modules.api::<dyn Accounts>().unwrap();
             let dispatcher = settings.modules.dispatcher().unwrap();
 
-            let account = NewAccount {
-                email: "ada@example.com".to_owned(),
-                name: "Ada".to_owned(),
-                password: None,
-                admin: true,
-            };
+            let account =
+                NewAccount::new("ada@example.com".to_owned(), "Ada".to_owned()).admin(true);
             let ada =
                 accounts.create(&TenantContext::default_on(db.clone()), account).await.unwrap();
             assert_eq!(dispatcher.run_once().await.unwrap(), 1);
@@ -536,11 +532,10 @@ mod tests {
                     .unwrap();
             let accounts = runtime.modules.api::<dyn Accounts>().unwrap();
             let password = "correct horse battery staple";
-            let account = |email: &str, admin: bool| NewAccount {
-                email: email.to_owned(),
-                name: "Someone".to_owned(),
-                password: Some(password.to_owned()),
-                admin,
+            let account = |email: &str, admin: bool| {
+                NewAccount::new(email.to_owned(), "Someone".to_owned())
+                    .password(Some(password.to_owned()))
+                    .admin(admin)
             };
             let root = accounts
                 .create(

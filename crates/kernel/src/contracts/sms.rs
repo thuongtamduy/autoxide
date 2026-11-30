@@ -73,6 +73,7 @@ impl fmt::Debug for PhoneNumber {
 
 /// Purpose of the message.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum SmsPurpose {
     /// One-time code.
     Otp,

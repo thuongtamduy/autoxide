@@ -208,6 +208,7 @@ pub(super) mod entity {
     #[sea_orm::model]
     #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
     #[sea_orm(table_name = "kernel_tenant_domains")]
+    #[non_exhaustive]
     pub struct Model {
         #[sea_orm(primary_key, auto_increment = false)]
         pub id: Uuid,
@@ -246,6 +247,7 @@ const REVOKED: &str = "revoked";
 /// The DNS record that proves the tenant owns the domain.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[schema(as = TenantDomainRecord)]
+#[non_exhaustive]
 pub struct DomainRecord {
     /// Always `TXT`.
     #[serde(rename = "type")]
@@ -261,6 +263,7 @@ pub struct DomainRecord {
 
 /// A domain of the tenant: requests to a verified domain reach this tenant.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[non_exhaustive]
 pub struct TenantDomain {
     pub id: Uuid,
     /// Lower case, without port or trailing dot; international names in punycode.

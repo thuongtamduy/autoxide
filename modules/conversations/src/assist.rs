@@ -117,14 +117,14 @@ impl ConversationsService {
         let decision = responder
             .decide(
                 tenant,
-                InboundQuestion {
-                    org_id: thread.org_id,
-                    thread: format!("conversations.thread:{thread_id}"),
-                    requester: Requester::User(customer),
-                    text: question.body.clone(),
-                    locale: thread.locale.clone().unwrap_or_else(|| "vi".to_owned()),
-                    auto_replies_in_row: u32::try_from(thread.auto_replies_in_row).unwrap_or(0),
-                },
+                InboundQuestion::new(
+                    thread.org_id,
+                    format!("conversations.thread:{thread_id}"),
+                    Requester::User(customer),
+                    question.body.clone(),
+                    thread.locale.clone().unwrap_or_else(|| "vi".to_owned()),
+                    u32::try_from(thread.auto_replies_in_row).unwrap_or(0),
+                ),
             )
             .await?;
         let at = now();
@@ -194,7 +194,8 @@ impl ConversationsService {
                     .await?;
                 self.record_update(&transaction, tenant, Actor::system(), &current).await?;
             }
-            ReplyDecision::Handoff => {
+            // `ReplyDecision` is `#[non_exhaustive]`: a decision this build does not know goes to a person.
+            ReplyDecision::Handoff | _ => {
                 changes = changes.col_expr(thread::Column::NeedsAgent, Expr::value(true));
                 changes
                     .filter(thread::Column::Id.eq(thread_id))
@@ -364,16 +365,14 @@ impl ConversationsService {
             .collect();
         let mut links = vec![format!("conversations.thread:{id}")];
         links.extend(before.subject.clone());
-        let ticket = NewTicket {
-            org_id: before.org_id,
-            requester: Requester::User(customer),
-            requester_name: String::new(),
-            category: "other".to_owned(),
-            subject: "Chat".to_owned(),
-            body: if body.trim().is_empty() { "(chat)".to_owned() } else { body },
-            links,
-            reference: format!("conversations.thread:{id}"),
-        };
+        let ticket = NewTicket::new(
+            before.org_id,
+            Requester::User(customer),
+            "Chat",
+            if body.trim().is_empty() { "(chat)".to_owned() } else { body },
+            format!("conversations.thread:{id}"),
+        )
+        .links(links);
         // Ngoài transaction ghi: gọi module khác.
         let opened = intake.open(tenant, ticket).await?;
         if before.ticket_id == Some(opened.id) {

@@ -67,6 +67,7 @@ mod deploy_metrics;
 mod doc_language;
 mod docs;
 mod doctor;
+mod exhaustive;
 mod external;
 mod hints;
 mod i18n;
@@ -422,6 +423,8 @@ fn check() -> ExitCode {
         violations.extend(library_layer::check_strict(&workspace)?);
         // Migration chưa phát hành không xoá / đổi tên / thêm NOT NULL không mặc định (D-20261128-migration-safety).
         violations.extend(migration_safety::check(&workspace)?);
+        // Kiểu công khai lớn thêm không làm vỡ người dùng; `#[deprecated]` nêu cái thay thế (bước 71 G1).
+        violations.extend(exhaustive::check(&workspace.root)?);
         violations.extend(decisions::check(&workspace.root)?);
         violations.extend(changelog::check(&workspace.root)?);
         violations.extend(metric_labels::check(&workspace.root)?);

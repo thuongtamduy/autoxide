@@ -91,6 +91,7 @@ pub fn normal_side_of(purpose: &str) -> Option<Side> {
 /// The other party an account is kept for (a seller, a customer, a carrier…).
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
 #[schema(as = LedgerCounterparty)]
+#[non_exhaustive]
 pub struct Counterparty {
     /// `org`, `customer`, `supplier`, `carrier`, `partner`, `bank_account`, or `<module>.<kind>`.
     pub kind: String,
@@ -106,6 +107,7 @@ impl Counterparty {
 
 /// Natural key of an account: ledger (branch), purpose, subject, currency.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub struct AccountKey {
     pub book: OrgId,
     pub purpose: String,
@@ -170,6 +172,7 @@ pub enum LineAccount {
 
 /// A line of a new entry.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct NewLine {
     pub account: LineAccount,
     pub side: Side,
@@ -284,6 +287,7 @@ impl NewReversal {
 /// One line of an entry.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[schema(as = LedgerEntryLine)]
+#[non_exhaustive]
 pub struct EntryLine {
     pub line_no: i32,
     pub account_id: Uuid,
@@ -298,6 +302,7 @@ pub struct EntryLine {
 /// A ledger entry.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[schema(as = LedgerEntry)]
+#[non_exhaustive]
 pub struct Entry {
     pub id: Uuid,
     pub book_id: Uuid,
@@ -327,6 +332,7 @@ pub struct Entry {
 /// A payment collected through a licensed partner.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[schema(as = LedgerPayment)]
+#[non_exhaustive]
 pub struct Payment {
     pub id: Uuid,
     /// The unit that receives the money (its book gets the entries).
@@ -366,6 +372,7 @@ pub struct Payment {
 /// A refund of (part of) a payment.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[schema(as = LedgerRefund)]
+#[non_exhaustive]
 pub struct Refund {
     pub id: Uuid,
     pub payment_id: Uuid,
@@ -554,6 +561,7 @@ impl CodRemittance {
 /// The money-flow settings in force for a unit (set on it or inherited from the nearest unit above).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[schema(as = LedgerFlowSettings)]
+#[non_exhaustive]
 pub struct FlowSettings {
     /// The unit asked about.
     pub org_id: Uuid,
@@ -586,6 +594,7 @@ pub enum Collection {
 
 /// Amounts of a sale: `gross` = `net` + `vat` (tax computed by `TaxEngine`, outside the ledger).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct SaleAmounts {
     pub gross: Money,
     pub net: Money,
@@ -662,6 +671,7 @@ impl Settlement {
 
 /// Result of [`Ledger::settle`].
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Settled {
     pub mode: FlowMode,
     /// Branch of the ledger that receives the entry (the seller in self-collect mode, the marketplace in the other two).
@@ -675,6 +685,7 @@ pub struct Settled {
 /// The seller's share of a sale held until the return window ends.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[schema(as = LedgerHold)]
+#[non_exhaustive]
 pub struct Hold {
     pub id: Uuid,
     pub book_id: Uuid,
@@ -700,6 +711,7 @@ pub struct Hold {
 /// A payout of a seller's available balance through the payout partner.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[schema(as = LedgerPayout)]
+#[non_exhaustive]
 pub struct Payout {
     pub id: Uuid,
     pub book_id: Uuid,
@@ -803,6 +815,7 @@ impl NewTransferPayment {
 /// An exchange rate in force from a day: 1 `base` = `rate` `quote`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[schema(as = LedgerExchangeRate)]
+#[non_exhaustive]
 pub struct ExchangeRate {
     pub id: Uuid,
     /// ISO 4217 code, e.g. `USD`.
@@ -861,6 +874,7 @@ impl JournalQuery {
 /// One line of the general journal, with its entry and account.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[schema(as = LedgerJournalLine)]
+#[non_exhaustive]
 pub struct JournalLine {
     pub line_id: Uuid,
     pub entry_id: Uuid,

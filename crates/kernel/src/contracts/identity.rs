@@ -18,6 +18,7 @@ use crate::tenancy::TenantId;
 
 /// Kind of party being verified.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum PartyType {
     Individual,
     HouseholdBusiness,
@@ -45,6 +46,7 @@ impl PartyType {
 
 /// Verification method.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum VerificationMethod {
     /// VNeID electronic identity account (through an authorized provider).
     Vneid,

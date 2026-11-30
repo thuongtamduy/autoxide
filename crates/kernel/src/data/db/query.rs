@@ -73,6 +73,7 @@ pub trait Queries: Handle + Sized {
 impl<H: Handle> Queries for H {}
 
 /// A subquery built from a handle (already filtered by tenant), for `Col::in_sub`.
+#[non_exhaustive]
 pub struct Sub<S, T> {
     pub(crate) statement: SelectStatement,
     pub(crate) subs: Subs,
@@ -91,6 +92,7 @@ impl<S: Record, T> Sub<S, T> {
 }
 
 /// A `SELECT` of rows of `R`, built step by step.
+#[non_exhaustive]
 pub struct Find<'h, H, R> {
     handle: &'h H,
     statement: SelectStatement,
@@ -544,6 +546,7 @@ pub trait HasId: Record {
 }
 
 /// A `select((…))` with optional `group_by`, read as tuples.
+#[non_exhaustive]
 pub struct Grouped<'h, H, R, Out> {
     find: Find<'h, H, R>,
     _marker: PhantomData<fn() -> Out>,

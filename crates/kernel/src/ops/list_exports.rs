@@ -138,6 +138,7 @@ fn encode(text: &str) -> String {
 
 /// One page of the export.
 #[derive(Debug, Clone, Default)]
+#[non_exhaustive]
 pub struct ExportPage {
     /// Each row has every column of [`ExportInfo::columns`], in the same order.
     pub rows: Vec<Vec<String>>,

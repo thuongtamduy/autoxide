@@ -140,6 +140,7 @@ impl fmt::Debug for TimeOfDay {
 
 /// A day of the week, Monday first (ISO 8601).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[non_exhaustive]
 pub enum Weekday {
     Monday,
     Tuesday,

@@ -271,6 +271,7 @@ impl ProviderAccounts {
 /// [`Environment::parse`], then chooses between TWO fixed operator-set addresses (`AUTOXIDE_<NAME>_API_URL`,
 /// `AUTOXIDE_<NAME>_SANDBOX_API_URL`) — a tenant never types an address itself.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
 pub enum Environment {
     /// Default when the tenant does not set one.
     #[default]
@@ -337,6 +338,7 @@ pub fn webhook_unknown() -> Error {
 
 /// The address the connector's HTTP client calls.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Target {
     /// A provider address set by the connector / operator (not chosen by the tenant).
     Fixed,
@@ -432,6 +434,7 @@ pub async fn read_body(
 
 /// The provider's response: HTTP status and raw body.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct ProviderReply {
     pub status: u16,
     pub body: bytes::Bytes,

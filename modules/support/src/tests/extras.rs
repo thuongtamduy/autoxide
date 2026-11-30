@@ -27,11 +27,11 @@ impl ComplaintIntake for FakeComplaints {
     ) -> Result<CaseRef, Error> {
         let mut cases = self.0.lock().unwrap();
         if let Some((_, id)) = cases.iter().find(|(source, _)| *source == complaint.source_ref) {
-            return Ok(CaseRef { id: *id, created: false });
+            return Ok(CaseRef::new(*id, false));
         }
         let id = Uuid::now_v7();
         cases.push((complaint.source_ref, id));
-        Ok(CaseRef { id, created: true })
+        Ok(CaseRef::new(id, true))
     }
 }
 

@@ -358,7 +358,7 @@ impl SupportIntake for FakeIntake {
         if !opened.iter().any(|known| known.reference == ticket.reference) {
             opened.push(ticket);
         }
-        Ok(TicketRef { id, number: "000001".to_owned(), access_token: None })
+        Ok(TicketRef::new(id, "000001"))
     }
 }
 

@@ -699,9 +699,8 @@ async fn duyet_buoc_nhay_cam_doi_xac_nhan_lai() {
         let mut permissions = OWNER.to_vec();
         permissions.push("shop.refund");
         let window = SignedDuration::from_mins(15);
-        let at = |minutes: i64| StepUp {
-            authenticated_at: Some(Timestamp::now() - SignedDuration::from_mins(minutes)),
-            window,
+        let at = |minutes: i64| {
+            StepUp::new(Some(Timestamp::now() - SignedDuration::from_mins(minutes)), window)
         };
         let fresh = person(6, &permissions).with_step_up(at(0));
         // Lần chạy lấy quyền hiện tại của người tạo qua bộ xác thực của test.

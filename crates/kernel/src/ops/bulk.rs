@@ -61,6 +61,7 @@ impl BulkInfo {
 
 /// Result on one record (an error returns `Err`: the result is `failed` with the error's `code`).
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum BulkOutcome {
     Done,
     /// Not done, with a stable reason (e.g. `already_archived`).

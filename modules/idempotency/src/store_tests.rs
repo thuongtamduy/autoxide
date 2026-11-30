@@ -451,7 +451,7 @@ async fn khach_chi_doc_khong_luu_cau_tu_choi() {
         let admin = app.api::<TenantAdmin>().unwrap();
         let id = app.tenant("acme").await.unwrap().id().as_uuid();
         let set = |read_only: bool| {
-            let changes = TenantChanges { read_only: Some(read_only), ..Default::default() };
+            let changes = TenantChanges::new().read_only(read_only);
             admin.update(autoxide_kernel::event::Actor::system(), id, changes, None)
         };
         set(true).await.unwrap();

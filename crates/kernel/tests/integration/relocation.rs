@@ -359,33 +359,25 @@ async fn count(database: &Database, table: &str, tenant: TenantId) -> i64 {
 }
 
 fn split(north: OrgId) -> RelocationInput {
-    RelocationInput {
-        kind: RelocationKind::Split,
-        tenant: "a".to_owned(),
-        org_id: Some(north.as_uuid()),
-        into: None,
-        under_org: None,
-        slug: Some("a-north".to_owned()),
-        name: Some("A North".to_owned()),
-        placement: Some("spare".to_owned()),
-        keep_parent: true,
-        reason: "The north branch becomes its own company (contract 2026-11).".to_owned(),
-    }
+    RelocationInput::new(
+        RelocationKind::Split,
+        "a".to_owned(),
+        "The north branch becomes its own company (contract 2026-11).".to_owned(),
+    )
+    .org_id(Some(north.as_uuid()))
+    .slug(Some("a-north".to_owned()))
+    .name(Some("A North".to_owned()))
+    .placement(Some("spare".to_owned()))
 }
 
 fn merge(root: OrgId) -> RelocationInput {
-    RelocationInput {
-        kind: RelocationKind::Merge,
-        tenant: "a-north".to_owned(),
-        org_id: None,
-        into: Some("a".to_owned()),
-        under_org: Some(root.as_uuid()),
-        slug: None,
-        name: None,
-        placement: None,
-        keep_parent: true,
-        reason: "The north branch comes back.".to_owned(),
-    }
+    RelocationInput::new(
+        RelocationKind::Merge,
+        "a-north".to_owned(),
+        "The north branch comes back.".to_owned(),
+    )
+    .into(Some("a".to_owned()))
+    .under_org(Some(root.as_uuid()))
 }
 
 fn table<'a>(plan: &'a Value, name: &str) -> &'a Value {

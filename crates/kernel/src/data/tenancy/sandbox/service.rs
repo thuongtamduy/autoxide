@@ -37,6 +37,7 @@ pub(super) fn now() -> Timestamp {
 /// A sandbox: a test copy of a tenant with its configuration and no personal data. Partners are
 /// always simulated there and mail and webhooks do not leave it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[non_exhaustive]
 pub struct Sandbox {
     /// Id of the sandbox tenant: send it in `Autoxide-Tenant` to work inside it.
     pub id: Uuid,
@@ -58,6 +59,7 @@ pub struct Sandbox {
 
 /// A new sandbox and the job copying the configuration into it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[non_exhaustive]
 pub struct SandboxCreated {
     #[serde(flatten)]
     pub sandbox: Sandbox,
@@ -69,6 +71,7 @@ pub struct SandboxCreated {
 /// A new sandbox.
 #[derive(Debug, Clone, Default, Deserialize, ToSchema, validator::Validate)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct NewSandbox {
     /// 1 to 200 characters.
     #[schema(example = "Try the new theme")]

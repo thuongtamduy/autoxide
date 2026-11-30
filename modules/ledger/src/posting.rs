@@ -652,7 +652,7 @@ async fn write(
         if delta == 0 {
             continue;
         }
-        let bounds = Bounds { floor: floor.unwrap_or(i64::MIN), ceiling: i64::MAX };
+        let bounds = Bounds::new(floor.unwrap_or(i64::MIN), i64::MAX);
         let changed = rows::adjust::<balance::Entity, _>(
             transaction,
             balance::Column::BalanceMinor,

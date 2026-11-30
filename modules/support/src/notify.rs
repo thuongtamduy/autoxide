@@ -157,5 +157,7 @@ fn recipient_key(recipient: &Recipient) -> String {
         Recipient::Email(email) => format!("email:{}", autoxide_kernel::secret::sha256(email)),
         Recipient::Phone(phone) => format!("phone:{}", autoxide_kernel::secret::sha256(phone)),
         Recipient::TenantAdmins => "admins".to_owned(),
+        // `Recipient` is `#[non_exhaustive]`: a kind this build does not know still gets its own stable key.
+        other => format!("other:{}", autoxide_kernel::secret::sha256(&format!("{other:?}"))),
     }
 }

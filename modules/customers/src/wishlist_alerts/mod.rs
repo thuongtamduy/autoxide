@@ -166,12 +166,7 @@ impl CustomersService {
             let subject = ConsentSubject::User(user);
             let source_ref = format!("{PURPOSE}:{}:{}", profile.id, Uuid::now_v7());
             if any {
-                let evidence = ConsentEvidence {
-                    text: text.to_owned(),
-                    text_version: version.to_owned(),
-                    source: "wishlist_alerts".to_owned(),
-                    ip_fingerprint: None,
-                };
+                let evidence = ConsentEvidence::new(text, version, "wishlist_alerts");
                 consents.grant(tenant.id(), subject, key(), evidence, &source_ref).await?;
             } else if before.back_in_stock || before.price_drop {
                 consents

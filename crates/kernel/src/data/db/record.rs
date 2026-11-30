@@ -21,10 +21,12 @@ pub trait Scope: sealed::Sealed + Send + Sync + 'static {
 
 /// Scope of a tenant table: it has `tenant_id`, and every query through a tenant handle is filtered by it.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum Tenant {}
 
 /// Scope of a control-plane table (no `tenant_id`).
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum Global {}
 
 impl sealed::Sealed for Tenant {}
@@ -209,6 +211,7 @@ impl<R: Record, T: super::value::Settable> Col<R, T> {
 }
 
 /// A settable column in the update list of `on_conflict_update` (`R::X.updated()`).
+#[non_exhaustive]
 pub struct Updated<R> {
     pub(crate) name: &'static str,
     _marker: PhantomData<fn() -> R>,
@@ -237,6 +240,7 @@ impl<R: Record> Col<R, String> {
 /// control-plane). A query refuses a subquery of another handle, and every refused one.
 #[doc(hidden)]
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum SubOrigin {
     Handle(Option<Uuid>),
     Refused(&'static str),

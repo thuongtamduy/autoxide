@@ -108,6 +108,7 @@ fn key_number(key: &str) -> i64 {
 
 /// Bounds for [`adjust`]: the column value AFTER the addition must be within `[floor, ceiling]`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Bounds {
     pub floor: i64,
     pub ceiling: i64,
@@ -119,6 +120,11 @@ impl Bounds {
     /// Overflow guard only: `[i64::MIN, i64::MAX]` (e.g. a balance allowed to go negative down to its own
     /// limit; then set `floor` to that limit).
     pub const ANY: Bounds = Bounds { floor: i64::MIN, ceiling: i64::MAX };
+
+    /// `[floor, ceiling]`.
+    pub const fn new(floor: i64, ceiling: i64) -> Self {
+        Bounds { floor, ceiling }
+    }
 }
 
 /// Adds `delta` (negative to subtract) to the integer column `column` of the rows matching `filter`, only on

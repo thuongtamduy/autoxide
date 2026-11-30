@@ -34,6 +34,7 @@ pub(crate) mod entity {
     #[sea_orm::model]
     #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
     #[sea_orm(table_name = "kernel_sandbox_messages")]
+    #[non_exhaustive]
     pub struct Model {
         #[sea_orm(primary_key, auto_increment = false)]
         pub id: Uuid,
@@ -59,6 +60,7 @@ impl TenantScoped for entity::Entity {
 
 /// Channel of a held-back item.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum HeldChannel {
     /// Partner call: payment, payout, balance movement, e-invoice, eKYC.
     Partner,
@@ -85,6 +87,7 @@ impl HeldChannel {
 
 /// Why it was held back.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum HeldReason {
     /// Partners are always simulated in a sandbox.
     Simulated,
@@ -183,6 +186,7 @@ pub async fn hold_back(tenant: &TenantContext, message: HeldMessage) -> Result<(
 /// e-invoice, identity check), an SMS, a Zalo message, a push notification, a mail to someone who
 /// is not staff of the tenant, or a webhook to a URL not allowed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[non_exhaustive]
 pub struct SandboxMessage {
     pub id: Uuid,
     /// `partner`, `sms`, `zns`, `push`, `mail` or `webhook`.

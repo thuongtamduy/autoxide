@@ -61,6 +61,10 @@ const FIXES: &[(&str, &str)] = &[
         "Make every metric name used in deploy/prometheus and deploy/grafana one that the code records with `metrics::counter!`/`gauge!`/`histogram!`, and give every `- alert:` an `action:` line.",
     ),
     (
+        "deprecated-note",
+        "Write `#[deprecated(since = \"0.x.0\", note = \"use `<replacement>` instead\")]` in English, always naming the replacement.",
+    ),
+    (
         "doc-language",
         "Write `///` and `//!` lines of public items in English; put Vietnamese notes in plain `//` comments.",
     ),
@@ -83,6 +87,10 @@ const FIXES: &[(&str, &str)] = &[
     (
         "error-code-prefix",
         "Prefix the error code of a module with `<module>.` (for example `notes.title_taken`), in snake_case.",
+    ),
+    (
+        "exhaustive",
+        "Add `#[non_exhaustive]` and a constructor (a type built by struct literal or matched exhaustively in another crate gets the constructor first, D-170); a type closed by nature goes in xtask/exhaustive-allow.txt as `<file> <Type> # <one-line reason>`.",
     ),
     (
         "file-length",

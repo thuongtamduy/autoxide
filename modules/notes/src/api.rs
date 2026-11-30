@@ -13,6 +13,7 @@ use uuid::Uuid;
 
 /// Summary of a note for other modules (without its content).
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct NoteSummary {
     pub id: Uuid,
     pub owner_id: Uuid,

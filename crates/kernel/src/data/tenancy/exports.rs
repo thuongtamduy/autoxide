@@ -107,6 +107,7 @@ mod entity {
     #[sea_orm::model]
     #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
     #[sea_orm(table_name = "kernel_tenant_exports")]
+    #[non_exhaustive]
     pub struct Model {
         #[sea_orm(primary_key, auto_increment = false)]
         pub id: Uuid,
@@ -186,6 +187,7 @@ impl MigrationTrait for CreateTenantExports {
 
 /// An export of all the data of a tenant.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+#[non_exhaustive]
 pub struct TenantExport {
     pub id: Uuid,
     pub tenant_id: Uuid,
@@ -227,6 +229,7 @@ impl From<Model> for TenantExport {
 
 /// A link to download an export without signing in.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+#[non_exhaustive]
 pub struct TenantExportLink {
     /// Path to open, relative to the API, e.g. `/api/v1/kernel/exports/download?token=…`. Anyone
     /// with it can download until `expires_at`; a new link replaces the previous one.

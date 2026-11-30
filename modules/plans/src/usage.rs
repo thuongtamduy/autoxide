@@ -135,7 +135,7 @@ impl PlansService {
             usage::Column::Used,
             usage_filter(id, key, NO_PERIOD),
             amount,
-            Bounds { floor: 0, ceiling },
+            Bounds::new(0, ceiling),
         )
         .await?;
         if changed == 0 {
@@ -317,7 +317,7 @@ impl PlansService {
             usage::Column::Used,
             usage_filter(id, limit.key(), &period),
             quantity,
-            Bounds { floor: 0, ceiling },
+            Bounds::new(0, ceiling),
         )
         .await?;
         if changed == 0 {

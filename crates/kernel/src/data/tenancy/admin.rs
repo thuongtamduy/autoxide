@@ -110,6 +110,7 @@ pub(super) mod tenant {
     #[sea_orm::model]
     #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
     #[sea_orm(table_name = "kernel_tenants")]
+    #[non_exhaustive]
     pub struct Model {
         #[sea_orm(primary_key, auto_increment = false)]
         pub id: Uuid,
@@ -137,6 +138,7 @@ pub(super) mod placement {
     #[sea_orm::model]
     #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
     #[sea_orm(table_name = "kernel_placements")]
+    #[non_exhaustive]
     pub struct Model {
         #[sea_orm(primary_key, auto_increment = false)]
         pub id: Uuid,
@@ -159,6 +161,7 @@ pub(super) mod placement {
 
 /// A customer (tenant) of the platform.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[non_exhaustive]
 pub struct Tenant {
     pub id: Uuid,
     /// Short name: lower-case letters, digits and `-`; unique on the platform.
@@ -190,6 +193,7 @@ pub struct Tenant {
 /// Related records of a tenant, asked for with `expand`. All three fields are always present
 /// (`null` when not asked for or when there is nothing).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[non_exhaustive]
 pub struct TenantExpanded {
     /// The placement that keeps the tenant's data (`expand=placement`); `null` when not asked for.
     #[schema(required = true)]
@@ -209,6 +213,7 @@ pub struct TenantExpanded {
 
 /// Where tenants' data is kept: one database. Connection URLs are never shown.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[non_exhaustive]
 pub struct Placement {
     pub id: Uuid,
     #[schema(example = "main")]
@@ -231,6 +236,7 @@ pub struct Placement {
 
 /// Where a placement keeps its tenants' files. Access keys are never shown.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[non_exhaustive]
 pub struct PlacementStorage {
     /// `local` (a directory on the server), `s3` (an S3 or S3-compatible bucket), or
     /// `unreadable` (the stored settings cannot be decrypted with the configured secret key).
@@ -254,6 +260,7 @@ pub struct PlacementStorage {
 /// A new tenant.
 #[derive(Debug, Clone, Deserialize, Validate, ToSchema)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct NewTenant {
     /// 1 to 63 lower-case letters, digits and `-`, not starting or ending with `-`.
     #[schema(example = "acme")]
@@ -267,9 +274,31 @@ pub struct NewTenant {
     pub placement: Option<String>,
 }
 
+impl NewTenant {
+    /// A tenant with a slug and a name, in the platform's own database and without a parent.
+    pub fn new(slug: impl Into<String>, name: impl Into<String>) -> Self {
+        Self { slug: slug.into(), name: name.into(), parent_id: None, placement: None }
+    }
+
+    /// Sets [`parent_id`](Self::parent_id).
+    #[must_use]
+    pub const fn parent_id(mut self, parent_id: Option<Uuid>) -> Self {
+        self.parent_id = parent_id;
+        self
+    }
+
+    /// Sets [`placement`](Self::placement).
+    #[must_use]
+    pub fn placement(mut self, placement: Option<String>) -> Self {
+        self.placement = placement;
+        self
+    }
+}
+
 /// Changes to a tenant; omitted fields stay as they are.
 #[derive(Debug, Clone, Default, Deserialize, Validate, ToSchema)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct TenantChanges {
     pub name: Option<String>,
     /// `active` or `suspended`. A suspended tenant refuses every request, reads included.
@@ -285,9 +314,45 @@ pub struct TenantChanges {
     pub reason: Option<String>,
 }
 
+impl TenantChanges {
+    /// No changes yet; set what to change with the setters below (each one sets the field of the same name).
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Sets [`name`](Self::name).
+    #[must_use]
+    pub fn name(mut self, name: impl Into<String>) -> Self {
+        self.name = Some(name.into());
+        self
+    }
+
+    /// Sets [`status`](Self::status).
+    #[must_use]
+    pub fn status(mut self, status: impl Into<String>) -> Self {
+        self.status = Some(status.into());
+        self
+    }
+
+    /// Sets [`read_only`](Self::read_only).
+    #[must_use]
+    pub const fn read_only(mut self, read_only: bool) -> Self {
+        self.read_only = Some(read_only);
+        self
+    }
+
+    /// Sets [`reason`](Self::reason).
+    #[must_use]
+    pub fn reason(mut self, reason: impl Into<String>) -> Self {
+        self.reason = Some(reason.into());
+        self
+    }
+}
+
 /// Which tenants to list, and what to add to each.
 #[derive(Debug, Default, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
+#[non_exhaustive]
 pub struct TenantFilter {
     /// Only tenants in this state: `provisioning`, `active`, `suspended`, `maintenance` or
     /// `moving`.
@@ -315,6 +380,70 @@ pub struct TenantFilter {
     /// `subscription`, `usage`. Fetched for the whole page at once.
     #[param(example = "placement,subscription")]
     pub expand: Option<String>,
+}
+
+impl TenantFilter {
+    /// A filter that matches every tenant; narrow it with the setters below (each one sets the field of the same
+    /// name).
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Sets [`status`](Self::status).
+    #[must_use]
+    pub fn status(mut self, status: impl Into<String>) -> Self {
+        self.status = Some(status.into());
+        self
+    }
+
+    /// Sets [`parent_id`](Self::parent_id).
+    #[must_use]
+    pub const fn parent_id(mut self, parent_id: Uuid) -> Self {
+        self.parent_id = Some(parent_id);
+        self
+    }
+
+    /// Sets [`read_only`](Self::read_only).
+    #[must_use]
+    pub const fn read_only(mut self, read_only: bool) -> Self {
+        self.read_only = Some(read_only);
+        self
+    }
+
+    /// Sets [`placement_kind`](Self::placement_kind).
+    #[must_use]
+    pub fn placement_kind(mut self, placement_kind: impl Into<String>) -> Self {
+        self.placement_kind = Some(placement_kind.into());
+        self
+    }
+
+    /// Sets [`schema_state`](Self::schema_state).
+    #[must_use]
+    pub fn schema_state(mut self, schema_state: impl Into<String>) -> Self {
+        self.schema_state = Some(schema_state.into());
+        self
+    }
+
+    /// Sets [`subscription_status`](Self::subscription_status).
+    #[must_use]
+    pub fn subscription_status(mut self, subscription_status: impl Into<String>) -> Self {
+        self.subscription_status = Some(subscription_status.into());
+        self
+    }
+
+    /// Sets [`near_limit`](Self::near_limit).
+    #[must_use]
+    pub const fn near_limit(mut self, near_limit: bool) -> Self {
+        self.near_limit = Some(near_limit);
+        self
+    }
+
+    /// Sets [`expand`](Self::expand).
+    #[must_use]
+    pub fn expand(mut self, expand: impl Into<String>) -> Self {
+        self.expand = Some(expand.into());
+        self
+    }
 }
 
 /// Subscription status the filter accepts (spec 35).

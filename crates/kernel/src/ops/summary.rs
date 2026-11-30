@@ -50,6 +50,7 @@ impl MetricInfo {
 
 /// Value of a figure.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum MetricValue {
     /// Money, in the smallest unit of `currency` (like `Money`).
     Money {

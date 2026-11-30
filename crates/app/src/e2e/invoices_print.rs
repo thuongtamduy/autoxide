@@ -552,11 +552,7 @@ async fn luu_tru_va_don_chung_tu_het_han() {
         set_retention(&tenant, old.id, yesterday).await;
         set_retention(&acme, acme_old.id, yesterday).await;
         let admin = app.api::<TenantAdmin>().unwrap();
-        let changes = TenantChanges {
-            status: Some("suspended".to_owned()),
-            reason: Some("closing".to_owned()),
-            ..TenantChanges::default()
-        };
+        let changes = TenantChanges::new().status("suspended").reason("closing");
         admin.update(Actor::system(), acme.id().as_uuid(), changes, None).await.unwrap();
         let erased = admin.erase(Actor::system(), "acme", "closed for good").await.unwrap();
         assert!(erased.retained_tables.iter().any(|table| table == "invoices_documents"));

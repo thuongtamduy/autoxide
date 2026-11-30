@@ -166,8 +166,8 @@ async fn cong_khong_tran_va_ton_trong_gioi_han() {
         assert_eq!(adjust(i64::MIN, Bounds::ANY).await, 1);
         assert_eq!(balance(&db, id).await.minor(), -1);
         // Được âm tới hạn mức -10: -1 - 9 = -10 vừa chạm sàn, trừ thêm 1 thì không.
-        assert_eq!(adjust(-9, Bounds { floor: -10, ceiling: 0 }).await, 1);
-        assert_eq!(adjust(-1, Bounds { floor: -10, ceiling: 0 }).await, 0);
+        assert_eq!(adjust(-9, Bounds::new(-10, 0)).await, 1);
+        assert_eq!(adjust(-1, Bounds::new(-10, 0)).await, 0);
         assert_eq!(adjust(i64::MIN, Bounds::ANY).await, 0);
         assert_eq!(balance(&db, id).await.minor(), -10);
     })

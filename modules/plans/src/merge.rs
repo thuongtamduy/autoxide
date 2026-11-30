@@ -63,13 +63,12 @@ pub(crate) fn merge(
     let Some(base) = base else {
         return TenantEntitlements::unrestricted();
     };
-    let mut merged = TenantEntitlements {
-        unrestricted: false,
+    let mut merged = TenantEntitlements::limited(
         access,
-        modules: base.modules.clone(),
-        features: base.features.clone(),
-        limits: base.limits.clone(),
-    };
+        base.modules.clone(),
+        base.features.clone(),
+        base.limits.clone(),
+    );
     for (addon, quantity) in addons {
         merged.modules.extend(addon.modules.iter().cloned());
         merged.features.extend(addon.features.iter().cloned());

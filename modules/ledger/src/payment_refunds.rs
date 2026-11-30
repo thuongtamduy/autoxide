@@ -134,7 +134,7 @@ impl LedgerService {
                 payment::Column::RefundedMinor,
                 payment::Column::Id.eq(row.id),
                 input.amount.minor(),
-                Bounds { floor: 0, ceiling: collected(&row) },
+                Bounds::new(0, collected(&row)),
             )
             .await?;
             if changed == 0 {

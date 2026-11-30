@@ -19,6 +19,7 @@ use crate::error::{Error, FieldError};
 
 /// Where a tenant's data is stored.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Residency {
     pub tenant: TenantId,
     /// Country where the tenant requires its data to stay (ISO 3166-1 alpha-2), `None` when not required.

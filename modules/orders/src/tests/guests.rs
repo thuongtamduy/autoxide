@@ -43,11 +43,7 @@ impl SupportIntake for FakeSupport {
                 tickets.len() - 1
             }
         };
-        Ok(TicketRef {
-            id: uuid::Uuid::from_u128(index as u128 + 1),
-            number: format!("T-{index}"),
-            access_token: None,
-        })
+        Ok(TicketRef::new(uuid::Uuid::from_u128(index as u128 + 1), format!("T-{index}")))
     }
 }
 

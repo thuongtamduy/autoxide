@@ -23,6 +23,7 @@ const SIGNATURE: &str = "x-fake-signature";
 /// Fake identity verification: a new attempt waits (`Pending`) until the test sets the outcome with
 /// [`complete`](Self::complete) and then sends the signed callback ([`callback`](Self::callback)).
 #[derive(Default)]
+#[non_exhaustive]
 pub struct FakeIdentityVerifier {
     /// Attempts started, keyed by the provider-side reference.
     pub started: Mutex<Vec<VerificationRequest>>,
@@ -147,6 +148,7 @@ impl IdentityVerifier for FakeIdentityVerifier {
 /// Fake SMS sender: keeps every message in memory. Needs the feature `unstable`.
 #[cfg(feature = "unstable")]
 #[derive(Default)]
+#[non_exhaustive]
 pub struct FakeSmsSender {
     pub sent: Mutex<Vec<SmsMessage>>,
 }

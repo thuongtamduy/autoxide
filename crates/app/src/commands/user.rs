@@ -129,7 +129,7 @@ pub fn run(arguments: &Arguments) -> ExitCode {
             Err(error) => return report_failure(&error),
         }
     };
-    let account = NewAccount { email, name, password: Some(password.clone()), admin };
+    let account = NewAccount::new(email, name).password(Some(password.clone())).admin(admin);
     let config = settings.config.clone();
     match run_with_observability(&config, create(settings, account, tenant)) {
         Ok(report) => {

@@ -63,18 +63,16 @@ fn evidence_of(stored: Option<&str>) -> ConsentEvidence {
     let text = |key: &str| {
         value.get(key).and_then(Value::as_str).map(str::trim).filter(|text| !text.is_empty())
     };
-    ConsentEvidence {
-        text: text("text")
-            .unwrap_or(
-                "Recorded by the newsletter module from a confirmed subscription that stored no \
-                 consent text.",
-            )
-            .to_owned(),
-        text_version: text("version").unwrap_or("newsletter.legacy").to_owned(),
-        source: text("source")
+    ConsentEvidence::new(
+        text("text").unwrap_or(
+            "Recorded by the newsletter module from a confirmed subscription that stored no \
+             consent text.",
+        ),
+        text("version").unwrap_or("newsletter.legacy"),
+        text("source")
             .map_or_else(|| "newsletter".to_owned(), |source| format!("newsletter:{source}")),
-        ip_fingerprint: text("ip_fingerprint").map(str::to_owned),
-    }
+    )
+    .ip_fingerprint(text("ip_fingerprint").map(str::to_owned))
 }
 
 impl NewsletterService {

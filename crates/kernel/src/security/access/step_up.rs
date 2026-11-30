@@ -14,11 +14,19 @@ use jiff::SignedDuration;
 
 /// Time of the session's most recent authentication and the window for sensitive actions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct StepUp {
     /// Most recent sign-in or re-confirmation; `None`: unknown (an old token), treated as stale.
     pub authenticated_at: Option<Timestamp>,
     /// How long after that time sensitive actions can still be done.
     pub window: SignedDuration,
+}
+
+impl StepUp {
+    /// The time of the session's most recent authentication (`None`: unknown) and the window for sensitive actions.
+    pub const fn new(authenticated_at: Option<Timestamp>, window: SignedDuration) -> Self {
+        Self { authenticated_at, window }
+    }
 }
 
 impl Principal {

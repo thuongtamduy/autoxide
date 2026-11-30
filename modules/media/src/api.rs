@@ -17,6 +17,7 @@ pub const MAX_IDS: usize = 500;
 
 /// Anyone can download the content without signing in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum MediaVisibility {
     /// Only those with `media.read`.
     Private,
@@ -26,6 +27,7 @@ pub enum MediaVisibility {
 
 /// What other modules need to display an item.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct MediaRef {
     pub id: Uuid,
     pub visibility: MediaVisibility,
@@ -46,8 +48,66 @@ pub struct MediaRef {
     pub variants: Vec<MediaVariant>,
 }
 
+impl MediaRef {
+    /// A reference with no pixel size, no alternative text and no thumbnails; add them with the `with_*` methods.
+    pub fn new(
+        id: Uuid,
+        visibility: MediaVisibility,
+        content_type: impl Into<String>,
+        url: impl Into<String>,
+    ) -> Self {
+        Self {
+            id,
+            visibility,
+            content_type: content_type.into(),
+            width: None,
+            height: None,
+            alt: String::new(),
+            alt_ai_assisted: false,
+            url: url.into(),
+            variants: Vec::new(),
+        }
+    }
+
+    /// Sets [`width`](Self::width).
+    #[must_use]
+    pub const fn width(mut self, width: Option<i32>) -> Self {
+        self.width = width;
+        self
+    }
+
+    /// Sets [`height`](Self::height).
+    #[must_use]
+    pub const fn height(mut self, height: Option<i32>) -> Self {
+        self.height = height;
+        self
+    }
+
+    /// Sets [`alt`](Self::alt).
+    #[must_use]
+    pub fn alt(mut self, alt: impl Into<String>) -> Self {
+        self.alt = alt.into();
+        self
+    }
+
+    /// Sets [`alt_ai_assisted`](Self::alt_ai_assisted).
+    #[must_use]
+    pub const fn alt_ai_assisted(mut self, alt_ai_assisted: bool) -> Self {
+        self.alt_ai_assisted = alt_ai_assisted;
+        self
+    }
+
+    /// Sets [`variants`](Self::variants).
+    #[must_use]
+    pub fn variants(mut self, variants: Vec<MediaVariant>) -> Self {
+        self.variants = variants;
+        self
+    }
+}
+
 /// A thumbnail.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct MediaVariant {
     pub width: i32,
     pub height: i32,
@@ -59,6 +119,27 @@ pub struct MediaVariant {
     /// The AVIF version of the same size (`url` plus `&format=avif`, step 39 B8); `None` when not made or the
     /// server does not enable `AUTOXIDE_MEDIA_AVIF`.
     pub avif_url: Option<String>,
+}
+
+impl MediaVariant {
+    /// A thumbnail in the JPEG (or PNG) version only.
+    pub fn new(width: i32, height: i32, url: impl Into<String>) -> Self {
+        Self { width, height, url: url.into(), webp_url: None, avif_url: None }
+    }
+
+    /// Sets [`webp_url`](Self::webp_url).
+    #[must_use]
+    pub fn webp_url(mut self, webp_url: Option<String>) -> Self {
+        self.webp_url = webp_url;
+        self
+    }
+
+    /// Sets [`avif_url`](Self::avif_url).
+    #[must_use]
+    pub fn avif_url(mut self, avif_url: Option<String>) -> Self {
+        self.avif_url = avif_url;
+        self
+    }
 }
 
 /// An image prepared to be sent to an AI model ([`Media::ai_image`]).

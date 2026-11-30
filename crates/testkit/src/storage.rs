@@ -150,6 +150,7 @@ impl StorageOpener for MemoryStorageOpener {
         let place = match location {
             StorageLocation::Local { dir } => dir.clone(),
             StorageLocation::S3(s3) => s3.bucket.clone(),
+            _ => return Err(Error::internal("unsupported storage location")),
         };
         let store: std::sync::Arc<dyn Storage> = self.store(&place);
         Ok(store)

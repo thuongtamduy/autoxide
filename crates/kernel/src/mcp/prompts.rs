@@ -40,6 +40,7 @@ impl PromptArgument {
 
 /// One message a prompt returns.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum PromptMessage {
     User(String),
     Assistant(String),

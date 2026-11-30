@@ -222,12 +222,8 @@ pub(super) async fn send(app: &TestApp, probe: &Probe, token: Option<&str>) -> (
 /// Access token của một tài khoản mới, không quản trị, không role nào.
 async fn nobody(app: &TestApp) -> String {
     let password = "correct horse battery staple";
-    let account = NewAccount {
-        email: "nobody@example.com".to_owned(),
-        name: "Nobody".to_owned(),
-        password: Some(password.to_owned()),
-        admin: false,
-    };
+    let account = NewAccount::new("nobody@example.com".to_owned(), "Nobody".to_owned())
+        .password(Some(password.to_owned()));
     app.api::<dyn Accounts>()
         .unwrap()
         .create(&TenantContext::default_on(app.database().clone()), account)

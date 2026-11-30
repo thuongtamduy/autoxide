@@ -96,7 +96,7 @@ pub(crate) async fn take<C: ConnectionTrait>(
         preorder_counter::Column::Reserved,
         counter_filter(tenant, variant),
         quantity,
-        Bounds { floor: 0, ceiling: limit.max(0) },
+        Bounds::new(0, limit.max(0)),
     )
     .await?;
     if changed == 0 {

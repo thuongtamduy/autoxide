@@ -110,6 +110,7 @@ impl ReserveRequest {
 /// State of a stock hold.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum ReservationStatus {
     /// Held, with a deadline (`expires_at`).
     Held,
@@ -285,6 +286,7 @@ pub struct Availability {
 /// Why the hold was released.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum ReleaseReason {
     Cancelled,
     PaymentFailed,

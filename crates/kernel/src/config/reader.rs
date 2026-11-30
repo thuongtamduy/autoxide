@@ -105,6 +105,7 @@ pub enum Origin {
 
 /// A variable that has been read: its description and its effective value.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct SettingValue {
     pub setting: Setting,
     pub origin: Origin,

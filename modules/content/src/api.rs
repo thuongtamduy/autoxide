@@ -12,22 +12,47 @@ use uuid::Uuid;
 
 /// An old menu: key, language and tree of items (already ordered).
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct LegacyMenu {
     pub key: String,
     pub locale: String,
     pub items: Vec<LegacyMenuItem>,
 }
 
+impl LegacyMenu {
+    /// An old menu with its items (already ordered).
+    pub fn new(
+        key: impl Into<String>,
+        locale: impl Into<String>,
+        items: Vec<LegacyMenuItem>,
+    ) -> Self {
+        Self { key: key.into(), locale: locale.into(), items }
+    }
+}
+
 /// An item of an old menu.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct LegacyMenuItem {
     pub label: String,
     pub target: LegacyTarget,
     pub children: Vec<LegacyMenuItem>,
 }
 
+impl LegacyMenuItem {
+    /// An item of an old menu, with its children.
+    pub fn new(
+        label: impl Into<String>,
+        target: LegacyTarget,
+        children: Vec<LegacyMenuItem>,
+    ) -> Self {
+        Self { label: label.into(), target, children }
+    }
+}
+
 /// Target of an old menu item.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum LegacyTarget {
     /// A post or page (kind `content.entry` of the object ledger).
     Entry(Uuid),

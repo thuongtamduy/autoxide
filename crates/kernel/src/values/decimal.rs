@@ -33,6 +33,7 @@ const MAX_DIGITS: usize = 28;
 /// Rounding rule when converting a decimal to a number of smallest units. Each caller picks one (the rounding
 /// table of the step 36 spec): VAT `HalfUp`, ordinary discounts `Down`…
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum Rounding {
     /// Halves round away from zero: 2.5 → 3, −2.5 → −3.
     HalfUp,

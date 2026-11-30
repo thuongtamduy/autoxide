@@ -139,6 +139,7 @@ impl<A: Access> Tx<A> {
 }
 
 /// An `INSERT`, see [`Tx::insert`].
+#[non_exhaustive]
 pub struct Insert<'t, A, R> {
     tx: &'t Tx<A>,
     statement: sea_query::InsertStatement,
@@ -222,6 +223,7 @@ impl<A: Access, R: Record> Insert<'_, A, R> {
 }
 
 /// An `UPDATE`, see [`Tx::update`].
+#[non_exhaustive]
 pub struct Update<'t, A, R> {
     tx: &'t Tx<A>,
     statement: sea_query::UpdateStatement,
@@ -339,6 +341,7 @@ impl<A: Access, R: Record> Update<'_, A, R> {
 }
 
 /// A `DELETE`, see [`Tx::delete`].
+#[non_exhaustive]
 pub struct Delete<'t, A, R> {
     tx: &'t Tx<A>,
     statement: sea_query::DeleteStatement,

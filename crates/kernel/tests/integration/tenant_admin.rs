@@ -149,7 +149,7 @@ async fn call(
 }
 
 fn new_tenant(slug: &str) -> NewTenant {
-    serde_json::from_value(json!({"slug": slug, "name": slug.to_uppercase()})).unwrap()
+    NewTenant::new(slug, slug.to_uppercase())
 }
 
 #[tokio::test]
@@ -320,12 +320,7 @@ async fn khach_bi_khoa_nhan_403() {
         // Mở lại.
         let resumed = setup
             .admin
-            .update(
-                Actor::system(),
-                acme.id,
-                serde_json::from_value::<TenantChanges>(json!({"status": "active"})).unwrap(),
-                None,
-            )
+            .update(Actor::system(), acme.id, TenantChanges::new().status("active"), None)
             .await
             .unwrap();
         assert_eq!(resumed.status, "active");
@@ -338,7 +333,7 @@ async fn khach_bi_khoa_nhan_403() {
             .update(
                 Actor::system(),
                 DEFAULT_TENANT.as_uuid(),
-                serde_json::from_value::<TenantChanges>(json!({"status": "suspended"})).unwrap(),
+                TenantChanges::new().status("suspended"),
                 None,
             )
             .await

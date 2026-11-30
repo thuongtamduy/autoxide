@@ -240,6 +240,7 @@ pub const MULTI_TENANT_READY: bool = true;
 /// Mode of the installation (`AUTOXIDE_TENANCY_MODE`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum TenancyMode {
     /// One tenant (the default tenant); reads no domain or header, runs no extra query.
     #[default]
@@ -251,6 +252,7 @@ pub enum TenancyMode {
 /// Status of a tenant.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum TenantStatus {
     /// Being provisioned (database created, initial data seeded); not serving yet.
     Provisioning,
@@ -300,6 +302,7 @@ impl TenantStatus {
 /// Kind of placement.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum PlacementKind {
     /// Many tenants share one database (told apart by `tenant_id`).
     Shared,

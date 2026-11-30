@@ -53,6 +53,7 @@ impl Found {
 
 /// The comparison operator of a filter in the search box.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum SearchOp {
     /// `field:value`
     Eq(String),
@@ -70,6 +71,7 @@ pub enum SearchOp {
 
 /// A filter in the search box, e.g. `status:draft`, `-locale:en`, `updated>2026-01-01`.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct SearchFilter {
     /// Field name, lowercase.
     pub field: String,
@@ -82,6 +84,7 @@ pub struct SearchFilter {
 
 /// Search scope over the organization tree (step 51 P9).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum SearchScope {
     /// Every node the caller has permission for (default; permission scope is applied by the source itself).
     #[default]
@@ -94,6 +97,7 @@ pub enum SearchScope {
 
 /// A parsed search-box query (step 51 P9): remaining keywords, kinds (`is:`), filters.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct SearchQuery {
     /// Remaining keywords, separated by a single space.
     pub text: String,
@@ -106,6 +110,14 @@ pub struct SearchQuery {
     pub ignored: Vec<String>,
     /// Scope over the organization tree (the endpoint's `scope=`).
     pub scope: SearchScope,
+}
+
+impl SearchQuery {
+    /// A query of plain keywords, with no kinds, filters or scope (nothing is parsed out of `text`; use
+    /// [`parse`](Self::parse) for the search box).
+    pub fn keywords(text: impl Into<String>) -> Self {
+        Self { text: text.into(), ..Self::default() }
+    }
 }
 
 impl SearchQuery {

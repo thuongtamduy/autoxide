@@ -190,15 +190,12 @@ impl ConversationsService {
         transaction.commit().await?;
         let hotline = PhoneNumber::parse(&line.hotline, "84")
             .ok_or_else(|| Error::internal("the hotline is not E.164"))?;
-        let request = BrowserSessionRequest {
-            role: SessionRole::Customer,
-            identity: customer.to_string(),
-            hotline,
-            call_id: Some(id),
-            recording_notice: line
-                .recording_enabled
-                .then(|| self.recording_notice(thread.locale.as_deref())),
-        };
+        let request =
+            BrowserSessionRequest::new(SessionRole::Customer, customer.to_string(), hotline)
+                .call_id(Some(id))
+                .recording_notice(
+                    line.recording_enabled.then(|| self.recording_notice(thread.locale.as_deref())),
+                );
         // Ngoài transaction ghi: gọi nhà cung cấp.
         match provider.browser_session(tenant.id(), &request).await {
             Ok(session) => Ok((row, session)),
@@ -222,13 +219,11 @@ impl ConversationsService {
         let provider = self.provider(&line.provider).ok_or_else(voice_unavailable)?;
         let hotline = PhoneNumber::parse(&line.hotline, "84")
             .ok_or_else(|| Error::internal("the hotline is not E.164"))?;
-        let request = BrowserSessionRequest {
-            role: SessionRole::Agent,
-            identity: principal.user_id().to_string(),
+        let request = BrowserSessionRequest::new(
+            SessionRole::Agent,
+            principal.user_id().to_string(),
             hotline,
-            call_id: None,
-            recording_notice: None,
-        };
+        );
         provider.browser_session(tenant.id(), &request).await
     }
 
