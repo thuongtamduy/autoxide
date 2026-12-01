@@ -7,22 +7,18 @@
 //! - Chờ người mua (`pending_customer`): `sla_paused_at` = lúc bắt đầu chờ; người mua viết lại thì
 //!   cộng phút làm việc đã chờ vào `sla_paused_minutes` và dời hạn giải quyết.
 
-use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
+use autoxide_kernel::time::{Duration, Timestamp};
 use std::collections::HashMap;
 use std::sync::Arc;
 
 use autoxide_kernel::access::{OrgTarget, Permission, Principal};
+use autoxide_kernel::db::{Cond, Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::job::{JobContext, JobHandler};
-use autoxide_kernel::pagination::{Order, PageRequest, fetch_page};
-use autoxide_kernel::tenancy::{DatabaseRegistry, ScopeExt, TenantContext, TenantId};
+use autoxide_kernel::pagination::{Order, PageRequest};
+use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext, TenantId};
 use autoxide_kernel::unstable::work::{Severity, WorkItem, WorkSource};
-use sea_orm::sea_query::Condition;
-use sea_orm::{
-    ColumnTrait, EntityTrait, IntoActiveModel, PaginatorTrait, QueryFilter, QuerySelect, Set,
-};
 use uuid::Uuid;
 
 use crate::entity::ticket;
@@ -39,6 +35,10 @@ pub(crate) const AUTO_CLOSE: &str = "support.auto_close";
 const BATCH: u64 = 500;
 /// Trạng thái còn mở (đồng hồ có thể chạy).
 const ACTIVE: [&str; 3] = ["open", "pending_agent", "pending_customer"];
+
+fn active() -> impl Iterator<Item = String> {
+    ACTIVE.into_iter().map(str::to_owned)
+}
 
 /// Hạn của một phiếu theo chính sách: (phản hồi đầu, giải quyết). `None` khi lịch không có giờ làm.
 pub(crate) fn due_dates(
@@ -61,7 +61,7 @@ pub(crate) fn due_dates(
 /// Đặt trạng thái `to` và giữ đồng hồ đúng: chờ người mua thì dừng; hết chờ thì cộng thời gian
 /// đã chờ và dời hạn giải quyết.
 pub(crate) fn transition(
-    row: &mut ticket::ActiveModel,
+    row: &mut Ticket,
     before: &Ticket,
     to: Status,
     resolution: Option<Resolution>,
@@ -74,11 +74,11 @@ pub(crate) fn transition(
         (resumes, before.sla_paused_at, policy.calendar())
     {
         let paused = before.sla_paused_minutes + calendar.between(paused_at, at);
-        row.sla_paused_minutes = Set(paused);
-        row.sla_paused_at = Set(None);
+        row.sla_paused_minutes = paused;
+        row.sla_paused_at = None;
         let priority = Priority::parse(&before.priority).unwrap_or(Priority::Normal);
         let (_, resolve) = due_dates(policy, before.created_at, priority, paused);
-        row.resolve_due_at = Set(resolve);
+        row.resolve_due_at = resolve;
     }
 }
 
@@ -90,36 +90,34 @@ impl SupportService {
         tenant: &TenantContext,
         at: Timestamp,
     ) -> Result<u64, Error> {
-        let late = Condition::any()
-            .add(
-                Condition::all()
-                    .add(ticket::Column::FirstRespondedAt.is_null())
-                    .add(ticket::Column::FirstResponseDueAt.lt(at)),
+        let late = Cond::any()
+            .with(
+                Ticket::FIRST_RESPONDED_AT
+                    .is_null()
+                    .with(Ticket::FIRST_RESPONSE_DUE_AT.lt(Some(at))),
             )
-            .add(
-                Condition::all()
-                    .add(ticket::Column::SlaPausedAt.is_null())
-                    .add(ticket::Column::ResolveDueAt.lt(at)),
-            );
-        let rows = ticket::Entity::find()
-            .filter(ticket::Column::Status.is_in(ACTIVE))
-            .filter(ticket::Column::Breached.eq(false))
+            .with(Ticket::SLA_PAUSED_AT.is_null().with(Ticket::RESOLVE_DUE_AT.lt(Some(at))));
+        let rows = tenant
+            .db()
+            .read()
+            .find::<Ticket>()
+            .filter(Ticket::STATUS.is_in(active()))
+            .filter(Ticket::BREACHED.eq(false))
             .filter(late)
-            .scoped(tenant)
             .limit(BATCH)
-            .all(tenant.database().read())
+            .all()
             .await?;
         let mut marked = 0;
         for before in rows {
-            let transaction = tenant.database().begin_write().await?;
-            let updated = ticket::Entity::update_many()
-                .col_expr(ticket::Column::Breached, sea_orm::sea_query::Expr::value(true))
-                .filter(ticket::Column::Id.eq(before.id))
-                .filter(ticket::Column::Breached.eq(false))
-                .scoped(tenant)
-                .exec(&transaction)
+            let transaction = tenant.db().begin_write().await?;
+            let updated = transaction
+                .update::<Ticket>()
+                .set(Ticket::BREACHED, true)
+                .filter(Ticket::ID.eq(before.id))
+                .filter(Ticket::BREACHED.eq(false))
+                .exec()
                 .await?;
-            if updated.rows_affected == 0 {
+            if updated == 0 {
                 transaction.rollback().await?;
                 continue;
             }
@@ -146,12 +144,14 @@ impl SupportService {
         tenant: &TenantContext,
         at: Timestamp,
     ) -> Result<u64, Error> {
-        let rows = ticket::Entity::find()
-            .filter(ticket::Column::Status.eq(Status::Solved.as_str()))
-            .filter(ticket::Column::SolvedAt.lt(at - SignedDuration::from_hours(24)))
-            .scoped(tenant)
+        let rows = tenant
+            .db()
+            .read()
+            .find::<Ticket>()
+            .filter(Ticket::STATUS.eq(Status::Solved.as_str().to_owned()))
+            .filter(Ticket::SOLVED_AT.lt(Some(at - Duration::from_hours(24))))
             .limit(BATCH)
-            .all(tenant.database().read())
+            .all()
             .await?;
         let mut policies: HashMap<Uuid, Policy> = HashMap::new();
         let mut closed = 0;
@@ -165,29 +165,23 @@ impl SupportService {
                 }
             };
             let due = before.solved_at.map(|solved| {
-                solved + SignedDuration::from_hours(24 * (i64::from(policy.auto_close_days)))
+                solved + Duration::from_hours(24 * (i64::from(policy.auto_close_days)))
             });
             if due.is_none_or(|due| due > at) {
                 continue;
             }
-            let transaction = tenant.database().begin_write().await?;
-            let mut row = before.clone().into_active_model();
-            transition(&mut row, &before, Status::Closed, None, &policy, at);
-            row.updated_at = Set(at);
-            let update = ticket::Entity::update(row)
-                .validate()?
-                .scoped(tenant)
-                .filter(ticket::Column::Status.eq(Status::Solved.as_str()))
-                .filter(ticket::Column::UpdatedAt.eq(before.updated_at));
-            let after = match update.exec(&transaction).await {
-                Ok(after) => after,
+            let transaction = tenant.db().begin_write().await?;
+            let mut after = before.clone();
+            transition(&mut after, &before, Status::Closed, None, &policy, at);
+            after.updated_at = at;
+            let guard = Ticket::STATUS
+                .eq(Status::Solved.as_str().to_owned())
+                .with(Ticket::UPDATED_AT.eq(before.updated_at));
+            if ticket::save(&transaction, &after, guard).await? == 0 {
                 // Người mua vừa viết thêm: để lượt sau.
-                Err(sea_orm::DbErr::RecordNotUpdated) => {
-                    transaction.rollback().await?;
-                    continue;
-                }
-                Err(error) => return Err(error.into()),
-            };
+                transaction.rollback().await?;
+                continue;
+            }
             self.system_line(&transaction, tenant, before.id, "status:closed", at).await?;
             self.record_changes(&transaction, tenant, Actor::system(), &before, &after, false)
                 .await?;
@@ -205,21 +199,28 @@ pub(crate) struct Sweep {
     pub kind: &'static str,
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for Sweep {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        let statuses: Vec<&str> =
-            if self.kind == AUTO_CLOSE { vec![Status::Solved.as_str()] } else { ACTIVE.to_vec() };
-        let tenants: Vec<Uuid> = ticket::Entity::find()
-            .select_only()
-            .column(ticket::Column::TenantId)
-            .distinct()
-            .filter(ticket::Column::Status.is_in(statuses))
-            .into_tuple()
-            .all(job.database.read())
+        let statuses: Vec<String> = if self.kind == AUTO_CLOSE {
+            vec![Status::Solved.as_str().to_owned()]
+        } else {
+            active().collect()
+        };
+        // tenant-scope: lịch chạy một lần cho cả database, tìm khách còn phiếu cần xét; mỗi khách sau đó xử lý qua
+        // `TenantContext` của đúng khách.
+        let sweep = job.all_tenants("tenants with open support tickets");
+        let tenants: Vec<(TenantKey,)> = sweep
+            .read()
+            .find::<Ticket>()
+            .filter(Ticket::STATUS.is_in(statuses))
+            .select((Ticket::TENANT_ID,))
+            .group_by(Ticket::TENANT_ID)
+            .all()
             .await?;
         let at = now();
-        for id in tenants {
+        for (id,) in tenants {
+            let id = id.as_uuid();
             let tenant = match self.databases.tenant(TenantId::from_uuid(id)).await {
                 Ok(tenant) => tenant,
                 Err(error) => {
@@ -245,19 +246,19 @@ impl JobHandler for Sweep {
 pub(crate) struct Waiting;
 
 impl Waiting {
-    fn condition(principal: &Principal) -> Result<Condition, Error> {
-        let scope = principal.scope_condition(
-            &TICKETS_READ,
-            ticket::Column::OrgId,
-            Some(ticket::Column::AssigneeUserId),
-        )?;
-        Ok(Condition::all().add(scope).add(
-            ticket::Column::Status.is_in([Status::Open.as_str(), Status::PendingAgent.as_str()]),
+    fn condition(principal: &Principal) -> Result<Cond<Ticket>, Error> {
+        let scope =
+            principal.scope(&TICKETS_READ, Ticket::ORG_ID, Some(Ticket::ASSIGNEE_USER_ID))?;
+        Ok(scope.with(
+            Ticket::STATUS.is_in([
+                Status::Open.as_str().to_owned(),
+                Status::PendingAgent.as_str().to_owned(),
+            ]),
         ))
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl WorkSource for Waiting {
     fn id(&self) -> &'static str {
         "support.tickets"
@@ -273,11 +274,9 @@ impl WorkSource for Waiting {
         principal: &Principal,
         _: OrgTarget,
     ) -> Result<u64, Error> {
-        Ok(ticket::Entity::find()
-            .filter(Self::condition(principal)?)
-            .scoped(tenant)
-            .count(tenant.database().read())
-            .await?)
+        let count =
+            tenant.db().read().find::<Ticket>().filter(Self::condition(principal)?).count().await?;
+        Ok(u64::try_from(count).unwrap_or_default())
     }
 
     async fn items(
@@ -289,11 +288,14 @@ impl WorkSource for Waiting {
     ) -> Result<Vec<WorkItem>, Error> {
         // Cũ nhất trước: người mua chờ lâu nhất.
         let page = PageRequest::first(u32::from(limit), Order::Asc);
-        let select = ticket::Entity::find().filter(Self::condition(principal)?).scoped(tenant);
-        let rows =
-            fetch_page(select, ticket::Column::Id, |row| row.id, &page, tenant.database().read())
-                .await?
-                .data;
+        let rows = tenant
+            .db()
+            .read()
+            .find::<Ticket>()
+            .filter(Self::condition(principal)?)
+            .page(Ticket::ID, &page)
+            .await?
+            .data;
         Ok(rows
             .into_iter()
             .map(|row| {

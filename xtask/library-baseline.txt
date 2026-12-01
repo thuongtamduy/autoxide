@@ -21,7 +21,6 @@ wrapped-libraries 1 modules/ledger/Cargo.toml
 wrapped-libraries 7 modules/orders/Cargo.toml
 wrapped-libraries 7 modules/plans/Cargo.toml
 wrapped-libraries 7 modules/reporting/Cargo.toml
-wrapped-libraries 7 modules/support/Cargo.toml
 raw-database 6 modules/analytics/src/ingest.rs
 raw-database 3 modules/analytics/src/privacy.rs
 raw-database 5 modules/analytics/src/reports.rs
@@ -247,19 +246,3 @@ raw-database 1 modules/reporting/src/forward.rs
 raw-database 9 modules/reporting/src/rehome.rs
 raw-database 6 modules/reporting/src/service.rs
 raw-database 1 modules/reporting/src/test_support.rs
-raw-database 3 modules/support/src/ai.rs
-raw-database 3 modules/support/src/autoreply.rs
-raw-database 5 modules/support/src/autoreply_admin.rs
-raw-database 14 modules/support/src/extras.rs
-raw-database 5 modules/support/src/guest.rs
-raw-database 1 modules/support/src/inbound.rs
-raw-database 1 modules/support/src/intake.rs
-raw-database 3 modules/support/src/messages.rs
-raw-database 1 modules/support/src/notify.rs
-raw-database 3 modules/support/src/policy.rs
-raw-database 2 modules/support/src/privacy.rs
-raw-database 1 modules/support/src/report.rs
-raw-database 1 modules/support/src/service.rs
-raw-database 6 modules/support/src/sla.rs
-raw-database 15 modules/support/src/teams.rs
-raw-database 9 modules/support/src/tickets.rs

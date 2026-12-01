@@ -1,12 +1,10 @@
 //! Hạn trả lời (SLA): tính theo giờ làm và ngày nghỉ của nút, dừng khi chờ người mua, job đánh
 //! dấu quá hạn và tự đóng, hộp việc, báo cáo.
 
-use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::db::Col;
+use autoxide_kernel::time::{Duration, Timestamp};
+use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::StatusCode;
-use jiff::SignedDuration;
-use sea_orm::sea_query::Expr;
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -38,13 +36,21 @@ fn time(value: &Value) -> Timestamp {
     value.as_str().unwrap().parse().unwrap()
 }
 
-async fn shift(app: &TestApp, id: &str, column: ticket::Column, at: Timestamp) {
-    ticket::Entity::update_many()
-        .col_expr(column, Expr::value(at))
-        .filter(ticket::Column::Id.eq(id.parse::<Uuid>().unwrap()))
-        .exec(app.database().write())
+async fn shift(
+    app: &TestApp,
+    id: &str,
+    column: Col<ticket::Model, Option<Timestamp>>,
+    at: Timestamp,
+) {
+    let transaction = app.default_tenant().db().begin_write().await.unwrap();
+    transaction
+        .update::<ticket::Model>()
+        .set(column, Some(at))
+        .filter(ticket::Model::ID.eq(id.parse::<Uuid>().unwrap()))
+        .exec()
         .await
         .unwrap();
+    transaction.commit().await.unwrap();
 }
 
 #[tokio::test]
@@ -60,8 +66,8 @@ async fn dong_ho_sla_dung_khi_cho_nguoi_mua() {
         let created = time(&data["created_at"]);
         // Lịch nghỉ một phút mỗi đêm (23:59–24:00): hạn có thể lùi tới một phút.
         let near = |due: Timestamp, minutes: i64| {
-            let gap = due - created - SignedDuration::from_mins(minutes);
-            (SignedDuration::ZERO..=SignedDuration::from_secs(61)).contains(&gap)
+            let gap = due.since(created) - Duration::from_mins(minutes);
+            (Duration::ZERO..=Duration::from_secs(61)).contains(&gap)
         };
         assert!(near(time(&data["first_response_due_at"]), 60), "{data}");
         let resolve = time(&data["resolve_due_at"]);
@@ -76,13 +82,13 @@ async fn dong_ho_sla_dung_khi_cho_nguoi_mua() {
         call(app, "POST", &format!("/tickets/{id}/messages"), "agent", Some(json!({"body": "Đã nhận"})))
             .await;
         // Người mua trả lời sau 2 giờ: hạn giải quyết lùi đúng 2 giờ.
-        let paused_at = Timestamp::now() - SignedDuration::from_hours(2);
-        shift(app, &id, ticket::Column::SlaPausedAt, paused_at).await;
+        let paused_at = Timestamp::now() - Duration::from_hours(2);
+        shift(app, &id, ticket::Model::SLA_PAUSED_AT, paused_at).await;
         call(app, "POST", &format!("/me/tickets/{id}/messages"), "buyer", Some(json!({"body": "Còn nữa"})))
             .await;
         let (_, got) = call(app, "GET", &format!("/tickets/{id}"), "agent", None).await;
-        let moved = time(&got["data"]["resolve_due_at"]) - resolve;
-        assert!((SignedDuration::from_mins(119)..=SignedDuration::from_mins(122)).contains(&moved), "{moved}");
+        let moved = time(&got["data"]["resolve_due_at"]).since(resolve);
+        assert!((Duration::from_mins(119)..=Duration::from_mins(122)).contains(&moved), "{moved}");
 
         // Khách vãng lai bị tắt bởi chính sách.
         let guest = json!({"category": "order", "subject": "x", "body": "y", "email": "g@example.com",
@@ -108,8 +114,8 @@ async fn job_danh_dau_qua_han_va_tu_dong_phieu() {
         shift(
             app,
             &late,
-            ticket::Column::FirstResponseDueAt,
-            Timestamp::now() - SignedDuration::from_mins(1),
+            ticket::Model::FIRST_RESPONSE_DUE_AT,
+            Timestamp::now() - Duration::from_mins(1),
         )
         .await;
         call(
@@ -123,8 +129,8 @@ async fn job_danh_dau_qua_han_va_tu_dong_phieu() {
         shift(
             app,
             &solved,
-            ticket::Column::SolvedAt,
-            Timestamp::now() - SignedDuration::from_hours(24 * 3),
+            ticket::Model::SOLVED_AT,
+            Timestamp::now() - Duration::from_hours(24 * 3),
         )
         .await;
 
@@ -145,7 +151,7 @@ async fn job_danh_dau_qua_han_va_tu_dong_phieu() {
 
         // Hộp việc: phiếu chờ nhân viên, quá hạn thì gấp.
         let work = app.get("/api/v1/kernel/work").token("agent").send().await.unwrap();
-        assert_eq!(work.status(), StatusCode::OK, "{}", work.text());
+        assert_eq!(work.status_code(), StatusCode::OK, "{}", work.text());
         let items = work.json()["data"]["items"].clone();
         let mine: Vec<&Value> = items
             .as_array()
@@ -156,8 +162,8 @@ async fn job_danh_dau_qua_han_va_tu_dong_phieu() {
         assert_eq!(mine.len(), 1, "{items}");
 
         // Báo cáo.
-        let from = (Timestamp::now() - SignedDuration::from_hours(24)).to_rfc3339();
-        let to = (Timestamp::now() + SignedDuration::from_hours(24)).to_rfc3339();
+        let from = (Timestamp::now() - Duration::from_hours(24)).to_rfc3339();
+        let to = (Timestamp::now() + Duration::from_hours(24)).to_rfc3339();
         let uri = format!("/reports/summary?from={}&to={}", urlencode(&from), urlencode(&to));
         let (status, report) = call(app, "GET", &uri, "agent", None).await;
         assert_eq!(status, StatusCode::OK, "{report}");
