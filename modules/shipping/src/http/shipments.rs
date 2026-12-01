@@ -7,29 +7,26 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{
+    Download, Params, Path, Query, Schema, State, ValidJson, Validate, endpoint,
+};
 use autoxide_kernel::money::Money;
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
-use autoxide_kernel::response::{Created, Data, Problem};
+use autoxide_kernel::response::{Created, Data, Problem, Saved};
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
-use axum::extract::{Path, Query, State};
-use axum::http::{StatusCode, header};
-use axum::response::IntoResponse;
 use serde::{Deserialize, Serialize};
-use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
-use validator::Validate;
 
 use super::addresses::PostalAddressRequest;
 use crate::api::{Address, Direction, ShipmentItem, ShipmentRequest, ShipmentStatus};
-use crate::entity::shipment;
+use crate::entity::ShipmentRow;
 use crate::errors;
 use crate::permissions::{SHIPMENTS_MANAGE, SHIPMENTS_READ};
 use crate::service::ShippingService;
 use crate::shipments::{ParcelInput, ShipmentFilter, ShipmentView, status_of};
 
 /// Filters of the shipment list.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct ShipmentQuery {
     /// Only shipments of this order.
@@ -43,7 +40,7 @@ pub(crate) struct ShipmentQuery {
 }
 
 /// A shipment without its parcels, items and history.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = ShippingShipmentSummary)]
 pub(crate) struct SummaryBody {
     id: Uuid,
@@ -78,7 +75,7 @@ fn money(minor: i64, currency: &str) -> Money {
         .unwrap_or_else(|_| Money::new(0, autoxide_kernel::money::Currency::VND))
 }
 
-pub(crate) fn summary(row: shipment::Model) -> Result<SummaryBody, Error> {
+pub(crate) fn summary(row: ShipmentRow) -> Result<SummaryBody, Error> {
     let address = crate::shipments::address_of_shipment(&row)?;
     Ok(SummaryBody {
         status: status_of(&row),
@@ -108,7 +105,7 @@ pub(crate) fn summary(row: shipment::Model) -> Result<SummaryBody, Error> {
 }
 
 /// A parcel of a shipment.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = ShippingParcel)]
 pub(crate) struct ParcelBody {
     id: Uuid,
@@ -121,7 +118,7 @@ pub(crate) struct ParcelBody {
 }
 
 /// An item of a shipment.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = ShippingShipmentItem)]
 pub(crate) struct ItemBody {
     order_line_key: String,
@@ -133,7 +130,7 @@ pub(crate) struct ItemBody {
 }
 
 /// A step of the tracking history (only added, never changed).
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = ShippingTrackingEvent)]
 pub(crate) struct EventBody {
     /// `carrier`, `staff` or `system`.
@@ -146,7 +143,7 @@ pub(crate) struct EventBody {
 }
 
 /// A shipment with its parcels, items and tracking history.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = ShippingShipment)]
 pub(crate) struct DetailBody {
     #[serde(flatten)]
@@ -201,10 +198,10 @@ pub(crate) fn detail(view: ShipmentView) -> Result<DetailBody, Error> {
 /// List shipments.
 ///
 /// Needs `shipping.shipments.read`; lists the shipments of the units it covers.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/shipments",
-    extensions(("x-permissions" = json!(["shipping.shipments.read"]))),
+    permission = "shipping.shipments.read",
     operation_id = "list_shipping_shipments",
     security(("bearer" = [])),
     params(ShipmentQuery, PageQuery),
@@ -239,10 +236,10 @@ pub(crate) async fn list_shipments(
 }
 
 /// Get a shipment with its parcels, items and tracking history.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/shipments/{id}",
-    extensions(("x-permissions" = json!(["shipping.shipments.read"]))),
+    permission = "shipping.shipments.read",
     operation_id = "get_shipping_shipment",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the shipment.")),
@@ -264,7 +261,7 @@ pub(crate) async fn get_shipment(
 }
 
 /// One line of a shipment request.
-#[derive(Debug, Clone, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Deserialize, Schema)]
 #[schema(as = ShippingRequestItem)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RequestItemBody {
@@ -282,7 +279,7 @@ pub(crate) struct RequestItemBody {
 }
 
 /// A shipment created by staff (e.g. a counter sale delivered later).
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = NewShippingShipment)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct NewShipmentRequest {
@@ -317,10 +314,10 @@ fn outbound() -> Direction {
 ///
 /// Needs `shipping.shipments.manage` at the store. Sending the same `order_id` and `request_key`
 /// again returns the existing shipment (200); the same key with other content is refused.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/shipments",
-    extensions(("x-permissions" = json!(["shipping.shipments.manage"]))),
+    permission = "shipping.shipments.manage",
     operation_id = "create_shipping_shipment",
     security(("bearer" = [])),
     request_body = NewShipmentRequest,
@@ -339,7 +336,7 @@ pub(crate) async fn create_shipment(
     tenant: TenantContext,
     principal: Principal,
     ValidJson(input): ValidJson<NewShipmentRequest>,
-) -> Result<axum::response::Response, Error> {
+) -> Result<Saved<DetailBody>, Error> {
     principal.require(&SHIPMENTS_MANAGE)?;
     let address = service
         .check_address(&input.address.into(), "address.")
@@ -386,9 +383,9 @@ pub(crate) async fn create_shipment(
     let id = view.shipment.id;
     let body = detail(view)?;
     Ok(if created {
-        Created::new(format!("/shipping/shipments/{id}"), body).into_response()
+        Saved::Created(Created::new(format!("/shipping/shipments/{id}"), body))
     } else {
-        Data { data: body }.into_response()
+        Saved::Existing(body)
     })
 }
 
@@ -396,10 +393,10 @@ pub(crate) async fn create_shipment(
 ///
 /// Needs `shipping.shipments.manage`. Calls the carrier: on success the shipment gets its tracking
 /// number and is `ready_to_ship`.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/shipments/{id}/book",
-    extensions(("x-permissions" = json!(["shipping.shipments.manage"]))),
+    permission = "shipping.shipments.manage",
     operation_id = "book_shipping_shipment",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the shipment.")),
@@ -429,10 +426,11 @@ pub(crate) async fn book_shipment(
 /// carrier picked it up it cannot be cancelled.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/shipments/{id}/cancel",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["shipping.shipments.manage"]))),
+    permission = "shipping.shipments.manage",
+    approval = "agent",
     operation_id = "cancel_shipping_shipment",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the shipment.")),
@@ -456,7 +454,7 @@ pub(crate) async fn cancel_shipment(
 }
 
 /// Lines to move to a new shipment: order line key → quantity.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = ShippingSplitRequest)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SplitRequest {
@@ -467,10 +465,10 @@ pub(crate) struct SplitRequest {
 ///
 /// Needs `shipping.shipments.manage`; only `pending` shipments. The lines given move to a new
 /// shipment; cash on delivery stays with the original.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/shipments/{id}/split",
-    extensions(("x-permissions" = json!(["shipping.shipments.manage"]))),
+    permission = "shipping.shipments.manage",
     operation_id = "split_shipping_shipment",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the shipment.")),
@@ -498,7 +496,7 @@ pub(crate) async fn split_shipment(
 }
 
 /// A parcel.
-#[derive(Debug, Deserialize, ToSchema)]
+#[derive(Debug, Deserialize, Schema)]
 #[schema(as = ShippingParcelInput)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ParcelRequest {
@@ -512,7 +510,7 @@ pub(crate) struct ParcelRequest {
 }
 
 /// The parcels of a shipment.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = ShippingParcels)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ParcelsRequest {
@@ -522,10 +520,10 @@ pub(crate) struct ParcelsRequest {
 /// Replace the parcels of a shipment.
 ///
 /// Needs `shipping.shipments.manage`; only before booking.
-#[utoipa::path(
+#[endpoint(
     put,
     path = "/shipments/{id}/parcels",
-    extensions(("x-permissions" = json!(["shipping.shipments.manage"]))),
+    permission = "shipping.shipments.manage",
     operation_id = "set_shipping_shipment_parcels",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the shipment.")),
@@ -562,7 +560,7 @@ pub(crate) async fn set_parcels(
 }
 
 /// A status set by staff.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = ShippingStatusRequest)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct StatusRequest {
@@ -575,10 +573,10 @@ pub(crate) struct StatusRequest {
 ///
 /// Needs `shipping.shipments.manage`. For deliveries by the shop's own staff and store pickup
 /// (`ready_for_pickup`, `picked_up_by_buyer`). Only moves allowed by the status table.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/shipments/{id}/status",
-    extensions(("x-permissions" = json!(["shipping.shipments.manage"]))),
+    permission = "shipping.shipments.manage",
     operation_id = "set_shipping_shipment_status",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the shipment.")),
@@ -606,10 +604,10 @@ pub(crate) async fn set_status(
 }
 
 /// Download the carrier label of a shipment.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/shipments/{id}/label",
-    extensions(("x-permissions" = json!(["shipping.shipments.read"]))),
+    permission = "shipping.shipments.read",
     operation_id = "get_shipping_shipment_label",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the shipment.")),
@@ -627,8 +625,15 @@ pub(crate) async fn get_label(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
-) -> Result<axum::response::Response, Error> {
+) -> Result<Download, Error> {
     principal.require(&SHIPMENTS_READ)?;
     let label = service.label(&tenant, &principal, id).await?;
-    Ok((StatusCode::OK, [(header::CONTENT_TYPE, label.content_type)], label.bytes).into_response())
+    // Tên tệp theo vận đơn; đuôi theo kiểu nội dung hãng trả (PDF hay ảnh).
+    let extension = match label.content_type.as_str() {
+        "application/pdf" => ".pdf",
+        "image/png" => ".png",
+        "image/jpeg" => ".jpg",
+        _ => "",
+    };
+    Ok(Download::new(label.bytes, label.content_type, format!("label-{id}{extension}")))
 }

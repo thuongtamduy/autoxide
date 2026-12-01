@@ -5,28 +5,25 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{
+    Params, Path, PublicCache, Query, Schema, State, ValidJson, Validate, endpoint,
+};
 use autoxide_kernel::money::Currency;
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
 use autoxide_kernel::response::{Created, Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
-use axum::extract::{Path, Query, State};
-use axum::http::header;
-use axum::response::IntoResponse;
 use serde::{Deserialize, Serialize};
-use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
-use validator::Validate;
 
 use super::quote::QuoteResponse;
 use crate::calendars::{CalendarFields, CalendarView, DayInput, weekdays};
-use crate::entity::calendar;
+use crate::entity::CalendarRow;
 use crate::estimate::EstimateQuery;
 use crate::permissions::SETTINGS_MANAGE;
 use crate::service::ShippingService;
 
 /// Fields of a delivery calendar; on create `name` is required.
-#[derive(Debug, Default, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Default, Deserialize, Validate, Schema)]
 #[schema(as = ShippingCalendarFields)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CalendarRequest {
@@ -52,7 +49,7 @@ impl From<CalendarRequest> for CalendarFields {
 }
 
 /// A day with other rules than usual.
-#[derive(Debug, Deserialize, Serialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Serialize, Validate, Schema)]
 #[schema(as = ShippingCalendarDay)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct DayRequest {
@@ -66,7 +63,7 @@ pub(crate) struct DayRequest {
 }
 
 /// A special day of a calendar.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = ShippingCalendarDayEntry)]
 pub(crate) struct DayBody {
     day: Date,
@@ -76,7 +73,7 @@ pub(crate) struct DayBody {
 }
 
 /// A delivery calendar.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = ShippingCalendar)]
 pub(crate) struct CalendarBody {
     id: Uuid,
@@ -90,7 +87,7 @@ pub(crate) struct CalendarBody {
     updated_at: Timestamp,
 }
 
-fn body(row: calendar::Model, days: Vec<DayBody>) -> CalendarBody {
+fn body(row: CalendarRow, days: Vec<DayBody>) -> CalendarBody {
     CalendarBody {
         working_days: weekdays(row.working_weekdays),
         id: row.id,
@@ -119,10 +116,10 @@ impl From<CalendarView> for CalendarBody {
 }
 
 /// List delivery calendars.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/calendars",
-    extensions(("x-permissions" = json!(["shipping.settings.manage"]))),
+    permission = "shipping.settings.manage",
     operation_id = "list_shipping_calendars",
     security(("bearer" = [])),
     params(PageQuery),
@@ -148,10 +145,10 @@ pub(crate) async fn list_calendars(
 ///
 /// Needs `shipping.settings.manage` at the unit. Methods use it (`calendar_id`) to compute expected
 /// delivery dates and same-day cut-offs.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/calendars",
-    extensions(("x-permissions" = json!(["shipping.settings.manage"]))),
+    permission = "shipping.settings.manage",
     operation_id = "create_shipping_calendar",
     security(("bearer" = [])),
     request_body = CalendarRequest,
@@ -174,10 +171,10 @@ pub(crate) async fn create_calendar(
 }
 
 /// Get a delivery calendar with its special days.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/calendars/{id}",
-    extensions(("x-permissions" = json!(["shipping.settings.manage"]))),
+    permission = "shipping.settings.manage",
     operation_id = "get_shipping_calendar",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the calendar.")),
@@ -199,10 +196,10 @@ pub(crate) async fn get_calendar(
 }
 
 /// Change a delivery calendar.
-#[utoipa::path(
+#[endpoint(
     patch,
     path = "/calendars/{id}",
-    extensions(("x-permissions" = json!(["shipping.settings.manage"]))),
+    permission = "shipping.settings.manage",
     operation_id = "update_shipping_calendar",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the calendar.")),
@@ -227,10 +224,10 @@ pub(crate) async fn update_calendar(
 }
 
 /// Set a special day of a delivery calendar (holiday, other cut-off).
-#[utoipa::path(
+#[endpoint(
     put,
     path = "/calendars/{id}/days/{day}",
-    extensions(("x-permissions" = json!(["shipping.settings.manage"]))),
+    permission = "shipping.settings.manage",
     operation_id = "set_shipping_calendar_day",
     security(("bearer" = [])),
     params(
@@ -261,10 +258,11 @@ pub(crate) async fn set_day(
 /// Remove a special day of a delivery calendar.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/calendars/{id}/days/{day}",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["shipping.settings.manage"]))),
+    permission = "shipping.settings.manage",
+    approval = "agent",
     operation_id = "delete_shipping_calendar_day",
     security(("bearer" = [])),
     params(
@@ -289,7 +287,7 @@ pub(crate) async fn delete_day(
 }
 
 /// Parameters of a public shipping estimate.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct EstimateParams {
     /// The variant on the product page.
@@ -311,7 +309,7 @@ pub(crate) struct EstimateParams {
 }
 
 /// A public shipping estimate.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = ShippingEstimate)]
 pub(crate) struct EstimateBody {
     /// Always `true`: the fee is computed again when the order is placed.
@@ -325,11 +323,11 @@ pub(crate) struct EstimateBody {
 /// Public. Fees and expected delivery dates to a province for a quantity of one variant, from the
 /// same rates as checkout, with the free-shipping threshold and today's cut-off of the store. Only
 /// an estimate: the fee is computed again for the real cart.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/public/estimate",
     operation_id = "estimate_shipping",
-    extensions(("x-public" = json!(true))),
+    public,
     security(()),
     params(EstimateParams),
     responses(
@@ -342,7 +340,7 @@ pub(crate) async fn estimate(
     State(service): State<Arc<ShippingService>>,
     tenant: TenantContext,
     Query(params): Query<EstimateParams>,
-) -> Result<axum::response::Response, Error> {
+) -> Result<PublicCache<Data<EstimateBody>>, Error> {
     let query = EstimateQuery {
         variant_id: params.variant_id,
         product_id: params.product_id,
@@ -355,5 +353,5 @@ pub(crate) async fn estimate(
     };
     let quote = service.estimate(&tenant, query).await?;
     let data = Data { data: EstimateBody { estimate: true, quote: quote.into() } };
-    Ok(([(header::CACHE_CONTROL, "public, max-age=60")], data).into_response())
+    Ok(PublicCache::new(data, 60))
 }

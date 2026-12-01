@@ -7,20 +7,18 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{
+    NoContent, Params, Path, Query, Schema, State, ValidJson, Validate, endpoint,
+};
 use autoxide_kernel::money::Money;
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
 use autoxide_kernel::response::{Created, Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
-use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
 use serde::{Deserialize, Deserializer, Serialize};
-use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::api::MethodKind;
-use crate::entity::{method, pickup_point, rate};
+use crate::entity::{MethodRow, PickupPointRow, RateRow};
 use crate::permissions::SETTINGS_MANAGE;
 use crate::service::ShippingService;
 use crate::settings::{MethodFields, MethodView, PickupInput, RateInput, Region, ZoneView};
@@ -35,7 +33,7 @@ where
 }
 
 /// Filter of a settings list.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct OrgFilter {
     /// Only records of this organization unit.
@@ -43,7 +41,7 @@ pub(crate) struct OrgFilter {
 }
 
 /// One region of a zone: a country, or one province of it.
-#[derive(Debug, Clone, Deserialize, Serialize, ToSchema)]
+#[derive(Debug, Clone, Deserialize, Serialize, Schema)]
 #[schema(as = ShippingRegion)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RegionBody {
@@ -70,7 +68,7 @@ impl From<Region> for RegionBody {
 }
 
 /// A new shipping zone.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = NewShippingZone)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct NewZoneRequest {
@@ -83,7 +81,7 @@ pub(crate) struct NewZoneRequest {
 }
 
 /// Changes of a zone; leave out what stays.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = ShippingZoneChanges)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ZoneChangesRequest {
@@ -91,7 +89,7 @@ pub(crate) struct ZoneChangesRequest {
 }
 
 /// The full list of regions of a zone.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = ShippingZoneRegions)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RegionsRequest {
@@ -99,7 +97,7 @@ pub(crate) struct RegionsRequest {
 }
 
 /// A shipping zone.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = ShippingZone)]
 pub(crate) struct ZoneResponse {
     id: Uuid,
@@ -124,10 +122,10 @@ impl From<ZoneView> for ZoneResponse {
 /// List shipping zones.
 ///
 /// Needs `shipping.settings.manage`; lists the zones of the units it covers.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/zones",
-    extensions(("x-permissions" = json!(["shipping.settings.manage"]))),
+    permission = "shipping.settings.manage",
     operation_id = "list_shipping_zones",
     security(("bearer" = [])),
     params(OrgFilter, PageQuery),
@@ -154,10 +152,10 @@ pub(crate) async fn list_zones(
 ///
 /// Needs `shipping.settings.manage` at the unit. A zone groups provinces (or whole countries) that
 /// share the same rates.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/zones",
-    extensions(("x-permissions" = json!(["shipping.settings.manage"]))),
+    permission = "shipping.settings.manage",
     operation_id = "create_shipping_zone",
     security(("bearer" = [])),
     request_body = NewZoneRequest,
@@ -181,10 +179,10 @@ pub(crate) async fn create_zone(
 }
 
 /// Get a shipping zone.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/zones/{id}",
-    extensions(("x-permissions" = json!(["shipping.settings.manage"]))),
+    permission = "shipping.settings.manage",
     operation_id = "get_shipping_zone",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the zone.")),
@@ -206,10 +204,10 @@ pub(crate) async fn get_zone(
 }
 
 /// Rename a shipping zone.
-#[utoipa::path(
+#[endpoint(
     patch,
     path = "/zones/{id}",
-    extensions(("x-permissions" = json!(["shipping.settings.manage"]))),
+    permission = "shipping.settings.manage",
     operation_id = "update_shipping_zone",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the zone.")),
@@ -239,10 +237,11 @@ pub(crate) async fn update_zone(
 /// Its rates in every method go with it.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/zones/{id}",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["shipping.settings.manage"]))),
+    permission = "shipping.settings.manage",
+    approval = "agent",
     operation_id = "delete_shipping_zone",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the zone.")),
@@ -258,17 +257,17 @@ pub(crate) async fn delete_zone(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
-) -> Result<StatusCode, Error> {
+) -> Result<NoContent, Error> {
     principal.require(&SETTINGS_MANAGE)?;
     service.delete_zone(&tenant, &principal, id).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(NoContent)
 }
 
 /// Replace the regions of a shipping zone.
-#[utoipa::path(
+#[endpoint(
     put,
     path = "/zones/{id}/regions",
-    extensions(("x-permissions" = json!(["shipping.settings.manage"]))),
+    permission = "shipping.settings.manage",
     operation_id = "set_shipping_zone_regions",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the zone.")),
@@ -297,7 +296,7 @@ pub(crate) async fn set_zone_regions(
 // ---- Phương thức -------------------------------------------------------------------------------
 
 /// Days a delivery takes, as declared by the method.
-#[derive(Debug, Clone, Copy, Deserialize, Serialize, ToSchema)]
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, Schema)]
 #[schema(as = ShippingDays)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct DaysBody {
@@ -307,7 +306,7 @@ pub(crate) struct DaysBody {
 
 /// Fields of a shipping method. On create `code`, `kind`, `names` and `currency` are required;
 /// on change, leave out what stays (`code`, `kind`, `org_id`, `currency` cannot change).
-#[derive(Debug, Default, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Default, Deserialize, Validate, Schema)]
 #[schema(as = ShippingMethodFields)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct MethodRequest {
@@ -402,7 +401,7 @@ impl From<MethodRequest> for MethodFields {
 }
 
 /// A weight tier of a method in one zone.
-#[derive(Debug, Clone, Deserialize, Serialize, ToSchema)]
+#[derive(Debug, Clone, Deserialize, Serialize, Schema)]
 #[schema(as = ShippingRateTier)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RateBody {
@@ -424,7 +423,7 @@ pub(crate) struct RateBody {
 }
 
 /// The full list of weight tiers of a method.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = ShippingRates)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RatesRequest {
@@ -432,7 +431,7 @@ pub(crate) struct RatesRequest {
 }
 
 /// A store where buyers collect their parcels.
-#[derive(Debug, Clone, Deserialize, Serialize, ToSchema)]
+#[derive(Debug, Clone, Deserialize, Serialize, Schema)]
 #[schema(as = ShippingPickupPoint)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct PickupBody {
@@ -447,7 +446,7 @@ pub(crate) struct PickupBody {
 }
 
 /// The full list of pickup points of a `pickup` method.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = ShippingPickupPoints)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct PickupPointsRequest {
@@ -455,7 +454,7 @@ pub(crate) struct PickupPointsRequest {
 }
 
 /// A shipping method.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = ShippingMethod)]
 pub(crate) struct MethodResponse {
     id: Uuid,
@@ -494,9 +493,9 @@ fn money(minor: i64, currency: &str) -> Money {
 }
 
 fn method_response(
-    row: method::Model,
-    rates: Vec<rate::Model>,
-    points: Vec<pickup_point::Model>,
+    row: MethodRow,
+    rates: Vec<RateRow>,
+    points: Vec<PickupPointRow>,
 ) -> MethodResponse {
     let currency = row.currency.clone();
     MethodResponse {
@@ -559,10 +558,10 @@ impl From<MethodView> for MethodResponse {
 ///
 /// Needs `shipping.settings.manage`; lists the methods of the units it covers (not inherited
 /// ones: see `POST /quote` for what applies at a store).
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/methods",
-    extensions(("x-permissions" = json!(["shipping.settings.manage"]))),
+    permission = "shipping.settings.manage",
     operation_id = "list_shipping_methods",
     security(("bearer" = [])),
     params(OrgFilter, PageQuery),
@@ -590,10 +589,10 @@ pub(crate) async fn list_methods(
 ///
 /// Needs `shipping.settings.manage` at the unit. Kinds: `table_rate` (your own weight tiers per
 /// zone), `carrier` (the fee a carrier account quotes), `pickup` (collect in store).
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/methods",
-    extensions(("x-permissions" = json!(["shipping.settings.manage"]))),
+    permission = "shipping.settings.manage",
     operation_id = "create_shipping_method",
     security(("bearer" = [])),
     request_body = MethodRequest,
@@ -617,10 +616,10 @@ pub(crate) async fn create_method(
 }
 
 /// Get a shipping method with its tiers and pickup points.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/methods/{id}",
-    extensions(("x-permissions" = json!(["shipping.settings.manage"]))),
+    permission = "shipping.settings.manage",
     operation_id = "get_shipping_method",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the method.")),
@@ -642,10 +641,10 @@ pub(crate) async fn get_method(
 }
 
 /// Change a shipping method.
-#[utoipa::path(
+#[endpoint(
     patch,
     path = "/methods/{id}",
-    extensions(("x-permissions" = json!(["shipping.settings.manage"]))),
+    permission = "shipping.settings.manage",
     operation_id = "update_shipping_method",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the method.")),
@@ -674,10 +673,11 @@ pub(crate) async fn update_method(
 /// Shipments already created keep their copy of the method.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/methods/{id}",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["shipping.settings.manage"]))),
+    permission = "shipping.settings.manage",
+    approval = "agent",
     operation_id = "delete_shipping_method",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the method.")),
@@ -693,19 +693,19 @@ pub(crate) async fn delete_method(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
-) -> Result<StatusCode, Error> {
+) -> Result<NoContent, Error> {
     principal.require(&SETTINGS_MANAGE)?;
     service.delete_method(&tenant, &principal, id).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(NoContent)
 }
 
 /// Replace the weight tiers of a shipping method.
 ///
 /// Tiers of one zone must not overlap (`[min, max)` ranges with the same `max_side_mm`).
-#[utoipa::path(
+#[endpoint(
     put,
     path = "/methods/{id}/rates",
-    extensions(("x-permissions" = json!(["shipping.settings.manage"]))),
+    permission = "shipping.settings.manage",
     operation_id = "set_shipping_method_rates",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the method.")),
@@ -743,10 +743,10 @@ pub(crate) async fn set_method_rates(
 }
 
 /// Replace the pickup points of a `pickup` shipping method.
-#[utoipa::path(
+#[endpoint(
     put,
     path = "/methods/{id}/pickup-points",
-    extensions(("x-permissions" = json!(["shipping.settings.manage"]))),
+    permission = "shipping.settings.manage",
     operation_id = "set_shipping_method_pickup_points",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the method.")),

@@ -6,7 +6,6 @@
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, Event, EventInfo, Outbox};
 use autoxide_kernel::tenancy::TenantContext;
-use sea_orm::ConnectionTrait;
 use serde::Serialize;
 use serde_json::Value;
 use uuid::Uuid;
@@ -98,7 +97,7 @@ pub(crate) fn all() -> Vec<EventInfo> {
 
 /// Ghi event theo tên (tên thuộc `api::events`), cho chỗ chọn tên lúc chạy.
 pub(crate) trait RecordNamed {
-    async fn record_named<C: ConnectionTrait>(
+    async fn record_named<C: autoxide_kernel::db::Executor>(
         &self,
         connection: &C,
         tenant: &TenantContext,
@@ -110,7 +109,7 @@ pub(crate) trait RecordNamed {
 }
 
 impl RecordNamed for Outbox {
-    async fn record_named<C: ConnectionTrait>(
+    async fn record_named<C: autoxide_kernel::db::Executor>(
         &self,
         connection: &C,
         tenant: &TenantContext,

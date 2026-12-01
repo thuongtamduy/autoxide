@@ -4,15 +4,14 @@
 
 use std::sync::Arc;
 
+use autoxide_kernel::db::Queries;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, Delivered, EventHandler, Subscription};
 use autoxide_kernel::job::EnqueueOptions;
-use autoxide_kernel::tenancy::ScopeExt;
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 use uuid::Uuid;
 
 use crate::api::{Direction, ShipmentRequest, events as names};
-use crate::entity::shipment;
+use crate::entity::ShipmentRow;
 use crate::jobs::CancelShipment;
 use crate::service::ShippingService;
 use crate::shipments::status_of;
@@ -41,7 +40,7 @@ pub(crate) struct Requested {
     pub direction: Direction,
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl EventHandler for Requested {
     async fn handle(&self, event: &Delivered) -> Result<(), Error> {
         let Ok(mut request) =
@@ -71,7 +70,7 @@ impl EventHandler for Requested {
 /// `orders.order_cancelled` → huỷ các vận đơn chưa lấy hàng của đơn (gọi hãng qua job).
 pub(crate) struct OrderCancelled(pub Arc<ShippingService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl EventHandler for OrderCancelled {
     async fn handle(&self, event: &Delivered) -> Result<(), Error> {
         let order = event.payload["after"]["order_id"]
@@ -80,12 +79,9 @@ impl EventHandler for OrderCancelled {
             .and_then(|id| id.parse::<Uuid>().ok());
         let Some(order) = order else { return Ok(()) };
         let tenant = &event.tenant;
-        let transaction = tenant.database().begin_write().await?;
-        let rows = shipment::Entity::find()
-            .filter(shipment::Column::OrderId.eq(order))
-            .scoped(tenant)
-            .all(&transaction)
-            .await?;
+        let transaction = tenant.db().begin_write().await?;
+        let rows =
+            transaction.find::<ShipmentRow>().filter(ShipmentRow::ORDER_ID.eq(order)).all().await?;
         for row in rows {
             let current = status_of(&row);
             if status::picked_up(current)
