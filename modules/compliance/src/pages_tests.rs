@@ -3,9 +3,9 @@
 //! (`page_of`); tool MCP trả đúng trang REST trả.
 
 use autoxide_kernel::tenancy::DEFAULT_TENANT;
+use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::mcp::CallToolRequestParams;
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::StatusCode;
 use serde_json::{Value, json};
 use uuid::Uuid;
 

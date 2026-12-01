@@ -189,8 +189,8 @@ pub(crate) struct ExceptionItem {
     resolution: Option<String>,
 }
 
-impl From<crate::entity::exception::Model> for ExceptionItem {
-    fn from(row: crate::entity::exception::Model) -> Self {
+impl From<crate::entity::Exception> for ExceptionItem {
+    fn from(row: crate::entity::Exception) -> Self {
         ExceptionItem {
             id: row.id,
             details: serde_json::from_str(&row.details).unwrap_or_default(),

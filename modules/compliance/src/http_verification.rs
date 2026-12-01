@@ -1,5 +1,6 @@
 //! Route REST của xác thực tài khoản đăng nội dung (NĐ 147/2024, D-356), dưới `/api/v1/compliance`.
 
+use autoxide_kernel::http::{NoContent, Path, Routes, Schema, State, Validate, endpoint};
 use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 
@@ -7,33 +8,28 @@ use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::http::{ClientInfo, ValidJson};
 use autoxide_kernel::response::{Created, Data, Problem};
+use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
-use axum::extract::{Path, State};
-use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::api::VerificationLevel;
 use crate::entity::phone_challenge;
 use crate::service::ComplianceService;
 use crate::verification::Verification;
 
-pub(crate) fn routes(service: Arc<ComplianceService>) -> OpenApiRouter {
-    OpenApiRouter::new()
-        .routes(routes!(my_verification))
-        .routes(routes!(start_phone_verification))
-        .routes(routes!(get_phone_verification))
-        .routes(routes!(confirm_phone_verification))
-        .routes(routes!(remove_phone))
-        .with_state(service)
+pub(crate) fn routes() -> Routes<Arc<ComplianceService>> {
+    routes![
+        my_verification,
+        start_phone_verification,
+        get_phone_verification,
+        confirm_phone_verification,
+        remove_phone,
+    ]
 }
 
 /// How far your account is verified, for posting content (Vietnam, Decree 147/2024/ND-CP).
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = ComplianceAccountVerification)]
 pub(crate) struct VerificationResponse {
     /// `none`, `phone` (a mobile number confirmed with a code) or `identity` (identity verified; it
@@ -57,7 +53,7 @@ impl From<Verification> for VerificationResponse {
 }
 
 /// A phone number to verify.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = CompliancePhoneVerificationRequest)]
 pub(crate) struct PhoneRequest {
@@ -66,7 +62,7 @@ pub(crate) struct PhoneRequest {
 }
 
 /// A code to confirm.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = CompliancePhoneConfirmRequest)]
 pub(crate) struct ConfirmRequest {
@@ -75,7 +71,7 @@ pub(crate) struct ConfirmRequest {
 }
 
 /// A one-time code sent by SMS.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = CompliancePhoneVerification)]
 pub(crate) struct ChallengeResponse {
     id: Uuid,
@@ -108,12 +104,11 @@ impl From<phone_challenge::Model> for ChallengeResponse {
 ///
 /// Any signed-in user. `identity` comes from a verified KYC profile (`/me/kyc`); `phone` from
 /// `POST /me/phone-verifications`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/me/verification",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "get_my_account_verification",
-    security(("bearer" = [])),
     responses(
         (status = 200, description = "Your verification.", body = Data<VerificationResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
@@ -133,12 +128,11 @@ async fn my_verification(
 /// Any signed-in user. Sends a 6-digit one-time code by SMS to a Vietnamese mobile number; confirm
 /// it with `POST /me/phone-verifications/{id}/confirm` before `expires_at`. Limited per number,
 /// per account and per address.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/me/phone-verifications",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "start_phone_verification",
-    security(("bearer" = [])),
     request_body = PhoneRequest,
     responses(
         (status = 201, description = "The code was sent.", body = Data<ChallengeResponse>, headers(("Location" = String, description = "Path of the verification."))),
@@ -164,12 +158,11 @@ async fn start_phone_verification(
 /// Get one of your phone verifications.
 ///
 /// Any signed-in user; only their own.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/me/phone-verifications/{id}",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "get_phone_verification",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Verification ID.")),
     responses(
         (status = 200, description = "The verification.", body = Data<ChallengeResponse>),
@@ -192,12 +185,11 @@ async fn get_phone_verification(
 /// Any signed-in user; only their own verification. A code works once, before it expires, and
 /// only a few wrong tries are allowed. The number then becomes your verified phone (replacing an
 /// earlier one).
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/me/phone-verifications/{id}/confirm",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "confirm_phone_verification",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Verification ID.")),
     request_body = ConfirmRequest,
     responses(
@@ -226,12 +218,11 @@ async fn confirm_phone_verification(
 /// your posts until you verify a number again.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/me/phone",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!([]))),
+    signed_in, approval = "agent",
     operation_id = "remove_my_phone",
-    security(("bearer" = [])),
     responses(
         (status = 204, description = "Removed (or there was none)."),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
@@ -241,7 +232,7 @@ async fn remove_phone(
     State(service): State<Arc<ComplianceService>>,
     tenant: TenantContext,
     principal: Principal,
-) -> Result<StatusCode, Error> {
+) -> Result<NoContent, Error> {
     service.remove_phone(&tenant, &principal).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(NoContent)
 }

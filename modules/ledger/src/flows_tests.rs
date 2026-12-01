@@ -16,7 +16,6 @@ use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{
     FakePaymentGateway, FakePayoutGateway, FakePayoutOutcome, TestApp, TestDatabase, tool,
 };
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -24,7 +23,7 @@ use uuid::Uuid;
 use crate::api::{
     AccountKey, Collection, Counterparty, FlowEvent, Ledger, NewPayout, SaleAmounts, Settlement,
 };
-use crate::entity::{hold, payout};
+use crate::entity::{Hold as HoldRow, Payout as PayoutRow};
 
 const ALL: [&str; 7] = [
     "ledger.read",
@@ -386,13 +385,15 @@ async fn flow_partner_collect_hold_release_payout() {
             .await;
         assert_eq!(early.unwrap_err().code(), "ledger.insufficient_balance");
         // Hết hạn đổi trả: job nhả phần còn giữ.
-        // tenant-scope: việc nền / kiểm tra quét mọi khách của database, chủ ý không lọc khách (rà soát bảo mật 2026-11)
-        hold::Entity::update_many()
-            .col_expr(hold::Column::ReleaseAt, (Timestamp::now() - Duration::from_mins(1)).into())
-            .filter(hold::Column::Id.eq(held.id))
-            .exec(app.database().write())
+        // Sửa thẳng bảng qua handle quét mọi khách của test (giả lập thời gian trôi).
+        let raw = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+        raw.update::<HoldRow>()
+            .set(HoldRow::RELEASE_AT, Timestamp::now() - Duration::from_mins(1))
+            .filter(HoldRow::ID.eq(held.id))
+            .exec()
             .await
             .unwrap();
+        raw.commit().await.unwrap();
         run_job(app, &ReleaseNow {}).await;
         let status =
             ledger(app).hold_status(&app.default_tenant(), "orders", "O-1").await.unwrap().unwrap();
@@ -711,13 +712,15 @@ async fn nha_dong_thoi_mot_but_toan_va_chi_tra_cho_ket_qua() {
             .into_inner();
         assert_eq!(sent.status, "sent");
         setup.payouts.settle(sent.id, false);
-        // tenant-scope: việc nền / kiểm tra quét mọi khách của database, chủ ý không lọc khách (rà soát bảo mật 2026-11)
-        payout::Entity::update_many()
-            .col_expr(payout::Column::UpdatedAt, (Timestamp::now() - Duration::from_mins(5)).into())
-            .filter(payout::Column::Id.eq(sent.id))
-            .exec(app.database().write())
+        // Sửa thẳng bảng qua handle quét mọi khách của test (giả lập thời gian trôi).
+        let raw = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+        raw.update::<PayoutRow>()
+            .set(PayoutRow::UPDATED_AT, Timestamp::now() - Duration::from_mins(5))
+            .filter(PayoutRow::ID.eq(sent.id))
+            .exec()
             .await
             .unwrap();
+        raw.commit().await.unwrap();
         run_job(app, &CheckPayoutsNow {}).await;
         let (_, found) = call(app, "GET", &format!("/payouts/{}", sent.id), None).await;
         assert_eq!(found["data"]["status"], "failed", "{found}");
@@ -782,7 +785,12 @@ async fn so_du_nhieu_khoa_niem_phong_va_tool_mcp() {
         assert_eq!(seal["data"]["total"], 1);
         assert_eq!(seal["data"]["sealed"], 0);
         assert!(seal["data"]["oldest_unsealed_at"].is_string());
-        crate::service::LedgerService::seal_entries(app.database()).await.unwrap();
+        crate::service::LedgerService::seal_entries(
+            &autoxide_testkit::control_plane(app.database(), "ledger"),
+            app.database(),
+        )
+        .await
+        .unwrap();
         let (_, seal) = call(app, "GET", &format!("/books/{book}/seal-status"), None).await;
         assert_eq!(seal["data"]["sealed"], 1, "{seal}");
         assert!(seal["data"]["oldest_unsealed_at"].is_null());

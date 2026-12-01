@@ -21,7 +21,7 @@ use uuid::Uuid;
 
 use crate::api::{FlowSettings, Hold, NewPayout, NewTransferPayment, Payment, Payout};
 use crate::bank::{BankAccountChange, NewBankAccount};
-use crate::entity::bank_account;
+use crate::entity::BankAccount;
 use crate::flows::{FlowSettingsInput, HoldFilter, describe_hold};
 use crate::http::present;
 use crate::payouts::{PayoutFilter, describe_payout};
@@ -375,8 +375,8 @@ pub(crate) struct BankAccountResponse {
     updated_at: Timestamp,
 }
 
-impl From<bank_account::Model> for BankAccountResponse {
-    fn from(row: bank_account::Model) -> Self {
+impl From<BankAccount> for BankAccountResponse {
+    fn from(row: BankAccount) -> Self {
         BankAccountResponse {
             id: row.id,
             org_id: row.org_id,

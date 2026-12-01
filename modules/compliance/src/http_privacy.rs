@@ -1,6 +1,7 @@
 //! Route REST của dữ liệu cá nhân (D-360) dưới `/api/v1/compliance`: sổ mục đích, thời hạn lưu, sổ
 //! hoạt động xử lý, nơi lưu, sự cố (mốc 72 giờ) và sổ yêu cầu của chủ thể qua kênh khác (D-217).
 
+use autoxide_kernel::http::{Params, Path, Query, Routes, Schema, State, Validate, endpoint};
 use autoxide_kernel::time::Timestamp;
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -11,15 +12,11 @@ use autoxide_kernel::http::ValidJson;
 use autoxide_kernel::i18n::Language;
 use autoxide_kernel::pagination::{NaturalOrderPageQuery, Page, PageQuery, PageRequest};
 use autoxide_kernel::response::{Created, Data, Problem};
+use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::version::{IfMatch, Tagged};
-use axum::extract::{Path, Query, State};
 use serde::{Deserialize, Serialize};
-use utoipa::{IntoParams, ToSchema};
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::entity::{incident, incident_entry, subject_request};
 use crate::incidents::{IncidentChange, NewIncident};
@@ -31,28 +28,34 @@ use crate::privacy::{
 use crate::service::ComplianceService;
 use crate::subject_requests::NewRequest;
 
-pub(crate) fn routes(service: Arc<ComplianceService>) -> OpenApiRouter {
-    OpenApiRouter::new()
-        .routes(routes!(list_purposes, create_purpose))
-        .routes(routes!(update_purpose))
-        .routes(routes!(public_purposes))
-        .routes(routes!(retention))
-        .routes(routes!(processing_register))
-        .routes(routes!(get_residency, set_residency))
-        .routes(routes!(list_incidents, open_incident))
-        .routes(routes!(get_incident, update_incident))
-        .routes(routes!(add_incident_entry))
-        .routes(routes!(incident_draft))
-        .routes(routes!(list_subject_requests, record_subject_request))
-        .routes(routes!(get_subject_request, update_subject_request))
-        .routes(routes!(fulfil_subject_request))
-        .with_state(service)
+pub(crate) fn routes() -> Routes<Arc<ComplianceService>> {
+    routes![
+        list_purposes,
+        create_purpose,
+        update_purpose,
+        public_purposes,
+        retention,
+        processing_register,
+        get_residency,
+        set_residency,
+        list_incidents,
+        open_incident,
+        get_incident,
+        update_incident,
+        add_incident_entry,
+        incident_draft,
+        list_subject_requests,
+        record_subject_request,
+        get_subject_request,
+        update_subject_request,
+        fulfil_subject_request,
+    ]
 }
 
 // ---- Mục đích --------------------------------------------------------------------------------
 
 /// A processing purpose to add.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = CompliancePurposeRequest)]
 pub(crate) struct PurposeRequest {
@@ -75,7 +78,7 @@ pub(crate) struct PurposeRequest {
 }
 
 /// Changes to a processing purpose (absent fields stay as they are).
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = CompliancePurposeChange)]
 pub(crate) struct PurposeChange {
@@ -105,12 +108,11 @@ where
 /// Requires `compliance.privacy.read`. The defaults of the legal rules (`privacy.default_purposes`)
 /// merged with the purposes the tenant added or changed, each with the number of people who
 /// consented and who withdrew. By key (A→Z unless `order=desc`); paged with `limit` / `cursor`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/purposes",
-    extensions(("x-permissions" = json!(["compliance.privacy.read"]))),
+    permission = "compliance.privacy.read",
     operation_id = "list_compliance_purposes",
-    security(("bearer" = [])),
     params(NaturalOrderPageQuery),
     responses(
         (status = 200, description = "One page of the purposes, with how many people consented and withdrew.", body = Page<PurposeWithCounts>),
@@ -134,12 +136,11 @@ async fn list_purposes(
 ///
 /// Requires `compliance.privacy.manage`. Personal Data Protection Law 91/2025/QH15: each purpose
 /// states its legal basis — have a legal professional review them.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/purposes",
-    extensions(("x-permissions" = json!(["compliance.privacy.manage"]))),
+    permission = "compliance.privacy.manage",
     operation_id = "create_compliance_purpose",
-    security(("bearer" = [])),
     request_body = PurposeRequest,
     responses(
         (status = 201, description = "The purpose.", body = Data<Purpose>, headers(("Location" = String, description = "Path of the purposes."))),
@@ -173,12 +174,11 @@ async fn create_purpose(
 ///
 /// Requires `compliance.privacy.manage`. Changing a default purpose stores the tenant's own version
 /// of it.
-#[utoipa::path(
+#[endpoint(
     patch,
     path = "/purposes/{key}",
-    extensions(("x-permissions" = json!(["compliance.privacy.manage"]))),
+    permission = "compliance.privacy.manage",
     operation_id = "update_compliance_purpose",
-    security(("bearer" = [])),
     params(("key" = String, Path, description = "Key of the purpose.")),
     request_body = PurposeChange,
     responses(
@@ -215,10 +215,10 @@ async fn update_purpose(
 /// analytics providers active on the tenant's websites are listed as recipients, with the country
 /// that receives the data (transfers abroad). By key (A→Z unless `order=desc`); paged with
 /// `limit` / `cursor`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/public/purposes",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "list_public_compliance_purposes",
     params(NaturalOrderPageQuery),
     responses(
@@ -242,12 +242,11 @@ async fn public_purposes(
 /// Requires `compliance.privacy.read`. Every module declares the personal data it keeps; each item
 /// is compared with the limits of the legal rule `privacy.retention_limits`. By module, then name
 /// (A→Z unless `order=desc`); paged with `limit` / `cursor`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/retention",
-    extensions(("x-permissions" = json!(["compliance.privacy.read"]))),
+    permission = "compliance.privacy.read",
     operation_id = "list_compliance_retention",
-    security(("bearer" = [])),
     params(NaturalOrderPageQuery),
     responses(
         (status = 200, description = "One page of the kinds of personal data.", body = Page<RetentionItem>),
@@ -272,12 +271,11 @@ async fn retention(
 /// Requires `compliance.privacy.read`. Purposes, legal bases, kinds of data, recipients, retention
 /// and where the data is kept — the input of a data protection impact assessment (its official form
 /// needs a legal professional).
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/processing-register",
-    extensions(("x-permissions" = json!(["compliance.privacy.read"]))),
+    permission = "compliance.privacy.read",
     operation_id = "get_compliance_processing_register",
-    security(("bearer" = [])),
     responses(
         (status = 200, description = "The register.", body = Data<ProcessingRegister>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
@@ -295,12 +293,11 @@ async fn processing_register(
 /// Get where the tenant's data is kept.
 ///
 /// Requires `compliance.privacy.read`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/residency",
-    extensions(("x-permissions" = json!(["compliance.privacy.read"]))),
+    permission = "compliance.privacy.read",
     operation_id = "get_compliance_residency",
-    security(("bearer" = [])),
     responses(
         (status = 200, description = "Where the data is kept.", body = Data<ResidencyView>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
@@ -316,7 +313,7 @@ async fn get_residency(
 }
 
 /// Where a tenant must keep its data.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = ComplianceResidencyRequest)]
 pub(crate) struct ResidencyRequest {
@@ -333,12 +330,11 @@ pub(crate) struct ResidencyRequest {
 /// tenant first. Moving a tenant later to a placement elsewhere is refused too. Cybersecurity Law
 /// 116/2025/QH15 and its implementing decree (replacing Decree 53/2022/ND-CP) — have a legal professional
 /// check who must keep data in Vietnam.
-#[utoipa::path(
+#[endpoint(
     put,
     path = "/residency",
-    extensions(("x-permissions" = json!(["compliance.privacy.manage"]))),
+    permission = "compliance.privacy.manage",
     operation_id = "set_compliance_residency",
-    security(("bearer" = [])),
     request_body = ResidencyRequest,
     responses(
         (status = 200, description = "Where the data is kept now.", body = Data<ResidencyView>),
@@ -362,7 +358,7 @@ async fn set_residency(
 // ---- Sự cố -----------------------------------------------------------------------------------
 
 /// A personal data breach.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = ComplianceIncident)]
 pub(crate) struct IncidentResponse {
     pub id: Uuid,
@@ -391,7 +387,7 @@ pub(crate) struct IncidentResponse {
 }
 
 /// A line of the log of a breach.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = ComplianceIncidentEntry)]
 pub(crate) struct IncidentEntryResponse {
     pub id: Uuid,
@@ -439,7 +435,7 @@ pub(crate) fn describe_incident(
 }
 
 /// Which records.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct DeadlineQuery {
     /// Only records with this status.
@@ -450,7 +446,7 @@ pub(crate) struct DeadlineQuery {
 }
 
 /// A personal data breach to record.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = ComplianceIncidentRequest)]
 pub(crate) struct IncidentRequest {
@@ -467,7 +463,7 @@ pub(crate) struct IncidentRequest {
 }
 
 /// Changes to a breach (absent fields stay as they are).
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = ComplianceIncidentChange)]
 pub(crate) struct IncidentChangeRequest {
@@ -487,7 +483,7 @@ pub(crate) struct IncidentChangeRequest {
 }
 
 /// A line to add to the log.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = ComplianceIncidentEntryRequest)]
 pub(crate) struct EntryRequest {
@@ -497,12 +493,11 @@ pub(crate) struct EntryRequest {
 /// List personal data breaches.
 ///
 /// Requires `compliance.incidents.manage`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/incidents",
-    extensions(("x-permissions" = json!(["compliance.incidents.manage"]))),
+    permission = "compliance.incidents.manage",
     operation_id = "list_compliance_incidents",
-    security(("bearer" = [])),
     params(DeadlineQuery, PageQuery),
     responses(
         (status = 200, description = "One page of breaches.", body = Page<IncidentResponse>),
@@ -537,12 +532,11 @@ async fn list_incidents(
 /// detection (legal rule `privacy.incident`; Personal Data Protection Law 91/2025/QH15, Decree
 /// 356/2025/ND-CP). Reminders go to the `incident.alert_emails` policy; see the runbook in
 /// docs/COMPLIANCE.md.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/incidents",
-    extensions(("x-permissions" = json!(["compliance.incidents.manage"]))),
+    permission = "compliance.incidents.manage",
     operation_id = "open_compliance_incident",
-    security(("bearer" = [])),
     request_body = IncidentRequest,
     responses(
         (status = 201, description = "The breach.", body = Data<IncidentResponse>, headers(("Location" = String, description = "Path of the breach."))),
@@ -580,12 +574,11 @@ async fn open_incident(
 /// Get a personal data breach with its log.
 ///
 /// Requires `compliance.incidents.manage`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/incidents/{id}",
-    extensions(("x-permissions" = json!(["compliance.incidents.manage"]))),
+    permission = "compliance.incidents.manage",
     operation_id = "get_compliance_incident",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the breach.")),
     responses(
         (status = 200, description = "The breach.", body = Data<IncidentResponse>, headers(("ETag" = String, description = "Version; send it in `If-Match` to change it."))),
@@ -608,12 +601,11 @@ async fn get_incident(
 ///
 /// Requires `compliance.incidents.manage`. Send `If-Match` with the `ETag` you read. Record the
 /// report with `authority_notified_at` and `authority_reference`.
-#[utoipa::path(
+#[endpoint(
     patch,
     path = "/incidents/{id}",
-    extensions(("x-permissions" = json!(["compliance.incidents.manage"]))),
+    permission = "compliance.incidents.manage",
     operation_id = "update_compliance_incident",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the breach."), ("If-Match" = Option<String>, Header, description = "`ETag` of the version you read.")),
     request_body = IncidentChangeRequest,
     responses(
@@ -653,12 +645,11 @@ async fn update_incident(
 /// Add a line to the log of a personal data breach.
 ///
 /// Requires `compliance.incidents.manage`. The log only grows.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/incidents/{id}/entries",
-    extensions(("x-permissions" = json!(["compliance.incidents.manage"]))),
+    permission = "compliance.incidents.manage",
     operation_id = "add_compliance_incident_entry",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the breach.")),
     request_body = EntryRequest,
     responses(
@@ -681,7 +672,7 @@ async fn add_incident_entry(
 }
 
 /// Which draft.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct DraftQuery {
     /// `authority` (notification to the data protection authority) or `subjects` (the people
@@ -692,7 +683,7 @@ pub(crate) struct DraftQuery {
 }
 
 /// A draft notification.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = ComplianceIncidentDraft)]
 pub(crate) struct DraftResponse {
     pub audience: String,
@@ -708,12 +699,11 @@ pub(crate) struct DraftResponse {
 /// Requires `compliance.incidents.manage`. Filled from the breach and the tenant's `privacy.contact`
 /// policy; a draft only — a person completes, reviews and sends it (the official form of the
 /// authority needs a legal professional).
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/incidents/{id}/draft",
-    extensions(("x-permissions" = json!(["compliance.incidents.manage"]))),
+    permission = "compliance.incidents.manage",
     operation_id = "get_compliance_incident_draft",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the breach."), DraftQuery),
     responses(
         (status = 200, description = "The draft.", body = Data<DraftResponse>),
@@ -747,7 +737,7 @@ async fn incident_draft(
 // ---- Yêu cầu của chủ thể ---------------------------------------------------------------------
 
 /// A request of a data subject received through another channel.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = ComplianceSubjectRequest)]
 pub(crate) struct SubjectRequestResponse {
     pub id: Uuid,
@@ -802,7 +792,7 @@ pub(crate) fn describe_request(row: subject_request::Model) -> SubjectRequestRes
 }
 
 /// A request to record.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = ComplianceSubjectRequestRequest)]
 pub(crate) struct SubjectRequestRequest {
@@ -818,7 +808,7 @@ pub(crate) struct SubjectRequestRequest {
 }
 
 /// A status change.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = ComplianceSubjectRequestChange)]
 pub(crate) struct SubjectRequestChange {
@@ -829,7 +819,7 @@ pub(crate) struct SubjectRequestChange {
 }
 
 /// How a request was fulfilled.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = ComplianceSubjectRequestFulfil)]
 pub(crate) struct FulfilRequest {
@@ -837,7 +827,7 @@ pub(crate) struct FulfilRequest {
 }
 
 /// The result of fulfilling a request.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = ComplianceSubjectRequestResult)]
 pub(crate) struct FulfilResponse {
     pub request: SubjectRequestResponse,
@@ -853,12 +843,11 @@ pub(crate) struct FulfilResponse {
 /// List the requests of data subjects received through other channels.
 ///
 /// Requires `compliance.privacy.manage`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/subject-requests",
-    extensions(("x-permissions" = json!(["compliance.privacy.manage"]))),
+    permission = "compliance.privacy.manage",
     operation_id = "list_compliance_subject_requests",
-    security(("bearer" = [])),
     params(DeadlineQuery, PageQuery),
     responses(
         (status = 200, description = "One page of requests.", body = Page<SubjectRequestResponse>),
@@ -893,12 +882,11 @@ async fn list_subject_requests(
 /// `privacy.subject_requests` in force when it was received (Personal Data Protection Law
 /// 91/2025/QH15, Decree 356/2025/ND-CP — have a legal professional check it). Requests a user makes
 /// in their account run at once and are not recorded here.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/subject-requests",
-    extensions(("x-permissions" = json!(["compliance.privacy.manage"]))),
+    permission = "compliance.privacy.manage",
     operation_id = "record_compliance_subject_request",
-    security(("bearer" = [])),
     request_body = SubjectRequestRequest,
     responses(
         (status = 201, description = "The request.", body = Data<SubjectRequestResponse>, headers(("Location" = String, description = "Path of the request."))),
@@ -932,12 +920,11 @@ async fn record_subject_request(
 /// Get a request of a data subject.
 ///
 /// Requires `compliance.privacy.manage`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/subject-requests/{id}",
-    extensions(("x-permissions" = json!(["compliance.privacy.manage"]))),
+    permission = "compliance.privacy.manage",
     operation_id = "get_compliance_subject_request",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the request.")),
     responses(
         (status = 200, description = "The request.", body = Data<SubjectRequestResponse>),
@@ -958,12 +945,11 @@ async fn get_subject_request(
 /// Change the status of a request of a data subject, or add notes.
 ///
 /// Requires `compliance.privacy.manage`. Reject with a `reason`; fulfil with `POST …/fulfil`.
-#[utoipa::path(
+#[endpoint(
     patch,
     path = "/subject-requests/{id}",
-    extensions(("x-permissions" = json!(["compliance.privacy.manage"]))),
+    permission = "compliance.privacy.manage",
     operation_id = "update_compliance_subject_request",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the request.")),
     request_body = SubjectRequestChange,
     responses(
@@ -997,12 +983,11 @@ async fn update_subject_request(
 /// `DELETE /api/v1/auth/users/{id}`. Other kinds are done by hand and only recorded.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/subject-requests/{id}/fulfil",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["compliance.privacy.manage"]))),
+    permission = "compliance.privacy.manage", approval = "agent",
     operation_id = "fulfil_compliance_subject_request",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the request.")),
     request_body = FulfilRequest,
     responses(

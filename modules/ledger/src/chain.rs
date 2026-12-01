@@ -16,18 +16,15 @@ use autoxide_kernel::time::{Precision, Timestamp};
 use std::collections::HashMap;
 
 use autoxide_kernel::database::Database;
+use autoxide_kernel::db::{
+    AcceptedBy, Access, ControlPlane, Handle, Queries as _, Tenant, TenantKey, Tx,
+};
 use autoxide_kernel::doctor::{Finding, Probe};
 use autoxide_kernel::error::Error;
-use autoxide_kernel::rows;
 use autoxide_kernel::tenancy::DatabaseRegistry;
-use sea_orm::sea_query::{OnConflict, Query};
-use sea_orm::{
-    ColumnTrait, ConnectionTrait, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder,
-    QuerySelect, Set,
-};
 use uuid::Uuid;
 
-use crate::entity::{entry, head, line, seal};
+use crate::entity::{ChainHead, Entry as EntryRow, Line, Seal};
 use crate::service::{LedgerService, now};
 
 /// Số bút toán niêm phong mỗi lần cho một sổ.
@@ -58,7 +55,7 @@ fn instant(at: Timestamp) -> String {
 }
 
 /// Mã băm của bút toán `row` và các dòng `lines` (đã sắp theo `line_no`).
-pub(crate) fn entry_hash(row: &entry::Model, lines: &[line::Model]) -> String {
+pub(crate) fn entry_hash(row: &EntryRow, lines: &[Line]) -> String {
     let mut text = String::from("ledger-entry-v1");
     let reverses = row.reverses_entry_id.map(|id| id.to_string());
     let actor = row.actor_user_id.map(|id| id.to_string());
@@ -113,50 +110,60 @@ pub(crate) fn chain_hash(
     autoxide_kernel::secret::sha256(&text)
 }
 
+// Các hàm dưới nhận handle của một khách (`TenantSnapshot`: kiểm một sổ theo yêu cầu) hay của mọi khách
+// (`AllTenantsTx` / `AllTenantsSnapshot`: job niêm phong và `autoxide doctor` quét cả database): `Tenant: AcceptedBy<A>`
+// là điều kiện để handle loại `A` đọc / ghi bảng cấp khách. Mỗi câu vẫn lọc theo `tenant` truyền vào, nên trên handle
+// mọi khách cũng chỉ chạm sổ của đúng khách đó.
+
 /// Dòng của các bút toán `ids`, theo bút toán, sắp theo `line_no`.
-async fn lines_of<C: ConnectionTrait>(
-    connection: &C,
-    tenant: Uuid,
+async fn lines_of<H: Handle>(
+    handle: &H,
+    tenant: TenantKey,
     ids: Vec<Uuid>,
-) -> Result<HashMap<Uuid, Vec<line::Model>>, Error> {
-    let rows = line::Entity::find()
-        .filter(line::Column::TenantId.eq(tenant))
-        .filter(line::Column::EntryId.is_in(ids))
-        .order_by_asc(line::Column::EntryId)
-        .order_by_asc(line::Column::LineNo)
-        .all(connection)
+) -> Result<HashMap<Uuid, Vec<Line>>, Error>
+where
+    Tenant: AcceptedBy<H::Access>,
+{
+    let rows = handle
+        .find::<Line>()
+        .filter(Line::TENANT_ID.eq(tenant))
+        .filter(Line::ENTRY_ID.is_in(ids))
+        .order_asc(Line::ENTRY_ID)
+        .order_asc(Line::LINE_NO)
+        .all()
         .await?;
-    let mut grouped: HashMap<Uuid, Vec<line::Model>> = HashMap::new();
+    let mut grouped: HashMap<Uuid, Vec<Line>> = HashMap::new();
     for row in rows {
         grouped.entry(row.entry_id).or_default().push(row);
     }
     Ok(grouped)
 }
 
-/// Câu con: ID các bút toán đã niêm phong.
-fn sealed_ids() -> sea_orm::sea_query::SelectStatement {
-    Query::select().column(seal::Column::EntryId).from(seal::Entity).to_owned()
-}
-
 impl LedgerService {
     /// Niêm phong bút toán chưa niêm phong trên `database` (job `ledger.seal_entries`). Trả số bút
     /// toán vừa niêm phong.
-    pub(crate) async fn seal_entries(database: &Database) -> Result<u64, Error> {
-        let books: Vec<(Uuid, Uuid)> = entry::Entity::find()
-            .select_only()
-            .column(entry::Column::TenantId)
-            .column(entry::Column::BookId)
-            .filter(entry::Column::Id.not_in_subquery(sealed_ids()))
-            .distinct()
+    pub(crate) async fn seal_entries(
+        control: &ControlPlane,
+        database: &Database,
+    ) -> Result<u64, Error> {
+        // Job chạy theo database, không theo khách: tìm sổ có bút toán chưa niêm phong của MỌI khách trên database
+        // rồi niêm phong từng sổ — handle quét mọi khách, có lý do (đếm trong số đo của kernel).
+        let all = control.all_tenants_in(database, "seal new ledger entries of every tenant");
+        let read = all.read();
+        let books: Vec<(TenantKey, Uuid)> = read
+            .find::<EntryRow>()
+            .filter(!EntryRow::ID.in_sub(read.sub(Seal::ENTRY_ID)))
+            .select((EntryRow::TENANT_ID, EntryRow::BOOK_ID))
+            .group_by(EntryRow::TENANT_ID)
+            .group_by(EntryRow::BOOK_ID)
             .limit(BOOKS_PER_RUN)
-            .into_tuple()
-            .all(database.read())
+            .all()
             .await?;
         let mut sealed = 0;
         for (tenant, book) in books {
             sealed += database
                 .write_with_retry(move || async move {
-                    let transaction = database.begin_write().await?;
+                    let transaction = all.begin_write().await?;
                     let count = seal_book(&transaction, tenant, book).await?;
                     transaction.commit().await?;
                     Ok(count)
@@ -168,33 +175,41 @@ impl LedgerService {
 }
 
 /// Niêm phong tối đa [`BATCH`] bút toán của sổ `book` trong `transaction`.
-async fn seal_book<C: ConnectionTrait>(
-    transaction: &C,
-    tenant: Uuid,
+async fn seal_book<A: Access>(
+    transaction: &Tx<A>,
+    tenant: TenantKey,
     book: Uuid,
-) -> Result<u64, Error> {
-    head::Entity::insert(head::ActiveModel {
-        tenant_id: Set(tenant),
-        book_id: Set(book),
-        last_sequence: Set(0),
-        last_hash: Set(String::new()),
-    })
-    .on_conflict(
-        OnConflict::columns([head::Column::TenantId, head::Column::BookId]).do_nothing().to_owned(),
-    )
-    .exec_without_returning(transaction)
-    .await?;
+) -> Result<u64, Error>
+where
+    Tenant: AcceptedBy<A>,
+{
+    transaction
+        .insert(ChainHead {
+            tenant_id: tenant,
+            book_id: book,
+            last_sequence: 0,
+            last_hash: String::new(),
+        })
+        .on_conflict_do_nothing([ChainHead::TENANT_ID.key(), ChainHead::BOOK_ID.key()])
+        .exec()
+        .await?;
     // Khoá đầu chuỗi: hai lần chạy cùng lúc nối đuôi nhau; lần sau đọc lại và thấy đã niêm phong.
-    let current = rows::lock_one(transaction, head::Entity::find_by_id((tenant, book)))
+    let current = transaction
+        .find::<ChainHead>()
+        .filter(ChainHead::TENANT_ID.eq(tenant))
+        .filter(ChainHead::BOOK_ID.eq(book))
+        .for_update()
+        .one()
         .await?
         .ok_or_else(|| Error::internal("ledger chain head vanished"))?;
-    let pending = entry::Entity::find()
-        .filter(entry::Column::TenantId.eq(tenant))
-        .filter(entry::Column::BookId.eq(book))
-        .filter(entry::Column::Id.not_in_subquery(sealed_ids()))
-        .order_by_asc(entry::Column::Id)
+    let pending = transaction
+        .find::<EntryRow>()
+        .filter(EntryRow::TENANT_ID.eq(tenant))
+        .filter(EntryRow::BOOK_ID.eq(book))
+        .filter(!EntryRow::ID.in_sub(transaction.sub(Seal::ENTRY_ID)))
+        .order_asc(EntryRow::ID)
         .limit(BATCH)
-        .all(transaction)
+        .all()
         .await?;
     if pending.is_empty() {
         return Ok(0);
@@ -209,27 +224,32 @@ async fn seal_book<C: ConnectionTrait>(
         let entry_lines = lines.remove(&row.id).unwrap_or_default();
         let entry_hash = entry_hash(row, &entry_lines);
         let chained = chain_hash(&previous, sequence, row.id, &entry_hash);
-        seals.push(seal::ActiveModel {
-            tenant_id: Set(tenant),
-            book_id: Set(book),
-            sequence: Set(sequence),
-            entry_id: Set(row.id),
-            entry_hash: Set(entry_hash),
-            chain_hash: Set(chained.clone()),
-            sealed_at: Set(at),
+        seals.push(Seal {
+            tenant_id: tenant,
+            book_id: book,
+            sequence,
+            entry_id: row.id,
+            entry_hash,
+            chain_hash: chained.clone(),
+            sealed_at: at,
         });
         previous = chained;
     }
     let count = seals.len() as u64;
-    seal::Entity::insert_many(seals).exec_without_returning(transaction).await?;
-    head::Entity::update(head::ActiveModel {
-        tenant_id: Set(tenant),
-        book_id: Set(book),
-        last_sequence: Set(sequence),
-        last_hash: Set(previous),
-    })
-    .exec(transaction)
-    .await?;
+    transaction.insert_many(seals).exec().await?;
+    let updated = transaction
+        .update::<ChainHead>()
+        .set(ChainHead::LAST_SEQUENCE, sequence)
+        .set(ChainHead::LAST_HASH, previous)
+        .filter(ChainHead::TENANT_ID.eq(tenant))
+        .filter(ChainHead::BOOK_ID.eq(book))
+        .exec()
+        .await?;
+    // Đầu chuỗi đã khoá ở trên trong cùng transaction nên luôn có; không có thì huỷ cả transaction (như SeaORM báo
+    // `RecordNotUpdated` trước đây) thay vì để dấu niêm phong lệch đầu chuỗi.
+    if updated == 0 {
+        return Err(Error::internal("ledger chain head vanished"));
+    }
     Ok(count)
 }
 
@@ -242,34 +262,40 @@ pub(crate) enum Verdict {
     Broken { sequence: i64, entry: Option<Uuid>, reason: &'static str },
 }
 
-/// Kiểm chuỗi của sổ `book` (khách `tenant`) từ đầu tới đầu chuỗi.
-pub(crate) async fn verify<C: ConnectionTrait>(
-    connection: &C,
-    tenant: Uuid,
+/// Kiểm chuỗi của sổ `book` (khách `tenant`) từ đầu tới đầu chuỗi. `handle` thường là một snapshot (mọi lần đọc
+/// thấy cùng một trạng thái).
+pub(crate) async fn verify<H: Handle>(
+    handle: &H,
+    tenant: TenantKey,
     book: Uuid,
-) -> Result<Verdict, Error> {
+) -> Result<Verdict, Error>
+where
+    Tenant: AcceptedBy<H::Access>,
+{
     let mut previous = String::new();
     let mut expected: i64 = 1;
     loop {
-        let seals = seal::Entity::find()
-            .filter(seal::Column::TenantId.eq(tenant))
-            .filter(seal::Column::BookId.eq(book))
-            .filter(seal::Column::Sequence.gte(expected))
-            .order_by_asc(seal::Column::Sequence)
+        let seals = handle
+            .find::<Seal>()
+            .filter(Seal::TENANT_ID.eq(tenant))
+            .filter(Seal::BOOK_ID.eq(book))
+            .filter(Seal::SEQUENCE.gte(expected))
+            .order_asc(Seal::SEQUENCE)
             .limit(BATCH)
-            .all(connection)
+            .all()
             .await?;
         let count = seals.len();
         let ids: Vec<Uuid> = seals.iter().map(|row| row.entry_id).collect();
-        let entries: HashMap<Uuid, entry::Model> = entry::Entity::find()
-            .filter(entry::Column::TenantId.eq(tenant))
-            .filter(entry::Column::Id.is_in(ids.clone()))
-            .all(connection)
+        let entries: HashMap<Uuid, EntryRow> = handle
+            .find::<EntryRow>()
+            .filter(EntryRow::TENANT_ID.eq(tenant))
+            .filter(EntryRow::ID.is_in(ids.clone()))
+            .all()
             .await?
             .into_iter()
             .map(|row| (row.id, row))
             .collect();
-        let mut lines = lines_of(connection, tenant, ids).await?;
+        let mut lines = lines_of(handle, tenant, ids).await?;
         for stored in &seals {
             let broken = |reason| Verdict::Broken {
                 sequence: expected,
@@ -304,7 +330,12 @@ pub(crate) async fn verify<C: ConnectionTrait>(
             break;
         }
     }
-    let current = head::Entity::find_by_id((tenant, book)).one(connection).await?;
+    let current = handle
+        .find::<ChainHead>()
+        .filter(ChainHead::TENANT_ID.eq(tenant))
+        .filter(ChainHead::BOOK_ID.eq(book))
+        .one()
+        .await?;
     let (last, hash) = current.map_or((0, String::new()), |row| (row.last_sequence, row.last_hash));
     if last != expected - 1 || hash != previous {
         return Ok(Verdict::Broken {
@@ -319,23 +350,34 @@ pub(crate) async fn verify<C: ConnectionTrait>(
 /// Kiểm mọi chuỗi trên `database`: (số bút toán đã kiểm, chỗ hỏng đầu tiên, số bút toán chưa
 /// niêm phong quá [`UNSEALED_WARNING`]).
 pub(crate) async fn check_database(
+    control: &ControlPlane,
     database: &Database,
 ) -> Result<(u64, Option<String>, u64), Error> {
-    // Một bức ảnh nhất quán: niêm phong mới giữa chừng không làm lệch đầu chuỗi với các dấu.
-    let snapshot = database.begin_snapshot().await?;
-    let heads: Vec<(Uuid, Uuid)> = head::Entity::find()
-        .select_only()
-        .column(head::Column::TenantId)
-        .column(head::Column::BookId)
-        .into_tuple()
-        .all(&snapshot)
+    // Một bức ảnh nhất quán: niêm phong mới giữa chừng không làm lệch đầu chuỗi với các dấu. Bước kiểm của doctor
+    // đọc chuỗi của MỌI khách trên database nên dùng handle quét mọi khách (có lý do, đếm trong số đo của kernel).
+    let snapshot = control
+        .all_tenants_in(database, "doctor: verify every tenant's ledger hash chain")
+        .begin_snapshot()
         .await?;
+    let found = check_in(&snapshot).await;
+    snapshot.finish().await?;
+    found
+}
+
+/// Phần đọc của [`check_database`] trên một handle mọi khách.
+async fn check_in<H: Handle>(handle: &H) -> Result<(u64, Option<String>, u64), Error>
+where
+    Tenant: AcceptedBy<H::Access>,
+{
+    let heads: Vec<(TenantKey, Uuid)> =
+        handle.find::<ChainHead>().select((ChainHead::TENANT_ID, ChainHead::BOOK_ID)).all().await?;
     let mut total = 0;
     for (tenant, book) in heads {
-        match verify(&snapshot, tenant, book).await? {
+        match verify(handle, tenant, book).await? {
             Verdict::Intact(count) => total += count,
             Verdict::Broken { sequence, entry, reason } => {
                 let at = entry.map_or_else(String::new, |id| format!(" (entry {id})"));
+                let tenant = tenant.as_uuid();
                 return Ok((
                     total,
                     Some(format!("tenant {tenant}, book {book}: seal #{sequence}{at} — {reason}")),
@@ -344,18 +386,20 @@ pub(crate) async fn check_database(
             }
         }
     }
-    // tenant-scope: việc nền / kiểm tra quét mọi khách của database, chủ ý không lọc khách (rà soát bảo mật 2026-11)
-    let stale = entry::Entity::find()
-        .filter(entry::Column::Id.not_in_subquery(sealed_ids()))
-        .filter(entry::Column::PostedAt.lt(Timestamp::now() - UNSEALED_WARNING))
-        .count(&snapshot)
+    let stale = handle
+        .find::<EntryRow>()
+        .filter(!EntryRow::ID.in_sub(handle.sub(Seal::ENTRY_ID)))
+        .filter(EntryRow::POSTED_AT.lt(Timestamp::now() - UNSEALED_WARNING))
+        .count()
         .await?;
-    Ok((total, None, stale))
+    Ok((total, None, u64::try_from(stale).unwrap_or_default()))
 }
 
 /// Bước kiểm `ledger.chain` của `autoxide doctor`.
 pub(crate) struct ChainProbe {
     pub databases: DatabaseRegistry,
+    /// Handle control-plane của `ledger`: mở handle quét mọi khách trên từng database.
+    pub control: ControlPlane,
 }
 
 #[autoxide_kernel::async_trait]
@@ -367,7 +411,7 @@ impl Probe for ChainProbe {
         };
         let (mut checked, mut stale) = (0, 0);
         for (_, name, database) in databases {
-            match check_database(&database).await {
+            match check_database(&self.control, &database).await {
                 Ok((count, None, unsealed)) => {
                     checked += count;
                     stale += unsealed;
@@ -397,6 +441,8 @@ impl Probe for ChainProbe {
 /// Bước kiểm `ledger.balances` của `autoxide doctor`: số dư cộng dồn khớp tổng các dòng.
 pub(crate) struct BalancesProbe {
     pub databases: DatabaseRegistry,
+    /// Handle control-plane của `ledger`: mở handle quét mọi khách trên từng database.
+    pub control: ControlPlane,
 }
 
 #[autoxide_kernel::async_trait]
@@ -407,7 +453,7 @@ impl Probe for BalancesProbe {
             Err(error) => return Finding::failed(format!("cannot list the databases: {error}")),
         };
         for (_, name, database) in databases {
-            match LedgerService::drifted(&database).await {
+            match LedgerService::drifted(&self.control, &database).await {
                 Ok(drifted) if drifted.is_empty() => {}
                 Ok(drifted) => {
                     let first: Vec<String> = drifted

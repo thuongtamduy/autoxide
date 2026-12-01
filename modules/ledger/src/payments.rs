@@ -14,20 +14,18 @@ use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 
 use autoxide_kernel::access::{OrgTarget, Principal};
+use autoxide_kernel::db::{
+    AcceptedBy, Col, Cond, Handle, InTenant, Queries as _, Record, TenantKey,
+};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler};
 use autoxide_kernel::money::{Currency, Money};
-use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
+use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::reference::{self, Reference, Submitted};
-use autoxide_kernel::rows;
-use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext};
+use autoxide_kernel::tenancy::{OrgId, TenantContext, TenantId};
 use autoxide_kernel::unstable::payment::{
     GatewayNotification, NotificationKind, PaymentGateway, PaymentIntent,
-};
-use sea_orm::sea_query::OnConflict;
-use sea_orm::{
-    ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect, Set,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -36,10 +34,12 @@ use uuid::Uuid;
 use crate::api::{
     AccountKey, Counterparty, LineAccount, NewEntry, NewLine, NewPayment, Payment, Refund,
 };
-use crate::entity::{gateway_event, payment, refund};
+use crate::entity::{GatewayEvent, Payment as PaymentRow, Refund as RefundRow};
 use crate::events;
 use crate::permissions::{PAYMENTS_CREATE, READ};
-use crate::service::{LedgerService, exchange_rate_missing, money, now, valid_id, valid_name};
+use crate::service::{
+    LedgerService, exchange_rate_missing, money, now, submit_once, valid_id, valid_name,
+};
 
 pub(crate) const PROCESS_GATEWAY_EVENT: &str = "ledger.process_gateway_event";
 pub(crate) const EXPIRE_PAYMENTS: &str = "ledger.expire_payments";
@@ -78,7 +78,7 @@ pub(crate) fn refund_exceeds(remaining: Money) -> Error {
 
 // ---- Mô tả ----------------------------------------------------------------------------------------
 
-pub(crate) fn describe_payment(row: &payment::Model) -> Result<Payment, Error> {
+pub(crate) fn describe_payment(row: &PaymentRow) -> Result<Payment, Error> {
     Ok(Payment {
         id: row.id,
         org_id: row.org_id,
@@ -108,7 +108,7 @@ pub(crate) fn describe_payment(row: &payment::Model) -> Result<Payment, Error> {
     })
 }
 
-pub(crate) fn describe_refund(row: &refund::Model) -> Result<Refund, Error> {
+pub(crate) fn describe_refund(row: &RefundRow) -> Result<Refund, Error> {
     Ok(Refund {
         id: row.id,
         payment_id: row.payment_id,
@@ -127,7 +127,7 @@ pub(crate) fn payment_subject(id: Uuid) -> Option<String> {
 }
 
 /// Thân của event thanh toán (chỉ ID, số tiền, trạng thái).
-fn payment_payload(row: &payment::Model) -> Result<Value, Error> {
+fn payment_payload(row: &PaymentRow) -> Result<Value, Error> {
     Ok(json!({
         "payment_id": row.id, "org_id": row.org_id, "provider": row.provider,
         "provider_ref": row.provider_ref, "amount": money(row.amount_minor, &row.amount_currency)?,
@@ -330,16 +330,16 @@ impl LedgerService {
             "amount": input.amount.minor(), "currency": input.amount.currency().code(),
             "description": description, "source_id": input.source_id, "return_url": input.return_url,
         }))?;
-        let (database, outbox) = (tenant.database(), &self.outbox);
+        let (db, outbox) = (tenant.db(), &self.outbox);
         let (reference, fingerprint, input, book, description, provider) =
             (&reference, &fingerprint, &input, &book, &description, gateway.provider());
-        let submitted = reference::submit_once(database, move || async move {
-            let transaction = database.begin_write().await?;
-            let stored = payment::Entity::find()
-                .scoped(tenant)
-                .filter(payment::Column::SourceModule.eq(input.source_module.as_str()))
-                .filter(payment::Column::Reference.eq(reference.as_str()))
-                .one(&transaction)
+        let submitted = submit_once(&db, move || async move {
+            let transaction = db.begin_write().await?;
+            let stored = transaction
+                .find::<PaymentRow>()
+                .filter(PaymentRow::SOURCE_MODULE.eq(input.source_module.clone()))
+                .filter(PaymentRow::REFERENCE.eq(reference.as_str().to_owned()))
+                .one()
                 .await?
                 .map(|row| {
                     let fingerprint = row.reference_fingerprint.clone();
@@ -349,40 +349,40 @@ impl LedgerService {
                 return Ok(Submitted::Replayed(existing));
             }
             let at = now();
-            let row = payment::ActiveModel {
-                id: Set(Uuid::now_v7()),
-                tenant_id: Set(tenant.id().as_uuid()),
-                org_id: Set(book.org_id),
-                book_id: Set(book.id),
-                provider: Set(provider.to_owned()),
-                provider_ref: Set(None),
-                method: Set(input.method.clone()),
-                description: Set(description.clone()),
-                amount_minor: Set(input.amount.minor()),
-                amount_currency: Set(input.amount.currency().code().to_owned()),
-                refunded_minor: Set(0),
-                status: Set("pending".to_owned()),
-                checkout_url: Set(None),
-                qr_payload: Set(None),
-                return_url: Set(input.return_url.clone()),
-                expires_at: Set(deadline),
-                captured_at: Set(None),
-                source_module: Set(input.source_module.clone()),
-                source_id: Set(input.source_id.clone()),
-                reference: Set(reference.as_str().to_owned()),
-                reference_fingerprint: Set(fingerprint.clone()),
-                created_at: Set(at),
-                updated_at: Set(at),
-                transfer_code: Set(None),
-                bank_account_id: Set(None),
-                captured_minor: Set(None),
-                sandbox: Set(tenant.is_sandbox()),
+            let row = PaymentRow {
+                id: Uuid::now_v7(),
+                tenant_id: TenantKey::new(tenant.id()),
+                org_id: book.org_id,
+                book_id: book.id,
+                provider: provider.to_owned(),
+                provider_ref: None,
+                method: input.method.clone(),
+                description: description.clone(),
+                amount_minor: input.amount.minor(),
+                amount_currency: input.amount.currency().code().to_owned(),
+                refunded_minor: 0,
+                status: "pending".to_owned(),
+                checkout_url: None,
+                qr_payload: None,
+                return_url: input.return_url.clone(),
+                expires_at: deadline,
+                captured_at: None,
+                source_module: input.source_module.clone(),
+                source_id: input.source_id.clone(),
+                reference: reference.as_str().to_owned(),
+                reference_fingerprint: fingerprint.clone(),
+                created_at: at,
+                updated_at: at,
+                transfer_code: None,
+                bank_account_id: None,
+                captured_minor: None,
+                sandbox: tenant.is_sandbox(),
             };
-            let saved = payment::Entity::insert(row).exec_with_returning(&transaction).await?;
-            let event = events::PaymentCreated(payment_payload(&saved)?);
-            outbox.record(&transaction, tenant, actor, payment_subject(saved.id), &event).await?;
+            transaction.insert(row.clone()).exec().await?;
+            let event = events::PaymentCreated(payment_payload(&row)?);
+            outbox.record(&transaction, tenant, actor, payment_subject(row.id), &event).await?;
             transaction.commit().await?;
-            Ok(Submitted::Created(saved))
+            Ok(Submitted::Created(row))
         })
         .await?;
         let created = matches!(submitted, Submitted::Created(_));
@@ -394,21 +394,22 @@ impl LedgerService {
                 PaymentIntent::new(row.id, amount, &row.method, &row.description, row.expires_at)
                     .return_url(row.return_url.clone());
             let answer = gateway.create_payment(tenant.id(), &intent).await?;
-            payment::Entity::update_many()
-                .col_expr(payment::Column::ProviderRef, answer.provider_ref.clone().into())
-                .col_expr(payment::Column::CheckoutUrl, answer.checkout_url.clone().into())
-                .col_expr(payment::Column::QrPayload, answer.qr_payload.clone().into())
-                .col_expr(payment::Column::UpdatedAt, now().into())
-                .filter(payment::Column::Id.eq(row.id))
-                .filter(payment::Column::TenantId.eq(tenant.id().as_uuid()))
-                .filter(payment::Column::ProviderRef.is_null())
-                .exec(database.write())
+            // Transaction ngắn một câu (như câu tự commit trước đây); chỉ ghi khi chưa có mã của đối tác — hai lần gửi
+            // cùng lúc thì lần ghi trước thắng — rồi đọc lại bản đã lưu trong cùng transaction (đường ghi).
+            let transaction = db.begin_write().await?;
+            transaction
+                .update::<PaymentRow>()
+                .set(PaymentRow::PROVIDER_REF, Some(answer.provider_ref.clone()))
+                .set(PaymentRow::CHECKOUT_URL, answer.checkout_url.clone())
+                .set(PaymentRow::QR_PAYLOAD, answer.qr_payload.clone())
+                .set(PaymentRow::UPDATED_AT, now())
+                .filter(PaymentRow::ID.eq(row.id))
+                .filter(PaymentRow::PROVIDER_REF.is_null())
+                .exec()
                 .await?;
-            row = payment::Entity::find_by_id(row.id)
-                .scoped(tenant)
-                .one(database.write())
-                .await?
-                .ok_or_else(payment_not_found)?;
+            let saved = Self::find_payment(&transaction, row.id).await?;
+            transaction.commit().await?;
+            row = saved.ok_or_else(payment_not_found)?;
         }
         let described = describe_payment(&row)?;
         Ok(if created { Submitted::Created(described) } else { Submitted::Replayed(described) })
@@ -423,19 +424,27 @@ impl LedgerService {
     ) -> Result<Submitted<Payment>, Error> {
         principal.require(&PAYMENTS_CREATE)?;
         principal
-            .require_at(tenant.database().read(), &PAYMENTS_CREATE, OrgTarget::new(input.org, None))
+            .require_at(&tenant.db().read(), &PAYMENTS_CREATE, OrgTarget::new(input.org, None))
             .await?;
         self.create_payment(tenant, Actor::from(principal), input).await
     }
 
     // ---- Đọc -----------------------------------------------------------------------------------
 
-    pub(crate) async fn find_payment<C: ConnectionTrait>(
-        connection: &C,
+    /// Thanh toán `id` của khách qua `handle` (đọc, hay trong transaction ghi của bên gọi).
+    pub(crate) async fn find_payment<H: Handle<Access = InTenant>>(
+        handle: &H,
+        id: Uuid,
+    ) -> Result<Option<PaymentRow>, Error> {
+        handle.find::<PaymentRow>().filter(PaymentRow::ID.eq(id)).one().await
+    }
+
+    /// Thanh toán `id` đọc qua đường ghi (bản vừa ghi; read replica có thể chưa thấy).
+    pub(crate) async fn fresh_payment(
         tenant: &TenantContext,
         id: Uuid,
-    ) -> Result<Option<payment::Model>, Error> {
-        Ok(payment::Entity::find_by_id(id).scoped(tenant).one(connection).await?)
+    ) -> Result<Option<PaymentRow>, Error> {
+        fresh(tenant, PaymentRow::ID.eq(id)).await
     }
 
     /// Thanh toán `id` cho người có `permission` ở nút nhận tiền; ngoài phạm vi: như không có.
@@ -445,12 +454,12 @@ impl LedgerService {
         principal: &Principal,
         permission: &autoxide_kernel::access::Permission,
         id: Uuid,
-    ) -> Result<payment::Model, Error> {
+    ) -> Result<PaymentRow, Error> {
         principal.require(permission)?;
-        let read = tenant.database().read();
-        let found = Self::find_payment(read, tenant, id).await?.ok_or_else(payment_not_found)?;
+        let read = tenant.db().read();
+        let found = Self::find_payment(&read, id).await?.ok_or_else(payment_not_found)?;
         principal
-            .require_at(read, permission, OrgTarget::new(OrgId::from_uuid(found.org_id), None))
+            .require_at(&read, permission, OrgTarget::new(OrgId::from_uuid(found.org_id), None))
             .await
             .map_err(|error| {
                 if error.code() == "org_out_of_scope" { payment_not_found() } else { error }
@@ -464,41 +473,45 @@ impl LedgerService {
         principal: &Principal,
         filter: PaymentFilter,
         page: &PageRequest,
-    ) -> Result<Page<payment::Model>, Error> {
-        let condition = principal.scope_condition(&READ, payment::Column::OrgId, None)?;
-        let mut select = payment::Entity::find().scoped(tenant).filter(condition);
+    ) -> Result<Page<PaymentRow>, Error> {
+        let condition =
+            principal.scope(&READ, PaymentRow::ORG_ID, None::<Col<PaymentRow, Uuid>>)?;
+        let read = tenant.db().read();
+        let mut select = read.find::<PaymentRow>().filter(condition);
         if let Some(status) = filter.status {
-            select = select.filter(payment::Column::Status.eq(status));
+            select = select.filter(PaymentRow::STATUS.eq(status));
         }
         if let Some(module) = filter.source_module {
-            select = select.filter(payment::Column::SourceModule.eq(module));
+            select = select.filter(PaymentRow::SOURCE_MODULE.eq(module));
         }
         if let Some(id) = filter.source_id {
-            select = select.filter(payment::Column::SourceId.eq(id));
+            select = select.filter(PaymentRow::SOURCE_ID.eq(Some(id)));
         }
         if let Some(minor) = filter.amount_minor {
-            select = select.filter(payment::Column::AmountMinor.eq(minor));
+            select = select.filter(PaymentRow::AMOUNT_MINOR.eq(minor));
         }
         if let Some(currency) = filter.currency {
-            select = select.filter(payment::Column::AmountCurrency.eq(currency));
+            select = select.filter(PaymentRow::AMOUNT_CURRENCY.eq(currency));
         }
         if let Some(org) = filter.org_id {
-            select = select.filter(payment::Column::OrgId.eq(org));
+            select = select.filter(PaymentRow::ORG_ID.eq(org));
         }
-        fetch_page(select, payment::Column::Id, |row| row.id, page, tenant.database().read()).await
+        select.page(PaymentRow::ID, page).await
     }
 
     pub(crate) async fn refunds_of(
         &self,
         tenant: &TenantContext,
         payment_id: Uuid,
-    ) -> Result<Vec<refund::Model>, Error> {
-        Ok(refund::Entity::find()
-            .scoped(tenant)
-            .filter(refund::Column::PaymentId.eq(payment_id))
-            .order_by_asc(refund::Column::Id)
-            .all(tenant.database().read())
-            .await?)
+    ) -> Result<Vec<RefundRow>, Error> {
+        tenant
+            .db()
+            .read()
+            .find::<RefundRow>()
+            .filter(RefundRow::PAYMENT_ID.eq(payment_id))
+            .order_asc(RefundRow::ID)
+            .all()
+            .await
     }
 
     // ---- Webhook -------------------------------------------------------------------------------
@@ -547,51 +560,48 @@ impl LedgerService {
     ) -> Result<Option<Uuid>, Error> {
         let stored = serde_json::to_string(&StoredNotification::of(notification))
             .map_err(Error::internal)?;
-        let (database, jobs) = (tenant.database(), &self.jobs);
-        database
-            .write_with_retry(move || {
-                let (stored, text) = (stored.clone(), text.clone());
-                async move {
-                    let transaction = database.begin_write().await?;
-                    let id = Uuid::now_v7();
-                    let inserted = gateway_event::Entity::insert(gateway_event::ActiveModel {
-                        id: Set(id),
-                        tenant_id: Set(tenant.id().as_uuid()),
-                        provider: Set(provider.to_owned()),
-                        provider_event_id: Set(notification.event_id.clone()),
-                        kind: Set("payment".to_owned()),
-                        body: Set(text),
-                        notification: Set(stored),
-                        status: Set("pending".to_owned()),
-                        error: Set(None),
-                        received_at: Set(now()),
-                        processed_at: Set(None),
+        let (db, jobs) = (tenant.db(), &self.jobs);
+        db.write_with_retry(move || {
+            let (stored, text) = (stored.clone(), text.clone());
+            async move {
+                let transaction = db.begin_write().await?;
+                let id = Uuid::now_v7();
+                // Unique (khách, đối tác, mã thông báo): gửi lại cùng mã thì không chèn gì (0 dòng), không xếp job.
+                let inserted = transaction
+                    .insert(GatewayEvent {
+                        id,
+                        tenant_id: TenantKey::new(tenant.id()),
+                        provider: provider.to_owned(),
+                        provider_event_id: notification.event_id.clone(),
+                        kind: "payment".to_owned(),
+                        body: text,
+                        notification: stored,
+                        status: "pending".to_owned(),
+                        error: None,
+                        received_at: now(),
+                        processed_at: None,
                     })
-                    .on_conflict(
-                        OnConflict::columns([
-                            gateway_event::Column::TenantId,
-                            gateway_event::Column::Provider,
-                            gateway_event::Column::ProviderEventId,
-                        ])
-                        .do_nothing()
-                        .to_owned(),
-                    )
-                    .exec_without_returning(&transaction)
+                    .on_conflict_do_nothing([
+                        GatewayEvent::TENANT_ID.key(),
+                        GatewayEvent::PROVIDER.key(),
+                        GatewayEvent::PROVIDER_EVENT_ID.key(),
+                    ])
+                    .exec()
                     .await?;
-                    if inserted == 1 {
-                        jobs.enqueue(
-                            &transaction,
-                            tenant,
-                            &ProcessGatewayEvent { event_id: id },
-                            EnqueueOptions::default().unique_key(id.to_string()),
-                        )
-                        .await?;
-                    }
-                    transaction.commit().await?;
-                    Ok((inserted == 1).then_some(id))
+                if inserted == 1 {
+                    jobs.enqueue(
+                        &transaction,
+                        tenant,
+                        &ProcessGatewayEvent { event_id: id },
+                        EnqueueOptions::default().unique_key(id.to_string()),
+                    )
+                    .await?;
                 }
-            })
-            .await
+                transaction.commit().await?;
+                Ok((inserted == 1).then_some(id))
+            }
+        })
+        .await
     }
 
     /// Xử lý thông báo `event_id` đã lưu (job). Chạy lại vô hại.
@@ -600,12 +610,7 @@ impl LedgerService {
         tenant: &TenantContext,
         event_id: Uuid,
     ) -> Result<(), Error> {
-        let database = tenant.database();
-        let Some(stored) = gateway_event::Entity::find_by_id(event_id)
-            .scoped(tenant)
-            .one(database.write())
-            .await?
-        else {
+        let Some(stored) = fresh(tenant, GatewayEvent::ID.eq(event_id)).await? else {
             return Ok(());
         };
         if stored.status != "pending" {
@@ -649,27 +654,25 @@ impl LedgerService {
                 let found = if reference.is_empty() {
                     None
                 } else {
-                    refund::Entity::find()
-                        .scoped(tenant)
-                        .filter(refund::Column::ProviderRef.eq(reference.clone()))
-                        .one(database.write())
-                        .await?
+                    fresh(tenant, RefundRow::PROVIDER_REF.eq(Some(reference.clone()))).await?
                 };
                 // Lượt hoàn chưa có mã của đối tác (phản hồi lúc gửi bị mất — `pending` / `unknown`): đối tác chống trùng
                 // và báo theo id lượt hoàn của `ledger` (vd MoMo dùng nó làm mã lệnh hoàn) — khớp theo id, vẫn chỉ
                 // lượt của thanh toán qua đúng đối tác này (kiểm ở dưới).
                 let found = match (found, reference.parse::<Uuid>()) {
                     (None, Ok(refund_id)) => {
-                        refund::Entity::find_by_id(refund_id)
-                            .scoped(tenant)
-                            .filter(refund::Column::ProviderRef.is_null())
-                            .one(database.write())
-                            .await?
+                        fresh(
+                            tenant,
+                            Cond::all()
+                                .with(RefundRow::ID.eq(refund_id))
+                                .with(RefundRow::PROVIDER_REF.is_null()),
+                        )
+                        .await?
                     }
                     (found, _) => found,
                 };
                 let found = match found {
-                    Some(found) => Self::find_payment(database.write(), tenant, found.payment_id)
+                    Some(found) => Self::fresh_payment(tenant, found.payment_id)
                         .await?
                         .filter(|payment| payment.provider == stored.provider)
                         .map(|_| found),
@@ -686,13 +689,15 @@ impl LedgerService {
             }
             _ => "ignored",
         };
-        gateway_event::Entity::update_many()
-            .scoped(tenant)
-            .col_expr(gateway_event::Column::Status, outcome.into())
-            .col_expr(gateway_event::Column::ProcessedAt, Some(now()).into())
-            .filter(gateway_event::Column::Id.eq(stored.id))
-            .exec(database.write())
+        let transaction = tenant.db().begin_write().await?;
+        transaction
+            .update::<GatewayEvent>()
+            .set(GatewayEvent::STATUS, outcome.to_owned())
+            .set(GatewayEvent::PROCESSED_AT, Some(now()))
+            .filter(GatewayEvent::ID.eq(stored.id))
+            .exec()
             .await?;
+        transaction.commit().await?;
         Ok(())
     }
 
@@ -701,21 +706,21 @@ impl LedgerService {
         tenant: &TenantContext,
         provider: &str,
         notice: &StoredNotification,
-    ) -> Result<Option<payment::Model>, Error> {
-        let write = tenant.database().write();
-        let by_ref = payment::Entity::find()
-            .scoped(tenant)
-            .filter(payment::Column::Provider.eq(provider))
-            .filter(payment::Column::ProviderRef.eq(notice.provider_ref.as_str()))
-            .one(write)
-            .await?;
+    ) -> Result<Option<PaymentRow>, Error> {
+        let by_ref = fresh(
+            tenant,
+            Cond::all()
+                .with(PaymentRow::PROVIDER.eq(provider.to_owned()))
+                .with(PaymentRow::PROVIDER_REF.eq(Some(notice.provider_ref.clone()))),
+        )
+        .await?;
         if by_ref.is_some() {
             return Ok(by_ref);
         }
         match notice.payment_id {
-            Some(id) => Ok(Self::find_payment(write, tenant, id)
-                .await?
-                .filter(|row| row.provider == provider)),
+            Some(id) => {
+                Ok(Self::fresh_payment(tenant, id).await?.filter(|row| row.provider == provider))
+            }
             None => Ok(None),
         }
     }
@@ -732,10 +737,7 @@ impl LedgerService {
         received: Money,
         via: &str,
     ) -> Result<bool, Error> {
-        let database = tenant.database();
-        let current = Self::find_payment(database.write(), tenant, id)
-            .await?
-            .ok_or_else(payment_not_found)?;
+        let current = Self::fresh_payment(tenant, id).await?.ok_or_else(payment_not_found)?;
         if current.status == "succeeded" {
             return Ok(false);
         }
@@ -785,60 +787,70 @@ impl LedgerService {
             )
             .await?;
         }
-        let outbox = &self.outbox;
-        database
-            .write_with_retry(move || async move {
-                let transaction = database.begin_write().await?;
-                let Some(row) =
-                    rows::lock_one(&transaction, payment::Entity::find_by_id(id).scoped(tenant))
-                        .await?
-                else {
-                    return Err(payment_not_found());
-                };
-                if row.status == "succeeded" {
-                    return Ok(());
-                }
-                // Trạng thái đổi giữa lần đọc trên và lúc khoá (vd vừa báo hỏng): chưa mở mục mà giờ phải
-                // mở thì dừng — job chạy lại, đọc lại, mở mục rồi mới ghi thu.
-                if !late && arrived_late(&row, read_at) {
-                    return Err(payment_state(&row.status));
-                }
-                let at = now();
-                let mut active: payment::ActiveModel = row.into();
-                active.status = Set("succeeded".to_owned());
-                active.captured_at = Set(Some(at));
+        let (db, outbox) = (tenant.db(), &self.outbox);
+        db.write_with_retry(move || async move {
+            let transaction = db.begin_write().await?;
+            let Some(row) = transaction
+                .find::<PaymentRow>()
+                .filter(PaymentRow::ID.eq(id))
+                .for_update()
+                .one()
+                .await?
+            else {
+                return Err(payment_not_found());
+            };
+            if row.status == "succeeded" {
+                return Ok(());
+            }
+            // Trạng thái đổi giữa lần đọc trên và lúc khoá (vd vừa báo hỏng): chưa mở mục mà giờ phải
+            // mở thì dừng — job chạy lại, đọc lại, mở mục rồi mới ghi thu.
+            if !late && arrived_late(&row, read_at) {
+                return Err(payment_state(&row.status));
+            }
+            let at = now();
+            let saved = transaction
+                .update::<PaymentRow>()
+                .set(PaymentRow::STATUS, "succeeded".to_owned())
+                .set(PaymentRow::CAPTURED_AT, Some(at))
                 // Số thực thu (có thể nhỏ hơn số phải thu khi người duyệt nhận số đã nhận): trần hoàn.
-                active.captured_minor = Set(Some(received.minor()));
-                active.updated_at = Set(at);
-                let saved = payment::Entity::update(active).exec(&transaction).await?;
-                // Số thực thu, không phải số phải thu: bên nghe cộng đúng tiền đã vào.
-                let mut payload = payment_payload(&saved)?;
-                payload["amount"] = json!(received);
-                let event = events::PaymentSucceeded(payload);
-                outbox
-                    .record(&transaction, tenant, Actor::system(), payment_subject(id), &event)
-                    .await?;
-                transaction.commit().await?;
-                Ok(())
-            })
-            .await?;
+                .set(PaymentRow::CAPTURED_MINOR, Some(received.minor()))
+                .set(PaymentRow::UPDATED_AT, at)
+                .filter(PaymentRow::ID.eq(row.id))
+                .returning()
+                .await?
+                .pop()
+                .ok_or_else(payment_not_found)?;
+            // Số thực thu, không phải số phải thu: bên nghe cộng đúng tiền đã vào.
+            let mut payload = payment_payload(&saved)?;
+            payload["amount"] = json!(received);
+            let event = events::PaymentSucceeded(payload);
+            outbox
+                .record(&transaction, tenant, Actor::system(), payment_subject(id), &event)
+                .await?;
+            transaction.commit().await?;
+            Ok(())
+        })
+        .await?;
         Ok(late)
     }
 
     async fn mark_needs_review(
         &self,
         tenant: &TenantContext,
-        current: &payment::Model,
+        current: &PaymentRow,
         received: Money,
     ) -> Result<(), Error> {
-        payment::Entity::update_many()
-            .scoped(tenant)
-            .col_expr(payment::Column::Status, "needs_review".into())
-            .col_expr(payment::Column::UpdatedAt, now().into())
-            .filter(payment::Column::Id.eq(current.id))
-            .filter(payment::Column::Status.is_in(["pending", "expired"]))
-            .exec(tenant.database().write())
+        // Cập nhật có điều kiện (chỉ từ `pending` / `expired`), một câu trong transaction ngắn.
+        let transaction = tenant.db().begin_write().await?;
+        transaction
+            .update::<PaymentRow>()
+            .set(PaymentRow::STATUS, "needs_review".to_owned())
+            .set(PaymentRow::UPDATED_AT, now())
+            .filter(PaymentRow::ID.eq(current.id))
+            .filter(PaymentRow::STATUS.is_in(["pending".to_owned(), "expired".to_owned()]))
+            .exec()
             .await?;
+        transaction.commit().await?;
         self.open_exception(
             tenant,
             "amount_mismatch",
@@ -859,36 +871,42 @@ impl LedgerService {
         id: Uuid,
         reason: &str,
     ) -> Result<(), Error> {
-        let database = tenant.database();
-        let outbox = &self.outbox;
-        database
-            .write_with_retry(move || async move {
-                let transaction = database.begin_write().await?;
-                let Some(row) =
-                    rows::lock_one(&transaction, payment::Entity::find_by_id(id).scoped(tenant))
-                        .await?
-                else {
-                    return Ok(());
-                };
-                // Chỉ đi tới, không lùi: đã thu thì thông báo "thất bại" đến muộn bị bỏ qua.
-                if row.status != "pending" {
-                    return Ok(());
-                }
-                let status = if reason == "expired" { "expired" } else { "failed" };
-                let mut active: payment::ActiveModel = row.into();
-                active.status = Set(status.to_owned());
-                active.updated_at = Set(now());
-                let saved = payment::Entity::update(active).exec(&transaction).await?;
-                let mut payload = payment_payload(&saved)?;
-                payload["reason"] = Value::from(reason);
-                let event = events::PaymentFailed(payload);
-                outbox
-                    .record(&transaction, tenant, Actor::system(), payment_subject(id), &event)
-                    .await?;
-                transaction.commit().await?;
-                Ok(())
-            })
-            .await
+        let (db, outbox) = (tenant.db(), &self.outbox);
+        db.write_with_retry(move || async move {
+            let transaction = db.begin_write().await?;
+            let Some(row) = transaction
+                .find::<PaymentRow>()
+                .filter(PaymentRow::ID.eq(id))
+                .for_update()
+                .one()
+                .await?
+            else {
+                return Ok(());
+            };
+            // Chỉ đi tới, không lùi: đã thu thì thông báo "thất bại" đến muộn bị bỏ qua.
+            if row.status != "pending" {
+                return Ok(());
+            }
+            let status = if reason == "expired" { "expired" } else { "failed" };
+            let saved = transaction
+                .update::<PaymentRow>()
+                .set(PaymentRow::STATUS, status.to_owned())
+                .set(PaymentRow::UPDATED_AT, now())
+                .filter(PaymentRow::ID.eq(row.id))
+                .returning()
+                .await?
+                .pop()
+                .ok_or_else(payment_not_found)?;
+            let mut payload = payment_payload(&saved)?;
+            payload["reason"] = Value::from(reason);
+            let event = events::PaymentFailed(payload);
+            outbox
+                .record(&transaction, tenant, Actor::system(), payment_subject(id), &event)
+                .await?;
+            transaction.commit().await?;
+            Ok(())
+        })
+        .await
     }
 
     /// `dyn Ledger::cancel_payments`: mọi lượt thu `pending` của nguồn (`source_module`, `source_id`) → `failed` (lý do
@@ -906,19 +924,24 @@ impl LedgerService {
         // read replica chưa thấy vẫn được bắt: tiền về cho nó sau đó đi đường "không được tính" của module nguồn.
         let mut after: Option<Uuid> = None;
         loop {
-            let mut select = payment::Entity::find()
-                .select_only()
-                .column(payment::Column::Id)
-                .filter(payment::Column::SourceModule.eq(source_module))
-                .filter(payment::Column::SourceId.eq(source_id))
-                .filter(payment::Column::Status.eq("pending"))
-                .scoped(tenant)
-                .order_by_asc(payment::Column::Id)
-                .limit(200);
+            let read = tenant.db().read();
+            let mut select = read
+                .find::<PaymentRow>()
+                .filter(PaymentRow::SOURCE_MODULE.eq(source_module.to_owned()))
+                .filter(PaymentRow::SOURCE_ID.eq(Some(source_id.to_owned())))
+                .filter(PaymentRow::STATUS.eq("pending".to_owned()));
             if let Some(last) = after {
-                select = select.filter(payment::Column::Id.gt(last));
+                select = select.filter(PaymentRow::ID.gt(last));
             }
-            let page: Vec<Uuid> = select.into_tuple().all(&tenant.db().read()).await?;
+            let page: Vec<Uuid> = select
+                .select((PaymentRow::ID,))
+                .order_asc(PaymentRow::ID)
+                .limit(200)
+                .all()
+                .await?
+                .into_iter()
+                .map(|(id,)| id)
+                .collect();
             for id in &page {
                 self.fail_payment(tenant, *id, &reason).await?;
             }
@@ -934,22 +957,21 @@ impl LedgerService {
         &self,
         database: &autoxide_kernel::database::Database,
     ) -> Result<u64, Error> {
-        let due: Vec<(Uuid, Uuid)> = payment::Entity::find()
-            .select_only()
-            .column(payment::Column::TenantId)
-            .column(payment::Column::Id)
-            .filter(payment::Column::Status.eq("pending"))
-            .filter(payment::Column::ExpiresAt.lt(Timestamp::now()))
+        // Job chạy theo database, không theo khách: tìm lượt thu quá hạn của MỌI khách trên database (handle quét mọi
+        // khách, có lý do), rồi đổi từng lượt trong ngữ cảnh của đúng khách đó.
+        let all = self.control.all_tenants_in(database, "expire overdue payments of every tenant");
+        let due: Vec<(TenantKey, Uuid)> = all
+            .read()
+            .find::<PaymentRow>()
+            .filter(PaymentRow::STATUS.eq("pending".to_owned()))
+            .filter(PaymentRow::EXPIRES_AT.lt(Timestamp::now()))
+            .select((PaymentRow::TENANT_ID, PaymentRow::ID))
             .limit(500)
-            .into_tuple()
-            .all(database.read())
+            .all()
             .await?;
         let mut expired = 0;
         for (tenant, id) in due {
-            let tenant = self
-                .databases
-                .tenant(autoxide_kernel::tenancy::TenantId::from_uuid(tenant))
-                .await?;
+            let tenant = self.databases.tenant(TenantId::from_uuid(tenant.as_uuid())).await?;
             self.fail_payment(&tenant, id, "expired").await?;
             expired += 1;
         }
@@ -988,10 +1010,25 @@ impl JobHandler for ExpirePaymentsJob {
 /// bảo mật 2026-11).
 /// Tiền về muộn (UT-6): sau hạn của lượt thu, hay sau khi đối tác đã báo hỏng (thông báo sai thứ tự) —
 /// module nguồn có thể đã huỷ chứng từ hay mở lượt thu khác, người vận hành phải thấy (`late_payment`).
-fn arrived_late(row: &payment::Model, at: Timestamp) -> bool {
+fn arrived_late(row: &PaymentRow, at: Timestamp) -> bool {
     matches!(row.status.as_str(), "expired" | "failed") || row.expires_at <= at
 }
 
-pub(crate) fn collected(row: &payment::Model) -> i64 {
+pub(crate) fn collected(row: &PaymentRow) -> i64 {
     row.captured_minor.unwrap_or(row.amount_minor)
+}
+
+/// Bản ghi khớp `condition` đọc qua đường ghi: transaction ghi ngắn chỉ đọc rồi huỷ — thấy bản vừa commit, read replica
+/// có thể chưa thấy (như đọc qua kết nối ghi trước đây). Không khoá dòng.
+pub(crate) async fn fresh<R: Record>(
+    tenant: &TenantContext,
+    condition: Cond<R>,
+) -> Result<Option<R>, Error>
+where
+    R::Scope: AcceptedBy<InTenant>,
+{
+    let transaction = tenant.db().begin_write().await?;
+    let found = transaction.find::<R>().filter(condition).one().await?;
+    transaction.rollback().await?;
+    Ok(found)
 }

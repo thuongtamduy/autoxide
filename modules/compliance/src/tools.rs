@@ -1,5 +1,6 @@
 //! Tool MCP của `compliance`: cùng service, cùng permission với REST.
 
+use autoxide_kernel::http::{Schema, Validate};
 use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
@@ -8,9 +9,7 @@ use autoxide_kernel::mcp::{NoInput, PageInput, Tool};
 use autoxide_kernel::pagination::{NaturalOrderPageQuery, Page, PageRequest};
 use autoxide_kernel::tenancy::TenantContext;
 use serde::Deserialize;
-use utoipa::ToSchema;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::api::{KycStatus, Subject};
 use crate::documents::NewVersion;
@@ -24,7 +23,7 @@ use crate::websites::StatusChange;
 use autoxide_kernel::version::IfMatch;
 
 /// Which profiles.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ProfilesInput {
     /// `pending`, `in_review`, `info_requested`, `verified`, `rejected`, `expired` or `revoked`.
@@ -39,7 +38,7 @@ pub(crate) struct ProfilesInput {
 
 /// One page of a list in its natural order (kind, key…): the same as the `limit`, `cursor`, `order`
 /// and `count` query parameters of the REST endpoint.
-#[derive(Debug, Default, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Default, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct NaturalPageInput {
     /// Maximum number of items, 1 to 200. Defaults to 50.
@@ -67,7 +66,7 @@ impl NaturalPageInput {
 }
 
 /// A version to publish.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct PublishInput {
     document_id: Uuid,
@@ -93,7 +92,7 @@ pub(crate) struct Pending {
 }
 
 /// One page of a list.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ListInput {
     /// Maximum number of items, 1 to 200. Defaults to 50.
@@ -105,14 +104,14 @@ pub(crate) struct ListInput {
 }
 
 /// Which website.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct WebsiteInput {
     website_id: Uuid,
 }
 
 /// A status to record for a website.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct WebsiteStatusInput {
     website_id: Uuid,

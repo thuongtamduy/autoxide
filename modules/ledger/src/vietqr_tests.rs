@@ -11,12 +11,11 @@ use autoxide_kernel::tenancy::{DEFAULT_TENANT, root_of};
 use autoxide_kernel::unstable::payment::BankFeed;
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{FakeBankFeed, TestApp, TestDatabase};
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::api::{AccountKey, Counterparty, Ledger};
-use crate::entity::payment;
+use crate::entity::Payment as PaymentRow;
 
 const ALL: [&str; 4] =
     ["ledger.read", "ledger.settings_manage", "ledger.payments_create", "ledger.reconcile"];
@@ -234,13 +233,15 @@ async fn tien_den_muon_va_keo_bien_dong_theo_con_tro() {
             created["transfer_code"].as_str().unwrap().to_owned(),
         );
         // Hết hạn (cùng hạn thanh toán với mọi thanh toán).
-        // tenant-scope: việc nền / kiểm tra quét mọi khách của database, chủ ý không lọc khách (rà soát bảo mật 2026-11)
-        payment::Entity::update_many()
-            .col_expr(payment::Column::Status, "expired".into())
-            .filter(payment::Column::Id.eq(id.parse::<uuid::Uuid>().unwrap()))
-            .exec(app.database().write())
+        // Sửa thẳng bảng qua handle quét mọi khách của test.
+        let raw = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+        raw.update::<PaymentRow>()
+            .set(PaymentRow::STATUS, "expired".to_owned())
+            .filter(PaymentRow::ID.eq(id.parse::<uuid::Uuid>().unwrap()))
+            .exec()
             .await
             .unwrap();
+        raw.commit().await.unwrap();
         // Kiểu kéo: nguồn trả biến động, lịch đọc theo con trỏ.
         feed.push(FakeBankFeed::credit("T-1", ACCOUNT, vnd(80_000), &format!("ND {code}")));
         JobQueue::new("ledger")

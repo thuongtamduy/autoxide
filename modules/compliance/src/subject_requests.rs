@@ -14,8 +14,8 @@ use autoxide_kernel::event::Actor;
 use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
 use autoxide_kernel::phone::PhoneNumber;
 use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
 use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter};
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -98,7 +98,7 @@ fn deadlines(
         .and_then(|body| body.get("respond_within_hours")?.get(kind)?.as_i64())
         .filter(|hours| *hours > 0)
         .unwrap_or(72);
-    let due_at = received_at + SignedDuration::from_hours(hours);
+    let due_at = received_at + Duration::from_hours(hours);
     let days = body
         .and_then(|body| body.get("fulfil_within_days")?.get(kind)?.as_i64())
         .filter(|days| *days > 0);
@@ -120,7 +120,7 @@ fn deadlines(
                     "privacy.subject_requests has an unknown fulfil_unit; using days"
                 );
             }
-            received_at + SignedDuration::from_hours(24 * days)
+            received_at + Duration::from_hours(24 * days)
         }
     });
     (due_at, fulfil_due_at)
@@ -220,7 +220,7 @@ impl ComplianceService {
         }
         let at = now();
         let received_at = input.received_at.unwrap_or(at);
-        if received_at > at + SignedDuration::from_mins(5) {
+        if received_at > at + Duration::from_mins(5) {
             problems.push(FieldError::new("received_at", "range", "must not be in the future"));
         }
         if input.notes.as_deref().is_some_and(|notes| notes.len() > 5000) {

@@ -10,6 +10,7 @@
 //! - Dữ liệu cá nhân module giữ về một người dùng: xuất (`PersonalData`) và xoá khi tài khoản bị xoá
 //!   (`auth.user_deleted`) — số điện thoại đã xác thực và mã một lần (phần còn lại từ D-356).
 
+use autoxide_kernel::http::Schema;
 use autoxide_kernel::time::Timestamp;
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -28,7 +29,6 @@ use sea_orm::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::entity::{
@@ -63,7 +63,7 @@ fn purpose_exists(key: &str) -> Error {
 }
 
 /// A party that receives personal data.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[schema(as = ComplianceDataRecipient)]
 pub(crate) struct Recipient {
     /// Who, e.g. `Google Analytics 4`.
@@ -80,7 +80,7 @@ fn purpose_source() -> String {
 }
 
 /// A processing purpose, with its legal basis.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[schema(as = CompliancePurpose)]
 pub(crate) struct Purpose {
     /// e.g. `marketing`.
@@ -104,7 +104,7 @@ pub(crate) struct Purpose {
 }
 
 /// A processing purpose with how many people consented to it and how many withdrew.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[schema(as = CompliancePurposeWithCounts)]
 pub(crate) struct PurposeWithCounts {
     #[serde(flatten)]
@@ -243,7 +243,7 @@ fn check_purpose(input: &PurposeInput, creating: bool, problems: &mut Vec<FieldE
 }
 
 /// A kind of personal data and how long it is kept.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = ComplianceRetentionItem)]
 pub(crate) struct RetentionItem {
     /// Module that keeps the data.
@@ -267,7 +267,7 @@ pub(crate) struct RetentionItem {
 }
 
 /// Where the tenant's data is kept.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = ComplianceResidency)]
 pub(crate) struct ResidencyView {
     pub tenant_id: Uuid,
@@ -295,7 +295,7 @@ impl From<autoxide_kernel::tenancy::Residency> for ResidencyView {
 }
 
 /// The register of processing activities.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = ComplianceProcessingRegister)]
 pub(crate) struct ProcessingRegister {
     /// Name of the tenant (the data controller).
@@ -920,7 +920,7 @@ impl ComplianceService {
 /// Phần dữ liệu cá nhân của `compliance` trong bản xuất của người dùng.
 pub(crate) struct CompliancePersonalData;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl PersonalData for CompliancePersonalData {
     async fn export(&self, tenant: &TenantContext, user_id: Uuid) -> Result<Value, Error> {
         ComplianceService::export_user(tenant, user_id).await
@@ -930,7 +930,7 @@ impl PersonalData for CompliancePersonalData {
 /// Nghe `auth.user_deleted` — cả khi module đang tắt.
 pub(crate) struct UserDeletedListener;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl EventHandler for UserDeletedListener {
     async fn handle(&self, event: &Delivered) -> Result<(), Error> {
         match deleted_user(event) {
@@ -943,7 +943,7 @@ impl EventHandler for UserDeletedListener {
 /// `autoxide doctor`: loại dữ liệu cá nhân giữ mãi hay quá giới hạn của quy tắc (vùng `vn`).
 pub(crate) struct RetentionProbe(pub Arc<ComplianceService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl Probe for RetentionProbe {
     async fn probe(&self) -> Finding {
         let items = match self.0.retention_items("vn").await {
@@ -975,7 +975,7 @@ impl Probe for RetentionProbe {
 /// `autoxide doctor`: khách buộc lưu dữ liệu ở một nước mà placement không đáp ứng.
 pub(crate) struct ResidencyProbe(pub Arc<ComplianceService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl Probe for ResidencyProbe {
     async fn probe(&self) -> Finding {
         let all = match self.0.databases.residencies().await {
@@ -1012,7 +1012,7 @@ impl Probe for ResidencyProbe {
 /// `autoxide doctor`: sự cố quá hạn báo cáo, yêu cầu của chủ thể quá hạn trả lời.
 pub(crate) struct DeadlinesProbe(pub Arc<ComplianceService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl Probe for DeadlinesProbe {
     async fn probe(&self) -> Finding {
         let databases = match self.0.databases.databases().await {

@@ -9,8 +9,8 @@
 //! - Bản nháp thông báo gửi cơ quan và gửi người bị ảnh hưởng dựng từ mẫu cố định + dữ liệu sự cố — chỉ
 //!   là bản nháp, con người duyệt và gửi.
 
+use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
 use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
@@ -189,7 +189,7 @@ impl ComplianceService {
         );
         let at = now();
         let detected_at = input.detected_at.unwrap_or(at);
-        if detected_at > at + SignedDuration::from_mins(5) {
+        if detected_at > at + Duration::from_mins(5) {
             problems.push(FieldError::new("detected_at", "range", "must not be in the future"));
         }
         if !problems.is_empty() {
@@ -204,7 +204,7 @@ impl ComplianceService {
             severity: input.severity,
             status: "open".to_owned(),
             detected_at,
-            report_due_at: detected_at + SignedDuration::from_hours(hours),
+            report_due_at: detected_at + Duration::from_hours(hours),
             reminded_hours: 0,
             authority_notified_at: None,
             authority_reference: None,
@@ -491,8 +491,8 @@ impl ComplianceService {
             .filter(incident::Column::AuthorityNotifiedAt.is_null())
             // Mốc nhắc sớm nhất: không trước 1 giờ sau phát hiện; quá hạn 7 ngày thì thôi nhắc
             // (doctor vẫn báo).
-            .filter(incident::Column::DetectedAt.lt(at - SignedDuration::from_hours(1)))
-            .filter(incident::Column::ReportDueAt.gt(at - SignedDuration::from_hours(24 * 7)))
+            .filter(incident::Column::DetectedAt.lt(at - Duration::from_hours(1)))
+            .filter(incident::Column::ReportDueAt.gt(at - Duration::from_hours(24 * 7)))
             .order_by_asc(incident::Column::Id)
             .limit(500)
             .into_tuple()
@@ -511,7 +511,7 @@ impl ComplianceService {
                 continue;
             };
             let (_, marks) = self.incident_rule(&tenant).await?;
-            let elapsed = (at - row.detected_at).as_hours();
+            let elapsed = at.since(row.detected_at).as_hours();
             let Some(mark) = due_mark(&marks, elapsed, i64::from(row.reminded_hours)) else {
                 continue;
             };
@@ -598,7 +598,7 @@ fn contact_text(value: &Value) -> String {
 /// Job `compliance.incident_deadlines`.
 pub(crate) struct DeadlinesJob(pub Arc<ComplianceService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for DeadlinesJob {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         self.0.remind_incidents(&job.database).await.map(|_| ())

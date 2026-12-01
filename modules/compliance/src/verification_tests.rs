@@ -2,16 +2,16 @@
 //! qua SMS giả, số tài khoản mỗi số, số lần sai, hết hạn, giới hạn số mã, hai lần xác nhận cùng lúc
 //! chỉ một bên thắng, cổng đăng nội dung theo chính sách của khách, mức định danh từ KYC.
 
+use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
 use std::sync::Arc;
 
 use autoxide_kernel::error::Error;
 use autoxide_kernel::identity::IdentityVerifier;
 use autoxide_kernel::tenancy::DEFAULT_TENANT;
 use autoxide_kernel::unstable::sms::{SmsMessage, SmsReceipt, SmsSender};
+use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{FakeIdentityVerifier, FakeSmsSender, TestApp, TestDatabase};
-use axum::http::StatusCode;
 use sea_orm::sea_query::Expr;
 use sea_orm::{EntityTrait, PaginatorTrait};
 use serde_json::{Value, json};
@@ -173,7 +173,7 @@ async fn so_khong_hop_le_hay_khong_co_nha_cung_cap_sms() {
 /// Nhà cung cấp SMS luôn lỗi.
 struct BrokenSms;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl SmsSender for BrokenSms {
     fn provider(&self) -> &'static str {
         "broken"
@@ -275,7 +275,7 @@ async fn sai_qua_so_lan_het_han_va_gioi_han_so_ma() {
         phone_challenge::Entity::update_many()
             .col_expr(
                 phone_challenge::Column::ExpiresAt,
-                Expr::value(Timestamp::now() - SignedDuration::from_mins(1)),
+                Expr::value(Timestamp::now() - Duration::from_mins(1)),
             )
             .exec(app.database().write())
             .await
