@@ -159,7 +159,8 @@ bởi người:
 
 ## Chia agent và subagent
 
-Được chia, bao nhiêu tuỳ máy và độ khó — chạy skill `split-work` trước (cách đo, cách chia).
+Được chia, bao nhiêu tuỳ máy và độ khó — chạy skill `split-work` trước (cách đo, cách chia). Giao việc dùng Opus, effort
+thấp / trung bình / cao theo độ khó (D-20261201-develop-branch).
 Luật cứng: số agent theo CPU/RAM còn rảnh, không ghi số đo của máy nào vào repo; mỗi agent
 biên dịch một worktree riêng, file dùng chung do agent chính giữ; agent chính kiểm lại báo
 cáo của subagent và chạy gate trên bản đã gộp trước khi commit.
@@ -215,12 +216,12 @@ SDK, mục lục quyết định); gate trên máy kiểm sớm bằng `cargo xt
   `cargo xtask check` chặn cả file rời lẫn file quên khai `mod`.
 - Thay đổi người dùng thấy ghi bằng một file mảnh `changelog.d/<tên>.<mục>.md`, **không sửa
   `CHANGELOG.md`** — gộp lúc phát hành bằng `cargo xtask changelog` (D-20261119-changelog-fragments).
-- Nhiều phiên song song: mỗi phiên một PR cho một cụm việc, gate nhanh xanh thì push, không chờ CI; phiên điều phối
-  ghép lô: gộp PR, sinh lại file tự động, chạy `cargo xtask check` + `cargo xtask sdk --check`, push PR lô (tiêu đề
-  không cần đặc biệt, CI chạy đủ) rồi **chờ CI xanh mới merge** (D-20261121-ci-batch-release-faster, thay phần "kiểm
-  trên máy" của D-20261119-merge-batches và D-20261120-batch-postgres); PR chỉ xung đột ở file sinh tự động thì không
-  cần gộp `main` lại (D-20261119-merge-batches). Phát hành dùng lại CI xanh của đúng commit trên `main`; merge PR phát hành là đủ, tag và Release tự chạy
-  (D-20261121-auto-release).
+- Nhiều phiên song song (D-20261201-develop-branch, chủ dự án quyết): việc gom vào nhánh `develop` (push vào đó không
+  chạy CI). Phiên con làm nhánh riêng tách từ `develop`, gate theo `GATE_LOCAL`, push nhánh, **không mở PR**, báo phiên
+  điều phối. Chỉ phiên điều phối push `develop`: kiểm báo cáo, gộp, `cargo xtask regen`, `cargo xtask check` +
+  `cargo xtask sdk --check`. Gộp `develop` → `main` bằng một PR, CI chạy đủ ở đó, đỏ thì sửa trên `develop`, **chờ CI xanh
+  mới merge**. PR chỉ xung đột ở file sinh tự động thì không cần gộp lại (D-20261119-merge-batches). Phát hành dùng lại CI
+  xanh của đúng commit trên `main`; merge PR phát hành là đủ, tag và Release tự chạy (D-20261121-auto-release).
 - Xong một mục: đánh dấu trong `docs/ROADMAP.md`, rồi `git commit` cục bộ. Xong trọn một
   bước (mọi mục `[x]`, gate nhanh xanh) thì merge vào `main`, **không** phát hành: gom nhiều
   bước thành một bản lớn, phát hành khi xong một giai đoạn của lộ trình hay khi chủ dự án bảo
