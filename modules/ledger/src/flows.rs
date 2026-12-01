@@ -16,16 +16,14 @@ use autoxide_kernel::time::{Date, Timestamp};
 use std::sync::Arc;
 
 use autoxide_kernel::access::{OrgTarget, Principal};
+use autoxide_kernel::db::{Bounds, Col, Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::job::{JobContext, JobHandler};
 use autoxide_kernel::money::Money;
-use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
+use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::reference::{Reference, Submitted};
-use autoxide_kernel::rows::{self, Bounds};
-use autoxide_kernel::tenancy::{OrgId, OrgTree, ScopeExt, TenantContext, TenantId, nearest};
-use sea_orm::sea_query::OnConflict;
-use sea_orm::{ColumnTrait, DatabaseTransaction, EntityTrait, QueryFilter, QuerySelect, Set};
+use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext, TenantId, nearest};
 use serde_json::json;
 use uuid::Uuid;
 
@@ -33,7 +31,7 @@ use crate::api::{
     AccountKey, CodRemittance, Collection, Counterparty, Entry, FlowEvent, FlowMode, FlowSettings,
     Hold, LineAccount, NewEntry, NewLine, SaleAmounts, Settled, Settlement,
 };
-use crate::entity::{book, entry, flow_setting, hold};
+use crate::entity::{Entry as EntryRow, FlowSetting, Hold as HoldRow};
 use crate::events;
 use crate::permissions::{HOLDS_RELEASE, READ, SETTINGS_MANAGE};
 use crate::posting::{draft_for, insufficient_balance, write_in};
@@ -67,7 +65,7 @@ fn hold_state(status: &str) -> Error {
 
 // ---- Mô tả --------------------------------------------------------------------------------------
 
-pub(crate) fn describe_hold(row: &hold::Model) -> Result<Hold, Error> {
+pub(crate) fn describe_hold(row: &HoldRow) -> Result<Hold, Error> {
     Ok(Hold {
         id: row.id,
         book_id: row.book_id,
@@ -85,7 +83,7 @@ pub(crate) fn describe_hold(row: &hold::Model) -> Result<Hold, Error> {
     })
 }
 
-fn describe_settings(org: OrgId, found: Option<flow_setting::Model>) -> FlowSettings {
+fn describe_settings(org: OrgId, found: Option<FlowSetting>) -> FlowSettings {
     match found {
         Some(row) => FlowSettings {
             org_id: org.as_uuid(),
@@ -203,7 +201,7 @@ fn check_amounts(amounts: &SaleAmounts, field: &str, problems: &mut Vec<FieldErr
 /// Việc đã kiểm, kèm số liệu đã tính ngoài transaction (khấu trừ thay).
 struct Plan {
     mode: FlowMode,
-    book: book::Model,
+    book: crate::entity::Book,
     book_org: OrgId,
     seller: OrgId,
     day: Date,
@@ -235,15 +233,15 @@ impl LedgerService {
         tenant: &TenantContext,
         org: OrgId,
     ) -> Result<FlowSettings, Error> {
-        let read = tenant.database().read();
-        let mut chain = OrgTree::ancestors(read, tenant.id(), org).await?;
+        let read = tenant.db().read();
+        let mut chain = OrgTree::ancestors(&read, tenant.id(), org).await?;
         if chain.is_empty() {
             chain.push(org);
         }
-        let rows = flow_setting::Entity::find()
-            .scoped(tenant)
-            .filter(flow_setting::Column::OrgId.is_in(chain.iter().map(OrgId::as_uuid)))
-            .all(read)
+        let rows = read
+            .find::<FlowSetting>()
+            .filter(FlowSetting::ORG_ID.is_in(chain.iter().map(OrgId::as_uuid)))
+            .all()
             .await?;
         let found =
             nearest(&chain, rows.into_iter().map(|row| (OrgId::from_uuid(row.org_id), row)));
@@ -258,7 +256,7 @@ impl LedgerService {
         org: OrgId,
     ) -> Result<FlowSettings, Error> {
         principal.require(&READ)?;
-        principal.require_at(tenant.database().read(), &READ, OrgTarget::new(org, None)).await?;
+        principal.require_at(&tenant.db().read(), &READ, OrgTarget::new(org, None)).await?;
         self.flow_settings(tenant, org).await
     }
 
@@ -272,7 +270,7 @@ impl LedgerService {
     ) -> Result<FlowSettings, Error> {
         principal.require(&SETTINGS_MANAGE)?;
         principal
-            .require_at(tenant.database().read(), &SETTINGS_MANAGE, OrgTarget::new(org, None))
+            .require_at(&tenant.db().read(), &SETTINGS_MANAGE, OrgTarget::new(org, None))
             .await?;
         let mut problems = Vec::new();
         let mode = FlowMode::parse(&input.mode);
@@ -362,50 +360,47 @@ impl LedgerService {
                 return Err(flow_mode_unsupported(mode, gateway.provider()));
             }
         }
-        let database = tenant.database();
+        let db = tenant.db();
         let input = &input;
-        database
-            .write_with_retry(move || async move {
-                let transaction = database.begin_write().await?;
-                principal
-                    .require_write_at(&transaction, &SETTINGS_MANAGE, OrgTarget::new(org, None))
-                    .await?;
-                let at = now();
-                flow_setting::Entity::insert(flow_setting::ActiveModel {
-                    id: Set(Uuid::now_v7()),
-                    tenant_id: Set(tenant.id().as_uuid()),
-                    org_id: Set(org.as_uuid()),
-                    mode: Set(mode.as_str().to_owned()),
-                    payment_provider: Set(input.payment_provider.clone()),
-                    payout_provider: Set(input.payout_provider.clone()),
-                    hold_days: Set(hold_days),
-                    cod_remittance: Set(cod.as_str().to_owned()),
-                    updated_by: Set(Some(principal.user_id())),
-                    created_at: Set(at),
-                    updated_at: Set(at),
-                })
-                .on_conflict(
-                    OnConflict::columns([
-                        flow_setting::Column::TenantId,
-                        flow_setting::Column::OrgId,
-                    ])
-                    .update_columns([
-                        flow_setting::Column::Mode,
-                        flow_setting::Column::PaymentProvider,
-                        flow_setting::Column::PayoutProvider,
-                        flow_setting::Column::HoldDays,
-                        flow_setting::Column::CodRemittance,
-                        flow_setting::Column::UpdatedBy,
-                        flow_setting::Column::UpdatedAt,
-                    ])
-                    .to_owned(),
-                )
-                .exec_without_returning(&transaction)
+        db.write_with_retry(move || async move {
+            let transaction = db.begin_write().await?;
+            principal
+                .require_write_at(&transaction, &SETTINGS_MANAGE, OrgTarget::new(org, None))
                 .await?;
-                transaction.commit().await?;
-                Ok(())
-            })
-            .await?;
+            let at = now();
+            // Upsert theo (khách, nút): handle của khách thêm điều kiện "dòng cũ thuộc khách này" vào `DO UPDATE`.
+            transaction
+                .insert(FlowSetting {
+                    id: Uuid::now_v7(),
+                    tenant_id: TenantKey::new(tenant.id()),
+                    org_id: org.as_uuid(),
+                    mode: mode.as_str().to_owned(),
+                    payment_provider: input.payment_provider.clone(),
+                    payout_provider: input.payout_provider.clone(),
+                    hold_days,
+                    cod_remittance: cod.as_str().to_owned(),
+                    updated_by: Some(principal.user_id()),
+                    created_at: at,
+                    updated_at: at,
+                })
+                .on_conflict_update(
+                    [FlowSetting::TENANT_ID.key(), FlowSetting::ORG_ID.key()],
+                    [
+                        FlowSetting::MODE.updated(),
+                        FlowSetting::PAYMENT_PROVIDER.updated(),
+                        FlowSetting::PAYOUT_PROVIDER.updated(),
+                        FlowSetting::HOLD_DAYS.updated(),
+                        FlowSetting::COD_REMITTANCE.updated(),
+                        FlowSetting::UPDATED_BY.updated(),
+                        FlowSetting::UPDATED_AT.updated(),
+                    ],
+                )
+                .exec()
+                .await?;
+            transaction.commit().await?;
+            Ok(())
+        })
+        .await?;
         self.flow_settings(tenant, org).await
     }
 
@@ -489,17 +484,17 @@ impl LedgerService {
             return Err(Error::internal("a checked reference went missing"));
         };
         let plan = self.plan(tenant, &input).await?;
-        let (database, outbox, input, plan, reference) =
-            (tenant.database(), &self.outbox, &input, &plan, &reference);
-        database
-            .write_with_retry(move || async move {
-                let transaction = database.begin_write().await?;
-                let outcome =
-                    settle_in(&transaction, tenant, actor, input, plan, reference, outbox).await?;
-                transaction.commit().await?;
-                Ok(outcome)
-            })
-            .await
+        // Transaction ghi của lớp `db` (`TenantTx`): bút toán ghi qua `posting::write_in` trong cùng transaction.
+        let (db, outbox, input, plan, reference) =
+            (tenant.db(), &self.outbox, &input, &plan, &reference);
+        db.write_with_retry(move || async move {
+            let transaction = db.begin_write().await?;
+            let outcome =
+                settle_in(&transaction, tenant, actor, input, plan, reference, outbox).await?;
+            transaction.commit().await?;
+            Ok(outcome)
+        })
+        .await
     }
 
     /// Đọc chế độ, chọn sổ, kiểm việc có hợp với chế độ / cổng không, tính khấu trừ thay — mọi thứ
@@ -646,11 +641,13 @@ impl LedgerService {
         source_module: &str,
         source_id: &str,
     ) -> Result<Option<Hold>, Error> {
-        let found = hold::Entity::find()
-            .scoped(tenant)
-            .filter(hold::Column::SourceModule.eq(source_module))
-            .filter(hold::Column::SourceId.eq(source_id))
-            .one(tenant.database().read())
+        let found = tenant
+            .db()
+            .read()
+            .find::<HoldRow>()
+            .filter(HoldRow::SOURCE_MODULE.eq(source_module.to_owned()))
+            .filter(HoldRow::SOURCE_ID.eq(source_id.to_owned()))
+            .one()
             .await?;
         found.as_ref().map(describe_hold).transpose()
     }
@@ -661,22 +658,23 @@ impl LedgerService {
         principal: &Principal,
         filter: HoldFilter,
         page: &PageRequest,
-    ) -> Result<Page<hold::Model>, Error> {
-        let condition = principal.scope_condition(&READ, hold::Column::OrgId, None)?;
-        let mut select = hold::Entity::find().scoped(tenant).filter(condition);
+    ) -> Result<Page<HoldRow>, Error> {
+        let condition = principal.scope(&READ, HoldRow::ORG_ID, None::<Col<HoldRow, Uuid>>)?;
+        let read = tenant.db().read();
+        let mut select = read.find::<HoldRow>().filter(condition);
         if let Some(status) = filter.status {
-            select = select.filter(hold::Column::Status.eq(status));
+            select = select.filter(HoldRow::STATUS.eq(status));
         }
         if let Some(seller) = filter.seller_org_id {
-            select = select.filter(hold::Column::SellerOrgId.eq(seller));
+            select = select.filter(HoldRow::SELLER_ORG_ID.eq(seller));
         }
         if let Some(module) = filter.source_module {
-            select = select.filter(hold::Column::SourceModule.eq(module));
+            select = select.filter(HoldRow::SOURCE_MODULE.eq(module));
         }
         if let Some(id) = filter.source_id {
-            select = select.filter(hold::Column::SourceId.eq(id));
+            select = select.filter(HoldRow::SOURCE_ID.eq(id));
         }
-        fetch_page(select, hold::Column::Id, |row| row.id, page, tenant.database().read()).await
+        select.page(HoldRow::ID, page).await
     }
 
     /// Nhả sớm khoản tạm giữ `id` (REST / MCP): cần `ledger.holds_release` ở nút của sổ.
@@ -687,14 +685,15 @@ impl LedgerService {
         id: Uuid,
     ) -> Result<Hold, Error> {
         principal.require(&HOLDS_RELEASE)?;
-        let read = tenant.database().read();
-        let found = hold::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(read)
+        let read = tenant.db().read();
+        let found = read
+            .find::<HoldRow>()
+            .filter(HoldRow::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(hold_not_found)?;
         principal
-            .require_at(read, &HOLDS_RELEASE, OrgTarget::new(OrgId::from_uuid(found.org_id), None))
+            .require_at(&read, &HOLDS_RELEASE, OrgTarget::new(OrgId::from_uuid(found.org_id), None))
             .await
             .map_err(
                 |error| if error.code() == "org_out_of_scope" { hold_not_found() } else { error },
@@ -710,65 +709,80 @@ impl LedgerService {
         actor: Actor,
         id: Uuid,
     ) -> Result<Hold, Error> {
-        let database = tenant.database();
-        let current = hold::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(database.read())
+        let current = tenant
+            .db()
+            .read()
+            .find::<HoldRow>()
+            .filter(HoldRow::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(hold_not_found)?;
         let book_org = OrgId::from_uuid(current.org_id);
         let day = self.today(tenant, book_org).await;
         let book = self.ensure_book(tenant, book_org).await?;
-        let (outbox, book) = (&self.outbox, &book);
-        database
-            .write_with_retry(move || async move {
-                let transaction = database.begin_write().await?;
-                let row = rows::lock_one(&transaction, hold::Entity::find_by_id(id).scoped(tenant))
-                    .await?
-                    .ok_or_else(hold_not_found)?;
-                if row.status != "held" {
-                    return describe_hold(&row);
-                }
-                let mut entry_id = None;
-                if row.amount_minor > 0 {
-                    let amount = money(row.amount_minor, &row.currency)?;
-                    let seller = OrgId::from_uuid(row.seller_org_id);
-                    let entry = NewEntry::new(
-                        book_org,
-                        "ledger",
-                        "hold_release",
-                        format!("hold:{id}:released"),
-                        "Return window ended: seller money becomes available",
-                        vec![
-                            NewLine::debit(seller_key(book_org, "payable.seller_held", seller, amount), amount),
-                            NewLine::credit(
-                                seller_key(book_org, "payable.seller_available", seller, amount),
-                                amount,
-                            ),
-                        ],
-                    )
-                    .source_id(row.source_id.clone());
-                    let draft = draft_for(entry, book.clone(), day, None, None, None)?;
-                    let written = write_in(&transaction, tenant, actor, &draft, outbox).await?;
-                    entry_id = Some(written.into_inner().id);
-                }
-                let mut active: hold::ActiveModel = row.into();
-                active.status = Set("released".to_owned());
-                active.release_entry_id = Set(entry_id);
-                active.updated_at = Set(now());
-                let saved = hold::Entity::update(active).exec(&transaction).await?;
-                let event = events::HoldReleased(json!({
-                    "hold_id": saved.id, "org_id": saved.org_id, "seller_org_id": saved.seller_org_id,
-                    "amount": money(saved.amount_minor, &saved.currency)?,
-                    "source_module": saved.source_module, "source_id": saved.source_id,
-                }));
-                outbox
-                    .record(&transaction, tenant, actor, Some(format!("ledger.hold:{id}")), &event)
-                    .await?;
-                transaction.commit().await?;
-                describe_hold(&saved)
-            })
-            .await
+        let (outbox, book, db) = (&self.outbox, &book, tenant.db());
+        db.write_with_retry(move || async move {
+            // Transaction ghi của lớp `db` (`TenantTx`): bút toán ghi qua `posting::write_in` trong cùng transaction.
+            // Khoá dòng tạm giữ trước (thứ tự khoá ở đầu file): job và người cùng nhả thì chỉ một bên ghi bút toán.
+            let transaction = db.begin_write().await?;
+            let row = transaction
+                .find::<HoldRow>()
+                .filter(HoldRow::ID.eq(id))
+                .for_update()
+                .one()
+                .await?
+                .ok_or_else(hold_not_found)?;
+            if row.status != "held" {
+                return describe_hold(&row);
+            }
+            let mut entry_id = None;
+            if row.amount_minor > 0 {
+                let amount = money(row.amount_minor, &row.currency)?;
+                let seller = OrgId::from_uuid(row.seller_org_id);
+                let entry = NewEntry::new(
+                    book_org,
+                    "ledger",
+                    "hold_release",
+                    format!("hold:{id}:released"),
+                    "Return window ended: seller money becomes available",
+                    vec![
+                        NewLine::debit(
+                            seller_key(book_org, "payable.seller_held", seller, amount),
+                            amount,
+                        ),
+                        NewLine::credit(
+                            seller_key(book_org, "payable.seller_available", seller, amount),
+                            amount,
+                        ),
+                    ],
+                )
+                .source_id(row.source_id.clone());
+                let draft = draft_for(entry, book.clone(), day, None, None, None)?;
+                let written = write_in(&transaction, tenant, actor, &draft, outbox).await?;
+                entry_id = Some(written.into_inner().id);
+            }
+            let saved = transaction
+                .update::<HoldRow>()
+                .set(HoldRow::STATUS, "released".to_owned())
+                .set(HoldRow::RELEASE_ENTRY_ID, entry_id)
+                .set(HoldRow::UPDATED_AT, now())
+                .filter(HoldRow::ID.eq(row.id))
+                .returning()
+                .await?
+                .pop()
+                .ok_or_else(hold_not_found)?;
+            let event = events::HoldReleased(json!({
+                "hold_id": saved.id, "org_id": saved.org_id, "seller_org_id": saved.seller_org_id,
+                "amount": money(saved.amount_minor, &saved.currency)?,
+                "source_module": saved.source_module, "source_id": saved.source_id,
+            }));
+            outbox
+                .record(&transaction, tenant, actor, Some(format!("ledger.hold:{id}")), &event)
+                .await?;
+            transaction.commit().await?;
+            describe_hold(&saved)
+        })
+        .await
     }
 
     /// Khoản tạm giữ hết hạn trên `database` → nhả (lịch 5 phút). Trả số đã nhả. Lỗi của một khoản
@@ -777,19 +791,21 @@ impl LedgerService {
         &self,
         database: &autoxide_kernel::database::Database,
     ) -> Result<u64, Error> {
-        let due: Vec<(Uuid, Uuid)> = hold::Entity::find()
-            .select_only()
-            .column(hold::Column::TenantId)
-            .column(hold::Column::Id)
-            .filter(hold::Column::Status.eq("held"))
-            .filter(hold::Column::ReleaseAt.lte(Timestamp::now()))
+        // Job chạy theo database, không theo khách: tìm khoản tới hạn của MỌI khách trên database (handle quét mọi
+        // khách, có lý do), rồi nhả từng khoản trong ngữ cảnh của đúng khách đó.
+        let all = self.control.all_tenants_in(database, "release due holds of every tenant");
+        let due: Vec<(TenantKey, Uuid)> = all
+            .read()
+            .find::<HoldRow>()
+            .filter(HoldRow::STATUS.eq("held".to_owned()))
+            .filter(HoldRow::RELEASE_AT.lte(Timestamp::now()))
+            .select((HoldRow::TENANT_ID, HoldRow::ID))
             .limit(500)
-            .into_tuple()
-            .all(database.read())
+            .all()
             .await?;
         let mut released = 0;
         for (tenant, id) in due {
-            let tenant = self.databases.tenant(TenantId::from_uuid(tenant)).await?;
+            let tenant = self.databases.tenant(TenantId::from_uuid(tenant.as_uuid())).await?;
             match self.release_hold(&tenant, Actor::system(), id).await {
                 Ok(_) => released += 1,
                 Err(error) => {
@@ -803,7 +819,7 @@ impl LedgerService {
 
 /// Ghi một việc của dòng tiền trong `transaction` (chạy lại được: mọi thứ đọc lại).
 async fn settle_in(
-    transaction: &DatabaseTransaction,
+    transaction: &TenantTx,
     tenant: &TenantContext,
     actor: Actor,
     input: &Settlement,
@@ -812,14 +828,14 @@ async fn settle_in(
     outbox: &autoxide_kernel::event::Outbox,
 ) -> Result<Submitted<Settled>, Error> {
     let current_hold = || async {
-        hold::Entity::find()
-            .scoped(tenant)
-            .filter(hold::Column::SourceModule.eq(input.source_module.as_str()))
-            .filter(hold::Column::SourceId.eq(input.source_id.as_str()))
-            .one(transaction)
+        transaction
+            .find::<HoldRow>()
+            .filter(HoldRow::SOURCE_MODULE.eq(input.source_module.clone()))
+            .filter(HoldRow::SOURCE_ID.eq(input.source_id.clone()))
+            .one()
             .await
     };
-    let settled = |entry: Option<Entry>, hold: Option<hold::Model>| -> Result<Settled, Error> {
+    let settled = |entry: Option<Entry>, hold: Option<HoldRow>| -> Result<Settled, Error> {
         Ok(Settled {
             mode: plan.mode,
             book_org: plan.book_org,
@@ -829,14 +845,14 @@ async fn settle_in(
     };
     // Gửi lại: bút toán đã có cùng `reference` → trả lại, không tính lại (trạng thái tạm giữ có thể
     // đã đổi từ lần đầu).
-    let stored = entry::Entity::find()
-        .scoped(tenant)
-        .filter(entry::Column::SourceModule.eq(input.source_module.as_str()))
-        .filter(entry::Column::Reference.eq(reference.as_str()))
-        .one(transaction)
+    let stored = transaction
+        .find::<EntryRow>()
+        .filter(EntryRow::SOURCE_MODULE.eq(input.source_module.clone()))
+        .filter(EntryRow::REFERENCE.eq(reference.as_str().to_owned()))
+        .one()
         .await?;
     if let Some(stored) = stored {
-        let described = describe_entry(transaction, tenant, stored).await?;
+        let described = describe_entry(transaction, stored).await?;
         return Ok(Submitted::Replayed(settled(Some(described), current_hold().await?)?));
     }
     if plan.skip {
@@ -979,46 +995,41 @@ async fn settle_in(
     let draft = draft_for(entry, plan.book.clone(), plan.day, None, None, None)?;
     let written = write_in(transaction, tenant, actor, &draft, outbox).await?.into_inner();
     if let Some((hold_id, minor)) = reduce {
-        let changed = rows::adjust::<hold::Entity, _>(
-            transaction,
-            hold::Column::AmountMinor,
-            hold::Column::Id.eq(hold_id),
-            -minor,
-            Bounds::NON_NEGATIVE,
-        )
-        .await?;
+        // Trừ có sàn 0 (không đọc trước): không đủ thì 0 dòng đổi → lỗi, cả transaction huỷ.
+        let changed = transaction
+            .update::<HoldRow>()
+            .adjust(HoldRow::AMOUNT_MINOR, -minor, Bounds::NON_NEGATIVE)
+            .set(HoldRow::UPDATED_AT, now())
+            .filter(HoldRow::ID.eq(hold_id))
+            .exec()
+            .await?;
         if changed == 0 {
             return Err(insufficient_balance());
         }
-        hold::Entity::update_many()
-            .scoped(tenant)
-            .col_expr(hold::Column::UpdatedAt, now().into())
-            .filter(hold::Column::Id.eq(hold_id))
-            .exec(transaction)
-            .await?;
     }
     if let Some(amount) = create_hold {
         let at = now();
         let release_at = at + Duration::from_hours(24 * (i64::from(plan.hold_days)));
-        hold::Entity::insert(hold::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            tenant_id: Set(tenant.id().as_uuid()),
-            book_id: Set(plan.book.id),
-            org_id: Set(plan.book.org_id),
-            seller_org_id: Set(seller.as_uuid()),
-            amount_minor: Set(amount.minor()),
-            original_minor: Set(amount.minor()),
-            currency: Set(amount.currency().code().to_owned()),
-            release_at: Set(release_at),
-            status: Set("held".to_owned()),
-            source_module: Set(input.source_module.clone()),
-            source_id: Set(input.source_id.clone()),
-            release_entry_id: Set(None),
-            created_at: Set(at),
-            updated_at: Set(at),
-        })
-        .exec_without_returning(transaction)
-        .await?;
+        transaction
+            .insert(HoldRow {
+                id: Uuid::now_v7(),
+                tenant_id: TenantKey::new(tenant.id()),
+                book_id: plan.book.id,
+                org_id: plan.book.org_id,
+                seller_org_id: seller.as_uuid(),
+                amount_minor: amount.minor(),
+                original_minor: amount.minor(),
+                currency: amount.currency().code().to_owned(),
+                release_at,
+                status: "held".to_owned(),
+                source_module: input.source_module.clone(),
+                source_id: input.source_id.clone(),
+                release_entry_id: None,
+                created_at: at,
+                updated_at: at,
+            })
+            .exec()
+            .await?;
     }
     Ok(Submitted::Created(settled(Some(written), current_hold().await?)?))
 }
@@ -1026,9 +1037,9 @@ async fn settle_in(
 /// Bên bị trừ phí / khấu trừ / hoàn: khoản tạm giữ (đã khoá dòng) nếu còn giữ và đủ, số dư khả dụng
 /// nếu đã nhả, người bán nợ sàn nếu tiền không qua sàn.
 async fn debtor(
-    transaction: &DatabaseTransaction,
+    transaction: &TenantTx,
     plan: &Plan,
-    found: Option<hold::Model>,
+    found: Option<HoldRow>,
     amount: Money,
 ) -> Result<Debtor, Error> {
     if plan.mode == FlowMode::SplitAtGateway {
@@ -1036,13 +1047,14 @@ async fn debtor(
         return Ok(Debtor::Split);
     }
     let Some(found) = found else { return Ok(Debtor::Receivable) };
-    // Lọc theo khách của dòng vừa đọc (hàm không nhận `TenantContext`).
-    let locked = rows::lock_one(
-        transaction,
-        hold::Entity::find_by_id(found.id).filter(hold::Column::TenantId.eq(found.tenant_id)),
-    )
-    .await?
-    .ok_or_else(hold_not_found)?;
+    // Handle của khách tự lọc theo khách; khoá dòng tạm giữ tới hết transaction.
+    let locked = transaction
+        .find::<HoldRow>()
+        .filter(HoldRow::ID.eq(found.id))
+        .for_update()
+        .one()
+        .await?
+        .ok_or_else(hold_not_found)?;
     if locked.status != "held" {
         return Ok(Debtor::Available);
     }

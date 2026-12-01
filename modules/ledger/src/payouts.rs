@@ -12,28 +12,27 @@ use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 
 use autoxide_kernel::access::{OrgTarget, Principal};
+use autoxide_kernel::db::{Col, Queries as _, TenantKey};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::job::{JobContext, JobHandler};
 use autoxide_kernel::money::Money;
-use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
+use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::reference::{self, Reference, Submitted};
-use autoxide_kernel::rows;
-use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext, TenantId};
+use autoxide_kernel::tenancy::{OrgId, TenantContext, TenantId};
 use autoxide_kernel::unstable::payment::{PayoutGateway, PayoutIntent, PayoutStatus};
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect, Set};
 use serde_json::json;
 use uuid::Uuid;
 
 use crate::api::{
     AccountKey, Counterparty, FlowMode, LineAccount, NewEntry, NewLine, NewPayout, Payout,
 };
-use crate::entity::payout;
+use crate::entity::Payout as PayoutRow;
 use crate::events;
 use crate::flows::flow_mode_unsupported;
 use crate::permissions::{PAYOUTS_CREATE, READ};
 use crate::posting::{draft_for, write_in};
-use crate::service::{LedgerService, money, now};
+use crate::service::{LedgerService, money, now, submit_once};
 
 pub(crate) const CHECK_PAYOUTS: &str = "ledger.check_payouts";
 
@@ -50,7 +49,7 @@ fn payout_not_configured(provider: &str) -> Error {
     .with_param("provider", provider)
 }
 
-pub(crate) fn describe_payout(row: &payout::Model) -> Result<Payout, Error> {
+pub(crate) fn describe_payout(row: &PayoutRow) -> Result<Payout, Error> {
     Ok(Payout {
         id: row.id,
         book_id: row.book_id,
@@ -107,11 +106,7 @@ impl LedgerService {
     ) -> Result<Submitted<Payout>, Error> {
         principal.require(&PAYOUTS_CREATE)?;
         principal
-            .require_at(
-                tenant.database().read(),
-                &PAYOUTS_CREATE,
-                OrgTarget::new(input.payee, None),
-            )
+            .require_at(&tenant.db().read(), &PAYOUTS_CREATE, OrgTarget::new(input.payee, None))
             .await?;
         self.create_payout(tenant, Actor::from(principal), input).await
     }
@@ -156,15 +151,17 @@ impl LedgerService {
             "payee": input.payee.as_uuid(), "amount": input.amount.minor(),
             "currency": input.amount.currency().code(), "description": description,
         }))?;
-        let (database, outbox) = (tenant.database(), &self.outbox);
+        let (db, outbox) = (tenant.db(), &self.outbox);
         let (reference, fingerprint, input, book, description, provider) =
             (&reference, &fingerprint, &input, &book, &description, gateway.provider());
-        let submitted = reference::submit_once(database, move || async move {
-            let transaction = database.begin_write().await?;
-            let stored = payout::Entity::find()
-                .scoped(tenant)
-                .filter(payout::Column::Reference.eq(reference.as_str()))
-                .one(&transaction)
+        let db = &db;
+        let submitted = submit_once(db, move || async move {
+            // Transaction ghi của lớp `db` (`TenantTx`): bút toán ghi qua `posting::write_in` trong cùng transaction.
+            let transaction = db.begin_write().await?;
+            let stored = transaction
+                .find::<PayoutRow>()
+                .filter(PayoutRow::REFERENCE.eq(reference.as_str().to_owned()))
+                .one()
                 .await?
                 .map(|row| {
                     let fingerprint = row.reference_fingerprint.clone();
@@ -191,27 +188,26 @@ impl LedgerService {
             let draft = draft_for(entry, book.clone(), day, None, None, None)?;
             // Số dư khả dụng có sàn 0: không đủ → `ledger.insufficient_balance`, cả lượt chi bỏ.
             write_in(&transaction, tenant, actor, &draft, outbox).await?;
-            let saved = payout::Entity::insert(payout::ActiveModel {
-                id: Set(id),
-                tenant_id: Set(tenant.id().as_uuid()),
-                book_id: Set(book.id),
-                org_id: Set(book.org_id),
-                payee_org_id: Set(payee),
-                amount_minor: Set(input.amount.minor()),
-                amount_currency: Set(input.amount.currency().code().to_owned()),
-                provider: Set(provider.to_owned()),
-                provider_ref: Set(None),
-                status: Set("pending".to_owned()),
-                failure_reason: Set(None),
-                description: Set(description.clone()),
-                reference: Set(reference.as_str().to_owned()),
-                reference_fingerprint: Set(fingerprint.clone()),
-                created_by: Set(actor.user_id),
-                created_at: Set(at),
-                updated_at: Set(at),
-            })
-            .exec_with_returning(&transaction)
-            .await?;
+            let saved = PayoutRow {
+                id,
+                tenant_id: TenantKey::new(tenant.id()),
+                book_id: book.id,
+                org_id: book.org_id,
+                payee_org_id: payee,
+                amount_minor: input.amount.minor(),
+                amount_currency: input.amount.currency().code().to_owned(),
+                provider: provider.to_owned(),
+                provider_ref: None,
+                status: "pending".to_owned(),
+                failure_reason: None,
+                description: description.clone(),
+                reference: reference.as_str().to_owned(),
+                reference_fingerprint: fingerprint.clone(),
+                created_by: actor.user_id,
+                created_at: at,
+                updated_at: at,
+            };
+            transaction.insert(saved.clone()).exec().await?;
             transaction.commit().await?;
             Ok(Submitted::Created(saved))
         })
@@ -227,8 +223,8 @@ impl LedgerService {
     async fn send_payout(
         &self,
         tenant: &TenantContext,
-        row: &payout::Model,
-    ) -> Result<payout::Model, Error> {
+        row: &PayoutRow,
+    ) -> Result<PayoutRow, Error> {
         let gateway = self.payout_gateway(&row.provider)?;
         let amount = money(row.amount_minor, &row.amount_currency)?;
         let intent =
@@ -244,82 +240,94 @@ impl LedgerService {
         id: Uuid,
         provider_ref: Option<String>,
         status: PayoutStatus,
-    ) -> Result<payout::Model, Error> {
-        let database = tenant.database();
-        let current = payout::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(database.read())
+    ) -> Result<PayoutRow, Error> {
+        let current = tenant
+            .db()
+            .read()
+            .find::<PayoutRow>()
+            .filter(PayoutRow::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(payout_not_found)?;
         let book_org = OrgId::from_uuid(current.org_id);
         let book = self.ensure_book(tenant, book_org).await?;
         let day = self.today(tenant, book_org).await;
         let (outbox, book, provider_ref, status) = (&self.outbox, &book, &provider_ref, &status);
-        database
-            .write_with_retry(move || async move {
-                let transaction = database.begin_write().await?;
-                let row =
-                    rows::lock_one(&transaction, payout::Entity::find_by_id(id).scoped(tenant))
-                        .await?
-                        .ok_or_else(payout_not_found)?;
-                if row.status == "succeeded" || row.status == "failed" {
-                    return Ok(row);
+        let db = tenant.db();
+        db.write_with_retry(move || async move {
+            // Transaction ghi của lớp `db` (`TenantTx`), như khi tạo lượt chi. Khoá dòng lượt chi: job và người
+            // gửi lại cùng lúc thì chỉ một bên ghi kết quả (và bút toán trả lại số dư).
+            let transaction = db.begin_write().await?;
+            let row = transaction
+                .find::<PayoutRow>()
+                .filter(PayoutRow::ID.eq(id))
+                .for_update()
+                .one()
+                .await?
+                .ok_or_else(payout_not_found)?;
+            if row.status == "succeeded" || row.status == "failed" {
+                return Ok(row);
+            }
+            let amount = money(row.amount_minor, &row.amount_currency)?;
+            let mut update = transaction.update::<PayoutRow>();
+            if let Some(found) = provider_ref {
+                update = update.set(PayoutRow::PROVIDER_REF, Some(found.clone()));
+            }
+            let subject = Some(format!("ledger.payout:{id}"));
+            let payload = json!({
+                "payout_id": id, "org_id": row.org_id, "payee_org_id": row.payee_org_id,
+                "amount": amount, "provider": row.provider,
+            });
+            match status {
+                PayoutStatus::Pending => {
+                    update = update.set(PayoutRow::STATUS, "sent".to_owned());
                 }
-                let amount = money(row.amount_minor, &row.amount_currency)?;
-                let mut active: payout::ActiveModel = row.clone().into();
-                if let Some(found) = provider_ref {
-                    active.provider_ref = Set(Some(found.clone()));
+                PayoutStatus::Succeeded => {
+                    update = update.set(PayoutRow::STATUS, "succeeded".to_owned());
+                    let event = events::PayoutSent(payload);
+                    outbox.record(&transaction, tenant, Actor::system(), subject, &event).await?;
                 }
-                let subject = Some(format!("ledger.payout:{id}"));
-                let payload = json!({
-                    "payout_id": id, "org_id": row.org_id, "payee_org_id": row.payee_org_id,
-                    "amount": amount, "provider": row.provider,
-                });
-                match status {
-                    PayoutStatus::Pending => active.status = Set("sent".to_owned()),
-                    PayoutStatus::Succeeded => {
-                        active.status = Set("succeeded".to_owned());
-                        let event = events::PayoutSent(payload);
-                        outbox
-                            .record(&transaction, tenant, Actor::system(), subject, &event)
-                            .await?;
-                    }
-                    PayoutStatus::Failed { reason } => {
-                        // Trả lại số dư khả dụng: bút toán ngược với lúc chi.
-                        let entry = NewEntry::new(
-                            book_org,
-                            "ledger",
-                            "payout_failed",
-                            format!("payout:{id}:failed"),
-                            "Seller payout refused by the partner; balance restored",
-                            vec![
-                                NewLine::debit(clearing(book_org, &row.provider, amount), amount),
-                                NewLine::credit(
-                                    seller_available(book_org, row.payee_org_id, amount),
-                                    amount,
-                                ),
-                            ],
-                        )
-                        .source_id(id.to_string());
-                        let draft = draft_for(entry, book.clone(), day, None, None, None)?;
-                        write_in(&transaction, tenant, Actor::system(), &draft, outbox).await?;
-                        let reason: String = reason.chars().take(200).collect();
-                        active.status = Set("failed".to_owned());
-                        active.failure_reason = Set(Some(reason.clone()));
-                        let mut payload = payload;
-                        payload["reason"] = reason.into();
-                        let event = events::PayoutFailed(payload);
-                        outbox
-                            .record(&transaction, tenant, Actor::system(), subject, &event)
-                            .await?;
-                    }
+                PayoutStatus::Failed { reason } => {
+                    // Trả lại số dư khả dụng: bút toán ngược với lúc chi.
+                    let entry = NewEntry::new(
+                        book_org,
+                        "ledger",
+                        "payout_failed",
+                        format!("payout:{id}:failed"),
+                        "Seller payout refused by the partner; balance restored",
+                        vec![
+                            NewLine::debit(clearing(book_org, &row.provider, amount), amount),
+                            NewLine::credit(
+                                seller_available(book_org, row.payee_org_id, amount),
+                                amount,
+                            ),
+                        ],
+                    )
+                    .source_id(id.to_string());
+                    let draft = draft_for(entry, book.clone(), day, None, None, None)?;
+                    write_in(&transaction, tenant, Actor::system(), &draft, outbox).await?;
+                    let reason: String = reason.chars().take(200).collect();
+                    update = update
+                        .set(PayoutRow::STATUS, "failed".to_owned())
+                        .set(PayoutRow::FAILURE_REASON, Some(reason.clone()));
+                    let mut payload = payload;
+                    payload["reason"] = reason.into();
+                    let event = events::PayoutFailed(payload);
+                    outbox.record(&transaction, tenant, Actor::system(), subject, &event).await?;
                 }
-                active.updated_at = Set(now());
-                let saved = payout::Entity::update(active).exec(&transaction).await?;
-                transaction.commit().await?;
-                Ok(saved)
-            })
-            .await
+            }
+            // Đọc lại dòng vừa sửa trong cùng transaction (`RETURNING`).
+            let saved = update
+                .set(PayoutRow::UPDATED_AT, now())
+                .filter(PayoutRow::ID.eq(id))
+                .returning()
+                .await?
+                .pop()
+                .ok_or_else(payout_not_found)?;
+            transaction.commit().await?;
+            Ok(saved)
+        })
+        .await
     }
 
     pub(crate) async fn payout_for(
@@ -327,16 +335,17 @@ impl LedgerService {
         tenant: &TenantContext,
         principal: &Principal,
         id: Uuid,
-    ) -> Result<payout::Model, Error> {
+    ) -> Result<PayoutRow, Error> {
         principal.require(&READ)?;
-        let read = tenant.database().read();
-        let found = payout::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(read)
+        let read = tenant.db().read();
+        let found = read
+            .find::<PayoutRow>()
+            .filter(PayoutRow::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(payout_not_found)?;
         principal
-            .require_at(read, &READ, OrgTarget::new(OrgId::from_uuid(found.org_id), None))
+            .require_at(&read, &READ, OrgTarget::new(OrgId::from_uuid(found.org_id), None))
             .await
             .map_err(
                 |error| if error.code() == "org_out_of_scope" { payout_not_found() } else { error },
@@ -350,16 +359,17 @@ impl LedgerService {
         principal: &Principal,
         filter: PayoutFilter,
         page: &PageRequest,
-    ) -> Result<Page<payout::Model>, Error> {
-        let condition = principal.scope_condition(&READ, payout::Column::OrgId, None)?;
-        let mut select = payout::Entity::find().scoped(tenant).filter(condition);
+    ) -> Result<Page<PayoutRow>, Error> {
+        let condition = principal.scope(&READ, PayoutRow::ORG_ID, None::<Col<PayoutRow, Uuid>>)?;
+        let read = tenant.db().read();
+        let mut select = read.find::<PayoutRow>().filter(condition);
         if let Some(status) = filter.status {
-            select = select.filter(payout::Column::Status.eq(status));
+            select = select.filter(PayoutRow::STATUS.eq(status));
         }
         if let Some(payee) = filter.payee_org_id {
-            select = select.filter(payout::Column::PayeeOrgId.eq(payee));
+            select = select.filter(PayoutRow::PAYEE_ORG_ID.eq(payee));
         }
-        fetch_page(select, payout::Column::Id, |row| row.id, page, tenant.database().read()).await
+        select.page(PayoutRow::ID, page).await
     }
 
     /// Lịch `ledger.check_payouts`: gửi lại lượt `pending` cũ hơn một phút (đối tác chống trùng theo
@@ -369,19 +379,21 @@ impl LedgerService {
         database: &autoxide_kernel::database::Database,
     ) -> Result<u64, Error> {
         let stale = Timestamp::now() - Duration::from_mins(1);
-        let due: Vec<(Uuid, Uuid)> = payout::Entity::find()
-            .select_only()
-            .column(payout::Column::TenantId)
-            .column(payout::Column::Id)
-            .filter(payout::Column::Status.is_in(["pending", "sent"]))
-            .filter(payout::Column::UpdatedAt.lt(stale))
+        // Job chạy theo database, không theo khách: tìm lượt chi chờ của MỌI khách trên database (handle quét mọi
+        // khách, có lý do), rồi kiểm từng lượt trong ngữ cảnh của đúng khách đó.
+        let all = self.control.all_tenants_in(database, "check waiting payouts of every tenant");
+        let due: Vec<(TenantKey, Uuid)> = all
+            .read()
+            .find::<PayoutRow>()
+            .filter(PayoutRow::STATUS.is_in(["pending".to_owned(), "sent".to_owned()]))
+            .filter(PayoutRow::UPDATED_AT.lt(stale))
+            .select((PayoutRow::TENANT_ID, PayoutRow::ID))
             .limit(200)
-            .into_tuple()
-            .all(database.read())
+            .all()
             .await?;
         let mut done = 0;
         for (tenant, id) in due {
-            let tenant = self.databases.tenant(TenantId::from_uuid(tenant)).await?;
+            let tenant = self.databases.tenant(TenantId::from_uuid(tenant.as_uuid())).await?;
             let outcome = self.check_payout(&tenant, id).await;
             match outcome {
                 Ok(()) => done += 1,
@@ -395,7 +407,7 @@ impl LedgerService {
 
     async fn check_payout(&self, tenant: &TenantContext, id: Uuid) -> Result<(), Error> {
         let Some(row) =
-            payout::Entity::find_by_id(id).scoped(tenant).one(tenant.database().read()).await?
+            tenant.db().read().find::<PayoutRow>().filter(PayoutRow::ID.eq(id)).one().await?
         else {
             return Ok(());
         };
@@ -410,13 +422,16 @@ impl LedgerService {
                     self.apply_payout(tenant, id, None, status).await?;
                 } else {
                     // Chưa xong: dời mốc để lượt sau hỏi lại, không quét mãi một dòng.
-                    payout::Entity::update_many()
-                        .scoped(tenant)
-                        .col_expr(payout::Column::UpdatedAt, now().into())
-                        .filter(payout::Column::Id.eq(id))
-                        .filter(payout::Column::Status.eq("sent"))
-                        .exec(tenant.database().write())
+                    // Một câu trong transaction ngắn (như câu tự commit trước đây).
+                    let transaction = tenant.db().begin_write().await?;
+                    transaction
+                        .update::<PayoutRow>()
+                        .set(PayoutRow::UPDATED_AT, now())
+                        .filter(PayoutRow::ID.eq(id))
+                        .filter(PayoutRow::STATUS.eq("sent".to_owned()))
+                        .exec()
                         .await?;
+                    transaction.commit().await?;
                 }
             }
             _ => {}

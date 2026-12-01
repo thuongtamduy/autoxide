@@ -67,9 +67,9 @@ impl SupportService {
             principal.scope(&TICKETS_READ, Ticket::ORG_ID, Some(Ticket::ASSIGNEE_USER_ID))?;
         condition = condition.with(Ticket::CREATED_AT.gte(from)).with(Ticket::CREATED_AT.lt(to));
         if let Some(org) = org {
-            // Nhánh của nút: danh sách nút lấy từ cây (lớp `db` chưa có điều kiện câu con trên cây).
-            let branch = OrgTree::descendants(&read, tenant.id(), &[OrgId::from_uuid(org)]).await?;
-            condition = condition.with(Ticket::ORG_ID.is_in(branch.iter().map(OrgId::as_uuid)));
+            // Nhánh của nút: một câu con có index trên bảng cây của kernel, không đổ danh sách ID vào bộ nhớ.
+            condition =
+                condition.with(OrgTree::subtree(tenant, &[OrgId::from_uuid(org)], Ticket::ORG_ID));
         }
         let rows: Vec<Row> = read
             .find::<Ticket>()

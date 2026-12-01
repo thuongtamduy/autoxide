@@ -3,38 +3,36 @@
 //! Thứ tự trong transaction (giống nhau ở mọi đường ghi để không deadlock):
 //!
 //! 1. tìm bút toán đã có cùng `reference` (gửi lại → trả bản cũ);
-//! 2. **khoá chia sẻ dòng sổ** (`rows::lock_one_shared`): nhiều bút toán cùng ghi một sổ được, còn
+//! 2. **khoá chia sẻ dòng sổ** (`for_share`): nhiều bút toán cùng ghi một sổ được, còn
 //!    khoá kỳ lấy khoá độc quyền trên dòng sổ nên phải chờ chúng — và bút toán đến sau chờ khoá kỳ
 //!    xong rồi thấy `closed_through` mới. Ngày ≤ `closed_through` → `ledger.period_closed`;
 //! 3. mở kỳ (tháng) nếu chưa có (`ON CONFLICT DO NOTHING`);
 //! 4. tìm / mở tài khoản theo khoá, **theo thứ tự khoá** (hai bên mở cùng hai tài khoản mới theo
 //!    thứ tự ngược nhau sẽ chờ nhau);
-//! 5. cộng số dư từng tài khoản bằng `rows::adjust`, **theo `account_id` tăng dần**, chặn sàn;
+//! 5. cộng số dư từng tài khoản bằng `Update::adjust` (có cận), **theo `account_id` tăng dần**, chặn sàn;
 //! 6. chèn bút toán, dòng, event; commit.
 
 use autoxide_kernel::time::Date;
 use std::collections::BTreeMap;
 
 use autoxide_kernel::access::{OrgTarget, Permission, Principal};
+use autoxide_kernel::db::{Bounds, Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::decimal::{self, Decimal, Rounding};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::reference::{self, Reference, Submitted};
-use autoxide_kernel::rows::{self, Bounds};
-use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext};
-use sea_orm::sea_query::OnConflict;
-use sea_orm::{ColumnTrait, DatabaseTransaction, EntityTrait, QueryFilter, Set};
+use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use serde_json::json;
 use uuid::Uuid;
 
 use crate::api::{AccountKey, Entry, LineAccount, NewEntry, NewLine, NewReversal, Side};
-use crate::entity::{account, balance, book, entry, line, period};
+use crate::entity::{Account, Balance, Book, Entry as EntryRow, Line, Period};
 use crate::events;
 use crate::permissions::{POST, REVERSE};
 use crate::service::{
     LedgerService, account_closed, account_not_found, check_key, currency_mixed, describe_entry,
-    entry_not_found, exchange_rate_missing, now, valid_id, valid_name,
+    entry_not_found, exchange_rate_missing, now, submit_once, valid_id, valid_name,
 };
 
 pub(crate) fn period_closed(on: Date) -> Error {
@@ -177,7 +175,7 @@ fn checked(entry: &NewEntry, reverses: Option<Uuid>) -> Result<Checked, Error> {
 /// transaction ghi của module (dòng tiền ghi khoản tạm giữ và bút toán cùng một transaction).
 pub(crate) fn draft_for(
     entry: NewEntry,
-    book: book::Model,
+    book: Book,
     effective_date: Date,
     reverses: Option<Uuid>,
     guard: Option<(Principal, Permission)>,
@@ -209,7 +207,7 @@ pub(crate) fn draft_for(
 
 /// Ghi bút toán `draft` trong transaction ghi `transaction` của bên gọi (không commit).
 pub(crate) async fn write_in(
-    transaction: &DatabaseTransaction,
+    transaction: &TenantTx,
     tenant: &TenantContext,
     actor: Actor,
     draft: &Draft,
@@ -226,7 +224,7 @@ fn default_floor(purpose: &str) -> Option<i64> {
 
 /// Bút toán đã kiểm, sẵn sàng ghi.
 pub(crate) struct Draft {
-    book: book::Model,
+    book: Book,
     effective_date: Date,
     description: String,
     source_module: String,
@@ -341,9 +339,7 @@ impl LedgerService {
         entry: NewEntry,
     ) -> Result<Submitted<Entry>, Error> {
         principal.require(&POST)?;
-        principal
-            .require_at(tenant.database().read(), &POST, OrgTarget::new(entry.book, None))
-            .await?;
+        principal.require_at(&tenant.db().read(), &POST, OrgTarget::new(entry.book, None)).await?;
         let guard = Some((principal.clone(), POST));
         self.post_inner(tenant, Actor::from(principal), entry, None, guard).await
     }
@@ -378,9 +374,9 @@ impl LedgerService {
             _ => None,
         };
         let draft = draft_for(entry, book, effective_date, reverses, guard, rate)?;
-        let (database, draft) = (tenant.database(), &draft);
-        reference::submit_once(database, move || async move {
-            let transaction = database.begin_write().await?;
+        let (db, draft) = (tenant.db(), &draft);
+        submit_once(&db, move || async move {
+            let transaction = db.begin_write().await?;
             let outcome = write(&transaction, tenant, actor, draft, &self.outbox).await?;
             transaction.commit().await?;
             Ok(outcome)
@@ -407,16 +403,14 @@ impl LedgerService {
         reversal: NewReversal,
         guard: Option<(Principal, Permission)>,
     ) -> Result<Submitted<Entry>, Error> {
-        let original = entry::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let read = tenant.db().read();
+        let original = read
+            .find::<EntryRow>()
+            .filter(EntryRow::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(entry_not_found)?;
-        let lines = line::Entity::find()
-            .scoped(tenant)
-            .filter(line::Column::EntryId.eq(original.id))
-            .all(tenant.database().read())
-            .await?;
+        let lines = read.find::<Line>().filter(Line::ENTRY_ID.eq(original.id)).all().await?;
         let mut flipped = Vec::with_capacity(lines.len());
         for row in &lines {
             let side = Side::parse(&row.side)
@@ -456,14 +450,15 @@ impl LedgerService {
         reversal: NewReversal,
     ) -> Result<Submitted<Entry>, Error> {
         principal.require(&REVERSE)?;
-        let read = tenant.database().read();
-        let original = entry::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(read)
+        let read = tenant.db().read();
+        let original = read
+            .find::<EntryRow>()
+            .filter(EntryRow::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(entry_not_found)?;
         principal
-            .require_at(read, &REVERSE, OrgTarget::new(OrgId::from_uuid(original.org_id), None))
+            .require_at(&read, &REVERSE, OrgTarget::new(OrgId::from_uuid(original.org_id), None))
             .await
             .map_err(
                 |error| if error.code() == "org_out_of_scope" { entry_not_found() } else { error },
@@ -475,73 +470,69 @@ impl LedgerService {
 
 /// Mở kỳ chứa `day` của sổ `book` nếu chưa có, trả dòng kỳ.
 pub(crate) async fn ensure_period(
-    transaction: &DatabaseTransaction,
-    tenant: &TenantContext,
-    book: &book::Model,
+    transaction: &TenantTx,
+    book: &Book,
     day: Date,
-) -> Result<period::Model, Error> {
+) -> Result<Period, Error> {
     let (starts_on, ends_on) = month_of(day);
     let find = || {
-        period::Entity::find()
-            .scoped(tenant)
-            .filter(period::Column::BookId.eq(book.id))
-            .filter(period::Column::StartsOn.eq(starts_on))
+        transaction
+            .find::<Period>()
+            .filter(Period::BOOK_ID.eq(book.id))
+            .filter(Period::STARTS_ON.eq(starts_on))
     };
-    if let Some(found) = find().one(transaction).await? {
+    if let Some(found) = find().one().await? {
         return Ok(found);
     }
-    period::Entity::insert(period::ActiveModel {
-        id: Set(Uuid::now_v7()),
-        tenant_id: Set(tenant.id().as_uuid()),
-        book_id: Set(book.id),
-        starts_on: Set(starts_on),
-        ends_on: Set(ends_on),
-        status: Set("open".to_owned()),
-        closed_at: Set(None),
-        closed_by: Set(None),
-    })
-    .on_conflict(
-        OnConflict::columns([
-            period::Column::TenantId,
-            period::Column::BookId,
-            period::Column::StartsOn,
+    transaction
+        .insert(Period {
+            id: Uuid::now_v7(),
+            tenant_id: book.tenant_id,
+            book_id: book.id,
+            starts_on,
+            ends_on,
+            status: "open".to_owned(),
+            closed_at: None,
+            closed_by: None,
+        })
+        .on_conflict_do_nothing([
+            Period::TENANT_ID.key(),
+            Period::BOOK_ID.key(),
+            Period::STARTS_ON.key(),
         ])
-        .do_nothing()
-        .to_owned(),
-    )
-    .exec_without_returning(transaction)
-    .await?;
-    find().one(transaction).await?.ok_or_else(|| Error::internal("a ledger period vanished"))
+        .exec()
+        .await?;
+    find().one().await?.ok_or_else(|| Error::internal("a ledger period vanished"))
 }
 
 /// Một lần chạy của lệnh ghi (chịu được chạy lại: mọi thứ đọc lại trong transaction mới).
 async fn write(
-    transaction: &DatabaseTransaction,
+    transaction: &TenantTx,
     tenant: &TenantContext,
     actor: Actor,
     draft: &Draft,
     outbox: &autoxide_kernel::event::Outbox,
 ) -> Result<Submitted<Entry>, Error> {
     // 1. Đã có cùng `reference`?
-    let stored = entry::Entity::find()
-        .scoped(tenant)
-        .filter(entry::Column::SourceModule.eq(draft.source_module.as_str()))
-        .filter(entry::Column::Reference.eq(draft.reference.as_str()))
-        .one(transaction)
+    let stored = transaction
+        .find::<EntryRow>()
+        .filter(EntryRow::SOURCE_MODULE.eq(draft.source_module.clone()))
+        .filter(EntryRow::REFERENCE.eq(draft.reference.as_str().to_owned()))
+        .one()
         .await?
         .map(|row| {
             let fingerprint = row.reference_fingerprint.clone();
             (row, fingerprint)
         });
     if let Some(existing) = reference::replayed(stored, &draft.reference, &draft.fingerprint)? {
-        return Ok(Submitted::Replayed(describe_entry(transaction, tenant, existing).await?));
+        return Ok(Submitted::Replayed(describe_entry(transaction, existing).await?));
     }
     // Đảo: mỗi bút toán một lần.
     if let Some(original) = draft.reverses {
-        let taken = entry::Entity::find()
-            .scoped(tenant)
-            .filter(entry::Column::ReversesEntryId.eq(original))
-            .one(transaction)
+        let taken = transaction
+            .find::<EntryRow>()
+            .filter(EntryRow::REVERSES_ENTRY_ID.eq(Some(original)))
+            .one()
             .await?;
         if taken.is_some() {
             return Err(already_reversed());
@@ -552,15 +543,18 @@ async fn write(
         principal.require_write_at(transaction, permission, target).await?;
     }
     // 2. Khoá chia sẻ dòng sổ, đọc lại `closed_through`.
-    let book =
-        rows::lock_one_shared(transaction, book::Entity::find_by_id(draft.book.id).scoped(tenant))
-            .await?
-            .ok_or_else(|| Error::internal("a ledger book vanished"))?;
+    let book = transaction
+        .find::<Book>()
+        .filter(Book::ID.eq(draft.book.id))
+        .for_share()
+        .one()
+        .await?
+        .ok_or_else(|| Error::internal("a ledger book vanished"))?;
     if book.closed_through.is_some_and(|through| draft.effective_date <= through) {
         return Err(period_closed(draft.effective_date));
     }
     // 3. Kỳ.
-    let period = ensure_period(transaction, tenant, &book, draft.effective_date).await?;
+    let period = ensure_period(transaction, &book, draft.effective_date).await?;
     if period.status != "open" {
         return Err(period_closed(draft.effective_date));
     }
@@ -579,7 +573,6 @@ async fn write(
     for key in keys {
         let (found, _) = LedgerService::find_or_open(
             transaction,
-            tenant,
             &book,
             key,
             None,
@@ -597,14 +590,10 @@ async fn write(
             LineAccount::Key(_) => None,
         })
         .collect();
-    let by_id: Vec<account::Model> = if ids.is_empty() {
+    let by_id: Vec<Account> = if ids.is_empty() {
         Vec::new()
     } else {
-        account::Entity::find()
-            .scoped(tenant)
-            .filter(account::Column::Id.is_in(ids))
-            .all(transaction)
-            .await?
+        transaction.find::<Account>().filter(Account::ID.is_in(ids)).all().await?
     };
     // Khoá các tài khoản (ID tăng dần, chống deadlock) rồi mới xét trạng thái và sàn (D-181):
     // đóng tài khoản hay nâng sàn cùng lúc (`update_account` khoá dòng tài khoản trước) thì bút toán
@@ -613,12 +602,13 @@ async fn write(
         by_id.iter().map(|row| row.id).chain(by_key.iter().map(|(_, row)| row.id)).collect();
     account_ids.sort_unstable();
     account_ids.dedup();
-    let locked = rows::lock(
-        transaction,
-        account::Entity::find().scoped(tenant).filter(account::Column::Id.is_in(account_ids)),
-        account::Column::Id,
-    )
-    .await?;
+    let locked = transaction
+        .find::<Account>()
+        .filter(Account::ID.is_in(account_ids))
+        .for_update()
+        .order_asc(Account::ID)
+        .all()
+        .await?;
     let mut resolved = Vec::with_capacity(draft.lines.len());
     for item in &draft.lines {
         let found = match &item.account {
@@ -653,67 +643,66 @@ async fn write(
             continue;
         }
         let bounds = Bounds::new(floor.unwrap_or(i64::MIN), i64::MAX);
-        let changed = rows::adjust::<balance::Entity, _>(
-            transaction,
-            balance::Column::BalanceMinor,
-            balance::Column::AccountId.eq(id),
-            delta,
-            bounds,
-        )
-        .await?;
+        let changed = transaction
+            .update::<Balance>()
+            .adjust(Balance::BALANCE_MINOR, delta, bounds)
+            .filter(Balance::ACCOUNT_ID.eq(id))
+            .exec()
+            .await?;
         if changed == 0 {
             return Err(if floor.is_some() { insufficient_balance() } else { amount_too_large() });
         }
     }
     // 6. Bút toán, dòng, event.
     let entry_id = Uuid::now_v7();
-    let row = entry::ActiveModel {
-        id: Set(entry_id),
-        tenant_id: Set(tenant.id().as_uuid()),
-        book_id: Set(book.id),
-        org_id: Set(book.org_id),
-        period_id: Set(period.id),
-        effective_date: Set(draft.effective_date),
-        posted_at: Set(now()),
-        description: Set(draft.description.clone()),
-        source_module: Set(draft.source_module.clone()),
-        source_kind: Set(draft.source_kind.clone()),
-        source_id: Set(draft.source_id.clone()),
-        reference: Set(draft.reference.as_str().to_owned()),
-        reference_fingerprint: Set(draft.fingerprint.clone()),
-        reverses_entry_id: Set(draft.reverses),
-        actor_user_id: Set(actor.user_id),
-        actor_kind: Set(actor_kind(&actor).to_owned()),
+    let tenant_key = TenantKey::new(tenant.id());
+    let row = EntryRow {
+        id: entry_id,
+        tenant_id: tenant_key,
+        book_id: book.id,
+        org_id: book.org_id,
+        period_id: period.id,
+        effective_date: draft.effective_date,
+        posted_at: now(),
+        description: draft.description.clone(),
+        source_module: draft.source_module.clone(),
+        source_kind: draft.source_kind.clone(),
+        source_id: draft.source_id.clone(),
+        reference: draft.reference.as_str().to_owned(),
+        reference_fingerprint: draft.fingerprint.clone(),
+        reverses_entry_id: draft.reverses,
+        actor_user_id: actor.user_id,
+        actor_kind: actor_kind(&actor).to_owned(),
     };
-    entry::Entity::insert(row).exec_without_returning(transaction).await?;
+    transaction.insert(row).exec().await?;
     let base_currency = Currency::parse(&book.base_currency)?;
     let bases = match draft.rate {
         Some(rate) => base_amounts(&draft.lines, rate, base_currency)?,
         None => draft.lines.iter().map(|item| item.amount).collect(),
     };
     let rate_text = draft.rate.map(decimal::to_column);
-    let lines: Vec<line::ActiveModel> = draft
+    let lines: Vec<Line> = draft
         .lines
         .iter()
         .zip(&resolved)
         .zip(&bases)
         .enumerate()
-        .map(|(index, ((item, found), base))| line::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            tenant_id: Set(tenant.id().as_uuid()),
-            entry_id: Set(entry_id),
-            line_no: Set(i32::try_from(index + 1).unwrap_or(i32::MAX)),
-            account_id: Set(found.id),
-            side: Set(item.side.as_str().to_owned()),
-            amount_minor: Set(item.amount.minor()),
-            amount_currency: Set(draft.currency.code().to_owned()),
-            base_minor: Set(base.minor()),
-            base_currency: Set(book.base_currency.clone()),
-            exchange_rate: Set(rate_text.clone()),
-            effective_date: Set(draft.effective_date),
+        .map(|(index, ((item, found), base))| Line {
+            id: Uuid::now_v7(),
+            tenant_id: tenant_key,
+            entry_id,
+            line_no: i32::try_from(index + 1).unwrap_or(i32::MAX),
+            account_id: found.id,
+            side: item.side.as_str().to_owned(),
+            amount_minor: item.amount.minor(),
+            amount_currency: draft.currency.code().to_owned(),
+            base_minor: base.minor(),
+            base_currency: book.base_currency.clone(),
+            exchange_rate: rate_text.clone(),
+            effective_date: draft.effective_date,
         })
         .collect();
-    line::Entity::insert_many(lines).exec_without_returning(transaction).await?;
+    transaction.insert_many(lines).exec().await?;
     let total = Money::sum(
         draft.currency,
         draft.lines.iter().filter(|item| item.side == Side::Debit).map(|item| item.amount),
@@ -747,12 +736,13 @@ async fn write(
             outbox.record(transaction, tenant, actor, subject, &event).await?;
         }
     }
-    let saved = entry::Entity::find_by_id(entry_id)
-        .scoped(tenant)
-        .one(transaction)
+    let saved = transaction
+        .find::<EntryRow>()
+        .filter(EntryRow::ID.eq(entry_id))
+        .one()
         .await?
         .ok_or_else(|| Error::internal("a ledger entry vanished after it was written"))?;
-    Ok(Submitted::Created(describe_entry(transaction, tenant, saved).await?))
+    Ok(Submitted::Created(describe_entry(transaction, saved).await?))
 }
 
 #[cfg(test)]

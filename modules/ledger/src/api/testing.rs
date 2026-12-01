@@ -31,7 +31,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, Event, EventInfo, Outbox};
-use autoxide_kernel::migration::prelude::MigrationTrait;
+use autoxide_kernel::migration::MigrationTrait;
 use autoxide_kernel::module::{Module, StartContext};
 use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::pagination::Page;
@@ -334,7 +334,7 @@ impl FakeLedger {
         let outbox = lock(&self.outbox).clone().ok_or_else(|| {
             Error::internal("FakeLedger has no outbox: build the app with `FakeLedger::module`")
         })?;
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         outbox
             .record(&transaction, tenant, Actor::system(), None, &PaymentSucceeded(payload))
             .await?;

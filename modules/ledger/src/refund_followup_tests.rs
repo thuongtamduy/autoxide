@@ -14,6 +14,7 @@ use serde_json::json;
 use uuid::Uuid;
 
 use crate::api::{NewPayment, NewRefund};
+use crate::entity::Refund as RefundRow;
 use crate::payments_tests::{app, drain, exceptions, ledger, pay, status, vnd, webhook};
 
 /// D-20261130-unclaimed-payments: `cancel_payments` đưa mọi lượt thu `pending` của một nguồn về `failed` (lượt của
@@ -190,15 +191,16 @@ impl autoxide_kernel::job::Job for RetryRefundsNow {
 
 /// Đưa lượt hoàn `pending` về quá mốc "đứng yên" của lịch gửi lại.
 async fn age_refunds(app: &TestApp, minutes: i64) {
-    use sea_orm::ConnectionTrait;
-    let write = app.database().write();
     let at = Timestamp::now() - autoxide_kernel::time::Duration::from_mins(minutes);
-    let statement = autoxide_kernel::database::statement(
-        write.get_database_backend(),
-        "UPDATE ledger_refunds SET updated_at = $1 WHERE status = 'pending'",
-        [at.into()],
-    );
-    write.execute_raw(statement).await.unwrap();
+    let write = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+    write
+        .update::<RefundRow>()
+        .set(RefundRow::UPDATED_AT, at)
+        .filter(RefundRow::STATUS.eq("pending".to_owned()))
+        .exec()
+        .await
+        .unwrap();
+    write.commit().await.unwrap();
 }
 
 /// Kiểm độc lập #698, N1: đối tác không trả lời lần đầu (lượt hoàn đã giữ chỗ, `pending`, chưa mã đối tác) — gọi lại
@@ -353,15 +355,17 @@ async fn run_retry_job(app: &TestApp) {
 
 /// Đặt `created_at` và `updated_at` của lượt hoàn `pending` về `hours` giờ trước.
 async fn age_refunds_created(app: &TestApp, hours: i64) {
-    use sea_orm::ConnectionTrait;
-    let write = app.database().write();
     let at = Timestamp::now() - autoxide_kernel::time::Duration::from_hours(hours);
-    let statement = autoxide_kernel::database::statement(
-        write.get_database_backend(),
-        "UPDATE ledger_refunds SET created_at = $1, updated_at = $1 WHERE status = 'pending'",
-        [at.into()],
-    );
-    write.execute_raw(statement).await.unwrap();
+    let write = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+    write
+        .update::<RefundRow>()
+        .set(RefundRow::CREATED_AT, at)
+        .set(RefundRow::UPDATED_AT, at)
+        .filter(RefundRow::STATUS.eq("pending".to_owned()))
+        .exec()
+        .await
+        .unwrap();
+    write.commit().await.unwrap();
 }
 
 /// Câu nhận việc của lịch gửi lại: với cùng mốc "đứng yên", chỉ bên đầu tiên nhận được lượt hoàn — bên thứ hai (lượt
@@ -585,14 +589,15 @@ async fn tu_choi_o_lan_gui_lai_la_mo_ho() {
         let refund = NewRefund::new(second.id, vnd(100_000), "superseded", "R-b2");
         ledger.refund(&tenant, Actor::system(), refund).await.unwrap_err();
         {
-            use sea_orm::ConnectionTrait;
-            let write = app.database().write();
-            let statement = autoxide_kernel::database::statement(
-                write.get_database_backend(),
-                "UPDATE ledger_payments SET provider = $1 WHERE id = $2",
-                ["gone".into(), second.id.into()],
-            );
-            write.execute_raw(statement).await.unwrap();
+            let write = tenant.db().begin_write().await.unwrap();
+            write
+                .update::<crate::entity::Payment>()
+                .set(crate::entity::Payment::PROVIDER, "gone".to_owned())
+                .filter(crate::entity::Payment::ID.eq(second.id))
+                .exec()
+                .await
+                .unwrap();
+            write.commit().await.unwrap();
         }
         age_refunds(&app, 10).await;
         run_retry_job(&app).await;
