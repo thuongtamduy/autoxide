@@ -1,6 +1,7 @@
 //! Dạng request của SePay eInvoice API v1, đúng như tài liệu công khai (xem đầu `lib.rs`), dựng từ
 //! `EInvoice` của kernel. Không có I/O ở đây.
 
+use autoxide_kernel::decimal::{self, Rounding};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::money::Currency;
 use autoxide_kernel::unstable::einvoice::{
@@ -135,6 +136,14 @@ fn item(line: &EInvoiceLine, sales: bool) -> Result<Value, Error> {
     }
     item.insert("quantity".to_owned(), Value::Number(quantity(&line.quantity)?));
     item.insert("unit_price".to_owned(), json!(line.unit_price.minor()));
+    // Thành tiền chưa thuế của dòng là `net`: phần đơn giá × số lượng vượt `net` (chiết khấu của dòng, và phần làm
+    // tròn lên đơn giá chưa thuế của dòng nhập giá gồm thuế — kiểm độc lập #733) gửi là chiết khấu theo số tiền, để
+    // SePay không tự lấy đơn giá × số lượng làm tiền trước thuế.
+    let gross = line.unit_price.apply_rate(decimal::parse(&line.quantity)?, Rounding::HalfUp)?;
+    let discount = gross.checked_sub(line.net)?;
+    if !line.net.is_negative() && discount.minor() > 0 {
+        item.insert("discount_amount".to_owned(), json!(discount.minor()));
+    }
     // Hoá đơn bán hàng (mẫu 2): SePay bỏ qua thuế suất và tiền thuế, nên không gửi.
     if !sales {
         item.insert("tax_rate".to_owned(), json!(tax_rate(line.rate_percent.as_deref())?));
@@ -217,6 +226,29 @@ mod tests {
         for bad in ["1.234", "", "1e3", "1.2.3", "abc", "--1"] {
             assert!(quantity(bad).is_err(), "{bad}");
         }
+    }
+
+    /// Thành tiền chưa thuế của dòng là `net`: phần đơn giá × số lượng vượt `net` gửi là `discount_amount`
+    /// (kiểm độc lập #733); không vượt thì không gửi.
+    #[test]
+    fn chiet_khau_theo_so_tien_khop_thanh_tien_chua_thue() {
+        use autoxide_kernel::money::Money;
+        let vnd = |minor| Money::new(minor, Currency::VND);
+        let sent = |quantity: &str, unit: i64, net: i64, tax: i64| {
+            item(&EInvoiceLine::new(1, "A", quantity, vnd(unit), vnd(net), vnd(tax)), false)
+                .unwrap()
+        };
+        // Chiết khấu 10.000 của dòng giá chưa thuế.
+        assert_eq!(sent("2", 100_000, 190_000, 19_000)["discount_amount"], json!(10_000));
+        // Dòng nhập giá gồm thuế: đơn giá chưa thuế làm tròn lên, phần dư 1 đồng là chiết khấu.
+        let rounded = sent("3", 9_092, 27_275, 2_728);
+        assert_eq!(
+            (&rounded["unit_price"], &rounded["discount_amount"]),
+            (&json!(9_092), &json!(1))
+        );
+        // Khớp đúng: không gửi chiết khấu.
+        assert!(sent("1", 27_778, 27_778, 2_222).get("discount_amount").is_none());
+        assert!(sent("-1", 50_000, -50_000, -5_000).get("discount_amount").is_none());
     }
 
     #[test]

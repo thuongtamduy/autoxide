@@ -359,3 +359,27 @@
     index invoices_documents_retention_sweep_idx (retention_until, buyer_purged_at)
     index invoices_documents_status_sweep_idx (status, updated_at)
     FOREIGN KEY (series_id) REFERENCES invoices_series(id) ON DELETE NO ACTION
+
+## m0009_line_price_mode
+~ table invoices_lines
+    column id uuid_text NOT NULL
+    column tenant_id uuid_text NOT NULL
+    column document_id uuid_text NOT NULL
+    column line_no integer NOT NULL
+    column kind varchar(16) NOT NULL
+    column item_ref varchar(100) NULL
+    column description varchar(500) NOT NULL
+    column unit varchar(32) NULL
+    column quantity varchar(40) NOT NULL
+    column unit_price_minor integer NOT NULL
+    column discount_minor integer NOT NULL
+    column net_minor integer NOT NULL
+    column tax_category varchar(64) NULL
+    column rate_percent varchar(16) NULL
+    column tax_minor integer NOT NULL
+    column total_minor integer NOT NULL
+    column tax_inclusive boolean NULL
+    column fixed_tax_minor integer NULL
+    UNIQUE index (auto) (id)
+    index invoices_lines_document_idx (tenant_id, document_id, line_no)
+    FOREIGN KEY (document_id) REFERENCES invoices_documents(id) ON DELETE NO ACTION

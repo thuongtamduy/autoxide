@@ -11,7 +11,6 @@ use autoxide_kernel::reference::{self, Reference, Submitted};
 use autoxide_kernel::rows;
 use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext};
 use autoxide_kernel::time::{Date, Timestamp};
-use autoxide_tax::api::{PriceMode, TaxQuoteRequest, TaxableLine};
 use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, Set};
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -142,6 +141,13 @@ impl InvoicesService {
                 ));
             }
             let zero = Money::zero(currency);
+            if item.fixed_tax.is_some() && (item.kind == "note" || !sales) {
+                problems.push(FieldError::new(
+                    field("fixed_tax"),
+                    "not_allowed",
+                    "is only allowed on a goods or service line of a sales document",
+                ));
+            }
             if item.kind == "note" {
                 computed.push(ComputedLine {
                     input: item.clone(),
@@ -196,6 +202,19 @@ impl InvoicesService {
                 ));
             }
             let net = gross.checked_sub(discount)?;
+            let inclusive = item.prices_include_tax.unwrap_or(prices_include_tax);
+            if let Some(fixed) = item.fixed_tax
+                && (fixed.currency() != currency
+                    || fixed.is_negative()
+                    || (inclusive && fixed.minor() > net.minor()))
+            {
+                problems.push(FieldError::new(
+                    field("fixed_tax"),
+                    "range",
+                    "must not be negative, must be in the document currency and, for a price that includes tax, \
+                     must not exceed the line amount",
+                ));
+            }
             computed.push(ComputedLine {
                 input: item.clone(),
                 quantity,
@@ -226,39 +245,22 @@ impl InvoicesService {
             .profile(tenant, seller)
             .await?
             .map_or_else(|| "VN".to_owned(), |profile| profile.jurisdiction);
-        let taxable: Vec<TaxableLine> = computed
-            .iter()
-            .enumerate()
-            .filter(|(_, line)| line.input.kind != "note")
-            .map(|(index, line)| {
-                let category = line.input.tax_category.clone().unwrap_or_default();
-                TaxableLine::new(index.to_string(), category, line.net).with_quantity(line.quantity)
-            })
-            .collect();
-        let mode = if prices_include_tax { PriceMode::Inclusive } else { PriceMode::Exclusive };
-        let mut request = TaxQuoteRequest::new(jurisdiction, on, seller, mode, currency, taxable);
-        if buyer.kind == "business" {
-            request = request.for_business();
-        }
-        let quote = self.tax.quote(tenant, request).await?;
-        for taxed in &quote.lines {
-            let Ok(index) = taxed.line_id.parse::<usize>() else { continue };
-            let Some(line) = computed.get_mut(index) else { continue };
-            line.net = taxed.net;
-            line.tax = Money::sum(currency, taxed.taxes.iter().map(|tax| tax.amount))?;
-            line.total = taxed.gross;
-            line.rate_percent = taxed
-                .taxes
-                .iter()
-                .find(|tax| tax.tax_kind == "vat" && !tax.exempt)
-                .map(|tax| tax.rate_percent.clone());
-        }
+        let request = crate::line_tax::Request {
+            jurisdiction: &jurisdiction,
+            on,
+            seller,
+            currency,
+            prices_include_tax,
+            for_business: buyer.kind == "business",
+        };
+        let taxed =
+            crate::line_tax::tax_lines(self.tax.as_ref(), tenant, &request, &mut computed).await?;
         Ok(Computed {
             lines: computed,
-            subtotal: quote.net,
-            tax: quote.tax,
-            total: quote.gross,
-            snapshot: quote.snapshot,
+            subtotal: taxed.subtotal,
+            tax: taxed.tax,
+            total: taxed.total,
+            snapshot: taxed.snapshot,
         })
     }
 
@@ -295,6 +297,8 @@ impl InvoicesService {
                 rate_percent: Set(item.rate_percent.clone()),
                 tax_minor: Set(item.tax.minor()),
                 total_minor: Set(item.total.minor()),
+                tax_inclusive: Set(item.input.prices_include_tax),
+                fixed_tax_minor: Set(item.input.fixed_tax.map(Money::minor)),
             })
             .collect();
         if !rows.is_empty() {
@@ -713,6 +717,8 @@ impl InvoicesService {
                 unit_price: Some(item.unit_price),
                 discount: Some(item.discount),
                 tax_category: item.tax_category,
+                prices_include_tax: item.prices_include_tax,
+                fixed_tax: item.fixed_tax,
             })
             .collect())
     }

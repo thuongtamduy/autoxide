@@ -355,6 +355,8 @@ pub(crate) fn sample_document(kind: &str) -> Document {
             rate_percent: Some("8".to_owned()),
             tax: vnd(80_000),
             total: vnd(1_080_000),
+            prices_include_tax: None,
+            fixed_tax: None,
         }],
         einvoice_provider: None,
         provider_ref: None,

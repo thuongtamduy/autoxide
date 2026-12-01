@@ -171,13 +171,12 @@ struct SettledLine {
     tolerance: i64,
 }
 
-/// Số đã chốt của đơn để so với hoá đơn bán của nó.
+/// Số đã chốt của đơn để so với hoá đơn bán của nó. Đơn trộn dòng giá gồm thuế và chưa thuế không còn luôn bị báo
+/// khác: hoá đơn mang chế độ giá của từng dòng (D-20261130-invoice-line-price-mode); hoá đơn cũ lập theo một chế độ
+/// vẫn bị phép so từng dòng và tổng bắt (kiểm độc lập #575, V5).
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Settled {
     lines: Vec<SettledLine>,
-    /// Đơn trộn dòng giá gồm thuế và chưa thuế: hoá đơn chỉ có một chế độ giá nên không lập đúng được — luôn báo
-    /// khác (kiểm độc lập #575, V5).
-    mixed_modes: bool,
 }
 
 /// Khoản giảm của `quantity` đơn vị dòng `row` trên hoá đơn: chia theo số lượng, làm tròn xuống (không bao giờ giảm
@@ -246,9 +245,7 @@ pub(crate) fn settled_lines(row: &order::Model, lines: &[line::Model]) -> Settle
             tolerance: TOLERANCE,
         });
     }
-    let mut modes = lines.iter().filter(|line| invoiced(line)).map(|line| line.tax_inclusive);
-    let mixed_modes = modes.next().is_some_and(|first| modes.any(|mode| mode != first));
-    Settled { lines: settled, mixed_modes }
+    Settled { lines: settled }
 }
 
 /// [`settled_lines`] của đơn `id`, đọc từ database.
@@ -275,20 +272,18 @@ fn link_kind_of(kind: &str) -> String {
     if kind == "cash_register_invoice" { "cash_register" } else { "sales" }.to_owned()
 }
 
-/// Hoá đơn bán (không phải điều chỉnh) khác số đơn đã chốt (LG-10): đơn trộn hai chế độ giá; thuế của một dòng
-/// hoá đơn lệch quá [`TOLERANCE`] so với thuế đơn đã tính cho dòng đó (khớp theo SKU, phí giao: dòng không có mã —
-/// so tiền thuế, không so thuế suất: hàng chịu nhiều tầng thuế như TTĐB rồi GTGT có thuế dòng khác `trước thuế ×
-/// suất GTGT`, kiểm độc lập #575, V4); hay tổng hoá đơn lệch tổng đơn quá [`TOLERANCE`] mỗi dòng. Ngưỡng cho phép
-/// hoá đơn làm tròn thuế theo cách của nó (vd phí giao gồm thuế ghi trên hoá đơn giá chưa thuế lệch tối đa 1 đồng).
+/// Hoá đơn bán (không phải điều chỉnh) khác số đơn đã chốt (LG-10): thuế của một dòng hoá đơn lệch quá
+/// [`TOLERANCE`] so với thuế đơn đã tính cho dòng đó (khớp theo SKU, phí giao: dòng không có mã — so tiền thuế, không
+/// so thuế suất: hàng chịu nhiều tầng thuế như TTĐB rồi GTGT có thuế dòng khác `trước thuế × suất GTGT`, kiểm độc lập
+/// #575, V4); hay tổng hoá đơn lệch tổng đơn quá [`TOLERANCE`] mỗi dòng. Hoá đơn giữ chế độ giá của từng dòng đơn và
+/// thuế phí giao đơn đã chốt (D-20261130-invoice-line-price-mode); ngưỡng còn cho hoá đơn cũ lập theo một chế độ giá,
+/// làm tròn thuế theo cách của nó (vd phí giao gồm thuế ghi trên hoá đơn giá chưa thuế lệch tối đa 1 đồng).
 pub(crate) fn differs_from_order(
     settled: &Settled,
     link_kind: &str,
     document: Option<&Document>,
 ) -> bool {
     let Some(document) = document.filter(|_| link_kind != "adjustment") else { return false };
-    if settled.mixed_modes {
-        return true;
-    }
     // Một dòng không tính được (tràn số): không so được — báo để người vận hành xem.
     let Some(amounts) =
         settled.lines.iter().map(|line| line.amounts).collect::<Option<Vec<(Decimal, Decimal)>>>()
@@ -328,7 +323,9 @@ fn document_line(row: &line::Model, quantity: i64, currency: Currency) -> NewDoc
         Money::new(row.unit_price_minor, currency),
     )
     .tax_category(tax_category(row))
-    .item_ref(row.sku.clone());
+    .item_ref(row.sku.clone())
+    // Chế độ giá của chính dòng đơn: hoá đơn chở đúng đơn trộn giá gồm / chưa thuế.
+    .prices_include_tax(row.tax_inclusive);
     let discount = discount_part(row, quantity);
     if discount > 0 {
         document_line.discount = Some(Money::new(discount, currency));
@@ -431,7 +428,9 @@ impl OrdersService {
             .filter(|row| row.quantity > row.cancelled_quantity)
             .map(|row| document_line(row, row.quantity - row.cancelled_quantity, currency))
             .collect();
-        // Hoá đơn có một chế độ giá cho mọi dòng (theo dòng đầu); đơn luôn coi phí giao là giá đã gồm thuế.
+        // Chế độ mặc định của hoá đơn theo dòng đầu; mỗi dòng mang chế độ của chính nó. Đơn luôn coi phí giao là giá
+        // đã gồm thuế và đã tính thuế của nó: dòng phí giao gồm thuế, thuế cố định bằng số đơn đã chốt — hoá đơn ra
+        // đúng số khách trả, cả khi hàng giá chưa thuế (kiểm độc lập #575, V2; D-20261130-invoice-line-price-mode).
         let inclusive = prices_include_tax(&lines);
         if row.shipping_fee_minor > 0 {
             let option: Value = row
@@ -440,25 +439,19 @@ impl OrdersService {
                 .and_then(|raw| serde_json::from_str(raw).ok())
                 .unwrap_or(Value::Null);
             let category = option["tax_category"].as_str().unwrap_or("vat.standard").to_owned();
-            // Hoá đơn giá chưa thuế: ghi phí giao bằng phần trước thuế mà đơn đã tách (đã trừ giảm phí giao),
-            // để người mua không bị cộng thuế lần hai lên khoản đã gồm thuế (kiểm độc lập #575, V2).
-            let (price, discount) = if inclusive {
-                (row.shipping_fee_minor, row.shipping_discount_minor)
-            } else {
-                let gross = row.shipping_fee_minor - row.shipping_discount_minor;
-                (gross - shipping_tax(&row, &lines), 0)
-            };
             let mut shipping = NewDocumentLine::new(
                 "Shipping fee",
                 rust_decimal::Decimal::ONE,
-                Money::new(price, currency),
+                Money::new(row.shipping_fee_minor, currency),
             )
             .service()
-            .tax_category(category);
-            if discount > 0 {
-                shipping.discount = Some(Money::new(discount, currency));
+            .tax_category(category)
+            .prices_include_tax(true)
+            .fixed_tax(Money::new(shipping_tax(&row, &lines), currency));
+            if row.shipping_discount_minor > 0 {
+                shipping.discount = Some(Money::new(row.shipping_discount_minor, currency));
             }
-            if price > 0 {
+            if row.shipping_fee_minor > row.shipping_discount_minor {
                 document_lines.push(shipping);
             }
         }
