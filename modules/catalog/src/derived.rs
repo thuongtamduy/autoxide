@@ -260,7 +260,7 @@ impl CatalogService {
 /// Bộ chạy job [`DerivePrices`].
 pub(crate) struct Deriver(pub(crate) Arc<CatalogService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for Deriver {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let Some(tenant) = &job.tenant else { return Ok(()) };

@@ -2,9 +2,9 @@
 //! trên độ sâu, vị trí, id — có hoà vị trí giữa các nhánh), thuộc tính theo mã, quy tắc làm tròn, số sản phẩm theo
 //! khoá cố định; tool `catalog.list_categories` trả đúng trang REST trả.
 
+use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::mcp::CallToolRequestParams;
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::StatusCode;
 use serde_json::{Value, json};
 
 use super::public::public;

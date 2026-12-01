@@ -7,7 +7,6 @@ module-contract-legacy 16 modules/analytics/src/lib.rs
 module-contract-legacy 29 modules/auth/src/lib.rs
 module-contract-legacy 14 modules/automations/src/lib.rs
 module-contract-legacy 16 modules/bookings/src/lib.rs
-module-contract-legacy 22 modules/catalog/src/lib.rs
 module-contract-legacy 21 modules/compliance/src/lib.rs
 module-contract-legacy 16 modules/conversations/src/lib.rs
 module-contract-legacy 17 modules/customers/src/lib.rs
@@ -25,7 +24,6 @@ start-context-legacy 4 modules/analytics/src/lib.rs
 start-context-legacy 14 modules/auth/src/lib.rs
 start-context-legacy 6 modules/automations/src/lib.rs
 start-context-legacy 4 modules/bookings/src/lib.rs
-start-context-legacy 7 modules/catalog/src/lib.rs
 start-context-legacy 8 modules/compliance/src/lib.rs
 start-context-legacy 7 modules/conversations/src/lib.rs
 start-context-legacy 6 modules/customers/src/lib.rs

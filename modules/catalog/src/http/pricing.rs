@@ -6,21 +6,18 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{
+    NoContent, Params, Path, Query, Routes, Schema, State, ValidJson, Validate, endpoint,
+};
 use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::pagination::{NaturalOrderPageQuery, Page, PageQuery, PageRequest};
 use autoxide_kernel::reference::Reference;
 use autoxide_kernel::response::{Created, Data, Problem};
+use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use autoxide_kernel::version::{IfMatch, Tagged};
-use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
-use utoipa::{IntoParams, ToSchema};
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::api::{PriceQuery, PriceSnapshot};
 use crate::categories::NewCategory;
@@ -33,18 +30,24 @@ use crate::permissions::{CATEGORIES_MANAGE, PRICES_READ, PRICES_WRITE, PRODUCTS_
 use crate::pricing::{NewPriceList, PriceInput, PriceListChanges};
 use crate::service::CatalogService;
 
-pub(crate) fn routes(service: Arc<CatalogService>) -> OpenApiRouter {
-    OpenApiRouter::new()
-        .routes(routes!(list_categories, create_category))
-        .routes(routes!(update_category, delete_category))
-        .routes(routes!(move_category))
-        .routes(routes!(list_price_lists, create_price_list))
-        .routes(routes!(update_price_list))
-        .routes(routes!(price_history, add_prices))
-        .routes(routes!(resolve_price))
-        .routes(routes!(list_price_guards, create_price_guard))
-        .routes(routes!(delete_price_guard))
-        .with_state(service)
+pub(crate) fn routes(service: Arc<CatalogService>) -> Routes {
+    routes![
+        list_categories,
+        create_category,
+        update_category,
+        delete_category,
+        move_category,
+        list_price_lists,
+        create_price_list,
+        update_price_list,
+        price_history,
+        add_prices,
+        resolve_price,
+        list_price_guards,
+        create_price_guard,
+        delete_price_guard,
+    ]
+    .with_state(service)
 }
 
 // ---- Danh mục ------------------------------------------------------------------------------
@@ -53,12 +56,11 @@ pub(crate) fn routes(service: Arc<CatalogService>) -> OpenApiRouter {
 ///
 /// Requires `catalog.products.read`. Ordered by depth, then display order, then id: parents before
 /// children (`order=desc` reverses it); paged with `limit` / `cursor`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/categories",
-    extensions(("x-permissions" = json!(["catalog.products.read"]))),
+    permission = "catalog.products.read",
     operation_id = "list_catalog_categories",
-    security(("bearer" = [])),
     params(NaturalOrderPageQuery),
     responses(
         (status = 200, description = "One page of the categories.", body = Page<CategoryResponse>),
@@ -80,7 +82,7 @@ async fn list_categories(
 }
 
 /// A new category.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = CatalogCreateCategory)]
 pub(crate) struct CreateCategoryRequest {
@@ -102,12 +104,11 @@ fn yes() -> bool {
 /// Create a category.
 ///
 /// Requires `catalog.categories.manage` for the whole tenant.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/categories",
-    extensions(("x-permissions" = json!(["catalog.categories.manage"]))),
+    permission = "catalog.categories.manage",
     operation_id = "create_catalog_category",
-    security(("bearer" = [])),
     request_body = CreateCategoryRequest,
     responses(
         (status = 201, description = "Created.", body = Data<CategoryResponse>, headers(("Location" = String, description = "Path of the category."))),
@@ -137,7 +138,7 @@ async fn create_category(
 }
 
 /// Changes to a category. Omitted fields stay as they are.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = CatalogUpdateCategory)]
 pub(crate) struct UpdateCategoryRequest {
@@ -151,12 +152,11 @@ pub(crate) struct UpdateCategoryRequest {
 /// Change a category.
 ///
 /// Requires `catalog.categories.manage` for the whole tenant.
-#[utoipa::path(
+#[endpoint(
     patch,
     path = "/categories/{id}",
-    extensions(("x-permissions" = json!(["catalog.categories.manage"]))),
+    permission = "catalog.categories.manage",
     operation_id = "update_catalog_category",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the category.")),
     request_body = UpdateCategoryRequest,
     responses(
@@ -188,12 +188,12 @@ async fn update_category(
 /// Requires `catalog.categories.manage`. The category must have no subcategories or products.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/categories/{id}",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["catalog.categories.manage"]))),
+    approval = "agent",
+    permission = "catalog.categories.manage",
     operation_id = "delete_catalog_category",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the category.")),
     responses(
         (status = 204, description = "Deleted."),
@@ -208,14 +208,14 @@ async fn delete_category(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
-) -> Result<StatusCode, Error> {
+) -> Result<NoContent, Error> {
     principal.require(&CATEGORIES_MANAGE)?;
     service.delete_category(&tenant, &principal, id).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(NoContent)
 }
 
 /// Where to move a category.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = CatalogMoveCategory)]
 pub(crate) struct MoveCategoryRequest {
@@ -227,12 +227,11 @@ pub(crate) struct MoveCategoryRequest {
 ///
 /// Requires `catalog.categories.manage`. A category cannot move under itself or its own
 /// subcategories.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/categories/{id}/move",
-    extensions(("x-permissions" = json!(["catalog.categories.manage"]))),
+    permission = "catalog.categories.manage",
     operation_id = "move_catalog_category",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the category.")),
     request_body = MoveCategoryRequest,
     responses(
@@ -260,12 +259,11 @@ async fn move_category(
 /// List the price lists in your scope.
 ///
 /// Requires `catalog.prices.read`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/price-lists",
-    extensions(("x-permissions" = json!(["catalog.prices.read"]))),
+    permission = "catalog.prices.read",
     operation_id = "list_catalog_price_lists",
-    security(("bearer" = [])),
     params(PageQuery),
     responses(
         (status = 200, description = "One page of price lists.", body = Page<PriceListResponse>),
@@ -286,7 +284,7 @@ async fn list_price_lists(
 }
 
 /// A new price list.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = CatalogCreatePriceList)]
 pub(crate) struct CreatePriceListRequest {
@@ -328,12 +326,11 @@ fn consumer() -> String {
 /// Requires `catalog.prices.write` on the unit; a second list in the tenant needs the plan
 /// feature `catalog.price_lists`. Consumer lists of a unit with a Vietnamese tax profile must be
 /// in VND and include tax (Price Law 16/2023/QH15).
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/price-lists",
-    extensions(("x-permissions" = json!(["catalog.prices.write"]))),
+    permission = "catalog.prices.write",
     operation_id = "create_catalog_price_list",
-    security(("bearer" = [])),
     request_body = CreatePriceListRequest,
     responses(
         (status = 201, description = "Created.", body = Data<PriceListResponse>, headers(("Location" = String, description = "Path of the price list."))),
@@ -369,7 +366,7 @@ async fn create_price_list(
 }
 
 /// Changes to a price list. Omitted fields stay as they are.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = CatalogUpdatePriceList)]
 pub(crate) struct UpdatePriceListRequest {
@@ -385,12 +382,11 @@ pub(crate) struct UpdatePriceListRequest {
 /// Change a price list.
 ///
 /// Requires `catalog.prices.write` covering the list.
-#[utoipa::path(
+#[endpoint(
     patch,
     path = "/price-lists/{id}",
-    extensions(("x-permissions" = json!(["catalog.prices.write"]))),
+    permission = "catalog.prices.write",
     operation_id = "update_catalog_price_list",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the price list."), ("If-Match" = Option<String>, Header, description = "The `ETag` you read; otherwise `412` when it changed since.")),
     request_body = UpdatePriceListRequest,
     responses(
@@ -423,7 +419,7 @@ async fn update_price_list(
 }
 
 /// Filter of the price history.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 pub(crate) struct HistoryQuery {
     /// Only rows of this variant.
     pub variant_id: Option<Uuid>,
@@ -433,12 +429,11 @@ pub(crate) struct HistoryQuery {
 ///
 /// Requires `catalog.prices.read` covering the list. Rows are never changed, so this is the full
 /// price history.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/price-lists/{id}/prices",
-    extensions(("x-permissions" = json!(["catalog.prices.read"]))),
+    permission = "catalog.prices.read",
     operation_id = "list_catalog_prices",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the price list."), HistoryQuery, PageQuery),
     responses(
         (status = 200, description = "One page of price rows.", body = Page<PriceResponse>),
@@ -463,7 +458,7 @@ async fn price_history(
 }
 
 /// A price to add. `amount` is in the currency of the list and not negative.
-#[derive(Debug, Clone, Deserialize, Serialize, ToSchema)]
+#[derive(Debug, Clone, Deserialize, Serialize, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = CatalogPriceInput)]
 pub(crate) struct PriceRequest {
@@ -483,7 +478,7 @@ pub(crate) struct PriceRequest {
 }
 
 /// Prices to add to a price list.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = CatalogAddPrices)]
 pub(crate) struct AddPricesRequest {
@@ -496,7 +491,7 @@ pub(crate) struct AddPricesRequest {
 }
 
 /// Prices added, with warnings.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = CatalogAddedPrices)]
 pub(crate) struct AddedPricesResponse {
     pub prices: Vec<PriceResponse>,
@@ -505,7 +500,7 @@ pub(crate) struct AddedPricesResponse {
 }
 
 /// A price below a `warn` price floor.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = CatalogPriceWarning)]
 pub(crate) struct PriceWarningDto {
     pub variant_id: Uuid,
@@ -519,12 +514,11 @@ pub(crate) struct PriceWarningDto {
 /// Requires `catalog.prices.write` covering the list. Rows are only ever added: a new price is a
 /// new row with its own `valid_from`. A price below a `block` floor is refused; below a `warn`
 /// floor it is saved with a warning.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/price-lists/{id}/prices",
-    extensions(("x-permissions" = json!(["catalog.prices.write"]))),
+    permission = "catalog.prices.write",
     operation_id = "add_catalog_prices",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the price list.")),
     request_body = AddPricesRequest,
     responses(
@@ -577,7 +571,7 @@ async fn add_prices(
 }
 
 /// The price question.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 pub(crate) struct ResolveQuery {
     /// The store selling.
     pub org_id: Uuid,
@@ -590,7 +584,7 @@ pub(crate) struct ResolveQuery {
 }
 
 /// The price of a variant and why.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = CatalogResolvedPrice)]
 pub(crate) struct ResolvedPriceResponse {
     pub variant_id: Uuid,
@@ -601,7 +595,7 @@ pub(crate) struct ResolvedPriceResponse {
 }
 
 /// A resolved price.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = CatalogPriceSnapshot)]
 pub(crate) struct ResolvedPriceDto {
     pub price_list_id: Uuid,
@@ -631,12 +625,11 @@ impl From<PriceSnapshot> for ResolvedPriceDto {
 ///
 /// Requires `catalog.prices.read` at the store. Order: the unit closest to the store, then a
 /// matching company, customer group, channel and market, then higher `priority`, then id.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/variants/{id}/price",
-    extensions(("x-permissions" = json!(["catalog.prices.read"]))),
+    permission = "catalog.prices.read",
     operation_id = "resolve_catalog_price",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the variant."), ResolveQuery),
     responses(
         (status = 200, description = "The price and the candidate lists.", body = Data<ResolvedPriceResponse>),
@@ -674,12 +667,11 @@ async fn resolve_price(
 /// List the price floors in your scope.
 ///
 /// Requires `catalog.prices.read`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/price-guards",
-    extensions(("x-permissions" = json!(["catalog.prices.read"]))),
+    permission = "catalog.prices.read",
     operation_id = "list_catalog_price_guards",
-    security(("bearer" = [])),
     params(PageQuery),
     responses(
         (status = 200, description = "One page of price floors.", body = Page<PriceGuardResponse>),
@@ -700,7 +692,7 @@ async fn list_price_guards(
 }
 
 /// A new price floor.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = CatalogCreatePriceGuard)]
 pub(crate) struct CreateGuardRequest {
@@ -721,12 +713,11 @@ pub(crate) struct CreateGuardRequest {
 ///
 /// Requires `catalog.prices.write` on the unit. The rule of the closest unit wins; within a unit,
 /// the rule of the closest category wins over a rule without category.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/price-guards",
-    extensions(("x-permissions" = json!(["catalog.prices.write"]))),
+    permission = "catalog.prices.write",
     operation_id = "create_catalog_price_guard",
-    security(("bearer" = [])),
     request_body = CreateGuardRequest,
     responses(
         (status = 201, description = "Created.", body = Data<PriceGuardResponse>, headers(("Location" = String, description = "Path of the rule."))),
@@ -763,12 +754,12 @@ async fn create_price_guard(
 /// Requires `catalog.prices.write` covering the rule.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/price-guards/{id}",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["catalog.prices.write"]))),
+    approval = "agent",
+    permission = "catalog.prices.write",
     operation_id = "delete_catalog_price_guard",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the rule.")),
     responses(
         (status = 204, description = "Deleted."),
@@ -782,8 +773,8 @@ async fn delete_price_guard(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
-) -> Result<StatusCode, Error> {
+) -> Result<NoContent, Error> {
     principal.require(&PRICES_WRITE)?;
     service.delete_guard(&tenant, &principal, id).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(NoContent)
 }

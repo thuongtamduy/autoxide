@@ -57,16 +57,11 @@ mod tests;
 
 use std::sync::Arc;
 
-use autoxide_kernel::access::Permission;
 use autoxide_kernel::config::{ConfigReader, Invalid};
-use autoxide_kernel::entitlement::{Feature, Limit};
 use autoxide_kernel::error::Error;
-use autoxide_kernel::event::{EventInfo, Subscription};
+use autoxide_kernel::http::BodyLimit;
 use autoxide_kernel::job::{JobRegistration, Schedule};
-use autoxide_kernel::mcp::Tool;
-use autoxide_kernel::migration::prelude::MigrationTrait;
-use autoxide_kernel::module::{Module, StartContext};
-use utoipa_axum::router::OpenApiRouter;
+use autoxide_kernel::module::{Manifest, Module, StartContext};
 
 use crate::config::CatalogConfig;
 use crate::service::CatalogService;
@@ -84,55 +79,45 @@ struct CatalogModule {
 }
 
 impl Module for CatalogModule {
-    fn name(&self) -> &'static str {
-        "catalog"
-    }
-
-    // Thử nghiệm từ bước 71 G1 (D-20261130-module-tiers-1-0): chưa có người dùng thật. Chỉ chạy khi
-    // `AUTOXIDE_MODULES` nêu tên.
-    fn stability(&self) -> autoxide_kernel::module::Stability {
-        autoxide_kernel::module::Stability::Experimental
-    }
-
-    fn description(&self) -> &'static str {
-        "Products, variants, category tree, price lists with history and price floors: the \
-         product catalog every commerce module reads."
-    }
-
-    fn migrations(&self) -> Vec<Box<dyn MigrationTrait>> {
-        migration::all()
-    }
-
-    fn permissions(&self) -> Vec<Permission> {
-        permissions::all()
-    }
-
-    fn events(&self) -> Vec<EventInfo> {
-        events::all()
-    }
-
-    fn resource_events(&self) -> Vec<autoxide_kernel::resource::ResourceEvent> {
-        resources::resource_events()
-    }
-
-    fn translations(&self) -> Vec<(&'static str, &'static str)> {
-        vec![("vi", include_str!("../locales/vi.json"))]
-    }
-
-    fn blocks(&self) -> Vec<autoxide_kernel::unstable::blocks::BlockType> {
-        blocks::all()
-    }
-
-    fn features(&self) -> Vec<Feature> {
-        service::features()
-    }
-
-    fn limits(&self) -> Vec<Limit> {
-        vec![service::PRODUCTS_LIMIT]
-    }
-
-    fn tenant_settings(&self) -> Vec<autoxide_kernel::tenancy::TenantSetting> {
-        vec![config::TENANT_LOCALES]
+    fn manifest(&self) -> Manifest {
+        // Giấy tờ hết hạn theo ngày: tính lại `readiness` mỗi ngày.
+        let day = std::time::Duration::from_secs(24 * 3600);
+        // Giá hẹn giờ bắt đầu / hết hạn: dựng lại storefront mỗi phút.
+        let minute = std::time::Duration::from_secs(60);
+        Manifest::new(
+            "catalog",
+            "Products, variants, category tree, price lists with history and price floors: the \
+             product catalog every commerce module reads.",
+        )
+        // Thử nghiệm từ bước 71 G1 (D-20261130-module-tiers-1-0): chưa có người dùng thật. Chỉ chạy khi
+        // `AUTOXIDE_MODULES` nêu tên.
+        .stability(autoxide_kernel::module::Stability::Experimental)
+        .migrations(migration::all)
+        .permissions(permissions::all())
+        .events(events::all())
+        .resource_events(resources::resource_events())
+        .translation("vi", include_str!("../locales/vi.json"))
+        .features(service::features())
+        .limits([service::PRODUCTS_LIMIT])
+        .tenant_settings([config::TENANT_LOCALES])
+        // Quy tắc hàng cấm / có điều kiện: dữ liệu luật dùng chung mọi khách (D-198).
+        .control_plane_tables(["catalog_restriction_rules"])
+        .org_settings([bulk::SECOND_PERSON])
+        .schedules([
+            Schedule::new(rules_pack::REFRESH_DOCUMENTS, rules_pack::REFRESH_DOCUMENTS, day),
+            Schedule::new(storefront::SCHEDULED_PRICES, storefront::SCHEDULED_PRICES, minute),
+            // Số bán và mua cùng tính trong 90 ngày: bỏ dòng cũ mỗi ngày.
+            Schedule::new(recommend::REFRESH_SALES, recommend::REFRESH_SALES, day),
+            // File nhập / xuất giữ 7 ngày.
+            Schedule::new(transfers::CLEANUP, transfers::CLEANUP, day),
+            // Sàn: người bán không còn định danh (khách vừa thành sàn, quy tắc bắt đầu áp dụng) → dừng hàng (LG-3b).
+            Schedule::new(seller_pause::SELLER_KYC_SWEEP, seller_pause::SELLER_KYC_SWEEP, day),
+        ])
+        // File nhập CSV lớn hơn giới hạn chung của request JSON.
+        .body_limits([BodyLimit::post("/imports", transfers::MAX_IMPORT_BYTES)])
+        // Tách / gộp khách (bước 38): chính sách ở `relocation.rs`.
+        .relocation(relocation::relocation())
+        .unstable(|unstable| unstable.blocks(blocks::all()))
     }
 
     fn configure(&mut self, reader: &mut ConfigReader<'_>) -> Result<(), Invalid> {
@@ -141,23 +126,25 @@ impl Module for CatalogModule {
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
+        use autoxide_kernel::unstable::suggest::SuggestSource;
+
         let config = self.config.clone().unwrap_or_default();
         // `media` và `tax` đăng ký trước `catalog`; chưa cài thì không gắn được ảnh / không áp
         // luật giá theo hồ sơ thuế.
         // `organizations` (cài đặt kế thừa theo nút) cũng vậy: chưa cài thì dùng mặc định.
         let service = Arc::new(CatalogService {
-            outbox: context.outbox()?,
-            entitlements: context.entitlements(),
+            outbox: context.kernel()?,
+            entitlements: context.kernel()?,
             media: context.require::<dyn autoxide_media::api::Media>().ok(),
             tax: context.require::<dyn autoxide_tax::api::TaxEngine>().ok(),
             config,
-            databases: context.tenancy(),
-            jobs: context.jobs(),
+            databases: context.kernel()?,
+            jobs: context.kernel()?,
             organizations: context.require::<dyn autoxide_organizations::api::OrgDirectory>().ok(),
             sale_prices: std::sync::OnceLock::new(),
             listing_gate: std::sync::OnceLock::new(),
             kyc: context.require::<dyn autoxide_compliance::api::KycGate>().ok(),
-            suggestions: context.suggest_sources(),
+            suggestions: context.kernel()?,
             embedder: context.require::<dyn autoxide_kernel::ai::Embedder>().ok(),
             storage: context.require::<dyn autoxide_kernel::storage::Storage>().ok(),
             text_model: context.require::<dyn autoxide_kernel::ai::TextModel>().ok(),
@@ -190,95 +177,68 @@ impl Module for CatalogModule {
             &[resources::SELLER],
             Arc::new(resources::SellerBadge),
         )?;
-        context.suggest_source(Arc::new(suggest::ProductSuggestions(service.clone())))?;
-        context.suggest_source(Arc::new(suggest::CategorySuggestions(service.clone())))?;
+        context.contribute::<dyn SuggestSource>(Arc::new(suggest::ProductSuggestions(
+            service.clone(),
+        )))?;
+        context.contribute::<dyn SuggestSource>(Arc::new(suggest::CategorySuggestions(
+            service.clone(),
+        )))?;
         context.usage_counter(&service::PRODUCTS_LIMIT, Arc::new(service::ProductCounter))?;
+        let jobs = [
+            JobRegistration::new(
+                rules_pack::REFRESH_DOCUMENTS,
+                Arc::new(rules_pack::RefreshDocuments(service.clone())),
+            ),
+            JobRegistration::new(
+                derived::DERIVE_PRICES,
+                Arc::new(derived::Deriver(service.clone())),
+            ),
+            JobRegistration::new(bulk::APPLY_CHANGE, Arc::new(bulk::Applier(service.clone()))),
+            JobRegistration::new(
+                storefront::REFRESH,
+                Arc::new(storefront::Refresher(service.clone())),
+            ),
+            JobRegistration::new(
+                storefront::SCHEDULED_PRICES,
+                Arc::new(storefront::ScheduledPrices(service.clone())),
+            ),
+            JobRegistration::new(similar::INDEX, Arc::new(similar::Indexer(service.clone()))),
+            JobRegistration::new(
+                recommend::REFRESH_SALES,
+                Arc::new(recommend::RefreshSales(service.clone())),
+            ),
+            JobRegistration::new(
+                transfers::IMPORT,
+                Arc::new(transfers::Transfers(service.clone())),
+            ),
+            JobRegistration::new(
+                transfers::EXPORT,
+                Arc::new(transfers::Transfers(service.clone())),
+            ),
+            JobRegistration::new(
+                from_images::DRAFT_FROM_IMAGES,
+                Arc::new(from_images::Drafter(service.clone())),
+            ),
+            JobRegistration::new(
+                seller_pause::SELLER_KYC_SWEEP,
+                Arc::new(seller_pause::SellerKycSweep(service.clone())),
+            ),
+            JobRegistration::new(transfers::CLEANUP, Arc::new(transfers::Cleanup(service.clone()))),
+        ];
+        for job in jobs {
+            context.job(job)?;
+        }
+        context.task(rules_pack::task(service.clone()))?;
+        context.task(storefront::task(service.clone()))?;
+        for subscription in listeners::subscriptions(&service) {
+            context.subscribe(subscription)?;
+        }
+        context.routes(http::routes(service.clone()))?;
+        context.tools(tools::all(&service))?;
         self.service = Some(service.clone());
         // `Arc<CatalogService>` tự đổi thành `Arc<dyn Catalog>`: module khác chỉ thấy trait.
         context.provide::<dyn api::CatalogExtensions>(service.clone())?;
         context.provide::<dyn api::Catalog>(service)
-    }
-
-    fn control_plane_tables(&self) -> Vec<&'static str> {
-        // Quy tắc hàng cấm / có điều kiện: dữ liệu luật dùng chung mọi khách (D-198).
-        vec!["catalog_restriction_rules"]
-    }
-
-    fn org_settings(&self) -> Vec<autoxide_kernel::tenancy::OrgSetting> {
-        vec![bulk::SECOND_PERSON]
-    }
-
-    fn jobs(&self) -> Vec<JobRegistration> {
-        self.service.clone().map_or_else(Vec::new, |service| {
-            vec![
-                JobRegistration::new(
-                    rules_pack::REFRESH_DOCUMENTS,
-                    Arc::new(rules_pack::RefreshDocuments(service.clone())),
-                ),
-                JobRegistration::new(
-                    derived::DERIVE_PRICES,
-                    Arc::new(derived::Deriver(service.clone())),
-                ),
-                JobRegistration::new(bulk::APPLY_CHANGE, Arc::new(bulk::Applier(service.clone()))),
-                JobRegistration::new(
-                    storefront::REFRESH,
-                    Arc::new(storefront::Refresher(service.clone())),
-                ),
-                JobRegistration::new(
-                    storefront::SCHEDULED_PRICES,
-                    Arc::new(storefront::ScheduledPrices(service.clone())),
-                ),
-                JobRegistration::new(similar::INDEX, Arc::new(similar::Indexer(service.clone()))),
-                JobRegistration::new(
-                    recommend::REFRESH_SALES,
-                    Arc::new(recommend::RefreshSales(service.clone())),
-                ),
-                JobRegistration::new(
-                    transfers::IMPORT,
-                    Arc::new(transfers::Transfers(service.clone())),
-                ),
-                JobRegistration::new(
-                    transfers::EXPORT,
-                    Arc::new(transfers::Transfers(service.clone())),
-                ),
-                JobRegistration::new(
-                    from_images::DRAFT_FROM_IMAGES,
-                    Arc::new(from_images::Drafter(service.clone())),
-                ),
-                JobRegistration::new(
-                    seller_pause::SELLER_KYC_SWEEP,
-                    Arc::new(seller_pause::SellerKycSweep(service.clone())),
-                ),
-                JobRegistration::new(transfers::CLEANUP, Arc::new(transfers::Cleanup(service))),
-            ]
-        })
-    }
-
-    fn schedules(&self) -> Vec<Schedule> {
-        // Giấy tờ hết hạn theo ngày: tính lại `readiness` mỗi ngày.
-        let day = std::time::Duration::from_secs(24 * 3600);
-        // Giá hẹn giờ bắt đầu / hết hạn: dựng lại storefront mỗi phút.
-        let minute = std::time::Duration::from_secs(60);
-        vec![
-            Schedule::new(rules_pack::REFRESH_DOCUMENTS, rules_pack::REFRESH_DOCUMENTS, day),
-            Schedule::new(storefront::SCHEDULED_PRICES, storefront::SCHEDULED_PRICES, minute),
-            // Số bán và mua cùng tính trong 90 ngày: bỏ dòng cũ mỗi ngày.
-            Schedule::new(recommend::REFRESH_SALES, recommend::REFRESH_SALES, day),
-            // File nhập / xuất giữ 7 ngày.
-            Schedule::new(transfers::CLEANUP, transfers::CLEANUP, day),
-            // Sàn: người bán không còn định danh (khách vừa thành sàn, quy tắc bắt đầu áp dụng) → dừng hàng (LG-3b).
-            Schedule::new(seller_pause::SELLER_KYC_SWEEP, seller_pause::SELLER_KYC_SWEEP, day),
-        ]
-    }
-
-    fn tasks(&self) -> Vec<autoxide_kernel::task::Task> {
-        self.service.clone().map_or_else(Vec::new, |service| {
-            vec![rules_pack::task(service.clone()), storefront::task(service)]
-        })
-    }
-
-    fn subscriptions(&self) -> Vec<Subscription> {
-        self.service.as_ref().map_or_else(Vec::new, listeners::subscriptions)
     }
 
     // Chế độ "nghỉ" (bước 70 P9): module tắt vẫn bỏ người bị xoá tài khoản khỏi sản phẩm / bảng giá họ
@@ -288,26 +248,5 @@ impl Module for CatalogModule {
         context: &mut autoxide_kernel::module::DormantContext<'_>,
     ) -> Result<(), Error> {
         context.on_user_deleted(Arc::new(listeners::ForgetUsers))
-    }
-
-    fn routes(&self) -> OpenApiRouter {
-        self.service.clone().map_or_else(OpenApiRouter::new, http::routes)
-    }
-
-    fn tools(&self) -> Vec<Tool> {
-        self.service.as_ref().map_or_else(Vec::new, tools::all)
-    }
-
-    fn body_limits(&self) -> Vec<autoxide_kernel::http::BodyLimit> {
-        // File nhập CSV lớn hơn giới hạn chung của request JSON.
-        vec![autoxide_kernel::http::BodyLimit::new(
-            axum::http::Method::POST,
-            "/imports",
-            transfers::MAX_IMPORT_BYTES,
-        )]
-    }
-
-    fn relocation(&self) -> autoxide_kernel::tenancy::Relocation {
-        relocation::relocation()
     }
 }
