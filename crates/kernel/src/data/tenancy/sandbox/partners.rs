@@ -683,7 +683,7 @@ impl IdentityVerifier for GuardedIdentity {
 
     async fn verify_callback(
         &self,
-        headers: &HeaderMap,
+        headers: &crate::http::Headers,
         body: &[u8],
     ) -> Result<VerificationOutcome, Error> {
         self.inner.verify_callback(headers, body).await

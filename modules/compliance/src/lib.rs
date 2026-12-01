@@ -86,7 +86,6 @@ use autoxide_kernel::job::{JobContext, JobHandler, JobRegistration, Schedule};
 use autoxide_kernel::mcp::Tool;
 use autoxide_kernel::migration::prelude::MigrationTrait;
 use autoxide_kernel::module::{Module, StartContext};
-use utoipa_axum::router::OpenApiRouter;
 
 use crate::service::ComplianceService;
 
@@ -297,17 +296,19 @@ impl Module for ComplianceModule {
         context.provide::<dyn api::ComplianceRules>(provider)
     }
 
-    fn routes(&self) -> OpenApiRouter {
-        self.service.clone().map_or_else(OpenApiRouter::new, |service| {
-            http_cases::routes(service.clone())
-                .merge(http_kyc::routes(service.clone()))
-                .merge(http_legal::routes(service.clone()))
-                .merge(http_moit::routes(service.clone()))
-                .merge(http_privacy::routes(service.clone()))
-                .merge(http_tracking::routes(service.clone()))
-                .merge(http_verification::routes(service.clone()))
-                .merge(phone_locks::routes(service.clone()))
-                .merge(overview::routes(service))
+    // Endpoint của module (`#[endpoint]`), dưới `/api/v1/compliance`. Clone service chỉ là clone một `Arc`.
+    fn endpoints(&self) -> autoxide_kernel::http::Routes {
+        self.service.clone().map_or_else(autoxide_kernel::http::Routes::new, |service| {
+            http_cases::routes()
+                .merge(http_kyc::routes())
+                .merge(http_legal::routes())
+                .merge(http_moit::routes())
+                .merge(http_privacy::routes())
+                .merge(http_tracking::routes())
+                .merge(http_verification::routes())
+                .merge(phone_locks::routes())
+                .merge(overview::routes())
+                .with_state(service)
         })
     }
 

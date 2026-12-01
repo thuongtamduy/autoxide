@@ -1,6 +1,7 @@
 //! Route REST của văn bản pháp lý, chấp nhận, đồng ý, quy tắc và chính sách (dưới
 //! `/api/v1/compliance`).
 
+use autoxide_kernel::http::{Params, Path, Query, Routes, Schema, State, Validate, endpoint};
 use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 
@@ -10,14 +11,10 @@ use autoxide_kernel::event::Actor;
 use autoxide_kernel::http::{ClientInfo, ValidJson};
 use autoxide_kernel::pagination::{NaturalOrderPageQuery, Page, PageQuery, PageRequest};
 use autoxide_kernel::response::{Created, Data, Problem};
+use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
-use axum::extract::{Path, Query, State};
 use serde::{Deserialize, Serialize};
-use utoipa::{IntoParams, ToSchema};
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::api::{Consent, ConsentEvidence, ConsentKey, ConsentSubject, Rule, Subject};
 use crate::documents::{NewAcceptance, NewVersion};
@@ -25,27 +22,30 @@ use crate::entity::{acceptance, document, policy, version};
 use crate::permissions::{DOCUMENTS_READ, POLICIES_MANAGE, RULES_READ};
 use crate::service::{ComplianceService, RuleFilter, describe_rule};
 
-pub(crate) fn routes(service: Arc<ComplianceService>) -> OpenApiRouter {
-    OpenApiRouter::new()
-        .routes(routes!(list_documents, create_document))
-        .routes(routes!(get_document))
-        .routes(routes!(publish_version))
-        .routes(routes!(list_acceptances))
-        .routes(routes!(acceptance_stats))
-        .routes(routes!(pending_acceptances))
-        .routes(routes!(accept))
-        .routes(routes!(public_document))
-        .routes(routes!(my_consents, set_my_consent))
-        .routes(routes!(list_rules, import_rules))
-        .routes(routes!(list_policies))
-        .routes(routes!(set_policy))
-        .with_state(service)
+pub(crate) fn routes() -> Routes<Arc<ComplianceService>> {
+    routes![
+        list_documents,
+        create_document,
+        get_document,
+        publish_version,
+        list_acceptances,
+        acceptance_stats,
+        pending_acceptances,
+        accept,
+        public_document,
+        my_consents,
+        set_my_consent,
+        list_rules,
+        import_rules,
+        list_policies,
+        set_policy,
+    ]
 }
 
 // ---- Văn bản -------------------------------------------------------------------------------------
 
 /// A version of a legal document (never changes once published).
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = ComplianceDocumentVersion)]
 pub(crate) struct VersionResponse {
     id: Uuid,
@@ -80,7 +80,7 @@ impl From<version::Model> for VersionResponse {
 }
 
 /// A legal document of the tenant.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = ComplianceDocument)]
 pub(crate) struct DocumentResponse {
     id: Uuid,
@@ -115,7 +115,7 @@ pub(crate) fn describe_document(
 }
 
 /// A legal document to create.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = ComplianceDocumentRequest)]
 pub(crate) struct DocumentRequest {
@@ -127,7 +127,7 @@ pub(crate) struct DocumentRequest {
 }
 
 /// A version to publish.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = ComplianceVersionRequest)]
 pub(crate) struct VersionRequest {
@@ -149,12 +149,11 @@ pub(crate) struct VersionRequest {
 ///
 /// Requires `compliance.documents.read`. By kind (A→Z unless `order=desc`); paged with `limit` /
 /// `cursor`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/documents",
-    extensions(("x-permissions" = json!(["compliance.documents.read"]))),
+    permission = "compliance.documents.read",
     operation_id = "list_compliance_documents",
-    security(("bearer" = [])),
     params(NaturalOrderPageQuery),
     responses(
         (status = 200, description = "One page of the documents.", body = Page<DocumentResponse>),
@@ -178,12 +177,11 @@ async fn list_documents(
 /// Create a legal document.
 ///
 /// Requires `compliance.documents.manage`. One document per kind; publish versions of it.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/documents",
-    extensions(("x-permissions" = json!(["compliance.documents.manage"]))),
+    permission = "compliance.documents.manage",
     operation_id = "create_compliance_document",
-    security(("bearer" = [])),
     request_body = DocumentRequest,
     responses(
         (status = 201, description = "The document.", body = Data<DocumentResponse>, headers(("Location" = String, description = "Path of the document."))),
@@ -208,12 +206,11 @@ async fn create_document(
 /// Get a legal document with its versions.
 ///
 /// Requires `compliance.documents.read`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/documents/{id}",
-    extensions(("x-permissions" = json!(["compliance.documents.read"]))),
+    permission = "compliance.documents.read",
     operation_id = "get_compliance_document",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the document.")),
     responses(
         (status = 200, description = "The document.", body = Data<DocumentResponse>),
@@ -237,12 +234,11 @@ async fn get_document(
 ///
 /// Requires `compliance.documents.manage`. A published version never changes. Have a legal
 /// professional review the text first.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/documents/{id}/versions",
-    extensions(("x-permissions" = json!(["compliance.documents.manage"]))),
+    permission = "compliance.documents.manage",
     operation_id = "publish_compliance_document_version",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the document.")),
     request_body = VersionRequest,
     responses(
@@ -274,7 +270,7 @@ async fn publish_version(
 }
 
 /// Proof that a version was accepted.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = ComplianceAcceptance)]
 pub(crate) struct AcceptanceResponse {
     id: Uuid,
@@ -310,12 +306,11 @@ impl From<acceptance::Model> for AcceptanceResponse {
 /// List who accepted a document.
 ///
 /// Requires `compliance.documents.read`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/documents/{id}/acceptances",
-    extensions(("x-permissions" = json!(["compliance.documents.read"]))),
+    permission = "compliance.documents.read",
     operation_id = "list_compliance_acceptances",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the document."), PageQuery),
     responses(
         (status = 200, description = "One page of acceptances.", body = Page<AcceptanceResponse>),
@@ -340,7 +335,7 @@ async fn list_acceptances(
 }
 
 /// How many accepted one version.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = ComplianceAcceptanceCount)]
 pub(crate) struct AcceptanceCount {
     version: i32,
@@ -351,12 +346,11 @@ pub(crate) struct AcceptanceCount {
 ///
 /// Requires `compliance.documents.read`. By version number, oldest first unless `order=desc`;
 /// paged with `limit` / `cursor`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/documents/{id}/acceptance-stats",
-    extensions(("x-permissions" = json!(["compliance.documents.read"]))),
+    permission = "compliance.documents.read",
     operation_id = "get_compliance_acceptance_stats",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the document."), NaturalOrderPageQuery),
     responses(
         (status = 200, description = "One page of the counts per version.", body = Page<AcceptanceCount>),
@@ -380,7 +374,7 @@ async fn acceptance_stats(
 }
 
 /// A document you still have to accept.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = CompliancePendingAcceptance)]
 pub(crate) struct PendingAcceptance {
     document_id: Uuid,
@@ -393,12 +387,11 @@ pub(crate) struct PendingAcceptance {
 ///
 /// Any signed-in user. By document kind (A→Z unless `order=desc`); paged with `limit` /
 /// `cursor`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/me/pending-acceptances",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "list_my_pending_acceptances",
-    security(("bearer" = [])),
     params(NaturalOrderPageQuery),
     responses(
         (status = 200, description = "One page of the documents to accept.", body = Page<PendingAcceptance>),
@@ -424,7 +417,7 @@ async fn pending_acceptances(
 }
 
 /// An acceptance to record.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = ComplianceAcceptRequest)]
 pub(crate) struct AcceptRequest {
@@ -439,12 +432,11 @@ pub(crate) struct AcceptRequest {
 /// Accept a version of a legal document.
 ///
 /// Any signed-in user. Accepting again changes nothing.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/me/acceptances",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "accept_compliance_document",
-    security(("bearer" = [])),
     request_body = AcceptRequest,
     responses(
         (status = 200, description = "The proof of acceptance.", body = Data<AcceptanceResponse>),
@@ -477,7 +469,7 @@ async fn accept(
 }
 
 /// Which language.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct LocaleQuery {
     /// Language code, e.g. `vi`; default the first text of the current version.
@@ -487,10 +479,10 @@ pub(crate) struct LocaleQuery {
 /// Get the current text of a legal document.
 ///
 /// No sign-in (the tenant comes from the domain). Shows the version in force, with its SHA-256.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/public/documents/{kind}",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "get_public_compliance_document",
     params(("kind" = String, Path, description = "Kind of document, e.g. `terms_of_use`."), LocaleQuery),
     responses(
@@ -511,7 +503,7 @@ async fn public_document(
 // ---- Đồng ý --------------------------------------------------------------------------------------
 
 /// A consent to give or withdraw.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = ComplianceConsentRequest)]
 pub(crate) struct ConsentRequest {
@@ -532,12 +524,11 @@ pub(crate) struct ConsentRequest {
 /// List your consents.
 ///
 /// Any signed-in user. By purpose (A→Z unless `order=desc`); paged with `limit` / `cursor`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/me/consents",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "list_my_consents",
-    security(("bearer" = [])),
     params(NaturalOrderPageQuery),
     responses(
         (status = 200, description = "One page of your consents.", body = Page<Consent>),
@@ -558,12 +549,11 @@ async fn my_consents(
 /// Give or withdraw a consent.
 ///
 /// Any signed-in user. Withdrawing is as easy as giving, and stops sending at once.
-#[utoipa::path(
+#[endpoint(
     put,
     path = "/me/consents",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "set_my_consent",
-    security(("bearer" = [])),
     request_body = ConsentRequest,
     responses(
         (status = 200, description = "The consent after the change.", body = Data<Consent>),
@@ -609,7 +599,7 @@ async fn set_my_consent(
 // ---- Quy tắc, chính sách -------------------------------------------------------------------------
 
 /// Which rules.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct RulesQuery {
     /// Only rules of this jurisdiction, e.g. `vn`.
@@ -628,12 +618,11 @@ pub(crate) struct RulesQuery {
 /// effective date first per rule — the history of each rule. With `as_of`: for each rule only the
 /// version in effect then (the latest `effective_from` not after it, not yet ended). By
 /// jurisdiction, then key (A→Z unless `order=desc`); paged with `limit` / `cursor`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/rules",
-    extensions(("x-permissions" = json!(["compliance.rules.read"]))),
+    permission = "compliance.rules.read",
     operation_id = "list_compliance_rules",
-    security(("bearer" = [])),
     params(RulesQuery, NaturalOrderPageQuery),
     responses(
         (status = 200, description = "One page of the rules, newest effective version first per rule.", body = Page<Rule>),
@@ -657,7 +646,7 @@ async fn list_rules(
 }
 
 /// Rules to import.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = ComplianceRulesRequest)]
 pub(crate) struct RulesRequest {
@@ -667,7 +656,7 @@ pub(crate) struct RulesRequest {
 }
 
 /// How many rules were new.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = ComplianceRulesImported)]
 pub(crate) struct RulesImported {
     imported: u64,
@@ -677,12 +666,11 @@ pub(crate) struct RulesImported {
 ///
 /// Platform staff with `compliance.rules.manage`. Rules are only added: a version already imported
 /// stays as it is.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/rules",
-    extensions(("x-permissions" = json!(["compliance.rules.manage"]))),
+    permission = "compliance.rules.manage",
     operation_id = "import_compliance_rules",
-    security(("bearer" = [])),
     request_body = RulesRequest,
     responses(
         (status = 200, description = "How many were new.", body = Data<RulesImported>),
@@ -701,7 +689,7 @@ async fn import_rules(
 }
 
 /// A compliance policy of the tenant.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = CompliancePolicy)]
 pub(crate) struct PolicyResponse {
     key: String,
@@ -721,7 +709,7 @@ impl From<policy::Model> for PolicyResponse {
 }
 
 /// A policy value.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = CompliancePolicyRequest)]
 pub(crate) struct PolicyRequest {
@@ -733,12 +721,11 @@ pub(crate) struct PolicyRequest {
 ///
 /// Requires `compliance.policies.manage`. By key (A→Z unless `order=desc`); paged with `limit` /
 /// `cursor`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/policies",
-    extensions(("x-permissions" = json!(["compliance.policies.manage"]))),
+    permission = "compliance.policies.manage",
     operation_id = "list_compliance_policies",
-    security(("bearer" = [])),
     params(NaturalOrderPageQuery),
     responses(
         (status = 200, description = "One page of the policies set (others use their defaults).", body = Page<PolicyResponse>),
@@ -763,12 +750,11 @@ async fn list_policies(
 /// Requires `compliance.policies.manage`. Keys: `jurisdiction`, `posting.comments`,
 /// `posting.reviews`, `posting.livestream` (`none`, `phone` or `identity`),
 /// `posting.max_accounts_per_phone`, `complaints.contact`, `privacy.contact`, `incident.alert_emails`.
-#[utoipa::path(
+#[endpoint(
     put,
     path = "/policies/{key}",
-    extensions(("x-permissions" = json!(["compliance.policies.manage"]))),
+    permission = "compliance.policies.manage",
     operation_id = "set_compliance_policy",
-    security(("bearer" = [])),
     params(("key" = String, Path, description = "Policy key.")),
     request_body = PolicyRequest,
     responses(

@@ -3,6 +3,8 @@
 //! `compliance.phone_locks.manage`; mỗi lần ghi event `compliance.phone_unlocked` (audit). REST, tool MCP và lệnh
 //! `autoxide task compliance.unlock_phone` dùng chung một hàm service (luật 8).
 
+use autoxide_kernel::http::{Routes, Schema, State, Validate, endpoint};
+use autoxide_kernel::routes;
 use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
@@ -12,20 +14,15 @@ use autoxide_kernel::mcp::Tool;
 use autoxide_kernel::response::{Data, Problem};
 use autoxide_kernel::task::{Task, TaskArgs, TaskArgument, TaskRun};
 use autoxide_kernel::tenancy::TenantContext;
-use axum::extract::State;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use utoipa::ToSchema;
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
-use validator::Validate;
 
 use crate::events;
 use crate::permissions::PHONE_LOCKS_MANAGE;
 use crate::service::{ComplianceService, now};
 
 /// A phone number whose sign-in codes should be unlocked.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct UnlockPhone {
     /// The number, e.g. `0912345678`; outside Vietnam `+` and the country code (`+6591234567`).
@@ -34,7 +31,7 @@ pub(crate) struct UnlockPhone {
 }
 
 /// The result of an unlock.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 pub(crate) struct PhoneUnlocked {
     /// `true` when the number was locked and is now unlocked; `false` when it was not locked.
     pub unlocked: bool,
@@ -91,8 +88,8 @@ impl ComplianceService {
     }
 }
 
-pub(crate) fn routes(service: Arc<ComplianceService>) -> OpenApiRouter {
-    OpenApiRouter::new().routes(routes!(unlock_phone)).with_state(service)
+pub(crate) fn routes() -> Routes<Arc<ComplianceService>> {
+    routes![unlock_phone,]
 }
 
 /// Unlock sign-in codes for a phone number.
@@ -105,12 +102,11 @@ pub(crate) fn routes(service: Arc<ComplianceService>) -> OpenApiRouter {
 /// still apply. A number that is not locked is left as it is (`unlocked: false`). Write numbers
 /// outside Vietnam as `+` and the country code (E.164). Check who you are talking to first; the
 /// audit log records who unlocked it.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/phone-locks/unlock",
-    extensions(("x-permissions" = json!(["compliance.phone_locks.manage"]))),
+    permission = "compliance.phone_locks.manage",
     operation_id = "unlock_compliance_phone",
-    security(("bearer" = [])),
     request_body = UnlockPhone,
     responses(
         (status = 200, description = "Done; `unlocked` says whether the number was locked.", body = Data<PhoneUnlocked>),

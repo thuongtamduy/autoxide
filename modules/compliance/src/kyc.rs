@@ -331,7 +331,7 @@ impl ComplianceService {
         &self,
         tenant: &TenantContext,
         provider: &str,
-        headers: &axum::http::HeaderMap,
+        headers: &autoxide_kernel::http::Headers,
         body: &[u8],
     ) -> Result<(), Error> {
         let verifier = self.verifier.clone().ok_or_else(verification_disabled)?;

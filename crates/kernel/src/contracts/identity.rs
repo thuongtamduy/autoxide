@@ -259,10 +259,11 @@ pub trait IdentityVerifier: Send + Sync {
 
     async fn fetch(&self, provider_reference: &str) -> Result<VerificationOutcome, Error>;
 
-    /// Verifies the callback signature over the raw body; a wrong signature yields [`callback_invalid`].
+    /// Verifies the callback signature over the raw body; a wrong signature yields [`callback_invalid`]. `headers`
+    /// are the callback's request headers (read the signature header with [`Headers::get`](crate::http::Headers::get)).
     async fn verify_callback(
         &self,
-        headers: &axum::http::HeaderMap,
+        headers: &crate::http::Headers,
         body: &[u8],
     ) -> Result<VerificationOutcome, Error>;
 }

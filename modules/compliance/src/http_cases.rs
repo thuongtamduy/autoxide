@@ -2,6 +2,7 @@
 //! phạm sở hữu trí tuệ / hàng giả, khiếu nại, phản hồi của bên bị phản ánh, quyết định, cung cấp thông
 //! tin cho cơ quan, lý do được ẩn đánh giá.
 
+use autoxide_kernel::http::{Params, Path, Query, Routes, Schema, State, Validate, endpoint};
 use autoxide_kernel::time::Timestamp;
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -11,15 +12,11 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::http::{ClientInfo, ValidJson};
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
 use autoxide_kernel::response::{Created, Data, Problem};
+use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
-use axum::extract::{Path, Query, State};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use utoipa::{IntoParams, ToSchema};
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::cases::{CaseDetail, CaseFilter, NewCase, PublicCase, Reporter, reference};
 use crate::disclosures::NewDisclosure;
@@ -32,29 +29,32 @@ mod public;
 
 pub(crate) use public::ComplaintChannelResponse;
 
-pub(crate) fn routes(service: Arc<ComplianceService>) -> OpenApiRouter {
-    OpenApiRouter::new()
-        .routes(routes!(list_cases, open_case))
-        .routes(routes!(get_case))
-        .routes(routes!(add_case_entry))
-        .routes(routes!(restrict_case))
-        .routes(routes!(restore_case))
-        .routes(routes!(decide_case))
-        .routes(routes!(close_case))
-        .routes(routes!(respondent_cases))
-        .routes(routes!(respond_case))
-        .routes(routes!(disclosures::list_disclosures, disclosures::record_disclosure))
-        .routes(routes!(public::public_report))
-        .routes(routes!(public::complaint_channel, public::public_complaint))
-        .routes(routes!(public::tracked_case))
-        .routes(routes!(public::moderation_reasons))
-        .with_state(service)
+pub(crate) fn routes() -> Routes<Arc<ComplianceService>> {
+    routes![
+        list_cases,
+        open_case,
+        get_case,
+        add_case_entry,
+        restrict_case,
+        restore_case,
+        decide_case,
+        close_case,
+        respondent_cases,
+        respond_case,
+        disclosures::list_disclosures,
+        disclosures::record_disclosure,
+        public::public_report,
+        public::complaint_channel,
+        public::public_complaint,
+        public::tracked_case,
+        public::moderation_reasons,
+    ]
 }
 
 // ---- Hình dạng trả về -------------------------------------------------------------------------
 
 /// A line of the log of a case.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = ComplianceCaseEntry)]
 pub(crate) struct CaseEntryResponse {
     pub id: Uuid,
@@ -86,7 +86,7 @@ impl From<case_entry::Model> for CaseEntryResponse {
 
 /// A report of an infringement (intellectual property, counterfeit, prohibited goods) or a
 /// consumer complaint, as the people who handle it see it.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = ComplianceCase)]
 pub(crate) struct CaseResponse {
     pub id: Uuid,
@@ -194,7 +194,7 @@ pub(crate) fn describe_detail(detail: CaseDetail) -> CaseResponse {
 
 /// A case about you (or your unit), as the reported party sees it: no contact details of the
 /// reporter, no internal notes.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = ComplianceRespondentCase)]
 pub(crate) struct RespondentCaseResponse {
     pub id: Uuid,
@@ -252,7 +252,7 @@ fn describe_for_respondent(detail: CaseDetail) -> RespondentCaseResponse {
 }
 
 /// A step of a case, as the reporter sees it.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = ComplianceCaseStep)]
 pub(crate) struct CaseStep {
     /// `status`, `restriction` or `decision`.
@@ -261,7 +261,7 @@ pub(crate) struct CaseStep {
 }
 
 /// The state of a report or complaint, for the person who sent it.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = ComplianceTrackedCase)]
 pub(crate) struct TrackedCaseResponse {
     pub id: Uuid,
@@ -309,7 +309,7 @@ fn describe_tracked(detail: CaseDetail) -> TrackedCaseResponse {
 // ---- Nhân sự xử lý -------------------------------------------------------------------------------
 
 /// Which cases.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct CaseQuery {
     /// Only cases with this status.
@@ -327,7 +327,7 @@ pub(crate) struct CaseQuery {
 }
 
 /// A case to record (e.g. a letter of an authority or of a rights holder).
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = ComplianceCaseRequest)]
 pub(crate) struct CaseRequest {
@@ -356,12 +356,11 @@ pub(crate) struct CaseRequest {
 /// List cases.
 ///
 /// Requires `compliance.cases.read`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/cases",
-    extensions(("x-permissions" = json!(["compliance.cases.read"]))),
+    permission = "compliance.cases.read",
     operation_id = "list_compliance_cases",
-    security(("bearer" = [])),
     params(CaseQuery, PageQuery),
     responses(
         (status = 200, description = "One page of cases.", body = Page<CaseResponse>),
@@ -396,12 +395,11 @@ async fn list_cases(
 /// request of a competent authority hides the target at once; so does an intellectual property
 /// or counterfeit report when the tenant's `cases.auto_restrict` policy is `true`. The answer
 /// carries `tracking_token` once: give it to the reporter.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/cases",
-    extensions(("x-permissions" = json!(["compliance.cases.handle"]))),
+    permission = "compliance.cases.handle",
     operation_id = "open_compliance_case",
-    security(("bearer" = [])),
     request_body = CaseRequest,
     responses(
         (status = 201, description = "The case, with `tracking_token`.", body = Data<CaseResponse>, headers(("Location" = String, description = "Path of the case."))),
@@ -445,12 +443,11 @@ async fn open_case(
 /// Get a case with its log.
 ///
 /// Requires `compliance.cases.read`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/cases/{id}",
-    extensions(("x-permissions" = json!(["compliance.cases.read"]))),
+    permission = "compliance.cases.read",
     operation_id = "get_compliance_case",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the case.")),
     responses(
         (status = 200, description = "The case.", body = Data<CaseResponse>),
@@ -470,7 +467,7 @@ async fn get_case(
 }
 
 /// A line to add to the log of a case.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = ComplianceCaseEntryRequest)]
 pub(crate) struct CaseEntryRequest {
@@ -491,12 +488,11 @@ fn note() -> String {
 ///
 /// Requires `compliance.cases.handle`. The log only grows. The first action on a new case
 /// records that it was acknowledged; on a case held by the anti-spam checks it releases it.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/cases/{id}/entries",
-    extensions(("x-permissions" = json!(["compliance.cases.handle"]))),
+    permission = "compliance.cases.handle",
     operation_id = "add_compliance_case_entry",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the case.")),
     request_body = CaseEntryRequest,
     responses(
@@ -522,7 +518,7 @@ async fn add_case_entry(
 }
 
 /// Why.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = ComplianceCaseReason)]
 pub(crate) struct ReasonRequest {
@@ -535,12 +531,11 @@ pub(crate) struct ReasonRequest {
 /// Requires `compliance.cases.handle`. Sends the event `compliance.target_restricted`: the module
 /// that owns the target hides it (e.g. a content page answers 451, a comment is hidden). Already
 /// hidden: nothing changes.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/cases/{id}/restrict",
-    extensions(("x-permissions" = json!(["compliance.cases.handle"]))),
+    permission = "compliance.cases.handle",
     operation_id = "restrict_compliance_case_target",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the case.")),
     request_body = ReasonRequest,
     responses(
@@ -569,12 +564,11 @@ async fn restrict_case(
 ///
 /// Requires `compliance.cases.handle`. Sends `compliance.target_restored` unless another case
 /// still hides the same target.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/cases/{id}/restore",
-    extensions(("x-permissions" = json!(["compliance.cases.handle"]))),
+    permission = "compliance.cases.handle",
     operation_id = "restore_compliance_case_target",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the case.")),
     request_body = ReasonRequest,
     responses(
@@ -600,7 +594,7 @@ async fn restore_case(
 }
 
 /// The decision on a case.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = ComplianceCaseDecision)]
 pub(crate) struct DecisionRequest {
@@ -615,12 +609,11 @@ pub(crate) struct DecisionRequest {
 ///
 /// Requires `compliance.cases.handle` and a signed-in person (API keys get 403
 /// `compliance.session_required`). The reporter is told by mail when they gave an address.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/cases/{id}/decision",
-    extensions(("x-permissions" = json!(["compliance.cases.handle"]))),
+    permission = "compliance.cases.handle",
     operation_id = "decide_compliance_case",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the case.")),
     request_body = DecisionRequest,
     responses(
@@ -646,7 +639,7 @@ async fn decide_case(
 }
 
 /// Closing a case.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = ComplianceCaseClose)]
 pub(crate) struct CloseRequest {
@@ -661,12 +654,11 @@ pub(crate) struct CloseRequest {
 ///
 /// Requires `compliance.cases.handle`. A hidden target is shown again unless the decision was
 /// `upheld` or `partially_upheld`.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/cases/{id}/close",
-    extensions(("x-permissions" = json!(["compliance.cases.handle"]))),
+    permission = "compliance.cases.handle",
     operation_id = "close_compliance_case",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the case.")),
     request_body = CloseRequest,
     responses(
@@ -697,12 +689,11 @@ async fn close_case(
 ///
 /// Signed in. You are the reported party when you own the target (e.g. the author of the page)
 /// or have `compliance.cases.respond` on the reported unit (a seller on a marketplace).
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/respondent/cases",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "list_my_compliance_cases",
-    security(("bearer" = [])),
     params(PageQuery),
     responses(
         (status = 200, description = "One page of cases.", body = Page<RespondentCaseResponse>),
@@ -721,7 +712,7 @@ async fn respondent_cases(
 }
 
 /// An answer of the reported party.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = ComplianceCaseResponseRequest)]
 pub(crate) struct AnswerRequest {
@@ -735,12 +726,11 @@ pub(crate) struct AnswerRequest {
 /// Answer a case about you or your unit.
 ///
 /// Signed in, as the reported party (see `GET /respondent/cases`), before `respond_by`.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/cases/{id}/responses",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "respond_compliance_case",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the case.")),
     request_body = AnswerRequest,
     responses(

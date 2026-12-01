@@ -1,5 +1,8 @@
 //! Route REST của định danh (KYC), dưới `/api/v1/compliance`.
 
+use autoxide_kernel::http::{
+    Headers, NoContent, Params, Path, Query, RawBody, Routes, Schema, State, Validate, endpoint,
+};
 use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 
@@ -10,42 +13,38 @@ use autoxide_kernel::http::ValidJson;
 use autoxide_kernel::identity::{PartyType, VerificationMethod};
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
 use autoxide_kernel::response::{Created, Data, Problem};
+use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
-use axum::body::Bytes;
-use axum::extract::{Path, Query, State};
-use axum::http::{HeaderMap, StatusCode};
 use serde::{Deserialize, Serialize};
-use utoipa::{IntoParams, ToSchema};
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::api::{KycSession, Subject};
 use crate::entity::kyc_profile;
 use crate::kyc::Decision;
 use crate::service::ComplianceService;
 
-pub(crate) fn routes(service: Arc<ComplianceService>) -> OpenApiRouter {
-    OpenApiRouter::new()
-        .routes(routes!(my_kyc, open_my_kyc))
-        .routes(routes!(start_my_session))
-        .routes(routes!(submit_my_documents))
-        .routes(routes!(list_profiles, open_profile))
-        .routes(routes!(get_profile))
-        .routes(routes!(start_session))
-        .routes(routes!(submit_documents))
-        .routes(routes!(approve))
-        .routes(routes!(reject))
-        .routes(routes!(revoke))
-        .routes(routes!(request_info))
-        .routes(routes!(record_details))
-        .routes(routes!(receive_callback))
-        .with_state(service)
+pub(crate) fn routes() -> Routes<Arc<ComplianceService>> {
+    routes![
+        my_kyc,
+        open_my_kyc,
+        start_my_session,
+        submit_my_documents,
+        list_profiles,
+        open_profile,
+        get_profile,
+        start_session,
+        submit_documents,
+        approve,
+        reject,
+        revoke,
+        request_info,
+        record_details,
+        receive_callback,
+    ]
 }
 
 /// An identity verification (KYC) profile.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = ComplianceKycProfile)]
 pub(crate) struct ProfileResponse {
     id: Uuid,
@@ -167,7 +166,7 @@ fn method(raw: Option<String>) -> Result<Option<VerificationMethod>, Error> {
 }
 
 /// Your verification profile, or none yet.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = ComplianceMyKyc)]
 pub(crate) struct MyKyc {
     /// `none` when you have no profile yet.
@@ -176,7 +175,7 @@ pub(crate) struct MyKyc {
 }
 
 /// A profile to open.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = ComplianceKycProfileRequest)]
 pub(crate) struct ProfileRequest {
@@ -187,7 +186,7 @@ pub(crate) struct ProfileRequest {
 }
 
 /// A verification to start.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = ComplianceKycSessionRequest)]
 pub(crate) struct SessionRequest {
@@ -202,12 +201,11 @@ pub(crate) struct SessionRequest {
 /// Get your identity verification.
 ///
 /// Any signed-in user.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/me/kyc",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "get_my_kyc",
-    security(("bearer" = [])),
     responses(
         (status = 200, description = "Your verification.", body = Data<MyKyc>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
@@ -226,12 +224,11 @@ async fn my_kyc(
 ///
 /// Any signed-in user (people who livestream or do affiliate marketing must be verified, Law on
 /// E-commerce 2025 Article 17). Opening again returns the same profile.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/me/kyc",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "open_my_kyc",
-    security(("bearer" = [])),
     request_body = ProfileRequest,
     responses(
         (status = 200, description = "Your profile.", body = Data<ProfileResponse>),
@@ -255,12 +252,11 @@ async fn open_my_kyc(
 ///
 /// Any signed-in user with a profile (`POST /me/kyc`). Returns where to go next: the provider's page
 /// (`redirect`), a token for the mobile SDK (`sdk`), or nothing to do (`pending`).
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/me/kyc/sessions",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "start_my_kyc_session",
-    security(("bearer" = [])),
     request_body = SessionRequest,
     responses(
         (status = 200, description = "Where to continue.", body = Data<KycSession>),
@@ -295,12 +291,11 @@ async fn start_my_session(
 ///
 /// Any signed-in user with a profile (`POST /me/kyc`). For servers without an identity provider: a
 /// reviewer checks the files. No face images or biometrics are kept.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/me/kyc/documents",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "submit_my_kyc_documents",
-    security(("bearer" = [])),
     request_body = DocumentsRequest,
     responses(
         (status = 200, description = "Your profile, now `pending`.", body = Data<ProfileResponse>),
@@ -325,7 +320,7 @@ async fn submit_my_documents(
 }
 
 /// Which profiles.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct ProfilesQuery {
     /// Only profiles with this status.
@@ -335,12 +330,11 @@ pub(crate) struct ProfilesQuery {
 /// List identity verification profiles.
 ///
 /// Requires `compliance.kyc.read`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/kyc/profiles",
-    extensions(("x-permissions" = json!(["compliance.kyc.read"]))),
+    permission = "compliance.kyc.read",
     operation_id = "list_kyc_profiles",
-    security(("bearer" = [])),
     params(ProfilesQuery, PageQuery),
     responses(
         (status = 200, description = "One page of profiles.", body = Page<ProfileResponse>),
@@ -368,12 +362,11 @@ async fn list_profiles(
 /// Open the identity verification profile of a unit (a seller).
 ///
 /// Requires `compliance.kyc.submit` on the unit. Opening again returns the same profile.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/kyc/profiles",
-    extensions(("x-permissions" = json!(["compliance.kyc.submit"]))),
+    permission = "compliance.kyc.submit",
     operation_id = "open_kyc_profile",
-    security(("bearer" = [])),
     request_body = ProfileRequest,
     responses(
         (status = 201, description = "The profile.", body = Data<ProfileResponse>, headers(("Location" = String, description = "Path of the profile."))),
@@ -396,12 +389,11 @@ async fn open_profile(
 /// Get an identity verification profile.
 ///
 /// Requires `compliance.kyc.read`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/kyc/profiles/{id}",
-    extensions(("x-permissions" = json!(["compliance.kyc.read"]))),
+    permission = "compliance.kyc.read",
     operation_id = "get_kyc_profile",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the profile.")),
     responses(
         (status = 200, description = "The profile.", body = Data<ProfileResponse>),
@@ -424,12 +416,11 @@ async fn get_profile(
 /// Start a verification of a unit's profile with the provider.
 ///
 /// Requires `compliance.kyc.submit` on the unit.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/kyc/profiles/{id}/sessions",
-    extensions(("x-permissions" = json!(["compliance.kyc.submit"]))),
+    permission = "compliance.kyc.submit",
     operation_id = "start_kyc_session",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the profile.")),
     request_body = SessionRequest,
     responses(
@@ -464,7 +455,7 @@ async fn start_session(
 }
 
 /// Files for a manual review.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = ComplianceKycDocumentsRequest)]
 pub(crate) struct DocumentsRequest {
@@ -476,12 +467,11 @@ pub(crate) struct DocumentsRequest {
 ///
 /// Requires `compliance.kyc.submit` on the unit (people send their own with
 /// `POST /me/kyc/documents`). A reviewer checks the files. No face images or biometrics are kept.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/kyc/profiles/{id}/documents",
-    extensions(("x-permissions" = json!(["compliance.kyc.submit"]))),
+    permission = "compliance.kyc.submit",
     operation_id = "submit_kyc_documents",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the profile.")),
     request_body = DocumentsRequest,
     responses(
@@ -509,7 +499,7 @@ async fn submit_documents(
 }
 
 /// Why a profile is refused or revoked.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = ComplianceKycReasonRequest)]
 pub(crate) struct ReasonRequest {
@@ -520,7 +510,7 @@ pub(crate) struct ReasonRequest {
 }
 
 /// What more is needed.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = ComplianceKycInfoRequest)]
 pub(crate) struct InfoRequest {
@@ -547,12 +537,11 @@ fn reason(input: ReasonRequest) -> Result<(String, Option<String>), Error> {
 /// Approve a profile.
 ///
 /// Requires `compliance.kyc.review`, signed in as a person (API keys cannot).
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/kyc/profiles/{id}/approve",
-    extensions(("x-permissions" = json!(["compliance.kyc.review"]))),
+    permission = "compliance.kyc.review",
     operation_id = "approve_kyc_profile",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the profile.")),
     responses(
         (status = 200, description = "The profile, now `verified`.", body = Data<ProfileResponse>),
@@ -574,12 +563,11 @@ async fn approve(
 /// Refuse a profile.
 ///
 /// Requires `compliance.kyc.review`, signed in as a person.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/kyc/profiles/{id}/reject",
-    extensions(("x-permissions" = json!(["compliance.kyc.review"]))),
+    permission = "compliance.kyc.review",
     operation_id = "reject_kyc_profile",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the profile.")),
     request_body = ReasonRequest,
     responses(
@@ -607,12 +595,11 @@ async fn reject(
 /// Revoke a verified profile.
 ///
 /// Requires `compliance.kyc.review`, signed in as a person.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/kyc/profiles/{id}/revoke",
-    extensions(("x-permissions" = json!(["compliance.kyc.review"]))),
+    permission = "compliance.kyc.review",
     operation_id = "revoke_kyc_profile",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the profile.")),
     request_body = ReasonRequest,
     responses(
@@ -641,12 +628,11 @@ async fn revoke(
 ///
 /// Requires `compliance.kyc.review`, signed in as a person. The profile goes to `needs_info`; sending
 /// documents or starting a verification again puts it back to `pending`.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/kyc/profiles/{id}/request-info",
-    extensions(("x-permissions" = json!(["compliance.kyc.review"]))),
+    permission = "compliance.kyc.review",
     operation_id = "request_kyc_info",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the profile.")),
     request_body = InfoRequest,
     responses(
@@ -684,10 +670,10 @@ async fn request_info(
 ///
 /// No sign-in: the provider signs every callback; the signature is checked on the raw body before
 /// anything is stored. The result is processed in the background.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/kyc/callbacks/{provider}",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "receive_kyc_callback",
     params(("provider" = String, Path, description = "Provider name.")),
     request_body(content = String, description = "The provider's callback, as sent.", content_type = "application/json"),
@@ -701,16 +687,16 @@ async fn receive_callback(
     State(service): State<Arc<ComplianceService>>,
     tenant: TenantContext,
     Path(provider): Path<String>,
-    headers: HeaderMap,
-    body: Bytes,
-) -> Result<StatusCode, Error> {
-    service.receive_callback(&tenant, &provider, &headers, &body).await?;
-    Ok(StatusCode::NO_CONTENT)
+    headers: Headers,
+    body: RawBody,
+) -> Result<NoContent, Error> {
+    service.receive_callback(&tenant, &provider, &headers, body.as_bytes()).await?;
+    Ok(NoContent)
 }
 
 /// Seller details checked against the documents (Vietnam's Decree 248/2026 Article 18). An omitted field keeps
 /// its value.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = ComplianceKycDetailsRequest)]
 pub(crate) struct DetailsRequest {
@@ -735,12 +721,11 @@ pub(crate) struct DetailsRequest {
 /// verified seller missing one cannot sell (`compliance.kyc_required` with `profile_status` `incomplete` and the
 /// missing names in `missing`); a passport must still be valid for the months the rule sets, counted from the
 /// verification. A verified profile never stays verified past `document_expires_on`.
-#[utoipa::path(
+#[endpoint(
     put,
     path = "/kyc/profiles/{id}/details",
-    extensions(("x-permissions" = json!(["compliance.kyc.review"]))),
+    permission = "compliance.kyc.review",
     operation_id = "record_kyc_details",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the profile.")),
     request_body = DetailsRequest,
     responses(

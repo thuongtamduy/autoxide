@@ -1,11 +1,12 @@
 //! Route công khai: báo vi phạm, khiếu nại, tra vụ, lý do được ẩn đánh giá.
 
 use super::*;
+use autoxide_kernel::http::{Params, Schema, endpoint};
 
 // ---- Công khai -----------------------------------------------------------------------------------
 
 /// A report of an infringement from the public form.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = CompliancePublicReport)]
 pub(crate) struct PublicReportRequest {
@@ -39,7 +40,7 @@ pub(crate) struct PublicReportRequest {
 }
 
 /// A consumer complaint from the public form.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = CompliancePublicComplaint)]
 pub(crate) struct PublicComplaintRequest {
@@ -63,7 +64,7 @@ pub(crate) struct PublicComplaintRequest {
 }
 
 /// What the sender of a report or complaint gets back.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = CompliancePublicCaseReceipt)]
 pub(crate) struct ReceiptResponse {
     pub id: Uuid,
@@ -78,10 +79,10 @@ pub(crate) struct ReceiptResponse {
 /// /api/v1/antispam/token?scope=compliance:reports`; limited per network block and email per
 /// hour. Signed-in senders are recorded as the reporter. The answer is the same whether the
 /// report is kept or dropped by the anti-spam checks.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/public/reports",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "send_public_compliance_report",
     request_body = PublicReportRequest,
     responses(
@@ -133,10 +134,10 @@ pub(super) fn receipt((id, token): (Uuid, String)) -> Result<Created<ReceiptResp
 /// No sign-in (the tenant comes from the domain). Send `form_token` from `GET
 /// /api/v1/antispam/token?scope=compliance:complaints`. Deadlines come from the legal rule
 /// `cases.deadlines` (Consumer Protection Law 19/2023/QH15, Decree 55/2024/ND-CP).
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/public/complaints",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "send_public_compliance_complaint",
     request_body = PublicComplaintRequest,
     responses(
@@ -177,7 +178,7 @@ pub(super) async fn public_complaint(
 }
 
 /// How consumers can complain, and how fast they get an answer.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = ComplianceComplaintChannel)]
 pub(crate) struct ComplaintChannelResponse {
     /// The tenant's `complaints.contact` policy (e.g. email, phone, address, hours); `null` when
@@ -200,10 +201,10 @@ pub(crate) struct ComplaintChannelResponse {
 ///
 /// No sign-in (the tenant comes from the domain). For the website's complaint page (Consumer
 /// Protection Law 19/2023/QH15, Decree 55/2024/ND-CP).
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/public/complaints",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "get_public_compliance_complaint_channel",
     responses(
         (status = 200, description = "The channel.", body = Data<ComplaintChannelResponse>),
@@ -217,7 +218,7 @@ pub(super) async fn complaint_channel(
 }
 
 /// The tracking code.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct TrackingQuery {
     /// The `tracking_token` given when the case was sent.
@@ -229,10 +230,10 @@ pub(crate) struct TrackingQuery {
 ///
 /// No sign-in: the tracking code is the permission. A wrong code answers 404, like a case that
 /// does not exist.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/public/cases/{id}",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "get_public_compliance_case",
     params(("id" = Uuid, Path, description = "Id of the case."), TrackingQuery),
     responses(
@@ -251,7 +252,7 @@ pub(super) async fn tracked_case(
 }
 
 /// Which surface.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct SurfaceQuery {
     /// Where content is moderated, e.g. `reviews` or `comments`; default `reviews`.
@@ -259,7 +260,7 @@ pub(crate) struct SurfaceQuery {
 }
 
 /// The reasons for which content of consumers may be hidden.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = ComplianceModerationReasons)]
 pub(crate) struct ModerationReasonsResponse {
     pub surface: String,
@@ -274,10 +275,10 @@ pub(crate) struct ModerationReasonsResponse {
 /// No sign-in (the tenant comes from the domain). Moderation may hide content of consumers only
 /// for these reasons (legal rule `moderation.hide_reasons`; Consumer Protection Law 19/2023/QH15,
 /// Decree 55/2024/ND-CP): a negative but lawful review stays visible.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/public/moderation-reasons",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "list_public_compliance_moderation_reasons",
     params(SurfaceQuery),
     responses(

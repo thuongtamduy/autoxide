@@ -1,6 +1,9 @@
 //! Route REST của hồ sơ pháp lý, website, danh sách kiểm, bộ hồ sơ Bộ Công Thương và hai endpoint
 //! công khai cho giao diện (logo, thông tin chủ sở hữu) — dưới `/api/v1/compliance`.
 
+use autoxide_kernel::http::{
+    Headers, NoContent, Params, Path, Query, Routes, Schema, State, Validate, endpoint,
+};
 use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 
@@ -10,17 +13,12 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::http::ValidJson;
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
 use autoxide_kernel::response::{Created, Data, Problem};
+use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::{TenantContext, TenantHint};
 use autoxide_kernel::unstable::tenancy::{Site, SiteQuery};
 use autoxide_kernel::version::{IfMatch, Tagged};
-use axum::extract::{Path, Query, State};
-use axum::http::{HeaderMap, StatusCode};
 use serde::{Deserialize, Deserializer, Serialize};
-use utoipa::{IntoParams, ToSchema};
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::checklist::{Checklist, Dossier};
 use crate::entity::{legal_profile, website, website_page};
@@ -28,20 +26,25 @@ use crate::legal::{ProfileFields, address_of, profile_not_found};
 use crate::service::ComplianceService;
 use crate::websites::{NewWebsite, StatusChange, WebsiteChange};
 
-pub(crate) fn routes(service: Arc<ComplianceService>) -> OpenApiRouter {
-    OpenApiRouter::new()
-        .routes(routes!(list_profiles, create_profile))
-        .routes(routes!(get_profile, update_profile))
-        .routes(routes!(profile_variables))
-        .routes(routes!(list_websites, create_website))
-        .routes(routes!(get_website, update_website))
-        .routes(routes!(website_checklist))
-        .routes(routes!(website_dossier))
-        .routes(routes!(link_page, unlink_page))
-        .routes(routes!(set_status))
-        .routes(routes!(public_badge))
-        .routes(routes!(public_owner))
-        .with_state(service)
+pub(crate) fn routes() -> Routes<Arc<ComplianceService>> {
+    routes![
+        list_profiles,
+        create_profile,
+        get_profile,
+        update_profile,
+        profile_variables,
+        list_websites,
+        create_website,
+        get_website,
+        update_website,
+        website_checklist,
+        website_dossier,
+        link_page,
+        unlink_page,
+        set_status,
+        public_badge,
+        public_owner,
+    ]
 }
 
 /// Một trường có mặt trong thân (kể cả `null`) → `Some(…)`; vắng → `None`.
@@ -57,7 +60,7 @@ where
 
 /// The legal owner of a website (a tenant, or a seller unit): the information Vietnamese law
 /// requires a commerce website to show, and the declaration to the Ministry of Industry and Trade.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = ComplianceLegalProfile)]
 pub(crate) struct LegalProfileResponse {
     pub id: Uuid,
@@ -110,7 +113,7 @@ impl From<legal_profile::Model> for LegalProfileResponse {
 }
 
 /// A legal profile to create.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = ComplianceLegalProfileRequest)]
 pub(crate) struct ProfileRequest {
@@ -140,7 +143,7 @@ pub(crate) struct ProfileRequest {
 
 /// Changes to a legal profile: a field left out stays; `""` clears a text, `null` clears
 /// `address` or `kyc_profile_id`.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = ComplianceLegalProfileChange)]
 pub(crate) struct ProfileChange {
@@ -166,12 +169,11 @@ pub(crate) struct ProfileChange {
 /// List the legal profiles you can see.
 ///
 /// Requires `compliance.legal.read` (limited to the units in your scope).
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/legal-profiles",
-    extensions(("x-permissions" = json!(["compliance.legal.read"]))),
+    permission = "compliance.legal.read",
     operation_id = "list_compliance_legal_profiles",
-    security(("bearer" = [])),
     params(PageQuery),
     responses(
         (status = 200, description = "One page of legal profiles.", body = Page<LegalProfileResponse>),
@@ -195,12 +197,11 @@ async fn list_profiles(
 /// Create the legal profile of the tenant or of a unit.
 ///
 /// Requires `compliance.legal.manage` on that unit. Every problem of the body is reported at once.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/legal-profiles",
-    extensions(("x-permissions" = json!(["compliance.legal.manage"]))),
+    permission = "compliance.legal.manage",
     operation_id = "create_compliance_legal_profile",
-    security(("bearer" = [])),
     request_body = ProfileRequest,
     responses(
         (status = 201, description = "The profile.", body = Data<LegalProfileResponse>, headers(("Location" = String, description = "Path of the profile."))),
@@ -240,12 +241,11 @@ async fn create_profile(
 /// Get a legal profile.
 ///
 /// Requires `compliance.legal.read` on its unit. Sends an `ETag` to use in `If-Match`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/legal-profiles/{id}",
-    extensions(("x-permissions" = json!(["compliance.legal.read"]))),
+    permission = "compliance.legal.read",
     operation_id = "get_compliance_legal_profile",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the profile.")),
     responses(
         (status = 200, description = "The profile.", body = Data<LegalProfileResponse>, headers(("ETag" = String, description = "Version, for `If-Match`."))),
@@ -268,12 +268,11 @@ async fn get_profile(
 ///
 /// Requires `compliance.legal.manage` on its unit. Send `If-Match` with the `ETag` you read to
 /// avoid overwriting someone else's change.
-#[utoipa::path(
+#[endpoint(
     patch,
     path = "/legal-profiles/{id}",
-    extensions(("x-permissions" = json!(["compliance.legal.manage"]))),
+    permission = "compliance.legal.manage",
     operation_id = "update_compliance_legal_profile",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the profile."), ("If-Match" = Option<String>, Header, description = "`ETag` of the version you read.")),
     request_body = ProfileChange,
     responses(
@@ -317,12 +316,11 @@ async fn update_profile(
 ///
 /// Requires `compliance.legal.read`. The values (`owner.*`, `contact.*`) fill the mandatory page
 /// templates of `content` (`POST /api/v1/content/templates/{key}/drafts`).
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/legal-profiles/{id}/template-variables",
-    extensions(("x-permissions" = json!(["compliance.legal.read"]))),
+    permission = "compliance.legal.read",
     operation_id = "get_compliance_legal_profile_variables",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the profile.")),
     responses(
         (status = 200, description = "The variables.", body = Data<serde_json::Value>),
@@ -344,7 +342,7 @@ async fn profile_variables(
 // ---- Website ----------------------------------------------------------------------------------
 
 /// A mandatory page linked to a website.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = ComplianceWebsitePage)]
 pub(crate) struct PageResponse {
     /// e.g. `return_policy`.
@@ -361,7 +359,7 @@ impl From<website_page::Model> for PageResponse {
 }
 
 /// A website (or mobile app) and its procedure with the Ministry of Industry and Trade.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = ComplianceWebsite)]
 pub(crate) struct WebsiteResponse {
     pub id: Uuid,
@@ -417,7 +415,7 @@ pub(crate) fn describe_website(
 }
 
 /// A website to add.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = ComplianceWebsiteRequest)]
 pub(crate) struct WebsiteRequest {
@@ -434,7 +432,7 @@ pub(crate) struct WebsiteRequest {
 }
 
 /// Changes to a website; a field left out stays. Changing `kind` starts the procedure again.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = ComplianceWebsiteChange)]
 pub(crate) struct WebsiteChangeRequest {
@@ -447,12 +445,11 @@ pub(crate) struct WebsiteChangeRequest {
 /// List the websites you can see.
 ///
 /// Requires `compliance.legal.read` (limited to the units in your scope).
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/websites",
-    extensions(("x-permissions" = json!(["compliance.legal.read"]))),
+    permission = "compliance.legal.read",
     operation_id = "list_compliance_websites",
-    security(("bearer" = [])),
     params(PageQuery),
     responses(
         (status = 200, description = "One page of websites.", body = Page<WebsiteResponse>),
@@ -477,12 +474,11 @@ async fn list_websites(
 /// Requires `compliance.legal.manage` on its unit. A sales website must be notified to the
 /// ministry; a marketplace or other intermediary must be registered (check with a legal
 /// professional which applies).
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/websites",
-    extensions(("x-permissions" = json!(["compliance.legal.manage"]))),
+    permission = "compliance.legal.manage",
     operation_id = "create_compliance_website",
-    security(("bearer" = [])),
     request_body = WebsiteRequest,
     responses(
         (status = 201, description = "The website.", body = Data<WebsiteResponse>, headers(("Location" = String, description = "Path of the website."))),
@@ -513,12 +509,11 @@ async fn create_website(
 /// Get a website with its linked pages.
 ///
 /// Requires `compliance.legal.read` on its unit. Sends an `ETag` to use in `If-Match`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/websites/{id}",
-    extensions(("x-permissions" = json!(["compliance.legal.read"]))),
+    permission = "compliance.legal.read",
     operation_id = "get_compliance_website",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the website.")),
     responses(
         (status = 200, description = "The website.", body = Data<WebsiteResponse>, headers(("ETag" = String, description = "Version, for `If-Match`."))),
@@ -541,12 +536,11 @@ async fn get_website(
 /// Change a website.
 ///
 /// Requires `compliance.legal.manage` on its unit. Send `If-Match` with the `ETag` you read.
-#[utoipa::path(
+#[endpoint(
     patch,
     path = "/websites/{id}",
-    extensions(("x-permissions" = json!(["compliance.legal.manage"]))),
+    permission = "compliance.legal.manage",
     operation_id = "update_compliance_website",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the website."), ("If-Match" = Option<String>, Header, description = "`ETag` of the version you read.")),
     request_body = WebsiteChangeRequest,
     responses(
@@ -582,12 +576,11 @@ async fn update_website(
 ///
 /// Requires `compliance.legal.read`. The checklist is data (rule `moit.checklist.<kind>` in
 /// force); each item says `met`, `missing`, `unknown` or `manual`, with what to do.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/websites/{id}/checklist",
-    extensions(("x-permissions" = json!(["compliance.legal.read"]))),
+    permission = "compliance.legal.read",
     operation_id = "get_compliance_website_checklist",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the website.")),
     responses(
         (status = 200, description = "The checklist.", body = Data<Checklist>),
@@ -610,12 +603,11 @@ async fn website_checklist(
 /// Requires `compliance.legal.read`. Filled from the real data: declaration fields, and for a
 /// marketplace a draft service project plan and operating regulations (Markdown). A person submits
 /// it on online.gov.vn; have a legal professional review it first.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/websites/{id}/dossier",
-    extensions(("x-permissions" = json!(["compliance.legal.read"]))),
+    permission = "compliance.legal.read",
     operation_id = "get_compliance_website_dossier",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the website.")),
     responses(
         (status = 200, description = "The dossier.", body = Data<Dossier>),
@@ -634,7 +626,7 @@ async fn website_dossier(
 }
 
 /// A page to link.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = ComplianceWebsitePageRequest)]
 pub(crate) struct LinkPageRequest {
@@ -648,12 +640,11 @@ pub(crate) struct LinkPageRequest {
 /// `return_policy`, `shipping_policy`, `payment_policy`, `inspection_policy`, `complaint_policy`,
 /// `terms_of_use`, `general_conditions`, `platform_rules` or `seller_agreement`. Replaces the page
 /// linked before.
-#[utoipa::path(
+#[endpoint(
     put,
     path = "/websites/{id}/pages/{page_kind}",
-    extensions(("x-permissions" = json!(["compliance.legal.manage"]))),
+    permission = "compliance.legal.manage",
     operation_id = "link_compliance_website_page",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the website."), ("page_kind" = String, Path, description = "Kind of mandatory page, e.g. `return_policy`.")),
     request_body = LinkPageRequest,
     responses(
@@ -681,12 +672,11 @@ async fn link_page(
 /// Requires `compliance.legal.manage`. Unlinking a page not linked changes nothing.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/websites/{id}/pages/{page_kind}",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["compliance.legal.manage"]))),
+    permission = "compliance.legal.manage", approval = "agent",
     operation_id = "unlink_compliance_website_page",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the website."), ("page_kind" = String, Path, description = "Kind of mandatory page.")),
     responses(
         (status = 204, description = "Unlinked."),
@@ -700,14 +690,14 @@ async fn unlink_page(
     tenant: TenantContext,
     principal: Principal,
     Path((id, page_kind)): Path<(Uuid, String)>,
-) -> Result<StatusCode, Error> {
+) -> Result<NoContent, Error> {
     principal.require(&crate::permissions::LEGAL_MANAGE)?;
     service.unlink_page(&tenant, &principal, id, &page_kind).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(NoContent)
 }
 
 /// A status to record.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = ComplianceWebsiteStatusRequest)]
 pub(crate) struct StatusRequest {
@@ -731,12 +721,11 @@ pub(crate) struct StatusRequest {
 ///
 /// Requires `compliance.legal.manage`. A person submits on online.gov.vn (no public API), then
 /// records here what happened. `notified` / `registered` need the logo; another status removes it.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/websites/{id}/status",
-    extensions(("x-permissions" = json!(["compliance.legal.manage"]))),
+    permission = "compliance.legal.manage",
     operation_id = "set_compliance_website_status",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the website."), ("If-Match" = Option<String>, Header, description = "`ETag` of the version you read.")),
     request_body = StatusRequest,
     responses(
@@ -772,7 +761,7 @@ async fn set_status(
 // ---- Công khai --------------------------------------------------------------------------------
 
 /// Which website.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct BadgeQuery {
     /// Domain of the website, when the interface does not call on that domain.
@@ -782,7 +771,7 @@ pub(crate) struct BadgeQuery {
 }
 
 /// The ministry's logo for a website footer.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = ComplianceBadge)]
 pub(crate) struct BadgeResponse {
     pub website_id: Uuid,
@@ -806,10 +795,10 @@ pub(crate) struct BadgeResponse {
 /// No sign-in (the tenant and website come from the domain, `?domain=` or `?site=`). Only a
 /// website `notified` / `registered` has a logo; otherwise 404. A sandbox (test copy) never shows
 /// the ministry's logo: it gets `kind = "sandbox"` and a "test copy" label instead.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/public/badge",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "get_public_compliance_badge",
     params(BadgeQuery, SiteQuery),
     responses(
@@ -821,11 +810,13 @@ async fn public_badge(
     State(service): State<Arc<ComplianceService>>,
     tenant: TenantContext,
     site: Site,
-    headers: HeaderMap,
+    headers: Headers,
     Query(query): Query<BadgeQuery>,
 ) -> Result<Tagged<BadgeResponse>, Error> {
     let mut domains: Vec<String> = query.domain.into_iter().collect();
-    if let Some(host) = TenantHint::from_headers(&headers).host() {
+    // Tên miền của request (`Host`), chuẩn hoá như khi kernel xác định khách.
+    let hint = TenantHint::new(headers.get("host").map(str::to_owned), None);
+    if let Some(host) = hint.host() {
         domains.push(host.to_owned());
     }
     let locale = query.locale.as_deref().unwrap_or("vi");
@@ -890,7 +881,7 @@ fn sandbox_badge(
 }
 
 /// The website owner's information for a footer (what the law requires a commerce website to show).
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = CompliancePublicOwner)]
 pub(crate) struct OwnerResponse {
     /// `individual`, `household_business` or `organization`.
@@ -913,10 +904,10 @@ pub(crate) struct OwnerResponse {
 ///
 /// No sign-in (the tenant and website come from the domain or `?site=`): the legal profile of the
 /// website's unit, or of the nearest unit above with one.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/public/owner",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "get_public_compliance_owner",
     params(SiteQuery),
     responses(

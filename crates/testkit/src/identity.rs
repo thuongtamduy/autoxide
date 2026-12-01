@@ -12,7 +12,6 @@ use autoxide_kernel::identity::{
 };
 #[cfg(feature = "unstable")]
 use autoxide_kernel::unstable::sms::{SmsMessage, SmsReceipt, SmsSender};
-use axum::http::HeaderMap;
 use serde_json::{Value, json};
 
 /// Name of the fake provider.
@@ -127,13 +126,10 @@ impl IdentityVerifier for FakeIdentityVerifier {
 
     async fn verify_callback(
         &self,
-        headers: &HeaderMap,
+        headers: &autoxide_kernel::http::Headers,
         body: &[u8],
     ) -> Result<VerificationOutcome, Error> {
-        let signature = headers
-            .get(SIGNATURE)
-            .and_then(|value| value.to_str().ok())
-            .ok_or_else(callback_invalid)?;
+        let signature = headers.get(SIGNATURE).ok_or_else(callback_invalid)?;
         let expected =
             autoxide_kernel::secret::sha256(&format!("{SECRET}|{}", String::from_utf8_lossy(body)));
         if signature != expected {
