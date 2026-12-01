@@ -4,8 +4,8 @@
 //! từ chối, webhook (chữ ký sai, trùng, sai thứ tự, token của khách khác). Cả SQLite và Postgres.
 
 use autoxide_kernel::event::{Actor, Delivered, EventHandler};
+use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
 
 use super::rates::{Tree, shop, zone};
 use super::*;
@@ -86,7 +86,7 @@ async fn webhook(app: &TestApp, token: &str, secret: &str, lines: Value) -> Stat
         .send()
         .await
         .unwrap()
-        .status()
+        .status_code()
 }
 
 #[tokio::test]
@@ -286,7 +286,7 @@ async fn nhieu_kien_mot_van_don() {
         assert_ne!(booked["items"][0]["parcel_id"], booked["items"][1]["parcel_id"]);
         let label =
             app.get(&format!("/api/v1/shipping/shipments/{id}/label")).token("boss").send().await.unwrap();
-        assert_eq!(label.status(), StatusCode::OK);
+        assert_eq!(label.status_code(), StatusCode::OK);
         assert_eq!(label.header("content-type"), "application/pdf");
     })
     .await
@@ -367,7 +367,7 @@ async fn webhook_chu_ky_trung_va_sai_thu_tu() {
         let at = Timestamp::now();
         let line = |event: &str, status: &str, minutes: i64| {
             json!({"event_id": event, "tracking_number": tracking, "status": status,
-                   "occurred_at": at + SignedDuration::from_mins(minutes)})
+                   "occurred_at": at + Duration::from_mins(minutes)})
         };
         // Chữ ký sai: 401, không lưu.
         let lines = json!([line("e1", "picked_up", 1)]);
@@ -429,7 +429,7 @@ async fn token_cua_khach_a_o_khach_b() {
             .json(body)
             .send()
             .await
-            .map(|answer| (answer.status(), answer.json()))
+            .map(|answer| (answer.status_code(), answer.json()))
             .unwrap();
         assert_eq!(status, StatusCode::CREATED, "{account}");
         let path = account["data"]["webhook_path"].as_str().unwrap().to_owned();
@@ -450,19 +450,19 @@ async fn token_cua_khach_a_o_khach_b() {
             }
             async move { request.send().await.unwrap() }
         };
-        assert_eq!(send(path.clone(), None).await.status(), StatusCode::ACCEPTED);
-        assert_eq!(send(path.clone(), Some("b")).await.status(), StatusCode::ACCEPTED);
+        assert_eq!(send(path.clone(), None).await.status_code(), StatusCode::ACCEPTED);
+        assert_eq!(send(path.clone(), Some("b")).await.status_code(), StatusCode::ACCEPTED);
         // Định danh khách sai (kể cả của khách khác): không tìm ra khách.
         let forged = format!("/api/v1/shipping/webhooks/fake/not-a-tenant/{token}");
         let answer = send(forged, Some("a")).await;
-        assert_eq!(answer.status(), StatusCode::NOT_FOUND);
+        assert_eq!(answer.status_code(), StatusCode::NOT_FOUND);
         assert_eq!(answer.json()["code"], "provider.webhook_unknown");
         // Địa chỉ cũ (không có định danh khách) vẫn chạy: khách lấy từ header / tên miền, token của
         // khách A gửi vào khách B không khớp tài khoản nào.
         let old = format!("/api/v1/shipping/webhooks/fake/{token}");
-        assert_eq!(send(old.clone(), Some("a")).await.status(), StatusCode::ACCEPTED);
+        assert_eq!(send(old.clone(), Some("a")).await.status_code(), StatusCode::ACCEPTED);
         let answer = send(old, Some("b")).await;
-        assert_eq!(answer.status(), StatusCode::NOT_FOUND);
+        assert_eq!(answer.status_code(), StatusCode::NOT_FOUND);
         assert_eq!(answer.json()["code"], "shipping.webhook_unknown");
         let _ = ShipmentStatus::Pending;
     })

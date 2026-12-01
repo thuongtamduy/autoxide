@@ -7,16 +7,12 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{NoContent, Path, Query, Schema, State, ValidJson, Validate, endpoint};
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
 use autoxide_kernel::response::{Created, Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
-use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::addresses::{AddressDraft, AddressPatch, PostalInput};
 use crate::api::{Address, BuyerAddress};
@@ -26,7 +22,7 @@ use crate::service::ShippingService;
 /// A postal address. In Vietnam: `province_code` and `commune_code` from the official list of
 /// administrative units (`GET /api/v1/address/provinces`). Elsewhere: `province_code` is the
 /// region (state, province…), `city` the city, with an optional `postal_code`.
-#[derive(Debug, Clone, Deserialize, Serialize, ToSchema)]
+#[derive(Debug, Clone, Deserialize, Serialize, Schema)]
 #[schema(as = ShippingPostalAddress)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct PostalAddressRequest {
@@ -65,7 +61,7 @@ impl From<PostalAddressRequest> for PostalInput {
 }
 
 /// A new address in the address book.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = NewShippingAddress)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct NewAddressRequest {
@@ -84,7 +80,7 @@ pub(crate) struct NewAddressRequest {
 }
 
 /// Fields to change; leave out what stays.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = ShippingAddressChanges)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct AddressChangesRequest {
@@ -95,7 +91,7 @@ pub(crate) struct AddressChangesRequest {
 }
 
 /// An address of a buyer's address book.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = ShippingAddress)]
 pub(crate) struct AddressResponse {
     id: Uuid,
@@ -135,10 +131,10 @@ fn page_of(page: Page<BuyerAddress>) -> Page<AddressResponse> {
 /// List your saved delivery addresses.
 ///
 /// Any signed-in account (customer accounts too); only your own addresses.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/me/addresses",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "list_my_shipping_addresses",
     security(("bearer" = [])),
     params(PageQuery),
@@ -163,10 +159,10 @@ pub(crate) async fn list_my_addresses(
 /// Any signed-in account. An address in Vietnam is checked against the official list of
 /// administrative units (the commune must belong to the province and be in force). Retry safely
 /// with an `Idempotency-Key`.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/me/addresses",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "create_my_shipping_address",
     security(("bearer" = [])),
     request_body = NewAddressRequest,
@@ -195,10 +191,10 @@ pub(crate) async fn create_my_address(
 }
 
 /// Get one of your saved addresses.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/me/addresses/{id}",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "get_my_shipping_address",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the address.")),
@@ -221,10 +217,10 @@ pub(crate) async fn get_my_address(
 /// Change one of your saved addresses.
 ///
 /// Shipments already created keep the address they were created with.
-#[utoipa::path(
+#[endpoint(
     patch,
     path = "/me/addresses/{id}",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "update_my_shipping_address",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the address.")),
@@ -256,10 +252,10 @@ pub(crate) async fn update_my_address(
 /// Delete one of your saved addresses.
 ///
 /// Deleting the default address makes the most recently changed other address the default.
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/me/addresses/{id}",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "delete_my_shipping_address",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the address.")),
@@ -274,18 +270,18 @@ pub(crate) async fn delete_my_address(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
-) -> Result<StatusCode, Error> {
+) -> Result<NoContent, Error> {
     service.delete_address(&tenant, principal.user_id(), id).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(NoContent)
 }
 
 /// Make one of your saved addresses the default.
 ///
 /// Exactly one address is the default, also when two requests run at the same time.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/me/addresses/{id}/default",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "set_my_default_shipping_address",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the address.")),
@@ -308,10 +304,10 @@ pub(crate) async fn set_my_default_address(
 /// List the saved addresses of a buyer.
 ///
 /// For customer care. Needs `shipping.addresses.read`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/buyers/{buyer_id}/addresses",
-    extensions(("x-permissions" = json!(["shipping.addresses.read"]))),
+    permission = "shipping.addresses.read",
     operation_id = "list_buyer_shipping_addresses",
     security(("bearer" = [])),
     params(("buyer_id" = Uuid, Path, description = "Id of the buyer's account."), PageQuery),

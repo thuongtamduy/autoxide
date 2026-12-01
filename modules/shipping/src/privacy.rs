@@ -12,7 +12,7 @@ use uuid::Uuid;
 
 use crate::service::ShippingService;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl PersonalData for Erasure {
     async fn export(&self, tenant: &TenantContext, user_id: Uuid) -> Result<Value, Error> {
         let addresses = ShippingService::all_addresses(tenant, user_id).await?;
@@ -34,7 +34,7 @@ impl PersonalData for Erasure {
 /// của khách, nên dùng được cả khi module đang tắt (chế độ "nghỉ", bước 70 P9).
 pub(crate) struct Erasure;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl EventHandler for Erasure {
     async fn handle(&self, event: &Delivered) -> Result<(), Error> {
         let Some(user_id) = deleted_user(event) else {
