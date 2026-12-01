@@ -267,6 +267,11 @@ fn start_postgres() -> Result<(Postgres, String), String> {
     Err("Postgres did not become ready within 60 seconds".to_owned())
 }
 
+/// Tag phát hành của `--from`: `0.21.0` và `v0.21.0` là một (tag luôn có `v`).
+pub fn release_tag(given: &str) -> String {
+    if given.starts_with('v') { given.to_owned() } else { format!("v{given}") }
+}
+
 /// `vX.Y.Z` của `OLDEST_UPGRADE_FROM` trong `crates/app/src/compatibility.rs` (một nguồn duy nhất).
 pub fn oldest_tag(root: &Path) -> Result<String, String> {
     let path = root.join("crates/app/src/compatibility.rs");
@@ -319,14 +324,26 @@ pub fn run(root: &Path, options: &Options) -> Result<(), String> {
     let (image, previous) = match &options.image {
         Some(image) => (image.clone(), true),
         None => {
-            let last = previous_tag(root)?;
-            let tag = match options.from.as_deref() {
-                None | Some("previous") => last.clone(),
-                Some("oldest") => oldest_tag(root)?,
-                Some(tag) => tag.to_owned(),
+            // Tag của bản trước chỉ đọc khi cần: `--from vX.Y.Z` nêu thẳng chạy được cả trên bản checkout không có tag
+            // (khi đó không biết có phải bản ngay trước không: coi như không, kịch bản chỉ-từ-bản-trước bỏ qua).
+            let (tag, previous) = match options.from.as_deref() {
+                None | Some("previous") => (previous_tag(root)?, true),
+                Some("oldest") => {
+                    let tag = oldest_tag(root)?;
+                    let previous = previous_tag(root).is_ok_and(|last| last == tag);
+                    (tag, previous)
+                }
+                Some(given) => {
+                    let tag = release_tag(given);
+                    let previous = previous_tag(root).is_ok_and(|last| last == tag);
+                    (tag, previous)
+                }
             };
-            println!("upgrade-test: upgrading from {tag}");
-            (old_image(root, &tag)?, tag == last)
+            println!(
+                "upgrade-test: upgrading from {tag}{}",
+                if previous { " (the previous release)" } else { "" }
+            );
+            (old_image(root, &tag)?, previous)
         }
     };
     if matches!(options.databases, Databases::Sqlite | Databases::Both) {
@@ -372,6 +389,12 @@ mod tests {
         assert!(parse(&["--database", "mysql"]).unwrap_err().contains("sqlite"));
         assert!(parse(&["--from"]).unwrap_err().contains("needs a value"));
         assert!(parse(&["--fast"]).unwrap_err().contains("unknown"));
+    }
+
+    #[test]
+    fn tag_co_hay_khong_co_v_la_mot() {
+        assert_eq!(release_tag("0.21.0"), "v0.21.0");
+        assert_eq!(release_tag("v0.21.0"), "v0.21.0");
     }
 
     #[test]

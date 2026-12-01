@@ -185,6 +185,28 @@ migration chờ vào volume `backups`, migrate chúng rồi kiểm lại. Khi n�
 lý do: `docker compose logs upgrade`), máy chủ không khởi động, còn database hoặc chưa đổi gì, hoặc lùi
 lại được theo báo cáo. Không có gì chờ (khởi động lại thường ngày) thì nó không làm gì.
 
+Để lùi về bản đã dùng trước đó, dùng image mới (chỉ nó lùi được migration của chính nó), rồi image cũ:
+
+```bash
+docker compose stop app
+docker compose run --rm upgrade rollback --to <bản cũ> --dry-run
+docker compose run --rm upgrade rollback --to <bản cũ> --yes
+# đặt AUTOXIDE_IMAGE (hay lấy lại compose.yml cũ) về <bản cũ>, rồi:
+docker compose up -d
+```
+
+Lệnh lùi từ chối thì khôi phục bản sao lưu mà lần nâng cấp đã làm: nó nằm trong volume `backups`, ở
+`/var/lib/autoxide/backups/upgrade-<từ>-to-<đến>-<giờ>/` (xem "Backup và khôi phục" bên dưới cho
+`autoxide restore`). Bản sao lưu cũ vẫn ở đó: xoá các thư mục không còn cần.
+
+**Volume `backups` với image 0.21.0:** image chỉ tạo sẵn `/var/lib/autoxide/backups` của user máy chủ từ
+bản sau 0.21.0. Volume `backups` do container 0.21.0 tạo lần đầu thuộc `root`, nên sao lưu vào đó bị từ
+chối và máy chủ không khởi động. Docker gán cho volume còn trống chủ sở hữu của thư mục trong image khi
+image mới hơn dùng nó lần đầu, nên chỉ gặp khi chính image 0.21.0 có migration để áp (database từ trước
+0.21.0). Khi đó hoặc tự sao lưu rồi chạy một lần `docker compose run --rm upgrade upgrade --no-backup`,
+hoặc giao volume cho user máy chủ:
+`docker run --rm -v <project>_backups:/backups alpine chown 10001:10001 /backups`.
+
 **Cập nhật từ 0.17 trở về trước:** module thử nghiệm (bookings, newsletter, comments, support,
 conversations, analytics, reporting, automations) không còn chạy nếu `AUTOXIDE_MODULES` không nêu
 tên. Không gì bị xoá, và log khởi động lẫn `autoxide doctor` báo khi database còn dữ liệu của một
@@ -440,7 +462,7 @@ Những luật cần nhớ sau đó, với `IMAGE` và `RUN` như định nghĩa
   database chưa xong nhận 503 cho tới khi xong), dưới một khoá để hai máy chủ khởi động cùng lúc
   không cùng migrate. Kèm
   `AUTOXIDE_BOOTSTRAP_ADMIN_EMAIL` thì tạo luôn quản trị viên đầu tiên, kèm `AUTOXIDE_STARTUP_TASKS`
-  thì nạp dữ liệu nền — đúng những gì `compose.quickstart.yml` làm. Nhiều máy chủ thì vẫn chạy
+  thì nạp dữ liệu nền. Nhiều máy chủ thì vẫn chạy
   `migrate up` một lần mỗi lần deploy: thấy rõ cái gì đổi, và migration hỏng thì deploy dừng trước
   khi bản mới nhận request.
 - Mọi thứ máy chủ ghi ra nằm trong volume `autoxide-data` (`/var/lib/autoxide/data`): database,

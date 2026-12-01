@@ -35,6 +35,10 @@ metadata:
 data:
   AUTOXIDE_HTTP_ADDRESS: "0.0.0.0:8080"
   AUTOXIDE_LOG_FORMAT: json
+  # Which modules run (docs/MODULES.md): every official module plus tax, ledger, invoices and the commerce modules,
+  # which are experimental (off unless named). Name the modules this installation uses: `autoxide upgrade` refuses
+  # when a module that holds data is not selected.
+  AUTOXIDE_MODULES: "official,tax,ledger,invoices,catalog,inventory,shipping,promotions,orders,customers"
   # Several pods share one database: count the per-key limit there, not per pod.
   AUTOXIDE_HTTP_RATE_LIMIT_STORE: database
   # The ingress controller is one proxy in front of the pods; it passes the client's address here.

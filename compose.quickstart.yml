@@ -30,7 +30,8 @@
 x-image: &image
   # The release this file was written for (each release updates it). Another release:
   # AUTOXIDE_IMAGE=ghcr.io/thuongtamduy/autoxide:<version> in `.env` (0.21.0 or later: `autoxide upgrade` came in
-  # 0.21.0).
+  # 0.21.0; the image creates the `backups` folder from the release after 0.21.0 — with the 0.21.0 image upgrading
+  # an older database, see "The `backups` volume with the 0.21.0 image" in docs/DEPLOY.md).
   image: ${AUTOXIDE_IMAGE:-ghcr.io/thuongtamduy/autoxide:0.21.0}
 
 services:

@@ -189,6 +189,30 @@ fails or refuses (its report says why: `docker compose logs upgrade`), the serve
 the database is either unchanged or can be rolled back as the report says. With nothing pending (an
 ordinary restart) it does nothing.
 
+To go back to the release you came from, use the new image (only it can revert its own
+migrations), then the old one:
+
+```bash
+docker compose stop app
+docker compose run --rm upgrade rollback --to <old version> --dry-run
+docker compose run --rm upgrade rollback --to <old version> --yes
+# set AUTOXIDE_IMAGE (or check out the old compose.yml) back to <old version>, then:
+docker compose up -d
+```
+
+If the rollback refuses, restore the backup the upgrade took: it is in the `backups` volume, under
+`/var/lib/autoxide/backups/upgrade-<from>-to-<to>-<time>/` (see "Back up and restore" below for
+`autoxide restore`). Old backups stay there: delete the folders you no longer need.
+
+**The `backups` volume with the 0.21.0 image:** the image creates `/var/lib/autoxide/backups` for
+the server's user only from the release after 0.21.0. A `backups` volume first created by a 0.21.0
+container is owned by `root`, so a backup into it is refused and the server does not start. Docker
+gives an empty volume the owner of the image's folder when a newer image first uses it, so this only
+happens when the 0.21.0 image itself has migrations to apply (a database from before 0.21.0). Then
+either take your own backup and run `docker compose run --rm upgrade upgrade --no-backup` once, or
+let the server's user own the volume:
+`docker run --rm -v <project>_backups:/backups alpine chown 10001:10001 /backups`.
+
 **Updating from 0.17 or earlier:** experimental modules (bookings, newsletter, comments, support,
 conversations, analytics, reporting, automations) no longer run unless `AUTOXIDE_MODULES` names
 them. Nothing is deleted, and the startup log and `autoxide doctor` tell you when the database
@@ -450,7 +474,7 @@ The rules that matter after that, with `IMAGE` and `RUN` as defined there:
   a database not migrated yet get 503 until it is), under a lock so that two servers starting
   together never both migrate. With
   `AUTOXIDE_BOOTSTRAP_ADMIN_EMAIL` it also creates the first administrator, and with
-  `AUTOXIDE_STARTUP_TASKS` it loads reference data — what `compose.quickstart.yml` does. For
+  `AUTOXIDE_STARTUP_TASKS` it loads reference data. For
   several servers, keep running `migrate up` once per deployment: you see what changes, and a
   failed migration stops the deployment before the new version takes requests.
 - Everything the server writes is in the volume `autoxide-data` (`/var/lib/autoxide/data`):
