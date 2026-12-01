@@ -358,11 +358,15 @@ async fn locked(
     }
     // Chạy lại sau một lần tới cùng bản chưa xong: database chính đã ở bản mới, nên bản đi và chỗ sao lưu lấy từ lượt
     // `upgrade` dở đó (kiểm độc lập #687). Database chính chưa có cột của lượt thì chưa từng có lượt như vậy.
+    // Không đọc được sổ lượt: không biết có lần nâng dở hay không — coi như có (`continues_earlier`), để không bao giờ nêu
+    // bản sao lưu của lần chạy này (có thể đã ở bản mới) như bản trước nâng cấp.
+    let mut ledger_unreadable = false;
     let earlier = if applied.iter().any(|name| name == UPGRADE_RECORDS) {
         match context.placements.unfinished_upgrade(current).await {
             Ok(earlier) => earlier,
             Err(error) => {
                 tracing::warn!(error = %error, "upgrade: cannot read the earlier upgrade run");
+                ledger_unreadable = true;
                 None
             }
         }
@@ -383,7 +387,7 @@ async fn locked(
         error: None,
     });
     // Placement chỉ có ở chế độ `multi`, và sổ placement chỉ có khi database chính đã có bảng của kernel.
-    report.continues_earlier = earlier.is_some();
+    report.continues_earlier = earlier.is_some() || ledger_unreadable;
     report.earlier_backup = earlier.and_then(|earlier| earlier.backup);
     if context.multi && installed != Installed::Fresh {
         let (placements, oldest, refusal) = plan_placements(context, arguments).await?;
@@ -766,9 +770,10 @@ fn rollback_plan(report: &Report) -> Vec<String> {
     // Chạy lại: bản sao lưu của lần chạy đầu (trước khi nâng) là đường lui; bản của lần này có database chính đã ở bản mới.
     if report.continues_earlier && report.earlier_backup.is_none() {
         steps.push(
-            "No backup was taken before the first run of this upgrade (it ran with `--no-backup`); a backup this \
-             run took holds the main database already upgraded, so the earlier release cannot restore it: go \
-             back with `rollback --to` above, or your own backup from before the upgrade."
+            "No backup from before this upgrade is on record (its first run took none, or the record of that run \
+             cannot be read); a backup this run took holds the main database already upgraded, so the earlier \
+             release cannot restore it: go back with `rollback --to` above, or your own backup from before the \
+             upgrade."
                 .to_owned(),
         );
         return steps;

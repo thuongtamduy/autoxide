@@ -456,7 +456,7 @@ async fn chay_lai_sau_lan_dau_khong_sao_luu_khong_nhan_ban_moi_la_ban_truoc() {
                 again
                     .rollback
                     .iter()
-                    .any(|step| step.contains("No backup was taken before the first run")),
+                    .any(|step| step.contains("No backup from before this upgrade is on record")),
                 "{again:?}"
             );
             assert!(
@@ -465,6 +465,61 @@ async fn chay_lai_sau_lan_dau_khong_sao_luu_khong_nhan_ban_moi_la_ban_truoc() {
             );
             let _ = std::fs::remove_dir_all(&backup);
         }
+        let _ = std::fs::remove_dir_all(dir);
+    })
+    .await
+    .unwrap();
+}
+
+/// Tiến trình của lần đầu bị giết giữa pha placement (SIGKILL, hết bộ nhớ): lượt `upgrade` còn `running`. Lần chạy lại
+/// vẫn nhận nó là lần nâng dở — bản đi và bản sao lưu của lần đầu, không bao giờ bản của lần chạy lại.
+#[tokio::test]
+async fn chay_lai_sau_khi_lan_dau_bi_giet_van_giu_ban_sao_luu_dau() {
+    TestDatabase::run(async |test| {
+        let dir = scratch("rerun-killed");
+        trap_with_failing_placement(test, &dir).await;
+        let run = async |arguments: Arguments| {
+            let url = test.url().to_owned();
+            let reload_dir = dir.clone();
+            execute(&arguments, trap_settings(&url, &dir, "multi"), move || {
+                Ok(trap_settings(&url, &reload_dir, "multi"))
+            })
+            .await
+            .unwrap()
+        };
+        let backup = dir.join("first-backup");
+        let first =
+            run(Arguments { backup_dir: Some(backup.clone()), ..Arguments::default() }).await;
+        assert_eq!(first.outcome, Outcome::Partial, "{first:?}");
+        // Như tiến trình chết trước khi đóng lượt: dòng còn `running`, giữ chỗ `active`.
+        let database = Database::connect(&trap_settings(test.url(), &dir, "multi").config.database)
+            .await
+            .unwrap();
+        let update = Query::update()
+            .table(Alias::new("kernel_migration_runs"))
+            .value(Alias::new("status"), "running")
+            .value(Alias::new("active_key"), "active")
+            .and_where(Expr::col(Alias::new("kind")).eq("upgrade"))
+            .to_owned();
+        database.write().execute(&update).await.unwrap();
+        database.close().await.unwrap();
+
+        let again =
+            run(Arguments { backup_dir: Some(dir.join("second-backup")), ..Arguments::default() })
+                .await;
+        assert_eq!(again.outcome, Outcome::Partial, "{again:?}");
+        assert!(again.continues_earlier, "{again:?}");
+        assert_eq!(again.from, first.from);
+        let expected = std::path::absolute(&backup).unwrap().display().to_string();
+        assert_eq!(again.earlier_backup.as_deref(), Some(expected.as_str()), "{again:?}");
+        assert!(
+            again
+                .rollback
+                .iter()
+                .filter(|step| step.contains("restore"))
+                .all(|step| step.contains(&expected)),
+            "{again:?}"
+        );
         let _ = std::fs::remove_dir_all(dir);
     })
     .await

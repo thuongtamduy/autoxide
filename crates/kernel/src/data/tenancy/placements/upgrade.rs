@@ -94,8 +94,9 @@ impl Placements {
         if self.registry.control().backend() == DatabaseBackend::Sqlite { 1 } else { wanted.max(1) }
     }
 
-    /// The newest upgrade run to release `to`, when it did not finish: `autoxide upgrade` run again continues it
-    /// (its starting release and its backup). `None` when the newest one finished, or there is none.
+    /// The newest upgrade run to release `to`, when it did not finish (failed, or left running by a process that
+    /// died; call it holding the main migration lock): `autoxide upgrade` run again continues it (its starting
+    /// release and its backup). `None` when the newest one finished, or there is none.
     pub async fn unfinished_upgrade(&self, to: &str) -> Result<Option<EarlierUpgrade>, Error> {
         Ok(crate::tenancy::migration_runs::unfinished_upgrade(self.registry.control(), to)
             .await?
