@@ -179,16 +179,17 @@ Hai mức (D-173), các bước và biến môi trường ghi ở đầu `gate.s
 > định) | `off`. Chủ dự án chọn — đặt biến ở cấu hình môi trường cloud, hoặc nói "tắt gate" / "bật gate" trong phiên
 > (phiên điều phối chuyển lời cho phiên con); agent không tự tắt. Lệnh vẫn là một: `./gate.sh --quick`. Khi `off` nó chạy
 > fmt, `xtask check`, SDK, clippy, api-diff, deny, gitleaks, không test (D-20261126-light-gate-clippy); agent chạy thêm
-> `cargo xtask regen --check` khi đổi API hay cấu hình và chỉ các bài test vừa viết hay sửa (bài chạm database thêm trên
-> Postgres nếu nhanh), gộp `origin/main`, rồi push; **không** chạy bộ test tổng (`cargo test -p autoxide`, test toàn
+> `cargo xtask regen --check` khi đổi API hay cấu hình và chỉ các bài test vừa viết hay sửa (chỉ SQLite tới bản 1.0,
+> D-20261201-sqlite-local-until-1-0), gộp `origin/main`, rồi push; **không** chạy bộ test tổng (`cargo test -p autoxide`, test toàn
 > crate hay toàn workspace) trên máy — CI chạy (D-20261126-no-local-full-tests). Khi `off`, **CI xanh trên pull request thay "gate
 > nhanh xanh"** ở mọi luật bên dưới: không merge khi CI chưa xanh, không push thẳng `main`. Gate đầy đủ trước phát hành không đổi.
 
 - **`./gate.sh --quick`** — trước mỗi commit, và đủ để đánh dấu một bước xong và merge vào
   `main`: test của crate bị sửa và crate phụ thuộc vào chúng, chỉ trên SQLite (D-300).
 - **`./gate.sh`** — gate đầy đủ, cả SQLite và Postgres. **Bắt buộc xanh trước khi phát hành**
-  (D-300, chủ dự án quyết); không chạy ở mỗi lần merge. Viết hay sửa code chạm database thì
-  chạy riêng bài test đó trên Postgres trong lúc làm (D-263) — rẻ, và bắt lỗi sớm.
+  (D-300, chủ dự án quyết); không chạy ở mỗi lần merge. **Tới bản 1.0** (chủ dự án quyết,
+  D-20261201-sqlite-local-until-1-0): trên máy chỉ chạy test của crate đang sửa trên SQLite, Postgres để CI của PR
+  `develop` → `main` kiểm; gom các sửa vào một lần push; kiểm độc lập giữ nguyên.
 
 Trong các test đó có ba bài giữ tài liệu khớp code: `.env.example` (cấu hình),
 `docs/openapi.json` (hợp đồng API, kèm kiểm mỗi endpoint đủ mô tả) và luật sở hữu
