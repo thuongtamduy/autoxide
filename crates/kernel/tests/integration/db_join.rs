@@ -84,7 +84,10 @@ fn id(n: u128) -> Uuid {
 }
 
 // Câu bị từ chối với đúng lý do (không chỉ "có lỗi": lỗi SQL hay lỗi khác cũng là `Err`).
-fn assert_refused<T: std::fmt::Debug>(result: Result<T, autoxide_kernel::error::Error>, reason: &str) {
+fn assert_refused<T: std::fmt::Debug>(
+    result: Result<T, autoxide_kernel::error::Error>,
+    reason: &str,
+) {
     let error = result.expect_err("câu phải bị từ chối");
     let text = format!("{error:?}");
     assert!(text.contains(reason), "lỗi `{text}` không nêu `{reason}`");
