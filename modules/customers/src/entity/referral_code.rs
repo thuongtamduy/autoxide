@@ -1,24 +1,15 @@
 //! Bảng `customers_referral_codes`.
 
+use autoxide_kernel::db::{Record, TenantKey};
 use autoxide_kernel::time::Timestamp;
-use sea_orm::entity::prelude::*;
+use uuid::Uuid;
 
-#[sea_orm::model]
-#[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-#[sea_orm(table_name = "customers_referral_codes")]
+/// Khoá chính (`tenant_id`, `profile_id`).
+#[derive(Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "customers_referral_codes", scope = tenant)]
 pub struct Model {
-    #[sea_orm(primary_key, auto_increment = false)]
-    pub tenant_id: Uuid,
-    #[sea_orm(primary_key, auto_increment = false)]
+    pub tenant_id: TenantKey,
     pub profile_id: Uuid,
     pub code: String,
     pub created_at: Timestamp,
-}
-
-impl ActiveModelBehavior for ActiveModel {}
-
-impl autoxide_kernel::tenancy::TenantScoped for Entity {
-    fn tenant_column() -> Self::Column {
-        Column::TenantId
-    }
 }

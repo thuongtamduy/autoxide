@@ -515,7 +515,7 @@ async fn change_password(
 #[cfg(test)]
 mod tests {
     use autoxide_testkit::TestDatabase;
-    use axum::http::{StatusCode, header};
+    use autoxide_testkit::http::StatusCode;
     use serde_json::{Value, json};
 
     use crate::http::test_support::{PASSWORD, app, call};
@@ -564,7 +564,7 @@ mod tests {
 
             let (status, headers, problem) = call(&app, "POST", "/login", None, Some(wrong)).await;
             assert_eq!(status, StatusCode::UNAUTHORIZED);
-            assert_eq!(headers[header::WWW_AUTHENTICATE], "Bearer");
+            assert_eq!(&headers["www-authenticate"], "Bearer");
             assert_eq!(problem["code"], "auth.invalid_credentials");
 
             let (status, _, problem) = call(&app, "GET", "/me", None, None).await;
@@ -574,12 +574,12 @@ mod tests {
             // Cùng lỗi, bằng tiếng Việt khi client yêu cầu.
             let response = app
                 .post("/api/v1/auth/login")
-                .header(header::ACCEPT_LANGUAGE.as_str(), "vi")
+                .header("accept-language", "vi")
                 .json(json!({"email": "ada@example.com", "password": "wrong password"}))
                 .send()
                 .await
                 .unwrap();
-            assert_eq!(response.headers()[header::CONTENT_LANGUAGE], "vi");
+            assert_eq!(response.header("content-language"), "vi");
             let vi: Value = serde_json::from_slice(response.body()).unwrap();
             assert_eq!(vi["code"], "auth.invalid_credentials");
             assert_eq!(vi["detail"], "Email hoặc mật khẩu không đúng.");

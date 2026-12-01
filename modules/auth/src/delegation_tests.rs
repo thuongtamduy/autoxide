@@ -1,14 +1,14 @@
 //! Uỷ quyền theo cây khách hàng (bước 34 mục 10, D-310), qua REST với module `auth` thật trên
 //! hai khách cha – con (cả SQLite và Postgres).
 
+use autoxide_kernel::db::Queries as _;
 use std::sync::Arc;
 
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::mail::Mailer;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::StatusCode;
-use sea_orm::ConnectionTrait;
 use serde_json::{Value, json};
 
 use crate::role::RoleInput;
@@ -67,16 +67,15 @@ async fn chain(test: &TestDatabase) -> (Chain, crate::testing::Services) {
     let parent = app.tenant("parent").await.unwrap();
     let child = app.tenant("child").await.unwrap();
     // `child` là con của `parent` (bảng khách của kernel ở database điều khiển).
-    let control = app.database();
+    let control = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
     control
-        .write()
-        .execute_raw(autoxide_kernel::database::statement(
-            control.write().get_database_backend(),
-            "UPDATE kernel_tenants SET parent_id = $1 WHERE id = $2",
-            [parent.id().as_uuid().into(), child.id().as_uuid().into()],
-        ))
+        .sql("UPDATE kernel_tenants SET parent_id = :parent WHERE id = :child")
+        .bind("parent", parent.id().as_uuid())
+        .bind("child", child.id().as_uuid())
+        .execute()
         .await
         .unwrap();
+    control.commit().await.unwrap();
     let admin_id = person(&services, &parent, "boss@parent.example").await;
     let write = parent.db().begin_write().await.unwrap();
     crate::role::grant_admin(&write, &parent, admin_id).await.unwrap();
@@ -106,7 +105,7 @@ async fn call(
     tenant: Option<&str>,
     body: Option<Value>,
 ) -> (StatusCode, Value) {
-    let method = axum::http::Method::from_bytes(method.as_bytes()).unwrap();
+    let method = autoxide_testkit::http::Method::from_name(method).unwrap();
     let mut request = chain.app.request(method, &format!("/api/v1/auth{path}")).token(token);
     if let Some(tenant) = tenant {
         request = request.header("autoxide-tenant", tenant);
@@ -115,7 +114,7 @@ async fn call(
         request = request.json(body);
     }
     let response = request.send().await.unwrap();
-    let status = response.status();
+    let status = response.status_code();
     (status, if response.body().is_empty() { Value::Null } else { response.json() })
 }
 
@@ -155,19 +154,15 @@ async fn uy_quyen_cha_vao_con_va_audit_hai_phia() {
         let path = format!("/customers/{}", buyer.id);
         let (status, _) = call(&chain, "PATCH", &path, &chain.agent, Some("child"), Some(json!({"disabled": true}))).await;
         assert_eq!(status, StatusCode::OK);
-        let rows = chain.child.database().read().query_all_raw(autoxide_kernel::database::statement(
-            chain.child.database().read().get_database_backend(),
-            "SELECT actor_access, actor_access_id FROM auth_events WHERE tenant_id = $1 AND name = 'auth.user_updated'",
-            [chain.child.id().as_uuid().into()],
-        )).await.unwrap();
+        let rows: Vec<(Option<String>, Option<uuid::Uuid>)> = chain.child.db().read()
+            .sql("SELECT actor_access, actor_access_id FROM auth_events WHERE tenant_id = :tenant AND name = 'auth.user_updated'")
+            .all().await.unwrap();
         assert_eq!(rows.len(), 1);
-        assert_eq!(rows[0].try_get::<Option<String>>("", "actor_access").unwrap().as_deref(), Some("delegation"));
-        assert_eq!(rows[0].try_get::<Option<uuid::Uuid>>("", "actor_access_id").unwrap().map(|id| id.to_string()), Some(delegation.clone()));
-        let granted_rows = chain.parent.database().read().query_all_raw(autoxide_kernel::database::statement(
-            chain.parent.database().read().get_database_backend(),
-            "SELECT id FROM auth_events WHERE tenant_id = $1 AND name = 'auth.delegation_granted'",
-            [chain.parent.id().as_uuid().into()],
-        )).await.unwrap();
+        assert_eq!(rows[0].0.as_deref(), Some("delegation"));
+        assert_eq!(rows[0].1.map(|id| id.to_string()), Some(delegation.clone()));
+        let granted_rows: Vec<(uuid::Uuid,)> = chain.parent.db().read()
+            .sql("SELECT id FROM auth_events WHERE tenant_id = :tenant AND name = 'auth.delegation_granted'")
+            .all().await.unwrap();
         assert_eq!(granted_rows.len(), 1);
 
         // Khách con thấy uỷ quyền nhận được.
@@ -241,15 +236,15 @@ async fn uy_quyen_role_doi_mfa_can_mfa() {
         let (status, _) = call(&chain, "GET", "/customers", &chain.agent, Some("child"), None).await;
         assert_eq!(status, StatusCode::OK);
 
-        let write = chain.parent.database().write();
+        let write = chain.parent.db().begin_write().await.unwrap();
         write
-            .execute_raw(autoxide_kernel::database::statement(
-                write.get_database_backend(),
-                "UPDATE auth_role SET requires_mfa = $1 WHERE id = $2",
-                [true.into(), uuid::Uuid::parse_str(&chain.role_id).unwrap().into()],
-            ))
+            .sql("UPDATE auth_role SET requires_mfa = :yes WHERE tenant_id = :tenant AND id = :id")
+            .bind("yes", true)
+            .bind("id", uuid::Uuid::parse_str(&chain.role_id).unwrap())
+            .execute()
             .await
             .unwrap();
+        write.commit().await.unwrap();
         // Ở khách nhà role không còn hiệu lực; ở khách con cũng vậy.
         let (status, _) = call(&chain, "GET", "/customers", &chain.agent, Some("child"), None).await;
         assert_eq!(status, StatusCode::FORBIDDEN);

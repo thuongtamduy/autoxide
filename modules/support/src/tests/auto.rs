@@ -1,16 +1,15 @@
 //! Trả lời tự động (D-230), với `FakeTextModel` trả phân loại định sẵn: chỉ gửi chữ đã duyệt hay mẫu
 //! câu của nguồn dữ liệu, luật quyết trong Rust, không bao giờ tự động cho việc rủi ro.
 
-use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
+use autoxide_kernel::time::{Duration, Timestamp};
 use std::sync::{Arc, Mutex};
 
 use autoxide_kernel::ai::TextModel;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_testkit::ai::FakeTextModel;
+use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::StatusCode;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -22,7 +21,7 @@ const ANSWER: &str = "Chào {customer_name}, cửa hàng mở cửa 8:00–21:00
 /// Đơn `DH1` của người mua `BUYER`: chỉ trả lời cho đúng chủ.
 struct Orders;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl FactSource for Orders {
     fn intents(&self) -> Vec<FactIntent> {
         vec![FactIntent {
@@ -79,7 +78,7 @@ async fn setup(test: &TestDatabase, auto_reply: bool, blocked: &[&str]) -> Setup
     let body = json!({"org_id": root, "name": "Giờ mở cửa", "bodies": {"vi": ANSWER, "en": "We open 8:00–21:00."}});
     let (_, saved) = call(&app, "POST", "/macros", "agent", Some(body)).await;
     let macro_id = saved["data"]["id"].as_str().unwrap().to_owned();
-    let due = (Timestamp::now() + SignedDuration::from_hours(24 * 30)).date_utc().to_string();
+    let due = (Timestamp::now() + Duration::from_hours(24 * 30)).date_utc().to_string();
     let approve =
         json!({"enabled": true, "questions": {"vi": ["Mấy giờ mở cửa?"]}, "review_due_on": due});
     let (status, body) =
@@ -341,20 +340,19 @@ async fn het_han_ra_lai_thoi_dung() {
         let setup = setup(test, true, &[]).await;
         setup.classify(setup.macro_answer(9900));
         // Ngày phải rà lại đã qua.
-        use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
-        crate::entity::saved_reply::Entity::update_many()
-            .col_expr(
-                crate::entity::saved_reply::Column::ReviewDueOn,
-                sea_orm::sea_query::Expr::value(
-                    (Timestamp::now() - SignedDuration::from_hours(24)).date_utc().to_string(),
-                ),
+        use crate::entity::saved_reply::Model as SavedReply;
+        let transaction = setup.app.default_tenant().db().begin_write().await.unwrap();
+        transaction
+            .update::<SavedReply>()
+            .set(
+                SavedReply::REVIEW_DUE_ON,
+                Some((Timestamp::now() - Duration::from_hours(24)).date_utc().to_string()),
             )
-            .filter(
-                crate::entity::saved_reply::Column::Id.eq(setup.macro_id.parse::<Uuid>().unwrap()),
-            )
-            .exec(setup.app.database().write())
+            .filter(SavedReply::ID.eq(setup.macro_id.parse::<Uuid>().unwrap()))
+            .exec()
             .await
             .unwrap();
+        transaction.commit().await.unwrap();
         let id = setup.ask("Mấy giờ mở cửa?").await;
         assert!(setup.automatic(&id).await.is_empty());
     })

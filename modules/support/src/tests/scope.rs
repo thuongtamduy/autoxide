@@ -10,8 +10,8 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::tenancy::{
     DEFAULT_TENANT, OrgId, OrgTree, TenantContext, TenantHint, root_of,
 };
+use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::StatusCode;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -20,7 +20,7 @@ use super::{Harness, call, harness_with};
 /// Bộ xác thực giả cho `principal_of`: người dùng của test theo ID.
 pub(crate) struct Directory(pub HashMap<Uuid, Principal>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl Authenticator for Directory {
     async fn authenticate(&self, _: Option<&str>, _: &TenantHint) -> Result<Principal, Error> {
         // Test chỉ cần `principal_of`; xác thực request do bộ xác thực của `TestApp` làm.
@@ -77,7 +77,7 @@ async fn tree_app(test: &TestDatabase) -> (Harness, Tree) {
         builder
     })
     .await;
-    let write = harness.app.database().begin_write().await.unwrap();
+    let write = harness.app.default_tenant().db().begin_write().await.unwrap();
     let root = OrgTree::insert_root(&write, DEFAULT_TENANT).await.unwrap();
     OrgTree::insert(&write, DEFAULT_TENANT, tree.a, root, 8).await.unwrap();
     OrgTree::insert(&write, DEFAULT_TENANT, tree.b, root, 8).await.unwrap();
@@ -266,7 +266,7 @@ async fn phan_cong_dong_thoi_mot_ben_thang() {
                     .send()
                     .await
                     .unwrap()
-                    .status()
+                    .status_code()
             }
         };
         let (one, two) = tokio::join!(send(0x51), send(0x52));

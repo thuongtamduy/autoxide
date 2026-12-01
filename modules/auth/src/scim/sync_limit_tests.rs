@@ -11,8 +11,8 @@ use autoxide_kernel::entitlement::{
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
+use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::StatusCode;
 use serde_json::{Value, json};
 
 use super::entity::ScimMappingRow;
@@ -45,7 +45,7 @@ impl Members {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl Entitlements for Members {
     async fn snapshot(&self, _: TenantId) -> Result<Arc<TenantEntitlements>, Error> {
         Ok(Arc::new(

@@ -19,7 +19,7 @@ use super::{
 /// `Tender` loại `gift_card`: `input = {"code": "…"}`.
 pub(crate) struct GiftCardTender(pub Arc<CustomersService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl Tender for GiftCardTender {
     fn kind(&self) -> &'static str {
         GIFT_CARD
@@ -64,7 +64,7 @@ impl Tender for GiftCardTender {
 /// `Tender` loại `store_credit`: số dư của chính người mua; `input = {"amount": <tối đa>}` (tuỳ chọn).
 pub(crate) struct StoreCreditTender(pub Arc<CustomersService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl Tender for StoreCreditTender {
     fn kind(&self) -> &'static str {
         CREDIT
@@ -82,13 +82,14 @@ impl Tender for StoreCreditTender {
         self.0.stored_value_allowed(tenant, &STORE_CREDIT).await?;
         let buyer = buyer.ok_or_else(need_account)?;
         let profile = self.0.me(tenant, buyer).await?;
-        let read = tenant.database().read();
+        let db = tenant.db();
+        let read = db.read();
         // Số dư của tiền tệ khác (vd VND cho đơn USD) không trả được, không quy đổi theo đơn vị nhỏ (PT-6).
-        let credit_currency = self.0.credit_currency(read, tenant, profile.id).await?;
+        let credit_currency = self.0.credit_currency(&read, profile.id).await?;
         if credit_currency.as_deref().is_some_and(|code| code != max.currency().code()) {
             return Err(insufficient(0));
         }
-        let balance = self.0.credit_balance(read, tenant, profile.id).await?;
+        let balance = self.0.credit_balance(&read, profile.id).await?;
         let cap = input["amount"].as_i64().unwrap_or(i64::MAX);
         let wanted =
             Money::new(Ord::max(Ord::min(Ord::min(balance, max.minor()), cap), 0), max.currency());
@@ -106,7 +107,7 @@ impl Tender for StoreCreditTender {
 /// `autoxide doctor`: cảnh báo khi thẻ quà tặng / số dư đã bật (cần đối chiếu NĐ 52/2024).
 pub(crate) struct StoredValueCheck(pub bool);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl autoxide_kernel::doctor::Probe for StoredValueCheck {
     async fn probe(&self) -> autoxide_kernel::doctor::Finding {
         if self.0 {

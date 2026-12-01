@@ -1,8 +1,8 @@
 //! Tính lại `auth_user.search_text` dạng bỏ dấu (`search::fold`), để "dat" tìm ra "Đạt"
 //! như nhau trên SQLite và Postgres (D-104).
 
+use autoxide_kernel::migration::prelude::sea_orm::ConnectionTrait;
 use autoxide_kernel::migration::prelude::*;
-use sea_orm::ConnectionTrait;
 
 pub(crate) struct Migration;
 
@@ -12,7 +12,7 @@ impl MigrationName for Migration {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl MigrationTrait for Migration {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         // Dùng chính hàm của kernel: đổi cách bỏ dấu về sau thì phải thêm migration tính

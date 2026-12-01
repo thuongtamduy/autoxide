@@ -53,7 +53,7 @@ pub(crate) struct FakeInventory {
     pub own_alerts: Mutex<Vec<(Uuid, Uuid)>>,
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl Inventory for FakeInventory {
     async fn availability(
         &self,

@@ -3,13 +3,13 @@
 //! tặng; điều chỉnh điểm tay có `reference` + lý do (D-184); xem điểm và sổ điểm.
 
 use autoxide_kernel::access::{OrgTarget, Principal};
+use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
-use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext};
+use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::tenancy::{OrgId, TenantContext};
+use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
-use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, QueryOrder, Set};
 use uuid::Uuid;
 
 use super::current_rule;
@@ -92,7 +92,7 @@ fn effective(from: Option<Timestamp>) -> Result<Timestamp, Error> {
     let at = now();
     match from {
         None => Ok(at),
-        Some(from) if from < at - SignedDuration::from_mins(1) => Err(past_effective()),
+        Some(from) if from < at - Duration::from_mins(1) => Err(past_effective()),
         Some(from) => Ok(from),
     }
 }
@@ -110,7 +110,7 @@ impl CustomersService {
     ) -> Result<(), Error> {
         principal
             .require_at(
-                tenant.database().read(),
+                &tenant.db().read(),
                 permission,
                 OrgTarget::new(autoxide_kernel::tenancy::root_of(tenant.id()), None),
             )
@@ -146,20 +146,23 @@ impl CustomersService {
             return Err(Error::validation(problems));
         }
         let from = effective(input.effective_from)?;
-        let row = loyalty_rule::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            tenant_id: Set(tenant.id().as_uuid()),
-            earn_per_minor: Set(input.earn_per_minor),
-            points_per_unit: Set(input.points_per_unit),
-            point_value_minor: Set(input.point_value_minor),
-            currency: Set(input.currency),
-            points_valid_months: Set(input.points_valid_months),
-            min_redeem_points: Set(input.min_redeem_points),
-            max_redeem_ratio_bp: Set(input.max_redeem_ratio_bp),
-            effective_from: Set(from),
-            created_at: Set(now()),
+        let row = loyalty_rule::Model {
+            id: Uuid::now_v7(),
+            tenant_id: TenantKey::new(tenant.id()),
+            earn_per_minor: input.earn_per_minor,
+            points_per_unit: input.points_per_unit,
+            point_value_minor: input.point_value_minor,
+            currency: input.currency,
+            points_valid_months: input.points_valid_months,
+            min_redeem_points: input.min_redeem_points,
+            max_redeem_ratio_bp: input.max_redeem_ratio_bp,
+            effective_from: from,
+            created_at: now(),
         };
-        Ok(row.insert(tenant.database().write()).await?)
+        let transaction = tenant.db().begin_write().await?;
+        transaction.insert(row.clone()).exec().await?;
+        transaction.commit().await?;
+        Ok(row)
     }
 
     pub(crate) async fn rules(
@@ -167,9 +170,7 @@ impl CustomersService {
         tenant: &TenantContext,
         page: &PageRequest,
     ) -> Result<Page<loyalty_rule::Model>, Error> {
-        let select = loyalty_rule::Entity::find().scoped(tenant);
-        fetch_page(select, loyalty_rule::Column::Id, |row| row.id, page, tenant.database().read())
-            .await
+        tenant.db().read().find::<loyalty_rule::Model>().page(loyalty_rule::Model::ID, page).await
     }
 
     pub(crate) async fn add_tier(
@@ -211,19 +212,22 @@ impl CustomersService {
             return Err(Error::validation(problems));
         }
         let from = effective(input.effective_from)?;
-        let row = tier::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            tenant_id: Set(tenant.id().as_uuid()),
-            code: Set(input.code),
-            name: Set(input.name.trim().to_owned()),
-            threshold_minor: Set(input.threshold_minor),
-            currency: Set(input.currency),
-            earn_multiplier_bp: Set(input.earn_multiplier_bp),
-            rank: Set(input.rank),
-            effective_from: Set(from),
-            created_at: Set(now()),
+        let row = tier::Model {
+            id: Uuid::now_v7(),
+            tenant_id: TenantKey::new(tenant.id()),
+            code: input.code,
+            name: input.name.trim().to_owned(),
+            threshold_minor: input.threshold_minor,
+            currency: input.currency,
+            earn_multiplier_bp: input.earn_multiplier_bp,
+            rank: input.rank,
+            effective_from: from,
+            created_at: now(),
         };
-        Ok(row.insert(tenant.database().write()).await?)
+        let transaction = tenant.db().begin_write().await?;
+        transaction.insert(row.clone()).exec().await?;
+        transaction.commit().await?;
+        Ok(row)
     }
 
     pub(crate) async fn tiers(
@@ -231,8 +235,7 @@ impl CustomersService {
         tenant: &TenantContext,
         page: &PageRequest,
     ) -> Result<Page<tier::Model>, Error> {
-        let select = tier::Entity::find().scoped(tenant);
-        fetch_page(select, tier::Column::Id, |row| row.id, page, tenant.database().read()).await
+        tenant.db().read().find::<tier::Model>().page(tier::Model::ID, page).await
     }
 
     pub(crate) async fn add_program(
@@ -272,18 +275,21 @@ impl CustomersService {
             return Err(Error::validation(problems));
         }
         let at = now();
-        let row = voucher_program::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            tenant_id: Set(tenant.id().as_uuid()),
-            kind: Set(input.kind),
-            promotion_id: Set(input.promotion_id),
-            points_cost: Set(input.points_cost),
-            min_order_minor: Set(input.min_order_minor),
-            active: Set(true),
-            created_at: Set(at),
-            updated_at: Set(at),
+        let row = voucher_program::Model {
+            id: Uuid::now_v7(),
+            tenant_id: TenantKey::new(tenant.id()),
+            kind: input.kind,
+            promotion_id: input.promotion_id,
+            points_cost: input.points_cost,
+            min_order_minor: input.min_order_minor,
+            active: true,
+            created_at: at,
+            updated_at: at,
         };
-        Ok(row.insert(tenant.database().write()).await?)
+        let transaction = tenant.db().begin_write().await?;
+        transaction.insert(row.clone()).exec().await?;
+        transaction.commit().await?;
+        Ok(row)
     }
 
     /// Bật / tắt một chương trình voucher.
@@ -295,9 +301,12 @@ impl CustomersService {
         active: bool,
     ) -> Result<voucher_program::Model, Error> {
         self.require_tenant_wide(tenant, principal, &LOYALTY_MANAGE).await?;
-        let row = voucher_program::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let db = tenant.db();
+        let mut row = db
+            .read()
+            .find::<voucher_program::Model>()
+            .filter(voucher_program::Model::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| {
                 Error::not_found(
@@ -305,10 +314,19 @@ impl CustomersService {
                     "No active voucher reward with this id.",
                 )
             })?;
-        let mut row: voucher_program::ActiveModel = row.into();
-        row.active = Set(active);
-        row.updated_at = Set(now());
-        Ok(row.update(tenant.database().write()).await?)
+        let at = now();
+        let transaction = db.begin_write().await?;
+        transaction
+            .update::<voucher_program::Model>()
+            .set(voucher_program::Model::ACTIVE, active)
+            .set(voucher_program::Model::UPDATED_AT, at)
+            .filter(voucher_program::Model::ID.eq(id))
+            .exec()
+            .await?;
+        transaction.commit().await?;
+        row.active = active;
+        row.updated_at = at;
+        Ok(row)
     }
 
     pub(crate) async fn programs_page(
@@ -317,18 +335,13 @@ impl CustomersService {
         page: &PageRequest,
         only_active: bool,
     ) -> Result<Page<voucher_program::Model>, Error> {
-        let mut select = voucher_program::Entity::find().scoped(tenant);
+        let db = tenant.db();
+        let read = db.read();
+        let mut select = read.find::<voucher_program::Model>();
         if only_active {
-            select = select.filter(voucher_program::Column::Active.eq(true));
+            select = select.filter(voucher_program::Model::ACTIVE.eq(true));
         }
-        fetch_page(
-            select,
-            voucher_program::Column::Id,
-            |row| row.id,
-            page,
-            tenant.database().read(),
-        )
-        .await
+        select.page(voucher_program::Model::ID, page).await
     }
 
     /// Điểm của hồ sơ `profile_id` (không kiểm quyền).
@@ -337,16 +350,17 @@ impl CustomersService {
         tenant: &TenantContext,
         profile_id: Uuid,
     ) -> Result<PointsView, Error> {
-        let read = tenant.database().read();
-        let (balance, held) = self.balance_of(read, tenant, profile_id).await?;
-        let lots = points_lot::Entity::find()
-            .filter(points_lot::Column::ProfileId.eq(profile_id))
-            .filter(points_lot::Column::Remaining.gt(0))
-            .scoped(tenant)
-            .order_by_asc(points_lot::Column::ExpiresAt)
-            .all(read)
+        let db = tenant.db();
+        let read = db.read();
+        let (balance, held) = self.balance_of(&read, profile_id).await?;
+        let lots = read
+            .find::<points_lot::Model>()
+            .filter(points_lot::Model::PROFILE_ID.eq(profile_id))
+            .filter(points_lot::Model::REMAINING.gt(0))
+            .order_asc(points_lot::Model::EXPIRES_AT)
+            .all()
             .await?;
-        let rule = current_rule(read, tenant, now()).await?;
+        let rule = current_rule(&read, now()).await?;
         Ok(PointsView { balance, held, lots, rule })
     }
 
@@ -357,10 +371,12 @@ impl CustomersService {
         profile_id: Uuid,
         page: &PageRequest,
     ) -> Result<Page<points_entry::Model>, Error> {
-        let select = points_entry::Entity::find()
-            .filter(points_entry::Column::ProfileId.eq(profile_id))
-            .scoped(tenant);
-        fetch_page(select, points_entry::Column::Id, |row| row.id, page, tenant.database().read())
+        tenant
+            .db()
+            .read()
+            .find::<points_entry::Model>()
+            .filter(points_entry::Model::PROFILE_ID.eq(profile_id))
+            .page(points_entry::Model::ID, page)
             .await
     }
 
@@ -376,12 +392,10 @@ impl CustomersService {
         reason: &str,
     ) -> Result<PointsView, Error> {
         let row = self.get(tenant, principal, profile_id).await?;
+        let db = tenant.db();
+        let read = db.read();
         principal
-            .require_at(
-                tenant.database().read(),
-                &LOYALTY_ADJUST,
-                OrgTarget::new(OrgId::from_uuid(row.org_id), None),
-            )
+            .require_at(&read, &LOYALTY_ADJUST, OrgTarget::new(OrgId::from_uuid(row.org_id), None))
             .await?;
         let mut problems = Vec::new();
         // Có trần: `-points` và điểm × giá trị điểm không được tràn `i64` (PT-5).
@@ -402,22 +416,20 @@ impl CustomersService {
         }
         let reference = format!("adjust:{}", reference.trim());
         let actor = Actor::user(principal.user_id());
-        let read = tenant.database().read();
-        let rule = current_rule(read, tenant, now()).await?.ok_or_else(|| {
+        let rule = current_rule(&read, now()).await?.ok_or_else(|| {
             Error::new(
                 ErrorKind::Conflict,
                 "customers.no_loyalty_rule",
                 "Add a loyalty rule before adjusting points.",
             )
         })?;
-        let done = points_entry::Entity::find()
-            .filter(points_entry::Column::Reference.eq(reference.as_str()))
-            .scoped(tenant)
-            .one(read)
-            .await?
-            .is_some();
+        let done = read
+            .find::<points_entry::Model>()
+            .filter(points_entry::Model::REFERENCE.eq(reference.clone()))
+            .exists()
+            .await?;
         if !done {
-            let transaction = tenant.database().begin_write().await?;
+            let transaction = db.begin_write().await?;
             if points > 0 {
                 let lot = NewLot {
                     profile_id,

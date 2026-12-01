@@ -6,12 +6,11 @@
 use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::http::{Schema, Validate};
 use autoxide_kernel::mcp::{PageInput, Tool};
 use autoxide_kernel::tenancy::TenantContext;
 use serde::Deserialize;
-use utoipa::ToSchema;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::http::views::{
     CustomerContact, CustomerGroupPreview, CustomerGroupResponse, CustomerResponse, try_page,
@@ -22,7 +21,7 @@ use crate::segments::{GroupInput, GroupRule};
 use crate::service::CustomersService;
 
 /// Which customers to find.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SearchCustomersInput {
     /// A name (accents do not matter), a phone number or an email.
@@ -40,7 +39,7 @@ pub(crate) struct SearchCustomersInput {
 }
 
 /// One customer.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CustomerIdInput {
     /// Id of the customer profile.
@@ -48,7 +47,7 @@ pub(crate) struct CustomerIdInput {
 }
 
 /// Why the full contact details are needed.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RevealContactInput {
     /// Id of the customer profile.
@@ -58,7 +57,7 @@ pub(crate) struct RevealContactInput {
 }
 
 /// A page of groups.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ListGroupsInput {
     /// 1 to 200; default 50.
@@ -70,7 +69,7 @@ pub(crate) struct ListGroupsInput {
 }
 
 /// A group to create (no `id`) or change (with `id`).
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct UpsertGroupInput {
     /// Id of the group to change; omitted: create one.
@@ -92,7 +91,7 @@ pub(crate) struct UpsertGroupInput {
 }
 
 /// One group.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct GroupIdInput {
     /// Id of the group.

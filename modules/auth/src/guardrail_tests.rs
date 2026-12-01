@@ -1,14 +1,14 @@
 //! Rào quyền tối đa cho khách con (bước 54, D-20261119-step54-guardrails), qua REST với module
 //! `auth` thật trên ba khách ông – cha – cháu (cả SQLite và Postgres).
 
+use autoxide_kernel::db::Queries as _;
 use std::sync::Arc;
 
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::mail::Mailer;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::StatusCode;
-use sea_orm::ConnectionTrait;
 use serde_json::{Value, json};
 
 use crate::user::NewUser;
@@ -46,13 +46,13 @@ async fn call(
     token: &str,
     body: Option<Value>,
 ) -> (StatusCode, Value) {
-    let method = axum::http::Method::from_bytes(method.as_bytes()).unwrap();
+    let method = autoxide_testkit::http::Method::from_name(method).unwrap();
     let mut request = app.request(method, &format!("/api/v1/auth{path}")).token(token);
     if let Some(body) = body {
         request = request.json(body);
     }
     let response = request.send().await.unwrap();
-    let status = response.status();
+    let status = response.status_code();
     (status, if response.body().is_empty() { Value::Null } else { response.json() })
 }
 
@@ -74,18 +74,17 @@ async fn rao_khach_con_chan_ca_admin_va_khach_chau() {
         let parent = app.tenant("parent").await.unwrap();
         let child = app.tenant("child").await.unwrap();
         // Cây khách: grandpa → parent → child (bảng khách của kernel ở database điều khiển).
-        let control = app.database();
+        let control = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
         for (up, down) in [(&grandpa, &parent), (&parent, &child)] {
             control
-                .write()
-                .execute_raw(autoxide_kernel::database::statement(
-                    control.write().get_database_backend(),
-                    "UPDATE kernel_tenants SET parent_id = $1 WHERE id = $2",
-                    [up.id().as_uuid().into(), down.id().as_uuid().into()],
-                ))
+                .sql("UPDATE kernel_tenants SET parent_id = :up WHERE id = :down")
+                .bind("up", up.id().as_uuid())
+                .bind("down", down.id().as_uuid())
+                .execute()
                 .await
                 .unwrap();
         }
+        control.commit().await.unwrap();
         let old = admin_of(&services, &app, &grandpa, "grandpa").await;
         let mid = admin_of(&services, &app, &parent, "parent").await;
         let young = admin_of(&services, &app, &child, "child").await;
@@ -176,15 +175,14 @@ async fn tach_khach_dang_bi_rao_khach_moi_van_bi_rao() {
         let child = app.tenant("child").await.unwrap();
         let spinoff = app.tenant("spinoff").await.unwrap();
         let control = app.database();
-        control
-            .write()
-            .execute_raw(autoxide_kernel::database::statement(
-                control.write().get_database_backend(),
-                "UPDATE kernel_tenants SET parent_id = $1 WHERE id = $2",
-                [parent.id().as_uuid().into(), child.id().as_uuid().into()],
-            ))
+        let tree = autoxide_testkit::all_tenants(control).begin_write().await.unwrap();
+        tree.sql("UPDATE kernel_tenants SET parent_id = :parent WHERE id = :child")
+            .bind("parent", parent.id().as_uuid())
+            .bind("child", child.id().as_uuid())
+            .execute()
             .await
             .unwrap();
+        tree.commit().await.unwrap();
         let boss = admin_of(&services, &app, &parent, "parent").await;
         let rail = |tenant: &TenantContext| format!("/guardrails/{}", tenant.id().as_uuid());
         let body = json!({"max_permissions": ["auth.roles.read"]});
@@ -199,8 +197,31 @@ async fn tach_khach_dang_bi_rao_khach_moi_van_bi_rao() {
             autoxide_kernel::event::Outbox::standalone("auth"),
         );
         let (source, target) = (child.id().as_uuid(), spinoff.id().as_uuid());
+        let rails_of = async |tenant: uuid::Uuid| -> i64 {
+            let rows: Vec<(i64,)> = autoxide_testkit::all_tenants(control)
+                .read()
+                .sql(
+                    "SELECT COUNT(*) AS n FROM auth_tenant_guardrails WHERE tenant_id = :tenant_id",
+                )
+                .bind("tenant_id", tenant)
+                .all()
+                .await
+                .unwrap();
+            rows[0].0
+        };
+        // Đường của hook bước chuyển (`SwitchHook`): ghi trên transaction kernel trao; bước chuyển lỗi (huỷ) thì
+        // khách mới không có rào nào, rào của khách nguồn giữ nguyên.
+        let switch = autoxide_testkit::all_tenants(control).begin_write().await.unwrap();
+        guardrails.carry_on_split_in(&switch, source, target).await.unwrap();
+        switch.rollback().await.unwrap();
+        assert_eq!((rails_of(source).await, rails_of(target).await), (1, 0));
+        // Bước chuyển thành công (commit), rồi lưới an toàn sau event chạy lại: đúng một rào, không nhân đôi.
+        let switch = autoxide_testkit::all_tenants(control).begin_write().await.unwrap();
+        guardrails.carry_on_split_in(&switch, source, target).await.unwrap();
+        switch.commit().await.unwrap();
         guardrails.carry_on_split(source, target).await.unwrap();
         guardrails.carry_on_split(source, target).await.unwrap();
+        assert_eq!((rails_of(source).await, rails_of(target).await), (1, 1));
 
         let young = admin_of(&services, &app, &spinoff, "spinoff").await;
         let (status, _) = call(&app, "GET", "/roles", &young, None).await;

@@ -2,10 +2,10 @@
 //! D-117). Token còn hạn, chưa dùng được chép sang (link trong mail đã gửi vẫn dùng được); hai
 //! bảng cũ bị bỏ.
 
+use autoxide_kernel::migration::prelude::sea_orm::ConnectionTrait;
 use autoxide_kernel::migration::prelude::*;
 use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::tokens::tokens_migration;
-use sea_orm::ConnectionTrait;
 use uuid::Uuid;
 
 pub(crate) struct Migration;
@@ -16,7 +16,7 @@ impl MigrationName for Migration {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl MigrationTrait for Migration {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         tokens_migration("m0019_move_tokens", "auth").up(manager).await?;
@@ -85,9 +85,9 @@ mod tests {
     use autoxide_kernel::database::Database;
     use autoxide_kernel::migration::{Migrator, ModuleMigrations};
     use autoxide_kernel::secret::sha256;
+    use autoxide_kernel::time::Duration;
     use autoxide_kernel::tokens::OneTimeTokens;
     use autoxide_testkit::TestDatabase;
-    use jiff::SignedDuration;
 
     use super::*;
 
@@ -125,8 +125,9 @@ mod tests {
                 ])
                 .to_owned();
             database.write().execute(&insert_user).await.unwrap();
-            let later = now + SignedDuration::from_hours(1);
-            let rows: [(&str, Vec<&str>, Vec<sea_orm::Value>); 3] = [
+            let later = now + Duration::from_hours(1);
+            let rows: [(&str, Vec<&str>, Vec<autoxide_kernel::migration::prelude::sea_orm::Value>);
+                3] = [
                 (
                     "auth_password_reset",
                     vec!["id", "user_id", "token_hash", "expires_at", "used_at", "created_at"],

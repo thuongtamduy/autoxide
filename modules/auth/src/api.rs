@@ -102,7 +102,7 @@ impl User {
 //
 // `#[async_trait]`: Rust chưa cho gọi hàm `async` của trait qua `dyn Trait`; macro
 // này đổi hàm `async` thành hàm trả về `Box<dyn Future>` để gọi được.
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 pub trait Users: Send + Sync {
     /// The user with ID `id` of tenant `tenant`, or `None` if there is none.
     async fn find(&self, tenant: &TenantContext, id: Uuid) -> Result<Option<User>, Error>;
@@ -111,7 +111,7 @@ pub trait Users: Send + Sync {
 /// A tenant's administrator: an active user with a role carrying every permission (role `admin`).
 /// The `notifications` module uses it to send platform notifications (overdue subscription, nearing a limit…)
 /// to the administrators of every tenant (step 35, D-348).
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 pub trait TenantAdmins: Send + Sync {
     /// Active administrators of tenant `tenant`, ordered by ID.
     async fn admins(&self, tenant: &TenantContext) -> Result<Vec<User>, Error>;
@@ -153,7 +153,7 @@ impl NewAccount {
 /// Creates an account. The binary uses this trait for the `autoxide user create` command; it does not
 /// check permissions — the caller is responsible (the CLI command runs with the authority of the
 /// server operator).
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 pub trait Accounts: Send + Sync {
     /// Creates an account. Errors: invalid or already used email (`auth.email_taken`), password that
     /// fails the length rules (`validation_failed`).
@@ -206,7 +206,7 @@ impl InvitationSummary {
 
 /// Invites a user by email (D-312). Does not check permissions — the caller is responsible (the CLI command
 /// runs with the operator's authority, platform provisioning).
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 pub trait Invitations: Send + Sync {
     /// Invites `invitation.email` to tenant `tenant`. Errors: invalid email, unknown role
     /// (`validation_failed`).
@@ -220,7 +220,7 @@ pub trait Invitations: Send + Sync {
 /// Tasks for the server operator when no one can sign in to do them through the API. The binary uses it for the
 /// `autoxide user reset-mfa` command; does not check permissions — the CLI command runs with the operator's
 /// authority (D-159).
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 pub trait AccountRecovery: Send + Sync {
     /// Turns off two-step verification (TOTP and recovery codes) of the account with email `email`, as an
     /// administrator does through `DELETE /api/v1/auth/users/{id}/mfa`: for the sole admin who lost their
@@ -257,7 +257,7 @@ impl PhoneCodeSent {
 /// Sends and verifies one-time codes over SMS for phone-number sign-in (step 47, D-20261120-phone-accounts).
 /// `compliance` implements it (holding the rules for accepted numbers, send limits, the SMS sender) and plugs
 /// it in with [`AuthExtensions::set_phone_codes`] because it registers after `auth`.
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 pub trait PhoneCodes: Send + Sync {
     /// Sends a code to number `phone` (not normalized). Errors when the number is not accepted, too many sends, or SMS fails.
     async fn send(

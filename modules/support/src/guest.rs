@@ -4,25 +4,22 @@
 //! qua email hay SMS. Đăng ký tài khoản sau đó thì `POST /me/claim` gộp các phiếu cùng liên lạc đã
 //! xác thực vào tài khoản.
 
-use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
-use std::time::Duration;
+use autoxide_kernel::time::{Duration, Timestamp};
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::antispam::{Claim, Limits, Submission as Check, Verdict};
+use autoxide_kernel::db::{Cond, Queries as _, TenantKey};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::http::ClientInfo;
 use autoxide_kernel::phone::PhoneNumber;
 use autoxide_kernel::secret::sha256;
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::throttle::{Outcome, Throttle};
 use autoxide_notifications::api::{Notification, Recipient};
-use sea_orm::{ColumnTrait, Condition, EntityTrait, IntoActiveModel, QueryFilter, Set};
 use serde_json::json;
 use uuid::Uuid;
 
-use crate::entity::ticket;
 use crate::events::{self, Change};
 use crate::notify::VERIFICATION_CODE;
 use crate::service::{MODULE, SupportService, Ticket, finish, not_found, now};
@@ -38,7 +35,7 @@ const OTP_MINUTES: i64 = 15;
 const OTP_ATTEMPTS: i32 = 5;
 /// Xin mã mới tối đa 5 lần mỗi giờ cho một phiếu.
 const OTP_PER_HOUR: u32 = 5;
-const HOUR: Duration = Duration::from_secs(3600);
+const HOUR: std::time::Duration = std::time::Duration::from_secs(3600);
 
 /// Phiếu người mua mở trên website.
 #[derive(Debug, Clone, Default)]
@@ -168,14 +165,17 @@ impl SupportService {
         id: Uuid,
         token: &str,
     ) -> Result<Ticket, Error> {
-        let row = ticket::Entity::find_by_id(id)
-            .filter(ticket::Column::TokenHash.eq(sha256(token.trim())))
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let row = tenant
+            .db()
+            .read()
+            .find::<Ticket>()
+            .filter(Ticket::ID.eq(id))
+            .filter(Ticket::TOKEN_HASH.eq(Some(sha256(token.trim()))))
+            .one()
             .await?
             .ok_or_else(|| not_found(id))?;
         let expired = row.closed_at.is_some_and(|closed| {
-            closed + SignedDuration::from_hours(24 * self.config.token_days_after_close)
+            closed + Duration::from_hours(24 * self.config.token_days_after_close)
                 < Timestamp::now()
         });
         if expired { Err(not_found(id)) } else { Ok(row) }
@@ -205,26 +205,25 @@ impl SupportService {
             return self.by_token(tenant, id, token).await;
         };
         let expected = self.code_hash(tenant, id, code).await?;
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         // Khoá dòng phiếu: N lần đoán mã cùng lúc nối đuôi nhau, mỗi lần thấy số lần thử của lần
         // trước — không thì Postgres cho cả N cùng thấy 0 lần thử và giới hạn 5 lần mất tác dụng.
-        let current = crate::service::lock_ticket(&transaction, tenant, id).await?;
+        let current = crate::service::lock_ticket(&transaction, id).await?;
         let live = current.otp_expires_at.is_some_and(|at| at > Timestamp::now())
             && current.otp_attempts < OTP_ATTEMPTS;
-        let mut row = current.clone().into_active_model();
+        let mut row = current.clone();
         if live && current.otp_hash.as_deref() == Some(expected.as_str()) {
-            row.verified_at = Set(Some(now()));
-            row.otp_hash = Set(None);
-            row.otp_expires_at = Set(None);
-            row.otp_attempts = Set(0);
-            let after =
-                ticket::Entity::update(row).validate()?.scoped(tenant).exec(&transaction).await?;
+            row.verified_at = Some(now());
+            row.otp_hash = None;
+            row.otp_expires_at = None;
+            row.otp_attempts = 0;
+            let after = crate::service::save_ticket(&transaction, row).await?;
             transaction.commit().await?;
             return Ok(after);
         }
         // Sai mã: đếm lần thử (quá 5 lần thì mã cũ hết dùng được).
-        row.otp_attempts = Set(current.otp_attempts.saturating_add(1));
-        ticket::Entity::update(row).validate()?.scoped(tenant).exec(&transaction).await?;
+        row.otp_attempts = current.otp_attempts.saturating_add(1);
+        crate::service::save_ticket(&transaction, row).await?;
         transaction.commit().await?;
         Err(code_invalid())
     }
@@ -247,17 +246,18 @@ impl SupportService {
         };
         let code = random_code()?;
         let hash = self.code_hash(tenant, ticket.id, &code).await?;
-        let transaction = tenant.database().begin_write().await?;
-        let current = ticket::Entity::find_by_id(ticket.id)
-            .scoped(tenant)
-            .one(&transaction)
-            .await?
-            .ok_or_else(|| not_found(ticket.id))?;
-        let mut row = current.into_active_model();
-        row.otp_hash = Set(Some(hash));
-        row.otp_expires_at = Set(Some(now() + SignedDuration::from_mins(OTP_MINUTES)));
-        row.otp_attempts = Set(0);
-        ticket::Entity::update(row).validate()?.scoped(tenant).exec(&transaction).await?;
+        let transaction = tenant.db().begin_write().await?;
+        let updated = transaction
+            .update::<Ticket>()
+            .set(Ticket::OTP_HASH, Some(hash))
+            .set(Ticket::OTP_EXPIRES_AT, Some(now() + Duration::from_mins(OTP_MINUTES)))
+            .set(Ticket::OTP_ATTEMPTS, 0)
+            .filter(Ticket::ID.eq(ticket.id))
+            .exec()
+            .await?;
+        if updated == 0 {
+            return Err(not_found(ticket.id));
+        }
         transaction.commit().await?;
         // Gửi NGOÀI transaction ghi (luật dữ liệu: transaction ghi không gọi ra ngoài).
         let mut notification = Notification::new(
@@ -303,12 +303,12 @@ impl SupportService {
         proof: Option<(Uuid, String)>,
     ) -> Result<u64, Error> {
         let user = principal.user_id();
-        let mut any = Condition::any();
+        let mut any = Cond::any();
         let mut has = false;
         if let Some(accounts) = &self.parts.accounts
             && let Some(phone) = accounts.verified_phone(tenant.id(), user).await?
         {
-            any = any.add(ticket::Column::RequesterPhone.eq(phone.as_str()));
+            any = any.with(Ticket::REQUESTER_PHONE.eq(Some(phone.as_str().to_owned())));
             has = true;
         }
         if let Some((id, token)) = proof {
@@ -317,36 +317,36 @@ impl SupportService {
                 return Err(verification_required_for_claim());
             }
             if let Some(email) = row.requester_email {
-                any = any.add(ticket::Column::RequesterEmail.eq(email));
+                any = any.with(Ticket::REQUESTER_EMAIL.eq(Some(email)));
             }
             if let Some(phone) = row.requester_phone {
-                any = any.add(ticket::Column::RequesterPhone.eq(phone));
+                any = any.with(Ticket::REQUESTER_PHONE.eq(Some(phone)));
             }
             has = true;
         }
         if !has {
             return Ok(0);
         }
-        let transaction = tenant.database().begin_write().await?;
-        let rows = ticket::Entity::find()
+        let transaction = tenant.db().begin_write().await?;
+        let rows = transaction
+            .find::<Ticket>()
             .filter(any)
-            .filter(ticket::Column::RequesterUserId.is_null())
-            .filter(ticket::Column::VerifiedAt.is_not_null())
-            .scoped(tenant)
-            .all(&transaction)
+            .filter(Ticket::REQUESTER_USER_ID.is_null())
+            .filter(Ticket::VERIFIED_AT.is_not_null())
+            .all()
             .await?;
         let ids: Vec<Uuid> = rows.iter().map(|row| row.id).collect();
         if ids.is_empty() {
             transaction.rollback().await?;
             return Ok(0);
         }
-        let result = ticket::Entity::update_many()
-            .col_expr(ticket::Column::RequesterUserId, sea_orm::sea_query::Expr::value(user))
-            .col_expr(ticket::Column::UpdatedAt, sea_orm::sea_query::Expr::value(now()))
-            .filter(ticket::Column::Id.is_in(ids.clone()))
-            .filter(ticket::Column::RequesterUserId.is_null())
-            .scoped(tenant)
-            .exec(&transaction)
+        let claimed = transaction
+            .update::<Ticket>()
+            .set(Ticket::REQUESTER_USER_ID, Some(user))
+            .set(Ticket::UPDATED_AT, now())
+            .filter(Ticket::ID.is_in(ids.clone()))
+            .filter(Ticket::REQUESTER_USER_ID.is_null())
+            .exec()
             .await?;
         let event = events::TicketsClaimed(Change {
             before: None,
@@ -357,7 +357,7 @@ impl SupportService {
             .record(&transaction, tenant, Actor::from(principal), None, &event)
             .await?;
         transaction.commit().await?;
-        Ok(result.rows_affected)
+        Ok(claimed)
     }
 
     /// Nhận lại (pha hai của chống spam): token form đã dùng thì trả phiếu cũ.
@@ -372,7 +372,7 @@ impl SupportService {
         let Some(id) = result.and_then(|raw| raw.parse::<Uuid>().ok()) else {
             return Ok(None);
         };
-        Ok(ticket::Entity::find_by_id(id).scoped(tenant).one(tenant.database().read()).await?)
+        tenant.db().read().find::<Ticket>().filter(Ticket::ID.eq(id)).one().await
     }
 }
 
@@ -413,7 +413,7 @@ fn phantom(tenant: &TenantContext, opening: &Opening) -> Ticket {
     let at = now();
     Ticket {
         id: Uuid::now_v7(),
-        tenant_id: tenant.id().as_uuid(),
+        tenant_id: TenantKey::new(tenant.id()),
         org_id: opening.org_id.unwrap_or_else(|| tenant.id().as_uuid()),
         number: "000000".to_owned(),
         requester_user_id: None,

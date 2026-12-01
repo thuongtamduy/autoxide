@@ -7,16 +7,13 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{Path, Query, Schema, State, ValidJson, Validate, endpoint};
 use autoxide_kernel::money::Money;
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
 use autoxide_kernel::response::{Created, Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
-use axum::extract::{Path, Query, State};
 use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::entity::{gift_card, store_credit};
 use crate::permissions::STORED_VALUE_MANAGE;
@@ -24,7 +21,7 @@ use crate::service::CustomersService;
 use crate::stored_value::{NewCard, STORE_CREDIT};
 
 /// A gift card (the code is shown only when it is issued).
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 pub(crate) struct GiftCard {
     pub id: Uuid,
     /// Last 4 characters of the code.
@@ -56,7 +53,7 @@ impl GiftCard {
 }
 
 /// A gift card to issue.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct IssueGiftCardRequest {
     /// Value of the card.
@@ -68,7 +65,7 @@ pub(crate) struct IssueGiftCardRequest {
 }
 
 /// A gift card code to look up or attach.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct GiftCardCodeRequest {
     /// The 16-character code; spaces and dashes are ignored. Sent in the body, never in the URL.
@@ -76,7 +73,7 @@ pub(crate) struct GiftCardCodeRequest {
 }
 
 /// Store credit of a customer.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 pub(crate) struct StoreCredit {
     pub balance: Money,
     pub updated_at: Timestamp,
@@ -92,7 +89,7 @@ impl StoreCredit {
 }
 
 /// A change of store credit by staff (compensation, correction).
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct AdjustStoreCreditRequest {
     /// Positive adds, negative removes (never below zero).
@@ -111,9 +108,10 @@ const DISABLED: &str = "Gift cards and store credit are off (`customers.stored_v
 /// code is in the answer once; keep it for the buyer.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
-    post, path = "/gift-cards", extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["customers.stored_value.manage"]))),
-    operation_id = "issue_gift_card", security(("bearer" = [])), request_body = IssueGiftCardRequest,
+#[endpoint(
+    post, path = "/gift-cards", permission = "customers.stored_value.manage",
+    approval = "agent",
+    operation_id = "issue_gift_card", request_body = IssueGiftCardRequest,
     responses(
         (status = 201, description = "Issued; `code` is shown only now.", body = Data<GiftCard>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
@@ -140,9 +138,9 @@ pub(crate) async fn issue_gift_card(
 /// Get a gift card.
 ///
 /// Requires `customers.stored_value.manage`.
-#[utoipa::path(
-    get, path = "/gift-cards/{id}", extensions(("x-permissions" = json!(["customers.stored_value.manage"]))),
-    operation_id = "get_gift_card", security(("bearer" = [])),
+#[endpoint(
+    get, path = "/gift-cards/{id}", permission = "customers.stored_value.manage",
+    operation_id = "get_gift_card",
     params(("id" = Uuid, Path, description = "Id of the gift card.")),
     responses(
         (status = 200, description = "The gift card (without its code).", body = Data<GiftCard>),
@@ -165,9 +163,9 @@ pub(crate) async fn get_gift_card(
 ///
 /// Requires `customers.stored_value.manage`. Lookups are limited per person and hour against
 /// guessing codes.
-#[utoipa::path(
-    post, path = "/gift-cards/lookup", extensions(("x-permissions" = json!(["customers.stored_value.manage"]))),
-    operation_id = "lookup_gift_card", security(("bearer" = [])), request_body = GiftCardCodeRequest,
+#[endpoint(
+    post, path = "/gift-cards/lookup", permission = "customers.stored_value.manage",
+    operation_id = "lookup_gift_card", request_body = GiftCardCodeRequest,
     responses(
         (status = 200, description = "The gift card (without its code).", body = Data<GiftCard>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
@@ -192,9 +190,10 @@ pub(crate) async fn lookup_gift_card(
 /// Requires `customers.stored_value.manage`. The remaining balance is gone.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
-    post, path = "/gift-cards/{id}/void", extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["customers.stored_value.manage"]))),
-    operation_id = "void_gift_card", security(("bearer" = [])),
+#[endpoint(
+    post, path = "/gift-cards/{id}/void", permission = "customers.stored_value.manage",
+    approval = "agent",
+    operation_id = "void_gift_card",
     params(("id" = Uuid, Path, description = "Id of the gift card.")),
     responses(
         (status = 200, description = "Voided.", body = Data<GiftCard>),
@@ -220,9 +219,10 @@ pub(crate) async fn void_gift_card(
 /// only comes from compensation or refunds; it cannot be bought, withdrawn or transferred.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
-    post, path = "/{id}/store-credit/adjustments", extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["customers.stored_value.manage"]))),
-    operation_id = "adjust_store_credit", security(("bearer" = [])),
+#[endpoint(
+    post, path = "/{id}/store-credit/adjustments", permission = "customers.stored_value.manage",
+    approval = "agent",
+    operation_id = "adjust_store_credit",
     params(("id" = Uuid, Path, description = "Id of the customer profile.")),
     request_body = AdjustStoreCreditRequest,
     responses(
@@ -252,9 +252,9 @@ pub(crate) async fn adjust_store_credit(
 ///
 /// Any signed-in buyer, when gift cards are on. Newest first unless `order=asc`; paged with
 /// `limit` / `cursor`.
-#[utoipa::path(
-    get, path = "/me/gift-cards", extensions(("x-permissions" = json!([]))),
-    operation_id = "list_my_gift_cards", security(("bearer" = [])),
+#[endpoint(
+    get, path = "/me/gift-cards", signed_in,
+    operation_id = "list_my_gift_cards",
     params(PageQuery),
     responses(
         (status = 200, description = "One page of the gift cards attached to your account, newest first.", body = Page<GiftCard>),
@@ -280,9 +280,9 @@ pub(crate) async fn my_gift_cards(
 ///
 /// Any signed-in buyer, when gift cards are on. The card still works only in this shop, and from
 /// then on only for your account; a card attached to another account answers like a wrong code.
-#[utoipa::path(
-    post, path = "/me/gift-cards/attach", extensions(("x-permissions" = json!([]))),
-    operation_id = "attach_my_gift_card", security(("bearer" = [])), request_body = GiftCardCodeRequest,
+#[endpoint(
+    post, path = "/me/gift-cards/attach", signed_in,
+    operation_id = "attach_my_gift_card", request_body = GiftCardCodeRequest,
     responses(
         (status = 200, description = "Attached.", body = Data<GiftCard>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
@@ -305,9 +305,9 @@ pub(crate) async fn attach_gift_card(
 ///
 /// Any signed-in buyer, when store credit is on. Pay with it at checkout with the tender
 /// `store_credit`.
-#[utoipa::path(
-    get, path = "/me/store-credit", extensions(("x-permissions" = json!([]))),
-    operation_id = "get_my_store_credit", security(("bearer" = [])),
+#[endpoint(
+    get, path = "/me/store-credit", signed_in,
+    operation_id = "get_my_store_credit",
     responses(
         (status = 200, description = "Your store credit (absent: none yet).", body = Data<Option<StoreCredit>>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),

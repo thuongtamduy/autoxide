@@ -5,7 +5,7 @@ use autoxide_kernel::event::Delivered;
 use autoxide_kernel::event::EventHandler;
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, root_of};
 use autoxide_testkit::TestDatabase;
-use axum::http::StatusCode;
+use autoxide_testkit::http::StatusCode;
 use serde_json::{Value, json};
 use uuid::Uuid;
 

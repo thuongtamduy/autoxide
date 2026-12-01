@@ -7,17 +7,14 @@
 # - `raw-sql`: số chỗ gọi `.sql(` trong mã không phải test của file.
 # - `raw-database`: số chỗ gọi `.database()` (database thô, không lọc khách) trong mã không phải test của file.
 
-wrapped-libraries 7 modules/auth/Cargo.toml
 wrapped-libraries 7 modules/automations/Cargo.toml
 wrapped-libraries 7 modules/bookings/Cargo.toml
 wrapped-libraries 1 modules/catalog/Cargo.toml
 wrapped-libraries 7 modules/compliance/Cargo.toml
 wrapped-libraries 7 modules/conversations/Cargo.toml
-wrapped-libraries 7 modules/customers/Cargo.toml
 wrapped-libraries 6 modules/invoices/Cargo.toml
 wrapped-libraries 7 modules/orders/Cargo.toml
 wrapped-libraries 7 modules/plans/Cargo.toml
-wrapped-libraries 7 modules/support/Cargo.toml
 raw-database 2 modules/automations/src/metrics/mod.rs
 raw-database 3 modules/automations/src/metrics/record.rs
 raw-database 10 modules/automations/src/runner/mod.rs
@@ -106,26 +103,6 @@ raw-database 12 modules/conversations/src/voice/calls.rs
 raw-database 6 modules/conversations/src/voice/lines.rs
 raw-database 11 modules/conversations/src/voice/recordings.rs
 raw-database 2 modules/conversations/src/voice/work.rs
-raw-database 14 modules/customers/src/engagement.rs
-raw-database 3 modules/customers/src/facts.rs
-raw-database 2 modules/customers/src/listing.rs
-raw-database 14 modules/customers/src/loyalty/admin.rs
-raw-database 2 modules/customers/src/loyalty/points.rs
-raw-database 6 modules/customers/src/loyalty/tender.rs
-raw-database 2 modules/customers/src/loyalty/tiers.rs
-raw-database 6 modules/customers/src/loyalty/vouchers.rs
-raw-database 9 modules/customers/src/membership.rs
-raw-database 2 modules/customers/src/privacy.rs
-raw-database 11 modules/customers/src/profiles.rs
-raw-database 8 modules/customers/src/referrals.rs
-raw-database 1 modules/customers/src/resource.rs
-raw-database 7 modules/customers/src/segments.rs
-raw-database 8 modules/customers/src/stored_value/holds.rs
-raw-database 11 modules/customers/src/stored_value/mod.rs
-raw-database 1 modules/customers/src/stored_value/tender.rs
-raw-database 7 modules/customers/src/wishlist_alerts/batches.rs
-raw-database 6 modules/customers/src/wishlist_alerts/mod.rs
-raw-database 4 modules/customers/src/wishlist_alerts/signals.rs
 raw-database 9 modules/invoices/src/documents.rs
 raw-database 10 modules/invoices/src/exports.rs
 raw-database 7 modules/invoices/src/issue.rs
@@ -163,19 +140,3 @@ raw-database 15 modules/orders/src/risk.rs
 raw-database 2 modules/orders/src/shipping_events.rs
 raw-database 17 modules/orders/src/warranty.rs
 raw-database 1 modules/plans/src/signup.rs
-raw-database 3 modules/support/src/ai.rs
-raw-database 3 modules/support/src/autoreply.rs
-raw-database 5 modules/support/src/autoreply_admin.rs
-raw-database 14 modules/support/src/extras.rs
-raw-database 5 modules/support/src/guest.rs
-raw-database 1 modules/support/src/inbound.rs
-raw-database 1 modules/support/src/intake.rs
-raw-database 3 modules/support/src/messages.rs
-raw-database 1 modules/support/src/notify.rs
-raw-database 3 modules/support/src/policy.rs
-raw-database 2 modules/support/src/privacy.rs
-raw-database 1 modules/support/src/report.rs
-raw-database 1 modules/support/src/service.rs
-raw-database 6 modules/support/src/sla.rs
-raw-database 15 modules/support/src/teams.rs
-raw-database 9 modules/support/src/tickets.rs

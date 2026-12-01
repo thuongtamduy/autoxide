@@ -1,13 +1,11 @@
 //! Giữ / xác nhận / trả giá trị của thẻ và số dư cho một đơn, và job dọn chỗ giữ quá hạn, thẻ hết hạn.
 
+use autoxide_kernel::db::{Bounds, Expr, Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::money::Money;
-use autoxide_kernel::rows::{self, Bounds};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
-use sea_orm::sea_query::{Expr, ExprTrait as _, OnConflict};
-use sea_orm::{ColumnTrait, Condition, EntityTrait, QueryFilter, Set};
 use uuid::Uuid;
 
 use crate::entity::{gift_card, store_credit, stored_value_hold};
@@ -28,70 +26,69 @@ impl CustomersService {
         wanted: Money,
         expires_at: Timestamp,
     ) -> Result<Money, Error> {
-        let key = (tenant.id().as_uuid(), reference.to_owned(), instrument.to_owned());
-        let transaction = tenant.database().begin_write().await?;
-        let inserted = stored_value_hold::Entity::insert(stored_value_hold::ActiveModel {
-            tenant_id: Set(tenant.id().as_uuid()),
-            reference: Set(reference.to_owned()),
-            instrument: Set(instrument.to_owned()),
-            instrument_id: Set(id),
-            amount_minor: Set(wanted.minor()),
-            currency: Set(wanted.currency().code().to_owned()),
-            status: Set(HELD.to_owned()),
-            expires_at: Set(expires_at),
-            created_at: Set(now()),
-        })
-        .on_conflict(OnConflict::new().do_nothing().to_owned())
-        .exec_without_returning(&transaction)
-        .await?;
+        let db = tenant.db();
+        let transaction = db.begin_write().await?;
+        let inserted = transaction
+            .insert(stored_value_hold::Model {
+                tenant_id: TenantKey::new(tenant.id()),
+                reference: reference.to_owned(),
+                instrument: instrument.to_owned(),
+                instrument_id: id,
+                amount_minor: wanted.minor(),
+                currency: wanted.currency().code().to_owned(),
+                status: HELD.to_owned(),
+                expires_at,
+                created_at: now(),
+            })
+            .on_conflict_do_nothing([
+                stored_value_hold::Model::TENANT_ID.key(),
+                stored_value_hold::Model::REFERENCE.key(),
+                stored_value_hold::Model::INSTRUMENT.key(),
+            ])
+            .exec()
+            .await?;
         if inserted == 0 {
+            // Đọc chỗ giữ có sẵn trong chính transaction ghi (thấy dòng bên kia đã commit), rồi bỏ transaction.
+            let existing = transaction
+                .find::<stored_value_hold::Model>()
+                .filter(stored_value_hold::Model::REFERENCE.eq(reference.to_owned()))
+                .filter(stored_value_hold::Model::INSTRUMENT.eq(instrument.to_owned()))
+                .one()
+                .await?;
             transaction.rollback().await?;
-            let existing = stored_value_hold::Entity::find_by_id(key)
-                .scoped(tenant)
-                .one(tenant.database().write())
-                .await?
-                .ok_or_else(|| Error::internal("stored value hold vanished"))?;
+            let existing = existing.ok_or_else(|| Error::internal("stored value hold vanished"))?;
             return Money::from_columns(existing.amount_minor, &existing.currency);
         }
+        // Trừ số dư bằng một câu `UPDATE` có điều kiện (không âm): không đủ thì 0 dòng đổi.
         let changed = if instrument == GIFT_CARD {
-            let filter = Condition::all()
-                .add(gift_card::Column::Id.eq(id))
-                .add(gift_card::Column::TenantId.eq(tenant.id().as_uuid()))
-                .add(gift_card::Column::Status.eq("active"));
-            rows::adjust::<gift_card::Entity, _>(
-                &transaction,
-                gift_card::Column::BalanceMinor,
-                filter,
-                -wanted.minor(),
-                Bounds::NON_NEGATIVE,
-            )
-            .await?
+            transaction
+                .update::<gift_card::Model>()
+                .adjust(gift_card::Model::BALANCE_MINOR, -wanted.minor(), Bounds::NON_NEGATIVE)
+                .filter(gift_card::Model::ID.eq(id))
+                .filter(gift_card::Model::STATUS.eq("active".to_owned()))
+                .exec()
+                .await?
         } else {
             // Chỉ trừ số dư cùng tiền tệ với khoản giữ (PT-6).
-            let filter = Condition::all()
-                .add(store_credit::Column::ProfileId.eq(id))
-                .add(store_credit::Column::TenantId.eq(tenant.id().as_uuid()))
-                .add(store_credit::Column::Currency.eq(wanted.currency().code()));
-            rows::adjust::<store_credit::Entity, _>(
-                &transaction,
-                store_credit::Column::BalanceMinor,
-                filter,
-                -wanted.minor(),
-                Bounds::NON_NEGATIVE,
-            )
-            .await?
+            transaction
+                .update::<store_credit::Model>()
+                .adjust(store_credit::Model::BALANCE_MINOR, -wanted.minor(), Bounds::NON_NEGATIVE)
+                .filter(store_credit::Model::PROFILE_ID.eq(id))
+                .filter(store_credit::Model::CURRENCY.eq(wanted.currency().code().to_owned()))
+                .exec()
+                .await?
         };
         if changed == 0 {
             transaction.rollback().await?;
-            let read = tenant.database().read();
+            let read = db.read();
             let available = if instrument == GIFT_CARD {
-                gift_card::Entity::find_by_id(id)
-                    .scoped(tenant)
-                    .one(read)
+                read.find::<gift_card::Model>()
+                    .filter(gift_card::Model::ID.eq(id))
+                    .one()
                     .await?
                     .map_or(0, |row| row.balance_minor)
             } else {
-                self.credit_balance(read, tenant, id).await?
+                self.credit_balance(&read, id).await?
             };
             return Err(insufficient(available));
         }
@@ -117,26 +114,27 @@ impl CustomersService {
         reference: &str,
         confirm: bool,
     ) -> Result<(), Error> {
-        let holds = stored_value_hold::Entity::find()
-            .filter(stored_value_hold::Column::Reference.eq(reference))
-            .filter(stored_value_hold::Column::Status.eq(HELD))
-            .scoped(tenant)
-            .all(tenant.database().read())
+        let db = tenant.db();
+        let holds = db
+            .read()
+            .find::<stored_value_hold::Model>()
+            .filter(stored_value_hold::Model::REFERENCE.eq(reference.to_owned()))
+            .filter(stored_value_hold::Model::STATUS.eq(HELD.to_owned()))
+            .all()
             .await?;
         for hold in holds {
-            let transaction = tenant.database().begin_write().await?;
-            let changed = stored_value_hold::Entity::update_many()
-                .col_expr(
-                    stored_value_hold::Column::Status,
-                    Expr::value(if confirm { "confirmed" } else { "released" }),
+            let transaction = db.begin_write().await?;
+            let changed = transaction
+                .update::<stored_value_hold::Model>()
+                .set(
+                    stored_value_hold::Model::STATUS,
+                    if confirm { "confirmed" } else { "released" }.to_owned(),
                 )
-                .filter(stored_value_hold::Column::Reference.eq(reference))
-                .filter(stored_value_hold::Column::Instrument.eq(hold.instrument.as_str()))
-                .filter(stored_value_hold::Column::Status.eq(HELD))
-                .scoped(tenant)
-                .exec(&transaction)
-                .await?
-                .rows_affected;
+                .filter(stored_value_hold::Model::REFERENCE.eq(reference.to_owned()))
+                .filter(stored_value_hold::Model::INSTRUMENT.eq(hold.instrument.clone()))
+                .filter(stored_value_hold::Model::STATUS.eq(HELD.to_owned()))
+                .exec()
+                .await?;
             if changed == 0 {
                 continue;
             }
@@ -169,17 +167,16 @@ impl CustomersService {
                 .await?;
             } else {
                 if hold.instrument == GIFT_CARD {
-                    let returned = gift_card::Entity::update_many()
-                        .col_expr(
-                            gift_card::Column::BalanceMinor,
-                            Expr::col(gift_card::Column::BalanceMinor).add(hold.amount_minor),
+                    let returned = transaction
+                        .update::<gift_card::Model>()
+                        .set_expr(
+                            gift_card::Model::BALANCE_MINOR,
+                            gift_card::Model::BALANCE_MINOR.expr() + Expr::value(hold.amount_minor),
                         )
-                        .filter(gift_card::Column::Id.eq(hold.instrument_id))
-                        .filter(gift_card::Column::Status.eq("active"))
-                        .scoped(tenant)
-                        .exec(&transaction)
-                        .await?
-                        .rows_affected;
+                        .filter(gift_card::Model::ID.eq(hold.instrument_id))
+                        .filter(gift_card::Model::STATUS.eq("active".to_owned()))
+                        .exec()
+                        .await?;
                     // Thẻ đã huỷ / hết hạn trong lúc đang giữ: phần giữ không về thẻ mà thành thu
                     // nhập khác, như số dư lúc huỷ.
                     if returned == 0 {
@@ -197,14 +194,15 @@ impl CustomersService {
                         .await?;
                     }
                 } else {
-                    store_credit::Entity::update_many()
-                        .col_expr(
-                            store_credit::Column::BalanceMinor,
-                            Expr::col(store_credit::Column::BalanceMinor).add(hold.amount_minor),
+                    transaction
+                        .update::<store_credit::Model>()
+                        .set_expr(
+                            store_credit::Model::BALANCE_MINOR,
+                            store_credit::Model::BALANCE_MINOR.expr()
+                                + Expr::value(hold.amount_minor),
                         )
-                        .filter(store_credit::Column::ProfileId.eq(hold.instrument_id))
-                        .scoped(tenant)
-                        .exec(&transaction)
+                        .filter(store_credit::Model::PROFILE_ID.eq(hold.instrument_id))
+                        .exec()
                         .await?;
                 }
                 self.sv_entry(
@@ -229,34 +227,36 @@ impl CustomersService {
         if !self.config.stored_value_enabled {
             return Ok(0);
         }
-        let due = stored_value_hold::Entity::find()
-            .filter(stored_value_hold::Column::Status.eq(HELD))
-            .filter(stored_value_hold::Column::ExpiresAt.lte(now()))
-            .scoped(tenant)
-            .all(tenant.database().read())
+        let db = tenant.db();
+        let due = db
+            .read()
+            .find::<stored_value_hold::Model>()
+            .filter(stored_value_hold::Model::STATUS.eq(HELD.to_owned()))
+            .filter(stored_value_hold::Model::EXPIRES_AT.lte(now()))
+            .all()
             .await?;
         let mut done = due.len() as u64;
         for hold in due {
             self.settle_value_holds(tenant, &hold.reference, false).await?;
         }
-        let expired = gift_card::Entity::find()
-            .filter(gift_card::Column::Status.eq("active"))
-            .filter(gift_card::Column::ExpiresAt.lte(now()))
-            .scoped(tenant)
-            .all(tenant.database().read())
+        let expired = db
+            .read()
+            .find::<gift_card::Model>()
+            .filter(gift_card::Model::STATUS.eq("active".to_owned()))
+            .filter(gift_card::Model::EXPIRES_AT.lte(Some(now())))
+            .all()
             .await?;
         for card in expired {
-            let transaction = tenant.database().begin_write().await?;
-            let changed = gift_card::Entity::update_many()
-                .col_expr(gift_card::Column::Status, Expr::value("expired"))
-                .col_expr(gift_card::Column::BalanceMinor, Expr::value(0_i64))
-                .filter(gift_card::Column::Id.eq(card.id))
-                .filter(gift_card::Column::Status.eq("active"))
-                .filter(gift_card::Column::BalanceMinor.eq(card.balance_minor))
-                .scoped(tenant)
-                .exec(&transaction)
-                .await?
-                .rows_affected;
+            let transaction = db.begin_write().await?;
+            let changed = transaction
+                .update::<gift_card::Model>()
+                .set(gift_card::Model::STATUS, "expired".to_owned())
+                .set(gift_card::Model::BALANCE_MINOR, 0_i64)
+                .filter(gift_card::Model::ID.eq(card.id))
+                .filter(gift_card::Model::STATUS.eq("active".to_owned()))
+                .filter(gift_card::Model::BALANCE_MINOR.eq(card.balance_minor))
+                .exec()
+                .await?;
             if changed == 1 && card.balance_minor > 0 {
                 self.queue_posting(
                     &transaction,

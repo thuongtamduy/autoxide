@@ -9,8 +9,8 @@ use autoxide_kernel::event::Actor;
 use autoxide_kernel::mail::Mailer;
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgId, OrgTree, TenantContext};
 use autoxide_organizations::api::{EffectiveSetting, OrgDirectory, Unit};
+use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::StatusCode;
 use serde_json::json;
 use uuid::Uuid;
 
@@ -21,7 +21,7 @@ const PASSWORD: &str = "correct horse battery staple";
 /// Cây tổ chức giả: mọi nút là cửa hàng "Store 1".
 struct Stores;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl OrgDirectory for Stores {
     async fn unit(&self, _: &TenantContext, id: OrgId) -> Result<Option<Unit>, Error> {
         Ok(Some(Unit::new(id, None, "store", "Store 1")))

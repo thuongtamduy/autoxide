@@ -9,18 +9,15 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use autoxide_kernel::access::{OrgTarget, Principal};
+use autoxide_kernel::db::{Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::job::{
     EnqueueOptions, Job, JobContext, JobHandler, JobRegistration, Schedule,
 };
 use autoxide_kernel::money::Money;
-use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext, TenantId};
+use autoxide_kernel::tenancy::{OrgId, TenantContext, TenantId};
 use autoxide_orders::api::{BuyerGroups, BuyerProfile};
-use sea_orm::sea_query::OnConflict;
-use sea_orm::{
-    ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect, Set,
-};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
@@ -53,18 +50,18 @@ impl CustomersService {
     /// Đánh giá lại nhóm quy tắc của hồ sơ NGAY trong transaction của thay đổi (vài câu đọc theo
     /// index, không gọi mạng): thay đổi và thành viên nhóm luôn khớp nhau, không có job nào bị bỏ vì
     /// trùng khoá.
-    pub(crate) async fn schedule_evaluation<C: ConnectionTrait>(
+    pub(crate) async fn schedule_evaluation(
         &self,
-        connection: &C,
+        connection: &TenantTx,
         tenant: &TenantContext,
         profile_id: Uuid,
     ) -> Result<(), Error> {
         self.evaluate_profile(connection, tenant, profile_id).await
     }
 
-    pub(crate) async fn schedule_group_evaluation<C: ConnectionTrait>(
+    pub(crate) async fn schedule_group_evaluation(
         &self,
-        connection: &C,
+        connection: &TenantTx,
         tenant: &TenantContext,
         group_id: Uuid,
     ) -> Result<(), Error> {
@@ -85,7 +82,7 @@ impl CustomersService {
         profile_id: Uuid,
     ) -> Result<(), Error> {
         let (row, _) = self.manual_target(tenant, principal, group_id, profile_id).await?;
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         let inserted = insert_member(&transaction, tenant, row.id, profile_id, MANUAL).await?;
         if inserted {
             self.membership_event(
@@ -111,14 +108,13 @@ impl CustomersService {
         profile_id: Uuid,
     ) -> Result<(), Error> {
         let (row, _) = self.manual_target(tenant, principal, group_id, profile_id).await?;
-        let transaction = tenant.database().begin_write().await?;
-        let removed = group_member::Entity::delete_many()
-            .filter(group_member::Column::GroupId.eq(row.id))
-            .filter(group_member::Column::ProfileId.eq(profile_id))
-            .scoped(tenant)
-            .exec(&transaction)
-            .await?
-            .rows_affected;
+        let transaction = tenant.db().begin_write().await?;
+        let removed = transaction
+            .delete::<group_member::Model>()
+            .filter(group_member::Model::GROUP_ID.eq(row.id))
+            .filter(group_member::Model::PROFILE_ID.eq(profile_id))
+            .exec()
+            .await?;
         if removed > 0 {
             self.membership_event(
                 &transaction,
@@ -141,14 +137,16 @@ impl CustomersService {
         group_id: Uuid,
         profile_id: Uuid,
     ) -> Result<(group::Model, profile::Model), Error> {
-        let read = tenant.database().read();
-        let row = group::Entity::find_by_id(group_id)
-            .scoped(tenant)
-            .one(read)
+        let db = tenant.db();
+        let read = db.read();
+        let row = read
+            .find::<group::Model>()
+            .filter(group::Model::ID.eq(group_id))
+            .one()
             .await?
             .ok_or_else(errors::group_not_found)?;
         principal
-            .require_at(read, &SEGMENTS_MANAGE, OrgTarget::new(OrgId::from_uuid(row.org_id), None))
+            .require_at(&read, &SEGMENTS_MANAGE, OrgTarget::new(OrgId::from_uuid(row.org_id), None))
             .await
             .map_err(|error| {
                 if error.code() == "org_out_of_scope" { errors::group_not_found() } else { error }
@@ -160,9 +158,9 @@ impl CustomersService {
         Ok((row, found))
     }
 
-    async fn membership_event<C: ConnectionTrait>(
+    async fn membership_event(
         &self,
-        connection: &C,
+        connection: &TenantTx,
         tenant: &TenantContext,
         actor: Actor,
         profile_id: Uuid,
@@ -183,44 +181,40 @@ impl CustomersService {
     }
 
     /// Đánh giá mọi nhóm quy tắc cho một hồ sơ.
-    async fn evaluate_profile<C: ConnectionTrait>(
+    async fn evaluate_profile(
         &self,
-        transaction: &C,
+        transaction: &TenantTx,
         tenant: &TenantContext,
         profile_id: Uuid,
     ) -> Result<(), Error> {
-        let rules = group::Entity::find()
-            .filter(group::Column::Kind.eq(RULE))
-            .scoped(tenant)
-            .order_by_asc(group::Column::Id)
-            .all(transaction)
+        let rules = transaction
+            .find::<group::Model>()
+            .filter(group::Model::KIND.eq(RULE.to_owned()))
+            .order_asc(group::Model::ID)
+            .all()
             .await?;
         let mut matching = BTreeSet::new();
         for row in &rules {
             let Some(condition) = group_condition(tenant, row) else { continue };
-            let found = profile::Entity::find()
+            let found = transaction
+                .find::<profile::Model>()
                 .filter(condition)
-                .filter(profile::Column::Id.eq(profile_id))
-                .scoped(tenant)
-                .select_only()
-                .column(profile::Column::Id)
-                .into_tuple::<Uuid>()
-                .one(transaction)
+                .filter(profile::Model::ID.eq(profile_id))
+                .exists()
                 .await?;
-            if found.is_some() {
+            if found {
                 matching.insert(row.id);
             }
         }
-        let current: BTreeSet<Uuid> = group_member::Entity::find()
-            .filter(group_member::Column::ProfileId.eq(profile_id))
-            .filter(group_member::Column::Source.eq(RULE))
-            .scoped(tenant)
-            .select_only()
-            .column(group_member::Column::GroupId)
-            .into_tuple::<Uuid>()
-            .all(transaction)
+        let current: BTreeSet<Uuid> = transaction
+            .find::<group_member::Model>()
+            .filter(group_member::Model::PROFILE_ID.eq(profile_id))
+            .filter(group_member::Model::SOURCE.eq(RULE.to_owned()))
+            .select((group_member::Model::GROUP_ID,))
+            .all()
             .await?
             .into_iter()
+            .map(|(id,)| id)
             .collect();
         let joined: Vec<Uuid> = matching.difference(&current).copied().collect();
         let left: Vec<Uuid> = current.difference(&matching).copied().collect();
@@ -228,12 +222,12 @@ impl CustomersService {
             insert_member(transaction, tenant, *group_id, profile_id, RULE).await?;
         }
         if !left.is_empty() {
-            group_member::Entity::delete_many()
-                .filter(group_member::Column::ProfileId.eq(profile_id))
-                .filter(group_member::Column::GroupId.is_in(left.clone()))
-                .filter(group_member::Column::Source.eq(RULE))
-                .scoped(tenant)
-                .exec(transaction)
+            transaction
+                .delete::<group_member::Model>()
+                .filter(group_member::Model::PROFILE_ID.eq(profile_id))
+                .filter(group_member::Model::GROUP_ID.is_in(left.clone()))
+                .filter(group_member::Model::SOURCE.eq(RULE.to_owned()))
+                .exec()
                 .await?;
         }
         if !joined.is_empty() || !left.is_empty() {
@@ -250,27 +244,31 @@ impl CustomersService {
         tenant: &TenantContext,
         group_id: Uuid,
     ) -> Result<(), Error> {
-        let read = tenant.database().read();
-        let Some(row) = group::Entity::find_by_id(group_id).scoped(tenant).one(read).await? else {
+        let db = tenant.db();
+        let read = db.read();
+        let Some(row) =
+            read.find::<group::Model>().filter(group::Model::ID.eq(group_id)).one().await?
+        else {
             return Ok(());
         };
         let Some(condition) = group_condition(tenant, &row) else { return Ok(()) };
         // 1. Hồ sơ khớp mà chưa là thành viên.
         let mut cursor = Uuid::nil();
         loop {
-            let ids: Vec<Uuid> = profile::Entity::find()
+            let ids: Vec<Uuid> = read
+                .find::<profile::Model>()
                 .filter(condition.clone())
-                .filter(profile::Column::Id.gt(cursor))
-                .scoped(tenant)
-                .select_only()
-                .column(profile::Column::Id)
-                .order_by_asc(profile::Column::Id)
+                .filter(profile::Model::ID.gt(cursor))
+                .select((profile::Model::ID,))
+                .order_asc(profile::Model::ID)
                 .limit(CHUNK)
-                .into_tuple()
-                .all(read)
-                .await?;
+                .all()
+                .await?
+                .into_iter()
+                .map(|(id,)| id)
+                .collect();
             let Some(last) = ids.last().copied() else { break };
-            let transaction = tenant.database().begin_write().await?;
+            let transaction = db.begin_write().await?;
             for id in ids {
                 if insert_member(&transaction, tenant, group_id, id, RULE).await? {
                     self.membership_event(
@@ -290,40 +288,39 @@ impl CustomersService {
         // 2. Thành viên không còn khớp.
         let mut cursor = Uuid::nil();
         loop {
-            let members: Vec<Uuid> = group_member::Entity::find()
-                .filter(group_member::Column::GroupId.eq(group_id))
-                .filter(group_member::Column::ProfileId.gt(cursor))
-                .scoped(tenant)
-                .select_only()
-                .column(group_member::Column::ProfileId)
-                .order_by_asc(group_member::Column::ProfileId)
+            let members: Vec<Uuid> = read
+                .find::<group_member::Model>()
+                .filter(group_member::Model::GROUP_ID.eq(group_id))
+                .filter(group_member::Model::PROFILE_ID.gt(cursor))
+                .select((group_member::Model::PROFILE_ID,))
+                .order_asc(group_member::Model::PROFILE_ID)
                 .limit(CHUNK)
-                .into_tuple()
-                .all(read)
-                .await?;
-            let Some(last) = members.last().copied() else { break };
-            let still: BTreeSet<Uuid> = profile::Entity::find()
-                .filter(condition.clone())
-                .filter(profile::Column::Id.is_in(members.clone()))
-                .scoped(tenant)
-                .select_only()
-                .column(profile::Column::Id)
-                .into_tuple::<Uuid>()
-                .all(read)
+                .all()
                 .await?
                 .into_iter()
+                .map(|(id,)| id)
+                .collect();
+            let Some(last) = members.last().copied() else { break };
+            let still: BTreeSet<Uuid> = read
+                .find::<profile::Model>()
+                .filter(condition.clone())
+                .filter(profile::Model::ID.is_in(members.clone()))
+                .select((profile::Model::ID,))
+                .all()
+                .await?
+                .into_iter()
+                .map(|(id,)| id)
                 .collect();
             let gone: Vec<Uuid> = members.into_iter().filter(|id| !still.contains(id)).collect();
             if !gone.is_empty() {
-                let transaction = tenant.database().begin_write().await?;
+                let transaction = db.begin_write().await?;
                 for id in gone {
-                    let removed = group_member::Entity::delete_many()
-                        .filter(group_member::Column::GroupId.eq(group_id))
-                        .filter(group_member::Column::ProfileId.eq(id))
-                        .scoped(tenant)
-                        .exec(&transaction)
-                        .await?
-                        .rows_affected;
+                    let removed = transaction
+                        .delete::<group_member::Model>()
+                        .filter(group_member::Model::GROUP_ID.eq(group_id))
+                        .filter(group_member::Model::PROFILE_ID.eq(id))
+                        .exec()
+                        .await?;
                     if removed > 0 {
                         self.membership_event(
                             &transaction,
@@ -349,15 +346,18 @@ impl CustomersService {
         tenant: &TenantContext,
         profile_id: Uuid,
     ) -> Result<Vec<Uuid>, Error> {
-        Ok(group_member::Entity::find()
-            .filter(group_member::Column::ProfileId.eq(profile_id))
-            .scoped(tenant)
-            .select_only()
-            .column(group_member::Column::GroupId)
-            .order_by_asc(group_member::Column::GroupId)
-            .into_tuple()
-            .all(tenant.database().read())
-            .await?)
+        Ok(tenant
+            .db()
+            .read()
+            .find::<group_member::Model>()
+            .filter(group_member::Model::PROFILE_ID.eq(profile_id))
+            .select((group_member::Model::GROUP_ID,))
+            .order_asc(group_member::Model::GROUP_ID)
+            .all()
+            .await?
+            .into_iter()
+            .map(|(id,)| id)
+            .collect())
     }
 
     async fn summary(
@@ -390,48 +390,47 @@ fn principal_actor(principal: &Principal) -> Actor {
 }
 
 /// Chèn thành viên; trả `true` khi là dòng mới.
-async fn insert_member<C: ConnectionTrait>(
-    connection: &C,
+async fn insert_member(
+    connection: &TenantTx,
     tenant: &TenantContext,
     group_id: Uuid,
     profile_id: Uuid,
     source: &str,
 ) -> Result<bool, Error> {
-    let inserted = group_member::Entity::insert(group_member::ActiveModel {
-        tenant_id: Set(tenant.id().as_uuid()),
-        group_id: Set(group_id),
-        profile_id: Set(profile_id),
-        source: Set(source.to_owned()),
-        added_at: Set(now()),
-    })
-    .on_conflict(
-        OnConflict::columns([
-            group_member::Column::TenantId,
-            group_member::Column::GroupId,
-            group_member::Column::ProfileId,
+    let inserted = connection
+        .insert(group_member::Model {
+            tenant_id: TenantKey::new(tenant.id()),
+            group_id,
+            profile_id,
+            source: source.to_owned(),
+            added_at: now(),
+        })
+        .on_conflict_do_nothing([
+            group_member::Model::TENANT_ID.key(),
+            group_member::Model::GROUP_ID.key(),
+            group_member::Model::PROFILE_ID.key(),
         ])
-        .do_nothing()
-        .to_owned(),
-    )
-    .exec_without_returning(connection)
-    .await?;
+        .exec()
+        .await?;
     Ok(inserted == 1)
 }
 
 /// Cài `Customers` cho module khác và `BuyerGroups` cho `orders`.
 pub(crate) struct Provider(pub Arc<CustomersService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl Customers for Provider {
     async fn find_by_user(
         &self,
         tenant: &TenantContext,
         user_id: Uuid,
     ) -> Result<Option<CustomerSummary>, Error> {
-        let row = profile::Entity::find()
-            .filter(profile::Column::UserId.eq(user_id))
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let row = tenant
+            .db()
+            .read()
+            .find::<profile::Model>()
+            .filter(profile::Model::USER_ID.eq(Some(user_id)))
+            .one()
             .await?;
         match row {
             Some(row) => Ok(Some(self.0.summary(tenant, row).await?)),
@@ -452,14 +451,15 @@ impl Customers for Provider {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl BuyerGroups for Provider {
     async fn profile_of(&self, tenant: &TenantContext, buyer: Uuid) -> Result<BuyerProfile, Error> {
-        let read = tenant.database().read();
-        let Some(row) = profile::Entity::find()
-            .filter(profile::Column::UserId.eq(buyer))
-            .scoped(tenant)
-            .one(read)
+        let db = tenant.db();
+        let read = db.read();
+        let Some(row) = read
+            .find::<profile::Model>()
+            .filter(profile::Model::USER_ID.eq(Some(buyer)))
+            .one()
             .await?
         else {
             return Ok(BuyerProfile::default());
@@ -469,12 +469,11 @@ impl BuyerGroups for Provider {
         let price_group = if groups.is_empty() {
             None
         } else {
-            group::Entity::find()
-                .filter(group::Column::Id.is_in(groups.clone()))
-                .filter(group::Column::PriceGroup.is_not_null())
-                .scoped(tenant)
-                .order_by_asc(group::Column::Name)
-                .one(read)
+            read.find::<group::Model>()
+                .filter(group::Model::ID.is_in(groups.clone()))
+                .filter(group::Model::PRICE_GROUP.is_not_null())
+                .order_asc(group::Model::NAME)
+                .one()
                 .await?
                 .and_then(|row| row.price_group)
         };
@@ -500,7 +499,7 @@ fn tenant_of(job: &JobContext) -> Result<&TenantContext, Error> {
 
 struct GroupJob(Arc<CustomersService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for GroupJob {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let input: EvaluateGroup =
@@ -512,19 +511,22 @@ impl JobHandler for GroupJob {
 /// Lịch hằng đêm (theo database): mọi nhóm quy tắc của mọi khách trong database.
 struct NightlyJob(Arc<CustomersService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for NightlyJob {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        let rows: Vec<(Uuid, Uuid)> = group::Entity::find()
-            .filter(group::Column::Kind.eq(RULE))
-            .select_only()
-            .column(group::Column::TenantId)
-            .column(group::Column::Id)
-            .order_by_asc(group::Column::TenantId)
-            .into_tuple()
-            .all(job.database.read())
+        // Lịch chạy theo database (không có khách): quét nhóm quy tắc của mọi khách trong database.
+        let sweep =
+            job.all_tenants("customer rule groups to re-evaluate, every tenant of the database");
+        let rows: Vec<(TenantKey, Uuid)> = sweep
+            .read()
+            .find::<group::Model>()
+            .filter(group::Model::KIND.eq(RULE.to_owned()))
+            .select((group::Model::TENANT_ID, group::Model::ID))
+            .order_asc(group::Model::TENANT_ID)
+            .all()
             .await?;
         for (tenant_id, group_id) in rows {
+            let tenant_id = tenant_id.as_uuid();
             let tenant = self.0.databases.tenant(TenantId::from_uuid(tenant_id)).await?;
             if let Err(error) = self.0.evaluate_group(&tenant, group_id).await {
                 tracing::warn!(tenant_id = %tenant_id, group_id = %group_id, error = %error, "customer group evaluation failed");

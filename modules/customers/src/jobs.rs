@@ -6,11 +6,10 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
 
+use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::job::{JobContext, JobHandler, JobRegistration, Schedule};
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect};
-use uuid::Uuid;
 
 use crate::entity::{
     gift_card, loyalty_rule, point_hold, voucher_program, wishlist_alert_batch,
@@ -94,72 +93,85 @@ struct Sweep {
 impl Sweep {
     /// Khách trong database của job có việc của loại này.
     async fn tenants(&self, job: &JobContext) -> Result<Vec<TenantId>, Error> {
-        let read = job.database.read();
-        let rows: Vec<Uuid> = match self.kind {
-            RELEASE_EXPIRED_HOLDS => {
-                point_hold::Entity::find()
-                    .filter(point_hold::Column::Status.eq(crate::loyalty::tender::HELD))
-                    .filter(point_hold::Column::ExpiresAt.lte(now()))
-                    .select_only()
-                    .column(point_hold::Column::TenantId)
-                    .limit(1000)
-                    .into_tuple()
-                    .all(read)
-                    .await?
-            }
+        // Lịch chạy theo database (không có khách): đọc `tenant_id` trên mọi khách của database để
+        // tìm khách có việc, rồi mỗi khách chạy qua ngữ cảnh khách của nó.
+        let sweep = job.all_tenants("customers sweep: find the tenants with scheduled work");
+        let read = sweep.read();
+        let rows: Vec<TenantKey> = match self.kind {
+            RELEASE_EXPIRED_HOLDS => read
+                .find::<point_hold::Model>()
+                .filter(point_hold::Model::STATUS.eq(crate::loyalty::tender::HELD.to_owned()))
+                .filter(point_hold::Model::EXPIRES_AT.lte(now()))
+                .select((point_hold::Model::TENANT_ID,))
+                .limit(1000)
+                .all()
+                .await?
+                .into_iter()
+                .map(|(tenant,)| tenant)
+                .collect(),
             STORED_VALUE_SWEEP => {
                 if !self.service.config.stored_value_enabled {
                     return Ok(Vec::new());
                 }
-                gift_card::Entity::find()
-                    .select_only()
-                    .column(gift_card::Column::TenantId)
-                    .distinct()
-                    .into_tuple()
-                    .all(read)
+                read.find::<gift_card::Model>()
+                    .select((gift_card::Model::TENANT_ID,))
+                    .group_by(gift_card::Model::TENANT_ID)
+                    .all()
                     .await?
+                    .into_iter()
+                    .map(|(tenant,)| tenant)
+                    .collect()
             }
             SEND_WISHLIST_ALERTS => {
-                let mut tenants: Vec<Uuid> = wishlist_alert_queue::Entity::find()
-                    .select_only()
-                    .column(wishlist_alert_queue::Column::TenantId)
-                    .distinct()
-                    .into_tuple()
-                    .all(read)
-                    .await?;
+                let mut tenants: Vec<TenantKey> = read
+                    .find::<wishlist_alert_queue::Model>()
+                    .select((wishlist_alert_queue::Model::TENANT_ID,))
+                    .group_by(wishlist_alert_queue::Model::TENANT_ID)
+                    .all()
+                    .await?
+                    .into_iter()
+                    .map(|(tenant,)| tenant)
+                    .collect();
                 tenants.extend(
-                    wishlist_alert_batch::Entity::find()
-                        .filter(wishlist_alert_batch::Column::Status.eq("pending"))
-                        .select_only()
-                        .column(wishlist_alert_batch::Column::TenantId)
-                        .distinct()
-                        .into_tuple::<Uuid>()
-                        .all(read)
-                        .await?,
+                    read.find::<wishlist_alert_batch::Model>()
+                        .filter(wishlist_alert_batch::Model::STATUS.eq("pending".to_owned()))
+                        .select((wishlist_alert_batch::Model::TENANT_ID,))
+                        .group_by(wishlist_alert_batch::Model::TENANT_ID)
+                        .all()
+                        .await?
+                        .into_iter()
+                        .map(|(tenant,)| tenant),
                 );
                 tenants
             }
-            BIRTHDAY_VOUCHERS => {
-                voucher_program::Entity::find()
-                    .filter(voucher_program::Column::Kind.eq(crate::loyalty::vouchers::BIRTHDAY))
-                    .filter(voucher_program::Column::Active.eq(true))
-                    .select_only()
-                    .column(voucher_program::Column::TenantId)
-                    .into_tuple()
-                    .all(read)
-                    .await?
-            }
+            BIRTHDAY_VOUCHERS => read
+                .find::<voucher_program::Model>()
+                .filter(
+                    voucher_program::Model::KIND.eq(crate::loyalty::vouchers::BIRTHDAY.to_owned()),
+                )
+                .filter(voucher_program::Model::ACTIVE.eq(true))
+                .select((voucher_program::Model::TENANT_ID,))
+                .all()
+                .await?
+                .into_iter()
+                .map(|(tenant,)| tenant)
+                .collect(),
             // Điểm và hạng: khách có chương trình điểm.
-            _ => {
-                loyalty_rule::Entity::find()
-                    .select_only()
-                    .column(loyalty_rule::Column::TenantId)
-                    .into_tuple()
-                    .all(read)
-                    .await?
-            }
+            _ => read
+                .find::<loyalty_rule::Model>()
+                .select((loyalty_rule::Model::TENANT_ID,))
+                .all()
+                .await?
+                .into_iter()
+                .map(|(tenant,)| tenant)
+                .collect(),
         };
-        Ok(rows.into_iter().collect::<BTreeSet<_>>().into_iter().map(TenantId::from_uuid).collect())
+        Ok(rows
+            .into_iter()
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .map(|tenant| TenantId::from_uuid(tenant.as_uuid()))
+            .collect())
     }
 
     async fn run_for(&self, tenant: &TenantContext) -> Result<u64, Error> {
@@ -174,7 +186,7 @@ impl Sweep {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for Sweep {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         if let Some(tenant) = &job.tenant {

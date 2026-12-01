@@ -4,7 +4,7 @@
 use autoxide_kernel::access::Realm;
 use autoxide_kernel::event::Actor;
 use autoxide_testkit::TestDatabase;
-use axum::http::StatusCode;
+use autoxide_testkit::http::StatusCode;
 use serde_json::json;
 
 use crate::http::test_support::{PASSWORD, app_with, call, call_with};

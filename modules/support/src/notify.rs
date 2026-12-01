@@ -5,13 +5,12 @@
 
 use std::sync::Arc;
 
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Delivered, EventHandler};
-use autoxide_kernel::tenancy::ScopeExt;
 use autoxide_notifications::api::{
     Category, Channel, Notification, NotificationKind, NotificationTemplate, Notifier, Recipient,
 };
-use sea_orm::EntityTrait;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -76,7 +75,7 @@ pub(crate) fn declare(notifier: &dyn Notifier) -> Result<(), Error> {
 /// được giao; ghi chú nội bộ nhắc tên → báo người được nhắc.
 pub(crate) struct MessageNotices(pub Arc<SupportService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl EventHandler for MessageNotices {
     async fn handle(&self, event: &Delivered) -> Result<(), Error> {
         let Some(notifier) = &self.0.parts.notifier else {
@@ -88,9 +87,12 @@ impl EventHandler for MessageNotices {
             return Ok(());
         };
         let tenant = &event.tenant;
-        let Some(ticket) = ticket::Entity::find_by_id(ticket_id)
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let Some(ticket) = tenant
+            .db()
+            .read()
+            .find::<ticket::Model>()
+            .filter(ticket::Model::ID.eq(ticket_id))
+            .one()
             .await?
         else {
             return Ok(());

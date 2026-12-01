@@ -10,7 +10,6 @@ use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tokens::OneTimeTokens;
 use uuid::Uuid;
-use validator::ValidateEmail;
 
 use super::entity::{self, UserRow};
 use crate::api::{Accounts, NewAccount, User, Users};
@@ -683,7 +682,7 @@ pub(crate) async fn revoke_durable_grants_in(
     outbox.record(connection, tenant, actor, events::user_subject(id), &event).await
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl Accounts for UserService {
     async fn create(&self, tenant: &TenantContext, account: NewAccount) -> Result<User, Error> {
         let input =
@@ -693,14 +692,14 @@ impl Accounts for UserService {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl Users for UserService {
     async fn find(&self, tenant: &TenantContext, id: Uuid) -> Result<Option<User>, Error> {
         self.get(tenant, id).await
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl crate::api::TenantAdmins for UserService {
     async fn admins(&self, tenant: &TenantContext) -> Result<Vec<User>, Error> {
         let read = tenant.db().read();
@@ -757,7 +756,7 @@ pub(crate) fn email_taken(email: &str) -> Error {
 
 /// Lỗi của trường `field` nếu `email` (đã chuẩn hoá) không phải địa chỉ email hợp lệ.
 pub(crate) fn check_email_field(field: &str, email: &str) -> Option<FieldError> {
-    let valid = email.chars().count() <= EMAIL_MAX_LENGTH && email.validate_email();
+    let valid = email.chars().count() <= EMAIL_MAX_LENGTH && html5_email(email);
     (!valid).then(|| {
         FieldError::new(
             field,
@@ -817,3 +816,105 @@ mod account_tests;
 
 #[cfg(test)]
 mod update_tests;
+
+/// Địa chỉ có dạng email theo luật HTML5 (`input type=email`) mà module dùng từ đầu (trước là `validator`, giữ nguyên
+/// luật khi bỏ thư viện): phần trước `@` chỉ chữ số Latin, chữ cái Latin và `.!#$%&'*+/=?^_`{|}~-` (tối đa 64 ký tự);
+/// tên miền gồm các nhãn ASCII 1–63 ký tự chữ / số / `-` (không mở đầu hay kết thúc bằng `-`), hay một địa chỉ IP trong
+/// `[…]` (tối đa 255 ký tự); tên miền Unicode (`tên.vn`) qua bước chuyển IDNA (UTS 46) rồi xét lại như vậy — đúng thứ tự
+/// của `validator` 0.21, nên ký tự đảo chiều, ký tự toàn khổ hay nhãn mở đầu bằng dấu kết hợp bị từ chối như trước.
+fn html5_email(email: &str) -> bool {
+    const USER_EXTRA: &str = ".!#$%&'*+/=?^_`{|}~-";
+    let Some((user, domain)) = email.rsplit_once('@') else { return false };
+    if user.chars().count() > 64 || domain.chars().count() > 255 {
+        return false;
+    }
+    let user_ok = !user.is_empty()
+        && user.chars().all(|c| c.is_ascii_alphanumeric() || USER_EXTRA.contains(c));
+    user_ok
+        && (ascii_domain(domain)
+            || idna::domain_to_ascii(domain).is_ok_and(|ascii| ascii_domain(&ascii)))
+}
+
+/// Tên miền ASCII (các nhãn 1–63 ký tự chữ / số / `-`, không mở đầu hay kết thúc bằng `-`) hay IP trong `[…]`.
+fn ascii_domain(domain: &str) -> bool {
+    domain.split('.').all(domain_label) || ip_literal(domain)
+}
+
+/// Một nhãn ASCII của tên miền: 1–63 ký tự chữ / số / `-`, không mở đầu hay kết thúc bằng `-`.
+fn domain_label(label: &str) -> bool {
+    (1..=63).contains(&label.len())
+        && label.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+        && !label.starts_with('-')
+        && !label.ends_with('-')
+}
+
+/// Tên miền kết thúc bằng một địa chỉ IP trong ngoặc vuông (`[127.0.0.1]`, `[2001:db8::1]`).
+fn ip_literal(domain: &str) -> bool {
+    let Some(inner) =
+        domain.strip_suffix(']').and_then(|rest| rest.rsplit_once('[')).map(|(_, ip)| ip)
+    else {
+        return false;
+    };
+    !inner.is_empty()
+        && inner.chars().all(|c| c.is_ascii_hexdigit() || c == ':' || c == '.')
+        && inner.parse::<std::net::IpAddr>().is_ok()
+}
+
+#[cfg(test)]
+mod email_rule_tests {
+    use super::html5_email;
+
+    // Cùng các ca của bộ test `validator` (lấy từ Django) mà module từng dùng: luật không đổi khi bỏ thư viện.
+    #[test]
+    fn luat_email_html5_nhu_truoc() {
+        let cases = [
+            ("email@here.com", true),
+            ("weirder-email@here.and.there.com", true),
+            (r#"!def!xyz%abc@example.com"#, true),
+            ("email@[127.0.0.1]", true),
+            ("email@[2001:dB8::1]", true),
+            ("email@[2001:dB8:0:0:0:0:0:1]", true),
+            ("email@[::fffF:127.0.0.1]", true),
+            ("example@valid-----hyphens.com", true),
+            ("example@valid-with-hyphens.com", true),
+            ("test@domain.with.idn.tld.उदाहरण.परीक्षा", true),
+            (r#""test@test"@example.com"#, false),
+            ("a@atm.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", true),
+            ("a@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.atm", true),
+            ("a@atm.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", false),
+            ("", false),
+            ("abc", false),
+            ("abc@", false),
+            ("abc@bar", true),
+            ("a @x.cz", false),
+            ("abc@.com", false),
+            ("something@@somewhere.com", false),
+            ("email@127.0.0.1", true),
+            ("email@[127.0.0.256]", false),
+            ("email@[2001:db8::12345]", false),
+            ("email@[2001:db8:0:0:0:0:1]", false),
+            ("email@[::ffff:127.0.0.256]", false),
+            ("example@invalid-.com", false),
+            ("example@-invalid.com", false),
+            ("example@invalid.com-", false),
+            ("example@inv-.alid-.com", false),
+            ("example@inv-.-alid.com", false),
+            ("test@example.com\n\n<script src=\"x.js\">", false),
+            ("trailingdot@shouldfail.com.", false),
+            ("a@b.com\n", false),
+            ("a\n@b.com", false),
+            ("a@[127.0.0.1]\n", false),
+            ("John.Doe@exam_ple.com", false),
+            ("ada@tên.vn", true),
+            // Kiểm độc lập #731: ký tự đảo chiều (RLO, LRI), `@` toàn khổ, nhãn mở đầu bằng dấu kết hợp — `validator`
+            // từ chối qua IDNA; địa chỉ như vậy hiển thị thành địa chỉ khác (giả mạo).
+            ("a@exa\u{202E}mple.com", false),
+            ("a@a\u{2066}b.com", false),
+            ("a@b\u{FF20}c.com", false),
+            ("a@x.\u{301}com", false),
+        ];
+        for (input, expected) in cases {
+            assert_eq!(html5_email(input), expected, "{input:?}");
+        }
+    }
+}
