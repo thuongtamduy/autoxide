@@ -162,7 +162,9 @@ bởi người:
 Được chia, bao nhiêu tuỳ máy và độ khó — chạy skill `split-work` trước (cách đo, cách chia). Giao việc dùng Opus, effort
 trung bình mặc định, cao cho bảo mật, tiền, thuế, cách ly khách, migration và kiểm độc lập; giữ phiên con sống và
 giao nhiều việc liên tiếp cùng vùng code; tạo phiên không chọn nhánh, phiên tự tách từ `origin/develop`
-(D-20261201-delegation-sessions).
+(D-20261201-delegation-sessions). Chia việc: phiên module không sửa kernel (kernel làm
+trước, việc riêng); mỗi việc nhỏ, phạm vi rõ, một push; phần chạm bảo mật, tiền, cách ly khách là việc riêng
+(D-20261201-task-slicing).
 Luật cứng: số agent theo CPU/RAM còn rảnh, không ghi số đo của máy nào vào repo; mỗi agent
 biên dịch một worktree riêng, file dùng chung do agent chính giữ; agent chính kiểm lại báo
 cáo của subagent và chạy gate trên bản đã gộp trước khi commit.
