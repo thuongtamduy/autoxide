@@ -5,15 +5,18 @@
 use std::collections::HashMap;
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::{Col, Queries as _, TenantKey};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::money::{Currency, Money};
-use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
-use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext};
-use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, IntoActiveModel, QueryFilter, Set};
+use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use uuid::Uuid;
 
 use crate::api::{FloorAction, MAX_IDS, PriceFloor};
-use crate::entity::{price_guard, product_category, variant, variant_cost};
+use crate::entity::price_guard::PriceGuardRow;
+use crate::entity::product_category::ProductCategoryRow;
+use crate::entity::variant::VariantRow;
+use crate::entity::variant_cost::VariantCostRow;
 use crate::errors;
 use crate::permissions::{PRICES_READ, PRICES_WRITE};
 use crate::pricing::ancestors;
@@ -36,37 +39,38 @@ impl CatalogService {
         if variant_ids.is_empty() {
             return Ok(Vec::new());
         }
-        let read = tenant.database().read();
-        let chain = ancestors(read, tenant, org).await?;
-        let guards = price_guard::Entity::find()
-            .filter(price_guard::Column::OrgId.is_in(chain.iter().map(OrgId::as_uuid)))
-            .filter(price_guard::Column::Currency.eq(currency.code()))
-            .scoped(tenant)
-            .all(read)
+        let db = tenant.db();
+        let read = db.read();
+        let chain = ancestors(&read, tenant, org).await?;
+        let guards = read
+            .find::<PriceGuardRow>()
+            .filter(PriceGuardRow::ORG_ID.is_in(chain.iter().map(OrgId::as_uuid)))
+            .filter(PriceGuardRow::CURRENCY.eq(currency.code().to_owned()))
+            .all()
             .await?;
         if guards.is_empty() {
             return Ok(Vec::new());
         }
-        let variants = variant::Entity::find()
-            .filter(variant::Column::Id.is_in(variant_ids.iter().copied()))
-            .scoped(tenant)
-            .all(read)
+        let variants = read
+            .find::<VariantRow>()
+            .filter(VariantRow::ID.is_in(variant_ids.iter().copied()))
+            .all()
             .await?;
         let product_ids: Vec<Uuid> = variants.iter().map(|row| row.product_id).collect();
-        let links = product_category::Entity::find()
-            .filter(product_category::Column::ProductId.is_in(product_ids))
-            .scoped(tenant)
-            .all(read)
+        let links = read
+            .find::<ProductCategoryRow>()
+            .filter(ProductCategoryRow::PRODUCT_ID.is_in(product_ids))
+            .all()
             .await?;
         let category_ids: Vec<Uuid> = links.iter().map(|link| link.category_id).collect();
         // (danh mục của sản phẩm, tổ tiên, khoảng cách)
-        let paths = self.with_ancestors(read, tenant, &category_ids).await?;
-        let costs = variant_cost::Entity::find()
-            .filter(variant_cost::Column::VariantId.is_in(variant_ids.iter().copied()))
-            .filter(variant_cost::Column::Currency.eq(currency.code()))
-            .filter(variant_cost::Column::OrgId.is_in(chain.iter().map(OrgId::as_uuid)))
-            .scoped(tenant)
-            .all(read)
+        let paths = self.with_ancestors(&read, &category_ids).await?;
+        let costs = read
+            .find::<VariantCostRow>()
+            .filter(VariantCostRow::VARIANT_ID.is_in(variant_ids.iter().copied()))
+            .filter(VariantCostRow::CURRENCY.eq(currency.code().to_owned()))
+            .filter(VariantCostRow::ORG_ID.is_in(chain.iter().map(OrgId::as_uuid)))
+            .all()
             .await?;
         let mut out = Vec::new();
         for variant_id in variant_ids {
@@ -134,7 +138,7 @@ impl CatalogService {
         tenant: &TenantContext,
         principal: &Principal,
         input: NewGuard,
-    ) -> Result<price_guard::Model, Error> {
+    ) -> Result<PriceGuardRow, Error> {
         let mut problems = Vec::new();
         if input.min_price.is_none() && input.min_margin_bp.is_none() {
             problems.push(FieldError::new(
@@ -157,31 +161,30 @@ impl CatalogService {
             Some(org) => OrgId::from_uuid(org),
             None => default_org(tenant, principal, &PRICES_WRITE)?,
         };
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         principal
             .require_write_at(&transaction, &PRICES_WRITE, crate::service::at(org.as_uuid()))
             .await?;
         if let Some(category) = input.category_id {
-            self.existing_categories(&transaction, tenant, &[category]).await?;
+            self.existing_categories(&transaction, &[category]).await?;
         }
         let now = now();
-        let row = price_guard::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            tenant_id: Set(tenant.id().as_uuid()),
-            org_id: Set(org.as_uuid()),
-            category_id: Set(input.category_id),
-            currency: Set(input.currency.code().to_owned()),
-            min_price_minor: Set(input.min_price.map(Money::minor)),
-            min_margin_bp: Set(input.min_margin_bp),
-            action: Set(match input.action {
+        let row = PriceGuardRow {
+            id: Uuid::now_v7(),
+            tenant_id: TenantKey::new(tenant.id()),
+            org_id: org.as_uuid(),
+            category_id: input.category_id,
+            currency: input.currency.code().to_owned(),
+            min_price_minor: input.min_price.map(Money::minor),
+            min_margin_bp: input.min_margin_bp,
+            action: match input.action {
                 FloorAction::Block => "block".to_owned(),
                 FloorAction::Warn => "warn".to_owned(),
-            }),
-            created_at: Set(now),
-            updated_at: Set(now),
-        }
-        .insert(&transaction)
-        .await?;
+            },
+            created_at: now,
+            updated_at: now,
+        };
+        transaction.insert(row.clone()).exec().await?;
         transaction.commit().await?;
         Ok(row)
     }
@@ -192,11 +195,13 @@ impl CatalogService {
         tenant: &TenantContext,
         principal: &Principal,
         page: &PageRequest,
-    ) -> Result<Page<price_guard::Model>, Error> {
-        let scope = principal.scope_condition(&PRICES_READ, price_guard::Column::OrgId, None)?;
-        let select = price_guard::Entity::find().filter(scope).scoped(tenant);
-        fetch_page(select, price_guard::Column::Id, |row| row.id, page, tenant.database().read())
-            .await
+    ) -> Result<Page<PriceGuardRow>, Error> {
+        let scope = principal.scope(
+            &PRICES_READ,
+            PriceGuardRow::ORG_ID,
+            None::<Col<PriceGuardRow, Uuid>>,
+        )?;
+        tenant.db().read().find::<PriceGuardRow>().filter(scope).page(PriceGuardRow::ID, page).await
     }
 
     /// Bỏ quy tắc sàn giá `id`.
@@ -206,23 +211,20 @@ impl CatalogService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<(), Error> {
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         let not_found = || {
             Error::not_found("catalog.price_guard_not_found", "There is no price floor `{id}`.")
                 .with_param("id", id)
         };
-        let row = price_guard::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(&transaction)
+        let row = transaction
+            .find::<PriceGuardRow>()
+            .filter(PriceGuardRow::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(not_found)?;
         writable(principal, &transaction, &PRICES_READ, &PRICES_WRITE, row.org_id, not_found)
             .await?;
-        price_guard::Entity::delete_many()
-            .filter(price_guard::Column::Id.eq(id))
-            .scoped(tenant)
-            .exec(&transaction)
-            .await?;
+        transaction.delete::<PriceGuardRow>().filter(PriceGuardRow::ID.eq(id)).exec().await?;
         transaction.commit().await?;
         Ok(())
     }
@@ -236,33 +238,35 @@ impl CatalogService {
         variant_id: Uuid,
         cost: Money,
     ) -> Result<(), Error> {
-        let transaction = tenant.database().begin_write().await?;
-        let existing = variant_cost::Entity::find()
-            .filter(variant_cost::Column::VariantId.eq(variant_id))
-            .filter(variant_cost::Column::OrgId.eq(org))
-            .filter(variant_cost::Column::Currency.eq(cost.currency().code()))
-            .scoped(tenant)
-            .one(&transaction)
+        let transaction = tenant.db().begin_write().await?;
+        let existing = transaction
+            .find::<VariantCostRow>()
+            .filter(VariantCostRow::VARIANT_ID.eq(variant_id))
+            .filter(VariantCostRow::ORG_ID.eq(org))
+            .filter(VariantCostRow::CURRENCY.eq(cost.currency().code().to_owned()))
+            .one()
             .await?;
         match existing {
             Some(row) => {
-                let mut row = row.into_active_model();
-                row.unit_cost_minor = Set(cost.minor());
-                row.updated_at = Set(now());
-                row.update(&transaction).await?;
+                transaction
+                    .update::<VariantCostRow>()
+                    .set(VariantCostRow::UNIT_COST_MINOR, cost.minor())
+                    .set(VariantCostRow::UPDATED_AT, now())
+                    .filter(VariantCostRow::ID.eq(row.id))
+                    .exec()
+                    .await?;
             }
             None => {
-                variant_cost::ActiveModel {
-                    id: Set(Uuid::now_v7()),
-                    tenant_id: Set(tenant.id().as_uuid()),
-                    org_id: Set(org),
-                    variant_id: Set(variant_id),
-                    unit_cost_minor: Set(cost.minor()),
-                    currency: Set(cost.currency().code().to_owned()),
-                    updated_at: Set(now()),
-                }
-                .insert(&transaction)
-                .await?;
+                let row = VariantCostRow {
+                    id: Uuid::now_v7(),
+                    tenant_id: TenantKey::new(tenant.id()),
+                    org_id: org,
+                    variant_id,
+                    unit_cost_minor: cost.minor(),
+                    currency: cost.currency().code().to_owned(),
+                    updated_at: now(),
+                };
+                transaction.insert(row).exec().await?;
             }
         }
         transaction.commit().await?;

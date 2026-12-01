@@ -11,7 +11,6 @@ use uuid::Uuid;
 
 use crate::api::{BundleComponent, FloorAction, ProductKind, ProductStatus, SaleMode};
 use crate::categories::{CategoryDetail, CategoryText};
-use crate::entity::{price, price_guard, price_list, product_media, translation, variant};
 use crate::products::{ProductDetail, ProductSummary, TextInput, parse_kind, parse_status};
 use crate::service::texts_of;
 use crate::variants::{NewVariant, OptionDetail, parse_sale_mode};
@@ -291,7 +290,7 @@ pub(crate) struct TranslationResponse {
 }
 
 impl TranslationResponse {
-    fn new(row: &translation::Model, prefix: &str) -> Self {
+    fn new(row: &crate::entity::translation::TranslationRow, prefix: &str) -> Self {
         TranslationResponse {
             locale: row.locale.clone(),
             name: row.name.clone(),
@@ -368,8 +367,8 @@ pub(crate) struct VariantResponse {
     pub updated_at: Timestamp,
 }
 
-impl From<&variant::Model> for VariantResponse {
-    fn from(row: &variant::Model) -> Self {
+impl From<&crate::entity::variant::VariantRow> for VariantResponse {
+    fn from(row: &crate::entity::variant::VariantRow) -> Self {
         VariantResponse {
             id: row.id,
             product_id: row.product_id,
@@ -423,8 +422,8 @@ pub(crate) struct MediaAltResponse {
     pub alt: String,
 }
 
-impl From<&product_media::Model> for ProductMediaDto {
-    fn from(row: &product_media::Model) -> Self {
+impl From<&crate::entity::product_media::ProductMediaRow> for ProductMediaDto {
+    fn from(row: &crate::entity::product_media::ProductMediaRow) -> Self {
         ProductMediaDto { media_id: row.media_id, variant_id: row.variant_id, alt: row.alt.clone() }
     }
 }
@@ -656,8 +655,8 @@ pub(crate) struct PriceListResponse {
     pub updated_at: Timestamp,
 }
 
-impl From<price_list::Model> for PriceListResponse {
-    fn from(row: price_list::Model) -> Self {
+impl From<crate::entity::price_list::PriceListRow> for PriceListResponse {
+    fn from(row: crate::entity::price_list::PriceListRow) -> Self {
         PriceListResponse {
             id: row.id,
             org_id: row.org_id,
@@ -699,8 +698,8 @@ pub(crate) struct PriceResponse {
     pub created_at: Timestamp,
 }
 
-impl From<price::Model> for PriceResponse {
-    fn from(row: price::Model) -> Self {
+impl From<crate::entity::price::PriceRow> for PriceResponse {
+    fn from(row: crate::entity::price::PriceRow) -> Self {
         let currency = row.amount_currency.clone();
         PriceResponse {
             id: row.id,
@@ -753,8 +752,8 @@ pub(crate) struct PriceGuardResponse {
     pub created_at: Timestamp,
 }
 
-impl From<price_guard::Model> for PriceGuardResponse {
-    fn from(row: price_guard::Model) -> Self {
+impl From<crate::entity::price_guard::PriceGuardRow> for PriceGuardResponse {
+    fn from(row: crate::entity::price_guard::PriceGuardRow) -> Self {
         PriceGuardResponse {
             id: row.id,
             org_id: row.org_id,

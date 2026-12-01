@@ -5,14 +5,15 @@
 use autoxide_kernel::time::Timestamp;
 use std::collections::HashMap;
 
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::resource::{Resource, ResourceResolver};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
+use autoxide_kernel::tenancy::TenantContext;
 use uuid::Uuid;
 
 use super::public::shown;
-use crate::entity::{collection, collection_text};
+use crate::entity::collection::CollectionRow;
+use crate::entity::collection_text::CollectionTextRow;
 
 pub(crate) const COLLECTION: &str = "catalog.collection";
 
@@ -38,22 +39,23 @@ impl ResourceResolver for CollectionResolver {
         if wanted.is_empty() {
             return Ok(HashMap::new());
         }
-        let read = tenant.database().read();
-        let rows = collection::Entity::find()
-            .filter(collection::Column::Id.is_in(wanted.clone()))
-            .scoped(tenant)
-            .all(read)
+        let db = tenant.db();
+        let read = db.read();
+        let rows = read
+            .find::<CollectionRow>()
+            .filter(CollectionRow::ID.is_in(wanted.clone()))
+            .all()
             .await?;
-        let texts = collection_text::Entity::find()
-            .filter(collection_text::Column::CollectionId.is_in(wanted))
-            .scoped(tenant)
-            .all(read)
+        let texts = read
+            .find::<CollectionTextRow>()
+            .filter(CollectionTextRow::COLLECTION_ID.is_in(wanted))
+            .all()
             .await?;
         let now = Timestamp::now();
         Ok(rows
             .into_iter()
             .map(|row| {
-                let own: Vec<&collection_text::Model> =
+                let own: Vec<&CollectionTextRow> =
                     texts.iter().filter(|text| text.collection_id == row.id).collect();
                 // Ngôn ngữ hỏi; không hỏi thì bản đầu tiên.
                 let text = match locale {

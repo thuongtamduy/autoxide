@@ -19,7 +19,6 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::digital::{FileLink, GrantView, NewAsset, token_path};
-use crate::entity::digital_asset;
 use crate::service::CatalogService;
 
 pub(crate) fn routes(service: Arc<CatalogService>) -> Routes {
@@ -59,8 +58,8 @@ pub(crate) struct AssetResponse {
     pub created_at: Timestamp,
 }
 
-impl From<digital_asset::Model> for AssetResponse {
-    fn from(row: digital_asset::Model) -> Self {
+impl From<crate::entity::digital_asset::DigitalAssetRow> for AssetResponse {
+    fn from(row: crate::entity::digital_asset::DigitalAssetRow) -> Self {
         AssetResponse {
             id: row.id,
             product_id: row.product_id,
@@ -466,11 +465,23 @@ async fn download_file(
     headers: Headers,
 ) -> Result<StreamedDownload, Error> {
     let range = headers.get("range");
-    let served = service.signed_file(&tenant, id, query.exp, &query.sig, range).await?;
+    let served = match service.signed_file(&tenant, id, query.exp, &query.sig, range).await {
+        Ok(served) => served,
+        // 416 kèm `Content-Range: bytes */<cỡ file>` (RFC 9110 §15.5.17): client biết cỡ thật để hỏi lại.
+        Err(error) if error.code() == "catalog.range_not_satisfiable" => {
+            let size = error
+                .params()
+                .find(|(name, _)| *name == "size")
+                .and_then(|(_, value)| value.parse::<u64>().ok())
+                .unwrap_or(0);
+            return Ok(StreamedDownload::range_not_satisfiable(error, size));
+        }
+        Err(error) => return Err(error),
+    };
     let total = u64::try_from(served.asset.size).unwrap_or(0);
     let mut download = StreamedDownload::new(
         served.file.content,
-        served.asset.content_type.clone(),
+        safe_content_type(&served.asset.content_type),
         served.asset.file_name.clone(),
     )
     .length(served.file.size)
@@ -480,4 +491,25 @@ async fn download_file(
         download = download.range(range.start, range.end, total);
     }
     Ok(download)
+}
+
+/// Loại nội dung đã lưu của file, hay `application/octet-stream` khi giá trị không dùng được làm header (rỗng, có ký tự
+/// điều khiển hay ngoài ASCII): tải file vẫn chạy thay vì lỗi 500.
+fn safe_content_type(raw: &str) -> String {
+    let usable =
+        !raw.is_empty() && raw.bytes().all(|byte| byte == b'\t' || (b' '..=b'~').contains(&byte));
+    if usable { raw.to_owned() } else { "application/octet-stream".to_owned() }
+}
+
+#[cfg(test)]
+mod content_type_tests {
+    use super::safe_content_type;
+
+    #[test]
+    fn loai_noi_dung_khong_hop_le_thanh_octet_stream() {
+        assert_eq!(safe_content_type("application/pdf"), "application/pdf");
+        assert_eq!(safe_content_type(""), "application/octet-stream");
+        assert_eq!(safe_content_type("text/plain\r\nX: y"), "application/octet-stream");
+        assert_eq!(safe_content_type("ảnh/png"), "application/octet-stream");
+    }
 }

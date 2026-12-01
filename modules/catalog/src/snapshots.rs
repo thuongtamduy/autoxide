@@ -3,17 +3,22 @@
 
 use std::collections::HashMap;
 
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::money::Currency;
-use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext};
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
+use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use uuid::Uuid;
 
 use crate::api::{
     BundleComponent, Catalog, MAX_IDS, PriceFloor, PriceQuery, PriceSnapshot, ProductKind,
     SaleMode, VariantSnapshot,
 };
-use crate::entity::{option, option_value, product, product_category, translation, variant};
+use crate::entity::option::OptionRow;
+use crate::entity::option_value::OptionValueRow;
+use crate::entity::product::ProductRow;
+use crate::entity::product_category::ProductCategoryRow;
+use crate::entity::translation::TranslationRow;
+use crate::entity::variant::VariantRow;
 use crate::errors;
 use crate::products::{parse_kind, parse_status};
 use crate::service::{CatalogService, pick_text, texts_of};
@@ -24,50 +29,51 @@ impl CatalogService {
     async fn snapshots(
         &self,
         tenant: &TenantContext,
-        rows: Vec<variant::Model>,
+        rows: Vec<VariantRow>,
         locale: Option<&str>,
     ) -> Result<Vec<VariantSnapshot>, Error> {
         if rows.is_empty() {
             return Ok(Vec::new());
         }
-        let read = tenant.database().read();
+        let db = tenant.db();
+        let read = db.read();
         let product_ids: Vec<Uuid> = rows.iter().map(|row| row.product_id).collect();
-        let products: HashMap<Uuid, product::Model> = product::Entity::find()
-            .filter(product::Column::Id.is_in(product_ids.clone()))
-            .scoped(tenant)
-            .all(read)
+        let products: HashMap<Uuid, ProductRow> = read
+            .find::<ProductRow>()
+            .filter(ProductRow::ID.is_in(product_ids.clone()))
+            .all()
             .await?
             .into_iter()
             .map(|row| (row.id, row))
             .collect();
-        let texts = translation::Entity::find()
-            .filter(translation::Column::ProductId.is_in(product_ids.clone()))
-            .scoped(tenant)
-            .all(read)
+        let texts = read
+            .find::<TranslationRow>()
+            .filter(TranslationRow::PRODUCT_ID.is_in(product_ids.clone()))
+            .all()
             .await?;
-        let values: HashMap<Uuid, option_value::Model> = option_value::Entity::find()
-            .filter(option_value::Column::ProductId.is_in(product_ids.clone()))
-            .scoped(tenant)
-            .all(read)
+        let values: HashMap<Uuid, OptionValueRow> = read
+            .find::<OptionValueRow>()
+            .filter(OptionValueRow::PRODUCT_ID.is_in(product_ids.clone()))
+            .all()
             .await?
             .into_iter()
             .map(|row| (row.id, row))
             .collect();
-        let option_positions: HashMap<Uuid, i32> = option::Entity::find()
-            .filter(option::Column::ProductId.is_in(product_ids.clone()))
-            .scoped(tenant)
-            .all(read)
+        let option_positions: HashMap<Uuid, i32> = read
+            .find::<OptionRow>()
+            .filter(OptionRow::PRODUCT_ID.is_in(product_ids.clone()))
+            .select((OptionRow::ID, OptionRow::POSITION))
+            .all()
             .await?
             .into_iter()
-            .map(|row| (row.id, row.position))
             .collect();
-        let links = product_category::Entity::find()
-            .filter(product_category::Column::ProductId.is_in(product_ids))
-            .scoped(tenant)
-            .all(read)
+        let links = read
+            .find::<ProductCategoryRow>()
+            .filter(ProductCategoryRow::PRODUCT_ID.is_in(product_ids))
+            .all()
             .await?;
         let own: Vec<Uuid> = links.iter().map(|link| link.category_id).collect();
-        let paths = self.with_ancestors(read, tenant, &own).await?;
+        let paths = self.with_ancestors(&read, &own).await?;
         let mut out = Vec::with_capacity(rows.len());
         for row in rows {
             let Some(product) = products.get(&row.product_id) else { continue };
@@ -165,10 +171,12 @@ impl Catalog for CatalogService {
         if ids.is_empty() {
             return Ok(Vec::new());
         }
-        let rows = variant::Entity::find()
-            .filter(variant::Column::Id.is_in(ids.iter().copied()))
-            .scoped(tenant)
-            .all(tenant.database().read())
+        let rows = tenant
+            .db()
+            .read()
+            .find::<VariantRow>()
+            .filter(VariantRow::ID.is_in(ids.iter().copied()))
+            .all()
             .await?;
         let snapshots = self.snapshots(tenant, rows, locale).await?;
         // Theo thứ tự `ids`.
@@ -188,17 +196,15 @@ impl Catalog for CatalogService {
         if code.is_empty() {
             return Ok(None);
         }
-        let read = tenant.database().read();
-        let mut row = variant::Entity::find()
-            .filter(variant::Column::SkuKey.eq(sku_key(code)))
-            .scoped(tenant)
-            .one(read)
-            .await?;
+        let db = tenant.db();
+        let read = db.read();
+        let mut row =
+            read.find::<VariantRow>().filter(VariantRow::SKU_KEY.eq(sku_key(code))).one().await?;
         if row.is_none() {
-            row = variant::Entity::find()
-                .filter(variant::Column::Barcode.eq(code))
-                .scoped(tenant)
-                .one(read)
+            row = read
+                .find::<VariantRow>()
+                .filter(VariantRow::BARCODE.eq(Some(code.to_owned())))
+                .one()
                 .await?;
         }
         let Some(row) = row else { return Ok(None) };

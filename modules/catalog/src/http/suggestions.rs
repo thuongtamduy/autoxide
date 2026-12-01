@@ -13,7 +13,6 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::copywriting::draft_fields;
-use crate::entity::suggestion;
 use crate::permissions::PRODUCTS_WRITE;
 use crate::service::CatalogService;
 
@@ -50,8 +49,8 @@ pub(crate) struct SuggestionResponse {
     pub decided_at: Option<Timestamp>,
 }
 
-impl From<suggestion::Model> for SuggestionResponse {
-    fn from(row: suggestion::Model) -> Self {
+impl From<crate::entity::suggestion::SuggestionRow> for SuggestionResponse {
+    fn from(row: crate::entity::suggestion::SuggestionRow) -> Self {
         let fields = draft_fields(&row);
         let field = |name: &str| fields.get(name).cloned().unwrap_or_default();
         SuggestionResponse {

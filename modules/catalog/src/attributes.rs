@@ -7,16 +7,15 @@ use autoxide_kernel::time::Date;
 use std::collections::{BTreeMap, HashMap};
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::{Handle, InTenant, Queries as _, TenantKey};
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::pagination::{Page, PageRequest, SortValue, fetch_page_by};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QueryOrder, Set,
-};
+use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::tenancy::TenantContext;
 use serde_json::Value;
 use uuid::Uuid;
 
-use crate::entity::{attribute, attribute_option};
+use crate::entity::attribute::AttributeRow;
+use crate::entity::attribute_option::AttributeOptionRow;
 use crate::permissions::CATEGORIES_MANAGE;
 use crate::service::{CatalogService, check_length, fail_if_any, now, texts_json};
 
@@ -58,8 +57,8 @@ pub(crate) struct CategoryAttributeInput {
 /// Một thuộc tính kèm giá trị chọn.
 #[derive(Debug, Clone)]
 pub(crate) struct AttributeDetail {
-    pub attribute: attribute::Model,
-    pub options: Vec<attribute_option::Model>,
+    pub attribute: crate::entity::attribute::AttributeRow,
+    pub options: Vec<crate::entity::attribute_option::AttributeOptionRow>,
 }
 
 pub(crate) fn attribute_not_found(id: Uuid) -> Error {
@@ -232,28 +231,30 @@ impl CatalogService {
         }
         fail_if_any(problems)?;
         let now = now();
-        let row = attribute::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            tenant_id: Set(tenant.id().as_uuid()),
-            code: Set(input.code.clone()),
-            data_type: Set(input.data_type),
-            scale: Set(input.scale),
-            unit: Set(input.unit),
-            names: Set(texts_json(&input.names)),
-            filterable: Set(input.filterable),
-            legal_basis: Set(input.legal_basis),
-            updated_at: Set(now),
-        }
-        .insert(tenant.database().write())
-        .await
-        .map_err(|error| match crate::service::unique_violation(&error) {
-            Some(_) => Error::conflict(
-                "catalog.attribute_code_taken",
-                "There is already an attribute with the code `{code}`.",
-            )
-            .with_param("code", &input.code),
-            None => Error::from(error),
+        let row = AttributeRow {
+            id: Uuid::now_v7(),
+            tenant_id: TenantKey::new(tenant.id()),
+            code: input.code.clone(),
+            data_type: input.data_type,
+            scale: input.scale,
+            unit: input.unit,
+            names: texts_json(&input.names),
+            filterable: input.filterable,
+            legal_basis: input.legal_basis,
+            updated_at: now,
+        };
+        let transaction = tenant.db().begin_write().await?;
+        transaction.insert(row.clone()).exec().await.map_err(|error| {
+            match crate::service::unique_message(&error) {
+                Some(_) => Error::conflict(
+                    "catalog.attribute_code_taken",
+                    "There is already an attribute with the code `{code}`.",
+                )
+                .with_param("code", &input.code),
+                None => error,
+            }
         })?;
+        transaction.commit().await?;
         Ok(AttributeDetail { attribute: row, options: Vec::new() })
     }
 
@@ -261,17 +262,11 @@ impl CatalogService {
         &self,
         tenant: &TenantContext,
     ) -> Result<Vec<AttributeDetail>, Error> {
-        let read = tenant.database().read();
-        let rows = attribute::Entity::find()
-            .scoped(tenant)
-            .order_by_asc(attribute::Column::Code)
-            .all(read)
-            .await?;
-        let options = attribute_option::Entity::find()
-            .scoped(tenant)
-            .order_by_asc(attribute_option::Column::Position)
-            .all(read)
-            .await?;
+        let db = tenant.db();
+        let read = db.read();
+        let rows = read.find::<AttributeRow>().order_asc(AttributeRow::CODE).all().await?;
+        let options =
+            read.find::<AttributeOptionRow>().order_asc(AttributeOptionRow::POSITION).all().await?;
         Ok(rows
             .into_iter()
             .map(|attribute| {
@@ -292,23 +287,18 @@ impl CatalogService {
         tenant: &TenantContext,
         page: &PageRequest,
     ) -> Result<Page<AttributeDetail>, Error> {
-        let read = tenant.database().read();
-        let rows = fetch_page_by(
-            attribute::Entity::find().scoped(tenant),
-            attribute::Column::Code,
-            |row| SortValue::Text(row.code.clone()),
-            attribute::Column::Id,
-            |row| row.id,
-            page,
-            read,
-        )
-        .await?;
+        let db = tenant.db();
+        let read = db.read();
+        let rows = read
+            .find::<AttributeRow>()
+            .page_by(AttributeRow::CODE, |row| row.code.clone(), AttributeRow::ID, page)
+            .await?;
         let ids: Vec<Uuid> = rows.data.iter().map(|row| row.id).collect();
-        let options = attribute_option::Entity::find()
-            .filter(attribute_option::Column::AttributeId.is_in(ids))
-            .scoped(tenant)
-            .order_by_asc(attribute_option::Column::Position)
-            .all(read)
+        let options = read
+            .find::<AttributeOptionRow>()
+            .filter(AttributeOptionRow::ATTRIBUTE_ID.is_in(ids))
+            .order_asc(AttributeOptionRow::POSITION)
+            .all()
             .await?;
         Ok(rows.map(|attribute| {
             let options = options
@@ -320,22 +310,21 @@ impl CatalogService {
         }))
     }
 
-    pub(crate) async fn attribute_details<C: ConnectionTrait>(
+    pub(crate) async fn attribute_details(
         &self,
-        connection: &C,
-        tenant: &TenantContext,
+        connection: &impl Handle<Access = InTenant>,
         ids: &[Uuid],
     ) -> Result<HashMap<Uuid, AttributeDetail>, Error> {
-        let rows = attribute::Entity::find()
-            .filter(attribute::Column::Id.is_in(ids.iter().copied()))
-            .scoped(tenant)
-            .all(connection)
+        let rows = connection
+            .find::<AttributeRow>()
+            .filter(AttributeRow::ID.is_in(ids.iter().copied()))
+            .all()
             .await?;
-        let options = attribute_option::Entity::find()
-            .filter(attribute_option::Column::AttributeId.is_in(ids.iter().copied()))
-            .scoped(tenant)
-            .order_by_asc(attribute_option::Column::Position)
-            .all(connection)
+        let options = connection
+            .find::<AttributeOptionRow>()
+            .filter(AttributeOptionRow::ATTRIBUTE_ID.is_in(ids.iter().copied()))
+            .order_asc(AttributeOptionRow::POSITION)
+            .all()
             .await?;
         Ok(rows
             .into_iter()

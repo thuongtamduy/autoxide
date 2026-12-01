@@ -4,15 +4,15 @@
 /// nằm ở `storage_key` trong nơi lưu của khách.
 pub(crate) mod digital_asset {
     use autoxide_kernel::time::Timestamp;
-    use sea_orm::entity::prelude::*;
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "catalog_digital_assets")]
-    pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+    /// Dòng của `catalog_digital_assets` qua lớp `db` của kernel (D-20261126-kernel-data-layer).
+    #[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "catalog_digital_assets", scope = tenant)]
+    pub(crate) struct DigitalAssetRow {
+        #[record(primary_key)]
         pub id: Uuid,
-        pub tenant_id: Uuid,
+        pub tenant_id: autoxide_kernel::db::TenantKey,
         pub product_id: Uuid,
         pub variant_id: Uuid,
         pub file_name: String,
@@ -27,23 +27,20 @@ pub(crate) mod digital_asset {
         pub created_by: Option<Uuid>,
         pub created_at: Timestamp,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
 }
 
 /// Quyền tải một file cho một dòng đơn đã trả tiền.
 pub(crate) mod download_grant {
     use autoxide_kernel::time::Timestamp;
-    use sea_orm::entity::prelude::*;
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "catalog_download_grants")]
-    pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+    /// Dòng của `catalog_download_grants` qua lớp `db` của kernel (D-20261126-kernel-data-layer).
+    #[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "catalog_download_grants", scope = tenant)]
+    pub(crate) struct DownloadGrantRow {
+        #[record(primary_key)]
         pub id: Uuid,
-        pub tenant_id: Uuid,
+        pub tenant_id: autoxide_kernel::db::TenantKey,
         pub order_id: Uuid,
         pub order_line_id: Uuid,
         /// Người mua có tài khoản; `None` với khách vãng lai hay khi tài khoản đã xoá.
@@ -58,7 +55,4 @@ pub(crate) mod download_grant {
         pub revoked_at: Option<Timestamp>,
         pub created_at: Timestamp,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
 }

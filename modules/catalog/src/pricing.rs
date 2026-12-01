@@ -12,22 +12,24 @@
 //!   trong Rust.
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::{
+    Col, Cond, Executor, Handle, InTenant, Queries as _, TenantKey, TenantTx,
+};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::money::{Currency, Money};
-use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
+use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::reference::{self, Reference, Submitted};
-use autoxide_kernel::tenancy::{OrgId, OrgTree, ScopeExt, TenantContext, root_of};
+use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext, root_of};
 use autoxide_kernel::time::Timestamp;
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, Condition, ConnectionTrait, EntityTrait, IntoActiveModel,
-    PaginatorTrait, QueryFilter, QueryOrder, Set,
-};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::api::{FloorAction, MAX_IDS, PriceQuery, PriceSnapshot};
-use crate::entity::{price, price_list, variant};
+use crate::entity::price::PriceRow;
+use crate::entity::price_list::PriceListRow;
+use crate::entity::rounding_rule::RoundingRuleRow;
+use crate::entity::variant::VariantRow;
 use crate::errors;
 use crate::events::{self, Change};
 use crate::permissions::{PRICES_READ, PRICES_WRITE};
@@ -83,7 +85,7 @@ pub(crate) struct PriceInput {
 /// Kết quả của một lần thêm giá: các dòng đã ghi và cảnh báo sàn giá (`warn`).
 #[derive(Debug, Clone)]
 pub(crate) struct AddedPrices {
-    pub prices: Vec<price::Model>,
+    pub prices: Vec<PriceRow>,
     pub warnings: Vec<PriceWarning>,
 }
 
@@ -99,10 +101,10 @@ pub(crate) struct PriceWarning {
 pub(crate) struct ResolvedPrice {
     pub price: Option<PriceSnapshot>,
     /// Bảng hợp lệ theo thứ tự chọn, bảng đầu có giá thắng.
-    pub candidates: Vec<price_list::Model>,
+    pub candidates: Vec<PriceListRow>,
 }
 
-pub(crate) fn snapshot_of(list: &price_list::Model, row: &price::Model) -> Option<PriceSnapshot> {
+pub(crate) fn snapshot_of(list: &PriceListRow, row: &PriceRow) -> Option<PriceSnapshot> {
     let amount = Money::from_columns(row.amount_minor, &row.amount_currency).ok()?;
     let compare_at = row
         .compare_at_minor
@@ -119,7 +121,7 @@ pub(crate) fn snapshot_of(list: &price_list::Model, row: &price::Model) -> Optio
     })
 }
 
-fn list_snapshot(list: &price_list::Model) -> Value {
+fn list_snapshot(list: &PriceListRow) -> Value {
     json!({
         "id": list.id,
         "org_id": list.org_id,
@@ -152,8 +154,8 @@ fn check_group(problems: &mut Vec<FieldError>, group: Option<&str>) {
 
 /// Chuỗi nút từ cửa hàng `org` lên gốc (gồm chính nó, gần nhất trước). Nút chưa có trong cây
 /// (khách chưa dựng cây): chính nó rồi gốc.
-pub(crate) async fn ancestors<C: ConnectionTrait>(
-    connection: &C,
+pub(crate) async fn ancestors<D: autoxide_kernel::db::Executor>(
+    connection: &D,
     tenant: &TenantContext,
     org: OrgId,
 ) -> Result<Vec<OrgId>, Error> {
@@ -169,24 +171,24 @@ pub(crate) async fn ancestors<C: ConnectionTrait>(
 }
 
 /// Bảng giá hợp lệ cho `query`, theo thứ tự chọn (D-222).
-async fn candidate_lists<C: ConnectionTrait>(
-    connection: &C,
+async fn candidate_lists(
+    connection: &(impl Handle<Access = InTenant> + Executor),
     tenant: &TenantContext,
     query: &PriceQuery,
-) -> Result<Vec<price_list::Model>, Error> {
+) -> Result<Vec<PriceListRow>, Error> {
     let chain = ancestors(connection, tenant, query.org_id).await?;
-    let lists = price_list::Entity::find()
-        .filter(price_list::Column::Active.eq(true))
-        .filter(price_list::Column::Currency.eq(query.currency.code()))
-        .filter(price_list::Column::OrgId.is_in(chain.iter().map(OrgId::as_uuid)))
-        .scoped(tenant)
-        .all(connection)
+    let lists = connection
+        .find::<PriceListRow>()
+        .filter(PriceListRow::ACTIVE.eq(true))
+        .filter(PriceListRow::CURRENCY.eq(query.currency.code().to_owned()))
+        .filter(PriceListRow::ORG_ID.is_in(chain.iter().map(OrgId::as_uuid)))
+        .all()
         .await?;
     let matches = |column: &Option<String>, wanted: &Option<String>| match column {
         None => Some(false),
         Some(value) => (wanted.as_ref() == Some(value)).then_some(true),
     };
-    let mut ranked: Vec<(usize, [bool; 4], i32, Uuid, price_list::Model)> = Vec::new();
+    let mut ranked: Vec<(usize, [bool; 4], i32, Uuid, PriceListRow)> = Vec::new();
     for list in lists {
         let company = match list.company_id {
             None => Some(false),
@@ -218,10 +220,10 @@ async fn candidate_lists<C: ConnectionTrait>(
 /// Dòng hiệu lực lúc `at`: `valid_from` lớn nhất (≤ `at`, hay < `at` khi `before`) mà chưa hết
 /// hạn. Hai dòng cùng `valid_from`: dòng thêm sau (ID UUIDv7 lớn hơn) thắng.
 fn effective<'a>(
-    rows: impl Iterator<Item = &'a price::Model>,
+    rows: impl Iterator<Item = &'a PriceRow>,
     at: Timestamp,
     before: bool,
-) -> Option<&'a price::Model> {
+) -> Option<&'a PriceRow> {
     rows.filter(|row| if before { row.valid_from < at } else { row.valid_from <= at })
         .filter(|row| match row.valid_to {
             None => true,
@@ -252,9 +254,10 @@ impl CatalogService {
         if query.variant_ids.is_empty() {
             return Ok(Vec::new());
         }
-        let read = tenant.database().read();
-        let lists = candidate_lists(read, tenant, query).await?;
-        let rows = self.price_rows(read, tenant, &lists, &query.variant_ids, query.at).await?;
+        let db = tenant.db();
+        let read = db.read();
+        let lists = candidate_lists(&read, tenant, query).await?;
+        let rows = self.price_rows(&read, &lists, &query.variant_ids, query.at).await?;
         let mut out = Vec::new();
         for variant_id in &query.variant_ids {
             for list in &lists {
@@ -276,30 +279,29 @@ impl CatalogService {
         Ok(out)
     }
 
-    async fn price_rows<C: ConnectionTrait>(
+    async fn price_rows(
         &self,
-        connection: &C,
-        tenant: &TenantContext,
-        lists: &[price_list::Model],
+        connection: &impl Handle<Access = InTenant>,
+        lists: &[PriceListRow],
         variant_ids: &[Uuid],
         at: Timestamp,
-    ) -> Result<Vec<price::Model>, Error> {
+    ) -> Result<Vec<PriceRow>, Error> {
         if lists.is_empty() {
             return Ok(Vec::new());
         }
         let at = micros(at);
-        Ok(price::Entity::find()
-            .filter(price::Column::PriceListId.is_in(lists.iter().map(|list| list.id)))
-            .filter(price::Column::VariantId.is_in(variant_ids.iter().copied()))
-            .filter(price::Column::ValidFrom.lte(at))
+        connection
+            .find::<PriceRow>()
+            .filter(PriceRow::PRICE_LIST_ID.is_in(lists.iter().map(|list| list.id)))
+            .filter(PriceRow::VARIANT_ID.is_in(variant_ids.iter().copied()))
+            .filter(PriceRow::VALID_FROM.lte(at))
             .filter(
-                Condition::any()
-                    .add(price::Column::ValidTo.is_null())
-                    .add(price::Column::ValidTo.gte(at)),
+                Cond::any()
+                    .with(PriceRow::VALID_TO.is_null())
+                    .with(PriceRow::VALID_TO.gte(Some(at))),
             )
-            .scoped(tenant)
-            .all(connection)
-            .await?)
+            .all()
+            .await
     }
 
     /// Giá của biến thể `variant_id` cho `query` kèm các bảng ứng viên (đã kiểm quyền đọc giá ở
@@ -310,11 +312,12 @@ impl CatalogService {
         principal: &Principal,
         query: &PriceQuery,
     ) -> Result<ResolvedPrice, Error> {
-        let read = tenant.database().read();
+        let db = tenant.db();
+        let read = db.read();
         principal
-            .require_at(read, &PRICES_READ, crate::service::at(query.org_id.as_uuid()))
+            .require_at(&read, &PRICES_READ, crate::service::at(query.org_id.as_uuid()))
             .await?;
-        let candidates = candidate_lists(read, tenant, query).await?;
+        let candidates = candidate_lists(&read, tenant, query).await?;
         let price = self.resolve_prices(tenant, query, false).await?.into_iter().next();
         Ok(ResolvedPrice { price, candidates })
     }
@@ -327,7 +330,7 @@ impl CatalogService {
         tenant: &TenantContext,
         principal: &Principal,
         input: NewPriceList,
-    ) -> Result<price_list::Model, Error> {
+    ) -> Result<PriceListRow, Error> {
         let mut problems = Vec::new();
         let name = input.name.trim().to_owned();
         check_length(&mut problems, "name", &name, 1, 200);
@@ -347,20 +350,20 @@ impl CatalogService {
         if input.audience == "consumer" {
             self.check_consumer_rules(tenant, org, input.currency, input.tax_inclusive).await?;
         }
-        let existing =
-            price_list::Entity::find().scoped(tenant).count(tenant.database().read()).await?;
-        if existing >= 1 {
+        let existing = tenant.db().read().find::<PriceListRow>().exists().await?;
+        if existing {
             self.require_feature(tenant, &PRICE_LISTS_FEATURE).await?;
         }
         let actor = Actor::from(principal);
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         principal
             .require_write_at(&transaction, &PRICES_WRITE, crate::service::at(org.as_uuid()))
             .await?;
         if let Some(source) = input.derived_from {
-            let source = price_list::Entity::find_by_id(source)
-                .scoped(tenant)
-                .one(&transaction)
+            let source = transaction
+                .find::<PriceListRow>()
+                .filter(PriceListRow::ID.eq(source))
+                .one()
                 .await?
                 .ok_or_else(|| errors::price_list_not_found(source))?;
             if source.derived_from.is_some() {
@@ -375,9 +378,10 @@ impl CatalogService {
             }
         }
         if let Some(rule) = input.rounding_rule_id {
-            crate::entity::rounding_rule::Entity::find_by_id(rule)
-                .scoped(tenant)
-                .one(&transaction)
+            transaction
+                .find::<RoundingRuleRow>()
+                .filter(RoundingRuleRow::ID.eq(rule))
+                .one()
                 .await?
                 .ok_or_else(|| {
                     Error::not_found(
@@ -388,30 +392,29 @@ impl CatalogService {
                 })?;
         }
         let now = now();
-        let row = price_list::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            tenant_id: Set(tenant.id().as_uuid()),
-            org_id: Set(org.as_uuid()),
-            name: Set(name),
-            currency: Set(input.currency.code().to_owned()),
-            tax_inclusive: Set(input.tax_inclusive),
-            audience: Set(input.audience),
-            company_id: Set(None),
-            customer_group: Set(input.customer_group),
-            channel: Set(None),
-            market: Set(None),
-            derived_from: Set(input.derived_from),
-            adjust_bp: Set(input.adjust_bp),
-            adjust_minor: Set(input.adjust_minor),
-            rounding_rule_id: Set(input.rounding_rule_id),
-            priority: Set(input.priority),
-            active: Set(true),
-            created_by: Set(actor.user_id),
-            created_at: Set(now),
-            updated_at: Set(now),
-        }
-        .insert(&transaction)
-        .await?;
+        let row = PriceListRow {
+            id: Uuid::now_v7(),
+            tenant_id: TenantKey::new(tenant.id()),
+            org_id: org.as_uuid(),
+            name,
+            currency: input.currency.code().to_owned(),
+            tax_inclusive: input.tax_inclusive,
+            audience: input.audience,
+            company_id: None,
+            customer_group: input.customer_group,
+            channel: None,
+            market: None,
+            derived_from: input.derived_from,
+            adjust_bp: input.adjust_bp,
+            adjust_minor: input.adjust_minor,
+            rounding_rule_id: input.rounding_rule_id,
+            priority: input.priority,
+            active: true,
+            created_by: actor.user_id,
+            created_at: now,
+            updated_at: now,
+        };
+        transaction.insert(row.clone()).exec().await?;
         let event =
             events::PriceListChanged(Change { before: None, after: Some(list_snapshot(&row)) });
         self.outbox
@@ -451,11 +454,10 @@ impl CatalogService {
         tenant: &TenantContext,
         principal: &Principal,
         page: &PageRequest,
-    ) -> Result<Page<price_list::Model>, Error> {
-        let scope = principal.scope_condition(&PRICES_READ, price_list::Column::OrgId, None)?;
-        let select = price_list::Entity::find().filter(scope).scoped(tenant);
-        fetch_page(select, price_list::Column::Id, |row| row.id, page, tenant.database().read())
-            .await
+    ) -> Result<Page<PriceListRow>, Error> {
+        let scope =
+            principal.scope(&PRICES_READ, PriceListRow::ORG_ID, None::<Col<PriceListRow, Uuid>>)?;
+        tenant.db().read().find::<PriceListRow>().filter(scope).page(PriceListRow::ID, page).await
     }
 
     /// Bảng giá `id` trong phạm vi đọc.
@@ -464,28 +466,30 @@ impl CatalogService {
         tenant: &TenantContext,
         principal: &Principal,
         id: Uuid,
-    ) -> Result<price_list::Model, Error> {
-        let read = tenant.database().read();
-        let row = price_list::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(read)
+    ) -> Result<PriceListRow, Error> {
+        let db = tenant.db();
+        let read = db.read();
+        let row = read
+            .find::<PriceListRow>()
+            .filter(PriceListRow::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| errors::price_list_not_found(id))?;
-        readable(principal, read, &PRICES_READ, row.org_id, || errors::price_list_not_found(id))
+        readable(principal, &read, &PRICES_READ, row.org_id, || errors::price_list_not_found(id))
             .await?;
         Ok(row)
     }
 
-    async fn price_list_for_write<C: ConnectionTrait>(
+    async fn price_list_for_write(
         &self,
-        transaction: &C,
-        tenant: &TenantContext,
+        transaction: &TenantTx,
         principal: &Principal,
         id: Uuid,
-    ) -> Result<price_list::Model, Error> {
-        let row = price_list::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(transaction)
+    ) -> Result<PriceListRow, Error> {
+        let row = transaction
+            .find::<PriceListRow>()
+            .filter(PriceListRow::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| errors::price_list_not_found(id))?;
         writable(principal, transaction, &PRICES_READ, &PRICES_WRITE, row.org_id, || {
@@ -503,7 +507,7 @@ impl CatalogService {
         id: Uuid,
         changes: PriceListChanges,
         expected: Option<Timestamp>,
-    ) -> Result<price_list::Model, Error> {
+    ) -> Result<PriceListRow, Error> {
         let mut problems = Vec::new();
         let name = changes.name.map(|name| name.trim().to_owned());
         if let Some(name) = &name {
@@ -514,30 +518,38 @@ impl CatalogService {
         }
         fail_if_any(problems)?;
         let actor = Actor::from(principal);
-        let transaction = tenant.database().begin_write().await?;
-        let before = self.price_list_for_write(&transaction, tenant, principal, id).await?;
-        let mut row = before.clone().into_active_model();
+        let transaction = tenant.db().begin_write().await?;
+        let before = self.price_list_for_write(&transaction, principal, id).await?;
+        let mut after = before.clone();
         if let Some(name) = name {
-            row.name = Set(name);
+            after.name = name;
         }
         if let Some(active) = changes.active {
-            row.active = Set(active);
+            after.active = active;
         }
         if let Some(priority) = changes.priority {
-            row.priority = Set(priority);
+            after.priority = priority;
         }
         if let Some(group) = changes.customer_group {
-            row.customer_group = Set(group);
+            after.customer_group = group;
         }
-        row.updated_at = Set(now());
-        let mut update = price_list::Entity::update(row).validate()?.scoped(tenant);
+        after.updated_at = now();
+        let mut update =
+            crate::entity::set_fields!(transaction.update::<PriceListRow>(), after, PriceListRow {
+                name => NAME,
+                active => ACTIVE,
+                priority => PRIORITY,
+                customer_group => CUSTOMER_GROUP,
+                updated_at => UPDATED_AT,
+            })
+            .filter(PriceListRow::ID.eq(id));
         if let Some(expected) = expected {
-            update = update.filter(price_list::Column::UpdatedAt.eq(expected));
+            // Kiểm phiên bản ngay trong câu `UPDATE`: người khác vừa sửa thì 0 dòng (D-084).
+            update = update.filter(PriceListRow::UPDATED_AT.eq(expected));
         }
-        let after = update.exec(&transaction).await.map_err(|error| match error {
-            sea_orm::DbErr::RecordNotUpdated => autoxide_kernel::version::changed(),
-            error => Error::from(error),
-        })?;
+        if update.exec().await? == 0 {
+            return Err(autoxide_kernel::version::changed());
+        }
         let event = events::PriceListChanged(Change {
             before: Some(list_snapshot(&before)),
             after: Some(list_snapshot(&after)),
@@ -638,37 +650,38 @@ impl CatalogService {
             }
         }
         let actor = Actor::from(principal);
-        let (database, items, reference, fingerprint) =
-            (tenant.database(), &items, &reference, &fingerprint);
-        let submitted = reference::submit_once(database, move || async move {
-            let transaction = database.begin_write().await?;
-            let list = self.price_list_for_write(&transaction, tenant, principal, id).await?;
+        let db = tenant.db();
+        let (db, items, reference, fingerprint) = (&db, &items, &reference, &fingerprint);
+        let submitted = crate::service::submit_once(db, move || async move {
+            let transaction = db.begin_write().await?;
+            let list = self.price_list_for_write(&transaction, principal, id).await?;
             let first = format!("{}#0", reference.as_str());
-            let stored = price::Entity::find()
-                .filter(price::Column::PriceListId.eq(id))
-                .filter(price::Column::Reference.eq(first))
-                .scoped(tenant)
-                .one(&transaction)
+            let stored = transaction
+                .find::<PriceRow>()
+                .filter(PriceRow::PRICE_LIST_ID.eq(id))
+                .filter(PriceRow::REFERENCE.eq(Some(first)))
+                .one()
                 .await?
                 .map(|row| (row.clone(), row.reference_fingerprint.clone().unwrap_or_default()));
             if reference::replayed(stored, reference, fingerprint)?.is_some() {
                 let prefix = format!("{}#", reference.as_str());
-                let rows = price::Entity::find()
-                    .filter(price::Column::PriceListId.eq(id))
-                    .filter(autoxide_kernel::search::starts_with(price::Column::Reference, &prefix))
-                    .scoped(tenant)
-                    .order_by_asc(price::Column::Id)
-                    .all(&transaction)
+                let rows = transaction
+                    .find::<PriceRow>()
+                    .filter(PriceRow::PRICE_LIST_ID.eq(id))
+                    .filter(PriceRow::REFERENCE.starts_with_verbatim(&prefix))
+                    .order_asc(PriceRow::ID)
+                    .all()
                     .await?;
                 return Ok(Submitted::Replayed(rows));
             }
-            let found: Vec<Uuid> = variant::Entity::find()
-                .filter(variant::Column::Id.is_in(items.iter().map(|item| item.variant_id)))
-                .scoped(tenant)
-                .all(&transaction)
+            let found: Vec<Uuid> = transaction
+                .find::<VariantRow>()
+                .filter(VariantRow::ID.is_in(items.iter().map(|item| item.variant_id)))
+                .select((VariantRow::ID,))
+                .all()
                 .await?
                 .into_iter()
-                .map(|row| row.id)
+                .map(|(id,)| id)
                 .collect();
             if let Some(missing) = items.iter().find(|item| !found.contains(&item.variant_id)) {
                 return Err(errors::variant_not_found(missing.variant_id));
@@ -676,24 +689,23 @@ impl CatalogService {
             let mut rows = Vec::new();
             let mut changes = Vec::new();
             for (index, item) in items.iter().enumerate() {
-                let row = price::ActiveModel {
-                    id: Set(Uuid::now_v7()),
-                    tenant_id: Set(tenant.id().as_uuid()),
-                    price_list_id: Set(id),
-                    variant_id: Set(item.variant_id),
-                    amount_minor: Set(item.amount.minor()),
-                    amount_currency: Set(list.currency.clone()),
-                    compare_at_minor: Set(item.compare_at.map(Money::minor)),
-                    valid_from: Set(item.valid_from.unwrap_or(now)),
-                    valid_to: Set(item.valid_to),
-                    source: Set("manual".to_owned()),
-                    reference: Set(Some(format!("{}#{index}", reference.as_str()))),
-                    reference_fingerprint: Set(Some(fingerprint.clone())),
-                    created_by: Set(actor.user_id),
-                    created_at: Set(now),
-                }
-                .insert(&transaction)
-                .await?;
+                let row = PriceRow {
+                    id: Uuid::now_v7(),
+                    tenant_id: TenantKey::new(tenant.id()),
+                    price_list_id: id,
+                    variant_id: item.variant_id,
+                    amount_minor: item.amount.minor(),
+                    amount_currency: list.currency.clone(),
+                    compare_at_minor: item.compare_at.map(Money::minor),
+                    valid_from: item.valid_from.unwrap_or(now),
+                    valid_to: item.valid_to,
+                    source: "manual".to_owned(),
+                    reference: Some(format!("{}#{index}", reference.as_str())),
+                    reference_fingerprint: Some(fingerprint.clone()),
+                    created_by: actor.user_id,
+                    created_at: now,
+                };
+                transaction.insert(row.clone()).exec().await?;
                 changes.push(json!({
                     "variant_id": row.variant_id,
                     "price_id": row.id,
@@ -733,20 +745,15 @@ impl CatalogService {
         id: Uuid,
         variant_id: Option<Uuid>,
         page: &PageRequest,
-    ) -> Result<Page<price::Model>, Error> {
+    ) -> Result<Page<PriceRow>, Error> {
         self.get_price_list(tenant, principal, id).await?;
-        let mut select = price::Entity::find().filter(price::Column::PriceListId.eq(id));
+        let db = tenant.db();
+        let read = db.read();
+        let mut select = read.find::<PriceRow>().filter(PriceRow::PRICE_LIST_ID.eq(id));
         if let Some(variant_id) = variant_id {
-            select = select.filter(price::Column::VariantId.eq(variant_id));
+            select = select.filter(PriceRow::VARIANT_ID.eq(variant_id));
         }
-        fetch_page(
-            select.scoped(tenant),
-            price::Column::Id,
-            |row| row.id,
-            page,
-            tenant.database().read(),
-        )
-        .await
+        select.page(PriceRow::ID, page).await
     }
 }
 

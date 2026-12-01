@@ -20,9 +20,6 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Delivered, EventHandler, Subscription};
 use autoxide_kernel::money::Money;
 use autoxide_kernel::privacy::deleted_user;
-use autoxide_kernel::tenancy::ScopeExt;
-use sea_orm::sea_query::Expr;
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 use uuid::Uuid;
 
 use crate::api::events::{
@@ -30,7 +27,10 @@ use crate::api::events::{
     ORDERS_REFUND_COMPLETED, ORDERS_REVIEW_MODERATED, ORDERS_REVIEW_PUBLISHED,
 };
 use crate::digital::PaidLine;
-use crate::entity::{download_grant, price, price_list, product};
+use crate::entity::download_grant::DownloadGrantRow;
+use crate::entity::price::PriceRow;
+use crate::entity::price_list::PriceListRow;
+use crate::entity::product::ProductRow;
 use crate::service::CatalogService;
 
 /// Nút tổ chức đổi chỗ hay đổi trạng thái (module `organizations`): website nào thấy sản phẩm nào
@@ -78,8 +78,8 @@ impl EventHandler for CatalogService {
         if let Some(user_id) = deleted_user(event) {
             return Self::forget_user(event, user_id).await;
         }
-        // Database của khách (đọc / ghi) cho các nhánh bên dưới.
-        let database = event.tenant.database();
+        // Handle của khách cho các nhánh bên dưới.
+        let db = event.tenant.db();
         if event.name == INVENTORY_COST_CHANGED {
             let after = &event.payload["after"];
             let parsed = (|| {
@@ -104,7 +104,9 @@ impl EventHandler for CatalogService {
                 return Ok(());
             }
             // Job tính lại từ đầu: nhận lại event chỉ dựng lại thêm một lần.
-            return self.queue_variants(database.write(), &event.tenant, variants).await;
+            let transaction = db.begin_write().await?;
+            self.queue_variants(&transaction, &event.tenant, variants).await?;
+            return transaction.commit().await;
         }
         if event.name == ORDERS_ORDER_COMPLETED {
             let Some((order, lines)) = crate::recommend::completed_order(&event.payload) else {
@@ -168,17 +170,19 @@ impl EventHandler for CatalogService {
             let node = Some(autoxide_kernel::tenancy::OrgId::from_uuid(org));
             // Khách không phải sàn: thôi ngay, không đọc sản phẩm.
             return self
-                .pause_unverified_sellers(database.read(), &event.tenant, node)
+                .pause_unverified_sellers(&db.read(), &event.tenant, node)
                 .await
                 .map(|_| ());
         }
         if event.name == UNIT_MOVED || event.name == UNIT_STATUS_CHANGED {
             if event.name == UNIT_MOVED {
                 // Cửa hàng con chuyển sang dưới người bán chưa định danh: hàng của nó không còn được bán (LG-3b).
-                self.pause_unverified_sellers(database.read(), &event.tenant, None).await?;
+                self.pause_unverified_sellers(&db.read(), &event.tenant, None).await?;
             }
             // Job tính lại từ đầu: nhận lại event chỉ dựng lại thêm một lần.
-            return self.queue_all(database.write(), &event.tenant).await;
+            let transaction = db.begin_write().await?;
+            self.queue_all(&transaction, &event.tenant).await?;
+            return transaction.commit().await;
         }
         Ok(())
     }
@@ -188,32 +192,33 @@ impl CatalogService {
     // Không dùng `self`: module đang tắt (chế độ "nghỉ", bước 70 P9) gọi được qua [`ForgetUsers`].
     async fn forget_user(event: &Delivered, user_id: Uuid) -> Result<(), Error> {
         let tenant = &event.tenant;
-        let write = tenant.database().write();
-        product::Entity::update_many()
-            .col_expr(product::Column::CreatedBy, Expr::value(None::<Uuid>))
-            .filter(product::Column::CreatedBy.eq(user_id))
-            .scoped(tenant)
-            .exec(write)
+        let write = tenant.db().begin_write().await?;
+        write
+            .update::<ProductRow>()
+            .set(ProductRow::CREATED_BY, None)
+            .filter(ProductRow::CREATED_BY.eq(Some(user_id)))
+            .exec()
             .await?;
-        price_list::Entity::update_many()
-            .col_expr(price_list::Column::CreatedBy, Expr::value(None::<Uuid>))
-            .filter(price_list::Column::CreatedBy.eq(user_id))
-            .scoped(tenant)
-            .exec(write)
+        write
+            .update::<PriceListRow>()
+            .set(PriceListRow::CREATED_BY, None)
+            .filter(PriceListRow::CREATED_BY.eq(Some(user_id)))
+            .exec()
             .await?;
-        price::Entity::update_many()
-            .col_expr(price::Column::CreatedBy, Expr::value(None::<Uuid>))
-            .filter(price::Column::CreatedBy.eq(user_id))
-            .scoped(tenant)
-            .exec(write)
+        write
+            .update::<PriceRow>()
+            .set(PriceRow::CREATED_BY, None)
+            .filter(PriceRow::CREATED_BY.eq(Some(user_id)))
+            .exec()
             .await?;
         // Quyền tải vẫn dùng được bằng token đã gửi; chỉ bỏ liên kết với tài khoản đã xoá.
-        download_grant::Entity::update_many()
-            .col_expr(download_grant::Column::BuyerId, Expr::value(None::<Uuid>))
-            .filter(download_grant::Column::BuyerId.eq(user_id))
-            .scoped(tenant)
-            .exec(write)
+        write
+            .update::<DownloadGrantRow>()
+            .set(DownloadGrantRow::BUYER_ID, None)
+            .filter(DownloadGrantRow::BUYER_ID.eq(Some(user_id)))
+            .exec()
             .await?;
+        write.commit().await?;
         tracing::info!(user_id = %user_id, "catalog records of a deleted user anonymised");
         Ok(())
     }

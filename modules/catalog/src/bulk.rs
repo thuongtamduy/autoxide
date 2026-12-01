@@ -10,18 +10,23 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::{Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler};
 use autoxide_kernel::money::Currency;
-use autoxide_kernel::tenancy::{OrgId, OrgSetting, ScopeExt, TenantContext};
-use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, IntoActiveModel, QueryFilter, Set};
+use autoxide_kernel::tenancy::{OrgId, OrgSetting, TenantContext};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
 
 use crate::api::FloorAction;
-use crate::entity::{price, price_change, price_list, product_category, rounding_rule, variant};
+use crate::entity::price::PriceRow;
+use crate::entity::price_change::PriceChangeRow;
+use crate::entity::price_list::PriceListRow;
+use crate::entity::product_category::ProductCategoryRow;
+use crate::entity::rounding_rule::RoundingRuleRow;
+use crate::entity::variant::VariantRow;
 use crate::errors;
 use crate::permissions::{PRICES_APPROVE, PRICES_READ, PRICES_WRITE};
 use crate::rounding::{RoundingMode, round};
@@ -98,7 +103,7 @@ fn apply(
     operation: &str,
     value: i64,
     before: Option<i64>,
-    rule: Option<&rounding_rule::Model>,
+    rule: Option<&crate::entity::rounding_rule::RoundingRuleRow>,
 ) -> Option<i64> {
     let raw = match operation {
         "set" => value,
@@ -128,7 +133,7 @@ impl CatalogService {
         principal: &Principal,
         list_id: Uuid,
         input: NewChange,
-    ) -> Result<price_change::Model, Error> {
+    ) -> Result<PriceChangeRow, Error> {
         let mut problems = Vec::new();
         if !matches!(input.operation.as_str(), "set" | "percent" | "amount") {
             problems.push(FieldError::new(
@@ -154,10 +159,11 @@ impl CatalogService {
         }
         fail_if_any(problems)?;
         let actor = Actor::from(principal);
-        let transaction = tenant.database().begin_write().await?;
-        let list = price_list::Entity::find_by_id(list_id)
-            .scoped(tenant)
-            .one(&transaction)
+        let transaction = tenant.db().begin_write().await?;
+        let list = transaction
+            .find::<PriceListRow>()
+            .filter(PriceListRow::ID.eq(list_id))
+            .one()
             .await?
             .ok_or_else(|| errors::price_list_not_found(list_id))?;
         writable(principal, &transaction, &PRICES_READ, &PRICES_WRITE, list.org_id, || {
@@ -165,33 +171,33 @@ impl CatalogService {
         })
         .await?;
         if let Some(rule) = input.rounding_rule_id {
-            rounding_rule::Entity::find_by_id(rule)
-                .scoped(tenant)
-                .one(&transaction)
+            transaction
+                .find::<RoundingRuleRow>()
+                .filter(RoundingRuleRow::ID.eq(rule))
+                .one()
                 .await?
                 .ok_or_else(|| rounding_rule_not_found(rule))?;
         }
         let now = now();
-        let row = price_change::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            tenant_id: Set(tenant.id().as_uuid()),
-            price_list_id: Set(list_id),
-            filter: Set(serde_json::to_string(&input.filter).unwrap_or_else(|_| "{}".to_owned())),
-            operation: Set(input.operation),
-            value: Set(input.value),
-            rounding_rule_id: Set(input.rounding_rule_id),
-            valid_from: Set(valid_from),
-            valid_to: Set(valid_to),
-            status: Set("draft".to_owned()),
-            affected: Set(0),
-            preview: Set(None),
-            created_by: Set(actor.user_id),
-            approved_by: Set(None),
-            created_at: Set(now),
-            updated_at: Set(now),
-        }
-        .insert(&transaction)
-        .await?;
+        let row = PriceChangeRow {
+            id: Uuid::now_v7(),
+            tenant_id: TenantKey::new(tenant.id()),
+            price_list_id: list_id,
+            filter: serde_json::to_string(&input.filter).unwrap_or_else(|_| "{}".to_owned()),
+            operation: input.operation,
+            value: input.value,
+            rounding_rule_id: input.rounding_rule_id,
+            valid_from,
+            valid_to,
+            status: "draft".to_owned(),
+            affected: 0,
+            preview: None,
+            created_by: actor.user_id,
+            approved_by: None,
+            created_at: now,
+            updated_at: now,
+        };
+        transaction.insert(row.clone()).exec().await?;
         transaction.commit().await?;
         Ok(row)
     }
@@ -203,12 +209,15 @@ impl CatalogService {
         principal: &Principal,
         list_id: Uuid,
         id: Uuid,
-    ) -> Result<price_change::Model, Error> {
+    ) -> Result<PriceChangeRow, Error> {
         self.get_price_list(tenant, principal, list_id).await?;
-        price_change::Entity::find_by_id(id)
-            .filter(price_change::Column::PriceListId.eq(list_id))
-            .scoped(tenant)
-            .one(tenant.database().read())
+        tenant
+            .db()
+            .read()
+            .find::<PriceChangeRow>()
+            .filter(PriceChangeRow::ID.eq(id))
+            .filter(PriceChangeRow::PRICE_LIST_ID.eq(list_id))
+            .one()
             .await?
             .ok_or_else(|| change_not_found(id))
     }
@@ -217,44 +226,46 @@ impl CatalogService {
     async fn plan(
         &self,
         tenant: &TenantContext,
-        change: &price_change::Model,
-        list: &price_list::Model,
+        change: &PriceChangeRow,
+        list: &PriceListRow,
     ) -> Result<Vec<PreviewRow>, Error> {
-        let read = tenant.database().read();
+        let db = tenant.db();
+        let read = db.read();
         let filter: ChangeFilter = serde_json::from_str(&change.filter).unwrap_or_default();
         let mut variant_ids: Vec<Uuid> = filter.variant_ids.clone();
         let mut product_ids = filter.product_ids.clone();
         for category in &filter.category_ids {
-            let below = self.descendants(read, tenant, *category).await?;
+            let below = self.descendants(&read, *category).await?;
             product_ids.extend(
-                product_category::Entity::find()
-                    .filter(product_category::Column::CategoryId.is_in(below))
-                    .scoped(tenant)
-                    .all(read)
+                read.find::<ProductCategoryRow>()
+                    .filter(ProductCategoryRow::CATEGORY_ID.is_in(below))
+                    .select((ProductCategoryRow::PRODUCT_ID,))
+                    .all()
                     .await?
                     .into_iter()
-                    .map(|link| link.product_id),
+                    .map(|(id,)| id),
             );
         }
         if !product_ids.is_empty() {
             variant_ids.extend(
-                variant::Entity::find()
-                    .filter(variant::Column::ProductId.is_in(product_ids))
-                    .scoped(tenant)
-                    .all(read)
+                read.find::<VariantRow>()
+                    .filter(VariantRow::PRODUCT_ID.is_in(product_ids))
+                    .select((VariantRow::ID,))
+                    .all()
                     .await?
                     .into_iter()
-                    .map(|row| row.id),
+                    .map(|(id,)| id),
             );
         }
         if filter == ChangeFilter::default() {
-            variant_ids = price::Entity::find()
-                .filter(price::Column::PriceListId.eq(list.id))
-                .scoped(tenant)
-                .all(read)
+            variant_ids = read
+                .find::<PriceRow>()
+                .filter(PriceRow::PRICE_LIST_ID.eq(list.id))
+                .select((PriceRow::VARIANT_ID,))
+                .all()
                 .await?
                 .into_iter()
-                .map(|row| row.variant_id)
+                .map(|(id,)| id)
                 .collect();
         }
         variant_ids.sort();
@@ -267,14 +278,14 @@ impl CatalogService {
             )]));
         }
         // Giá hiện tại của chính bảng này lúc `valid_from` (không theo thứ tự chọn bảng).
-        let rows = price::Entity::find()
-            .filter(price::Column::PriceListId.eq(list.id))
-            .filter(price::Column::VariantId.is_in(variant_ids.clone()))
-            .filter(price::Column::ValidFrom.lte(change.valid_from))
-            .scoped(tenant)
-            .all(read)
+        let rows = read
+            .find::<PriceRow>()
+            .filter(PriceRow::PRICE_LIST_ID.eq(list.id))
+            .filter(PriceRow::VARIANT_ID.is_in(variant_ids.clone()))
+            .filter(PriceRow::VALID_FROM.lte(change.valid_from))
+            .all()
             .await?;
-        let mut current: HashMap<Uuid, &price::Model> = HashMap::new();
+        let mut current: HashMap<Uuid, &PriceRow> = HashMap::new();
         for row in rows.iter().filter(|row| row.valid_to.is_none_or(|to| to > change.valid_from)) {
             let better = current
                 .get(&row.variant_id)
@@ -284,7 +295,9 @@ impl CatalogService {
             }
         }
         let rule = match change.rounding_rule_id {
-            Some(id) => rounding_rule::Entity::find_by_id(id).scoped(tenant).one(read).await?,
+            Some(id) => {
+                read.find::<RoundingRuleRow>().filter(RoundingRuleRow::ID.eq(id)).one().await?
+            }
             None => None,
         };
         let currency = Currency::parse(&list.currency)?;
@@ -319,7 +332,7 @@ impl CatalogService {
         principal: &Principal,
         list_id: Uuid,
         id: Uuid,
-    ) -> Result<price_change::Model, Error> {
+    ) -> Result<PriceChangeRow, Error> {
         let change = self.get_change(tenant, principal, list_id, id).await?;
         if !matches!(change.status.as_str(), "draft" | "previewed") {
             return Err(change_state(&change.status));
@@ -334,17 +347,17 @@ impl CatalogService {
             "blocked": violations.iter().filter(|row| row.floor_violation.as_deref() == Some("block")).count(),
             "warned": violations.iter().filter(|row| row.floor_violation.as_deref() == Some("warn")).count(),
         });
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         writable(principal, &transaction, &PRICES_READ, &PRICES_WRITE, list.org_id, || {
             errors::price_list_not_found(list_id)
         })
         .await?;
-        let mut row = change.into_active_model();
-        row.status = Set("previewed".to_owned());
-        row.affected = Set(i64::try_from(plan.len()).unwrap_or(i64::MAX));
-        row.preview = Set(Some(preview.to_string()));
-        row.updated_at = Set(now());
-        let saved = row.update(&transaction).await?;
+        let mut saved = change;
+        saved.status = "previewed".to_owned();
+        saved.affected = i64::try_from(plan.len()).unwrap_or(i64::MAX);
+        saved.preview = Some(preview.to_string());
+        saved.updated_at = now();
+        save_change(&transaction, &saved).await?;
         transaction.commit().await?;
         Ok(saved)
     }
@@ -356,7 +369,7 @@ impl CatalogService {
         principal: &Principal,
         list_id: Uuid,
         id: Uuid,
-    ) -> Result<price_change::Model, Error> {
+    ) -> Result<PriceChangeRow, Error> {
         let change = self.get_change(tenant, principal, list_id, id).await?;
         let list = self.get_price_list(tenant, principal, list_id).await?;
         if change.status == "draft" {
@@ -376,15 +389,15 @@ impl CatalogService {
                 "The person who made a price change cannot approve it.",
             ));
         }
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         principal
             .require_write_at(&transaction, &PRICES_APPROVE, crate::service::at(list.org_id))
             .await?;
-        let mut row = change.into_active_model();
-        row.status = Set("approved".to_owned());
-        row.approved_by = Set(actor.user_id);
-        row.updated_at = Set(now());
-        let saved = row.update(&transaction).await?;
+        let mut saved = change;
+        saved.status = "approved".to_owned();
+        saved.approved_by = actor.user_id;
+        saved.updated_at = now();
+        save_change(&transaction, &saved).await?;
         self.jobs
             .enqueue(&transaction, tenant, &ApplyChange { change: id }, EnqueueOptions::default())
             .await?;
@@ -407,32 +420,38 @@ impl CatalogService {
 
     /// Ghi dòng giá của lần đổi đã duyệt, theo lô; dòng đã ghi (cùng `reference`) bỏ qua.
     pub(crate) async fn apply_change(&self, tenant: &TenantContext, id: Uuid) -> Result<(), Error> {
-        let read = tenant.database().read();
-        let Some(change) = price_change::Entity::find_by_id(id).scoped(tenant).one(read).await?
+        let db = tenant.db();
+        let read = db.read();
+        let Some(change) =
+            read.find::<PriceChangeRow>().filter(PriceChangeRow::ID.eq(id)).one().await?
         else {
             return Ok(());
         };
         if change.status != "approved" {
             return Ok(());
         }
-        let Some(list) =
-            price_list::Entity::find_by_id(change.price_list_id).scoped(tenant).one(read).await?
+        let Some(list) = read
+            .find::<PriceListRow>()
+            .filter(PriceListRow::ID.eq(change.price_list_id))
+            .one()
+            .await?
         else {
             return Ok(());
         };
         let plan = self.plan(tenant, &change, &list).await?;
         for chunk in plan.chunks(BATCH) {
-            let transaction = tenant.database().begin_write().await?;
-            let references: Vec<String> =
-                chunk.iter().map(|row| format!("bulk:{id}:{}", row.variant_id)).collect();
-            let done: Vec<String> = price::Entity::find()
-                .filter(price::Column::PriceListId.eq(list.id))
-                .filter(price::Column::Reference.is_in(references))
-                .scoped(tenant)
-                .all(&transaction)
+            let transaction = db.begin_write().await?;
+            let references: Vec<Option<String>> =
+                chunk.iter().map(|row| Some(format!("bulk:{id}:{}", row.variant_id))).collect();
+            let done: Vec<String> = transaction
+                .find::<PriceRow>()
+                .filter(PriceRow::PRICE_LIST_ID.eq(list.id))
+                .filter(PriceRow::REFERENCE.is_in(references))
+                .select((PriceRow::REFERENCE,))
+                .all()
                 .await?
                 .into_iter()
-                .filter_map(|row| row.reference)
+                .filter_map(|(reference,)| reference)
                 .collect();
             let mut changes = Vec::new();
             for row in chunk {
@@ -441,24 +460,23 @@ impl CatalogService {
                 if done.contains(&reference) || row.floor_violation.as_deref() == Some("block") {
                     continue;
                 }
-                let written = price::ActiveModel {
-                    id: Set(Uuid::now_v7()),
-                    tenant_id: Set(tenant.id().as_uuid()),
-                    price_list_id: Set(list.id),
-                    variant_id: Set(row.variant_id),
-                    amount_minor: Set(row.after),
-                    amount_currency: Set(list.currency.clone()),
-                    compare_at_minor: Set(None),
-                    valid_from: Set(change.valid_from),
-                    valid_to: Set(change.valid_to),
-                    source: Set("bulk".to_owned()),
-                    reference: Set(Some(reference)),
-                    reference_fingerprint: Set(None),
-                    created_by: Set(change.created_by),
-                    created_at: Set(now()),
-                }
-                .insert(&transaction)
-                .await?;
+                let written = PriceRow {
+                    id: Uuid::now_v7(),
+                    tenant_id: TenantKey::new(tenant.id()),
+                    price_list_id: list.id,
+                    variant_id: row.variant_id,
+                    amount_minor: row.after,
+                    amount_currency: list.currency.clone(),
+                    compare_at_minor: None,
+                    valid_from: change.valid_from,
+                    valid_to: change.valid_to,
+                    source: "bulk".to_owned(),
+                    reference: Some(reference),
+                    reference_fingerprint: None,
+                    created_by: change.created_by,
+                    created_at: now(),
+                };
+                transaction.insert(written.clone()).exec().await?;
                 changes.push(json!({
                     "variant_id": written.variant_id,
                     "price_id": written.id,
@@ -490,13 +508,29 @@ impl CatalogService {
             }
             transaction.commit().await?;
         }
-        let write = tenant.database().write();
-        let mut row = change.into_active_model();
-        row.status = Set("applied".to_owned());
-        row.updated_at = Set(now());
-        row.update(write).await?;
+        let mut done = change;
+        done.status = "applied".to_owned();
+        done.updated_at = now();
+        let transaction = db.begin_write().await?;
+        save_change(&transaction, &done).await?;
+        transaction.commit().await?;
         Ok(())
     }
+}
+
+/// Ghi trạng thái, số biến thể, bản xem trước, người duyệt và `updated_at` của lần đổi `row`.
+async fn save_change(transaction: &TenantTx, row: &PriceChangeRow) -> Result<(), Error> {
+    crate::entity::set_fields!(transaction.update::<PriceChangeRow>(), row, PriceChangeRow {
+        status => STATUS,
+        affected => AFFECTED,
+        preview => PREVIEW,
+        approved_by => APPROVED_BY,
+        updated_at => UPDATED_AT,
+    })
+    .filter(PriceChangeRow::ID.eq(row.id))
+    .exec()
+    .await?;
+    Ok(())
 }
 
 fn rounding_rule_not_found(id: Uuid) -> Error {

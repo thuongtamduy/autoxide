@@ -7,23 +7,21 @@ use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::{Bounds, Executor, Handle, InTenant, Queries as _};
 use autoxide_kernel::error::{Error, ErrorKind};
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::pagination::{Page, PageRequest, fetch_page, page_of};
-use autoxide_kernel::rows::{self, Bounds};
+use autoxide_kernel::pagination::{Page, PageRequest, page_of};
 use autoxide_kernel::storage::Storage as _;
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use hmac::{Hmac, KeyInit, Mac};
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QueryOrder, Set,
-};
 use sha2::Sha256;
 use uuid::Uuid;
 
 use crate::digital::{FileLink, GrantView, ServedFile, download_not_found, limit_reached};
-use crate::entity::{digital_asset, download_grant};
+use crate::entity::digital_asset::DigitalAssetRow;
+use crate::entity::download_grant::DownloadGrantRow;
 use crate::permissions::DOWNLOADS_MANAGE;
 use crate::service::{CatalogService, now, readable};
 
@@ -40,10 +38,12 @@ impl CatalogService {
         token: &str,
     ) -> Result<FileLink, Error> {
         let hash = autoxide_kernel::secret::sha256(token);
-        let grant = download_grant::Entity::find()
-            .filter(download_grant::Column::TokenHash.eq(hash))
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let grant = tenant
+            .db()
+            .read()
+            .find::<DownloadGrantRow>()
+            .filter(DownloadGrantRow::TOKEN_HASH.eq(hash))
+            .one()
             .await?
             .ok_or_else(download_not_found)?;
         self.spend(tenant, grant).await
@@ -57,10 +57,13 @@ impl CatalogService {
         grant_id: Uuid,
     ) -> Result<FileLink, Error> {
         let user = principal.user_id();
-        let grant = download_grant::Entity::find_by_id(grant_id)
-            .filter(download_grant::Column::BuyerId.eq(user))
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let grant = tenant
+            .db()
+            .read()
+            .find::<DownloadGrantRow>()
+            .filter(DownloadGrantRow::ID.eq(grant_id))
+            .filter(DownloadGrantRow::BUYER_ID.eq(Some(user)))
+            .one()
             .await?
             .ok_or_else(download_not_found)?;
         self.spend(tenant, grant).await
@@ -70,27 +73,30 @@ impl CatalogService {
     async fn spend(
         &self,
         tenant: &TenantContext,
-        grant: download_grant::Model,
+        grant: DownloadGrantRow,
     ) -> Result<FileLink, Error> {
-        let write = tenant.database().write();
-        let usable = sea_orm::Condition::all()
-            .add(download_grant::Column::Id.eq(grant.id))
-            .add(download_grant::Column::TenantId.eq(tenant.id().as_uuid()))
-            .add(download_grant::Column::RevokedAt.is_null())
-            .add(download_grant::Column::ExpiresAt.gt(now()));
-        let changed = rows::adjust::<download_grant::Entity, _>(
-            write,
-            download_grant::Column::Remaining,
-            usable,
-            -1,
-            Bounds::NON_NEGATIVE,
-        )
-        .await?;
-        let current = download_grant::Entity::find_by_id(grant.id)
-            .scoped(tenant)
-            .one(write)
+        // Một câu `UPDATE` có điều kiện (không đọc trước — D-181): request đồng thời không trừ quá số lượt.
+        let transaction = tenant.db().begin_write().await?;
+        let changed = transaction
+            .update::<DownloadGrantRow>()
+            .adjust(DownloadGrantRow::REMAINING, -1, Bounds::NON_NEGATIVE)
+            .filter(DownloadGrantRow::ID.eq(grant.id))
+            .filter(DownloadGrantRow::REVOKED_AT.is_null())
+            .filter(DownloadGrantRow::EXPIRES_AT.gt(now()))
+            .exec()
+            .await?;
+        let current = transaction
+            .find::<DownloadGrantRow>()
+            .filter(DownloadGrantRow::ID.eq(grant.id))
+            .one()
             .await?
             .ok_or_else(download_not_found)?;
+        let asset = transaction
+            .find::<DigitalAssetRow>()
+            .filter(DigitalAssetRow::ID.eq(current.asset_id))
+            .one()
+            .await?;
+        transaction.commit().await?;
         if changed == 0 {
             let alive = current.revoked_at.is_none() && current.expires_at > now();
             return Err(if alive && current.remaining == 0 {
@@ -99,11 +105,7 @@ impl CatalogService {
                 download_not_found()
             });
         }
-        let asset = digital_asset::Entity::find_by_id(current.asset_id)
-            .scoped(tenant)
-            .one(write)
-            .await?
-            .ok_or_else(download_not_found)?;
+        let asset = asset.ok_or_else(download_not_found)?;
         let expires_at = now() + Duration::from_secs(self.config.download_link_seconds);
         let signature =
             self.link_signature(tenant, current.id, expires_at.as_unix_seconds()).await?;
@@ -160,16 +162,19 @@ impl CatalogService {
         if expires < now().as_unix_seconds() {
             return Err(download_not_found());
         }
-        let read = tenant.database().read();
-        let grant = download_grant::Entity::find_by_id(grant_id)
-            .scoped(tenant)
-            .one(read)
+        let db = tenant.db();
+        let read = db.read();
+        let grant = read
+            .find::<DownloadGrantRow>()
+            .filter(DownloadGrantRow::ID.eq(grant_id))
+            .one()
             .await?
             .filter(|grant| grant.revoked_at.is_none())
             .ok_or_else(download_not_found)?;
-        let asset = digital_asset::Entity::find_by_id(grant.asset_id)
-            .scoped(tenant)
-            .one(read)
+        let asset = read
+            .find::<DigitalAssetRow>()
+            .filter(DigitalAssetRow::ID.eq(grant.asset_id))
+            .one()
             .await?
             .ok_or_else(download_not_found)?;
         let size = u64::try_from(asset.size).unwrap_or_default();
@@ -197,11 +202,13 @@ impl CatalogService {
         page: &PageRequest,
     ) -> Result<Page<GrantView>, Error> {
         let user = principal.user_id();
-        let read = tenant.database().read();
-        let select = download_grant::Entity::find()
-            .filter(download_grant::Column::BuyerId.eq(user))
-            .scoped(tenant);
-        let page = fetch_page(select, download_grant::Column::Id, |row| row.id, page, read).await?;
+        let page = tenant
+            .db()
+            .read()
+            .find::<DownloadGrantRow>()
+            .filter(DownloadGrantRow::BUYER_ID.eq(Some(user)))
+            .page(DownloadGrantRow::ID, page)
+            .await?;
         let names = self.file_names(tenant, page.data.iter().map(|grant| grant.asset_id)).await?;
         Ok(page.map(|grant| {
             let file_name = names.get(&grant.asset_id).cloned().unwrap_or_default();
@@ -218,31 +225,32 @@ impl CatalogService {
         if ids.is_empty() {
             return Ok(HashMap::new());
         }
-        Ok(digital_asset::Entity::find()
-            .filter(digital_asset::Column::Id.is_in(ids))
-            .scoped(tenant)
-            .all(tenant.database().read())
+        Ok(tenant
+            .db()
+            .read()
+            .find::<DigitalAssetRow>()
+            .filter(DigitalAssetRow::ID.is_in(ids))
+            .select((DigitalAssetRow::ID, DigitalAssetRow::FILE_NAME))
+            .all()
             .await?
             .into_iter()
-            .map(|asset| (asset.id, asset.file_name))
             .collect())
     }
 
     /// Quyền tải của đơn `order_id` mà người quản lý được xem (`catalog.downloads.manage` phủ nút
     /// sở hữu sản phẩm). Không thấy quyền nào: `catalog.download_not_found`.
-    async fn managed_grants<C: ConnectionTrait>(
+    async fn managed_grants(
         &self,
-        connection: &C,
-        tenant: &TenantContext,
+        connection: &(impl Handle<Access = InTenant> + Executor),
         principal: &Principal,
         order_id: Uuid,
-    ) -> Result<Vec<download_grant::Model>, Error> {
+    ) -> Result<Vec<DownloadGrantRow>, Error> {
         principal.require(&DOWNLOADS_MANAGE)?;
-        let all = download_grant::Entity::find()
-            .filter(download_grant::Column::OrderId.eq(order_id))
-            .scoped(tenant)
-            .order_by_asc(download_grant::Column::Id)
-            .all(connection)
+        let all = connection
+            .find::<DownloadGrantRow>()
+            .filter(DownloadGrantRow::ORDER_ID.eq(order_id))
+            .order_asc(DownloadGrantRow::ID)
+            .all()
             .await?;
         let mut visible = Vec::new();
         for grant in all {
@@ -267,8 +275,7 @@ impl CatalogService {
         order_id: Uuid,
         page: &PageRequest,
     ) -> Result<Page<GrantView>, Error> {
-        let read = tenant.database().read();
-        let grants = self.managed_grants(read, tenant, principal, order_id).await?;
+        let grants = self.managed_grants(&tenant.db().read(), principal, order_id).await?;
         // Một trang (`page_of`): quyền tải của MỘT đơn — bị chặn theo cấu trúc (số dòng của đơn × số file của biến
         // thể), và quyền xem từng quyền tải kiểm trong code theo nút sở hữu. Khoá là id (UUIDv7: thứ tự tạo).
         let grants = page_of(grants, |grant| grant.id.to_string(), page)?;
@@ -286,8 +293,7 @@ impl CatalogService {
         principal: &Principal,
         order_id: Uuid,
     ) -> Result<u64, Error> {
-        let read = tenant.database().read();
-        let ids = self.managed_grants(read, tenant, principal, order_id).await?;
+        let ids = self.managed_grants(&tenant.db().read(), principal, order_id).await?;
         let ids = ids.into_iter().map(|grant| grant.id).collect();
         self.revoke_downloads(tenant, Actor::from(principal), order_id, Some(ids), "staff").await
     }
@@ -300,17 +306,22 @@ impl CatalogService {
         principal: &Principal,
         order_id: Uuid,
     ) -> Result<Vec<GrantView>, Error> {
-        let transaction = tenant.database().begin_write().await?;
-        let grants = self.managed_grants(&transaction, tenant, principal, order_id).await?;
+        let transaction = tenant.db().begin_write().await?;
+        let grants = self.managed_grants(&transaction, principal, order_id).await?;
         let mut views = Vec::new();
         for grant in grants {
             if grant.revoked_at.is_some() || grant.expires_at <= now() {
                 continue;
             }
             let token = autoxide_kernel::secret::random_token(32)?;
-            let mut row: download_grant::ActiveModel = grant.into();
-            row.token_hash = Set(autoxide_kernel::secret::sha256(&token));
-            let grant = row.update(&transaction).await?;
+            let mut grant = grant;
+            grant.token_hash = autoxide_kernel::secret::sha256(&token);
+            transaction
+                .update::<DownloadGrantRow>()
+                .set(DownloadGrantRow::TOKEN_HASH, grant.token_hash.clone())
+                .filter(DownloadGrantRow::ID.eq(grant.id))
+                .exec()
+                .await?;
             views.push(GrantView { grant, file_name: String::new(), token: Some(token) });
         }
         transaction.commit().await?;

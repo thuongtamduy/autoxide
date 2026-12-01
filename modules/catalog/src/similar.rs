@@ -19,19 +19,18 @@ use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 use autoxide_kernel::ai::{EmbedKind, vector};
+use autoxide_kernel::db::{Executor, Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler};
-use autoxide_kernel::rows;
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, ConnectionTrait, DatabaseTransaction, EntityTrait, QueryFilter,
-    QueryOrder, QuerySelect, Set,
-};
+use autoxide_kernel::tenancy::TenantContext;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 use uuid::Uuid;
 
-use crate::entity::{embedding, product, similar_product, translation};
+use crate::entity::embedding::EmbeddingRow;
+use crate::entity::product::ProductRow;
+use crate::entity::similar_product::SimilarProductRow;
+use crate::entity::translation::TranslationRow;
 use crate::service::{CatalogService, now};
 
 /// Loại job lập index embedding của sản phẩm.
@@ -56,7 +55,7 @@ impl Job for IndexJob {
 }
 
 /// Chữ của một bản dịch dùng tính embedding.
-fn text_of(row: &translation::Model) -> String {
+fn text_of(row: &TranslationRow) -> String {
     let mut text = row.name.clone();
     for part in [&row.short_description, &row.description] {
         if !part.trim().is_empty() {
@@ -89,7 +88,7 @@ impl CatalogService {
     }
 
     /// Xếp job lập index cho `products` trong transaction của bên gọi (khi embedding bật).
-    pub(crate) async fn queue_embeddings<C: ConnectionTrait>(
+    pub(crate) async fn queue_embeddings<C: Executor>(
         &self,
         connection: &C,
         tenant: &TenantContext,
@@ -114,31 +113,31 @@ impl CatalogService {
             return Ok(());
         };
         let model = embedder.model_id().to_owned();
-        let read = tenant.database().read();
-        let active: BTreeSet<Uuid> = product::Entity::find()
-            .select_only()
-            .column(product::Column::Id)
-            .filter(product::Column::Id.is_in(products.iter().copied()))
-            .filter(product::Column::Status.eq("active"))
-            .scoped(tenant)
-            .into_tuple::<Uuid>()
-            .all(read)
+        let db = tenant.db();
+        let read = db.read();
+        let active: BTreeSet<Uuid> = read
+            .find::<ProductRow>()
+            .filter(ProductRow::ID.is_in(products.iter().copied()))
+            .filter(ProductRow::STATUS.eq("active".to_owned()))
+            .select((ProductRow::ID,))
+            .all()
             .await?
             .into_iter()
+            .map(|(id,)| id)
             .collect();
         let gone: Vec<Uuid> = products.iter().copied().filter(|id| !active.contains(id)).collect();
         let mut texts = Vec::new();
-        let mut stored: HashMap<(Uuid, String), embedding::Model> = HashMap::new();
+        let mut stored: HashMap<(Uuid, String), EmbeddingRow> = HashMap::new();
         if !active.is_empty() {
-            texts = translation::Entity::find()
-                .filter(translation::Column::ProductId.is_in(active.iter().copied()))
-                .scoped(tenant)
-                .all(read)
+            texts = read
+                .find::<TranslationRow>()
+                .filter(TranslationRow::PRODUCT_ID.is_in(active.iter().copied()))
+                .all()
                 .await?;
-            stored = embedding::Entity::find()
-                .filter(embedding::Column::ProductId.is_in(active.iter().copied()))
-                .scoped(tenant)
-                .all(read)
+            stored = read
+                .find::<EmbeddingRow>()
+                .filter(EmbeddingRow::PRODUCT_ID.is_in(active.iter().copied()))
+                .all()
                 .await?
                 .into_iter()
                 .map(|row| ((row.product_id, row.locale.clone()), row))
@@ -176,42 +175,42 @@ impl CatalogService {
         // lần lượt, job sau đọc lại và thấy vector lẫn dòng đối xứng job trước vừa ghi. Khoá theo
         // dòng embedding không đủ: ghi lại vector là xoá + chèn (đổi ID), và lúc bảng rỗng không có
         // dòng nào để khoá.
-        let write = tenant.database().begin_write().await?;
-        rows::lock_key(&write, &format!("catalog.similar:{}:{model}", tenant.id().as_uuid()))
-            .await?;
+        let write = db.begin_write().await?;
+        write.lock_key(&format!("catalog.similar:{}:{model}", tenant.id().as_uuid())).await?;
         if !gone.is_empty() {
-            embedding::Entity::delete_many()
-                .filter(embedding::Column::ProductId.is_in(gone.clone()))
-                .scoped(tenant)
-                .exec(&write)
+            write
+                .delete::<EmbeddingRow>()
+                .filter(EmbeddingRow::PRODUCT_ID.is_in(gone.clone()))
+                .exec()
                 .await?;
-            similar_product::Entity::delete_many()
-                .filter(similar_product::Column::ProductId.is_in(gone))
-                .scoped(tenant)
-                .exec(&write)
+            write
+                .delete::<SimilarProductRow>()
+                .filter(SimilarProductRow::PRODUCT_ID.is_in(gone))
+                .exec()
                 .await?;
         }
         let mut changed: Vec<(Uuid, String)> = Vec::new();
         for (product_id, locale, digest, values) in fresh {
-            embedding::Entity::delete_many()
-                .filter(embedding::Column::ProductId.eq(product_id))
-                .filter(embedding::Column::Locale.eq(locale.as_str()))
-                .scoped(tenant)
-                .exec(&write)
+            write
+                .delete::<EmbeddingRow>()
+                .filter(EmbeddingRow::PRODUCT_ID.eq(product_id))
+                .filter(EmbeddingRow::LOCALE.eq(locale.clone()))
+                .exec()
                 .await?;
-            embedding::ActiveModel {
-                id: Set(Uuid::now_v7()),
-                tenant_id: Set(tenant.id().as_uuid()),
-                product_id: Set(product_id),
-                locale: Set(locale.clone()),
-                content_hash: Set(digest),
-                model: Set(model.clone()),
-                dimensions: Set(i32::try_from(values.len()).unwrap_or(i32::MAX)),
-                vector: Set(vector::encode(&values)),
-                updated_at: Set(now()),
-            }
-            .insert(&write)
-            .await?;
+            write
+                .insert(EmbeddingRow {
+                    id: Uuid::now_v7(),
+                    tenant_id: TenantKey::new(tenant.id()),
+                    product_id,
+                    locale: locale.clone(),
+                    content_hash: digest,
+                    model: model.clone(),
+                    dimensions: i32::try_from(values.len()).unwrap_or(i32::MAX),
+                    vector: vector::encode(&values),
+                    updated_at: now(),
+                })
+                .exec()
+                .await?;
             changed.push((product_id, locale));
         }
         let mut locales: BTreeSet<&str> = BTreeSet::new();
@@ -232,17 +231,17 @@ impl CatalogService {
     /// SAU khi đã lấy khoá: đọc vector qua chính transaction đó nên thấy mọi thứ đã commit.
     async fn recompute_similar(
         &self,
-        write: &DatabaseTransaction,
+        write: &TenantTx,
         tenant: &TenantContext,
         model: &str,
         locale: &str,
         products: &[Uuid],
     ) -> Result<(), Error> {
-        let all: Vec<(Uuid, Vec<f32>)> = embedding::Entity::find()
-            .filter(embedding::Column::Locale.eq(locale))
-            .filter(embedding::Column::Model.eq(model))
-            .scoped(tenant)
-            .all(write)
+        let all: Vec<(Uuid, Vec<f32>)> = write
+            .find::<EmbeddingRow>()
+            .filter(EmbeddingRow::LOCALE.eq(locale.to_owned()))
+            .filter(EmbeddingRow::MODEL.eq(model.to_owned()))
+            .all()
             .await?
             .into_iter()
             .filter_map(|row| Some((row.product_id, vector::decode(&row.vector)?)))
@@ -259,81 +258,80 @@ impl CatalogService {
                 .collect();
             ranked.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
             ranked.truncate(TOP);
-            similar_product::Entity::delete_many()
-                .filter(similar_product::Column::ProductId.eq(*product))
-                .filter(similar_product::Column::Locale.eq(locale))
-                .scoped(tenant)
-                .exec(write)
+            write
+                .delete::<SimilarProductRow>()
+                .filter(SimilarProductRow::PRODUCT_ID.eq(*product))
+                .filter(SimilarProductRow::LOCALE.eq(locale.to_owned()))
+                .exec()
                 .await?;
             for (other, value) in &ranked {
                 self.put_similar(write, tenant, locale, (*product, *other, *value), at).await?;
                 // Đối xứng: P cũng là hàng tương tự của Q; giữ Q tối đa `TOP` dòng tốt nhất.
                 self.put_similar(write, tenant, locale, (*other, *product, *value), at).await?;
-                self.trim_similar(write, tenant, *other, locale).await?;
+                self.trim_similar(write, *other, locale).await?;
             }
         }
         Ok(())
     }
 
     /// Ghi (thay) dòng "`other` giống `product` với điểm `value`".
-    async fn put_similar<C: ConnectionTrait>(
+    async fn put_similar(
         &self,
-        connection: &C,
+        connection: &TenantTx,
         tenant: &TenantContext,
         locale: &str,
         (product, other, value): (Uuid, Uuid, i32),
         at: Timestamp,
     ) -> Result<(), Error> {
-        similar_product::Entity::delete_many()
-            .filter(similar_product::Column::ProductId.eq(product))
-            .filter(similar_product::Column::Locale.eq(locale))
-            .filter(similar_product::Column::OtherProductId.eq(other))
-            .scoped(tenant)
-            .exec(connection)
+        connection
+            .delete::<SimilarProductRow>()
+            .filter(SimilarProductRow::PRODUCT_ID.eq(product))
+            .filter(SimilarProductRow::LOCALE.eq(locale.to_owned()))
+            .filter(SimilarProductRow::OTHER_PRODUCT_ID.eq(other))
+            .exec()
             .await?;
-        similar_product::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            tenant_id: Set(tenant.id().as_uuid()),
-            product_id: Set(product),
-            locale: Set(locale.to_owned()),
-            other_product_id: Set(other),
-            score: Set(value),
-            updated_at: Set(at),
-        }
-        .insert(connection)
-        .await?;
+        connection
+            .insert(SimilarProductRow {
+                id: Uuid::now_v7(),
+                tenant_id: TenantKey::new(tenant.id()),
+                product_id: product,
+                locale: locale.to_owned(),
+                other_product_id: other,
+                score: value,
+                updated_at: at,
+            })
+            .exec()
+            .await?;
         Ok(())
     }
 
     /// Giữ `TOP` dòng điểm cao nhất của `product`.
-    async fn trim_similar<C: ConnectionTrait>(
+    async fn trim_similar(
         &self,
-        connection: &C,
-        tenant: &TenantContext,
+        connection: &TenantTx,
         product: Uuid,
         locale: &str,
     ) -> Result<(), Error> {
-        let extra: Vec<Uuid> = similar_product::Entity::find()
-            .select_only()
-            .column(similar_product::Column::Id)
-            .filter(similar_product::Column::ProductId.eq(product))
-            .filter(similar_product::Column::Locale.eq(locale))
-            .scoped(tenant)
-            .order_by_desc(similar_product::Column::Score)
-            .order_by_asc(similar_product::Column::OtherProductId)
-            .into_tuple()
-            .all(connection)
+        let extra: Vec<Uuid> = connection
+            .find::<SimilarProductRow>()
+            .filter(SimilarProductRow::PRODUCT_ID.eq(product))
+            .filter(SimilarProductRow::LOCALE.eq(locale.to_owned()))
+            .order_desc(SimilarProductRow::SCORE)
+            .order_asc(SimilarProductRow::OTHER_PRODUCT_ID)
+            .select((SimilarProductRow::ID,))
+            .all()
             .await?
             // Danh sách tối đa `TOP + 1` dòng (vừa thêm một): cắt trong Rust thay vì `OFFSET` không
             // kèm `LIMIT` (SQLite không nhận).
             .into_iter()
             .skip(TOP)
+            .map(|(id,)| id)
             .collect();
         if !extra.is_empty() {
-            similar_product::Entity::delete_many()
-                .filter(similar_product::Column::Id.is_in(extra))
-                .scoped(tenant)
-                .exec(connection)
+            connection
+                .delete::<SimilarProductRow>()
+                .filter(SimilarProductRow::ID.is_in(extra))
+                .exec()
                 .await?;
         }
         Ok(())
@@ -346,18 +344,21 @@ impl CatalogService {
         product: Uuid,
         locale: &str,
     ) -> Result<Vec<Uuid>, Error> {
-        Ok(similar_product::Entity::find()
-            .select_only()
-            .column(similar_product::Column::OtherProductId)
-            .filter(similar_product::Column::ProductId.eq(product))
-            .filter(similar_product::Column::Locale.eq(locale))
-            .scoped(tenant)
-            .order_by_desc(similar_product::Column::Score)
-            .order_by_asc(similar_product::Column::OtherProductId)
+        Ok(tenant
+            .db()
+            .read()
+            .find::<SimilarProductRow>()
+            .filter(SimilarProductRow::PRODUCT_ID.eq(product))
+            .filter(SimilarProductRow::LOCALE.eq(locale.to_owned()))
+            .order_desc(SimilarProductRow::SCORE)
+            .order_asc(SimilarProductRow::OTHER_PRODUCT_ID)
             .limit(TOP as u64)
-            .into_tuple()
-            .all(tenant.database().read())
-            .await?)
+            .select((SimilarProductRow::OTHER_PRODUCT_ID,))
+            .all()
+            .await?
+            .into_iter()
+            .map(|(id,)| id)
+            .collect())
     }
 }
 

@@ -230,19 +230,23 @@ async fn gia_duoi_san_bi_chan_hoac_canh_bao() {
 
 /// Dòng giá vốn như bộ nghe `inventory.cost_changed` ghi.
 async fn cost(app: &TestApp, org: OrgId, variant: Uuid, minor: i64) {
-    use sea_orm::{ActiveModelTrait, Set};
-    crate::entity::variant_cost::ActiveModel {
-        id: Set(Uuid::now_v7()),
-        tenant_id: Set(app.default_tenant().id().as_uuid()),
-        org_id: Set(org.as_uuid()),
-        variant_id: Set(variant),
-        unit_cost_minor: Set(minor),
-        currency: Set("VND".to_owned()),
-        updated_at: Set(Timestamp::now()),
-    }
-    .insert(app.database().write())
-    .await
-    .unwrap();
+    let tenant = app.default_tenant();
+    let db = tenant.db();
+    let transaction = db.begin_write().await.unwrap();
+    transaction
+        .insert(crate::entity::variant_cost::VariantCostRow {
+            id: Uuid::now_v7(),
+            tenant_id: autoxide_kernel::db::TenantKey::new(tenant.id()),
+            org_id: org.as_uuid(),
+            variant_id: variant,
+            unit_cost_minor: minor,
+            currency: "VND".to_owned(),
+            updated_at: Timestamp::now(),
+        })
+        .exec()
+        .await
+        .unwrap();
+    transaction.commit().await.unwrap();
 }
 
 /// Bảng giá bán cho người tiêu dùng; MCP `resolve_price` như REST.

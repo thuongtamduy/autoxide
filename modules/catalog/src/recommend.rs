@@ -16,15 +16,18 @@ use autoxide_kernel::time::Timestamp;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
+use autoxide_kernel::db::{Cond, Handle, InTenant, Queries as _, TenantKey, count, sum};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::job::{JobContext, JobHandler};
 use autoxide_kernel::pagination::{Page, PageRequest, page_of};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext, TenantId};
-use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Func, JoinType, OnConflict, Order, Query};
-use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QuerySelect, Set};
+use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use uuid::Uuid;
 
-use crate::entity::{co_purchase, product_category, product_stat, sold_product, storefront_entry};
+use crate::entity::co_purchase::CoPurchaseRow;
+use crate::entity::product_category::ProductCategoryRow;
+use crate::entity::product_stat::ProductStatRow;
+use crate::entity::sold_product::SoldProductRow;
+use crate::entity::storefront_entry::StorefrontEntryRow;
 use crate::service::{CatalogService, now};
 
 /// Cửa sổ đếm bán chạy và mua cùng.
@@ -47,10 +50,6 @@ fn rating_x100(count: i64, sum: i64) -> i32 {
     i32::try_from(value).unwrap_or(500)
 }
 
-fn cast_bigint(expr: impl Into<Expr>) -> Expr {
-    Func::cast_as(expr.into(), Alias::new("BIGINT")).into()
-}
-
 impl CatalogService {
     /// Ghi các sản phẩm của đơn `order_id` hoàn tất lúc `at`, rồi tính lại số bán và mua cùng.
     pub(crate) async fn record_completed_order(
@@ -69,28 +68,25 @@ impl CatalogService {
         if products.is_empty() {
             return Ok(());
         }
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         for product in &products {
-            let row = sold_product::ActiveModel {
-                id: Set(Uuid::now_v7()),
-                tenant_id: Set(tenant.id().as_uuid()),
-                order_id: Set(order_id),
-                product_id: Set(*product),
-                quantity: Set(quantities[product]),
-                completed_at: Set(at),
+            let row = SoldProductRow {
+                id: Uuid::now_v7(),
+                tenant_id: TenantKey::new(tenant.id()),
+                order_id,
+                product_id: *product,
+                quantity: quantities[product],
+                completed_at: at,
             };
             // Nhận lại event: dòng đã có, bỏ qua (không đếm hai lần).
-            sold_product::Entity::insert(row)
-                .on_conflict(
-                    OnConflict::columns([
-                        sold_product::Column::TenantId,
-                        sold_product::Column::OrderId,
-                        sold_product::Column::ProductId,
-                    ])
-                    .do_nothing()
-                    .to_owned(),
-                )
-                .exec_without_returning(&transaction)
+            transaction
+                .insert(row)
+                .on_conflict_do_nothing([
+                    SoldProductRow::TENANT_ID.key(),
+                    SoldProductRow::ORDER_ID.key(),
+                    SoldProductRow::PRODUCT_ID.key(),
+                ])
+                .exec()
                 .await?;
         }
         transaction.commit().await?;
@@ -108,52 +104,47 @@ impl CatalogService {
             let units = self.units_sold(tenant, *product, since).await?;
             let pairs = self.co_purchased(tenant, *product, since).await?;
             let at = now();
-            let transaction = tenant.database().begin_write().await?;
-            let stat = product_stat::ActiveModel {
-                id: Set(Uuid::now_v7()),
-                tenant_id: Set(tenant.id().as_uuid()),
-                product_id: Set(*product),
-                units_sold: Set(units),
-                rating_count: Set(0),
-                rating_sum: Set(0),
-                updated_at: Set(at),
+            let transaction = tenant.db().begin_write().await?;
+            let stat = ProductStatRow {
+                id: Uuid::now_v7(),
+                tenant_id: TenantKey::new(tenant.id()),
+                product_id: *product,
+                units_sold: units,
+                rating_count: 0,
+                rating_sum: 0,
+                updated_at: at,
             };
-            product_stat::Entity::insert(stat)
-                .on_conflict(
-                    OnConflict::columns([
-                        product_stat::Column::TenantId,
-                        product_stat::Column::ProductId,
-                    ])
-                    .update_columns([
-                        product_stat::Column::UnitsSold,
-                        product_stat::Column::UpdatedAt,
-                    ])
-                    .to_owned(),
+            transaction
+                .insert(stat)
+                .on_conflict_update(
+                    [ProductStatRow::TENANT_ID.key(), ProductStatRow::PRODUCT_ID.key()],
+                    [ProductStatRow::UNITS_SOLD.updated(), ProductStatRow::UPDATED_AT.updated()],
                 )
-                .exec_without_returning(&transaction)
+                .exec()
                 .await?;
-            storefront_entry::Entity::update_many()
-                .col_expr(storefront_entry::Column::BestSelling, Expr::value(units))
-                .filter(storefront_entry::Column::ProductId.eq(*product))
-                .scoped(tenant)
-                .exec(&transaction)
+            transaction
+                .update::<StorefrontEntryRow>()
+                .set(StorefrontEntryRow::BEST_SELLING, units)
+                .filter(StorefrontEntryRow::PRODUCT_ID.eq(*product))
+                .exec()
                 .await?;
-            co_purchase::Entity::delete_many()
-                .filter(co_purchase::Column::ProductId.eq(*product))
-                .scoped(tenant)
-                .exec(&transaction)
+            transaction
+                .delete::<CoPurchaseRow>()
+                .filter(CoPurchaseRow::PRODUCT_ID.eq(*product))
+                .exec()
                 .await?;
-            if !pairs.is_empty() {
-                let rows = pairs.iter().map(|(other, count)| co_purchase::ActiveModel {
-                    id: Set(Uuid::now_v7()),
-                    tenant_id: Set(tenant.id().as_uuid()),
-                    product_id: Set(*product),
-                    other_product_id: Set(*other),
-                    orders_count: Set(*count),
-                    updated_at: Set(at),
-                });
-                co_purchase::Entity::insert_many(rows).exec_without_returning(&transaction).await?;
-            }
+            let rows: Vec<CoPurchaseRow> = pairs
+                .iter()
+                .map(|(other, count)| CoPurchaseRow {
+                    id: Uuid::now_v7(),
+                    tenant_id: TenantKey::new(tenant.id()),
+                    product_id: *product,
+                    other_product_id: *other,
+                    orders_count: *count,
+                    updated_at: at,
+                })
+                .collect();
+            transaction.insert_many(rows).exec().await?;
             transaction.commit().await?;
         }
         Ok(())
@@ -165,71 +156,43 @@ impl CatalogService {
         product: Uuid,
         since: Timestamp,
     ) -> Result<i64, Error> {
-        let mut select = Query::select();
-        select
-            .from(sold_product::Entity)
-            .expr_as(
-                cast_bigint(Func::coalesce([
-                    Func::sum(Expr::col(sold_product::Column::Quantity)).into(),
-                    Expr::value(0),
-                ])),
-                Alias::new("units"),
-            )
-            .and_where(Expr::col(sold_product::Column::TenantId).eq(tenant.id().as_uuid()))
-            .and_where(Expr::col(sold_product::Column::ProductId).eq(product))
-            .and_where(Expr::col(sold_product::Column::CompletedAt).gte(since));
-        let row = tenant.database().read().query_one(&select).await?;
-        Ok(match row {
-            Some(row) => row.try_get::<Option<i64>>("", "units")?.unwrap_or(0),
-            None => 0,
-        })
+        let rows: Vec<(i64,)> = tenant
+            .db()
+            .read()
+            .find::<SoldProductRow>()
+            .filter(SoldProductRow::PRODUCT_ID.eq(product))
+            .filter(SoldProductRow::COMPLETED_AT.gte(since))
+            .select((sum(SoldProductRow::QUANTITY),))
+            .all()
+            .await?;
+        Ok(rows.first().map_or(0, |(units,)| *units))
     }
 
-    /// Top [`MAX_PAIRS`] sản phẩm cùng đơn với `product` trong cửa sổ: (sản phẩm, số đơn).
+    /// Top [`MAX_PAIRS`] sản phẩm cùng đơn với `product` trong cửa sổ: (sản phẩm, số đơn). Một dòng mỗi (đơn, sản
+    /// phẩm) (unique), nên số dòng của sản phẩm khác trong các đơn có `product` là số đơn mua cùng; các đơn đó đọc
+    /// bằng câu con trên cùng bảng (thay cho tự nối bảng).
     async fn co_purchased(
         &self,
         tenant: &TenantContext,
         product: Uuid,
         since: Timestamp,
     ) -> Result<Vec<(Uuid, i64)>, Error> {
-        let (mine, other) = (Alias::new("mine"), Alias::new("other"));
-        let count =
-            cast_bigint(Func::count(Expr::col((other.clone(), sold_product::Column::OrderId))));
-        let mut select = Query::select();
-        select
-            .from_as(sold_product::Entity, mine.clone())
-            .join_as(
-                JoinType::InnerJoin,
-                sold_product::Entity,
-                other.clone(),
-                Expr::col((other.clone(), sold_product::Column::TenantId))
-                    .equals((mine.clone(), sold_product::Column::TenantId))
-                    .and(
-                        Expr::col((other.clone(), sold_product::Column::OrderId))
-                            .equals((mine.clone(), sold_product::Column::OrderId)),
-                    ),
-            )
-            .expr_as(
-                Expr::col((other.clone(), sold_product::Column::ProductId)),
-                Alias::new("product_id"),
-            )
-            .expr_as(count.clone(), Alias::new("orders"))
-            .and_where(
-                Expr::col((mine.clone(), sold_product::Column::TenantId)).eq(tenant.id().as_uuid()),
-            )
-            .and_where(Expr::col((mine.clone(), sold_product::Column::ProductId)).eq(product))
-            .and_where(Expr::col((mine, sold_product::Column::CompletedAt)).gte(since))
-            .and_where(Expr::col((other.clone(), sold_product::Column::ProductId)).ne(product))
-            .group_by_col((other.clone(), sold_product::Column::ProductId))
-            .order_by_expr(count, Order::Desc)
-            .order_by((other, sold_product::Column::ProductId), Order::Asc)
-            .limit(MAX_PAIRS);
-        let rows = tenant.database().read().query_all(&select).await?;
-        let mut pairs = Vec::with_capacity(rows.len());
-        for row in rows {
-            pairs.push((row.try_get("", "product_id")?, row.try_get::<i64>("", "orders")?));
-        }
-        Ok(pairs)
+        let db = tenant.db();
+        let read = db.read();
+        let orders = read
+            .sub(SoldProductRow::ORDER_ID)
+            .filter(SoldProductRow::PRODUCT_ID.eq(product))
+            .filter(SoldProductRow::COMPLETED_AT.gte(since));
+        read.find::<SoldProductRow>()
+            .filter(SoldProductRow::ORDER_ID.in_sub(orders))
+            .filter(SoldProductRow::PRODUCT_ID.ne(product))
+            .select((SoldProductRow::PRODUCT_ID, count::<SoldProductRow>()))
+            .group_by(SoldProductRow::PRODUCT_ID)
+            .order_by_agg_desc(count::<SoldProductRow>())
+            .order_asc(SoldProductRow::PRODUCT_ID)
+            .limit(MAX_PAIRS)
+            .all()
+            .await
     }
 
     /// Ghi tổng đánh giá của `product` (ghi đè) và điểm trên storefront.
@@ -240,53 +203,49 @@ impl CatalogService {
         count: i64,
         sum: i64,
     ) -> Result<(), Error> {
-        let transaction = tenant.database().begin_write().await?;
-        let stat = product_stat::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            tenant_id: Set(tenant.id().as_uuid()),
-            product_id: Set(product),
-            units_sold: Set(0),
-            rating_count: Set(count),
-            rating_sum: Set(sum),
-            updated_at: Set(now()),
+        let transaction = tenant.db().begin_write().await?;
+        let stat = ProductStatRow {
+            id: Uuid::now_v7(),
+            tenant_id: TenantKey::new(tenant.id()),
+            product_id: product,
+            units_sold: 0,
+            rating_count: count,
+            rating_sum: sum,
+            updated_at: now(),
         };
-        product_stat::Entity::insert(stat)
-            .on_conflict(
-                OnConflict::columns([
-                    product_stat::Column::TenantId,
-                    product_stat::Column::ProductId,
-                ])
-                .update_columns([
-                    product_stat::Column::RatingCount,
-                    product_stat::Column::RatingSum,
-                    product_stat::Column::UpdatedAt,
-                ])
-                .to_owned(),
+        transaction
+            .insert(stat)
+            .on_conflict_update(
+                [ProductStatRow::TENANT_ID.key(), ProductStatRow::PRODUCT_ID.key()],
+                [
+                    ProductStatRow::RATING_COUNT.updated(),
+                    ProductStatRow::RATING_SUM.updated(),
+                    ProductStatRow::UPDATED_AT.updated(),
+                ],
             )
-            .exec_without_returning(&transaction)
+            .exec()
             .await?;
-        storefront_entry::Entity::update_many()
-            .col_expr(storefront_entry::Column::RatingX100, Expr::value(rating_x100(count, sum)))
-            .col_expr(storefront_entry::Column::RatingCount, Expr::value(count))
-            .filter(storefront_entry::Column::ProductId.eq(product))
-            .scoped(tenant)
-            .exec(&transaction)
+        transaction
+            .update::<StorefrontEntryRow>()
+            .set(StorefrontEntryRow::RATING_X100, rating_x100(count, sum))
+            .set(StorefrontEntryRow::RATING_COUNT, count)
+            .filter(StorefrontEntryRow::PRODUCT_ID.eq(product))
+            .exec()
             .await?;
         transaction.commit().await?;
         Ok(())
     }
 
     /// Số bán và điểm của `products`, để dòng storefront mới dựng có ngay (không chờ đơn sau).
-    pub(crate) async fn product_stats<C: ConnectionTrait>(
+    pub(crate) async fn product_stats(
         &self,
-        connection: &C,
-        tenant: &TenantContext,
+        connection: &impl Handle<Access = InTenant>,
         products: &[Uuid],
     ) -> Result<BTreeMap<Uuid, (i64, i32, i64)>, Error> {
-        let rows = product_stat::Entity::find()
-            .filter(product_stat::Column::ProductId.is_in(products.iter().copied()))
-            .scoped(tenant)
-            .all(connection)
+        let rows = connection
+            .find::<ProductStatRow>()
+            .filter(ProductStatRow::PRODUCT_ID.is_in(products.iter().copied()))
+            .all()
             .await?;
         Ok(rows
             .into_iter()
@@ -303,18 +262,20 @@ impl CatalogService {
         tenant: &TenantContext,
         product: Uuid,
     ) -> Result<Vec<Uuid>, Error> {
-        use sea_orm::QueryOrder as _;
-        Ok(co_purchase::Entity::find()
-            .select_only()
-            .column(co_purchase::Column::OtherProductId)
-            .filter(co_purchase::Column::ProductId.eq(product))
-            .scoped(tenant)
-            .order_by_desc(co_purchase::Column::OrdersCount)
-            .order_by_asc(co_purchase::Column::OtherProductId)
+        Ok(tenant
+            .db()
+            .read()
+            .find::<CoPurchaseRow>()
+            .filter(CoPurchaseRow::PRODUCT_ID.eq(product))
+            .order_desc(CoPurchaseRow::ORDERS_COUNT)
+            .order_asc(CoPurchaseRow::OTHER_PRODUCT_ID)
             .limit(MAX_PAIRS)
-            .into_tuple()
-            .all(tenant.database().read())
-            .await?)
+            .select((CoPurchaseRow::OTHER_PRODUCT_ID,))
+            .all()
+            .await?
+            .into_iter()
+            .map(|(id,)| id)
+            .collect())
     }
 }
 
@@ -326,26 +287,29 @@ pub(crate) struct RefreshSales(pub(crate) Arc<CatalogService>);
 impl JobHandler for RefreshSales {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let since = now() - Duration::from_hours(24 * WINDOW_DAYS);
-        let rows: Vec<(Uuid, Uuid)> = sold_product::Entity::find()
-            .select_only()
-            .column(sold_product::Column::TenantId)
-            .column(sold_product::Column::ProductId)
-            .filter(sold_product::Column::CompletedAt.lt(since))
-            .distinct()
-            .into_tuple()
-            .all(job.database.read())
+        // Job hệ thống quét cả database (handle mọi khách) tìm dòng bán cũ hơn cửa sổ; `GROUP BY` thay cho
+        // `DISTINCT`. Mỗi khách sau đó xoá và tính lại trên handle của chính khách đó.
+        let rows: Vec<(TenantKey, Uuid)> = job
+            .all_tenants("sold products older than the sales window, every tenant")
+            .read()
+            .find::<SoldProductRow>()
+            .filter(SoldProductRow::COMPLETED_AT.lt(since))
+            .select((SoldProductRow::TENANT_ID, SoldProductRow::PRODUCT_ID))
+            .group_by(SoldProductRow::TENANT_ID)
+            .group_by(SoldProductRow::PRODUCT_ID)
+            .all()
             .await?;
         let mut by_tenant: BTreeMap<Uuid, BTreeSet<Uuid>> = BTreeMap::new();
         for (tenant, product) in rows {
-            by_tenant.entry(tenant).or_default().insert(product);
+            by_tenant.entry(tenant.as_uuid()).or_default().insert(product);
         }
         for (tenant, products) in by_tenant {
             let tenant = self.0.databases.tenant(TenantId::from_uuid(tenant)).await?;
-            let write = tenant.database().begin_write().await?;
-            sold_product::Entity::delete_many()
-                .filter(sold_product::Column::CompletedAt.lt(since))
-                .scoped(&tenant)
-                .exec(&write)
+            let write = tenant.db().begin_write().await?;
+            write
+                .delete::<SoldProductRow>()
+                .filter(SoldProductRow::COMPLETED_AT.lt(since))
+                .exec()
                 .await?;
             write.commit().await?;
             let products: Vec<Uuid> = products.into_iter().collect();
@@ -411,15 +375,16 @@ impl CatalogService {
         kind: Recommendation,
         page: &PageRequest,
     ) -> Result<Page<crate::public::PublicCard>, Error> {
-        let read = tenant.database().read();
+        let db = tenant.db();
+        let read = db.read();
         let visible = self.visible_on(tenant, site).await?;
-        let shown = storefront_entry::Entity::find()
+        let shown = read
+            .find::<StorefrontEntryRow>()
             .filter(visible.clone())
-            .filter(storefront_entry::Column::ProductId.eq(product))
-            .scoped(tenant)
-            .one(read)
+            .filter(StorefrontEntryRow::PRODUCT_ID.eq(product))
+            .exists()
             .await?;
-        if shown.is_none() {
+        if !shown {
             return Err(crate::errors::product_not_found(product));
         }
         let ids = match kind {
@@ -433,16 +398,16 @@ impl CatalogService {
                 found
             }
         };
-        let mut entries: HashMap<Uuid, storefront_entry::Model> = storefront_entry::Entity::find()
+        let mut entries: HashMap<Uuid, StorefrontEntryRow> = read
+            .find::<StorefrontEntryRow>()
             .filter(visible)
-            .filter(storefront_entry::Column::ProductId.is_in(ids.clone()))
-            .scoped(tenant)
-            .all(read)
+            .filter(StorefrontEntryRow::PRODUCT_ID.is_in(ids.clone()))
+            .all()
             .await?
             .into_iter()
             .map(|row| (row.product_id, row))
             .collect();
-        let ordered: Vec<storefront_entry::Model> =
+        let ordered: Vec<StorefrontEntryRow> =
             ids.iter().filter_map(|id| entries.remove(id)).collect();
         ranked_page(self.cards(tenant, locale, ordered).await?, page)
     }
@@ -451,39 +416,37 @@ impl CatalogService {
     async fn same_category(
         &self,
         tenant: &TenantContext,
-        visible: sea_orm::Condition,
+        visible: Cond<StorefrontEntryRow>,
         product: Uuid,
         locale: &str,
     ) -> Result<Vec<crate::public::PublicCard>, Error> {
-        use sea_orm::QueryOrder as _;
-        let read = tenant.database().read();
-        let categories: Vec<Uuid> = product_category::Entity::find()
-            .select_only()
-            .column(product_category::Column::CategoryId)
-            .filter(product_category::Column::ProductId.eq(product))
-            .scoped(tenant)
-            .into_tuple()
-            .all(read)
-            .await?;
+        let db = tenant.db();
+        let read = db.read();
+        let categories: Vec<Uuid> = read
+            .find::<ProductCategoryRow>()
+            .filter(ProductCategoryRow::PRODUCT_ID.eq(product))
+            .select((ProductCategoryRow::CATEGORY_ID,))
+            .all()
+            .await?
+            .into_iter()
+            .map(|(id,)| id)
+            .collect();
         if categories.is_empty() {
             return Ok(Vec::new());
         }
-        let members = Query::select()
-            .column(product_category::Column::ProductId)
-            .from(product_category::Entity)
-            .and_where(Expr::col(product_category::Column::TenantId).eq(tenant.id().as_uuid()))
-            .and_where(Expr::col(product_category::Column::CategoryId).is_in(categories))
-            .to_owned();
-        let entries = storefront_entry::Entity::find()
+        let members = read
+            .sub(ProductCategoryRow::PRODUCT_ID)
+            .filter(ProductCategoryRow::CATEGORY_ID.is_in(categories));
+        let entries = read
+            .find::<StorefrontEntryRow>()
             .filter(visible)
-            .filter(storefront_entry::Column::ProductId.in_subquery(members))
-            .filter(storefront_entry::Column::ProductId.ne(product))
-            .scoped(tenant)
-            .order_by_desc(storefront_entry::Column::BestSelling)
-            .order_by_asc(storefront_entry::Column::ProductId)
+            .filter(StorefrontEntryRow::PRODUCT_ID.in_sub(members))
+            .filter(StorefrontEntryRow::PRODUCT_ID.ne(product))
+            .order_desc(StorefrontEntryRow::BEST_SELLING)
+            .order_asc(StorefrontEntryRow::PRODUCT_ID)
             // Gợi ý thay cho danh sách tương tự: cùng trần `TOP` như danh sách đó.
             .limit(crate::similar::TOP as u64)
-            .all(read)
+            .all()
             .await?;
         self.cards(tenant, locale, entries).await
     }

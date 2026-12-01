@@ -14,17 +14,16 @@
 //! `catalog.product_status_changed` với tác nhân hệ thống. Gọi lại vô hại (D-054): chỉ dòng còn `active` bị đổi. Định danh lại xong
 //! thì người bán tự mở bán lại — không tự bật lại hàng (người bán có thể đã muốn tắt).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
+use autoxide_kernel::db::{Handle, InTenant, Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::job::{JobContext, JobHandler};
-use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext, TenantId, root_of};
+use autoxide_kernel::tenancy::{OrgId, TenantContext, TenantId, root_of};
 use autoxide_kernel::unstable::tenancy::Site;
-use sea_orm::sea_query::{Expr, ExprTrait};
-use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
 use uuid::Uuid;
 
-use crate::entity::product;
+use crate::entity::product::ProductRow;
 use crate::service::CatalogService;
 
 /// Job hằng ngày kiểm lại người bán của mọi sàn (mọi database).
@@ -35,23 +34,25 @@ const PAGE: u64 = if cfg!(test) { 2 } else { 500 };
 
 /// Một trang (sản phẩm, nút bán) của hàng `active` thuộc nút khác gốc của khách, theo ID tăng dần sau `after`, đọc
 /// qua `connection` người gọi đưa (đã lọc theo khách).
-async fn on_sale_page<C: ConnectionTrait>(
-    connection: &C,
+async fn on_sale_page(
+    connection: &impl Handle<Access = InTenant>,
     tenant: &TenantContext,
     after: Option<Uuid>,
 ) -> Result<Vec<(Uuid, Uuid)>, Error> {
     let root = root_of(tenant.id()).as_uuid();
-    let mut select = product::Entity::find()
-        .select_only()
-        .column(product::Column::Id)
-        .column(product::Column::OrgId)
-        .filter(product::Column::Status.eq("active"))
-        .filter(product::Column::OrgId.ne(root))
-        .scoped(tenant);
+    let mut select = connection
+        .find::<ProductRow>()
+        .filter(ProductRow::STATUS.eq("active".to_owned()))
+        .filter(ProductRow::ORG_ID.ne(root));
     if let Some(after) = after {
-        select = select.filter(product::Column::Id.gt(after));
+        select = select.filter(ProductRow::ID.gt(after));
     }
-    Ok(select.order_by_asc(product::Column::Id).limit(PAGE).into_tuple().all(connection).await?)
+    select
+        .order_asc(ProductRow::ID)
+        .limit(PAGE)
+        .select((ProductRow::ID, ProductRow::ORG_ID))
+        .all()
+        .await
 }
 
 /// Mã lỗi nghĩa là "người bán này không được bán" (khác lỗi tạm thời như database). `site_not_found`: nút không
@@ -67,9 +68,9 @@ impl CatalogService {
     /// Kiểm lại người bán có hàng `active` (trong nhánh `within`, hay cả khách khi `None`) và dừng hàng của người bán
     /// không còn qua được cổng định danh. Khách không phải sàn: không đọc gì. Đọc theo trang qua `connection` (đã lọc
     /// theo khách); mỗi người bán chỉ hỏi cổng một lần. Trả số sản phẩm đã dừng.
-    pub(crate) async fn pause_unverified_sellers<C: ConnectionTrait>(
+    pub(crate) async fn pause_unverified_sellers(
         &self,
-        connection: &C,
+        connection: &impl Handle<Access = InTenant>,
         tenant: &TenantContext,
         within: Option<OrgId>,
     ) -> Result<u64, Error> {
@@ -147,24 +148,31 @@ pub(crate) struct SellerKycSweep(pub std::sync::Arc<CatalogService>);
 #[autoxide_kernel::async_trait]
 impl JobHandler for SellerKycSweep {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        // tenant-scope: việc nền tìm khách có hàng đang bán của nút khác gốc (chỉ ID khách, không nạp sản phẩm); mỗi
-        // khách sau đó đọc theo trang, lọc theo chính khách đó
-        let tenants: Vec<Uuid> = product::Entity::find()
-            .select_only()
-            .column(product::Column::TenantId)
-            .distinct()
-            .filter(product::Column::Status.eq("active"))
-            .filter(Expr::col(product::Column::OrgId).not_equals(product::Column::TenantId))
-            .into_tuple()
-            .all(job.database.read())
+        // Việc nền tìm khách có hàng đang bán của nút khác gốc (handle mọi khách; chỉ cặp (khách, nút), không nạp sản
+        // phẩm). Nút gốc của khách có ID bằng ID khách (`root_of`): so trong Rust vì cột `tenant_id` không so được với
+        // cột `org_id` trong lớp `db`. Mỗi khách sau đó đọc theo trang, lọc theo chính khách đó.
+        let sellers: Vec<(TenantKey, Uuid)> = job
+            .all_tenants("tenants selling goods of a unit other than their root, every tenant")
+            .read()
+            .find::<ProductRow>()
+            .filter(ProductRow::STATUS.eq("active".to_owned()))
+            .select((ProductRow::TENANT_ID, ProductRow::ORG_ID))
+            .group_by(ProductRow::TENANT_ID)
+            .group_by(ProductRow::ORG_ID)
+            .all()
             .await?;
+        let tenants: BTreeSet<Uuid> = sellers
+            .into_iter()
+            .filter(|(tenant, org)| tenant.as_uuid() != *org)
+            .map(|(tenant, _)| tenant.as_uuid())
+            .collect();
         // Lỗi của một khách không chặn việc kiểm các khách khác; job vẫn báo lỗi để chạy lại.
         let mut failed = None;
         for tenant in tenants {
             let result = async {
                 let context = self.0.databases.tenant(TenantId::from_uuid(tenant)).await?;
                 // Khách không phải sàn: `pause_unverified_sellers` thôi ngay, không đọc sản phẩm.
-                self.0.pause_unverified_sellers(job.database.read(), &context, None).await
+                self.0.pause_unverified_sellers(&context.db().read(), &context, None).await
             }
             .await;
             if let Err(error) = result {

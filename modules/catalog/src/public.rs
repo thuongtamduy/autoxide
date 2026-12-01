@@ -6,19 +6,23 @@
 use autoxide_kernel::time::Timestamp;
 use std::collections::{BTreeMap, HashMap};
 
+use autoxide_kernel::db::{Cond, Queries as _};
 use autoxide_kernel::error::Error;
-use autoxide_kernel::pagination::{Page, PageRequest, SortValue, fetch_page_by};
-use autoxide_kernel::tenancy::{OrgId, OrgTree, ScopeExt, TenantContext};
+use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext};
 use autoxide_kernel::unstable::tenancy::Site;
-use sea_orm::sea_query::Query;
-use sea_orm::{ColumnTrait, Condition, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
 use serde_json::Value;
 use uuid::Uuid;
 
-use crate::entity::{
-    category, category_path, category_translation, price_list, product, product_attribute,
-    product_media, store_override, storefront_entry, translation, variant,
-};
+use crate::entity::category::CategoryRow;
+use crate::entity::category_path::CategoryPathRow;
+use crate::entity::category_translation::CategoryTranslationRow;
+use crate::entity::price_list::PriceListRow;
+use crate::entity::product::ProductRow;
+use crate::entity::product_media::ProductMediaRow;
+use crate::entity::store_override::StoreOverrideRow;
+use crate::entity::storefront_entry::StorefrontEntryRow;
+use crate::entity::translation::TranslationRow;
 use crate::errors;
 use crate::public_filter::Skip;
 use crate::service::CatalogService;
@@ -75,10 +79,10 @@ pub(crate) struct PublicFilter {
 /// Một sản phẩm trên danh sách công khai.
 #[derive(Debug, Clone)]
 pub(crate) struct PublicCard {
-    pub entry: storefront_entry::Model,
-    pub product: product::Model,
-    pub text: translation::Model,
-    pub image: Option<product_media::Model>,
+    pub entry: StorefrontEntryRow,
+    pub product: ProductRow,
+    pub text: TranslationRow,
+    pub image: Option<ProductMediaRow>,
 }
 
 /// Một sản phẩm đầy đủ cho trang sản phẩm.
@@ -86,16 +90,16 @@ pub(crate) struct PublicCard {
 pub(crate) struct PublicProduct {
     pub card: PublicCard,
     /// Bản dịch khác (ngôn ngữ → slug), cho thẻ `hreflang`.
-    pub translations: Vec<translation::Model>,
-    pub variants: Vec<variant::Model>,
+    pub translations: Vec<TranslationRow>,
+    pub variants: Vec<crate::entity::variant::VariantRow>,
     pub options: Vec<crate::variants::OptionDetail>,
     /// Giá hiện tại theo biến thể (không nhóm khách); biến thể không có giá thì không có mục.
     pub prices: HashMap<Uuid, crate::api::PriceSnapshot>,
-    pub media: Vec<product_media::Model>,
-    pub categories: Vec<(category::Model, category_translation::Model)>,
+    pub media: Vec<ProductMediaRow>,
+    pub categories: Vec<(CategoryRow, CategoryTranslationRow)>,
     pub attributes: Vec<PublicAttribute>,
     /// Bản ghi đè `alt` của ảnh, mọi ngôn ngữ (trang lọc theo ngôn ngữ của nó).
-    pub media_alts: Vec<crate::entity::media_alt::Model>,
+    pub media_alts: Vec<crate::entity::media_alt::MediaAltRow>,
 }
 
 /// Một thuộc tính hiển thị trên trang sản phẩm.
@@ -113,15 +117,15 @@ pub(crate) struct PublicAttribute {
 /// Một danh mục công khai.
 #[derive(Debug, Clone)]
 pub(crate) struct PublicCategory {
-    pub category: category::Model,
-    pub text: category_translation::Model,
+    pub category: CategoryRow,
+    pub text: CategoryTranslationRow,
 }
 
 /// Một dòng của sitemap.
 #[derive(Debug, Clone)]
 pub(crate) struct SitemapItem {
-    pub entry: storefront_entry::Model,
-    pub translations: Vec<translation::Model>,
+    pub entry: StorefrontEntryRow,
+    pub translations: Vec<TranslationRow>,
     pub modified_at: Timestamp,
 }
 
@@ -139,28 +143,28 @@ impl CatalogService {
         tenant: &TenantContext,
         site: &Site,
     ) -> Result<OrgId, Error> {
-        let read = tenant.database().read();
+        let db = tenant.db();
+        let read = db.read();
         let lineage = site.lineage_ids();
-        let mut found: Vec<Uuid> = price_list::Entity::find()
-            .select_only()
-            .column(price_list::Column::OrgId)
-            .filter(price_list::Column::Active.eq(true))
-            .filter(price_list::Column::OrgId.is_in(lineage.clone()))
-            .scoped(tenant)
-            .distinct()
-            .into_tuple()
-            .all(read)
+        let mut found: Vec<Uuid> = read
+            .find::<PriceListRow>()
+            .filter(PriceListRow::ACTIVE.eq(true))
+            .filter(PriceListRow::ORG_ID.is_in(lineage.clone()))
+            .select((PriceListRow::ORG_ID,))
+            .group_by(PriceListRow::ORG_ID)
+            .all()
+            .await?
+            .into_iter()
+            .map(|(id,)| id)
+            .collect();
+        let overrides: Vec<(Uuid,)> = read
+            .find::<StoreOverrideRow>()
+            .filter(StoreOverrideRow::ORG_ID.is_in(lineage))
+            .select((StoreOverrideRow::ORG_ID,))
+            .group_by(StoreOverrideRow::ORG_ID)
+            .all()
             .await?;
-        let overrides: Vec<Uuid> = store_override::Entity::find()
-            .select_only()
-            .column(store_override::Column::OrgId)
-            .filter(store_override::Column::OrgId.is_in(lineage))
-            .scoped(tenant)
-            .distinct()
-            .into_tuple()
-            .all(read)
-            .await?;
-        found.extend(overrides);
+        found.extend(overrides.into_iter().map(|(id,)| id));
         Ok(site
             .lineage()
             .iter()
@@ -175,19 +179,15 @@ impl CatalogService {
         &self,
         tenant: &TenantContext,
         site: &Site,
-    ) -> Result<Condition, Error> {
+    ) -> Result<Cond<StorefrontEntryRow>, Error> {
         let pricing = self.storefront_of(tenant, site).await?;
-        Ok(Condition::all()
-            .add(storefront_entry::Column::OrgId.eq(pricing.as_uuid()))
-            .add(storefront_entry::Column::Visible.eq(true))
-            .add(
-                Condition::any()
-                    .add(storefront_entry::Column::OwnerOrgId.is_in(site.lineage_ids()))
-                    .add(OrgTree::subtree_condition(
-                        tenant.id(),
-                        &[site.org()],
-                        storefront_entry::Column::OwnerOrgId,
-                    )),
+        Ok(Cond::all()
+            .with(StorefrontEntryRow::ORG_ID.eq(pricing.as_uuid()))
+            .with(StorefrontEntryRow::VISIBLE.eq(true))
+            .with(
+                Cond::any().with(StorefrontEntryRow::OWNER_ORG_ID.is_in(site.lineage_ids())).with(
+                    OrgTree::subtree(tenant, &[site.org()], StorefrontEntryRow::OWNER_ORG_ID),
+                ),
             ))
     }
 
@@ -198,38 +198,34 @@ impl CatalogService {
         locale: &str,
         slug: &str,
     ) -> Result<PublicCategory, Error> {
-        let read = tenant.database().read();
+        let db = tenant.db();
+        let read = db.read();
         let not_found = || errors::category_slug_not_found(slug);
-        let text = category_translation::Entity::find()
-            .filter(category_translation::Column::Locale.eq(locale))
-            .filter(category_translation::Column::Slug.eq(slug))
-            .scoped(tenant)
-            .one(read)
+        let text = read
+            .find::<CategoryTranslationRow>()
+            .filter(CategoryTranslationRow::LOCALE.eq(locale.to_owned()))
+            .filter(CategoryTranslationRow::SLUG.eq(slug.to_owned()))
+            .one()
             .await?
             .ok_or_else(not_found)?;
-        let category = category::Entity::find_by_id(text.category_id)
-            .scoped(tenant)
-            .one(read)
+        let category = read
+            .find::<CategoryRow>()
+            .filter(CategoryRow::ID.eq(text.category_id))
+            .one()
             .await?
             .filter(|row| row.visible)
             .ok_or_else(not_found)?;
         // Danh mục cha bị ẩn thì cả nhánh ẩn.
-        let hidden_above = category_path::Entity::find()
-            .filter(category_path::Column::DescendantId.eq(category.id))
+        let hidden_above = read
+            .find::<CategoryPathRow>()
+            .filter(CategoryPathRow::DESCENDANT_ID.eq(category.id))
             .filter(
-                category_path::Column::AncestorId.in_subquery(
-                    Query::select()
-                        .column(category::Column::Id)
-                        .from(category::Entity)
-                        .and_where(category::Column::TenantId.eq(tenant.id().as_uuid()))
-                        .and_where(category::Column::Visible.eq(false))
-                        .to_owned(),
-                ),
+                CategoryPathRow::ANCESTOR_ID
+                    .in_sub(read.sub(CategoryRow::ID).filter(CategoryRow::VISIBLE.eq(false))),
             )
-            .scoped(tenant)
-            .one(read)
+            .exists()
             .await?;
-        if hidden_above.is_some() {
+        if hidden_above {
             return Err(not_found());
         }
         Ok(PublicCategory { category, text })
@@ -242,23 +238,23 @@ impl CatalogService {
         tenant: &TenantContext,
         locale: &str,
     ) -> Result<Vec<PublicCategory>, Error> {
-        let read = tenant.database().read();
-        let rows = category::Entity::find()
-            .scoped(tenant)
-            .order_by_asc(category::Column::Depth)
-            .order_by_asc(category::Column::Position)
-            .order_by_asc(category::Column::Id)
-            .all(read)
+        let db = tenant.db();
+        let read = db.read();
+        let rows = read
+            .find::<CategoryRow>()
+            .order_asc(CategoryRow::DEPTH)
+            .order_asc(CategoryRow::POSITION)
+            .order_asc(CategoryRow::ID)
+            .all()
             .await?;
-        let mut texts: HashMap<Uuid, category_translation::Model> =
-            category_translation::Entity::find()
-                .filter(category_translation::Column::Locale.eq(locale))
-                .scoped(tenant)
-                .all(read)
-                .await?
-                .into_iter()
-                .map(|text| (text.category_id, text))
-                .collect();
+        let mut texts: HashMap<Uuid, CategoryTranslationRow> = read
+            .find::<CategoryTranslationRow>()
+            .filter(CategoryTranslationRow::LOCALE.eq(locale.to_owned()))
+            .all()
+            .await?
+            .into_iter()
+            .map(|text| (text.category_id, text))
+            .collect();
         // Sắp theo độ sâu: cha luôn được xét trước con.
         let mut shown: Vec<Uuid> = Vec::new();
         let mut out = Vec::new();
@@ -282,64 +278,56 @@ impl CatalogService {
         filter: &PublicFilter,
         page: &PageRequest,
     ) -> Result<Page<PublicCard>, Error> {
-        let condition = self.filter_condition(tenant, site, filter, Skip::default()).await?;
-        let select = storefront_entry::Entity::find().filter(condition).scoped(tenant);
-        let read = tenant.database().read();
-        let id = storefront_entry::Column::ProductId;
-        let id_of = |row: &storefront_entry::Model| row.product_id;
+        let db = tenant.db();
+        let read = db.read();
+        let condition = self.filter_condition(&read, tenant, site, filter, Skip::default()).await?;
+        let select = read.find::<StorefrontEntryRow>().filter(condition);
+        let id = StorefrontEntryRow::PRODUCT_ID;
+        let id_of = |row: &StorefrontEntryRow| row.product_id;
         let entries = match filter.sort {
             PublicSort::Newest => {
-                let key = |row: &storefront_entry::Model| SortValue::Time(row.published_at);
-                fetch_page_by(
-                    select,
-                    storefront_entry::Column::PublishedAt,
-                    key,
-                    id,
-                    id_of,
-                    page,
-                    read,
-                )
-                .await?
+                select
+                    .page_by_keyed(
+                        StorefrontEntryRow::PUBLISHED_AT,
+                        |row| row.published_at,
+                        id,
+                        id_of,
+                        page,
+                    )
+                    .await?
             }
             PublicSort::PriceAsc | PublicSort::PriceDesc => {
-                let key = |row: &storefront_entry::Model| SortValue::Integer(row.min_price_minor);
-                fetch_page_by(
-                    select,
-                    storefront_entry::Column::MinPriceMinor,
-                    key,
-                    id,
-                    id_of,
-                    page,
-                    read,
-                )
-                .await?
+                select
+                    .page_by_keyed(
+                        StorefrontEntryRow::MIN_PRICE_MINOR,
+                        |row| row.min_price_minor,
+                        id,
+                        id_of,
+                        page,
+                    )
+                    .await?
             }
             PublicSort::BestSelling => {
-                let key = |row: &storefront_entry::Model| SortValue::Integer(row.best_selling);
-                fetch_page_by(
-                    select,
-                    storefront_entry::Column::BestSelling,
-                    key,
-                    id,
-                    id_of,
-                    page,
-                    read,
-                )
-                .await?
+                select
+                    .page_by_keyed(
+                        StorefrontEntryRow::BEST_SELLING,
+                        |row| row.best_selling,
+                        id,
+                        id_of,
+                        page,
+                    )
+                    .await?
             }
             PublicSort::Rating => {
-                let key =
-                    |row: &storefront_entry::Model| SortValue::Integer(i64::from(row.rating_x100));
-                fetch_page_by(
-                    select,
-                    storefront_entry::Column::RatingX100,
-                    key,
-                    id,
-                    id_of,
-                    page,
-                    read,
-                )
-                .await?
+                select
+                    .page_by_keyed(
+                        StorefrontEntryRow::RATING_X100,
+                        |row| row.rating_x100,
+                        id,
+                        id_of,
+                        page,
+                    )
+                    .await?
             }
         };
         let Page { data, pagination } = entries;
@@ -352,36 +340,37 @@ impl CatalogService {
         &self,
         tenant: &TenantContext,
         locale: &str,
-        entries: Vec<storefront_entry::Model>,
+        entries: Vec<StorefrontEntryRow>,
     ) -> Result<Vec<PublicCard>, Error> {
-        let read = tenant.database().read();
+        let db = tenant.db();
+        let read = db.read();
         let ids: Vec<Uuid> = entries.iter().map(|row| row.product_id).collect();
         if ids.is_empty() {
             return Ok(Vec::new());
         }
-        let mut products: HashMap<Uuid, product::Model> = product::Entity::find()
-            .filter(product::Column::Id.is_in(ids.clone()))
-            .scoped(tenant)
-            .all(read)
+        let mut products: HashMap<Uuid, ProductRow> = read
+            .find::<ProductRow>()
+            .filter(ProductRow::ID.is_in(ids.clone()))
+            .all()
             .await?
             .into_iter()
             .map(|row| (row.id, row))
             .collect();
-        let mut texts: HashMap<Uuid, translation::Model> = translation::Entity::find()
-            .filter(translation::Column::ProductId.is_in(ids.clone()))
-            .filter(translation::Column::Locale.eq(locale))
-            .scoped(tenant)
-            .all(read)
+        let mut texts: HashMap<Uuid, TranslationRow> = read
+            .find::<TranslationRow>()
+            .filter(TranslationRow::PRODUCT_ID.is_in(ids.clone()))
+            .filter(TranslationRow::LOCALE.eq(locale.to_owned()))
+            .all()
             .await?
             .into_iter()
             .map(|row| (row.product_id, row))
             .collect();
-        let mut images: HashMap<Uuid, product_media::Model> = HashMap::new();
-        let media = product_media::Entity::find()
-            .filter(product_media::Column::ProductId.is_in(ids))
-            .scoped(tenant)
-            .order_by_desc(product_media::Column::Position)
-            .all(read)
+        let mut images: HashMap<Uuid, ProductMediaRow> = HashMap::new();
+        let media = read
+            .find::<ProductMediaRow>()
+            .filter(ProductMediaRow::PRODUCT_ID.is_in(ids))
+            .order_desc(ProductMediaRow::POSITION)
+            .all()
             .await?;
         // Thứ tự giảm: ảnh vị trí nhỏ nhất ghi sau cùng, thành ảnh đại diện.
         for row in media {
@@ -406,26 +395,27 @@ impl CatalogService {
         locale: &str,
         slug: &str,
     ) -> Result<PublicProduct, Error> {
-        let read = tenant.database().read();
+        let db = tenant.db();
+        let read = db.read();
         let not_found = || errors::product_slug_not_found(slug);
-        let text = translation::Entity::find()
-            .filter(translation::Column::Locale.eq(locale))
-            .filter(translation::Column::Slug.eq(slug))
-            .scoped(tenant)
-            .one(read)
+        let text = read
+            .find::<TranslationRow>()
+            .filter(TranslationRow::LOCALE.eq(locale.to_owned()))
+            .filter(TranslationRow::SLUG.eq(slug.to_owned()))
+            .one()
             .await?
             .ok_or_else(not_found)?;
-        let entry = storefront_entry::Entity::find()
+        let entry = read
+            .find::<StorefrontEntryRow>()
             .filter(self.visible_on(tenant, site).await?)
-            .filter(storefront_entry::Column::ProductId.eq(text.product_id))
-            .scoped(tenant)
-            .one(read)
+            .filter(StorefrontEntryRow::PRODUCT_ID.eq(text.product_id))
+            .one()
             .await?
             .ok_or_else(not_found)?;
         let mut cards = self.cards(tenant, locale, vec![entry]).await?;
         let card = cards.pop().ok_or_else(not_found)?;
         let detail = self.detail(tenant, card.product.clone()).await?;
-        let variants: Vec<variant::Model> =
+        let variants: Vec<crate::entity::variant::VariantRow> =
             detail.variants.into_iter().filter(|row| row.active).collect();
         let currency = autoxide_kernel::money::Currency::parse(&card.entry.currency)
             .map_err(|_| Error::internal("storefront currency is not a currency code"))?;
@@ -441,17 +431,17 @@ impl CatalogService {
             .into_iter()
             .map(|price| (price.variant_id, price))
             .collect();
-        let category_rows = category::Entity::find()
-            .filter(category::Column::Id.is_in(detail.category_ids.clone()))
-            .filter(category::Column::Visible.eq(true))
-            .scoped(tenant)
-            .all(read)
+        let category_rows = read
+            .find::<CategoryRow>()
+            .filter(CategoryRow::ID.is_in(detail.category_ids.clone()))
+            .filter(CategoryRow::VISIBLE.eq(true))
+            .all()
             .await?;
-        let category_texts = category_translation::Entity::find()
-            .filter(category_translation::Column::CategoryId.is_in(detail.category_ids.clone()))
-            .filter(category_translation::Column::Locale.eq(locale))
-            .scoped(tenant)
-            .all(read)
+        let category_texts = read
+            .find::<CategoryTranslationRow>()
+            .filter(CategoryTranslationRow::CATEGORY_ID.is_in(detail.category_ids.clone()))
+            .filter(CategoryTranslationRow::LOCALE.eq(locale.to_owned()))
+            .all()
             .await?;
         let mut categories = Vec::new();
         for id in &detail.category_ids {
@@ -482,10 +472,11 @@ impl CatalogService {
         product_id: Uuid,
         locale: &str,
     ) -> Result<Vec<PublicAttribute>, Error> {
-        let read = tenant.database().read();
-        let rows = self.product_attributes(read, tenant, product_id).await?;
+        let db = tenant.db();
+        let read = db.read();
+        let rows = self.product_attributes(&read, product_id).await?;
         let ids: Vec<Uuid> = rows.iter().map(|row| row.attribute_id).collect();
-        let details = self.attribute_details(read, tenant, &ids).await?;
+        let details = self.attribute_details(&read, &ids).await?;
         Ok(present_attributes(rows, &details, locale))
     }
 
@@ -497,49 +488,45 @@ impl CatalogService {
         locale: Option<&str>,
         page: &PageRequest,
     ) -> Result<Page<SitemapItem>, Error> {
+        let db = tenant.db();
+        let read = db.read();
         let mut condition = self.visible_on(tenant, site).await?;
         if let Some(locale) = locale {
-            let texts = Query::select()
-                .column(translation::Column::ProductId)
-                .from(translation::Entity)
-                .and_where(translation::Column::TenantId.eq(tenant.id().as_uuid()))
-                .and_where(translation::Column::Locale.eq(locale))
-                .to_owned();
-            condition = condition.add(storefront_entry::Column::ProductId.in_subquery(texts));
+            let texts = read
+                .sub(TranslationRow::PRODUCT_ID)
+                .filter(TranslationRow::LOCALE.eq(locale.to_owned()));
+            condition = condition.with(StorefrontEntryRow::PRODUCT_ID.in_sub(texts));
         }
-        let select = storefront_entry::Entity::find().filter(condition).scoped(tenant);
-        let read = tenant.database().read();
-        let key = |row: &storefront_entry::Model| SortValue::Time(row.published_at);
-        let Page { data, pagination } = fetch_page_by(
-            select,
-            storefront_entry::Column::PublishedAt,
-            key,
-            storefront_entry::Column::ProductId,
-            |row| row.product_id,
-            page,
-            read,
-        )
-        .await?;
+        let Page { data, pagination } = read
+            .find::<StorefrontEntryRow>()
+            .filter(condition)
+            .page_by_keyed(
+                StorefrontEntryRow::PUBLISHED_AT,
+                |row| row.published_at,
+                StorefrontEntryRow::PRODUCT_ID,
+                |row| row.product_id,
+                page,
+            )
+            .await?;
         let ids: Vec<Uuid> = data.iter().map(|row| row.product_id).collect();
-        let mut select = translation::Entity::find()
-            .filter(translation::Column::ProductId.is_in(ids.clone()))
-            .scoped(tenant);
+        let mut select =
+            read.find::<TranslationRow>().filter(TranslationRow::PRODUCT_ID.is_in(ids.clone()));
         if let Some(locale) = locale {
-            select = select.filter(translation::Column::Locale.eq(locale));
+            select = select.filter(TranslationRow::LOCALE.eq(locale.to_owned()));
         }
-        let texts = select.order_by_asc(translation::Column::Locale).all(read).await?;
-        let products: HashMap<Uuid, Timestamp> = product::Entity::find()
-            .filter(product::Column::Id.is_in(ids))
-            .scoped(tenant)
-            .all(read)
+        let texts = select.order_asc(TranslationRow::LOCALE).all().await?;
+        let products: HashMap<Uuid, Timestamp> = read
+            .find::<ProductRow>()
+            .filter(ProductRow::ID.is_in(ids))
+            .select((ProductRow::ID, ProductRow::UPDATED_AT))
+            .all()
             .await?
             .into_iter()
-            .map(|row| (row.id, row.updated_at))
             .collect();
         let data = data
             .into_iter()
             .map(|entry| {
-                let translations: Vec<translation::Model> = texts
+                let translations: Vec<TranslationRow> = texts
                     .iter()
                     .filter(|text| text.product_id == entry.product_id)
                     .cloned()
@@ -634,7 +621,7 @@ fn unscale(number: i64, scale: i32) -> String {
 
 /// Thuộc tính hiển thị từ các dòng giá trị (của sản phẩm hay của biến thể), ở ngôn ngữ `locale`.
 pub(crate) fn present_attributes(
-    rows: Vec<product_attribute::Model>,
+    rows: Vec<crate::entity::product_attribute::ProductAttributeRow>,
     details: &HashMap<Uuid, crate::attributes::AttributeDetail>,
     locale: &str,
 ) -> Vec<PublicAttribute> {

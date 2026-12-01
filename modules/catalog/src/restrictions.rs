@@ -10,25 +10,28 @@ use autoxide_kernel::time::{Date, Timestamp};
 use std::collections::BTreeMap;
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::{Col, Handle, InTenant, Queries as _, TenantKey, TenantTx, count};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::pagination::{Page, PageRequest, fetch_page, page_of};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use sea_orm::sea_query::Expr;
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, PaginatorTrait, QueryFilter,
-    QueryOrder, QuerySelect, Set,
-};
+use autoxide_kernel::pagination::{Page, PageRequest, page_of};
+use autoxide_kernel::tenancy::TenantContext;
 use serde_json::Value;
 use uuid::Uuid;
 
 use crate::attributes::{
     AttributeDetail, CategoryAttributeInput, OptionInput, attribute_not_found, parse_value,
 };
-use crate::entity::{
-    attribute, attribute_option, category, category_attribute, category_path, category_restriction,
-    product, product_attribute, product_category, product_document, restriction_rule,
-};
+use crate::entity::attribute::AttributeRow;
+use crate::entity::attribute_option::AttributeOptionRow;
+use crate::entity::category::CategoryRow;
+use crate::entity::category_attribute::CategoryAttributeRow;
+use crate::entity::category_path::CategoryPathRow;
+use crate::entity::category_restriction::CategoryRestrictionRow;
+use crate::entity::product::ProductRow;
+use crate::entity::product_attribute::ProductAttributeRow;
+use crate::entity::product_category::ProductCategoryRow;
+use crate::entity::product_document::ProductDocumentRow;
+use crate::entity::restriction_rule::RestrictionRuleRow;
 use crate::errors;
 use crate::permissions::{CATEGORIES_MANAGE, DOCUMENTS_MANAGE, PRODUCTS_READ, PRODUCTS_WRITE};
 use crate::readiness::{self, Readiness};
@@ -85,30 +88,28 @@ fn rule_unknown(code: &str) -> Error {
 
 impl CatalogService {
     /// Tính lại và ghi `readiness` của các sản phẩm `ids` (bỏ ID không có).
-    pub(crate) async fn refresh_readiness<C: ConnectionTrait>(
+    pub(crate) async fn refresh_readiness(
         &self,
-        connection: &C,
-        tenant: &TenantContext,
+        transaction: &TenantTx,
         ids: &[Uuid],
     ) -> Result<(), Error> {
         if ids.is_empty() {
             return Ok(());
         }
-        let control = self.databases.control().read();
-        let rows = product::Entity::find()
-            .filter(product::Column::Id.is_in(ids.iter().copied()))
-            .scoped(tenant)
-            .all(connection)
+        let rows = transaction
+            .find::<ProductRow>()
+            .filter(ProductRow::ID.is_in(ids.iter().copied()))
+            .all()
             .await?;
         for row in rows {
-            let computed = readiness::compute(connection, control, tenant, &row, today()).await?;
+            let computed = readiness::compute(transaction, &self.control, &row, today()).await?;
             let value = computed.value();
             if row.readiness != value {
-                product::Entity::update_many()
-                    .col_expr(product::Column::Readiness, Expr::value(value))
-                    .filter(product::Column::Id.eq(row.id))
-                    .scoped(tenant)
-                    .exec(connection)
+                transaction
+                    .update::<ProductRow>()
+                    .set(ProductRow::READINESS, value.to_owned())
+                    .filter(ProductRow::ID.eq(row.id))
+                    .exec()
                     .await?;
             }
         }
@@ -116,38 +117,37 @@ impl CatalogService {
     }
 
     /// `readiness` mới nhất của sản phẩm (để mở bán báo đúng thứ còn thiếu).
-    pub(crate) async fn readiness_of<C: ConnectionTrait>(
+    pub(crate) async fn readiness_of(
         &self,
-        connection: &C,
-        tenant: &TenantContext,
-        product: &product::Model,
+        connection: &impl Handle<Access = InTenant>,
+        product: &ProductRow,
     ) -> Result<Readiness, Error> {
-        let control = self.databases.control().read();
-        readiness::compute(connection, control, tenant, product, today()).await
+        readiness::compute(connection, &self.control, product, today()).await
     }
 
     /// Sản phẩm thuộc danh mục `category` hay một danh mục con của nó.
-    async fn products_below<C: ConnectionTrait>(
+    async fn products_below(
         &self,
-        connection: &C,
-        tenant: &TenantContext,
+        connection: &impl Handle<Access = InTenant>,
         category: Uuid,
     ) -> Result<Vec<Uuid>, Error> {
-        let below: Vec<Uuid> = category_path::Entity::find()
-            .filter(category_path::Column::AncestorId.eq(category))
-            .scoped(tenant)
-            .all(connection)
+        let below: Vec<Uuid> = connection
+            .find::<CategoryPathRow>()
+            .filter(CategoryPathRow::ANCESTOR_ID.eq(category))
+            .select((CategoryPathRow::DESCENDANT_ID,))
+            .all()
             .await?
             .into_iter()
-            .map(|path| path.descendant_id)
+            .map(|(id,)| id)
             .collect();
-        let mut ids: Vec<Uuid> = product_category::Entity::find()
-            .filter(product_category::Column::CategoryId.is_in(below))
-            .scoped(tenant)
-            .all(connection)
+        let mut ids: Vec<Uuid> = connection
+            .find::<ProductCategoryRow>()
+            .filter(ProductCategoryRow::CATEGORY_ID.is_in(below))
+            .select((ProductCategoryRow::PRODUCT_ID,))
+            .all()
             .await?
             .into_iter()
-            .map(|link| link.product_id)
+            .map(|(id,)| id)
             .collect();
         ids.sort();
         ids.dedup();
@@ -191,16 +191,17 @@ impl CatalogService {
             }
         }
         fail_if_any(problems)?;
-        let transaction = tenant.database().begin_write().await?;
-        let row = attribute::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(&transaction)
+        let transaction = tenant.db().begin_write().await?;
+        let row = transaction
+            .find::<AttributeRow>()
+            .filter(AttributeRow::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| attribute_not_found(id))?;
-        let existing = attribute_option::Entity::find()
-            .filter(attribute_option::Column::AttributeId.eq(id))
-            .scoped(tenant)
-            .all(&transaction)
+        let existing = transaction
+            .find::<AttributeOptionRow>()
+            .filter(AttributeOptionRow::ATTRIBUTE_ID.eq(id))
+            .all()
             .await?;
         let removed: Vec<Uuid> = existing
             .iter()
@@ -208,10 +209,10 @@ impl CatalogService {
             .map(|old| old.id)
             .collect();
         if !removed.is_empty() {
-            let used = product_attribute::Entity::find()
-                .filter(product_attribute::Column::OptionId.is_in(removed.clone()))
-                .scoped(tenant)
-                .count(&transaction)
+            let used = transaction
+                .find::<ProductAttributeRow>()
+                .filter(ProductAttributeRow::OPTION_ID.is_in(removed.iter().copied().map(Some)))
+                .count()
                 .await?;
             if used > 0 {
                 return Err(Error::conflict(
@@ -219,38 +220,41 @@ impl CatalogService {
                     "Products still use an option you removed. Change those products first.",
                 ));
             }
-            attribute_option::Entity::delete_many()
-                .filter(attribute_option::Column::Id.is_in(removed))
-                .scoped(tenant)
-                .exec(&transaction)
+            transaction
+                .delete::<AttributeOptionRow>()
+                .filter(AttributeOptionRow::ID.is_in(removed))
+                .exec()
                 .await?;
         }
         for (position, option) in options.iter().enumerate() {
             let position = i32::try_from(position).unwrap_or(i32::MAX);
             match existing.iter().find(|old| old.code == option.code) {
                 Some(old) => {
-                    let mut changed: attribute_option::ActiveModel = old.clone().into();
-                    changed.labels = Set(texts_json(&option.labels));
-                    changed.position = Set(position);
-                    changed.update(&transaction).await?;
+                    transaction
+                        .update::<AttributeOptionRow>()
+                        .set(AttributeOptionRow::LABELS, texts_json(&option.labels))
+                        .set(AttributeOptionRow::POSITION, position)
+                        .filter(AttributeOptionRow::ID.eq(old.id))
+                        .exec()
+                        .await?;
                 }
                 None => {
-                    attribute_option::ActiveModel {
-                        id: Set(Uuid::now_v7()),
-                        tenant_id: Set(tenant.id().as_uuid()),
-                        attribute_id: Set(id),
-                        code: Set(option.code.clone()),
-                        labels: Set(texts_json(&option.labels)),
-                        position: Set(position),
-                    }
-                    .insert(&transaction)
-                    .await?;
+                    transaction
+                        .insert(AttributeOptionRow {
+                            id: Uuid::now_v7(),
+                            tenant_id: TenantKey::new(tenant.id()),
+                            attribute_id: id,
+                            code: option.code.clone(),
+                            labels: texts_json(&option.labels),
+                            position,
+                        })
+                        .exec()
+                        .await?;
                 }
             }
         }
         transaction.commit().await?;
-        let mut details =
-            self.attribute_details(tenant.database().read(), tenant, &[row.id]).await?;
+        let mut details = self.attribute_details(&tenant.db().read(), &[row.id]).await?;
         details.remove(&row.id).ok_or_else(|| attribute_not_found(id))
     }
 
@@ -272,28 +276,28 @@ impl CatalogService {
             }
         }
         fail_if_any(problems)?;
-        let write = tenant.database().write();
-        let row = attribute::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(write)
-            .await?
-            .ok_or_else(|| attribute_not_found(id))?;
-        let mut changed: attribute::ActiveModel = row.into();
+        let transaction = tenant.db().begin_write().await?;
+        let mut update = transaction
+            .update::<AttributeRow>()
+            .set(AttributeRow::UPDATED_AT, now())
+            .filter(AttributeRow::ID.eq(id));
         if let Some(names) = names {
-            changed.names = Set(texts_json(&names));
+            update = update.set(AttributeRow::NAMES, texts_json(&names));
         }
         if let Some(unit) = unit {
-            changed.unit = Set(unit);
+            update = update.set(AttributeRow::UNIT, unit);
         }
         if let Some(filterable) = filterable {
-            changed.filterable = Set(filterable);
+            update = update.set(AttributeRow::FILTERABLE, filterable);
         }
         if let Some(legal_basis) = legal_basis {
-            changed.legal_basis = Set(legal_basis);
+            update = update.set(AttributeRow::LEGAL_BASIS, legal_basis);
         }
-        changed.updated_at = Set(now());
-        changed.update(write).await?;
-        let mut details = self.attribute_details(tenant.database().read(), tenant, &[id]).await?;
+        if update.exec().await? == 0 {
+            return Err(attribute_not_found(id));
+        }
+        transaction.commit().await?;
+        let mut details = self.attribute_details(&tenant.db().read(), &[id]).await?;
         details.remove(&id).ok_or_else(|| attribute_not_found(id))
     }
 
@@ -302,13 +306,15 @@ impl CatalogService {
         &self,
         tenant: &TenantContext,
         id: Uuid,
-    ) -> Result<Vec<category_attribute::Model>, Error> {
-        Ok(category_attribute::Entity::find()
-            .filter(category_attribute::Column::CategoryId.eq(id))
-            .scoped(tenant)
-            .order_by_asc(category_attribute::Column::EffectiveFrom)
-            .all(tenant.database().read())
-            .await?)
+    ) -> Result<Vec<CategoryAttributeRow>, Error> {
+        tenant
+            .db()
+            .read()
+            .find::<CategoryAttributeRow>()
+            .filter(CategoryAttributeRow::CATEGORY_ID.eq(id))
+            .order_asc(CategoryAttributeRow::EFFECTIVE_FROM)
+            .all()
+            .await
     }
 
     /// Một trang thuộc tính của danh mục `id`, theo thứ tự của lần thay gần nhất (`PUT` ghi lại cả tập, id
@@ -318,18 +324,14 @@ impl CatalogService {
         tenant: &TenantContext,
         id: Uuid,
         page: &PageRequest,
-    ) -> Result<Page<category_attribute::Model>, Error> {
-        let select = category_attribute::Entity::find()
-            .filter(category_attribute::Column::CategoryId.eq(id))
-            .scoped(tenant);
-        fetch_page(
-            select,
-            category_attribute::Column::Id,
-            |row| row.id,
-            page,
-            tenant.database().read(),
-        )
-        .await
+    ) -> Result<Page<CategoryAttributeRow>, Error> {
+        tenant
+            .db()
+            .read()
+            .find::<CategoryAttributeRow>()
+            .filter(CategoryAttributeRow::CATEGORY_ID.eq(id))
+            .page(CategoryAttributeRow::ID, page)
+            .await
     }
 
     /// Thay cả tập thuộc tính của danh mục `id`; tính lại `readiness` của mọi sản phẩm trong nhánh.
@@ -339,7 +341,7 @@ impl CatalogService {
         principal: &Principal,
         id: Uuid,
         items: Vec<CategoryAttributeInput>,
-    ) -> Result<Vec<category_attribute::Model>, Error> {
+    ) -> Result<Vec<CategoryAttributeRow>, Error> {
         principal.require(&CATEGORIES_MANAGE)?;
         let mut problems = Vec::new();
         for (index, item) in items.iter().enumerate() {
@@ -353,17 +355,15 @@ impl CatalogService {
         }
         fail_if_any(problems)?;
         let actor = Actor::from(principal);
-        let transaction = tenant.database().begin_write().await?;
-        category::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(&transaction)
-            .await?
-            .ok_or_else(|| errors::category_not_found(id))?;
+        let transaction = tenant.db().begin_write().await?;
+        if !transaction.find::<CategoryRow>().filter(CategoryRow::ID.eq(id)).exists().await? {
+            return Err(errors::category_not_found(id));
+        }
         let ids: Vec<Uuid> = items.iter().map(|item| item.attribute_id).collect();
-        let found = attribute::Entity::find()
-            .filter(attribute::Column::Id.is_in(ids.clone()))
-            .scoped(tenant)
-            .count(&transaction)
+        let found = transaction
+            .find::<AttributeRow>()
+            .filter(AttributeRow::ID.is_in(ids.clone()))
+            .count()
             .await?;
         let mut unique = ids.clone();
         unique.sort();
@@ -372,28 +372,28 @@ impl CatalogService {
             let missing = ids.first().copied().unwrap_or_default();
             return Err(attribute_not_found(missing));
         }
-        category_attribute::Entity::delete_many()
-            .filter(category_attribute::Column::CategoryId.eq(id))
-            .scoped(tenant)
-            .exec(&transaction)
+        transaction
+            .delete::<CategoryAttributeRow>()
+            .filter(CategoryAttributeRow::CATEGORY_ID.eq(id))
+            .exec()
             .await?;
-        for item in &items {
-            category_attribute::ActiveModel {
-                id: Set(Uuid::now_v7()),
-                tenant_id: Set(tenant.id().as_uuid()),
-                category_id: Set(id),
-                attribute_id: Set(item.attribute_id),
-                required: Set(item.required),
-                applies_to_descendants: Set(item.applies_to_descendants),
-                effective_from: Set(item.effective_from),
-                effective_to: Set(item.effective_to),
-                legal_basis: Set(item.legal_basis.clone()),
-            }
-            .insert(&transaction)
-            .await?;
-        }
-        let affected = self.products_below(&transaction, tenant, id).await?;
-        self.refresh_readiness(&transaction, tenant, &affected).await?;
+        let rows: Vec<CategoryAttributeRow> = items
+            .iter()
+            .map(|item| CategoryAttributeRow {
+                id: Uuid::now_v7(),
+                tenant_id: TenantKey::new(tenant.id()),
+                category_id: id,
+                attribute_id: item.attribute_id,
+                required: item.required,
+                applies_to_descendants: item.applies_to_descendants,
+                effective_from: item.effective_from,
+                effective_to: item.effective_to,
+                legal_basis: item.legal_basis.clone(),
+            })
+            .collect();
+        transaction.insert_many(rows).exec().await?;
+        let affected = self.products_below(&transaction, id).await?;
+        self.refresh_readiness(&transaction, &affected).await?;
         self.record_category_change(&transaction, tenant, actor, id).await?;
         transaction.commit().await?;
         self.category_attributes(tenant, id).await
@@ -405,14 +405,17 @@ impl CatalogService {
         tenant: &TenantContext,
         id: Uuid,
     ) -> Result<Vec<String>, Error> {
-        Ok(category_restriction::Entity::find()
-            .filter(category_restriction::Column::CategoryId.eq(id))
-            .scoped(tenant)
-            .order_by_asc(category_restriction::Column::RuleCode)
-            .all(tenant.database().read())
+        Ok(tenant
+            .db()
+            .read()
+            .find::<CategoryRestrictionRow>()
+            .filter(CategoryRestrictionRow::CATEGORY_ID.eq(id))
+            .order_asc(CategoryRestrictionRow::RULE_CODE)
+            .select((CategoryRestrictionRow::RULE_CODE,))
+            .all()
             .await?
             .into_iter()
-            .map(|link| link.rule_code)
+            .map(|(code,)| code)
             .collect())
     }
 
@@ -429,40 +432,42 @@ impl CatalogService {
         let mut codes = codes;
         codes.sort();
         codes.dedup();
-        let known: Vec<String> = restriction_rule::Entity::find()
-            .filter(restriction_rule::Column::Code.is_in(codes.clone()))
-            .all(self.databases.control().read())
+        let known: Vec<String> = self
+            .control
+            .read()
+            .find::<RestrictionRuleRow>()
+            .filter(RestrictionRuleRow::CODE.is_in(codes.clone()))
+            .select((RestrictionRuleRow::CODE,))
+            .all()
             .await?
             .into_iter()
-            .map(|rule| rule.code)
+            .map(|(code,)| code)
             .collect();
         if let Some(missing) = codes.iter().find(|code| !known.contains(code)) {
             return Err(rule_unknown(missing));
         }
         let actor = Actor::from(principal);
-        let transaction = tenant.database().begin_write().await?;
-        category::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(&transaction)
-            .await?
-            .ok_or_else(|| errors::category_not_found(id))?;
-        category_restriction::Entity::delete_many()
-            .filter(category_restriction::Column::CategoryId.eq(id))
-            .scoped(tenant)
-            .exec(&transaction)
-            .await?;
-        for code in &codes {
-            category_restriction::ActiveModel {
-                id: Set(Uuid::now_v7()),
-                tenant_id: Set(tenant.id().as_uuid()),
-                category_id: Set(id),
-                rule_code: Set(code.clone()),
-            }
-            .insert(&transaction)
-            .await?;
+        let transaction = tenant.db().begin_write().await?;
+        if !transaction.find::<CategoryRow>().filter(CategoryRow::ID.eq(id)).exists().await? {
+            return Err(errors::category_not_found(id));
         }
-        let affected = self.products_below(&transaction, tenant, id).await?;
-        self.refresh_readiness(&transaction, tenant, &affected).await?;
+        transaction
+            .delete::<CategoryRestrictionRow>()
+            .filter(CategoryRestrictionRow::CATEGORY_ID.eq(id))
+            .exec()
+            .await?;
+        let rows: Vec<CategoryRestrictionRow> = codes
+            .iter()
+            .map(|code| CategoryRestrictionRow {
+                id: Uuid::now_v7(),
+                tenant_id: TenantKey::new(tenant.id()),
+                category_id: id,
+                rule_code: code.clone(),
+            })
+            .collect();
+        transaction.insert_many(rows).exec().await?;
+        let affected = self.products_below(&transaction, id).await?;
+        self.refresh_readiness(&transaction, &affected).await?;
         self.record_category_change(&transaction, tenant, actor, id).await?;
         transaction.commit().await?;
         Ok(codes)
@@ -475,8 +480,8 @@ impl CatalogService {
     pub(crate) async fn restriction_rules(
         &self,
         page: &PageRequest,
-    ) -> Result<Page<restriction_rule::Model>, Error> {
-        let rows = restriction_rule::Entity::find().all(self.databases.control().read()).await?;
+    ) -> Result<Page<RestrictionRuleRow>, Error> {
+        let rows = self.control.read().find::<RestrictionRuleRow>().all().await?;
         page_of(
             rows,
             |row| format!("{}\u{1f}{}\u{1f}{}", row.jurisdiction, row.code, row.effective_from),
@@ -485,18 +490,17 @@ impl CatalogService {
     }
 
     /// Giá trị thuộc tính của sản phẩm (đọc, không kiểm quyền — dùng sau khi đã kiểm).
-    pub(crate) async fn product_attributes<C: ConnectionTrait>(
+    pub(crate) async fn product_attributes(
         &self,
-        connection: &C,
-        tenant: &TenantContext,
+        connection: &impl Handle<Access = InTenant>,
         product_id: Uuid,
-    ) -> Result<Vec<product_attribute::Model>, Error> {
-        Ok(product_attribute::Entity::find()
-            .filter(product_attribute::Column::ProductId.eq(product_id))
-            .scoped(tenant)
-            .order_by_asc(product_attribute::Column::Id)
-            .all(connection)
-            .await?)
+    ) -> Result<Vec<ProductAttributeRow>, Error> {
+        connection
+            .find::<ProductAttributeRow>()
+            .filter(ProductAttributeRow::PRODUCT_ID.eq(product_id))
+            .order_asc(ProductAttributeRow::ID)
+            .all()
+            .await
     }
 
     /// Giá trị thuộc tính của sản phẩm `id` trong phạm vi đọc.
@@ -506,21 +510,17 @@ impl CatalogService {
         principal: &Principal,
         id: Uuid,
         page: &PageRequest,
-    ) -> Result<Page<product_attribute::Model>, Error> {
+    ) -> Result<Page<ProductAttributeRow>, Error> {
         self.get_product(tenant, principal, id).await?;
         // Theo thứ tự của lần thay gần nhất (`PUT` ghi lại cả tập), keyset trong database (index
         // `catalog_product_attr_product_page_idx`).
-        let select = product_attribute::Entity::find()
-            .filter(product_attribute::Column::ProductId.eq(id))
-            .scoped(tenant);
-        fetch_page(
-            select,
-            product_attribute::Column::Id,
-            |row| row.id,
-            page,
-            tenant.database().read(),
-        )
-        .await
+        tenant
+            .db()
+            .read()
+            .find::<ProductAttributeRow>()
+            .filter(ProductAttributeRow::PRODUCT_ID.eq(id))
+            .page(ProductAttributeRow::ID, page)
+            .await
     }
 
     /// Thay cả tập giá trị thuộc tính của sản phẩm; tính lại `readiness`.
@@ -530,13 +530,12 @@ impl CatalogService {
         principal: &Principal,
         id: Uuid,
         values: Vec<AttributeValueInput>,
-    ) -> Result<Vec<product_attribute::Model>, Error> {
+    ) -> Result<Vec<ProductAttributeRow>, Error> {
         let actor = Actor::from(principal);
-        let transaction = tenant.database().begin_write().await?;
-        let before =
-            self.product_for_write(&transaction, tenant, principal, id, &PRODUCTS_WRITE).await?;
+        let transaction = tenant.db().begin_write().await?;
+        let before = self.product_for_write(&transaction, principal, id, &PRODUCTS_WRITE).await?;
         let ids: Vec<Uuid> = values.iter().map(|value| value.attribute_id).collect();
-        let details = self.attribute_details(&transaction, tenant, &ids).await?;
+        let details = self.attribute_details(&transaction, &ids).await?;
         let mut problems = Vec::new();
         let mut rows = Vec::new();
         for (index, input) in values.iter().enumerate() {
@@ -562,29 +561,29 @@ impl CatalogService {
             }
         }
         fail_if_any(problems)?;
-        product_attribute::Entity::delete_many()
-            .filter(product_attribute::Column::ProductId.eq(id))
-            .scoped(tenant)
-            .exec(&transaction)
+        transaction
+            .delete::<ProductAttributeRow>()
+            .filter(ProductAttributeRow::PRODUCT_ID.eq(id))
+            .exec()
             .await?;
-        for (attribute_id, stored) in rows {
-            product_attribute::ActiveModel {
-                id: Set(Uuid::now_v7()),
-                tenant_id: Set(tenant.id().as_uuid()),
-                product_id: Set(id),
-                attribute_id: Set(attribute_id),
-                value_text: Set(stored.text),
-                value_integer: Set(stored.integer),
-                value_boolean: Set(stored.boolean),
-                value_date: Set(stored.date),
-                option_id: Set(stored.option_id),
-            }
-            .insert(&transaction)
-            .await?;
-        }
-        self.refresh_readiness(&transaction, tenant, &[id]).await?;
+        let rows: Vec<ProductAttributeRow> = rows
+            .into_iter()
+            .map(|(attribute_id, stored)| ProductAttributeRow {
+                id: Uuid::now_v7(),
+                tenant_id: TenantKey::new(tenant.id()),
+                product_id: id,
+                attribute_id,
+                value_text: stored.text,
+                value_integer: stored.integer,
+                value_boolean: stored.boolean,
+                value_date: stored.date,
+                option_id: stored.option_id,
+            })
+            .collect();
+        transaction.insert_many(rows).exec().await?;
+        self.refresh_readiness(&transaction, &[id]).await?;
         self.touch(&transaction, tenant, actor, &before, None).await?;
-        let saved = self.product_attributes(&transaction, tenant, id).await?;
+        let saved = self.product_attributes(&transaction, id).await?;
         transaction.commit().await?;
         Ok(saved)
     }
@@ -596,21 +595,23 @@ impl CatalogService {
         principal: &Principal,
         id: Uuid,
         page: &PageRequest,
-    ) -> Result<Page<product_document::Model>, Error> {
-        let read = tenant.database().read();
-        let row = product::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(read)
+    ) -> Result<Page<ProductDocumentRow>, Error> {
+        let db = tenant.db();
+        let read = db.read();
+        let row = read
+            .find::<ProductRow>()
+            .filter(ProductRow::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| errors::product_not_found(id))?;
-        readable(principal, read, &PRODUCTS_READ, row.org_id, || errors::product_not_found(id))
+        readable(principal, &read, &PRODUCTS_READ, row.org_id, || errors::product_not_found(id))
             .await?;
-        principal.require_at(read, &DOCUMENTS_MANAGE, crate::service::at(row.org_id)).await?;
+        principal.require_at(&read, &DOCUMENTS_MANAGE, crate::service::at(row.org_id)).await?;
         // Theo thứ tự tạo, keyset trong database (index `catalog_product_documents_page_idx`).
-        let select = product_document::Entity::find()
-            .filter(product_document::Column::ProductId.eq(id))
-            .scoped(tenant);
-        fetch_page(select, product_document::Column::Id, |row| row.id, page, read).await
+        read.find::<ProductDocumentRow>()
+            .filter(ProductDocumentRow::PRODUCT_ID.eq(id))
+            .page(ProductDocumentRow::ID, page)
+            .await
     }
 
     /// Thêm giấy tờ cho sản phẩm `id`; tính lại `readiness`.
@@ -620,7 +621,7 @@ impl CatalogService {
         principal: &Principal,
         id: Uuid,
         input: NewDocument,
-    ) -> Result<product_document::Model, Error> {
+    ) -> Result<ProductDocumentRow, Error> {
         let mut problems = Vec::new();
         let code_ok = !input.document_type.is_empty()
             && input.document_type.len() <= 64
@@ -642,34 +643,28 @@ impl CatalogService {
         }
         fail_if_any(problems)?;
         let actor = Actor::from(principal);
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         // Khoá sản phẩm như `product_for_write`: mở bán (kiểm giấy tờ) chờ lệnh này xong.
-        let before = autoxide_kernel::rows::lock_one(
-            &transaction,
-            product::Entity::find_by_id(id).scoped(tenant),
-        )
-        .await?
-        .ok_or_else(|| errors::product_not_found(id))?;
+        let before = crate::products::lock_product(&transaction, id).await?;
         writable(principal, &transaction, &PRODUCTS_READ, &DOCUMENTS_MANAGE, before.org_id, || {
             errors::product_not_found(id)
         })
         .await?;
-        let row = product_document::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            tenant_id: Set(tenant.id().as_uuid()),
-            product_id: Set(id),
-            org_id: Set(before.org_id),
-            document_type: Set(input.document_type),
-            number: Set(input.number.trim().to_owned()),
-            issued_by: Set(input.issued_by.trim().to_owned()),
-            issued_on: Set(input.issued_on),
-            expires_on: Set(input.expires_on),
-            file_key: Set(input.file_key),
-            created_at: Set(now()),
-        }
-        .insert(&transaction)
-        .await?;
-        self.refresh_readiness(&transaction, tenant, &[id]).await?;
+        let row = ProductDocumentRow {
+            id: Uuid::now_v7(),
+            tenant_id: TenantKey::new(tenant.id()),
+            product_id: id,
+            org_id: before.org_id,
+            document_type: input.document_type,
+            number: input.number.trim().to_owned(),
+            issued_by: input.issued_by.trim().to_owned(),
+            issued_on: input.issued_on,
+            expires_on: input.expires_on,
+            file_key: input.file_key,
+            created_at: now(),
+        };
+        transaction.insert(row.clone()).exec().await?;
+        self.refresh_readiness(&transaction, &[id]).await?;
         self.touch(&transaction, tenant, actor, &before, None).await?;
         transaction.commit().await?;
         Ok(row)
@@ -684,28 +679,23 @@ impl CatalogService {
         document: Uuid,
     ) -> Result<(), Error> {
         let actor = Actor::from(principal);
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         // Khoá sản phẩm như `product_for_write`: mở bán (kiểm giấy tờ) chờ lệnh này xong.
-        let before = autoxide_kernel::rows::lock_one(
-            &transaction,
-            product::Entity::find_by_id(id).scoped(tenant),
-        )
-        .await?
-        .ok_or_else(|| errors::product_not_found(id))?;
+        let before = crate::products::lock_product(&transaction, id).await?;
         writable(principal, &transaction, &PRODUCTS_READ, &DOCUMENTS_MANAGE, before.org_id, || {
             errors::product_not_found(id)
         })
         .await?;
-        let deleted = product_document::Entity::delete_many()
-            .filter(product_document::Column::Id.eq(document))
-            .filter(product_document::Column::ProductId.eq(id))
-            .scoped(tenant)
-            .exec(&transaction)
+        let deleted = transaction
+            .delete::<ProductDocumentRow>()
+            .filter(ProductDocumentRow::ID.eq(document))
+            .filter(ProductDocumentRow::PRODUCT_ID.eq(id))
+            .exec()
             .await?;
-        if deleted.rows_affected == 0 {
+        if deleted == 0 {
             return Err(document_not_found(document));
         }
-        self.refresh_readiness(&transaction, tenant, &[id]).await?;
+        self.refresh_readiness(&transaction, &[id]).await?;
         self.touch(&transaction, tenant, actor, &before, None).await?;
         transaction.commit().await?;
         Ok(())
@@ -719,9 +709,9 @@ impl CatalogService {
         group_by: &str,
         page: &PageRequest,
     ) -> Result<Page<(String, u64)>, Error> {
-        let (column, keys): (product::Column, &[&str]) = match group_by {
-            "status" => (product::Column::Status, &["draft", "active", "inactive", "archived"]),
-            "readiness" => (product::Column::Readiness, &readiness::ALL),
+        let (column, keys): (Col<ProductRow, String>, &[&str]) = match group_by {
+            "status" => (ProductRow::STATUS, &["draft", "active", "inactive", "archived"]),
+            "readiness" => (ProductRow::READINESS, &readiness::ALL),
             _ => {
                 return Err(Error::validation(vec![FieldError::new(
                     "group_by",
@@ -730,16 +720,16 @@ impl CatalogService {
                 )]));
             }
         };
-        let scope = principal.scope_condition(&PRODUCTS_READ, product::Column::OrgId, None)?;
-        let rows: Vec<(String, i64)> = product::Entity::find()
-            .select_only()
-            .column(column)
-            .column_as(product::Column::Id.count(), "count")
+        let scope =
+            principal.scope(&PRODUCTS_READ, ProductRow::ORG_ID, None::<Col<ProductRow, Uuid>>)?;
+        let rows: Vec<(String, i64)> = tenant
+            .db()
+            .read()
+            .find::<ProductRow>()
             .filter(scope)
-            .scoped(tenant)
+            .select((column, count::<ProductRow>()))
             .group_by(column)
-            .into_tuple()
-            .all(tenant.database().read())
+            .all()
             .await?;
         let counts: Vec<(usize, String, u64)> = keys
             .iter()
@@ -759,9 +749,9 @@ impl CatalogService {
     }
 
     /// Ghi event `catalog.category_changed` cho danh mục `id` (thuộc tính hay quy tắc đổi).
-    async fn record_category_change<C: ConnectionTrait>(
+    async fn record_category_change(
         &self,
-        transaction: &C,
+        transaction: &TenantTx,
         tenant: &TenantContext,
         actor: Actor,
         id: Uuid,

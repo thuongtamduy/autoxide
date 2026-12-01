@@ -11,17 +11,18 @@ use super::public::{drain, on_sale, price_list};
 
 /// `after.price.amount` của mọi event giá hiển thị, theo thứ tự ghi.
 async fn display_prices(app: &TestApp) -> Vec<Value> {
-    use sea_orm::{ConnectionTrait as _, Statement};
-    let read = app.database().read();
+    use autoxide_kernel::db::Queries as _;
     let sql = "SELECT payload FROM catalog_events WHERE name = 'catalog.display_price_changed' \
                ORDER BY id";
-    read.query_all_raw(Statement::from_string(read.get_database_backend(), sql))
+    autoxide_testkit::all_tenants(app.database())
+        .read()
+        .sql(sql)
+        .all::<(String,)>()
         .await
         .unwrap()
         .into_iter()
-        .map(|row| {
-            let payload: Value =
-                serde_json::from_str(&row.try_get_by_index::<String>(0).unwrap()).unwrap();
+        .map(|(raw,)| {
+            let payload: Value = serde_json::from_str(&raw).unwrap();
             json!([payload["before"]["price"]["amount"], payload["after"]["price"]["amount"]])
         })
         .collect()

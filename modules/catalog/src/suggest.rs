@@ -4,15 +4,15 @@
 
 use std::sync::Arc;
 
+use autoxide_kernel::db::{Cond, Queries as _};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::search;
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::suggest::{SuggestSource, Suggestion};
 use autoxide_kernel::unstable::tenancy::Site;
-use sea_orm::sea_query::Query;
-use sea_orm::{ColumnTrait, Condition, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
 
-use crate::entity::{storefront_entry, translation};
+use crate::entity::storefront_entry::StorefrontEntryRow;
+use crate::entity::translation::TranslationRow;
 use crate::service::CatalogService;
 
 /// Sản phẩm đang bán ở website.
@@ -33,31 +33,31 @@ impl SuggestSource for ProductSuggestions {
         limit: u16,
     ) -> Result<Vec<Suggestion>, Error> {
         let service = &self.0;
-        let read = tenant.database().read();
-        let visible = Query::select()
-            .column(storefront_entry::Column::ProductId)
-            .from(storefront_entry::Entity)
-            .and_where(storefront_entry::Column::TenantId.eq(tenant.id().as_uuid()))
-            .cond_where(service.visible_on(tenant, site).await?)
-            .to_owned();
+        let db = tenant.db();
+        let read = db.read();
+        let visible = service.visible_on(tenant, site).await?;
         let base = || {
-            translation::Entity::find()
-                .filter(translation::Column::Locale.eq(locale))
-                .filter(translation::Column::ProductId.in_subquery(visible.clone()))
-                .scoped(tenant)
-                .order_by_asc(translation::Column::NameKey)
+            read.find::<TranslationRow>()
+                .filter(TranslationRow::LOCALE.eq(locale.to_owned()))
+                .filter(
+                    TranslationRow::PRODUCT_ID
+                        .in_sub(read.sub(StorefrontEntryRow::PRODUCT_ID).filter(visible.clone())),
+                )
+                .order_asc(TranslationRow::NAME_KEY)
                 .limit(u64::from(limit))
         };
+        // `name_key` lưu dạng `search::exact_key`, `search_key` dạng `search::fold`: chuẩn hoá câu tìm như vậy rồi
+        // so nguyên văn.
         let exact = base()
-            .filter(search::contains_exact(translation::Column::NameKey, q))
-            .all(read)
+            .filter(TranslationRow::NAME_KEY.contains_verbatim(&search::exact_key(q)))
+            .all()
             .await?;
-        let mut loose_condition = Condition::any();
+        let mut loose_condition = Cond::any();
         for variant in service.expand_query(tenant, q).await? {
-            loose_condition =
-                loose_condition.add(search::contains(translation::Column::SearchKey, &variant));
+            loose_condition = loose_condition
+                .with(TranslationRow::SEARCH_KEY.contains_verbatim(&search::fold(&variant)));
         }
-        let loose = base().filter(loose_condition).all(read).await?;
+        let loose = base().filter(loose_condition).all().await?;
         let prefix = &service.config.product_path_prefix;
         let mut out: Vec<Suggestion> = Vec::new();
         for (rows, is_exact) in [(exact, true), (loose, false)] {

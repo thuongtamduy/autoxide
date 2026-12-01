@@ -5,26 +5,28 @@ use autoxide_kernel::time::Timestamp;
 use std::collections::HashMap;
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::{Col, Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
+use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::search;
-use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext};
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, Condition, ConnectionTrait, EntityTrait, IntoActiveModel,
-    PaginatorTrait, QueryFilter, QueryOrder, Set,
-};
+use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::api::{ProductKind, ProductStatus};
-use crate::entity::{product, product_category, product_media, translation, variant};
+use crate::entity::changed_fields;
+use crate::entity::media_alt::MediaAltRow;
+use crate::entity::product::ProductRow;
+use crate::entity::product_category::ProductCategoryRow;
+use crate::entity::product_media::ProductMediaRow;
+use crate::entity::translation::TranslationRow;
+use crate::entity::variant::VariantRow;
 use crate::errors;
 use crate::events::{self, Change};
 use crate::permissions::{PRODUCTS_PUBLISH, PRODUCTS_READ, PRODUCTS_WRITE};
 use crate::service::{
-    CatalogService, PRODUCTS_LIMIT, check_length, default_org, fail_if_any, now, readable,
-    unique_violation, writable,
+    CatalogService, PRODUCTS_LIMIT, check_length, default_org, fail_if_any, now, readable, writable,
 };
 use crate::variants::{NewVariant, VariantChecked};
 
@@ -89,14 +91,14 @@ pub(crate) struct ProductFilter {
 /// Một sản phẩm đầy đủ.
 #[derive(Debug, Clone)]
 pub(crate) struct ProductDetail {
-    pub product: product::Model,
-    pub translations: Vec<translation::Model>,
+    pub product: ProductRow,
+    pub translations: Vec<TranslationRow>,
     pub options: Vec<crate::variants::OptionDetail>,
-    pub variants: Vec<variant::Model>,
+    pub variants: Vec<VariantRow>,
     pub category_ids: Vec<Uuid>,
-    pub media: Vec<product_media::Model>,
+    pub media: Vec<ProductMediaRow>,
     /// `alt` theo ngôn ngữ của ảnh (D-202).
-    pub media_alts: Vec<crate::entity::media_alt::Model>,
+    pub media_alts: Vec<MediaAltRow>,
     /// Đoạn đầu của đường dẫn công khai (`AUTOXIDE_CATALOG_PRODUCT_PATH_PREFIX`).
     pub path_prefix: String,
 }
@@ -104,8 +106,8 @@ pub(crate) struct ProductDetail {
 /// Một dòng của danh sách: sản phẩm và nội dung bằng ngôn ngữ mặc định của nó.
 #[derive(Debug, Clone)]
 pub(crate) struct ProductSummary {
-    pub product: product::Model,
-    pub text: Option<translation::Model>,
+    pub product: ProductRow,
+    pub text: Option<TranslationRow>,
     pub variant_count: u64,
 }
 
@@ -248,34 +250,32 @@ pub(crate) fn check_text(
 /// Slug còn trống trong ngôn ngữ `locale` của khách: `base`, hay `base-2`, `base-3`… (bỏ qua
 /// chính sản phẩm `product_id`). Hỏi từng nhóm ứng viên bằng `slug IN (…)` — dùng unique index trên cả hai database
 /// (PT-16; `LIKE 'base-%'` quét cả bảng trên Postgres). `connection` phải là transaction ghi (khoá theo tên).
-pub(crate) async fn free_slug<C: ConnectionTrait>(
-    connection: &C,
+pub(crate) async fn free_slug(
+    transaction: &TenantTx,
     tenant: &TenantContext,
     locale: &str,
     base: &str,
     product_id: Uuid,
 ) -> Result<String, Error> {
-    use sea_orm::QuerySelect as _;
     // Hai request cùng sinh slug từ một gốc trong một ngôn ngữ chọn lần lượt (Postgres: khoá theo tên tới hết
     // transaction; SQLite: transaction ghi đã giữ cả database) — không cùng chọn một slug rồi một bên vấp unique index
     // (transaction Postgres hỏng thì không thử lại được trong nó).
-    autoxide_kernel::rows::lock_key(
-        connection,
-        &format!("catalog.slug:{}:{locale}:{base}", tenant.id().as_uuid()),
-    )
-    .await?;
+    transaction
+        .lock_key(&format!("catalog.slug:{}:{locale}:{base}", tenant.id().as_uuid()))
+        .await?;
     for window in 0.. {
         let wanted = autoxide_kernel::slug::candidates(base, window);
-        let taken: Vec<String> = translation::Entity::find()
-            .select_only()
-            .column(translation::Column::Slug)
-            .filter(translation::Column::Locale.eq(locale))
-            .filter(translation::Column::ProductId.ne(product_id))
-            .filter(translation::Column::Slug.is_in(wanted.iter().map(String::as_str)))
-            .scoped(tenant)
-            .into_tuple::<String>()
-            .all(connection)
-            .await?;
+        let taken: Vec<String> = transaction
+            .find::<TranslationRow>()
+            .filter(TranslationRow::LOCALE.eq(locale.to_owned()))
+            .filter(TranslationRow::PRODUCT_ID.ne(product_id))
+            .filter(TranslationRow::SLUG.is_in(wanted.iter().cloned()))
+            .select((TranslationRow::SLUG,))
+            .all()
+            .await?
+            .into_iter()
+            .map(|(slug,)| slug)
+            .collect();
         if let Some(free) = wanted.into_iter().find(|slug| !taken.contains(slug)) {
             return Ok(free);
         }
@@ -290,34 +290,31 @@ pub(crate) fn translation_row(
     locale: &str,
     text: &TextInput,
     skus: &[String],
-) -> translation::ActiveModel {
+) -> TranslationRow {
     let haystack = format!("{} {} {}", text.name, skus.join(" "), text.short_description);
-    translation::ActiveModel {
-        id: Set(Uuid::now_v7()),
-        tenant_id: Set(tenant.id().as_uuid()),
-        product_id: Set(product_id),
-        locale: Set(locale.to_owned()),
-        name: Set(text.name.clone()),
-        slug: Set(text.slug.clone().unwrap_or_default()),
-        short_description: Set(text.short_description.clone()),
-        description: Set(text.description.clone()),
-        meta_title: Set(text.meta_title.clone()),
-        meta_description: Set(text.meta_description.clone()),
-        search_key: Set(search::fold(&haystack)),
-        name_key: Set(search::exact_key(&text.name).chars().take(NAME_MAX).collect()),
-        updated_at: Set(now()),
+    TranslationRow {
+        id: Uuid::now_v7(),
+        tenant_id: TenantKey::new(tenant.id()),
+        product_id,
+        locale: locale.to_owned(),
+        name: text.name.clone(),
+        slug: text.slug.clone().unwrap_or_default(),
+        short_description: text.short_description.clone(),
+        description: text.description.clone(),
+        meta_title: text.meta_title.clone(),
+        meta_description: text.meta_description.clone(),
+        search_key: search::fold(&haystack),
+        name_key: search::exact_key(&text.name).chars().take(NAME_MAX).collect(),
+        updated_at: now(),
     }
 }
 
-pub(crate) fn slug_conflict(error: sea_orm::DbErr, slug: &str) -> Error {
-    match unique_violation(&error) {
-        Some(_) => errors::slug_taken(slug),
-        None => Error::from(error),
-    }
+pub(crate) fn slug_conflict(error: Error, slug: &str) -> Error {
+    if autoxide_kernel::db::is_unique_violation(&error) { errors::slug_taken(slug) } else { error }
 }
 
 /// Những gì audit cần biết về một sản phẩm.
-pub(crate) fn snapshot(product: &product::Model) -> Value {
+pub(crate) fn snapshot(product: &ProductRow) -> Value {
     json!({
         "id": product.id,
         "org_id": product.org_id,
@@ -381,58 +378,54 @@ impl CatalogService {
     ) -> Result<ProductDetail, Error> {
         let actor = Actor::from(principal);
         let now = now();
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         principal
             .require_write_at(&transaction, &PRODUCTS_WRITE, crate::service::at(org.as_uuid()))
             .await?;
-        let categories =
-            self.existing_categories(&transaction, tenant, &input.category_ids).await?;
-        let row = product::ActiveModel {
-            id: Set(id),
-            tenant_id: Set(tenant.id().as_uuid()),
-            org_id: Set(org.as_uuid()),
-            kind: Set(kind_str(input.kind).to_owned()),
-            status: Set("draft".to_owned()),
-            tax_category: Set(input.tax_category.clone()),
-            primary_category_id: Set(categories.first().copied()),
-            track_inventory: Set(tracks_inventory(input.kind)),
-            allow_backorder: Set(variant.sale_mode == "backorder"),
-            lot_tracked: Set(input.lot_tracked),
-            serial_tracked: Set(input.serial_tracked),
-            warranty_months: Set(input.warranty_months),
-            readiness: Set("ready".to_owned()),
-            default_locale: Set(locale.to_owned()),
-            ai_assisted: Set(false),
-            created_by: Set(actor.user_id),
-            created_at: Set(now),
-            updated_at: Set(now),
-            activated_at: Set(None),
-            ever_active: Set(false),
-        }
-        .insert(&transaction)
-        .await?;
+        let categories = self.existing_categories(&transaction, &input.category_ids).await?;
+        let row = ProductRow {
+            id,
+            tenant_id: TenantKey::new(tenant.id()),
+            org_id: org.as_uuid(),
+            kind: kind_str(input.kind).to_owned(),
+            status: "draft".to_owned(),
+            tax_category: input.tax_category.clone(),
+            primary_category_id: categories.first().copied(),
+            track_inventory: tracks_inventory(input.kind),
+            allow_backorder: variant.sale_mode == "backorder",
+            lot_tracked: input.lot_tracked,
+            serial_tracked: input.serial_tracked,
+            warranty_months: input.warranty_months,
+            readiness: "ready".to_owned(),
+            default_locale: locale.to_owned(),
+            ai_assisted: false,
+            created_by: actor.user_id,
+            created_at: now,
+            updated_at: now,
+            activated_at: None,
+            ever_active: false,
+        };
+        transaction.insert(row.clone()).exec().await?;
         let mut text = text.clone();
         if text.slug_generated {
             let base = text.slug.clone().unwrap_or_default();
             text.slug = Some(free_slug(&transaction, tenant, locale, &base, id).await?);
         }
         let slug = text.slug.clone().unwrap_or_default();
-        translation_row(tenant, id, locale, &text, std::slice::from_ref(&variant.sku))
-            .insert(&transaction)
-            .await
-            .map_err(|error| slug_conflict(error, &slug))?;
+        let text_row =
+            translation_row(tenant, id, locale, &text, std::slice::from_ref(&variant.sku));
+        transaction.insert(text_row).exec().await.map_err(|error| slug_conflict(error, &slug))?;
         let first = crate::variants::insert_variant(&transaction, tenant, id, &variant, 0).await?;
         for category in &categories {
-            product_category::ActiveModel {
-                id: Set(Uuid::now_v7()),
-                tenant_id: Set(tenant.id().as_uuid()),
-                product_id: Set(id),
-                category_id: Set(*category),
-            }
-            .insert(&transaction)
-            .await?;
+            let link = ProductCategoryRow {
+                id: Uuid::now_v7(),
+                tenant_id: TenantKey::new(tenant.id()),
+                product_id: id,
+                category_id: *category,
+            };
+            transaction.insert(link).exec().await?;
         }
-        self.refresh_readiness(&transaction, tenant, &[id]).await?;
+        self.refresh_readiness(&transaction, &[id]).await?;
         let event = events::ProductCreated(Change { before: None, after: Some(snapshot(&row)) });
         self.outbox
             .record(&transaction, tenant, actor, events::product_subject(id), &event)
@@ -458,61 +451,45 @@ impl CatalogService {
         filter: &ProductFilter,
         page: &PageRequest,
     ) -> Result<Page<ProductSummary>, Error> {
-        let read = tenant.database().read();
-        let mut condition = Condition::all().add(principal.scope_condition(
-            &PRODUCTS_READ,
-            product::Column::OrgId,
-            None,
-        )?);
+        let db = tenant.db();
+        let read = db.read();
+        let mut condition =
+            principal.scope(&PRODUCTS_READ, ProductRow::ORG_ID, None::<Col<ProductRow, Uuid>>)?;
         if let Some(status) = filter.status {
-            condition = condition.add(product::Column::Status.eq(status_str(status)));
+            condition = condition.with(ProductRow::STATUS.eq(status_str(status).to_owned()));
         }
         if let Some(kind) = filter.kind {
-            condition = condition.add(product::Column::Kind.eq(kind_str(kind)));
+            condition = condition.with(ProductRow::KIND.eq(kind_str(kind).to_owned()));
         }
         if let Some(org) = filter.org_id {
-            condition = condition.add(product::Column::OrgId.eq(org));
+            condition = condition.with(ProductRow::ORG_ID.eq(org));
         }
         if let Some(readiness) = &filter.readiness {
-            condition = condition.add(product::Column::Readiness.eq(readiness.as_str()));
+            condition = condition.with(ProductRow::READINESS.eq(readiness.clone()));
         }
         if let Some(category) = filter.category_id {
             // Danh mục và mọi danh mục con của nó.
-            let below = self.descendants(read, tenant, category).await?;
-            let ids: Vec<Uuid> = product_category::Entity::find()
-                .filter(product_category::Column::CategoryId.is_in(below))
-                .scoped(tenant)
-                .all(read)
-                .await?
-                .into_iter()
-                .map(|row| row.product_id)
-                .collect();
-            condition = condition.add(product::Column::Id.is_in(ids));
+            let below = self.descendants(&read, category).await?;
+            let linked = read
+                .sub(ProductCategoryRow::PRODUCT_ID)
+                .filter(ProductCategoryRow::CATEGORY_ID.is_in(below));
+            condition = condition.with(ProductRow::ID.in_sub(linked));
         }
         if let Some(q) = filter.q.as_deref().map(str::trim).filter(|q| !q.is_empty()) {
-            let ids: Vec<Uuid> = translation::Entity::find()
-                .filter(search::contains(translation::Column::SearchKey, q))
-                .scoped(tenant)
-                .all(read)
-                .await?
-                .into_iter()
-                .map(|row| row.product_id)
-                .collect();
-            condition = condition.add(product::Column::Id.is_in(ids));
+            let matching = read
+                .sub(TranslationRow::PRODUCT_ID)
+                .filter(TranslationRow::SEARCH_KEY.contains(&search::fold(q)));
+            condition = condition.with(ProductRow::ID.in_sub(matching));
         }
-        let select = product::Entity::find().filter(condition).scoped(tenant);
-        let page = fetch_page(select, product::Column::Id, |row| row.id, page, read).await?;
+        let page = read.find::<ProductRow>().filter(condition).page(ProductRow::ID, page).await?;
         let ids: Vec<Uuid> = page.data.iter().map(|row| row.id).collect();
-        let texts = translation::Entity::find()
-            .filter(translation::Column::ProductId.is_in(ids.clone()))
-            .scoped(tenant)
-            .all(read)
+        let texts = read
+            .find::<TranslationRow>()
+            .filter(TranslationRow::PRODUCT_ID.is_in(ids.clone()))
+            .all()
             .await?;
-        let variants = variant::Entity::find()
-            .filter(variant::Column::ProductId.is_in(ids))
-            .scoped(tenant)
-            .all(read)
-            .await?;
+        let variants =
+            read.find::<VariantRow>().filter(VariantRow::PRODUCT_ID.is_in(ids)).all().await?;
         let mut counts: HashMap<Uuid, u64> = HashMap::new();
         for row in &variants {
             *counts.entry(row.product_id).or_default() += 1;
@@ -535,13 +512,15 @@ impl CatalogService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<ProductDetail, Error> {
-        let read = tenant.database().read();
-        let row = product::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(read)
+        let db = tenant.db();
+        let read = db.read();
+        let row = read
+            .find::<ProductRow>()
+            .filter(ProductRow::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| errors::product_not_found(id))?;
-        readable(principal, read, &PRODUCTS_READ, row.org_id, || errors::product_not_found(id))
+        readable(principal, &read, &PRODUCTS_READ, row.org_id, || errors::product_not_found(id))
             .await?;
         self.detail(tenant, row).await
     }
@@ -552,11 +531,15 @@ impl CatalogService {
         tenant: &TenantContext,
         id: Uuid,
     ) -> Result<ProductDetail, Error> {
-        let row = product::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(tenant.database().write())
+        // Đọc trên kết nối ghi (transaction ngắn): thấy ngay thứ chính service vừa ghi.
+        let transaction = tenant.db().begin_write().await?;
+        let row = transaction
+            .find::<ProductRow>()
+            .filter(ProductRow::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| errors::product_not_found(id))?;
+        drop(transaction);
         self.detail(tenant, row).await
     }
 
@@ -564,45 +547,47 @@ impl CatalogService {
     pub(crate) async fn detail(
         &self,
         tenant: &TenantContext,
-        row: product::Model,
+        row: ProductRow,
     ) -> Result<ProductDetail, Error> {
-        let read = tenant.database().read();
+        let db = tenant.db();
+        let read = db.read();
         let id = row.id;
-        let translations = translation::Entity::find()
-            .filter(translation::Column::ProductId.eq(id))
-            .scoped(tenant)
-            .order_by_asc(translation::Column::Locale)
-            .all(read)
+        let translations = read
+            .find::<TranslationRow>()
+            .filter(TranslationRow::PRODUCT_ID.eq(id))
+            .order_asc(TranslationRow::LOCALE)
+            .all()
             .await?;
-        let variants = variant::Entity::find()
-            .filter(variant::Column::ProductId.eq(id))
-            .scoped(tenant)
-            .order_by_asc(variant::Column::Position)
-            .order_by_asc(variant::Column::Id)
-            .all(read)
+        let variants = read
+            .find::<VariantRow>()
+            .filter(VariantRow::PRODUCT_ID.eq(id))
+            .order_asc(VariantRow::POSITION)
+            .order_asc(VariantRow::ID)
+            .all()
             .await?;
-        let category_ids = product_category::Entity::find()
-            .filter(product_category::Column::ProductId.eq(id))
-            .scoped(tenant)
-            .order_by_asc(product_category::Column::Id)
-            .all(read)
+        let category_ids = read
+            .find::<ProductCategoryRow>()
+            .filter(ProductCategoryRow::PRODUCT_ID.eq(id))
+            .order_asc(ProductCategoryRow::ID)
+            .select((ProductCategoryRow::CATEGORY_ID,))
+            .all()
             .await?
             .into_iter()
-            .map(|row| row.category_id)
+            .map(|(id,)| id)
             .collect();
-        let media = product_media::Entity::find()
-            .filter(product_media::Column::ProductId.eq(id))
-            .scoped(tenant)
-            .order_by_asc(product_media::Column::Position)
-            .all(read)
+        let media = read
+            .find::<ProductMediaRow>()
+            .filter(ProductMediaRow::PRODUCT_ID.eq(id))
+            .order_asc(ProductMediaRow::POSITION)
+            .all()
             .await?;
-        let options = crate::variants::options_of(read, tenant, id).await?;
-        let media_alts = crate::entity::media_alt::Entity::find()
-            .filter(crate::entity::media_alt::Column::ProductId.eq(id))
-            .scoped(tenant)
-            .order_by_asc(crate::entity::media_alt::Column::MediaId)
-            .order_by_asc(crate::entity::media_alt::Column::Locale)
-            .all(read)
+        let options = crate::variants::options_of(&read, id).await?;
+        let media_alts = read
+            .find::<MediaAltRow>()
+            .filter(MediaAltRow::PRODUCT_ID.eq(id))
+            .order_asc(MediaAltRow::MEDIA_ID)
+            .order_asc(MediaAltRow::LOCALE)
+            .all()
             .await?;
         Ok(ProductDetail {
             product: row,
@@ -617,24 +602,18 @@ impl CatalogService {
     }
 
     /// Đọc sản phẩm `id` trong transaction ghi và kiểm quyền ghi `permission` của người gọi.
-    pub(crate) async fn product_for_write<C: ConnectionTrait>(
+    pub(crate) async fn product_for_write(
         &self,
-        transaction: &C,
-        tenant: &TenantContext,
+        transaction: &TenantTx,
         principal: &Principal,
         id: Uuid,
         permission: &autoxide_kernel::access::Permission,
-    ) -> Result<product::Model, Error> {
+    ) -> Result<ProductRow, Error> {
         // Khoá dòng sản phẩm tới hết transaction ghi (D-181): mọi lệnh sửa sản phẩm, biến thể, giấy
         // tờ đi qua đây nên nối đuôi nhau trên Postgres — mở bán (kiểm giấy tờ bắt buộc) không chen
         // giữa lúc giấy tờ đang bị xoá, hai lần sửa không cùng xuất phát từ bản cũ rồi phát event
-        // trùng. Ngoài transaction (kết nối ghi trần) khoá nhả ngay sau câu lệnh, không hại gì.
-        let row = autoxide_kernel::rows::lock_one(
-            transaction,
-            product::Entity::find_by_id(id).scoped(tenant),
-        )
-        .await?
-        .ok_or_else(|| errors::product_not_found(id))?;
+        // trùng.
+        let row = lock_product(transaction, id).await?;
         writable(principal, transaction, &PRODUCTS_READ, permission, row.org_id, || {
             errors::product_not_found(id)
         })
@@ -643,38 +622,30 @@ impl CatalogService {
     }
 
     /// Ghi `updated_at` mới (phiên bản) của sản phẩm và event `catalog.product_updated`.
-    pub(crate) async fn touch<C: ConnectionTrait>(
+    pub(crate) async fn touch(
         &self,
-        transaction: &C,
+        transaction: &TenantTx,
         tenant: &TenantContext,
         actor: Actor,
-        before: &product::Model,
+        before: &ProductRow,
         expected: Option<Timestamp>,
-    ) -> Result<product::Model, Error> {
-        let mut row = before.clone().into_active_model();
-        row.updated_at = Set(now());
-        self.save_product(transaction, tenant, actor, before, row, expected).await
+    ) -> Result<ProductRow, Error> {
+        self.save_product(transaction, tenant, actor, before, before.clone(), expected).await
     }
 
-    pub(crate) async fn save_product<C: ConnectionTrait>(
+    /// Ghi `after` (sản phẩm `before` đã đổi; dòng đã khoá bằng [`product_for_write`](Self::product_for_write)) với
+    /// `updated_at` mới, kèm event và job dựng lại storefront. `expected`: phiên bản người gọi đã đọc — khác thì 412.
+    pub(crate) async fn save_product(
         &self,
-        transaction: &C,
+        transaction: &TenantTx,
         tenant: &TenantContext,
         actor: Actor,
-        before: &product::Model,
-        mut row: product::ActiveModel,
+        before: &ProductRow,
+        mut after: ProductRow,
         expected: Option<Timestamp>,
-    ) -> Result<product::Model, Error> {
-        row.updated_at = Set(now());
-        let mut update = product::Entity::update(row).validate()?.scoped(tenant);
-        if let Some(expected) = expected {
-            // Kiểm phiên bản ngay trong câu `UPDATE`: người khác vừa sửa thì 0 dòng (D-084).
-            update = update.filter(product::Column::UpdatedAt.eq(expected));
-        }
-        let after = update.exec(transaction).await.map_err(|error| match error {
-            sea_orm::DbErr::RecordNotUpdated => autoxide_kernel::version::changed(),
-            error => Error::from(error),
-        })?;
+    ) -> Result<ProductRow, Error> {
+        after.updated_at = now();
+        write_product(transaction, before, &after, expected).await?;
         let event = events::ProductUpdated(Change {
             before: Some(snapshot(before)),
             after: Some(snapshot(&after)),
@@ -708,38 +679,37 @@ impl CatalogService {
         };
         fail_if_any(problems)?;
         let actor = Actor::from(principal);
-        let transaction = tenant.database().begin_write().await?;
-        let before =
-            self.product_for_write(&transaction, tenant, principal, id, &PRODUCTS_WRITE).await?;
-        let mut row = before.clone().into_active_model();
+        let transaction = tenant.db().begin_write().await?;
+        let before = self.product_for_write(&transaction, principal, id, &PRODUCTS_WRITE).await?;
+        let mut row = before.clone();
         if let Some(code) = changes.tax_category {
-            row.tax_category = Set(code);
+            row.tax_category = code;
         }
         if let Some(months) = changes.warranty_months {
-            row.warranty_months = Set(months);
+            row.warranty_months = months;
         }
         if let Some(value) = changes.lot_tracked {
-            row.lot_tracked = Set(value);
+            row.lot_tracked = value;
         }
         if let Some(value) = changes.serial_tracked {
-            row.serial_tracked = Set(value);
+            row.serial_tracked = value;
         }
         if let Some(locale) = default_locale {
             // Ngôn ngữ mặc định phải đã có nội dung.
-            let has = translation::Entity::find()
-                .filter(translation::Column::ProductId.eq(id))
-                .filter(translation::Column::Locale.eq(locale.as_str()))
-                .scoped(tenant)
-                .count(&transaction)
+            let has = transaction
+                .find::<TranslationRow>()
+                .filter(TranslationRow::PRODUCT_ID.eq(id))
+                .filter(TranslationRow::LOCALE.eq(locale.clone()))
+                .exists()
                 .await?;
-            if has == 0 {
+            if !has {
                 return Err(Error::validation(vec![FieldError::new(
                     "default_locale",
                     "missing_translation",
                     "add the texts in this language first",
                 )]));
             }
-            row.default_locale = Set(locale);
+            row.default_locale = locale;
         }
         let after = self.save_product(&transaction, tenant, actor, &before, row, expected).await?;
         transaction.commit().await?;
@@ -755,19 +725,15 @@ impl CatalogService {
         id: Uuid,
     ) -> Result<(), Error> {
         let actor = Actor::from(principal);
-        let transaction = tenant.database().begin_write().await?;
-        let row =
-            self.product_for_write(&transaction, tenant, principal, id, &PRODUCTS_WRITE).await?;
+        let transaction = tenant.db().begin_write().await?;
+        let row = self.product_for_write(&transaction, principal, id, &PRODUCTS_WRITE).await?;
         if row.ever_active {
             return Err(errors::product_not_deletable());
         }
-        crate::variants::delete_product_parts(&transaction, tenant, id).await?;
-        let deleted = product::Entity::delete_many()
-            .filter(product::Column::Id.eq(id))
-            .scoped(tenant)
-            .exec(&transaction)
-            .await?;
-        if deleted.rows_affected == 0 {
+        crate::variants::delete_product_parts(&transaction, id).await?;
+        let deleted =
+            transaction.delete::<ProductRow>().filter(ProductRow::ID.eq(id)).exec().await?;
+        if deleted == 0 {
             transaction.rollback().await?;
             return Err(errors::product_not_found(id));
         }
@@ -906,23 +872,17 @@ impl CatalogService {
         id: Uuid,
         to: ProductStatus,
         expected: Option<Timestamp>,
-    ) -> Result<(product::Model, bool), Error> {
+    ) -> Result<(ProductRow, bool), Error> {
         let actor = match by {
             StatusBy::Person(principal) => Actor::from(principal),
             StatusBy::System => Actor::system(),
         };
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         let before = match by {
             StatusBy::Person(principal) => {
-                self.product_for_write(&transaction, tenant, principal, id, &PRODUCTS_PUBLISH)
-                    .await?
+                self.product_for_write(&transaction, principal, id, &PRODUCTS_PUBLISH).await?
             }
-            StatusBy::System => autoxide_kernel::rows::lock_one(
-                &transaction,
-                product::Entity::find_by_id(id).scoped(tenant),
-            )
-            .await?
-            .ok_or_else(|| errors::product_not_found(id))?,
+            StatusBy::System => lock_product(&transaction, id).await?,
         };
         let from = parse_status(&before.status);
         // Hệ thống chỉ dừng hàng đang bán; người khác vừa đổi (hay event đến lại) thì thôi.
@@ -937,23 +897,16 @@ impl CatalogService {
         if to == ProductStatus::Active {
             self.check_sellable(&transaction, tenant, &before).await?;
         }
-        let mut row = before.clone().into_active_model();
-        row.status = Set(status_str(to).to_owned());
+        let mut after = before.clone();
+        after.status = status_str(to).to_owned();
         if to == ProductStatus::Active {
-            row.ever_active = Set(true);
+            after.ever_active = true;
             if before.activated_at.is_none() {
-                row.activated_at = Set(Some(now()));
+                after.activated_at = Some(now());
             }
         }
-        row.updated_at = Set(now());
-        let mut update = product::Entity::update(row).validate()?.scoped(tenant);
-        if let Some(expected) = expected {
-            update = update.filter(product::Column::UpdatedAt.eq(expected));
-        }
-        let after = update.exec(&transaction).await.map_err(|error| match error {
-            sea_orm::DbErr::RecordNotUpdated => autoxide_kernel::version::changed(),
-            error => Error::from(error),
-        })?;
+        after.updated_at = now();
+        write_product(&transaction, &before, &after, expected).await?;
         let change = || Change { before: Some(snapshot(&before)), after: Some(snapshot(&after)) };
         let subject = events::product_subject(id);
         let event = events::ProductStatusChanged(change());
@@ -969,40 +922,40 @@ impl CatalogService {
     }
 
     /// Điều kiện mở bán; lỗi đầu tiên gặp được trả về.
-    async fn check_sellable<C: ConnectionTrait>(
+    async fn check_sellable(
         &self,
-        connection: &C,
+        connection: &TenantTx,
         tenant: &TenantContext,
-        product: &product::Model,
+        product: &ProductRow,
     ) -> Result<(), Error> {
         let mut problems = Vec::new();
         if product.tax_category.is_empty() {
             problems.push(FieldError::new("tax_category", "required", "set a tax category"));
         }
-        let texts = translation::Entity::find()
-            .filter(translation::Column::ProductId.eq(product.id))
-            .scoped(tenant)
-            .count(connection)
+        let texts = connection
+            .find::<TranslationRow>()
+            .filter(TranslationRow::PRODUCT_ID.eq(product.id))
+            .exists()
             .await?;
-        if texts == 0 {
+        if !texts {
             problems.push(FieldError::new("translations", "required", "add a name"));
         }
-        let active = variant::Entity::find()
-            .filter(variant::Column::ProductId.eq(product.id))
-            .filter(variant::Column::Active.eq(true))
-            .scoped(tenant)
-            .count(connection)
+        let active = connection
+            .find::<VariantRow>()
+            .filter(VariantRow::PRODUCT_ID.eq(product.id))
+            .filter(VariantRow::ACTIVE.eq(true))
+            .exists()
             .await?;
-        if active == 0 {
+        if !active {
             problems.push(FieldError::new("variants", "required", "turn on at least one variant"));
         }
         fail_if_any(problems)?;
         if parse_kind(&product.kind) == ProductKind::Digital {
-            crate::digital::require_assets(connection, tenant, product.id).await?;
+            crate::digital::require_assets(connection, product.id).await?;
         }
         self.check_tax_category_known(tenant, product).await?;
         // Tính lại tại chỗ (không tin cột dẫn xuất): báo đúng thuộc tính / giấy tờ còn thiếu.
-        self.readiness_of(connection, tenant, product).await?.require()
+        self.readiness_of(connection, product).await?.require()
     }
 
     /// Nhóm thuế của sản phẩm phải có trong engine thuế (bước 36) ở vùng thuế của nút bán. Chưa
@@ -1010,7 +963,7 @@ impl CatalogService {
     async fn check_tax_category_known(
         &self,
         tenant: &TenantContext,
-        product: &product::Model,
+        product: &ProductRow,
     ) -> Result<(), Error> {
         use autoxide_tax::api::{PriceMode, TaxQuoteRequest, TaxableLine};
         let Some(tax) = &self.tax else { return Ok(()) };
@@ -1042,4 +995,53 @@ impl CatalogService {
             _ => Ok(()),
         }
     }
+}
+
+/// Dòng sản phẩm `id`, khoá tới hết transaction ghi (Postgres `FOR UPDATE`; SQLite đã giữ quyền ghi cả database).
+pub(crate) async fn lock_product(transaction: &TenantTx, id: Uuid) -> Result<ProductRow, Error> {
+    transaction
+        .find::<ProductRow>()
+        .filter(ProductRow::ID.eq(id))
+        .for_update()
+        .one()
+        .await?
+        .ok_or_else(|| errors::product_not_found(id))
+}
+
+/// Ghi các cột của `after` khác `before` (dòng đã khoá trong `transaction`; `updated_at` luôn mới nên luôn có cột để
+/// ghi); `expected`: chỉ ghi khi `updated_at` còn là giá trị đó (D-084). Không dòng nào đổi → 412 `precondition_failed`.
+async fn write_product(
+    transaction: &TenantTx,
+    before: &ProductRow,
+    after: &ProductRow,
+    expected: Option<Timestamp>,
+) -> Result<(), Error> {
+    let mut update =
+        changed_fields!(transaction.update::<ProductRow>(), before, after, ProductRow {
+            org_id => ORG_ID,
+            kind => KIND,
+            status => STATUS,
+            tax_category => TAX_CATEGORY,
+            primary_category_id => PRIMARY_CATEGORY_ID,
+            track_inventory => TRACK_INVENTORY,
+            allow_backorder => ALLOW_BACKORDER,
+            lot_tracked => LOT_TRACKED,
+            serial_tracked => SERIAL_TRACKED,
+            warranty_months => WARRANTY_MONTHS,
+            readiness => READINESS,
+            default_locale => DEFAULT_LOCALE,
+            ai_assisted => AI_ASSISTED,
+            activated_at => ACTIVATED_AT,
+            ever_active => EVER_ACTIVE,
+            updated_at => UPDATED_AT,
+        })
+        .filter(ProductRow::ID.eq(after.id));
+    if let Some(expected) = expected {
+        // Kiểm phiên bản ngay trong câu `UPDATE`: người khác vừa sửa thì 0 dòng (D-084).
+        update = update.filter(ProductRow::UPDATED_AT.eq(expected));
+    }
+    if update.exec().await? == 0 {
+        return Err(autoxide_kernel::version::changed());
+    }
+    Ok(())
 }

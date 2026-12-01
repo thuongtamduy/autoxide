@@ -58,6 +58,7 @@ mod tests;
 use std::sync::Arc;
 
 use autoxide_kernel::config::{ConfigReader, Invalid};
+use autoxide_kernel::db::RecordInfo;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::http::BodyLimit;
 use autoxide_kernel::job::{JobRegistration, Schedule};
@@ -93,6 +94,51 @@ impl Module for CatalogModule {
         // `AUTOXIDE_MODULES` nêu tên.
         .stability(autoxide_kernel::module::Stability::Experimental)
         .migrations(migration::all)
+        // Bảng qua lớp `db` của kernel (bước 71 G2).
+        .records([
+            RecordInfo::of::<entity::product::ProductRow>(),
+            RecordInfo::of::<entity::translation::TranslationRow>(),
+            RecordInfo::of::<entity::option::OptionRow>(),
+            RecordInfo::of::<entity::option_value::OptionValueRow>(),
+            RecordInfo::of::<entity::variant::VariantRow>(),
+            RecordInfo::of::<entity::product_media::ProductMediaRow>(),
+            RecordInfo::of::<entity::category::CategoryRow>(),
+            RecordInfo::of::<entity::category_path::CategoryPathRow>(),
+            RecordInfo::of::<entity::category_translation::CategoryTranslationRow>(),
+            RecordInfo::of::<entity::product_category::ProductCategoryRow>(),
+            RecordInfo::of::<entity::bundle_component::BundleComponentRow>(),
+            RecordInfo::of::<entity::price_list::PriceListRow>(),
+            RecordInfo::of::<entity::price::PriceRow>(),
+            RecordInfo::of::<entity::price_guard::PriceGuardRow>(),
+            RecordInfo::of::<entity::variant_cost::VariantCostRow>(),
+            RecordInfo::of::<entity::attribute::AttributeRow>(),
+            RecordInfo::of::<entity::attribute_option::AttributeOptionRow>(),
+            RecordInfo::of::<entity::category_attribute::CategoryAttributeRow>(),
+            RecordInfo::of::<entity::product_attribute::ProductAttributeRow>(),
+            RecordInfo::of::<entity::restriction_rule::RestrictionRuleRow>(),
+            RecordInfo::of::<entity::category_restriction::CategoryRestrictionRow>(),
+            RecordInfo::of::<entity::product_document::ProductDocumentRow>(),
+            RecordInfo::of::<entity::rounding_rule::RoundingRuleRow>(),
+            RecordInfo::of::<entity::price_change::PriceChangeRow>(),
+            RecordInfo::of::<entity::storefront_entry::StorefrontEntryRow>(),
+            RecordInfo::of::<entity::store_override::StoreOverrideRow>(),
+            RecordInfo::of::<entity::synonym::SynonymRow>(),
+            RecordInfo::of::<entity::collection::CollectionRow>(),
+            RecordInfo::of::<entity::collection_text::CollectionTextRow>(),
+            RecordInfo::of::<entity::collection_item::CollectionItemRow>(),
+            RecordInfo::of::<entity::digital::digital_asset::DigitalAssetRow>(),
+            RecordInfo::of::<entity::digital::download_grant::DownloadGrantRow>(),
+            RecordInfo::of::<entity::image_draft_entity::image_draft::ImageDraftRow>(),
+            RecordInfo::of::<entity::recommend::sold_product::SoldProductRow>(),
+            RecordInfo::of::<entity::recommend::product_stat::ProductStatRow>(),
+            RecordInfo::of::<entity::recommend::co_purchase::CoPurchaseRow>(),
+            RecordInfo::of::<entity::recommend::embedding::EmbeddingRow>(),
+            RecordInfo::of::<entity::recommend::similar_product::SimilarProductRow>(),
+            RecordInfo::of::<entity::transfer_entity::transfer::TransferRow>(),
+            RecordInfo::of::<entity::transfer_entity::suggestion::SuggestionRow>(),
+            RecordInfo::of::<entity::transfer_entity::media_alt::MediaAltRow>(),
+            RecordInfo::of::<entity::transfer_entity::variant_attribute::VariantAttributeRow>(),
+        ])
         .permissions(permissions::all())
         .events(events::all())
         .resource_events(resources::resource_events())
@@ -139,6 +185,7 @@ impl Module for CatalogModule {
             tax: context.require::<dyn autoxide_tax::api::TaxEngine>().ok(),
             config,
             databases: context.kernel()?,
+            control: context.kernel()?,
             jobs: context.kernel()?,
             organizations: context.require::<dyn autoxide_organizations::api::OrgDirectory>().ok(),
             sale_prices: std::sync::OnceLock::new(),

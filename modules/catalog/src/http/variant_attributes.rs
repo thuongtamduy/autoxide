@@ -15,7 +15,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 
-use crate::entity::variant_attribute;
 use crate::permissions::{PRODUCTS_READ, PRODUCTS_WRITE};
 use crate::service::CatalogService;
 use crate::variant_attributes::VariantAttributeInput;
@@ -61,8 +60,8 @@ pub(crate) struct VariantAttributeResponse {
     pub texts: BTreeMap<String, String>,
 }
 
-impl From<variant_attribute::Model> for VariantAttributeResponse {
-    fn from(row: variant_attribute::Model) -> Self {
+impl From<crate::entity::variant_attribute::VariantAttributeRow> for VariantAttributeResponse {
+    fn from(row: crate::entity::variant_attribute::VariantAttributeRow) -> Self {
         VariantAttributeResponse {
             attribute_id: row.attribute_id,
             value_text: row.value_text,
