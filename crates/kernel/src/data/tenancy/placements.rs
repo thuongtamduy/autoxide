@@ -30,6 +30,11 @@ use crate::error::{Error, FieldError};
 use crate::migration::{MigrationLock, MigrationState, Migrator};
 use crate::storage::StorageLocation;
 
+// Phần placement của `autoxide upgrade`: lượt `upgrade`, chạy song song (bước 71 G3, D-20261130-upgrade-rest).
+mod upgrade;
+pub use upgrade::{EarlierUpgrade, UpgradeRun};
+use upgrade::{PLACEMENTS_RUN, RunShape};
+
 /// Schema state of a placement.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
@@ -404,7 +409,7 @@ impl Placements {
     ) -> Result<Vec<PlacementMigrations>, Error> {
         let mut lock = self.lock(LOCK_WAIT).await?;
         let mut report = MigrationReport { done: Vec::new(), failed: Vec::new() };
-        let outcome = self.run_placements(only, &mut report, &mut lock).await;
+        let outcome = self.run_placements(only, PLACEMENTS_RUN, &mut report, &mut lock).await;
         release(lock).await;
         outcome?;
         report.into_result()
@@ -434,6 +439,17 @@ impl Placements {
         }
     }
 
+    /// Whether the control database still has the migration-run ledger (`kernel/m0043_migration_run_kind`
+    /// applied): an earlier rollback that stopped partway may have reverted it, and then
+    /// [`begin_rollback_run`](Self::begin_rollback_run) cannot record a run.
+    pub async fn has_run_ledger(&self) -> Result<bool, Error> {
+        let states =
+            self.migrator.status(self.registry.control()).await.map_err(migration_error)?;
+        Ok(states.iter().any(|state| {
+            state.module == "kernel" && state.name == "m0043_migration_run_kind" && state.applied
+        }))
+    }
+
     /// Records a rollback (`autoxide rollback --to`) as a `kernel_migration_runs` row of kind `rollback`, holding
     /// the `active` slot so no placement run starts meanwhile. `held` is the placements lock ([`lock`](Self::lock))
     /// the caller holds for the whole rollback. A run left unfinished by a stopped process is closed first;
@@ -450,6 +466,7 @@ impl Placements {
             name: super::migration_runs::kind::ROLLBACK,
             from: Some(from),
             to: Some(to),
+            backup: None,
         };
         let claim = super::migration_runs::claim::Claim::Direct { placement: None, kind };
         super::migration_runs::claim::claim(self.registry.control(), claim)
@@ -501,29 +518,19 @@ impl Placements {
     async fn run_placements(
         &self,
         only: Option<&str>,
+        run: RunShape<'_>,
         report: &mut MigrationReport,
         lock: &mut MigrationLock,
     ) -> Result<(), Error> {
         let control = self.registry.control();
         self.recover_migrating().await?;
-        let claim = super::migration_runs::claim::Claim::Direct {
-            placement: only,
-            kind: super::migration_runs::claim::RunKind::PLACEMENTS,
-        };
-        let Some(run) = super::migration_runs::claim::claim(control, claim).await? else {
+        let claim = super::migration_runs::claim::Claim::Direct { placement: only, kind: run.kind };
+        let Some(run_id) = super::migration_runs::claim::claim(control, claim).await? else {
             return Ok(());
         };
         let outcome = async {
-            for row in self.selected(only).await? {
-                // Khoá Postgres mất ngầm khi kết nối đứt: dừng trước khi đụng placement kế tiếp.
-                lock.verify().await.map_err(|error| Error::internal(error.to_string()))?;
-                let name = row.name.clone();
-                match self.try_placement(row).await? {
-                    Ok(section) => report.done.push(section),
-                    Err(error) => report.failed.push(PlacementFailure { name, error }),
-                }
-            }
-            Ok::<(), Error>(())
+            let rows = self.selected(only).await?;
+            self.run_rows(rows, run.parallel, report, lock).await
         }
         .await;
         let applied = super::migration_runs::lists(
@@ -538,7 +545,7 @@ impl Placements {
             errors.push(error.to_string());
         }
         let error = (!errors.is_empty()).then(|| errors.join("\n"));
-        super::migration_runs::claim::finish(control, run, Some(&applied), error).await?;
+        super::migration_runs::claim::finish(control, run_id, Some(&applied), error).await?;
         outcome
     }
 
@@ -631,21 +638,7 @@ impl Placements {
     /// is the main migration lock ([`MigrationLock::acquire`]) the caller holds; the lock of the placements is
     /// taken here, after it (always main first, then placements).
     pub async fn up_all_report(&self, held: &MigrationLock) -> Result<MigrationReport, Error> {
-        // `held` chỉ để buộc chỗ gọi giữ khoá chính (kiểu dữ liệu làm bằng chứng), không dùng tới.
-        let _ = held;
-        let control = self.registry.control();
-        let mut report = MigrationReport {
-            done: vec![PlacementMigrations {
-                name: MAIN_NAME.to_owned(),
-                migrations: self.migrator.up(control).await.map_err(migration_error)?,
-            }],
-            failed: Vec::new(),
-        };
-        let mut lock = self.lock(LOCK_WAIT).await?;
-        let outcome = self.run_placements(None, &mut report, &mut lock).await;
-        release(lock).await;
-        outcome?;
-        Ok(report)
+        self.migrate_all(held, PLACEMENTS_RUN).await
     }
 }
 

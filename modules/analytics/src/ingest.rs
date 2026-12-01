@@ -19,9 +19,11 @@ use autoxide_kernel::time::Timestamp;
 use std::net::IpAddr;
 use std::time::Duration;
 
+use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Delivered;
 use autoxide_kernel::http::ClientInfo;
+use autoxide_kernel::http::Schema;
 use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
 use autoxide_kernel::throttle::Throttle;
 use autoxide_kernel::unstable::analytics::{AnalyticsEvent, ServerHit};
@@ -29,16 +31,13 @@ use autoxide_kernel::unstable::tenancy::Site;
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use hmac::{Hmac, KeyInit, Mac};
-use sea_orm::sea_query::OnConflict;
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, Set};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use sha2::Sha256;
-use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::client::{host_of, is_bot, request_host, short_agent, without_www};
-use crate::entity::{day_key, event};
+use crate::entity::{DayKeyRow, EventRow};
 use crate::service::{AnalyticsService, day_of};
 use crate::shared::valid_kind;
 
@@ -50,7 +49,7 @@ const UTM_MAX: usize = 100;
 const OBJECT_ID_MAX: usize = 100;
 
 /// UTM parameters of the page URL.
-#[derive(Debug, Clone, Default, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Default, Deserialize, Schema)]
 pub(crate) struct Utm {
     /// `utm_source`, e.g. `facebook`.
     pub source: Option<String>,
@@ -66,7 +65,7 @@ pub(crate) struct Utm {
 //
 // Chỉ để mô tả trong OpenAPI và đọc từng sự kiện: lô nhận `Vec<Value>` để một sự kiện sai dạng
 // chỉ làm bỏ sự kiện đó, không làm hỏng cả lô.
-#[derive(Debug, Clone, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Deserialize, Schema)]
 pub(crate) struct IncomingEvent {
     /// A declared event type, e.g. `analytics.page_view` or `catalog.product_viewed`; see
     /// `GET /api/v1/analytics/event-types`. Unknown types are dropped.
@@ -89,7 +88,7 @@ pub(crate) struct IncomingEvent {
 }
 
 /// What was done with a batch.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, ToSchema)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Schema)]
 pub(crate) struct Ingested {
     /// Events stored.
     pub accepted: u32,
@@ -175,28 +174,30 @@ impl AnalyticsService {
             _ => None,
         };
         let accepted = u32::try_from(checked.len()).unwrap_or(u32::MAX);
-        let rows = checked.into_iter().map(|event| event::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            tenant_id: Set(tenant.id().as_uuid()),
-            site_org_id: Set(site.org().as_uuid()),
-            occurred_at: Set(now),
-            day: Set(day.clone()),
-            kind: Set(event.kind.to_owned()),
-            session_key: Set(session.clone()),
-            user_id: Set(user_id),
-            path: Set(event.path),
-            referrer_host: Set(event.referrer_host),
-            source: Set(event.source),
-            landing: Set(event.landing),
-            utm_source: Set(event.utm.source),
-            utm_medium: Set(event.utm.medium),
-            utm_campaign: Set(event.utm.campaign),
-            utm_term: Set(event.utm.term),
-            utm_content: Set(event.utm.content),
-            object: Set(event.object),
-            props: Set(event.props),
+        let rows = checked.into_iter().map(|event| EventRow {
+            id: Uuid::now_v7(),
+            tenant_id: TenantKey::from(tenant.id()),
+            site_org_id: site.org().as_uuid(),
+            occurred_at: now,
+            day: day.clone(),
+            r#type: event.kind.to_owned(),
+            session_key: session.clone(),
+            user_id,
+            path: event.path,
+            referrer_host: event.referrer_host,
+            source: event.source,
+            landing: event.landing,
+            utm_source: event.utm.source,
+            utm_medium: event.utm.medium,
+            utm_campaign: event.utm.campaign,
+            utm_term: event.utm.term,
+            utm_content: event.utm.content,
+            object: event.object,
+            props: event.props,
         });
-        event::Entity::insert_many(rows).exec_without_returning(tenant.database().write()).await?;
+        let tx = tenant.db().begin_write().await?;
+        tx.insert_many(rows).exec().await?;
+        tx.commit().await?;
         Ok(Ingested { accepted, dropped: total - accepted })
     }
 
@@ -275,32 +276,28 @@ impl AnalyticsService {
         day: &str,
         now: Timestamp,
     ) -> Result<String, Error> {
-        let find = || {
-            day_key::Entity::find()
-                .filter(day_key::Column::TenantId.eq(tenant.id().as_uuid()))
-                .filter(day_key::Column::Day.eq(day))
-        };
-        if let Some(found) = find().one(tenant.database().read()).await? {
+        let db = tenant.db();
+        let found =
+            db.read().find::<DayKeyRow>().filter(DayKeyRow::DAY.eq(day.to_owned())).one().await?;
+        if let Some(found) = found {
             return Ok(found.key);
         }
-        day_key::Entity::insert(day_key::ActiveModel {
-            tenant_id: Set(tenant.id().as_uuid()),
-            day: Set(day.to_owned()),
-            key: Set(autoxide_kernel::secret::random_token(32)?),
-            created_at: Set(now),
-        })
-        .on_conflict(
-            OnConflict::columns([day_key::Column::TenantId, day_key::Column::Day])
-                .do_nothing()
-                .to_owned(),
-        )
-        .exec_without_returning(tenant.database().write())
-        .await?;
-        // Đọc qua kết nối ghi: bản đọc (read replica) có thể chưa thấy dòng vừa ghi.
-        find()
-            .one(tenant.database().write())
-            .await?
-            .map(|found| found.key)
+        let row = DayKeyRow {
+            tenant_id: TenantKey::from(tenant.id()),
+            day: day.to_owned(),
+            key: autoxide_kernel::secret::random_token(32)?,
+            created_at: now,
+        };
+        let tx = db.begin_write().await?;
+        tx.insert(row)
+            .on_conflict_do_nothing([DayKeyRow::TENANT_ID.key(), DayKeyRow::DAY.key()])
+            .exec()
+            .await?;
+        // Đọc trong transaction ghi: bản đọc (read replica) có thể chưa thấy dòng vừa ghi; dòng thắng (của request
+        // này hay request song song) là dòng mọi bên dùng.
+        let key = tx.find::<DayKeyRow>().filter(DayKeyRow::DAY.eq(day.to_owned())).one().await?;
+        tx.commit().await?;
+        key.map(|found| found.key)
             .ok_or_else(|| Error::internal("the analytics key of the day vanished"))
     }
 
@@ -315,16 +312,6 @@ impl AnalyticsService {
         // Mỗi event một "phiên" riêng, bắt đầu bằng `~` (không có trong bảng chữ base64url của khoá
         // phiên trình duyệt): đếm phễu theo số event, không lẫn với khách xem trang.
         let session = format!("~{}", &delivered.id.simple().to_string()[..31]);
-        let exists = event::Entity::find()
-            .filter(event::Column::TenantId.eq(tenant.id().as_uuid()))
-            .filter(event::Column::SessionKey.eq(session.as_str()))
-            .filter(event::Column::Kind.eq(declared.key))
-            .one(tenant.database().write())
-            .await?
-            .is_some();
-        if exists {
-            return Ok(());
-        }
         let object = match (declared.object_kind, hit.object) {
             (Some(kind), Some(object)) => valid_object(kind, &object).then_some(object),
             _ => None,
@@ -334,29 +321,39 @@ impl AnalyticsService {
             _ => None,
         };
         let site = hit.org_id.unwrap_or_else(|| root_of(tenant.id()));
-        event::Entity::insert(event::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            tenant_id: Set(tenant.id().as_uuid()),
-            site_org_id: Set(site.as_uuid()),
-            occurred_at: Set(hit.occurred_at),
-            day: Set(day_of(hit.occurred_at)),
-            kind: Set(declared.key.to_owned()),
-            session_key: Set(session),
-            user_id: Set(user_id),
-            path: Set(String::new()),
-            referrer_host: Set(None),
-            source: Set(String::new()),
-            landing: Set(false),
-            utm_source: Set(None),
-            utm_medium: Set(None),
-            utm_campaign: Set(None),
-            utm_term: Set(None),
-            utm_content: Set(None),
-            object: Set(object),
-            props: Set(None),
-        })
-        .exec_without_returning(tenant.database().write())
-        .await?;
+        let row = EventRow {
+            id: Uuid::now_v7(),
+            tenant_id: TenantKey::from(tenant.id()),
+            site_org_id: site.as_uuid(),
+            occurred_at: hit.occurred_at,
+            day: day_of(hit.occurred_at),
+            r#type: declared.key.to_owned(),
+            session_key: session.clone(),
+            user_id,
+            path: String::new(),
+            referrer_host: None,
+            source: String::new(),
+            landing: false,
+            utm_source: None,
+            utm_medium: None,
+            utm_campaign: None,
+            utm_term: None,
+            utm_content: None,
+            object,
+            props: None,
+        };
+        // Kiểm "đã ghi chưa" và ghi trong cùng transaction ghi (nhận lại event thì không ghi trùng).
+        let tx = tenant.db().begin_write().await?;
+        let exists = tx
+            .find::<EventRow>()
+            .filter(EventRow::SESSION_KEY.eq(session))
+            .filter(EventRow::TYPE.eq(declared.key.to_owned()))
+            .exists()
+            .await?;
+        if !exists {
+            tx.insert(row).exec().await?;
+        }
+        tx.commit().await?;
         Ok(())
     }
 }

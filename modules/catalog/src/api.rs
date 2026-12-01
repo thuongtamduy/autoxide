@@ -358,7 +358,7 @@ impl BundleComponent {
 //
 // `#[async_trait]`: Rust chưa cho gọi hàm `async` của trait qua `dyn Trait`; macro này đổi hàm
 // `async` thành hàm trả về `Box<dyn Future>` để gọi được.
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 pub trait Catalog: Send + Sync {
     /// Variants by ID, in the order of `ids`, skipping IDs that do not exist. More than [`MAX_IDS`] is the
     /// error `catalog.too_many_ids`. One call costs a few queries, independent of the number of IDs.
@@ -457,7 +457,7 @@ impl SalePrice {
 /// Source of automatic-discount prices for the public storefront. `promotions` registers AFTER `catalog` and
 /// depends on `catalog`, so `catalog` cannot call its trait directly (a dependency cycle): the promotions
 /// module implements this trait and plugs it in with [`CatalogExtensions::set_sale_price_source`].
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 pub trait SalePriceSource: Send + Sync {
     /// Discounted prices of the variants at selling branch `org_id` at `at`, from the list prices `prices`
     /// (variant, price). A variant that gets no discount is absent. Call outside a transaction.
@@ -508,7 +508,7 @@ pub enum ListingDecision {
 
 /// Listing condition set by another module (step 46: seller verified, product approved, category
 /// paperwork complete). `catalog` asks before moving a product to `active`, outside a transaction.
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 pub trait ListingGate: Send + Sync {
     async fn can_publish(
         &self,

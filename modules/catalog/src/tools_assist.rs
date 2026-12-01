@@ -5,12 +5,11 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
+use autoxide_kernel::http::{Schema, Validate};
 use autoxide_kernel::mcp::Tool;
 use autoxide_kernel::tenancy::TenantContext;
 use serde::Deserialize;
-use utoipa::ToSchema;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::http::suggestions::SuggestionResponse;
 use crate::http::transfers::TransferResponse;
@@ -18,7 +17,7 @@ use crate::permissions::{IMPORT, PRODUCTS_WRITE};
 use crate::service::CatalogService;
 
 /// A CSV file to import.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = CatalogStartImportInput)]
 pub(crate) struct StartImportInput {
@@ -30,7 +29,7 @@ pub(crate) struct StartImportInput {
 }
 
 /// An import to look at.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = CatalogImportId)]
 pub(crate) struct ImportId {
@@ -39,7 +38,7 @@ pub(crate) struct ImportId {
 }
 
 /// A product to draft texts for.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = CatalogSuggestCopyInput)]
 pub(crate) struct SuggestCopyInput {

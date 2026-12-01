@@ -1,9 +1,8 @@
 //! REST của module `catalog`, dưới `/api/v1/catalog`. Mọi route đăng ký qua `routes!` để có tài
 //! liệu OpenAPI (luật kiến trúc 6).
 
+use autoxide_kernel::http::Routes;
 use std::sync::Arc;
-
-use utoipa_axum::router::OpenApiRouter;
 
 use crate::service::CatalogService;
 
@@ -24,9 +23,8 @@ pub(crate) mod suggestions;
 pub(crate) mod transfers;
 pub(crate) mod variant_attributes;
 
-pub(crate) fn routes(service: Arc<CatalogService>) -> OpenApiRouter {
-    OpenApiRouter::new()
-        .merge(products::routes(service.clone()))
+pub(crate) fn routes(service: Arc<CatalogService>) -> Routes {
+    products::routes(service.clone())
         .merge(media_alts::routes(service.clone()))
         .merge(variant_attributes::routes(service.clone()))
         .merge(pricing::routes(service.clone()))

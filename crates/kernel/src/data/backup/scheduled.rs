@@ -304,11 +304,17 @@ impl ScheduledBackups {
         name: &str,
         storage: &dyn Storage,
     ) -> Result<(), Error> {
+        // Bản đang ghim (lần nâng cấp dựa vào nó làm đường lui, D-20261130-upgrade-rest) không bị xoá tới khi hết hạn.
         let select = Query::select()
             .columns([Alias::new("id"), Alias::new("status"), Alias::new("storage_prefix")])
             .from(Alias::new(TABLE))
             .and_where(Expr::col(Alias::new("database_key")).eq(name))
             .and_where(Expr::col(Alias::new("active_key")).is_null())
+            .cond_where(
+                sea_orm::sea_query::Cond::any()
+                    .add(Expr::col(Alias::new("pinned_until")).is_null())
+                    .add(Expr::col(Alias::new("pinned_until")).lt(Timestamp::now())),
+            )
             .order_by(Alias::new("started_at"), Order::Desc)
             .order_by(Alias::new("id"), Order::Desc)
             .to_owned();
@@ -504,6 +510,58 @@ impl JobHandler for BackupRunner {
         }
         Ok(())
     }
+}
+
+/// A good scheduled backup: what `autoxide upgrade --backup recent` relies on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct GoodBackup {
+    pub id: Uuid,
+    /// `main` or the placement name.
+    pub database: String,
+    pub finished_at: Timestamp,
+    /// Where it is in the file storage (`kernel/backups/<database>/<id>/`).
+    pub storage_prefix: String,
+}
+
+/// Newest good backup of every database, newest first. Reads only columns every release since the ledger
+/// exists has (an upgrade calls it before migrating).
+pub async fn newest_good(control: &Database) -> Result<Vec<GoodBackup>, Error> {
+    let select = Query::select()
+        .columns(["id", "database_key", "finished_at", "storage_prefix"].map(Alias::new))
+        .from(Alias::new(TABLE))
+        .and_where(Expr::col(Alias::new("status")).eq("succeeded"))
+        .order_by(Alias::new("finished_at"), Order::Desc)
+        .to_owned();
+    let mut newest: Vec<GoodBackup> = Vec::new();
+    for row in control.read().query_all(&select).await? {
+        let database: String = row.try_get("", "database_key")?;
+        if newest.iter().any(|known| known.database == database) {
+            continue;
+        }
+        newest.push(GoodBackup {
+            id: row.try_get("", "id")?,
+            database,
+            finished_at: row.try_get("", "finished_at")?,
+            storage_prefix: row.try_get("", "storage_prefix")?,
+        });
+    }
+    Ok(newest)
+}
+
+/// Keeps the backups `ids` until `until` whatever `AUTOXIDE_BACKUP_KEEP` says (an upgrade relies on them as
+/// its way back). Needs migration `m0045_upgrade_records`.
+pub async fn pin(control: &Database, ids: &[Uuid], until: Timestamp) -> Result<(), Error> {
+    if ids.is_empty() {
+        return Ok(());
+    }
+    let update = Query::update()
+        .table(Alias::new(TABLE))
+        .value(Alias::new("pinned_until"), until)
+        .and_where(Expr::col(Alias::new("id")).is_in(ids.iter().copied()))
+        .to_owned();
+    control.write().execute(&update).await?;
+    Ok(())
 }
 
 /// Newest good backup on every database: `(database name, finish time)`, oldest first, for

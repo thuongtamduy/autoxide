@@ -3,8 +3,8 @@
 //! theo nút.
 
 use autoxide_kernel::resource::ResourceDirectory;
+use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase, tool};
-use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 
 use super::public::{drain, names, on_sale, price_list, public};
@@ -21,7 +21,7 @@ async fn send_with(
     version: &str,
     body: Value,
 ) -> (StatusCode, Value) {
-    let method = Method::from_bytes(method.as_bytes()).unwrap();
+    let method = Method::from_name(method).unwrap();
     let answer = app
         .request(method, &format!("/api/v1/catalog{uri}"))
         .token("boss")
@@ -30,7 +30,7 @@ async fn send_with(
         .send()
         .await
         .unwrap();
-    (answer.status(), answer.json())
+    (answer.status_code(), answer.json())
 }
 
 #[tokio::test]

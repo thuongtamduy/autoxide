@@ -5,30 +5,23 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{Path, Routes, Schema, State, ValidJson, Validate, endpoint};
 use autoxide_kernel::response::{Created, Data, Problem};
+use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
-use axum::extract::{Path, State};
 use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::entity::image_draft;
 use crate::from_images::NewImageDraft;
 use crate::service::CatalogService;
 
-pub(crate) fn routes(service: Arc<CatalogService>) -> OpenApiRouter {
-    OpenApiRouter::new()
-        .routes(routes!(start_image_draft))
-        .routes(routes!(get_image_draft))
-        .with_state(service)
+pub(crate) fn routes(service: Arc<CatalogService>) -> Routes {
+    routes![start_image_draft, get_image_draft,].with_state(service)
 }
 
 /// Draft a product from photos.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = CatalogImageDraftRequest)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ImageDraftRequest {
@@ -46,7 +39,7 @@ pub(crate) struct ImageDraftRequest {
 }
 
 /// A request to draft a product from photos.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = CatalogImageDraft)]
 pub(crate) struct ImageDraftResponse {
     pub id: Uuid,
@@ -89,12 +82,11 @@ impl From<image_draft::Model> for ImageDraftResponse {
 /// and the attribute values it is sure of. The result is always a **draft** product marked
 /// `ai_assisted`, never put on sale; prices, stock and barcode are left for you, and the SKU is a
 /// temporary `AI-…` code to replace. Follow `Location` until `status` is `succeeded`.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/products/from-images",
-    extensions(("x-permissions" = json!(["catalog.products.write"]))),
+    permission = "catalog.products.write",
     operation_id = "draft_catalog_product_from_images",
-    security(("bearer" = [])),
     request_body = ImageDraftRequest,
     responses(
         (status = 201, description = "Queued.", body = Data<ImageDraftResponse>, headers(("Location" = String, description = "Path of the request."))),
@@ -125,12 +117,11 @@ async fn start_image_draft(
 /// Get a request to draft a product from photos.
 ///
 /// Requires `catalog.products.write`. Only requests you made are visible.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/products/from-images/{id}",
-    extensions(("x-permissions" = json!(["catalog.products.write"]))),
+    permission = "catalog.products.write",
     operation_id = "get_catalog_image_draft",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the request.")),
     responses(
         (status = 200, description = "The request.", body = Data<ImageDraftResponse>),

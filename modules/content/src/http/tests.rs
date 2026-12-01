@@ -2,6 +2,7 @@
 //! nháp, cache (`Cache-Control`, `ETag`, 304), `If-Match` bắt buộc, link xem trước, tool MCP
 //! với tham số `version`. Gate chạy trên cả SQLite và Postgres.
 
+use autoxide_kernel::db::Queries as _;
 use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
@@ -440,13 +441,64 @@ fn embed_body(items: &[(&str, &str)]) -> Value {
 
 /// Số event `content` đang nằm trong outbox (chưa giao: test không chạy bộ phát).
 async fn outbox_count(app: &TestApp) -> i64 {
-    use sea_orm::ConnectionTrait;
-    let database = app.database().read();
     let sql = "SELECT COUNT(*) AS n FROM content_events";
-    let row = database
-        .query_one_raw(sea_orm::Statement::from_string(database.get_database_backend(), sql))
-        .await
-        .unwrap()
-        .unwrap();
-    row.try_get("", "n").unwrap()
+    let rows: Vec<(i64,)> =
+        autoxide_testkit::all_tenants(app.database()).read().sql(sql).all().await.unwrap();
+    rows[0].0
+}
+
+/// Thân của `publish` không bắt buộc: rỗng thì như mặc định; có thân thì đọc như mọi thân JSON (`ValidJson`):
+/// JSON hỏng 400 `invalid_json`, trường lạ 422 `invalid_body`, thiếu `Content-Type` 415.
+#[tokio::test]
+async fn dang_bai_than_tuy_chon() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        let created = send(
+            &app,
+            "POST",
+            "/entries",
+            Some("admin"),
+            &[],
+            Some(json!({"kind": "post", "title": "Hi"})),
+        )
+        .await;
+        let id = created.json()["data"]["id"].as_str().unwrap().to_owned();
+        let uri = format!("/api/v1/content/entries/{id}/publish");
+        let raw = async |body: &str| {
+            app.request(Method::POST, &uri)
+                .token("admin")
+                .header("if-match", "*")
+                .header("content-type", "application/json")
+                .chunks([body.as_bytes().to_vec()])
+                .send()
+                .await
+                .unwrap()
+        };
+        let broken = raw("{not json").await;
+        assert_eq!(
+            (broken.status_code(), broken.json()["code"].as_str()),
+            (StatusCode::BAD_REQUEST, Some("invalid_json"))
+        );
+        let unknown = raw(r#"{"surprise": 1}"#).await;
+        assert_eq!(
+            (unknown.status_code(), unknown.json()["code"].as_str()),
+            (StatusCode::UNPROCESSABLE_ENTITY, Some("invalid_body"))
+        );
+        let untyped = app
+            .request(Method::POST, &uri)
+            .token("admin")
+            .header("if-match", "*")
+            .chunks([br#"{"ai_reviewed": false}"#.to_vec()])
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(
+            (untyped.status_code(), untyped.json()["code"].as_str()),
+            (StatusCode::UNSUPPORTED_MEDIA_TYPE, Some("unsupported_media_type"))
+        );
+        let empty = raw("  ").await;
+        assert_eq!(empty.status_code(), StatusCode::OK, "{}", empty.json());
+    })
+    .await
+    .unwrap();
 }

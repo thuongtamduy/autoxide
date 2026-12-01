@@ -29,7 +29,7 @@ const TABLES: [&str; 5] = [
     "catalog_similar_products",
 ];
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl MigrationTrait for CreateRecommendations {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         let mut sold = table("catalog_sold_products");

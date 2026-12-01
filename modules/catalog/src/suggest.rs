@@ -18,7 +18,7 @@ use crate::service::CatalogService;
 /// Sản phẩm đang bán ở website.
 pub(crate) struct ProductSuggestions(pub(crate) Arc<CatalogService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl SuggestSource for ProductSuggestions {
     fn kind(&self) -> &'static str {
         "catalog.product"
@@ -81,7 +81,7 @@ impl SuggestSource for ProductSuggestions {
 /// website mở danh mục theo `id` (`GET /public/categories`).
 pub(crate) struct CategorySuggestions(pub(crate) Arc<CatalogService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl SuggestSource for CategorySuggestions {
     fn kind(&self) -> &'static str {
         "catalog.category"

@@ -151,7 +151,7 @@ impl CatalogService {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl Catalog for CatalogService {
     async fn variants(
         &self,

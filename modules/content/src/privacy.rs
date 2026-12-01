@@ -11,16 +11,21 @@
 //! hàm, chỉ không ghi event (không ai phát event của module tắt — audit / webhook của lần huỷ lịch,
 //! xoá hồ sơ tác giả lúc đó bị bỏ qua, dữ liệu vẫn được gỡ đủ).
 
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, Delivered, EventHandler, Outbox};
 use autoxide_kernel::privacy::{PersonalData, deleted_user};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use sea_orm::sea_query::Expr;
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder};
+use autoxide_kernel::tenancy::TenantContext;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::entity::{author, entry, published, redirect, revision, schedule};
+use crate::entity::author::AuthorRow;
+use crate::entity::entry::EntryRow;
+use crate::entity::published::PublishedRow;
+use crate::entity::redirect::RedirectRow;
+use crate::entity::revision::RevisionRow;
+use crate::entity::schedule::ScheduleRow;
+use crate::entity::translation_request::TranslationRequestRow;
 use crate::service::ContentService;
 
 #[autoxide_kernel::async_trait]
@@ -57,18 +62,19 @@ impl EventHandler for DormantPrivacy {
 
 /// Hồ sơ tác giả và các mục người `user_id` tạo.
 async fn export(tenant: &TenantContext, user_id: Uuid) -> Result<Value, Error> {
-    let read = tenant.database().read();
-    let authors = author::Entity::find()
-        .scoped(tenant)
-        .filter(author::Column::UserId.eq(user_id))
-        .order_by_asc(author::Column::Id)
-        .all(read)
+    let db = tenant.db();
+    let read = db.read();
+    let authors = read
+        .find::<AuthorRow>()
+        .filter(AuthorRow::USER_ID.eq(Some(user_id)))
+        .order_asc(AuthorRow::ID)
+        .all()
         .await?;
-    let entries = entry::Entity::find()
-        .scoped(tenant)
-        .filter(entry::Column::CreatedBy.eq(user_id))
-        .order_by_asc(entry::Column::Id)
-        .all(read)
+    let entries = read
+        .find::<EntryRow>()
+        .filter(EntryRow::CREATED_BY.eq(Some(user_id)))
+        .order_asc(EntryRow::ID)
+        .all()
         .await?;
     Ok(json!({
         "authors": authors.iter().map(|author| json!({
@@ -102,60 +108,64 @@ async fn forget(event: &Delivered, outbox: Option<&Outbox>) -> Result<(), Error>
         crate::publishing::schedules::cancel_schedules_by(tenant, outbox, user_id).await?;
     // Yêu cầu dịch đang chờ của người này: huỷ (job chạy tới sẽ thấy đã xong và thôi).
     let translations = crate::ai::translate::cancel_translations_by(tenant, user_id).await?;
-    let profiles = author::Entity::find()
-        .scoped(tenant)
-        .filter(author::Column::UserId.eq(user_id))
-        .all(tenant.database().read())
+    let profiles = tenant
+        .db()
+        .read()
+        .find::<AuthorRow>()
+        .filter(AuthorRow::USER_ID.eq(Some(user_id)))
+        .all()
         .await?;
     for profile in &profiles {
         crate::taxonomy::authors::remove_author_with(tenant, outbox, profile.id, Actor::system())
             .await?;
     }
-    // Mỗi lệnh tự đủ (không cần chung transaction): chạy lại giữa chừng vẫn ra cùng kết quả.
-    let write = tenant.database().write();
-    let none = || Expr::value(Option::<Uuid>::None);
-    entry::Entity::update_many()
-        .scoped(tenant)
-        .col_expr(entry::Column::CreatedBy, none())
-        .filter(entry::Column::CreatedBy.eq(user_id))
-        .exec(write)
+    // Một transaction ngắn, chỉ các lệnh bỏ trống: chạy lại vẫn ra cùng kết quả.
+    let transaction = tenant.db().begin_write().await?;
+    let none = Option::<Uuid>::None;
+    let who = Some(user_id);
+    transaction
+        .update::<EntryRow>()
+        .set(EntryRow::CREATED_BY, none)
+        .filter(EntryRow::CREATED_BY.eq(who))
+        .exec()
         .await?;
-    entry::Entity::update_many()
-        .scoped(tenant)
-        .col_expr(entry::Column::ReviewRequestedBy, none())
-        .filter(entry::Column::ReviewRequestedBy.eq(user_id))
-        .exec(write)
+    transaction
+        .update::<EntryRow>()
+        .set(EntryRow::REVIEW_REQUESTED_BY, none)
+        .filter(EntryRow::REVIEW_REQUESTED_BY.eq(who))
+        .exec()
         .await?;
-    published::Entity::update_many()
-        .scoped(tenant)
-        .col_expr(published::Column::AiReviewedBy, none())
-        .filter(published::Column::AiReviewedBy.eq(user_id))
-        .exec(write)
+    transaction
+        .update::<PublishedRow>()
+        .set(PublishedRow::AI_REVIEWED_BY, none)
+        .filter(PublishedRow::AI_REVIEWED_BY.eq(who))
+        .exec()
         .await?;
-    revision::Entity::update_many()
-        .scoped(tenant)
-        .col_expr(revision::Column::CreatedBy, none())
-        .filter(revision::Column::CreatedBy.eq(user_id))
-        .exec(write)
+    transaction
+        .update::<RevisionRow>()
+        .set(RevisionRow::CREATED_BY, none)
+        .filter(RevisionRow::CREATED_BY.eq(who))
+        .exec()
         .await?;
-    schedule::Entity::update_many()
-        .scoped(tenant)
-        .col_expr(schedule::Column::CreatedBy, none())
-        .filter(schedule::Column::CreatedBy.eq(user_id))
-        .exec(write)
+    transaction
+        .update::<ScheduleRow>()
+        .set(ScheduleRow::CREATED_BY, none)
+        .filter(ScheduleRow::CREATED_BY.eq(who))
+        .exec()
         .await?;
-    redirect::Entity::update_many()
-        .scoped(tenant)
-        .col_expr(redirect::Column::CreatedBy, none())
-        .filter(redirect::Column::CreatedBy.eq(user_id))
-        .exec(write)
+    transaction
+        .update::<RedirectRow>()
+        .set(RedirectRow::CREATED_BY, none)
+        .filter(RedirectRow::CREATED_BY.eq(who))
+        .exec()
         .await?;
-    crate::entity::translation_request::Entity::update_many()
-        .scoped(tenant)
-        .col_expr(crate::entity::translation_request::Column::CreatedBy, none())
-        .filter(crate::entity::translation_request::Column::CreatedBy.eq(user_id))
-        .exec(write)
+    transaction
+        .update::<TranslationRequestRow>()
+        .set(TranslationRequestRow::CREATED_BY, none)
+        .filter(TranslationRequestRow::CREATED_BY.eq(who))
+        .exec()
         .await?;
+    transaction.commit().await?;
     tracing::info!(user_id = %user_id, authors = profiles.len(), schedules = canceled, translations, "content of a deleted user unlinked");
     Ok(())
 }

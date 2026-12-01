@@ -8,8 +8,8 @@ use autoxide_compliance::api::{Activity, KycGate, KycSession, KycStatus, Subject
 use autoxide_kernel::error::Error;
 use autoxide_kernel::identity::PartyType;
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, TenantId};
+use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::StatusCode;
 use serde_json::{Value, json};
 
 use super::{app_with, call, create_product};
@@ -38,7 +38,7 @@ async fn publish(app: &TestApp, id: &str) -> (StatusCode, Value) {
 #[derive(Default)]
 struct Recorder(std::sync::Mutex<Vec<String>>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl KycGate for Recorder {
     async fn require_verified(
         &self,
@@ -132,7 +132,7 @@ async fn khong_phai_san_khong_co_compliance_mo_ban_duoc() {
 #[derive(Default)]
 struct Switch(std::sync::atomic::AtomicBool);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl KycGate for Switch {
     async fn require_verified(
         &self,

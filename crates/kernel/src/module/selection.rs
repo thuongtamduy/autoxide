@@ -455,7 +455,9 @@ impl Modules {
         })?;
         let mut dormant = self.dormant(registry.control()).await?;
         let mut unreachable = Vec::new();
-        if self.inactive.is_empty() {
+        // Placement chỉ có ở chế độ `multi`; database cài trước khi có sổ placement (0.14) không có bảng đó, nên chế độ
+        // `single` không đọc sổ (`autoxide backup` của bản này trên database 0.14 từng hỏng vì vậy — ma trận nâng cấp).
+        if self.inactive.is_empty() || registry.mode() != crate::tenancy::TenancyMode::Multi {
             return Ok((dormant, unreachable));
         }
         let placements = match self.placements(&registry) {

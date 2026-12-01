@@ -327,6 +327,8 @@ impl Module for KernelModule {
             Box::new(crate::tenancy::migration_runs::kind::AddMigrationRunKind),
             // Trạng thái giao event theo từng bên nhận: bên lỗi thử lại riêng (bước 71 G1, D-20261128-event-per-subscriber).
             Box::new(crate::event::deliveries::CreateEventDeliveries),
+            // Bản sao lưu lần nâng cấp dựa vào: chỗ ghi ở lượt, bản định kỳ được ghim (bước 71 G3, D-20261130-upgrade-rest).
+            Box::new(crate::tenancy::migration_runs::kind::AddUpgradeRecords),
         ]
     }
 

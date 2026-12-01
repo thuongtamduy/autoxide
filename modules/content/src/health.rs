@@ -18,16 +18,14 @@ use autoxide_kernel::access::{OrgTarget, Permission, Principal};
 use autoxide_kernel::db::{Col, Queries as _};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::http::Schema;
-use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext};
+use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use autoxide_kernel::time::{Duration, Timestamp};
 use autoxide_kernel::unstable::tenancy::Site;
 use autoxide_kernel::unstable::work::{Severity, WorkItem, WorkSource};
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 
-use crate::entity::published;
 use crate::entity::redirect::RedirectRow;
 use crate::entity::site_health::SiteHealthRow;
 use crate::entries::{body, layout};
@@ -181,18 +179,17 @@ impl ContentService {
         site: &Site,
         now: Timestamp,
     ) -> Result<Vec<Finding>, Error> {
-        let read = tenant.database().read();
-        let rows = published::Entity::find()
-            .scoped(tenant)
-            .filter(published::Column::RestrictedAt.is_null())
-            .filter(on_site(&site.lineage_ids()))
-            .order_by_asc(published::Column::EntryId)
+        let db = tenant.db();
+        let read = db.read();
+        let on_site = on_site(&read, &site.lineage_ids(), None).await?;
+        let rows = read
+            .find::<Published>()
+            .filter(Published::RESTRICTED_AT.is_null())
+            .filter(on_site)
+            .order_asc(Published::ENTRY_ID)
             .limit(MAX_ENTRIES)
-            .all(read)
-            .await?
-            .into_iter()
-            .map(Published::from)
-            .collect::<Vec<_>>();
+            .all()
+            .await?;
         let paths: BTreeSet<(String, String)> =
             rows.iter().map(|row| (row.locale.clone(), row.path.clone())).collect();
         let redirects: BTreeSet<(String, String)> = tenant

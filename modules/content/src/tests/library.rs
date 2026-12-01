@@ -507,8 +507,7 @@ async fn doc_menu_cu() {
 #[tokio::test]
 async fn phan_loai_cong_khai_chi_theo_bai_dang_hien() {
     TestDatabase::run(async |test| {
-        use sea_orm::sea_query::Expr;
-        use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
+        use crate::publishing::Published;
         let (content, _, database) = service(test, config(&[])).await;
         let tenant = TenantContext::default_on(database.clone());
         let site = autoxide_kernel::unstable::tenancy::Site::whole(&tenant);
@@ -544,15 +543,15 @@ async fn phan_loai_cong_khai_chi_theo_bai_dang_hien() {
         assert_eq!(by_slug().await.unwrap().1.id, secret.term.id);
 
         // Bài bị ẩn vì vụ việc (D-363): như chưa đăng.
-        crate::entity::published::Entity::update_many()
-            .col_expr(
-                crate::entity::published::Column::RestrictedAt,
-                Expr::value(Some(autoxide_kernel::time::Timestamp::now())),
-            )
-            .filter(crate::entity::published::Column::EntryId.eq(entry.id))
-            .exec(database.write())
+        let transaction = tenant.db().begin_write().await.unwrap();
+        transaction
+            .update::<Published>()
+            .set(Published::RESTRICTED_AT, Some(autoxide_kernel::time::Timestamp::now()))
+            .filter(Published::ENTRY_ID.eq(entry.id))
+            .exec()
             .await
             .unwrap();
+        transaction.commit().await.unwrap();
         assert!(
             listed(content.public_terms(&tenant, &site, "en", None, &first).await.unwrap())
                 .is_empty()
