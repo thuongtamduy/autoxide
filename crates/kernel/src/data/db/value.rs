@@ -58,10 +58,51 @@ macro_rules! db_values {
             }
         }
         impl Settable for Option<$ty> {}
+
+        impl Nullable for $ty {
+            type Or = Option<$ty>;
+        }
+        impl Nullable for Option<$ty> {
+            type Or = Option<$ty>;
+        }
     )*};
 }
 
+/// A text column type, `String` or `Option<String>`: the ones the verbatim text matches
+/// ([`Col::contains_verbatim`](super::Col::contains_verbatim)…) accept. A `NULL` matches no pattern. Sealed.
+pub trait Text: DbValue + text::Sealed {}
+
+mod text {
+    pub trait Sealed {}
+    impl Sealed for String {}
+    impl Sealed for Option<String> {}
+}
+
+impl Text for String {}
+impl Text for Option<String> {}
+
+/// A column type read from a left-joined record ([`Col::left_joined`](super::Col::left_joined)): the row may be
+/// missing, so `T` reads as `Option<T>` (and `Option<T>` stays `Option<T>`). Sealed: the kernel's column types.
+pub trait Nullable: DbValue + nullable::Sealed {
+    /// `Option<T>`.
+    type Or: DbValue;
+}
+
+mod nullable {
+    pub trait Sealed {}
+}
+
 db_values!(bool, i16, i32, i64, String, Uuid, Timestamp, Date, serde_json::Value, Vec<u8>);
+
+// Niêm phong `Nullable` cho đúng các kiểu trên.
+macro_rules! nullable_sealed {
+    ($($ty:ty),*) => {$(
+        impl nullable::Sealed for $ty {}
+        impl nullable::Sealed for Option<$ty> {}
+    )*};
+}
+
+nullable_sealed!(bool, i16, i32, i64, String, Uuid, Timestamp, Date, serde_json::Value, Vec<u8>);
 
 /// A NOT NULL column type a list can be ordered by with `Find::page_by`: text, whole numbers, timestamps.
 /// `Option<…>` is not one — the two databases place `NULL` differently, so paging would repeat or skip rows.
@@ -241,13 +282,24 @@ impl DbValue for TenantKey {
 pub trait FromRow: Sized {
     /// Reads the row.
     fn from_row(row: &Row<'_>) -> Result<Self, Error>;
+    /// Reads the columns from position `offset` on (after a whole record, [`Find::with`](super::Find::with)).
+    #[doc(hidden)]
+    fn from_row_at(row: &Row<'_>, offset: usize) -> Result<Self, Error> {
+        if offset == 0 {
+            return Self::from_row(row);
+        }
+        Err(Error::internal("this row type cannot be read after a record"))
+    }
 }
 
 macro_rules! tuples {
     ($( ($($name:ident $index:tt),+) )*) => {$(
         impl<$($name: DbValue),+> FromRow for ($($name,)+) {
             fn from_row(row: &Row<'_>) -> Result<Self, Error> {
-                Ok(($($name::read(row, $index)?,)+))
+                Self::from_row_at(row, 0)
+            }
+            fn from_row_at(row: &Row<'_>, offset: usize) -> Result<Self, Error> {
+                Ok(($($name::read(row, offset + $index)?,)+))
             }
         }
     )*};
@@ -262,4 +314,8 @@ tuples! {
     (A 0, B 1, C 2, D 3, E 4, F 5)
     (A 0, B 1, C 2, D 3, E 4, F 5, G 6)
     (A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7)
+    (A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8)
+    (A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8, J 9)
+    (A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8, J 9, K 10)
+    (A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8, J 9, K 10, L 11)
 }

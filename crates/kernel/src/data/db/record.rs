@@ -229,6 +229,32 @@ pub struct Assignment<R> {
     _marker: PhantomData<fn() -> R>,
 }
 
+impl<R: Record> Col<R, Uuid> {
+    // `column IN (câu con trên bảng của kernel)` — chỉ mục nhãn, chỉ mục trường tự định nghĩa. Bộ lọc khách của câu
+    // con và nguồn gốc của điều kiện cùng lấy từ `tenant` ở đây (không nhờ người gọi), nên luôn khớp nhau: query của
+    // handle khách khác (hay "mọi khách") từ chối điều kiện, như `Queries::sub`.
+    pub(crate) fn in_kernel_sub(
+        self,
+        statement: sea_query::SelectStatement,
+        tenant: &crate::tenancy::TenantContext,
+    ) -> Cond<R> {
+        let statement = scope_kernel_sub(statement, tenant);
+        let mut condition = Cond::wrap(self.sq().in_subquery(statement));
+        condition.subs = vec![SubOrigin::Handle(Some(tenant.id().as_uuid()))];
+        condition
+    }
+}
+
+// Bộ lọc khách của câu con trên một bảng chỉ mục của kernel (cột `tenant_id` của bảng duy nhất trong `FROM`): một
+// nguồn cho `in_kernel_sub` và cho bản SeaORM cũ (`TagIndex::condition`, `CustomFields::condition`).
+pub(crate) fn scope_kernel_sub(
+    mut statement: sea_query::SelectStatement,
+    tenant: &crate::tenancy::TenantContext,
+) -> sea_query::SelectStatement {
+    statement.and_where(sea_query::Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()));
+    statement
+}
+
 /// A settable column in the update list of `on_conflict_update` (`R::X.updated()`).
 #[non_exhaustive]
 pub struct Updated<R> {
@@ -237,24 +263,40 @@ pub struct Updated<R> {
 }
 
 impl<R: Record> Col<R, String> {
-    /// Contains `text`, ignoring case (`LOWER(column) LIKE '%text%'`), with `%`, `_` and `\` in `text` matched
-    /// literally. Both databases compare lowercased values (SQLite's `LIKE` alone ignores ASCII case, Postgres'
-    /// does not, so the kernel lowers both sides). SQLite's `LOWER` folds only ASCII letters: for text with
-    /// accents, search a column stored folded (`autoxide_kernel::search::fold`), which both databases treat alike.
+    /// Contains `text`, ignoring case, with `%`, `_` and `\` in `text` matched literally. ASCII letters ignore
+    /// case on both databases, and every letter matches when typed as stored (`Ưu` finds `Ưu đãi`). Other letters
+    /// in another case depend on the database's `LOWER`: SQLite folds only ASCII (`ưu` does not find `Ưu đãi`);
+    /// Postgres follows the database's locale (`LC_CTYPE`) — a UTF-8 locale folds every letter (`ưu` finds it), the
+    /// `C` locale behaves like SQLite. For the same result on both, search a column stored folded
+    /// (`autoxide_kernel::search::fold`) with [`contains_verbatim`](Self::contains_verbatim).
     pub fn contains(self, text: &str) -> Cond<R> {
-        let pattern = format!("%{}%", crate::search::escape_like(&text.to_lowercase()));
-        Cond::wrap(lowered(self.sq()).like(LikeExpr::new(pattern).escape('\\')))
+        self.lowered_like(text, |text| format!("%{text}%"))
     }
 
     /// Starts with `prefix`, ignoring case like [`contains`](Self::contains), matched literally. `LOWER(column)`
     /// does not use a plain index on the column: on a large table, search a column stored folded and indexed.
     pub fn starts_with(self, prefix: &str) -> Cond<R> {
-        let pattern = format!("{}%", crate::search::escape_like(&prefix.to_lowercase()));
-        Cond::wrap(lowered(self.sq()).like(LikeExpr::new(pattern).escape('\\')))
+        self.lowered_like(prefix, |prefix| format!("{prefix}%"))
+    }
+
+    // `LOWER(cột) LIKE <mẫu hạ hết> OR LOWER(cột) LIKE <mẫu chỉ hạ ASCII>`: vế đầu khớp trên Postgres có locale UTF-8
+    // (`LOWER` hạ mọi chữ), vế sau khớp trên SQLite và Postgres locale `C` (`LOWER` chỉ hạ ASCII, nên chữ có dấu phải giữ nguyên như người dùng gõ). Mẫu
+    // không có chữ ngoài ASCII thì hai vế như nhau, chỉ gửi một.
+    fn lowered_like(self, text: &str, shape: impl Fn(&str) -> String) -> Cond<R> {
+        let like = |text: &str| {
+            let pattern = shape(&crate::search::escape_like(text));
+            lowered(self.sq()).like(LikeExpr::new(pattern).escape('\\'))
+        };
+        let (full, ascii) = (text.to_lowercase(), text.to_ascii_lowercase());
+        if full == ascii {
+            return Cond::wrap(like(&full));
+        }
+        Cond::from_condition(sea_query::Condition::any().add(like(&full)).add(like(&ascii)))
     }
 }
 
-impl<R: Record> Col<R, String> {
+// Cột chữ, kể cả cột cho phép NULL (NULL không khớp mẫu nào, trên cả hai database).
+impl<R: Record, T: super::value::Text> Col<R, T> {
     /// Contains `text` exactly as written: case and accents count, `%`, `_` and `\` are ordinary characters.
     /// For a column stored already normalized ([`fold`](crate::search::fold) or
     /// [`exact_key`](crate::search::exact_key) form), where the caller normalizes `text` the same way; to ignore
@@ -291,6 +333,51 @@ impl<R: Record> Col<R, String> {
             Func::cust("SUBSTR").arg(self.sq()).arg(1_i32).arg(length).into();
         Cond::wrap(like.and(head.eq(prefix)))
     }
+
+    /// Ends with `suffix` exactly as written (case and accents count, matched literally), like
+    /// [`contains_verbatim`](Self::contains_verbatim). No index serves it.
+    pub fn ends_with_verbatim(self, suffix: &str) -> Cond<R> {
+        let pattern = format!("%{}", crate::search::escape_like(suffix));
+        let like = self.sq().like(LikeExpr::new(pattern).escape('\\'));
+        let Ok(length) = i32::try_from(suffix.chars().count()) else {
+            return Cond::wrap(sea_query::Expr::val(1).eq(0));
+        };
+        if length == 0 {
+            return Cond::wrap(like);
+        }
+        // Đuôi = `SUBSTR(cột, LENGTH(cột) - n + 1)`: cả hai database đếm ký tự; SQLite không có `RIGHT`, Postgres
+        // không nhận vị trí âm. `LIKE` đứng trước bảo đảm cột dài ít nhất `n` ký tự.
+        let length_of: sea_query::Expr = Func::cust("LENGTH").arg(self.sq()).into();
+        let start = length_of.sub(length).add(1_i32);
+        let tail: sea_query::Expr = Func::cust("SUBSTR").arg(self.sq()).arg(start).into();
+        Cond::wrap(like.and(tail.eq(suffix)))
+    }
+}
+
+impl<S: Record, T: DbValue> Col<S, T> {
+    /// This column of a record joined into the query ([`Find::join`](super::Find::join)), selected in
+    /// [`select`](super::Find::select) or [`with`](super::Find::with): read as `T`. Selecting it when `S` is not
+    /// joined, or only left-joined (the row may be missing), fails when the query runs; use
+    /// [`left_joined`](Self::left_joined) for a left join.
+    pub const fn joined(self) -> Joined<S, T> {
+        Joined { name: self.name, inner: true, _marker: PhantomData }
+    }
+}
+
+impl<S: Record, T: super::value::Nullable> Col<S, T> {
+    /// This column of a record joined with [`Find::left_join`](super::Find::left_join) (or `join`): read as
+    /// `Option`, `None` when the row has no match. Selecting it when `S` is not joined fails when the query runs.
+    pub const fn left_joined(self) -> Joined<S, T::Or> {
+        Joined { name: self.name, inner: false, _marker: PhantomData }
+    }
+}
+
+/// A column of a joined record in a `select` list ([`Col::joined`], [`Col::left_joined`]).
+pub struct Joined<S, T> {
+    name: &'static str,
+    // `true`: phải là INNER JOIN (đọc `T` không `NULL`).
+    inner: bool,
+    _marker: PhantomData<fn() -> (S, T)>,
 }
 
 /// Where a subquery inside a condition or an expression came from: the handle of tenant `Some(t)` (or of all
@@ -616,13 +703,29 @@ where
     Agg::new(Func::min(column.sq()).into(), Vec::new())
 }
 
-/// One item of a `select((…))` list: a column or an aggregate.
+/// One item of a `select((…))` list (up to 12): a column, an aggregate, an expression (e.g. a `case_when` flag) or a
+/// column of a joined record ([`Col::joined`]).
 pub trait Selectable<R>: Sized {
     /// The type read back.
     type Out: DbValue;
     /// The expression and the tenants of the subqueries inside it.
     #[doc(hidden)]
     fn select_expr(self) -> (sea_query::Expr, Vec<SubOrigin>);
+    /// The joined table it reads, and whether that join must be an inner join.
+    #[doc(hidden)]
+    fn joined_table(&self) -> Option<(&'static str, bool)> {
+        None
+    }
+}
+
+impl<R: Record, S: Record, T: DbValue> Selectable<R> for Joined<S, T> {
+    type Out = T;
+    fn select_expr(self) -> (sea_query::Expr, Vec<SubOrigin>) {
+        (qualified::<S>(self.name), Vec::new())
+    }
+    fn joined_table(&self) -> Option<(&'static str, bool)> {
+        Some((S::TABLE, self.inner))
+    }
 }
 
 impl<R: Record, T: DbValue> Selectable<R> for Col<R, T> {
@@ -652,6 +755,9 @@ pub trait Selection<R> {
     type Out;
     #[doc(hidden)]
     fn exprs(self) -> Vec<(sea_query::Expr, Vec<SubOrigin>)>;
+    /// The joined tables the list reads ([`Selectable::joined_table`]).
+    #[doc(hidden)]
+    fn joined_tables(&self) -> Vec<(&'static str, bool)>;
 }
 
 macro_rules! selections {
@@ -660,6 +766,9 @@ macro_rules! selections {
             type Out = ($($name::Out,)+);
             fn exprs(self) -> Vec<(sea_query::Expr, Vec<SubOrigin>)> {
                 vec![$(self.$index.select_expr()),+]
+            }
+            fn joined_tables(&self) -> Vec<(&'static str, bool)> {
+                [$(self.$index.joined_table()),+].into_iter().flatten().collect()
             }
         }
     )*};
@@ -674,4 +783,8 @@ selections! {
     (A 0, B 1, C 2, D 3, E 4, F 5)
     (A 0, B 1, C 2, D 3, E 4, F 5, G 6)
     (A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7)
+    (A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8)
+    (A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8, J 9)
+    (A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8, J 9, K 10)
+    (A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8, J 9, K 10, L 11)
 }

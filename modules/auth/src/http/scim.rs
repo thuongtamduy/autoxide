@@ -6,32 +6,33 @@
 
 use std::sync::Arc;
 
-use axum::body::Bytes;
-use axum::extract::{Path, Query, State};
-use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
-use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 use serde_json::Value;
-use utoipa::{IntoParams, ToSchema};
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 
 use super::HttpState;
 use crate::scim::discovery::{self, MAX_RESULTS};
 use crate::scim::error::{SCIM_CONTENT_TYPE, ScimError, ScimType};
 use crate::scim::{BASE_PATH, ScimCaller};
+use autoxide_kernel::http::{Body, Headers, Params, Path, Query, Routes, Schema, State, endpoint};
+use autoxide_kernel::routes;
+use autoxide_kernel::unstable::http::Reply;
 
-pub(super) fn routes() -> OpenApiRouter<Arc<HttpState>> {
-    OpenApiRouter::new()
-        .routes(routes!(scim_list_users, scim_create_user))
-        .routes(routes!(scim_get_user, scim_replace_user, scim_patch_user, scim_delete_user))
-        .routes(routes!(scim_service_provider_config))
-        .routes(routes!(scim_resource_types))
-        .routes(routes!(scim_schemas))
+pub(super) fn routes() -> Routes<Arc<HttpState>> {
+    routes![
+        scim_list_users,
+        scim_create_user,
+        scim_get_user,
+        scim_replace_user,
+        scim_patch_user,
+        scim_delete_user,
+        scim_service_provider_config,
+        scim_resource_types,
+        scim_schemas
+    ]
 }
 
 /// A SCIM User (RFC 7643 §4.1), as Autoxide stores it: the staff account of the tenant.
-#[derive(Debug, Deserialize, ToSchema)]
+#[derive(Debug, Deserialize, Schema)]
 #[schema(example = json!({
     "schemas": ["urn:ietf:params:scim:schemas:core:2.0:User"],
     "userName": "ada@example.com",
@@ -68,7 +69,7 @@ pub(crate) struct ScimUser {
 }
 
 /// A SCIM list (`urn:ietf:params:scim:api:messages:2.0:ListResponse`, RFC 7644 §3.4.2).
-#[derive(Debug, Deserialize, ToSchema)]
+#[derive(Debug, Deserialize, Schema)]
 // Chỉ để tài liệu OpenAPI: thân thật dựng bằng `serde_json` ở `crate::scim`.
 #[allow(dead_code)]
 pub(crate) struct ScimListResponse {
@@ -88,7 +89,7 @@ pub(crate) struct ScimListResponse {
 }
 
 /// A SCIM error (`urn:ietf:params:scim:api:messages:2.0:Error`, RFC 7644 §3.12).
-#[derive(Debug, Deserialize, ToSchema)]
+#[derive(Debug, Deserialize, Schema)]
 #[schema(example = json!({
     "schemas": ["urn:ietf:params:scim:api:messages:2.0:Error"],
     "status": "409",
@@ -110,7 +111,7 @@ pub(crate) struct ScimErrorBody {
 }
 
 /// A SCIM PATCH request (`urn:ietf:params:scim:api:messages:2.0:PatchOp`, RFC 7644 §3.5.2).
-#[derive(Debug, Deserialize, ToSchema)]
+#[derive(Debug, Deserialize, Schema)]
 #[schema(example = json!({
     "schemas": ["urn:ietf:params:scim:api:messages:2.0:PatchOp"],
     "Operations": [{"op": "replace", "path": "active", "value": false}]
@@ -127,7 +128,7 @@ pub(crate) struct ScimPatch {
 }
 
 /// Paging and filtering of a SCIM list.
-#[derive(Debug, Default, Deserialize, IntoParams)]
+#[derive(Debug, Default, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct ScimListQuery {
     /// SCIM filter: `eq`, `ne`, `co`, `sw`, `ew`, `pr`, joined with `and` / `or` and
@@ -167,44 +168,38 @@ impl ScimListQuery {
 }
 
 /// Response SCIM: `status` và thân JSON `application/scim+json`, hay lỗi SCIM.
-pub(super) fn respond(status: StatusCode, result: Result<Value, ScimError>) -> Response {
+pub(super) fn respond(status: u16, result: Result<Value, ScimError>) -> Reply {
     match result {
-        Ok(body) => {
-            let mut response = (status, body.to_string()).into_response();
-            response
-                .headers_mut()
-                .insert(header::CONTENT_TYPE, HeaderValue::from_static(SCIM_CONTENT_TYPE));
-            response
-        }
-        Err(error) => error.into_response(),
+        Ok(body) => Reply::json(status, &body).content_type(SCIM_CONTENT_TYPE),
+        Err(error) => error.reply(),
     }
 }
 
 /// Như [`respond`] với `201 Created` và header `Location` (`meta.location`).
-pub(super) fn created(result: Result<Value, ScimError>) -> Response {
+pub(super) fn created(result: Result<Value, ScimError>) -> Reply {
     let location = result
         .as_ref()
         .ok()
         .and_then(|body| body["meta"]["location"].as_str())
-        .and_then(|location| HeaderValue::from_str(location).ok());
-    let mut response = respond(StatusCode::CREATED, result);
-    if let Some(location) = location {
-        response.headers_mut().insert(header::LOCATION, location);
+        // Giá trị không dùng làm header được thì bỏ (như trước), không biến cả response thành lỗi.
+        .filter(|location| {
+            location.bytes().all(|byte| byte == b'\t' || (0x20..0x7f).contains(&byte))
+        })
+        .map(str::to_owned);
+    let reply = respond(201, result);
+    match location {
+        Some(location) => reply.header("Location", location),
+        None => reply,
     }
-    response
 }
 
 /// Xác thực token SCIM của request.
-pub(super) async fn caller(
-    state: &HttpState,
-    headers: &HeaderMap,
-) -> Result<ScimCaller, ScimError> {
-    let authorization = headers.get(header::AUTHORIZATION).and_then(|value| value.to_str().ok());
-    state.scim.authenticate(authorization).await
+pub(super) async fn caller(state: &HttpState, headers: &Headers) -> Result<ScimCaller, ScimError> {
+    state.scim.authenticate(headers.get("authorization")).await
 }
 
 /// Thân JSON của request (`application/scim+json` hay `application/json`).
-pub(super) fn json_body(body: &Bytes) -> Result<Value, ScimError> {
+pub(super) fn json_body(body: &[u8]) -> Result<Value, ScimError> {
     serde_json::from_slice::<Value>(body)
         .ok()
         .filter(Value::is_object)
@@ -215,11 +210,11 @@ pub(super) fn json_body(body: &Bytes) -> Result<Value, ScimError> {
 ///
 /// For the identity provider of the tenant, with a SCIM token (`Authorization: Bearer axscim1_…`).
 /// Entra ID and Okta look a person up with `filter=userName eq "…"` before creating them.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/scim/v2/Users",
     // Không đăng nhập Autoxide: xác thực bằng token SCIM của khách (D-20261121-scim).
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "scim_list_users",
     security(("bearer" = [])),
     params(ScimListQuery),
@@ -232,9 +227,9 @@ pub(super) fn json_body(body: &Bytes) -> Result<Value, ScimError> {
 )]
 async fn scim_list_users(
     State(state): State<Arc<HttpState>>,
-    headers: HeaderMap,
+    headers: Headers,
     Query(query): Query<ScimListQuery>,
-) -> Response {
+) -> Reply {
     let result = async {
         let caller = caller(&state, &headers).await?;
         let (start, count) = query.page();
@@ -250,7 +245,7 @@ async fn scim_list_users(
         }
         Ok(list)
     };
-    respond(StatusCode::OK, result.await)
+    respond(200, result.await)
 }
 
 /// Create a SCIM User (provision a staff account).
@@ -258,11 +253,11 @@ async fn scim_list_users(
 /// Creates the staff account without a password (the person signs in through the tenant's sign-in
 /// provider, or sets a password by reset). An existing staff account with the same email and no
 /// SCIM link is taken over instead of duplicated. Unknown attributes are ignored.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/scim/v2/Users",
     // Không đăng nhập Autoxide: xác thực bằng token SCIM của khách (D-20261121-scim).
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "scim_create_user",
     security(("bearer" = [])),
     request_body(content = ScimUser, content_type = "application/scim+json"),
@@ -276,22 +271,22 @@ async fn scim_list_users(
 )]
 async fn scim_create_user(
     State(state): State<Arc<HttpState>>,
-    headers: HeaderMap,
-    body: Bytes,
-) -> Response {
+    headers: Headers,
+    body: Body,
+) -> Reply {
     let result = async {
         let caller = caller(&state, &headers).await?;
-        state.scim.create_user(&caller, &json_body(&body)?).await
+        state.scim.create_user(&caller, &json_body(&body.0)?).await
     };
     created(result.await)
 }
 
 /// Get a SCIM User.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/scim/v2/Users/{id}",
     // Không đăng nhập Autoxide: xác thực bằng token SCIM của khách (D-20261121-scim).
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "scim_get_user",
     security(("bearer" = [])),
     params(("id" = String, Path, description = "Id of the User (the account id).")),
@@ -304,25 +299,25 @@ async fn scim_create_user(
 )]
 async fn scim_get_user(
     State(state): State<Arc<HttpState>>,
-    headers: HeaderMap,
+    headers: Headers,
     Path(id): Path<String>,
-) -> Response {
+) -> Reply {
     let result = async {
         let caller = caller(&state, &headers).await?;
         state.scim.get_user(&caller, &id).await
     };
-    respond(StatusCode::OK, result.await)
+    respond(200, result.await)
 }
 
 /// Replace a SCIM User.
 ///
 /// Every attribute is replaced; one left out is cleared (e.g. `externalId`). `active: false`
 /// disables the account and revokes its sessions and API keys at once.
-#[utoipa::path(
+#[endpoint(
     put,
     path = "/scim/v2/Users/{id}",
     // Không đăng nhập Autoxide: xác thực bằng token SCIM của khách (D-20261121-scim).
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "scim_replace_user",
     security(("bearer" = [])),
     params(("id" = String, Path, description = "Id of the User (the account id).")),
@@ -338,15 +333,15 @@ async fn scim_get_user(
 )]
 async fn scim_replace_user(
     State(state): State<Arc<HttpState>>,
-    headers: HeaderMap,
+    headers: Headers,
     Path(id): Path<String>,
-    body: Bytes,
-) -> Response {
+    body: Body,
+) -> Reply {
     let result = async {
         let caller = caller(&state, &headers).await?;
-        state.scim.replace_user(&caller, &id, &json_body(&body)?).await
+        state.scim.replace_user(&caller, &id, &json_body(&body.0)?).await
     };
-    respond(StatusCode::OK, result.await)
+    respond(200, result.await)
 }
 
 /// Change a SCIM User with PATCH operations.
@@ -354,11 +349,11 @@ async fn scim_replace_user(
 /// RFC 7644 §3.5.2: `add`, `replace`, `remove`, with or without `path`. `replace` of `active`
 /// with `false` (how Entra ID and Okta deprovision) disables the account and revokes its sessions
 /// and API keys at once.
-#[utoipa::path(
+#[endpoint(
     patch,
     path = "/scim/v2/Users/{id}",
     // Không đăng nhập Autoxide: xác thực bằng token SCIM của khách (D-20261121-scim).
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "scim_patch_user",
     security(("bearer" = [])),
     params(("id" = String, Path, description = "Id of the User (the account id).")),
@@ -374,15 +369,15 @@ async fn scim_replace_user(
 )]
 async fn scim_patch_user(
     State(state): State<Arc<HttpState>>,
-    headers: HeaderMap,
+    headers: Headers,
     Path(id): Path<String>,
-    body: Bytes,
-) -> Response {
+    body: Body,
+) -> Reply {
     let result = async {
         let caller = caller(&state, &headers).await?;
-        state.scim.patch_user(&caller, &id, &json_body(&body)?).await
+        state.scim.patch_user(&caller, &id, &json_body(&body.0)?).await
     };
-    respond(StatusCode::OK, result.await)
+    respond(200, result.await)
 }
 
 /// Delete a SCIM User.
@@ -390,11 +385,11 @@ async fn scim_patch_user(
 /// Deletes the account the same way as any account deletion: other modules are told to delete
 /// what they keep about the person. To only block access, PATCH `active` to `false` instead. The
 /// token's creator must hold every permission the account has.
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/scim/v2/Users/{id}",
     // Không đăng nhập Autoxide: xác thực bằng token SCIM của khách (D-20261121-scim).
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "scim_delete_user",
     security(("bearer" = [])),
     params(("id" = String, Path, description = "Id of the User (the account id).")),
@@ -408,66 +403,66 @@ async fn scim_patch_user(
 )]
 async fn scim_delete_user(
     State(state): State<Arc<HttpState>>,
-    headers: HeaderMap,
+    headers: Headers,
     Path(id): Path<String>,
-) -> Response {
+) -> Reply {
     let result = async {
         let caller = caller(&state, &headers).await?;
         state.scim.delete_user(&caller, &id).await
     };
     match result.await {
-        Ok(()) => StatusCode::NO_CONTENT.into_response(),
-        Err(error) => error.into_response(),
+        Ok(()) => Reply::empty(204),
+        Err(error) => error.reply(),
     }
 }
 
 /// Describe what this SCIM server supports.
 ///
 /// RFC 7644 §4: PATCH and filters yes; bulk, sort, ETags and password change no. No token needed.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/scim/v2/ServiceProviderConfig",
     // Không đăng nhập Autoxide: xác thực bằng token SCIM của khách (D-20261121-scim).
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "scim_service_provider_config",
     responses(
         (status = 200, description = "The service provider configuration.", body = Object, content_type = "application/scim+json"),
     )
 )]
-async fn scim_service_provider_config() -> Response {
-    respond(StatusCode::OK, Ok(discovery::service_provider_config(BASE_PATH)))
+async fn scim_service_provider_config() -> Reply {
+    respond(200, Ok(discovery::service_provider_config(BASE_PATH)))
 }
 
 /// List the SCIM resource types (`User`, `Group`).
 ///
 /// No token needed.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/scim/v2/ResourceTypes",
     // Không đăng nhập Autoxide: xác thực bằng token SCIM của khách (D-20261121-scim).
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "scim_resource_types",
     responses(
         (status = 200, description = "The resource types.", body = ScimListResponse, content_type = "application/scim+json"),
     )
 )]
-async fn scim_resource_types() -> Response {
-    respond(StatusCode::OK, Ok(discovery::list(discovery::resource_types(BASE_PATH))))
+async fn scim_resource_types() -> Reply {
+    respond(200, Ok(discovery::list(discovery::resource_types(BASE_PATH))))
 }
 
 /// List the SCIM schemas, with the attributes Autoxide keeps.
 ///
 /// No token needed.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/scim/v2/Schemas",
     // Không đăng nhập Autoxide: xác thực bằng token SCIM của khách (D-20261121-scim).
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "scim_schemas",
     responses(
         (status = 200, description = "The schemas of `User` and `Group`.", body = ScimListResponse, content_type = "application/scim+json"),
     )
 )]
-async fn scim_schemas() -> Response {
-    respond(StatusCode::OK, Ok(discovery::list(discovery::schemas(BASE_PATH))))
+async fn scim_schemas() -> Reply {
+    respond(200, Ok(discovery::list(discovery::schemas(BASE_PATH))))
 }

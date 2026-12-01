@@ -3,7 +3,7 @@
 # `security-baseline.txt`. Chỉ được giảm: chuyển xong một module sang `Module::manifest` thì xoá dòng của nó.
 # Không thêm dòng cho module mới. Danh sách rỗng thì gỡ các hàm cũ khỏi trait (trước 1.0).
 
-module-contract-legacy 30 modules/auth/src/lib.rs
+module-contract-legacy 29 modules/auth/src/lib.rs
 module-contract-legacy 14 modules/automations/src/lib.rs
 module-contract-legacy 16 modules/bookings/src/lib.rs
 module-contract-legacy 22 modules/catalog/src/lib.rs
@@ -12,7 +12,6 @@ module-contract-legacy 16 modules/conversations/src/lib.rs
 module-contract-legacy 17 modules/customers/src/lib.rs
 module-contract-legacy 5 modules/ghn/src/lib.rs
 module-contract-legacy 17 modules/invoices/src/lib.rs
-module-contract-legacy 19 modules/ledger/src/lib.rs
 module-contract-legacy 20 modules/orders/src/lib.rs
 module-contract-legacy 15 modules/plans/src/lib.rs
 module-contract-legacy 12 modules/reporting/src/lib.rs
@@ -29,7 +28,6 @@ start-context-legacy 8 modules/compliance/src/lib.rs
 start-context-legacy 7 modules/conversations/src/lib.rs
 start-context-legacy 6 modules/customers/src/lib.rs
 start-context-legacy 3 modules/invoices/src/lib.rs
-start-context-legacy 3 modules/ledger/src/lib.rs
 start-context-legacy 7 modules/orders/src/lib.rs
 start-context-legacy 4 modules/plans/src/lib.rs
 start-context-legacy 2 modules/reporting/src/lib.rs

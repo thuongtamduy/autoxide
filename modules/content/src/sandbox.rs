@@ -79,7 +79,8 @@ impl Pages {
             .filter(entry::Column::Kind.eq(Kind::Page.as_str()))
             .scoped(tenant)
             .one(tenant.database().read())
-            .await?)
+            .await?
+            .map(Entry::from))
     }
 
     async fn copy_one(
@@ -117,7 +118,10 @@ impl SandboxCopy for Pages {
             .scoped(context.source)
             .order_by_asc(entry::Column::Id)
             .all(context.source.database().read())
-            .await?;
+            .await?
+            .into_iter()
+            .map(Entry::from)
+            .collect::<Vec<_>>();
         // Trang cha trước trang con: mỗi lượt sao các trang mà cha đã có ở sandbox (hay không có
         // cha); cây sâu tối đa 5 cấp nên vài lượt là xong.
         let mut pending = rows;

@@ -69,18 +69,28 @@ impl<A: Access> Tx<A> {
         self.insert_many(std::iter::once(row))
     }
 
-    /// `INSERT` several rows in one statement (an empty list does nothing).
+    /// `INSERT` several rows (an empty list does nothing). A long list is sent as several statements of at most
+    /// 10 000 bound values each — one statement holding every row would exceed the limit of
+    /// SQLite (32 766 values) or PostgreSQL (65 535) and fail on one database but not the other. The statements run
+    /// in order on this transaction inside a savepoint: either every row is written or, on an error, none of them,
+    /// and the transaction stays usable on both databases. The same holds for a tenant-guarded upsert
+    /// ([`on_conflict_update`](Insert::on_conflict_update) on a tenant handle), even in one statement. A plain
+    /// list that fits in one statement runs without a savepoint: on an error none of its rows is written, but on
+    /// PostgreSQL the transaction is then aborted and only a rollback is accepted (SQLite keeps it usable). The
+    /// count from [`exec`](Insert::exec) is the sum over the statements. Do not run two `exec` of one [`Tx`]
+    /// concurrently (e.g. with `join!`): their savepoints share one name.
     pub fn insert_many<R: Record>(&self, rows: impl IntoIterator<Item = R>) -> Insert<'_, A, R>
     where
         R::Scope: AcceptedBy<A>,
     {
         let tenant = tenant_of_handle::<Self, R>(self);
-        let mut statement = Query::insert();
-        statement.into_table(table::<R>()).columns(R::COLUMNS.iter().map(|c| Alias::new(*c)));
+        let mut template = Query::insert();
+        template.into_table(table::<R>()).columns(R::COLUMNS.iter().map(|c| Alias::new(*c)));
+        let per_statement = rows_per_statement(R::COLUMNS.len());
+        let mut chunks: Vec<Chunk> = Vec::new();
+        let mut current = Chunk { statement: template.clone(), rows: 0 };
         let mut error = global_check::<R>().map(global_refused);
-        let mut rows_count: u64 = 0;
         for row in rows {
-            rows_count += 1;
             if let (Some(tenant), Some(owner)) = (tenant, row.tenant_of())
                 && owner != tenant
             {
@@ -91,22 +101,24 @@ impl<A: Access> Tx<A> {
                     ))
                 });
             }
+            // Lô đang gom đầy thì cất đi và mở lô mới từ câu mẫu (bảng + cột, chưa có dòng).
+            if current.rows == per_statement {
+                let full =
+                    std::mem::replace(&mut current, Chunk { statement: template.clone(), rows: 0 });
+                chunks.push(full);
+            }
+            current.rows += 1;
             let values: Vec<sea_query::Expr> =
                 row.values().into_iter().map(|value| sea_query::Expr::val(value.0)).collect();
             // Chỉ lỗi khi số giá trị khác số cột; derive sinh cả hai từ cùng danh sách trường.
-            if let Err(failure) = statement.values(values) {
+            if let Err(failure) = current.statement.values(values) {
                 error.get_or_insert_with(|| Error::internal(failure.to_string()));
             }
         }
-        Insert {
-            tx: self,
-            statement,
-            error,
-            rows: rows_count,
-            tenant,
-            guarded: false,
-            _marker: PhantomData,
+        if current.rows > 0 {
+            chunks.push(current);
         }
+        Insert { tx: self, chunks, error, tenant, guarded: false, _marker: PhantomData }
     }
 
     /// `UPDATE` rows of `R` (filtered by tenant on a tenant handle); needs at least one `set`.
@@ -138,14 +150,34 @@ impl<A: Access> Tx<A> {
     }
 }
 
+// Số giá trị tối đa một câu `INSERT` của `insert_many` gắn; danh sách dài hơn chia thành nhiều câu
+// (D-20261130-insert-many-chunks). Dưới trần một câu của cả hai database (SQLite 32 766, Postgres 65 535), còn chỗ
+// cho giá trị mà `ON CONFLICT … WHERE` thêm; chữ câu cũng xa trần 1 000 000 byte mặc định của SQLite; các lô đầy
+// lặp lại cùng một chữ câu nên bộ nhớ đệm prepared statement dùng lại được.
+const MAX_INSERT_PARAMETERS: usize = 10_000;
+
+// Số dòng mỗi câu: trần chia số cột (ít nhất một dòng, kể cả bảng rất nhiều cột).
+fn rows_per_statement(columns: usize) -> u64 {
+    u64::try_from(Ord::max(MAX_INSERT_PARAMETERS / Ord::max(columns, 1), 1)).unwrap_or(1)
+}
+
+// Một câu `INSERT` của lô và số dòng nó mang (upsert có điều kiện khách phải đổi đủ chừng ấy dòng).
+struct Chunk {
+    statement: sea_query::InsertStatement,
+    rows: u64,
+}
+
+// Savepoint bọc các lô của một `insert_many` nhiều câu: lỗi ở lô sau thì gỡ cả lô trước, như một câu duy nhất.
+// Cú pháp `SAVEPOINT` / `RELEASE SAVEPOINT` / `ROLLBACK TO SAVEPOINT` giống nhau trên SQLite và Postgres.
+const INSERT_SAVEPOINT: &str = "kernel_insert_many";
+
 /// An `INSERT`, see [`Tx::insert`].
 #[non_exhaustive]
 pub struct Insert<'t, A, R> {
     tx: &'t Tx<A>,
-    statement: sea_query::InsertStatement,
+    // Một câu cho mỗi lô ≤ `MAX_INSERT_PARAMETERS` giá trị; rỗng khi không có dòng.
+    chunks: Vec<Chunk>,
     error: Option<Error>,
-    // Số dòng gửi đi: upsert có điều kiện khách phải đổi đủ chừng ấy dòng.
-    rows: u64,
     tenant: Option<uuid::Uuid>,
     guarded: bool,
     _marker: PhantomData<fn() -> R>,
@@ -157,7 +189,7 @@ impl<A: Access, R: Record> Insert<'_, A, R> {
     pub fn on_conflict_do_nothing<const N: usize>(mut self, target: [ColName<R>; N]) -> Self {
         let mut conflict = OnConflict::columns(target.iter().map(|c| Alias::new(c.name)));
         conflict.do_nothing();
-        self.statement.on_conflict(conflict);
+        self.set_conflict(&conflict);
         self
     }
 
@@ -200,7 +232,7 @@ impl<A: Access, R: Record> Insert<'_, A, R> {
             conflict.action_and_where(tenant_filter::<R>(tenant));
             self.guarded = true;
         }
-        self.statement.on_conflict(conflict);
+        self.set_conflict(&conflict);
         self
     }
 
@@ -228,7 +260,7 @@ impl<A: Access, R: Record> Insert<'_, A, R> {
             conflict.action_and_where(tenant_filter::<R>(tenant));
             self.guarded = true;
         }
-        self.statement.on_conflict(conflict);
+        self.set_conflict(&conflict);
         self
     }
 
@@ -246,23 +278,69 @@ impl<A: Access, R: Record> Insert<'_, A, R> {
         }
     }
 
-    /// Runs it; the number of rows inserted or updated.
+    // Mỗi lô mang cùng mệnh đề `ON CONFLICT`.
+    fn set_conflict(&mut self, conflict: &OnConflict) {
+        for chunk in &mut self.chunks {
+            chunk.statement.on_conflict(conflict.clone());
+        }
+    }
+
+    /// Runs it; the number of rows inserted or updated (summed over the statements of a long list).
     pub async fn exec(self) -> Result<u64, Error> {
         if let Some(error) = self.error {
             return Err(error);
         }
-        if self.rows == 0 {
-            return Ok(0);
-        }
         let connection = self.tx.connection();
-        let changed = connection.execute(connection.build(&self.statement)).await?;
-        if self.guarded && changed < self.rows {
-            // `DO UPDATE … WHERE tenant_id = <khách>` bỏ qua dòng nào thì dòng đó đụng dòng của khách khác: báo
-            // lỗi (cả lô rollback cùng transaction), không lặng lẽ bỏ dòng.
-            return Err(unique_violation());
+        match self.chunks.as_slice() {
+            [] => Ok(0),
+            // Một câu không có điều kiện khách: database tự bảo đảm câu đó trọn vẹn hay không có gì.
+            [chunk] if !self.guarded => run_chunk(&connection, chunk, false).await,
+            // Nhiều câu, hay upsert có điều kiện khách (câu chạy xong nhưng bỏ dòng của khách khác thì phải gỡ cả
+            // những dòng nó đã ghi): bọc savepoint.
+            chunks => {
+                let savepoint = |verb: &str| {
+                    connection.execute(sea_orm::Statement::from_string(
+                        connection.backend(),
+                        format!("{verb} {INSERT_SAVEPOINT}"),
+                    ))
+                };
+                savepoint("SAVEPOINT").await?;
+                let mut changed: u64 = 0;
+                for chunk in chunks {
+                    match run_chunk(&connection, chunk, self.guarded).await {
+                        Ok(count) => changed += count,
+                        Err(error) => {
+                            // Gỡ các lô đã chạy; Postgres cũng cần bước này để transaction dùng tiếp được sau lỗi.
+                            // Gỡ không được thì transaction đã hỏng: trả lỗi gốc, người gọi rollback cả transaction.
+                            if let Err(undo) = savepoint("ROLLBACK TO SAVEPOINT").await {
+                                tracing::warn!(error = %undo, "insert_many: rollback to savepoint failed");
+                            } else if let Err(release) = savepoint("RELEASE SAVEPOINT").await {
+                                tracing::warn!(error = %release, "insert_many: release of savepoint failed");
+                            }
+                            return Err(error);
+                        }
+                    }
+                }
+                savepoint("RELEASE SAVEPOINT").await?;
+                Ok(changed)
+            }
         }
-        Ok(changed)
     }
+}
+
+// Chạy một lô; `guarded` (upsert có điều kiện khách): đổi ít dòng hơn số gửi là đụng dòng của khách khác.
+async fn run_chunk(
+    connection: &super::handle::Connection<'_>,
+    chunk: &Chunk,
+    guarded: bool,
+) -> Result<u64, Error> {
+    let changed = connection.execute(connection.build(&chunk.statement)).await?;
+    if guarded && changed < chunk.rows {
+        // `DO UPDATE … WHERE tenant_id = <khách>` bỏ qua dòng nào thì dòng đó đụng dòng của khách khác: báo
+        // lỗi (`exec` gỡ savepoint), không lặng lẽ bỏ dòng.
+        return Err(unique_violation());
+    }
+    Ok(changed)
 }
 
 /// An `UPDATE`, see [`Tx::update`].

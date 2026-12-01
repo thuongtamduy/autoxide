@@ -6,10 +6,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::tenancy::Site;
-use sea_orm::EntityTrait;
 use serde_json::{Value, json};
 
 use super::{ContentType, field_target};
@@ -93,23 +93,22 @@ impl ContentService {
         type_id: Option<uuid::Uuid>,
     ) -> Result<Option<String>, Error> {
         let Some(id) = type_id else { return Ok(None) };
-        let row = crate::entity::content_type::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(tenant.database().read())
-            .await?;
+        let row =
+            tenant.db().read().find::<ContentType>().filter(ContentType::ID.eq(id)).one().await?;
         Ok(row.filter(|row| row.active && row.routable).and_then(|row| row.detail_layout))
     }
 
     /// Loại đang bật và `listable` cho mô hình AI dựng trang: khoá, nhãn, trường công khai (và trường
     /// lọc được). Tối đa [`TYPES_FOR_AI`] loại.
     pub(crate) async fn types_for_ai(&self, tenant: &TenantContext) -> Result<Vec<Value>, Error> {
-        use sea_orm::{ColumnTrait, QueryFilter, QuerySelect};
-        let rows = crate::entity::content_type::Entity::find()
-            .scoped(tenant)
-            .filter(crate::entity::content_type::Column::Active.eq(true))
-            .filter(crate::entity::content_type::Column::Listable.eq(true))
+        let rows = tenant
+            .db()
+            .read()
+            .find::<ContentType>()
+            .filter(ContentType::ACTIVE.eq(true))
+            .filter(ContentType::LISTABLE.eq(true))
             .limit(TYPES_FOR_AI)
-            .all(tenant.database().read())
+            .all()
             .await?;
         let mut found = Vec::with_capacity(rows.len());
         for row in rows {

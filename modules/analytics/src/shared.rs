@@ -79,7 +79,7 @@ impl Analytics for AnalyticsService {
             .read()
             .find::<EventRow>()
             .filter(EventRow::USER_ID.eq(Some(user_id)))
-            .filter(EventRow::OBJECT.is_not_null()) // TEMP-719: đổi sang starts_with_verbatim khi #719 merge
+            .filter(EventRow::OBJECT.starts_with_verbatim(&format!("{kind}:")))
             .order_desc(EventRow::OCCURRED_AT)
             .order_desc(EventRow::ID)
             // Đủ để lọc trùng mà không đọc hết.
@@ -88,10 +88,7 @@ impl Analytics for AnalyticsService {
             .all()
             .await?;
         let mut seen = Vec::new();
-        let prefix = format!("{kind}:");
-        for object in
-            rows.into_iter().filter_map(|(object,)| object).filter(|o| o.starts_with(&prefix))
-        {
+        for object in rows.into_iter().filter_map(|(object,)| object) {
             if !seen.contains(&object) {
                 seen.push(object);
             }

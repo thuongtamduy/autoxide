@@ -6,33 +6,33 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{
+    Params, Path, Query, Routes, Schema, State, ValidJson, Validate, endpoint,
+};
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
 use autoxide_kernel::response::{Created, Data, Problem};
+use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
-use axum::extract::{Path, Query, State};
 use serde::{Deserialize, Serialize};
-use utoipa::{IntoParams, ToSchema};
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 use uuid::Uuid;
-use validator::Validate;
 
 use super::HttpState;
 use crate::permissions::{SUPPORT_ACCESS_READ, SUPPORT_ACCESS_REVOKE, SUPPORT_GRANT};
 use crate::support::{NewSupportGrant, SupportGrant};
 
-pub(super) fn routes() -> OpenApiRouter<Arc<HttpState>> {
-    OpenApiRouter::new()
-        .routes(routes!(list_support_access))
-        .routes(routes!(revoke_support_access))
-        .routes(routes!(list_support_grants, grant_support))
-        .routes(routes!(support_allowed))
-        .routes(routes!(revoke_support_grant))
+pub(super) fn routes() -> Routes<Arc<HttpState>> {
+    routes![
+        list_support_access,
+        revoke_support_access,
+        list_support_grants,
+        grant_support,
+        support_allowed,
+        revoke_support_grant
+    ]
 }
 
 /// A time-limited access of platform staff to a tenant's data.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct SupportGrantResponse {
     id: Uuid,
     /// The tenant the staff may enter.
@@ -86,7 +86,7 @@ impl From<SupportGrant> for SupportGrantResponse {
 }
 
 /// A new support access grant.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SupportGrantRequest {
     /// The tenant to enter.
@@ -108,14 +108,14 @@ pub(crate) struct SupportGrantRequest {
     hours: u32,
 }
 
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct TenantQuery {
     /// The tenant the grants are for.
     tenant_id: Uuid,
 }
 
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct GrantsQuery {
     /// Only the grants for this tenant; leave out for every tenant.
@@ -123,7 +123,7 @@ pub(crate) struct GrantsQuery {
 }
 
 /// Whether a tenant lets platform staff in for support.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct SupportAllowedResponse {
     tenant_id: Uuid,
     /// The tenant's setting `auth.support_access`: `false` means only a `legal_request` grant can
@@ -159,12 +159,11 @@ async fn described_one(
 /// Requires `auth.support_access.read`. Every grant, newest first unless `order=asc` (paged with
 /// `limit` / `cursor`), with when it was first used and whether it was revoked. Changes made under
 /// a grant are in the audit log with `access.kind = support`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/support-access",
-    extensions(("x-permissions" = json!(["auth.support_access.read"]))),
+    permission = "auth.support_access.read",
     operation_id = "list_support_access",
-    security(("bearer" = [])),
     params(PageQuery),
     responses(
         (status = 200, description = "One page of grants, newest first.", body = Page<SupportGrantResponse>),
@@ -198,12 +197,11 @@ async fn described_page(
 ///
 /// Requires `auth.support_access.revoke`. Takes effect at their next request. Access granted
 /// for a request of a competent authority cannot be revoked here.
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/support-access/{id}",
-    extensions(("x-permissions" = json!(["auth.support_access.revoke"]))),
+    permission = "auth.support_access.revoke",
     operation_id = "revoke_support_access",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the grant.")),
     responses(
         (status = 200, description = "The grant, revoked.", body = Data<SupportGrantResponse>),
@@ -228,12 +226,11 @@ async fn revoke_support_access(
 /// Requires `auth.support.grant`, in the platform tenant. With `tenant_id`, the grants for that
 /// tenant; without it, the grants for every tenant. Newest first unless `order=asc`; paged with
 /// `limit` / `cursor`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/support-grants",
-    extensions(("x-permissions" = json!(["auth.support.grant"]))),
+    permission = "auth.support.grant",
     operation_id = "list_support_grants",
-    security(("bearer" = [])),
     params(GrantsQuery, PageQuery),
     responses(
         (status = 200, description = "One page of grants, newest first.", body = Page<SupportGrantResponse>),
@@ -259,12 +256,11 @@ async fn list_support_grants(
 ///
 /// Requires `auth.support.grant`, in the platform tenant. Read it before granting: a tenant that
 /// turned the setting `auth.support_access` off accepts only `legal_request` grants.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/support-grants/allowed",
-    extensions(("x-permissions" = json!(["auth.support.grant"]))),
+    permission = "auth.support.grant",
     operation_id = "get_support_allowed",
-    security(("bearer" = [])),
     params(TenantQuery),
     responses(
         (status = 200, description = "The tenant's choice.", body = Data<SupportAllowedResponse>),
@@ -294,12 +290,11 @@ async fn support_allowed(
 /// every change made, in its audit log.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/support-grants",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["auth.support.grant"]))),
+    permission = "auth.support.grant", approval = "agent",
     operation_id = "grant_support_access",
-    security(("bearer" = [])),
     request_body = SupportGrantRequest,
     responses(
         (status = 201, description = "The grant is in force.", body = Data<SupportGrantResponse>, headers(("Location" = String, description = "Address of the grant."))),
@@ -332,12 +327,11 @@ async fn grant_support(
 ///
 /// Requires `auth.support.grant`, in the platform tenant. Takes effect at the staff member's
 /// next request.
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/support-grants/{id}",
-    extensions(("x-permissions" = json!(["auth.support.grant"]))),
+    permission = "auth.support.grant",
     operation_id = "revoke_support_grant",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the grant."), TenantQuery),
     responses(
         (status = 200, description = "The grant, revoked.", body = Data<SupportGrantResponse>),

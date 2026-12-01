@@ -17,6 +17,8 @@ pub(crate) mod not_found_path;
 pub(crate) mod page_template;
 pub(crate) mod placement;
 pub(crate) mod published;
+// Chỉ còn dữ liệu đo và test ghi bằng SeaORM; đường chạy dùng `publishing::words::IndexedWord`.
+#[cfg(any(test, feature = "bench-seed"))]
 pub(crate) mod published_word;
 pub(crate) mod redirect;
 pub(crate) mod revision;
@@ -32,6 +34,17 @@ pub(crate) mod translation_request;
 pub(crate) mod tree_lock;
 
 use uuid::Uuid;
+
+/// `UPDATE` đặt từng trường của `row` vào cột cùng tên (`update.set(Rec::COL, row.field.clone())` cho mỗi cặp):
+/// thay cả dòng mà không viết lặp. `set_fields!(update, row, Rec { title => TITLE, … })`.
+macro_rules! set_fields {
+    ($update:expr, $row:expr, $record:ident { $($field:ident => $column:ident),* $(,)? }) => {{
+        let update = $update;
+        $(let update = update.set($record::$column, $row.$field.clone());)*
+        update
+    }};
+}
+pub(crate) use set_fields;
 
 /// "Không có cha" trong cột `parent_key` (xem migration m0001).
 pub(crate) const ROOT: Uuid = Uuid::nil();

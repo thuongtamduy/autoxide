@@ -15,22 +15,24 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use autoxide_kernel::access::{OrgTarget, Permission, Principal};
+use autoxide_kernel::db::{Col, Queries as _};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::http::Schema;
 use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext};
 use autoxide_kernel::time::{Duration, Timestamp};
 use autoxide_kernel::unstable::tenancy::Site;
 use autoxide_kernel::unstable::work::{Severity, WorkItem, WorkSource};
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect, Set,
-};
+use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 
-use crate::entity::{published, redirect, site_health};
+use crate::entity::published;
+use crate::entity::redirect::RedirectRow;
+use crate::entity::site_health::SiteHealthRow;
 use crate::entries::{body, layout};
 use crate::permissions::{CONTENT_READ, CONTENT_WRITE};
+use crate::publishing::Published;
 use crate::publishing::reading::on_site;
 use crate::service::ContentService;
 
@@ -41,7 +43,7 @@ const MIN_INTERVAL: Duration = Duration::from_hours(1);
 /// Mỗi loại phát hiện báo tối đa chừng này mục.
 const MAX_PER_KIND: usize = 200;
 
-pub(crate) type HealthReport = site_health::Model;
+pub(crate) type HealthReport = SiteHealthRow;
 
 /// One problem found on the website.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Schema)]
@@ -61,7 +63,7 @@ pub(crate) struct Finding {
     pub fix: String,
 }
 
-fn finding(kind: &str, row: &published::Model, detail: impl Into<String>, fix: String) -> Finding {
+fn finding(kind: &str, row: &Published, detail: impl Into<String>, fix: String) -> Finding {
     Finding {
         kind: kind.to_owned(),
         entry_id: row.entry_id,
@@ -72,7 +74,7 @@ fn finding(kind: &str, row: &published::Model, detail: impl Into<String>, fix: S
     }
 }
 
-fn patch_fix(row: &published::Model) -> String {
+fn patch_fix(row: &Published) -> String {
     format!("PATCH /api/v1/content/entries/{} then publish it again", row.entry_id)
 }
 
@@ -86,13 +88,9 @@ impl ContentService {
     ) -> Result<Option<HealthReport>, Error> {
         principal.require(&CONTENT_READ)?;
         let site = Site::of(tenant, OrgId::from_uuid(org)).await?;
-        let read = tenant.database().read();
-        principal.require_at(read, &CONTENT_READ, OrgTarget::new(site.org(), None)).await?;
-        Ok(site_health::Entity::find()
-            .scoped(tenant)
-            .filter(site_health::Column::OrgId.eq(org))
-            .one(read)
-            .await?)
+        let read = tenant.db().read();
+        principal.require_at(&read, &CONTENT_READ, OrgTarget::new(site.org(), None)).await?;
+        read.find::<HealthReport>().filter(HealthReport::ORG_ID.eq(org)).one().await
     }
 
     /// Kiểm website `org` ngay. Cần `content.write` ở nút đó; mỗi website tối đa một lần mỗi giờ
@@ -106,13 +104,9 @@ impl ContentService {
     ) -> Result<HealthReport, Error> {
         principal.require(&CONTENT_WRITE)?;
         let site = Site::of(tenant, OrgId::from_uuid(org)).await?;
-        let read = tenant.database().read();
-        principal.require_at(read, &CONTENT_WRITE, OrgTarget::new(site.org(), None)).await?;
-        let before = site_health::Entity::find()
-            .scoped(tenant)
-            .filter(site_health::Column::OrgId.eq(org))
-            .one(read)
-            .await?;
+        let read = tenant.db().read();
+        principal.require_at(&read, &CONTENT_WRITE, OrgTarget::new(site.org(), None)).await?;
+        let before = read.find::<HealthReport>().filter(HealthReport::ORG_ID.eq(org)).one().await?;
         if let Some(before) = &before
             && now.since(before.checked_at) < MIN_INTERVAL
         {
@@ -138,28 +132,41 @@ impl ContentService {
         let findings = self.check_site(tenant, site, now).await?;
         let text = serde_json::to_string(&findings).map_err(Error::internal)?;
         let count = i32::try_from(findings.len()).unwrap_or(i32::MAX);
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         let saved = match before {
             Some(row) => {
-                let mut active: site_health::ActiveModel = row.into();
-                active.findings = Set(text);
-                active.findings_count = Set(count);
-                active.checked_by = Set(checked_by);
-                active.checked_at = Set(now);
-                active.update(&transaction).await?
+                let changed = transaction
+                    .update::<HealthReport>()
+                    .set(HealthReport::FINDINGS, text.clone())
+                    .set(HealthReport::FINDINGS_COUNT, count)
+                    .set(HealthReport::CHECKED_BY, checked_by)
+                    .set(HealthReport::CHECKED_AT, now)
+                    .filter(HealthReport::ID.eq(row.id))
+                    .exec()
+                    .await?;
+                if changed == 0 {
+                    return Err(Error::internal("the website check report was removed meanwhile"));
+                }
+                HealthReport {
+                    findings: text,
+                    findings_count: count,
+                    checked_by,
+                    checked_at: now,
+                    ..row
+                }
             }
             None => {
-                site_health::ActiveModel {
-                    id: Set(Uuid::now_v7()),
-                    tenant_id: Set(tenant.id().as_uuid()),
-                    org_id: Set(org),
-                    findings: Set(text),
-                    findings_count: Set(count),
-                    checked_by: Set(checked_by),
-                    checked_at: Set(now),
-                }
-                .insert(&transaction)
-                .await?
+                let row = HealthReport {
+                    id: Uuid::now_v7(),
+                    tenant_id: tenant.id().into(),
+                    org_id: org,
+                    findings: text,
+                    findings_count: count,
+                    checked_by,
+                    checked_at: now,
+                };
+                transaction.insert(row.clone()).exec().await?;
+                row
             }
         };
         transaction.commit().await?;
@@ -182,15 +189,20 @@ impl ContentService {
             .order_by_asc(published::Column::EntryId)
             .limit(MAX_ENTRIES)
             .all(read)
-            .await?;
-        let paths: BTreeSet<(String, String)> =
-            rows.iter().map(|row| (row.locale.clone(), row.path.clone())).collect();
-        let redirects: BTreeSet<(String, String)> = redirect::Entity::find()
-            .scoped(tenant)
-            .all(read)
             .await?
             .into_iter()
-            .map(|row| (row.locale, row.from_path))
+            .map(Published::from)
+            .collect::<Vec<_>>();
+        let paths: BTreeSet<(String, String)> =
+            rows.iter().map(|row| (row.locale.clone(), row.path.clone())).collect();
+        let redirects: BTreeSet<(String, String)> = tenant
+            .db()
+            .read()
+            .find::<RedirectRow>()
+            .select((RedirectRow::LOCALE, RedirectRow::FROM_PATH))
+            .all()
+            .await?
+            .into_iter()
             .collect();
         let mut by_kind: BTreeMap<String, Vec<Finding>> = BTreeMap::new();
         let mut push = |item: Finding| {
@@ -199,8 +211,8 @@ impl ContentService {
                 list.push(item);
             }
         };
-        let mut titles: HashMap<(String, String), Vec<&published::Model>> = HashMap::new();
-        let mut records: BTreeMap<String, Vec<(String, &published::Model)>> = BTreeMap::new();
+        let mut titles: HashMap<(String, String), Vec<&Published>> = HashMap::new();
+        let mut records: BTreeMap<String, Vec<(String, &Published)>> = BTreeMap::new();
         for row in &rows {
             if row.meta_description.trim().is_empty() && !row.noindex {
                 push(finding(
@@ -411,13 +423,16 @@ async fn reports(
     principal: &Principal,
     limit: u64,
 ) -> Result<Vec<HealthReport>, Error> {
-    let scope = principal.scope_condition(&CONTENT_WRITE, site_health::Column::OrgId, None)?;
-    Ok(site_health::Entity::find()
+    let scope =
+        principal.scope(&CONTENT_WRITE, HealthReport::ORG_ID, None::<Col<HealthReport, Uuid>>)?;
+    tenant
+        .db()
+        .read()
+        .find::<HealthReport>()
         .filter(scope)
-        .scoped(tenant)
-        .filter(site_health::Column::FindingsCount.gt(0))
-        .order_by_asc(site_health::Column::OrgId)
+        .filter(HealthReport::FINDINGS_COUNT.gt(0))
+        .order_asc(HealthReport::ORG_ID)
         .limit(limit)
-        .all(tenant.database().read())
-        .await?)
+        .all()
+        .await
 }

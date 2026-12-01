@@ -32,9 +32,12 @@ impl ContentService {
     ) -> Result<Entry, Error> {
         let Revise { forced, restored_from } = revise;
         permissions::require_create(principal)?;
-        let before = Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let before = tenant
+            .db()
+            .read()
+            .find::<Entry>()
+            .filter(Entry::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| entry_not_found(id))?;
         permissions::require_write(principal, &before)?;
@@ -85,23 +88,19 @@ impl ContentService {
             candidate.revised_at = now;
         }
 
-        let transaction = tenant.database().begin_write().await?;
-        if slug_changed && slug_taken(&transaction, tenant, &candidate).await? {
+        let transaction = tenant.db().begin_write().await?;
+        if slug_changed && slug_taken(&transaction, &candidate).await? {
             return Err(slug_conflict(&candidate.slug));
         }
-        let mut update =
-            Entity::update(changed_columns(&before, &candidate)).validate()?.scoped(tenant);
         // Phiên bản đã đọc (`If-Match`), hay ít nhất "chưa ai sửa từ lúc đọc ở trên".
-        update = update.filter(Column::UpdatedAt.eq(expected.unwrap_or(before.updated_at)));
-        let after = match update.exec(&transaction).await {
-            Ok(after) => after,
-            Err(sea_orm::DbErr::RecordNotUpdated) => {
-                return Err(autoxide_kernel::version::changed());
-            }
-            Err(error) if is_unique_violation(&error) => {
+        let update = changed_columns(&transaction, &before, &candidate)
+            .filter(Entry::UPDATED_AT.eq(expected.unwrap_or(before.updated_at)));
+        let after = match update.returning().await {
+            Ok(rows) => rows.into_iter().next().ok_or_else(autoxide_kernel::version::changed)?,
+            Err(error) if autoxide_kernel::db::is_unique_violation(&error) => {
                 return Err(slug_conflict(&candidate.slug));
             }
-            Err(error) => return Err(error.into()),
+            Err(error) => return Err(error),
         };
         if after.custom_fields != before.custom_fields {
             self.custom_fields

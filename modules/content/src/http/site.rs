@@ -264,7 +264,7 @@ pub(crate) async fn public_site(
     Ok(PublicCache::new(Data { data: FrameBody(frame) }, max_age).with_etag(etag))
 }
 
-/// Thân khung website, ghi thẳng từ bản trong cache (không chép cây JSON mỗi request).
+// Thân khung website, ghi thẳng từ bản trong cache (không chép cây JSON mỗi request).
 pub(crate) struct FrameBody(Arc<crate::site::public::PublicSite>);
 
 impl Serialize for FrameBody {

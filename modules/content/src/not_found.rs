@@ -14,20 +14,19 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use autoxide_kernel::database::Database;
+use autoxide_kernel::db::{AllTenants, Bounds, Cond, Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::job::{JobContext, JobHandler};
-use autoxide_kernel::rows::{self, Bounds};
-use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext, TenantId, root_of};
+use autoxide_kernel::tenancy::{OrgId, TenantContext, TenantId, root_of};
 use autoxide_kernel::time::{Duration, Timestamp};
 use autoxide_kernel::unstable::tenancy::Site;
-use sea_orm::sea_query::OnConflict;
-use sea_orm::{ColumnTrait, Condition, EntityTrait, PaginatorTrait, QueryFilter, QuerySelect, Set};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use crate::entity::{not_found_path, published, site_health};
+use crate::entity::not_found_path::NotFoundPathRow;
+use crate::entity::site_health::SiteHealthRow;
 use crate::health::Finding;
+use crate::publishing::Published;
 use crate::service::{ContentService, now};
 
 pub(crate) const SITE_HEALTH_DAILY: &str = "content.site_health_daily";
@@ -77,7 +76,7 @@ fn distance(a: &str, b: &str) -> usize {
 
 /// Trang công khai gần nhất với đường dẫn `missing` trong `pages` (cùng ngôn ngữ): slug cách nhau ít
 /// nhất, không quá nửa độ dài slug (xa hơn thì không gợi ý).
-fn nearest<'a>(missing: &str, pages: &[&'a published::Model]) -> Option<&'a published::Model> {
+fn nearest<'a>(missing: &str, pages: &[&'a Published]) -> Option<&'a Published> {
     let wanted = last_segment(missing).to_lowercase();
     if wanted.is_empty() {
         return None;
@@ -124,63 +123,45 @@ impl ContentService {
         let day = day_of(at);
         let hash = path_hash(locale, path);
         let key = || {
-            Condition::all()
-                .add(not_found_path::Column::TenantId.eq(tenant.id().as_uuid()))
-                .add(not_found_path::Column::OrgId.eq(org))
-                .add(not_found_path::Column::PathHash.eq(hash.as_str()))
-                .add(not_found_path::Column::Day.eq(day.as_str()))
+            Cond::all()
+                .with(NotFoundPathRow::ORG_ID.eq(org))
+                .with(NotFoundPathRow::PATH_HASH.eq(hash.clone()))
+                .with(NotFoundPathRow::DAY.eq(day.clone()))
         };
-        let transaction = tenant.database().begin_write().await?;
-        let changed = rows::adjust::<not_found_path::Entity, _>(
-            &transaction,
-            not_found_path::Column::Hits,
-            key(),
-            1,
-            Bounds::ANY,
-        )
-        .await?;
+        let transaction = tenant.db().begin_write().await?;
+        let changed = bump(&transaction, key()).await?;
         if changed == 0 {
-            let today = not_found_path::Entity::find()
-                .scoped(tenant)
-                .filter(not_found_path::Column::OrgId.eq(org))
-                .filter(not_found_path::Column::Day.eq(day.as_str()))
-                .count(&transaction)
+            let today = transaction
+                .find::<NotFoundPathRow>()
+                .filter(NotFoundPathRow::ORG_ID.eq(org))
+                .filter(NotFoundPathRow::DAY.eq(day.clone()))
+                .count()
                 .await?;
-            if today >= MAX_PATHS_PER_DAY {
+            if u64::try_from(today).unwrap_or(u64::MAX) >= MAX_PATHS_PER_DAY {
                 return Ok(());
             }
-            let inserted = not_found_path::Entity::insert(not_found_path::ActiveModel {
-                id: Set(Uuid::now_v7()),
-                tenant_id: Set(tenant.id().as_uuid()),
-                org_id: Set(org),
-                path_hash: Set(hash.clone()),
-                locale: Set(locale.to_owned()),
-                path: Set(path.to_owned()),
-                day: Set(day.clone()),
-                hits: Set(1),
-            })
-            .on_conflict(
-                OnConflict::columns([
-                    not_found_path::Column::TenantId,
-                    not_found_path::Column::OrgId,
-                    not_found_path::Column::PathHash,
-                    not_found_path::Column::Day,
+            let inserted = transaction
+                .insert(NotFoundPathRow {
+                    id: Uuid::now_v7(),
+                    tenant_id: tenant.id().into(),
+                    org_id: org,
+                    path_hash: hash.clone(),
+                    locale: locale.to_owned(),
+                    path: path.to_owned(),
+                    day: day.clone(),
+                    hits: 1,
+                })
+                .on_conflict_do_nothing([
+                    NotFoundPathRow::TENANT_ID.key(),
+                    NotFoundPathRow::ORG_ID.key(),
+                    NotFoundPathRow::PATH_HASH.key(),
+                    NotFoundPathRow::DAY.key(),
                 ])
-                .do_nothing()
-                .to_owned(),
-            )
-            .exec_without_returning(&transaction)
-            .await?;
+                .exec()
+                .await?;
             if inserted == 0 {
                 // Một yêu cầu khác vừa chèn dòng (Postgres, nhiều kết nối): cộng vào dòng đó.
-                rows::adjust::<not_found_path::Entity, _>(
-                    &transaction,
-                    not_found_path::Column::Hits,
-                    key(),
-                    1,
-                    Bounds::ANY,
-                )
-                .await?;
+                bump(&transaction, key()).await?;
             }
         }
         transaction.commit().await?;
@@ -194,16 +175,18 @@ impl ContentService {
         &self,
         tenant: &TenantContext,
         site: &Site,
-        rows: &[published::Model],
+        rows: &[Published],
         redirects: &BTreeSet<(String, String)>,
         at: Timestamp,
     ) -> Result<Vec<Finding>, Error> {
         let since = day_of(at - Duration::from_hours(24 * (WINDOW_DAYS - 1)));
-        let counted = not_found_path::Entity::find()
-            .scoped(tenant)
-            .filter(not_found_path::Column::OrgId.eq(site.org().as_uuid()))
-            .filter(not_found_path::Column::Day.gte(since))
-            .all(tenant.database().read())
+        let counted = tenant
+            .db()
+            .read()
+            .find::<NotFoundPathRow>()
+            .filter(NotFoundPathRow::ORG_ID.eq(site.org().as_uuid()))
+            .filter(NotFoundPathRow::DAY.gte(since))
+            .all()
             .await?;
         let mut hits: BTreeMap<(String, String), i64> = BTreeMap::new();
         for row in counted {
@@ -211,7 +194,7 @@ impl ContentService {
         }
         let existing: BTreeSet<(&str, &str)> =
             rows.iter().map(|row| (row.locale.as_str(), row.path.as_str())).collect();
-        let mut by_locale: BTreeMap<&str, Vec<&published::Model>> = BTreeMap::new();
+        let mut by_locale: BTreeMap<&str, Vec<&Published>> = BTreeMap::new();
         for row in rows {
             by_locale.entry(row.locale.as_str()).or_default().push(row);
         }
@@ -251,29 +234,30 @@ impl ContentService {
 
     /// Job hằng ngày: kiểm mọi website có bài đã đăng hay có lượt 404, rồi xoá dòng đếm cũ. Một website
     /// lỗi không chặn website khác.
-    pub(crate) async fn daily_site_health(&self, database: &Database) -> Result<u64, Error> {
+    pub(crate) async fn daily_site_health(&self, sweep: &AllTenants<'_>) -> Result<u64, Error> {
         let at = now();
-        // tenant-scope: job hệ thống quét cả database để biết khách nào, website nào cần kiểm.
-        let mut sites: BTreeSet<(Uuid, Option<Uuid>)> = published::Entity::find()
-            .select_only()
-            .column(published::Column::TenantId)
-            .column(published::Column::OrgId)
-            .distinct()
-            .into_tuple::<(Uuid, Option<Uuid>)>()
-            .all(database.read())
+        let read = sweep.read();
+        // Job hệ thống quét cả database (handle mọi khách) để biết khách nào, website nào cần kiểm; `GROUP BY` thay
+        // cho `DISTINCT`. Mỗi website sau đó kiểm trên handle của chính khách đó.
+        let mut sites: BTreeSet<(Uuid, Option<Uuid>)> = read
+            .find::<Published>()
+            .select((Published::TENANT_ID, Published::ORG_ID))
+            .group_by(Published::TENANT_ID)
+            .group_by(Published::ORG_ID)
+            .all()
             .await?
             .into_iter()
+            .map(|(tenant, org): (TenantKey, Option<Uuid>)| (tenant.as_uuid(), org))
             .collect();
-        // tenant-scope: như trên, website chưa có bài nhưng có người hỏi đường dẫn.
-        let asked: Vec<(Uuid, Uuid)> = not_found_path::Entity::find()
-            .select_only()
-            .column(not_found_path::Column::TenantId)
-            .column(not_found_path::Column::OrgId)
-            .distinct()
-            .into_tuple()
-            .all(database.read())
+        // Như trên, website chưa có bài nhưng có người hỏi đường dẫn.
+        let asked: Vec<(TenantKey, Uuid)> = read
+            .find::<NotFoundPathRow>()
+            .select((NotFoundPathRow::TENANT_ID, NotFoundPathRow::ORG_ID))
+            .group_by(NotFoundPathRow::TENANT_ID)
+            .group_by(NotFoundPathRow::ORG_ID)
+            .all()
             .await?;
-        sites.extend(asked.into_iter().map(|(tenant, org)| (tenant, Some(org))));
+        sites.extend(asked.into_iter().map(|(tenant, org)| (tenant.as_uuid(), Some(org))));
         let mut by_tenant: BTreeMap<Uuid, BTreeSet<Uuid>> = BTreeMap::new();
         for (tenant, org) in sites {
             let org = org.unwrap_or_else(|| root_of(TenantId::from_uuid(tenant)).as_uuid());
@@ -316,10 +300,12 @@ impl ContentService {
             Err(error) if error.code() == "site_not_found" => return Ok(false),
             Err(error) => return Err(error),
         };
-        let before = site_health::Entity::find()
-            .scoped(tenant)
-            .filter(site_health::Column::OrgId.eq(org))
-            .one(tenant.database().read())
+        let before = tenant
+            .db()
+            .read()
+            .find::<SiteHealthRow>()
+            .filter(SiteHealthRow::ORG_ID.eq(org))
+            .one()
             .await?;
         if before.as_ref().is_some_and(|row| at.since(row.checked_at) < DAILY_SKIP) {
             return Ok(false);
@@ -335,16 +321,25 @@ impl ContentService {
         at: Timestamp,
     ) -> Result<u64, Error> {
         let oldest = day_of(at - Duration::from_hours(24 * KEEP_DAYS));
-        let transaction = tenant.database().begin_write().await?;
-        let removed = not_found_path::Entity::delete_many()
-            .scoped(tenant)
-            .filter(not_found_path::Column::Day.lt(oldest))
-            .exec(&transaction)
-            .await?
-            .rows_affected;
+        let transaction = tenant.db().begin_write().await?;
+        let removed = transaction
+            .delete::<NotFoundPathRow>()
+            .filter(NotFoundPathRow::DAY.lt(oldest))
+            .exec()
+            .await?;
         transaction.commit().await?;
         Ok(removed)
     }
+}
+
+/// Cộng một lượt vào dòng `key` (website, đường dẫn, ngày; khách do handle lọc); trả số dòng đổi.
+async fn bump(transaction: &TenantTx, key: Cond<NotFoundPathRow>) -> Result<u64, Error> {
+    transaction
+        .update::<NotFoundPathRow>()
+        .adjust(NotFoundPathRow::HITS, 1, Bounds::ANY)
+        .filter(key)
+        .exec()
+        .await
 }
 
 /// Bộ chạy job hằng ngày.
@@ -353,7 +348,8 @@ pub(crate) struct DailyHealth(pub std::sync::Arc<ContentService>);
 #[autoxide_kernel::async_trait]
 impl JobHandler for DailyHealth {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        self.0.daily_site_health(&job.database).await.map(|_| ())
+        let sweep = job.all_tenants("content: websites to check every day, across every tenant");
+        self.0.daily_site_health(&sweep).await.map(|_| ())
     }
 }
 

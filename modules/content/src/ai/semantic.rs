@@ -194,7 +194,7 @@ pub(crate) struct Hit {
 impl ContentService {
     /// Xếp job lập lại index của mục `entry_id`, trong `connection` (transaction của thay đổi).
     /// Embedding tắt thì không làm gì.
-    pub(crate) async fn enqueue_index<C: ConnectionTrait>(
+    pub(crate) async fn enqueue_index<C: autoxide_kernel::db::Executor>(
         &self,
         tenant: &TenantContext,
         connection: &C,

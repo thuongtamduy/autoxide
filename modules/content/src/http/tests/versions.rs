@@ -112,6 +112,9 @@ async fn tim_chuyen_huong_theo_q() {
         };
         assert_eq!(found("khuyen%20mai").await.len(), 0, "khoảng trắng không phải dấu gạch");
         assert_eq!(found("khuyen-mai").await, ["/khuyến-mãi-cũ"]);
+        // Có dấu hay không dấu đều tìm được (`q` được bỏ dấu như `search_key`).
+        assert_eq!(found("khuy%E1%BA%BFn").await, ["/khuyến-mãi-cũ"], "q có dấu");
+        assert_eq!(found("KHUY%E1%BA%BEN-M%C3%83I").await, ["/khuyến-mãi-cũ"], "q có dấu, chữ hoa");
         assert_eq!(found("SHOP.EXAMPLE").await, ["/khuyến-mãi-cũ"], "tìm cả địa chỉ đích");
         assert_eq!(found("about").await, ["/about-us"]);
         assert_eq!(found("50%25").await.len(), 0, "`%` là chữ thường");
