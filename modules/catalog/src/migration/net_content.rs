@@ -18,7 +18,7 @@ const COLUMNS: [(&str, &str); 4] = [
     ("catalog_storefront_entries", "unit_price_unit"),
 ];
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl MigrationTrait for AddNetContent {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         for (table, column) in COLUMNS {

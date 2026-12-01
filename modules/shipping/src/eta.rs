@@ -4,9 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use autoxide_kernel::time::{self, Date, Timestamp};
-use jiff::SignedDuration;
-use jiff::tz::TimeZone;
+use autoxide_kernel::time::{Date, Duration, TimeOfDay, TimeZone, Timestamp};
 
 use crate::api::Eta;
 
@@ -35,7 +33,7 @@ impl Calendar {
     /// Lịch mặc định khi phương thức không gắn lịch: thứ Hai – thứ Bảy, giờ Việt Nam.
     pub(crate) fn standard() -> Self {
         Calendar {
-            time_zone: time::zone(DEFAULT_TIME_ZONE).unwrap_or(TimeZone::UTC),
+            time_zone: TimeZone::get(DEFAULT_TIME_ZONE).unwrap_or(TimeZone::UTC),
             working_weekdays: 0b011_1111,
             days: BTreeMap::new(),
         }
@@ -45,7 +43,9 @@ impl Calendar {
         match self.days.get(&day) {
             Some(DayRule::Closed) => false,
             Some(DayRule::Special(_)) => true,
-            None => self.working_weekdays & (1 << day.weekday().to_monday_zero_offset()) != 0,
+            None => {
+                self.working_weekdays & (1 << (day.day_of_week().number_from_monday() - 1)) != 0
+            }
         }
     }
 
@@ -86,14 +86,9 @@ impl Calendar {
     /// Lúc `minute` phút của ngày `day` theo múi giờ lịch, ra UTC.
     fn at(&self, day: Date, minute: i32) -> Option<Timestamp> {
         let minute = minute.clamp(0, 1439);
-        let clock = jiff::civil::Time::new(
-            i8::try_from(minute / 60).ok()?,
-            i8::try_from(minute % 60).ok()?,
-            0,
-            0,
-        )
-        .ok()?;
-        time::from_local(&self.time_zone, day.to_jiff().to_datetime(clock))
+        let clock =
+            TimeOfDay::new(i8::try_from(minute / 60).ok()?, i8::try_from(minute % 60).ok()?, 0)?;
+        self.time_zone.to_timestamp(day.at(clock))
     }
 }
 
@@ -112,9 +107,9 @@ pub(crate) fn estimate(
         (false, Some(days)) => days,
         (false, None) => return None,
     };
-    let local = at.in_zone(&calendar.time_zone);
-    let today = Date::from(local.date());
-    let minute = i32::from(local.hour()) * 60 + i32::from(local.minute());
+    let local = at.to_local(&calendar.time_zone);
+    let today = local.date();
+    let minute = minute_of(local.time());
     let cutoff = calendar.cutoff(today, cutoff_minute);
     let in_time = calendar.works(today) && cutoff.is_none_or(|limit| minute < limit);
     let dispatch =
@@ -124,8 +119,13 @@ pub(crate) fn estimate(
         calendar.add_working(dispatch, min),
         calendar.add_working(dispatch, max),
         order_by,
-        calendar.time_zone.iana_name().unwrap_or("UTC"),
+        calendar.time_zone.name(),
     ))
+}
+
+/// Phút từ 0 giờ của một giờ trong ngày.
+fn minute_of(time: TimeOfDay) -> i32 {
+    i32::from(time.hour()) * 60 + i32::from(time.minute())
 }
 
 /// Giờ mở cửa mặc định (phút từ 0 giờ) khi cửa hàng chưa khai trong hồ sơ công khai.
@@ -145,10 +145,7 @@ impl Hours {
         let Some(ranges) = ranges else { return Hours(None) };
         let mut days: BTreeMap<u8, (i32, i32)> = BTreeMap::new();
         for range in ranges {
-            let minutes = |time: autoxide_kernel::time::TimeOfDay| {
-                i32::from(time.hour()) * 60 + i32::from(time.minute())
-            };
-            let (opens, closes) = (minutes(range.opens), minutes(range.closes));
+            let (opens, closes) = (minute_of(range.opens), minute_of(range.closes));
             let entry = days.entry(range.day).or_insert((opens, closes));
             entry.0 = entry.0.min(opens);
             entry.1 = entry.1.max(closes);
@@ -160,7 +157,7 @@ impl Hours {
         if !calendar.works(day) {
             return None;
         }
-        let weekday = day.weekday().to_monday_one_offset().unsigned_abs();
+        let weekday = day.day_of_week().number_from_monday().unsigned_abs();
         match &self.0 {
             None => Some((DEFAULT_OPENS, DEFAULT_CLOSES)),
             Some(days) => days.get(&weekday).copied(),
@@ -176,10 +173,10 @@ pub(crate) fn ready_at(
     at: Timestamp,
     prep_hours: i32,
 ) -> Timestamp {
-    let ready = at + SignedDuration::from_hours(i64::from(prep_hours.max(0)));
-    let local = ready.in_zone(&calendar.time_zone);
-    let mut day = Date::from(local.date());
-    let minute = i32::from(local.hour()) * 60 + i32::from(local.minute());
+    let ready = at + Duration::from_hours(i64::from(prep_hours.max(0)));
+    let local = ready.to_local(&calendar.time_zone);
+    let mut day = local.date();
+    let minute = minute_of(local.time());
     if let Some((opens, closes)) = hours.window(calendar, day) {
         if minute >= opens && minute < closes {
             return ready;
@@ -203,9 +200,8 @@ mod tests {
     use super::*;
 
     fn vn(day: i8, hour: i8, minute: i8) -> Timestamp {
-        let vietnam = time::zone("Asia/Ho_Chi_Minh").unwrap();
-        time::from_local(&vietnam, jiff::civil::datetime(2026, 11, day, hour, minute, 0, 0))
-            .unwrap()
+        let vietnam = TimeZone::get("Asia/Ho_Chi_Minh").unwrap();
+        vietnam.to_timestamp(date(day).at(TimeOfDay::new(hour, minute, 0).unwrap())).unwrap()
     }
 
     fn date(day: i8) -> Date {

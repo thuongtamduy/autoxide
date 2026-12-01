@@ -4,8 +4,8 @@
 use std::sync::Arc;
 
 use autoxide_kernel::storage::Storage;
+use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{MemoryStorage, TestApp, TestDatabase};
-use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 
 use super::public::drain;

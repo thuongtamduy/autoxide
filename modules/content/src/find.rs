@@ -4,14 +4,15 @@
 //! `YYYY-MM-DD` hay RFC 3339, so `>` `<` `>=` `<=` hay khoảng `a..b`).
 
 use autoxide_kernel::access::{OrgTarget, Permission, Principal};
+use autoxide_kernel::db::{Col, Cond, Queries as _};
 use autoxide_kernel::error::Error;
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_kernel::tenancy::{OrgTree, TenantContext};
 use autoxide_kernel::time::{Date, Duration, Timestamp};
-use autoxide_kernel::unstable::find::{FinderSource, Found, SearchFilter, SearchOp, SearchQuery};
-use sea_orm::sea_query::{Condition, Expr, ExprTrait, SimpleExpr};
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
+use autoxide_kernel::unstable::find::{
+    FinderSource, Found, SearchFilter, SearchOp, SearchQuery, SearchScope,
+};
 
-use crate::entity::entry::{Column, Entity};
+use crate::entries::Entry;
 use crate::permissions::CONTENT_READ;
 
 pub(crate) struct Entries;
@@ -54,26 +55,30 @@ impl FinderSource for Entries {
         query: &SearchQuery,
         limit: u16,
     ) -> Result<Vec<Found>, Error> {
-        let scope =
-            principal.scope_condition(&CONTENT_READ, Column::OrgId, Some(Column::CreatedBy))?;
-        let mut select = Entity::find().filter(scope).scoped(tenant);
+        let scope = principal.scope(&CONTENT_READ, Entry::ORG_ID, Some(Entry::CREATED_BY))?;
+        let db = tenant.db();
+        let read = db.read();
+        let mut select = read.find::<Entry>().filter(scope);
         if !query.text.is_empty() {
-            select =
-                select.filter(autoxide_kernel::search::contains(Column::SearchKey, &query.text));
+            select = select
+                .filter(Entry::SEARCH_KEY.contains(&autoxide_kernel::search::fold(&query.text)));
         }
-        if let Some(scope) = query.scope_condition(tenant, Column::OrgId) {
-            select = select.filter(scope);
+        match query.scope {
+            SearchScope::Node(org) => select = select.filter(Entry::ORG_ID.eq(Some(org.as_uuid()))),
+            SearchScope::Subtree(org) => {
+                // Nút của nhánh đọc trước (cây nút của một khách nhỏ); cùng nghĩa với subquery trên bảng closure.
+                let nodes = OrgTree::descendants(&read, tenant.id(), &[org]).await?;
+                select = select
+                    .filter(Entry::ORG_ID.is_in(nodes.iter().map(|node| Some(node.as_uuid()))));
+            }
+            _ => {}
         }
         for filter in &query.filters {
             if let Some(condition) = condition(filter) {
                 select = select.filter(condition);
             }
         }
-        let rows = select
-            .order_by_desc(Column::UpdatedAt)
-            .limit(u64::from(limit))
-            .all(tenant.database().read())
-            .await?;
+        let rows = select.order_desc(Entry::UPDATED_AT).limit(u64::from(limit)).all().await?;
         Ok(rows
             .into_iter()
             .map(|row| {
@@ -85,52 +90,48 @@ impl FinderSource for Entries {
 }
 
 /// Điều kiện SQL của một bộ lọc; trường lạ hay giá trị sai thì `None` (bỏ qua).
-fn condition(filter: &SearchFilter) -> Option<Condition> {
-    let text = |column: Column| -> Option<SimpleExpr> {
+fn condition(filter: &SearchFilter) -> Option<Cond<Entry>> {
+    let text = |column: Col<Entry, String>| -> Option<Cond<Entry>> {
         match &filter.op {
             SearchOp::Eq(value) => Some(column.eq(value.to_lowercase())),
             _ => None,
         }
     };
-    let time = |column: Column| -> Option<Condition> {
+    let time = |column: Col<Entry, Timestamp>| -> Option<Cond<Entry>> {
         let at = |value: &str| instant(value);
-        Some(Condition::all().add(match &filter.op {
+        Some(match &filter.op {
             SearchOp::Eq(value) => {
                 let from = at(value)?;
-                return Some(
-                    Condition::all()
-                        .add(column.gte(from))
-                        .add(column.lt(from + Duration::from_hours(24))),
-                );
+                Cond::all().with(column.gte(from)).with(column.lt(from + Duration::from_hours(24)))
             }
             SearchOp::Gt(value) => column.gt(at(value)?),
             SearchOp::Ge(value) => column.gte(at(value)?),
             SearchOp::Lt(value) => column.lt(at(value)?),
             SearchOp::Le(value) => column.lte(at(value)?),
             SearchOp::Range(from, to) => {
-                let mut both = Condition::all();
+                let mut both = Cond::all();
                 if !from.is_empty() {
-                    both = both.add(column.gte(at(from)?));
+                    both = both.with(column.gte(at(from)?));
                 }
                 if !to.is_empty() {
-                    both = both.add(column.lte(at(to)?));
+                    both = both.with(column.lte(at(to)?));
                 }
-                return Some(both);
+                both
             }
             // `SearchOp` is `#[non_exhaustive]`: an operator this build does not know matches nothing (a condition that
             // is always false), never "no filter".
-            _ => return Some(Condition::all().add(Expr::val(1).eq(0))),
-        }))
+            _ => Cond::any(),
+        })
     };
     let condition = match filter.field.as_str() {
-        "status" => Condition::all().add(text(Column::Status)?),
-        "kind" => Condition::all().add(text(Column::Kind)?),
-        "locale" => Condition::all().add(text(Column::Locale)?),
-        "updated" => time(Column::UpdatedAt)?,
-        "created" => time(Column::CreatedAt)?,
+        "status" => text(Entry::STATUS)?,
+        "kind" => text(Entry::KIND)?,
+        "locale" => text(Entry::LOCALE)?,
+        "updated" => time(Entry::UPDATED_AT)?,
+        "created" => time(Entry::CREATED_AT)?,
         _ => return None,
     };
-    Some(if filter.negated { condition.not() } else { condition })
+    Some(if filter.negated { !condition } else { condition })
 }
 
 /// `YYYY-MM-DD` (đầu ngày, UTC) hay RFC 3339.
@@ -164,14 +165,15 @@ impl autoxide_kernel::unstable::resolve::CodeResolver for BySlug {
         if slug.is_empty() {
             return Ok(None);
         }
-        let scope =
-            principal.scope_condition(&CONTENT_READ, Column::OrgId, Some(Column::CreatedBy))?;
-        let row = Entity::find()
+        let scope = principal.scope(&CONTENT_READ, Entry::ORG_ID, Some(Entry::CREATED_BY))?;
+        let row = tenant
+            .db()
+            .read()
+            .find::<Entry>()
             .filter(scope)
-            .scoped(tenant)
-            .filter(Column::Slug.eq(slug))
-            .order_by_desc(Column::UpdatedAt)
-            .one(tenant.database().read())
+            .filter(Entry::SLUG.eq(slug))
+            .order_desc(Entry::UPDATED_AT)
+            .one()
             .await?;
         Ok(row.map(|row| {
             Found::new(row.id.to_string(), row.title, "content.entries")

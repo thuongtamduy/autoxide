@@ -5,32 +5,24 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{Path, Routes, Schema, State, ValidJson, Validate, endpoint};
 use autoxide_kernel::response::{Created, Data, Problem};
+use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
-use axum::extract::{Path, State};
 use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::copywriting::draft_fields;
 use crate::entity::suggestion;
 use crate::permissions::PRODUCTS_WRITE;
 use crate::service::CatalogService;
 
-pub(crate) fn routes(service: Arc<CatalogService>) -> OpenApiRouter {
-    OpenApiRouter::new()
-        .routes(routes!(create_suggestion))
-        .routes(routes!(apply_suggestion))
-        .routes(routes!(discard_suggestion))
-        .with_state(service)
+pub(crate) fn routes(service: Arc<CatalogService>) -> Routes {
+    routes![create_suggestion, apply_suggestion, discard_suggestion,].with_state(service)
 }
 
 /// Which language to draft.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = CatalogSuggestionRequest)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SuggestionRequest {
@@ -40,7 +32,7 @@ pub(crate) struct SuggestionRequest {
 }
 
 /// An AI draft of a product's description and SEO texts. It changes nothing until applied.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = CatalogSuggestion)]
 pub(crate) struct SuggestionResponse {
     pub id: Uuid,
@@ -83,12 +75,11 @@ impl From<suggestion::Model> for SuggestionResponse {
 /// Requires `catalog.products.write` covering the product and the plan feature `catalog.ai`. The
 /// draft only uses facts already in the product's texts and is saved as `pending`: nothing on the
 /// product changes until someone applies it (`POST /suggestions/{id}/apply`).
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/products/{id}/suggestions",
-    extensions(("x-permissions" = json!(["catalog.products.write"]))),
+    permission = "catalog.products.write",
     operation_id = "create_catalog_suggestion",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the product.")),
     request_body = SuggestionRequest,
     responses(
@@ -118,12 +109,11 @@ async fn create_suggestion(
 /// Requires `catalog.products.write` covering the product. Writes the non-empty draft fields into
 /// the product's text in the draft's language (name and address unchanged) and marks the product
 /// `ai_assisted`. Change anything you want first with `PUT /products/{id}/translations/{locale}`.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/suggestions/{id}/apply",
-    extensions(("x-permissions" = json!(["catalog.products.write"]))),
+    permission = "catalog.products.write",
     operation_id = "apply_catalog_suggestion",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the draft.")),
     responses(
         (status = 200, description = "The draft, now `applied`.", body = Data<SuggestionResponse>),
@@ -148,12 +138,11 @@ async fn apply_suggestion(
 /// Discard an AI draft.
 ///
 /// Requires `catalog.products.write` covering the product.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/suggestions/{id}/discard",
-    extensions(("x-permissions" = json!(["catalog.products.write"]))),
+    permission = "catalog.products.write",
     operation_id = "discard_catalog_suggestion",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the draft.")),
     responses(
         (status = 200, description = "The draft, now `discarded`.", body = Data<SuggestionResponse>),

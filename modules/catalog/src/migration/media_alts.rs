@@ -13,7 +13,7 @@ impl MigrationName for CreateMediaAlts {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl MigrationTrait for CreateMediaAlts {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         let mut alts = table("catalog_product_media_alts");

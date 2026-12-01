@@ -4,21 +4,20 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use autoxide_kernel::access::{OrgTarget, Principal};
+use autoxide_kernel::db::{
+    AcceptedBy, Col, Queries, Tenant, TenantKey, TenantTx, is_unique_violation,
+};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::money::{Currency, Money};
-use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
-use autoxide_kernel::tenancy::{OrgId, OrgTree, ScopeExt, TenantContext};
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, Condition, ConnectionTrait, EntityTrait, QueryFilter,
-    QueryOrder, Set,
-};
+use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext};
 use uuid::Uuid;
 
 use crate::api::MethodKind;
-use crate::entity::{method, pickup_point, rate};
+use crate::entity::{MethodRow, PickupPointRow, RateRow};
 use crate::errors;
 use crate::permissions::SETTINGS_MANAGE;
-use crate::service::{ShippingService, check_length, now, unique_violation};
+use crate::service::{ShippingService, check_length, now};
 use crate::settings::{
     MethodFields, MethodView, PickupInput, RateInput, check_overlaps, default_org, fail_if_any,
     find_method, find_zone, readable, writable,
@@ -33,17 +32,17 @@ impl ShippingService {
         principal: &Principal,
         org: Option<Uuid>,
         page: &PageRequest,
-    ) -> Result<Page<method::Model>, Error> {
-        let mut condition = Condition::all().add(principal.scope_condition(
+    ) -> Result<Page<MethodRow>, Error> {
+        let read = tenant.db().read();
+        let mut select = read.find::<MethodRow>().filter(principal.scope(
             &SETTINGS_MANAGE,
-            method::Column::OrgId,
-            None,
+            MethodRow::ORG_ID,
+            None::<Col<MethodRow, Uuid>>,
         )?);
         if let Some(org) = org {
-            condition = condition.add(method::Column::OrgId.eq(org));
+            select = select.filter(MethodRow::ORG_ID.eq(org));
         }
-        let select = method::Entity::find().filter(condition).scoped(tenant);
-        fetch_page(select, method::Column::Id, |row| row.id, page, tenant.database().read()).await
+        select.page(MethodRow::ID, page).await
     }
 
     pub(crate) async fn get_method(
@@ -52,11 +51,13 @@ impl ShippingService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<MethodView, Error> {
-        let read = tenant.database().read();
-        let method = find_method(read, tenant, id).await?;
-        readable(principal, read, &SETTINGS_MANAGE, method.org_id, || errors::method_not_found(id))
-            .await?;
-        view_of(read, tenant, method).await
+        let read = tenant.db().read();
+        let method = find_method(&read, id).await?;
+        readable(principal, &read, &SETTINGS_MANAGE, method.org_id, || {
+            errors::method_not_found(id)
+        })
+        .await?;
+        view_of(&read, method).await
     }
 
     pub(crate) async fn create_method(
@@ -70,9 +71,9 @@ impl ShippingService {
             None => default_org(tenant, principal, &SETTINGS_MANAGE)?.as_uuid(),
         };
         let at = now();
-        let blank = method::Model {
+        let blank = MethodRow {
             id: Uuid::now_v7(),
-            tenant_id: tenant.id().as_uuid(),
+            tenant_id: TenantKey::new(tenant.id()),
             org_id: org,
             code: String::new(),
             kind: String::new(),
@@ -99,7 +100,7 @@ impl ShippingService {
             updated_at: at,
         };
         let row = apply(blank, fields, true)?;
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         principal
             .require_write_at(
                 &transaction,
@@ -107,17 +108,15 @@ impl ShippingService {
                 OrgTarget::new(OrgId::from_uuid(org), None),
             )
             .await?;
-        let code = row.code.clone();
-        let active: method::ActiveModel = row.into();
-        let inserted = match active.insert(&transaction).await {
-            Ok(row) => row,
-            Err(error) if unique_violation(&error).is_some() => {
-                return Err(errors::method_code_taken(&code));
+        match transaction.insert(row.clone()).exec().await {
+            Ok(_) => {}
+            Err(error) if is_unique_violation(&error) => {
+                return Err(errors::method_code_taken(&row.code));
             }
-            Err(error) => return Err(error.into()),
-        };
+            Err(error) => return Err(error),
+        }
         transaction.commit().await?;
-        Ok(MethodView { method: inserted, rates: Vec::new(), pickup_points: Vec::new() })
+        Ok(MethodView { method: row, rates: Vec::new(), pickup_points: Vec::new() })
     }
 
     pub(crate) async fn update_method(
@@ -127,20 +126,17 @@ impl ShippingService {
         id: Uuid,
         fields: MethodFields,
     ) -> Result<MethodView, Error> {
-        let transaction = tenant.database().begin_write().await?;
-        let current = find_method(&transaction, tenant, id).await?;
+        let transaction = tenant.db().begin_write().await?;
+        let current = find_method(&transaction, id).await?;
         writable(principal, &transaction, &SETTINGS_MANAGE, current.org_id, || {
             errors::method_not_found(id)
         })
         .await?;
         let mut row = apply(current, fields, false)?;
         row.updated_at = now();
-        let mut active: method::ActiveModel = row.into();
-        // Mọi cột coi như đã đổi: `apply` đã dựng lại toàn bộ dòng.
-        active = active.reset_all();
-        active.id = sea_orm::ActiveValue::Unchanged(id);
-        let row = active.update(&transaction).await?;
-        let view = view_of(&transaction, tenant, row).await?;
+        // Ghi mọi cột đổi được: `apply` đã dựng lại toàn bộ dòng.
+        save(&transaction, &row).await?;
+        let view = view_of(&transaction, row).await?;
         transaction.commit().await?;
         Ok(view)
     }
@@ -151,27 +147,19 @@ impl ShippingService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<(), Error> {
-        let transaction = tenant.database().begin_write().await?;
-        let current = find_method(&transaction, tenant, id).await?;
+        let transaction = tenant.db().begin_write().await?;
+        let current = find_method(&transaction, id).await?;
         writable(principal, &transaction, &SETTINGS_MANAGE, current.org_id, || {
             errors::method_not_found(id)
         })
         .await?;
-        rate::Entity::delete_many()
-            .filter(rate::Column::MethodId.eq(id))
-            .scoped(tenant)
-            .exec(&transaction)
+        transaction.delete::<RateRow>().filter(RateRow::METHOD_ID.eq(id)).exec().await?;
+        transaction
+            .delete::<PickupPointRow>()
+            .filter(PickupPointRow::METHOD_ID.eq(id))
+            .exec()
             .await?;
-        pickup_point::Entity::delete_many()
-            .filter(pickup_point::Column::MethodId.eq(id))
-            .scoped(tenant)
-            .exec(&transaction)
-            .await?;
-        method::Entity::delete_many()
-            .filter(method::Column::Id.eq(id))
-            .scoped(tenant)
-            .exec(&transaction)
-            .await?;
+        transaction.delete::<MethodRow>().filter(MethodRow::ID.eq(id)).exec().await?;
         transaction.commit().await?;
         Ok(())
     }
@@ -227,8 +215,8 @@ impl ShippingService {
         fail_if_any(problems)?;
         check_overlaps(&rates)?;
 
-        let transaction = tenant.database().begin_write().await?;
-        let method = find_method(&transaction, tenant, id).await?;
+        let transaction = tenant.db().begin_write().await?;
+        let method = find_method(&transaction, id).await?;
         writable(principal, &transaction, &SETTINGS_MANAGE, method.org_id, || {
             errors::method_not_found(id)
         })
@@ -255,35 +243,30 @@ impl ShippingService {
         fail_if_any(problems)?;
         let zone_ids: BTreeSet<Uuid> = rates.iter().map(|input| input.zone_id).collect();
         for zone_id in &zone_ids {
-            let zone = find_zone(&transaction, tenant, *zone_id).await?;
+            let zone = find_zone(&transaction, *zone_id).await?;
             readable(principal, &transaction, &SETTINGS_MANAGE, zone.org_id, || {
                 errors::zone_not_found(*zone_id)
             })
             .await?;
         }
-        rate::Entity::delete_many()
-            .filter(rate::Column::MethodId.eq(id))
-            .scoped(tenant)
-            .exec(&transaction)
+        transaction.delete::<RateRow>().filter(RateRow::METHOD_ID.eq(id)).exec().await?;
+        transaction
+            .insert_many(rates.iter().map(|input| RateRow {
+                id: Uuid::now_v7(),
+                tenant_id: TenantKey::new(tenant.id()),
+                method_id: id,
+                zone_id: input.zone_id,
+                min_weight_grams: input.min_weight_grams,
+                max_weight_grams: input.max_weight_grams,
+                max_side_mm: input.max_side_mm,
+                amount_minor: input.amount.minor(),
+                currency: method.currency.clone(),
+                step_grams: input.step_grams,
+                step_amount_minor: input.step_amount.map(Money::minor),
+            }))
+            .exec()
             .await?;
-        for input in &rates {
-            rate::ActiveModel {
-                id: Set(Uuid::now_v7()),
-                tenant_id: Set(tenant.id().as_uuid()),
-                method_id: Set(id),
-                zone_id: Set(input.zone_id),
-                min_weight_grams: Set(input.min_weight_grams),
-                max_weight_grams: Set(input.max_weight_grams),
-                max_side_mm: Set(input.max_side_mm),
-                amount_minor: Set(input.amount.minor()),
-                currency: Set(method.currency.clone()),
-                step_grams: Set(input.step_grams),
-                step_amount_minor: Set(input.step_amount.map(Money::minor)),
-            }
-            .insert(&transaction)
-            .await?;
-        }
-        let view = view_of(&transaction, tenant, method).await?;
+        let view = view_of(&transaction, method).await?;
         transaction.commit().await?;
         Ok(view)
     }
@@ -323,8 +306,8 @@ impl ShippingService {
             }
         }
         fail_if_any(problems)?;
-        let transaction = tenant.database().begin_write().await?;
-        let method = find_method(&transaction, tenant, id).await?;
+        let transaction = tenant.db().begin_write().await?;
+        let method = find_method(&transaction, id).await?;
         writable(principal, &transaction, &SETTINGS_MANAGE, method.org_id, || {
             errors::method_not_found(id)
         })
@@ -347,24 +330,23 @@ impl ShippingService {
             }
         }
         fail_if_any(problems)?;
-        pickup_point::Entity::delete_many()
-            .filter(pickup_point::Column::MethodId.eq(id))
-            .scoped(tenant)
-            .exec(&transaction)
+        transaction
+            .delete::<PickupPointRow>()
+            .filter(PickupPointRow::METHOD_ID.eq(id))
+            .exec()
             .await?;
-        for point in &points {
-            pickup_point::ActiveModel {
-                id: Set(Uuid::now_v7()),
-                tenant_id: Set(tenant.id().as_uuid()),
-                method_id: Set(id),
-                org_id: Set(point.org_id),
-                instructions: Set(point.instructions.trim().to_owned()),
-                prep_hours: Set(point.prep_hours),
-            }
-            .insert(&transaction)
+        transaction
+            .insert_many(points.iter().map(|point| PickupPointRow {
+                id: Uuid::now_v7(),
+                tenant_id: TenantKey::new(tenant.id()),
+                method_id: id,
+                org_id: point.org_id,
+                instructions: point.instructions.trim().to_owned(),
+                prep_hours: point.prep_hours,
+            }))
+            .exec()
             .await?;
-        }
-        let view = view_of(&transaction, tenant, method).await?;
+        let view = view_of(&transaction, method).await?;
         transaction.commit().await?;
         Ok(view)
     }
@@ -372,11 +354,7 @@ impl ShippingService {
 
 /// Áp `fields` lên `row` và kiểm toàn bộ dòng. `creating`: `code`, `kind`, `names`, `currency`
 /// bắt buộc; khi sửa thì không đổi được `code`, `kind`, `org_id`, `currency`.
-fn apply(
-    mut row: method::Model,
-    fields: MethodFields,
-    creating: bool,
-) -> Result<method::Model, Error> {
+fn apply(mut row: MethodRow, fields: MethodFields, creating: bool) -> Result<MethodRow, Error> {
     let mut problems = Vec::new();
     let immutable = |problems: &mut Vec<FieldError>, field: &str| {
         problems.push(FieldError::new(
@@ -561,23 +539,55 @@ fn apply(
     Ok(row)
 }
 
-async fn view_of<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
-    method: method::Model,
-) -> Result<MethodView, Error> {
-    let rates = rate::Entity::find()
-        .filter(rate::Column::MethodId.eq(method.id))
-        .scoped(tenant)
-        .order_by_asc(rate::Column::ZoneId)
-        .order_by_asc(rate::Column::MinWeightGrams)
-        .all(connection)
+/// Ghi mọi cột đổi được của phương thức (`id`, `tenant_id`, `created_at` giữ nguyên).
+async fn save(transaction: &TenantTx, row: &MethodRow) -> Result<(), Error> {
+    transaction
+        .update::<MethodRow>()
+        .set(MethodRow::ORG_ID, row.org_id)
+        .set(MethodRow::CODE, row.code.clone())
+        .set(MethodRow::KIND, row.kind.clone())
+        .set(MethodRow::NAMES, row.names.clone())
+        .set(MethodRow::ACTIVE, row.active)
+        .set(MethodRow::POSITION, row.position)
+        .set(MethodRow::CARRIER_ACCOUNT_ID, row.carrier_account_id)
+        .set(MethodRow::SERVICE_CODE, row.service_code.clone())
+        .set(MethodRow::FREE_OVER_MINOR, row.free_over_minor)
+        .set(MethodRow::HANDLING_FEE_MINOR, row.handling_fee_minor)
+        .set(MethodRow::CURRENCY, row.currency.clone())
+        .set(MethodRow::TAX_CATEGORY, row.tax_category.clone())
+        .set(MethodRow::VOLUMETRIC_DIVISOR, row.volumetric_divisor)
+        .set(MethodRow::DEFAULT_ITEM_WEIGHT_GRAMS, row.default_item_weight_grams)
+        .set(MethodRow::COUNTRIES, row.countries.clone())
+        .set(MethodRow::ESTIMATED_MIN_DAYS, row.estimated_min_days)
+        .set(MethodRow::ESTIMATED_MAX_DAYS, row.estimated_max_days)
+        .set(MethodRow::CALENDAR_ID, row.calendar_id)
+        .set(MethodRow::CUTOFF_MINUTE, row.cutoff_minute)
+        .set(MethodRow::SAME_DAY, row.same_day)
+        .set(MethodRow::HOLD_DAYS, row.hold_days)
+        .set(MethodRow::AUTO_BOOK, row.auto_book)
+        .set(MethodRow::UPDATED_AT, row.updated_at)
+        .filter(MethodRow::ID.eq(row.id))
+        .exec()
         .await?;
-    let pickup_points = pickup_point::Entity::find()
-        .filter(pickup_point::Column::MethodId.eq(method.id))
-        .scoped(tenant)
-        .order_by_asc(pickup_point::Column::Id)
-        .all(connection)
+    Ok(())
+}
+
+async fn view_of<H: Queries>(db: &H, method: MethodRow) -> Result<MethodView, Error>
+where
+    Tenant: AcceptedBy<H::Access>,
+{
+    let rates = db
+        .find::<RateRow>()
+        .filter(RateRow::METHOD_ID.eq(method.id))
+        .order_asc(RateRow::ZONE_ID)
+        .order_asc(RateRow::MIN_WEIGHT_GRAMS)
+        .all()
+        .await?;
+    let pickup_points = db
+        .find::<PickupPointRow>()
+        .filter(PickupPointRow::METHOD_ID.eq(method.id))
+        .order_asc(PickupPointRow::ID)
+        .all()
         .await?;
     Ok(MethodView { method, rates, pickup_points })
 }

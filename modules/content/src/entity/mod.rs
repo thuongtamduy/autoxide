@@ -1,4 +1,4 @@
-//! Entity (SeaORM) của các bảng `content_…`. Chỉ dùng trong module này.
+//! Bản ghi (`Record` của lớp `db`) của các bảng `content_…`. Chỉ dùng trong module này.
 
 pub(crate) mod ai_turn;
 pub(crate) mod author;
@@ -17,9 +17,6 @@ pub(crate) mod not_found_path;
 pub(crate) mod page_template;
 pub(crate) mod placement;
 pub(crate) mod published;
-// Chỉ còn dữ liệu đo và test ghi bằng SeaORM; đường chạy dùng `publishing::words::IndexedWord`.
-#[cfg(any(test, feature = "bench-seed"))]
-pub(crate) mod published_word;
 pub(crate) mod redirect;
 pub(crate) mod revision;
 pub(crate) mod schedule;

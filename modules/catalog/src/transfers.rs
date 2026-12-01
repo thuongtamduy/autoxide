@@ -15,7 +15,7 @@
 //!   thống). Job chạy lại sau khi đã xong thì không làm gì.
 //! - Lịch [`CLEANUP`] mỗi ngày xoá file của lần nhập / xuất cũ hơn [`KEEP_DAYS`] ngày.
 
-use jiff::SignedDuration;
+use autoxide_kernel::time::Duration;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -730,7 +730,7 @@ async fn collect(mut stream: ByteStream) -> Result<Vec<u8>, Error> {
 /// Bộ chạy job [`IMPORT`] và [`EXPORT`].
 pub(crate) struct Transfers(pub(crate) Arc<CatalogService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for Transfers {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let tenant = job
@@ -751,11 +751,11 @@ impl JobHandler for Transfers {
 /// nhật ký).
 pub(crate) struct Cleanup(pub(crate) Arc<CatalogService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for Cleanup {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let Some(storage) = self.0.storage.clone() else { return Ok(()) };
-        let before = now() - SignedDuration::from_hours(24 * KEEP_DAYS);
+        let before = now() - Duration::from_hours(24 * KEEP_DAYS);
         // tenant-scope: việc nền / kiểm tra quét mọi khách của database, chủ ý không lọc khách (rà soát bảo mật 2026-11)
         let rows = transfer::Entity::find()
             .filter(transfer::Column::CreatedAt.lt(before))

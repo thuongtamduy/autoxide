@@ -7,17 +7,19 @@
 
 use autoxide_kernel::access::{Principal, PrincipalSnapshot};
 use autoxide_kernel::ai::{Effort, Part, Prompt};
+use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler};
-use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, QueryOrder, Set};
+use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::tenancy::TenantContext;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::entity::{ai_turn, revision};
+use crate::entity::ai_turn::AiTurnRow;
+use crate::entity::revision::RevisionRow;
+use crate::entity::set_fields;
 use crate::entries::revisions::{self, Reason, Snapshot};
 use crate::entries::{EntryFields, body, layout, patch};
 use crate::events::{self, Change};
@@ -32,7 +34,7 @@ const SELECTION_MAX: usize = 50;
 /// Khối không bao giờ gửi cho mô hình (tự gắn, hay không cho AI đụng tới).
 const HIDDEN_FROM_AI: [&str; 2] = ["compliance.legal_footer", "content.entry_field"];
 
-pub(crate) type AiTurn = ai_turn::Model;
+pub(crate) type AiTurn = AiTurnRow;
 
 /// Việc AI làm.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -162,28 +164,27 @@ impl ContentService {
         }
         let snapshot = serde_json::to_string(&principal.snapshot()).map_err(Error::internal)?;
         let at = now();
-        let transaction = tenant.database().begin_write().await?;
-        let turn = ai_turn::ActiveModel {
-            id: Set(turn_id),
-            tenant_id: Set(tenant.id().as_uuid()),
-            entry_id: Set(id),
-            kind: Set(kind.as_str().to_owned()),
-            instruction: Set(instruction.to_owned()),
-            selection: Set(selection.map(|ids| json!(ids).to_string())),
-            status: Set("queued".to_owned()),
-            tries: Set(0),
-            error_code: Set(None),
-            error_detail: Set(None),
-            base_version: Set(current.updated_at),
-            previous_revision_id: Set(None),
-            revision_id: Set(None),
-            principal: Set(snapshot),
-            requested_by: Set(principal.user_id()),
-            created_at: Set(at),
-            finished_at: Set(None),
-        }
-        .insert(&transaction)
-        .await?;
+        let transaction = tenant.db().begin_write().await?;
+        let turn = AiTurnRow {
+            id: turn_id,
+            tenant_id: TenantKey::new(tenant.id()),
+            entry_id: id,
+            kind: kind.as_str().to_owned(),
+            instruction: instruction.to_owned(),
+            selection: selection.map(|ids| json!(ids).to_string()),
+            status: "queued".to_owned(),
+            tries: 0,
+            error_code: None,
+            error_detail: None,
+            base_version: current.updated_at,
+            previous_revision_id: None,
+            revision_id: None,
+            principal: snapshot,
+            requested_by: principal.user_id(),
+            created_at: at,
+            finished_at: None,
+        };
+        transaction.insert(turn.clone()).exec().await?;
         let options = EnqueueOptions::default().max_attempts(1);
         self.jobs.enqueue(&transaction, tenant, &AiPageJob { turn_id: turn.id }, options).await?;
         transaction.commit().await?;
@@ -199,8 +200,13 @@ impl ContentService {
         page: &PageRequest,
     ) -> Result<Page<AiTurn>, Error> {
         self.get(tenant, principal, id).await?;
-        let select = ai_turn::Entity::find().scoped(tenant).filter(ai_turn::Column::EntryId.eq(id));
-        fetch_page(select, ai_turn::Column::Id, |row| row.id, page, tenant.database().read()).await
+        tenant
+            .db()
+            .read()
+            .find::<AiTurnRow>()
+            .filter(AiTurnRow::ENTRY_ID.eq(id))
+            .page(AiTurnRow::ID, page)
+            .await
     }
 
     /// Chạy lượt `turn_id`: gọi mô hình (ngoài transaction), kiểm, thử lại kèm lỗi, ghi bản nháp. Lượt
@@ -210,10 +216,8 @@ impl ContentService {
         tenant: &TenantContext,
         turn_id: Uuid,
     ) -> Result<(), Error> {
-        let Some(turn) = ai_turn::Entity::find_by_id(turn_id)
-            .scoped(tenant)
-            .one(tenant.database().read())
-            .await?
+        let Some(turn) =
+            tenant.db().read().find::<AiTurnRow>().filter(AiTurnRow::ID.eq(turn_id)).one().await?
         else {
             return Ok(());
         };
@@ -352,12 +356,14 @@ impl ContentService {
             .map_err(
                 |error| if error.code() == "precondition_failed" { conflict() } else { error },
             )?;
-        let latest = revision::Entity::find()
-            .scoped(tenant)
-            .filter(revision::Column::EntryId.eq(after.id))
-            .order_by_desc(revision::Column::CreatedAt)
-            .order_by_desc(revision::Column::Id)
-            .one(tenant.database().read())
+        let latest = tenant
+            .db()
+            .read()
+            .find::<RevisionRow>()
+            .filter(RevisionRow::ENTRY_ID.eq(after.id))
+            .order_desc(RevisionRow::CREATED_AT)
+            .order_desc(RevisionRow::ID)
+            .one()
             .await?
             .ok_or_else(|| Error::internal("the AI draft has no revision"))?;
         Ok((previous, latest.id))
@@ -371,12 +377,14 @@ impl ContentService {
         principal: &Principal,
         current: &crate::entries::Entry,
     ) -> Result<Uuid, Error> {
-        let latest = revision::Entity::find()
-            .scoped(tenant)
-            .filter(revision::Column::EntryId.eq(current.id))
-            .order_by_desc(revision::Column::CreatedAt)
-            .order_by_desc(revision::Column::Id)
-            .one(tenant.database().read())
+        let latest = tenant
+            .db()
+            .read()
+            .find::<RevisionRow>()
+            .filter(RevisionRow::ENTRY_ID.eq(current.id))
+            .order_desc(RevisionRow::CREATED_AT)
+            .order_desc(RevisionRow::ID)
+            .one()
             .await?;
         let snapshot = Snapshot::of(current);
         if let Some(row) = latest.filter(|row| {
@@ -406,25 +414,36 @@ impl ContentService {
         tries: i32,
         result: Result<(Uuid, Uuid), Error>,
     ) -> Result<(), Error> {
-        let transaction = tenant.database().begin_write().await?;
-        let mut active: ai_turn::ActiveModel = turn.clone().into();
-        active.tries = Set(tries);
-        active.finished_at = Set(Some(now()));
+        let mut after = turn.clone();
+        after.tries = tries;
+        after.finished_at = Some(now());
         let succeeded = result.is_ok();
         match &result {
             Ok((previous, revision)) => {
-                active.status = Set("succeeded".to_owned());
-                active.previous_revision_id = Set(Some(*previous));
-                active.revision_id = Set(Some(*revision));
+                after.status = "succeeded".to_owned();
+                after.previous_revision_id = Some(*previous);
+                after.revision_id = Some(*revision);
             }
             Err(error) => {
                 tracing::warn!(turn_id = %turn.id, code = error.code(), "AI page turn failed");
-                active.status = Set("failed".to_owned());
-                active.error_code = Set(Some(error.code().to_owned()));
-                active.error_detail = Set(Some(error.message().chars().take(500).collect()));
+                after.status = "failed".to_owned();
+                after.error_code = Some(error.code().to_owned());
+                after.error_detail = Some(error.message().chars().take(500).collect());
             }
         }
-        let after = active.update(&transaction).await?;
+        let transaction = tenant.db().begin_write().await?;
+        let update = transaction.update::<AiTurnRow>().filter(AiTurnRow::ID.eq(turn.id));
+        set_fields!(update, after, AiTurnRow {
+            tries => TRIES,
+            finished_at => FINISHED_AT,
+            status => STATUS,
+            previous_revision_id => PREVIOUS_REVISION_ID,
+            revision_id => REVISION_ID,
+            error_code => ERROR_CODE,
+            error_detail => ERROR_DETAIL,
+        })
+        .exec()
+        .await?;
         if succeeded {
             let event = events::AiDraftReady(Change {
                 before: None,

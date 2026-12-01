@@ -7,22 +7,19 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{
+    NoContent, Params, Path, PublicCache, Query, Routes, Schema, State, ValidJson, Validate,
+    endpoint,
+};
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
 use autoxide_kernel::response::{Created, Data, Problem};
+use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::tenancy::{Site, SiteQuery};
 use autoxide_kernel::version::{IfMatch, Tagged};
-use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
-use axum::response::Response;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
-use utoipa::{IntoParams, ToSchema};
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 use uuid::Uuid;
-use validator::Validate;
 
 use super::public::{PublicCardResponse, cached, cards};
 use crate::collections::service::{
@@ -30,17 +27,22 @@ use crate::collections::service::{
 };
 use crate::service::CatalogService;
 
-pub(crate) fn routes(service: Arc<CatalogService>) -> OpenApiRouter {
-    OpenApiRouter::new()
-        .routes(routes!(list_collections, create_collection))
-        .routes(routes!(get_collection, update_collection, delete_collection))
-        .routes(routes!(get_collection_items, put_collection_items))
-        .routes(routes!(get_public_collection))
-        .with_state(service)
+pub(crate) fn routes(service: Arc<CatalogService>) -> Routes {
+    routes![
+        list_collections,
+        create_collection,
+        get_collection,
+        update_collection,
+        delete_collection,
+        get_collection_items,
+        put_collection_items,
+        get_public_collection,
+    ]
+    .with_state(service)
 }
 
 /// Texts of a collection in one language.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = CatalogCollectionText)]
 pub(crate) struct CollectionTextDto {
@@ -73,7 +75,7 @@ impl From<CollectionTextDto> for CollectionText {
 }
 
 /// A product collection.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 #[schema(as = CatalogCollection)]
 pub(crate) struct CollectionResponse {
     id: Uuid,
@@ -139,7 +141,7 @@ pub(crate) fn collection_response(detail: CollectionDetail) -> CollectionRespons
 }
 
 /// A new collection.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = CatalogCreateCollection)]
 pub(crate) struct CreateCollectionRequest {
@@ -180,7 +182,7 @@ where
 
 /// Changes to a collection: fields left out stay; `null` clears; `texts` replaces the languages
 /// given.
-#[derive(Debug, Default, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Default, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = CatalogUpdateCollection)]
 pub(crate) struct UpdateCollectionRequest {
@@ -209,7 +211,7 @@ fn texts(texts: BTreeMap<String, CollectionTextDto>) -> BTreeMap<String, Collect
 }
 
 /// Which collections to list.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct CollectionsQuery {
     /// Only `draft`, `active` or `archived`.
@@ -219,12 +221,11 @@ pub(crate) struct CollectionsQuery {
 /// List product collections.
 ///
 /// Requires `catalog.products.read`; only collections of units within reach.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/collections",
-    extensions(("x-permissions" = json!(["catalog.products.read"]))),
+    permission = "catalog.products.read",
     operation_id = "list_catalog_collections",
-    security(("bearer" = [])),
     params(CollectionsQuery, PageQuery),
     responses(
         (status = 200, description = "One page of collections.", body = Page<CollectionResponse>),
@@ -251,12 +252,11 @@ async fn list_collections(
 /// Create a product collection.
 ///
 /// Requires `catalog.collections.manage` for its unit. Retry safely with an `Idempotency-Key`.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/collections",
-    extensions(("x-permissions" = json!(["catalog.collections.manage"]))),
+    permission = "catalog.collections.manage",
     operation_id = "create_catalog_collection",
-    security(("bearer" = [])),
     request_body = CreateCollectionRequest,
     responses(
         (status = 201, description = "Created.", body = Data<CollectionResponse>, headers(("ETag" = String, description = "Version of the collection."))),
@@ -294,12 +294,11 @@ async fn create_collection(
 /// Get a product collection.
 ///
 /// Requires `catalog.products.read` covering its unit.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/collections/{id}",
-    extensions(("x-permissions" = json!(["catalog.products.read"]))),
+    permission = "catalog.products.read",
     operation_id = "get_catalog_collection",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the collection.")),
     responses(
         (status = 200, description = "The collection.", body = Data<CollectionResponse>, headers(("ETag" = String, description = "Version: send it in `If-Match` to change the collection or its products."))),
@@ -321,12 +320,11 @@ async fn get_collection(
 /// Change a product collection.
 ///
 /// Requires `catalog.collections.manage` for its unit. `If-Match` is required.
-#[utoipa::path(
+#[endpoint(
     patch,
     path = "/collections/{id}",
-    extensions(("x-permissions" = json!(["catalog.collections.manage"]))),
+    permission = "catalog.collections.manage",
     operation_id = "update_catalog_collection",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the collection."), ("If-Match" = String, Header, description = "Required: the `ETag` you read (or `*`).")),
     request_body = UpdateCollectionRequest,
     responses(
@@ -369,12 +367,12 @@ async fn update_collection(
 /// showing. To keep it, archive it instead (`status` = `archived`).
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/collections/{id}",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["catalog.collections.manage"]))),
+    approval = "agent",
+    permission = "catalog.collections.manage",
     operation_id = "delete_catalog_collection",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the collection.")),
     responses(
         (status = 204, description = "Deleted."),
@@ -388,13 +386,13 @@ async fn delete_collection(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
-) -> Result<StatusCode, Error> {
+) -> Result<NoContent, Error> {
     service.delete_collection(&tenant, &principal, id).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(NoContent)
 }
 
 /// The chosen products of a collection, in order.
-#[derive(Debug, Serialize, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = CatalogCollectionItems)]
 pub(crate) struct ItemsRequest {
@@ -405,12 +403,11 @@ pub(crate) struct ItemsRequest {
 /// Get the chosen products of a collection.
 ///
 /// Requires `catalog.products.read` covering its unit.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/collections/{id}/items",
-    extensions(("x-permissions" = json!(["catalog.products.read"]))),
+    permission = "catalog.products.read",
     operation_id = "get_catalog_collection_items",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the collection.")),
     responses(
         (status = 200, description = "The chosen products, in order.", body = Data<ItemsRequest>),
@@ -433,12 +430,11 @@ async fn get_collection_items(
 ///
 /// Requires `catalog.collections.manage` for its unit. Only for `manual` collections; sets the
 /// whole list and its order at once. `If-Match` is required (the collection's `ETag`).
-#[utoipa::path(
+#[endpoint(
     put,
     path = "/collections/{id}/items",
-    extensions(("x-permissions" = json!(["catalog.collections.manage"]))),
+    permission = "catalog.collections.manage",
     operation_id = "put_catalog_collection_items",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the collection."), ("If-Match" = String, Header, description = "Required: the collection's `ETag` (or `*`).")),
     request_body = ItemsRequest,
     responses(
@@ -466,7 +462,7 @@ async fn put_collection_items(
 }
 
 /// A collection page of the website.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = CatalogPublicCollection)]
 pub(crate) struct PublicCollectionResponse {
     id: Uuid,
@@ -487,7 +483,7 @@ pub(crate) struct PublicCollectionResponse {
 }
 
 /// The language of a collection page.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct PublicCollectionQuery {
     /// Language of the page, e.g. `vi`.
@@ -501,10 +497,10 @@ pub(crate) struct PublicCollectionQuery {
 /// above it, with a text in `locale`. Products are those still shown on the website, in the
 /// collection's order (`manual`, `newest`, `price_asc`, `price_desc`, `best_selling`); follow
 /// `pagination.next_cursor` for more.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/public/collections/{slug}",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "get_public_catalog_collection",
     security((), ("bearer" = [])),
     params(("slug" = String, Path, description = "Slug of the collection in `locale`."), PublicCollectionQuery, PageQuery, SiteQuery),
@@ -520,8 +516,9 @@ async fn get_public_collection(
     site: Site,
     Path(slug): Path<String>,
     Query(query): Query<PublicCollectionQuery>,
-    Query(mut paging): Query<PageQuery>,
-) -> Result<Response, Error> {
+    Query(paging): Query<PageQuery>,
+) -> Result<PublicCache<Data<PublicCollectionResponse>>, Error> {
+    let mut paging = paging;
     // Thứ tự của bộ sưu tập quyết `order`: chọn tay và giá tăng thì tăng dần, còn lại giảm dần.
     let now = Timestamp::now();
     let found = service.find_public_collection(&tenant, &site, &query.locale, &slug, now).await?;

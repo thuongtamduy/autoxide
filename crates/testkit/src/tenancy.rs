@@ -151,7 +151,7 @@ mod tests {
         columns: Vec<ColumnSnapshot>,
         indexes: Vec<IndexSnapshot>,
     ) -> TableSnapshot {
-        TableSnapshot { name: name.to_owned(), columns, indexes }
+        TableSnapshot { name: name.to_owned(), columns, indexes, constraints: Vec::new() }
     }
 
     #[test]

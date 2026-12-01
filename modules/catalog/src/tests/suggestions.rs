@@ -6,7 +6,7 @@ use std::sync::Arc;
 use autoxide_kernel::ai::TextModel;
 use autoxide_testkit::TestDatabase;
 use autoxide_testkit::ai::FakeTextModel;
-use axum::http::StatusCode;
+use autoxide_testkit::http::StatusCode;
 use serde_json::json;
 
 use super::{app, app_with, call, create_product};

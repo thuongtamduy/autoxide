@@ -23,22 +23,19 @@ use std::time::{Duration, Instant};
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::ai::{EmbedKind, vector};
-use autoxide_kernel::database::Database;
+use autoxide_kernel::db::{AllTenants, Bounds, Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext, TenantId};
-use sea_orm::sea_query::{Expr, ExprTrait as _};
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QueryOrder,
-    QuerySelect, Set,
-};
+use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 use uuid::Uuid;
 
-use crate::entity::{embedding, embedding_state, entry, published};
-use crate::entries::{Kind, is_unique_violation};
+use crate::entity::embedding::EmbeddingRow;
+use crate::entity::embedding_state::EmbeddingStateRow;
+use crate::entries::{Entry, Kind};
 use crate::permissions::CONTENT_READ;
+use crate::publishing::Published;
 use crate::publishing::words;
 use crate::service::{ContentService, invalid, now};
 
@@ -217,27 +214,21 @@ impl ContentService {
         if !self.embedder.enabled() {
             return Ok(());
         }
-        let read = tenant.database().read();
-        let draft =
-            entry::Entity::find_by_id(entry_id).scoped(tenant).one(read).await?.map(|row| {
-                (
-                    row.locale.clone(),
-                    chunks(&row.title, &row.excerpt, &row.plain_text),
-                    row.updated_at,
-                )
-            });
-        let public = published::Entity::find()
-            .scoped(tenant)
-            .filter(published::Column::EntryId.eq(entry_id))
-            .one(read)
-            .await?
-            .map(|row| {
-                (
-                    row.locale.clone(),
-                    chunks(&row.title, &row.excerpt, &row.plain_text),
-                    row.updated_at,
-                )
-            });
+        let db = tenant.db();
+        let read = db.read();
+        let draft = read.find::<Entry>().filter(Entry::ID.eq(entry_id)).one().await?.map(|row| {
+            (row.locale.clone(), chunks(&row.title, &row.excerpt, &row.plain_text), row.updated_at)
+        });
+        let public =
+            read.find::<Published>().filter(Published::ENTRY_ID.eq(entry_id)).one().await?.map(
+                |row| {
+                    (
+                        row.locale.clone(),
+                        chunks(&row.title, &row.excerpt, &row.plain_text),
+                        row.updated_at,
+                    )
+                },
+            );
         self.index_scope(tenant, entry_id, Scope::Draft, draft).await?;
         self.index_scope(tenant, entry_id, Scope::Published, public).await
     }
@@ -252,29 +243,30 @@ impl ContentService {
         let model = self.embedder.model_id().to_owned();
         let read_stamp = source.as_ref().map(|(_, _, stamp)| *stamp);
         let dimensions = i32::try_from(self.embedder.dimensions()).unwrap_or(0);
-        let existing = embedding::Entity::find()
-            .scoped(tenant)
-            .filter(embedding::Column::EntryId.eq(entry_id))
-            .filter(embedding::Column::Scope.eq(scope.as_str()))
-            .order_by_asc(embedding::Column::ChunkIndex)
-            .all(tenant.database().read())
+        let existing = tenant
+            .db()
+            .read()
+            .find::<EmbeddingRow>()
+            .filter(EmbeddingRow::ENTRY_ID.eq(entry_id))
+            .filter(EmbeddingRow::SCOPE.eq(scope.as_str().to_owned()))
+            .order_asc(EmbeddingRow::CHUNK_INDEX)
+            .all()
             .await?;
         let Some((locale, texts, _)) = source else {
             if let Some(first) = existing.first() {
-                ensure_state(tenant.database().write(), tenant, scope, &first.locale).await?;
-                let transaction = tenant.database().begin_write().await?;
-                if stamp(&transaction, tenant, entry_id, scope).await?.is_some() {
+                let transaction = tenant.db().begin_write().await?;
+                if stamp(&transaction, entry_id, scope).await?.is_some() {
                     // Mục vừa có lại (vd đăng lại) sau lúc đọc: để job mới hơn lo.
                     return Ok(());
                 }
-                delete_rows(&transaction, tenant, entry_id, scope).await?;
+                delete_rows(&transaction, entry_id, scope).await?;
                 bump(&transaction, tenant, scope, &first.locale).await?;
                 transaction.commit().await?;
             }
             return Ok(());
         };
         let hashes: Vec<String> = texts.iter().map(|text| hash(text)).collect();
-        let current = |row: &embedding::Model| row.model == model && row.dimensions == dimensions;
+        let current = |row: &EmbeddingRow| row.model == model && row.dimensions == dimensions;
         let unchanged = existing.len() == hashes.len()
             && existing
                 .iter()
@@ -301,56 +293,56 @@ impl ContentService {
         }
         let mut fresh = fresh.into_iter();
         let now = now();
-        ensure_state(tenant.database().write(), tenant, scope, &locale).await?;
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         // Mục đổi trong lúc tính embedding (job khác sẽ chạy với chữ mới): không ghi đè bằng
         // vector của chữ cũ.
-        if stamp(&transaction, tenant, entry_id, scope).await? != read_stamp {
+        if stamp(&transaction, entry_id, scope).await? != read_stamp {
             return Ok(());
         }
-        delete_rows(&transaction, tenant, entry_id, scope).await?;
+        delete_rows(&transaction, entry_id, scope).await?;
         for (index, hash) in hashes.iter().enumerate() {
             let bytes = match known.get(hash.as_str()) {
                 Some(bytes) => bytes.clone(),
                 None => fresh.next().map(|vector| vector::encode(&vector)).unwrap_or_default(),
             };
-            embedding::ActiveModel {
-                id: Set(Uuid::now_v7()),
-                tenant_id: Set(tenant.id().as_uuid()),
-                entry_id: Set(entry_id),
-                scope: Set(scope.as_str().to_owned()),
-                locale: Set(locale.clone()),
-                chunk_index: Set(i32::try_from(index).unwrap_or(i32::MAX)),
-                content_hash: Set(hash.clone()),
-                model: Set(model.clone()),
-                dimensions: Set(dimensions),
-                vector: Set(bytes),
-                updated_at: Set(now),
-            }
-            .insert(&transaction)
-            .await?;
+            let row = EmbeddingRow {
+                id: Uuid::now_v7(),
+                tenant_id: TenantKey::new(tenant.id()),
+                entry_id,
+                scope: scope.as_str().to_owned(),
+                locale: locale.clone(),
+                chunk_index: i32::try_from(index).unwrap_or(i32::MAX),
+                content_hash: hash.clone(),
+                model: model.clone(),
+                dimensions,
+                vector: bytes,
+                updated_at: now,
+            };
+            transaction.insert(row).exec().await?;
         }
         bump(&transaction, tenant, scope, &locale).await?;
         transaction.commit().await?;
         Ok(())
     }
 
-    /// Xếp job lập index cho các mục trên `database` chưa có index với mô hình hiện tại, theo
+    /// Xếp job lập index cho các mục trên database của `sweep` chưa có index với mô hình hiện tại, theo
     /// từng khách có mục ở đó (tối đa [`CATCH_UP_BATCH`] mỗi khách mỗi lần). Trả số mục đã xếp.
-    pub(crate) async fn catch_up_embeddings(&self, database: &Database) -> Result<usize, Error> {
+    pub(crate) async fn catch_up_embeddings(&self, sweep: &AllTenants<'_>) -> Result<usize, Error> {
         if !self.embedder.enabled() {
             return Ok(0);
         }
-        // Khách có mục trên database này (quét cả database qua index có `tenant_id` đứng đầu).
-        let tenants: Vec<Uuid> = entry::Entity::find()
-            .select_only()
-            .column(entry::Column::TenantId)
-            .distinct()
-            .into_tuple::<Uuid>()
-            .all(database.read())
+        // Khách có mục trên database này: handle mọi khách (quét cả database qua index có `tenant_id` đứng đầu,
+        // `GROUP BY` thay cho `DISTINCT`). Mỗi khách sau đó đọc và xếp job trên handle của chính khách đó.
+        let tenants: Vec<(TenantKey,)> = sweep
+            .read()
+            .find::<Entry>()
+            .select((Entry::TENANT_ID,))
+            .group_by(Entry::TENANT_ID)
+            .all()
             .await?;
         let mut queued = 0;
-        for id in tenants {
+        for (key,) in tenants {
+            let id = key.as_uuid();
             match self.databases.tenant(TenantId::from_uuid(id)).await {
                 Ok(tenant) => queued += self.catch_up_tenant(&tenant).await?,
                 // Khách đã bị xoá khỏi sổ: dữ liệu còn lại do việc xoá khách lo, không đoán ở đây.
@@ -364,35 +356,36 @@ impl ContentService {
 
     /// Phần của khách `tenant` trong [`catch_up_embeddings`](Self::catch_up_embeddings).
     async fn catch_up_tenant(&self, tenant: &TenantContext) -> Result<usize, Error> {
-        let read = tenant.database().read();
+        let db = tenant.db();
+        let read = db.read();
         let model = self.embedder.model_id().to_owned();
         let dimensions = i32::try_from(self.embedder.dimensions()).unwrap_or(0);
-        let indexed: BTreeSet<Uuid> = embedding::Entity::find()
-            .scoped(tenant)
-            .select_only()
-            .column(embedding::Column::EntryId)
-            .filter(embedding::Column::Scope.eq(Scope::Draft.as_str()))
-            .filter(embedding::Column::Model.eq(model))
-            .filter(embedding::Column::Dimensions.eq(dimensions))
-            .distinct()
-            .into_tuple::<Uuid>()
-            .all(read)
+        let indexed: BTreeSet<Uuid> = read
+            .find::<EmbeddingRow>()
+            .filter(EmbeddingRow::SCOPE.eq(Scope::Draft.as_str().to_owned()))
+            .filter(EmbeddingRow::MODEL.eq(model))
+            .filter(EmbeddingRow::DIMENSIONS.eq(dimensions))
+            .select((EmbeddingRow::ENTRY_ID,))
+            .group_by(EmbeddingRow::ENTRY_ID)
+            .all()
             .await?
             .into_iter()
+            .map(|(id,)| id)
             .collect();
-        let all: Vec<Uuid> = entry::Entity::find()
-            .scoped(tenant)
-            .select_only()
-            .column(entry::Column::Id)
-            .into_tuple()
-            .all(read)
-            .await?;
+        let all: Vec<Uuid> = read
+            .find::<Entry>()
+            .select((Entry::ID,))
+            .all()
+            .await?
+            .into_iter()
+            .map(|(id,)| id)
+            .collect();
         let missing: Vec<Uuid> =
             all.into_iter().filter(|id| !indexed.contains(id)).take(CATCH_UP_BATCH).collect();
         if missing.is_empty() {
             return Ok(0);
         }
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         // Mỗi mục tối đa một job lập bù mỗi ngày: nhà cung cấp hỏng hay hết hạn mức thì không
         // xếp chồng job mỗi giờ.
         let day = Timestamp::now().format("%Y-%m-%d");
@@ -572,31 +565,42 @@ impl ContentService {
         let mut hits = self.describe_hits(tenant, scope, &ids, query.kind, &fused).await?;
         // Tìm bản nháp: chỉ mục trong phạm vi `content.read` của người gọi (bước 34).
         if let (false, Some(principal)) = (public, principal) {
-            let scope = principal.scope_condition(
+            let scope = principal.scope(
                 &CONTENT_READ,
-                entry::Column::OrgId,
-                Some(entry::Column::CreatedBy),
+                crate::entries::Entry::ORG_ID,
+                Some(crate::entries::Entry::CREATED_BY),
             )?;
-            let permitted: std::collections::HashSet<Uuid> = entry::Entity::find()
+            let permitted: std::collections::HashSet<Uuid> = tenant
+                .db()
+                .read()
+                .find::<crate::entries::Entry>()
                 .filter(scope)
-                .filter(entry::Column::Id.is_in(hits.iter().map(|hit| hit.entry_id)))
-                .scoped(tenant)
-                .all(tenant.database().read())
+                .filter(crate::entries::Entry::ID.is_in(hits.iter().map(|hit| hit.entry_id)))
+                .select((crate::entries::Entry::ID,))
+                .all()
                 .await?
                 .into_iter()
-                .map(|row| row.id)
+                .map(|(id,)| id)
                 .collect();
             hits.retain(|hit| permitted.contains(&hit.entry_id));
         }
         if let Some(site) = site {
-            let shown: std::collections::HashSet<Uuid> = published::Entity::find()
-                .filter(crate::publishing::reading::on_site(&site.lineage_ids()))
-                .filter(published::Column::EntryId.is_in(hits.iter().map(|hit| hit.entry_id)))
-                .scoped(tenant)
-                .all(tenant.database().read())
+            let db = tenant.db();
+            let read = db.read();
+            let on_site =
+                crate::publishing::reading::on_site(&read, &site.lineage_ids(), None).await?;
+            let shown: std::collections::HashSet<Uuid> = read
+                .find::<crate::publishing::Published>()
+                .filter(on_site)
+                .filter(
+                    crate::publishing::Published::ENTRY_ID
+                        .is_in(hits.iter().map(|hit| hit.entry_id)),
+                )
+                .select((crate::publishing::Published::ENTRY_ID,))
+                .all()
                 .await?
                 .into_iter()
-                .map(|row| row.entry_id)
+                .map(|(id,)| id)
                 .collect();
             hits.retain(|hit| shown.contains(&hit.entry_id));
         }
@@ -615,25 +619,27 @@ impl ContentService {
         kind: Option<Kind>,
         site: Option<&[Uuid]>,
     ) -> Result<Vec<Uuid>, Error> {
-        let read = tenant.database().read();
         let limit = CANDIDATES as u64;
         Ok(match scope {
             Scope::Draft => {
-                let mut select = entry::Entity::find()
-                    .scoped(tenant)
-                    .select_only()
-                    .column(entry::Column::Id)
-                    .filter(entry::Column::Locale.eq(locale))
-                    .filter(autoxide_kernel::search::contains(entry::Column::SearchKey, q));
+                let db = tenant.db();
+                let read = db.read();
+                let mut select = read
+                    .find::<Entry>()
+                    .filter(Entry::LOCALE.eq(locale.to_owned()))
+                    .filter(Entry::SEARCH_KEY.contains(&autoxide_kernel::search::fold(q)));
                 if let Some(kind) = kind {
-                    select = select.filter(entry::Column::Kind.eq(kind.as_str()));
+                    select = select.filter(Entry::KIND.eq(kind.as_str().to_owned()));
                 }
                 select
-                    .order_by_desc(entry::Column::UpdatedAt)
+                    .order_desc(Entry::UPDATED_AT)
                     .limit(limit)
-                    .into_tuple()
-                    .all(read)
+                    .select((Entry::ID,))
+                    .all()
                     .await?
+                    .into_iter()
+                    .map(|(id,)| id)
+                    .collect()
             }
             // Bản công khai: chỉ mục từ (PT-15), đã mới đăng trước.
             Scope::Published => {
@@ -716,12 +722,13 @@ impl ContentService {
         scope: Scope,
         locale: &str,
     ) -> Result<Arc<Loaded>, Error> {
-        let read = tenant.database().read();
-        let version = embedding_state::Entity::find()
-            .scoped(tenant)
-            .filter(embedding_state::Column::Scope.eq(scope.as_str()))
-            .filter(embedding_state::Column::Locale.eq(locale))
-            .one(read)
+        let db = tenant.db();
+        let read = db.read();
+        let version = read
+            .find::<EmbeddingStateRow>()
+            .filter(EmbeddingStateRow::SCOPE.eq(scope.as_str().to_owned()))
+            .filter(EmbeddingStateRow::LOCALE.eq(locale.to_owned()))
+            .one()
             .await?
             .map_or(0, |row| row.version);
         let model = self.embedder.model_id().to_owned();
@@ -746,13 +753,13 @@ impl ContentService {
         #[cfg(test)]
         self.search_cache.loads.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let dimensions = i32::try_from(self.embedder.dimensions()).unwrap_or(0);
-        let rows = embedding::Entity::find()
-            .scoped(tenant)
-            .filter(embedding::Column::Scope.eq(scope.as_str()))
-            .filter(embedding::Column::Locale.eq(locale))
-            .filter(embedding::Column::Model.eq(model.as_str()))
-            .filter(embedding::Column::Dimensions.eq(dimensions))
-            .all(read)
+        let rows = read
+            .find::<EmbeddingRow>()
+            .filter(EmbeddingRow::SCOPE.eq(scope.as_str().to_owned()))
+            .filter(EmbeddingRow::LOCALE.eq(locale.to_owned()))
+            .filter(EmbeddingRow::MODEL.eq(model.clone()))
+            .filter(EmbeddingRow::DIMENSIONS.eq(dimensions))
+            .all()
             .await?;
         let chunks = rows
             .into_iter()
@@ -804,14 +811,15 @@ impl ContentService {
         if ids.is_empty() {
             return Ok(Vec::new());
         }
-        let read = tenant.database().read();
+        let db = tenant.db();
+        let read = db.read();
         // (ID, loại, ngôn ngữ, tiêu đề, tóm tắt, chữ thuần, trạng thái, đường dẫn)
         type Row = (Uuid, String, String, String, String, String, Option<String>, Option<String>);
         let rows: Vec<Row> = match scope {
-            Scope::Draft => entry::Entity::find()
-                .scoped(tenant)
-                .filter(entry::Column::Id.is_in(ids.to_vec()))
-                .all(read)
+            Scope::Draft => read
+                .find::<Entry>()
+                .filter(Entry::ID.is_in(ids.iter().copied()))
+                .all()
                 .await?
                 .into_iter()
                 .map(|row| {
@@ -827,12 +835,12 @@ impl ContentService {
                     )
                 })
                 .collect(),
-            Scope::Published => published::Entity::find()
-                .scoped(tenant)
-                .filter(published::Column::EntryId.is_in(ids.to_vec()))
+            Scope::Published => read
+                .find::<Published>()
+                .filter(Published::ENTRY_ID.is_in(ids.iter().copied()))
                 // Mục bị ẩn vì vụ việc (D-363) không hiện trong tìm kiếm công khai.
-                .filter(published::Column::RestrictedAt.is_null())
-                .all(read)
+                .filter(Published::RESTRICTED_AT.is_null())
+                .all()
                 .await?
                 .into_iter()
                 .map(|row| {
@@ -1000,94 +1008,74 @@ fn hash(text: &str) -> String {
     Sha256::digest(text.as_bytes()).iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-async fn delete_rows<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
-    entry_id: Uuid,
-    scope: Scope,
-) -> Result<(), Error> {
-    embedding::Entity::delete_many()
-        .scoped(tenant)
-        .filter(embedding::Column::EntryId.eq(entry_id))
-        .filter(embedding::Column::Scope.eq(scope.as_str()))
-        .exec(connection)
+async fn delete_rows(transaction: &TenantTx, entry_id: Uuid, scope: Scope) -> Result<(), Error> {
+    transaction
+        .delete::<EmbeddingRow>()
+        .filter(EmbeddingRow::ENTRY_ID.eq(entry_id))
+        .filter(EmbeddingRow::SCOPE.eq(scope.as_str().to_owned()))
+        .exec()
         .await?;
     Ok(())
 }
 
-/// Bảo đảm có dòng `version` của (`scope`, `locale`) — gọi NGOÀI transaction: trên Postgres,
-/// một lỗi trùng khoá trong transaction làm hỏng cả transaction đó.
-async fn ensure_state<C: ConnectionTrait>(
-    connection: &C,
+/// Tăng `version` của (`scope`, `locale`) để mọi tiến trình nạp lại vector: thêm dòng nếu chưa có (`ON CONFLICT DO
+/// NOTHING`: tiến trình khác vừa thêm thì thôi, không hỏng transaction trên Postgres), rồi một câu `UPDATE`
+/// (`version = version + 1`).
+async fn bump(
+    transaction: &TenantTx,
     tenant: &TenantContext,
     scope: Scope,
     locale: &str,
 ) -> Result<(), Error> {
-    let exists = embedding_state::Entity::find()
-        .scoped(tenant)
-        .filter(embedding_state::Column::Scope.eq(scope.as_str()))
-        .filter(embedding_state::Column::Locale.eq(locale))
-        .one(connection)
-        .await?
-        .is_some();
-    if exists {
-        return Ok(());
-    }
-    let row = embedding_state::ActiveModel {
-        id: Set(Uuid::now_v7()),
-        tenant_id: Set(tenant.id().as_uuid()),
-        scope: Set(scope.as_str().to_owned()),
-        locale: Set(locale.to_owned()),
-        version: Set(0),
+    let row = EmbeddingStateRow {
+        id: Uuid::now_v7(),
+        tenant_id: TenantKey::new(tenant.id()),
+        scope: scope.as_str().to_owned(),
+        locale: locale.to_owned(),
+        version: 0,
     };
-    match row.insert(connection).await {
-        Ok(_) => Ok(()),
-        // Một tiến trình khác vừa thêm: đã có dòng.
-        Err(error) if is_unique_violation(&error) => Ok(()),
-        Err(error) => Err(error.into()),
-    }
-}
-
-/// Tăng `version` của (`scope`, `locale`) để mọi tiến trình nạp lại vector. Một câu `UPDATE`
-/// (`version = version + 1`); dòng đã có nhờ [`ensure_state`].
-async fn bump<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
-    scope: Scope,
-    locale: &str,
-) -> Result<(), Error> {
-    embedding_state::Entity::update_many()
-        .scoped(tenant)
-        .col_expr(
-            embedding_state::Column::Version,
-            Expr::col(embedding_state::Column::Version).add(1),
-        )
-        .filter(embedding_state::Column::Scope.eq(scope.as_str()))
-        .filter(embedding_state::Column::Locale.eq(locale))
-        .exec(connection)
+    transaction
+        .insert(row)
+        .on_conflict_do_nothing([
+            EmbeddingStateRow::TENANT_ID.key(),
+            EmbeddingStateRow::SCOPE.key(),
+            EmbeddingStateRow::LOCALE.key(),
+        ])
+        .exec()
+        .await?;
+    transaction
+        .update::<EmbeddingStateRow>()
+        .adjust(EmbeddingStateRow::VERSION, 1, Bounds::ANY)
+        .filter(EmbeddingStateRow::SCOPE.eq(scope.as_str().to_owned()))
+        .filter(EmbeddingStateRow::LOCALE.eq(locale.to_owned()))
+        .exec()
         .await?;
     Ok(())
 }
 
-/// Dấu thời gian hiện tại của bản (`scope`) của mục, đọc trong `connection`; `None`: không có.
-async fn stamp<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
+/// Dấu thời gian hiện tại của bản (`scope`) của mục, đọc trong transaction; `None`: không có.
+async fn stamp(
+    transaction: &TenantTx,
     entry_id: Uuid,
     scope: Scope,
 ) -> Result<Option<Timestamp>, Error> {
     Ok(match scope {
-        Scope::Draft => entry::Entity::find_by_id(entry_id)
-            .scoped(tenant)
-            .one(connection)
+        Scope::Draft => transaction
+            .find::<Entry>()
+            .filter(Entry::ID.eq(entry_id))
+            .select((Entry::UPDATED_AT,))
+            .all()
             .await?
-            .map(|row| row.updated_at),
-        Scope::Published => published::Entity::find()
-            .scoped(tenant)
-            .filter(published::Column::EntryId.eq(entry_id))
-            .one(connection)
+            .first()
+            .map(|(at,)| *at),
+        Scope::Published => transaction
+            .find::<Published>()
+            .filter(Published::ENTRY_ID.eq(entry_id))
+            .select((Published::UPDATED_AT,))
+            .all()
             .await?
-            .map(|row| row.updated_at),
+            .first()
+            .map(|(at,)| *at),
     })
 }
 
@@ -1113,7 +1101,10 @@ pub(crate) struct CatchUp(pub Arc<ContentService>);
 #[autoxide_kernel::async_trait]
 impl JobHandler for CatchUp {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        self.0.catch_up_embeddings(&job.database).await.map(|_| ())
+        let sweep = job.all_tenants(
+            "content: entries to index for search, across every tenant on this database",
+        );
+        self.0.catch_up_embeddings(&sweep).await.map(|_| ())
     }
 }
 

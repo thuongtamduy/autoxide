@@ -1,12 +1,12 @@
 //! Sản phẩm, biến thể, combo, đặt trước, rò rỉ giữa khách và giữa hai cửa hàng anh em.
 
+use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
 use std::sync::Arc;
 
 use autoxide_kernel::tenancy::DEFAULT_TENANT;
+use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase, branch_leak_check, leak_check, tool};
-use axum::http::StatusCode;
 use serde_json::json;
 use uuid::Uuid;
 
@@ -309,7 +309,7 @@ async fn dat_truoc_phai_co_ngay_sau_hom_nay() {
         assert!(codes.contains(&"catalog.preorder_date_invalid"), "{codes:?}");
         assert!(codes.contains(&"catalog.preorder_limit_invalid"), "{codes:?}");
 
-        let later = (Timestamp::now() + SignedDuration::from_hours(24 * 30)).date_utc();
+        let later = (Timestamp::now() + Duration::from_hours(24 * 30)).date_utc();
         body["variant"]["preorder_available_on"] = json!(later);
         body["variant"]["preorder_limit"] = json!(100);
         let (status, made) = call(&app, "POST", "/products", "boss", Some(body)).await;
@@ -454,7 +454,7 @@ async fn doi_ngay_dat_truoc_dong_thoi_chi_phat_mot_event() {
     TestDatabase::run(async |test| {
         let (app, tree) = app(test).await;
         let mut body = product_body(tree.a, "PRE-R", "Hàng đặt trước");
-        let later = (Timestamp::now() + SignedDuration::from_hours(24 * 30)).date_utc();
+        let later = (Timestamp::now() + Duration::from_hours(24 * 30)).date_utc();
         body["variant"]["sale_mode"] = json!("preorder");
         body["variant"]["preorder_available_on"] = json!(later);
         body["variant"]["preorder_limit"] = json!(100);

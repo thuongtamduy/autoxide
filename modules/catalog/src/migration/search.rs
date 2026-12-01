@@ -13,7 +13,7 @@ impl MigrationName for CreateSearch {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl MigrationTrait for CreateSearch {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         // Một nhóm từ đồng nghĩa một dòng: `terms` là JSON danh sách từ đã bỏ dấu, chữ thường.

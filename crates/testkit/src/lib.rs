@@ -77,7 +77,7 @@ pub use identity::FakeSmsSender;
 pub use identity::{FAKE_IDENTITY_PROVIDER, FakeIdentityVerifier};
 pub use leak::{branch_leak_check, cursor_leak_check, leak_check};
 pub use mail::FakeMailer;
-pub use openapi_snapshot::{check_openapi_snapshot, module_openapi};
+pub use openapi_snapshot::{check_openapi_snapshot, check_text_snapshot, module_openapi};
 pub use ownership::schema_ownership_violations;
 #[cfg(feature = "unstable")]
 pub use payment::{
@@ -90,7 +90,10 @@ pub use push::{FakeMobilePushSender, FakeWebPushSender, FakeZnsSender};
 pub use s3::{
     TEST_S3_ACCESS_KEY_ID, TEST_S3_BUCKET, TEST_S3_ENDPOINT, TEST_S3_SECRET_ACCESS_KEY, s3_settings,
 };
-pub use schema::{ColumnSnapshot, IndexSnapshot, SchemaSnapshot, TableSnapshot, schema_snapshot};
+pub use schema::{
+    ColumnSnapshot, IndexSnapshot, SchemaSnapshot, TableSnapshot, schema_snapshot,
+    schema_snapshot_where,
+};
 pub use storage::{MemoryStorage, MemoryStorageOpener};
 #[cfg(feature = "unstable")]
 pub use store::FakeStorePurchases;
