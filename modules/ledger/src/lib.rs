@@ -27,6 +27,7 @@ mod permissions;
 mod posting;
 mod provider;
 mod reconcile;
+mod refund_retry;
 mod return_url;
 mod service;
 mod simulate;
@@ -42,6 +43,8 @@ mod fx_tests;
 mod payments_tests;
 #[cfg(test)]
 mod provider_webhooks_tests;
+#[cfg(test)]
+mod refund_followup_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -183,6 +186,11 @@ impl Module for LedgerModule {
             Schedule::new(flows::RELEASE_HOLDS, flows::RELEASE_HOLDS, Duration::from_secs(300)),
             Schedule::new(payouts::CHECK_PAYOUTS, payouts::CHECK_PAYOUTS, Duration::from_secs(300)),
             Schedule::new(
+                refund_retry::RETRY_REFUNDS,
+                refund_retry::RETRY_REFUNDS,
+                Duration::from_secs(60),
+            ),
+            Schedule::new(
                 bank::POLL_BANK_FEED,
                 bank::POLL_BANK_FEED,
                 Duration::from_secs(self.config.bank_feed_poll_seconds),
@@ -255,6 +263,10 @@ impl Module for LedgerModule {
         context.job(JobRegistration::new(
             payouts::CHECK_PAYOUTS,
             Arc::new(payouts::CheckPayoutsJob(service.clone())),
+        ))?;
+        context.job(JobRegistration::new(
+            refund_retry::RETRY_REFUNDS,
+            Arc::new(refund_retry::RetryRefundsJob(service.clone())),
         ))?;
         context.job(JobRegistration::new(
             bank::MATCH_BANK_TRANSACTION,

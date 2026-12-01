@@ -367,6 +367,7 @@ impl PlansService {
             due_at: Set(due),
             paid_at: Set(None),
             provider_reference: Set(None),
+            payment_id: Set(None),
             reminders: Set("[]".to_owned()),
             created_at: Set(at),
             updated_at: Set(at),
@@ -598,6 +599,7 @@ impl PlansService {
         provider_reference: String,
         paid_at: Option<Timestamp>,
         received: Option<Money>,
+        payment: Option<Uuid>,
     ) -> Result<billing_period::Model, Error> {
         let at = now();
         let transaction = self.databases.control().begin_write().await?;
@@ -621,6 +623,7 @@ impl PlansService {
         row.status = Set("paid".to_owned());
         row.paid_at = Set(Some(paid_at.unwrap_or(at)));
         row.provider_reference = Set(Some(provider_reference));
+        row.payment_id = Set(payment);
         row.updated_at = Set(at);
         let paid = row.update(&transaction).await?;
         let event = events::BillingPeriodPaid(
@@ -657,19 +660,52 @@ impl PlansService {
         Ok(paid)
     }
 
-    /// Kỳ `id` đã trả bằng chính lượt thu `provider_reference` (như `mark_paid` đã ghi). Đọc qua đường ghi: gọi ngay
-    /// sau khi `mark_paid` thấy kỳ không còn mở, read replica có thể chưa thấy.
-    pub(crate) async fn paid_with(
+    /// Khoản `payment` (`ledger` báo đã thu `received`, mã của đối tác `reference`) đến cho kỳ `id` mà kỳ không còn mở
+    /// (`mark_paid` trả `not_payable`): quyết tính, mở mục đối soát hay hoàn (D-20261130-unclaimed-payments).
+    ///
+    /// - Kỳ đã trả bằng chính khoản này → tính (event đến lại; bên gọi báo `ledger` giữ). So theo id lượt thu `ledger`,
+    ///   không theo mã đối tác; kỳ trả trước khi có cột `payment_id` (null) thì so mã `reference` với
+    ///   `provider_reference` như trước — event cũ đến lại không bị hoàn nhầm (kiểm độc lập #698, H1).
+    /// - Khoản thu thiếu (số nhận nhỏ hơn số của kỳ, hay khác loại tiền) → mục đối soát: người đối soát đã chấp nhận số
+    ///   đó, không tự hoàn trái quyết định của họ (M2, N4) — ở mọi trạng thái của kỳ.
+    /// - Kỳ đã huỷ, hay đã trả bằng một lượt thu khác của `ledger` → hoàn.
+    /// - Kỳ trả tay (không có lượt thu `ledger`) mà mã không khớp → mục đối soát, không tự hoàn (N2): có thể chính là
+    ///   khoản người vận hành đã ghi tay.
+    ///
+    /// Đọc qua đường ghi: gọi ngay sau khi `mark_paid` thấy kỳ không còn mở, read replica có thể chưa thấy.
+    pub(crate) async fn claim_closed_period(
         &self,
         id: Uuid,
-        provider_reference: &str,
-    ) -> Result<bool, Error> {
-        let period =
-            billing_period::Entity::find_by_id(id).one(self.databases.control().write()).await?;
-        Ok(period.is_some_and(|period| {
-            period.status == "paid"
-                && period.provider_reference.as_deref() == Some(provider_reference)
-        }))
+        payment: Option<Uuid>,
+        reference: &str,
+        received: Option<Money>,
+    ) -> Result<PeriodClaim, Error> {
+        let Some(period) =
+            billing_period::Entity::find_by_id(id).one(self.databases.control().write()).await?
+        else {
+            return Ok(PeriodClaim::Unclaimed("period_not_found"));
+        };
+        let paid_by_this = period.status == "paid"
+            && match (period.payment_id, payment) {
+                (Some(paid_by), Some(payment)) => paid_by == payment,
+                (Some(_), None) => false,
+                (None, _) => period.provider_reference.as_deref() == Some(reference),
+            };
+        if paid_by_this {
+            return Ok(PeriodClaim::Counted);
+        }
+        if let Some(received) = received {
+            let due = Money::from_columns(period.amount_minor, &period.amount_currency)?;
+            if !covers(received, due) {
+                return Ok(PeriodClaim::Review("underpaid"));
+            }
+        }
+        Ok(match (period.status.as_str(), period.payment_id) {
+            ("void", _) => PeriodClaim::Unclaimed("period_voided"),
+            ("paid", Some(_)) => PeriodClaim::Unclaimed("paid_by_another_payment"),
+            ("paid", None) => PeriodClaim::Review("paid_by_hand"),
+            _ => PeriodClaim::Review("period_not_open"),
+        })
     }
 
     /// Nhà vận hành huỷ kỳ `id` chưa trả (lập nhầm, miễn phí cho khách).
@@ -704,6 +740,16 @@ impl PlansService {
             self.enqueue_void_invoice(&transaction, id).await?;
         }
         transaction.commit().await?;
+        // Lượt thu còn chờ của kỳ (link còn hạn) thôi là "đang chờ": tiền vẫn về sau đó là tiền về muộn — `ledger` mở
+        // mục `late_payment` và `plans` hoàn khoản không được tính (D-20261130-unclaimed-payments). Sau commit, không
+        // trong transaction; lỗi chỉ ghi log: đường hoàn ở trên vẫn bắt được tiền về.
+        if let Some(ledger) = &self.ledger
+            && let Err(error) = ledger
+                .cancel_payments(&self.operator(), "plans", &id.to_string(), "period_voided")
+                .await
+        {
+            tracing::warn!(billing_period_id = %id, code = error.code(), "pending payments of a voided period not cancelled");
+        }
         // Hoá đơn của kỳ do job xử lý (huỷ hay điều chỉnh giảm, có thể gọi nhà cung cấp; lỗi thì thử lại): API
         // trả kỳ đã huỷ, không chờ.
         Ok(voided)
@@ -1030,6 +1076,17 @@ struct NewPeriod<'a> {
 pub(crate) fn billing_period_not_found(id: Uuid) -> Error {
     Error::not_found("plans.billing_period_not_found", "There is no billing period `{id}`.")
         .with_param("id", id)
+}
+
+/// Một khoản `ledger` báo đã thu cho một kỳ được xử lý thế nào (D-20261130-unclaimed-payments).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PeriodClaim {
+    /// Tính vào kỳ: báo `ledger` giữ khoản.
+    Counted,
+    /// Không tính, cũng không tự hoàn (lý do): mở mục đối soát cho người vận hành (`report_unclaimed`).
+    Review(&'static str),
+    /// Không tính (lý do): hoàn qua `refund_unclaimed`.
+    Unclaimed(&'static str),
 }
 
 /// `received` đủ trả `due`: cùng loại tiền và không nhỏ hơn.

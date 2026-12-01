@@ -159,6 +159,17 @@ pub(crate) struct ResolveInput {
     note: Option<String>,
 }
 
+#[derive(Debug, Deserialize, Validate, Schema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct SettleRefundInput {
+    /// Id of the `refund_unknown` item.
+    exception_id: Uuid,
+    /// `partner_refunded` or `partner_not_refunded`, as checked at the partner.
+    outcome: String,
+    /// Up to 500 characters.
+    note: Option<String>,
+}
+
 /// A difference waiting for a person.
 #[derive(Debug, Serialize, Schema)]
 pub(crate) struct ExceptionItem {
@@ -171,8 +182,10 @@ pub(crate) struct ExceptionItem {
     status: String,
     /// How it was closed: `match`, `accept_received`, `ignore`, `refunded_outside` (by a person), or
     /// by the ledger (`resolved_by` is empty): `refunded` (the payment was refunded in full through the
-    /// partner) or `kept` (a `late_payment` the source module counted, e.g. the order went on). Empty
-    /// while `open`.
+    /// partner, or a `refund_unknown` refund turned out done), `kept` (a `late_payment` the source module
+    /// counted, e.g. the order went on) or `failed` (a `refund_unknown` refund turned out not made). A
+    /// `refund_unknown` item settled by a person (`settle-refund`) has `refunded` or `failed` and its
+    /// `resolved_by`. Empty while `open`.
     resolution: Option<String>,
 }
 
@@ -193,6 +206,7 @@ pub(crate) fn all(service: &Arc<LedgerService>) -> Vec<Tool> {
     let (balance, entries, trial, post) =
         (service.clone(), service.clone(), service.clone(), service.clone());
     let (payment, exceptions, resolve) = (service.clone(), service.clone(), service.clone());
+    let settle = service.clone();
     let (rate, record, simulate) = (service.clone(), service.clone(), service.clone());
     vec![
         Tool::new(
@@ -273,6 +287,23 @@ pub(crate) fn all(service: &Arc<LedgerService>) -> Vec<Tool> {
             },
         )
         .requires(RECONCILE),
+        Tool::new(
+            "settle_refund",
+            "Settle a refund whose result is unknown (a `refund_unknown` item: the partner may have taken it \
+             but its answer was lost). Check it at the partner first: `partner_refunded` records it as done, \
+             `partner_not_refunded` releases the reserved amount and opens a `refund_failed` item.",
+            move |tenant: TenantContext, principal: Principal, input: SettleRefundInput| {
+                let service = settle.clone();
+                async move {
+                    let row = service
+                        .settle_unknown_refund(&tenant, &principal, input.exception_id, &input.outcome, input.note)
+                        .await?;
+                    Ok::<_, Error>(ExceptionItem::from(row))
+                }
+            },
+        )
+        .requires(crate::permissions::REFUNDS_CREATE)
+        .requires_approval_for_agent(),
         Tool::new(
             "balance",
             "The balance of a ledger account, now or at the end of a day.",
