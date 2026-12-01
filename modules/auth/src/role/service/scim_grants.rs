@@ -91,18 +91,17 @@ impl RoleService {
             will_hold = !grantable(&read, tenant, authority, *pair, false).await?;
         }
         read.rollback().await?;
-        let change = async {
-            let changed = self
-                .write_scim_grants(
-                    tenant,
-                    actor,
-                    authority,
-                    user_id,
-                    ScimTarget { wanted, waiting, basis, link },
-                )
-                .await;
-            changed.map(|changed| (changed, changed))
-        };
+        // `Box::pin`: future của phần ghi lớn (nhiều câu trong một transaction); giữ nó trên heap để chuỗi gọi từ
+        // request SCIM (middleware → nhóm → đồng bộ → ghi) không chép nguyên khối lên stack của thread (bản test
+        // build thư viện ngoài không tối ưu thì frame còn lớn hơn).
+        let write = Box::pin(self.write_scim_grants(
+            tenant,
+            actor,
+            authority,
+            user_id,
+            ScimTarget { wanted, waiting, basis, link },
+        ));
+        let change = async { write.await.map(|changed| (changed, changed)) };
         self.with_member_limit(tenant, user_id, will_hold, change).await
     }
 
