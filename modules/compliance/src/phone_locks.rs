@@ -162,7 +162,7 @@ pub(crate) fn task(service: Arc<ComplianceService>) -> Task {
 
 struct UnlockTask(Arc<ComplianceService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl TaskRun for UnlockTask {
     async fn run(&self, args: &TaskArgs) -> Result<String, Error> {
         let tenant = match args.get("tenant") {

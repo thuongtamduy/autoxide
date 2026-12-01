@@ -506,7 +506,7 @@ struct FakeAuth;
 
 struct FakeNames;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl autoxide_kernel::resource::ResourceResolver for FakeNames {
     async fn resolve(
         &self,

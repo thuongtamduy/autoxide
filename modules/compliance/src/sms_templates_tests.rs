@@ -137,7 +137,7 @@ async fn khach_tu_sua_mau_sms_mang_ma() {
 /// Cấu hình theo khách không đọc được (database bận…).
 struct BrokenSettings;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl autoxide_kernel::tenancy::TenantSettings for BrokenSettings {
     async fn get(
         &self,

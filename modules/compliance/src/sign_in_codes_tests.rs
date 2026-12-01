@@ -156,8 +156,8 @@ async fn sai_qua_han_muc_moi_ngay_thi_khoa_so() {
         {
             use sea_orm::sea_query::Expr;
             use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
-            let past =
-                autoxide_kernel::time::Timestamp::now() - jiff::SignedDuration::from_hours(25);
+            let past = autoxide_kernel::time::Timestamp::now()
+                - autoxide_kernel::time::Duration::from_hours(25);
             crate::entity::phone_challenge::Entity::update_many()
                 .scoped(&tenant)
                 .col_expr(crate::entity::phone_challenge::Column::CreatedAt, Expr::value(past))
@@ -458,7 +458,8 @@ async fn job_don_client_quen_cu_va_bo_dem_cu() {
                 .unwrap_err();
         }
         let days_ago = |days: i64| {
-            autoxide_kernel::time::Timestamp::now() - jiff::SignedDuration::from_hours(days * 24)
+            autoxide_kernel::time::Timestamp::now()
+                - autoxide_kernel::time::Duration::from_hours(days * 24)
         };
         crate::entity::phone_known_client::Entity::update_many()
             .col_expr(

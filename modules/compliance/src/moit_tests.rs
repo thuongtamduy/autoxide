@@ -24,7 +24,7 @@ const DRAFT: Uuid = Uuid::from_u128(200);
 
 struct FakePages;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl ResourceResolver for FakePages {
     async fn resolve(&self, _: &TenantContext, id: &str) -> Result<Option<Resource>, Error> {
         Ok(if id == PUBLISHED.to_string() {
@@ -272,7 +272,7 @@ async fn danh_sach_kiem_doi_theo_phien_ban_quy_tac() {
 
 struct SellerInfo(bool);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl Fact for SellerInfo {
     async fn holds(&self, _: TenantId, website: &WebsiteRef) -> Result<bool, Error> {
         assert_eq!(website.kind, "platform");

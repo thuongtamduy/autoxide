@@ -5,8 +5,8 @@
 //! Lưu tối thiểu (Luật 91/2025): kết quả, mã tham chiếu, tên đã xác thực, băm + 4 số cuối của số giấy
 //! tờ. Không lưu ảnh khuôn mặt, dữ liệu sinh trắc học, số giấy tờ đầy đủ.
 
+use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
 use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
@@ -551,13 +551,14 @@ impl ComplianceService {
                             active.reason_code = Set(None);
                             active.verified_at = Set(Some(at));
                             // Hồ sơ không sống lâu hơn giấy tờ đã dùng để xác thực.
-                            active.expires_at =
-                                Set(crate::kyc_details::capped_expiry(
-                                    Some(outcome.expires_at.unwrap_or(
-                                        at + SignedDuration::from_hours(24 * valid_days),
-                                    )),
-                                    document_expires_on.as_deref(),
-                                ));
+                            active.expires_at = Set(crate::kyc_details::capped_expiry(
+                                Some(
+                                    outcome
+                                        .expires_at
+                                        .unwrap_or(at + Duration::from_hours(24 * valid_days)),
+                                ),
+                                document_expires_on.as_deref(),
+                            ));
                         }
                         ("verified", None)
                     }
@@ -720,7 +721,7 @@ impl ComplianceService {
                         active.review_note = Set(None);
                         active.verified_at = Set(Some(at));
                         active.expires_at = Set(crate::kyc_details::capped_expiry(
-                            Some(at + SignedDuration::from_hours(24 * valid_days)),
+                            Some(at + Duration::from_hours(24 * valid_days)),
                             row.document_expires_on.as_deref(),
                         ));
                         if row.method.is_none() {
@@ -1122,7 +1123,7 @@ impl ComplianceService {
         }
         // Callback cũ quá hạn lưu: xoá.
         let before: Timestamp =
-            Timestamp::now() - SignedDuration::from_hours(24 * self.callback_retention_days);
+            Timestamp::now() - Duration::from_hours(24 * self.callback_retention_days);
         // tenant-scope: việc nền / kiểm tra quét mọi khách của database, chủ ý không lọc khách (rà soát bảo mật 2026-11)
         kyc_callback::Entity::delete_many()
             .filter(kyc_callback::Column::ReceivedAt.lt(before))
@@ -1149,7 +1150,7 @@ pub(crate) enum Decision {
 /// Job `compliance.kyc_process`.
 pub(crate) struct ProcessJob(pub Arc<ComplianceService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for ProcessJob {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let payload: ProcessCallback =
@@ -1165,7 +1166,7 @@ impl JobHandler for ProcessJob {
 /// Lịch `compliance.kyc_expiry` (hằng ngày, mọi database).
 pub(crate) struct ExpiryJob(pub Arc<ComplianceService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for ExpiryJob {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         self.0.expire_profiles(&job.database).await?;

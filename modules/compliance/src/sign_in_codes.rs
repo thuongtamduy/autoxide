@@ -7,7 +7,7 @@
 //! hạn theo người, và việc gắn số vào tài khoản ([`ComplianceService::record_sign_in_phone`]) làm sau,
 //! khi `auth` đã biết tài khoản nào.
 
-use jiff::SignedDuration;
+use autoxide_kernel::time::Duration;
 use std::net::IpAddr;
 use std::sync::Arc;
 
@@ -38,7 +38,7 @@ use crate::verification::{
 /// Chủ của mã đăng nhập: chưa có tài khoản.
 const NOBODY: Uuid = Uuid::nil();
 /// Cửa sổ đếm lần nhập sai của một số.
-pub(crate) const WRONG_WINDOW: SignedDuration = SignedDuration::from_hours(CHALLENGE_KEEP_HOURS);
+pub(crate) const WRONG_WINDOW: Duration = Duration::from_hours(CHALLENGE_KEEP_HOURS);
 /// Số ngày nhớ một client đã đăng nhập đúng bằng mã của một số (D-20261126-otp-nist): client quen không bị trần
 /// chung của số chặn.
 pub(crate) const KNOWN_CLIENT_DAYS: i64 = 90;
@@ -143,7 +143,7 @@ impl ComplianceService {
         let id = Uuid::now_v7();
         let pepper = self.secret.derive_for(tenant.id(), OTP_PURPOSE).await?;
         let at = now();
-        let expires_at = at + SignedDuration::from_secs(otp.ttl_seconds);
+        let expires_at = at + Duration::from_secs(otp.ttl_seconds);
         phone_challenge::Entity::insert(phone_challenge::ActiveModel {
             id: Set(id),
             tenant_id: Set(tenant.id().as_uuid()),
@@ -298,7 +298,7 @@ impl ComplianceService {
         phone_key: &str,
         block: Option<&str>,
     ) -> Result<bool, Error> {
-        let since = now() - SignedDuration::from_hours(KNOWN_CLIENT_DAYS * 24);
+        let since = now() - Duration::from_hours(KNOWN_CLIENT_DAYS * 24);
         phone_lock::is_known(tenant.database().read(), tenant, phone_key, block, since).await
     }
 
@@ -343,7 +343,7 @@ impl ComplianceService {
             }
             // Chờ tới khi mã cũ nhất có lần sai ra khỏi cửa sổ 24 giờ.
             let oldest = Iterator::min(group.iter().map(|row| row.created_at)).unwrap_or(at);
-            let wait = Ord::max((oldest + WRONG_WINDOW - at).as_secs(), 1);
+            let wait = Ord::max((oldest + WRONG_WINDOW).since(at).as_secs(), 1);
             return Err(otp_daily_limit(u64::try_from(wait).unwrap_or(1)));
         }
         Ok(())
@@ -406,7 +406,7 @@ impl ComplianceService {
 /// Bộ mã cắm vào `auth`.
 pub(crate) struct SignInCodes(pub Arc<ComplianceService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl PhoneCodes for SignInCodes {
     async fn send(
         &self,

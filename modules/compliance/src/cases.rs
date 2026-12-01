@@ -14,9 +14,8 @@
 //! Sở hữu trí tuệ, NĐ 248/2026/NĐ-CP (từ 01/7/2026, thay NĐ 85/2021/NĐ-CP; gỡ khi cơ quan yêu cầu), Luật Bảo vệ quyền lợi người tiêu dùng
 //! 19/2023/QH15 và NĐ 55/2024/NĐ-CP (khiếu nại).
 
-use autoxide_kernel::time::{Date, Timestamp};
-use jiff::SignedDuration;
-use jiff::civil::Weekday;
+use autoxide_kernel::time::Duration;
+use autoxide_kernel::time::{Date, Timestamp, Weekday};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -176,10 +175,10 @@ pub(crate) fn add_working_days(
     holidays: &BTreeSet<Date>,
     utc_offset_minutes: i64,
 ) -> Timestamp {
-    let offset = SignedDuration::from_mins(utc_offset_minutes);
+    let offset = Duration::from_mins(utc_offset_minutes);
     // Giờ địa phương = giờ UTC dời `offset`; đọc ngày và giờ như thể đó là giờ UTC.
     let local = start + offset;
-    let clock = local.duration_since(local.date_utc().start_of_day_utc());
+    let clock = local.since(local.date_utc().start_of_day_utc());
     let mut date = local.date_utc();
     let mut counted = 0;
     // Tối đa vài năm: dữ liệu ngày lễ hỏng không làm treo vòng lặp.
@@ -189,7 +188,7 @@ pub(crate) fn add_working_days(
         }
         let Some(next) = date.succ() else { break };
         date = next;
-        if !matches!(date.weekday(), Weekday::Saturday | Weekday::Sunday)
+        if !matches!(date.day_of_week(), Weekday::Saturday | Weekday::Sunday)
             && !holidays.contains(&date)
         {
             counted += 1;
@@ -454,7 +453,7 @@ impl ComplianceService {
         let rules = self.case_deadlines(tenant, &input.kind, at).await?;
         let authority = input.reporter.kind == "authority";
         let decide_by = if authority {
-            at + SignedDuration::from_hours(rules.authority_hours)
+            at + Duration::from_hours(rules.authority_hours)
         } else {
             add_working_days(at, rules.decide_days, &rules.holidays, rules.utc_offset_minutes)
         };
@@ -501,7 +500,7 @@ impl ComplianceService {
             restricted: restrict,
             decision: String::new(),
             decision_reason: None,
-            ack_due_at: at + SignedDuration::from_hours(rules.ack_hours),
+            ack_due_at: at + Duration::from_hours(rules.ack_hours),
             acknowledged_at: None,
             respond_by,
             decide_by,
@@ -904,7 +903,7 @@ impl ComplianceService {
 /// Lịch `compliance.case_deadlines`: nhắc vụ quá hạn, dọn nonce hết hạn của token form.
 pub(crate) struct DeadlinesJob(pub Arc<ComplianceService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for DeadlinesJob {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         self.0.guard.purge_nonces(job.database.write(), "compliance").await?;

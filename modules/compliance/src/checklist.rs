@@ -9,6 +9,7 @@
 //! bằng bộ dựng mẫu của kernel (D-351). Mọi thứ là bản nháp cần người có chuyên môn pháp lý duyệt;
 //! con người nộp trên online.gov.vn (không có API công khai).
 
+use autoxide_kernel::http::Schema;
 use autoxide_kernel::time::Timestamp;
 use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
@@ -20,7 +21,6 @@ use autoxide_kernel::tenancy::{DatabaseRegistry, OrgId, TenantContext, TenantId}
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder};
 use serde::Serialize;
 use serde_json::{Value, json};
-use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::api::{Fact, Subject, WebsiteRef};
@@ -52,7 +52,7 @@ impl FactRegistry {
 }
 
 /// One line of the checklist.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 #[schema(as = ComplianceChecklistItem)]
 pub(crate) struct ChecklistItem {
     #[schema(example = "page.return_policy")]
@@ -74,7 +74,7 @@ pub(crate) struct ChecklistItem {
 
 /// What a website still lacks before it is notified to, or registered with, the Ministry of
 /// Industry and Trade (data: the rule `moit.checklist.<kind>` in force).
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 #[schema(as = ComplianceChecklist)]
 pub(crate) struct Checklist {
     pub website_id: Uuid,
@@ -103,7 +103,7 @@ pub(crate) struct Checklist {
 }
 
 /// A document of the dossier.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 #[schema(as = ComplianceDossierDocument)]
 pub(crate) struct DossierDocument {
     /// `declaration`, `project_plan` or `platform_rules`.
@@ -116,7 +116,7 @@ pub(crate) struct DossierDocument {
 
 /// Draft dossier for the Ministry of Industry and Trade, filled from the tenant's data. A person
 /// submits it on online.gov.vn; have a legal professional review it first.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 #[schema(as = ComplianceDossier)]
 pub(crate) struct Dossier {
     pub website_id: Uuid,
@@ -603,7 +603,7 @@ pub(crate) struct ReadinessProbe {
     pub databases: DatabaseRegistry,
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl Probe for ReadinessProbe {
     async fn probe(&self) -> Finding {
         let databases = match self.databases.databases().await {

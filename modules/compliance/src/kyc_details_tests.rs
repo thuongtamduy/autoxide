@@ -3,7 +3,7 @@
 
 use autoxide_kernel::identity::{OutcomeStatus, VerificationOutcome};
 use autoxide_kernel::tenancy::DEFAULT_TENANT;
-use autoxide_kernel::time::{Date, SignedDuration, Timestamp};
+use autoxide_kernel::time::{Date, Duration, Timestamp};
 use autoxide_testkit::TestDatabase;
 use axum::http::StatusCode;
 use sea_orm::{EntityTrait, Set};
@@ -29,7 +29,7 @@ async fn quy_tac_kyc_hong_thi_cong_bao_loi() {
             jurisdiction: Set("vn".to_owned()),
             key: Set("kyc.required_activities".to_owned()),
             version: Set(90),
-            effective_from: Set(at - SignedDuration::from_hours(1)),
+            effective_from: Set(at - Duration::from_hours(1)),
             effective_to: Set(None),
             body: Set("{not json".to_owned()),
             legal_basis: Set("Thử quy tắc hỏng.".to_owned()),
@@ -90,7 +90,7 @@ async fn ban_hang_can_du_muc_dieu_18() {
         gate.require_verified(DEFAULT_TENANT, alice(), Activity::Livestream).await.unwrap();
 
         let uri = format!("/kyc/profiles/{profile}/details");
-        let soon = (Timestamp::now() + SignedDuration::from_hours(24 * 30)).date_utc();
+        let soon = (Timestamp::now() + Duration::from_hours(24 * 30)).date_utc();
         let body = json!({"document_country": "us", "document_expires_on": soon.to_string()});
         let (status, denied) = call(&app, "PUT", &uri, "robot", Some(body.clone())).await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{denied}");
@@ -113,7 +113,7 @@ async fn ban_hang_can_du_muc_dieu_18() {
         let expires: Timestamp = short["data"]["expires_at"].as_str().unwrap().parse().unwrap();
         assert_eq!(expires, soon.succ().unwrap().start_of_day_utc());
 
-        let until = (Timestamp::now() + SignedDuration::from_hours(24 * 400)).date_utc();
+        let until = (Timestamp::now() + Duration::from_hours(24 * 400)).date_utc();
         let body = json!({"document_expires_on": until.to_string()});
         let (status, done) = call(&app, "PUT", &uri, "admin", Some(body)).await;
         assert_eq!(status, StatusCode::OK, "{done}");

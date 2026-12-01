@@ -23,7 +23,7 @@ use crate::service::{ComplianceService, describe_rule};
 
 pub(crate) struct Provider(pub Arc<ComplianceService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl KycGate for Provider {
     async fn require_verified(
         &self,
@@ -55,7 +55,7 @@ impl KycGate for Provider {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl AcceptanceGate for Provider {
     async fn require_accepted(
         &self,
@@ -79,7 +79,7 @@ impl AcceptanceGate for Provider {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl ConsentLedger for Provider {
     async fn grant(
         &self,
@@ -135,7 +135,7 @@ impl ConsentLedger for Provider {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl ComplianceRules for Provider {
     async fn effective(
         &self,
@@ -148,7 +148,7 @@ impl ComplianceRules for Provider {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl PostingGate for Provider {
     async fn check(
         &self,
@@ -161,7 +161,7 @@ impl PostingGate for Provider {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl AccountVerification for Provider {
     async fn level(&self, tenant: TenantId, user_id: Uuid) -> Result<VerificationLevel, Error> {
         let tenant = self.0.tenant(tenant).await?;
@@ -181,7 +181,7 @@ impl AccountVerification for Provider {
 /// Bộ hỏi của kernel cho `comments`: "đã xác thực" nghĩa là đạt mức `posting.comments` của khách, và
 /// ít nhất là số điện thoại — loại đích nằm trong `AUTOXIDE_COMMENTS_VERIFIED_ONLY_TYPES` vẫn cần xác
 /// thực khi khách để chính sách là `none`.
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl PostingVerifier for Provider {
     async fn is_verified(&self, tenant: &TenantContext, user_id: Uuid) -> Result<bool, Error> {
         let required = self
@@ -197,7 +197,7 @@ impl PostingVerifier for Provider {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl crate::api::LegalProfiles for Provider {
     async fn template_variables(
         &self,
@@ -214,7 +214,7 @@ impl crate::api::ComplianceFacts for Provider {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl crate::api::ModerationPolicy for Provider {
     async fn hide_reasons(&self, tenant: TenantId, surface: &str) -> Result<Vec<String>, Error> {
         let tenant = self.0.tenant(tenant).await?;
@@ -232,7 +232,7 @@ impl crate::api::ModerationPolicy for Provider {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl crate::api::ComplaintIntake for Provider {
     async fn open(
         &self,

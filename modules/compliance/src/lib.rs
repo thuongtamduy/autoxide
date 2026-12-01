@@ -103,7 +103,7 @@ struct ComplianceModule {
 
 struct RulesRefreshJob(Arc<ComplianceService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for RulesRefreshJob {
     async fn run(&self, _job: &JobContext) -> Result<(), Error> {
         self.0.import_bundled().await.map(|_| ())

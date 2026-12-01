@@ -37,7 +37,7 @@ const BOB: Uuid = Uuid::from_u128(3);
 
 struct Items;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl ResourceResolver for Items {
     async fn resolve(&self, _: &TenantContext, id: &str) -> Result<Option<Resource>, Error> {
         Ok(matches!(id, "1" | "2")

@@ -1,5 +1,6 @@
 //! Tool MCP của dữ liệu cá nhân và mã theo dõi (D-360, D-361): cùng service, cùng permission với REST.
 
+use autoxide_kernel::http::{Schema, Validate};
 use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 
@@ -10,9 +11,7 @@ use autoxide_kernel::mcp::{NoInput, PageInput, Tool};
 use autoxide_kernel::pagination::Page;
 use autoxide_kernel::tenancy::TenantContext;
 use serde::Deserialize;
-use utoipa::ToSchema;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::http_privacy::{
     DraftResponse, IncidentEntryResponse, IncidentResponse, SubjectRequestResponse,
@@ -26,7 +25,7 @@ use crate::subject_requests::NewRequest;
 use crate::tools::NaturalPageInput;
 
 /// Records with a deadline.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct DeadlineInput {
     /// Only records with this status.
@@ -43,7 +42,7 @@ pub(crate) struct DeadlineInput {
 }
 
 /// A personal data breach to record.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct IncidentInput {
     title: String,
@@ -59,7 +58,7 @@ pub(crate) struct IncidentInput {
 }
 
 /// A line for the log of a breach.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct EntryInput {
     incident_id: Uuid,
@@ -67,7 +66,7 @@ pub(crate) struct EntryInput {
 }
 
 /// Which draft.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct DraftInput {
     incident_id: Uuid,
@@ -78,7 +77,7 @@ pub(crate) struct DraftInput {
 }
 
 /// A request of a data subject received through another channel.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RequestInput {
     /// `access`, `erasure`, `rectification`, `objection`, `restriction` or `withdrawal`.
@@ -93,7 +92,7 @@ pub(crate) struct RequestInput {
 }
 
 /// Which tags.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct TagsInput {
     /// Only the tags of this unit (website).

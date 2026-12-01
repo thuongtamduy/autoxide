@@ -31,7 +31,7 @@ pub(crate) fn all() -> Vec<BlockType> {
 /// Bộ trả dữ liệu chân trang pháp lý.
 pub(crate) struct LegalFooter(pub(crate) Arc<ComplianceService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl BlockData for LegalFooter {
     async fn resolve(
         &self,
