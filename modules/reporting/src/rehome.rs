@@ -10,7 +10,9 @@
 
 use std::sync::Arc;
 
-use autoxide_kernel::db::{Expr, Queries as _, TenantKey, TenantTx, count, sum};
+use autoxide_kernel::db::{
+    AcceptedBy, Access, Expr, Queries as _, Tenant, TenantKey, Tx, count, sum,
+};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Delivered, EventHandler};
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler, JobQueue};
@@ -157,20 +159,61 @@ impl Reporting {
             write.commit().await?;
             return self.finish(tenant, log_id, facts.len() as u64, rehome.relocation_id).await;
         }
-        // Kho mới: chèn (trùng thì bỏ qua), tính lại tổng của khách nguồn mới.
         let to_root_key = TenantKey::from(to_store.id());
+        let from_root_key = TenantKey::from(from_store.id());
+        let moved_rows: Vec<FactRow> = facts
+            .iter()
+            .cloned()
+            .map(|row| FactRow { tenant_id: to_root_key, source_tenant_id: target, ..row })
+            .collect();
+        let moved_dimensions: Vec<DimensionRow> = dimensions
+            .iter()
+            .cloned()
+            .map(|row| DimensionRow { tenant_id: to_root_key, ..row })
+            .collect();
+        if from_store.placement() == to_store.placement() {
+            // Hai kho chung một database, nên chung bảng `reporting_facts` có khoá chính chỉ là `id`: không chèn được
+            // bản ở kho mới khi bản ở kho cũ còn đó. Xoá ở kho cũ rồi chèn ở kho mới trong CÙNG một transaction — qua
+            // handle mọi khách của database đó (cố ý ghi dòng của hai khách gốc), mỗi câu tự nêu khách gốc của nó.
+            let control = self.control.as_ref().ok_or_else(|| {
+                Error::internal(
+                    "reporting rehome between two stores of one database needs the control plane",
+                )
+            })?;
+            let database = self.databases.placement_database(from_store.placement()).await?;
+            let all = control.all_tenants_in(
+                &database,
+                "reporting rehome: move facts between two stores on the same database",
+            );
+            let write = all.begin_write().await?;
+            for chunk in ids.chunks(500) {
+                write
+                    .delete::<DimensionRow>()
+                    .filter(DimensionRow::TENANT_ID.eq(from_root_key))
+                    .filter(DimensionRow::FACT_ID.is_in(chunk.iter().copied()))
+                    .exec()
+                    .await?;
+                write
+                    .delete::<FactRow>()
+                    .filter(FactRow::TENANT_ID.eq(from_root_key))
+                    .filter(FactRow::SOURCE_TENANT_ID.eq(source))
+                    .filter(FactRow::ID.is_in(chunk.iter().copied()))
+                    .exec()
+                    .await?;
+            }
+            write.insert_many(moved_rows).exec().await?;
+            write.insert_many(moved_dimensions).exec().await?;
+            recompute_daily(&write, to_root_key, target).await?;
+            recompute_daily(&write, from_root_key, source).await?;
+            write.commit().await?;
+            return self.finish(tenant, log_id, facts.len() as u64, rehome.relocation_id).await;
+        }
+        // Hai database: kho mới trước — chèn (trùng thì bỏ qua), tính lại tổng của khách nguồn mới.
         let write = to_store.db().begin_write().await?;
-        let moved = facts.iter().cloned().map(|row| FactRow {
-            tenant_id: to_root_key,
-            source_tenant_id: target,
-            ..row
-        });
         // Không nêu cột: như `forward::write_store`, mọi ràng buộc unique đều bỏ qua.
-        write.insert_many(moved).on_conflict_do_nothing([]).exec().await?;
-        let moved =
-            dimensions.iter().cloned().map(|row| DimensionRow { tenant_id: to_root_key, ..row });
+        write.insert_many(moved_rows).on_conflict_do_nothing([]).exec().await?;
         write
-            .insert_many(moved)
+            .insert_many(moved_dimensions)
             .on_conflict_do_nothing([
                 DimensionRow::TENANT_ID.key(),
                 DimensionRow::FACT_ID.key(),
@@ -195,7 +238,7 @@ impl Reporting {
                 .exec()
                 .await?;
         }
-        recompute_daily(&write, TenantKey::from(from_store.id()), source).await?;
+        recompute_daily(&write, from_root_key, source).await?;
         write.commit().await?;
         self.finish(tenant, log_id, facts.len() as u64, rehome.relocation_id).await
     }
@@ -224,12 +267,21 @@ impl Reporting {
 
 /// Tính lại tổng theo ngày của khách nguồn `source` trong kho của khách gốc `root` (handle của `tx`) từ số liệu
 /// đang có.
-async fn recompute_daily(tx: &TenantTx, root: TenantKey, source: Uuid) -> Result<(), Error> {
-    tx.delete::<DailyRow>().filter(DailyRow::SOURCE_TENANT_ID.eq(source)).exec().await?;
+// `A`: handle của khách gốc, hay handle mọi khách (hai kho chung database) — mọi câu nêu `root` nên đúng cả hai.
+async fn recompute_daily<A: Access>(tx: &Tx<A>, root: TenantKey, source: Uuid) -> Result<(), Error>
+where
+    Tenant: AcceptedBy<A>,
+{
+    tx.delete::<DailyRow>()
+        .filter(DailyRow::TENANT_ID.eq(root))
+        .filter(DailyRow::SOURCE_TENANT_ID.eq(source))
+        .exec()
+        .await?;
     // `COALESCE(amount_currency, '')`: số liệu không có tiền mang tiền rỗng, như khoá của `reporting_daily`.
     let currency = || Expr::coalesce(FactRow::AMOUNT_CURRENCY, Expr::value(String::new()));
     let groups: Vec<(Uuid, String, Date, String, i64, i64, i64)> = tx
         .find::<FactRow>()
+        .filter(FactRow::TENANT_ID.eq(root))
         .filter(FactRow::SOURCE_TENANT_ID.eq(source))
         .select((
             FactRow::ORG_ID,

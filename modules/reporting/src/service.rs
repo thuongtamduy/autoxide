@@ -36,6 +36,9 @@ pub(crate) struct Reporting {
     /// Nhóm nút ngoài cây (D-232); `None`: app không có module `organizations`.
     pub groups: Option<Arc<dyn OrgGroups>>,
     pub ledger: Option<Arc<dyn Ledger>>,
+    /// Handle control-plane của module: mở handle mọi khách trên database của một kho khi dời số liệu giữa hai kho
+    /// cùng database (`rehome`). `None`: service dựng tay trong test không dời kho.
+    pub control: Option<autoxide_kernel::db::ControlPlane>,
     pub kinds: Vec<KindInfo>,
     pub config: ReportingConfig,
 }
@@ -59,7 +62,7 @@ impl Reporting {
                 }
             }
         }
-        Reporting { databases, directory, groups: None, ledger, kinds, config }
+        Reporting { databases, directory, groups: None, ledger, control: None, kinds, config }
     }
 }
 
