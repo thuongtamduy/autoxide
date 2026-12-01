@@ -11,22 +11,23 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::{Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::job::{JobContext, JobHandler};
 use autoxide_kernel::money::Money;
-use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
-use autoxide_kernel::rows;
-use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext, TenantId};
+use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::tenancy::{OrgId, TenantContext, TenantId};
 use autoxide_kernel::unstable::payment::StatementKind;
-use sea_orm::sea_query::{Expr, OnConflict};
-use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QuerySelect, Set};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::api::{AccountKey, Counterparty, LineAccount, NewEntry, NewLine};
-use crate::entity::{exception, payment, reconciliation, refund, statement_line};
+use crate::entity::{
+    Exception, Payment as PaymentRow, Reconciliation, Refund as RefundRow, StatementLine,
+};
 use crate::events;
+use crate::payments::fresh;
 use crate::permissions::{READ, RECONCILE};
 use crate::service::{LedgerService, now};
 
@@ -78,11 +79,7 @@ fn amount_differs(received: Money, expected: Money) -> Error {
 
 /// Số tiền đối tác thực thu của mục chờ `item`, khi ghi nó cho thanh toán `payment` được: loại mục
 /// ghi được, mục nói về đúng thanh toán đó (nếu có nêu), thanh toán chưa thu, cùng tiền tệ.
-fn matchable(
-    item: &exception::Model,
-    details: &Value,
-    payment: &payment::Model,
-) -> Result<Money, Error> {
+fn matchable(item: &Exception, details: &Value, payment: &PaymentRow) -> Result<Money, Error> {
     if !MATCHABLE.contains(&item.kind.as_str()) {
         return Err(Error::validation(vec![FieldError::new(
             "payment_id",
@@ -180,11 +177,11 @@ impl LedgerService {
         // #591 N-b). Tra trong transaction ghi, không ở kết nối đọc: mục vừa mở ngay trước event, bản sao đọc
         // có thể chưa thấy — bỏ sót thì mục bảo hoàn tay tiền của đơn đang đi tiếp.
         let transaction = db.begin_write().await?;
-        let Some(item) = exception::Entity::find()
-            .filter(exception::Column::DedupeKey.eq(late_payment_key(payment)))
-            .filter(exception::Column::Status.eq("open"))
-            .scoped(tenant)
-            .one(&transaction)
+        let Some(item) = transaction
+            .find::<Exception>()
+            .filter(Exception::DEDUPE_KEY.eq(late_payment_key(payment)))
+            .filter(Exception::STATUS.eq("open".to_owned()))
+            .one()
             .await?
         else {
             transaction.rollback().await?;
@@ -192,13 +189,12 @@ impl LedgerService {
         };
         // Đã có lượt hoàn đang chờ hay hỏng: nguồn vừa đổi ý (vd đơn bị huỷ ngay sau khi tính tiền) — mục còn
         // phải mở để người vận hành thấy, không đóng `kept` (rà #591 N-a).
-        let refunding = refund::Entity::find()
-            .filter(refund::Column::PaymentId.eq(payment))
-            .filter(refund::Column::Status.is_in(["pending", "failed", "unknown"]))
-            .scoped(tenant)
-            .one(&transaction)
-            .await?
-            .is_some();
+        let refunding = transaction
+            .find::<RefundRow>()
+            .filter(RefundRow::PAYMENT_ID.eq(payment))
+            .filter(RefundRow::STATUS.is_in(["pending", "failed", "unknown"].map(str::to_owned)))
+            .exists()
+            .await?;
         if refunding {
             transaction.rollback().await?;
             return Ok(());
@@ -237,19 +233,19 @@ impl LedgerService {
 /// nó tự đóng (`resolved`, `refunded`, không người xử lý), phát `ledger.exception_resolved` — người vận
 /// hành chỉ còn thấy khoản thật sự phải hoàn tay (UT-6).
 pub(crate) async fn close_late_payment_if_refunded(
-    transaction: &impl ConnectionTrait,
+    transaction: &TenantTx,
     tenant: &TenantContext,
     outbox: &autoxide_kernel::event::Outbox,
-    paid: &payment::Model,
+    paid: &PaymentRow,
 ) -> Result<(), Error> {
     // Khoá dòng thanh toán trước khi cộng: hai lượt hoàn một phần xong cùng lúc chạy nối đuôi, lượt sau
     // thấy lượt trước đã `succeeded` (Postgres READ COMMITTED không tự bảo đảm điều đó).
-    rows::lock_one(transaction, payment::Entity::find_by_id(paid.id).scoped(tenant)).await?;
-    let refunded: i64 = refund::Entity::find()
-        .filter(refund::Column::PaymentId.eq(paid.id))
-        .filter(refund::Column::Status.eq("succeeded"))
-        .scoped(tenant)
-        .all(transaction)
+    transaction.find::<PaymentRow>().filter(PaymentRow::ID.eq(paid.id)).for_update().one().await?;
+    let refunded: i64 = transaction
+        .find::<RefundRow>()
+        .filter(RefundRow::PAYMENT_ID.eq(paid.id))
+        .filter(RefundRow::STATUS.eq("succeeded".to_owned()))
+        .all()
         .await?
         .iter()
         .map(|row| row.amount_minor)
@@ -272,7 +268,7 @@ pub(crate) async fn close_late_payment_if_refunded(
 /// Trong `transaction`: đóng (`resolved`, `resolution`, không người xử lý) các mục loại `kinds` đang mở của
 /// thanh toán `payment` (subject `ledger.payment:<id>`), mỗi mục phát `ledger.exception_resolved` một lần.
 pub(crate) async fn close_payment_items(
-    transaction: &impl ConnectionTrait,
+    transaction: &TenantTx,
     tenant: &TenantContext,
     outbox: &autoxide_kernel::event::Outbox,
     payment: Uuid,
@@ -280,12 +276,12 @@ pub(crate) async fn close_payment_items(
     resolution: &str,
     note: &str,
 ) -> Result<(), Error> {
-    let open = exception::Entity::find()
-        .filter(exception::Column::Status.eq("open"))
-        .filter(exception::Column::Subject.eq(format!("ledger.payment:{payment}")))
-        .filter(exception::Column::Kind.is_in(kinds.iter().copied()))
-        .scoped(tenant)
-        .all(transaction)
+    let open = transaction
+        .find::<Exception>()
+        .filter(Exception::STATUS.eq("open".to_owned()))
+        .filter(Exception::SUBJECT.eq(format!("ledger.payment:{payment}")))
+        .filter(Exception::KIND.is_in(kinds.iter().map(|kind| (*kind).to_owned())))
+        .all()
         .await?;
     close_items(transaction, tenant, outbox, open, resolution, note).await
 }
@@ -293,25 +289,26 @@ pub(crate) async fn close_payment_items(
 /// Trong `transaction`: đóng các mục `items` còn mở (`resolved`, `resolution`, không người xử lý), mỗi mục phát
 /// `ledger.exception_resolved` một lần.
 pub(crate) async fn close_items(
-    transaction: &impl ConnectionTrait,
+    transaction: &TenantTx,
     tenant: &TenantContext,
     outbox: &autoxide_kernel::event::Outbox,
-    items: Vec<exception::Model>,
+    items: Vec<Exception>,
     resolution: &str,
     note: &str,
 ) -> Result<(), Error> {
     for row in items {
-        let closed = exception::Entity::update_many()
-            .col_expr(exception::Column::Status, Expr::value("resolved"))
-            .col_expr(exception::Column::Resolution, Expr::value(resolution))
-            .col_expr(exception::Column::Note, Expr::value(note))
-            .col_expr(exception::Column::UpdatedAt, Expr::value(now()))
-            .filter(exception::Column::Id.eq(row.id))
-            .filter(exception::Column::Status.eq("open"))
-            .scoped(tenant)
-            .exec(transaction)
+        // Cập nhật có điều kiện (còn `open`): mục vừa được người khác đóng thì không phát event lần nữa.
+        let closed = transaction
+            .update::<Exception>()
+            .set(Exception::STATUS, "resolved".to_owned())
+            .set(Exception::RESOLUTION, Some(resolution.to_owned()))
+            .set(Exception::NOTE, Some(note.to_owned()))
+            .set(Exception::UPDATED_AT, now())
+            .filter(Exception::ID.eq(row.id))
+            .filter(Exception::STATUS.eq("open".to_owned()))
+            .exec()
             .await?;
-        if closed.rows_affected == 1 {
+        if closed == 1 {
             let event = events::ExceptionResolved(json!({
                 "exception_id": row.id, "kind": row.kind, "subject": row.subject,
                 "resolution": resolution,
@@ -332,7 +329,7 @@ pub(crate) async fn close_items(
 
 /// Trong `transaction`: mở một mục chờ (một lần cho mỗi `dedupe_key`), phát `ledger.exception_opened`.
 pub(crate) async fn insert_exception(
-    transaction: &impl ConnectionTrait,
+    transaction: &TenantTx,
     tenant: &TenantContext,
     outbox: &autoxide_kernel::event::Outbox,
     kind: &str,
@@ -342,27 +339,25 @@ pub(crate) async fn insert_exception(
 ) -> Result<(), Error> {
     let id = Uuid::now_v7();
     let at = now();
-    let inserted = exception::Entity::insert(exception::ActiveModel {
-        id: Set(id),
-        tenant_id: Set(tenant.id().as_uuid()),
-        kind: Set(kind.to_owned()),
-        subject: Set(subject.to_owned()),
-        details: Set(details.to_string()),
-        dedupe_key: Set(dedupe_key.to_owned()),
-        status: Set("open".to_owned()),
-        resolution: Set(None),
-        note: Set(None),
-        resolved_by: Set(None),
-        created_at: Set(at),
-        updated_at: Set(at),
-    })
-    .on_conflict(
-        OnConflict::columns([exception::Column::TenantId, exception::Column::DedupeKey])
-            .do_nothing()
-            .to_owned(),
-    )
-    .exec_without_returning(transaction)
-    .await?;
+    // Unique (khách, khoá chống trùng): mục đã mở thì không chèn gì (0 dòng), không phát event.
+    let inserted = transaction
+        .insert(Exception {
+            id,
+            tenant_id: TenantKey::new(tenant.id()),
+            kind: kind.to_owned(),
+            subject: subject.to_owned(),
+            details: details.to_string(),
+            dedupe_key: dedupe_key.to_owned(),
+            status: "open".to_owned(),
+            resolution: None,
+            note: None,
+            resolved_by: None,
+            created_at: at,
+            updated_at: at,
+        })
+        .on_conflict_do_nothing([Exception::TENANT_ID.key(), Exception::DEDUPE_KEY.key()])
+        .exec()
+        .await?;
     if inserted == 1 {
         let event = events::ExceptionOpened(json!({
             "exception_id": id, "kind": kind, "subject": subject,
@@ -390,18 +385,17 @@ impl LedgerService {
         details: Value,
         dedupe_key: &str,
     ) -> Result<(), Error> {
-        let database = tenant.database();
+        let db = tenant.db();
         let outbox = &self.outbox;
         let details = &details;
-        database
-            .write_with_retry(move || async move {
-                let transaction = database.begin_write().await?;
-                insert_exception(&transaction, tenant, outbox, kind, subject, details, dedupe_key)
-                    .await?;
-                transaction.commit().await?;
-                Ok(())
-            })
-            .await
+        db.write_with_retry(move || async move {
+            let transaction = db.begin_write().await?;
+            insert_exception(&transaction, tenant, outbox, kind, subject, details, dedupe_key)
+                .await?;
+            transaction.commit().await?;
+            Ok(())
+        })
+        .await
     }
 
     pub(crate) async fn list_exceptions(
@@ -410,23 +404,19 @@ impl LedgerService {
         principal: &Principal,
         status: Option<String>,
         page: &PageRequest,
-    ) -> Result<Page<exception::Model>, Error> {
+    ) -> Result<Page<Exception>, Error> {
         // Mục chờ thuộc cả khách: cần `ledger.read` phủ nút gốc (phạm vi cả khách).
         principal.require(&READ)?;
         let root = autoxide_kernel::tenancy::root_of(tenant.id());
+        let read = tenant.db().read();
         principal
-            .require_at(
-                tenant.database().read(),
-                &READ,
-                autoxide_kernel::access::OrgTarget::new(root, None),
-            )
+            .require_at(&read, &READ, autoxide_kernel::access::OrgTarget::new(root, None))
             .await?;
-        let mut select = exception::Entity::find().scoped(tenant);
+        let mut select = read.find::<Exception>();
         if let Some(status) = status {
-            select = select.filter(exception::Column::Status.eq(status));
+            select = select.filter(Exception::STATUS.eq(status));
         }
-        fetch_page(select, exception::Column::Id, |row| row.id, page, tenant.database().read())
-            .await
+        select.page(Exception::ID, page).await
     }
 
     /// Xử lý mục chờ `id`. Đã xử lý → trả lại như cũ (gọi lại an toàn).
@@ -437,7 +427,7 @@ impl LedgerService {
         id: Uuid,
         resolution: Resolution,
         note: Option<String>,
-    ) -> Result<exception::Model, Error> {
+    ) -> Result<Exception, Error> {
         principal.require(&RECONCILE)?;
         if note.as_ref().is_some_and(|note| note.chars().count() > 500) {
             return Err(Error::validation(vec![FieldError::new(
@@ -446,10 +436,12 @@ impl LedgerService {
                 "must be at most 500 characters long",
             )]));
         }
-        let database = tenant.database();
-        let current = exception::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(database.read())
+        let db = tenant.db();
+        let current = db
+            .read()
+            .find::<Exception>()
+            .filter(Exception::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(exception_not_found)?;
         if current.status != "open" {
@@ -465,7 +457,7 @@ impl LedgerService {
         let (label, status) = match &resolution {
             Resolution::Match(payment_id) | Resolution::AcceptReceived(payment_id) => {
                 let accept = matches!(resolution, Resolution::AcceptReceived(_));
-                let found = Self::find_payment(database.read(), tenant, *payment_id)
+                let found = Self::find_payment(&db.read(), *payment_id)
                     .await?
                     .ok_or_else(crate::payments::payment_not_found)?;
                 let details: Value = serde_json::from_str(&current.details).unwrap_or_default();
@@ -480,32 +472,38 @@ impl LedgerService {
                 // vào hai thanh toán khác nhau từng cùng thấy `open` và cùng ghi thu — một khoản
                 // tiền trả cho hai đơn. Cập nhật có điều kiện: chỉ một bên đổi được `open` →
                 // `resolving`; bên kia trả mục như hiện có.
-                let claimed = exception::Entity::update_many()
-                    .col_expr(exception::Column::Status, Expr::value(RESOLVING))
-                    .col_expr(exception::Column::UpdatedAt, Expr::value(now()))
-                    .filter(exception::Column::Id.eq(id))
-                    .filter(exception::Column::Status.eq("open"))
-                    .scoped(tenant)
-                    .exec(database.write())
+                let transaction = db.begin_write().await?;
+                let claimed = transaction
+                    .update::<Exception>()
+                    .set(Exception::STATUS, RESOLVING.to_owned())
+                    .set(Exception::UPDATED_AT, now())
+                    .filter(Exception::ID.eq(id))
+                    .filter(Exception::STATUS.eq("open".to_owned()))
+                    .exec()
                     .await?
-                    .rows_affected
                     == 1;
                 if !claimed {
-                    return exception::Entity::find_by_id(id)
-                        .scoped(tenant)
-                        .one(database.write())
+                    let current = transaction
+                        .find::<Exception>()
+                        .filter(Exception::ID.eq(id))
+                        .one()
                         .await?
                         .ok_or_else(exception_not_found);
+                    transaction.rollback().await?;
+                    return current;
                 }
+                transaction.commit().await?;
                 if let Err(error) = self.capture(tenant, found.id, received, via).await {
                     // Ghi thu hỏng: trả mục về `open` để xử lý lại.
-                    exception::Entity::update_many()
-                        .col_expr(exception::Column::Status, Expr::value("open"))
-                        .filter(exception::Column::Id.eq(id))
-                        .filter(exception::Column::Status.eq(RESOLVING))
-                        .scoped(tenant)
-                        .exec(database.write())
+                    let transaction = db.begin_write().await?;
+                    transaction
+                        .update::<Exception>()
+                        .set(Exception::STATUS, "open".to_owned())
+                        .filter(Exception::ID.eq(id))
+                        .filter(Exception::STATUS.eq(RESOLVING.to_owned()))
+                        .exec()
                         .await?;
+                    transaction.commit().await?;
                     return Err(error);
                 }
                 (if accept { "accept_received" } else { "match" }, "resolved")
@@ -515,41 +513,48 @@ impl LedgerService {
         };
         let outbox = &self.outbox;
         let note = &note;
-        database
-            .write_with_retry(move || async move {
-                let transaction = database.begin_write().await?;
-                let row =
-                    rows::lock_one(&transaction, exception::Entity::find_by_id(id).scoped(tenant))
-                        .await?
-                        .ok_or_else(exception_not_found)?;
-                // `resolving`: chính lệnh này đã nhận mục ở trên (chỉ khớp / nhận số thực thu).
-                if row.status != "open" && !(claimed && row.status == RESOLVING) {
-                    return Ok(row);
-                }
-                let mut active: exception::ActiveModel = row.into();
-                active.status = Set(status.to_owned());
-                active.resolution = Set(Some(label.to_owned()));
-                active.note = Set(note.clone());
-                active.resolved_by = Set(Some(principal.user_id()));
-                active.updated_at = Set(now());
-                let saved = exception::Entity::update(active).exec(&transaction).await?;
-                let event = events::ExceptionResolved(json!({
-                    "exception_id": saved.id, "kind": saved.kind, "subject": saved.subject,
-                    "resolution": label,
-                }));
-                outbox
-                    .record(
-                        &transaction,
-                        tenant,
-                        Actor::from(principal),
-                        Some(format!("ledger.exception:{}", saved.id)),
-                        &event,
-                    )
-                    .await?;
-                transaction.commit().await?;
-                Ok(saved)
-            })
-            .await
+        db.write_with_retry(move || async move {
+            let transaction = db.begin_write().await?;
+            let row = transaction
+                .find::<Exception>()
+                .filter(Exception::ID.eq(id))
+                .for_update()
+                .one()
+                .await?
+                .ok_or_else(exception_not_found)?;
+            // `resolving`: chính lệnh này đã nhận mục ở trên (chỉ khớp / nhận số thực thu).
+            if row.status != "open" && !(claimed && row.status == RESOLVING) {
+                return Ok(row);
+            }
+            let saved = transaction
+                .update::<Exception>()
+                .set(Exception::STATUS, status.to_owned())
+                .set(Exception::RESOLUTION, Some(label.to_owned()))
+                .set(Exception::NOTE, note.clone())
+                .set(Exception::RESOLVED_BY, Some(principal.user_id()))
+                .set(Exception::UPDATED_AT, now())
+                .filter(Exception::ID.eq(row.id))
+                .returning()
+                .await?
+                .pop()
+                .ok_or_else(exception_not_found)?;
+            let event = events::ExceptionResolved(json!({
+                "exception_id": saved.id, "kind": saved.kind, "subject": saved.subject,
+                "resolution": label,
+            }));
+            outbox
+                .record(
+                    &transaction,
+                    tenant,
+                    Actor::from(principal),
+                    Some(format!("ledger.exception:{}", saved.id)),
+                    &event,
+                )
+                .await?;
+            transaction.commit().await?;
+            Ok(saved)
+        })
+        .await
     }
 
     pub(crate) async fn list_reconciliations(
@@ -557,11 +562,9 @@ impl LedgerService {
         tenant: &TenantContext,
         principal: &Principal,
         page: &PageRequest,
-    ) -> Result<Page<reconciliation::Model>, Error> {
+    ) -> Result<Page<Reconciliation>, Error> {
         principal.require(&RECONCILE)?;
-        let select = reconciliation::Entity::find().scoped(tenant);
-        fetch_page(select, reconciliation::Column::Id, |row| row.id, page, tenant.database().read())
-            .await
+        tenant.db().read().find::<Reconciliation>().page(Reconciliation::ID, page).await
     }
 
     /// Đối soát qua REST / MCP.
@@ -571,7 +574,7 @@ impl LedgerService {
         principal: &Principal,
         provider: Option<String>,
         on: Date,
-    ) -> Result<reconciliation::Model, Error> {
+    ) -> Result<Reconciliation, Error> {
         principal.require(&RECONCILE)?;
         let gateway = self.gateway_for(tenant, provider.as_deref()).await?;
         self.reconcile(tenant, gateway.provider(), on, Some(principal.user_id())).await
@@ -584,12 +587,12 @@ impl LedgerService {
         provider: &str,
         on: Date,
         by: Option<Uuid>,
-    ) -> Result<reconciliation::Model, Error> {
+    ) -> Result<Reconciliation, Error> {
         let gateway = self.gateway(Some(provider))?;
         if !gateway.capabilities().statements {
             return Err(autoxide_kernel::unstable::payment::not_supported(provider));
         }
-        let database = tenant.database();
+        let db = tenant.db();
         let run = Uuid::now_v7();
         // Ngoài transaction: kéo đủ các trang sao kê.
         let mut lines = Vec::new();
@@ -605,32 +608,33 @@ impl LedgerService {
         let (mut matched, mut problems) = (0i64, 0i64);
         let mut seen_refs = HashSet::new();
         for line in &lines {
-            statement_line::Entity::insert(statement_line::ActiveModel {
-                id: Set(Uuid::now_v7()),
-                tenant_id: Set(tenant.id().as_uuid()),
-                provider: Set(provider.to_owned()),
-                provider_line_id: Set(line.line_id.clone()),
-                provider_ref: Set(line.provider_ref.clone()),
-                kind: Set(line.kind.as_str().to_owned()),
-                amount_minor: Set(line.amount.minor()),
-                amount_currency: Set(line.amount.currency().code().to_owned()),
-                fee_minor: Set(line.fee.minor()),
-                booked_on: Set(line.booked_on),
-                match_status: Set("unmatched".to_owned()),
-                payment_id: Set(None),
-                reconciliation_id: Set(run),
-            })
-            .on_conflict(
-                OnConflict::columns([
-                    statement_line::Column::TenantId,
-                    statement_line::Column::Provider,
-                    statement_line::Column::ProviderLineId,
+            // Mỗi câu ghi là một transaction ngắn (như câu tự commit trước đây): khớp dòng ở giữa gọi `capture`, ghi bút
+            // toán… trong transaction riêng của chúng.
+            let transaction = db.begin_write().await?;
+            transaction
+                .insert(StatementLine {
+                    id: Uuid::now_v7(),
+                    tenant_id: TenantKey::new(tenant.id()),
+                    provider: provider.to_owned(),
+                    provider_line_id: line.line_id.clone(),
+                    provider_ref: line.provider_ref.clone(),
+                    kind: line.kind.as_str().to_owned(),
+                    amount_minor: line.amount.minor(),
+                    amount_currency: line.amount.currency().code().to_owned(),
+                    fee_minor: line.fee.minor(),
+                    booked_on: line.booked_on,
+                    match_status: "unmatched".to_owned(),
+                    payment_id: None,
+                    reconciliation_id: run,
+                })
+                .on_conflict_do_nothing([
+                    StatementLine::TENANT_ID.key(),
+                    StatementLine::PROVIDER.key(),
+                    StatementLine::PROVIDER_LINE_ID.key(),
                 ])
-                .do_nothing()
-                .to_owned(),
-            )
-            .exec_without_returning(database.write())
-            .await?;
+                .exec()
+                .await?;
+            transaction.commit().await?;
             if line.kind == StatementKind::Payment {
                 seen_refs.insert(line.provider_ref.clone());
             }
@@ -640,26 +644,29 @@ impl LedgerService {
             } else {
                 problems += 1;
             }
-            statement_line::Entity::update_many()
-                .col_expr(statement_line::Column::MatchStatus, status.into())
-                .col_expr(statement_line::Column::PaymentId, payment_id.into())
-                .filter(statement_line::Column::TenantId.eq(tenant.id().as_uuid()))
-                .filter(statement_line::Column::Provider.eq(provider))
-                .filter(statement_line::Column::ProviderLineId.eq(line.line_id.as_str()))
-                .exec(database.write())
+            let transaction = db.begin_write().await?;
+            transaction
+                .update::<StatementLine>()
+                .set(StatementLine::MATCH_STATUS, status.to_owned())
+                .set(StatementLine::PAYMENT_ID, payment_id)
+                .filter(StatementLine::PROVIDER.eq(provider.to_owned()))
+                .filter(StatementLine::PROVIDER_LINE_ID.eq(line.line_id.clone()))
+                .exec()
                 .await?;
+            transaction.commit().await?;
         }
         // Đã thu trong ngày theo sổ mà sao kê không có.
         let start = Some(on.start_of_day_utc());
         let end = on.succ().map(Date::start_of_day_utc);
         if let (Some(start), Some(end)) = (start, end) {
-            let captured = payment::Entity::find()
-                .scoped(tenant)
-                .filter(payment::Column::Provider.eq(provider))
-                .filter(payment::Column::Status.eq("succeeded"))
-                .filter(payment::Column::CapturedAt.gte(start))
-                .filter(payment::Column::CapturedAt.lt(end))
-                .all(database.read())
+            let captured = db
+                .read()
+                .find::<PaymentRow>()
+                .filter(PaymentRow::PROVIDER.eq(provider.to_owned()))
+                .filter(PaymentRow::STATUS.eq("succeeded".to_owned()))
+                .filter(PaymentRow::CAPTURED_AT.gte(Some(start)))
+                .filter(PaymentRow::CAPTURED_AT.lt(Some(end)))
+                .all()
                 .await?;
             for row in captured {
                 let known =
@@ -677,21 +684,22 @@ impl LedgerService {
                 }
             }
         }
-        let saved = reconciliation::Entity::insert(reconciliation::ActiveModel {
-            id: Set(run),
-            tenant_id: Set(tenant.id().as_uuid()),
-            provider: Set(provider.to_owned()),
-            on_date: Set(on),
-            status: Set("completed".to_owned()),
-            lines: Set(i64::try_from(lines.len()).unwrap_or(i64::MAX)),
-            matched: Set(matched),
-            exceptions: Set(problems),
-            error: Set(None),
-            created_by: Set(by),
-            created_at: Set(now()),
-        })
-        .exec_with_returning(database.write())
-        .await?;
+        let saved = Reconciliation {
+            id: run,
+            tenant_id: TenantKey::new(tenant.id()),
+            provider: provider.to_owned(),
+            on_date: on,
+            status: "completed".to_owned(),
+            lines: i64::try_from(lines.len()).unwrap_or(i64::MAX),
+            matched,
+            exceptions: problems,
+            error: None,
+            created_by: by,
+            created_at: now(),
+        };
+        let transaction = db.begin_write().await?;
+        transaction.insert(saved.clone()).exec().await?;
+        transaction.commit().await?;
         Ok(saved)
     }
 
@@ -702,16 +710,16 @@ impl LedgerService {
         provider: &str,
         line: &autoxide_kernel::unstable::payment::StatementLine,
     ) -> Result<(&'static str, Option<Uuid>), Error> {
-        let database = tenant.database();
         let subject_line = format!("ledger.statement_line:{provider}:{}", line.line_id);
         match line.kind {
             StatementKind::Payment => {
-                let found = payment::Entity::find()
-                    .scoped(tenant)
-                    .filter(payment::Column::Provider.eq(provider))
-                    .filter(payment::Column::ProviderRef.eq(line.provider_ref.as_str()))
-                    .one(database.write())
-                    .await?;
+                let found = fresh(
+                    tenant,
+                    autoxide_kernel::db::Cond::all()
+                        .with(PaymentRow::PROVIDER.eq(provider.to_owned()))
+                        .with(PaymentRow::PROVIDER_REF.eq(Some(line.provider_ref.clone()))),
+                )
+                .await?;
                 let Some(found) = found else {
                     self.open_exception(
                         tenant,
@@ -731,7 +739,7 @@ impl LedgerService {
                     "pending" | "expired" | "failed" | "needs_review" | "succeeded" => {
                         // Webhook bị lạc: sao kê là bằng chứng đã thu.
                         self.capture(tenant, found.id, line.amount, "reconcile").await?;
-                        let after = Self::find_payment(database.write(), tenant, found.id).await?;
+                        let after = Self::fresh_payment(tenant, found.id).await?;
                         let ok = after.is_some_and(|row| {
                             row.status == "succeeded" && row.amount_minor == line.amount.minor()
                         });
@@ -751,10 +759,12 @@ impl LedgerService {
                 }
             }
             StatementKind::Refund => {
-                let found = refund::Entity::find()
-                    .scoped(tenant)
-                    .filter(refund::Column::ProviderRef.eq(line.provider_ref.as_str()))
-                    .one(database.read())
+                let found = tenant
+                    .db()
+                    .read()
+                    .find::<RefundRow>()
+                    .filter(RefundRow::PROVIDER_REF.eq(Some(line.provider_ref.clone())))
+                    .one()
                     .await?;
                 Ok(match found {
                     Some(found) => ("matched", Some(found.payment_id)),
@@ -770,7 +780,7 @@ impl LedgerService {
         &self,
         tenant: &TenantContext,
         provider: &str,
-        paid: &payment::Model,
+        paid: &PaymentRow,
         line: &autoxide_kernel::unstable::payment::StatementLine,
     ) -> Result<(), Error> {
         if !line.fee.is_positive() {
@@ -805,13 +815,16 @@ impl LedgerService {
         let Some(yesterday) = Timestamp::now().date_utc().pred() else {
             return Ok(0);
         };
-        let pairs: Vec<(Uuid, String)> = payment::Entity::find()
-            .select_only()
-            .column(payment::Column::TenantId)
-            .column(payment::Column::Provider)
-            .distinct()
-            .into_tuple()
-            .all(database.read())
+        // Lịch chạy theo database, không theo khách: các cặp (khách, đối tác) có thanh toán của MỌI khách trên database
+        // (handle quét mọi khách, có lý do); mỗi khách đối soát trong ngữ cảnh của chính nó. `GROUP BY` thay `DISTINCT`.
+        let all = self.control.all_tenants_in(database, "reconcile yesterday for every tenant");
+        let pairs: Vec<(TenantKey, String)> = all
+            .read()
+            .find::<PaymentRow>()
+            .select((PaymentRow::TENANT_ID, PaymentRow::PROVIDER))
+            .group_by(PaymentRow::TENANT_ID)
+            .group_by(PaymentRow::PROVIDER)
+            .all()
             .await?;
         let mut done = 0;
         for (tenant, provider) in pairs {
@@ -819,15 +832,17 @@ impl LedgerService {
             if !gateway.capabilities().statements {
                 continue;
             }
-            let tenant = self.databases.tenant(TenantId::from_uuid(tenant)).await?;
-            let already = reconciliation::Entity::find()
-                .scoped(&tenant)
-                .filter(reconciliation::Column::Provider.eq(provider.as_str()))
-                .filter(reconciliation::Column::OnDate.eq(yesterday))
-                .filter(reconciliation::Column::Status.eq("completed"))
-                .one(database.read())
+            let tenant = self.databases.tenant(TenantId::from_uuid(tenant.as_uuid())).await?;
+            let already = tenant
+                .db()
+                .read()
+                .find::<Reconciliation>()
+                .filter(Reconciliation::PROVIDER.eq(provider.clone()))
+                .filter(Reconciliation::ON_DATE.eq(yesterday))
+                .filter(Reconciliation::STATUS.eq("completed".to_owned()))
+                .exists()
                 .await?;
-            if already.is_some() {
+            if already {
                 continue;
             }
             match self.reconcile(&tenant, &provider, yesterday, None).await {

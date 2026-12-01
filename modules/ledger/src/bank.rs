@@ -11,29 +11,29 @@ use autoxide_kernel::time::Duration;
 use std::sync::Arc;
 
 use autoxide_kernel::access::{OrgTarget, Principal};
+use autoxide_kernel::db::{Col, Cond, Queries as _, TenantKey};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler};
 use autoxide_kernel::money::{Currency, Money};
-use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
+use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::reference::{self, Reference, Submitted};
-use autoxide_kernel::rows;
-use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext, TenantId};
+use autoxide_kernel::tenancy::{OrgId, TenantContext, TenantId};
 use autoxide_kernel::unstable::payment::{
     BankAccountRef, BankDirection, BankFeed, BankTransaction,
 };
-use sea_orm::sea_query::OnConflict;
-use sea_orm::{ColumnTrait, Condition, EntityTrait, QueryFilter, QuerySelect, Set};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
 
 use crate::api::{NewTransferPayment, Payment};
-use crate::entity::{bank_account, bank_transaction, payment};
+use crate::entity::{BankAccount, BankTransaction as BankTxnRow, Payment as PaymentRow};
 use crate::events;
-use crate::payments::describe_payment;
+use crate::payments::{describe_payment, fresh};
 use crate::permissions::{PAYMENTS_CREATE, READ, SETTINGS_MANAGE};
-use crate::service::{LedgerService, exchange_rate_missing, now, valid_id, valid_name};
+use crate::service::{
+    LedgerService, exchange_rate_missing, now, submit_once, valid_id, valid_name,
+};
 use crate::vietqr;
 
 pub(crate) const MATCH_BANK_TRANSACTION: &str = "ledger.match_bank_transaction";
@@ -92,7 +92,7 @@ pub(crate) struct VietqrPreview {
     pub qr_payload: String,
     pub memo: String,
     pub amount: Money,
-    pub account: bank_account::Model,
+    pub account: BankAccount,
 }
 
 impl LedgerService {
@@ -111,10 +111,10 @@ impl LedgerService {
         tenant: &TenantContext,
         principal: &Principal,
         input: NewBankAccount,
-    ) -> Result<bank_account::Model, Error> {
+    ) -> Result<BankAccount, Error> {
         principal.require(&SETTINGS_MANAGE)?;
         principal
-            .require_at(tenant.database().read(), &SETTINGS_MANAGE, OrgTarget::new(input.org, None))
+            .require_at(&tenant.db().read(), &SETTINGS_MANAGE, OrgTarget::new(input.org, None))
             .await?;
         let mut problems = Vec::new();
         if vietqr::bank(&input.bank_bin).is_none() {
@@ -153,46 +153,40 @@ impl LedgerService {
             return Err(Error::validation(problems));
         }
         let id = Uuid::now_v7();
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         principal
             .require_write_at(&transaction, &SETTINGS_MANAGE, OrgTarget::new(input.org, None))
             .await?;
         let at = now();
-        let inserted = bank_account::Entity::insert(bank_account::ActiveModel {
-            id: Set(id),
-            tenant_id: Set(tenant.id().as_uuid()),
-            org_id: Set(input.org.as_uuid()),
-            bank_bin: Set(input.bank_bin.clone()),
-            account_number: Set(number),
-            account_name: Set(name),
-            feed_provider: Set(input.feed_provider.clone()),
-            feed_cursor: Set(None),
-            status: Set("active".to_owned()),
-            created_at: Set(at),
-            updated_at: Set(at),
-        })
-        .on_conflict(
-            OnConflict::columns([
-                bank_account::Column::TenantId,
-                bank_account::Column::BankBin,
-                bank_account::Column::AccountNumber,
+        let saved = BankAccount {
+            id,
+            tenant_id: TenantKey::new(tenant.id()),
+            org_id: input.org.as_uuid(),
+            bank_bin: input.bank_bin.clone(),
+            account_number: number,
+            account_name: name,
+            feed_provider: input.feed_provider.clone(),
+            feed_cursor: None,
+            status: "active".to_owned(),
+            created_at: at,
+            updated_at: at,
+        };
+        // Trùng (khách, ngân hàng, số tài khoản) thì không chèn gì (0 dòng) → báo đã đăng ký.
+        let inserted = transaction
+            .insert(saved.clone())
+            .on_conflict_do_nothing([
+                BankAccount::TENANT_ID.key(),
+                BankAccount::BANK_BIN.key(),
+                BankAccount::ACCOUNT_NUMBER.key(),
             ])
-            .do_nothing()
-            .to_owned(),
-        )
-        .exec_without_returning(&transaction)
-        .await?;
+            .exec()
+            .await?;
         if inserted == 0 {
             return Err(Error::conflict(
                 "ledger.bank_account_exists",
                 "This bank account is already registered.",
             ));
         }
-        let saved = bank_account::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(&transaction)
-            .await?
-            .ok_or_else(|| Error::internal("a bank account vanished after it was written"))?;
         transaction.commit().await?;
         Ok(saved)
     }
@@ -205,19 +199,21 @@ impl LedgerService {
         principal: &Principal,
         id: Uuid,
         change: BankAccountChange,
-    ) -> Result<bank_account::Model, Error> {
+    ) -> Result<BankAccount, Error> {
         principal.require(&SETTINGS_MANAGE)?;
-        let read = tenant.database().read();
+        let read = tenant.db().read();
         // Ngoài phạm vi đọc thì như không có (404); đọc được mà không có quyền sửa ở nút → 403.
-        let condition = principal.scope_condition(&READ, bank_account::Column::OrgId, None)?;
-        let found = bank_account::Entity::find_by_id(id)
-            .scoped(tenant)
+        let condition =
+            principal.scope(&READ, BankAccount::ORG_ID, None::<Col<BankAccount, Uuid>>)?;
+        let found = read
+            .find::<BankAccount>()
+            .filter(BankAccount::ID.eq(id))
             .filter(condition)
-            .one(read)
+            .one()
             .await?
             .ok_or_else(bank_account_not_found)?;
         let org = OrgTarget::new(OrgId::from_uuid(found.org_id), None);
-        principal.require_at(read, &SETTINGS_MANAGE, org).await?;
+        principal.require_at(&read, &SETTINGS_MANAGE, org).await?;
 
         let mut problems = Vec::new();
         let name = change.account_name.as_deref().map(|name| name.trim().to_owned());
@@ -248,31 +244,26 @@ impl LedgerService {
             return Err(Error::validation(problems));
         }
 
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         principal.require_write_at(&transaction, &SETTINGS_MANAGE, org).await?;
-        let mut update = bank_account::Entity::update_many()
-            .col_expr(bank_account::Column::UpdatedAt, now().into())
-            .filter(bank_account::Column::Id.eq(found.id))
-            .filter(bank_account::Column::TenantId.eq(tenant.id().as_uuid()));
+        let mut update = transaction
+            .update::<BankAccount>()
+            .set(BankAccount::UPDATED_AT, now())
+            .filter(BankAccount::ID.eq(found.id));
         if let Some(name) = name {
-            update = update.col_expr(bank_account::Column::AccountName, name.into());
+            update = update.set(BankAccount::ACCOUNT_NAME, name);
         }
         if let Some(provider) = change.feed_provider {
             // Đổi nguồn biến động thì con trỏ của nguồn cũ vô nghĩa với nguồn mới: đọc lại từ đầu.
             if provider != found.feed_provider {
-                update = update.col_expr(bank_account::Column::FeedCursor, None::<String>.into());
+                update = update.set(BankAccount::FEED_CURSOR, None);
             }
-            update = update.col_expr(bank_account::Column::FeedProvider, provider.into());
+            update = update.set(BankAccount::FEED_PROVIDER, provider);
         }
         if let Some(status) = change.status {
-            update = update.col_expr(bank_account::Column::Status, status.into());
+            update = update.set(BankAccount::STATUS, status);
         }
-        update.exec(&transaction).await?;
-        let saved = bank_account::Entity::find_by_id(found.id)
-            .scoped(tenant)
-            .one(&transaction)
-            .await?
-            .ok_or_else(bank_account_not_found)?;
+        let saved = update.returning().await?.pop().ok_or_else(bank_account_not_found)?;
         transaction.commit().await?;
         Ok(saved)
     }
@@ -289,11 +280,15 @@ impl LedgerService {
         memo: Option<String>,
     ) -> Result<VietqrPreview, Error> {
         principal.require(&READ)?;
-        let condition = principal.scope_condition(&READ, bank_account::Column::OrgId, None)?;
-        let account = bank_account::Entity::find_by_id(id)
-            .scoped(tenant)
+        let condition =
+            principal.scope(&READ, BankAccount::ORG_ID, None::<Col<BankAccount, Uuid>>)?;
+        let account = tenant
+            .db()
+            .read()
+            .find::<BankAccount>()
+            .filter(BankAccount::ID.eq(id))
             .filter(condition)
-            .one(tenant.database().read())
+            .one()
             .await?
             .ok_or_else(bank_account_not_found)?;
         let mut problems = Vec::new();
@@ -329,11 +324,11 @@ impl LedgerService {
         tenant: &TenantContext,
         principal: &Principal,
         page: &PageRequest,
-    ) -> Result<Page<bank_account::Model>, Error> {
-        let condition = principal.scope_condition(&READ, bank_account::Column::OrgId, None)?;
-        let select = bank_account::Entity::find().scoped(tenant).filter(condition);
-        fetch_page(select, bank_account::Column::Id, |row| row.id, page, tenant.database().read())
-            .await
+    ) -> Result<Page<BankAccount>, Error> {
+        let condition =
+            principal.scope(&READ, BankAccount::ORG_ID, None::<Col<BankAccount, Uuid>>)?;
+        let read = tenant.db().read();
+        read.find::<BankAccount>().filter(condition).page(BankAccount::ID, page).await
     }
 
     // ---- Thanh toán VietQR --------------------------------------------------------------------
@@ -347,7 +342,7 @@ impl LedgerService {
     ) -> Result<Submitted<Payment>, Error> {
         principal.require(&PAYMENTS_CREATE)?;
         principal
-            .require_at(tenant.database().read(), &PAYMENTS_CREATE, OrgTarget::new(input.org, None))
+            .require_at(&tenant.db().read(), &PAYMENTS_CREATE, OrgTarget::new(input.org, None))
             .await?;
         self.create_transfer_payment(tenant, Actor::from(principal), input).await
     }
@@ -395,15 +390,15 @@ impl LedgerService {
         let Some(reference) = reference else {
             return Err(Error::internal("a checked reference went missing"));
         };
-        let read = tenant.database().read();
-        let mut select = bank_account::Entity::find()
-            .scoped(tenant)
-            .filter(bank_account::Column::OrgId.eq(input.org.as_uuid()))
-            .filter(bank_account::Column::Status.eq("active"));
+        let read = tenant.db().read();
+        let mut select = read
+            .find::<BankAccount>()
+            .filter(BankAccount::ORG_ID.eq(input.org.as_uuid()))
+            .filter(BankAccount::STATUS.eq("active".to_owned()));
         if let Some(id) = input.bank_account {
-            select = select.filter(bank_account::Column::Id.eq(id));
+            select = select.filter(BankAccount::ID.eq(id));
         }
-        let accounts = select.limit(2).all(read).await?;
+        let accounts = select.limit(2).all().await?;
         let account = match accounts.as_slice() {
             [only] => only.clone(),
             [] => return Err(bank_account_not_found()),
@@ -425,16 +420,17 @@ impl LedgerService {
             "org": input.org.as_uuid(), "bank_account": account.id, "amount": input.amount.minor(),
             "description": description, "source_id": input.source_id,
         }))?;
-        let (database, outbox) = (tenant.database(), &self.outbox);
+        let (db, outbox) = (tenant.db(), &self.outbox);
         let (reference, fingerprint, input, book, description, account) =
             (&reference, &fingerprint, &input, &book, &description, &account);
-        let submitted = reference::submit_once(database, move || async move {
-            let transaction = database.begin_write().await?;
-            let stored = payment::Entity::find()
-                .scoped(tenant)
-                .filter(payment::Column::SourceModule.eq(input.source_module.as_str()))
-                .filter(payment::Column::Reference.eq(reference.as_str()))
-                .one(&transaction)
+        let db = &db;
+        let submitted = submit_once(db, move || async move {
+            let transaction = db.begin_write().await?;
+            let stored = transaction
+                .find::<PaymentRow>()
+                .filter(PaymentRow::SOURCE_MODULE.eq(input.source_module.clone()))
+                .filter(PaymentRow::REFERENCE.eq(reference.as_str().to_owned()))
+                .one()
                 .await?
                 .map(|row| {
                     let fingerprint = row.reference_fingerprint.clone();
@@ -449,37 +445,36 @@ impl LedgerService {
                 vietqr::payload(&account.bank_bin, &account.account_number, input.amount, &code)
                     .ok_or_else(|| Error::internal("the VietQR payload does not fit"))?;
             let at = now();
-            let saved = payment::Entity::insert(payment::ActiveModel {
-                id: Set(id),
-                tenant_id: Set(tenant.id().as_uuid()),
-                org_id: Set(book.org_id),
-                book_id: Set(book.id),
-                provider: Set(VIETQR.to_owned()),
-                provider_ref: Set(None),
-                method: Set(VIETQR.to_owned()),
-                description: Set(description.clone()),
-                amount_minor: Set(input.amount.minor()),
-                amount_currency: Set(input.amount.currency().code().to_owned()),
-                refunded_minor: Set(0),
-                status: Set("pending".to_owned()),
-                checkout_url: Set(None),
-                qr_payload: Set(Some(qr)),
-                return_url: Set(None),
-                expires_at: Set(deadline),
-                captured_at: Set(None),
-                source_module: Set(input.source_module.clone()),
-                source_id: Set(input.source_id.clone()),
-                reference: Set(reference.as_str().to_owned()),
-                reference_fingerprint: Set(fingerprint.clone()),
-                created_at: Set(at),
-                updated_at: Set(at),
-                transfer_code: Set(Some(code)),
-                bank_account_id: Set(Some(account.id)),
-                captured_minor: Set(None),
-                sandbox: Set(tenant.is_sandbox()),
-            })
-            .exec_with_returning(&transaction)
-            .await?;
+            let saved = PaymentRow {
+                id,
+                tenant_id: TenantKey::new(tenant.id()),
+                org_id: book.org_id,
+                book_id: book.id,
+                provider: VIETQR.to_owned(),
+                provider_ref: None,
+                method: VIETQR.to_owned(),
+                description: description.clone(),
+                amount_minor: input.amount.minor(),
+                amount_currency: input.amount.currency().code().to_owned(),
+                refunded_minor: 0,
+                status: "pending".to_owned(),
+                checkout_url: None,
+                qr_payload: Some(qr),
+                return_url: None,
+                expires_at: deadline,
+                captured_at: None,
+                source_module: input.source_module.clone(),
+                source_id: input.source_id.clone(),
+                reference: reference.as_str().to_owned(),
+                reference_fingerprint: fingerprint.clone(),
+                created_at: at,
+                updated_at: at,
+                transfer_code: Some(code),
+                bank_account_id: Some(account.id),
+                captured_minor: None,
+                sandbox: tenant.is_sandbox(),
+            };
+            transaction.insert(saved.clone()).exec().await?;
             let event = events::PaymentCreated(json!({
                 "payment_id": saved.id, "org_id": saved.org_id, "provider": saved.provider,
                 "amount": input.amount, "source_module": saved.source_module,
@@ -540,79 +535,75 @@ impl LedgerService {
         transactions: &[BankTransaction],
         cursor: Option<String>,
     ) -> Result<u64, Error> {
-        let read = tenant.database().read();
+        let db = tenant.db();
         let numbers: Vec<String> =
             transactions.iter().map(|txn| txn.account_number.clone()).collect();
-        let accounts = bank_account::Entity::find()
-            .scoped(tenant)
-            .filter(bank_account::Column::AccountNumber.is_in(numbers))
-            .all(read)
+        let accounts = db
+            .read()
+            .find::<BankAccount>()
+            .filter(BankAccount::ACCOUNT_NUMBER.is_in(numbers))
+            .all()
             .await?;
-        let (database, jobs, accounts, cursor) =
-            (tenant.database(), &self.jobs, &accounts, &cursor);
-        database
-            .write_with_retry(move || async move {
-                let transaction = database.begin_write().await?;
-                let mut stored = 0;
-                for txn in transactions {
-                    let Some(owner) =
-                        accounts.iter().find(|found| found.account_number == txn.account_number)
-                    else {
-                        tracing::warn!(provider, "bank transaction for an unknown account skipped");
-                        continue;
-                    };
-                    let id = Uuid::now_v7();
-                    let inserted =
-                        bank_transaction::Entity::insert(bank_transaction::ActiveModel {
-                            id: Set(id),
-                            tenant_id: Set(tenant.id().as_uuid()),
-                            bank_account_id: Set(owner.id),
-                            provider: Set(provider.to_owned()),
-                            provider_txn_id: Set(txn.provider_txn_id.clone()),
-                            direction: Set(txn.direction.as_str().to_owned()),
-                            amount_minor: Set(txn.amount.minor()),
-                            amount_currency: Set(txn.amount.currency().code().to_owned()),
-                            memo: Set(txn.memo.chars().take(500).collect()),
-                            booked_at: Set(txn.booked_at),
-                            match_status: Set("pending".to_owned()),
-                            payment_id: Set(None),
-                            received_at: Set(now()),
-                        })
-                        .on_conflict(
-                            OnConflict::columns([
-                                bank_transaction::Column::TenantId,
-                                bank_transaction::Column::Provider,
-                                bank_transaction::Column::ProviderTxnId,
-                            ])
-                            .do_nothing()
-                            .to_owned(),
-                        )
-                        .exec_without_returning(&transaction)
-                        .await?;
-                    if inserted == 1 {
-                        stored += 1;
-                        jobs.enqueue(
-                            &transaction,
-                            tenant,
-                            &MatchBankTransaction { transaction_id: id },
-                            EnqueueOptions::default().unique_key(id.to_string()),
-                        )
-                        .await?;
-                    }
+        let (db, jobs, accounts, cursor) = (&db, &self.jobs, &accounts, &cursor);
+        db.write_with_retry(move || async move {
+            let transaction = db.begin_write().await?;
+            let mut stored = 0;
+            for txn in transactions {
+                let Some(owner) =
+                    accounts.iter().find(|found| found.account_number == txn.account_number)
+                else {
+                    tracing::warn!(provider, "bank transaction for an unknown account skipped");
+                    continue;
+                };
+                let id = Uuid::now_v7();
+                // Unique (khách, nguồn, mã giao dịch): biến động gửi lại không chèn gì (0 dòng), không xếp job.
+                let inserted = transaction
+                    .insert(BankTxnRow {
+                        id,
+                        tenant_id: TenantKey::new(tenant.id()),
+                        bank_account_id: owner.id,
+                        provider: provider.to_owned(),
+                        provider_txn_id: txn.provider_txn_id.clone(),
+                        direction: txn.direction.as_str().to_owned(),
+                        amount_minor: txn.amount.minor(),
+                        amount_currency: txn.amount.currency().code().to_owned(),
+                        memo: txn.memo.chars().take(500).collect(),
+                        booked_at: txn.booked_at,
+                        match_status: "pending".to_owned(),
+                        payment_id: None,
+                        received_at: now(),
+                    })
+                    .on_conflict_do_nothing([
+                        BankTxnRow::TENANT_ID.key(),
+                        BankTxnRow::PROVIDER.key(),
+                        BankTxnRow::PROVIDER_TXN_ID.key(),
+                    ])
+                    .exec()
+                    .await?;
+                if inserted == 1 {
+                    stored += 1;
+                    jobs.enqueue(
+                        &transaction,
+                        tenant,
+                        &MatchBankTransaction { transaction_id: id },
+                        EnqueueOptions::default().unique_key(id.to_string()),
+                    )
+                    .await?;
                 }
-                if let Some(account) = account {
-                    bank_account::Entity::update_many()
-                        .scoped(tenant)
-                        .col_expr(bank_account::Column::FeedCursor, cursor.clone().into())
-                        .col_expr(bank_account::Column::UpdatedAt, now().into())
-                        .filter(bank_account::Column::Id.eq(account))
-                        .exec(&transaction)
-                        .await?;
-                }
-                transaction.commit().await?;
-                Ok(stored)
-            })
-            .await
+            }
+            if let Some(account) = account {
+                transaction
+                    .update::<BankAccount>()
+                    .set(BankAccount::FEED_CURSOR, cursor.clone())
+                    .set(BankAccount::UPDATED_AT, now())
+                    .filter(BankAccount::ID.eq(account))
+                    .exec()
+                    .await?;
+            }
+            transaction.commit().await?;
+            Ok(stored)
+        })
+        .await
     }
 
     /// Lịch `ledger.poll_bank_feed`: kéo biến động của mọi tài khoản có nguồn trên `database`. Lỗi
@@ -621,16 +612,21 @@ impl LedgerService {
         &self,
         database: &autoxide_kernel::database::Database,
     ) -> Result<u64, Error> {
-        // tenant-scope: việc nền / kiểm tra quét mọi khách của database, chủ ý không lọc khách (rà soát bảo mật 2026-11)
-        let accounts = bank_account::Entity::find()
-            .filter(bank_account::Column::FeedProvider.is_not_null())
-            .filter(bank_account::Column::Status.eq("active"))
+        // Lịch chạy theo database, không theo khách: tìm tài khoản có nguồn của MỌI khách trên database (handle quét
+        // mọi khách, có lý do), rồi kéo từng tài khoản trong ngữ cảnh của đúng khách đó.
+        let all = self.control.all_tenants_in(database, "poll the bank feeds of every tenant");
+        let accounts = all
+            .read()
+            .find::<BankAccount>()
+            .filter(BankAccount::FEED_PROVIDER.is_not_null())
+            .filter(BankAccount::STATUS.eq("active".to_owned()))
             .limit(500)
-            .all(database.read())
+            .all()
             .await?;
         let mut stored = 0;
         for account in accounts {
-            let tenant = self.databases.tenant(TenantId::from_uuid(account.tenant_id)).await?;
+            let tenant =
+                self.databases.tenant(TenantId::from_uuid(account.tenant_id.as_uuid())).await?;
             match self.poll_account(&tenant, &account).await {
                 Ok(count) => stored += count,
                 Err(error) => {
@@ -644,7 +640,7 @@ impl LedgerService {
     async fn poll_account(
         &self,
         tenant: &TenantContext,
-        account: &bank_account::Model,
+        account: &BankAccount,
     ) -> Result<u64, Error> {
         let Some(provider) = account.feed_provider.as_deref() else { return Ok(0) };
         let feed = self.bank_feed(provider)?;
@@ -678,10 +674,8 @@ impl LedgerService {
         tenant: &TenantContext,
         id: Uuid,
     ) -> Result<(), Error> {
-        let database = tenant.database();
-        let Some(txn) =
-            bank_transaction::Entity::find_by_id(id).scoped(tenant).one(database.write()).await?
-        else {
+        // Đọc qua đường ghi (bản vừa lưu; read replica có thể chưa thấy).
+        let Some(txn) = fresh(tenant, BankTxnRow::ID.eq(id)).await? else {
             return Ok(());
         };
         if txn.match_status != "pending" {
@@ -699,16 +693,17 @@ impl LedgerService {
                 // Chỉ thanh toán chờ tiền vào đúng tài khoản nhận biến động này: mã của người bán B
                 // trong nội dung một khoản vào tài khoản của người bán A không làm B "đã nhận tiền"
                 // (tiền nằm ở A) — khoản đó vào hàng chờ đối soát (rà soát bảo mật 2026-11).
-                payment::Entity::find()
-                    .scoped(tenant)
-                    .filter(payment::Column::TransferCode.is_in(codes))
-                    .filter(
-                        Condition::any()
-                            .add(payment::Column::BankAccountId.eq(txn.bank_account_id))
-                            .add(payment::Column::BankAccountId.is_null()),
-                    )
-                    .one(database.write())
-                    .await?
+                fresh(
+                    tenant,
+                    Cond::all()
+                        .with(PaymentRow::TRANSFER_CODE.is_in(codes.into_iter().map(Some)))
+                        .with(
+                            Cond::any()
+                                .with(PaymentRow::BANK_ACCOUNT_ID.eq(Some(txn.bank_account_id)))
+                                .with(PaymentRow::BANK_ACCOUNT_ID.is_null()),
+                        ),
+                )
+                .await?
             };
             match found {
                 None => {
@@ -743,7 +738,7 @@ impl LedgerService {
                         // Về muộn (hết hạn, quá hạn hay đối tác đã báo hỏng): cùng luật với `capture`, không
                         // phải "khớp sạch" — mục `late_payment` đã mở.
                         let late = self.capture(tenant, paid.id, amount, "bank_feed").await?;
-                        let after = Self::find_payment(database.write(), tenant, paid.id).await?;
+                        let after = Self::fresh_payment(tenant, paid.id).await?;
                         let clean = !late
                             && was != "expired"
                             && after.is_some_and(|row| {
@@ -754,13 +749,16 @@ impl LedgerService {
                 },
             }
         };
-        bank_transaction::Entity::update_many()
-            .scoped(tenant)
-            .col_expr(bank_transaction::Column::MatchStatus, status.into())
-            .col_expr(bank_transaction::Column::PaymentId, payment_id.into())
-            .filter(bank_transaction::Column::Id.eq(id))
-            .exec(database.write())
+        // Một câu trong transaction ngắn (như câu tự commit trước đây).
+        let transaction = tenant.db().begin_write().await?;
+        transaction
+            .update::<BankTxnRow>()
+            .set(BankTxnRow::MATCH_STATUS, status.to_owned())
+            .set(BankTxnRow::PAYMENT_ID, payment_id)
+            .filter(BankTxnRow::ID.eq(id))
+            .exec()
             .await?;
+        transaction.commit().await?;
         Ok(())
     }
 }
@@ -785,48 +783,46 @@ impl LedgerService {
         txn: Uuid,
         payment_id: Uuid,
     ) -> Result<Claim, Error> {
-        let database = tenant.database();
-        database
-            .write_with_retry(move || async move {
-                let transaction = database.begin_write().await?;
-                let Some(paid) = rows::lock_one(
-                    &transaction,
-                    payment::Entity::find_by_id(payment_id).scoped(tenant),
-                )
+        let db = tenant.db();
+        db.write_with_retry(move || async move {
+            let transaction = db.begin_write().await?;
+            let Some(paid) = transaction
+                .find::<PaymentRow>()
+                .filter(PaymentRow::ID.eq(payment_id))
+                .for_update()
+                .one()
                 .await?
-                else {
-                    return Ok(Claim::Taken);
-                };
-                let mine = bank_transaction::Entity::find_by_id(txn)
-                    .scoped(tenant)
-                    .one(&transaction)
-                    .await?
-                    .is_some_and(|row| row.payment_id == Some(payment_id));
-                if mine {
-                    return Ok(Claim::Ours { was: paid.status });
-                }
-                let other = bank_transaction::Entity::find()
-                    .select_only()
-                    .column(bank_transaction::Column::Id)
-                    .filter(bank_transaction::Column::PaymentId.eq(payment_id))
-                    .filter(bank_transaction::Column::Id.ne(txn))
-                    .scoped(tenant)
-                    .into_tuple::<Uuid>()
-                    .one(&transaction)
-                    .await?;
-                if paid.status == "succeeded" || other.is_some() {
-                    return Ok(Claim::Taken);
-                }
-                bank_transaction::Entity::update_many()
-                    .col_expr(bank_transaction::Column::PaymentId, Some(payment_id).into())
-                    .filter(bank_transaction::Column::Id.eq(txn))
-                    .scoped(tenant)
-                    .exec(&transaction)
-                    .await?;
-                transaction.commit().await?;
-                Ok(Claim::Ours { was: paid.status })
-            })
-            .await
+            else {
+                return Ok(Claim::Taken);
+            };
+            let mine = transaction
+                .find::<BankTxnRow>()
+                .filter(BankTxnRow::ID.eq(txn))
+                .one()
+                .await?
+                .is_some_and(|row| row.payment_id == Some(payment_id));
+            if mine {
+                return Ok(Claim::Ours { was: paid.status });
+            }
+            let other = transaction
+                .find::<BankTxnRow>()
+                .filter(BankTxnRow::PAYMENT_ID.eq(Some(payment_id)))
+                .filter(BankTxnRow::ID.ne(txn))
+                .exists()
+                .await?;
+            if paid.status == "succeeded" || other {
+                return Ok(Claim::Taken);
+            }
+            transaction
+                .update::<BankTxnRow>()
+                .set(BankTxnRow::PAYMENT_ID, Some(payment_id))
+                .filter(BankTxnRow::ID.eq(txn))
+                .exec()
+                .await?;
+            transaction.commit().await?;
+            Ok(Claim::Ours { was: paid.status })
+        })
+        .await
     }
 }
 

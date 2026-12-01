@@ -8,20 +8,19 @@ use autoxide_kernel::time::{Date, Timestamp};
 use std::sync::Arc;
 
 use autoxide_kernel::access::Scope;
+use autoxide_kernel::db::{Expr, Queries as _};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::reference::Submitted;
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgId, OrgTree, TenantContext, root_of};
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase, tool};
-use sea_orm::sea_query::{Expr, ExprTrait as _};
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::api::{AccountKey, Ledger, LineAccount, NewEntry, NewLine, NewReversal, OpenAccount};
 use crate::chain;
-use crate::entity::{balance, entry, head, line, period_balance, seal};
+use crate::entity::{Balance, Entry as EntryRow, Line, PeriodBalance};
 use crate::service::LedgerService;
 
 const ALL: [&str; 5] = [
@@ -207,7 +206,15 @@ async fn ghi_dong_thoi_mot_tai_khoan_so_du_chinh_xac() {
         let expected: i64 = (0..40).map(|index| 1000 + index).sum();
         assert_eq!(balance_of(&app, &tenant, "cash.bank").await, expected);
         assert_eq!(balance_of(&app, &tenant, "revenue.sales").await, expected);
-        assert!(LedgerService::drifted(app.database()).await.unwrap().is_empty());
+        assert!(
+            LedgerService::drifted(
+                &autoxide_testkit::control_plane(app.database(), "ledger"),
+                app.database()
+            )
+            .await
+            .unwrap()
+            .is_empty()
+        );
     })
     .await
     .unwrap();
@@ -506,15 +513,17 @@ async fn so_du_tai_ngay_dung_anh_chup_ky_va_bang_can_doi_thu() {
         assert_eq!(status, StatusCode::OK);
         // Số dư sau kỳ khoá đọc từ ảnh chụp: sửa ảnh chụp thì số dư tại ngày đổi theo.
         let cash = account_id(&app, &tenant, "cash.bank").await;
-        period_balance::Entity::update_many()
-            .col_expr(
-                period_balance::Column::ClosingMinor,
-                Expr::col(period_balance::Column::ClosingMinor).add(1),
+        let raw = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+        raw.update::<PeriodBalance>()
+            .set_expr(
+                PeriodBalance::CLOSING_MINOR,
+                PeriodBalance::CLOSING_MINOR.expr() + Expr::value(1),
             )
-            .filter(period_balance::Column::AccountId.eq(cash))
-            .exec(app.database().write())
+            .filter(PeriodBalance::ACCOUNT_ID.eq(cash))
+            .exec()
             .await
             .unwrap();
+        raw.commit().await.unwrap();
         assert_eq!(as_of("2026-02-28").await.unwrap().minor(), 181);
         assert_eq!(as_of("2026-01-10").await.unwrap().minor(), 100);
         // Bảng cân đối thử tháng 2: đầu kỳ từ ảnh chụp, phát sinh nợ = có.
@@ -556,19 +565,26 @@ async fn doctor_phat_hien_so_du_lech_voi_dong() {
             .post(&tenant, Actor::system(), transfer("cash.bank", "revenue.sales", 100, "A"))
             .await
             .unwrap();
-        let probe = chain::BalancesProbe { databases: app.registry().clone() };
+        let probe = chain::BalancesProbe {
+            databases: app.registry().clone(),
+            control: autoxide_testkit::control_plane(app.database(), "ledger"),
+        };
         use autoxide_kernel::doctor::Probe as _;
         let finding = format!("{:?}", probe.probe().await);
         assert!(finding.contains("Ok"), "{finding}");
-        balance::Entity::update_many()
-            .col_expr(
-                balance::Column::BalanceMinor,
-                Expr::col(balance::Column::BalanceMinor).add(5),
-            )
-            .exec(app.database().write())
+        let raw = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+        raw.update::<Balance>()
+            .set_expr(Balance::BALANCE_MINOR, Balance::BALANCE_MINOR.expr() + Expr::value(5))
+            .exec()
             .await
             .unwrap();
-        let drifted = LedgerService::drifted(app.database()).await.unwrap();
+        raw.commit().await.unwrap();
+        let drifted = LedgerService::drifted(
+            &autoxide_testkit::control_plane(app.database(), "ledger"),
+            app.database(),
+        )
+        .await
+        .unwrap();
         assert_eq!(drifted.len(), 2);
         let finding = format!("{:?}", probe.probe().await);
         assert!(finding.contains("differ from their lines"), "{finding}");
@@ -596,38 +612,71 @@ async fn chuoi_bam_phat_hien_sua_va_xoa() {
                 .into_inner();
             ids.push(posted.id);
         }
-        assert_eq!(LedgerService::seal_entries(app.database()).await.unwrap(), 3);
-        assert_eq!(LedgerService::seal_entries(app.database()).await.unwrap(), 0);
-        let (checked, broken, stale) = chain::check_database(app.database()).await.unwrap();
+        assert_eq!(
+            LedgerService::seal_entries(
+                &autoxide_testkit::control_plane(app.database(), "ledger"),
+                app.database()
+            )
+            .await
+            .unwrap(),
+            3
+        );
+        assert_eq!(
+            LedgerService::seal_entries(
+                &autoxide_testkit::control_plane(app.database(), "ledger"),
+                app.database()
+            )
+            .await
+            .unwrap(),
+            0
+        );
+        let (checked, broken, stale) = chain::check_database(
+            &autoxide_testkit::control_plane(app.database(), "ledger"),
+            app.database(),
+        )
+        .await
+        .unwrap();
         assert_eq!((checked, broken, stale), (3, None, 0));
         // Sửa một dòng của bút toán thứ hai.
-        let bump = |delta: i64| {
-            line::Entity::update_many()
-                .col_expr(
-                    line::Column::AmountMinor,
-                    Expr::col(line::Column::AmountMinor).add(delta),
-                )
-                .filter(line::Column::EntryId.eq(ids[1]))
-                .exec(app.database().write())
-        };
-        bump(1).await.unwrap();
-        let (_, broken, _) = chain::check_database(app.database()).await.unwrap();
+        let bump = |delta: i64| bump_line(&app, ids[1], delta);
+        bump(1).await;
+        let (_, broken, _) = chain::check_database(
+            &autoxide_testkit::control_plane(app.database(), "ledger"),
+            app.database(),
+        )
+        .await
+        .unwrap();
         let broken = broken.unwrap();
         assert!(broken.contains("#2") && broken.contains("changed"), "{broken}");
-        bump(-1).await.unwrap();
-        assert_eq!(chain::check_database(app.database()).await.unwrap().1, None);
-        // Xoá bút toán cuối.
-        line::Entity::delete_many()
-            .filter(line::Column::EntryId.eq(ids[2]))
-            .exec(app.database().write())
+        bump(-1).await;
+        assert_eq!(
+            chain::check_database(
+                &autoxide_testkit::control_plane(app.database(), "ledger"),
+                app.database()
+            )
             .await
-            .unwrap();
-        entry::Entity::delete_by_id(ids[2]).exec(app.database().write()).await.unwrap();
-        let (_, broken, _) = chain::check_database(app.database()).await.unwrap();
+            .unwrap()
+            .1,
+            None
+        );
+        // Xoá bút toán cuối.
+        let raw = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+        raw.delete::<Line>().filter(Line::ENTRY_ID.eq(ids[2])).exec().await.unwrap();
+        raw.delete::<EntryRow>().filter(EntryRow::ID.eq(ids[2])).exec().await.unwrap();
+        raw.commit().await.unwrap();
+        let (_, broken, _) = chain::check_database(
+            &autoxide_testkit::control_plane(app.database(), "ledger"),
+            app.database(),
+        )
+        .await
+        .unwrap();
         assert!(broken.unwrap().contains("deleted"));
         // Bước kiểm của doctor báo hỏng.
         use autoxide_kernel::doctor::Probe as _;
-        let probe = chain::ChainProbe { databases: app.registry().clone() };
+        let probe = chain::ChainProbe {
+            databases: app.registry().clone(),
+            control: autoxide_testkit::control_plane(app.database(), "ledger"),
+        };
         let finding = format!("{:?}", probe.probe().await);
         assert!(finding.contains("deleted"), "{finding}");
     })
@@ -646,31 +695,30 @@ async fn chuoi_bam_khong_phu_thuoc_tenant_id() {
             .await
             .unwrap()
             .into_inner();
-        LedgerService::seal_entries(app.database()).await.unwrap();
+        LedgerService::seal_entries(
+            &autoxide_testkit::control_plane(app.database(), "ledger"),
+            app.database(),
+        )
+        .await
+        .unwrap();
         // Chuyển sổ sang khách khác (như tách khách ở bước 38): chuỗi vẫn nguyên.
         let moved = Uuid::now_v7();
-        let write = app.database().write();
-        entry::Entity::update_many()
-            .col_expr(entry::Column::TenantId, Expr::value(moved))
-            .exec(write)
-            .await
-            .unwrap();
-        line::Entity::update_many()
-            .col_expr(line::Column::TenantId, Expr::value(moved))
-            .exec(write)
-            .await
-            .unwrap();
-        seal::Entity::update_many()
-            .col_expr(seal::Column::TenantId, Expr::value(moved))
-            .exec(write)
-            .await
-            .unwrap();
-        head::Entity::update_many()
-            .col_expr(head::Column::TenantId, Expr::value(moved))
-            .exec(write)
-            .await
-            .unwrap();
-        let verdict = chain::verify(app.database().read(), moved, posted.book_id).await.unwrap();
+        // Lớp `db` không cho đổi `tenant_id` (`TenantKey` không `Settable`): SQL tay trên handle quét mọi khách của test.
+        let raw = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+        for table in ["ledger_entries", "ledger_lines", "ledger_entry_seals", "ledger_chain_heads"]
+        {
+            raw.sql(&format!("UPDATE {table} SET tenant_id = :moved"))
+                .bind("moved", moved)
+                .execute()
+                .await
+                .unwrap();
+        }
+        raw.commit().await.unwrap();
+        let all = autoxide_testkit::all_tenants(app.database());
+        let moved = autoxide_kernel::db::TenantKey::new(
+            autoxide_kernel::tenancy::TenantId::from_uuid(moved),
+        );
+        let verdict = chain::verify(&all.read(), moved, posted.book_id).await.unwrap();
         assert_eq!(verdict, chain::Verdict::Intact(1));
     })
     .await
@@ -869,7 +917,12 @@ async fn danh_sach_ky_kem_so_but_toan_va_so_da_niem_phong() {
             counts(&listed),
             [("2026-01-01".to_owned(), 2, 0), ("2026-02-01".to_owned(), 1, 0)]
         );
-        LedgerService::seal_entries(app.database()).await.unwrap();
+        LedgerService::seal_entries(
+            &autoxide_testkit::control_plane(app.database(), "ledger"),
+            app.database(),
+        )
+        .await
+        .unwrap();
         let (_, listed) = call(&app, "GET", &uri, "acct", None).await;
         assert_eq!(
             counts(&listed),
@@ -906,7 +959,12 @@ async fn kiem_chuoi_bam_cua_so_theo_yeu_cau() {
                 .into_inner();
             ids.push((posted.id, posted.book_id));
         }
-        LedgerService::seal_entries(app.database()).await.unwrap();
+        LedgerService::seal_entries(
+            &autoxide_testkit::control_plane(app.database(), "ledger"),
+            app.database(),
+        )
+        .await
+        .unwrap();
         let uri = format!("/books/{}/integrity", ids[0].1);
         let (status, check) = call(&app, "GET", &uri, "acct", None).await;
         assert_eq!(status, StatusCode::OK, "{check}");
@@ -915,12 +973,7 @@ async fn kiem_chuoi_bam_cua_so_theo_yeu_cau() {
         assert_eq!(check["data"]["broken"], Value::Null);
 
         // Sửa một dòng ngoài API: phát hiện đúng bút toán.
-        line::Entity::update_many()
-            .col_expr(line::Column::AmountMinor, Expr::col(line::Column::AmountMinor).add(1))
-            .filter(line::Column::EntryId.eq(ids[1].0))
-            .exec(app.database().write())
-            .await
-            .unwrap();
+        bump_line(&app, ids[1].0, 1).await;
         let (_, check) = call(&app, "GET", &uri, "acct", None).await;
         assert_eq!(check["data"]["intact"], false, "{check}");
         assert_eq!(check["data"]["broken"]["entry_id"], ids[1].0.to_string());
@@ -981,4 +1034,16 @@ async fn nang_san_dong_thoi_voi_ghi_khong_xuong_duoi_san() {
     })
     .await
     .unwrap();
+}
+
+/// Sửa thẳng `amount_minor` của các dòng của bút toán `entry` (giả lập can thiệp ngoài module).
+async fn bump_line(app: &TestApp, entry: Uuid, delta: i64) {
+    let raw = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+    raw.update::<Line>()
+        .set_expr(Line::AMOUNT_MINOR, Line::AMOUNT_MINOR.expr() + Expr::value(delta))
+        .filter(Line::ENTRY_ID.eq(entry))
+        .exec()
+        .await
+        .unwrap();
+    raw.commit().await.unwrap();
 }

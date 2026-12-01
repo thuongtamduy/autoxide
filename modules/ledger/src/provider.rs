@@ -3,12 +3,12 @@
 use autoxide_kernel::time::Date;
 use std::sync::Arc;
 
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::money::Money;
 use autoxide_kernel::reference::Submitted;
-use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext};
-use sea_orm::EntityTrait;
+use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use uuid::Uuid;
 
 use crate::api::{
@@ -16,7 +16,6 @@ use crate::api::{
     NewEntry, NewPayment, NewPayout, NewRefund, NewReversal, NewTransferPayment, OpenAccount,
     Payment, Payout, Refund, Settled, Settlement,
 };
-use crate::entity::entry;
 use crate::service::{LedgerService, describe_entry};
 
 pub(crate) struct Provider(pub Arc<LedgerService>);
@@ -75,9 +74,14 @@ impl Ledger for Provider {
     }
 
     async fn entry(&self, tenant: &TenantContext, id: Uuid) -> Result<Option<Entry>, Error> {
-        let read = tenant.database().read();
-        match entry::Entity::find_by_id(id).scoped(tenant).one(read).await? {
-            Some(row) => Ok(Some(describe_entry(read, tenant, row).await?)),
+        let read = tenant.db().read();
+        let found = read
+            .find::<crate::entity::Entry>()
+            .filter(crate::entity::Entry::ID.eq(id))
+            .one()
+            .await?;
+        match found {
+            Some(row) => Ok(Some(describe_entry(&read, row).await?)),
             None => Ok(None),
         }
     }
@@ -133,7 +137,7 @@ impl Ledger for Provider {
     }
 
     async fn payment(&self, tenant: &TenantContext, id: Uuid) -> Result<Option<Payment>, Error> {
-        match LedgerService::find_payment(tenant.database().read(), tenant, id).await? {
+        match LedgerService::find_payment(&tenant.db().read(), id).await? {
             Some(row) => Ok(Some(crate::payments::describe_payment(&row)?)),
             None => Ok(None),
         }
