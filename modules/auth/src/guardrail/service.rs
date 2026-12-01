@@ -142,7 +142,7 @@ impl GuardrailService {
 
     /// Như [`carry_on_split`](Self::carry_on_split), ghi qua `control` — chính transaction của bước chuyển khi
     /// tách (`SwitchHook`), để rào có hiệu lực cùng lúc khách mới hoạt động.
-    async fn carry_on_split_in(
+    pub(crate) async fn carry_on_split_in(
         &self,
         control: &AllTenantsTx,
         source: Uuid,

@@ -197,8 +197,31 @@ async fn tach_khach_dang_bi_rao_khach_moi_van_bi_rao() {
             autoxide_kernel::event::Outbox::standalone("auth"),
         );
         let (source, target) = (child.id().as_uuid(), spinoff.id().as_uuid());
+        let rails_of = async |tenant: uuid::Uuid| -> i64 {
+            let rows: Vec<(i64,)> = autoxide_testkit::all_tenants(control)
+                .read()
+                .sql(
+                    "SELECT COUNT(*) AS n FROM auth_tenant_guardrails WHERE tenant_id = :tenant_id",
+                )
+                .bind("tenant_id", tenant)
+                .all()
+                .await
+                .unwrap();
+            rows[0].0
+        };
+        // Đường của hook bước chuyển (`SwitchHook`): ghi trên transaction kernel trao; bước chuyển lỗi (huỷ) thì
+        // khách mới không có rào nào, rào của khách nguồn giữ nguyên.
+        let switch = autoxide_testkit::all_tenants(control).begin_write().await.unwrap();
+        guardrails.carry_on_split_in(&switch, source, target).await.unwrap();
+        switch.rollback().await.unwrap();
+        assert_eq!((rails_of(source).await, rails_of(target).await), (1, 0));
+        // Bước chuyển thành công (commit), rồi lưới an toàn sau event chạy lại: đúng một rào, không nhân đôi.
+        let switch = autoxide_testkit::all_tenants(control).begin_write().await.unwrap();
+        guardrails.carry_on_split_in(&switch, source, target).await.unwrap();
+        switch.commit().await.unwrap();
         guardrails.carry_on_split(source, target).await.unwrap();
         guardrails.carry_on_split(source, target).await.unwrap();
+        assert_eq!((rails_of(source).await, rails_of(target).await), (1, 1));
 
         let young = admin_of(&services, &app, &spinoff, "spinoff").await;
         let (status, _) = call(&app, "GET", "/roles", &young, None).await;
