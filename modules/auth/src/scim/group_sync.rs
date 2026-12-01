@@ -121,10 +121,11 @@ impl ScimService {
                         basis: &wanted.basis,
                         link: wanted.link.as_ref(),
                     };
-                    let result = self
-                        .roles
-                        .sync_scim_grants(tenant, actor, authority, *user_id, target)
-                        .await;
+                    // `Box::pin`: future đồng bộ lớn, đặt trên heap (xem `sync_scim_grants`).
+                    let result = Box::pin(
+                        self.roles.sync_scim_grants(tenant, actor, authority, *user_id, target),
+                    )
+                    .await;
                     match result {
                         Ok(_) => break Ok::<_, autoxide_kernel::error::Error>(wanted.waiting),
                         Err(error)

@@ -290,7 +290,8 @@ impl ScimService {
             }
         };
         transaction.commit().await?;
-        self.sync_group_members(caller, row.id, changed, &named).await?;
+        // `Box::pin`: đồng bộ role của thành viên là future lớn, đặt trên heap.
+        Box::pin(self.sync_group_members(caller, row.id, changed, &named)).await?;
         let members = fresh_members(tenant, row.id).await?;
         Ok(render(&row, Some(members.get(&row.id).map(Vec::as_slice).unwrap_or_default())))
     }
@@ -353,7 +354,8 @@ impl ScimService {
             }
         };
         transaction.commit().await?;
-        self.sync_group_members(caller, row.id, changed, &named).await?;
+        // `Box::pin`: đồng bộ role của thành viên là future lớn, đặt trên heap.
+        Box::pin(self.sync_group_members(caller, row.id, changed, &named)).await?;
         let members = fresh_members(tenant, row.id).await?;
         Ok(render(&row, Some(members.get(&row.id).map(Vec::as_slice).unwrap_or_default())))
     }
