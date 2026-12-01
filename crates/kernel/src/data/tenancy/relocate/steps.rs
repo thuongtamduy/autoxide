@@ -403,7 +403,8 @@ impl TenantRelocations {
         // transaction đang giữ thì chờ mãi (`ConnectionAcquire(Timeout)`).
         let branch = match prepared.kind {
             RelocationKind::Split => Some(
-                super::plan::branch(context.target(), context.target_tenant(), prepared.org).await?,
+                super::plan::branch(context.target(), context.target_tenant(), prepared.org)
+                    .await?,
             ),
             RelocationKind::Merge => None,
         };
