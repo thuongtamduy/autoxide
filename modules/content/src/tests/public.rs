@@ -417,6 +417,17 @@ async fn duong_dan_va_ngon_ngu_theo_website() {
         let map = content.sitemap(&tenant, &site_a, None, &page_of).await.unwrap().data;
         let ids: Vec<Uuid> = map.iter().map(|row| row.entry_id).collect();
         assert_eq!(ids, [of_a.id], "trang của chuỗi bị che trên website A");
+        // Chỉ bài CÙNG ngôn ngữ che: `/about` tiếng Anh của chuỗi vẫn hiện trên A (A không có bản tiếng Anh).
+        let chain_en = about(None, "en").await;
+        let map = content.sitemap(&tenant, &site_a, None, &page_of).await.unwrap().data;
+        let mut ids: Vec<Uuid> = map.iter().map(|row| row.entry_id).collect();
+        ids.sort();
+        let mut wanted = vec![of_a.id, chain_en.id];
+        wanted.sort();
+        assert_eq!(ids, wanted, "khác ngôn ngữ thì không che");
+        let only_vi = ["vi".to_owned()];
+        let map = content.sitemap(&tenant, &site_a, Some(&only_vi), &page_of).await.unwrap().data;
+        assert_eq!(map.iter().map(|row| row.entry_id).collect::<Vec<_>>(), [of_a.id]);
 
         // Ngôn ngữ: A đưa `vi`, `fr` (máy chủ chỉ bật `en`, `vi`) → còn `vi`, mặc định `vi`.
         let languages = content.site_languages(&tenant, &site_a).await.unwrap();

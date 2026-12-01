@@ -2,18 +2,18 @@
 //! `api` ("thịnh hành", "vừa xem") và số liệu tóm tắt `analytics.visitors` (bước 51 P4).
 
 use autoxide_kernel::access::{OrgTarget, Permission, Principal};
+use autoxide_kernel::db::{Queries as _, sum};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
 use autoxide_kernel::unstable::summary::{MetricInfo, MetricValue, SummaryMetric};
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
 use uuid::Uuid;
 
 use crate::api::{Analytics, ObjectViews};
-use crate::entity::{daily, event};
+use crate::entity::EventRow;
 use crate::errors;
 use crate::permissions::ANALYTICS_READ;
-use crate::reports::{Dimension, RANGE_MAX_DAYS, Range, TOP_MAX, sum_bigint};
-use crate::service::{AnalyticsService, day_text, now};
+use crate::reports::{Dimension, RANGE_MAX_DAYS, Range, TOP_MAX, in_range};
+use crate::service::{AnalyticsService, now};
 
 /// `<module>.<loại>`, chữ thường, số, `_`.
 pub(crate) fn valid_kind(kind: &str) -> bool {
@@ -24,7 +24,7 @@ pub(crate) fn valid_kind(kind: &str) -> bool {
     kind.split_once('.').is_some_and(|(module, rest)| identifier(module) && identifier(rest))
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl Analytics for AnalyticsService {
     async fn top_objects(
         &self,
@@ -74,21 +74,21 @@ impl Analytics for AnalyticsService {
             return Ok(Vec::new());
         }
         let limit = usize::try_from(limit.clamp(1, 100)).unwrap_or(100);
-        let rows: Vec<Option<String>> = event::Entity::find()
-            .select_only()
-            .column(event::Column::Object)
-            .filter(event::Column::TenantId.eq(tenant.id().as_uuid()))
-            .filter(event::Column::UserId.eq(user_id))
-            .filter(event::Column::Object.like(format!("{kind}:%")))
-            .order_by_desc(event::Column::OccurredAt)
-            .order_by_desc(event::Column::Id)
+        let rows: Vec<(Option<String>,)> = tenant
+            .db()
+            .read()
+            .find::<EventRow>()
+            .filter(EventRow::USER_ID.eq(Some(user_id)))
+            .filter(EventRow::OBJECT.starts_with_verbatim(&format!("{kind}:")))
+            .order_desc(EventRow::OCCURRED_AT)
+            .order_desc(EventRow::ID)
             // Đủ để lọc trùng mà không đọc hết.
             .limit(u64::try_from(limit * 10).unwrap_or(1000))
-            .into_tuple()
-            .all(tenant.database().read())
+            .select((EventRow::OBJECT,))
+            .all()
             .await?;
         let mut seen = Vec::new();
-        for object in rows.into_iter().flatten() {
+        for object in rows.into_iter().filter_map(|(object,)| object) {
             if !seen.contains(&object) {
                 seen.push(object);
             }
@@ -103,7 +103,7 @@ impl Analytics for AnalyticsService {
 /// Số liệu tóm tắt: khách 7 ngày qua trên website của nút được chọn.
 pub(crate) struct Visitors;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl SummaryMetric for Visitors {
     fn info(&self) -> MetricInfo {
         MetricInfo::new(
@@ -126,20 +126,15 @@ impl SummaryMetric for Visitors {
         principal: &Principal,
         target: OrgTarget,
     ) -> Result<MetricValue, Error> {
-        principal.require_at(tenant.database().read(), &ANALYTICS_READ, target).await?;
+        let read = tenant.db().read();
+        principal.require_at(&read, &ANALYTICS_READ, target).await?;
         let to = now().date_utc();
-        let from = to.checked_sub_days(6).unwrap_or(to);
-        let visitors: Option<i64> = daily::Entity::find()
-            .select_only()
-            .column_as(sum_bigint(daily::Column::Visitors), "visitors")
-            .filter(daily::Column::TenantId.eq(tenant.id().as_uuid()))
-            .filter(daily::Column::SiteOrgId.eq(target.org.as_uuid()))
-            .filter(daily::Column::Dimension.eq("total"))
-            .filter(daily::Column::Day.between(day_text(from), day_text(to)))
-            .into_tuple::<Option<i64>>()
-            .one(tenant.database().read())
-            .await?
-            .flatten();
-        Ok(MetricValue::Count(u64::try_from(visitors.unwrap_or(0)).unwrap_or(0)))
+        let range = Range { site: target.org, from: to.checked_sub_days(6).unwrap_or(to), to };
+        let visitors: Vec<(i64,)> = in_range(&read, &range, "total")
+            .select((sum(crate::entity::DailyRow::VISITORS),))
+            .all()
+            .await?;
+        let visitors = visitors.first().map_or(0, |(n,)| *n);
+        Ok(MetricValue::Count(u64::try_from(visitors).unwrap_or(0)))
     }
 }

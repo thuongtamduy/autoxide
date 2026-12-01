@@ -1,18 +1,17 @@
 //! Tool MCP của module `analytics` — chỉ đọc. Mỗi tool: một kiểu đầu vào, permission như endpoint
 //! REST tương ứng, thân là lời gọi service (luật kiến trúc 8).
 
-use autoxide_kernel::time::Date;
 use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
+use autoxide_kernel::http::{Schema, Validate};
 use autoxide_kernel::mcp::Tool;
 use autoxide_kernel::pagination::{NaturalOrderPageQuery, Page, PageRequest};
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::time::Date;
 use serde::Deserialize;
-use utoipa::ToSchema;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::errors;
 use crate::permissions::ANALYTICS_READ;
@@ -21,7 +20,7 @@ use crate::service::AnalyticsService;
 use crate::shared::valid_kind;
 
 /// A website and a range of days.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RangeInput {
     /// The website (organization unit); omitted: the website of the whole tenant.
@@ -35,7 +34,7 @@ pub(crate) struct RangeInput {
 }
 
 /// A ranking over a website and a range of days.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct TopInput {
     site: Option<Uuid>,
@@ -56,7 +55,7 @@ pub(crate) struct TopInput {
 }
 
 /// A funnel over a website and a range of days.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct FunnelInput {
     /// The funnel, e.g. `orders.checkout`; see `GET /api/v1/analytics/funnels`.

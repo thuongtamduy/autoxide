@@ -14,20 +14,19 @@
 //! không cookie không nối được với sự kiện phía máy chủ (đơn đặt), nên các bước đếm độc lập, không
 //! đòi cùng một phiên đi qua mọi bước (D-20261118-step57-analytics).
 
-use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use autoxide_kernel::database::Database;
+use autoxide_kernel::db::{
+    AllTenants, Col, Cond, Expr, Queries as _, TenantKey, TenantRead, count, count_distinct, sum,
+};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::job::{JobContext, JobHandler};
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
-use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Func, Query, SimpleExpr};
-use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QuerySelect, Set};
+use autoxide_kernel::time::{Duration, Timestamp};
 use uuid::Uuid;
 
-use crate::entity::{daily, event, funnel_daily, rollup};
+use crate::entity::{DailyRow, EventRow, FunnelDailyRow, RollupRow};
 use crate::service::{AnalyticsService, PAGE_VIEW, day_of, now};
 
 pub(crate) const ROLLUP: &str = "analytics.rollup";
@@ -39,10 +38,11 @@ const CHUNK: usize = 500;
 
 pub(crate) struct Rollup(pub Arc<AnalyticsService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for Rollup {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        self.0.rollup_database(&job.database, now()).await.map(|_| ())
+        let all = job.all_tenants("analytics rollup: find the tenants with raw events");
+        self.0.rollup_database(all, now()).await.map(|_| ())
     }
 }
 
@@ -58,21 +58,22 @@ pub(crate) struct Counts {
 type Rows = BTreeMap<(Uuid, &'static str, String), Counts>;
 
 impl AnalyticsService {
-    /// Gộp mọi khách có sự kiện thô trên `database`; trả số ngày đã gộp.
+    /// Gộp mọi khách có sự kiện thô trên database của `all`; trả số ngày đã gộp.
     pub(crate) async fn rollup_database(
         &self,
-        database: &Database,
+        all: AllTenants<'_>,
         now: Timestamp,
     ) -> Result<usize, Error> {
-        let tenants: Vec<Uuid> = event::Entity::find()
-            .select_only()
-            .column(event::Column::TenantId)
-            .distinct()
-            .into_tuple()
-            .all(database.read())
+        let tenants: Vec<(TenantKey,)> = all
+            .read()
+            .find::<EventRow>()
+            .select((EventRow::TENANT_ID,))
+            .group_by(EventRow::TENANT_ID)
+            .all()
             .await?;
         let mut rolled = 0;
-        for id in tenants {
+        for (id,) in tenants {
+            let id = id.as_uuid();
             match self.registry.tenant(TenantId::from_uuid(id)).await {
                 Ok(tenant) => rolled += self.rollup_tenant(&tenant, now).await?,
                 Err(error) => {
@@ -89,28 +90,26 @@ impl AnalyticsService {
         tenant: &TenantContext,
         now: Timestamp,
     ) -> Result<usize, Error> {
-        let read = tenant.database().read();
-        let tenant_id = tenant.id().as_uuid();
-        let raw_days: BTreeSet<String> = event::Entity::find()
-            .select_only()
-            .column(event::Column::Day)
-            .distinct()
-            .filter(event::Column::TenantId.eq(tenant_id))
-            .into_tuple::<String>()
-            .all(read)
+        let db = tenant.db();
+        let read = db.read();
+        let raw_days: BTreeSet<String> = read
+            .find::<EventRow>()
+            .select((EventRow::DAY,))
+            .group_by(EventRow::DAY)
+            .all()
             .await?
             .into_iter()
+            .map(|(day,)| day)
             .collect();
-        let done: BTreeSet<String> = rollup::Entity::find()
-            .select_only()
-            .column(rollup::Column::Day)
-            .filter(rollup::Column::TenantId.eq(tenant_id))
-            .into_tuple::<String>()
-            .all(read)
+        let done: BTreeSet<String> = read
+            .find::<RollupRow>()
+            .select((RollupRow::DAY,))
+            .all()
             .await?
             .into_iter()
+            .map(|(day,)| day)
             .collect();
-        let recent = day_of(now - SignedDuration::from_hours(24 * RECENT_DAYS));
+        let recent = day_of(now - Duration::from_hours(24 * RECENT_DAYS));
         let days: Vec<String> =
             raw_days.into_iter().filter(|day| *day >= recent || !done.contains(day)).collect();
         for day in &days {
@@ -126,228 +125,189 @@ impl AnalyticsService {
         day: &str,
         now: Timestamp,
     ) -> Result<(), Error> {
-        let read = tenant.database().read();
-        let tenant_id = tenant.id().as_uuid();
+        let db = tenant.db();
+        let read = db.read();
         let mut rows: Rows = BTreeMap::new();
-        let base = || {
-            Query::select()
-                .from(event::Entity)
-                .and_where(Expr::col(event::Column::TenantId).eq(tenant_id))
-                .and_where(Expr::col(event::Column::Day).eq(day))
-                .to_owned()
-        };
-        let page_views = || Expr::col(event::Column::Kind).eq(PAGE_VIEW);
+        // Sự kiện của ngày (bộ lọc khách do handle thêm).
+        let of_day = || read.find::<EventRow>().filter(EventRow::DAY.eq(day.to_owned()));
+        let page_views = || EventRow::TYPE.eq(PAGE_VIEW.to_owned());
         // Phiên trình duyệt (phiên phía máy chủ bắt đầu bằng `~`).
-        let browser = || Expr::col(event::Column::SessionKey).not_like("~%");
+        let browser = || !EventRow::SESSION_KEY.starts_with_verbatim("~");
 
-        // Tổng: mọi sự kiện, khách, lượt xem.
-        let mut total = base();
-        total
-            .column(event::Column::SiteOrgId)
-            .expr_as(Expr::val(""), Alias::new("value"))
-            .expr_as(Func::count(Expr::col(event::Column::Id)), Alias::new("events"))
-            .expr_as(sum_if(page_views()), Alias::new("views"))
-            .group_by_col(event::Column::SiteOrgId);
-        for (site, value, counts) in grouped(read, &total).await? {
-            let entry = rows.entry((site, "total", value)).or_default();
-            entry.events = counts.events;
-            entry.views = counts.views;
+        // Tổng: mọi sự kiện, lượt xem trang.
+        let views = Expr::case_when(page_views(), Expr::value(1_i64), Expr::value(0_i64));
+        let totals: Vec<(Uuid, i64, i64)> = of_day()
+            .select((EventRow::SITE_ORG_ID, count(), sum(views)))
+            .group_by(EventRow::SITE_ORG_ID)
+            .all()
+            .await?;
+        for (site, events, views) in totals {
+            let entry = rows.entry((site, "total", String::new())).or_default();
+            entry.events = events;
+            entry.views = views;
         }
-        let mut visitors = base();
-        visitors
-            .column(event::Column::SiteOrgId)
-            .expr_as(Expr::val(""), Alias::new("value"))
-            .expr_as(
-                Func::count_distinct(Expr::col(event::Column::SessionKey)),
-                Alias::new("visitors"),
-            )
-            .and_where(browser())
-            .group_by_col(event::Column::SiteOrgId);
-        for (site, value, counts) in grouped(read, &visitors).await? {
-            rows.entry((site, "total", value)).or_default().visitors = counts.visitors;
+        // Khách: phiên trình duyệt khác nhau.
+        let visitors: Vec<(Uuid, i64)> = of_day()
+            .filter(browser())
+            .select((EventRow::SITE_ORG_ID, count_distinct(EventRow::SESSION_KEY)))
+            .group_by(EventRow::SITE_ORG_ID)
+            .all()
+            .await?;
+        for (site, visitors) in visitors {
+            rows.entry((site, "total", String::new())).or_default().visitors = visitors;
         }
-        // Phiên thoát: phiên chỉ xem đúng một trang.
-        let mut single = base();
-        single
-            .column(event::Column::SiteOrgId)
-            .column(event::Column::SessionKey)
-            .and_where(page_views())
-            .group_by_col(event::Column::SiteOrgId)
-            .group_by_col(event::Column::SessionKey)
-            .and_having(Func::count(Expr::col(event::Column::Id)).eq(1));
-        let bounces = Query::select()
-            .column(event::Column::SiteOrgId)
-            .expr_as(Expr::val(""), Alias::new("value"))
-            .expr_as(Func::count(Expr::col(event::Column::SessionKey)), Alias::new("bounces"))
-            .from_subquery(single, Alias::new("single"))
-            .group_by_col(event::Column::SiteOrgId)
-            .to_owned();
-        for (site, value, counts) in grouped(read, &bounces).await? {
-            rows.entry((site, "total", value)).or_default().bounces = counts.bounces;
+        // Phiên thoát: phiên chỉ xem đúng một trang. Đếm số nhóm (phiên) có đúng một lượt xem, từng website.
+        let sites: BTreeSet<Uuid> = rows.keys().map(|(site, _, _)| *site).collect();
+        for site in sites {
+            let bounces = of_day()
+                .filter(page_views())
+                .filter(EventRow::SITE_ORG_ID.eq(site))
+                .select((EventRow::SESSION_KEY,))
+                .group_by(EventRow::SESSION_KEY)
+                .having(count().eq(1))
+                .count_groups()
+                .await?;
+            rows.entry((site, "total", String::new())).or_default().bounces = bounces;
         }
 
-        // Trang, nguồn, chiến dịch: chỉ lượt xem trang.
-        for (dimension, column, landing_only) in [
-            ("page", event::Column::Path, false),
-            ("source", event::Column::Source, true),
-            ("campaign", event::Column::UtmCampaign, true),
-        ] {
-            let mut select = base();
-            select
-                .column(event::Column::SiteOrgId)
-                .expr_as(Expr::col(column), Alias::new("value"))
-                .expr_as(Func::count(Expr::col(event::Column::Id)), Alias::new("views"))
-                .expr_as(
-                    Func::count_distinct(Expr::col(event::Column::SessionKey)),
-                    Alias::new("visitors"),
-                )
-                .and_where(page_views())
-                .and_where(Expr::col(column).is_not_null())
-                .group_by_col(event::Column::SiteOrgId)
-                .group_by_col(column);
-            if landing_only {
-                select.and_where(Expr::col(event::Column::Landing).eq(true));
-            }
-            for (site, value, counts) in grouped(read, &select).await? {
-                rows.insert((site, dimension, value), counts);
-            }
-        }
-        // Đối tượng và loại sự kiện: mọi sự kiện.
-        for (dimension, column) in
-            [("object", event::Column::Object), ("type", event::Column::Kind)]
+        // Trang, nguồn, chiến dịch: chỉ lượt xem trang; nguồn và chiến dịch chỉ lượt xem đến từ ngoài website.
+        for (site, value, views, visitors) in
+            by_value(&read, day, EventRow::PATH, Cond::all()).await?
         {
-            let mut select = base();
-            select
-                .column(event::Column::SiteOrgId)
-                .expr_as(Expr::col(column), Alias::new("value"))
-                .expr_as(Func::count(Expr::col(event::Column::Id)), Alias::new("events"))
-                .expr_as(
-                    Func::count_distinct(Expr::col(event::Column::SessionKey)),
-                    Alias::new("visitors"),
-                )
-                .and_where(Expr::col(column).is_not_null())
-                .group_by_col(event::Column::SiteOrgId)
-                .group_by_col(column);
-            for (site, value, mut counts) in grouped(read, &select).await? {
-                // Lượt xem của một đối tượng là số sự kiện nói tới nó.
-                if dimension == "object" {
-                    counts.views = counts.events;
-                }
-                rows.insert((site, dimension, value), counts);
+            rows.insert((site, "page", value), Counts { views, visitors, ..Counts::default() });
+        }
+        for (site, value, views, visitors) in
+            by_value(&read, day, EventRow::SOURCE, EventRow::LANDING.eq(true)).await?
+        {
+            rows.insert((site, "source", value), Counts { views, visitors, ..Counts::default() });
+        }
+        let campaigns: Vec<(Uuid, Option<String>, i64, i64)> = of_day()
+            .filter(page_views())
+            .filter(EventRow::LANDING.eq(true))
+            .filter(EventRow::UTM_CAMPAIGN.is_not_null())
+            .select((
+                EventRow::SITE_ORG_ID,
+                EventRow::UTM_CAMPAIGN,
+                count(),
+                count_distinct(EventRow::SESSION_KEY),
+            ))
+            .group_by(EventRow::SITE_ORG_ID)
+            .group_by(EventRow::UTM_CAMPAIGN)
+            .all()
+            .await?;
+        for (site, value, views, visitors) in campaigns {
+            if let Some(value) = value {
+                let counts = Counts { views, visitors, ..Counts::default() };
+                rows.insert((site, "campaign", value), counts);
             }
+        }
+        // Đối tượng và loại sự kiện: mọi sự kiện. Lượt xem của một đối tượng là số sự kiện nói tới nó.
+        let objects: Vec<(Uuid, Option<String>, i64, i64)> = of_day()
+            .filter(EventRow::OBJECT.is_not_null())
+            .select((
+                EventRow::SITE_ORG_ID,
+                EventRow::OBJECT,
+                count(),
+                count_distinct(EventRow::SESSION_KEY),
+            ))
+            .group_by(EventRow::SITE_ORG_ID)
+            .group_by(EventRow::OBJECT)
+            .all()
+            .await?;
+        for (site, value, events, visitors) in objects {
+            if let Some(value) = value {
+                let counts = Counts { views: events, visitors, events, bounces: 0 };
+                rows.insert((site, "object", value), counts);
+            }
+        }
+        let types: Vec<(Uuid, String, i64, i64)> = of_day()
+            .select((
+                EventRow::SITE_ORG_ID,
+                EventRow::TYPE,
+                count(),
+                count_distinct(EventRow::SESSION_KEY),
+            ))
+            .group_by(EventRow::SITE_ORG_ID)
+            .group_by(EventRow::TYPE)
+            .all()
+            .await?;
+        for (site, value, events, visitors) in types {
+            rows.insert((site, "type", value), Counts { events, visitors, ..Counts::default() });
         }
 
         // Phễu: mỗi bước, số phiên có sự kiện của bước.
+        let tenant_id = TenantKey::from(tenant.id());
         let mut steps = Vec::new();
         for funnel in self.catalog.funnels() {
             for (index, step) in funnel.steps.iter().enumerate() {
-                let mut select = base();
-                select
-                    .column(event::Column::SiteOrgId)
-                    .expr_as(Expr::val(""), Alias::new("value"))
-                    .expr_as(
-                        Func::count_distinct(Expr::col(event::Column::SessionKey)),
-                        Alias::new("visitors"),
-                    )
-                    .and_where(Expr::col(event::Column::Kind).eq(*step))
-                    .group_by_col(event::Column::SiteOrgId);
-                for (site, _, counts) in grouped(read, &select).await? {
-                    steps.push(funnel_daily::ActiveModel {
-                        id: Set(Uuid::now_v7()),
-                        tenant_id: Set(tenant_id),
-                        site_org_id: Set(site),
-                        day: Set(day.to_owned()),
-                        funnel: Set(funnel.key.to_owned()),
-                        step: Set(i32::try_from(index).unwrap_or(i32::MAX)),
-                        step_key: Set((*step).to_owned()),
-                        sessions: Set(counts.visitors),
+                let sessions: Vec<(Uuid, i64)> = of_day()
+                    .filter(EventRow::TYPE.eq((*step).to_owned()))
+                    .select((EventRow::SITE_ORG_ID, count_distinct(EventRow::SESSION_KEY)))
+                    .group_by(EventRow::SITE_ORG_ID)
+                    .all()
+                    .await?;
+                for (site, sessions) in sessions {
+                    steps.push(FunnelDailyRow {
+                        id: Uuid::now_v7(),
+                        tenant_id,
+                        site_org_id: site,
+                        day: day.to_owned(),
+                        funnel: funnel.key.to_owned(),
+                        step: i32::try_from(index).unwrap_or(i32::MAX),
+                        step_key: (*step).to_owned(),
+                        sessions,
                     });
                 }
             }
         }
 
-        let transaction = tenant.database().begin_write().await?;
-        daily::Entity::delete_many()
-            .filter(daily::Column::TenantId.eq(tenant_id))
-            .filter(daily::Column::Day.eq(day))
-            .exec(&transaction)
-            .await?;
-        funnel_daily::Entity::delete_many()
-            .filter(funnel_daily::Column::TenantId.eq(tenant_id))
-            .filter(funnel_daily::Column::Day.eq(day))
-            .exec(&transaction)
-            .await?;
-        let models: Vec<daily::ActiveModel> = rows
+        let daily: Vec<DailyRow> = rows
             .into_iter()
-            .map(|((site, dimension, value), counts)| daily::ActiveModel {
-                id: Set(Uuid::now_v7()),
-                tenant_id: Set(tenant_id),
-                site_org_id: Set(site),
-                day: Set(day.to_owned()),
-                dimension: Set(dimension.to_owned()),
-                value: Set(value),
-                views: Set(counts.views),
-                visitors: Set(counts.visitors),
-                events: Set(counts.events),
-                bounces: Set(counts.bounces),
+            .map(|((site, dimension, value), counts)| DailyRow {
+                id: Uuid::now_v7(),
+                tenant_id,
+                site_org_id: site,
+                day: day.to_owned(),
+                dimension: dimension.to_owned(),
+                value,
+                views: counts.views,
+                visitors: counts.visitors,
+                events: counts.events,
+                bounces: counts.bounces,
             })
             .collect();
-        for chunk in models.chunks(CHUNK) {
-            daily::Entity::insert_many(chunk.to_vec()).exec_without_returning(&transaction).await?;
+        // Tính lại = xoá số gộp của ngày rồi ghi mới trong một transaction: chạy lại ra cùng kết quả.
+        let tx = db.begin_write().await?;
+        tx.delete::<DailyRow>().filter(DailyRow::DAY.eq(day.to_owned())).exec().await?;
+        tx.delete::<FunnelDailyRow>().filter(FunnelDailyRow::DAY.eq(day.to_owned())).exec().await?;
+        for chunk in daily.chunks(CHUNK) {
+            tx.insert_many(chunk.to_vec()).exec().await?;
         }
         for chunk in steps.chunks(CHUNK) {
-            funnel_daily::Entity::insert_many(chunk.to_vec())
-                .exec_without_returning(&transaction)
-                .await?;
+            tx.insert_many(chunk.to_vec()).exec().await?;
         }
-        rollup::Entity::delete_many()
-            .filter(rollup::Column::TenantId.eq(tenant_id))
-            .filter(rollup::Column::Day.eq(day))
-            .exec(&transaction)
-            .await?;
-        rollup::Entity::insert(rollup::ActiveModel {
-            tenant_id: Set(tenant_id),
-            day: Set(day.to_owned()),
-            rolled_at: Set(now),
-        })
-        .exec_without_returning(&transaction)
-        .await?;
-        transaction.commit().await?;
+        tx.delete::<RollupRow>().filter(RollupRow::DAY.eq(day.to_owned())).exec().await?;
+        tx.insert(RollupRow { tenant_id, day: day.to_owned(), rolled_at: now }).exec().await?;
+        tx.commit().await?;
         Ok(())
     }
 }
 
-/// `SUM(CASE WHEN điều kiện THEN 1 ELSE 0 END)`.
-fn sum_if(condition: SimpleExpr) -> SimpleExpr {
-    // Ép về BIGINT: hai database trả cùng kiểu số nguyên.
-    Func::cast_as(Func::sum(Expr::case(condition, 1).finally(0)), Alias::new("BIGINT")).into()
-}
-
-/// Chạy `select` (cột `site_org_id`, `value` và các cột đếm có mặt) và đọc từng dòng; cột đếm vắng
-/// mặt là 0.
-async fn grouped<C: ConnectionTrait>(
-    connection: &C,
-    select: &sea_orm::sea_query::SelectStatement,
-) -> Result<Vec<(Uuid, String, Counts)>, Error> {
-    let rows = connection.query_all(select).await?;
-    let mut out = Vec::with_capacity(rows.len());
-    for row in rows {
-        let count = |name: &str| -> i64 {
-            // Cột vắng mặt trong câu này → 0. SUM trên Postgres trả `numeric` / `bigint`: đọc i64.
-            row.try_get::<Option<i64>>("", name).ok().flatten().unwrap_or(0)
-        };
-        let value: Option<String> = row.try_get("", "value")?;
-        let Some(value) = value else { continue };
-        out.push((
-            row.try_get::<Uuid>("", "site_org_id")?,
-            value,
-            Counts {
-                views: count("views"),
-                visitors: count("visitors"),
-                events: count("events"),
-                bounces: count("bounces"),
-            },
-        ));
-    }
-    Ok(out)
+/// Lượt xem trang và khách theo (website, giá trị) của cột chữ NOT NULL `value` trong ngày `day`, thêm điều kiện
+/// `extra`.
+async fn by_value(
+    read: &TenantRead<'_>,
+    day: &str,
+    value: Col<EventRow, String>,
+    extra: Cond<EventRow>,
+) -> Result<Vec<(Uuid, String, i64, i64)>, Error> {
+    read.find::<EventRow>()
+        .filter(EventRow::DAY.eq(day.to_owned()))
+        .filter(EventRow::TYPE.eq(PAGE_VIEW.to_owned()))
+        .filter(extra)
+        .select((EventRow::SITE_ORG_ID, value, count(), count_distinct(EventRow::SESSION_KEY)))
+        .group_by(EventRow::SITE_ORG_ID)
+        .group_by(value)
+        .all()
+        .await
 }

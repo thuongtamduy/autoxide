@@ -1,8 +1,6 @@
 use super::*;
 use crate::publishing::redirects::{RedirectInput, Resolved};
-use autoxide_kernel::tenancy::ScopeExt as _;
 use autoxide_kernel::tenancy::TenantContext;
-use sea_orm::{ColumnTrait as _, QueryFilter as _};
 
 async fn resolve(
     content: &crate::service::ContentService,
@@ -425,15 +423,9 @@ async fn anh_cua_ban_cong_khai_theo_ngon_ngu_cua_bai() {
 
         let mut rows = Vec::new();
         for id in [english.id, vietnamese.id] {
-            let row = <crate::entity::published::Entity as sea_orm::EntityTrait>::find()
-                .scoped(&tenant)
-                .filter(crate::entity::published::Column::EntryId.eq(id))
-                .one(tenant.database().read())
-                .await
-                .unwrap()
-                .unwrap();
+            let row = published_of(&tenant, id).await.unwrap();
             assert_eq!(row.locale, if id == english.id { "en" } else { "vi" });
-            rows.push(row.into());
+            rows.push(row);
         }
         let views = content.public_views(&tenant, rows).await.unwrap();
         let alts: Vec<String> = views
