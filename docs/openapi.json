@@ -216508,7 +216508,7 @@
                 }
               }
             },
-            "description": "The amount collected differs from the amount due and the action is `match` (`ledger.amount_differs`), or the payment is no longer waiting for its money (`ledger.payment_state`)."
+            "description": "The amount collected differs from the amount due and the action is `match` (`ledger.amount_differs`), the payment is no longer waiting for its money (`ledger.payment_state`), or the item is a `refund_unknown` item, settled only with `POST /exceptions/{id}/settle-refund` (`ledger.refund_unknown_needs_settlement`)."
           },
           "422": {
             "content": {
@@ -216645,7 +216645,7 @@
                 }
               }
             },
-            "description": "No such item in your scope; code `ledger.exception_not_found`."
+            "description": "No such item (`ledger.exception_not_found`), or its payment is not in your scope (`ledger.payment_not_found`)."
           },
           "409": {
             "content": {
