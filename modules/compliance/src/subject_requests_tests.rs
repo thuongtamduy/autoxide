@@ -1,10 +1,10 @@
 //! Hạn của yêu cầu của chủ thể dữ liệu (LG-4b, D-20261128-subject-request-fulfil): hạn trả lời và hạn thực hiện,
 //! yêu cầu cũ chưa có hạn thực hiện (cả SQLite và Postgres).
 
+use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
 use autoxide_testkit::TestDatabase;
-use axum::http::StatusCode;
-use jiff::SignedDuration;
+use autoxide_testkit::http::StatusCode;
 use sea_orm::sea_query::Expr;
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 use serde_json::json;
@@ -20,14 +20,14 @@ async fn yeu_cau_qua_han_theo_han_tra_loi_va_han_thuc_hien() {
     TestDatabase::run(async |test| {
         let app = app(test).await;
         let record = async |days: i64, subject: &str| {
-            let received = Timestamp::now() - SignedDuration::from_hours(24 * days);
+            let received = Timestamp::now() - Duration::from_hours(24 * days);
             let input = json!({"kind": "objection", "channel": "phone", "subject": subject,
                                "received_at": received.to_rfc3339()});
             let (status, recorded) =
                 call(&app, "POST", "/subject-requests", "admin", Some(input)).await;
             assert_eq!(status, StatusCode::CREATED, "{recorded}");
-            let fulfil = at(&recorded["data"]["fulfil_due_at"]) - received;
-            assert_eq!(fulfil, SignedDuration::from_hours(24 * 15), "{recorded}");
+            let fulfil = at(&recorded["data"]["fulfil_due_at"]).since(received);
+            assert_eq!(fulfil, Duration::from_hours(24 * 15), "{recorded}");
             recorded["data"]["id"].as_str().unwrap().to_owned()
         };
         let answered = record(5, "0912345678").await;

@@ -10,19 +10,18 @@
 //! - Lấy từ nguồn: gọi đối tác NGOÀI transaction, rồi ghi một transaction ngắn.
 
 use autoxide_kernel::access::{OrgTarget, Principal};
+use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::decimal::{self, Decimal, DecimalString};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::money::Currency;
-use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
+use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::reference::Submitted;
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext, root_of};
+use autoxide_kernel::tenancy::{TenantContext, root_of};
 use autoxide_kernel::time::Date;
-use sea_orm::sea_query::OnConflict;
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect, Set};
 use uuid::Uuid;
 
 use crate::api::ExchangeRate;
-use crate::entity::fx_rate;
+use crate::entity::FxRate;
 use crate::permissions::{READ, SETTINGS_MANAGE};
 use crate::service::{LedgerService, now};
 
@@ -57,7 +56,7 @@ fn source_not_configured(provider: &str) -> Error {
     .with_param("provider", provider)
 }
 
-pub(crate) fn describe_rate(row: fx_rate::Model) -> Result<ExchangeRate, Error> {
+pub(crate) fn describe_rate(row: FxRate) -> Result<ExchangeRate, Error> {
     Ok(ExchangeRate {
         rate: DecimalString(decimal::from_column(&row.rate)?),
         id: row.id,
@@ -114,20 +113,22 @@ impl LedgerService {
         base: Currency,
         quote: Currency,
         on: Date,
-    ) -> Result<Option<fx_rate::Model>, Error> {
+    ) -> Result<Option<FxRate>, Error> {
         // Vài dòng mới nhất là đủ: một ngày chỉ có một dòng mỗi nguồn.
-        let rows = fx_rate::Entity::find()
-            .scoped(tenant)
-            .filter(fx_rate::Column::Base.eq(base.code()))
-            .filter(fx_rate::Column::Quote.eq(quote.code()))
-            .filter(fx_rate::Column::EffectiveDate.lte(on))
-            .order_by_desc(fx_rate::Column::EffectiveDate)
-            .order_by_asc(fx_rate::Column::Source)
+        let rows = tenant
+            .db()
+            .read()
+            .find::<FxRate>()
+            .filter(FxRate::BASE.eq(base.code().to_owned()))
+            .filter(FxRate::QUOTE.eq(quote.code().to_owned()))
+            .filter(FxRate::EFFECTIVE_DATE.lte(on))
+            .order_desc(FxRate::EFFECTIVE_DATE)
+            .order_asc(FxRate::SOURCE)
             .limit(16)
-            .all(tenant.database().read())
+            .all()
             .await?;
         let Some(latest) = rows.first().map(|row| row.effective_date) else { return Ok(None) };
-        let same_day: Vec<fx_rate::Model> =
+        let same_day: Vec<FxRate> =
             rows.into_iter().filter(|row| row.effective_date == latest).collect();
         let manual = same_day.iter().position(|row| row.source == MANUAL).unwrap_or(0);
         Ok(same_day.into_iter().nth(manual))
@@ -173,16 +174,15 @@ impl LedgerService {
         page: &PageRequest,
     ) -> Result<Page<ExchangeRate>, Error> {
         principal.require(&READ)?;
-        let mut select = fx_rate::Entity::find().scoped(tenant);
+        let read = tenant.db().read();
+        let mut select = read.find::<FxRate>();
         if let Some(base) = base {
-            select = select.filter(fx_rate::Column::Base.eq(base.to_ascii_uppercase()));
+            select = select.filter(FxRate::BASE.eq(base.to_ascii_uppercase()));
         }
         if let Some(quote) = quote {
-            select = select.filter(fx_rate::Column::Quote.eq(quote.to_ascii_uppercase()));
+            select = select.filter(FxRate::QUOTE.eq(quote.to_ascii_uppercase()));
         }
-        let found =
-            fetch_page(select, fx_rate::Column::Id, |row| row.id, page, tenant.database().read())
-                .await?;
+        let found = select.page(FxRate::ID, page).await?;
         let data = found.data.into_iter().map(describe_rate).collect::<Result<Vec<_>, _>>()?;
         Ok(Page { data, pagination: found.pagination })
     }
@@ -195,7 +195,7 @@ impl LedgerService {
         principal.require(&SETTINGS_MANAGE)?;
         principal
             .require_at(
-                tenant.database().read(),
+                &tenant.db().read(),
                 &SETTINGS_MANAGE,
                 OrgTarget::new(root_of(tenant.id()), None),
             )
@@ -229,40 +229,38 @@ impl LedgerService {
         on: Date,
         source: &str,
         by: Option<Uuid>,
-    ) -> Result<(Option<fx_rate::Model>, bool), Error> {
+    ) -> Result<(Option<FxRate>, bool), Error> {
         let text = decimal::to_column(rate);
-        let transaction = tenant.database().begin_write().await?;
-        let inserted = fx_rate::Entity::insert(fx_rate::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            tenant_id: Set(tenant.id().as_uuid()),
-            base: Set(base.code().to_owned()),
-            quote: Set(quote.code().to_owned()),
-            rate: Set(text.clone()),
-            effective_date: Set(on),
-            source: Set(source.to_owned()),
-            created_by: Set(by),
-            created_at: Set(now()),
-        })
-        .on_conflict(
-            OnConflict::columns([
-                fx_rate::Column::TenantId,
-                fx_rate::Column::Base,
-                fx_rate::Column::Quote,
-                fx_rate::Column::EffectiveDate,
-                fx_rate::Column::Source,
+        let transaction = tenant.db().begin_write().await?;
+        // Tỉ giá không sửa: trùng (khách, cặp, ngày, nguồn) thì không chèn gì (0 dòng), đọc lại bản đã có.
+        let inserted = transaction
+            .insert(FxRate {
+                id: Uuid::now_v7(),
+                tenant_id: TenantKey::new(tenant.id()),
+                base: base.code().to_owned(),
+                quote: quote.code().to_owned(),
+                rate: text.clone(),
+                effective_date: on,
+                source: source.to_owned(),
+                created_by: by,
+                created_at: now(),
+            })
+            .on_conflict_do_nothing([
+                FxRate::TENANT_ID.key(),
+                FxRate::BASE.key(),
+                FxRate::QUOTE.key(),
+                FxRate::EFFECTIVE_DATE.key(),
+                FxRate::SOURCE.key(),
             ])
-            .do_nothing()
-            .to_owned(),
-        )
-        .exec_without_returning(&transaction)
-        .await?;
-        let stored = fx_rate::Entity::find()
-            .scoped(tenant)
-            .filter(fx_rate::Column::Base.eq(base.code()))
-            .filter(fx_rate::Column::Quote.eq(quote.code()))
-            .filter(fx_rate::Column::EffectiveDate.eq(on))
-            .filter(fx_rate::Column::Source.eq(source))
-            .one(&transaction)
+            .exec()
+            .await?;
+        let stored = transaction
+            .find::<FxRate>()
+            .filter(FxRate::BASE.eq(base.code().to_owned()))
+            .filter(FxRate::QUOTE.eq(quote.code().to_owned()))
+            .filter(FxRate::EFFECTIVE_DATE.eq(on))
+            .filter(FxRate::SOURCE.eq(source.to_owned()))
+            .one()
             .await?
             .ok_or_else(|| Error::internal("an exchange rate vanished after it was written"))?;
         transaction.commit().await?;

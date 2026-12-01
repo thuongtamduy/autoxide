@@ -8,10 +8,10 @@
 //! 91/2025/QH15 + Decree 356/2025 (purpose-based consent, withdrawal).
 
 use autoxide_kernel::error::Error;
+use autoxide_kernel::http::Schema;
 use autoxide_kernel::tenancy::{OrgId, TenantContext, TenantId};
 use autoxide_kernel::time::Timestamp;
 use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
 use uuid::Uuid;
 
 /// A fake consent ledger for other modules' tests (feature `testing`).
@@ -19,7 +19,7 @@ use uuid::Uuid;
 pub mod testing;
 
 /// Activities that need identification first (E-Commerce Law 2025 Article 17).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[serde(rename_all = "snake_case")]
 #[schema(as = ComplianceActivity)]
 #[non_exhaustive]
@@ -67,7 +67,7 @@ impl Subject {
 }
 
 /// KYC status of a subject.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[schema(as = ComplianceKycStatus)]
 #[non_exhaustive]
 pub struct KycStatus {
@@ -82,7 +82,7 @@ pub struct KycStatus {
 /// Identification gate.
 //
 // `#[async_trait]`: gọi hàm `async` qua `dyn Trait`.
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 pub trait KycGate: Send + Sync {
     /// Ok when the rule in force does not require identification for `activity`, or the subject has a
     /// `verified` profile that has not expired. Otherwise `compliance.kyc_required` (403).
@@ -113,7 +113,7 @@ pub trait KycGate: Send + Sync {
 }
 
 /// A started verification: where the person goes next.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[schema(as = ComplianceKycSession)]
 #[non_exhaustive]
 pub struct KycSession {
@@ -132,7 +132,7 @@ pub struct KycSession {
 // Mức xác thực của một tài khoản (NĐ 147/2024/NĐ-CP — cần đối chiếu văn bản gốc). `Identity` bao
 // `Phone`: thứ tự khai báo là thứ tự mạnh dần, so sánh bằng `>=`.
 #[derive(
-    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, ToSchema,
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, Schema,
 )]
 #[serde(rename_all = "snake_case")]
 #[schema(as = ComplianceVerificationLevel)]
@@ -187,7 +187,7 @@ impl PostingSurface {
 }
 
 /// Content posting gate: compares the level the tenant set for a posting place with the account's level.
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 pub trait PostingGate: Send + Sync {
     /// A `None` principal = anonymous visitor, who passes only when the policy is `none`. When the level the
     /// tenant set is not met → `compliance.verification_required` (403, with `level`).
@@ -200,7 +200,7 @@ pub trait PostingGate: Send + Sync {
 }
 
 /// Account verification state.
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 pub trait AccountVerification: Send + Sync {
     async fn level(&self, tenant: TenantId, user_id: Uuid) -> Result<VerificationLevel, Error>;
 
@@ -223,7 +223,7 @@ pub const DOCUMENT_KINDS: [&str; 6] = [
 ];
 
 /// Legal document acceptance gate.
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 pub trait AcceptanceGate: Send + Sync {
     /// Whether the subject has accepted the current version that must be accepted of document `kind` (tenant
     /// level); if not → `compliance.acceptance_required` (403). A tenant with no document of this kind: Ok.
@@ -255,7 +255,7 @@ pub enum ConsentSubject {
 }
 
 /// What the consent is for: purpose, scope (`""` = all), channel (`""` = all).
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, Schema)]
 #[schema(as = ComplianceConsentKey)]
 #[non_exhaustive]
 pub struct ConsentKey {
@@ -280,7 +280,7 @@ impl ConsentKey {
 }
 
 /// Evidence of consent: the wording the user saw, the wording version, where they consented.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[schema(as = ComplianceConsentEvidence)]
 #[non_exhaustive]
 pub struct ConsentEvidence {
@@ -315,7 +315,7 @@ impl ConsentEvidence {
 }
 
 /// A consent, as it stands.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[schema(as = ComplianceConsent)]
 #[non_exhaustive]
 pub struct Consent {
@@ -332,7 +332,7 @@ pub struct Consent {
 }
 
 /// Consent ledger by purpose.
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 pub trait ConsentLedger: Send + Sync {
     /// Records a consent; calling again with the same `source_ref` → records nothing more, returns the current state.
     async fn grant(
@@ -373,7 +373,7 @@ pub trait ConsentLedger: Send + Sync {
 }
 
 /// A legal rule in force.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Schema)]
 #[schema(as = ComplianceRule)]
 #[non_exhaustive]
 pub struct Rule {
@@ -427,7 +427,7 @@ impl Rule {
 }
 
 /// Legal rules with effective dates.
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 pub trait ComplianceRules: Send + Sync {
     /// Version of rule `key` in force at `at` for the tenant's jurisdiction (default `vn`).
     async fn effective(
@@ -489,7 +489,7 @@ pub struct WebsiteRef {
 
 /// A checklist condition answered by another module (e.g. step 46: "the product page shows the seller's
 /// information"). `true` = satisfied.
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 pub trait Fact: Send + Sync {
     async fn holds(&self, tenant: TenantId, website: &WebsiteRef) -> Result<bool, Error>;
 }
@@ -505,7 +505,7 @@ pub trait ComplianceFacts: Send + Sync {
 /// Legal profile (the website owner) for other modules to use as template variables — e.g. `content` fills
 /// the mandatory page templates. Returns nothing beyond information that must be public on the website
 /// anyway.
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 pub trait LegalProfiles: Send + Sync {
     /// Template variables (`owner.*`, `contact.*`) of the profile that applies to node `org` — the node's own
     /// profile, or that of the nearest ancestor node that has one (`None`: the whole tenant). No profile at
@@ -603,7 +603,7 @@ impl CaseRef {
 }
 
 /// Receives complaints from other modules. Call OUTSIDE the caller's write transaction.
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 pub trait ComplaintIntake: Send + Sync {
     async fn open(
         &self,

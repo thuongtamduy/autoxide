@@ -7,7 +7,6 @@
 //! được qua API quản trị và dead-letter queue), database chỉ giữ bản băm có pepper riêng của khách.
 
 use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
 use std::net::IpAddr;
 use std::time::Duration;
 
@@ -353,7 +352,7 @@ impl ComplianceService {
             phone: Set(phone.as_str().to_owned()),
             code_hash: Set(code_hash(&pepper, id, &code)),
             attempts: Set(0),
-            expires_at: Set(at + SignedDuration::from_secs(otp.ttl_seconds)),
+            expires_at: Set(at + autoxide_kernel::time::Duration::from_secs(otp.ttl_seconds)),
             consumed_at: Set(None),
             created_at: Set(at),
             requester_block: Set(None),
@@ -568,7 +567,8 @@ impl ComplianceService {
         &self,
         database: &autoxide_kernel::database::Database,
     ) -> Result<u64, Error> {
-        let before = Timestamp::now() - SignedDuration::from_hours(CHALLENGE_KEEP_HOURS);
+        let before =
+            Timestamp::now() - autoxide_kernel::time::Duration::from_hours(CHALLENGE_KEEP_HOURS);
         // tenant-scope: việc nền / kiểm tra quét mọi khách của database, chủ ý không lọc khách (rà soát bảo mật 2026-11)
         let challenges = phone_challenge::Entity::delete_many()
             .filter(phone_challenge::Column::CreatedAt.lt(before))
@@ -577,7 +577,9 @@ impl ComplianceService {
             .rows_affected;
         // Client quen của số (D-20261126-otp-nist): giữ `KNOWN_CLIENT_DAYS` ngày kể từ lần đăng nhập đúng cuối.
         let forgotten = Timestamp::now()
-            - SignedDuration::from_hours(crate::sign_in_codes::KNOWN_CLIENT_DAYS * 24);
+            - autoxide_kernel::time::Duration::from_hours(
+                crate::sign_in_codes::KNOWN_CLIENT_DAYS * 24,
+            );
         // tenant-scope: việc nền quét mọi khách của database, chủ ý không lọc khách
         let clients = crate::entity::phone_known_client::Entity::delete_many()
             .filter(crate::entity::phone_known_client::Column::LastSuccessAt.lt(forgotten))
@@ -585,7 +587,7 @@ impl ComplianceService {
             .await?
             .rows_affected;
         // Bộ đếm lần sai liên tiếp không đổi quá một năm: số đã thôi dùng, không giữ khoá của số mãi.
-        let stale = Timestamp::now() - SignedDuration::from_hours(365 * 24);
+        let stale = Timestamp::now() - autoxide_kernel::time::Duration::from_hours(365 * 24);
         // tenant-scope: việc nền quét mọi khách của database, chủ ý không lọc khách
         let failures = crate::entity::phone_failure::Entity::delete_many()
             .filter(crate::entity::phone_failure::Column::UpdatedAt.lt(stale))

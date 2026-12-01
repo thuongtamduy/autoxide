@@ -2,6 +2,7 @@
 //! việc hay cung cấp thông tin cho cơ quan — hai việc đó cần phiên đăng nhập của người (REST với API
 //! key cũng không làm được, nên không vượt luật kiến trúc 8).
 
+use autoxide_kernel::http::{Schema, Validate};
 use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
@@ -10,9 +11,7 @@ use autoxide_kernel::mcp::{PageInput, Tool};
 use autoxide_kernel::pagination::Page;
 use autoxide_kernel::tenancy::TenantContext;
 use serde::Deserialize;
-use utoipa::ToSchema;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::cases::CaseFilter;
 use crate::http_cases::{CaseEntryResponse, CaseResponse, describe_case, describe_detail};
@@ -20,7 +19,7 @@ use crate::permissions::{CASES_HANDLE, CASES_READ};
 use crate::service::ComplianceService;
 
 /// Which cases.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CasesInput {
     /// Only cases with this status (`received`, `under_review`, `awaiting_response`, `decided`,
@@ -43,14 +42,14 @@ pub(crate) struct CasesInput {
 }
 
 /// One case.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CaseInput {
     case_id: Uuid,
 }
 
 /// A note for the log of a case.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct NoteInput {
     case_id: Uuid,
@@ -59,7 +58,7 @@ pub(crate) struct NoteInput {
 }
 
 /// Hide the target of a case.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RestrictInput {
     case_id: Uuid,

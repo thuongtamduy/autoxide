@@ -2,25 +2,23 @@
 //! mục Tuân thủ. Mỗi khu vực chỉ có khi người gọi có quyền đọc khu vực đó; khu vực khác là `null`.
 //! Mỗi số là một câu `COUNT` theo index của bảng.
 
+use autoxide_kernel::http::{Routes, Schema, State, endpoint};
+use autoxide_kernel::routes;
 use std::sync::Arc;
 
 use autoxide_kernel::access::{Permission, Principal};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::response::{Data, Problem};
 use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use axum::extract::State;
 use sea_orm::{ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter};
 use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 
 use crate::entity::{case, incident, kyc_profile, subject_request, website};
 use crate::permissions::{CASES_READ, INCIDENTS_MANAGE, KYC_READ, LEGAL_READ, PRIVACY_MANAGE};
 use crate::service::{ComplianceService, now};
 
 /// Identity verification waiting for someone.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = ComplianceOverviewKyc)]
 pub(crate) struct KycCounts {
     /// Profiles `pending`: waiting for the provider or for a review.
@@ -30,7 +28,7 @@ pub(crate) struct KycCounts {
 }
 
 /// Websites and apps to declare to the Ministry of Industry and Trade.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = ComplianceOverviewWebsites)]
 pub(crate) struct WebsiteCounts {
     /// `not_submitted` or `needs_supplement`: you have something to send.
@@ -40,7 +38,7 @@ pub(crate) struct WebsiteCounts {
 }
 
 /// Personal data incidents.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = ComplianceOverviewIncidents)]
 pub(crate) struct IncidentCounts {
     /// Not `closed`.
@@ -50,7 +48,7 @@ pub(crate) struct IncidentCounts {
 }
 
 /// Complaints and infringement reports.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = ComplianceOverviewCases)]
 pub(crate) struct CaseCounts {
     /// Not yet decided, closed or withdrawn (spam held aside not counted).
@@ -62,7 +60,7 @@ pub(crate) struct CaseCounts {
 }
 
 /// Requests of data subjects (access, erasure…).
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = ComplianceOverviewSubjectRequests)]
 pub(crate) struct SubjectRequestCounts {
     /// `received` or `in_progress`.
@@ -72,7 +70,7 @@ pub(crate) struct SubjectRequestCounts {
 }
 
 /// Work waiting in each compliance area. An area is `null` when you may not read it.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = ComplianceOverview)]
 pub(crate) struct Overview {
     /// Needs `compliance.kyc.read`.
@@ -190,12 +188,11 @@ impl ComplianceService {
 /// named on the area) and is `null` otherwise. For the first screen of the compliance section:
 /// identity checks to review, websites to declare, incidents to report, complaints to decide and
 /// data subject requests to answer — with how many are past their deadline.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/overview",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "compliance_overview",
-    security(("bearer" = [])),
     responses(
         (status = 200, description = "The counts.", body = Data<Overview>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
@@ -209,6 +206,6 @@ async fn overview(
     Ok(Data { data: service.overview(&tenant, &principal).await? })
 }
 
-pub(crate) fn routes(service: Arc<ComplianceService>) -> OpenApiRouter {
-    OpenApiRouter::new().routes(routes!(overview)).with_state(service)
+pub(crate) fn routes() -> Routes<Arc<ComplianceService>> {
+    routes![overview,]
 }

@@ -335,14 +335,13 @@ async fn doi_soat_bao_thieu_va_lech_roi_xu_ly_tay() {
 
 /// Số tiền (`amount.amount`) của event `ledger.payment_succeeded` cho thanh toán `id`.
 async fn succeeded_amount(app: &TestApp, id: Uuid) -> String {
-    use sea_orm::{ConnectionTrait, Statement};
-    let read = app.database().read();
+    use autoxide_kernel::db::Queries as _;
+    let all = autoxide_testkit::all_tenants(app.database());
     let sql = "SELECT payload FROM ledger_events WHERE name = 'ledger.payment_succeeded'";
-    let rows =
-        read.query_all_raw(Statement::from_string(read.get_database_backend(), sql)).await.unwrap();
+    let rows: Vec<(String,)> = all.read().sql(sql).all().await.unwrap();
     let payloads: Vec<Value> = rows
         .iter()
-        .map(|row| serde_json::from_str(&row.try_get::<String>("", "payload").unwrap()).unwrap())
+        .map(|(payload,)| serde_json::from_str(payload).unwrap())
         .filter(|payload: &Value| payload["payment_id"] == json!(id))
         .collect();
     assert_eq!(payloads.len(), 1, "{payloads:?}");
@@ -461,11 +460,8 @@ async fn hong_roi_lai_bao_da_thu_thi_vao_hang_cho() {
 /// khi lượt thu còn `pending` (job hết hạn chưa chạy) vẫn mở `late_payment`.
 #[tokio::test]
 async fn expires_by_rut_han_va_tien_ve_sau_han_vao_hang_cho() {
-    use crate::entity::payment;
-    use autoxide_kernel::tenancy::ScopeExt as _;
+    use crate::entity::Payment as PaymentRow;
     use autoxide_kernel::time::Duration;
-    use sea_orm::sea_query::Expr;
-    use sea_orm::{ColumnTrait as _, EntityTrait as _, QueryFilter as _};
 
     TestDatabase::run(async |test| {
         let (app, gateway) = app(test).await;
@@ -490,14 +486,11 @@ async fn expires_by_rut_han_va_tien_ve_sau_han_vao_hang_cho() {
 
         // Hạn đã qua mà job hết hạn chưa chạy (còn `pending`): tiền về vẫn là muộn.
         let write = tenant.db().begin_write().await.unwrap();
-        payment::Entity::update_many()
-            .col_expr(
-                payment::Column::ExpiresAt,
-                Expr::value(Timestamp::now() - Duration::from_mins(1)),
-            )
-            .filter(payment::Column::Id.eq(made.id))
-            .scoped(&tenant)
-            .exec(&write)
+        write
+            .update::<PaymentRow>()
+            .set(PaymentRow::EXPIRES_AT, Timestamp::now() - Duration::from_mins(1))
+            .filter(PaymentRow::ID.eq(made.id))
+            .exec()
             .await
             .unwrap();
         write.commit().await.unwrap();

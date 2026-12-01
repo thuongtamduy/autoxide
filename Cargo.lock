@@ -481,19 +481,14 @@ dependencies = [
  "autoxide-auth",
  "autoxide-kernel",
  "autoxide-testkit",
- "axum",
  "futures-util",
  "getrandom 0.4.3",
- "jiff",
  "sea-orm",
  "serde",
  "serde_json",
  "tokio",
  "tracing",
- "utoipa",
- "utoipa-axum",
  "uuid",
- "validator",
 ]
 
 [[package]]
@@ -792,7 +787,6 @@ dependencies = [
  "metrics",
  "proptest",
  "rust_decimal",
- "sea-orm",
  "serde",
  "serde_json",
  "tokio",

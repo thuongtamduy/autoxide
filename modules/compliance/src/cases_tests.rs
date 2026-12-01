@@ -13,8 +13,8 @@ use autoxide_kernel::job::{EnqueueOptions, Job, JobQueue};
 use autoxide_kernel::module::{Module, StartContext};
 use autoxide_kernel::resource::{Resource, ResourceResolver};
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, ScopeExt, TenantContext};
+use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::StatusCode;
 use sea_orm::sea_query::Expr;
 use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, Statement};
 use serde::Serialize;
@@ -37,7 +37,7 @@ const BOB: Uuid = Uuid::from_u128(3);
 
 struct Items;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl ResourceResolver for Items {
     async fn resolve(&self, _: &TenantContext, id: &str) -> Result<Option<Resource>, Error> {
         Ok(matches!(id, "1" | "2")
@@ -112,7 +112,7 @@ async fn token(app: &TestApp, scope: &str) -> String {
 async fn public(app: &TestApp, path: &str, body: Value) -> (StatusCode, Value) {
     let answer = app.post(&format!("/api/v1/compliance{path}")).json(body).send().await.unwrap();
     let body = if answer.body().is_empty() { Value::Null } else { answer.json() };
-    (answer.status(), body)
+    (answer.status_code(), body)
 }
 
 fn staff_case(kind: &str, target: &str) -> Value {

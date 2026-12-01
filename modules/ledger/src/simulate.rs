@@ -186,10 +186,8 @@ impl LedgerService {
         }
         tracing::info!(payment_id = %row.id, sandbox = %tenant.id(), "simulated partner notification");
         // Đọc kết quả qua đường ghi (transaction ngắn, chỉ đọc): vừa ghi xong, read replica có thể chưa thấy và trả
-        // bản `pending` cũ. Handle `tenant.db()` của kernel (luật raw-database).
-        let transaction = tenant.db().begin_write().await?;
-        let found = Self::find_payment(&transaction, tenant, row.id).await?;
-        transaction.rollback().await?;
+        // bản `pending` cũ.
+        let found = Self::fresh_payment(tenant, row.id).await?;
         describe_payment(&found.ok_or_else(crate::payments::payment_not_found)?)
     }
 }

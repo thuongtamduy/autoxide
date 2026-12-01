@@ -20,7 +20,7 @@ use uuid::Uuid;
 use crate::api::{
     AccountKey, Counterparty, Entry, LineAccount, NewEntry, NewLine, NewReversal, Side,
 };
-use crate::entity::{book, line};
+use crate::entity::{Book, Line};
 use crate::periods::{PeriodView, TrialRow};
 use crate::permissions::READ;
 use crate::service::{
@@ -87,8 +87,8 @@ pub(crate) struct BookResponse {
     created_at: Timestamp,
 }
 
-impl From<book::Model> for BookResponse {
-    fn from(row: book::Model) -> Self {
+impl From<Book> for BookResponse {
+    fn from(row: Book) -> Self {
         BookResponse {
             id: row.id,
             org_id: row.org_id,
@@ -483,7 +483,7 @@ pub(crate) struct LineResponse {
     effective_date: Date,
 }
 
-fn describe_line(row: line::Model) -> Result<LineResponse, Error> {
+fn describe_line(row: Line) -> Result<LineResponse, Error> {
     Ok(LineResponse {
         id: row.id,
         entry_id: row.entry_id,
@@ -956,7 +956,7 @@ pub(crate) struct TrialQuery {
 }
 
 pub(crate) fn describe_trial(
-    book: book::Model,
+    book: Book,
     from: Date,
     to: Date,
     rows: Vec<TrialRow>,
