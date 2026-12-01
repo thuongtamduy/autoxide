@@ -292,13 +292,14 @@ impl crate::api::PublishedEntries for ContentService {
         tenant: &TenantContext,
         entry_id: Uuid,
     ) -> Result<Option<crate::api::PublishedSnapshot>, Error> {
-        use crate::entity::published;
-        use autoxide_kernel::tenancy::ScopeExt;
-        use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
-        let row = published::Entity::find()
-            .scoped(tenant)
-            .filter(published::Column::EntryId.eq(entry_id))
-            .one(tenant.database().read())
+        use crate::publishing::Published;
+        use autoxide_kernel::db::Queries as _;
+        let row = tenant
+            .db()
+            .read()
+            .find::<Published>()
+            .filter(Published::ENTRY_ID.eq(entry_id))
+            .one()
             .await?;
         Ok(row.map(|row| crate::api::PublishedSnapshot {
             entry_id: row.entry_id,

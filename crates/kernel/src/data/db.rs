@@ -167,6 +167,7 @@ pub use handle::{
 #[doc(hidden)]
 pub use handle::{all_tenants_for_tests, control_plane_for_tests};
 pub use query::{Find, HasId, Queries, Sub};
+pub(crate) use record::scope_kernel_sub;
 pub use record::{
     Agg, Assignment, Col, ColName, Comparable, Cond, Expr, Fallback, Global, On, Record, Scope,
     Selectable, Selection, Tenant, Updated, count, count_distinct, max, min, sum,

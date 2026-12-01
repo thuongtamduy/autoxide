@@ -2,19 +2,18 @@
 //! tài khoản (khoá, xoá, lấy lại tài khoản, đổi mật khẩu kèm đăng xuất khắp nơi — D-20261126-mcp-oauth mục 9).
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::{Queries as _, TenantTx};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, Outbox};
-use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
-use autoxide_kernel::tenancy::{ScopeExt as _, TenantContext};
+use autoxide_kernel::http::Schema;
+use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
-use sea_orm::sea_query::Expr;
-use sea_orm::{ColumnTrait as _, ConnectionTrait, EntityTrait as _, QueryFilter as _};
 use serde::Serialize;
-use utoipa::ToSchema;
 use uuid::Uuid;
 
 use super::clients::host_of;
-use super::entity::{grant, token};
+use super::entity::{GrantRow, TokenRow};
 use super::{OAuthService, require_person};
 use crate::events;
 
@@ -24,7 +23,7 @@ pub(crate) fn subject(id: Uuid) -> Option<String> {
 }
 
 /// A person's approval of an MCP client.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 #[schema(as = OAuthGrant)]
 pub(crate) struct GrantView {
     pub id: Uuid,
@@ -55,8 +54,8 @@ pub(crate) struct GrantView {
     pub actor_name: Option<String>,
 }
 
-impl From<grant::Model> for GrantView {
-    fn from(row: grant::Model) -> Self {
+impl From<GrantRow> for GrantView {
+    fn from(row: GrantRow) -> Self {
         GrantView {
             id: row.id,
             user_id: row.user_id,
@@ -89,12 +88,12 @@ impl OAuthService {
         user: Option<Uuid>,
         page: &PageRequest,
     ) -> Result<Page<GrantView>, Error> {
-        let mut select = grant::Entity::find().scoped(tenant);
+        let read = tenant.db().read();
+        let mut find = read.find::<GrantRow>();
         if let Some(user) = user {
-            select = select.filter(grant::Column::UserId.eq(user));
+            find = find.filter(GrantRow::USER_ID.eq(user));
         }
-        let page =
-            fetch_page(select, grant::Column::Id, |row| row.id, page, &tenant.db().read()).await?;
+        let page = find.page(GrantRow::ID, page).await?;
         Ok(page.map(GrantView::from))
     }
 
@@ -108,9 +107,12 @@ impl OAuthService {
         own: bool,
     ) -> Result<GrantView, Error> {
         require_person(principal)?;
-        let row = grant::Entity::find_by_id((tenant.id().as_uuid(), id))
-            .scoped(tenant)
-            .one(&tenant.db().read())
+        let row = tenant
+            .db()
+            .read()
+            .find::<GrantRow>()
+            .filter(GrantRow::ID.eq(id))
+            .one()
             .await?
             .filter(|row| !own || row.user_id == principal.user_id())
             .ok_or_else(|| grant_not_found(id))?;
@@ -121,9 +123,12 @@ impl OAuthService {
         revoke_in(&transaction, tenant, &self.outbox, Actor::from(principal), id, "revoked")
             .await?;
         transaction.commit().await?;
-        let row = grant::Entity::find_by_id((tenant.id().as_uuid(), id))
-            .scoped(tenant)
-            .one(&tenant.db().read())
+        let row = tenant
+            .db()
+            .read()
+            .find::<GrantRow>()
+            .filter(GrantRow::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| grant_not_found(id))?;
         Ok(row.into())
@@ -146,84 +151,60 @@ pub(crate) async fn revoke_grant(
 
 /// Thu hồi một grant trong transaction của bên gọi: đánh dấu, xoá mọi token của nó, ghi event (một lần); grant con
 /// của nó cũng vậy.
-pub(crate) async fn revoke_in<C: ConnectionTrait>(
-    connection: &C,
+pub(crate) async fn revoke_in(
+    transaction: &TenantTx,
     tenant: &TenantContext,
     outbox: &Outbox,
     actor: Actor,
     id: Uuid,
     reason: &'static str,
 ) -> Result<(), Error> {
-    revoke_one(connection, tenant, outbox, actor, id, reason).await?;
+    revoke_one(transaction, tenant, outbox, actor, id, reason).await?;
     // Grant con (đổi token, RFC 8693) chết theo cha. Chỉ một tầng: grant con không đổi tiếp được
     // (D-20261128-agent-token-exchange). Đọc trên kết nối của transaction: thấy cả grant con vừa commit bởi một lần
     // đổi token đồng thời (lần đổi giữ dòng cha bằng câu `UPDATE` trước khi ghi con).
-    let children: Vec<Uuid> = grant::Entity::find()
-        .filter(grant::Column::ParentGrantId.eq(id))
-        .filter(grant::Column::RevokedAt.is_null())
-        .scoped(tenant)
-        .all(connection)
+    let children: Vec<Uuid> = transaction
+        .find::<GrantRow>()
+        .filter(GrantRow::PARENT_GRANT_ID.eq(Some(id)))
+        .filter(GrantRow::REVOKED_AT.is_null())
+        .all()
         .await?
         .into_iter()
         .map(|row| row.id)
         .collect();
     for child in children {
-        revoke_one(connection, tenant, outbox, actor, child, "parent_revoked").await?;
+        revoke_one(transaction, tenant, outbox, actor, child, "parent_revoked").await?;
     }
     Ok(())
 }
 
 /// Thu hồi đúng một grant (không xét con): đánh dấu, xoá token, ghi event (một lần).
-async fn revoke_one<C: ConnectionTrait>(
-    connection: &C,
+async fn revoke_one(
+    transaction: &TenantTx,
     tenant: &TenantContext,
     outbox: &Outbox,
     actor: Actor,
     id: Uuid,
     reason: &'static str,
 ) -> Result<(), Error> {
-    let updated = grant::Entity::update_many()
-        .col_expr(grant::Column::RevokedAt, Expr::value(Some(Timestamp::now())))
-        .filter(grant::Column::TenantId.eq(tenant.id().as_uuid()))
-        .filter(grant::Column::Id.eq(id))
-        .filter(grant::Column::RevokedAt.is_null())
-        .exec(connection)
+    let updated = transaction
+        .update::<GrantRow>()
+        .set(GrantRow::REVOKED_AT, Some(Timestamp::now()))
+        .filter(GrantRow::ID.eq(id))
+        .filter(GrantRow::REVOKED_AT.is_null())
+        .exec()
         .await?;
-    token::Entity::delete_many()
-        .filter(token::Column::TenantId.eq(tenant.id().as_uuid()))
-        .filter(token::Column::GrantId.eq(id))
-        .exec(connection)
-        .await?;
-    if updated.rows_affected == 1 {
-        let event = events::OauthRevoked {
-            before: None,
-            after: Some(serde_json::json!({"grant_id": id, "reason": reason})),
-        };
-        outbox.record(connection, tenant, actor, subject(id), &event).await?;
+    transaction.delete::<TokenRow>().filter(TokenRow::GRANT_ID.eq(id)).exec().await?;
+    if updated == 1 {
+        outbox.record(transaction, tenant, actor, subject(id), &revoked_event(id, reason)).await?;
     }
     Ok(())
 }
 
-/// Thu hồi mọi grant còn hiệu lực của người dùng `user_id` trong transaction của bên gọi (khoá, xoá, lấy lại tài
-/// khoản, đăng xuất khắp nơi).
-pub(crate) async fn revoke_user_grants_in<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
-    outbox: &Outbox,
-    actor: Actor,
-    user_id: Uuid,
-) -> Result<(), Error> {
-    let ids: Vec<Uuid> = grant::Entity::find()
-        .filter(grant::Column::UserId.eq(user_id))
-        .filter(grant::Column::RevokedAt.is_null())
-        .scoped(tenant)
-        .all(connection)
-        .await?
-        .into_iter()
-        .map(|row| row.id)
-        .collect();
-    for id in ids {
-        revoke_in(connection, tenant, outbox, actor, id, "account").await?;
+/// Event `auth.oauth_revoked` của grant `id`.
+pub(super) fn revoked_event(id: Uuid, reason: &'static str) -> events::OauthRevoked {
+    events::OauthRevoked {
+        before: None,
+        after: Some(serde_json::json!({"grant_id": id, "reason": reason})),
     }
-    Ok(())
 }
