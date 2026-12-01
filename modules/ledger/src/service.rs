@@ -7,17 +7,20 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use autoxide_kernel::access::{OrgTarget, Principal};
+use autoxide_kernel::db::{
+    Col, Cond, ControlPlane, Handle, InTenant, Queries as _, TenantDb, TenantKey, TenantTx,
+};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Outbox;
 use autoxide_kernel::money::{Currency, Money};
-use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
-use autoxide_kernel::tenancy::{DatabaseRegistry, OrgId, ScopeExt, TenantContext};
+use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::reference::Submitted;
+use autoxide_kernel::tenancy::{DatabaseRegistry, OrgId, TenantContext};
 use autoxide_organizations::api::OrgDirectory;
-use sea_orm::sea_query::OnConflict;
-use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QueryOrder, Set};
+use uuid::Uuid;
 
 use crate::api::{AccountKey, Entry, EntryLine, Side, normal_side_of};
-use crate::entity::{account, balance, book, entry, line};
+use crate::entity::{Account, Balance, Book, Entry as EntryRow, Line, Period, Seal};
 use crate::permissions::{ACCOUNTS_MANAGE, READ};
 
 pub(crate) fn now() -> Timestamp {
@@ -26,6 +29,9 @@ pub(crate) fn now() -> Timestamp {
 
 pub(crate) struct LedgerService {
     pub databases: DatabaseRegistry,
+    /// Handle control-plane của `ledger`: chỉ để mở handle quét mọi khách ở các việc nền cố ý quét cả database
+    /// (job niêm phong, job hết hạn…, bước kiểm của `autoxide doctor`) — `ControlPlane::all_tenants_in`.
+    pub control: ControlPlane,
     pub outbox: Outbox,
     /// Múi giờ và tiền tệ mặc định của nút (module `organizations`); không có thì UTC và VND.
     pub directory: Option<Arc<dyn OrgDirectory>>,
@@ -181,11 +187,34 @@ pub(crate) fn payment_deadline(
     }
 }
 
+/// Chạy `work` (mở transaction ghi của mình rồi commit) như `reference::submit_once` của kernel, trên handle `db` của
+/// khách: chạy lại khi database báo xung đột tạm (như `write_with_retry`), và chạy lại MỘT lần khi bên kia vừa ghi
+/// cùng `reference` (vi phạm unique, Postgres — lớp `db` báo bằng mã `db.unique_violation`) để lần này thấy bản ghi
+/// của bên kia. `work` phải chịu được chạy lại.
+pub(crate) async fn submit_once<T, F, Work>(
+    db: &TenantDb<'_>,
+    mut work: F,
+) -> Result<Submitted<T>, Error>
+where
+    F: FnMut() -> Work,
+    Work: std::future::Future<Output = Result<Submitted<T>, Error>>,
+{
+    let mut raced = false;
+    loop {
+        match db.write_with_retry(&mut work).await {
+            Err(error) if !raced && autoxide_kernel::db::is_unique_violation(&error) => {
+                raced = true;
+            }
+            outcome => return outcome,
+        }
+    }
+}
+
 pub(crate) fn money(minor: i64, currency: &str) -> Result<Money, Error> {
     Money::from_columns(minor, currency)
 }
 
-fn describe_line(row: &line::Model) -> Result<EntryLine, Error> {
+fn describe_line(row: &Line) -> Result<EntryLine, Error> {
     Ok(EntryLine {
         line_no: row.line_no,
         account_id: row.account_id,
@@ -197,41 +226,44 @@ fn describe_line(row: &line::Model) -> Result<EntryLine, Error> {
     })
 }
 
+// Hàm đọc nhận mọi handle của MỘT khách (`H: Handle<Access = InTenant>`: `TenantRead`, `TenantTx`, `TenantSnapshot`):
+// generic như `C: ConnectionTrait` cũ, để cùng một hàm chạy trên kết nối đọc hay trong transaction ghi của bên gọi.
+// Handle tự lọc theo khách nên hàm không cần `TenantContext`.
+
 /// Mô tả các bút toán `rows` kèm dòng và bút toán đảo chúng: hai câu cho cả trang.
-pub(crate) async fn describe_entries<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
-    rows: Vec<entry::Model>,
+pub(crate) async fn describe_entries<H: Handle<Access = InTenant>>(
+    handle: &H,
+    rows: Vec<EntryRow>,
 ) -> Result<Vec<Entry>, Error> {
     if rows.is_empty() {
         return Ok(Vec::new());
     }
-    let ids: Vec<uuid::Uuid> = rows.iter().map(|row| row.id).collect();
-    let lines = line::Entity::find()
-        .scoped(tenant)
-        .filter(line::Column::EntryId.is_in(ids.clone()))
-        .order_by_asc(line::Column::EntryId)
-        .order_by_asc(line::Column::LineNo)
-        .all(connection)
+    let ids: Vec<Uuid> = rows.iter().map(|row| row.id).collect();
+    let lines = handle
+        .find::<Line>()
+        .filter(Line::ENTRY_ID.is_in(ids.clone()))
+        .order_asc(Line::ENTRY_ID)
+        .order_asc(Line::LINE_NO)
+        .all()
         .await?;
-    let mut by_entry: HashMap<uuid::Uuid, Vec<EntryLine>> = HashMap::new();
+    let mut by_entry: HashMap<Uuid, Vec<EntryLine>> = HashMap::new();
     for row in &lines {
         by_entry.entry(row.entry_id).or_default().push(describe_line(row)?);
     }
-    let reversals = entry::Entity::find()
-        .scoped(tenant)
-        .filter(entry::Column::ReversesEntryId.is_in(ids.clone()))
-        .all(connection)
+    let reversals = handle
+        .find::<EntryRow>()
+        .filter(EntryRow::REVERSES_ENTRY_ID.is_in(ids.iter().copied().map(Some)))
+        .all()
         .await?;
-    let seals: HashMap<uuid::Uuid, (i64, Timestamp)> = crate::entity::seal::Entity::find()
-        .scoped(tenant)
-        .filter(crate::entity::seal::Column::EntryId.is_in(ids.clone()))
-        .all(connection)
+    let seals: HashMap<Uuid, (i64, Timestamp)> = handle
+        .find::<Seal>()
+        .filter(Seal::ENTRY_ID.is_in(ids.clone()))
+        .all()
         .await?
         .into_iter()
         .map(|row| (row.entry_id, (row.sequence, row.sealed_at)))
         .collect();
-    let reversed_by: HashMap<uuid::Uuid, uuid::Uuid> = reversals
+    let reversed_by: HashMap<Uuid, Uuid> = reversals
         .iter()
         .filter_map(|row| row.reverses_entry_id.map(|original| (original, row.id)))
         .collect();
@@ -259,12 +291,11 @@ pub(crate) async fn describe_entries<C: ConnectionTrait>(
         .collect())
 }
 
-pub(crate) async fn describe_entry<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
-    row: entry::Model,
+pub(crate) async fn describe_entry<H: Handle<Access = InTenant>>(
+    handle: &H,
+    row: EntryRow,
 ) -> Result<Entry, Error> {
-    describe_entries(connection, tenant, vec![row])
+    describe_entries(handle, vec![row])
         .await?
         .pop()
         .ok_or_else(|| Error::internal("a described ledger entry vanished"))
@@ -273,7 +304,7 @@ pub(crate) async fn describe_entry<C: ConnectionTrait>(
 /// Một tài khoản kèm số dư hiện tại.
 #[derive(Debug, Clone)]
 pub(crate) struct AccountView {
-    pub account: account::Model,
+    pub account: Account,
     pub balance: Money,
 }
 
@@ -353,7 +384,7 @@ impl LedgerService {
         tenant: &TenantContext,
         org: OrgId,
     ) -> Result<Currency, Error> {
-        match Self::find_book(tenant.database().read(), tenant, org).await? {
+        match Self::find_book(&tenant.db().read(), org).await? {
             Some(book) => Currency::parse(&book.base_currency),
             None => Ok(self.default_currency(tenant, org).await),
         }
@@ -361,16 +392,11 @@ impl LedgerService {
 
     // ---- Sổ ------------------------------------------------------------------------------------
 
-    pub(crate) async fn find_book<C: ConnectionTrait>(
-        connection: &C,
-        tenant: &TenantContext,
+    pub(crate) async fn find_book<H: Handle<Access = InTenant>>(
+        handle: &H,
         org: OrgId,
-    ) -> Result<Option<book::Model>, Error> {
-        Ok(book::Entity::find()
-            .scoped(tenant)
-            .filter(book::Column::OrgId.eq(org.as_uuid()))
-            .one(connection)
-            .await?)
+    ) -> Result<Option<Book>, Error> {
+        handle.find::<Book>().filter(Book::ORG_ID.eq(org.as_uuid())).one().await
     }
 
     /// Sổ của nút `org`, mở (tiền hạch toán mặc định) nếu chưa có. Cho module khác qua `dyn Ledger`.
@@ -378,17 +404,17 @@ impl LedgerService {
         &self,
         tenant: &TenantContext,
         org: OrgId,
-    ) -> Result<book::Model, Error> {
-        if let Some(found) = Self::find_book(tenant.database().read(), tenant, org).await? {
+    ) -> Result<Book, Error> {
+        if let Some(found) = Self::find_book(&tenant.db().read(), org).await? {
             return Ok(found);
         }
         let currency = self.default_currency(tenant, org).await;
-        self.insert_book(tenant, org, currency, 1, None).await?;
-        Self::find_book(tenant.database().write(), tenant, org)
-            .await?
-            .ok_or_else(|| Error::internal("a ledger book vanished after it was written"))
+        let (_, book) = self.insert_book(tenant, org, currency, 1, None).await?;
+        Ok(book)
     }
 
+    /// Mở sổ nếu chưa có; trả (số dòng vừa thêm, sổ của nút). Sổ đọc lại TRONG transaction ghi (như đọc trên kết nối
+    /// ghi trước đây): không đọc replica có thể chưa thấy dòng vừa thêm.
     async fn insert_book(
         &self,
         tenant: &TenantContext,
@@ -396,17 +422,17 @@ impl LedgerService {
         currency: Currency,
         fiscal_year_start_month: i32,
         guard: Option<&Principal>,
-    ) -> Result<u64, Error> {
-        let row = book::ActiveModel {
-            id: Set(uuid::Uuid::now_v7()),
-            tenant_id: Set(tenant.id().as_uuid()),
-            org_id: Set(org.as_uuid()),
-            base_currency: Set(currency.code().to_owned()),
-            fiscal_year_start_month: Set(fiscal_year_start_month),
-            closed_through: Set(None),
-            created_at: Set(now()),
+    ) -> Result<(u64, Book), Error> {
+        let row = Book {
+            id: Uuid::now_v7(),
+            tenant_id: TenantKey::new(tenant.id()),
+            org_id: org.as_uuid(),
+            base_currency: currency.code().to_owned(),
+            fiscal_year_start_month,
+            closed_through: None,
+            created_at: now(),
         };
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         if let Some(principal) = guard {
             principal
                 .require_write_at(&transaction, &ACCOUNTS_MANAGE, OrgTarget::new(org, None))
@@ -414,16 +440,16 @@ impl LedgerService {
         }
         // `ON CONFLICT DO NOTHING`: hai bên cùng mở sổ cho một nút thì một bên thắng, không lỗi
         // giữa transaction (D-158).
-        let inserted = book::Entity::insert(row)
-            .on_conflict(
-                OnConflict::columns([book::Column::TenantId, book::Column::OrgId])
-                    .do_nothing()
-                    .to_owned(),
-            )
-            .exec_without_returning(&transaction)
+        let inserted = transaction
+            .insert(row)
+            .on_conflict_do_nothing([Book::TENANT_ID.key(), Book::ORG_ID.key()])
+            .exec()
             .await?;
+        let book = Self::find_book(&transaction, org)
+            .await?
+            .ok_or_else(|| Error::internal("a ledger book vanished after it was written"))?;
         transaction.commit().await?;
-        Ok(inserted)
+        Ok((inserted, book))
     }
 
     /// Mở sổ cho nút `org` (REST): `ledger.book_exists` khi đã có.
@@ -434,7 +460,7 @@ impl LedgerService {
         org: OrgId,
         base_currency: Option<String>,
         fiscal_year_start_month: Option<i32>,
-    ) -> Result<book::Model, Error> {
+    ) -> Result<Book, Error> {
         principal.require(&ACCOUNTS_MANAGE)?;
         let mut problems = Vec::new();
         let currency = match base_currency {
@@ -459,22 +485,22 @@ impl LedgerService {
             return Err(Error::validation(problems));
         }
         principal
-            .require_at(tenant.database().read(), &ACCOUNTS_MANAGE, OrgTarget::new(org, None))
+            .require_at(&tenant.db().read(), &ACCOUNTS_MANAGE, OrgTarget::new(org, None))
             .await?;
         self.require_unit(tenant, org).await?;
         let currency = match currency {
             Some(currency) => currency,
             None => self.default_currency(tenant, org).await,
         };
-        if self.insert_book(tenant, org, currency, month, Some(principal)).await? == 0 {
+        let (inserted, book) =
+            self.insert_book(tenant, org, currency, month, Some(principal)).await?;
+        if inserted == 0 {
             return Err(Error::conflict(
                 "ledger.book_exists",
                 "This unit already has a book. Each unit has at most one.",
             ));
         }
-        Self::find_book(tenant.database().write(), tenant, org)
-            .await?
-            .ok_or_else(|| Error::internal("a ledger book vanished after it was written"))
+        Ok(book)
     }
 
     pub(crate) async fn list_books(
@@ -482,10 +508,9 @@ impl LedgerService {
         tenant: &TenantContext,
         principal: &Principal,
         page: &PageRequest,
-    ) -> Result<Page<book::Model>, Error> {
-        let condition = principal.scope_condition(&READ, book::Column::OrgId, None)?;
-        let select = book::Entity::find().scoped(tenant).filter(condition);
-        fetch_page(select, book::Column::Id, |row| row.id, page, tenant.database().read()).await
+    ) -> Result<Page<Book>, Error> {
+        let condition = principal.scope(&READ, Book::ORG_ID, None::<Col<Book, Uuid>>)?;
+        tenant.db().read().find::<Book>().filter(condition).page(Book::ID, page).await
     }
 
     /// Sổ `id` cho người có `permission` ở nút của sổ; ngoài phạm vi: như không có.
@@ -494,17 +519,14 @@ impl LedgerService {
         tenant: &TenantContext,
         principal: &Principal,
         permission: &autoxide_kernel::access::Permission,
-        id: uuid::Uuid,
-    ) -> Result<book::Model, Error> {
+        id: Uuid,
+    ) -> Result<Book, Error> {
         principal.require(permission)?;
-        let read = tenant.database().read();
-        let found = book::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(read)
-            .await?
-            .ok_or_else(book_not_found)?;
+        let read = tenant.db().read();
+        let found =
+            read.find::<Book>().filter(Book::ID.eq(id)).one().await?.ok_or_else(book_not_found)?;
         principal
-            .require_at(read, permission, OrgTarget::new(OrgId::from_uuid(found.org_id), None))
+            .require_at(&read, permission, OrgTarget::new(OrgId::from_uuid(found.org_id), None))
             .await
             .map_err(
                 |error| if error.code() == "org_out_of_scope" { book_not_found() } else { error },
@@ -519,42 +541,38 @@ impl LedgerService {
         principal: &Principal,
         permission: &autoxide_kernel::access::Permission,
         org: OrgId,
-    ) -> Result<book::Model, Error> {
+    ) -> Result<Book, Error> {
         principal.require(permission)?;
-        let read = tenant.database().read();
-        principal.require_at(read, permission, OrgTarget::new(org, None)).await.map_err(
+        let read = tenant.db().read();
+        principal.require_at(&read, permission, OrgTarget::new(org, None)).await.map_err(
             |error| if error.code() == "org_out_of_scope" { book_not_found() } else { error },
         )?;
-        Self::find_book(read, tenant, org).await?.ok_or_else(book_not_found)
+        Self::find_book(&read, org).await?.ok_or_else(book_not_found)
     }
 
     // ---- Tài khoản -----------------------------------------------------------------------------
 
-    /// Tìm hay mở tài khoản mang khoá `key` trong sổ `book`, trong `connection` (thường là
-    /// transaction ghi của bút toán). Mở mới cần `normal_side` (mặc định theo mục đích cơ bản).
-    pub(crate) async fn find_or_open<C: ConnectionTrait>(
-        connection: &C,
-        tenant: &TenantContext,
-        book: &book::Model,
+    /// Tìm hay mở tài khoản mang khoá `key` trong sổ `book`, trong `transaction` ghi của bút toán.
+    /// Mở mới cần `normal_side` (mặc định theo mục đích cơ bản).
+    pub(crate) async fn find_or_open(
+        transaction: &TenantTx,
+        book: &Book,
         key: &AccountKey,
         normal_side: Option<Side>,
         floor_minor: Option<i64>,
         name: Option<String>,
-    ) -> Result<(account::Model, bool), Error> {
+    ) -> Result<(Account, bool), Error> {
         let (kind, id) = key
             .counterparty
             .as_ref()
             .map_or((String::new(), String::new()), |party| (party.kind.clone(), party.id.clone()));
-        let find = || {
-            account::Entity::find()
-                .scoped(tenant)
-                .filter(account::Column::BookId.eq(book.id))
-                .filter(account::Column::Purpose.eq(key.purpose.as_str()))
-                .filter(account::Column::CounterpartyKind.eq(kind.as_str()))
-                .filter(account::Column::CounterpartyId.eq(id.as_str()))
-                .filter(account::Column::Currency.eq(key.currency.code()))
-        };
-        if let Some(found) = find().one(connection).await? {
+        let matches = Cond::all()
+            .with(Account::BOOK_ID.eq(book.id))
+            .with(Account::PURPOSE.eq(key.purpose.clone()))
+            .with(Account::COUNTERPARTY_KIND.eq(kind.clone()))
+            .with(Account::COUNTERPARTY_ID.eq(id.clone()))
+            .with(Account::CURRENCY.eq(key.currency.code().to_owned()));
+        if let Some(found) = transaction.find::<Account>().filter(matches.clone()).one().await? {
             return Ok((found, false));
         }
         let Some(side) = normal_side.or_else(|| normal_side_of(&key.purpose)) else {
@@ -565,51 +583,51 @@ impl LedgerService {
             )]));
         };
         let at = now();
-        let account_id = uuid::Uuid::now_v7();
-        let row = account::ActiveModel {
-            id: Set(account_id),
-            tenant_id: Set(tenant.id().as_uuid()),
-            book_id: Set(book.id),
-            org_id: Set(book.org_id),
-            purpose: Set(key.purpose.clone()),
-            counterparty_kind: Set(kind.clone()),
-            counterparty_id: Set(id.clone()),
-            currency: Set(key.currency.code().to_owned()),
-            normal_side: Set(side.as_str().to_owned()),
-            floor_minor: Set(floor_minor),
-            external_code: Set(None),
-            name: Set(name),
-            status: Set("active".to_owned()),
-            created_at: Set(at),
-            updated_at: Set(at),
+        let account_id = Uuid::now_v7();
+        let row = Account {
+            id: account_id,
+            tenant_id: book.tenant_id,
+            book_id: book.id,
+            org_id: book.org_id,
+            purpose: key.purpose.clone(),
+            counterparty_kind: kind,
+            counterparty_id: id,
+            currency: key.currency.code().to_owned(),
+            normal_side: side.as_str().to_owned(),
+            floor_minor,
+            external_code: None,
+            name,
+            status: "active".to_owned(),
+            created_at: at,
+            updated_at: at,
         };
-        let inserted = account::Entity::insert(row)
-            .on_conflict(
-                OnConflict::columns([
-                    account::Column::TenantId,
-                    account::Column::BookId,
-                    account::Column::Purpose,
-                    account::Column::CounterpartyKind,
-                    account::Column::CounterpartyId,
-                    account::Column::Currency,
-                ])
-                .do_nothing()
-                .to_owned(),
-            )
-            .exec_without_returning(connection)
+        let inserted = transaction
+            .insert(row)
+            .on_conflict_do_nothing([
+                Account::TENANT_ID.key(),
+                Account::BOOK_ID.key(),
+                Account::PURPOSE.key(),
+                Account::COUNTERPARTY_KIND.key(),
+                Account::COUNTERPARTY_ID.key(),
+                Account::CURRENCY.key(),
+            ])
+            .exec()
             .await?;
         if inserted == 1 {
-            balance::Entity::insert(balance::ActiveModel {
-                account_id: Set(account_id),
-                tenant_id: Set(tenant.id().as_uuid()),
-                balance_minor: Set(0),
-                currency: Set(key.currency.code().to_owned()),
-            })
-            .exec_without_returning(connection)
-            .await?;
+            transaction
+                .insert(Balance {
+                    account_id,
+                    tenant_id: book.tenant_id,
+                    balance_minor: 0,
+                    currency: key.currency.code().to_owned(),
+                })
+                .exec()
+                .await?;
         }
-        let found = find()
-            .one(connection)
+        let found = transaction
+            .find::<Account>()
+            .filter(matches)
+            .one()
             .await?
             .ok_or_else(|| Error::internal("a ledger account vanished"))?;
         Ok((found, inserted == 1))
@@ -624,7 +642,26 @@ impl LedgerService {
         floor_minor: Option<i64>,
         name: Option<String>,
         guard: Option<&Principal>,
-    ) -> Result<(account::Model, bool), Error> {
+    ) -> Result<(Account, bool), Error> {
+        let (found, created, _) = self
+            .open_account_inner(tenant, key, normal_side, floor_minor, name, guard, false)
+            .await?;
+        Ok((found, created))
+    }
+
+    /// Như [`open_account`](Self::open_account); `with_balance`: đọc luôn số dư trong cùng transaction ghi (REST
+    /// trả kèm số dư — đọc trên kết nối ghi như trước, không đọc replica có thể chậm).
+    #[allow(clippy::too_many_arguments)]
+    async fn open_account_inner(
+        &self,
+        tenant: &TenantContext,
+        key: &AccountKey,
+        normal_side: Option<Side>,
+        floor_minor: Option<i64>,
+        name: Option<String>,
+        guard: Option<&Principal>,
+        with_balance: bool,
+    ) -> Result<(Account, bool, Option<Money>), Error> {
         let mut problems = Vec::new();
         check_key(key, "", &mut problems);
         check_name(name.as_deref(), &mut problems);
@@ -633,31 +670,28 @@ impl LedgerService {
         }
         let book = self.ensure_book(tenant, key.book).await?;
         let (book, key) = (&book, key);
-        tenant
-            .database()
-            .write_with_retry(move || {
-                let name = name.clone();
-                async move {
-                    let transaction = tenant.database().begin_write().await?;
-                    if let Some(principal) = guard {
-                        let target = OrgTarget::new(key.book, None);
-                        principal.require_write_at(&transaction, &ACCOUNTS_MANAGE, target).await?;
-                    }
-                    let found = Self::find_or_open(
-                        &transaction,
-                        tenant,
-                        book,
-                        key,
-                        normal_side,
-                        floor_minor,
-                        name,
-                    )
-                    .await?;
-                    transaction.commit().await?;
-                    Ok(found)
+        let db = tenant.db();
+        db.write_with_retry(move || {
+            let name = name.clone();
+            async move {
+                let transaction = db.begin_write().await?;
+                if let Some(principal) = guard {
+                    let target = OrgTarget::new(key.book, None);
+                    principal.require_write_at(&transaction, &ACCOUNTS_MANAGE, target).await?;
                 }
-            })
-            .await
+                let (found, created) =
+                    Self::find_or_open(&transaction, book, key, normal_side, floor_minor, name)
+                        .await?;
+                let balance = if with_balance {
+                    Some(Self::account_view(&transaction, found.clone()).await?.balance)
+                } else {
+                    None
+                };
+                transaction.commit().await?;
+                Ok((found, created, balance))
+            }
+        })
+        .await
     }
 
     /// Mở tài khoản qua REST / MCP: cần `ledger.accounts_manage` ở nút của sổ.
@@ -680,12 +714,17 @@ impl LedgerService {
         }
         let floor_minor = floor.map(Money::minor);
         principal
-            .require_at(tenant.database().read(), &ACCOUNTS_MANAGE, OrgTarget::new(key.book, None))
+            .require_at(&tenant.db().read(), &ACCOUNTS_MANAGE, OrgTarget::new(key.book, None))
             .await?;
         self.require_unit(tenant, key.book).await?;
-        let (row, created) =
-            self.open_account(tenant, key, normal_side, floor_minor, name, Some(principal)).await?;
-        Ok((Self::account_view(tenant.database().write(), tenant, row).await?, created))
+        let (row, created, balance) = self
+            .open_account_inner(tenant, key, normal_side, floor_minor, name, Some(principal), true)
+            .await?;
+        let balance = match balance {
+            Some(balance) => balance,
+            None => money(0, &row.currency)?,
+        };
+        Ok((AccountView { account: row, balance }, created))
     }
 
     /// Nút `org` có trong cây tổ chức (khi có module `organizations`).
@@ -702,12 +741,11 @@ impl LedgerService {
         Ok(())
     }
 
-    pub(crate) async fn account_view<C: ConnectionTrait>(
-        connection: &C,
-        tenant: &TenantContext,
-        row: account::Model,
+    pub(crate) async fn account_view<H: Handle<Access = InTenant>>(
+        handle: &H,
+        row: Account,
     ) -> Result<AccountView, Error> {
-        let found = balance::Entity::find_by_id(row.id).scoped(tenant).one(connection).await?;
+        let found = handle.find::<Balance>().filter(Balance::ACCOUNT_ID.eq(row.id)).one().await?;
         let balance = money(found.map_or(0, |found| found.balance_minor), &row.currency)?;
         Ok(AccountView { account: row, balance })
     }
@@ -718,17 +756,18 @@ impl LedgerService {
         tenant: &TenantContext,
         principal: &Principal,
         permission: &autoxide_kernel::access::Permission,
-        id: uuid::Uuid,
-    ) -> Result<account::Model, Error> {
+        id: Uuid,
+    ) -> Result<Account, Error> {
         principal.require(permission)?;
-        let read = tenant.database().read();
-        let found = account::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(read)
+        let read = tenant.db().read();
+        let found = read
+            .find::<Account>()
+            .filter(Account::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(account_not_found)?;
         principal
-            .require_at(read, permission, OrgTarget::new(OrgId::from_uuid(found.org_id), None))
+            .require_at(&read, permission, OrgTarget::new(OrgId::from_uuid(found.org_id), None))
             .await
             .map_err(|error| {
                 if error.code() == "org_out_of_scope" { account_not_found() } else { error }
@@ -741,39 +780,38 @@ impl LedgerService {
         &self,
         tenant: &TenantContext,
         principal: &Principal,
-        id: uuid::Uuid,
+        id: Uuid,
     ) -> Result<AccountView, Error> {
         let found = self.account_for(tenant, principal, &READ, id).await?;
-        Self::account_view(tenant.database().read(), tenant, found).await
+        Self::account_view(&tenant.db().read(), found).await
     }
 
     pub(crate) async fn list_accounts(
         &self,
         tenant: &TenantContext,
         principal: &Principal,
-        book_id: uuid::Uuid,
+        book_id: Uuid,
         filter: AccountFilter,
         page: &PageRequest,
     ) -> Result<Page<AccountView>, Error> {
         let book = self.book_for(tenant, principal, &READ, book_id).await?;
-        let mut select =
-            account::Entity::find().scoped(tenant).filter(account::Column::BookId.eq(book.id));
+        let mut condition = Cond::all().with(Account::BOOK_ID.eq(book.id));
         if let Some(purpose) = filter.purpose {
-            select = select.filter(account::Column::Purpose.eq(purpose));
+            condition = condition.with(Account::PURPOSE.eq(purpose));
         }
         if let Some(kind) = filter.counterparty_kind {
-            select = select.filter(account::Column::CounterpartyKind.eq(kind));
+            condition = condition.with(Account::COUNTERPARTY_KIND.eq(kind));
         }
         if let Some(id) = filter.counterparty_id {
-            select = select.filter(account::Column::CounterpartyId.eq(id));
+            condition = condition.with(Account::COUNTERPARTY_ID.eq(id));
         }
-        let read = tenant.database().read();
-        let page = fetch_page(select, account::Column::Id, |row| row.id, page, read).await?;
-        let ids: Vec<uuid::Uuid> = page.data.iter().map(|row| row.id).collect();
-        let balances: HashMap<uuid::Uuid, i64> = balance::Entity::find()
-            .scoped(tenant)
-            .filter(balance::Column::AccountId.is_in(ids))
-            .all(read)
+        let read = tenant.db().read();
+        let page = read.find::<Account>().filter(condition).page(Account::ID, page).await?;
+        let ids: Vec<Uuid> = page.data.iter().map(|row| row.id).collect();
+        let balances: HashMap<Uuid, i64> = read
+            .find::<Balance>()
+            .filter(Balance::ACCOUNT_ID.is_in(ids))
+            .all()
             .await?
             .into_iter()
             .map(|row| (row.account_id, row.balance_minor))
@@ -792,7 +830,7 @@ impl LedgerService {
         &self,
         tenant: &TenantContext,
         principal: &Principal,
-        id: uuid::Uuid,
+        id: Uuid,
         change: AccountChange,
     ) -> Result<AccountView, Error> {
         let found = self.account_for(tenant, principal, &ACCOUNTS_MANAGE, id).await?;
@@ -822,7 +860,7 @@ impl LedgerService {
         if !problems.is_empty() {
             return Err(Error::validation(problems));
         }
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         principal
             .require_write_at(
                 &transaction,
@@ -833,20 +871,22 @@ impl LedgerService {
         // Khoá dòng tài khoản trước (cùng thứ tự với bút toán: tài khoản rồi số dư): bút toán đang
         // ghi xong thì mới đổi; bút toán sau chờ và thấy sàn / trạng thái mới. Sửa từ bản vừa khoá
         // để không ghi đè thay đổi của người khác bằng bản đọc ở trên.
-        let found = autoxide_kernel::rows::lock_one(
-            &transaction,
-            account::Entity::find_by_id(found.id).scoped(tenant),
-        )
-        .await?
-        .ok_or_else(account_not_found)?;
+        let found = transaction
+            .find::<Account>()
+            .filter(Account::ID.eq(found.id))
+            .for_update()
+            .one()
+            .await?
+            .ok_or_else(account_not_found)?;
         // Sàn mới phải đúng với số dư hiện tại: khoá dòng số dư rồi so.
         if let Some(Some(floor)) = change.floor.map(|floor| floor.map(Money::minor)) {
-            let current = autoxide_kernel::rows::lock_one(
-                &transaction,
-                balance::Entity::find_by_id(found.id).scoped(tenant),
-            )
-            .await?
-            .map_or(0, |row| row.balance_minor);
+            let current = transaction
+                .find::<Balance>()
+                .filter(Balance::ACCOUNT_ID.eq(found.id))
+                .for_update()
+                .one()
+                .await?
+                .map_or(0, |row| row.balance_minor);
             if current < floor {
                 return Err(Error::validation(vec![
                     FieldError::new(
@@ -858,22 +898,28 @@ impl LedgerService {
                 ]));
             }
         }
-        let mut row: account::ActiveModel = found.into();
+        let mut update = transaction
+            .update::<Account>()
+            .set(Account::UPDATED_AT, now())
+            .filter(Account::ID.eq(found.id));
         if let Some(name) = change.name {
-            row.name = Set(name);
+            update = update.set(Account::NAME, name);
         }
         if let Some(floor) = change.floor {
-            row.floor_minor = Set(floor.map(Money::minor));
+            update = update.set(Account::FLOOR_MINOR, floor.map(Money::minor));
         }
         if let Some(code) = change.external_code {
-            row.external_code = Set(code);
+            update = update.set(Account::EXTERNAL_CODE, code);
         }
         if let Some(status) = change.status {
-            row.status = Set(status);
+            update = update.set(Account::STATUS, status);
         }
-        row.updated_at = Set(now());
-        let saved = account::Entity::update(row).exec(&transaction).await?;
-        let view = Self::account_view(&transaction, tenant, saved).await?;
+        let saved = update
+            .returning()
+            .await?
+            .pop()
+            .ok_or_else(|| Error::internal("a locked ledger account vanished"))?;
+        let view = Self::account_view(&transaction, saved).await?;
         transaction.commit().await?;
         Ok(view)
     }
@@ -884,22 +930,23 @@ impl LedgerService {
         &self,
         tenant: &TenantContext,
         principal: &Principal,
-        id: uuid::Uuid,
+        id: Uuid,
     ) -> Result<Entry, Error> {
         principal.require(&READ)?;
-        let read = tenant.database().read();
-        let found = entry::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(read)
+        let read = tenant.db().read();
+        let found = read
+            .find::<EntryRow>()
+            .filter(EntryRow::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(entry_not_found)?;
         principal
-            .require_at(read, &READ, OrgTarget::new(OrgId::from_uuid(found.org_id), None))
+            .require_at(&read, &READ, OrgTarget::new(OrgId::from_uuid(found.org_id), None))
             .await
             .map_err(
                 |error| if error.code() == "org_out_of_scope" { entry_not_found() } else { error },
             )?;
-        describe_entry(read, tenant, found).await
+        describe_entry(&read, found).await
     }
 
     pub(crate) async fn list_entries(
@@ -909,27 +956,27 @@ impl LedgerService {
         filter: EntryFilter,
         page: &PageRequest,
     ) -> Result<Page<Entry>, Error> {
-        let condition = principal.scope_condition(&READ, entry::Column::OrgId, None)?;
-        let mut select = entry::Entity::find().scoped(tenant).filter(condition);
+        let mut condition =
+            principal.scope(&READ, EntryRow::ORG_ID, None::<Col<EntryRow, Uuid>>)?;
         if let Some(org) = filter.book_org {
-            select = select.filter(entry::Column::OrgId.eq(org.as_uuid()));
+            condition = condition.with(EntryRow::ORG_ID.eq(org.as_uuid()));
         }
         if let Some(module) = filter.source_module {
-            select = select.filter(entry::Column::SourceModule.eq(module));
+            condition = condition.with(EntryRow::SOURCE_MODULE.eq(module));
         }
         if let Some(id) = filter.source_id {
-            select = select.filter(entry::Column::SourceId.eq(id));
+            condition = condition.with(EntryRow::SOURCE_ID.eq(Some(id)));
         }
         if let Some(from) = filter.from {
-            select = select.filter(entry::Column::EffectiveDate.gte(from));
+            condition = condition.with(EntryRow::EFFECTIVE_DATE.gte(from));
         }
         if let Some(to) = filter.to {
-            select = select.filter(entry::Column::EffectiveDate.lte(to));
+            condition = condition.with(EntryRow::EFFECTIVE_DATE.lte(to));
         }
-        let read = tenant.database().read();
-        let page = fetch_page(select, entry::Column::Id, |row| row.id, page, read).await?;
+        let read = tenant.db().read();
+        let page = read.find::<EntryRow>().filter(condition).page(EntryRow::ID, page).await?;
         let Page { data, pagination } = page;
-        Ok(Page { data: describe_entries(read, tenant, data).await?, pagination })
+        Ok(Page { data: describe_entries(&read, data).await?, pagination })
     }
 
     /// Các dòng của tài khoản `id`, mới nhất trước theo mặc định.
@@ -937,13 +984,17 @@ impl LedgerService {
         &self,
         tenant: &TenantContext,
         principal: &Principal,
-        id: uuid::Uuid,
+        id: Uuid,
         page: &PageRequest,
-    ) -> Result<Page<line::Model>, Error> {
+    ) -> Result<Page<Line>, Error> {
         let found = self.account_for(tenant, principal, &READ, id).await?;
-        let select =
-            line::Entity::find().scoped(tenant).filter(line::Column::AccountId.eq(found.id));
-        fetch_page(select, line::Column::Id, |row| row.id, page, tenant.database().read()).await
+        tenant
+            .db()
+            .read()
+            .find::<Line>()
+            .filter(Line::ACCOUNT_ID.eq(found.id))
+            .page(Line::ID, page)
+            .await
     }
 }
 
@@ -973,20 +1024,15 @@ impl LedgerService {
         keys: &[AccountKey],
         as_of: Option<Date>,
     ) -> Result<Vec<Money>, Error> {
-        use sea_orm::Condition;
         if keys.len() > MAX_BALANCE_KEYS {
             return Err(Error::validation(vec![
                 FieldError::new("keys", "count", "must be at most {max} keys")
                     .with_param("max", MAX_BALANCE_KEYS),
             ]));
         }
-        let read = tenant.database().read();
-        let orgs: Vec<uuid::Uuid> = keys.iter().map(|key| key.book.as_uuid()).collect();
-        let books = book::Entity::find()
-            .scoped(tenant)
-            .filter(book::Column::OrgId.is_in(orgs))
-            .all(read)
-            .await?;
+        let read = tenant.db().read();
+        let orgs: Vec<Uuid> = keys.iter().map(|key| key.book.as_uuid()).collect();
+        let books = read.find::<Book>().filter(Book::ORG_ID.is_in(orgs)).all().await?;
         let book_of =
             |org: OrgId| books.iter().find(|row| row.org_id == org.as_uuid()).map(|row| row.id);
         let party = |key: &AccountKey| {
@@ -994,31 +1040,27 @@ impl LedgerService {
                 (found.kind.clone(), found.id.clone())
             })
         };
-        let mut any = Condition::any();
+        let mut any = Cond::any();
         let mut wanted = false;
         for key in keys {
             let Some(book_id) = book_of(key.book) else { continue };
             let (kind, id) = party(key);
             wanted = true;
-            any = any.add(
-                Condition::all()
-                    .add(account::Column::BookId.eq(book_id))
-                    .add(account::Column::Purpose.eq(key.purpose.as_str()))
-                    .add(account::Column::CounterpartyKind.eq(kind))
-                    .add(account::Column::CounterpartyId.eq(id))
-                    .add(account::Column::Currency.eq(key.currency.code())),
+            any = any.with(
+                Cond::all()
+                    .with(Account::BOOK_ID.eq(book_id))
+                    .with(Account::PURPOSE.eq(key.purpose.clone()))
+                    .with(Account::COUNTERPARTY_KIND.eq(kind))
+                    .with(Account::COUNTERPARTY_ID.eq(id))
+                    .with(Account::CURRENCY.eq(key.currency.code().to_owned())),
             );
         }
-        let accounts = if wanted {
-            account::Entity::find().scoped(tenant).filter(any).all(read).await?
-        } else {
-            Vec::new()
-        };
-        let current: HashMap<uuid::Uuid, i64> = if as_of.is_none() && !accounts.is_empty() {
-            balance::Entity::find()
-                .scoped(tenant)
-                .filter(balance::Column::AccountId.is_in(accounts.iter().map(|row| row.id)))
-                .all(read)
+        let accounts =
+            if wanted { read.find::<Account>().filter(any).all().await? } else { Vec::new() };
+        let current: HashMap<Uuid, i64> = if as_of.is_none() && !accounts.is_empty() {
+            read.find::<Balance>()
+                .filter(Balance::ACCOUNT_ID.is_in(accounts.iter().map(|row| row.id)))
+                .all()
                 .await?
                 .into_iter()
                 .map(|row| (row.account_id, row.balance_minor))
@@ -1043,27 +1085,25 @@ impl LedgerService {
                 (Some(row), None) => {
                     money(current.get(&row.id).copied().unwrap_or(0), &row.currency)?
                 }
-                (Some(row), Some(_)) => Self::account_balance(read, tenant, row, as_of).await?,
+                (Some(row), Some(_)) => Self::account_balance(&read, row, as_of).await?,
             };
             found.push(amount);
         }
         Ok(found)
     }
 
-    /// Bút toán của sổ `book_id` (hay kỳ `period_id`) đã vào chuỗi băm chưa: tổng, đã niêm phong,
-    /// bút toán chưa niêm phong lâu nhất. Đếm theo index (sổ, ngày) và (bút toán) — không quét bảng.
     /// Kiểm lại cả chuỗi băm của sổ `book_id` theo yêu cầu: đọc lại mọi bút toán đã niêm phong trên
     /// một bức ảnh nhất quán, so dấu băm. Chỉ đọc; tốn tỉ lệ với số bút toán của sổ.
     pub(crate) async fn verify_book(
         &self,
         tenant: &TenantContext,
         principal: &Principal,
-        book_id: uuid::Uuid,
+        book_id: Uuid,
     ) -> Result<crate::chain::Verdict, Error> {
         let book = self.book_for(tenant, principal, &READ, book_id).await?;
-        let snapshot = tenant.database().begin_snapshot().await?;
-        let verdict = crate::chain::verify(&snapshot, tenant.id().as_uuid(), book.id).await;
-        snapshot.rollback().await?;
+        let snapshot = tenant.db().begin_snapshot().await?;
+        let verdict = crate::chain::verify(&snapshot, TenantKey::new(tenant.id()), book.id).await;
+        snapshot.finish().await?;
         let verdict = verdict?;
         if let crate::chain::Verdict::Broken { sequence, reason, .. } = &verdict {
             tracing::warn!(tenant_id = %tenant.id(), book_id = %book.id, sequence, reason, "ledger hash chain is broken");
@@ -1071,24 +1111,24 @@ impl LedgerService {
         Ok(verdict)
     }
 
+    /// Bút toán của sổ `book_id` (hay kỳ `period_id`) đã vào chuỗi băm chưa: tổng, đã niêm phong,
+    /// bút toán chưa niêm phong lâu nhất. Đếm theo index (sổ, ngày) và (bút toán) — không quét bảng.
     pub(crate) async fn seal_status(
         &self,
         tenant: &TenantContext,
         principal: &Principal,
-        book_id: uuid::Uuid,
-        period_id: Option<uuid::Uuid>,
+        book_id: Uuid,
+        period_id: Option<Uuid>,
     ) -> Result<SealStatus, Error> {
-        use crate::entity::{period, seal};
-        use sea_orm::{PaginatorTrait, QuerySelect, sea_query::Query};
         let book = self.book_for(tenant, principal, &READ, book_id).await?;
-        let read = tenant.database().read();
-        let mut entries =
-            entry::Entity::find().scoped(tenant).filter(entry::Column::BookId.eq(book.id));
+        let read = tenant.db().read();
+        let mut entries = Cond::all().with(EntryRow::BOOK_ID.eq(book.id));
         if let Some(period_id) = period_id {
-            let found = period::Entity::find_by_id(period_id)
-                .scoped(tenant)
-                .filter(period::Column::BookId.eq(book.id))
-                .one(read)
+            let found = read
+                .find::<Period>()
+                .filter(Period::ID.eq(period_id))
+                .filter(Period::BOOK_ID.eq(book.id))
+                .one()
                 .await?
                 .ok_or_else(|| {
                     Error::not_found(
@@ -1097,25 +1137,23 @@ impl LedgerService {
                     )
                 })?;
             entries = entries
-                .filter(entry::Column::EffectiveDate.gte(found.starts_on))
-                .filter(entry::Column::EffectiveDate.lte(found.ends_on));
+                .with(EntryRow::EFFECTIVE_DATE.gte(found.starts_on))
+                .with(EntryRow::EFFECTIVE_DATE.lte(found.ends_on));
         }
-        let total = entries.clone().count(read).await?;
-        let sealed_ids = Query::select()
-            .column(seal::Column::EntryId)
-            .from(seal::Entity)
-            .and_where(seal::Column::TenantId.eq(tenant.id().as_uuid()))
-            .and_where(seal::Column::BookId.eq(book.id))
-            .to_owned();
-        let unsealed = entries.filter(entry::Column::Id.not_in_subquery(sealed_ids));
-        let pending = unsealed.clone().count(read).await?;
-        let oldest = unsealed
-            .order_by_asc(entry::Column::Id)
-            .select_only()
-            .column(entry::Column::PostedAt)
-            .into_tuple::<Timestamp>()
-            .one(read)
-            .await?;
+        let total = read.find::<EntryRow>().filter(entries.clone()).count().await?;
+        // Câu con lọc theo sổ để đi theo khoá chính của bảng niêm phong (handle tự thêm lọc khách).
+        let sealed_ids = read.sub(Seal::ENTRY_ID).filter(Seal::BOOK_ID.eq(book.id));
+        let unsealed = entries.with(!EntryRow::ID.in_sub(sealed_ids));
+        let pending = read.find::<EntryRow>().filter(unsealed.clone()).count().await?;
+        let oldest = read
+            .find::<EntryRow>()
+            .filter(unsealed)
+            .order_asc(EntryRow::ID)
+            .one()
+            .await?
+            .map(|row| row.posted_at);
+        let total = u64::try_from(total).unwrap_or_default();
+        let pending = u64::try_from(pending).unwrap_or_default();
         Ok(SealStatus { total, sealed: total.saturating_sub(pending), oldest_unsealed_at: oldest })
     }
 }

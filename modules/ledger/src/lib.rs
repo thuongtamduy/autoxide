@@ -52,6 +52,7 @@ mod vietqr_tests;
 
 use std::sync::Arc;
 
+use autoxide_kernel::db::{ControlPlane, RecordInfo};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::http::BodyLimit;
 use autoxide_kernel::job::{JobContext, JobHandler, JobRegistration, Schedule};
@@ -70,13 +71,14 @@ struct LedgerModule {
 
 const SEAL_ENTRIES: &str = "ledger.seal_entries";
 
-/// Niêm phong bút toán mới vào chuỗi băm của từng sổ (mỗi database, 10 giây).
-struct SealEntries;
+/// Niêm phong bút toán mới vào chuỗi băm của từng sổ (mỗi database, 10 giây). Giữ handle control-plane của
+/// `ledger`: job quét bút toán của mọi khách trên database của nó (`ControlPlane::all_tenants_in`).
+struct SealEntries(ControlPlane);
 
 #[autoxide_kernel::async_trait]
 impl JobHandler for SealEntries {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        LedgerService::seal_entries(&job.database).await.map(|_| ())
+        LedgerService::seal_entries(&self.0, &job.database).await.map(|_| ())
     }
 }
 
@@ -139,6 +141,29 @@ impl Module for LedgerModule {
                 ]),
         )
         .migrations(migration::all)
+        .records([
+            RecordInfo::of::<entity::Book>(),
+            RecordInfo::of::<entity::Account>(),
+            RecordInfo::of::<entity::Balance>(),
+            RecordInfo::of::<entity::Entry>(),
+            RecordInfo::of::<entity::Line>(),
+            RecordInfo::of::<entity::Period>(),
+            RecordInfo::of::<entity::PeriodBalance>(),
+            RecordInfo::of::<entity::ChainHead>(),
+            RecordInfo::of::<entity::Seal>(),
+            RecordInfo::of::<entity::Payment>(),
+            RecordInfo::of::<entity::Refund>(),
+            RecordInfo::of::<entity::GatewayEvent>(),
+            RecordInfo::of::<entity::StatementLine>(),
+            RecordInfo::of::<entity::Exception>(),
+            RecordInfo::of::<entity::Reconciliation>(),
+            RecordInfo::of::<entity::FlowSetting>(),
+            RecordInfo::of::<entity::Hold>(),
+            RecordInfo::of::<entity::Payout>(),
+            RecordInfo::of::<entity::BankAccount>(),
+            RecordInfo::of::<entity::BankTransaction>(),
+            RecordInfo::of::<entity::FxRate>(),
+        ])
         // Sổ kế toán phải lưu ít nhất 10 năm, kể cả khi xoá hẳn khách (Luật Kế toán 88/2015, Điều 41;
         // D-190, D-337).
         .retained_tables([
@@ -215,6 +240,7 @@ impl Module for LedgerModule {
         // `kernel::<…>()`: một cách lấy mọi handle của kernel; kiểu của trường cho trình biên dịch biết lấy handle nào.
         let service = Arc::new(LedgerService {
             databases: context.kernel()?,
+            control: context.kernel()?,
             outbox: context.kernel()?,
             directory: context.require::<dyn autoxide_organizations::api::OrgDirectory>().ok(),
             gateways: context
@@ -243,7 +269,10 @@ impl Module for LedgerModule {
         let mut tools = tools::all(&service);
         tools.extend(tools_flows::all(&service));
         context.tools(tools)?;
-        context.job(JobRegistration::new(SEAL_ENTRIES, Arc::new(SealEntries)))?;
+        context.job(JobRegistration::new(
+            SEAL_ENTRIES,
+            Arc::new(SealEntries(service.control.clone())),
+        ))?;
         context.job(JobRegistration::new(
             payments::PROCESS_GATEWAY_EVENT,
             Arc::new(payments::ProcessGatewayEventJob(service.clone())),
@@ -281,7 +310,10 @@ impl Module for LedgerModule {
                 "chain",
                 "No ledger entry was changed or removed after it was sealed, and new entries \
                  get sealed (hash chain).",
-                Arc::new(chain::ChainProbe { databases: service.databases.clone() }),
+                Arc::new(chain::ChainProbe {
+                    databases: service.databases.clone(),
+                    control: service.control.clone(),
+                }),
             )
             .with_timeout(chain::VERIFY_TIMEOUT),
         )?;
@@ -289,7 +321,10 @@ impl Module for LedgerModule {
             autoxide_kernel::doctor::Check::new(
                 "balances",
                 "Every ledger account balance matches the sum of its entry lines.",
-                Arc::new(chain::BalancesProbe { databases: service.databases.clone() }),
+                Arc::new(chain::BalancesProbe {
+                    databases: service.databases.clone(),
+                    control: service.control.clone(),
+                }),
             )
             .with_timeout(chain::VERIFY_TIMEOUT),
         )?;

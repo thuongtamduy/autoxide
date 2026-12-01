@@ -7,14 +7,14 @@
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::money::Money;
-use autoxide_kernel::pagination::{Page, fetch_page};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect, QueryTrait};
+use autoxide_kernel::pagination::Page;
+use autoxide_kernel::tenancy::TenantContext;
 
 use crate::api::{JournalLine, JournalQuery, Side};
-use crate::entity::{account, entry, line};
+use crate::entity::{Account, Entry as EntryRow, Line};
 use crate::service::LedgerService;
 
 /// Ánh xạ mục đích → số hiệu tài khoản (đọc một lần từ file dữ liệu nhúng trong binary).
@@ -38,7 +38,7 @@ fn vn_accounts() -> &'static HashMap<String, String> {
 }
 
 /// Số hiệu tài khoản để xuất: mã riêng, hay ánh xạ, hay mục đích.
-pub(crate) fn account_code(row: &account::Model) -> String {
+pub(crate) fn account_code(row: &Account) -> String {
     row.external_code
         .clone()
         .filter(|code| !code.is_empty())
@@ -53,20 +53,16 @@ impl LedgerService {
         tenant: &TenantContext,
         query: JournalQuery,
     ) -> Result<Page<JournalLine>, Error> {
-        let read = tenant.database().read();
-        let mut select = line::Entity::find()
-            .scoped(tenant)
-            .filter(line::Column::EffectiveDate.gte(query.from))
-            .filter(line::Column::EffectiveDate.lte(query.to));
+        let read = tenant.db().read();
+        let mut select = read
+            .find::<Line>()
+            .filter(Line::EFFECTIVE_DATE.gte(query.from))
+            .filter(Line::EFFECTIVE_DATE.lte(query.to));
         if let Some(org) = query.book {
-            match Self::find_book(read, tenant, org).await? {
+            match Self::find_book(&read, org).await? {
                 Some(book) => {
-                    let accounts = account::Entity::find()
-                        .scoped(tenant)
-                        .filter(account::Column::BookId.eq(book.id));
-                    select = select.filter(line::Column::AccountId.in_subquery(
-                        accounts.select_only().column(account::Column::Id).into_query(),
-                    ));
+                    let accounts = read.sub(Account::ID).filter(Account::BOOK_ID.eq(book.id));
+                    select = select.filter(Line::ACCOUNT_ID.in_sub(accounts));
                 }
                 None => {
                     return Ok(Page {
@@ -80,28 +76,26 @@ impl LedgerService {
                 }
             }
         }
-        let found = fetch_page(select, line::Column::Id, |row| row.id, &query.page, read).await?;
+        let found = select.page(Line::ID, &query.page).await?;
         let entry_ids: Vec<uuid::Uuid> = found.data.iter().map(|row| row.entry_id).collect();
         let account_ids: Vec<uuid::Uuid> = found.data.iter().map(|row| row.account_id).collect();
-        let entries: HashMap<uuid::Uuid, entry::Model> = if entry_ids.is_empty() {
+        let entries: HashMap<uuid::Uuid, EntryRow> = if entry_ids.is_empty() {
             HashMap::new()
         } else {
-            entry::Entity::find()
-                .scoped(tenant)
-                .filter(entry::Column::Id.is_in(entry_ids))
-                .all(read)
+            read.find::<EntryRow>()
+                .filter(EntryRow::ID.is_in(entry_ids))
+                .all()
                 .await?
                 .into_iter()
                 .map(|row| (row.id, row))
                 .collect()
         };
-        let accounts: HashMap<uuid::Uuid, account::Model> = if account_ids.is_empty() {
+        let accounts: HashMap<uuid::Uuid, Account> = if account_ids.is_empty() {
             HashMap::new()
         } else {
-            account::Entity::find()
-                .scoped(tenant)
-                .filter(account::Column::Id.is_in(account_ids))
-                .all(read)
+            read.find::<Account>()
+                .filter(Account::ID.is_in(account_ids))
+                .all()
                 .await?
                 .into_iter()
                 .map(|row| (row.id, row))

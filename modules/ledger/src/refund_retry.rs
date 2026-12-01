@@ -12,15 +12,16 @@
 
 use std::sync::Arc;
 
+use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::job::{JobContext, JobHandler};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext, TenantId};
+use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::time::{Duration, Timestamp};
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect, Set};
 use serde_json::json;
 use uuid::Uuid;
 
-use crate::entity::refund;
+use crate::entity::{Exception, Refund as RefundRow};
+use crate::payments::fresh;
 use crate::service::{LedgerService, money, now};
 
 /// Tên job và lịch.
@@ -42,22 +43,22 @@ impl LedgerService {
         database: &autoxide_kernel::database::Database,
     ) -> Result<u64, Error> {
         let stale = Timestamp::now() - STALE_AFTER;
-        // tenant-scope: lịch quét lượt hoàn treo của mọi khách trên database này, rồi xử lý từng lượt trong ngữ cảnh
-        // của đúng khách đó.
-        let due: Vec<(Uuid, Uuid)> = refund::Entity::find()
-            .select_only()
-            .column(refund::Column::TenantId)
-            .column(refund::Column::Id)
-            .filter(refund::Column::Status.eq("pending"))
-            .filter(refund::Column::ProviderRef.is_null())
-            .filter(refund::Column::UpdatedAt.lt(stale))
+        // Lịch quét lượt hoàn treo của MỌI khách trên database này (handle quét mọi khách, có lý do), rồi xử lý từng
+        // lượt trong ngữ cảnh của đúng khách đó.
+        let all = self.control.all_tenants_in(database, "resend stalled refunds of every tenant");
+        let due: Vec<(TenantKey, Uuid)> = all
+            .read()
+            .find::<RefundRow>()
+            .filter(RefundRow::STATUS.eq("pending".to_owned()))
+            .filter(RefundRow::PROVIDER_REF.is_null())
+            .filter(RefundRow::UPDATED_AT.lt(stale))
+            .select((RefundRow::TENANT_ID, RefundRow::ID))
             .limit(200)
-            .into_tuple()
-            .all(database.read())
+            .all()
             .await?;
         let mut done = 0;
         for (tenant, id) in due {
-            let tenant = self.databases.tenant(TenantId::from_uuid(tenant)).await?;
+            let tenant = self.databases.tenant(TenantId::from_uuid(tenant.as_uuid())).await?;
             let Some(row) = Self::claim_refund(&tenant, id, stale).await? else {
                 continue;
             };
@@ -79,30 +80,29 @@ impl LedgerService {
         tenant: &TenantContext,
         id: Uuid,
         stale: Timestamp,
-    ) -> Result<Option<refund::Model>, Error> {
+    ) -> Result<Option<RefundRow>, Error> {
         let transaction = tenant.db().begin_write().await?;
-        let claimed = refund::Entity::update_many()
-            .scoped(tenant)
-            .col_expr(refund::Column::UpdatedAt, now().into())
-            .filter(refund::Column::Id.eq(id))
-            .filter(refund::Column::Status.eq("pending"))
-            .filter(refund::Column::ProviderRef.is_null())
-            .filter(refund::Column::UpdatedAt.lt(stale))
-            .exec(&transaction)
-            .await?
-            .rows_affected;
-        let row = refund::Entity::find_by_id(id).scoped(tenant).one(&transaction).await?;
+        let claimed = transaction
+            .update::<RefundRow>()
+            .set(RefundRow::UPDATED_AT, now())
+            .filter(RefundRow::ID.eq(id))
+            .filter(RefundRow::STATUS.eq("pending".to_owned()))
+            .filter(RefundRow::PROVIDER_REF.is_null())
+            .filter(RefundRow::UPDATED_AT.lt(stale))
+            .exec()
+            .await?;
+        let row = transaction.find::<RefundRow>().filter(RefundRow::ID.eq(id)).one().await?;
         transaction.commit().await?;
         Ok(row.filter(|_| claimed == 1))
     }
 
     /// Gửi lại lượt hoàn đã nhận việc `row`. Quá [`GIVE_UP_AFTER`]: lần gửi cuối; vẫn lỗi tạm thì `unknown` (đối tác có
     /// thể đã nhận một lần gửi trước), không bao giờ trả phần giữ chỗ khi chưa rõ.
-    async fn retry_refund(&self, tenant: &TenantContext, row: refund::Model) -> Result<(), Error> {
+    async fn retry_refund(&self, tenant: &TenantContext, row: RefundRow) -> Result<(), Error> {
         let id = row.id;
         let last_try = row.created_at < Timestamp::now() - GIVE_UP_AFTER;
         let read = tenant.db().read();
-        let found = Self::find_payment(&read, tenant, row.payment_id)
+        let found = Self::find_payment(&read, row.payment_id)
             .await?
             .ok_or_else(crate::payments::payment_not_found)?;
         // Lần gửi lại: từ chối (kể cả không còn cổng — `ledger.gateway_not_configured`) không chứng minh lần trước chưa
@@ -131,11 +131,8 @@ impl LedgerService {
         code: &str,
     ) -> Result<(), Error> {
         let transaction = tenant.db().begin_write().await?;
-        let Some(row) = autoxide_kernel::rows::lock_one(
-            &transaction,
-            refund::Entity::find_by_id(id).scoped(tenant),
-        )
-        .await?
+        let Some(row) =
+            transaction.find::<RefundRow>().filter(RefundRow::ID.eq(id)).for_update().one().await?
         else {
             transaction.rollback().await?;
             return Ok(());
@@ -150,11 +147,19 @@ impl LedgerService {
             "action": "check this refund at the partner before refunding anything by hand",
         });
         let payment = row.payment_id;
-        let mut active: refund::ActiveModel = row.into();
-        active.status = Set("unknown".to_owned());
-        active.updated_at = Set(now());
-        // Lọc khách cả khi cập nhật theo khoá chính (chốt chặn lúc chạy của handle, D-20261128-tenant-runtime-guard).
-        refund::Entity::update(active).validate()?.scoped(tenant).exec(&transaction).await?;
+        // Handle của khách tự lọc theo khách cả khi cập nhật theo khoá chính.
+        let changed = transaction
+            .update::<RefundRow>()
+            .set(RefundRow::STATUS, "unknown".to_owned())
+            .set(RefundRow::UPDATED_AT, now())
+            .filter(RefundRow::ID.eq(row.id))
+            .exec()
+            .await?;
+        // Dòng đã khoá ở trên trong cùng transaction nên luôn có; không có thì huỷ cả transaction (như SeaORM báo
+        // `RecordNotUpdated` trước đây).
+        if changed == 0 {
+            return Err(Error::internal("a locked refund vanished"));
+        }
         crate::reconcile::insert_exception(
             &transaction,
             tenant,
@@ -175,7 +180,7 @@ impl LedgerService {
     pub(crate) async fn report_refund_conflict(
         &self,
         tenant: &TenantContext,
-        row: &refund::Model,
+        row: &RefundRow,
     ) -> Result<(), Error> {
         let transaction = tenant.db().begin_write().await?;
         crate::payment_refunds::insert_conflict(&transaction, tenant, &self.outbox, row).await?;
@@ -228,8 +233,7 @@ impl LedgerService {
         id: Uuid,
         outcome: &str,
         note: Option<String>,
-    ) -> Result<crate::entity::exception::Model, Error> {
-        use crate::entity::exception;
+    ) -> Result<Exception, Error> {
         // Quyền trước mọi kiểm đầu vào: người không có quyền nhận 403, không biết giá trị nào hợp lệ.
         principal.require(&crate::permissions::REFUNDS_CREATE)?;
         let outcome = PartnerOutcome::parse(outcome)?;
@@ -241,9 +245,10 @@ impl LedgerService {
             )]));
         }
         let read = tenant.db().read();
-        let item = exception::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(&read)
+        let item = read
+            .find::<Exception>()
+            .filter(Exception::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(crate::reconcile::exception_not_found)?;
         let details: serde_json::Value = serde_json::from_str(&item.details).unwrap_or_default();
@@ -273,10 +278,7 @@ impl LedgerService {
                 }
             }
         }
-        let transaction = tenant.db().begin_write().await?;
-        let saved = exception::Entity::find_by_id(id).scoped(tenant).one(&transaction).await?;
-        transaction.rollback().await?;
-        saved.ok_or_else(crate::reconcile::exception_not_found)
+        fresh(tenant, Exception::ID.eq(id)).await?.ok_or_else(crate::reconcile::exception_not_found)
     }
 }
 

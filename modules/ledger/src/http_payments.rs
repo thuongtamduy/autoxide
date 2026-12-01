@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::api::{NewPayment, NewRefund, Payment, Refund};
-use crate::entity::{exception, reconciliation};
+use crate::entity::{Exception, Reconciliation};
 use crate::payments::{PaymentFilter, describe_payment, describe_refund};
 use crate::permissions::READ;
 use crate::reconcile::Resolution;
@@ -482,8 +482,8 @@ pub(crate) struct ExceptionResponse {
     updated_at: Timestamp,
 }
 
-impl From<exception::Model> for ExceptionResponse {
-    fn from(row: exception::Model) -> Self {
+impl From<Exception> for ExceptionResponse {
+    fn from(row: Exception) -> Self {
         ExceptionResponse {
             id: row.id,
             kind: row.kind,
@@ -680,8 +680,8 @@ pub(crate) struct ReconciliationResponse {
     created_at: Timestamp,
 }
 
-impl From<reconciliation::Model> for ReconciliationResponse {
-    fn from(row: reconciliation::Model) -> Self {
+impl From<Reconciliation> for ReconciliationResponse {
+    fn from(row: Reconciliation) -> Self {
         ReconciliationResponse {
             id: row.id,
             provider: row.provider,
