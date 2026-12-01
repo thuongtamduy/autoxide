@@ -8,7 +8,6 @@ use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Delivered;
-use autoxide_kernel::module::Module;
 use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use autoxide_kernel::unstable::report::Fact;
