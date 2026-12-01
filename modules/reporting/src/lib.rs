@@ -29,6 +29,8 @@ mod currency_tests;
 #[cfg(test)]
 mod groups_tests;
 #[cfg(test)]
+mod rehome_tests;
+#[cfg(test)]
 mod scope_tests;
 #[cfg(test)]
 mod test_support;

@@ -201,8 +201,17 @@ impl Reporting {
                     .exec()
                     .await?;
             }
-            write.insert_many(moved_rows).exec().await?;
-            write.insert_many(moved_dimensions).exec().await?;
+            // Trùng thì bỏ qua: một lần chạy cũ có thể đã để lại bản ở kho mới (chạy lại không được hỏng mãi).
+            write.insert_many(moved_rows).on_conflict_do_nothing([]).exec().await?;
+            write
+                .insert_many(moved_dimensions)
+                .on_conflict_do_nothing([
+                    DimensionRow::TENANT_ID.key(),
+                    DimensionRow::FACT_ID.key(),
+                    DimensionRow::NAME.key(),
+                ])
+                .exec()
+                .await?;
             recompute_daily(&write, to_root_key, target).await?;
             recompute_daily(&write, from_root_key, source).await?;
             write.commit().await?;
@@ -223,6 +232,31 @@ impl Reporting {
             .await?;
         recompute_daily(&write, to_root_key, target).await?;
         write.commit().await?;
+        // Lưới an toàn trước khi xoá: mọi số liệu phải đã có ở kho mới, dưới gốc mới. Không đủ (vd hai placement trỏ
+        // cùng một database, bản chèn bị bỏ vì trùng `id`) thì dừng, không xoá gì ở kho cũ — chạy lại sau khi sửa.
+        let to_read = to_store.db().read();
+        let mut present = 0_usize;
+        for chunk in ids.chunks(500) {
+            present += to_read
+                .find::<FactRow>()
+                .filter(FactRow::ID.is_in(chunk.iter().copied()))
+                .filter(FactRow::SOURCE_TENANT_ID.eq(target))
+                .count()
+                .await
+                .map(|n| usize::try_from(n).unwrap_or(0))?;
+        }
+        if present != ids.len() {
+            tracing::error!(
+                relocation_id = %rehome.relocation_id,
+                expected = ids.len(),
+                present,
+                "report facts are missing in the new store; the old store is kept"
+            );
+            return Err(Error::internal(format!(
+                "reporting rehome: {present} of {} facts reached the store of the new root; the old store is kept",
+                ids.len()
+            )));
+        }
         // Kho cũ: xoá phần đã có ở kho mới, tính lại tổng của khách nguồn cũ.
         let write = from_store.db().begin_write().await?;
         for chunk in ids.chunks(500) {
