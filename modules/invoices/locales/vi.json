@@ -29,6 +29,8 @@
   "field:must not be before `from`": "không được trước `from`",
   "field:must not be before `valid_from`": "không được trước `valid_from`",
   "field:must not be negative and must be in the document currency": "không được âm và phải cùng loại tiền của chứng từ",
+  "field:is only allowed on a goods or service line of a sales document": "chỉ được dùng ở dòng hàng hoá hay dịch vụ của chứng từ bán",
+  "field:must not be negative, must be in the document currency and, for a price that includes tax, must not exceed the line amount": "không được âm, phải cùng loại tiền của chứng từ và, với giá đã gồm thuế, không được vượt số tiền của dòng",
   "field:only invoices can be issued on behalf of a seller": "chỉ hoá đơn mới được lập thay người bán",
   "field:the period must be at most 366 days long": "kỳ xuất dài tối đa 366 ngày",
   "invoices.document_not_found": "Không tìm thấy chứng từ này.",
