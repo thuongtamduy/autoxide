@@ -819,8 +819,9 @@ mod update_tests;
 
 /// Địa chỉ có dạng email theo luật HTML5 (`input type=email`) mà module dùng từ đầu (trước là `validator`, giữ nguyên
 /// luật khi bỏ thư viện): phần trước `@` chỉ chữ số Latin, chữ cái Latin và `.!#$%&'*+/=?^_`{|}~-` (tối đa 64 ký tự);
-/// tên miền gồm các nhãn 1–63 ký tự chữ / số / `-` (không mở đầu hay kết thúc bằng `-`), hay một địa chỉ IP trong
-/// `[…]` (tối đa 255 ký tự). Nhãn chữ Unicode (`tên.vn`) được nhận (ký tự ngoài ASCII trừ khoảng trắng / điều khiển), thay cho bước chuyển IDNA.
+/// tên miền gồm các nhãn ASCII 1–63 ký tự chữ / số / `-` (không mở đầu hay kết thúc bằng `-`), hay một địa chỉ IP trong
+/// `[…]` (tối đa 255 ký tự); tên miền Unicode (`tên.vn`) qua bước chuyển IDNA (UTS 46) rồi xét lại như vậy — đúng thứ tự
+/// của `validator` 0.21, nên ký tự đảo chiều, ký tự toàn khổ hay nhãn mở đầu bằng dấu kết hợp bị từ chối như trước.
 fn html5_email(email: &str) -> bool {
     const USER_EXTRA: &str = ".!#$%&'*+/=?^_`{|}~-";
     let Some((user, domain)) = email.rsplit_once('@') else { return false };
@@ -829,17 +830,20 @@ fn html5_email(email: &str) -> bool {
     }
     let user_ok = !user.is_empty()
         && user.chars().all(|c| c.is_ascii_alphanumeric() || USER_EXTRA.contains(c));
-    user_ok && (domain.split('.').all(domain_label) || ip_literal(domain))
+    user_ok
+        && (ascii_domain(domain)
+            || idna::domain_to_ascii(domain).is_ok_and(|ascii| ascii_domain(&ascii)))
 }
 
-/// Một nhãn của tên miền: 1–63 ký tự chữ / số / `-`, không mở đầu hay kết thúc bằng `-`.
+/// Tên miền ASCII (các nhãn 1–63 ký tự chữ / số / `-`, không mở đầu hay kết thúc bằng `-`) hay IP trong `[…]`.
+fn ascii_domain(domain: &str) -> bool {
+    domain.split('.').all(domain_label) || ip_literal(domain)
+}
+
+/// Một nhãn ASCII của tên miền: 1–63 ký tự chữ / số / `-`, không mở đầu hay kết thúc bằng `-`.
 fn domain_label(label: &str) -> bool {
-    // Ký tự ngoài ASCII (chữ, dấu ghép của chữ Ấn, chữ Việt…) để IDNA xét như trước; chỉ loại khoảng trắng / điều khiển.
-    let letter = |c: char| {
-        c.is_ascii_alphanumeric() || (!c.is_ascii() && !c.is_whitespace() && !c.is_control())
-    };
-    (1..=63).contains(&label.chars().count())
-        && label.chars().all(|c| letter(c) || c == '-')
+    (1..=63).contains(&label.len())
+        && label.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
         && !label.starts_with('-')
         && !label.ends_with('-')
 }
@@ -902,6 +906,12 @@ mod email_rule_tests {
             ("a@[127.0.0.1]\n", false),
             ("John.Doe@exam_ple.com", false),
             ("ada@tên.vn", true),
+            // Kiểm độc lập #731: ký tự đảo chiều (RLO, LRI), `@` toàn khổ, nhãn mở đầu bằng dấu kết hợp — `validator`
+            // từ chối qua IDNA; địa chỉ như vậy hiển thị thành địa chỉ khác (giả mạo).
+            ("a@exa\u{202E}mple.com", false),
+            ("a@a\u{2066}b.com", false),
+            ("a@b\u{FF20}c.com", false),
+            ("a@x.\u{301}com", false),
         ];
         for (input, expected) in cases {
             assert_eq!(html5_email(input), expected, "{input:?}");
