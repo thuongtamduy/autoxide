@@ -10,8 +10,8 @@ use std::time::Duration;
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::identity::IdentityVerifier;
 use autoxide_kernel::tenancy::DEFAULT_TENANT;
-use autoxide_testkit::{FakeIdentityVerifier, TestApp, TestDatabase};
 use autoxide_testkit::http::{Method, StatusCode};
+use autoxide_testkit::{FakeIdentityVerifier, TestApp, TestDatabase};
 use serde_json::{Value, json};
 use uuid::Uuid;
 

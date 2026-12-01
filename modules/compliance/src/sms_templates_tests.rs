@@ -7,8 +7,8 @@ use std::sync::{Arc, Mutex};
 use autoxide_auth::api::{AuthExtensions, PhoneCodes};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::unstable::sms::SmsSender;
-use autoxide_testkit::{FakeSmsSender, TestApp, TestDatabase};
 use autoxide_testkit::http::{Method, StatusCode};
+use autoxide_testkit::{FakeSmsSender, TestApp, TestDatabase};
 use serde_json::{Value, json};
 
 use crate::tests::call;

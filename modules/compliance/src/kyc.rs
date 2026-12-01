@@ -338,7 +338,9 @@ impl ComplianceService {
         if verifier.provider() != provider {
             return Err(verification_disabled());
         }
-        let outcome = verifier.verify_callback(headers, body).await?;
+        let outcome =
+            autoxide_kernel::identity::verify_identity_callback(verifier.as_ref(), headers, body)
+                .await?;
         let database = tenant.database();
         let transaction = database.begin_write().await?;
         let id = Uuid::now_v7();

@@ -124,7 +124,7 @@ impl IdentityVerifier for FakeIdentityVerifier {
         Ok(self.outcome(provider_reference))
     }
 
-    async fn verify_callback(
+    async fn verify_signed_callback(
         &self,
         headers: &autoxide_kernel::http::Headers,
         body: &[u8],
