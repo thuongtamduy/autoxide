@@ -5,17 +5,14 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{Params, Path, Query, Schema, State, ValidJson, Validate, endpoint};
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
 use autoxide_kernel::phone::PhoneNumber;
 use autoxide_kernel::response::{Created, Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::version::{IfMatch, Tagged};
-use axum::extract::{Path, Query, State};
 use serde::Deserialize;
-use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
-use validator::Validate;
 
 use super::views::{MessageResponse, OpenedTicket, TicketDetail, TicketResponse};
 use crate::messages::NewMessage;
@@ -25,7 +22,7 @@ use crate::status::{Channel, Priority, Resolution, Status};
 use crate::tickets::{Opening, TicketChanges, TicketFilter, Who};
 
 /// Filters of the ticket list; all optional and combined with AND.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct TicketQuery {
     /// Only tickets in this status.
@@ -80,10 +77,10 @@ impl TicketQuery {
 ///
 /// Requires `support.tickets.read`; its scope decides which units' tickets you see (`unit`,
 /// `subtree`, `tenant`; `own`: tickets assigned to you). Newest first unless `order=asc`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/tickets",
-    extensions(("x-permissions" = json!(["support.tickets.read"]))),
+    permission = "support.tickets.read",
     operation_id = "list_support_tickets",
     security(("bearer" = [])),
     params(TicketQuery, PageQuery),
@@ -108,7 +105,7 @@ pub(crate) async fn list_tickets(
 }
 
 /// Who asked, for a ticket staff open on behalf of a customer: exactly one of the three.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = SupportRequesterInput)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RequesterInput {
@@ -122,7 +119,7 @@ pub(crate) struct RequesterInput {
 }
 
 /// A ticket staff open for a customer (a phone call, a visit…).
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = CreateSupportTicketRequest)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CreateTicketRequest {
@@ -146,10 +143,10 @@ pub(crate) struct CreateTicketRequest {
 ///
 /// Requires `support.tickets.reply` at the unit of the ticket. The contact counts as verified.
 /// Retry safely with an `Idempotency-Key` header.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/tickets",
-    extensions(("x-permissions" = json!(["support.tickets.reply"]))),
+    permission = "support.tickets.reply",
     operation_id = "create_support_ticket",
     security(("bearer" = [])),
     request_body = CreateTicketRequest,
@@ -215,10 +212,10 @@ fn requester_invalid() -> Error {
 ///
 /// Requires `support.tickets.read` covering the ticket's unit; a ticket outside your scope answers
 /// 404.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/tickets/{id}",
-    extensions(("x-permissions" = json!(["support.tickets.read"]))),
+    permission = "support.tickets.read",
     operation_id = "get_support_ticket",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the ticket.")),
@@ -246,7 +243,7 @@ pub(crate) async fn get_ticket(
 }
 
 /// Changes to a ticket. Omitted fields stay as they are.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = UpdateSupportTicketRequest)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct UpdateTicketRequest {
@@ -279,10 +276,10 @@ where
 /// Requires `support.tickets.reply` covering the ticket; its unit must be active. Send the `ETag`
 /// you read in `If-Match`: when two people change the ticket at once, exactly one wins and the
 /// other gets 412.
-#[utoipa::path(
+#[endpoint(
     patch,
     path = "/tickets/{id}",
-    extensions(("x-permissions" = json!(["support.tickets.reply"]))),
+    permission = "support.tickets.reply",
     operation_id = "update_support_ticket",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the ticket."), ("If-Match" = Option<String>, Header, description = "The `ETag` you read. When given, the change is made only if nobody changed the ticket since; otherwise `412`.")),
@@ -320,7 +317,7 @@ pub(crate) async fn update_ticket(
 }
 
 /// A message to add.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = AddSupportMessageRequest)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct AddMessageRequest {
@@ -345,10 +342,10 @@ pub(crate) struct AddMessageRequest {
 /// Requires `support.tickets.reply` covering the ticket. A public answer moves the ticket to
 /// `pending_customer` (the response-time clock stops) and notifies the customer; an internal note
 /// (`internal: true`) notifies the mentioned colleagues. Retry safely with an `Idempotency-Key`.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/tickets/{id}/messages",
-    extensions(("x-permissions" = json!(["support.tickets.reply"]))),
+    permission = "support.tickets.reply",
     operation_id = "add_support_message",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the ticket.")),
@@ -382,7 +379,7 @@ pub(crate) async fn add_message(
 }
 
 /// Why a message is hidden.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = HideSupportMessageRequest)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct HideMessageRequest {
@@ -394,10 +391,10 @@ pub(crate) struct HideMessageRequest {
 ///
 /// Requires `support.tickets.manage` covering the ticket. Messages are never edited or deleted: a
 /// mistaken message is hidden with a reason; the customer sees that a message was hidden.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/tickets/{id}/messages/{message_id}/hide",
-    extensions(("x-permissions" = json!(["support.tickets.manage"]))),
+    permission = "support.tickets.manage",
     operation_id = "hide_support_message",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the ticket."), ("message_id" = Uuid, Path, description = "Id of the message.")),

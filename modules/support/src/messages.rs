@@ -1,16 +1,14 @@
 //! Tin nhắn của phiếu: chỉ thêm, không sửa. Sửa nhầm thì nhân viên ẩn tin kèm lý do (audit). Ghi
 //! chú nội bộ (`internal`) chỉ nhân viên thấy; người được nhắc tên nhận thông báo (qua event).
 
+use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, EntityTrait, IntoActiveModel, QueryFilter, QueryOrder, Set,
-};
+use autoxide_kernel::tenancy::TenantContext;
 use serde_json::json;
 use uuid::Uuid;
 
-use crate::entity::{message, ticket};
+use crate::entity::message;
 use crate::events::{self, Change};
 use crate::permissions::{TICKETS_MANAGE, TICKETS_REPLY};
 use crate::service::{Message, SupportService, Ticket, Viewer, finish, not_found, now, target};
@@ -79,10 +77,10 @@ impl SupportService {
         let policy = self.policy(tenant, seen.org_id).await?.policy;
 
         let at = now();
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         // Khoá phiếu: phiếu vừa bị đóng (nhân viên, job tự đóng) thì tin này thấy trạng thái mới,
         // không ghi đè `closed` thành `pending_agent`.
-        let before = crate::service::lock_ticket(&transaction, tenant, ticket_id).await?;
+        let before = crate::service::lock_ticket(&transaction, ticket_id).await?;
         if let Viewer::Staff(principal) = viewer {
             principal.require_write_at(&transaction, &TICKETS_REPLY, target(&before)).await?;
         }
@@ -94,48 +92,46 @@ impl SupportService {
             return Err(verification_required());
         }
         let kind = if input.internal { MessageKind::Internal } else { MessageKind::Public };
-        let mut row = before.clone().into_active_model();
+        let mut row = before.clone();
         if kind == MessageKind::Public {
             let to = status::after_message(from, author);
             if to != from {
                 crate::sla::transition(&mut row, &before, to, None, &policy, at);
             }
             if author == AuthorKind::Agent && before.first_responded_at.is_none() {
-                row.first_responded_at = Set(Some(at));
+                row.first_responded_at = Some(at);
             }
             if author == AuthorKind::Agent {
                 // Nhân viên trả lời: lượt trả lời tự động liên tiếp đếm lại từ đầu (D-230).
-                row.auto_replies_in_row = Set(0);
+                row.auto_replies_in_row = 0;
             }
-            row.last_message_at = Set(at);
+            row.last_message_at = at;
         }
-        row.updated_at = Set(at);
-        let after =
-            ticket::Entity::update(row).validate()?.scoped(tenant).exec(&transaction).await?;
+        row.updated_at = at;
+        let after = crate::service::save_ticket(&transaction, row).await?;
         let author_user = match viewer {
             Viewer::Staff(principal) => Some(principal.user_id()),
             Viewer::Customer(user) => Some(user),
             Viewer::Guest | Viewer::Internal => None,
         };
-        let message = message::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            tenant_id: Set(tenant.id().as_uuid()),
-            ticket_id: Set(ticket_id),
-            kind: Set(kind.as_str().to_owned()),
-            author_kind: Set(author.as_str().to_owned()),
-            author_user_id: Set(author_user),
-            body: Set(body),
-            media_ids: Set(json!(input.media_ids).to_string()),
-            mentions: Set(json!(input.mentions).to_string()),
-            hidden_at: Set(None),
-            hidden_by: Set(None),
-            hidden_reason: Set(None),
-            ai_assisted: Set(input.ai_assisted && viewer.is_staff()),
-            auto_reply: Set(false),
-            created_at: Set(at),
-        }
-        .insert(&transaction)
-        .await?;
+        let message = message::Model {
+            id: Uuid::now_v7(),
+            tenant_id: TenantKey::new(tenant.id()),
+            ticket_id,
+            kind: kind.as_str().to_owned(),
+            author_kind: author.as_str().to_owned(),
+            author_user_id: author_user,
+            body,
+            media_ids: json!(input.media_ids).to_string(),
+            mentions: json!(input.mentions).to_string(),
+            hidden_at: None,
+            hidden_by: None,
+            hidden_reason: None,
+            ai_assisted: input.ai_assisted && viewer.is_staff(),
+            auto_reply: false,
+            created_at: at,
+        };
+        transaction.insert(message.clone()).exec().await?;
         let subject = events::ticket_subject(ticket_id);
         let mut added = message_snapshot(&message);
         added["mentions"] = json!(input.mentions);
@@ -157,14 +153,13 @@ impl SupportService {
         viewer: Viewer<'_>,
         ticket: &Ticket,
     ) -> Result<Vec<Message>, Error> {
-        let mut select = message::Entity::find()
-            .filter(message::Column::TicketId.eq(ticket.id))
-            .scoped(tenant)
-            .order_by_asc(message::Column::Id);
+        let read = tenant.db().read();
+        let mut select =
+            read.find::<Message>().filter(Message::TICKET_ID.eq(ticket.id)).order_asc(Message::ID);
         if !viewer.is_staff() {
-            select = select.filter(message::Column::Kind.ne(MessageKind::Internal.as_str()));
+            select = select.filter(Message::KIND.ne(MessageKind::Internal.as_str().to_owned()));
         }
-        let mut rows = select.all(tenant.database().read()).await?;
+        let mut rows = select.all().await?;
         if !viewer.is_staff() {
             for row in &mut rows {
                 if row.hidden_at.is_some() {
@@ -192,29 +187,37 @@ impl SupportService {
         let reason = crate::service::required_text("reason", reason, 500, &mut problems);
         finish(problems)?;
         self.get(tenant, Viewer::Staff(principal), ticket_id).await?;
-        let transaction = tenant.database().begin_write().await?;
-        let ticket = ticket::Entity::find_by_id(ticket_id)
-            .scoped(tenant)
-            .one(&transaction)
+        let transaction = tenant.db().begin_write().await?;
+        let ticket = transaction
+            .find::<Ticket>()
+            .filter(Ticket::ID.eq(ticket_id))
+            .one()
             .await?
             .ok_or_else(|| not_found(ticket_id))?;
         principal.require_write_at(&transaction, &TICKETS_MANAGE, target(&ticket)).await?;
-        let before = message::Entity::find_by_id(message_id)
-            .filter(message::Column::TicketId.eq(ticket_id))
-            .scoped(tenant)
-            .one(&transaction)
+        let before = transaction
+            .find::<Message>()
+            .filter(Message::ID.eq(message_id))
+            .filter(Message::TICKET_ID.eq(ticket_id))
+            .one()
             .await?
             .ok_or_else(|| message_not_found(message_id))?;
         if before.hidden_at.is_some() {
             transaction.rollback().await?;
             return Ok(before);
         }
-        let mut row = before.clone().into_active_model();
-        row.hidden_at = Set(Some(now()));
-        row.hidden_by = Set(Some(principal.user_id()));
-        row.hidden_reason = Set(Some(reason.clone()));
-        let after =
-            message::Entity::update(row).validate()?.scoped(tenant).exec(&transaction).await?;
+        let mut after = before.clone();
+        after.hidden_at = Some(now());
+        after.hidden_by = Some(principal.user_id());
+        after.hidden_reason = Some(reason.clone());
+        transaction
+            .update::<Message>()
+            .set(Message::HIDDEN_AT, after.hidden_at)
+            .set(Message::HIDDEN_BY, after.hidden_by)
+            .set(Message::HIDDEN_REASON, after.hidden_reason.clone())
+            .filter(Message::ID.eq(message_id))
+            .exec()
+            .await?;
         let mut snapshot = message_snapshot(&after);
         snapshot["hidden_reason"] = json!(reason);
         let event = events::MessageHidden(Change {

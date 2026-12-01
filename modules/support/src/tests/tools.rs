@@ -6,8 +6,8 @@ use autoxide_kernel::access::Scope;
 use autoxide_kernel::ai::TextModel;
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, root_of};
 use autoxide_testkit::ai::FakeTextModel;
+use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase, tool};
-use axum::http::StatusCode;
 use serde_json::json;
 
 use super::{call, harness_with};

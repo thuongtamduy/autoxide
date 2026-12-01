@@ -4,18 +4,17 @@
 //! database).
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::tenancy::{OrgId, OrgTree, ScopeExt, TenantContext};
+use autoxide_kernel::http::Schema;
+use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext};
 use autoxide_kernel::time::Timestamp;
-use sea_orm::sea_query::Condition;
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect};
 use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
 use uuid::Uuid;
 
-use crate::entity::ticket;
 use crate::permissions::TICKETS_READ;
 use crate::service::SupportService;
+use crate::service::Ticket;
 
 /// Cột một phiếu báo cáo cần: lúc tạo, lúc trả lời đầu, lúc xử lý xong, quá hạn, mức hài lòng.
 type Row = (Timestamp, Option<Timestamp>, Option<Timestamp>, bool, Option<i16>);
@@ -24,7 +23,7 @@ type Row = (Timestamp, Option<Timestamp>, Option<Timestamp>, bool, Option<i16>);
 const MAX_ROWS: u64 = 100_000;
 
 /// Support figures for tickets created in a period.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, Schema)]
 #[schema(as = SupportReport)]
 pub(crate) struct Summary {
     /// Tickets created in the period.
@@ -63,35 +62,27 @@ impl SupportService {
                 "must be after `from`",
             )]));
         }
-        let scope = principal.scope_condition(
-            &TICKETS_READ,
-            ticket::Column::OrgId,
-            Some(ticket::Column::AssigneeUserId),
-        )?;
-        let mut condition = Condition::all()
-            .add(scope)
-            .add(ticket::Column::CreatedAt.gte(from))
-            .add(ticket::Column::CreatedAt.lt(to));
+        let read = tenant.db().read();
+        let mut condition =
+            principal.scope(&TICKETS_READ, Ticket::ORG_ID, Some(Ticket::ASSIGNEE_USER_ID))?;
+        condition = condition.with(Ticket::CREATED_AT.gte(from)).with(Ticket::CREATED_AT.lt(to));
         if let Some(org) = org {
-            condition = condition.add(OrgTree::subtree_condition(
-                tenant.id(),
-                &[OrgId::from_uuid(org)],
-                ticket::Column::OrgId,
-            ));
+            // Nhánh của nút: một câu con có index trên bảng cây của kernel, không đổ danh sách ID vào bộ nhớ.
+            condition =
+                condition.with(OrgTree::subtree(tenant, &[OrgId::from_uuid(org)], Ticket::ORG_ID));
         }
-        type Row = (Timestamp, Option<Timestamp>, Option<Timestamp>, bool, Option<i16>);
-        let rows: Vec<Row> = ticket::Entity::find()
-            .select_only()
-            .column(ticket::Column::CreatedAt)
-            .column(ticket::Column::FirstRespondedAt)
-            .column(ticket::Column::SolvedAt)
-            .column(ticket::Column::Breached)
-            .column(ticket::Column::Satisfaction)
+        let rows: Vec<Row> = read
+            .find::<Ticket>()
             .filter(condition)
-            .scoped(tenant)
             .limit(MAX_ROWS)
-            .into_tuple()
-            .all(tenant.database().read())
+            .select((
+                Ticket::CREATED_AT,
+                Ticket::FIRST_RESPONDED_AT,
+                Ticket::SOLVED_AT,
+                Ticket::BREACHED,
+                Ticket::SATISFACTION,
+            ))
+            .all()
             .await?;
         Ok(summarize(&rows))
     }
@@ -146,7 +137,7 @@ fn median(values: &mut [i64]) -> Option<i64> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use jiff::SignedDuration;
+    use autoxide_kernel::time::Duration;
 
     #[test]
     fn trung_vi_va_ti_le() {
@@ -155,8 +146,8 @@ mod tests {
         assert_eq!(median(&mut []), None);
         let at = Timestamp::now();
         let rows = [
-            (at, Some(at + SignedDuration::from_mins(10)), None, true, Some(4)),
-            (at, None, Some(at + SignedDuration::from_mins(60)), false, Some(5)),
+            (at, Some(at + Duration::from_mins(10)), None, true, Some(4)),
+            (at, None, Some(at + Duration::from_mins(60)), false, Some(5)),
         ];
         let summary = summarize(&rows);
         assert_eq!((summary.tickets, summary.breach_rate_bp), (2, 5000));

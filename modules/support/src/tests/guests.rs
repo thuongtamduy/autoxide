@@ -1,7 +1,7 @@
 //! Khách vãng lai: token phiếu, xác thực OTP trước tin thứ hai, gộp phiếu vào tài khoản.
 
+use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::StatusCode;
 use serde_json::{Value, json};
 
 use super::{call, form_token, harness};

@@ -6,16 +6,14 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{
+    NoContent, Params, Path, Query, Schema, State, ValidJson, Validate, endpoint,
+};
 use autoxide_kernel::pagination::{NaturalOrderPageQuery, Page, PageQuery, PageRequest};
 use autoxide_kernel::response::{Created, Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
-use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
-use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::permissions::{SETTINGS_MANAGE, TICKETS_REPLY};
 use crate::service::SupportService;
@@ -23,7 +21,7 @@ use crate::status::Channel;
 use crate::teams::{Member, NewRule, Rule, Team};
 
 /// A support team of an organization unit; it covers tickets of the unit and the units below.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 #[schema(as = SupportTeam)]
 pub(crate) struct TeamResponse {
     id: Uuid,
@@ -44,7 +42,7 @@ impl From<Team> for TeamResponse {
 }
 
 /// A member of a support team.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 #[schema(as = SupportTeamMember)]
 pub(crate) struct MemberResponse {
     user_id: Uuid,
@@ -64,7 +62,7 @@ impl From<Member> for MemberResponse {
 }
 
 /// A team with its members.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 #[schema(as = SupportTeamDetail)]
 pub(crate) struct TeamDetail {
     #[serde(flatten)]
@@ -76,10 +74,10 @@ pub(crate) struct TeamDetail {
 ///
 /// Requires `support.settings.manage` or `support.tickets.reply`; you see the teams of the units in
 /// your scope.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/teams",
-    extensions(("x-permissions" = json!(["support.tickets.reply", "support.settings.manage"]))),
+    permission = ["support.tickets.reply", "support.settings.manage"],
     operation_id = "list_support_teams",
     security(("bearer" = [])),
     params(PageQuery),
@@ -104,7 +102,7 @@ pub(crate) async fn list_teams(
 }
 
 /// A new team.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = CreateSupportTeamRequest)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CreateTeamRequest {
@@ -118,10 +116,10 @@ pub(crate) struct CreateTeamRequest {
 /// Create a support team.
 ///
 /// Requires `support.settings.manage` at the unit.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/teams",
-    extensions(("x-permissions" = json!(["support.settings.manage"]))),
+    permission = "support.settings.manage",
     operation_id = "create_support_team",
     security(("bearer" = [])),
     request_body = CreateTeamRequest,
@@ -147,10 +145,10 @@ pub(crate) async fn create_team(
 /// Get a support team with its members.
 ///
 /// Requires `support.settings.manage` or `support.tickets.reply` covering the team's unit.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/teams/{id}",
-    extensions(("x-permissions" = json!(["support.tickets.reply", "support.settings.manage"]))),
+    permission = ["support.tickets.reply", "support.settings.manage"],
     operation_id = "get_support_team",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the team.")),
@@ -184,10 +182,10 @@ pub(crate) async fn get_team(
 /// tickets of the team keep their assignee but lose the team.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/teams/{id}",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["support.settings.manage"]))),
+    approval = "agent", permission = "support.settings.manage",
     operation_id = "delete_support_team",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the team.")),
@@ -203,14 +201,14 @@ pub(crate) async fn delete_team(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
-) -> Result<StatusCode, Error> {
+) -> Result<NoContent, Error> {
     principal.require(&SETTINGS_MANAGE)?;
     service.delete_team(&tenant, &principal, id).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(NoContent)
 }
 
 /// A member's setting.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = SetSupportTeamMemberRequest)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct MemberRequest {
@@ -223,10 +221,10 @@ pub(crate) struct MemberRequest {
 /// Requires `support.settings.manage` at the team's unit; a member may also switch `accepting` for
 /// themselves. A new member must be able to answer tickets of the unit
 /// (`support.assignee_out_of_scope` otherwise).
-#[utoipa::path(
+#[endpoint(
     put,
     path = "/teams/{id}/members/{user_id}",
-    extensions(("x-permissions" = json!(["support.settings.manage", "support.tickets.reply"]))),
+    permission = ["support.settings.manage", "support.tickets.reply"],
     operation_id = "set_support_team_member",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the team."), ("user_id" = Uuid, Path, description = "The member.")),
@@ -258,10 +256,10 @@ pub(crate) async fn set_member(
 /// Requires `support.settings.manage` at the team's unit.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/teams/{id}/members/{user_id}",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["support.settings.manage"]))),
+    approval = "agent", permission = "support.settings.manage",
     operation_id = "remove_support_team_member",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the team."), ("user_id" = Uuid, Path, description = "The member.")),
@@ -277,14 +275,14 @@ pub(crate) async fn remove_member(
     tenant: TenantContext,
     principal: Principal,
     Path((id, user)): Path<(Uuid, Uuid)>,
-) -> Result<StatusCode, Error> {
+) -> Result<NoContent, Error> {
     principal.require(&SETTINGS_MANAGE)?;
     service.remove_member(&tenant, &principal, id, user).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(NoContent)
 }
 
 /// A routing rule: new tickets of the unit (and the units below) that match go to the team.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 #[schema(as = SupportRoutingRule)]
 pub(crate) struct RuleResponse {
     id: Uuid,
@@ -312,7 +310,7 @@ impl From<Rule> for RuleResponse {
 }
 
 /// The unit whose rules to list.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct RuleQuery {
     /// The unit (organization node) whose routing rules to list.
@@ -324,10 +322,10 @@ pub(crate) struct RuleQuery {
 /// Requires `support.settings.manage` at the unit. Rules of the units above apply too when none of
 /// the unit's own rules match. In the order they are tried (`position`, then creation) unless
 /// `order=desc`; paged with `limit` / `cursor`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/routing-rules",
-    extensions(("x-permissions" = json!(["support.settings.manage"]))),
+    permission = "support.settings.manage",
     operation_id = "list_support_routing_rules",
     security(("bearer" = [])),
     params(RuleQuery, NaturalOrderPageQuery),
@@ -352,7 +350,7 @@ pub(crate) async fn list_rules(
 }
 
 /// A new routing rule.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = CreateSupportRoutingRuleRequest)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CreateRuleRequest {
@@ -372,10 +370,10 @@ pub(crate) struct CreateRuleRequest {
 ///
 /// Requires `support.settings.manage` at the unit. A new ticket goes to the team of the first
 /// matching rule, and round-robin to a team member who takes tickets and can answer them.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/routing-rules",
-    extensions(("x-permissions" = json!(["support.settings.manage"]))),
+    permission = "support.settings.manage",
     operation_id = "create_support_routing_rule",
     security(("bearer" = [])),
     request_body = CreateRuleRequest,
@@ -409,10 +407,10 @@ pub(crate) async fn create_rule(
 /// Requires `support.settings.manage` at the rule's unit.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/routing-rules/{id}",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["support.settings.manage"]))),
+    approval = "agent", permission = "support.settings.manage",
     operation_id = "delete_support_routing_rule",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the rule.")),
@@ -428,8 +426,8 @@ pub(crate) async fn delete_rule(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
-) -> Result<StatusCode, Error> {
+) -> Result<NoContent, Error> {
     principal.require(&SETTINGS_MANAGE)?;
     service.delete_rule(&tenant, &principal, id).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(NoContent)
 }

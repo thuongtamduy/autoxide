@@ -6,14 +6,13 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::{ClientInfo, ValidJson};
+use autoxide_kernel::http::{
+    ClientInfo, Params, Path, Query, Schema, State, ValidJson, Validate, endpoint,
+};
 use autoxide_kernel::response::{Created, Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
-use axum::extract::{Path, Query, State};
 use serde::Deserialize;
-use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
-use validator::Validate;
 
 use super::views::{MessageResponse, OpenedTicket, TicketDetail, TicketResponse};
 use crate::guest::PublicOpening;
@@ -22,7 +21,7 @@ use crate::service::{SupportService, Viewer};
 
 /// A ticket from the website. Signed-in customers send only the question; guests also send
 /// exactly one of `email` or `phone`, and the anti-spam fields of the form.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = OpenSupportTicketRequest)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct OpenTicketRequest {
@@ -62,10 +61,10 @@ pub(crate) struct OpenTicketRequest {
 /// a code is sent to confirm your contact, needed before your second message. Guests are limited
 /// per network address, email and phone number. Sending the same `form_token` again returns the
 /// same ticket.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/public/tickets",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "open_support_ticket",
     security((), ("bearer" = [])),
     request_body = OpenTicketRequest,
@@ -110,7 +109,7 @@ pub(crate) async fn open_ticket(
 }
 
 /// The ticket token of a guest.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct TokenQuery {
     /// The `access_token` received when the ticket was opened.
@@ -121,10 +120,10 @@ pub(crate) struct TokenQuery {
 ///
 /// Public, with the ticket token. Internal notes are never shown; the token opens this ticket
 /// only, and stops working some days after the ticket is closed.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/public/tickets/{id}",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "get_public_support_ticket",
     security(()),
     params(("id" = Uuid, Path, description = "Id of the ticket."), TokenQuery),
@@ -145,7 +144,7 @@ pub(crate) async fn get_public_ticket(
 }
 
 /// A message from a guest.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = PublicSupportMessageRequest)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct PublicMessageRequest {
@@ -160,10 +159,10 @@ pub(crate) struct PublicMessageRequest {
 /// Public, with the ticket token. Confirm your contact first (`/verify`), otherwise
 /// `support.verification_required`. A solved ticket opens again; a closed ticket cannot take
 /// messages.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/public/tickets/{id}/messages",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "add_public_support_message",
     security(()),
     params(("id" = Uuid, Path, description = "Id of the ticket.")),
@@ -189,7 +188,7 @@ pub(crate) async fn add_public_message(
 }
 
 /// Confirm the contact of a guest ticket.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = VerifySupportTicketRequest)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct VerifyRequest {
@@ -203,10 +202,10 @@ pub(crate) struct VerifyRequest {
 ///
 /// Public, with the ticket token. Without `code`: sends a new code (a few times per hour). With
 /// `code`: checks it (5 tries per code, valid 15 minutes); the answer shows `requester.verified`.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/public/tickets/{id}/verify",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "verify_support_ticket",
     security(()),
     params(("id" = Uuid, Path, description = "Id of the ticket.")),

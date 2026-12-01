@@ -7,12 +7,12 @@ use autoxide_kernel::time::Date;
 use std::collections::BTreeMap;
 
 use autoxide_kernel::access::{OrgTarget, Principal};
+use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::tenancy::{OrgId, OrgTree, ScopeExt, TenantContext, root_of};
-use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, IntoActiveModel, QueryFilter, Set};
+use autoxide_kernel::http::Schema;
+use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext, root_of};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::entity::policy;
@@ -24,7 +24,7 @@ use crate::tickets::DEFAULT_CATEGORIES;
 
 /// Support policy of an organization unit. Units without their own policy use the nearest unit
 /// above that has one, else the defaults.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[schema(as = SupportPolicy)]
 pub(crate) struct Policy {
     /// Ticket categories customers choose from (codes; labels are translated by the website).
@@ -207,9 +207,9 @@ impl SupportService {
         tenant: &TenantContext,
         org: Uuid,
     ) -> Result<Effective, Error> {
-        let read = tenant.database().read();
+        let read = tenant.db().read();
         let node = OrgId::from_uuid(org);
-        let mut lineage = OrgTree::ancestors(read, tenant.id(), node).await?;
+        let mut lineage = OrgTree::ancestors(&read, tenant.id(), node).await?;
         if lineage.is_empty() {
             lineage.push(node);
         }
@@ -217,10 +217,10 @@ impl SupportService {
         if !lineage.contains(&root) {
             lineage.push(root);
         }
-        let rows = policy::Entity::find()
-            .filter(policy::Column::OrgId.is_in(lineage.iter().map(OrgId::as_uuid)))
-            .scoped(tenant)
-            .all(read)
+        let rows = read
+            .find::<policy::Model>()
+            .filter(policy::Model::ORG_ID.is_in(lineage.iter().map(OrgId::as_uuid)))
+            .all()
             .await?;
         for node in &lineage {
             if let Some(row) = rows.iter().find(|row| row.org_id == node.as_uuid()) {
@@ -252,31 +252,30 @@ impl SupportService {
         }
         finish(problems)?;
         let body = serde_json::to_string(&policy).map_err(Error::internal)?;
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         let target = OrgTarget::new(OrgId::from_uuid(org), None);
         principal.require_write_at(&transaction, &SETTINGS_MANAGE, target).await?;
-        let existing = policy::Entity::find()
-            .filter(policy::Column::OrgId.eq(org))
-            .scoped(tenant)
-            .one(&transaction)
+        let existing = transaction
+            .find::<policy::Model>()
+            .filter(policy::Model::ORG_ID.eq(org))
+            .exists()
             .await?;
-        match existing {
-            Some(row) => {
-                let mut row = row.into_active_model();
-                row.body = Set(body);
-                row.updated_at = Set(now());
-                policy::Entity::update(row).validate()?.scoped(tenant).exec(&transaction).await?;
-            }
-            None => {
-                policy::ActiveModel {
-                    tenant_id: Set(tenant.id().as_uuid()),
-                    org_id: Set(org),
-                    body: Set(body),
-                    updated_at: Set(now()),
-                }
-                .insert(&transaction)
+        if existing {
+            transaction
+                .update::<policy::Model>()
+                .set(policy::Model::BODY, body)
+                .set(policy::Model::UPDATED_AT, now())
+                .filter(policy::Model::ORG_ID.eq(org))
+                .exec()
                 .await?;
-            }
+        } else {
+            let row = policy::Model {
+                tenant_id: TenantKey::new(tenant.id()),
+                org_id: org,
+                body,
+                updated_at: now(),
+            };
+            transaction.insert(row).exec().await?;
         }
         self.settings_event(&transaction, tenant, principal, json!({"policy": org})).await?;
         transaction.commit().await?;
@@ -290,14 +289,10 @@ impl SupportService {
         principal: &Principal,
         org: Uuid,
     ) -> Result<Effective, Error> {
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         let target = OrgTarget::new(OrgId::from_uuid(org), None);
         principal.require_write_at(&transaction, &SETTINGS_MANAGE, target).await?;
-        policy::Entity::delete_many()
-            .filter(policy::Column::OrgId.eq(org))
-            .scoped(tenant)
-            .exec(&transaction)
-            .await?;
+        transaction.delete::<policy::Model>().filter(policy::Model::ORG_ID.eq(org)).exec().await?;
         self.settings_event(&transaction, tenant, principal, json!({"policy": org, "reset": true}))
             .await?;
         transaction.commit().await?;

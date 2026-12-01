@@ -10,6 +10,7 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::{OrgTarget, Principal};
 use autoxide_kernel::antispam::SpamGuard;
+use autoxide_kernel::db::{Cond, Queries as _, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Outbox;
 use autoxide_kernel::secret::SecretKey;
@@ -97,7 +98,7 @@ pub(crate) async fn org_exists(tenant: &TenantContext, org: OrgId) -> Result<boo
     if org == root_of(tenant.id()) {
         return Ok(true);
     }
-    Ok(!OrgTree::ancestors(tenant.database().read(), tenant.id(), org).await?.is_empty())
+    Ok(!OrgTree::ancestors(&tenant.db().read(), tenant.id(), org).await?.is_empty())
 }
 
 pub(crate) fn not_found(id: Uuid) -> Error {
@@ -109,16 +110,20 @@ pub(crate) fn not_found(id: Uuid) -> Error {
 /// rồi ghi lại (đổi trạng thái, thêm tin, đếm lần thử mã, trả lời tự động) khoá qua đây: trên
 /// Postgres hai transaction không cùng đọc trạng thái cũ rồi ghi đè nhau (phiếu đã đóng bị mở lại,
 /// lần thử mã bị đếm mất); SQLite vốn một bên ghi mỗi lúc.
-pub(crate) async fn lock_ticket(
-    transaction: &sea_orm::DatabaseTransaction,
-    tenant: &TenantContext,
-    id: Uuid,
-) -> Result<Ticket, Error> {
-    use autoxide_kernel::tenancy::ScopeExt as _;
-    use sea_orm::EntityTrait as _;
-    autoxide_kernel::rows::lock_one(transaction, ticket::Entity::find_by_id(id).scoped(tenant))
+pub(crate) async fn lock_ticket(transaction: &TenantTx, id: Uuid) -> Result<Ticket, Error> {
+    transaction
+        .find::<Ticket>()
+        .filter(Ticket::ID.eq(id))
+        .for_update()
+        .one()
         .await?
         .ok_or_else(|| not_found(id))
+}
+
+/// Ghi phiếu `after` đã khoá bằng [`lock_ticket`] (mọi cột đổi được) và trả lại nó.
+pub(crate) async fn save_ticket(transaction: &TenantTx, after: Ticket) -> Result<Ticket, Error> {
+    ticket::save(transaction, &after, Cond::all()).await?;
+    Ok(after)
 }
 
 /// Lỗi "ngoài phạm vi đọc" thành 404 (không lộ phiếu tồn tại).

@@ -1,24 +1,16 @@
 //! Bảng `support_policies`: chính sách hỗ trợ riêng của một nút (JSON của `Policy`).
+//!
+//! Khoá chính ghép (`tenant_id`, `org_id`): không cột nào mang `#[record(primary_key)]`.
 
+use autoxide_kernel::db::{Record, TenantKey};
 use autoxide_kernel::time::Timestamp;
-use sea_orm::entity::prelude::*;
+use uuid::Uuid;
 
-#[sea_orm::model]
-#[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-#[sea_orm(table_name = "support_policies")]
+#[derive(Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "support_policies", scope = tenant)]
 pub struct Model {
-    #[sea_orm(primary_key, auto_increment = false)]
-    pub tenant_id: Uuid,
-    #[sea_orm(primary_key, auto_increment = false)]
+    pub tenant_id: TenantKey,
     pub org_id: Uuid,
     pub body: String,
     pub updated_at: Timestamp,
-}
-
-impl ActiveModelBehavior for ActiveModel {}
-
-impl autoxide_kernel::tenancy::TenantScoped for Entity {
-    fn tenant_column() -> Self::Column {
-        Column::TenantId
-    }
 }

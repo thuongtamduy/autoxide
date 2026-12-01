@@ -6,15 +6,12 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{Path, Query, Schema, State, ValidJson, Validate, endpoint};
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
 use autoxide_kernel::response::{Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
-use axum::extract::{Path, Query, State};
 use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
 use uuid::Uuid;
-use validator::Validate;
 
 use super::extras::MacroResponse;
 use super::views::TicketResponse;
@@ -24,7 +21,7 @@ use crate::permissions::AUTO_REPLY_MANAGE;
 use crate::service::{SupportService, Viewer};
 
 /// Approval of a saved reply for automatic answers.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = ApproveSupportMacroRequest)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ApproveRequest {
@@ -44,10 +41,10 @@ pub(crate) struct ApproveRequest {
 /// Requires `support.auto_reply.manage` at the saved reply's unit. Enabling it means you approve
 /// the exact text: it is sent word for word (variables filled in) when the classifier is confident
 /// and no rule blocks it. Changing the text later withdraws the approval.
-#[utoipa::path(
+#[endpoint(
     put,
     path = "/macros/{id}/auto-reply",
-    extensions(("x-permissions" = json!(["support.auto_reply.manage"]))),
+    permission = "support.auto_reply.manage",
     operation_id = "approve_support_macro",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the saved reply.")),
@@ -75,7 +72,7 @@ pub(crate) async fn approve_macro(
 }
 
 /// A question to try.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = PreviewSupportAutoReplyRequest)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct PreviewRequest {
@@ -86,7 +83,7 @@ pub(crate) struct PreviewRequest {
 }
 
 /// What an automatic answer would do.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 #[schema(as = SupportAutoReplyDecision)]
 pub(crate) struct DecisionResponse {
     /// `send` (answer automatically), `draft` (staff answer, a draft is prepared) or `handoff`
@@ -138,10 +135,10 @@ impl From<ReplyDecision> for DecisionResponse {
 ///
 /// Requires `support.auto_reply.manage` at the unit. Runs the classifier and every rule on `text`
 /// as if a customer asked it at the unit, and tells what would happen.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/auto-reply/preview",
-    extensions(("x-permissions" = json!(["support.auto_reply.manage"]))),
+    permission = "support.auto_reply.manage",
     operation_id = "preview_support_auto_reply",
     security(("bearer" = [])),
     request_body = PreviewRequest,
@@ -165,7 +162,7 @@ pub(crate) async fn preview(
 }
 
 /// One automatic answer.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 #[schema(as = SupportAutoReply)]
 pub(crate) struct AutoReplyResponse {
     id: Uuid,
@@ -202,10 +199,10 @@ impl From<AutoReply> for AutoReplyResponse {
 /// List automatic answers in your scope, with the customers' feedback.
 ///
 /// Requires `support.auto_reply.manage`. Newest first unless `order=asc`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/auto-replies",
-    extensions(("x-permissions" = json!(["support.auto_reply.manage"]))),
+    permission = "support.auto_reply.manage",
     operation_id = "list_support_auto_replies",
     security(("bearer" = [])),
     params(PageQuery),
@@ -228,7 +225,7 @@ pub(crate) async fn list_auto_replies(
 }
 
 /// Feedback on an automatic answer.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = SupportAutoReplyFeedbackRequest)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct FeedbackRequest {
@@ -242,10 +239,10 @@ pub(crate) struct FeedbackRequest {
 ///
 /// Any signed-in account, for its own ticket. A saved reply reported wrong too often stops being
 /// used automatically.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/me/tickets/{id}/auto-replies/{reply_id}/feedback",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "feedback_my_support_auto_reply",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the ticket."), ("reply_id" = Uuid, Path, description = "Id of the automatic answer, or of the ticket message it sent (`auto_reply: true`).")),
@@ -271,10 +268,10 @@ pub(crate) async fn feedback_mine(
 /// Tell whether an automatic answer on a guest ticket helped.
 ///
 /// Public, with the ticket token.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/public/tickets/{id}/auto-replies/{reply_id}/feedback",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "feedback_public_support_auto_reply",
     security(()),
     params(("id" = Uuid, Path, description = "Id of the ticket."), ("reply_id" = Uuid, Path, description = "Id of the automatic answer, or of the ticket message it sent (`auto_reply: true`).")),
@@ -296,7 +293,7 @@ pub(crate) async fn feedback_public(
 }
 
 /// The ticket token of a guest (empty for signed-in customers).
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = SupportHandoffRequest)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct HandoffRequest {
@@ -307,10 +304,10 @@ pub(crate) struct HandoffRequest {
 ///
 /// Any signed-in account, for its own ticket. Automatic answers stop on this ticket and it waits
 /// for staff.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/me/tickets/{id}/handoff",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "handoff_my_support_ticket",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the ticket.")),
@@ -336,10 +333,10 @@ pub(crate) async fn handoff_mine(
 /// Ask for a person on a guest ticket.
 ///
 /// Public, with the ticket token. Automatic answers stop on this ticket and it waits for staff.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/public/tickets/{id}/handoff",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "handoff_public_support_ticket",
     security(()),
     params(("id" = Uuid, Path, description = "Id of the ticket.")),
