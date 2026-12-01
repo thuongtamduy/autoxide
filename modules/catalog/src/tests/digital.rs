@@ -9,7 +9,7 @@ use autoxide_files::api::{FileInfo, Files, OpenedFile};
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, EventInfo, Outbox};
-use autoxide_kernel::migration::prelude::MigrationTrait;
+use autoxide_kernel::migration::MigrationTrait;
 use autoxide_kernel::module::{Module, StartContext};
 use autoxide_kernel::storage::Storage;
 use autoxide_kernel::tenancy::TenantContext;
@@ -270,6 +270,18 @@ async fn hang_so_can_file_truoc_khi_mo_ban_va_phat_quyen_tai_goi_lai_khong_phat_
             .unwrap();
         assert_eq!(answer.status(), StatusCode::PARTIAL_CONTENT);
         assert_eq!(answer.body(), &CONTENT[11..]);
+        // Đoạn ngoài file: 416 kèm cỡ thật (`Content-Range: bytes */<cỡ>`).
+        let answer = shop
+            .app
+            .get(link["data"]["url"].as_str().unwrap())
+            .host("a.example")
+            .header("range", "bytes=100000-")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(answer.status(), StatusCode::RANGE_NOT_SATISFIABLE);
+        let expected = format!("bytes */{}", CONTENT.len());
+        assert_eq!(answer.header("content-range"), expected.as_str());
         let (status, _) =
             call(&shop.app, "GET", &format!("/orders/{order}/downloads"), &buyer, None).await;
         assert_eq!(status, StatusCode::FORBIDDEN);

@@ -14,19 +14,18 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use autoxide_kernel::access::{OrgTarget, Principal, PrincipalSnapshot};
 use autoxide_kernel::ai::{Effort, Part, Prompt};
+use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler};
-use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext};
-use sea_orm::sea_query::Expr;
-use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, IntoActiveModel, QueryFilter, Set};
+use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::api::ProductKind;
 use crate::attributes::{AttributeDetail, parse_value};
-use crate::entity::{category_attribute, image_draft};
+use crate::entity::image_draft::ImageDraftRow;
 use crate::permissions::PRODUCTS_WRITE;
 use crate::product_parts::MediaInput;
 use crate::products::{NewProduct, TextInput};
@@ -102,7 +101,7 @@ impl CatalogService {
         tenant: &TenantContext,
         principal: &Principal,
         input: NewImageDraft,
-    ) -> Result<image_draft::Model, Error> {
+    ) -> Result<ImageDraftRow, Error> {
         principal.require(&PRODUCTS_WRITE)?;
         self.require_feature(tenant, &AI_FEATURE).await?;
         let model = self.text_model.clone().ok_or_else(images_unavailable)?;
@@ -143,11 +142,10 @@ impl CatalogService {
                 }
             }
         }
-        if let Some(category) = input.category_id {
-            let read = tenant.database().read();
-            if self.existing_categories(read, tenant, &[category]).await?.is_empty() {
-                problems.push(FieldError::new("category_id", "not_found", "is not a category"));
-            }
+        if let Some(category) = input.category_id
+            && self.existing_categories(&tenant.db().read(), &[category]).await?.is_empty()
+        {
+            problems.push(FieldError::new("category_id", "not_found", "is not a category"));
         }
         if !crate::products::tax_category_valid(&input.tax_category) {
             problems.push(FieldError::new(
@@ -162,7 +160,7 @@ impl CatalogService {
                 // Nút của nháp phải là nút của khách, trong phạm vi người gọi (PT-8).
                 principal
                     .require_at(
-                        tenant.database().read(),
+                        &tenant.db().read(),
                         &PRODUCTS_WRITE,
                         OrgTarget::new(OrgId::from_uuid(org), None),
                     )
@@ -172,25 +170,26 @@ impl CatalogService {
             None => default_org(tenant, principal, &PRODUCTS_WRITE)?.as_uuid(),
         };
         let id = Uuid::now_v7();
-        let row = image_draft::ActiveModel {
-            id: Set(id),
-            tenant_id: Set(tenant.id().as_uuid()),
-            org_id: Set(org),
-            media_ids: Set(serde_json::to_string(&ids).map_err(Error::internal)?),
-            locale: Set(locale),
-            category_id: Set(input.category_id),
-            tax_category: Set(input.tax_category),
-            status: Set(status::QUEUED.to_owned()),
-            product_id: Set(None),
-            error_code: Set(None),
-            model: Set(None),
-            created_by: Set(Some(principal.user_id())),
-            created_at: Set(now()),
-            finished_at: Set(None),
+        let row = ImageDraftRow {
+            id,
+            tenant_id: TenantKey::new(tenant.id()),
+            org_id: org,
+            media_ids: serde_json::to_string(&ids).map_err(Error::internal)?,
+            locale,
+            category_id: input.category_id,
+            tax_category: input.tax_category,
+            status: status::QUEUED.to_owned(),
+            product_id: None,
+            error_code: None,
+            model: None,
+            created_by: Some(principal.user_id()),
+            created_at: now(),
+            finished_at: None,
         };
         let job = DraftJob { draft_id: id, principal: principal.snapshot() };
-        let transaction = tenant.database().begin_write().await?;
-        let saved = row.insert(&transaction).await?;
+        let transaction = tenant.db().begin_write().await?;
+        transaction.insert(row.clone()).exec().await?;
+        let saved = row;
         let options = EnqueueOptions::default().max_attempts(1);
         self.jobs.enqueue(&transaction, tenant, &job, options).await?;
         transaction.commit().await?;
@@ -203,51 +202,61 @@ impl CatalogService {
         tenant: &TenantContext,
         principal: &Principal,
         id: Uuid,
-    ) -> Result<image_draft::Model, Error> {
+    ) -> Result<ImageDraftRow, Error> {
         principal.require(&PRODUCTS_WRITE)?;
-        image_draft::Entity::find_by_id(id)
-            .filter(image_draft::Column::CreatedBy.eq(principal.user_id()))
-            .scoped(tenant)
-            .one(tenant.database().read())
+        tenant
+            .db()
+            .read()
+            .find::<ImageDraftRow>()
+            .filter(ImageDraftRow::ID.eq(id))
+            .filter(ImageDraftRow::CREATED_BY.eq(Some(principal.user_id())))
+            .one()
             .await?
             .ok_or_else(|| draft_not_found(id))
     }
 
     async fn run_image_draft(&self, tenant: &TenantContext, job: &DraftJob) -> Result<(), Error> {
         // `queued` → `running` trong một câu: job chạy lại không làm hai lần.
-        let started = image_draft::Entity::update_many()
-            .col_expr(image_draft::Column::Status, Expr::value(status::RUNNING))
-            .filter(image_draft::Column::Id.eq(job.draft_id))
-            .filter(image_draft::Column::Status.eq(status::QUEUED))
-            .scoped(tenant)
-            .exec(tenant.database().write())
-            .await?
-            .rows_affected;
+        let transaction = tenant.db().begin_write().await?;
+        let started = transaction
+            .update::<ImageDraftRow>()
+            .set(ImageDraftRow::STATUS, status::RUNNING.to_owned())
+            .filter(ImageDraftRow::ID.eq(job.draft_id))
+            .filter(ImageDraftRow::STATUS.eq(status::QUEUED.to_owned()))
+            .exec()
+            .await?;
         if started == 0 {
             return Ok(());
         }
-        let row = image_draft::Entity::find_by_id(job.draft_id)
-            .scoped(tenant)
-            .one(tenant.database().write())
+        let row = transaction
+            .find::<ImageDraftRow>()
+            .filter(ImageDraftRow::ID.eq(job.draft_id))
+            .one()
             .await?
             .ok_or_else(|| draft_not_found(job.draft_id))?;
+        transaction.commit().await?;
         let principal = job.principal.restore();
         let outcome = self.draft_product(tenant, &principal, &row).await;
-        let mut edit = row.into_active_model();
-        edit.finished_at = Set(Some(now()));
-        match outcome {
-            Ok((product_id, model)) => {
-                edit.status = Set(status::SUCCEEDED.to_owned());
-                edit.product_id = Set(Some(product_id));
-                edit.model = Set(Some(model.chars().take(120).collect()));
-            }
+        let transaction = tenant.db().begin_write().await?;
+        let update = transaction
+            .update::<ImageDraftRow>()
+            .set(ImageDraftRow::FINISHED_AT, Some(now()))
+            .filter(ImageDraftRow::ID.eq(row.id));
+        let update = match outcome {
+            Ok((product_id, model)) => update
+                .set(ImageDraftRow::STATUS, status::SUCCEEDED.to_owned())
+                .set(ImageDraftRow::PRODUCT_ID, Some(product_id))
+                .set(ImageDraftRow::MODEL, Some(model.chars().take(120).collect::<String>())),
             Err(error) => {
                 tracing::warn!(draft_id = %job.draft_id, code = error.code(), "AI draft from images failed");
-                edit.status = Set(status::FAILED.to_owned());
-                edit.error_code = Set(Some(error.code().chars().take(120).collect()));
+                update.set(ImageDraftRow::STATUS, status::FAILED.to_owned()).set(
+                    ImageDraftRow::ERROR_CODE,
+                    Some(error.code().chars().take(120).collect::<String>()),
+                )
             }
-        }
-        edit.update(tenant.database().write()).await?;
+        };
+        update.exec().await?;
+        transaction.commit().await?;
         Ok(())
     }
 
@@ -256,7 +265,7 @@ impl CatalogService {
         &self,
         tenant: &TenantContext,
         principal: &Principal,
-        row: &image_draft::Model,
+        row: &ImageDraftRow,
     ) -> Result<(Uuid, String), Error> {
         let model = self.text_model.clone().ok_or_else(images_unavailable)?;
         let media = self.media.clone().ok_or_else(images_unavailable)?;
@@ -353,12 +362,11 @@ impl CatalogService {
         // Dấu `ai_assisted` (Luật 134/2025/QH15 — cần đối chiếu văn bản gốc): sản phẩm có nội dung
         // do AI viết.
         let actor = Actor::from(principal);
-        let transaction = tenant.database().begin_write().await?;
-        let before = self
-            .product_for_write(&transaction, tenant, principal, product_id, &PRODUCTS_WRITE)
-            .await?;
-        let mut edit = before.clone().into_active_model();
-        edit.ai_assisted = Set(true);
+        let transaction = tenant.db().begin_write().await?;
+        let before =
+            self.product_for_write(&transaction, principal, product_id, &PRODUCTS_WRITE).await?;
+        let mut edit = before.clone();
+        edit.ai_assisted = true;
         self.save_product(&transaction, tenant, actor, &before, edit, None).await?;
         transaction.commit().await?;
         // Ảnh công khai thành ảnh của sản phẩm (ảnh riêng tư thì người bán tự gắn sau).
@@ -460,20 +468,25 @@ impl CatalogService {
         catalog: &PromptCatalog,
         output: &Value,
     ) -> Result<Vec<AttributeValueInput>, Error> {
-        let read = tenant.database().read();
         let ancestors: Vec<Uuid> = self
-            .with_ancestors(read, tenant, &[category])
+            .with_ancestors(&tenant.db().read(), &[category])
             .await?
             .into_iter()
             .map(|(_, ancestor, _)| ancestor)
             .collect();
-        let allowed: HashSet<Uuid> = category_attribute::Entity::find()
-            .filter(category_attribute::Column::CategoryId.is_in(ancestors))
-            .scoped(tenant)
-            .all(read)
+        let allowed: HashSet<Uuid> = tenant
+            .db()
+            .read()
+            .find::<crate::entity::category_attribute::CategoryAttributeRow>()
+            .filter(
+                crate::entity::category_attribute::CategoryAttributeRow::CATEGORY_ID
+                    .is_in(ancestors),
+            )
+            .select((crate::entity::category_attribute::CategoryAttributeRow::ATTRIBUTE_ID,))
+            .all()
             .await?
             .into_iter()
-            .map(|row| row.attribute_id)
+            .map(|(id,)| id)
             .collect();
         let mut values = Vec::new();
         let answers =

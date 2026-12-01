@@ -19,7 +19,6 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use crate::attributes::{AttributeDetail, CategoryAttributeInput, NewAttribute, OptionInput};
-use crate::entity::{category_attribute, product_attribute, product_document, restriction_rule};
 use crate::http::dto::present;
 use crate::permissions::{CATEGORIES_MANAGE, DOCUMENTS_MANAGE, PRODUCTS_READ, PRODUCTS_WRITE};
 use crate::restrictions::{AttributeChanges, AttributeValueInput, NewDocument};
@@ -309,8 +308,8 @@ fn yes() -> bool {
     true
 }
 
-impl From<category_attribute::Model> for CategoryAttributeDto {
-    fn from(row: category_attribute::Model) -> Self {
+impl From<crate::entity::category_attribute::CategoryAttributeRow> for CategoryAttributeDto {
+    fn from(row: crate::entity::category_attribute::CategoryAttributeRow) -> Self {
         CategoryAttributeDto {
             attribute_id: row.attribute_id,
             required: row.required,
@@ -491,8 +490,8 @@ pub(crate) struct RestrictionRuleResponse {
     pub pack_version: String,
 }
 
-impl From<restriction_rule::Model> for RestrictionRuleResponse {
-    fn from(row: restriction_rule::Model) -> Self {
+impl From<crate::entity::restriction_rule::RestrictionRuleRow> for RestrictionRuleResponse {
+    fn from(row: crate::entity::restriction_rule::RestrictionRuleRow) -> Self {
         RestrictionRuleResponse {
             jurisdiction: row.jurisdiction,
             code: row.code,
@@ -569,8 +568,8 @@ pub(crate) struct StoredValueResponse {
     pub option_id: Option<Uuid>,
 }
 
-impl From<product_attribute::Model> for StoredValueResponse {
-    fn from(row: product_attribute::Model) -> Self {
+impl From<crate::entity::product_attribute::ProductAttributeRow> for StoredValueResponse {
+    fn from(row: crate::entity::product_attribute::ProductAttributeRow) -> Self {
         StoredValueResponse {
             attribute_id: row.attribute_id,
             value_text: row.value_text,
@@ -666,8 +665,8 @@ pub(crate) struct DocumentResponse {
     pub created_at: Timestamp,
 }
 
-impl From<product_document::Model> for DocumentResponse {
-    fn from(row: product_document::Model) -> Self {
+impl From<crate::entity::product_document::ProductDocumentRow> for DocumentResponse {
+    fn from(row: crate::entity::product_document::ProductDocumentRow) -> Self {
         DocumentResponse {
             id: row.id,
             document_type: row.document_type,

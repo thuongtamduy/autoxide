@@ -6,22 +6,21 @@
 use std::collections::BTreeMap;
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::{Handle, InTenant, Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::rows;
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, IntoActiveModel, PaginatorTrait,
-    QueryFilter, QueryOrder, Set,
-};
+use autoxide_kernel::tenancy::TenantContext;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::entity::{category, category_path, category_translation, product_category};
+use crate::entity::category::CategoryRow;
+use crate::entity::category_path::CategoryPathRow;
+use crate::entity::category_translation::CategoryTranslationRow;
+use crate::entity::product_category::ProductCategoryRow;
 use crate::errors;
 use crate::events::{self, Change};
 use crate::permissions::CATEGORIES_MANAGE;
-use crate::service::{CatalogService, check_length, fail_if_any, now, unique_violation};
+use crate::service::{CatalogService, check_length, fail_if_any, now};
 
 /// Độ sâu tối đa của cây (gốc là 0).
 const MAX_DEPTH: i32 = 6;
@@ -45,11 +44,11 @@ pub(crate) struct NewCategory {
 /// Một danh mục kèm tên theo mọi ngôn ngữ.
 #[derive(Debug, Clone)]
 pub(crate) struct CategoryDetail {
-    pub category: category::Model,
-    pub translations: Vec<category_translation::Model>,
+    pub category: CategoryRow,
+    pub translations: Vec<CategoryTranslationRow>,
 }
 
-fn snapshot(row: &category::Model) -> Value {
+fn snapshot(row: &CategoryRow) -> Value {
     json!({
         "id": row.id,
         "parent_id": row.parent_id,
@@ -59,11 +58,8 @@ fn snapshot(row: &category::Model) -> Value {
     })
 }
 
-fn slug_conflict(error: sea_orm::DbErr, slug: &str) -> Error {
-    match unique_violation(&error) {
-        Some(_) => errors::slug_taken(slug),
-        None => Error::from(error),
-    }
+fn slug_conflict(error: Error, slug: &str) -> Error {
+    if autoxide_kernel::db::is_unique_violation(&error) { errors::slug_taken(slug) } else { error }
 }
 
 impl CatalogService {
@@ -104,40 +100,33 @@ impl CatalogService {
 
     /// Khoá mọi dòng danh mục của khách tới hết transaction (Postgres `FOR UPDATE`; SQLite đã
     /// giữ quyền ghi cả database).
-    async fn lock_tree<C: ConnectionTrait>(
-        &self,
-        transaction: &C,
-        tenant: &TenantContext,
-    ) -> Result<Vec<category::Model>, Error> {
-        Ok(rows::lock(transaction, category::Entity::find().scoped(tenant), category::Column::Id)
-            .await?)
+    async fn lock_tree(&self, transaction: &TenantTx) -> Result<Vec<CategoryRow>, Error> {
+        transaction.find::<CategoryRow>().for_update().order_asc(CategoryRow::ID).all().await
     }
 
-    async fn write_texts<C: ConnectionTrait>(
+    async fn write_texts(
         &self,
-        transaction: &C,
+        transaction: &TenantTx,
         tenant: &TenantContext,
         id: Uuid,
         texts: Vec<(String, String, String)>,
     ) -> Result<(), Error> {
         for (locale, name, slug) in texts {
-            category_translation::Entity::delete_many()
-                .filter(category_translation::Column::CategoryId.eq(id))
-                .filter(category_translation::Column::Locale.eq(locale.as_str()))
-                .scoped(tenant)
-                .exec(transaction)
+            transaction
+                .delete::<CategoryTranslationRow>()
+                .filter(CategoryTranslationRow::CATEGORY_ID.eq(id))
+                .filter(CategoryTranslationRow::LOCALE.eq(locale.clone()))
+                .exec()
                 .await?;
-            category_translation::ActiveModel {
-                id: Set(Uuid::now_v7()),
-                tenant_id: Set(tenant.id().as_uuid()),
-                category_id: Set(id),
-                locale: Set(locale),
-                name: Set(name),
-                slug: Set(slug.clone()),
-            }
-            .insert(transaction)
-            .await
-            .map_err(|error| slug_conflict(error, &slug))?;
+            let row = CategoryTranslationRow {
+                id: Uuid::now_v7(),
+                tenant_id: TenantKey::new(tenant.id()),
+                category_id: id,
+                locale,
+                name,
+                slug: slug.clone(),
+            };
+            transaction.insert(row).exec().await.map_err(|error| slug_conflict(error, &slug))?;
         }
         Ok(())
     }
@@ -153,8 +142,8 @@ impl CatalogService {
         let id = Uuid::now_v7();
         let texts = self.check_category_texts(tenant, &input.texts, id).await?;
         let actor = Actor::from(principal);
-        let transaction = tenant.database().begin_write().await?;
-        let tree = self.lock_tree(&transaction, tenant).await?;
+        let transaction = tenant.db().begin_write().await?;
+        let tree = self.lock_tree(&transaction).await?;
         let depth = match input.parent_id {
             Some(parent) => {
                 let parent = tree
@@ -174,38 +163,36 @@ impl CatalogService {
         }
         let siblings = tree.iter().filter(|row| row.parent_id == input.parent_id).count();
         let now = now();
-        let row = category::ActiveModel {
-            id: Set(id),
-            tenant_id: Set(tenant.id().as_uuid()),
-            parent_id: Set(input.parent_id),
-            depth: Set(depth),
-            position: Set(input.position.unwrap_or(i32::try_from(siblings).unwrap_or(i32::MAX))),
-            visible: Set(input.visible),
-            created_at: Set(now),
-            updated_at: Set(now),
-        }
-        .insert(&transaction)
-        .await?;
+        let row = CategoryRow {
+            id,
+            tenant_id: TenantKey::new(tenant.id()),
+            parent_id: input.parent_id,
+            depth,
+            position: input.position.unwrap_or(i32::try_from(siblings).unwrap_or(i32::MAX)),
+            visible: input.visible,
+            created_at: now,
+            updated_at: now,
+        };
+        transaction.insert(row.clone()).exec().await?;
         // Đường tổ tiên: chính nó, rồi mọi tổ tiên của cha.
         let mut ancestors = vec![(id, 0)];
         if let Some(parent) = input.parent_id {
-            let above = category_path::Entity::find()
-                .filter(category_path::Column::DescendantId.eq(parent))
-                .scoped(tenant)
-                .all(&transaction)
+            let above = transaction
+                .find::<CategoryPathRow>()
+                .filter(CategoryPathRow::DESCENDANT_ID.eq(parent))
+                .all()
                 .await?;
             ancestors.extend(above.into_iter().map(|path| (path.ancestor_id, path.depth + 1)));
         }
         for (ancestor, distance) in ancestors {
-            category_path::ActiveModel {
-                id: Set(Uuid::now_v7()),
-                tenant_id: Set(tenant.id().as_uuid()),
-                ancestor_id: Set(ancestor),
-                descendant_id: Set(id),
-                depth: Set(distance),
-            }
-            .insert(&transaction)
-            .await?;
+            let path = CategoryPathRow {
+                id: Uuid::now_v7(),
+                tenant_id: TenantKey::new(tenant.id()),
+                ancestor_id: ancestor,
+                descendant_id: id,
+                depth: distance,
+            };
+            transaction.insert(path).exec().await?;
         }
         self.write_texts(&transaction, tenant, id, texts).await?;
         let event = events::CategoryChanged(Change { before: None, after: Some(snapshot(&row)) });
@@ -221,18 +208,19 @@ impl CatalogService {
         &self,
         tenant: &TenantContext,
     ) -> Result<Vec<CategoryDetail>, Error> {
-        let read = tenant.database().read();
-        let rows = category::Entity::find()
-            .scoped(tenant)
-            .order_by_asc(category::Column::Depth)
-            .order_by_asc(category::Column::Position)
-            .order_by_asc(category::Column::Id)
-            .all(read)
+        let db = tenant.db();
+        let read = db.read();
+        let rows = read
+            .find::<CategoryRow>()
+            .order_asc(CategoryRow::DEPTH)
+            .order_asc(CategoryRow::POSITION)
+            .order_asc(CategoryRow::ID)
+            .all()
             .await?;
-        let texts = category_translation::Entity::find()
-            .scoped(tenant)
-            .order_by_asc(category_translation::Column::Locale)
-            .all(read)
+        let texts = read
+            .find::<CategoryTranslationRow>()
+            .order_asc(CategoryTranslationRow::LOCALE)
+            .all()
             .await?;
         Ok(rows
             .into_iter()
@@ -249,17 +237,19 @@ impl CatalogService {
         tenant: &TenantContext,
         id: Uuid,
     ) -> Result<CategoryDetail, Error> {
-        let read = tenant.database().read();
-        let category = category::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(read)
+        let db = tenant.db();
+        let read = db.read();
+        let category = read
+            .find::<CategoryRow>()
+            .filter(CategoryRow::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| errors::category_not_found(id))?;
-        let translations = category_translation::Entity::find()
-            .filter(category_translation::Column::CategoryId.eq(id))
-            .scoped(tenant)
-            .order_by_asc(category_translation::Column::Locale)
-            .all(read)
+        let translations = read
+            .find::<CategoryTranslationRow>()
+            .filter(CategoryTranslationRow::CATEGORY_ID.eq(id))
+            .order_asc(CategoryTranslationRow::LOCALE)
+            .all()
             .await?;
         Ok(CategoryDetail { category, translations })
     }
@@ -281,21 +271,33 @@ impl CatalogService {
             self.check_category_texts(tenant, &texts, id).await?
         };
         let actor = Actor::from(principal);
-        let transaction = tenant.database().begin_write().await?;
-        let before = category::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(&transaction)
+        let transaction = tenant.db().begin_write().await?;
+        // Khoá dòng tới hết transaction: hai lần sửa đồng thời đi lần lượt, lần sau đọc bản của lần trước.
+        let before = transaction
+            .find::<CategoryRow>()
+            .filter(CategoryRow::ID.eq(id))
+            .for_update()
+            .one()
             .await?
             .ok_or_else(|| errors::category_not_found(id))?;
-        let mut row = before.clone().into_active_model();
+        let mut after = before.clone();
         if let Some(visible) = visible {
-            row.visible = Set(visible);
+            after.visible = visible;
         }
         if let Some(position) = position {
-            row.position = Set(position);
+            after.position = position;
         }
-        row.updated_at = Set(now());
-        let after = row.update(&transaction).await?;
+        after.updated_at = now();
+        // Chỉ ghi trường người gọi đổi (cùng `updated_at` mới).
+        crate::entity::changed_fields!(
+            transaction.update::<CategoryRow>().set(CategoryRow::UPDATED_AT, after.updated_at),
+            before,
+            after,
+            CategoryRow { visible => VISIBLE, position => POSITION }
+        )
+        .filter(CategoryRow::ID.eq(id))
+        .exec()
+        .await?;
         self.write_texts(&transaction, tenant, id, texts).await?;
         let event = events::CategoryChanged(Change {
             before: Some(snapshot(&before)),
@@ -319,17 +321,17 @@ impl CatalogService {
     ) -> Result<CategoryDetail, Error> {
         principal.require(&CATEGORIES_MANAGE)?;
         let actor = Actor::from(principal);
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         // Khoá cả cây TRƯỚC khi đọc đường: lần dời đồng thời chờ tới khi lần này commit, rồi đọc
         // cây mới (Postgres đọc lại dòng sau khi chờ khoá).
-        let tree = self.lock_tree(&transaction, tenant).await?;
+        let tree = self.lock_tree(&transaction).await?;
         let before = tree
             .iter()
             .find(|row| row.id == id)
             .cloned()
             .ok_or_else(|| errors::category_not_found(id))?;
-        let paths = category_path::Entity::find().scoped(tenant).all(&transaction).await?;
-        let subtree: Vec<&category_path::Model> =
+        let paths = transaction.find::<CategoryPathRow>().all().await?;
+        let subtree: Vec<&CategoryPathRow> =
             paths.iter().filter(|path| path.ancestor_id == id).collect();
         let parent_depth = match parent_id {
             Some(parent) => {
@@ -358,44 +360,46 @@ impl CatalogService {
             .map(|path| path.ancestor_id)
             .collect();
         // Bỏ đường từ tổ tiên cũ tới mọi nút của nhánh, rồi nối tổ tiên mới.
-        category_path::Entity::delete_many()
-            .filter(category_path::Column::DescendantId.is_in(descendants.clone()))
-            .filter(category_path::Column::AncestorId.is_in(old_ancestors))
-            .scoped(tenant)
-            .exec(&transaction)
+        transaction
+            .delete::<CategoryPathRow>()
+            .filter(CategoryPathRow::DESCENDANT_ID.is_in(descendants.clone()))
+            .filter(CategoryPathRow::ANCESTOR_ID.is_in(old_ancestors))
+            .exec()
             .await?;
         if let Some(parent) = parent_id {
-            let above: Vec<&category_path::Model> =
+            let above: Vec<&CategoryPathRow> =
                 paths.iter().filter(|path| path.descendant_id == parent).collect();
             for below in &subtree {
                 for over in &above {
-                    category_path::ActiveModel {
-                        id: Set(Uuid::now_v7()),
-                        tenant_id: Set(tenant.id().as_uuid()),
-                        ancestor_id: Set(over.ancestor_id),
-                        descendant_id: Set(below.descendant_id),
-                        depth: Set(over.depth + 1 + below.depth),
-                    }
-                    .insert(&transaction)
-                    .await?;
+                    let path = CategoryPathRow {
+                        id: Uuid::now_v7(),
+                        tenant_id: TenantKey::new(tenant.id()),
+                        ancestor_id: over.ancestor_id,
+                        descendant_id: below.descendant_id,
+                        depth: over.depth + 1 + below.depth,
+                    };
+                    transaction.insert(path).exec().await?;
                 }
             }
         }
         // Độ sâu mới của mọi nút trong nhánh.
         for below in &subtree {
             if let Some(node) = tree.iter().find(|row| row.id == below.descendant_id) {
-                let mut row = node.clone().into_active_model();
-                row.depth = Set(parent_depth + 1 + below.depth);
-                if node.id == id {
-                    row.parent_id = Set(parent_id);
-                }
-                row.updated_at = Set(now());
-                row.update(&transaction).await?;
+                let parent = if node.id == id { parent_id } else { node.parent_id };
+                transaction
+                    .update::<CategoryRow>()
+                    .set(CategoryRow::DEPTH, parent_depth + 1 + below.depth)
+                    .set(CategoryRow::PARENT_ID, parent)
+                    .set(CategoryRow::UPDATED_AT, now())
+                    .filter(CategoryRow::ID.eq(node.id))
+                    .exec()
+                    .await?;
             }
         }
-        let after = category::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(&transaction)
+        let after = transaction
+            .find::<CategoryRow>()
+            .filter(CategoryRow::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| errors::category_not_found(id))?;
         let event = events::CategoryChanged(Change {
@@ -418,36 +422,32 @@ impl CatalogService {
     ) -> Result<(), Error> {
         principal.require(&CATEGORIES_MANAGE)?;
         let actor = Actor::from(principal);
-        let transaction = tenant.database().begin_write().await?;
-        let tree = self.lock_tree(&transaction, tenant).await?;
+        let transaction = tenant.db().begin_write().await?;
+        let tree = self.lock_tree(&transaction).await?;
         let before = tree
             .iter()
             .find(|row| row.id == id)
             .cloned()
             .ok_or_else(|| errors::category_not_found(id))?;
-        let products = product_category::Entity::find()
-            .filter(product_category::Column::CategoryId.eq(id))
-            .scoped(tenant)
-            .count(&transaction)
+        let products = transaction
+            .find::<ProductCategoryRow>()
+            .filter(ProductCategoryRow::CATEGORY_ID.eq(id))
+            .exists()
             .await?;
-        if products > 0 || tree.iter().any(|row| row.parent_id == Some(id)) {
+        if products || tree.iter().any(|row| row.parent_id == Some(id)) {
             return Err(errors::category_not_empty());
         }
-        category_translation::Entity::delete_many()
-            .filter(category_translation::Column::CategoryId.eq(id))
-            .scoped(tenant)
-            .exec(&transaction)
+        transaction
+            .delete::<CategoryTranslationRow>()
+            .filter(CategoryTranslationRow::CATEGORY_ID.eq(id))
+            .exec()
             .await?;
-        category_path::Entity::delete_many()
-            .filter(category_path::Column::DescendantId.eq(id))
-            .scoped(tenant)
-            .exec(&transaction)
+        transaction
+            .delete::<CategoryPathRow>()
+            .filter(CategoryPathRow::DESCENDANT_ID.eq(id))
+            .exec()
             .await?;
-        category::Entity::delete_many()
-            .filter(category::Column::Id.eq(id))
-            .scoped(tenant)
-            .exec(&transaction)
-            .await?;
+        transaction.delete::<CategoryRow>().filter(CategoryRow::ID.eq(id)).exec().await?;
         let event =
             events::CategoryChanged(Change { before: Some(snapshot(&before)), after: None });
         self.outbox
@@ -458,10 +458,9 @@ impl CatalogService {
     }
 
     /// `ids` lọc còn các danh mục có thật của khách, giữ thứ tự, bỏ trùng; ID lạ → 404.
-    pub(crate) async fn existing_categories<C: ConnectionTrait>(
+    pub(crate) async fn existing_categories(
         &self,
-        connection: &C,
-        tenant: &TenantContext,
+        connection: &impl Handle<Access = InTenant>,
         ids: &[Uuid],
     ) -> Result<Vec<Uuid>, Error> {
         let mut unique = Vec::new();
@@ -473,13 +472,14 @@ impl CatalogService {
         if unique.is_empty() {
             return Ok(unique);
         }
-        let found: Vec<Uuid> = category::Entity::find()
-            .filter(category::Column::Id.is_in(unique.clone()))
-            .scoped(tenant)
-            .all(connection)
+        let found: Vec<Uuid> = connection
+            .find::<CategoryRow>()
+            .filter(CategoryRow::ID.is_in(unique.clone()))
+            .select((CategoryRow::ID,))
+            .all()
             .await?
             .into_iter()
-            .map(|row| row.id)
+            .map(|(id,)| id)
             .collect();
         match unique.iter().find(|id| !found.contains(id)) {
             Some(missing) => Err(errors::category_not_found(*missing)),
@@ -488,39 +488,40 @@ impl CatalogService {
     }
 
     /// Danh mục `id` và mọi danh mục con cháu.
-    pub(crate) async fn descendants<C: ConnectionTrait>(
+    pub(crate) async fn descendants(
         &self,
-        connection: &C,
-        tenant: &TenantContext,
+        connection: &impl Handle<Access = InTenant>,
         id: Uuid,
     ) -> Result<Vec<Uuid>, Error> {
-        Ok(category_path::Entity::find()
-            .filter(category_path::Column::AncestorId.eq(id))
-            .scoped(tenant)
-            .all(connection)
+        Ok(connection
+            .find::<CategoryPathRow>()
+            .filter(CategoryPathRow::ANCESTOR_ID.eq(id))
+            .select((CategoryPathRow::DESCENDANT_ID,))
+            .all()
             .await?
             .into_iter()
-            .map(|path| path.descendant_id)
+            .map(|(id,)| id)
             .collect())
     }
 
     /// Mọi tổ tiên (gồm chính nó) của các danh mục `ids`, bỏ trùng.
-    pub(crate) async fn with_ancestors<C: ConnectionTrait>(
+    pub(crate) async fn with_ancestors(
         &self,
-        connection: &C,
-        tenant: &TenantContext,
+        connection: &impl Handle<Access = InTenant>,
         ids: &[Uuid],
     ) -> Result<Vec<(Uuid, Uuid, i32)>, Error> {
         if ids.is_empty() {
             return Ok(Vec::new());
         }
-        Ok(category_path::Entity::find()
-            .filter(category_path::Column::DescendantId.is_in(ids.iter().copied()))
-            .scoped(tenant)
-            .all(connection)
-            .await?
-            .into_iter()
-            .map(|path| (path.descendant_id, path.ancestor_id, path.depth))
-            .collect())
+        connection
+            .find::<CategoryPathRow>()
+            .filter(CategoryPathRow::DESCENDANT_ID.is_in(ids.iter().copied()))
+            .select((
+                CategoryPathRow::DESCENDANT_ID,
+                CategoryPathRow::ANCESTOR_ID,
+                CategoryPathRow::DEPTH,
+            ))
+            .all()
+            .await
     }
 }

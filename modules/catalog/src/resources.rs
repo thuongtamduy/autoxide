@@ -14,16 +14,19 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::resource::{
     BadgeResolver, Resource, ResourceChange, ResourceEvent, ResourceRef, ResourceResolver,
 };
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder};
+use autoxide_kernel::tenancy::TenantContext;
 use uuid::Uuid;
 
 use crate::api::events::{PRODUCT_ARCHIVED, PRODUCT_DELETED};
-use crate::entity::{product, product_media, translation};
+use crate::entity::category::CategoryRow;
+use crate::entity::product::ProductRow;
+use crate::entity::product_media::ProductMediaRow;
+use crate::entity::translation::TranslationRow;
 use crate::permissions::PRODUCTS_WRITE;
 use crate::service::{CatalogService, at};
 
@@ -66,33 +69,32 @@ impl ResourceResolver for ProductResolver {
         if wanted.is_empty() {
             return Ok(HashMap::new());
         }
-        let read = tenant.database().read();
-        let rows = product::Entity::find()
-            .filter(product::Column::Id.is_in(wanted.clone()))
-            .scoped(tenant)
-            .all(read)
-            .await?;
-        let texts = translation::Entity::find()
-            .filter(translation::Column::ProductId.is_in(wanted.clone()))
-            .scoped(tenant)
-            .all(read)
+        let db = tenant.db();
+        let read = db.read();
+        let rows =
+            read.find::<ProductRow>().filter(ProductRow::ID.is_in(wanted.clone())).all().await?;
+        let texts = read
+            .find::<TranslationRow>()
+            .filter(TranslationRow::PRODUCT_ID.is_in(wanted.clone()))
+            .all()
             .await?;
         // Ảnh đầu tiên: thứ tự giảm, ảnh vị trí nhỏ nhất ghi sau cùng.
         let mut images: HashMap<Uuid, Uuid> = HashMap::new();
-        for row in product_media::Entity::find()
-            .filter(product_media::Column::ProductId.is_in(wanted))
-            .scoped(tenant)
-            .order_by_desc(product_media::Column::Position)
-            .all(read)
+        for (product_id, media_id) in read
+            .find::<ProductMediaRow>()
+            .filter(ProductMediaRow::PRODUCT_ID.is_in(wanted))
+            .order_desc(ProductMediaRow::POSITION)
+            .select((ProductMediaRow::PRODUCT_ID, ProductMediaRow::MEDIA_ID))
+            .all()
             .await?
         {
-            images.insert(row.product_id, row.media_id);
+            images.insert(product_id, media_id);
         }
         let prefix = &self.0.config.product_path_prefix;
         Ok(rows
             .into_iter()
             .map(|row| {
-                let own: Vec<&translation::Model> =
+                let own: Vec<&TranslationRow> =
                     texts.iter().filter(|text| text.product_id == row.id).collect();
                 // Ngôn ngữ hỏi; không hỏi thì ngôn ngữ mặc định của sản phẩm.
                 let wanted = locale.unwrap_or(&row.default_locale);
@@ -159,11 +161,13 @@ impl ResourceResolver for CategoryResolver {
                     .locale(Some(row.text.locale.clone())),
                 None => {
                     // Có mà không hiện được thì vẫn trả (không công khai), không có thì vắng.
-                    let exists = crate::entity::category::Entity::find_by_id(id)
-                        .scoped(tenant)
-                        .one(tenant.database().read())
-                        .await?
-                        .is_some();
+                    let exists = tenant
+                        .db()
+                        .read()
+                        .find::<CategoryRow>()
+                        .filter(CategoryRow::ID.eq(id))
+                        .exists()
+                        .await?;
                     if !exists {
                         continue;
                     }
@@ -214,11 +218,12 @@ impl BadgeResolver for SellerBadge {
         author: &Principal,
     ) -> Result<Vec<&'static str>, Error> {
         let Ok(id) = id.parse::<Uuid>() else { return Ok(Vec::new()) };
-        let read = tenant.database().read();
-        let Some(row) = product::Entity::find_by_id(id).scoped(tenant).one(read).await? else {
+        let db = tenant.db();
+        let read = db.read();
+        let Some(row) = read.find::<ProductRow>().filter(ProductRow::ID.eq(id)).one().await? else {
             return Ok(Vec::new());
         };
-        let manages = author.require_at(read, &PRODUCTS_WRITE, at(row.org_id)).await.is_ok();
+        let manages = author.require_at(&read, &PRODUCTS_WRITE, at(row.org_id)).await.is_ok();
         Ok(if manages { vec![SELLER] } else { Vec::new() })
     }
 }

@@ -5,17 +5,16 @@
 
 use std::collections::HashMap;
 
+use autoxide_kernel::db::{Queries as _, count};
 use autoxide_kernel::error::Error;
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::tenancy::Site;
-use sea_orm::sea_query::{Alias, Expr, Query};
-use sea_orm::{
-    ColumnTrait, Condition, EntityTrait, Order, PaginatorTrait, QueryFilter, QueryOrder,
-    QuerySelect,
-};
 use uuid::Uuid;
 
-use crate::entity::{attribute, attribute_option, product_attribute, storefront_entry};
+use crate::entity::attribute::AttributeRow;
+use crate::entity::attribute_option::AttributeOptionRow;
+use crate::entity::product_attribute::ProductAttributeRow;
+use crate::entity::storefront_entry::StorefrontEntryRow;
 use crate::public::{PublicFilter, pick};
 use crate::public_filter::Skip;
 use crate::service::CatalogService;
@@ -60,38 +59,39 @@ impl CatalogService {
         site: &Site,
         filter: &PublicFilter,
     ) -> Result<Facets, Error> {
-        let read = tenant.database().read();
+        let db = tenant.db();
+        let read = db.read();
         // Kiểm mọi bộ lọc một lần (lỗi 422 gom một lần) và đếm tổng.
-        let all = self.filter_condition(tenant, site, filter, Skip::default()).await?;
-        let total = storefront_entry::Entity::find().filter(all).scoped(tenant).count(read).await?;
-        let attributes = attribute::Entity::find()
-            .filter(attribute::Column::Filterable.eq(true))
-            .filter(attribute::Column::DataType.is_in(["option", "options", "boolean"]))
-            .scoped(tenant)
-            .order_by_asc(attribute::Column::Code)
+        let all = self.filter_condition(&read, tenant, site, filter, Skip::default()).await?;
+        let total = count_of(read.find::<StorefrontEntryRow>().filter(all).count().await?);
+        let attributes = read
+            .find::<AttributeRow>()
+            .filter(AttributeRow::FILTERABLE.eq(true))
+            .filter(
+                AttributeRow::DATA_TYPE.is_in(["option", "options", "boolean"].map(str::to_owned)),
+            )
+            .order_asc(AttributeRow::CODE)
             .limit(MAX_ATTRIBUTES)
-            .all(read)
+            .all()
             .await?;
         let mut out = Vec::new();
         for found in attributes {
             let skip = Skip { attribute: Some(found.code.as_str()), seller: false };
-            let condition = self.filter_condition(tenant, site, filter, skip).await?;
-            let products = in_storefront(tenant, condition);
-            let counted = |column: product_attribute::Column| {
-                product_attribute::Entity::find()
-                    .select_only()
-                    .column(column)
-                    .column_as(product_attribute::Column::Id.count(), "n")
-                    .filter(product_attribute::Column::AttributeId.eq(found.id))
-                    .filter(product_attribute::Column::ProductId.in_subquery(products.clone()))
-                    .scoped(tenant)
-                    .group_by(column)
-                    .order_by(Expr::col(Alias::new("n")), Order::Desc)
-                    .limit(MAX_VALUES)
-            };
+            let condition = self.filter_condition(&read, tenant, site, filter, skip).await?;
+            // Sản phẩm của các dòng storefront khớp `condition` (câu con, không đổ ID ra bộ nhớ).
+            let products = || read.sub(StorefrontEntryRow::PRODUCT_ID).filter(condition.clone());
+            let counted = read
+                .find::<ProductAttributeRow>()
+                .filter(ProductAttributeRow::ATTRIBUTE_ID.eq(found.id))
+                .filter(ProductAttributeRow::PRODUCT_ID.in_sub(products()));
             let values = if found.data_type == "boolean" {
-                let rows: Vec<(Option<bool>, i64)> =
-                    counted(product_attribute::Column::ValueBoolean).into_tuple().all(read).await?;
+                let rows: Vec<(Option<bool>, i64)> = counted
+                    .select((ProductAttributeRow::VALUE_BOOLEAN, count::<ProductAttributeRow>()))
+                    .group_by(ProductAttributeRow::VALUE_BOOLEAN)
+                    .order_by_agg_desc(count::<ProductAttributeRow>())
+                    .limit(MAX_VALUES)
+                    .all()
+                    .await?;
                 rows.into_iter()
                     .filter_map(|(value, count)| {
                         let value = value?.to_string();
@@ -99,17 +99,21 @@ impl CatalogService {
                     })
                     .collect()
             } else {
-                let rows: Vec<(Option<Uuid>, i64)> =
-                    counted(product_attribute::Column::OptionId).into_tuple().all(read).await?;
-                let options: HashMap<Uuid, attribute_option::Model> =
-                    attribute_option::Entity::find()
-                        .filter(attribute_option::Column::AttributeId.eq(found.id))
-                        .scoped(tenant)
-                        .all(read)
-                        .await?
-                        .into_iter()
-                        .map(|option| (option.id, option))
-                        .collect();
+                let rows: Vec<(Option<Uuid>, i64)> = counted
+                    .select((ProductAttributeRow::OPTION_ID, count::<ProductAttributeRow>()))
+                    .group_by(ProductAttributeRow::OPTION_ID)
+                    .order_by_agg_desc(count::<ProductAttributeRow>())
+                    .limit(MAX_VALUES)
+                    .all()
+                    .await?;
+                let options: HashMap<Uuid, AttributeOptionRow> = read
+                    .find::<AttributeOptionRow>()
+                    .filter(AttributeOptionRow::ATTRIBUTE_ID.eq(found.id))
+                    .all()
+                    .await?
+                    .into_iter()
+                    .map(|option| (option.id, option))
+                    .collect();
                 rows.into_iter()
                     .filter_map(|(id, count)| {
                         let option = options.get(&id?)?;
@@ -128,18 +132,15 @@ impl CatalogService {
             });
         }
         let skip = Skip { attribute: None, seller: true };
-        let condition = self.filter_condition(tenant, site, filter, skip).await?;
-        let rows: Vec<(Uuid, i64)> = storefront_entry::Entity::find()
-            .select_only()
-            .column(storefront_entry::Column::OwnerOrgId)
-            .column_as(storefront_entry::Column::Id.count(), "n")
+        let condition = self.filter_condition(&read, tenant, site, filter, skip).await?;
+        let rows: Vec<(Uuid, i64)> = read
+            .find::<StorefrontEntryRow>()
             .filter(condition)
-            .scoped(tenant)
-            .group_by(storefront_entry::Column::OwnerOrgId)
-            .order_by(Expr::col(Alias::new("n")), Order::Desc)
+            .select((StorefrontEntryRow::OWNER_ORG_ID, count::<StorefrontEntryRow>()))
+            .group_by(StorefrontEntryRow::OWNER_ORG_ID)
+            .order_by_agg_desc(count::<StorefrontEntryRow>())
             .limit(MAX_VALUES)
-            .into_tuple()
-            .all(read)
+            .all()
             .await?;
         let owners: Vec<Uuid> = rows.iter().map(|(owner, _)| *owner).collect();
         let names = self.seller_names(tenant, &owners).await?;
@@ -153,19 +154,6 @@ impl CatalogService {
             .collect();
         Ok(Facets { total, attributes: out, sellers })
     }
-}
-
-/// Subquery "ID sản phẩm của các dòng storefront khớp `condition`".
-fn in_storefront(
-    tenant: &TenantContext,
-    condition: Condition,
-) -> sea_orm::sea_query::SelectStatement {
-    Query::select()
-        .column(storefront_entry::Column::ProductId)
-        .from(storefront_entry::Entity)
-        .and_where(storefront_entry::Column::TenantId.eq(tenant.id().as_uuid()))
-        .cond_where(condition)
-        .to_owned()
 }
 
 fn count_of(count: i64) -> u64 {

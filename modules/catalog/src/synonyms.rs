@@ -3,13 +3,13 @@
 //! (`search::fold`) vì tìm so trên `search_key` cùng dạng.
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::search;
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use sea_orm::{ActiveModelTrait, EntityTrait, QueryOrder, Set};
+use autoxide_kernel::tenancy::TenantContext;
 use uuid::Uuid;
 
-use crate::entity::synonym;
+use crate::entity::synonym::SynonymRow;
 use crate::permissions::CATEGORIES_MANAGE;
 use crate::service::{CatalogService, now};
 
@@ -28,11 +28,8 @@ impl CatalogService {
         &self,
         tenant: &TenantContext,
     ) -> Result<Vec<Vec<String>>, Error> {
-        let rows = synonym::Entity::find()
-            .scoped(tenant)
-            .order_by_asc(synonym::Column::Position)
-            .all(tenant.database().read())
-            .await?;
+        let rows =
+            tenant.db().read().find::<SynonymRow>().order_asc(SynonymRow::POSITION).all().await?;
         Ok(rows
             .into_iter()
             .map(|row| serde_json::from_str(&row.terms).unwrap_or_default())
@@ -88,19 +85,19 @@ impl CatalogService {
         if !problems.is_empty() {
             return Err(Error::validation(problems));
         }
-        let transaction = tenant.database().begin_write().await?;
-        synonym::Entity::delete_many().scoped(tenant).exec(&transaction).await?;
+        let transaction = tenant.db().begin_write().await?;
+        transaction.delete::<SynonymRow>().exec().await?;
+        let mut rows = Vec::new();
         for (position, terms) in clean.iter().enumerate() {
-            synonym::ActiveModel {
-                id: Set(Uuid::now_v7()),
-                tenant_id: Set(tenant.id().as_uuid()),
-                position: Set(i32::try_from(position).unwrap_or(i32::MAX)),
-                terms: Set(serde_json::to_string(terms).map_err(Error::internal)?),
-                updated_at: Set(now()),
-            }
-            .insert(&transaction)
-            .await?;
+            rows.push(SynonymRow {
+                id: Uuid::now_v7(),
+                tenant_id: TenantKey::new(tenant.id()),
+                position: i32::try_from(position).unwrap_or(i32::MAX),
+                terms: serde_json::to_string(terms).map_err(Error::internal)?,
+                updated_at: now(),
+            });
         }
+        transaction.insert_many(rows).exec().await?;
         transaction.commit().await?;
         Ok(clean)
     }

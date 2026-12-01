@@ -1,28 +1,44 @@
-//! Entity (SeaORM) của các bảng `catalog_…` — mọi bảng là cấp khách hàng (`tenant_id`). Chỉ dùng
-//! trong module này.
+//! Dòng (`#[derive(Record)]`, lớp `db` của kernel) của các bảng `catalog_…`: mọi bảng là cấp khách hàng (`tenant_id`),
+//! trừ `catalog_restriction_rules` (dữ liệu luật dùng chung ở mặt điều khiển). Chỉ dùng trong module này.
 
-/// `impl TenantScoped` cho entity có cột `tenant_id`.
-macro_rules! tenant_scoped {
-    () => {
-        impl autoxide_kernel::tenancy::TenantScoped for Entity {
-            fn tenant_column() -> Self::Column {
-                Column::TenantId
-            }
-        }
-    };
+/// `UPDATE` đặt từng trường của `row` vào cột cùng tên (`update.set(Rec::COL, row.field.clone())` cho mỗi cặp):
+/// thay cả dòng mà không viết lặp. `set_fields!(update, row, Rec { title => TITLE, … })`.
+macro_rules! set_fields {
+    ($update:expr, $row:expr, $record:ident { $($field:ident => $column:ident),* $(,)? }) => {{
+        let update = $update;
+        $(let update = update.set($record::$column, $row.$field.clone());)*
+        update
+    }};
 }
+pub(crate) use set_fields;
+
+/// Như [`set_fields!`], nhưng chỉ đặt cột mà `after` khác `before` (`changed_fields!(update, before, after, Rec { … })`):
+/// cột không đổi giữ nguyên giá trị trong database — một cột dẫn xuất vừa tính lại trong cùng transaction (vd
+/// `readiness`) không bị bản đọc trước đó ghi đè.
+macro_rules! changed_fields {
+    ($update:expr, $before:expr, $after:expr, $record:ident { $($field:ident => $column:ident),* $(,)? }) => {{
+        let update = $update;
+        $(let update = if $before.$field != $after.$field {
+            update.set($record::$column, $after.$field.clone())
+        } else {
+            update
+        };)*
+        update
+    }};
+}
+pub(crate) use changed_fields;
 
 pub(crate) mod product {
     use autoxide_kernel::time::Timestamp;
-    use sea_orm::entity::prelude::*;
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "catalog_products")]
-    pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+    /// Dòng của `catalog_products` qua lớp `db` của kernel (D-20261126-kernel-data-layer).
+    #[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "catalog_products", scope = tenant)]
+    pub(crate) struct ProductRow {
+        #[record(primary_key)]
         pub id: Uuid,
-        pub tenant_id: Uuid,
+        pub tenant_id: autoxide_kernel::db::TenantKey,
         pub org_id: Uuid,
         pub kind: String,
         pub status: String,
@@ -44,22 +60,19 @@ pub(crate) mod product {
         pub activated_at: Option<Timestamp>,
         pub ever_active: bool,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
 }
 
 pub(crate) mod translation {
     use autoxide_kernel::time::Timestamp;
-    use sea_orm::entity::prelude::*;
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "catalog_product_translations")]
-    pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+    /// Dòng của `catalog_product_translations` qua lớp `db` của kernel (D-20261126-kernel-data-layer).
+    #[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "catalog_product_translations", scope = tenant)]
+    pub(crate) struct TranslationRow {
+        #[record(primary_key)]
         pub id: Uuid,
-        pub tenant_id: Uuid,
+        pub tenant_id: autoxide_kernel::db::TenantKey,
         pub product_id: Uuid,
         pub locale: String,
         pub name: String,
@@ -72,64 +85,55 @@ pub(crate) mod translation {
         pub name_key: String,
         pub updated_at: Timestamp,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
 }
 
 pub(crate) mod option {
-    use sea_orm::entity::prelude::*;
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "catalog_options")]
-    pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+    /// Dòng của `catalog_options` qua lớp `db` của kernel (D-20261126-kernel-data-layer).
+    #[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "catalog_options", scope = tenant)]
+    pub(crate) struct OptionRow {
+        #[record(primary_key)]
         pub id: Uuid,
-        pub tenant_id: Uuid,
+        pub tenant_id: autoxide_kernel::db::TenantKey,
         pub product_id: Uuid,
         pub position: i32,
         /// JSON `{locale: tên}`.
         pub names: String,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
 }
 
 pub(crate) mod option_value {
-    use sea_orm::entity::prelude::*;
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "catalog_option_values")]
-    pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+    /// Dòng của `catalog_option_values` qua lớp `db` của kernel (D-20261126-kernel-data-layer).
+    #[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "catalog_option_values", scope = tenant)]
+    pub(crate) struct OptionValueRow {
+        #[record(primary_key)]
         pub id: Uuid,
-        pub tenant_id: Uuid,
+        pub tenant_id: autoxide_kernel::db::TenantKey,
         pub product_id: Uuid,
         pub option_id: Uuid,
         pub position: i32,
         /// JSON `{locale: nhãn}`.
         pub labels: String,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
 }
 
 pub(crate) mod variant {
     use autoxide_kernel::time::Date;
     use autoxide_kernel::time::Timestamp;
-    use sea_orm::entity::prelude::*;
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "catalog_variants")]
-    pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+    /// Dòng của `catalog_variants` qua lớp `db` của kernel (D-20261126-kernel-data-layer).
+    #[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "catalog_variants", scope = tenant)]
+    pub(crate) struct VariantRow {
+        #[record(primary_key)]
         pub id: Uuid,
-        pub tenant_id: Uuid,
+        pub tenant_id: autoxide_kernel::db::TenantKey,
         pub product_id: Uuid,
         pub sku: String,
         pub sku_key: String,
@@ -154,43 +158,37 @@ pub(crate) mod variant {
         pub net_quantity: Option<i64>,
         pub net_unit: Option<String>,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
 }
 
 pub(crate) mod product_media {
-    use sea_orm::entity::prelude::*;
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "catalog_product_media")]
-    pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+    /// Dòng của `catalog_product_media` qua lớp `db` của kernel (D-20261126-kernel-data-layer).
+    #[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "catalog_product_media", scope = tenant)]
+    pub(crate) struct ProductMediaRow {
+        #[record(primary_key)]
         pub id: Uuid,
-        pub tenant_id: Uuid,
+        pub tenant_id: autoxide_kernel::db::TenantKey,
         pub product_id: Uuid,
         pub media_id: Uuid,
         pub variant_id: Option<Uuid>,
         pub position: i32,
         pub alt: String,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
 }
 
 pub(crate) mod category {
     use autoxide_kernel::time::Timestamp;
-    use sea_orm::entity::prelude::*;
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "catalog_categories")]
-    pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+    /// Dòng của `catalog_categories` qua lớp `db` của kernel (D-20261126-kernel-data-layer).
+    #[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "catalog_categories", scope = tenant)]
+    pub(crate) struct CategoryRow {
+        #[record(primary_key)]
         pub id: Uuid,
-        pub tenant_id: Uuid,
+        pub tenant_id: autoxide_kernel::db::TenantKey,
         pub parent_id: Option<Uuid>,
         pub depth: i32,
         pub position: i32,
@@ -198,98 +196,83 @@ pub(crate) mod category {
         pub created_at: Timestamp,
         pub updated_at: Timestamp,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
 }
 
 pub(crate) mod category_path {
-    use sea_orm::entity::prelude::*;
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "catalog_category_paths")]
-    pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+    /// Dòng của `catalog_category_paths` qua lớp `db` của kernel (D-20261126-kernel-data-layer).
+    #[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "catalog_category_paths", scope = tenant)]
+    pub(crate) struct CategoryPathRow {
+        #[record(primary_key)]
         pub id: Uuid,
-        pub tenant_id: Uuid,
+        pub tenant_id: autoxide_kernel::db::TenantKey,
         pub ancestor_id: Uuid,
         pub descendant_id: Uuid,
         pub depth: i32,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
 }
 
 pub(crate) mod category_translation {
-    use sea_orm::entity::prelude::*;
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "catalog_category_translations")]
-    pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+    /// Dòng của `catalog_category_translations` qua lớp `db` của kernel (D-20261126-kernel-data-layer).
+    #[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "catalog_category_translations", scope = tenant)]
+    pub(crate) struct CategoryTranslationRow {
+        #[record(primary_key)]
         pub id: Uuid,
-        pub tenant_id: Uuid,
+        pub tenant_id: autoxide_kernel::db::TenantKey,
         pub category_id: Uuid,
         pub locale: String,
         pub name: String,
         pub slug: String,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
 }
 
 pub(crate) mod product_category {
-    use sea_orm::entity::prelude::*;
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "catalog_product_categories")]
-    pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+    /// Dòng của `catalog_product_categories` qua lớp `db` của kernel (D-20261126-kernel-data-layer).
+    #[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "catalog_product_categories", scope = tenant)]
+    pub(crate) struct ProductCategoryRow {
+        #[record(primary_key)]
         pub id: Uuid,
-        pub tenant_id: Uuid,
+        pub tenant_id: autoxide_kernel::db::TenantKey,
         pub product_id: Uuid,
         pub category_id: Uuid,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
 }
 
 pub(crate) mod bundle_component {
-    use sea_orm::entity::prelude::*;
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "catalog_bundle_components")]
-    pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+    /// Dòng của `catalog_bundle_components` qua lớp `db` của kernel (D-20261126-kernel-data-layer).
+    #[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "catalog_bundle_components", scope = tenant)]
+    pub(crate) struct BundleComponentRow {
+        #[record(primary_key)]
         pub id: Uuid,
-        pub tenant_id: Uuid,
+        pub tenant_id: autoxide_kernel::db::TenantKey,
         pub bundle_variant_id: Uuid,
         pub component_variant_id: Uuid,
         pub quantity: i64,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
 }
 
 pub(crate) mod price_list {
     use autoxide_kernel::time::Timestamp;
-    use sea_orm::entity::prelude::*;
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "catalog_price_lists")]
-    pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+    /// Dòng của `catalog_price_lists` qua lớp `db` của kernel (D-20261126-kernel-data-layer).
+    #[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "catalog_price_lists", scope = tenant)]
+    pub(crate) struct PriceListRow {
+        #[record(primary_key)]
         pub id: Uuid,
-        pub tenant_id: Uuid,
+        pub tenant_id: autoxide_kernel::db::TenantKey,
         pub org_id: Uuid,
         pub name: String,
         pub currency: String,
@@ -311,22 +294,19 @@ pub(crate) mod price_list {
         pub created_at: Timestamp,
         pub updated_at: Timestamp,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
 }
 
 pub(crate) mod price {
     use autoxide_kernel::time::Timestamp;
-    use sea_orm::entity::prelude::*;
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "catalog_prices")]
-    pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+    /// Dòng của `catalog_prices` qua lớp `db` của kernel (D-20261126-kernel-data-layer).
+    #[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "catalog_prices", scope = tenant)]
+    pub(crate) struct PriceRow {
+        #[record(primary_key)]
         pub id: Uuid,
-        pub tenant_id: Uuid,
+        pub tenant_id: autoxide_kernel::db::TenantKey,
         pub price_list_id: Uuid,
         pub variant_id: Uuid,
         pub amount_minor: i64,
@@ -341,22 +321,19 @@ pub(crate) mod price {
         pub created_by: Option<Uuid>,
         pub created_at: Timestamp,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
 }
 
 pub(crate) mod price_guard {
     use autoxide_kernel::time::Timestamp;
-    use sea_orm::entity::prelude::*;
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "catalog_price_guards")]
-    pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+    /// Dòng của `catalog_price_guards` qua lớp `db` của kernel (D-20261126-kernel-data-layer).
+    #[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "catalog_price_guards", scope = tenant)]
+    pub(crate) struct PriceGuardRow {
+        #[record(primary_key)]
         pub id: Uuid,
-        pub tenant_id: Uuid,
+        pub tenant_id: autoxide_kernel::db::TenantKey,
         pub org_id: Uuid,
         pub category_id: Option<Uuid>,
         pub currency: String,
@@ -367,44 +344,38 @@ pub(crate) mod price_guard {
         pub created_at: Timestamp,
         pub updated_at: Timestamp,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
 }
 
 pub(crate) mod variant_cost {
     use autoxide_kernel::time::Timestamp;
-    use sea_orm::entity::prelude::*;
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "catalog_variant_costs")]
-    pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+    /// Dòng của `catalog_variant_costs` qua lớp `db` của kernel (D-20261126-kernel-data-layer).
+    #[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "catalog_variant_costs", scope = tenant)]
+    pub(crate) struct VariantCostRow {
+        #[record(primary_key)]
         pub id: Uuid,
-        pub tenant_id: Uuid,
+        pub tenant_id: autoxide_kernel::db::TenantKey,
         pub org_id: Uuid,
         pub variant_id: Uuid,
         pub unit_cost_minor: i64,
         pub currency: String,
         pub updated_at: Timestamp,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
 }
 
 pub(crate) mod attribute {
     use autoxide_kernel::time::Timestamp;
-    use sea_orm::entity::prelude::*;
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "catalog_attributes")]
-    pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+    /// Dòng của `catalog_attributes` qua lớp `db` của kernel (D-20261126-kernel-data-layer).
+    #[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "catalog_attributes", scope = tenant)]
+    pub(crate) struct AttributeRow {
+        #[record(primary_key)]
         pub id: Uuid,
-        pub tenant_id: Uuid,
+        pub tenant_id: autoxide_kernel::db::TenantKey,
         pub code: String,
         /// `text`, `integer`, `decimal`, `boolean`, `date`, `option`, `options`.
         pub data_type: String,
@@ -416,43 +387,37 @@ pub(crate) mod attribute {
         pub legal_basis: Option<String>,
         pub updated_at: Timestamp,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
 }
 
 pub(crate) mod attribute_option {
-    use sea_orm::entity::prelude::*;
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "catalog_attribute_options")]
-    pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+    /// Dòng của `catalog_attribute_options` qua lớp `db` của kernel (D-20261126-kernel-data-layer).
+    #[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "catalog_attribute_options", scope = tenant)]
+    pub(crate) struct AttributeOptionRow {
+        #[record(primary_key)]
         pub id: Uuid,
-        pub tenant_id: Uuid,
+        pub tenant_id: autoxide_kernel::db::TenantKey,
         pub attribute_id: Uuid,
         pub code: String,
         /// JSON `{locale: nhãn}`.
         pub labels: String,
         pub position: i32,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
 }
 
 pub(crate) mod category_attribute {
     use autoxide_kernel::time::Date;
-    use sea_orm::entity::prelude::*;
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "catalog_category_attributes")]
-    pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+    /// Dòng của `catalog_category_attributes` qua lớp `db` của kernel (D-20261126-kernel-data-layer).
+    #[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "catalog_category_attributes", scope = tenant)]
+    pub(crate) struct CategoryAttributeRow {
+        #[record(primary_key)]
         pub id: Uuid,
-        pub tenant_id: Uuid,
+        pub tenant_id: autoxide_kernel::db::TenantKey,
         pub category_id: Uuid,
         pub attribute_id: Uuid,
         pub required: bool,
@@ -461,22 +426,19 @@ pub(crate) mod category_attribute {
         pub effective_to: Option<Date>,
         pub legal_basis: Option<String>,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
 }
 
 pub(crate) mod product_attribute {
     use autoxide_kernel::time::Date;
-    use sea_orm::entity::prelude::*;
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "catalog_product_attributes")]
-    pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+    /// Dòng của `catalog_product_attributes` qua lớp `db` của kernel (D-20261126-kernel-data-layer).
+    #[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "catalog_product_attributes", scope = tenant)]
+    pub(crate) struct ProductAttributeRow {
+        #[record(primary_key)]
         pub id: Uuid,
-        pub tenant_id: Uuid,
+        pub tenant_id: autoxide_kernel::db::TenantKey,
         pub product_id: Uuid,
         pub attribute_id: Uuid,
         pub value_text: Option<String>,
@@ -486,22 +448,19 @@ pub(crate) mod product_attribute {
         pub value_date: Option<Date>,
         pub option_id: Option<Uuid>,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
 }
 
 /// Dữ liệu luật dùng chung mọi khách (mặt điều khiển, D-198): không có `tenant_id`, đọc ở database
 /// điều khiển.
 pub(crate) mod restriction_rule {
     use autoxide_kernel::time::Date;
-    use sea_orm::entity::prelude::*;
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "catalog_restriction_rules")]
-    pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+    /// Dòng của `catalog_restriction_rules` qua lớp `db` của kernel (D-20261126-kernel-data-layer).
+    #[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "catalog_restriction_rules", scope = global)]
+    pub(crate) struct RestrictionRuleRow {
+        #[record(primary_key)]
         pub id: Uuid,
         pub jurisdiction: String,
         pub code: String,
@@ -517,40 +476,35 @@ pub(crate) mod restriction_rule {
         pub effective_to: Option<Date>,
         pub pack_version: String,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
 }
 
 pub(crate) mod category_restriction {
-    use sea_orm::entity::prelude::*;
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "catalog_category_restrictions")]
-    pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+    /// Dòng của `catalog_category_restrictions` qua lớp `db` của kernel (D-20261126-kernel-data-layer).
+    #[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "catalog_category_restrictions", scope = tenant)]
+    pub(crate) struct CategoryRestrictionRow {
+        #[record(primary_key)]
         pub id: Uuid,
-        pub tenant_id: Uuid,
+        pub tenant_id: autoxide_kernel::db::TenantKey,
         pub category_id: Uuid,
         pub rule_code: String,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
 }
 
 pub(crate) mod product_document {
     use autoxide_kernel::time::Date;
     use autoxide_kernel::time::Timestamp;
-    use sea_orm::entity::prelude::*;
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "catalog_product_documents")]
-    pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+    /// Dòng của `catalog_product_documents` qua lớp `db` của kernel (D-20261126-kernel-data-layer).
+    #[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "catalog_product_documents", scope = tenant)]
+    pub(crate) struct ProductDocumentRow {
+        #[record(primary_key)]
         pub id: Uuid,
-        pub tenant_id: Uuid,
+        pub tenant_id: autoxide_kernel::db::TenantKey,
         pub product_id: Uuid,
         pub org_id: Uuid,
         pub document_type: String,
@@ -561,22 +515,19 @@ pub(crate) mod product_document {
         pub file_key: Option<String>,
         pub created_at: Timestamp,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
 }
 
 pub(crate) mod rounding_rule {
     use autoxide_kernel::time::Timestamp;
-    use sea_orm::entity::prelude::*;
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "catalog_rounding_rules")]
-    pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+    /// Dòng của `catalog_rounding_rules` qua lớp `db` của kernel (D-20261126-kernel-data-layer).
+    #[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "catalog_rounding_rules", scope = tenant)]
+    pub(crate) struct RoundingRuleRow {
+        #[record(primary_key)]
         pub id: Uuid,
-        pub tenant_id: Uuid,
+        pub tenant_id: autoxide_kernel::db::TenantKey,
         pub name: String,
         pub step_minor: i64,
         /// `up`, `down`, `nearest`.
@@ -584,22 +535,19 @@ pub(crate) mod rounding_rule {
         pub ending_minor: Option<i64>,
         pub created_at: Timestamp,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
 }
 
 pub(crate) mod price_change {
     use autoxide_kernel::time::Timestamp;
-    use sea_orm::entity::prelude::*;
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "catalog_price_changes")]
-    pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+    /// Dòng của `catalog_price_changes` qua lớp `db` của kernel (D-20261126-kernel-data-layer).
+    #[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "catalog_price_changes", scope = tenant)]
+    pub(crate) struct PriceChangeRow {
+        #[record(primary_key)]
         pub id: Uuid,
-        pub tenant_id: Uuid,
+        pub tenant_id: autoxide_kernel::db::TenantKey,
         pub price_list_id: Uuid,
         /// JSON: danh mục, sản phẩm, biến thể.
         pub filter: String,
@@ -619,22 +567,19 @@ pub(crate) mod price_change {
         pub created_at: Timestamp,
         pub updated_at: Timestamp,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
 }
 
 pub(crate) mod storefront_entry {
     use autoxide_kernel::time::Timestamp;
-    use sea_orm::entity::prelude::*;
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "catalog_storefront_entries")]
-    pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+    /// Dòng của `catalog_storefront_entries` qua lớp `db` của kernel (D-20261126-kernel-data-layer).
+    #[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "catalog_storefront_entries", scope = tenant)]
+    pub(crate) struct StorefrontEntryRow {
+        #[record(primary_key)]
         pub id: Uuid,
-        pub tenant_id: Uuid,
+        pub tenant_id: autoxide_kernel::db::TenantKey,
         /// Nút bán có giá riêng (gốc, hay nút có bảng giá / tuỳ biến riêng).
         pub org_id: Uuid,
         pub product_id: Uuid,
@@ -658,65 +603,56 @@ pub(crate) mod storefront_entry {
         pub unit_price_minor: Option<i64>,
         pub unit_price_unit: Option<String>,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
 }
 
 pub(crate) mod store_override {
     use autoxide_kernel::time::Timestamp;
-    use sea_orm::entity::prelude::*;
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "catalog_store_overrides")]
-    pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+    /// Dòng của `catalog_store_overrides` qua lớp `db` của kernel (D-20261126-kernel-data-layer).
+    #[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "catalog_store_overrides", scope = tenant)]
+    pub(crate) struct StoreOverrideRow {
+        #[record(primary_key)]
         pub id: Uuid,
-        pub tenant_id: Uuid,
+        pub tenant_id: autoxide_kernel::db::TenantKey,
         pub org_id: Uuid,
         pub product_id: Uuid,
         pub hidden: bool,
         pub updated_at: Timestamp,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
 }
 
 pub(crate) mod synonym {
     use autoxide_kernel::time::Timestamp;
-    use sea_orm::entity::prelude::*;
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "catalog_synonyms")]
-    pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+    /// Dòng của `catalog_synonyms` qua lớp `db` của kernel (D-20261126-kernel-data-layer).
+    #[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "catalog_synonyms", scope = tenant)]
+    pub(crate) struct SynonymRow {
+        #[record(primary_key)]
         pub id: Uuid,
-        pub tenant_id: Uuid,
+        pub tenant_id: autoxide_kernel::db::TenantKey,
         pub position: i32,
         /// JSON danh sách từ đã bỏ dấu, chữ thường (`search::fold`).
         pub terms: String,
         pub updated_at: Timestamp,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
 }
 
 /// Bộ sưu tập sản phẩm (bước 55).
 pub(crate) mod collection {
     use autoxide_kernel::time::Timestamp;
-    use sea_orm::entity::prelude::*;
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "catalog_collections")]
-    pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+    /// Dòng của `catalog_collections` qua lớp `db` của kernel (D-20261126-kernel-data-layer).
+    #[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "catalog_collections", scope = tenant)]
+    pub(crate) struct CollectionRow {
+        #[record(primary_key)]
         pub id: Uuid,
-        pub tenant_id: Uuid,
+        pub tenant_id: autoxide_kernel::db::TenantKey,
         /// Nút sở hữu; gốc (= ID khách) cho cả khách.
         pub org_id: Uuid,
         /// `manual` hay `rule`.
@@ -736,21 +672,18 @@ pub(crate) mod collection {
         /// Chữ soạn từ gợi ý của AI (nhãn khi công khai).
         pub ai_assisted: bool,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
 }
 
 pub(crate) mod collection_text {
-    use sea_orm::entity::prelude::*;
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "catalog_collection_texts")]
-    pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+    /// Dòng của `catalog_collection_texts` qua lớp `db` của kernel (D-20261126-kernel-data-layer).
+    #[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "catalog_collection_texts", scope = tenant)]
+    pub(crate) struct CollectionTextRow {
+        #[record(primary_key)]
         pub id: Uuid,
-        pub tenant_id: Uuid,
+        pub tenant_id: autoxide_kernel::db::TenantKey,
         pub collection_id: Uuid,
         pub locale: String,
         pub title: String,
@@ -759,41 +692,35 @@ pub(crate) mod collection_text {
         pub meta_title: String,
         pub meta_description: String,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
 }
 
 pub(crate) mod collection_item {
-    use sea_orm::entity::prelude::*;
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "catalog_collection_items")]
-    pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+    /// Dòng của `catalog_collection_items` qua lớp `db` của kernel (D-20261126-kernel-data-layer).
+    #[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "catalog_collection_items", scope = tenant)]
+    pub(crate) struct CollectionItemRow {
+        #[record(primary_key)]
         pub id: Uuid,
-        pub tenant_id: Uuid,
+        pub tenant_id: autoxide_kernel::db::TenantKey,
         pub collection_id: Uuid,
         pub product_id: Uuid,
         pub position: i32,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
 }
 
 // Bán chạy, đánh giá, gợi ý sản phẩm (m0013) — file riêng để `entity.rs` không quá dài.
-mod recommend;
+pub(crate) mod recommend;
 pub(crate) use recommend::{co_purchase, embedding, product_stat, similar_product, sold_product};
 
 // Nhập / xuất CSV (m0014).
-mod transfer_entity;
+pub(crate) mod transfer_entity;
 pub(crate) use transfer_entity::{media_alt, suggestion, transfer, variant_attribute};
 
 // Hàng số (m0019).
-mod digital;
+pub(crate) mod digital;
 pub(crate) use digital::{digital_asset, download_grant};
 // Tạo sản phẩm nháp từ ảnh (m0020).
-mod image_draft_entity;
+pub(crate) mod image_draft_entity;
 pub(crate) use image_draft_entity::image_draft;

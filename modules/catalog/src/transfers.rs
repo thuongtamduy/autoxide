@@ -20,21 +20,21 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use autoxide_kernel::access::{Principal, PrincipalSnapshot};
+use autoxide_kernel::db::{Col, Queries as _, TenantKey};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler};
 use autoxide_kernel::storage::{ByteStream, Storage, StoredFile, TenantStorage};
-use autoxide_kernel::tenancy::{OrgId, OrgTree, ScopeExt, TenantContext, TenantId};
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, EntityTrait, IntoActiveModel, QueryFilter, QueryOrder,
-    QuerySelect, Set,
-};
+use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext, TenantId};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
 
 use crate::api::ProductKind;
-use crate::entity::{product, transfer, translation, variant};
+use crate::entity::product::ProductRow;
+use crate::entity::transfer::TransferRow;
+use crate::entity::translation::TranslationRow;
+use crate::entity::variant::VariantRow;
 use crate::events::{Change, ExportCompleted, ImportCompleted};
 use crate::permissions::{EXPORT as EXPORT_PERMISSION, IMPORT as IMPORT_PERMISSION, PRODUCTS_READ};
 use crate::products::{NewProduct, ProductChanges, TextInput, kind_str, parse_kind};
@@ -156,15 +156,14 @@ impl CatalogService {
         principal: &Principal,
         org_id: Option<Uuid>,
         content: bytes::Bytes,
-    ) -> Result<transfer::Model, Error> {
+    ) -> Result<TransferRow, Error> {
         principal.require(&IMPORT_PERMISSION)?;
         if content.len() > MAX_IMPORT_BYTES {
             return Err(import_too_large());
         }
         // Nút nhận phải là nút của khách (PT-8); phạm vi của người gọi kiểm lúc job tạo sản phẩm.
         if let Some(org) = org_id {
-            OrgTree::ensure_exists(tenant.database().read(), tenant.id(), OrgId::from_uuid(org))
-                .await?;
+            OrgTree::ensure_exists(&tenant.db().read(), tenant.id(), OrgId::from_uuid(org)).await?;
         }
         let store = self.store(tenant)?;
         let id = Uuid::now_v7();
@@ -181,11 +180,10 @@ impl CatalogService {
         tenant: &TenantContext,
         principal: &Principal,
         org_id: Option<Uuid>,
-    ) -> Result<transfer::Model, Error> {
+    ) -> Result<TransferRow, Error> {
         principal.require(&EXPORT_PERMISSION)?;
         if let Some(org) = org_id {
-            OrgTree::ensure_exists(tenant.database().read(), tenant.id(), OrgId::from_uuid(org))
-                .await?;
+            OrgTree::ensure_exists(&tenant.db().read(), tenant.id(), OrgId::from_uuid(org)).await?;
         }
         self.store(tenant)?;
         self.queue_transfer(tenant, principal, Uuid::now_v7(), "export", org_id, None).await
@@ -199,24 +197,25 @@ impl CatalogService {
         kind: &str,
         org_id: Option<Uuid>,
         file_key: Option<String>,
-    ) -> Result<transfer::Model, Error> {
-        let row = transfer::ActiveModel {
-            id: Set(id),
-            tenant_id: Set(tenant.id().as_uuid()),
-            kind: Set(kind.to_owned()),
-            status: Set(status::QUEUED.to_owned()),
-            org_id: Set(org_id),
-            file_key: Set(file_key),
-            total_rows: Set(0),
-            ok_rows: Set(0),
-            errors: Set("[]".to_owned()),
-            created_by: Set(Some(principal.user_id())),
-            created_at: Set(now()),
-            finished_at: Set(None),
+    ) -> Result<TransferRow, Error> {
+        let row = TransferRow {
+            id,
+            tenant_id: TenantKey::new(tenant.id()),
+            kind: kind.to_owned(),
+            status: status::QUEUED.to_owned(),
+            org_id,
+            file_key,
+            total_rows: 0,
+            ok_rows: 0,
+            errors: "[]".to_owned(),
+            created_by: Some(principal.user_id()),
+            created_at: now(),
+            finished_at: None,
         };
         let job = TransferJob { transfer_id: id, principal: principal.snapshot() };
-        let transaction = tenant.database().begin_write().await?;
-        let saved = row.insert(&transaction).await?;
+        let transaction = tenant.db().begin_write().await?;
+        transaction.insert(row.clone()).exec().await?;
+        let saved = row;
         let options = EnqueueOptions::default().max_attempts(1);
         if kind == "import" {
             self.jobs.enqueue(&transaction, tenant, &ImportJob(job), options).await?;
@@ -234,14 +233,17 @@ impl CatalogService {
         principal: &Principal,
         kind: &str,
         id: Uuid,
-    ) -> Result<transfer::Model, Error> {
+    ) -> Result<TransferRow, Error> {
         let permission = if kind == "import" { &IMPORT_PERMISSION } else { &EXPORT_PERMISSION };
         principal.require(permission)?;
-        transfer::Entity::find_by_id(id)
-            .filter(transfer::Column::Kind.eq(kind))
-            .filter(transfer::Column::CreatedBy.eq(principal.user_id()))
-            .scoped(tenant)
-            .one(tenant.database().read())
+        tenant
+            .db()
+            .read()
+            .find::<TransferRow>()
+            .filter(TransferRow::ID.eq(id))
+            .filter(TransferRow::KIND.eq(kind.to_owned()))
+            .filter(TransferRow::CREATED_BY.eq(Some(principal.user_id())))
+            .one()
             .await?
             .ok_or_else(|| transfer_not_found(id))
     }
@@ -266,40 +268,53 @@ impl CatalogService {
         &self,
         tenant: &TenantContext,
         id: Uuid,
-    ) -> Result<Option<transfer::Model>, Error> {
-        let updated = transfer::Entity::update_many()
-            .col_expr(transfer::Column::Status, sea_orm::sea_query::Expr::value(status::RUNNING))
-            .filter(transfer::Column::Id.eq(id))
-            .filter(transfer::Column::Status.eq(status::QUEUED))
-            .scoped(tenant)
-            .exec(tenant.database().write())
+    ) -> Result<Option<TransferRow>, Error> {
+        let transaction = tenant.db().begin_write().await?;
+        let updated = transaction
+            .update::<TransferRow>()
+            .set(TransferRow::STATUS, status::RUNNING.to_owned())
+            .filter(TransferRow::ID.eq(id))
+            .filter(TransferRow::STATUS.eq(status::QUEUED.to_owned()))
+            .exec()
             .await?;
-        if updated.rows_affected == 0 {
+        if updated == 0 {
             return Ok(None);
         }
-        Ok(transfer::Entity::find_by_id(id).scoped(tenant).one(tenant.database().write()).await?)
+        let row = transaction.find::<TransferRow>().filter(TransferRow::ID.eq(id)).one().await?;
+        transaction.commit().await?;
+        Ok(row)
     }
 
     /// Ghi kết quả cuối và event `catalog.import_completed` / `catalog.export_completed`.
     async fn finish_transfer(
         &self,
         tenant: &TenantContext,
-        row: transfer::Model,
+        row: TransferRow,
         outcome: Outcome,
     ) -> Result<(), Error> {
         let actor = row.created_by.map_or_else(Actor::system, Actor::user);
         let kind = row.kind.clone();
-        let mut edit = row.into_active_model();
-        edit.status = Set(outcome.status.to_owned());
-        edit.total_rows = Set(i64::try_from(outcome.total).unwrap_or(i64::MAX));
-        edit.ok_rows = Set(i64::try_from(outcome.ok).unwrap_or(i64::MAX));
-        edit.errors = Set(serde_json::to_string(&outcome.errors).map_err(Error::internal)?);
+        let mut saved = row;
+        saved.status = outcome.status.to_owned();
+        saved.total_rows = i64::try_from(outcome.total).unwrap_or(i64::MAX);
+        saved.ok_rows = i64::try_from(outcome.ok).unwrap_or(i64::MAX);
+        saved.errors = serde_json::to_string(&outcome.errors).map_err(Error::internal)?;
         if let Some(key) = outcome.file_key {
-            edit.file_key = Set(Some(key));
+            saved.file_key = Some(key);
         }
-        edit.finished_at = Set(Some(now()));
-        let transaction = tenant.database().begin_write().await?;
-        let saved = edit.update(&transaction).await?;
+        saved.finished_at = Some(now());
+        let transaction = tenant.db().begin_write().await?;
+        crate::entity::set_fields!(transaction.update::<TransferRow>(), saved, TransferRow {
+            status => STATUS,
+            total_rows => TOTAL_ROWS,
+            ok_rows => OK_ROWS,
+            errors => ERRORS,
+            file_key => FILE_KEY,
+            finished_at => FINISHED_AT,
+        })
+        .filter(TransferRow::ID.eq(saved.id))
+        .exec()
+        .await?;
         let after = json!({
             "transfer_id": saved.id, "status": saved.status, "total_rows": saved.total_rows,
             "ok_rows": saved.ok_rows, "error_count": outcome.errors.len(),
@@ -374,7 +389,7 @@ impl CatalogService {
         &self,
         tenant: &TenantContext,
         principal: &Principal,
-        row: &transfer::Model,
+        row: &TransferRow,
     ) -> Result<Outcome, Error> {
         let key = row.file_key.clone().ok_or_else(|| Error::internal("import without a file"))?;
         let store = self.store(tenant)?;
@@ -457,10 +472,12 @@ impl CatalogService {
             Some(raw) => self.locale(tenant, raw).await?,
             None => self.locales(tenant).await?.first().cloned().unwrap_or_else(|| "en".to_owned()),
         };
-        let existing = variant::Entity::find()
-            .filter(variant::Column::SkuKey.eq(sku_key(&sku)))
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let existing = tenant
+            .db()
+            .read()
+            .find::<VariantRow>()
+            .filter(VariantRow::SKU_KEY.eq(sku_key(&sku)))
+            .one()
             .await?;
         let Some(found) = existing else {
             let name = field("name").ok_or_else(|| {
@@ -505,9 +522,12 @@ impl CatalogService {
         };
         let product_id = found.product_id;
         if let Some(kind) = kind {
-            let current = product::Entity::find_by_id(product_id)
-                .scoped(tenant)
-                .one(tenant.database().read())
+            let current = tenant
+                .db()
+                .read()
+                .find::<ProductRow>()
+                .filter(ProductRow::ID.eq(product_id))
+                .one()
                 .await?;
             if current.is_some_and(|row| row.kind != kind_str(kind)) {
                 return Err(Error::validation(vec![FieldError::new(
@@ -525,11 +545,13 @@ impl CatalogService {
             || values.contains_key("short_description")
             || values.contains_key("description")
         {
-            let old = translation::Entity::find()
-                .filter(translation::Column::ProductId.eq(product_id))
-                .filter(translation::Column::Locale.eq(locale.as_str()))
-                .scoped(tenant)
-                .one(tenant.database().read())
+            let old = tenant
+                .db()
+                .read()
+                .find::<TranslationRow>()
+                .filter(TranslationRow::PRODUCT_ID.eq(product_id))
+                .filter(TranslationRow::LOCALE.eq(locale.clone()))
+                .one()
                 .await?;
             let text = TextInput {
                 name: field("name")
@@ -580,49 +602,51 @@ impl CatalogService {
         &self,
         tenant: &TenantContext,
         principal: &Principal,
-        row: &transfer::Model,
+        row: &TransferRow,
     ) -> Result<Outcome, Error> {
         principal.require(&PRODUCTS_READ)?;
-        let read = tenant.database().read();
+        let db = tenant.db();
+        let read = db.read();
         let header: Vec<String> = COLUMNS.iter().map(|name| (*name).to_owned()).collect();
         let mut out = autoxide_kernel::csv::write(&header, &[]);
         let mut total = 0usize;
         let mut after: Option<Uuid> = None;
         loop {
-            let mut query = product::Entity::find()
-                .filter(principal.scope_condition(&PRODUCTS_READ, product::Column::OrgId, None)?)
-                .scoped(tenant);
+            let mut query = read.find::<ProductRow>().filter(principal.scope(
+                &PRODUCTS_READ,
+                ProductRow::ORG_ID,
+                None::<Col<ProductRow, Uuid>>,
+            )?);
             if let Some(org) = row.org_id {
-                query = query.filter(autoxide_kernel::tenancy::OrgTree::subtree_condition(
-                    tenant.id(),
+                query = query.filter(OrgTree::subtree(
+                    tenant,
                     &[OrgId::from_uuid(org)],
-                    product::Column::OrgId,
+                    ProductRow::ORG_ID,
                 ));
             }
             if let Some(last) = after {
-                query = query.filter(product::Column::Id.gt(last));
+                query = query.filter(ProductRow::ID.gt(last));
             }
-            let products =
-                query.order_by_asc(product::Column::Id).limit(EXPORT_PAGE).all(read).await?;
+            let products = query.order_asc(ProductRow::ID).limit(EXPORT_PAGE).all().await?;
             let Some(last) = products.last() else { break };
             after = Some(last.id);
             let ids: Vec<Uuid> = products.iter().map(|row| row.id).collect();
-            let texts: HashMap<(Uuid, String), translation::Model> = translation::Entity::find()
-                .filter(translation::Column::ProductId.is_in(ids.clone()))
-                .scoped(tenant)
-                .all(read)
+            let texts: HashMap<(Uuid, String), TranslationRow> = read
+                .find::<TranslationRow>()
+                .filter(TranslationRow::PRODUCT_ID.is_in(ids.clone()))
+                .all()
                 .await?
                 .into_iter()
                 .map(|row| ((row.product_id, row.locale.clone()), row))
                 .collect();
-            let variants = variant::Entity::find()
-                .filter(variant::Column::ProductId.is_in(ids))
-                .scoped(tenant)
-                .order_by_asc(variant::Column::ProductId)
-                .order_by_asc(variant::Column::Position)
-                .all(read)
+            let variants = read
+                .find::<VariantRow>()
+                .filter(VariantRow::PRODUCT_ID.is_in(ids))
+                .order_asc(VariantRow::PRODUCT_ID)
+                .order_asc(VariantRow::POSITION)
+                .all()
                 .await?;
-            let by_id: HashMap<Uuid, &product::Model> =
+            let by_id: HashMap<Uuid, &ProductRow> =
                 products.iter().map(|row| (row.id, row)).collect();
             for item in &variants {
                 let Some(owner) = by_id.get(&item.product_id) else { continue };
@@ -756,21 +780,31 @@ impl JobHandler for Cleanup {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let Some(storage) = self.0.storage.clone() else { return Ok(()) };
         let before = now() - Duration::from_hours(24 * KEEP_DAYS);
-        // tenant-scope: việc nền / kiểm tra quét mọi khách của database, chủ ý không lọc khách (rà soát bảo mật 2026-11)
-        let rows = transfer::Entity::find()
-            .filter(transfer::Column::CreatedAt.lt(before))
-            .filter(transfer::Column::FileKey.is_not_null())
+        // Việc nền quét mọi khách của database (handle mọi khách, rà soát bảo mật 2026-11); mỗi file xoá và mỗi dòng
+        // ghi lại trên handle của chính khách đó.
+        let rows = job
+            .all_tenants("transfer files past retention, every tenant")
+            .read()
+            .find::<TransferRow>()
+            .filter(TransferRow::CREATED_AT.lt(before))
+            .filter(TransferRow::FILE_KEY.is_not_null())
             .limit(1_000)
-            .all(job.database.read())
+            .all()
             .await?;
         for row in rows {
-            let tenant = self.0.databases.tenant(TenantId::from_uuid(row.tenant_id)).await?;
+            let tenant =
+                self.0.databases.tenant(TenantId::from_uuid(row.tenant_id.as_uuid())).await?;
             if let Some(key) = &row.file_key {
                 TenantStorage::new(storage.clone(), &tenant).delete(key).await?;
             }
-            let mut edit = row.into_active_model();
-            edit.file_key = Set(None);
-            edit.update(tenant.database().write()).await?;
+            let transaction = tenant.db().begin_write().await?;
+            transaction
+                .update::<TransferRow>()
+                .set(TransferRow::FILE_KEY, None)
+                .filter(TransferRow::ID.eq(row.id))
+                .exec()
+                .await?;
+            transaction.commit().await?;
         }
         Ok(())
     }

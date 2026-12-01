@@ -2,19 +2,22 @@
 //! sách và số đếm luôn khớp nhau. Mọi bộ lọc thành subquery có index trên
 //! `catalog_storefront_entries`, không đổ danh sách ID ra bộ nhớ.
 
+use autoxide_kernel::db::{Cond, Queries as _, TenantRead};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::search;
-use autoxide_kernel::tenancy::{OrgId, OrgTree, ScopeExt, TenantContext};
+use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext};
 use autoxide_kernel::time::{Date, Timestamp};
 use autoxide_kernel::unstable::tenancy::Site;
-use sea_orm::sea_query::{IntoCondition, Query};
-use sea_orm::{ColumnTrait, Condition, EntityTrait, QueryFilter};
 
 use crate::attributes::scale_decimal;
-use crate::entity::{
-    attribute, attribute_option, category_path, product_attribute, product_category,
-    storefront_entry, translation,
-};
+use crate::entity::attribute::AttributeRow;
+use crate::entity::attribute_option::AttributeOptionRow;
+use crate::entity::category_path::CategoryPathRow;
+use crate::entity::collection_item::CollectionItemRow;
+use crate::entity::product_attribute::ProductAttributeRow;
+use crate::entity::product_category::ProductCategoryRow;
+use crate::entity::storefront_entry::StorefrontEntryRow;
+use crate::entity::translation::TranslationRow;
 use crate::public::{PublicFilter, SoldBy};
 use crate::service::CatalogService;
 
@@ -27,22 +30,21 @@ pub(crate) struct Skip<'a> {
 
 impl CatalogService {
     /// Kiểm bộ lọc thuộc tính: chỉ thuộc tính `filterable`; giá trị theo kiểu của thuộc tính.
-    /// Trả điều kiện trên `storefront_entry::Column::ProductId`.
+    /// Trả điều kiện trên `StorefrontEntryRow::PRODUCT_ID`.
     pub(crate) async fn attribute_conditions(
         &self,
-        tenant: &TenantContext,
+        read: &TenantRead<'_>,
         filters: &[(String, Vec<String>)],
         problems: &mut Vec<FieldError>,
-    ) -> Result<Vec<Condition>, Error> {
-        let read = tenant.database().read();
+    ) -> Result<Vec<Cond<StorefrontEntryRow>>, Error> {
         let mut out = Vec::new();
         for (code, values) in filters {
             let field = format!("attr.{code}");
-            let Some(found) = attribute::Entity::find()
-                .filter(attribute::Column::Code.eq(code.as_str()))
-                .filter(attribute::Column::Filterable.eq(true))
-                .scoped(tenant)
-                .one(read)
+            let Some(found) = read
+                .find::<AttributeRow>()
+                .filter(AttributeRow::CODE.eq(code.clone()))
+                .filter(AttributeRow::FILTERABLE.eq(true))
+                .one()
                 .await?
             else {
                 problems.push(FieldError::new(
@@ -52,40 +54,37 @@ impl CatalogService {
                 ));
                 continue;
             };
-            let options = attribute_option::Entity::find()
-                .filter(attribute_option::Column::AttributeId.eq(found.id))
-                .scoped(tenant)
-                .all(read)
+            let options = read
+                .find::<AttributeOptionRow>()
+                .filter(AttributeOptionRow::ATTRIBUTE_ID.eq(found.id))
+                .all()
                 .await?;
-            let mut any = Condition::any();
+            let mut any = Cond::any();
             for raw in values {
                 let raw = raw.trim();
                 let value = match found.data_type.as_str() {
-                    "text" => Some(product_attribute::Column::ValueText.eq(raw).into_condition()),
-                    "integer" => raw.parse::<i64>().ok().map(|number| {
-                        product_attribute::Column::ValueInteger.eq(number).into_condition()
-                    }),
-                    "decimal" => scale_decimal(raw, found.scale).map(|number| {
-                        product_attribute::Column::ValueInteger.eq(number).into_condition()
-                    }),
+                    "text" => Some(ProductAttributeRow::VALUE_TEXT.eq(Some(raw.to_owned()))),
+                    "integer" => raw
+                        .parse::<i64>()
+                        .ok()
+                        .map(|number| ProductAttributeRow::VALUE_INTEGER.eq(Some(number))),
+                    "decimal" => scale_decimal(raw, found.scale)
+                        .map(|number| ProductAttributeRow::VALUE_INTEGER.eq(Some(number))),
                     "boolean" => match raw {
-                        "true" => {
-                            Some(product_attribute::Column::ValueBoolean.eq(true).into_condition())
-                        }
-                        "false" => {
-                            Some(product_attribute::Column::ValueBoolean.eq(false).into_condition())
-                        }
+                        "true" => Some(ProductAttributeRow::VALUE_BOOLEAN.eq(Some(true))),
+                        "false" => Some(ProductAttributeRow::VALUE_BOOLEAN.eq(Some(false))),
                         _ => None,
                     },
                     "date" => Date::parse_from_str(raw, "%Y-%m-%d")
                         .ok()
-                        .map(|date| product_attribute::Column::ValueDate.eq(date).into_condition()),
-                    _ => options.iter().find(|option| option.code == raw).map(|option| {
-                        product_attribute::Column::OptionId.eq(option.id).into_condition()
-                    }),
+                        .map(|date| ProductAttributeRow::VALUE_DATE.eq(Some(date))),
+                    _ => options
+                        .iter()
+                        .find(|option| option.code == raw)
+                        .map(|option| ProductAttributeRow::OPTION_ID.eq(Some(option.id))),
                 };
                 match value {
-                    Some(condition) => any = any.add(condition),
+                    Some(condition) => any = any.with(condition),
                     None => problems.push(FieldError::new(
                         field.clone(),
                         "type",
@@ -93,49 +92,43 @@ impl CatalogService {
                     )),
                 }
             }
-            let matching = Query::select()
-                .column(product_attribute::Column::ProductId)
-                .from(product_attribute::Entity)
-                .and_where(product_attribute::Column::TenantId.eq(tenant.id().as_uuid()))
-                .and_where(product_attribute::Column::AttributeId.eq(found.id))
-                .cond_where(any)
-                .to_owned();
-            out.push(
-                Condition::all().add(storefront_entry::Column::ProductId.in_subquery(matching)),
-            );
+            let matching = read
+                .sub(ProductAttributeRow::PRODUCT_ID)
+                .filter(ProductAttributeRow::ATTRIBUTE_ID.eq(found.id))
+                .filter(any);
+            out.push(StorefrontEntryRow::PRODUCT_ID.in_sub(matching));
         }
         Ok(out)
     }
 
     /// Điều kiện trên `catalog_storefront_entries` cho bộ lọc `filter` ở website `site`; lỗi bộ
-    /// lọc gom một lần (422).
+    /// lọc gom một lần (422). `read`: handle đọc của khách, dùng cho cả câu đọc sau đó (câu con mang khách của nó).
     pub(crate) async fn filter_condition(
         &self,
+        read: &TenantRead<'_>,
         tenant: &TenantContext,
         site: &Site,
         filter: &PublicFilter,
         skip: Skip<'_>,
-    ) -> Result<Condition, Error> {
-        let tenant_id = tenant.id().as_uuid();
+    ) -> Result<Cond<StorefrontEntryRow>, Error> {
         let mut problems = Vec::new();
         let mut condition = self.visible_on(tenant, site).await?;
         // Chỉ sản phẩm có bản dịch bằng ngôn ngữ hỏi (không lấy ngôn ngữ khác thế vào, như
         // `content`); `q` tìm trong bản dịch đó.
-        let mut texts = Query::select()
-            .column(translation::Column::ProductId)
-            .from(translation::Entity)
-            .and_where(translation::Column::TenantId.eq(tenant_id))
-            .and_where(translation::Column::Locale.eq(filter.locale.as_str()))
-            .to_owned();
+        let mut texts = read
+            .sub(TranslationRow::PRODUCT_ID)
+            .filter(TranslationRow::LOCALE.eq(filter.locale.clone()));
         if let Some(q) = filter.q.as_deref().map(str::trim).filter(|q| !q.is_empty()) {
-            // Câu tìm và các cách nói khác theo từ đồng nghĩa của khách (D-201).
-            let mut any = Condition::any();
+            // Câu tìm và các cách nói khác theo từ đồng nghĩa của khách (D-201). `search_key` lưu dạng đã gấp
+            // (`search::fold`): gấp câu tìm như vậy rồi so nguyên văn.
+            let mut any = Cond::any();
             for variant in self.expand_query(tenant, q).await? {
-                any = any.add(search::contains(translation::Column::SearchKey, &variant));
+                any =
+                    any.with(TranslationRow::SEARCH_KEY.contains_verbatim(&search::fold(&variant)));
             }
-            texts.cond_where(any);
+            texts = texts.filter(any);
         }
-        condition = condition.add(storefront_entry::Column::ProductId.in_subquery(texts));
+        condition = condition.with(StorefrontEntryRow::PRODUCT_ID.in_sub(texts));
         // Facet của một thuộc tính đếm trên tập lọc bởi mọi bộ lọc TRỪ chính thuộc tính đó.
         let attributes: Vec<(String, Vec<String>)> = filter
             .attributes
@@ -143,27 +136,20 @@ impl CatalogService {
             .filter(|(code, _)| skip.attribute != Some(code.as_str()))
             .cloned()
             .collect();
-        for attribute in self.attribute_conditions(tenant, &attributes, &mut problems).await? {
-            condition = condition.add(attribute);
+        for attribute in self.attribute_conditions(read, &attributes, &mut problems).await? {
+            condition = condition.with(attribute);
         }
         if let Some(slug) = &filter.category {
             match self.public_category(tenant, &filter.locale, slug).await {
                 Ok(found) => {
                     // Danh mục và mọi danh mục con của nó.
-                    let below = Query::select()
-                        .column(category_path::Column::DescendantId)
-                        .from(category_path::Entity)
-                        .and_where(category_path::Column::TenantId.eq(tenant_id))
-                        .and_where(category_path::Column::AncestorId.eq(found.category.id))
-                        .to_owned();
-                    let products = Query::select()
-                        .column(product_category::Column::ProductId)
-                        .from(product_category::Entity)
-                        .and_where(product_category::Column::TenantId.eq(tenant_id))
-                        .and_where(product_category::Column::CategoryId.in_subquery(below))
-                        .to_owned();
-                    condition =
-                        condition.add(storefront_entry::Column::ProductId.in_subquery(products));
+                    let below = read
+                        .sub(CategoryPathRow::DESCENDANT_ID)
+                        .filter(CategoryPathRow::ANCESTOR_ID.eq(found.category.id));
+                    let products = read
+                        .sub(ProductCategoryRow::PRODUCT_ID)
+                        .filter(ProductCategoryRow::CATEGORY_ID.in_sub(below));
+                    condition = condition.with(StorefrontEntryRow::PRODUCT_ID.in_sub(products));
                 }
                 Err(_) => problems.push(FieldError::new(
                     "category",
@@ -173,65 +159,56 @@ impl CatalogService {
             }
         }
         if !filter.category_ids.is_empty() {
-            let below = Query::select()
-                .column(category_path::Column::DescendantId)
-                .from(category_path::Entity)
-                .and_where(category_path::Column::TenantId.eq(tenant_id))
-                .and_where(category_path::Column::AncestorId.is_in(filter.category_ids.clone()))
-                .to_owned();
-            let products = Query::select()
-                .column(product_category::Column::ProductId)
-                .from(product_category::Entity)
-                .and_where(product_category::Column::TenantId.eq(tenant_id))
-                .and_where(product_category::Column::CategoryId.in_subquery(below))
-                .to_owned();
-            condition = condition.add(storefront_entry::Column::ProductId.in_subquery(products));
+            let below = read
+                .sub(CategoryPathRow::DESCENDANT_ID)
+                .filter(CategoryPathRow::ANCESTOR_ID.is_in(filter.category_ids.clone()));
+            let products = read
+                .sub(ProductCategoryRow::PRODUCT_ID)
+                .filter(ProductCategoryRow::CATEGORY_ID.in_sub(below));
+            condition = condition.with(StorefrontEntryRow::PRODUCT_ID.in_sub(products));
         }
         if let Some(after) = filter.published_after {
-            condition = condition.add(storefront_entry::Column::PublishedAt.gte(after));
+            condition = condition.with(StorefrontEntryRow::PUBLISHED_AT.gte(after));
         }
         if let Some(collection) = filter.collection {
-            let chosen = Query::select()
-                .column(crate::entity::collection_item::Column::ProductId)
-                .from(crate::entity::collection_item::Entity)
-                .and_where(crate::entity::collection_item::Column::TenantId.eq(tenant_id))
-                .and_where(crate::entity::collection_item::Column::CollectionId.eq(collection))
-                .to_owned();
-            condition = condition.add(storefront_entry::Column::ProductId.in_subquery(chosen));
+            let chosen = read
+                .sub(CollectionItemRow::PRODUCT_ID)
+                .filter(CollectionItemRow::COLLECTION_ID.eq(collection));
+            condition = condition.with(StorefrontEntryRow::PRODUCT_ID.in_sub(chosen));
         }
         if let Some(min) = filter.price_min {
-            condition = condition.add(storefront_entry::Column::MinPriceMinor.gte(min));
+            condition = condition.with(StorefrontEntryRow::MIN_PRICE_MINOR.gte(min));
         }
         if let Some(max) = filter.price_max {
-            condition = condition.add(storefront_entry::Column::MinPriceMinor.lte(max));
+            condition = condition.with(StorefrontEntryRow::MIN_PRICE_MINOR.lte(max));
         }
         if filter.on_sale {
-            condition = condition.add(storefront_entry::Column::SalePriceMinor.is_not_null()).add(
-                Condition::any()
-                    .add(storefront_entry::Column::SaleEndsAt.is_null())
-                    .add(storefront_entry::Column::SaleEndsAt.gt(Timestamp::now())),
+            condition = condition.with(StorefrontEntryRow::SALE_PRICE_MINOR.is_not_null()).with(
+                Cond::any()
+                    .with(StorefrontEntryRow::SALE_ENDS_AT.is_null())
+                    .with(StorefrontEntryRow::SALE_ENDS_AT.gt(Some(Timestamp::now()))),
             );
         }
         if let Some(seller) = filter.seller.filter(|_| !skip.seller) {
-            condition = condition.add(OrgTree::subtree_condition(
-                tenant.id(),
+            condition = condition.with(OrgTree::subtree(
+                tenant,
                 &[OrgId::from_uuid(seller)],
-                storefront_entry::Column::OwnerOrgId,
+                StorefrontEntryRow::OWNER_ORG_ID,
             ));
         }
         match filter.sold_by.filter(|_| !skip.seller) {
             Some(SoldBy::Own) => {
                 condition =
-                    condition.add(storefront_entry::Column::OwnerOrgId.is_in(site.lineage_ids()));
+                    condition.with(StorefrontEntryRow::OWNER_ORG_ID.is_in(site.lineage_ids()));
             }
             Some(SoldBy::Marketplace) => {
-                condition = condition
-                    .add(storefront_entry::Column::OwnerOrgId.is_not_in(site.lineage_ids()));
+                condition =
+                    condition.with(!StorefrontEntryRow::OWNER_ORG_ID.is_in(site.lineage_ids()));
             }
             None => {}
         }
         if let Some(rating) = filter.min_rating {
-            condition = condition.add(storefront_entry::Column::RatingX100.gte(rating));
+            condition = condition.with(StorefrontEntryRow::RATING_X100.gte(rating));
         }
         if !problems.is_empty() {
             return Err(Error::validation(problems));

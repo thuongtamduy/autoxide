@@ -2,19 +2,19 @@
 //! `categories`, `pricing`, `snapshots`). Handler REST và tool MCP chỉ lấy dữ liệu vào, kiểm
 //! permission, gọi service — nên hai đường cho cùng một kết quả (luật kiến trúc 8).
 //!
-//! Mọi hàm chạm database nhận `&TenantContext` và lọc mọi truy vấn bằng `.scoped(tenant)` (bước
-//! 33). Sản phẩm và bảng giá thuộc một nút của cây tổ chức (bước 34): đọc kiểm `require_at`, ghi
+//! Mọi hàm chạm database đi qua handle của khách (`tenant.db()`, lớp `db` của kernel): truy vấn tự lọc theo khách
+//! (bước 33). Sản phẩm và bảng giá thuộc một nút của cây tổ chức (bước 34): đọc kiểm `require_at`, ghi
 //! kiểm `require_write_at` TRONG transaction ghi; ngoài phạm vi báo như không có (404).
 
 use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 
 use autoxide_kernel::access::{OrgTarget, Principal, Scope};
+use autoxide_kernel::db::Executor;
 use autoxide_kernel::entitlement::{EntitlementsHandle, Feature, Limit};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Outbox;
 use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
-use sea_orm::{ConnectionTrait, DbErr, SqlErr};
 
 use crate::config::CatalogConfig;
 
@@ -55,6 +55,8 @@ pub(crate) struct CatalogService {
     pub(crate) config: CatalogConfig,
     /// Sổ database: database điều khiển (dữ liệu luật dùng chung) và ngữ cảnh khách cho job.
     pub(crate) databases: autoxide_kernel::tenancy::DatabaseRegistry,
+    /// Bảng dùng chung mọi khách của module (`catalog_restriction_rules`, D-198).
+    pub(crate) control: autoxide_kernel::db::ControlPlane,
     /// Hàng đợi job: ghi giá suy ra, ghi giá của lần đổi hàng loạt.
     pub(crate) jobs: autoxide_kernel::job::JobQueue,
     /// `dyn OrgDirectory` của `organizations` khi đã cài: đọc cài đặt kế thừa theo nút.
@@ -178,9 +180,9 @@ pub(crate) fn at(org: uuid::Uuid) -> OrgTarget {
 }
 
 /// Đọc bản ghi thuộc nút `org`: cần `permission` phủ nút; không phủ thì báo như không có.
-pub(crate) async fn readable<C: ConnectionTrait>(
+pub(crate) async fn readable<D: Executor>(
     principal: &Principal,
-    connection: &C,
+    connection: &D,
     permission: &autoxide_kernel::access::Permission,
     org: uuid::Uuid,
     not_found: impl FnOnce() -> Error,
@@ -193,9 +195,9 @@ pub(crate) async fn readable<C: ConnectionTrait>(
 
 /// Ghi bản ghi thuộc nút `org` trong transaction: không đọc được thì 404 (không lộ bản ghi tồn
 /// tại), đọc được mà không ghi được thì 403; nút đang khoá → `org_frozen`.
-pub(crate) async fn writable<C: ConnectionTrait>(
+pub(crate) async fn writable<D: Executor>(
     principal: &Principal,
-    transaction: &C,
+    transaction: &D,
     read: &autoxide_kernel::access::Permission,
     write: &autoxide_kernel::access::Permission,
     org: uuid::Uuid,
@@ -210,12 +212,11 @@ pub(crate) async fn writable<C: ConnectionTrait>(
     principal.require_write_at(transaction, write, target).await
 }
 
-/// Lỗi vi phạm unique: thông báo của database (SQLite nêu tên cột, Postgres nêu tên index).
-pub(crate) fn unique_violation(error: &DbErr) -> Option<String> {
-    match error.sql_err() {
-        Some(SqlErr::UniqueConstraintViolation(message)) => Some(message),
-        _ => None,
-    }
+/// Lỗi vi phạm unique của lớp `db` (`db.unique_violation`): thông báo gốc của database (SQLite nêu tên cột, Postgres
+/// nêu tên index) đọc từ `source` của lỗi; `None` khi là lỗi khác.
+pub(crate) fn unique_message(error: &Error) -> Option<String> {
+    autoxide_kernel::db::is_unique_violation(error)
+        .then(|| std::error::Error::source(error).map(ToString::to_string).unwrap_or_default())
 }
 
 /// Gom lỗi trường: rỗng thì `Ok`.
@@ -271,12 +272,29 @@ pub(crate) struct ProductCounter;
 #[autoxide_kernel::async_trait]
 impl autoxide_kernel::entitlement::UsageCounter for ProductCounter {
     async fn count(&self, tenant: &TenantContext) -> Result<i64, Error> {
-        use autoxide_kernel::tenancy::ScopeExt;
-        use sea_orm::{EntityTrait, PaginatorTrait};
-        let found = crate::entity::product::Entity::find()
-            .scoped(tenant)
-            .count(tenant.database().read())
-            .await?;
-        Ok(i64::try_from(found).unwrap_or(i64::MAX))
+        use autoxide_kernel::db::Queries as _;
+        tenant.db().read().find::<crate::entity::product::ProductRow>().count().await
+    }
+}
+
+/// Chạy `work` (mở transaction ghi của mình rồi commit) như `reference::submit_once` của kernel, trên handle `db` của
+/// khách: chạy lại khi database báo xung đột tạm (như `write_with_retry`), và chạy lại MỘT lần khi bên kia vừa ghi
+/// cùng `reference` (vi phạm unique, Postgres) để lần này thấy bản ghi của bên kia. `work` phải chịu được chạy lại.
+pub(crate) async fn submit_once<T, F, Work>(
+    db: &autoxide_kernel::db::TenantDb<'_>,
+    mut work: F,
+) -> Result<autoxide_kernel::reference::Submitted<T>, Error>
+where
+    F: FnMut() -> Work,
+    Work: std::future::Future<Output = Result<autoxide_kernel::reference::Submitted<T>, Error>>,
+{
+    let mut raced = false;
+    loop {
+        match db.write_with_retry(&mut work).await {
+            Err(error) if !raced && autoxide_kernel::db::is_unique_violation(&error) => {
+                raced = true
+            }
+            outcome => return outcome,
+        }
     }
 }

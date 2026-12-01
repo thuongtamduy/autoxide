@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, EventInfo, Outbox};
-use autoxide_kernel::migration::prelude::MigrationTrait;
+use autoxide_kernel::migration::MigrationTrait;
 use autoxide_kernel::module::{Module, StartContext};
 use autoxide_testkit::ai::FakeEmbedder;
 use autoxide_testkit::http::StatusCode;
@@ -123,7 +123,7 @@ async fn ban_chay_mua_cung_va_diem_tu_event_cua_orders() {
         let (status, best, _) = public(&app, &uri, None).await;
         assert_eq!(status, StatusCode::OK, "{best}");
         assert_eq!(names(&best)[0], "Bàn chải");
-        let sold: Vec<i64> = crate::entity::product_stat::Entity::find_units(&app).await;
+        let sold: Vec<i64> = find_units(&app).await;
         assert_eq!(sold, vec![1, 1, 4]);
 
         let uri = format!("/products/{a}/frequently-bought-together?locale=vi&site={site}");
@@ -228,20 +228,24 @@ async fn tuong_tu_khong_embedding_thi_cung_danh_muc() {
     .unwrap();
 }
 
-impl crate::entity::product_stat::Entity {
-    /// Số bán của mọi sản phẩm của khách mặc định, tăng dần.
-    async fn find_units(app: &TestApp) -> Vec<i64> {
-        use sea_orm::EntityTrait as _;
-        let mut units: Vec<i64> = Self::find()
-            .all(app.database().read())
-            .await
-            .unwrap()
-            .into_iter()
-            .map(|row| row.units_sold)
-            .collect();
-        units.sort_unstable();
-        units
-    }
+/// Số bán của mọi sản phẩm của khách mặc định, tăng dần.
+async fn find_units(app: &TestApp) -> Vec<i64> {
+    use crate::entity::product_stat::ProductStatRow;
+    use autoxide_kernel::db::Queries as _;
+    let tenant = app.default_tenant();
+    let mut units: Vec<i64> = tenant
+        .db()
+        .read()
+        .find::<ProductStatRow>()
+        .select((ProductStatRow::UNITS_SOLD,))
+        .all()
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|(units,)| units)
+        .collect();
+    units.sort_unstable();
+    units
 }
 
 /// `colors.len()` sản phẩm giống nhau; mỗi sản phẩm thêm `extra` job lập index trùng (nhiều thay đổi

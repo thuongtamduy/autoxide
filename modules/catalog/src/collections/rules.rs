@@ -5,13 +5,13 @@ use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
 use std::collections::BTreeMap;
 
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect};
+use autoxide_kernel::tenancy::TenantContext;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::entity::category;
+use crate::entity::category::CategoryRow;
 use crate::public::PublicFilter;
 use crate::service::CatalogService;
 
@@ -131,14 +131,17 @@ impl CatalogService {
             problems.push(FieldError::new("rules.new_within_days", "range", "must be 1 to 365"));
         }
         if !rules.category_ids.is_empty() {
-            let found: Vec<Uuid> = category::Entity::find()
-                .select_only()
-                .column(category::Column::Id)
-                .filter(category::Column::Id.is_in(rules.category_ids.clone()))
-                .scoped(tenant)
-                .into_tuple()
-                .all(tenant.database().read())
-                .await?;
+            let found: Vec<Uuid> = tenant
+                .db()
+                .read()
+                .find::<CategoryRow>()
+                .filter(CategoryRow::ID.is_in(rules.category_ids.clone()))
+                .select((CategoryRow::ID,))
+                .all()
+                .await?
+                .into_iter()
+                .map(|(id,)| id)
+                .collect();
             for (index, id) in rules.category_ids.iter().enumerate() {
                 if !found.contains(id) {
                     problems.push(FieldError::new(
@@ -151,7 +154,7 @@ impl CatalogService {
         }
         let attributes: Vec<(String, Vec<String>)> =
             rules.attributes.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
-        self.attribute_conditions(tenant, &attributes, &mut problems).await?;
+        self.attribute_conditions(&tenant.db().read(), &attributes, &mut problems).await?;
         if !problems.is_empty() {
             return Err(rule_invalid(problems));
         }

@@ -4,13 +4,17 @@
 
 use std::collections::HashMap;
 
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder};
+use autoxide_kernel::tenancy::TenantContext;
 use uuid::Uuid;
 
 use crate::api::{PriceQuery, PriceSnapshot};
-use crate::entity::{attribute, attribute_option, option, option_value, product_attribute};
+use crate::entity::attribute::AttributeRow;
+use crate::entity::attribute_option::AttributeOptionRow;
+use crate::entity::option::OptionRow;
+use crate::entity::option_value::OptionValueRow;
+use crate::entity::product_attribute::ProductAttributeRow;
 use crate::public::pick;
 use crate::service::CatalogService;
 use crate::variants::OptionDetail;
@@ -47,17 +51,18 @@ impl CatalogService {
         if ids.is_empty() {
             return Ok(HashMap::new());
         }
-        let read = tenant.database().read();
-        let options = option::Entity::find()
-            .filter(option::Column::ProductId.is_in(ids.iter().copied()))
-            .scoped(tenant)
-            .order_by_asc(option::Column::Position)
-            .all(read)
+        let db = tenant.db();
+        let read = db.read();
+        let options = read
+            .find::<OptionRow>()
+            .filter(OptionRow::PRODUCT_ID.is_in(ids.iter().copied()))
+            .order_asc(OptionRow::POSITION)
+            .all()
             .await?;
-        let values = option_value::Entity::find()
-            .filter(option_value::Column::ProductId.is_in(ids.iter().copied()))
-            .scoped(tenant)
-            .all(read)
+        let values = read
+            .find::<OptionValueRow>()
+            .filter(OptionValueRow::PRODUCT_ID.is_in(ids.iter().copied()))
+            .all()
             .await?;
         let mut out: HashMap<Uuid, Vec<OptionCount>> = HashMap::new();
         for row in options {
@@ -76,11 +81,12 @@ impl CatalogService {
         ids: &[Uuid],
         locale: &str,
     ) -> Result<HashMap<Uuid, String>, Error> {
-        let read = tenant.database().read();
-        let Some(brand) = attribute::Entity::find()
-            .filter(attribute::Column::Code.eq(BRAND))
-            .scoped(tenant)
-            .one(read)
+        let db = tenant.db();
+        let read = db.read();
+        let Some(brand) = read
+            .find::<AttributeRow>()
+            .filter(AttributeRow::CODE.eq(BRAND.to_owned()))
+            .one()
             .await?
         else {
             return Ok(HashMap::new());
@@ -88,16 +94,16 @@ impl CatalogService {
         if ids.is_empty() {
             return Ok(HashMap::new());
         }
-        let rows = product_attribute::Entity::find()
-            .filter(product_attribute::Column::AttributeId.eq(brand.id))
-            .filter(product_attribute::Column::ProductId.is_in(ids.iter().copied()))
-            .scoped(tenant)
-            .all(read)
+        let rows = read
+            .find::<ProductAttributeRow>()
+            .filter(ProductAttributeRow::ATTRIBUTE_ID.eq(brand.id))
+            .filter(ProductAttributeRow::PRODUCT_ID.is_in(ids.iter().copied()))
+            .all()
             .await?;
-        let options: HashMap<Uuid, attribute_option::Model> = attribute_option::Entity::find()
-            .filter(attribute_option::Column::AttributeId.eq(brand.id))
-            .scoped(tenant)
-            .all(read)
+        let options: HashMap<Uuid, AttributeOptionRow> = read
+            .find::<AttributeOptionRow>()
+            .filter(AttributeOptionRow::ATTRIBUTE_ID.eq(brand.id))
+            .all()
             .await?
             .into_iter()
             .map(|row| (row.id, row))

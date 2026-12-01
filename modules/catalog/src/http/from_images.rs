@@ -12,7 +12,6 @@ use autoxide_kernel::tenancy::TenantContext;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::entity::image_draft;
 use crate::from_images::NewImageDraft;
 use crate::service::CatalogService;
 
@@ -58,8 +57,8 @@ pub(crate) struct ImageDraftResponse {
     pub finished_at: Option<Timestamp>,
 }
 
-impl From<image_draft::Model> for ImageDraftResponse {
-    fn from(row: image_draft::Model) -> Self {
+impl From<crate::entity::image_draft::ImageDraftRow> for ImageDraftResponse {
+    fn from(row: crate::entity::image_draft::ImageDraftRow) -> Self {
         ImageDraftResponse {
             id: row.id,
             status: row.status,

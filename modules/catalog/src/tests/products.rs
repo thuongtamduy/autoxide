@@ -450,7 +450,7 @@ async fn ro_ri_giua_khach() {
 /// lỗi với storefront, #246). Postgres từng cho cả hai cùng đọc ngày cũ và cùng phát event.
 #[tokio::test]
 async fn doi_ngay_dat_truoc_dong_thoi_chi_phat_mot_event() {
-    use sea_orm::{ConnectionTrait as _, Statement};
+    use autoxide_kernel::db::Queries as _;
     TestDatabase::run(async |test| {
         let (app, tree) = app(test).await;
         let mut body = product_body(tree.a, "PRE-R", "Hàng đặt trước");
@@ -468,10 +468,11 @@ async fn doi_ngay_dat_truoc_dong_thoi_chi_phat_mot_event() {
             call(&app, "PATCH", &uri, "boss", Some(moved.clone())),
         );
         assert_eq!((first.0, second.0), (StatusCode::OK, StatusCode::OK), "{first:?} {second:?}");
-        let read = app.database().read();
         let sql = "SELECT id FROM catalog_events WHERE name = 'catalog.preorder_date_changed'";
-        let rows = read
-            .query_all_raw(Statement::from_string(read.get_database_backend(), sql))
+        let rows = autoxide_testkit::all_tenants(app.database())
+            .read()
+            .sql(sql)
+            .all::<(uuid::Uuid,)>()
             .await
             .unwrap();
         assert_eq!(rows.len(), 1);

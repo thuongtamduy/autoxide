@@ -13,15 +13,19 @@
 use autoxide_kernel::time::Date;
 use std::collections::BTreeSet;
 
+use autoxide_kernel::db::{ControlPlane, Handle, InTenant, Queries as _};
 use autoxide_kernel::error::{Error, ErrorKind};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter};
 use uuid::Uuid;
 
-use crate::entity::{
-    attribute, category_attribute, category_path, category_restriction, product, product_attribute,
-    product_category, product_document, restriction_rule,
-};
+use crate::entity::attribute::AttributeRow;
+use crate::entity::category_attribute::CategoryAttributeRow;
+use crate::entity::category_path::CategoryPathRow;
+use crate::entity::category_restriction::CategoryRestrictionRow;
+use crate::entity::product::ProductRow;
+use crate::entity::product_attribute::ProductAttributeRow;
+use crate::entity::product_category::ProductCategoryRow;
+use crate::entity::product_document::ProductDocumentRow;
+use crate::entity::restriction_rule::RestrictionRuleRow;
 
 pub(crate) const READY: &str = "ready";
 pub(crate) const MISSING_ATTRIBUTES: &str = "missing_attributes";
@@ -84,36 +88,36 @@ impl Readiness {
 }
 
 /// Tính `readiness` của sản phẩm `product` vào ngày `today`.
-pub(crate) async fn compute<C: ConnectionTrait>(
-    connection: &C,
-    control: &impl ConnectionTrait,
-    tenant: &TenantContext,
-    product: &product::Model,
+pub(crate) async fn compute(
+    connection: &impl Handle<Access = InTenant>,
+    control: &ControlPlane,
+    product: &ProductRow,
     today: Date,
 ) -> Result<Readiness, Error> {
-    let own: Vec<Uuid> = product_category::Entity::find()
-        .filter(product_category::Column::ProductId.eq(product.id))
-        .scoped(tenant)
-        .all(connection)
+    let own: Vec<Uuid> = connection
+        .find::<ProductCategoryRow>()
+        .filter(ProductCategoryRow::PRODUCT_ID.eq(product.id))
+        .select((ProductCategoryRow::CATEGORY_ID,))
+        .all()
         .await?
         .into_iter()
-        .map(|link| link.category_id)
+        .map(|(id,)| id)
         .collect();
-    let paths = category_path::Entity::find()
-        .filter(category_path::Column::DescendantId.is_in(own.clone()))
-        .scoped(tenant)
-        .all(connection)
+    let paths = connection
+        .find::<CategoryPathRow>()
+        .filter(CategoryPathRow::DESCENDANT_ID.is_in(own.clone()))
+        .all()
         .await?;
     // Danh mục của sản phẩm và mọi tổ tiên; `depth` 0 là chính danh mục của sản phẩm.
     let all: BTreeSet<Uuid> = paths.iter().map(|path| path.ancestor_id).collect();
     let mut out = Readiness::default();
 
     // Thuộc tính bắt buộc.
-    let rules = category_attribute::Entity::find()
-        .filter(category_attribute::Column::CategoryId.is_in(all.iter().copied()))
-        .filter(category_attribute::Column::Required.eq(true))
-        .scoped(tenant)
-        .all(connection)
+    let rules = connection
+        .find::<CategoryAttributeRow>()
+        .filter(CategoryAttributeRow::CATEGORY_ID.is_in(all.iter().copied()))
+        .filter(CategoryAttributeRow::REQUIRED.eq(true))
+        .all()
         .await?;
     let required: BTreeSet<Uuid> = rules
         .iter()
@@ -129,42 +133,47 @@ pub(crate) async fn compute<C: ConnectionTrait>(
         .map(|rule| rule.attribute_id)
         .collect();
     if !required.is_empty() {
-        let present: BTreeSet<Uuid> = product_attribute::Entity::find()
-            .filter(product_attribute::Column::ProductId.eq(product.id))
-            .scoped(tenant)
-            .all(connection)
+        let present: BTreeSet<Uuid> = connection
+            .find::<ProductAttributeRow>()
+            .filter(ProductAttributeRow::PRODUCT_ID.eq(product.id))
+            .select((ProductAttributeRow::ATTRIBUTE_ID,))
+            .all()
             .await?
             .into_iter()
-            .map(|value| value.attribute_id)
+            .map(|(id,)| id)
             .collect();
         let missing: Vec<Uuid> = required.difference(&present).copied().collect();
         if !missing.is_empty() {
-            out.missing_attributes = attribute::Entity::find()
-                .filter(attribute::Column::Id.is_in(missing))
-                .scoped(tenant)
-                .all(connection)
+            out.missing_attributes = connection
+                .find::<AttributeRow>()
+                .filter(AttributeRow::ID.is_in(missing))
+                .select((AttributeRow::CODE,))
+                .all()
                 .await?
                 .into_iter()
-                .map(|row| row.code)
+                .map(|(code,)| code)
                 .collect();
             out.missing_attributes.sort();
         }
     }
 
     // Hàng cấm / có điều kiện (quy tắc là dữ liệu dùng chung ở database điều khiển).
-    let codes: Vec<String> = category_restriction::Entity::find()
-        .filter(category_restriction::Column::CategoryId.is_in(all.iter().copied()))
-        .scoped(tenant)
-        .all(connection)
+    let codes: Vec<String> = connection
+        .find::<CategoryRestrictionRow>()
+        .filter(CategoryRestrictionRow::CATEGORY_ID.is_in(all.iter().copied()))
+        .select((CategoryRestrictionRow::RULE_CODE,))
+        .all()
         .await?
         .into_iter()
-        .map(|link| link.rule_code)
+        .map(|(code,)| code)
         .collect();
     if !codes.is_empty() {
-        let rules = restriction_rule::Entity::find()
-            .filter(restriction_rule::Column::Code.is_in(codes))
-            .filter(restriction_rule::Column::EffectiveFrom.lte(today))
-            .all(control)
+        let rules = control
+            .read()
+            .find::<RestrictionRuleRow>()
+            .filter(RestrictionRuleRow::CODE.is_in(codes))
+            .filter(RestrictionRuleRow::EFFECTIVE_FROM.lte(today))
+            .all()
             .await?
             .into_iter()
             .filter(|rule| rule.effective_to.is_none_or(|to| to > today));
@@ -181,10 +190,10 @@ pub(crate) async fn compute<C: ConnectionTrait>(
         out.prohibited.sort();
         out.prohibited.dedup();
         if !needed.is_empty() {
-            let valid: BTreeSet<String> = product_document::Entity::find()
-                .filter(product_document::Column::ProductId.eq(product.id))
-                .scoped(tenant)
-                .all(connection)
+            let valid: BTreeSet<String> = connection
+                .find::<ProductDocumentRow>()
+                .filter(ProductDocumentRow::PRODUCT_ID.eq(product.id))
+                .all()
                 .await?
                 .into_iter()
                 .filter(|document| document.expires_on.is_none_or(|day| day >= today))

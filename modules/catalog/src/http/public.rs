@@ -20,7 +20,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 
-use crate::entity::{product_media, translation};
 use crate::public::{
     MAX_ATTRIBUTE_FILTERS, PublicCard, PublicFilter, PublicProduct, PublicSort, QUERY_MAX, SoldBy,
     pick,
@@ -92,7 +91,7 @@ pub(crate) struct PublicImageSize {
 }
 
 fn image(
-    row: &product_media::Model,
+    row: &crate::entity::product_media::ProductMediaRow,
     found: &HashMap<Uuid, autoxide_media::api::MediaRef>,
 ) -> Option<PublicImage> {
     let item = found.get(&row.media_id)?;
@@ -617,7 +616,7 @@ fn product_page(
     let media = &data.media;
     let money = |minor: i64, currency: &str| Money::from_columns(minor, currency).ok();
     let prefix = &service.config.product_path_prefix;
-    let text: &translation::Model = &product.card.text;
+    let text: &crate::entity::translation::TranslationRow = &product.card.text;
     PublicProductResponse {
         description: text.description.clone(),
         meta_title: text.meta_title.clone(),

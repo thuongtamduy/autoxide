@@ -10,18 +10,17 @@
 use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::{Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler};
-use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, Condition, ConnectionTrait, EntityTrait, QueryFilter,
-    QueryOrder, QuerySelect, Set,
-};
+use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::tenancy::TenantContext;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::entity::{price, price_list, rounding_rule};
+use crate::entity::price::PriceRow;
+use crate::entity::price_list::PriceListRow;
+use crate::entity::rounding_rule::RoundingRuleRow;
 use crate::permissions::PRICES_WRITE;
 use crate::rounding::{RoundingMode, round};
 use crate::service::{CatalogService, check_length, fail_if_any, now};
@@ -57,7 +56,7 @@ pub(crate) fn derive_amount(
     amount: i64,
     adjust_bp: i64,
     adjust_minor: Option<i64>,
-    rule: Option<&rounding_rule::Model>,
+    rule: Option<&RoundingRuleRow>,
 ) -> i64 {
     let scaled = i128::from(amount) * i128::from(10_000 + adjust_bp);
     let mut value = (scaled + 5_000).div_euclid(10_000) + i128::from(adjust_minor.unwrap_or(0));
@@ -83,7 +82,7 @@ impl CatalogService {
         tenant: &TenantContext,
         principal: &Principal,
         input: NewRoundingRule,
-    ) -> Result<rounding_rule::Model, Error> {
+    ) -> Result<RoundingRuleRow, Error> {
         principal.require(&PRICES_WRITE)?;
         let mut problems = Vec::new();
         check_length(&mut problems, "name", input.name.trim(), 1, 200);
@@ -102,17 +101,19 @@ impl CatalogService {
             ));
         }
         fail_if_any(problems)?;
-        Ok(rounding_rule::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            tenant_id: Set(tenant.id().as_uuid()),
-            name: Set(input.name.trim().to_owned()),
-            step_minor: Set(input.step_minor),
-            mode: Set(input.mode),
-            ending_minor: Set(input.ending_minor),
-            created_at: Set(now()),
-        }
-        .insert(tenant.database().write())
-        .await?)
+        let row = RoundingRuleRow {
+            id: Uuid::now_v7(),
+            tenant_id: TenantKey::new(tenant.id()),
+            name: input.name.trim().to_owned(),
+            step_minor: input.step_minor,
+            mode: input.mode,
+            ending_minor: input.ending_minor,
+            created_at: now(),
+        };
+        let transaction = tenant.db().begin_write().await?;
+        transaction.insert(row.clone()).exec().await?;
+        transaction.commit().await?;
+        Ok(row)
     }
 
     /// Mọi quy tắc làm tròn của khách.
@@ -120,29 +121,26 @@ impl CatalogService {
         &self,
         tenant: &TenantContext,
         page: &PageRequest,
-    ) -> Result<Page<rounding_rule::Model>, Error> {
+    ) -> Result<Page<RoundingRuleRow>, Error> {
         // Theo thứ tự tạo, keyset trong database (index `catalog_rounding_rules_idx` (tenant_id, id)).
-        let select = rounding_rule::Entity::find().scoped(tenant);
-        fetch_page(select, rounding_rule::Column::Id, |row| row.id, page, tenant.database().read())
-            .await
+        tenant.db().read().find::<RoundingRuleRow>().page(RoundingRuleRow::ID, page).await
     }
 
     /// Xếp job ghi giá cho các bảng suy ra từ `source` (trong transaction của thay đổi). Không có
     /// bảng suy ra thì không xếp gì.
-    pub(crate) async fn queue_derivation<C: ConnectionTrait>(
+    pub(crate) async fn queue_derivation(
         &self,
-        connection: &C,
+        connection: &TenantTx,
         tenant: &TenantContext,
         source: Uuid,
         target: Option<Uuid>,
     ) -> Result<(), Error> {
-        let mut targets = price_list::Entity::find()
-            .filter(price_list::Column::DerivedFrom.eq(source))
-            .scoped(tenant);
+        let mut targets =
+            connection.find::<PriceListRow>().filter(PriceListRow::DERIVED_FROM.eq(Some(source)));
         if let Some(target) = target {
-            targets = targets.filter(price_list::Column::Id.eq(target));
+            targets = targets.filter(PriceListRow::ID.eq(target));
         }
-        if targets.one(connection).await?.is_none() {
+        if !targets.exists().await? {
             return Ok(());
         }
         self.jobs
@@ -161,52 +159,52 @@ impl CatalogService {
     pub(crate) async fn derive_into(
         &self,
         tenant: &TenantContext,
-        target: &price_list::Model,
+        target: &PriceListRow,
     ) -> Result<u64, Error> {
         let Some(source) = target.derived_from else { return Ok(0) };
+        let db = tenant.db();
         let rule = match target.rounding_rule_id {
             Some(id) => {
-                rounding_rule::Entity::find_by_id(id)
-                    .scoped(tenant)
-                    .one(tenant.database().read())
-                    .await?
+                db.read().find::<RoundingRuleRow>().filter(RoundingRuleRow::ID.eq(id)).one().await?
             }
             None => None,
         };
         let mut after: Option<Uuid> = None;
         let mut written = 0;
         loop {
-            let mut select = price::Entity::find()
-                .filter(price::Column::PriceListId.eq(source))
-                .scoped(tenant)
-                .order_by_asc(price::Column::Id)
+            let read = db.read();
+            let mut select = read
+                .find::<PriceRow>()
+                .filter(PriceRow::PRICE_LIST_ID.eq(source))
+                .order_asc(PriceRow::ID)
                 .limit(BATCH);
             if let Some(after) = after {
-                select = select.filter(price::Column::Id.gt(after));
+                select = select.filter(PriceRow::ID.gt(after));
             }
-            let rows = select.all(tenant.database().read()).await?;
+            let rows = select.all().await?;
             let Some(last) = rows.last() else { break };
             after = Some(last.id);
-            let transaction = tenant.database().begin_write().await?;
-            let references: Vec<String> =
-                rows.iter().map(|row| format!("derived:{}", row.id)).collect();
-            let done: Vec<String> = price::Entity::find()
-                .filter(price::Column::PriceListId.eq(target.id))
-                .filter(price::Column::Reference.is_in(references))
-                .scoped(tenant)
-                .all(&transaction)
+            let transaction = db.begin_write().await?;
+            let references: Vec<Option<String>> =
+                rows.iter().map(|row| Some(format!("derived:{}", row.id))).collect();
+            let done: Vec<String> = transaction
+                .find::<PriceRow>()
+                .filter(PriceRow::PRICE_LIST_ID.eq(target.id))
+                .filter(PriceRow::REFERENCE.is_in(references))
+                .select((PriceRow::REFERENCE,))
+                .all()
                 .await?
                 .into_iter()
-                .filter_map(|row| row.reference)
+                .filter_map(|(reference,)| reference)
                 .collect();
             let variants: Vec<Uuid> = rows.iter().map(|row| row.variant_id).collect();
             self.queue_variants(&transaction, tenant, variants.clone()).await?;
-            let pins = price::Entity::find()
-                .filter(price::Column::PriceListId.eq(target.id))
-                .filter(price::Column::VariantId.is_in(variants))
-                .filter(price::Column::Source.eq("manual"))
-                .scoped(tenant)
-                .all(&transaction)
+            let pins = transaction
+                .find::<PriceRow>()
+                .filter(PriceRow::PRICE_LIST_ID.eq(target.id))
+                .filter(PriceRow::VARIANT_ID.is_in(variants))
+                .filter(PriceRow::SOURCE.eq("manual".to_owned()))
+                .all()
                 .await?;
             for row in &rows {
                 let reference = format!("derived:{}", row.id);
@@ -231,24 +229,25 @@ impl CatalogService {
                 let compare_at = row.compare_at_minor.map(|minor| {
                     derive_amount(minor, target.adjust_bp, target.adjust_minor, rule.as_ref())
                 });
-                price::ActiveModel {
-                    id: Set(Uuid::now_v7()),
-                    tenant_id: Set(tenant.id().as_uuid()),
-                    price_list_id: Set(target.id),
-                    variant_id: Set(row.variant_id),
-                    amount_minor: Set(amount),
-                    amount_currency: Set(target.currency.clone()),
-                    compare_at_minor: Set(compare_at.filter(|compare| *compare > amount)),
-                    valid_from: Set(row.valid_from),
-                    valid_to: Set(row.valid_to),
-                    source: Set("derived".to_owned()),
-                    reference: Set(Some(reference)),
-                    reference_fingerprint: Set(None),
-                    created_by: Set(None),
-                    created_at: Set(now()),
-                }
-                .insert(&transaction)
-                .await?;
+                transaction
+                    .insert(PriceRow {
+                        id: Uuid::now_v7(),
+                        tenant_id: TenantKey::new(tenant.id()),
+                        price_list_id: target.id,
+                        variant_id: row.variant_id,
+                        amount_minor: amount,
+                        amount_currency: target.currency.clone(),
+                        compare_at_minor: compare_at.filter(|compare| *compare > amount),
+                        valid_from: row.valid_from,
+                        valid_to: row.valid_to,
+                        source: "derived".to_owned(),
+                        reference: Some(reference),
+                        reference_fingerprint: None,
+                        created_by: None,
+                        created_at: now(),
+                    })
+                    .exec()
+                    .await?;
                 written += 1;
             }
             transaction.commit().await?;
@@ -266,14 +265,14 @@ impl JobHandler for Deriver {
         let Some(tenant) = &job.tenant else { return Ok(()) };
         let input: DerivePrices = serde_json::from_value(job.payload.clone())
             .map_err(|error| Error::internal(format!("bad derive_prices payload: {error}")))?;
-        let mut targets = price_list::Entity::find()
-            .filter(price_list::Column::DerivedFrom.eq(input.source))
-            .filter(Condition::all())
-            .scoped(tenant);
+        let db = tenant.db();
+        let read = db.read();
+        let mut targets =
+            read.find::<PriceListRow>().filter(PriceListRow::DERIVED_FROM.eq(Some(input.source)));
         if let Some(target) = input.target {
-            targets = targets.filter(price_list::Column::Id.eq(target));
+            targets = targets.filter(PriceListRow::ID.eq(target));
         }
-        for target in targets.all(tenant.database().read()).await? {
+        for target in targets.all().await? {
             let written = self.0.derive_into(tenant, &target).await?;
             tracing::info!(price_list_id = %target.id, written, "derived prices written");
         }

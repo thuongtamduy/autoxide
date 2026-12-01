@@ -4,28 +4,32 @@ use autoxide_kernel::time::{Date, Timestamp};
 use std::collections::{BTreeMap, HashMap};
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::{Cond, Handle, InTenant, Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, IntoActiveModel, PaginatorTrait,
-    QueryFilter, QueryOrder, Set,
-};
+use autoxide_kernel::tenancy::TenantContext;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::api::{BundleComponent, ProductKind, SaleMode};
-use crate::entity::{
-    bundle_component, option, option_value, product, product_category, product_media, translation,
-    variant,
-};
+use crate::entity::bundle_component::BundleComponentRow;
+use crate::entity::media_alt::MediaAltRow;
+use crate::entity::option::OptionRow;
+use crate::entity::option_value::OptionValueRow;
+use crate::entity::product::ProductRow;
+use crate::entity::product_category::ProductCategoryRow;
+use crate::entity::product_media::ProductMediaRow;
+use crate::entity::set_fields;
+use crate::entity::translation::TranslationRow;
+use crate::entity::variant::VariantRow;
+use crate::entity::variant_attribute::VariantAttributeRow;
 use crate::errors;
 use crate::events::{self, Change};
 use crate::permissions::{PRODUCTS_READ, PRODUCTS_WRITE};
 use crate::products::{ProductDetail, parse_kind};
 use crate::service::{
     BUNDLES_FEATURE, CatalogService, VARIANTS_FEATURE, check_length, fail_if_any, now, readable,
-    texts_json, texts_of, unique_violation,
+    texts_json, texts_of, unique_message,
 };
 
 /// Số tuỳ chọn tối đa của một sản phẩm và số giá trị tối đa của một tuỳ chọn.
@@ -85,8 +89,8 @@ pub(crate) struct VariantChecked {
 /// Một tuỳ chọn và các giá trị của nó.
 #[derive(Debug, Clone)]
 pub(crate) struct OptionDetail {
-    pub option: option::Model,
-    pub values: Vec<option_value::Model>,
+    pub option: OptionRow,
+    pub values: Vec<OptionValueRow>,
 }
 
 /// Tuỳ chọn gửi lên: `id` của tuỳ chọn / giá trị đã có thì giữ (biến thể vẫn trỏ được), thiếu
@@ -294,57 +298,60 @@ fn option_key(ids: &[Uuid]) -> String {
 }
 
 /// Vi phạm unique khi ghi biến thể thành lỗi 409 dễ hiểu.
-fn variant_conflict(error: sea_orm::DbErr, checked: &VariantChecked) -> Error {
-    match unique_violation(&error) {
+fn variant_conflict(error: Error, checked: &VariantChecked) -> Error {
+    match unique_message(&error) {
         Some(message) if message.contains("barcode") => {
             errors::barcode_taken(checked.barcode.as_deref().unwrap_or_default())
         }
         Some(message) if message.contains("option") => errors::option_combination_taken(),
         Some(_) => errors::sku_taken(&checked.sku),
-        None => Error::from(error),
+        None => error,
     }
 }
 
-pub(crate) async fn insert_variant<C: ConnectionTrait>(
-    connection: &C,
+pub(crate) async fn insert_variant(
+    transaction: &TenantTx,
     tenant: &TenantContext,
     product_id: Uuid,
     checked: &VariantChecked,
     position: i32,
-) -> Result<variant::Model, Error> {
+) -> Result<VariantRow, Error> {
     let now = now();
-    variant::ActiveModel {
-        id: Set(Uuid::now_v7()),
-        tenant_id: Set(tenant.id().as_uuid()),
-        product_id: Set(product_id),
-        sku: Set(checked.sku.clone()),
-        sku_key: Set(checked.sku_key.clone()),
-        barcode: Set(checked.barcode.clone()),
-        option_key: Set(option_key(&checked.option_value_ids)),
-        position: Set(position),
-        active: Set(checked.active),
-        sale_mode: Set(checked.sale_mode.to_owned()),
-        preorder_available_on: Set(checked.preorder_available_on),
-        preorder_limit: Set(checked.preorder_limit),
-        preorder_ends_at: Set(checked.preorder_ends_at),
-        preorder_messages: Set(checked.preorder_messages.clone()),
-        weight_grams: Set(checked.weight_grams),
-        net_quantity: Set(checked.net_quantity),
-        net_unit: Set(checked.net_unit.clone()),
-        length_mm: Set(checked.length_mm),
-        width_mm: Set(checked.width_mm),
-        height_mm: Set(checked.height_mm),
-        image_media_id: Set(checked.image_media_id),
-        created_at: Set(now),
-        updated_at: Set(now),
-    }
-    .insert(connection)
-    .await
-    .map_err(|error| variant_conflict(error, checked))
+    let row = VariantRow {
+        id: Uuid::now_v7(),
+        tenant_id: TenantKey::new(tenant.id()),
+        product_id,
+        sku: checked.sku.clone(),
+        sku_key: checked.sku_key.clone(),
+        barcode: checked.barcode.clone(),
+        option_key: option_key(&checked.option_value_ids),
+        position,
+        active: checked.active,
+        sale_mode: checked.sale_mode.to_owned(),
+        preorder_available_on: checked.preorder_available_on,
+        preorder_limit: checked.preorder_limit,
+        preorder_ends_at: checked.preorder_ends_at,
+        preorder_messages: checked.preorder_messages.clone(),
+        weight_grams: checked.weight_grams,
+        net_quantity: checked.net_quantity,
+        net_unit: checked.net_unit.clone(),
+        length_mm: checked.length_mm,
+        width_mm: checked.width_mm,
+        height_mm: checked.height_mm,
+        image_media_id: checked.image_media_id,
+        created_at: now,
+        updated_at: now,
+    };
+    transaction
+        .insert(row.clone())
+        .exec()
+        .await
+        .map_err(|error| variant_conflict(error, checked))?;
+    Ok(row)
 }
 
 /// Những gì audit (và module nghe event) cần biết về một biến thể.
-pub(crate) fn snapshot(row: &variant::Model) -> Value {
+pub(crate) fn snapshot(row: &VariantRow) -> Value {
     json!({
         "id": row.id,
         "product_id": row.product_id,
@@ -360,22 +367,21 @@ pub(crate) fn snapshot(row: &variant::Model) -> Value {
 }
 
 /// Tuỳ chọn của sản phẩm, theo thứ tự.
-pub(crate) async fn options_of<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
+pub(crate) async fn options_of(
+    connection: &impl Handle<Access = InTenant>,
     product_id: Uuid,
 ) -> Result<Vec<OptionDetail>, Error> {
-    let options = option::Entity::find()
-        .filter(option::Column::ProductId.eq(product_id))
-        .scoped(tenant)
-        .order_by_asc(option::Column::Position)
-        .all(connection)
+    let options = connection
+        .find::<OptionRow>()
+        .filter(OptionRow::PRODUCT_ID.eq(product_id))
+        .order_asc(OptionRow::POSITION)
+        .all()
         .await?;
-    let values = option_value::Entity::find()
-        .filter(option_value::Column::ProductId.eq(product_id))
-        .scoped(tenant)
-        .order_by_asc(option_value::Column::Position)
-        .all(connection)
+    let values = connection
+        .find::<OptionValueRow>()
+        .filter(OptionValueRow::PRODUCT_ID.eq(product_id))
+        .order_asc(OptionValueRow::POSITION)
+        .all()
         .await?;
     Ok(options
         .into_iter()
@@ -405,63 +411,55 @@ fn check_combination(options: &[OptionDetail], ids: &[Uuid]) -> Result<(), Error
 }
 
 /// Xoá mọi phần của sản phẩm `product_id` (khi xoá sản phẩm).
-pub(crate) async fn delete_product_parts<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
+pub(crate) async fn delete_product_parts(
+    transaction: &TenantTx,
     product_id: Uuid,
 ) -> Result<(), Error> {
-    let variant_ids: Vec<Uuid> = variant::Entity::find()
-        .filter(variant::Column::ProductId.eq(product_id))
-        .scoped(tenant)
-        .all(connection)
+    let variant_ids: Vec<Uuid> = transaction
+        .find::<VariantRow>()
+        .filter(VariantRow::PRODUCT_ID.eq(product_id))
+        .select((VariantRow::ID,))
+        .all()
         .await?
         .into_iter()
-        .map(|row| row.id)
+        .map(|(id,)| id)
         .collect();
-    bundle_component::Entity::delete_many()
-        .filter(bundle_component::Column::BundleVariantId.is_in(variant_ids.clone()))
-        .scoped(tenant)
-        .exec(connection)
+    transaction
+        .delete::<BundleComponentRow>()
+        .filter(BundleComponentRow::BUNDLE_VARIANT_ID.is_in(variant_ids))
+        .exec()
         .await?;
-    variant::Entity::delete_many()
-        .filter(variant::Column::ProductId.eq(product_id))
-        .scoped(tenant)
-        .exec(connection)
+    transaction.delete::<VariantRow>().filter(VariantRow::PRODUCT_ID.eq(product_id)).exec().await?;
+    transaction
+        .delete::<VariantAttributeRow>()
+        .filter(VariantAttributeRow::PRODUCT_ID.eq(product_id))
+        .exec()
         .await?;
-    crate::entity::variant_attribute::Entity::delete_many()
-        .filter(crate::entity::variant_attribute::Column::ProductId.eq(product_id))
-        .scoped(tenant)
-        .exec(connection)
+    transaction
+        .delete::<MediaAltRow>()
+        .filter(MediaAltRow::PRODUCT_ID.eq(product_id))
+        .exec()
         .await?;
-    crate::entity::media_alt::Entity::delete_many()
-        .filter(crate::entity::media_alt::Column::ProductId.eq(product_id))
-        .scoped(tenant)
-        .exec(connection)
+    transaction
+        .delete::<OptionValueRow>()
+        .filter(OptionValueRow::PRODUCT_ID.eq(product_id))
+        .exec()
         .await?;
-    option_value::Entity::delete_many()
-        .filter(option_value::Column::ProductId.eq(product_id))
-        .scoped(tenant)
-        .exec(connection)
+    transaction.delete::<OptionRow>().filter(OptionRow::PRODUCT_ID.eq(product_id)).exec().await?;
+    transaction
+        .delete::<TranslationRow>()
+        .filter(TranslationRow::PRODUCT_ID.eq(product_id))
+        .exec()
         .await?;
-    option::Entity::delete_many()
-        .filter(option::Column::ProductId.eq(product_id))
-        .scoped(tenant)
-        .exec(connection)
+    transaction
+        .delete::<ProductCategoryRow>()
+        .filter(ProductCategoryRow::PRODUCT_ID.eq(product_id))
+        .exec()
         .await?;
-    translation::Entity::delete_many()
-        .filter(translation::Column::ProductId.eq(product_id))
-        .scoped(tenant)
-        .exec(connection)
-        .await?;
-    product_category::Entity::delete_many()
-        .filter(product_category::Column::ProductId.eq(product_id))
-        .scoped(tenant)
-        .exec(connection)
-        .await?;
-    product_media::Entity::delete_many()
-        .filter(product_media::Column::ProductId.eq(product_id))
-        .scoped(tenant)
-        .exec(connection)
+    transaction
+        .delete::<ProductMediaRow>()
+        .filter(ProductMediaRow::PRODUCT_ID.eq(product_id))
+        .exec()
         .await?;
     Ok(())
 }
@@ -490,7 +488,7 @@ pub(crate) struct VariantChanges {
 
 impl VariantChanges {
     /// Biến thể sau khi áp thay đổi, để kiểm lại như biến thể mới.
-    fn apply(self, row: &variant::Model) -> NewVariant {
+    fn apply(self, row: &VariantRow) -> NewVariant {
         NewVariant {
             sku: self.sku.unwrap_or_else(|| row.sku.clone()),
             barcode: self.barcode.unwrap_or_else(|| row.barcode.clone()),
@@ -571,35 +569,29 @@ impl CatalogService {
         }
         fail_if_any(problems)?;
         let actor = Actor::from(principal);
-        let transaction = tenant.database().begin_write().await?;
-        let before =
-            self.product_for_write(&transaction, tenant, principal, id, &PRODUCTS_WRITE).await?;
-        let existing = options_of(&transaction, tenant, id).await?;
-        option_value::Entity::delete_many()
-            .filter(option_value::Column::ProductId.eq(id))
-            .scoped(tenant)
-            .exec(&transaction)
+        let transaction = tenant.db().begin_write().await?;
+        let before = self.product_for_write(&transaction, principal, id, &PRODUCTS_WRITE).await?;
+        let existing = options_of(&transaction, id).await?;
+        transaction
+            .delete::<OptionValueRow>()
+            .filter(OptionValueRow::PRODUCT_ID.eq(id))
+            .exec()
             .await?;
-        option::Entity::delete_many()
-            .filter(option::Column::ProductId.eq(id))
-            .scoped(tenant)
-            .exec(&transaction)
-            .await?;
+        transaction.delete::<OptionRow>().filter(OptionRow::PRODUCT_ID.eq(id)).exec().await?;
         for (position, input) in options.iter().enumerate() {
             // Giữ ID đã có (nếu là của sản phẩm này) để biến thể vẫn trỏ đúng.
             let option_id = input
                 .id
                 .filter(|id| existing.iter().any(|option| option.option.id == *id))
                 .unwrap_or_else(Uuid::now_v7);
-            option::ActiveModel {
-                id: Set(option_id),
-                tenant_id: Set(tenant.id().as_uuid()),
-                product_id: Set(id),
-                position: Set(i32::try_from(position).unwrap_or(i32::MAX)),
-                names: Set(texts_json(&input.names)),
-            }
-            .insert(&transaction)
-            .await?;
+            let option = OptionRow {
+                id: option_id,
+                tenant_id: TenantKey::new(tenant.id()),
+                product_id: id,
+                position: i32::try_from(position).unwrap_or(i32::MAX),
+                names: texts_json(&input.names),
+            };
+            transaction.insert(option).exec().await?;
             for (value_position, value) in input.values.iter().enumerate() {
                 let value_id = value
                     .id
@@ -607,27 +599,23 @@ impl CatalogService {
                         existing.iter().flat_map(|option| &option.values).any(|v| v.id == *id)
                     })
                     .unwrap_or_else(Uuid::now_v7);
-                option_value::ActiveModel {
-                    id: Set(value_id),
-                    tenant_id: Set(tenant.id().as_uuid()),
-                    product_id: Set(id),
-                    option_id: Set(option_id),
-                    position: Set(i32::try_from(value_position).unwrap_or(i32::MAX)),
-                    labels: Set(texts_json(&value.labels)),
-                }
-                .insert(&transaction)
-                .await?;
+                let value = OptionValueRow {
+                    id: value_id,
+                    tenant_id: TenantKey::new(tenant.id()),
+                    product_id: id,
+                    option_id,
+                    position: i32::try_from(value_position).unwrap_or(i32::MAX),
+                    labels: texts_json(&value.labels),
+                };
+                transaction.insert(value).exec().await?;
             }
         }
         // Biến thể giữ giá trị còn tồn tại; tuỳ chọn mới mà biến thể chưa có giá trị thì nhận giá
         // trị đầu của tuỳ chọn đó (như các nền tảng lớn). Giá trị bị bỏ mà biến thể còn dùng thì
         // chặn: người dùng phải đổi biến thể trước.
-        let new_options = options_of(&transaction, tenant, id).await?;
-        let variants = variant::Entity::find()
-            .filter(variant::Column::ProductId.eq(id))
-            .scoped(tenant)
-            .all(&transaction)
-            .await?;
+        let new_options = options_of(&transaction, id).await?;
+        let variants =
+            transaction.find::<VariantRow>().filter(VariantRow::PRODUCT_ID.eq(id)).all().await?;
         let all_values: Vec<Uuid> =
             new_options.iter().flat_map(|option| option.values.iter().map(|v| v.id)).collect();
         let old_values: Vec<Uuid> =
@@ -652,16 +640,20 @@ impl CatalogService {
             }
             let key = option_key(&ids);
             if key != row.option_key {
-                let mut changed = row.clone().into_active_model();
-                changed.option_key = Set(key);
-                changed.updated_at = Set(now());
-                changed.update(&transaction).await.map_err(|error| {
-                    if unique_violation(&error).is_some() {
-                        errors::option_combination_taken()
-                    } else {
-                        Error::from(error)
-                    }
-                })?;
+                transaction
+                    .update::<VariantRow>()
+                    .set(VariantRow::OPTION_KEY, key)
+                    .set(VariantRow::UPDATED_AT, now())
+                    .filter(VariantRow::ID.eq(row.id))
+                    .exec()
+                    .await
+                    .map_err(|error| {
+                        if autoxide_kernel::db::is_unique_violation(&error) {
+                            errors::option_combination_taken()
+                        } else {
+                            error
+                        }
+                    })?;
             }
         }
         let after = self.touch(&transaction, tenant, actor, &before, None).await?;
@@ -676,22 +668,21 @@ impl CatalogService {
         principal: &Principal,
         product_id: Uuid,
         input: NewVariant,
-    ) -> Result<variant::Model, Error> {
+    ) -> Result<VariantRow, Error> {
         self.require_feature(tenant, &VARIANTS_FEATURE).await?;
         let actor = Actor::from(principal);
-        let transaction = tenant.database().begin_write().await?;
-        let product = self
-            .product_for_write(&transaction, tenant, principal, product_id, &PRODUCTS_WRITE)
-            .await?;
+        let transaction = tenant.db().begin_write().await?;
+        let product =
+            self.product_for_write(&transaction, principal, product_id, &PRODUCTS_WRITE).await?;
         let mut problems = Vec::new();
         let checked = check_variant(&mut problems, &input, parse_kind(&product.kind));
         fail_if_any(problems)?;
-        let options = options_of(&transaction, tenant, product_id).await?;
+        let options = options_of(&transaction, product_id).await?;
         check_combination(&options, &checked.option_value_ids)?;
-        let count = variant::Entity::find()
-            .filter(variant::Column::ProductId.eq(product_id))
-            .scoped(tenant)
-            .count(&transaction)
+        let count = transaction
+            .find::<VariantRow>()
+            .filter(VariantRow::PRODUCT_ID.eq(product_id))
+            .count()
             .await?;
         let position = i32::try_from(count).unwrap_or(i32::MAX);
         let row = insert_variant(&transaction, tenant, product_id, &checked, position).await?;
@@ -705,20 +696,20 @@ impl CatalogService {
     }
 
     /// Biến thể `id` cùng sản phẩm của nó, trong transaction ghi, đã kiểm quyền ghi.
-    pub(crate) async fn variant_for_write<C: ConnectionTrait>(
+    pub(crate) async fn variant_for_write(
         &self,
-        transaction: &C,
-        tenant: &TenantContext,
+        transaction: &TenantTx,
         principal: &Principal,
         id: Uuid,
-    ) -> Result<(variant::Model, product::Model), Error> {
-        let found = variant::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(transaction)
+    ) -> Result<(VariantRow, ProductRow), Error> {
+        let found = transaction
+            .find::<VariantRow>()
+            .filter(VariantRow::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| errors::variant_not_found(id))?;
         let product = self
-            .product_for_write(transaction, tenant, principal, found.product_id, &PRODUCTS_WRITE)
+            .product_for_write(transaction, principal, found.product_id, &PRODUCTS_WRITE)
             .await
             .map_err(|error| {
                 if error.code() == "catalog.product_not_found" {
@@ -729,9 +720,10 @@ impl CatalogService {
             })?;
         // Đọc lại biến thể sau khi đã khoá sản phẩm: lệnh sửa biến thể chen trước vừa commit thì
         // bản này thấy giá trị mới (vd ngày đặt trước), không phát lại event "đã đổi".
-        let row = variant::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(transaction)
+        let row = transaction
+            .find::<VariantRow>()
+            .filter(VariantRow::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| errors::variant_not_found(id))?;
         Ok((row, product))
@@ -745,47 +737,69 @@ impl CatalogService {
         id: Uuid,
         changes: VariantChanges,
         expected: Option<Timestamp>,
-    ) -> Result<variant::Model, Error> {
+    ) -> Result<VariantRow, Error> {
         let actor = Actor::from(principal);
         let position = changes.position;
-        let transaction = tenant.database().begin_write().await?;
-        let (before, product) = self.variant_for_write(&transaction, tenant, principal, id).await?;
+        let transaction = tenant.db().begin_write().await?;
+        let (before, product) = self.variant_for_write(&transaction, principal, id).await?;
         let input = changes.apply(&before);
         let mut problems = Vec::new();
         let checked = check_variant(&mut problems, &input, parse_kind(&product.kind));
         fail_if_any(problems)?;
-        let options = options_of(&transaction, tenant, product.id).await?;
+        let options = options_of(&transaction, product.id).await?;
         check_combination(&options, &checked.option_value_ids)?;
-        let mut row = before.clone().into_active_model();
-        row.sku = Set(checked.sku.clone());
-        row.sku_key = Set(checked.sku_key.clone());
-        row.barcode = Set(checked.barcode.clone());
-        row.option_key = Set(option_key(&checked.option_value_ids));
-        row.active = Set(checked.active);
-        row.sale_mode = Set(checked.sale_mode.to_owned());
-        row.preorder_available_on = Set(checked.preorder_available_on);
-        row.preorder_limit = Set(checked.preorder_limit);
-        row.preorder_ends_at = Set(checked.preorder_ends_at);
-        row.preorder_messages = Set(checked.preorder_messages.clone());
-        row.weight_grams = Set(checked.weight_grams);
-        row.net_quantity = Set(checked.net_quantity);
-        row.net_unit = Set(checked.net_unit.clone());
-        row.length_mm = Set(checked.length_mm);
-        row.width_mm = Set(checked.width_mm);
-        row.height_mm = Set(checked.height_mm);
-        row.image_media_id = Set(checked.image_media_id);
+        let mut after = before.clone();
+        after.sku = checked.sku.clone();
+        after.sku_key = checked.sku_key.clone();
+        after.barcode = checked.barcode.clone();
+        after.option_key = option_key(&checked.option_value_ids);
+        after.active = checked.active;
+        after.sale_mode = checked.sale_mode.to_owned();
+        after.preorder_available_on = checked.preorder_available_on;
+        after.preorder_limit = checked.preorder_limit;
+        after.preorder_ends_at = checked.preorder_ends_at;
+        after.preorder_messages = checked.preorder_messages.clone();
+        after.weight_grams = checked.weight_grams;
+        after.net_quantity = checked.net_quantity;
+        after.net_unit = checked.net_unit.clone();
+        after.length_mm = checked.length_mm;
+        after.width_mm = checked.width_mm;
+        after.height_mm = checked.height_mm;
+        after.image_media_id = checked.image_media_id;
         if let Some(position) = position {
-            row.position = Set(position);
+            after.position = position;
         }
-        row.updated_at = Set(now());
-        let mut update = variant::Entity::update(row).validate()?.scoped(tenant);
+        after.updated_at = now();
+        // Dòng sản phẩm đã khoá: mọi lệnh sửa biến thể của nó nối đuôi, ghi cả dòng không mất thay đổi của ai.
+        let mut update = set_fields!(transaction.update::<VariantRow>(), after, VariantRow {
+            sku => SKU,
+            sku_key => SKU_KEY,
+            barcode => BARCODE,
+            option_key => OPTION_KEY,
+            active => ACTIVE,
+            sale_mode => SALE_MODE,
+            preorder_available_on => PREORDER_AVAILABLE_ON,
+            preorder_limit => PREORDER_LIMIT,
+            preorder_ends_at => PREORDER_ENDS_AT,
+            preorder_messages => PREORDER_MESSAGES,
+            weight_grams => WEIGHT_GRAMS,
+            net_quantity => NET_QUANTITY,
+            net_unit => NET_UNIT,
+            length_mm => LENGTH_MM,
+            width_mm => WIDTH_MM,
+            height_mm => HEIGHT_MM,
+            image_media_id => IMAGE_MEDIA_ID,
+            position => POSITION,
+            updated_at => UPDATED_AT,
+        })
+        .filter(VariantRow::ID.eq(id));
         if let Some(expected) = expected {
-            update = update.filter(variant::Column::UpdatedAt.eq(expected));
+            update = update.filter(VariantRow::UPDATED_AT.eq(expected));
         }
-        let after = update.exec(&transaction).await.map_err(|error| match error {
-            sea_orm::DbErr::RecordNotUpdated => autoxide_kernel::version::changed(),
-            error => variant_conflict(error, &checked),
-        })?;
+        let changed = update.exec().await.map_err(|error| variant_conflict(error, &checked))?;
+        if changed == 0 {
+            return Err(autoxide_kernel::version::changed());
+        }
         let subject = events::product_subject(product.id);
         let event = events::VariantUpdated(Change {
             before: Some(snapshot(&before)),
@@ -814,39 +828,32 @@ impl CatalogService {
         id: Uuid,
     ) -> Result<(), Error> {
         let actor = Actor::from(principal);
-        let transaction = tenant.database().begin_write().await?;
-        let (row, product) = self.variant_for_write(&transaction, tenant, principal, id).await?;
-        let count = variant::Entity::find()
-            .filter(variant::Column::ProductId.eq(product.id))
-            .scoped(tenant)
-            .count(&transaction)
+        let transaction = tenant.db().begin_write().await?;
+        let (row, product) = self.variant_for_write(&transaction, principal, id).await?;
+        let count = transaction
+            .find::<VariantRow>()
+            .filter(VariantRow::PRODUCT_ID.eq(product.id))
+            .count()
             .await?;
         if count <= 1 {
             return Err(errors::variant_required());
         }
-        bundle_component::Entity::delete_many()
-            .filter(bundle_component::Column::BundleVariantId.eq(id))
-            .scoped(tenant)
-            .exec(&transaction)
+        transaction
+            .delete::<BundleComponentRow>()
+            .filter(BundleComponentRow::BUNDLE_VARIANT_ID.eq(id))
+            .exec()
             .await?;
-        variant::Entity::delete_many()
-            .filter(variant::Column::Id.eq(id))
-            .scoped(tenant)
-            .exec(&transaction)
+        transaction.delete::<VariantRow>().filter(VariantRow::ID.eq(id)).exec().await?;
+        transaction
+            .delete::<VariantAttributeRow>()
+            .filter(VariantAttributeRow::VARIANT_ID.eq(id))
+            .exec()
             .await?;
-        crate::entity::variant_attribute::Entity::delete_many()
-            .filter(crate::entity::variant_attribute::Column::VariantId.eq(id))
-            .scoped(tenant)
-            .exec(&transaction)
-            .await?;
-        product_media::Entity::update_many()
-            .col_expr(
-                product_media::Column::VariantId,
-                sea_orm::sea_query::Expr::value(None::<Uuid>),
-            )
-            .filter(product_media::Column::VariantId.eq(id))
-            .scoped(tenant)
-            .exec(&transaction)
+        transaction
+            .update::<ProductMediaRow>()
+            .set(ProductMediaRow::VARIANT_ID, None::<Uuid>)
+            .filter(ProductMediaRow::VARIANT_ID.eq(Some(id)))
+            .exec()
             .await?;
         let event = events::VariantDeleted(Change { before: Some(snapshot(&row)), after: None });
         self.outbox
@@ -863,26 +870,27 @@ impl CatalogService {
         tenant: &TenantContext,
         principal: &Principal,
         code: &str,
-    ) -> Result<Vec<variant::Model>, Error> {
-        let read = tenant.database().read();
+    ) -> Result<Vec<VariantRow>, Error> {
+        let db = tenant.db();
+        let read = db.read();
         let code = code.trim();
-        let rows = variant::Entity::find()
+        let rows = read
+            .find::<VariantRow>()
             .filter(
-                sea_orm::Condition::any()
-                    .add(variant::Column::SkuKey.eq(sku_key(code)))
-                    .add(variant::Column::Barcode.eq(code)),
+                Cond::any()
+                    .with(VariantRow::SKU_KEY.eq(sku_key(code)))
+                    .with(VariantRow::BARCODE.eq(Some(code.to_owned()))),
             )
-            .scoped(tenant)
-            .all(read)
+            .all()
             .await?;
         let mut found = Vec::new();
         for row in rows {
             let Some(product) =
-                product::Entity::find_by_id(row.product_id).scoped(tenant).one(read).await?
+                read.find::<ProductRow>().filter(ProductRow::ID.eq(row.product_id)).one().await?
             else {
                 continue;
             };
-            if readable(principal, read, &PRODUCTS_READ, product.org_id, || {
+            if readable(principal, &read, &PRODUCTS_READ, product.org_id, || {
                 errors::variant_not_found(row.id)
             })
             .await
@@ -926,8 +934,8 @@ impl CatalogService {
         }
         fail_if_any(problems)?;
         let actor = Actor::from(principal);
-        let transaction = tenant.database().begin_write().await?;
-        let (row, product) = self.variant_for_write(&transaction, tenant, principal, id).await?;
+        let transaction = tenant.db().begin_write().await?;
+        let (row, product) = self.variant_for_write(&transaction, principal, id).await?;
         if parse_kind(&product.kind) != ProductKind::Bundle {
             return Err(errors::bundle_invalid());
         }
@@ -935,22 +943,22 @@ impl CatalogService {
         if ids.contains(&row.id) {
             return Err(errors::bundle_invalid());
         }
-        let parts = variant::Entity::find()
-            .filter(variant::Column::Id.is_in(ids.clone()))
-            .scoped(tenant)
-            .all(&transaction)
+        let parts = transaction
+            .find::<VariantRow>()
+            .filter(VariantRow::ID.is_in(ids.clone()))
+            .all()
             .await?;
         if let Some(missing) = ids.iter().find(|id| !parts.iter().any(|part| part.id == **id)) {
             return Err(errors::variant_not_found(*missing));
         }
         let product_ids: Vec<Uuid> = parts.iter().map(|part| part.product_id).collect();
-        let kinds: HashMap<Uuid, String> = product::Entity::find()
-            .filter(product::Column::Id.is_in(product_ids))
-            .scoped(tenant)
-            .all(&transaction)
+        let kinds: HashMap<Uuid, String> = transaction
+            .find::<ProductRow>()
+            .filter(ProductRow::ID.is_in(product_ids))
+            .select((ProductRow::ID, ProductRow::KIND))
+            .all()
             .await?
             .into_iter()
-            .map(|product| (product.id, product.kind))
             .collect();
         let bad = parts.iter().any(|part| {
             matches!(
@@ -961,21 +969,20 @@ impl CatalogService {
         if bad {
             return Err(errors::bundle_invalid());
         }
-        bundle_component::Entity::delete_many()
-            .filter(bundle_component::Column::BundleVariantId.eq(id))
-            .scoped(tenant)
-            .exec(&transaction)
+        transaction
+            .delete::<BundleComponentRow>()
+            .filter(BundleComponentRow::BUNDLE_VARIANT_ID.eq(id))
+            .exec()
             .await?;
         for component in &components {
-            bundle_component::ActiveModel {
-                id: Set(Uuid::now_v7()),
-                tenant_id: Set(tenant.id().as_uuid()),
-                bundle_variant_id: Set(id),
-                component_variant_id: Set(component.variant_id),
-                quantity: Set(component.quantity),
-            }
-            .insert(&transaction)
-            .await?;
+            let part = BundleComponentRow {
+                id: Uuid::now_v7(),
+                tenant_id: TenantKey::new(tenant.id()),
+                bundle_variant_id: id,
+                component_variant_id: component.variant_id,
+                quantity: component.quantity,
+            };
+            transaction.insert(part).exec().await?;
         }
         self.touch(&transaction, tenant, actor, &product, None).await?;
         transaction.commit().await?;
@@ -988,11 +995,13 @@ impl CatalogService {
         tenant: &TenantContext,
         variant_ids: &[Uuid],
     ) -> Result<HashMap<Uuid, Vec<BundleComponent>>, Error> {
-        let rows = bundle_component::Entity::find()
-            .filter(bundle_component::Column::BundleVariantId.is_in(variant_ids.iter().copied()))
-            .scoped(tenant)
-            .order_by_asc(bundle_component::Column::Id)
-            .all(tenant.database().read())
+        let rows = tenant
+            .db()
+            .read()
+            .find::<BundleComponentRow>()
+            .filter(BundleComponentRow::BUNDLE_VARIANT_ID.is_in(variant_ids.iter().copied()))
+            .order_asc(BundleComponentRow::ID)
+            .all()
             .await?;
         let mut out: HashMap<Uuid, Vec<BundleComponent>> = HashMap::new();
         for row in rows {

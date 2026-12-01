@@ -7,17 +7,17 @@ use autoxide_kernel::time::Date;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::job::{JobContext, JobHandler};
 use autoxide_kernel::task::{Task, TaskArgs, TaskArgument, TaskRun};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext, TenantId};
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter, QuerySelect, Set,
-};
+use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use serde::Deserialize;
 use uuid::Uuid;
 
-use crate::entity::{attribute, product_document, restriction_rule};
+use crate::entity::attribute::AttributeRow;
+use crate::entity::product_document::ProductDocumentRow;
+use crate::entity::restriction_rule::RestrictionRuleRow;
 use crate::service::{CatalogService, now, texts_json};
 
 /// Gói luật Việt Nam phát hành kèm máy chủ.
@@ -37,36 +37,47 @@ impl CatalogService {
             )
             .with_param("reason", error.to_string())
         })?;
-        let transaction = self.databases.control().begin_write().await?;
+        let transaction = self.control.begin_write().await?;
         let mut written = 0;
         for rule in &pack.rules {
-            let existing = restriction_rule::Entity::find()
-                .filter(restriction_rule::Column::Jurisdiction.eq(pack.jurisdiction.as_str()))
-                .filter(restriction_rule::Column::Code.eq(rule.code.as_str()))
-                .filter(restriction_rule::Column::EffectiveFrom.eq(rule.effective_from))
-                .one(&transaction)
+            let existing = transaction
+                .find::<RestrictionRuleRow>()
+                .filter(RestrictionRuleRow::JURISDICTION.eq(pack.jurisdiction.clone()))
+                .filter(RestrictionRuleRow::CODE.eq(rule.code.clone()))
+                .filter(RestrictionRuleRow::EFFECTIVE_FROM.eq(rule.effective_from))
+                .one()
                 .await?;
-            let names = texts_json(&rule.names);
-            let documents = serde_json::to_string(&rule.required_documents).unwrap_or_default();
-            let model = restriction_rule::ActiveModel {
-                id: Set(existing.as_ref().map_or_else(Uuid::now_v7, |row| row.id)),
-                jurisdiction: Set(pack.jurisdiction.clone()),
-                code: Set(rule.code.clone()),
-                level: Set(rule.level.clone()),
-                names: Set(names),
-                required_documents: Set(documents),
-                legal_basis: Set(rule.legal_basis.clone()),
-                source_url: Set(rule.source_url.clone()),
-                effective_from: Set(rule.effective_from),
-                effective_to: Set(rule.effective_to),
-                pack_version: Set(pack.pack_version.clone()),
+            let row = RestrictionRuleRow {
+                id: existing.as_ref().map_or_else(Uuid::now_v7, |row| row.id),
+                jurisdiction: pack.jurisdiction.clone(),
+                code: rule.code.clone(),
+                level: rule.level.clone(),
+                names: texts_json(&rule.names),
+                required_documents: serde_json::to_string(&rule.required_documents)
+                    .unwrap_or_default(),
+                legal_basis: rule.legal_basis.clone(),
+                source_url: rule.source_url.clone(),
+                effective_from: rule.effective_from,
+                effective_to: rule.effective_to,
+                pack_version: pack.pack_version.clone(),
             };
             match existing {
                 Some(_) => {
-                    model.update(&transaction).await?;
+                    crate::entity::set_fields!(transaction.update::<RestrictionRuleRow>(), row, RestrictionRuleRow {
+                        level => LEVEL,
+                        names => NAMES,
+                        required_documents => REQUIRED_DOCUMENTS,
+                        legal_basis => LEGAL_BASIS,
+                        source_url => SOURCE_URL,
+                        effective_to => EFFECTIVE_TO,
+                        pack_version => PACK_VERSION,
+                    })
+                    .filter(RestrictionRuleRow::ID.eq(row.id))
+                    .exec()
+                    .await?;
                 }
                 None => {
-                    model.insert(&transaction).await?;
+                    transaction.insert(row).exec().await?;
                     written += 1;
                 }
             }
@@ -88,33 +99,35 @@ impl CatalogService {
             )
             .with_param("reason", error.to_string())
         })?;
-        let write = tenant.database().write();
+        let write = tenant.db().begin_write().await?;
         let mut created = 0;
         for label in &pack.label_attributes {
-            let exists = attribute::Entity::find()
-                .filter(attribute::Column::Code.eq(label.code.as_str()))
-                .scoped(tenant)
-                .count(write)
+            let exists = write
+                .find::<AttributeRow>()
+                .filter(AttributeRow::CODE.eq(label.code.clone()))
+                .exists()
                 .await?;
-            if exists > 0 {
+            if exists {
                 continue;
             }
-            attribute::ActiveModel {
-                id: Set(Uuid::now_v7()),
-                tenant_id: Set(tenant.id().as_uuid()),
-                code: Set(label.code.clone()),
-                data_type: Set(label.data_type.clone()),
-                scale: Set(0),
-                unit: Set(None),
-                names: Set(texts_json(&label.names)),
-                filterable: Set(false),
-                legal_basis: Set(Some(label.legal_basis.clone())),
-                updated_at: Set(now()),
-            }
-            .insert(write)
-            .await?;
+            write
+                .insert(AttributeRow {
+                    id: Uuid::now_v7(),
+                    tenant_id: TenantKey::new(tenant.id()),
+                    code: label.code.clone(),
+                    data_type: label.data_type.clone(),
+                    scale: 0,
+                    unit: None,
+                    names: texts_json(&label.names),
+                    filterable: false,
+                    legal_basis: Some(label.legal_basis.clone()),
+                    updated_at: now(),
+                })
+                .exec()
+                .await?;
             created += 1;
         }
+        write.commit().await?;
         Ok(created)
     }
 }
@@ -215,22 +228,25 @@ pub(crate) struct RefreshDocuments(pub(crate) Arc<CatalogService>);
 #[autoxide_kernel::async_trait]
 impl JobHandler for RefreshDocuments {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        let rows: Vec<(Uuid, Uuid)> = product_document::Entity::find()
-            .select_only()
-            .column(product_document::Column::TenantId)
-            .column(product_document::Column::ProductId)
-            .distinct()
-            .into_tuple()
-            .all(job.database.read())
+        // Job hệ thống quét cả database (handle mọi khách) để biết khách nào có sản phẩm có giấy tờ; `GROUP BY` thay
+        // cho `DISTINCT`. Mỗi khách sau đó tính lại trên handle của chính khách đó.
+        let rows: Vec<(TenantKey, Uuid)> = job
+            .all_tenants("products with documents, every tenant (documents expire by date)")
+            .read()
+            .find::<ProductDocumentRow>()
+            .select((ProductDocumentRow::TENANT_ID, ProductDocumentRow::PRODUCT_ID))
+            .group_by(ProductDocumentRow::TENANT_ID)
+            .group_by(ProductDocumentRow::PRODUCT_ID)
+            .all()
             .await?;
         let mut by_tenant: BTreeMap<Uuid, Vec<Uuid>> = BTreeMap::new();
         for (tenant, product) in rows {
-            by_tenant.entry(tenant).or_default().push(product);
+            by_tenant.entry(tenant.as_uuid()).or_default().push(product);
         }
         for (tenant, products) in by_tenant {
             let tenant = self.0.databases.tenant(TenantId::from_uuid(tenant)).await?;
-            let transaction = tenant.database().begin_write().await?;
-            self.0.refresh_readiness(&transaction, &tenant, &products).await?;
+            let transaction = tenant.db().begin_write().await?;
+            self.0.refresh_readiness(&transaction, &products).await?;
             transaction.commit().await?;
         }
         Ok(())

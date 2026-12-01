@@ -7,19 +7,21 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::pagination::{Order, PageRequest};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::blocks::{
     BlockCategory, BlockData, BlockRef, BlockRequest, BlockType,
 };
 use autoxide_kernel::unstable::tenancy::Site;
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::entity::{collection, collection_text, storefront_entry};
+use crate::entity::collection::CollectionRow;
+use crate::entity::collection_text::CollectionTextRow;
+use crate::entity::storefront_entry::StorefrontEntryRow;
 use crate::http::public::{PublicCardResponse, cards};
 use crate::public::{PublicFilter, PublicSort};
 use crate::public_filter::Skip;
@@ -124,15 +126,13 @@ impl CatalogBlocks {
         }
         let service = &self.0;
         let filter = PublicFilter { locale: locale.to_owned(), ..PublicFilter::default() };
+        let db = tenant.db();
+        let read = db.read();
         let condition = service
-            .filter_condition(tenant, site, &filter, Skip::default())
+            .filter_condition(&read, tenant, site, &filter, Skip::default())
             .await?
-            .add(storefront_entry::Column::ProductId.is_in(ids));
-        let entries = storefront_entry::Entity::find()
-            .filter(condition)
-            .scoped(tenant)
-            .all(tenant.database().read())
-            .await?;
+            .with(StorefrontEntryRow::PRODUCT_ID.is_in(ids));
+        let entries = read.find::<StorefrontEntryRow>().filter(condition).all().await?;
         let rows = service.cards(tenant, locale, entries).await?;
         let shown = cards(service, tenant, site, locale, &rows).await?;
         Ok(shown.iter().map(|card| (card.id, to_value(card))).collect())
@@ -224,25 +224,26 @@ impl CatalogBlocks {
         items: &[BlockRef],
     ) -> Result<Vec<Option<Value>>, Error> {
         let tenant = request.tenant;
-        let read = tenant.database().read();
+        let db = tenant.db();
+        let read = db.read();
         let ids: Vec<Uuid> =
             items.iter().filter_map(|item| uuid_of(item.props.get("collection_id"))).collect();
         let now = Timestamp::now();
-        let rows: HashMap<Uuid, collection::Model> = collection::Entity::find()
-            .filter(collection::Column::Id.is_in(ids.clone()))
-            .scoped(tenant)
-            .all(read)
+        let rows: HashMap<Uuid, CollectionRow> = read
+            .find::<CollectionRow>()
+            .filter(CollectionRow::ID.is_in(ids.clone()))
+            .all()
             .await?
             .into_iter()
             .filter(|row| crate::collections::public::shown(row, now))
             .filter(|row| request.site.lineage_ids().contains(&row.org_id))
             .map(|row| (row.id, row))
             .collect();
-        let mut texts: HashMap<Uuid, collection_text::Model> = collection_text::Entity::find()
-            .filter(collection_text::Column::CollectionId.is_in(ids))
-            .filter(collection_text::Column::Locale.eq(locale))
-            .scoped(tenant)
-            .all(read)
+        let mut texts: HashMap<Uuid, CollectionTextRow> = read
+            .find::<CollectionTextRow>()
+            .filter(CollectionTextRow::COLLECTION_ID.is_in(ids))
+            .filter(CollectionTextRow::LOCALE.eq(locale.to_owned()))
+            .all()
             .await?
             .into_iter()
             .map(|text| (text.collection_id, text))

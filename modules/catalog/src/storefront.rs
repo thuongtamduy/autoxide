@@ -17,22 +17,24 @@ use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::{Cond, Executor, Handle, InTenant, Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler};
 use autoxide_kernel::money::Currency;
 use autoxide_kernel::task::{Task, TaskArgs, TaskArgument, TaskRun};
-use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext, TenantId, root_of};
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, Condition, ConnectionTrait, EntityTrait, QueryFilter,
-    QueryOrder, QuerySelect, Set,
-};
+use autoxide_kernel::tenancy::{OrgId, TenantContext, TenantId, root_of};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
 
 use crate::api::PriceQuery;
-use crate::entity::{price, price_list, product, store_override, storefront_entry, variant};
+use crate::entity::price::PriceRow;
+use crate::entity::price_list::PriceListRow;
+use crate::entity::product::ProductRow;
+use crate::entity::store_override::StoreOverrideRow;
+use crate::entity::storefront_entry::StorefrontEntryRow;
+use crate::entity::variant::VariantRow;
 use crate::errors;
 use crate::events::{Change, DisplayPriceChanged};
 use crate::permissions::{PRODUCTS_READ, PRODUCTS_WRITE};
@@ -63,9 +65,9 @@ impl Job for Refresh {
 
 impl CatalogService {
     /// Xếp job dựng lại storefront trong transaction của thay đổi.
-    pub(crate) async fn queue_storefront<C: ConnectionTrait>(
+    pub(crate) async fn queue_storefront<D: autoxide_kernel::db::Executor>(
         &self,
-        connection: &C,
+        connection: &D,
         tenant: &TenantContext,
         refresh: Refresh,
     ) -> Result<(), Error> {
@@ -74,9 +76,9 @@ impl CatalogService {
     }
 
     /// Xếp job dựng lại storefront của các sản phẩm `products`.
-    pub(crate) async fn queue_products<C: ConnectionTrait>(
+    pub(crate) async fn queue_products<D: autoxide_kernel::db::Executor>(
         &self,
-        connection: &C,
+        connection: &D,
         tenant: &TenantContext,
         products: Vec<Uuid>,
     ) -> Result<(), Error> {
@@ -84,9 +86,9 @@ impl CatalogService {
     }
 
     /// Xếp job dựng lại storefront của sản phẩm chứa các biến thể `variants` (giá đổi).
-    pub(crate) async fn queue_variants<C: ConnectionTrait>(
+    pub(crate) async fn queue_variants<D: autoxide_kernel::db::Executor>(
         &self,
-        connection: &C,
+        connection: &D,
         tenant: &TenantContext,
         variants: Vec<Uuid>,
     ) -> Result<(), Error> {
@@ -94,9 +96,9 @@ impl CatalogService {
     }
 
     /// Xếp job dựng lại storefront của cả khách (bảng giá hay nút bán đổi).
-    pub(crate) async fn queue_all<C: ConnectionTrait>(
+    pub(crate) async fn queue_all<D: autoxide_kernel::db::Executor>(
         &self,
-        connection: &C,
+        connection: &D,
         tenant: &TenantContext,
     ) -> Result<(), Error> {
         self.queue_storefront(connection, tenant, Refresh { all: true, ..Refresh::default() }).await
@@ -110,16 +112,16 @@ impl CatalogService {
     ) -> Result<Vec<Uuid>, Error> {
         let mut products = Vec::new();
         for chunk in variants.chunks(crate::api::MAX_IDS) {
-            let found: Vec<Uuid> = variant::Entity::find()
-                .select_only()
-                .column(variant::Column::ProductId)
-                .filter(variant::Column::Id.is_in(chunk.iter().copied()))
-                .scoped(tenant)
-                .distinct()
-                .into_tuple()
-                .all(tenant.database().read())
+            let found: Vec<(Uuid,)> = tenant
+                .db()
+                .read()
+                .find::<VariantRow>()
+                .filter(VariantRow::ID.is_in(chunk.iter().copied()))
+                .select((VariantRow::PRODUCT_ID,))
+                .group_by(VariantRow::PRODUCT_ID)
+                .all()
                 .await?;
-            products.extend(found);
+            products.extend(found.into_iter().map(|(id,)| id));
         }
         products.sort_unstable();
         products.dedup();
@@ -127,55 +129,51 @@ impl CatalogService {
     }
 
     /// Nút bán của khách: gốc, nút có bảng giá đang bật, nút có tuỳ biến ẩn / hiện.
-    pub(crate) async fn pricing_sites<C: ConnectionTrait>(
+    pub(crate) async fn pricing_sites(
         &self,
-        connection: &C,
+        connection: &impl Handle<Access = InTenant>,
         tenant: &TenantContext,
     ) -> Result<Vec<OrgId>, Error> {
         let mut sites: BTreeSet<Uuid> = BTreeSet::new();
         sites.insert(root_of(tenant.id()).as_uuid());
-        let lists: Vec<Uuid> = price_list::Entity::find()
-            .select_only()
-            .column(price_list::Column::OrgId)
-            .filter(price_list::Column::Active.eq(true))
-            .scoped(tenant)
-            .distinct()
-            .into_tuple()
-            .all(connection)
+        let lists: Vec<(Uuid,)> = connection
+            .find::<PriceListRow>()
+            .filter(PriceListRow::ACTIVE.eq(true))
+            .select((PriceListRow::ORG_ID,))
+            .group_by(PriceListRow::ORG_ID)
+            .all()
             .await?;
-        sites.extend(lists);
-        let overrides: Vec<Uuid> = store_override::Entity::find()
-            .select_only()
-            .column(store_override::Column::OrgId)
-            .scoped(tenant)
-            .distinct()
-            .into_tuple()
-            .all(connection)
+        sites.extend(lists.into_iter().map(|(id,)| id));
+        let overrides: Vec<(Uuid,)> = connection
+            .find::<StoreOverrideRow>()
+            .select((StoreOverrideRow::ORG_ID,))
+            .group_by(StoreOverrideRow::ORG_ID)
+            .all()
             .await?;
-        sites.extend(overrides);
+        sites.extend(overrides.into_iter().map(|(id,)| id));
         Ok(sites.into_iter().map(OrgId::from_uuid).collect())
     }
 
     /// Tiền tệ bán của nút `site`: tiền tệ của bảng giá chung (không lọc nhóm khách, công ty,
     /// kênh, thị trường) đang bật ở nút gần nhất trong chuỗi; không có bảng nào thì `None`.
-    async fn site_currency<C: ConnectionTrait>(
+    async fn site_currency(
         &self,
-        connection: &C,
+        connection: &(impl Handle<Access = InTenant> + Executor),
         tenant: &TenantContext,
         site: OrgId,
     ) -> Result<Option<Currency>, Error> {
         let chain = ancestors(connection, tenant, site).await?;
-        let lists = price_list::Entity::find()
-            .filter(price_list::Column::Active.eq(true))
-            .filter(price_list::Column::OrgId.is_in(chain.iter().map(OrgId::as_uuid)))
-            .filter(price_list::Column::CustomerGroup.is_null())
-            .filter(price_list::Column::CompanyId.is_null())
-            .filter(price_list::Column::Channel.is_null())
-            .filter(price_list::Column::Market.is_null())
-            .scoped(tenant)
-            .order_by_desc(price_list::Column::Priority)
-            .order_by_asc(price_list::Column::Id)
-            .all(connection)
+        let lists = connection
+            .find::<PriceListRow>()
+            .filter(PriceListRow::ACTIVE.eq(true))
+            .filter(PriceListRow::ORG_ID.is_in(chain.iter().map(OrgId::as_uuid)))
+            .filter(PriceListRow::CUSTOMER_GROUP.is_null())
+            .filter(PriceListRow::COMPANY_ID.is_null())
+            .filter(PriceListRow::CHANNEL.is_null())
+            .filter(PriceListRow::MARKET.is_null())
+            .order_desc(PriceListRow::PRIORITY)
+            .order_asc(PriceListRow::ID)
+            .all()
             .await?;
         let best = lists.iter().min_by_key(|list| {
             chain.iter().position(|org| org.as_uuid() == list.org_id).unwrap_or(usize::MAX)
@@ -192,39 +190,38 @@ impl CatalogService {
         if ids.is_empty() {
             return Ok(());
         }
-        let read = tenant.database().read();
-        let sites = self.pricing_sites(read, tenant).await?;
-        let products = product::Entity::find()
-            .filter(product::Column::Id.is_in(ids.iter().copied()))
-            .scoped(tenant)
-            .all(read)
+        let db = tenant.db();
+        let read = db.read();
+        let sites = self.pricing_sites(&read, tenant).await?;
+        let products = read
+            .find::<ProductRow>()
+            .filter(ProductRow::ID.is_in(ids.iter().copied()))
+            .all()
             .await?;
-        let variants = variant::Entity::find()
-            .filter(variant::Column::ProductId.is_in(ids.iter().copied()))
-            .filter(variant::Column::Active.eq(true))
-            .scoped(tenant)
-            .all(read)
+        let variants = read
+            .find::<VariantRow>()
+            .filter(VariantRow::PRODUCT_ID.is_in(ids.iter().copied()))
+            .filter(VariantRow::ACTIVE.eq(true))
+            .all()
             .await?;
-        let hidden: Vec<(Uuid, Uuid)> = store_override::Entity::find()
-            .filter(store_override::Column::ProductId.is_in(ids.iter().copied()))
-            .filter(store_override::Column::Hidden.eq(true))
-            .scoped(tenant)
-            .all(read)
-            .await?
-            .into_iter()
-            .map(|row| (row.org_id, row.product_id))
-            .collect();
+        let hidden: Vec<(Uuid, Uuid)> = read
+            .find::<StoreOverrideRow>()
+            .filter(StoreOverrideRow::PRODUCT_ID.is_in(ids.iter().copied()))
+            .filter(StoreOverrideRow::HIDDEN.eq(true))
+            .select((StoreOverrideRow::ORG_ID, StoreOverrideRow::PRODUCT_ID))
+            .all()
+            .await?;
         let at = now();
         let mut entries = Vec::new();
         for site in &sites {
-            let Some(currency) = self.site_currency(read, tenant, *site).await? else {
+            let Some(currency) = self.site_currency(&read, tenant, *site).await? else {
                 // Nút chưa có giá chung: không sản phẩm nào bán được ở đó.
                 for product in &products {
                     entries.push((empty_entry(tenant, *site, product, "VND"), false));
                 }
                 continue;
             };
-            let chain = ancestors(read, tenant, *site).await?;
+            let chain = ancestors(&read, tenant, *site).await?;
             let variant_ids: Vec<Uuid> = variants.iter().map(|row| row.id).collect();
             let mut prices = Vec::new();
             for chunk in variant_ids.chunks(crate::api::MAX_IDS) {
@@ -235,7 +232,7 @@ impl CatalogService {
                 prices.iter().map(|price| (price.variant_id, price)).collect();
             let sales = self.sale_prices_at(tenant, *site, at, &prices).await?;
             for product in &products {
-                let own: Vec<&variant::Model> =
+                let own: Vec<&VariantRow> =
                     variants.iter().filter(|row| row.product_id == product.id).collect();
                 let amounts: Vec<&crate::api::PriceSnapshot> =
                     own.iter().filter_map(|row| by_variant.get(&row.id).copied()).collect();
@@ -251,11 +248,11 @@ impl CatalogService {
                     .filter(|compare| *compare > min)
                     .max();
                 let mut entry = empty_entry(tenant, *site, product, currency.code());
-                entry.visible = Set(visible);
-                entry.min_price_minor = Set(min);
-                entry.max_price_minor = Set(max);
-                entry.compare_at_minor = Set(compare_at);
-                entry.variant_count = Set(i32::try_from(own.len()).unwrap_or(i32::MAX));
+                entry.visible = visible;
+                entry.min_price_minor = min;
+                entry.max_price_minor = max;
+                entry.compare_at_minor = compare_at;
+                entry.variant_count = i32::try_from(own.len()).unwrap_or(i32::MAX);
                 // Đơn giá theo đơn vị cơ sở (D-201): của biến thể rẻ nhất có lượng tịnh.
                 let unit = own
                     .iter()
@@ -271,72 +268,68 @@ impl CatalogService {
                     })
                     .min_by_key(|(price, _)| *price)
                     .map(|(_, unit)| unit);
-                entry.unit_price_minor = Set(unit.map(|(value, _)| value));
-                entry.unit_price_unit = Set(unit.map(|(_, base)| base.to_owned()));
+                entry.unit_price_minor = unit.map(|(value, _)| value);
+                entry.unit_price_unit = unit.map(|(_, base)| base.to_owned());
                 if let Some(sales) = &sales {
                     // Giá giảm thấp nhất trên các biến thể, và lúc nó hết.
                     let best = own
                         .iter()
                         .filter_map(|row| sales.get(&row.id))
                         .min_by_key(|sale| sale.sale_price.minor());
-                    entry.sale_price_minor = Set(best.map(|sale| sale.sale_price.minor()));
-                    entry.sale_ends_at = Set(best.map(|sale| sale.ends_at));
+                    entry.sale_price_minor = best.map(|sale| sale.sale_price.minor());
+                    entry.sale_ends_at = best.map(|sale| sale.ends_at);
                 }
                 entries.push((entry, sales.is_some()));
             }
         }
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = db.begin_write().await?;
         // Hai lần dựng lại cùng sản phẩm chạy song song (vd đổi giá và lên bán liền nhau): trên
         // Postgres cả hai cùng đọc "chưa có dòng" trước khi bên kia commit nên cùng ghi event
         // `display_price_changed`. Khoá dòng sản phẩm trước (thứ tự ID, chống deadlock): bên sau chờ
         // bên trước commit rồi mới đọc dòng storefront, thấy giá như cũ thì không ghi lại. SQLite đã
         // một bên ghi mỗi lúc (D-181).
-        autoxide_kernel::rows::lock(
-            &transaction,
-            product::Entity::find()
-                .filter(product::Column::Id.is_in(ids.iter().copied()))
-                .scoped(tenant),
-            product::Column::Id,
-        )
-        .await?;
-        let existing = storefront_entry::Entity::find()
-            .filter(storefront_entry::Column::ProductId.is_in(ids.iter().copied()))
-            .scoped(tenant)
-            .all(&transaction)
+        transaction
+            .find::<ProductRow>()
+            .filter(ProductRow::ID.is_in(ids.iter().copied()))
+            .for_update()
+            .order_asc(ProductRow::ID)
+            .all()
+            .await?;
+        let existing = transaction
+            .find::<StorefrontEntryRow>()
+            .filter(StorefrontEntryRow::PRODUCT_ID.is_in(ids.iter().copied()))
+            .all()
             .await?;
         // Giữ giá sau giảm do `promotions` ghi: chỉ ghi đè cột tính ở đây. Bán chạy và điểm đánh
         // giá lấy từ `catalog_product_stats` (nguồn của hai cột đó), kể cả dòng mới dựng.
-        let keep: HashMap<(Uuid, Uuid), &storefront_entry::Model> =
+        let keep: HashMap<(Uuid, Uuid), &StorefrontEntryRow> =
             existing.iter().map(|row| ((row.org_id, row.product_id), row)).collect();
-        let stats = self.product_stats(&transaction, tenant, ids).await?;
-        storefront_entry::Entity::delete_many()
-            .filter(storefront_entry::Column::ProductId.is_in(ids.iter().copied()))
-            .scoped(tenant)
-            .exec(&transaction)
+        let stats = self.product_stats(&transaction, ids).await?;
+        transaction
+            .delete::<StorefrontEntryRow>()
+            .filter(StorefrontEntryRow::PRODUCT_ID.is_in(ids.iter().copied()))
+            .exec()
             .await?;
+        let mut rows = Vec::new();
         for (mut entry, sale_computed) in entries {
-            let key = (*entry.org_id.as_ref(), *entry.product_id.as_ref());
+            let key = (entry.org_id, entry.product_id);
             if let Some((units, score, count)) = stats.get(&key.1) {
-                entry.best_selling = Set(*units);
-                entry.rating_x100 = Set(*score);
-                entry.rating_count = Set(*count);
+                entry.best_selling = *units;
+                entry.rating_x100 = *score;
+                entry.rating_count = *count;
             }
             if let Some(old) = keep.get(&key)
                 && !sale_computed
             {
-                entry.sale_price_minor = Set(old.sale_price_minor);
-                entry.sale_ends_at = Set(old.sale_ends_at);
+                entry.sale_price_minor = old.sale_price_minor;
+                entry.sale_ends_at = old.sale_ends_at;
             }
-            let shown = display_price(
-                *entry.visible.as_ref(),
-                *entry.min_price_minor.as_ref(),
-                *entry.sale_price_minor.as_ref(),
-            );
+            let shown = display_price(entry.visible, entry.min_price_minor, entry.sale_price_minor);
             let before = keep.get(&key).and_then(|old| {
                 display_price(old.visible, old.min_price_minor, old.sale_price_minor)
             });
             if shown != before {
-                let currency = entry.currency.as_ref().clone();
+                let currency = entry.currency.clone();
                 let price = |minor: Option<i64>| {
                     minor.map(|minor| json!({"amount": minor.to_string(), "currency": currency}))
                 };
@@ -352,8 +345,9 @@ impl CatalogService {
                     )
                     .await?;
             }
-            entry.insert(&transaction).await?;
+            rows.push(entry);
         }
+        transaction.insert_many(rows).exec().await?;
         // Chữ hay trạng thái đổi thì vector của sản phẩm tương tự cũng phải lập lại.
         self.queue_embeddings(&transaction, tenant, ids).await?;
         transaction.commit().await?;
@@ -405,35 +399,36 @@ impl CatalogService {
         if product_ids.is_empty() && variant_ids.is_empty() {
             return Ok(answer);
         }
-        let read = tenant.database().read();
-        let variants = variant::Entity::find()
+        let db = tenant.db();
+        let read = db.read();
+        let variants = read
+            .find::<VariantRow>()
             .filter(
-                sea_orm::Condition::any()
-                    .add(variant::Column::ProductId.is_in(product_ids.iter().copied()))
-                    .add(variant::Column::Id.is_in(variant_ids.iter().copied())),
+                Cond::any()
+                    .with(VariantRow::PRODUCT_ID.is_in(product_ids.iter().copied()))
+                    .with(VariantRow::ID.is_in(variant_ids.iter().copied())),
             )
-            .filter(variant::Column::Active.eq(true))
-            .scoped(tenant)
-            .all(read)
+            .filter(VariantRow::ACTIVE.eq(true))
+            .all()
             .await?;
         let owners: BTreeSet<Uuid> = variants.iter().map(|row| row.product_id).collect();
-        let products = product::Entity::find()
-            .filter(product::Column::Id.is_in(owners.iter().copied()))
-            .filter(product::Column::Status.eq("active"))
-            .scoped(tenant)
-            .all(read)
+        let products = read
+            .find::<ProductRow>()
+            .filter(ProductRow::ID.is_in(owners.iter().copied()))
+            .filter(ProductRow::STATUS.eq("active".to_owned()))
+            .all()
             .await?;
         let at = now();
         // Theo nút sở hữu: mỗi nút một tiền tệ, một lần hỏi giá.
         let sites: BTreeSet<Uuid> = products.iter().map(|row| row.org_id).collect();
         for site in sites.into_iter().map(OrgId::from_uuid) {
-            let Some(currency) = self.site_currency(read, tenant, site).await? else { continue };
+            let Some(currency) = self.site_currency(&read, tenant, site).await? else { continue };
             let here: BTreeSet<Uuid> = products
                 .iter()
                 .filter(|row| row.org_id == site.as_uuid())
                 .map(|row| row.id)
                 .collect();
-            let selling: Vec<&variant::Model> =
+            let selling: Vec<&VariantRow> =
                 variants.iter().filter(|row| here.contains(&row.product_id)).collect();
             let ids: Vec<Uuid> = selling.iter().map(|row| row.id).collect();
             let mut prices = Vec::new();
@@ -470,16 +465,14 @@ impl CatalogService {
         let mut after: Option<Uuid> = None;
         let mut done = 0;
         loop {
-            let mut select = product::Entity::find()
-                .select_only()
-                .column(product::Column::Id)
-                .scoped(tenant)
-                .order_by_asc(product::Column::Id)
-                .limit(BATCH);
+            let db = tenant.db();
+            let read = db.read();
+            let mut select = read.find::<ProductRow>().order_asc(ProductRow::ID).limit(BATCH);
             if let Some(after) = after {
-                select = select.filter(product::Column::Id.gt(after));
+                select = select.filter(ProductRow::ID.gt(after));
             }
-            let ids: Vec<Uuid> = select.into_tuple().all(tenant.database().read()).await?;
+            let ids: Vec<Uuid> =
+                select.select((ProductRow::ID,)).all().await?.into_iter().map(|(id,)| id).collect();
             let Some(last) = ids.last() else { break };
             after = Some(*last);
             self.refresh_storefront(tenant, &ids).await?;
@@ -496,33 +489,30 @@ impl CatalogService {
         org: Uuid,
         product_id: Uuid,
         hidden: bool,
-    ) -> Result<store_override::Model, Error> {
-        let transaction = tenant.database().begin_write().await?;
+    ) -> Result<StoreOverrideRow, Error> {
+        let transaction = tenant.db().begin_write().await?;
         writable(principal, &transaction, &PRODUCTS_READ, &PRODUCTS_WRITE, org, || {
             autoxide_kernel::unstable::tenancy::site_not_found(OrgId::from_uuid(org))
         })
         .await?;
-        product::Entity::find_by_id(product_id)
-            .scoped(tenant)
-            .one(&transaction)
-            .await?
-            .ok_or_else(|| errors::product_not_found(product_id))?;
-        store_override::Entity::delete_many()
-            .filter(store_override::Column::OrgId.eq(org))
-            .filter(store_override::Column::ProductId.eq(product_id))
-            .scoped(tenant)
-            .exec(&transaction)
-            .await?;
-        let row = store_override::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            tenant_id: Set(tenant.id().as_uuid()),
-            org_id: Set(org),
-            product_id: Set(product_id),
-            hidden: Set(hidden),
-            updated_at: Set(now()),
+        if !transaction.find::<ProductRow>().filter(ProductRow::ID.eq(product_id)).exists().await? {
+            return Err(errors::product_not_found(product_id));
         }
-        .insert(&transaction)
-        .await?;
+        transaction
+            .delete::<StoreOverrideRow>()
+            .filter(StoreOverrideRow::ORG_ID.eq(org))
+            .filter(StoreOverrideRow::PRODUCT_ID.eq(product_id))
+            .exec()
+            .await?;
+        let row = StoreOverrideRow {
+            id: Uuid::now_v7(),
+            tenant_id: TenantKey::new(tenant.id()),
+            org_id: org,
+            product_id,
+            hidden,
+            updated_at: now(),
+        };
+        transaction.insert(row.clone()).exec().await?;
         // Nút có tuỳ biến thành nút bán: dựng lại cả khách (thêm dòng cho nút mới).
         self.queue_all(&transaction, tenant).await?;
         transaction.commit().await?;
@@ -539,30 +529,30 @@ fn display_price(visible: bool, min: i64, sale: Option<i64>) -> Option<i64> {
 fn empty_entry(
     tenant: &TenantContext,
     site: OrgId,
-    product: &product::Model,
+    product: &ProductRow,
     currency: &str,
-) -> storefront_entry::ActiveModel {
-    storefront_entry::ActiveModel {
-        id: Set(Uuid::now_v7()),
-        tenant_id: Set(tenant.id().as_uuid()),
-        org_id: Set(site.as_uuid()),
-        product_id: Set(product.id),
-        owner_org_id: Set(product.org_id),
-        visible: Set(false),
-        currency: Set(currency.to_owned()),
-        min_price_minor: Set(0),
-        max_price_minor: Set(0),
-        compare_at_minor: Set(None),
-        sale_price_minor: Set(None),
-        sale_ends_at: Set(None),
-        best_selling: Set(0),
-        rating_x100: Set(0),
-        rating_count: Set(0),
-        variant_count: Set(0),
-        published_at: Set(product.activated_at.unwrap_or(product.created_at)),
-        refreshed_at: Set(now()),
-        unit_price_minor: Set(None),
-        unit_price_unit: Set(None),
+) -> StorefrontEntryRow {
+    StorefrontEntryRow {
+        id: Uuid::now_v7(),
+        tenant_id: TenantKey::new(tenant.id()),
+        org_id: site.as_uuid(),
+        product_id: product.id,
+        owner_org_id: product.org_id,
+        visible: false,
+        currency: currency.to_owned(),
+        min_price_minor: 0,
+        max_price_minor: 0,
+        compare_at_minor: None,
+        sale_price_minor: None,
+        sale_ends_at: None,
+        best_selling: 0,
+        rating_x100: 0,
+        rating_count: 0,
+        variant_count: 0,
+        published_at: product.activated_at.unwrap_or(product.created_at),
+        refreshed_at: now(),
+        unit_price_minor: None,
+        unit_price_unit: None,
     }
 }
 
@@ -598,27 +588,38 @@ impl JobHandler for ScheduledPrices {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let to = Timestamp::now();
         let from = to - Duration::from_mins(2);
-        let rows: Vec<(Uuid, Uuid)> = price::Entity::find()
-            .select_only()
-            .column(price::Column::TenantId)
-            .column(price::Column::VariantId)
+        // Job hệ thống quét cả database (handle mọi khách) tìm dòng giá vừa bắt đầu / hết hạn; `GROUP BY` thay cho
+        // `DISTINCT`. Mỗi khách sau đó dựng lại trên handle của chính khách đó.
+        let rows: Vec<(TenantKey, Uuid)> = job
+            .all_tenants("prices starting or ending this minute, every tenant")
+            .read()
+            .find::<PriceRow>()
             .filter(
-                Condition::any()
-                    .add(price::Column::ValidFrom.between(from, to))
-                    .add(price::Column::ValidTo.between(from, to)),
+                Cond::any()
+                    .with(
+                        Cond::all()
+                            .with(PriceRow::VALID_FROM.gte(from))
+                            .with(PriceRow::VALID_FROM.lte(to)),
+                    )
+                    .with(
+                        Cond::all()
+                            .with(PriceRow::VALID_TO.gte(Some(from)))
+                            .with(PriceRow::VALID_TO.lte(Some(to))),
+                    ),
             )
-            .distinct()
-            .into_tuple()
-            .all(job.database.read())
+            .select((PriceRow::TENANT_ID, PriceRow::VARIANT_ID))
+            .group_by(PriceRow::TENANT_ID)
+            .group_by(PriceRow::VARIANT_ID)
+            .all()
             .await?;
         let mut by_tenant: HashMap<Uuid, Vec<Uuid>> = HashMap::new();
         for (tenant, variant) in rows {
-            by_tenant.entry(tenant).or_default().push(variant);
+            by_tenant.entry(tenant.as_uuid()).or_default().push(variant);
         }
         for (tenant, variants) in by_tenant {
             let tenant = self.0.databases.tenant(TenantId::from_uuid(tenant)).await?;
             for chunk in variants.chunks(crate::api::MAX_IDS) {
-                let transaction = tenant.database().begin_write().await?;
+                let transaction = tenant.db().begin_write().await?;
                 let event = crate::events::PriceEffective(crate::events::Change {
                     before: None,
                     after: Some(serde_json::json!({"variant_ids": chunk, "from": from, "to": to})),

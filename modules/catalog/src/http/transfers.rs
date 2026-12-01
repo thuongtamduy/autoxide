@@ -15,7 +15,6 @@ use autoxide_kernel::tenancy::TenantContext;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::entity::transfer;
 use crate::service::CatalogService;
 use crate::transfers::RowError;
 
@@ -62,8 +61,8 @@ pub(crate) struct TransferResponse {
     pub content_path: Option<String>,
 }
 
-impl From<transfer::Model> for TransferResponse {
-    fn from(row: transfer::Model) -> Self {
+impl From<crate::entity::transfer::TransferRow> for TransferResponse {
+    fn from(row: crate::entity::transfer::TransferRow) -> Self {
         let errors: Vec<RowError> = serde_json::from_str(&row.errors).unwrap_or_default();
         let content_path = (row.kind == "export"
             && row.status == crate::transfers::status::SUCCEEDED

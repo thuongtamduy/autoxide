@@ -7,18 +7,19 @@
 use std::collections::{BTreeMap, HashMap};
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::{Handle, InTenant, Queries as _, TenantKey};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QueryOrder, Set,
-};
+use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::tenancy::TenantContext;
 use serde_json::Value;
 use uuid::Uuid;
 
 use crate::attributes::{attribute_not_found, parse_value};
-use crate::entity::{product_attribute, variant_attribute};
+use crate::entity::product::ProductRow;
+use crate::entity::product_attribute::ProductAttributeRow;
+use crate::entity::variant::VariantRow;
+use crate::entity::variant_attribute::VariantAttributeRow;
 use crate::public::PublicAttribute;
 use crate::service::{CatalogService, fail_if_any};
 
@@ -39,22 +40,25 @@ impl CatalogService {
         principal: &Principal,
         id: Uuid,
         page: &PageRequest,
-    ) -> Result<Page<variant_attribute::Model>, Error> {
-        let read = tenant.database().read();
+    ) -> Result<Page<VariantAttributeRow>, Error> {
+        let db = tenant.db();
+        let read = db.read();
         let not_found = || crate::errors::variant_not_found(id);
-        let row = crate::entity::variant::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(read)
+        let row = read
+            .find::<VariantRow>()
+            .filter(VariantRow::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(not_found)?;
-        let product = crate::entity::product::Entity::find_by_id(row.product_id)
-            .scoped(tenant)
-            .one(read)
+        let product = read
+            .find::<ProductRow>()
+            .filter(ProductRow::ID.eq(row.product_id))
+            .one()
             .await?
             .ok_or_else(not_found)?;
         crate::service::readable(
             principal,
-            read,
+            &read,
             &crate::permissions::PRODUCTS_READ,
             product.org_id,
             not_found,
@@ -62,10 +66,10 @@ impl CatalogService {
         .await?;
         // Theo thứ tự của lần thay gần nhất (`PUT` ghi lại cả tập), keyset trong database (index
         // `catalog_variant_attributes_page_idx`).
-        let select = variant_attribute::Entity::find()
-            .filter(variant_attribute::Column::VariantId.eq(id))
-            .scoped(tenant);
-        fetch_page(select, variant_attribute::Column::Id, |row| row.id, page, read).await
+        read.find::<VariantAttributeRow>()
+            .filter(VariantAttributeRow::VARIANT_ID.eq(id))
+            .page(VariantAttributeRow::ID, page)
+            .await
     }
 
     /// Thay cả tập giá trị thuộc tính của biến thể `id`.
@@ -75,12 +79,12 @@ impl CatalogService {
         principal: &Principal,
         id: Uuid,
         values: Vec<VariantAttributeInput>,
-    ) -> Result<Vec<variant_attribute::Model>, Error> {
+    ) -> Result<Vec<VariantAttributeRow>, Error> {
         let actor = Actor::from(principal);
-        let transaction = tenant.database().begin_write().await?;
-        let (row, product) = self.variant_for_write(&transaction, tenant, principal, id).await?;
+        let transaction = tenant.db().begin_write().await?;
+        let (row, product) = self.variant_for_write(&transaction, principal, id).await?;
         let ids: Vec<Uuid> = values.iter().map(|value| value.attribute_id).collect();
-        let details = self.attribute_details(&transaction, tenant, &ids).await?;
+        let details = self.attribute_details(&transaction, &ids).await?;
         let mut problems = Vec::new();
         let mut rows = Vec::new();
         let tenant_locales = self.locales(tenant).await?;
@@ -130,34 +134,34 @@ impl CatalogService {
             }
         }
         fail_if_any(problems)?;
-        variant_attribute::Entity::delete_many()
-            .filter(variant_attribute::Column::VariantId.eq(id))
-            .scoped(tenant)
-            .exec(&transaction)
+        transaction
+            .delete::<VariantAttributeRow>()
+            .filter(VariantAttributeRow::VARIANT_ID.eq(id))
+            .exec()
             .await?;
+        let mut new_rows = Vec::new();
         for (attribute_id, stored, texts) in rows {
-            variant_attribute::ActiveModel {
-                id: Set(Uuid::now_v7()),
-                tenant_id: Set(tenant.id().as_uuid()),
-                product_id: Set(row.product_id),
-                variant_id: Set(id),
-                attribute_id: Set(attribute_id),
-                value_text: Set(stored.text),
-                value_integer: Set(stored.integer),
-                value_boolean: Set(stored.boolean),
-                value_date: Set(stored.date),
-                option_id: Set(stored.option_id),
-                texts: Set((!texts.is_empty())
+            new_rows.push(VariantAttributeRow {
+                id: Uuid::now_v7(),
+                tenant_id: TenantKey::new(tenant.id()),
+                product_id: row.product_id,
+                variant_id: id,
+                attribute_id,
+                value_text: stored.text,
+                value_integer: stored.integer,
+                value_boolean: stored.boolean,
+                value_date: stored.date,
+                option_id: stored.option_id,
+                texts: (!texts.is_empty())
                     .then(|| serde_json::to_string(&texts))
                     .transpose()
-                    .map_err(Error::internal)?),
-            }
-            .insert(&transaction)
-            .await?;
+                    .map_err(Error::internal)?,
+            });
         }
+        transaction.insert_many(new_rows).exec().await?;
         // Trang sản phẩm đổi: phiên bản mới (ETag công khai) và event `catalog.product_updated`.
         self.touch(&transaction, tenant, actor, &product, None).await?;
-        let saved = rows_of(&transaction, tenant, &[id]).await?;
+        let saved = rows_of(&transaction, &[id]).await?;
         transaction.commit().await?;
         Ok(saved)
     }
@@ -169,14 +173,15 @@ impl CatalogService {
         variants: &[Uuid],
         locale: &str,
     ) -> Result<HashMap<Uuid, Vec<PublicAttribute>>, Error> {
-        let read = tenant.database().read();
-        let rows = rows_of(read, tenant, variants).await?;
+        let db = tenant.db();
+        let read = db.read();
+        let rows = rows_of(&read, variants).await?;
         if rows.is_empty() {
             return Ok(HashMap::new());
         }
         let ids: Vec<Uuid> = rows.iter().map(|row| row.attribute_id).collect();
-        let details = self.attribute_details(read, tenant, &ids).await?;
-        let mut by_variant: HashMap<Uuid, Vec<product_attribute::Model>> = HashMap::new();
+        let details = self.attribute_details(&read, &ids).await?;
+        let mut by_variant: HashMap<Uuid, Vec<ProductAttributeRow>> = HashMap::new();
         for row in rows {
             // Chữ theo ngôn ngữ hỏi, không có thì bản mặc định.
             let text = row.value_text.clone().map(|default| {
@@ -188,7 +193,7 @@ impl CatalogService {
                 texts.get(locale).cloned().unwrap_or(default)
             });
             // Cùng hình dạng dòng thuộc tính của sản phẩm để trình bày bằng một cách.
-            by_variant.entry(row.variant_id).or_default().push(product_attribute::Model {
+            by_variant.entry(row.variant_id).or_default().push(ProductAttributeRow {
                 id: row.id,
                 tenant_id: row.tenant_id,
                 product_id: row.product_id,
@@ -209,15 +214,14 @@ impl CatalogService {
     }
 }
 
-async fn rows_of<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
+async fn rows_of(
+    connection: &impl Handle<Access = InTenant>,
     variants: &[Uuid],
-) -> Result<Vec<variant_attribute::Model>, Error> {
-    Ok(variant_attribute::Entity::find()
-        .filter(variant_attribute::Column::VariantId.is_in(variants.iter().copied()))
-        .scoped(tenant)
-        .order_by_asc(variant_attribute::Column::Id)
-        .all(connection)
-        .await?)
+) -> Result<Vec<VariantAttributeRow>, Error> {
+    connection
+        .find::<VariantAttributeRow>()
+        .filter(VariantAttributeRow::VARIANT_ID.is_in(variants.iter().copied()))
+        .order_asc(VariantAttributeRow::ID)
+        .all()
+        .await
 }

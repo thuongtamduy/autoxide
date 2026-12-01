@@ -11,13 +11,14 @@ use autoxide_kernel::time::Timestamp;
 use std::collections::HashMap;
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, Set};
+use autoxide_kernel::tenancy::TenantContext;
 use uuid::Uuid;
 
-use crate::entity::{media_alt, product_media};
+use crate::entity::media_alt::MediaAltRow;
+use crate::entity::product_media::ProductMediaRow;
 use crate::permissions::PRODUCTS_WRITE;
 use crate::products::ProductDetail;
 use crate::service::{CatalogService, check_length, fail_if_any, now};
@@ -77,37 +78,37 @@ impl CatalogService {
         expected: Option<Timestamp>,
     ) -> Result<ProductDetail, Error> {
         let actor = Actor::from(principal);
-        let transaction = tenant.database().begin_write().await?;
-        let before =
-            self.product_for_write(&transaction, tenant, principal, id, &PRODUCTS_WRITE).await?;
-        let attached = product_media::Entity::find()
-            .filter(product_media::Column::ProductId.eq(id))
-            .filter(product_media::Column::MediaId.eq(media_id))
-            .scoped(tenant)
-            .one(&transaction)
+        let transaction = tenant.db().begin_write().await?;
+        let before = self.product_for_write(&transaction, principal, id, &PRODUCTS_WRITE).await?;
+        let attached = transaction
+            .find::<ProductMediaRow>()
+            .filter(ProductMediaRow::PRODUCT_ID.eq(id))
+            .filter(ProductMediaRow::MEDIA_ID.eq(media_id))
+            .exists()
             .await?;
-        if attached.is_none() {
+        if !attached {
             return Err(product_media_not_found(media_id));
         }
-        media_alt::Entity::delete_many()
-            .filter(media_alt::Column::ProductId.eq(id))
-            .filter(media_alt::Column::MediaId.eq(media_id))
-            .filter(media_alt::Column::Locale.eq(locale))
-            .scoped(tenant)
-            .exec(&transaction)
+        transaction
+            .delete::<MediaAltRow>()
+            .filter(MediaAltRow::PRODUCT_ID.eq(id))
+            .filter(MediaAltRow::MEDIA_ID.eq(media_id))
+            .filter(MediaAltRow::LOCALE.eq(locale.to_owned()))
+            .exec()
             .await?;
         if let Some(alt) = alt {
-            media_alt::ActiveModel {
-                id: Set(Uuid::now_v7()),
-                tenant_id: Set(tenant.id().as_uuid()),
-                product_id: Set(id),
-                media_id: Set(media_id),
-                locale: Set(locale.to_owned()),
-                alt: Set(alt.to_owned()),
-                updated_at: Set(now()),
-            }
-            .insert(&transaction)
-            .await?;
+            transaction
+                .insert(MediaAltRow {
+                    id: Uuid::now_v7(),
+                    tenant_id: TenantKey::new(tenant.id()),
+                    product_id: id,
+                    media_id,
+                    locale: locale.to_owned(),
+                    alt: alt.to_owned(),
+                    updated_at: now(),
+                })
+                .exec()
+                .await?;
         }
         // Phiên bản mới của sản phẩm (ETag, `If-Match`) và event `catalog.product_updated`.
         let after = self.touch(&transaction, tenant, actor, &before, expected).await?;
@@ -119,7 +120,7 @@ impl CatalogService {
 /// `alt` công khai của ảnh `row` ở `locale` (thứ tự ở đầu file). `media_alt`: `alt` của media theo
 /// ngôn ngữ đó (bản dịch hay mặc định của media).
 pub(crate) fn public_alt(
-    row: &product_media::Model,
+    row: &ProductMediaRow,
     overrides: &HashMap<Uuid, String>,
     is_default_locale: bool,
     media_alt: &str,
@@ -143,9 +144,11 @@ mod tests {
     #[test]
     fn alt_theo_thu_tu_lui() {
         let media = Uuid::now_v7();
-        let row = product_media::Model {
+        let row = ProductMediaRow {
             id: Uuid::now_v7(),
-            tenant_id: Uuid::now_v7(),
+            tenant_id: TenantKey::new(
+                autoxide_kernel::tenancy::TenantId::from_uuid(Uuid::now_v7()),
+            ),
             product_id: Uuid::now_v7(),
             media_id: media,
             variant_id: None,

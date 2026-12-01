@@ -10,14 +10,16 @@ use std::collections::BTreeMap;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::ai::{Effort, Part, Prompt};
+use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, IntoActiveModel, QueryFilter, Set};
+use autoxide_kernel::tenancy::TenantContext;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::entity::{product, suggestion, translation};
+use crate::entity::product::ProductRow;
+use crate::entity::suggestion::SuggestionRow;
+use crate::entity::translation::TranslationRow;
 use crate::permissions::PRODUCTS_WRITE;
 use crate::products::TextInput;
 use crate::service::{AI_FEATURE, CatalogService, now};
@@ -53,7 +55,9 @@ fn ai_unavailable() -> Error {
 }
 
 /// Trường của bản nháp, đã cắt độ dài.
-pub(crate) fn draft_fields(row: &suggestion::Model) -> BTreeMap<String, String> {
+pub(crate) fn draft_fields(
+    row: &crate::entity::suggestion::SuggestionRow,
+) -> BTreeMap<String, String> {
     serde_json::from_str(&row.fields).unwrap_or_default()
 }
 
@@ -65,22 +69,23 @@ impl CatalogService {
         principal: &Principal,
         product_id: Uuid,
         locale: &str,
-    ) -> Result<suggestion::Model, Error> {
+    ) -> Result<SuggestionRow, Error> {
         let locale = self.locale(tenant, locale).await?;
         self.require_feature(tenant, &AI_FEATURE).await?;
         let model = self.text_model.clone().ok_or_else(ai_unavailable)?;
         model.ready()?;
-        // Kiểm quyền ghi trước khi tốn lượt gọi mô hình. Kết nối ghi: kiểm quyền ghi khoá dòng nút,
-        // kết nối đọc bị cấm thao tác đó trên Postgres.
-        let connection = tenant.database().write();
-        let product = self
-            .product_for_write(connection, tenant, principal, product_id, &PRODUCTS_WRITE)
+        // Kiểm quyền ghi trước khi tốn lượt gọi mô hình, trong một transaction ghi ngắn (kiểm quyền ghi khoá dòng
+        // nút, kết nối đọc bị cấm thao tác đó trên Postgres); đóng trước khi gọi mô hình (luật AI: không gọi mạng
+        // trong transaction ghi).
+        let transaction = tenant.db().begin_write().await?;
+        let product =
+            self.product_for_write(&transaction, principal, product_id, &PRODUCTS_WRITE).await?;
+        let texts = transaction
+            .find::<TranslationRow>()
+            .filter(TranslationRow::PRODUCT_ID.eq(product_id))
+            .all()
             .await?;
-        let texts = translation::Entity::find()
-            .filter(translation::Column::ProductId.eq(product_id))
-            .scoped(tenant)
-            .all(connection)
-            .await?;
+        transaction.commit().await?;
         let source = texts
             .iter()
             .find(|row| row.locale == locale)
@@ -101,19 +106,22 @@ impl CatalogService {
                 .collect();
             fields.insert(name.to_owned(), value);
         }
-        let row = suggestion::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            tenant_id: Set(tenant.id().as_uuid()),
-            product_id: Set(product_id),
-            locale: Set(locale),
-            fields: Set(serde_json::to_string(&fields).map_err(Error::internal)?),
-            status: Set("pending".to_owned()),
-            model: Set(answer.model.chars().take(120).collect()),
-            created_by: Set(Some(principal.user_id())),
-            created_at: Set(now()),
-            decided_at: Set(None),
+        let row = SuggestionRow {
+            id: Uuid::now_v7(),
+            tenant_id: TenantKey::new(tenant.id()),
+            product_id,
+            locale,
+            fields: serde_json::to_string(&fields).map_err(Error::internal)?,
+            status: "pending".to_owned(),
+            model: answer.model.chars().take(120).collect(),
+            created_by: Some(principal.user_id()),
+            created_at: now(),
+            decided_at: None,
         };
-        Ok(row.insert(tenant.database().write()).await?)
+        let transaction = tenant.db().begin_write().await?;
+        transaction.insert(row.clone()).exec().await?;
+        transaction.commit().await?;
+        Ok(row)
     }
 
     /// Bản nháp `id` còn chờ, kèm kiểm quyền ghi sản phẩm của nó.
@@ -122,17 +130,19 @@ impl CatalogService {
         tenant: &TenantContext,
         principal: &Principal,
         id: Uuid,
-    ) -> Result<suggestion::Model, Error> {
-        // Kết nối ghi: kiểm quyền ghi bên dưới không chạy được trên kết nối đọc (Postgres).
-        let connection = tenant.database().write();
-        let row = suggestion::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(connection)
+    ) -> Result<SuggestionRow, Error> {
+        // Transaction ghi: kiểm quyền ghi bên dưới không chạy được trên kết nối đọc (Postgres).
+        let transaction = tenant.db().begin_write().await?;
+        let row = transaction
+            .find::<SuggestionRow>()
+            .filter(SuggestionRow::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| suggestion_not_found(id))?;
-        self.product_for_write(connection, tenant, principal, row.product_id, &PRODUCTS_WRITE)
+        self.product_for_write(&transaction, principal, row.product_id, &PRODUCTS_WRITE)
             .await
             .map_err(|_| suggestion_not_found(id))?;
+        transaction.commit().await?;
         if row.status != "pending" {
             return Err(suggestion_decided(id));
         }
@@ -146,15 +156,17 @@ impl CatalogService {
         tenant: &TenantContext,
         principal: &Principal,
         id: Uuid,
-    ) -> Result<suggestion::Model, Error> {
+    ) -> Result<SuggestionRow, Error> {
         let row = self.pending_suggestion(tenant, principal, id).await?;
         let fields = draft_fields(&row);
         let pick = |name: &str| fields.get(name).filter(|value| !value.is_empty()).cloned();
-        let old = translation::Entity::find()
-            .filter(translation::Column::ProductId.eq(row.product_id))
-            .filter(translation::Column::Locale.eq(row.locale.as_str()))
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let old = tenant
+            .db()
+            .read()
+            .find::<TranslationRow>()
+            .filter(TranslationRow::PRODUCT_ID.eq(row.product_id))
+            .filter(TranslationRow::LOCALE.eq(row.locale.clone()))
+            .one()
             .await?;
         let text = TextInput {
             name: old.as_ref().map(|old| old.name.clone()).unwrap_or_default(),
@@ -181,20 +193,16 @@ impl CatalogService {
         }
         self.put_translation(tenant, principal, row.product_id, &row.locale, text).await?;
         let actor = Actor::from(principal);
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         let product = self
-            .product_for_write(&transaction, tenant, principal, row.product_id, &PRODUCTS_WRITE)
+            .product_for_write(&transaction, principal, row.product_id, &PRODUCTS_WRITE)
             .await?;
         if !product.ai_assisted {
-            let mut edit = product.clone().into_active_model();
-            edit.ai_assisted = Set(true);
-            edit.updated_at = Set(now());
+            let mut edit = product.clone();
+            edit.ai_assisted = true;
             self.save_product(&transaction, tenant, actor, &product, edit, None).await?;
         }
-        let mut edit = row.into_active_model();
-        edit.status = Set("applied".to_owned());
-        edit.decided_at = Set(Some(now()));
-        let saved = edit.update(&transaction).await?;
+        let saved = decide(&transaction, row, "applied").await?;
         transaction.commit().await?;
         Ok(saved)
     }
@@ -205,17 +213,35 @@ impl CatalogService {
         tenant: &TenantContext,
         principal: &Principal,
         id: Uuid,
-    ) -> Result<suggestion::Model, Error> {
+    ) -> Result<SuggestionRow, Error> {
         let row = self.pending_suggestion(tenant, principal, id).await?;
-        let mut edit = row.into_active_model();
-        edit.status = Set("discarded".to_owned());
-        edit.decided_at = Set(Some(now()));
-        Ok(edit.update(tenant.database().write()).await?)
+        let transaction = tenant.db().begin_write().await?;
+        let saved = decide(&transaction, row, "discarded").await?;
+        transaction.commit().await?;
+        Ok(saved)
     }
 }
 
+/// Ghi trạng thái cuối `status` của bản nháp `row`.
+async fn decide(
+    transaction: &autoxide_kernel::db::TenantTx,
+    mut row: SuggestionRow,
+    status: &str,
+) -> Result<SuggestionRow, Error> {
+    row.status = status.to_owned();
+    row.decided_at = Some(now());
+    transaction
+        .update::<SuggestionRow>()
+        .set(SuggestionRow::STATUS, row.status.clone())
+        .set(SuggestionRow::DECIDED_AT, row.decided_at)
+        .filter(SuggestionRow::ID.eq(row.id))
+        .exec()
+        .await?;
+    Ok(row)
+}
+
 /// Prompt viết mô tả và SEO. Luật ở `instructions`; chữ của sản phẩm (không tin được) ở `input`.
-fn copy_prompt(locale: &str, product: &product::Model, source: &translation::Model) -> Prompt {
+fn copy_prompt(locale: &str, product: &ProductRow, source: &TranslationRow) -> Prompt {
     let instructions = format!(
         "You write the shop copy of one product. Write in the language whose BCP 47 code is \
          `{locale}`.\n\

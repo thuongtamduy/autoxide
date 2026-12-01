@@ -3,13 +3,17 @@
 use std::collections::BTreeMap;
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, IntoActiveModel, QueryFilter, Set};
+use autoxide_kernel::tenancy::TenantContext;
 use uuid::Uuid;
 
-use crate::entity::{product_category, product_media, translation, variant};
+use crate::entity::media_alt::MediaAltRow;
+use crate::entity::product_category::ProductCategoryRow;
+use crate::entity::product_media::ProductMediaRow;
+use crate::entity::translation::TranslationRow;
+use crate::entity::variant::VariantRow;
 use crate::errors;
 use crate::permissions::PRODUCTS_WRITE;
 use crate::products::{
@@ -32,22 +36,22 @@ impl CatalogService {
         let text = check_text(&mut problems, &text, id);
         fail_if_any(problems)?;
         let actor = Actor::from(principal);
-        let transaction = tenant.database().begin_write().await?;
-        let before =
-            self.product_for_write(&transaction, tenant, principal, id, &PRODUCTS_WRITE).await?;
-        let skus: Vec<String> = variant::Entity::find()
-            .filter(variant::Column::ProductId.eq(id))
-            .scoped(tenant)
-            .all(&transaction)
+        let transaction = tenant.db().begin_write().await?;
+        let before = self.product_for_write(&transaction, principal, id, &PRODUCTS_WRITE).await?;
+        let skus: Vec<String> = transaction
+            .find::<VariantRow>()
+            .filter(VariantRow::PRODUCT_ID.eq(id))
+            .select((VariantRow::SKU,))
+            .all()
             .await?
             .into_iter()
-            .map(|row| row.sku)
+            .map(|(sku,)| sku)
             .collect();
-        translation::Entity::delete_many()
-            .filter(translation::Column::ProductId.eq(id))
-            .filter(translation::Column::Locale.eq(locale.as_str()))
-            .scoped(tenant)
-            .exec(&transaction)
+        transaction
+            .delete::<TranslationRow>()
+            .filter(TranslationRow::PRODUCT_ID.eq(id))
+            .filter(TranslationRow::LOCALE.eq(locale.clone()))
+            .exec()
             .await?;
         let mut text = text;
         if text.slug_generated {
@@ -55,8 +59,9 @@ impl CatalogService {
             text.slug = Some(free_slug(&transaction, tenant, &locale, &base, id).await?);
         }
         let slug = text.slug.clone().unwrap_or_default();
-        translation_row(tenant, id, &locale, &text, &skus)
-            .insert(&transaction)
+        transaction
+            .insert(translation_row(tenant, id, &locale, &text, &skus))
+            .exec()
             .await
             .map_err(|error| slug_conflict(error, &slug))?;
         let after = self.touch(&transaction, tenant, actor, &before, None).await?;
@@ -74,9 +79,8 @@ impl CatalogService {
     ) -> Result<ProductDetail, Error> {
         let locale = self.locale(tenant, locale).await?;
         let actor = Actor::from(principal);
-        let transaction = tenant.database().begin_write().await?;
-        let before =
-            self.product_for_write(&transaction, tenant, principal, id, &PRODUCTS_WRITE).await?;
+        let transaction = tenant.db().begin_write().await?;
+        let before = self.product_for_write(&transaction, principal, id, &PRODUCTS_WRITE).await?;
         if before.default_locale == locale {
             return Err(Error::validation(vec![FieldError::new(
                 "locale",
@@ -84,11 +88,11 @@ impl CatalogService {
                 "is the default language of the product; change `default_locale` first",
             )]));
         }
-        translation::Entity::delete_many()
-            .filter(translation::Column::ProductId.eq(id))
-            .filter(translation::Column::Locale.eq(locale.as_str()))
-            .scoped(tenant)
-            .exec(&transaction)
+        transaction
+            .delete::<TranslationRow>()
+            .filter(TranslationRow::PRODUCT_ID.eq(id))
+            .filter(TranslationRow::LOCALE.eq(locale.clone()))
+            .exec()
             .await?;
         let after = self.touch(&transaction, tenant, actor, &before, None).await?;
         transaction.commit().await?;
@@ -104,29 +108,28 @@ impl CatalogService {
         category_ids: Vec<Uuid>,
     ) -> Result<ProductDetail, Error> {
         let actor = Actor::from(principal);
-        let transaction = tenant.database().begin_write().await?;
-        let before =
-            self.product_for_write(&transaction, tenant, principal, id, &PRODUCTS_WRITE).await?;
-        let categories = self.existing_categories(&transaction, tenant, &category_ids).await?;
-        product_category::Entity::delete_many()
-            .filter(product_category::Column::ProductId.eq(id))
-            .scoped(tenant)
-            .exec(&transaction)
+        let transaction = tenant.db().begin_write().await?;
+        let before = self.product_for_write(&transaction, principal, id, &PRODUCTS_WRITE).await?;
+        let categories = self.existing_categories(&transaction, &category_ids).await?;
+        transaction
+            .delete::<ProductCategoryRow>()
+            .filter(ProductCategoryRow::PRODUCT_ID.eq(id))
+            .exec()
             .await?;
-        for category in &categories {
-            product_category::ActiveModel {
-                id: Set(Uuid::now_v7()),
-                tenant_id: Set(tenant.id().as_uuid()),
-                product_id: Set(id),
-                category_id: Set(*category),
-            }
-            .insert(&transaction)
-            .await?;
-        }
-        let mut row = before.clone().into_active_model();
-        row.primary_category_id = Set(categories.first().copied());
+        let links: Vec<ProductCategoryRow> = categories
+            .iter()
+            .map(|category| ProductCategoryRow {
+                id: Uuid::now_v7(),
+                tenant_id: TenantKey::new(tenant.id()),
+                product_id: id,
+                category_id: *category,
+            })
+            .collect();
+        transaction.insert_many(links).exec().await?;
+        let mut row = before.clone();
+        row.primary_category_id = categories.first().copied();
         self.save_product(&transaction, tenant, actor, &before, row, None).await?;
-        self.refresh_readiness(&transaction, tenant, &[id]).await?;
+        self.refresh_readiness(&transaction, &[id]).await?;
         transaction.commit().await?;
         self.get_row(tenant, id).await
     }
@@ -152,16 +155,16 @@ impl CatalogService {
         let ids: Vec<Uuid> = items.iter().map(|item| item.media_id).collect();
         self.check_public_media(tenant, &ids).await?;
         let actor = Actor::from(principal);
-        let transaction = tenant.database().begin_write().await?;
-        let before =
-            self.product_for_write(&transaction, tenant, principal, id, &PRODUCTS_WRITE).await?;
-        let variants: Vec<Uuid> = variant::Entity::find()
-            .filter(variant::Column::ProductId.eq(id))
-            .scoped(tenant)
-            .all(&transaction)
+        let transaction = tenant.db().begin_write().await?;
+        let before = self.product_for_write(&transaction, principal, id, &PRODUCTS_WRITE).await?;
+        let variants: Vec<Uuid> = transaction
+            .find::<VariantRow>()
+            .filter(VariantRow::PRODUCT_ID.eq(id))
+            .select((VariantRow::ID,))
+            .all()
             .await?
             .into_iter()
-            .map(|row| row.id)
+            .map(|(id,)| id)
             .collect();
         if let Some(bad) = items
             .iter()
@@ -170,31 +173,32 @@ impl CatalogService {
         {
             return Err(errors::variant_not_found(bad));
         }
-        product_media::Entity::delete_many()
-            .filter(product_media::Column::ProductId.eq(id))
-            .scoped(tenant)
-            .exec(&transaction)
+        transaction
+            .delete::<ProductMediaRow>()
+            .filter(ProductMediaRow::PRODUCT_ID.eq(id))
+            .exec()
             .await?;
         // Ảnh bị bỏ khỏi sản phẩm: bỏ luôn `alt` theo ngôn ngữ của nó (D-202).
-        crate::entity::media_alt::Entity::delete_many()
-            .filter(crate::entity::media_alt::Column::ProductId.eq(id))
-            .filter(crate::entity::media_alt::Column::MediaId.is_not_in(ids.clone()))
-            .scoped(tenant)
-            .exec(&transaction)
-            .await?;
-        for (position, item) in items.iter().enumerate() {
-            product_media::ActiveModel {
-                id: Set(Uuid::now_v7()),
-                tenant_id: Set(tenant.id().as_uuid()),
-                product_id: Set(id),
-                media_id: Set(item.media_id),
-                variant_id: Set(item.variant_id),
-                position: Set(i32::try_from(position).unwrap_or(i32::MAX)),
-                alt: Set(item.alt.trim().to_owned()),
-            }
-            .insert(&transaction)
-            .await?;
+        let mut removed =
+            transaction.delete::<MediaAltRow>().filter(MediaAltRow::PRODUCT_ID.eq(id));
+        if !ids.is_empty() {
+            removed = removed.filter(!MediaAltRow::MEDIA_ID.is_in(ids.clone()));
         }
+        removed.exec().await?;
+        let rows: Vec<ProductMediaRow> = items
+            .iter()
+            .enumerate()
+            .map(|(position, item)| ProductMediaRow {
+                id: Uuid::now_v7(),
+                tenant_id: TenantKey::new(tenant.id()),
+                product_id: id,
+                media_id: item.media_id,
+                variant_id: item.variant_id,
+                position: i32::try_from(position).unwrap_or(i32::MAX),
+                alt: item.alt.trim().to_owned(),
+            })
+            .collect();
+        transaction.insert_many(rows).exec().await?;
         let after = self.touch(&transaction, tenant, actor, &before, None).await?;
         transaction.commit().await?;
         self.detail(tenant, after).await

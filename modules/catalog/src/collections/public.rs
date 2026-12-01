@@ -6,17 +6,19 @@
 //!   phẩm), chỉ sản phẩm còn hiện trên website (subquery của bộ lọc công khai).
 //! - Chọn tay, sắp kiểu khác: bộ lọc công khai cộng điều kiện "thuộc bộ sưu tập".
 
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::pagination::{Page, PageRequest, SortValue, fetch_page_by};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::tenancy::Site;
-use sea_orm::sea_query::Query;
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 use uuid::Uuid;
 
 use super::rules::Rules;
-use crate::entity::{collection, collection_item, collection_text, storefront_entry};
+use crate::entity::collection::CollectionRow;
+use crate::entity::collection_item::CollectionItemRow;
+use crate::entity::collection_text::CollectionTextRow;
+use crate::entity::storefront_entry::StorefrontEntryRow;
 use crate::public::{PublicCard, PublicFilter, PublicSort};
 use crate::public_filter::Skip;
 use crate::service::CatalogService;
@@ -24,8 +26,8 @@ use crate::service::CatalogService;
 /// Bộ sưu tập công khai và một trang sản phẩm của nó.
 #[derive(Debug, Clone)]
 pub(crate) struct PublicCollection {
-    pub collection: collection::Model,
-    pub text: collection_text::Model,
+    pub collection: CollectionRow,
+    pub text: CollectionTextRow,
     pub products: Page<PublicCard>,
 }
 
@@ -35,7 +37,7 @@ pub(crate) fn ascending(sort: &str) -> bool {
 }
 
 /// Bộ sưu tập có hiện lúc `now` không.
-pub(crate) fn shown(row: &collection::Model, now: Timestamp) -> bool {
+pub(crate) fn shown(row: &CollectionRow, now: Timestamp) -> bool {
     row.status == "active"
         && row.starts_at.is_none_or(|at| at <= now)
         && row.ends_at.is_none_or(|at| at > now)
@@ -58,19 +60,21 @@ impl CatalogService {
         locale: &str,
         slug: &str,
         now: Timestamp,
-    ) -> Result<(collection::Model, collection_text::Model), Error> {
+    ) -> Result<(CollectionRow, CollectionTextRow), Error> {
         let locale = self.locale(tenant, locale).await?;
-        let read = tenant.database().read();
-        let text = collection_text::Entity::find()
-            .filter(collection_text::Column::Locale.eq(locale.as_str()))
-            .filter(collection_text::Column::Slug.eq(slug))
-            .scoped(tenant)
-            .one(read)
+        let db = tenant.db();
+        let read = db.read();
+        let text = read
+            .find::<CollectionTextRow>()
+            .filter(CollectionTextRow::LOCALE.eq(locale.clone()))
+            .filter(CollectionTextRow::SLUG.eq(slug.to_owned()))
+            .one()
             .await?
             .ok_or_else(|| public_not_found(slug))?;
-        let row = collection::Entity::find_by_id(text.collection_id)
-            .scoped(tenant)
-            .one(read)
+        let row = read
+            .find::<CollectionRow>()
+            .filter(CollectionRow::ID.eq(text.collection_id))
+            .one()
             .await?
             .filter(|row| shown(row, now))
             // Bộ sưu tập của một nhánh chỉ hiện trên website của nhánh đó và bên dưới.
@@ -85,7 +89,7 @@ impl CatalogService {
         &self,
         tenant: &TenantContext,
         site: &Site,
-        found: (collection::Model, collection_text::Model),
+        found: (CollectionRow, CollectionTextRow),
         page: &PageRequest,
         now: Timestamp,
     ) -> Result<PublicCollection, Error> {
@@ -100,7 +104,7 @@ impl CatalogService {
         tenant: &TenantContext,
         site: &Site,
         locale: &str,
-        row: &collection::Model,
+        row: &CollectionRow,
         page: &PageRequest,
         now: Timestamp,
     ) -> Result<Page<PublicCard>, Error> {
@@ -124,34 +128,29 @@ impl CatalogService {
             return self.public_products(tenant, site, &filter, page).await;
         }
         // Thứ tự chọn tay: trang trên bảng mục, chỉ sản phẩm còn hiện trên website.
-        let condition = self.filter_condition(tenant, site, &filter, Skip::default()).await?;
-        let visible = Query::select()
-            .column(storefront_entry::Column::ProductId)
-            .from(storefront_entry::Entity)
-            .and_where(storefront_entry::Column::TenantId.eq(tenant.id().as_uuid()))
-            .cond_where(condition.clone())
-            .to_owned();
-        let items = collection_item::Entity::find()
-            .filter(collection_item::Column::CollectionId.eq(row.id))
-            .filter(collection_item::Column::ProductId.in_subquery(visible))
-            .scoped(tenant);
-        let read = tenant.database().read();
-        let Page { data, pagination } = fetch_page_by(
-            items,
-            collection_item::Column::Position,
-            |item: &collection_item::Model| SortValue::Integer(i64::from(item.position)),
-            collection_item::Column::ProductId,
-            |item: &collection_item::Model| item.product_id,
-            page,
-            read,
-        )
-        .await?;
+        let db = tenant.db();
+        let read = db.read();
+        let condition =
+            self.filter_condition(&read, tenant, site, &filter, Skip::default()).await?;
+        let visible = read.sub(StorefrontEntryRow::PRODUCT_ID).filter(condition.clone());
+        let Page { data, pagination } = read
+            .find::<CollectionItemRow>()
+            .filter(CollectionItemRow::COLLECTION_ID.eq(row.id))
+            .filter(CollectionItemRow::PRODUCT_ID.in_sub(visible))
+            .page_by_keyed(
+                CollectionItemRow::POSITION,
+                |item| item.position,
+                CollectionItemRow::PRODUCT_ID,
+                |item| item.product_id,
+                page,
+            )
+            .await?;
         let ids: Vec<Uuid> = data.iter().map(|item| item.product_id).collect();
-        let mut entries = storefront_entry::Entity::find()
+        let mut entries = read
+            .find::<StorefrontEntryRow>()
             .filter(condition)
-            .filter(storefront_entry::Column::ProductId.is_in(ids.clone()))
-            .scoped(tenant)
-            .all(read)
+            .filter(StorefrontEntryRow::PRODUCT_ID.is_in(ids.clone()))
+            .all()
             .await?;
         entries.sort_by_key(|entry| ids.iter().position(|id| *id == entry.product_id));
         let data = self.cards(tenant, locale, entries).await?;

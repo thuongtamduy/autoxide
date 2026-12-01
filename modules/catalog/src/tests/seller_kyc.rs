@@ -16,17 +16,19 @@ use super::{app_with, call, create_product};
 
 /// Đặt `kernel.business_model` của khách mặc định (trước lần đọc cài đặt đầu tiên: có bộ nhớ đệm).
 async fn business_model(app: &TestApp, value: &str) {
-    use sea_orm::ConnectionTrait as _;
-    let write = app.database().write();
-    let backend = write.get_database_backend();
+    use autoxide_kernel::db::Queries as _;
     let sql = "INSERT INTO kernel_tenant_settings (tenant_id, name, value, secret, updated_by, updated_at) \
-               VALUES ($1, 'kernel.business_model', $2, FALSE, NULL, $3)";
-    let values: Vec<sea_orm::Value> = vec![
-        DEFAULT_TENANT.as_uuid().into(),
-        value.into(),
-        autoxide_kernel::time::Timestamp::now().into(),
-    ];
-    write.execute_raw(autoxide_kernel::database::statement(backend, sql, values)).await.unwrap();
+               VALUES (:tenant_id, 'kernel.business_model', :value, FALSE, NULL, :at)";
+    let transaction = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+    transaction
+        .sql(sql)
+        .bind("tenant_id", DEFAULT_TENANT.as_uuid())
+        .bind("value", value.to_owned())
+        .bind("at", autoxide_kernel::time::Timestamp::now())
+        .execute()
+        .await
+        .unwrap();
+    transaction.commit().await.unwrap();
 }
 
 async fn publish(app: &TestApp, id: &str) -> (StatusCode, Value) {
@@ -197,12 +199,16 @@ async fn san_dung_hang_cua_nguoi_ban_khong_con_dinh_danh() {
             }
             assert_eq!(status_of(&app, &own).await, "active", "{model}");
             let changes = || async {
-                use sea_orm::ConnectionTrait as _;
-                let read = app.database().read();
+                use autoxide_kernel::db::Queries as _;
                 let sql =
                     "SELECT id FROM catalog_events WHERE name = 'catalog.product_status_changed'";
-                let statement = sea_orm::Statement::from_string(read.get_database_backend(), sql);
-                read.query_all_raw(statement).await.unwrap().len()
+                autoxide_testkit::all_tenants(app.database())
+                    .read()
+                    .sql(sql)
+                    .all::<(uuid::Uuid,)>()
+                    .await
+                    .unwrap()
+                    .len()
             };
             // Mở bán bốn lần, cộng ba lần dừng trên sàn.
             let before = changes().await;

@@ -3,20 +3,16 @@
 //! `catalog_categories_tree_page_idx` (tenant_id, depth, position, id)); con trỏ mang `<độ sâu>\u{1f}<vị trí>\u{1f}<id>`
 //! (`text_key_cursor`, vì `fetch_page_by` chỉ sắp theo một cột).
 
+use autoxide_kernel::db::{Cond, Find, Handle, InTenant, Queries as _};
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::pagination::{
-    Order, Page, PageRequest, Pagination, text_key_cursor, total_of,
-};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use sea_orm::sea_query::{Expr, ExprTrait as _, Query};
-use sea_orm::{
-    ColumnTrait, Condition, ConnectionTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect,
-    Select,
-};
+use autoxide_kernel::pagination::{Order, Page, PageRequest, Pagination, text_key_cursor};
+use autoxide_kernel::tenancy::TenantContext;
 use uuid::Uuid;
 
 use crate::categories::CategoryDetail;
-use crate::entity::{category, category_path, category_translation};
+use crate::entity::category::CategoryRow;
+use crate::entity::category_path::CategoryPathRow;
+use crate::entity::category_translation::CategoryTranslationRow;
 use crate::public::PublicCategory;
 use crate::service::CatalogService;
 
@@ -30,14 +26,15 @@ impl CatalogService {
         tenant: &TenantContext,
         page: &PageRequest,
     ) -> Result<Page<CategoryDetail>, Error> {
-        let read = tenant.database().read();
-        let rows = tree_page(category::Entity::find().scoped(tenant), page, read).await?;
+        let db = tenant.db();
+        let read = db.read();
+        let rows = tree_page(&read, Cond::all, page).await?;
         let ids: Vec<Uuid> = rows.data.iter().map(|row| row.id).collect();
-        let texts = category_translation::Entity::find()
-            .filter(category_translation::Column::CategoryId.is_in(ids))
-            .scoped(tenant)
-            .order_by_asc(category_translation::Column::Locale)
-            .all(read)
+        let texts = read
+            .find::<CategoryTranslationRow>()
+            .filter(CategoryTranslationRow::CATEGORY_ID.is_in(ids))
+            .order_asc(CategoryTranslationRow::LOCALE)
+            .all()
             .await?;
         Ok(rows.map(|category| {
             let translations =
@@ -56,46 +53,35 @@ impl CatalogService {
         locale: &str,
         page: &PageRequest,
     ) -> Result<Page<PublicCategory>, Error> {
-        let read = tenant.database().read();
-        let tenant_id = tenant.id().as_uuid();
-        let named = Query::select()
-            .column(category_translation::Column::CategoryId)
-            .from(category_translation::Entity)
-            .and_where(Expr::col(category_translation::Column::TenantId).eq(tenant_id))
-            .and_where(Expr::col(category_translation::Column::Locale).eq(locale))
-            .to_owned();
-        let hidden = Query::select()
-            .column(category::Column::Id)
-            .from(category::Entity)
-            .and_where(Expr::col(category::Column::TenantId).eq(tenant_id))
-            .and_where(Expr::col(category::Column::Visible).eq(false))
-            .to_owned();
-        // Danh mục có một tổ tiên (không kể chính nó) bị ẩn hay không có tên bằng `locale`.
-        let under_hidden = Query::select()
-            .column(category_path::Column::DescendantId)
-            .from(category_path::Entity)
-            .and_where(Expr::col(category_path::Column::TenantId).eq(tenant_id))
-            .and_where(Expr::col(category_path::Column::Depth).gt(0))
-            .cond_where(
-                Condition::any()
-                    .add(Expr::col(category_path::Column::AncestorId).in_subquery(hidden))
-                    .add(
-                        Expr::col(category_path::Column::AncestorId).not_in_subquery(named.clone()),
-                    ),
-            )
-            .to_owned();
-        let select = category::Entity::find()
-            .filter(category::Column::Visible.eq(true))
-            .filter(category::Column::Id.in_subquery(named))
-            .filter(category::Column::Id.not_in_subquery(under_hidden))
-            .scoped(tenant);
-        let rows = tree_page(select, page, read).await?;
+        let db = tenant.db();
+        let read = db.read();
+        let named = || {
+            read.sub(CategoryTranslationRow::CATEGORY_ID)
+                .filter(CategoryTranslationRow::LOCALE.eq(locale.to_owned()))
+        };
+        let shown = || {
+            let hidden = read.sub(CategoryRow::ID).filter(CategoryRow::VISIBLE.eq(false));
+            // Danh mục có một tổ tiên (không kể chính nó) bị ẩn hay không có tên bằng `locale`.
+            let under_hidden = read
+                .sub(CategoryPathRow::DESCENDANT_ID)
+                .filter(CategoryPathRow::DEPTH.gt(0))
+                .filter(
+                    Cond::any()
+                        .with(CategoryPathRow::ANCESTOR_ID.in_sub(hidden))
+                        .with(!CategoryPathRow::ANCESTOR_ID.in_sub(named())),
+                );
+            Cond::all()
+                .with(CategoryRow::VISIBLE.eq(true))
+                .with(CategoryRow::ID.in_sub(named()))
+                .with(!CategoryRow::ID.in_sub(under_hidden))
+        };
+        let rows = tree_page(&read, shown, page).await?;
         let ids: Vec<Uuid> = rows.data.iter().map(|row| row.id).collect();
-        let texts = category_translation::Entity::find()
-            .filter(category_translation::Column::CategoryId.is_in(ids))
-            .filter(category_translation::Column::Locale.eq(locale))
-            .scoped(tenant)
-            .all(read)
+        let texts = read
+            .find::<CategoryTranslationRow>()
+            .filter(CategoryTranslationRow::CATEGORY_ID.is_in(ids))
+            .filter(CategoryTranslationRow::LOCALE.eq(locale.to_owned()))
+            .all()
             .await?;
         let pagination = rows.pagination;
         let data = rows
@@ -110,58 +96,63 @@ impl CatalogService {
     }
 }
 
-/// Một trang của `select` theo (độ sâu, vị trí, id); `order=desc` đảo cả ba.
-async fn tree_page<C: ConnectionTrait>(
-    select: Select<category::Entity>,
+/// Một trang danh mục khớp `filter` theo (độ sâu, vị trí, id); `order=desc` đảo cả ba. `filter` dựng lại điều kiện
+/// cho câu đếm và câu đọc trang.
+async fn tree_page<H: Handle<Access = InTenant>>(
+    read: &H,
+    filter: impl Fn() -> Cond<CategoryRow>,
     page: &PageRequest,
-    connection: &C,
-) -> Result<Page<category::Model>, Error> {
+) -> Result<Page<CategoryRow>, Error> {
     let after = page.text_key_after(TREE_CURSOR)?.map(|key| parse_key(&key)).transpose()?;
-    let total = total_of(&select, page, connection).await?;
+    let total = if page.wants_total() {
+        Some(u64::try_from(read.find::<CategoryRow>().filter(filter()).count().await?).unwrap_or(0))
+    } else {
+        None
+    };
     let ascending = page.order() == Order::Asc;
-    let mut select = select;
+    let mut select: Find<'_, H, CategoryRow> = read.find::<CategoryRow>().filter(filter());
     if let Some((depth, position, id)) = after {
         // Cận `depth >= d` (giảm dần: `<=`) cho database nhảy thẳng tới điểm trong index, rồi điều kiện
         // "sau (d, p, id)" đầy đủ.
         let (bound, deeper, later, tie) = if ascending {
             (
-                category::Column::Depth.gte(depth),
-                category::Column::Depth.gt(depth),
-                category::Column::Position.gt(position),
-                category::Column::Id.gt(id),
+                CategoryRow::DEPTH.gte(depth),
+                CategoryRow::DEPTH.gt(depth),
+                CategoryRow::POSITION.gt(position),
+                CategoryRow::ID.gt(id),
             )
         } else {
             (
-                category::Column::Depth.lte(depth),
-                category::Column::Depth.lt(depth),
-                category::Column::Position.lt(position),
-                category::Column::Id.lt(id),
+                CategoryRow::DEPTH.lte(depth),
+                CategoryRow::DEPTH.lt(depth),
+                CategoryRow::POSITION.lt(position),
+                CategoryRow::ID.lt(id),
             )
         };
         select = select.filter(bound).filter(
-            Condition::any()
-                .add(deeper)
-                .add(Condition::all().add(category::Column::Depth.eq(depth)).add(later))
-                .add(
-                    Condition::all()
-                        .add(category::Column::Depth.eq(depth))
-                        .add(category::Column::Position.eq(position))
-                        .add(tie),
+            Cond::any()
+                .with(deeper)
+                .with(Cond::all().with(CategoryRow::DEPTH.eq(depth)).with(later))
+                .with(
+                    Cond::all()
+                        .with(CategoryRow::DEPTH.eq(depth))
+                        .with(CategoryRow::POSITION.eq(position))
+                        .with(tie),
                 ),
         );
     }
     let select = if ascending {
         select
-            .order_by_asc(category::Column::Depth)
-            .order_by_asc(category::Column::Position)
-            .order_by_asc(category::Column::Id)
+            .order_asc(CategoryRow::DEPTH)
+            .order_asc(CategoryRow::POSITION)
+            .order_asc(CategoryRow::ID)
     } else {
         select
-            .order_by_desc(category::Column::Depth)
-            .order_by_desc(category::Column::Position)
-            .order_by_desc(category::Column::Id)
+            .order_desc(CategoryRow::DEPTH)
+            .order_desc(CategoryRow::POSITION)
+            .order_desc(CategoryRow::ID)
     };
-    let mut rows = select.limit(u64::from(page.limit()) + 1).all(connection).await?;
+    let mut rows = select.limit(u64::from(page.limit()) + 1).all().await?;
     let has_more = rows.len() > page.limit() as usize;
     rows.truncate(page.limit() as usize);
     let next = has_more.then(|| rows.last()).flatten().map(|row| {

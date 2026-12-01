@@ -168,7 +168,6 @@ async fn doi_gia_hang_loat_xem_truoc_khong_ghi_va_gia_tam_thoi() {
 /// thẳng bảng giá như các bước đó sẽ ghi.
 #[tokio::test]
 async fn chon_bang_gia_theo_thu_tu_cu_the() {
-    use sea_orm::{ActiveModelTrait, Set};
     TestDatabase::run(async |test| {
         let (app, tree) = app(test).await;
         let (_, variant) = create_product(&app, "boss", tree.a, "ORD-1", "Hàng").await;
@@ -186,50 +185,49 @@ async fn chon_bang_gia_theo_thu_tu_cu_the() {
             (tree.a, None, None, None, None, 0, 106),
         ];
         for (org, company_id, group, channel, market, priority, amount) in lists {
-            let list = crate::entity::price_list::ActiveModel {
-                id: Set(Uuid::now_v7()),
-                tenant_id: Set(tenant.id().as_uuid()),
-                org_id: Set(org.as_uuid()),
-                name: Set(format!("list {amount}")),
-                currency: Set("VND".to_owned()),
-                tax_inclusive: Set(true),
-                audience: Set("consumer".to_owned()),
-                company_id: Set(company_id),
-                customer_group: Set(group.map(str::to_owned)),
-                channel: Set(channel.map(str::to_owned)),
-                market: Set(market.map(str::to_owned)),
-                derived_from: Set(None),
-                adjust_bp: Set(0),
-                adjust_minor: Set(None),
-                rounding_rule_id: Set(None),
-                priority: Set(priority),
-                active: Set(true),
-                created_by: Set(None),
-                created_at: Set(Timestamp::now()),
-                updated_at: Set(Timestamp::now()),
-            }
-            .insert(app.database().write())
-            .await
-            .unwrap();
-            crate::entity::price::ActiveModel {
-                id: Set(Uuid::now_v7()),
-                tenant_id: Set(tenant.id().as_uuid()),
-                price_list_id: Set(list.id),
-                variant_id: Set(id),
-                amount_minor: Set(amount),
-                amount_currency: Set("VND".to_owned()),
-                compare_at_minor: Set(None),
-                valid_from: Set(Timestamp::now() - Duration::from_hours(24)),
-                valid_to: Set(None),
-                source: Set("manual".to_owned()),
-                reference: Set(None),
-                reference_fingerprint: Set(None),
-                created_by: Set(None),
-                created_at: Set(Timestamp::now()),
-            }
-            .insert(app.database().write())
-            .await
-            .unwrap();
+            let list = crate::entity::price_list::PriceListRow {
+                id: Uuid::now_v7(),
+                tenant_id: autoxide_kernel::db::TenantKey::new(tenant.id()),
+                org_id: org.as_uuid(),
+                name: format!("list {amount}"),
+                currency: "VND".to_owned(),
+                tax_inclusive: true,
+                audience: "consumer".to_owned(),
+                company_id,
+                customer_group: group.map(str::to_owned),
+                channel: channel.map(str::to_owned),
+                market: market.map(str::to_owned),
+                derived_from: None,
+                adjust_bp: 0,
+                adjust_minor: None,
+                rounding_rule_id: None,
+                priority,
+                active: true,
+                created_by: None,
+                created_at: Timestamp::now(),
+                updated_at: Timestamp::now(),
+            };
+            let price = crate::entity::price::PriceRow {
+                id: Uuid::now_v7(),
+                tenant_id: autoxide_kernel::db::TenantKey::new(tenant.id()),
+                price_list_id: list.id,
+                variant_id: id,
+                amount_minor: amount,
+                amount_currency: "VND".to_owned(),
+                compare_at_minor: None,
+                valid_from: Timestamp::now() - Duration::from_hours(24),
+                valid_to: None,
+                source: "manual".to_owned(),
+                reference: None,
+                reference_fingerprint: None,
+                created_by: None,
+                created_at: Timestamp::now(),
+            };
+            let db = tenant.db();
+            let transaction = db.begin_write().await.unwrap();
+            transaction.insert(list).exec().await.unwrap();
+            transaction.insert(price).exec().await.unwrap();
+            transaction.commit().await.unwrap();
         }
         let catalog = app.api::<dyn Catalog>().unwrap();
         let ask = |query: PriceQuery| {

@@ -22,21 +22,20 @@ use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::{Handle, InTenant, Queries as _, TenantKey};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
+use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::storage::{Storage as _, StoredFile, TenantStorage};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use sea_orm::sea_query::{Expr, OnConflict};
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, PaginatorTrait, QueryFilter,
-    QueryOrder, Set,
-};
+use autoxide_kernel::tenancy::TenantContext;
 use serde_json::json;
 use uuid::Uuid;
 
 use crate::api::ProductKind;
-use crate::entity::{digital_asset, download_grant, product, variant};
+use crate::entity::digital_asset::DigitalAssetRow;
+use crate::entity::download_grant::DownloadGrantRow;
+use crate::entity::product::ProductRow;
+use crate::entity::variant::VariantRow;
 use crate::events::{Change, DownloadsIssued, DownloadsRevoked};
 use crate::permissions::{PRODUCTS_READ, PRODUCTS_WRITE};
 use crate::service::{CatalogService, DIGITAL_FEATURE, fail_if_any, now, readable};
@@ -61,7 +60,7 @@ pub(crate) struct PaidLine {
 /// Quyền tải kèm tên file; `token` chỉ có ở lần phát (hay cấp lại) — sau đó không đọc lại được.
 #[derive(Debug, Clone)]
 pub(crate) struct GrantView {
-    pub grant: download_grant::Model,
+    pub grant: DownloadGrantRow,
     pub file_name: String,
     pub token: Option<String>,
 }
@@ -77,7 +76,7 @@ pub(crate) struct FileLink {
 
 /// File phục vụ cho một địa chỉ ký: thông tin file, đoạn đã đọc (nếu xin `Range`), nội dung.
 pub(crate) struct ServedFile {
-    pub asset: digital_asset::Model,
+    pub asset: DigitalAssetRow,
     pub range: Option<Range<u64>>,
     pub file: StoredFile,
 }
@@ -88,17 +87,16 @@ pub(crate) fn token_path(token: &str) -> String {
 }
 
 /// Hàng số phải có ít nhất một file trước khi mở bán (`catalog.digital_asset_missing`).
-pub(crate) async fn require_assets<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
+pub(crate) async fn require_assets(
+    connection: &impl Handle<Access = InTenant>,
     product_id: Uuid,
 ) -> Result<(), Error> {
-    let count = digital_asset::Entity::find()
-        .filter(digital_asset::Column::ProductId.eq(product_id))
-        .scoped(tenant)
-        .count(connection)
+    let any = connection
+        .find::<DigitalAssetRow>()
+        .filter(DigitalAssetRow::PRODUCT_ID.eq(product_id))
+        .exists()
         .await?;
-    if count == 0 { Err(asset_missing()) } else { Ok(()) }
+    if any { Ok(()) } else { Err(asset_missing()) }
 }
 
 impl CatalogService {
@@ -114,7 +112,7 @@ impl CatalogService {
         principal: &Principal,
         variant_id: Uuid,
         input: NewAsset,
-    ) -> Result<digital_asset::Model, Error> {
+    ) -> Result<DigitalAssetRow, Error> {
         principal.require(&PRODUCTS_WRITE)?;
         self.require_feature(tenant, &DIGITAL_FEATURE).await?;
         let mut problems = Vec::new();
@@ -128,9 +126,10 @@ impl CatalogService {
         }
         fail_if_any(problems)?;
         // Kiểm biến thể trước khi chép file: sai thì báo ngay, khỏi chép rồi xoá.
-        let read = tenant.database().read();
-        let (_, product) = self.variant_and_product(read, tenant, variant_id).await?;
-        readable(principal, read, &PRODUCTS_WRITE, product.org_id, || {
+        let db = tenant.db();
+        let read = db.read();
+        let (_, product) = self.variant_and_product(&read, variant_id).await?;
+        readable(principal, &read, &PRODUCTS_WRITE, product.org_id, || {
             errors::variant_not_found(variant_id)
         })
         .await?;
@@ -145,29 +144,28 @@ impl CatalogService {
         // Chép NGOÀI transaction ghi (luật dữ liệu: transaction ngắn); ghi dòng hỏng thì xoá bản chép.
         let size = store.put(&key, opened.content).await?;
         let saved = async {
-            let transaction = tenant.database().begin_write().await?;
+            let transaction = tenant.db().begin_write().await?;
             let (variant, product) =
-                self.variant_for_write(&transaction, tenant, principal, variant_id).await?;
+                self.variant_for_write(&transaction, principal, variant_id).await?;
             if parse_kind(&product.kind) != ProductKind::Digital {
                 return Err(not_digital());
             }
-            let row = digital_asset::ActiveModel {
-                id: Set(id),
-                tenant_id: Set(tenant.id().as_uuid()),
-                product_id: Set(product.id),
-                variant_id: Set(variant.id),
-                file_name: Set(opened.info.name.clone()),
-                content_type: Set(opened.info.content_type.clone()),
-                size: Set(i64::try_from(size).map_err(Error::internal)?),
-                sha256: Set(opened.info.sha256.clone()),
-                storage_key: Set(key.clone()),
-                download_limit: Set(limit),
-                grant_days: Set(days),
-                created_by: Set(Some(principal.user_id())),
-                created_at: Set(now()),
-            }
-            .insert(&transaction)
-            .await?;
+            let row = DigitalAssetRow {
+                id,
+                tenant_id: TenantKey::new(tenant.id()),
+                product_id: product.id,
+                variant_id: variant.id,
+                file_name: opened.info.name.clone(),
+                content_type: opened.info.content_type.clone(),
+                size: i64::try_from(size).map_err(Error::internal)?,
+                sha256: opened.info.sha256.clone(),
+                storage_key: key.clone(),
+                download_limit: limit,
+                grant_days: days,
+                created_by: Some(principal.user_id()),
+                created_at: now(),
+            };
+            transaction.insert(row.clone()).exec().await?;
             self.touch(&transaction, tenant, Actor::from(principal), &product, None).await?;
             transaction.commit().await?;
             Ok(row)
@@ -190,19 +188,20 @@ impl CatalogService {
         principal: &Principal,
         variant_id: Uuid,
         page: &PageRequest,
-    ) -> Result<Page<digital_asset::Model>, Error> {
+    ) -> Result<Page<DigitalAssetRow>, Error> {
         principal.require(&PRODUCTS_READ)?;
-        let read = tenant.database().read();
-        let (_, product) = self.variant_and_product(read, tenant, variant_id).await?;
-        readable(principal, read, &PRODUCTS_READ, product.org_id, || {
+        let db = tenant.db();
+        let read = db.read();
+        let (_, product) = self.variant_and_product(&read, variant_id).await?;
+        readable(principal, &read, &PRODUCTS_READ, product.org_id, || {
             errors::variant_not_found(variant_id)
         })
         .await?;
         // Theo thứ tự tạo, keyset trong database (index `catalog_digital_assets_variant_page_idx`).
-        let select = digital_asset::Entity::find()
-            .filter(digital_asset::Column::VariantId.eq(variant_id))
-            .scoped(tenant);
-        fetch_page(select, digital_asset::Column::Id, |row| row.id, page, read).await
+        read.find::<DigitalAssetRow>()
+            .filter(DigitalAssetRow::VARIANT_ID.eq(variant_id))
+            .page(DigitalAssetRow::ID, page)
+            .await
     }
 
     /// Gỡ file `id`. Không gỡ được khi còn quyền tải dùng được (`catalog.digital_asset_in_use`),
@@ -214,15 +213,16 @@ impl CatalogService {
         id: Uuid,
     ) -> Result<(), Error> {
         principal.require(&PRODUCTS_WRITE)?;
-        let transaction = tenant.database().begin_write().await?;
-        let asset = digital_asset::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(&transaction)
+        let transaction = tenant.db().begin_write().await?;
+        let asset = transaction
+            .find::<DigitalAssetRow>()
+            .filter(DigitalAssetRow::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| asset_not_found(id))?;
         // Khoá sản phẩm (D-181): không chen giữa lúc mở bán kiểm "còn file".
         let (_, product) = self
-            .variant_for_write(&transaction, tenant, principal, asset.variant_id)
+            .variant_for_write(&transaction, principal, asset.variant_id)
             .await
             .map_err(|error| {
                 if error.code() == "catalog.variant_not_found" {
@@ -231,31 +231,27 @@ impl CatalogService {
                     error
                 }
             })?;
-        let in_use = download_grant::Entity::find()
-            .filter(download_grant::Column::AssetId.eq(id))
-            .filter(download_grant::Column::RevokedAt.is_null())
-            .filter(download_grant::Column::ExpiresAt.gt(now()))
-            .filter(download_grant::Column::Remaining.gt(0))
-            .scoped(tenant)
-            .count(&transaction)
+        let in_use = transaction
+            .find::<DownloadGrantRow>()
+            .filter(DownloadGrantRow::ASSET_ID.eq(id))
+            .filter(DownloadGrantRow::REVOKED_AT.is_null())
+            .filter(DownloadGrantRow::EXPIRES_AT.gt(now()))
+            .filter(DownloadGrantRow::REMAINING.gt(0))
+            .exists()
             .await?;
-        if in_use > 0 {
+        if in_use {
             return Err(asset_in_use());
         }
-        let others = digital_asset::Entity::find()
-            .filter(digital_asset::Column::ProductId.eq(product.id))
-            .filter(digital_asset::Column::Id.ne(id))
-            .scoped(tenant)
-            .count(&transaction)
+        let others = transaction
+            .find::<DigitalAssetRow>()
+            .filter(DigitalAssetRow::PRODUCT_ID.eq(product.id))
+            .filter(DigitalAssetRow::ID.ne(id))
+            .exists()
             .await?;
-        if others == 0 && product.status == "active" {
+        if !others && product.status == "active" {
             return Err(asset_missing());
         }
-        digital_asset::Entity::delete_many()
-            .filter(digital_asset::Column::Id.eq(id))
-            .scoped(tenant)
-            .exec(&transaction)
-            .await?;
+        transaction.delete::<DigitalAssetRow>().filter(DigitalAssetRow::ID.eq(id)).exec().await?;
         self.touch(&transaction, tenant, Actor::from(principal), &product, None).await?;
         transaction.commit().await?;
         if let Err(error) = self.digital_store(tenant)?.delete(&asset.storage_key).await {
@@ -264,20 +260,21 @@ impl CatalogService {
         Ok(())
     }
 
-    async fn variant_and_product<C: ConnectionTrait>(
+    async fn variant_and_product(
         &self,
-        connection: &C,
-        tenant: &TenantContext,
+        connection: &impl Handle<Access = InTenant>,
         variant_id: Uuid,
-    ) -> Result<(variant::Model, product::Model), Error> {
-        let found = variant::Entity::find_by_id(variant_id)
-            .scoped(tenant)
-            .one(connection)
+    ) -> Result<(VariantRow, ProductRow), Error> {
+        let found = connection
+            .find::<VariantRow>()
+            .filter(VariantRow::ID.eq(variant_id))
+            .one()
             .await?
             .ok_or_else(|| errors::variant_not_found(variant_id))?;
-        let product = product::Entity::find_by_id(found.product_id)
-            .scoped(tenant)
-            .one(connection)
+        let product = connection
+            .find::<ProductRow>()
+            .filter(ProductRow::ID.eq(found.product_id))
+            .one()
             .await?
             .ok_or_else(|| errors::variant_not_found(variant_id))?;
         Ok((found, product))
@@ -296,67 +293,63 @@ impl CatalogService {
         if variant_ids.is_empty() {
             return Ok(Vec::new());
         }
-        let write = tenant.database().write();
-        let assets = digital_asset::Entity::find()
-            .filter(digital_asset::Column::VariantId.is_in(variant_ids))
-            .scoped(tenant)
-            .order_by_asc(digital_asset::Column::Id)
-            .all(write)
+        let transaction = tenant.db().begin_write().await?;
+        let assets = transaction
+            .find::<DigitalAssetRow>()
+            .filter(DigitalAssetRow::VARIANT_ID.is_in(variant_ids))
+            .order_asc(DigitalAssetRow::ID)
+            .all()
             .await?;
         if assets.is_empty() {
             return Ok(Vec::new());
         }
         let product_ids: HashSet<Uuid> = assets.iter().map(|asset| asset.product_id).collect();
-        let orgs: HashMap<Uuid, Uuid> = product::Entity::find()
-            .filter(product::Column::Id.is_in(product_ids))
-            .scoped(tenant)
-            .all(write)
+        let orgs: HashMap<Uuid, Uuid> = transaction
+            .find::<ProductRow>()
+            .filter(ProductRow::ID.is_in(product_ids))
+            .select((ProductRow::ID, ProductRow::ORG_ID))
+            .all()
             .await?
             .into_iter()
-            .map(|row| (row.id, row.org_id))
             .collect();
         let now = now();
-        let transaction = tenant.database().begin_write().await?;
         let mut issued = Vec::new();
         let mut fresh = Vec::new();
         for line in lines {
             for asset in assets.iter().filter(|asset| asset.variant_id == line.variant_id) {
                 let Some(org) = orgs.get(&asset.product_id) else { continue };
                 let token = autoxide_kernel::secret::random_token(32)?;
-                let row = download_grant::ActiveModel {
-                    id: Set(Uuid::now_v7()),
-                    tenant_id: Set(tenant.id().as_uuid()),
-                    order_id: Set(order_id),
-                    order_line_id: Set(line.line_id),
-                    buyer_id: Set(buyer_id),
-                    org_id: Set(*org),
-                    asset_id: Set(asset.id),
-                    variant_id: Set(asset.variant_id),
-                    token_hash: Set(autoxide_kernel::secret::sha256(&token)),
-                    remaining: Set(asset.download_limit),
-                    expires_at: Set(now + Duration::from_hours(24 * asset.grant_days)),
-                    revoked_at: Set(None),
-                    created_at: Set(now),
+                let row = DownloadGrantRow {
+                    id: Uuid::now_v7(),
+                    tenant_id: TenantKey::new(tenant.id()),
+                    order_id,
+                    order_line_id: line.line_id,
+                    buyer_id,
+                    org_id: *org,
+                    asset_id: asset.id,
+                    variant_id: asset.variant_id,
+                    token_hash: autoxide_kernel::secret::sha256(&token),
+                    remaining: asset.download_limit,
+                    expires_at: now + Duration::from_hours(24 * asset.grant_days),
+                    revoked_at: None,
+                    created_at: now,
                 };
                 // Khoá chống trùng là unique (khách, dòng đơn, file): trùng thì không ghi gì
                 // (cả hai database), rồi đọc quyền đã có.
-                let inserted = download_grant::Entity::insert(row)
-                    .on_conflict(
-                        OnConflict::columns([
-                            download_grant::Column::TenantId,
-                            download_grant::Column::OrderLineId,
-                            download_grant::Column::AssetId,
-                        ])
-                        .do_nothing()
-                        .to_owned(),
-                    )
-                    .exec_without_returning(&transaction)
+                let inserted = transaction
+                    .insert(row)
+                    .on_conflict_do_nothing([
+                        DownloadGrantRow::TENANT_ID.key(),
+                        DownloadGrantRow::ORDER_LINE_ID.key(),
+                        DownloadGrantRow::ASSET_ID.key(),
+                    ])
+                    .exec()
                     .await?;
-                let grant = download_grant::Entity::find()
-                    .filter(download_grant::Column::OrderLineId.eq(line.line_id))
-                    .filter(download_grant::Column::AssetId.eq(asset.id))
-                    .scoped(tenant)
-                    .one(&transaction)
+                let grant = transaction
+                    .find::<DownloadGrantRow>()
+                    .filter(DownloadGrantRow::ORDER_LINE_ID.eq(line.line_id))
+                    .filter(DownloadGrantRow::ASSET_ID.eq(asset.id))
+                    .one()
                     .await?
                     .ok_or_else(|| Error::internal("download grant missing after insert"))?;
                 let token = (inserted > 0).then_some(token);
@@ -393,15 +386,16 @@ impl CatalogService {
         ids: Option<Vec<Uuid>>,
         reason: &str,
     ) -> Result<u64, Error> {
-        let transaction = tenant.database().begin_write().await?;
-        let mut update = download_grant::Entity::update_many()
-            .col_expr(download_grant::Column::RevokedAt, Expr::value(Some(now())))
-            .filter(download_grant::Column::OrderId.eq(order_id))
-            .filter(download_grant::Column::RevokedAt.is_null());
+        let transaction = tenant.db().begin_write().await?;
+        let mut update = transaction
+            .update::<DownloadGrantRow>()
+            .set(DownloadGrantRow::REVOKED_AT, Some(now()))
+            .filter(DownloadGrantRow::ORDER_ID.eq(order_id))
+            .filter(DownloadGrantRow::REVOKED_AT.is_null());
         if let Some(ids) = ids {
-            update = update.filter(download_grant::Column::Id.is_in(ids));
+            update = update.filter(DownloadGrantRow::ID.is_in(ids));
         }
-        let revoked = update.scoped(tenant).exec(&transaction).await?.rows_affected;
+        let revoked = update.exec().await?;
         if revoked > 0 {
             let after = json!({"order_id": order_id, "revoked": revoked, "reason": reason});
             let event = DownloadsRevoked(Change { before: None, after: Some(after) });

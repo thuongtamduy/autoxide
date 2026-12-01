@@ -5,23 +5,22 @@ use autoxide_kernel::time::Timestamp;
 use std::collections::{BTreeMap, HashSet};
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::{Col, Handle, InTenant, Queries as _, TenantKey, TenantTx, count};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext, root_of};
-use sea_orm::sea_query::Expr;
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, IntoActiveModel, PaginatorTrait,
-    QueryFilter, QueryOrder, QuerySelect,
-};
+use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::tenancy::{TenantContext, root_of};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::{MAX_ITEMS, SORTS, STATUSES, collection_not_found};
-use crate::entity::{collection, collection_item, collection_text, product};
+use crate::entity::collection::CollectionRow;
+use crate::entity::collection_item::CollectionItemRow;
+use crate::entity::collection_text::CollectionTextRow;
+use crate::entity::product::ProductRow;
 use crate::events::{self, Change};
 use crate::permissions::{COLLECTIONS_MANAGE, PRODUCTS_READ};
-use crate::service::{CatalogService, check_length, fail_if_any, micros, now, unique_violation};
+use crate::service::{CatalogService, check_length, fail_if_any, micros, now, unique_message};
 
 /// Chữ của bộ sưu tập bằng một ngôn ngữ.
 #[derive(Debug, Clone, Default)]
@@ -69,12 +68,12 @@ pub(crate) struct CollectionPatch {
 /// Bộ sưu tập kèm chữ theo mọi ngôn ngữ và số sản phẩm chọn tay.
 #[derive(Debug, Clone)]
 pub(crate) struct CollectionDetail {
-    pub collection: collection::Model,
-    pub texts: Vec<collection_text::Model>,
+    pub collection: CollectionRow,
+    pub texts: Vec<CollectionTextRow>,
     pub items: u64,
 }
 
-fn snapshot(row: &collection::Model) -> Value {
+fn snapshot(row: &CollectionRow) -> Value {
     json!({"kind": row.kind, "sort": row.sort, "status": row.status, "org_id": row.org_id})
 }
 
@@ -92,28 +91,30 @@ impl CatalogService {
             check_choice(&mut problems, "status", status, &STATUSES);
         }
         fail_if_any(problems)?;
-        let scope = principal.scope_condition(&PRODUCTS_READ, collection::Column::OrgId, None)?;
-        let mut select = collection::Entity::find().filter(scope).scoped(tenant);
+        let scope = principal.scope(
+            &PRODUCTS_READ,
+            CollectionRow::ORG_ID,
+            None::<Col<CollectionRow, Uuid>>,
+        )?;
+        let db = tenant.db();
+        let read = db.read();
+        let mut select = read.find::<CollectionRow>().filter(scope);
         if let Some(status) = status {
-            select = select.filter(collection::Column::Status.eq(status));
+            select = select.filter(CollectionRow::STATUS.eq(status.to_owned()));
         }
-        let read = tenant.database().read();
-        let page = fetch_page(select, collection::Column::Id, |row| row.id, page, read).await?;
+        let page = select.page(CollectionRow::ID, page).await?;
         let ids: Vec<Uuid> = page.data.iter().map(|row| row.id).collect();
-        let texts = collection_text::Entity::find()
-            .filter(collection_text::Column::CollectionId.is_in(ids.clone()))
-            .scoped(tenant)
-            .all(read)
+        let texts = read
+            .find::<CollectionTextRow>()
+            .filter(CollectionTextRow::COLLECTION_ID.is_in(ids.clone()))
+            .all()
             .await?;
-        let counts: Vec<(Uuid, i64)> = collection_item::Entity::find()
-            .select_only()
-            .column(collection_item::Column::CollectionId)
-            .column_as(collection_item::Column::Id.count(), "items")
-            .filter(collection_item::Column::CollectionId.is_in(ids))
-            .group_by(collection_item::Column::CollectionId)
-            .scoped(tenant)
-            .into_tuple()
-            .all(read)
+        let counts: Vec<(Uuid, i64)> = read
+            .find::<CollectionItemRow>()
+            .filter(CollectionItemRow::COLLECTION_ID.is_in(ids))
+            .select((CollectionItemRow::COLLECTION_ID, count::<CollectionItemRow>()))
+            .group_by(CollectionItemRow::COLLECTION_ID)
+            .all()
             .await?;
         Ok(page.map(|row| {
             let items = counts.iter().find(|(id, _)| *id == row.id).map_or(0, |(_, n)| *n);
@@ -132,33 +133,33 @@ impl CatalogService {
         id: Uuid,
     ) -> Result<CollectionDetail, Error> {
         principal.require(&PRODUCTS_READ)?;
-        let read = tenant.database().read();
-        let row = find(read, tenant, id).await?;
-        crate::service::readable(principal, read, &PRODUCTS_READ, row.org_id, || {
+        let db = tenant.db();
+        let read = db.read();
+        let row = find(&read, id).await?;
+        crate::service::readable(principal, &read, &PRODUCTS_READ, row.org_id, || {
             collection_not_found(id)
         })
         .await?;
-        self.collection_detail(read, tenant, row).await
+        self.collection_detail(&read, row).await
     }
 
-    async fn collection_detail<C: ConnectionTrait>(
+    async fn collection_detail(
         &self,
-        connection: &C,
-        tenant: &TenantContext,
-        row: collection::Model,
+        connection: &impl Handle<Access = InTenant>,
+        row: CollectionRow,
     ) -> Result<CollectionDetail, Error> {
-        let texts = collection_text::Entity::find()
-            .filter(collection_text::Column::CollectionId.eq(row.id))
-            .scoped(tenant)
-            .order_by_asc(collection_text::Column::Locale)
-            .all(connection)
+        let texts = connection
+            .find::<CollectionTextRow>()
+            .filter(CollectionTextRow::COLLECTION_ID.eq(row.id))
+            .order_asc(CollectionTextRow::LOCALE)
+            .all()
             .await?;
-        let items = collection_item::Entity::find()
-            .filter(collection_item::Column::CollectionId.eq(row.id))
-            .scoped(tenant)
-            .count(connection)
+        let items = connection
+            .find::<CollectionItemRow>()
+            .filter(CollectionItemRow::COLLECTION_ID.eq(row.id))
+            .count()
             .await?;
-        Ok(CollectionDetail { collection: row, texts, items })
+        Ok(CollectionDetail { collection: row, texts, items: u64::try_from(items).unwrap_or(0) })
     }
 
     pub(crate) async fn create_collection(
@@ -175,9 +176,9 @@ impl CatalogService {
         fail_if_any(problems)?;
         let rules = self.rules_for(tenant, &input.kind, input.rules.as_ref()).await?;
         let at = now();
-        let row = collection::Model {
+        let row = CollectionRow {
             id,
-            tenant_id: tenant.id().as_uuid(),
+            tenant_id: TenantKey::new(tenant.id()),
             org_id: input.org_id.unwrap_or_else(|| root_of(tenant.id()).as_uuid()),
             kind: input.kind.clone(),
             rules,
@@ -193,16 +194,17 @@ impl CatalogService {
             ai_assisted: input.ai_assisted,
         };
         self.check_row(tenant, &row).await?;
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         principal
             .require_write_at(&transaction, &COLLECTIONS_MANAGE, crate::service::at(row.org_id))
             .await?;
-        let saved = row.into_active_model().insert(&transaction).await?;
+        transaction.insert(row.clone()).exec().await?;
+        let saved = row;
         write_texts(&transaction, tenant, id, texts).await?;
         self.record(&transaction, tenant, principal, None, Some(&saved)).await?;
         transaction.commit().await?;
         tracing::info!(collection_id = %id, "collection created");
-        self.collection_detail(tenant.database().read(), tenant, saved).await
+        self.collection_detail(&tenant.db().read(), saved).await
     }
 
     pub(crate) async fn update_collection(
@@ -223,7 +225,7 @@ impl CatalogService {
             Some(raw) => self.rules_for(tenant, &found.kind, Some(raw)).await?,
             None => found.rules.clone(),
         };
-        let row = collection::Model {
+        let row = CollectionRow {
             rules,
             sort: patch.sort.unwrap_or_else(|| found.sort.clone()),
             media_id: patch.media_id.unwrap_or(found.media_id),
@@ -235,7 +237,7 @@ impl CatalogService {
             ..found.clone()
         };
         self.check_row(tenant, &row).await?;
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         crate::service::writable(
             principal,
             &transaction,
@@ -245,21 +247,29 @@ impl CatalogService {
             || collection_not_found(id),
         )
         .await?;
-        // `reset_all`: mọi cột thành `Set` để câu UPDATE ghi hết; kiểm phiên bản trong chính câu đó.
-        let updated = collection::Entity::update_many()
-            .set(row.clone().into_active_model().reset_all())
-            .filter(collection::Column::Id.eq(id))
-            .filter(collection::Column::UpdatedAt.eq(expected.unwrap_or(found.updated_at)))
-            .scoped(tenant)
-            .exec(&transaction)
+        // Ghi mọi cột sửa được; kiểm phiên bản trong chính câu UPDATE.
+        let updated =
+            crate::entity::set_fields!(transaction.update::<CollectionRow>(), row, CollectionRow {
+                rules => RULES,
+                sort => SORT,
+                media_id => MEDIA_ID,
+                status => STATUS,
+                starts_at => STARTS_AT,
+                ends_at => ENDS_AT,
+                ai_assisted => AI_ASSISTED,
+                updated_at => UPDATED_AT,
+            })
+            .filter(CollectionRow::ID.eq(id))
+            .filter(CollectionRow::UPDATED_AT.eq(expected.unwrap_or(found.updated_at)))
+            .exec()
             .await?;
-        if updated.rows_affected == 0 {
+        if updated == 0 {
             return Err(autoxide_kernel::version::changed());
         }
         write_texts(&transaction, tenant, id, texts).await?;
         self.record(&transaction, tenant, principal, Some(&found), Some(&row)).await?;
         transaction.commit().await?;
-        self.collection_detail(tenant.database().read(), tenant, row).await
+        self.collection_detail(&tenant.db().read(), row).await
     }
 
     pub(crate) async fn delete_collection(
@@ -269,8 +279,8 @@ impl CatalogService {
         id: Uuid,
     ) -> Result<(), Error> {
         principal.require(&COLLECTIONS_MANAGE)?;
-        let transaction = tenant.database().begin_write().await?;
-        let found = find(&transaction, tenant, id).await?;
+        let transaction = tenant.db().begin_write().await?;
+        let found = find(&transaction, id).await?;
         crate::service::writable(
             principal,
             &transaction,
@@ -280,21 +290,17 @@ impl CatalogService {
             || collection_not_found(id),
         )
         .await?;
-        collection_item::Entity::delete_many()
-            .filter(collection_item::Column::CollectionId.eq(id))
-            .scoped(tenant)
-            .exec(&transaction)
+        transaction
+            .delete::<CollectionItemRow>()
+            .filter(CollectionItemRow::COLLECTION_ID.eq(id))
+            .exec()
             .await?;
-        collection_text::Entity::delete_many()
-            .filter(collection_text::Column::CollectionId.eq(id))
-            .scoped(tenant)
-            .exec(&transaction)
+        transaction
+            .delete::<CollectionTextRow>()
+            .filter(CollectionTextRow::COLLECTION_ID.eq(id))
+            .exec()
             .await?;
-        collection::Entity::delete_many()
-            .filter(collection::Column::Id.eq(id))
-            .scoped(tenant)
-            .exec(&transaction)
-            .await?;
+        transaction.delete::<CollectionRow>().filter(CollectionRow::ID.eq(id)).exec().await?;
         self.record(&transaction, tenant, principal, Some(&found), None).await?;
         transaction.commit().await?;
         Ok(())
@@ -337,14 +343,17 @@ impl CatalogService {
             }
         }
         fail_if_any(problems)?;
-        let known: Vec<Uuid> = product::Entity::find()
-            .select_only()
-            .column(product::Column::Id)
-            .filter(product::Column::Id.is_in(product_ids.clone()))
-            .scoped(tenant)
-            .into_tuple()
-            .all(tenant.database().read())
-            .await?;
+        let known: Vec<Uuid> = tenant
+            .db()
+            .read()
+            .find::<ProductRow>()
+            .filter(ProductRow::ID.is_in(product_ids.clone()))
+            .select((ProductRow::ID,))
+            .all()
+            .await?
+            .into_iter()
+            .map(|(id,)| id)
+            .collect();
         let missing: Vec<FieldError> = product_ids
             .iter()
             .enumerate()
@@ -355,7 +364,7 @@ impl CatalogService {
             .collect();
         fail_if_any(missing)?;
         let at = now();
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         crate::service::writable(
             principal,
             &transaction,
@@ -365,39 +374,34 @@ impl CatalogService {
             || collection_not_found(id),
         )
         .await?;
-        let updated = collection::Entity::update_many()
-            .col_expr(collection::Column::UpdatedAt, Expr::value(at))
-            .filter(collection::Column::Id.eq(id))
-            .filter(collection::Column::UpdatedAt.eq(expected.unwrap_or(found.updated_at)))
-            .scoped(tenant)
-            .exec(&transaction)
+        let updated = transaction
+            .update::<CollectionRow>()
+            .set(CollectionRow::UPDATED_AT, at)
+            .filter(CollectionRow::ID.eq(id))
+            .filter(CollectionRow::UPDATED_AT.eq(expected.unwrap_or(found.updated_at)))
+            .exec()
             .await?;
-        if updated.rows_affected == 0 {
+        if updated == 0 {
             return Err(autoxide_kernel::version::changed());
         }
-        collection_item::Entity::delete_many()
-            .filter(collection_item::Column::CollectionId.eq(id))
-            .scoped(tenant)
-            .exec(&transaction)
+        transaction
+            .delete::<CollectionItemRow>()
+            .filter(CollectionItemRow::COLLECTION_ID.eq(id))
+            .exec()
             .await?;
-        let rows: Vec<collection_item::ActiveModel> = product_ids
+        let rows: Vec<CollectionItemRow> = product_ids
             .iter()
             .enumerate()
-            .map(|(position, product_id)| {
-                collection_item::Model {
-                    id: Uuid::now_v7(),
-                    tenant_id: tenant.id().as_uuid(),
-                    collection_id: id,
-                    product_id: *product_id,
-                    position: i32::try_from(position).unwrap_or(i32::MAX),
-                }
-                .into_active_model()
+            .map(|(position, product_id)| CollectionItemRow {
+                id: Uuid::now_v7(),
+                tenant_id: TenantKey::new(tenant.id()),
+                collection_id: id,
+                product_id: *product_id,
+                position: i32::try_from(position).unwrap_or(i32::MAX),
             })
             .collect();
-        if !rows.is_empty() {
-            collection_item::Entity::insert_many(rows).exec(&transaction).await?;
-        }
-        let after = collection::Model { updated_at: at, ..found.clone() };
+        transaction.insert_many(rows).exec().await?;
+        let after = CollectionRow { updated_at: at, ..found.clone() };
         let event = events::CollectionChanged(Change {
             before: None,
             after: Some(json!({"products": product_ids.len()})),
@@ -412,7 +416,7 @@ impl CatalogService {
             )
             .await?;
         transaction.commit().await?;
-        self.collection_detail(tenant.database().read(), tenant, after).await
+        self.collection_detail(&tenant.db().read(), after).await
     }
 
     /// Sản phẩm chọn tay của bộ sưu tập `id`, theo thứ tự.
@@ -423,15 +427,18 @@ impl CatalogService {
         id: Uuid,
     ) -> Result<Vec<Uuid>, Error> {
         self.get_collection(tenant, principal, id).await?;
-        Ok(collection_item::Entity::find()
-            .select_only()
-            .column(collection_item::Column::ProductId)
-            .filter(collection_item::Column::CollectionId.eq(id))
-            .scoped(tenant)
-            .order_by_asc(collection_item::Column::Position)
-            .into_tuple()
-            .all(tenant.database().read())
-            .await?)
+        Ok(tenant
+            .db()
+            .read()
+            .find::<CollectionItemRow>()
+            .filter(CollectionItemRow::COLLECTION_ID.eq(id))
+            .order_asc(CollectionItemRow::POSITION)
+            .select((CollectionItemRow::PRODUCT_ID,))
+            .all()
+            .await?
+            .into_iter()
+            .map(|(id,)| id)
+            .collect())
     }
 
     /// JSON quy tắc đã kiểm cho loại `kind`.
@@ -457,11 +464,7 @@ impl CatalogService {
     }
 
     /// Kiểm các cột của dòng (sort, trạng thái, khung giờ, ảnh công khai).
-    async fn check_row(
-        &self,
-        tenant: &TenantContext,
-        row: &collection::Model,
-    ) -> Result<(), Error> {
+    async fn check_row(&self, tenant: &TenantContext, row: &CollectionRow) -> Result<(), Error> {
         let mut problems = Vec::new();
         check_choice(&mut problems, "sort", &row.sort, &SORTS);
         if row.sort == "manual" && row.kind != "manual" {
@@ -527,13 +530,13 @@ impl CatalogService {
         Ok(out)
     }
 
-    async fn record<C: ConnectionTrait>(
+    async fn record(
         &self,
-        connection: &C,
+        connection: &TenantTx,
         tenant: &TenantContext,
         principal: &Principal,
-        before: Option<&collection::Model>,
-        after: Option<&collection::Model>,
+        before: Option<&CollectionRow>,
+        after: Option<&CollectionRow>,
     ) -> Result<(), Error> {
         let id = after.or(before).map(|row| row.id).unwrap_or_default();
         let event = events::CollectionChanged(Change {
@@ -552,49 +555,49 @@ impl CatalogService {
     }
 }
 
-async fn find<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
+async fn find(
+    connection: &impl Handle<Access = InTenant>,
     id: Uuid,
-) -> Result<collection::Model, Error> {
-    collection::Entity::find_by_id(id)
-        .scoped(tenant)
-        .one(connection)
+) -> Result<CollectionRow, Error> {
+    connection
+        .find::<CollectionRow>()
+        .filter(CollectionRow::ID.eq(id))
+        .one()
         .await?
         .ok_or_else(|| collection_not_found(id))
 }
 
-async fn write_texts<C: ConnectionTrait>(
-    transaction: &C,
+async fn write_texts(
+    transaction: &TenantTx,
     tenant: &TenantContext,
     id: Uuid,
     texts: Vec<(String, CollectionText, String)>,
 ) -> Result<(), Error> {
     for (locale, text, slug) in texts {
-        collection_text::Entity::delete_many()
-            .filter(collection_text::Column::CollectionId.eq(id))
-            .filter(collection_text::Column::Locale.eq(locale.as_str()))
-            .scoped(tenant)
-            .exec(transaction)
+        transaction
+            .delete::<CollectionTextRow>()
+            .filter(CollectionTextRow::COLLECTION_ID.eq(id))
+            .filter(CollectionTextRow::LOCALE.eq(locale.clone()))
+            .exec()
             .await?;
-        collection_text::Model {
-            id: Uuid::now_v7(),
-            tenant_id: tenant.id().as_uuid(),
-            collection_id: id,
-            locale,
-            title: text.title,
-            slug: slug.clone(),
-            description: text.description.trim().to_owned(),
-            meta_title: text.meta_title.trim().to_owned(),
-            meta_description: text.meta_description.trim().to_owned(),
-        }
-        .into_active_model()
-        .insert(transaction)
-        .await
-        .map_err(|error| match unique_violation(&error) {
-            Some(_) => crate::errors::slug_taken(&slug),
-            None => Error::from(error),
-        })?;
+        transaction
+            .insert(CollectionTextRow {
+                id: Uuid::now_v7(),
+                tenant_id: TenantKey::new(tenant.id()),
+                collection_id: id,
+                locale,
+                title: text.title,
+                slug: slug.clone(),
+                description: text.description.trim().to_owned(),
+                meta_title: text.meta_title.trim().to_owned(),
+                meta_description: text.meta_description.trim().to_owned(),
+            })
+            .exec()
+            .await
+            .map_err(|error| match unique_message(&error) {
+                Some(_) => crate::errors::slug_taken(&slug),
+                None => error,
+            })?;
     }
     Ok(())
 }

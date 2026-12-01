@@ -16,7 +16,6 @@ use uuid::Uuid;
 
 use crate::bulk::{ChangeFilter, NewChange};
 use crate::derived::NewRoundingRule;
-use crate::entity::{price_change, rounding_rule};
 use crate::permissions::{PRICES_APPROVE, PRICES_READ, PRICES_WRITE};
 use crate::service::CatalogService;
 
@@ -46,8 +45,8 @@ pub(crate) struct RoundingRuleResponse {
     pub created_at: Timestamp,
 }
 
-impl From<rounding_rule::Model> for RoundingRuleResponse {
-    fn from(row: rounding_rule::Model) -> Self {
+impl From<crate::entity::rounding_rule::RoundingRuleRow> for RoundingRuleResponse {
+    fn from(row: crate::entity::rounding_rule::RoundingRuleRow) -> Self {
         RoundingRuleResponse {
             id: row.id,
             name: row.name,
@@ -180,8 +179,8 @@ pub(crate) struct ChangeResponse {
     pub updated_at: Timestamp,
 }
 
-impl From<price_change::Model> for ChangeResponse {
-    fn from(row: price_change::Model) -> Self {
+impl From<crate::entity::price_change::PriceChangeRow> for ChangeResponse {
+    fn from(row: crate::entity::price_change::PriceChangeRow) -> Self {
         let filter: ChangeFilter = serde_json::from_str(&row.filter).unwrap_or_default();
         ChangeResponse {
             id: row.id,
