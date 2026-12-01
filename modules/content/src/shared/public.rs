@@ -5,14 +5,13 @@
 
 use std::collections::HashMap;
 
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
+use autoxide_kernel::tenancy::TenantContext;
 use serde_json::Value;
 use uuid::Uuid;
 
 use super::KIND;
-use crate::entity::shared_section;
 use crate::service::ContentService;
 
 fn section_nodes(body: &mut Value) -> Vec<&mut Value> {
@@ -60,10 +59,12 @@ impl ContentService {
         if ids.is_empty() {
             return Ok(());
         }
-        let sections: HashMap<Uuid, Value> = shared_section::Entity::find()
-            .scoped(tenant)
-            .filter(shared_section::Column::Id.is_in(ids))
-            .all(tenant.database().read())
+        let sections: HashMap<Uuid, Value> = tenant
+            .db()
+            .read()
+            .find::<super::SharedSection>()
+            .filter(super::SharedSection::ID.is_in(ids))
+            .all()
             .await?
             .into_iter()
             .filter_map(|row| {

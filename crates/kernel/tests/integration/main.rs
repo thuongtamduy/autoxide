@@ -23,6 +23,7 @@ mod database;
 mod db_expr;
 mod db_grouped;
 mod db_insert_many;
+mod db_join;
 mod db_layer;
 mod db_text_search;
 mod db_within;

@@ -274,3 +274,60 @@ async fn khong_ro_ri_giua_khach() {
     .await
     .unwrap();
 }
+
+/// Job kiểm website hằng ngày quét mọi khách trên database chính (`a` và `c`), nhưng mỗi website chỉ
+/// được kiểm và lưu trên handle của chính khách đó: đường dẫn 404 của `a` chỉ thành gợi ý của `a`,
+/// `c` có lần kiểm riêng không lẫn gợi ý của `a`.
+#[tokio::test]
+async fn job_hang_ngay_kiem_tung_khach_rieng() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        let a = publish_post(&app, "admin-a", "Hello", "Body A").await;
+        publish_post(&app, "admin-c", "Hello", "Body C").await;
+        for _ in 0..5 {
+            let missing = send(
+                &app,
+                Method::GET,
+                "/public/resolve?locale=en&path=/blog/helo",
+                None,
+                &[("autoxide-tenant", "a")],
+                None,
+            )
+            .await;
+            assert_eq!(missing.status_code(), StatusCode::NOT_FOUND);
+        }
+        let worker = app.modules().worker(4).unwrap();
+        while worker.run_once().await.unwrap() > 0 {}
+
+        let report = async |slug: &str| {
+            let tenant = app.tenant(slug).await.unwrap();
+            let root = autoxide_kernel::tenancy::root_of(tenant.id()).as_uuid();
+            let who = format!("admin-{slug}");
+            let uri = format!("/site-health?org_id={root}");
+            let answer = send(&app, Method::GET, &uri, Some(&who), &[], None).await;
+            assert_eq!(answer.status_code(), StatusCode::OK, "{slug}: {}", answer.json());
+            answer.json()["data"].clone()
+        };
+        let not_found = |data: &Value| -> Vec<Value> {
+            data["findings"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|item| item["kind"] == "not_found_path")
+                .cloned()
+                .collect()
+        };
+        let in_a = report("a").await;
+        let found = not_found(&in_a);
+        assert_eq!(found.len(), 1, "{in_a:#}");
+        assert_eq!(
+            (found[0]["path"].as_str(), found[0]["entry_id"].as_str()),
+            (Some("/blog/helo"), Some(a.as_str()))
+        );
+        let in_c = report("c").await;
+        assert!(in_c["findings"].is_array(), "the job also checked `c`: {in_c:#}");
+        assert_eq!(not_found(&in_c), Vec::<Value>::new(), "{in_c:#}");
+    })
+    .await
+    .unwrap();
+}

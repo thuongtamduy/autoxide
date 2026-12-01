@@ -161,6 +161,15 @@ impl Module for ContentModule {
             RecordInfo::of::<entity::menu::MenuRow>(),
             RecordInfo::of::<entity::menu_item::MenuItemRow>(),
             RecordInfo::of::<entity::translation_request::TranslationRequestRow>(),
+            RecordInfo::of::<entity::banner::BannerRow>(),
+            RecordInfo::of::<entity::placement::PlacementRow>(),
+            RecordInfo::of::<entity::theme::ThemeRow>(),
+            RecordInfo::of::<entity::theme_variant::ThemeVariantRow>(),
+            RecordInfo::of::<entity::site_region::SiteRegionRow>(),
+            RecordInfo::of::<entity::shared_section::SharedSectionRow>(),
+            RecordInfo::of::<entity::page_template::PageTemplateRow>(),
+            RecordInfo::of::<entity::not_found_path::NotFoundPathRow>(),
+            RecordInfo::of::<entity::site_health::SiteHealthRow>(),
         ])
         .tenant_settings([
             config::TENANT_LOCALES,
