@@ -25,6 +25,8 @@ mod service;
 mod tools;
 
 #[cfg(test)]
+mod currency_tests;
+#[cfg(test)]
 mod groups_tests;
 #[cfg(test)]
 mod scope_tests;

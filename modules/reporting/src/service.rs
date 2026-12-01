@@ -438,26 +438,49 @@ impl Reporting {
         if let Some(orgs) = &visible.orgs {
             select = select.filter(DailyRow::ORG_ID.is_in(orgs.clone()));
         }
-        // Cột nhóm thêm: khách nguồn hay nút; theo ngày / tuần / tháng thì chỉ cần (ngày, tiền). `extra` vắng:
-        // chọn và nhóm lại `source_tenant_id` (đúng theo bộ lọc), rồi bỏ khi gom theo ngày.
+        // Cột nhóm thêm: khách nguồn hay nút; theo ngày / tuần / tháng thì chỉ nhóm theo (ngày, tiền) — quy đổi tiền
+        // làm tròn một lần cho mỗi (ngày, tiền), không cho mỗi khách nguồn.
         let extra = match query.group_by {
-            GroupBy::Org | GroupBy::Group => DailyRow::ORG_ID,
-            _ => DailyRow::SOURCE_TENANT_ID,
+            GroupBy::Tenant => Some(DailyRow::SOURCE_TENANT_ID),
+            GroupBy::Org | GroupBy::Group => Some(DailyRow::ORG_ID),
+            _ => None,
         };
-        let rows: Vec<(Uuid, Date, String, i64, i64, i64)> = select
-            .select((
-                extra,
-                DailyRow::LOCAL_DAY,
-                DailyRow::CURRENCY,
-                sum(DailyRow::AMOUNT_MINOR),
-                sum(DailyRow::QUANTITY),
-                sum(DailyRow::FACT_COUNT),
-            ))
-            .group_by(extra)
-            .group_by(DailyRow::LOCAL_DAY)
-            .group_by(DailyRow::CURRENCY)
-            .all()
-            .await?;
+        let rows: Vec<(Uuid, Date, String, i64, i64, i64)> = match extra {
+            Some(extra) => {
+                select
+                    .select((
+                        extra,
+                        DailyRow::LOCAL_DAY,
+                        DailyRow::CURRENCY,
+                        sum(DailyRow::AMOUNT_MINOR),
+                        sum(DailyRow::QUANTITY),
+                        sum(DailyRow::FACT_COUNT),
+                    ))
+                    .group_by(extra)
+                    .group_by(DailyRow::LOCAL_DAY)
+                    .group_by(DailyRow::CURRENCY)
+                    .all()
+                    .await?
+            }
+            // Không có cột nhóm thêm: khoá phụ không dùng tới (nhóm theo ngày / tuần / tháng).
+            None => select
+                .select((
+                    DailyRow::LOCAL_DAY,
+                    DailyRow::CURRENCY,
+                    sum(DailyRow::AMOUNT_MINOR),
+                    sum(DailyRow::QUANTITY),
+                    sum(DailyRow::FACT_COUNT),
+                ))
+                .group_by(DailyRow::LOCAL_DAY)
+                .group_by(DailyRow::CURRENCY)
+                .all()
+                .await?
+                .into_iter()
+                .map(|(day, currency, amount, quantity, facts)| {
+                    (Uuid::nil(), day, currency, amount, quantity, facts)
+                })
+                .collect(),
+        };
         // Tỉ giá đọc trước, ngoài transaction, theo khách của NGƯỜI XEM (sổ tỉ giá của họ).
         let mut rates: HashMap<(String, Date), Option<rust_decimal::Decimal>> = HashMap::new();
         if let Some(target) = query.currency {

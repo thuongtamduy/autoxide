@@ -189,7 +189,10 @@ async fn child_on_other_database_appears_within_forward_interval() {
         assert_eq!(body["data"]["totals"]["by_currency"][0]["amount"], "1200");
         assert_eq!(body["data"]["totals"]["by_currency"][0]["currency"], "VND");
         // Kho nằm ở database của khách gốc, không ở database của con.
-        assert!(facts(&shop_a).await.is_empty());
+        // Kho nằm ở database của khách gốc: database của con không có dòng `reporting_facts` nào, của bất kỳ khách
+        // nào (kể cả dòng ghi nhầm mang `tenant_id` của gốc).
+        let everyone = autoxide_testkit::all_tenants(shop_a.database());
+        assert_eq!(everyone.read().find::<FactRow>().count().await.unwrap(), 0);
     })
     .await
     .unwrap();
