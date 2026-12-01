@@ -11,21 +11,22 @@ use std::net::IpAddr;
 use std::time::Duration;
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::{Expr, Handle, InTenant, Queries as _, TenantKey};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::phone::PhoneNumber;
-use autoxide_kernel::rows;
 use autoxide_kernel::secret::sha256;
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::throttle::{Outcome, Throttle};
 use autoxide_kernel::unstable::sms::{SmsMessage, SmsPurpose, sms_disabled};
-use sea_orm::sea_query::{Expr, ExprTrait as _, OnConflict};
-use sea_orm::{ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter, Set};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::api::{PostingSurface, Subject, VerificationLevel};
-use crate::entity::{account_verification, phone_challenge};
+use crate::entity::{account_verification, phone_challenge, phone_failure, phone_known_client};
+
+type Challenge = phone_challenge::Model;
+type Verified = account_verification::Model;
 use crate::events;
 use crate::service::{ComplianceService, now};
 
@@ -163,8 +164,12 @@ impl ComplianceService {
         tenant: &TenantContext,
         user_id: Uuid,
     ) -> Result<Verification, Error> {
-        let row = account_verification::Entity::find_by_id((tenant.id().as_uuid(), user_id))
-            .one(tenant.database().read())
+        let row = tenant
+            .db()
+            .read()
+            .find::<Verified>()
+            .filter(Verified::USER_ID.eq(user_id))
+            .one()
             .await?;
         let (phone, phone_verified_at) = match row {
             Some(row) => match (row.phone, row.phone_verified_at) {
@@ -241,19 +246,19 @@ impl ComplianceService {
     }
 
     /// Số tài khoản KHÁC `user_id` đã xác thực số có khoá `phone_key`.
-    pub(crate) async fn others_with_phone<C: sea_orm::ConnectionTrait>(
-        connection: &C,
-        tenant: &TenantContext,
+    pub(crate) async fn others_with_phone<H: Handle<Access = InTenant>>(
+        handle: &H,
         phone_key: &str,
         user_id: Uuid,
     ) -> Result<u64, Error> {
-        Ok(account_verification::Entity::find()
-            .scoped(tenant)
-            .filter(account_verification::Column::PhoneKey.eq(phone_key))
-            .filter(account_verification::Column::PhoneVerifiedAt.is_not_null())
-            .filter(account_verification::Column::UserId.ne(user_id))
-            .count(connection)
-            .await?)
+        let count = handle
+            .find::<Verified>()
+            .filter(Verified::PHONE_KEY.eq(phone_key.to_owned()))
+            .filter(Verified::PHONE_VERIFIED_AT.is_not_null())
+            .filter(Verified::USER_ID.ne(user_id))
+            .count()
+            .await?;
+        Ok(u64::try_from(count).unwrap_or(0))
     }
 
     /// Chuẩn hoá và kiểm số `raw` theo quy tắc `posting.phone_countries` đang hiệu lực.
@@ -284,7 +289,7 @@ impl ComplianceService {
         principal: &Principal,
         raw: &str,
         ip: Option<IpAddr>,
-    ) -> Result<phone_challenge::Model, Error> {
+    ) -> Result<Challenge, Error> {
         let user_id = principal.user_id();
         let phone = self.allowed_phone(tenant, raw).await?;
         let Some(sender) = self.sms.clone() else {
@@ -293,24 +298,21 @@ impl ComplianceService {
         let phone_key = sha256(phone.as_str());
         // Kiểm sớm để không gửi tin vô ích; xác nhận kiểm lại dưới khoá.
         let max = self.max_accounts_per_phone(tenant).await?;
-        // Một kết nối đọc cho cả hàm (luật `raw-database`: bảng SeaORM chưa chuyển sang lớp `db`).
-        let read = tenant.database().read();
-        if Self::others_with_phone(read, tenant, &phone_key, user_id).await? >= max {
+        let read = tenant.db().read();
+        if Self::others_with_phone(&read, &phone_key, user_id).await? >= max {
             return Err(phone_in_use());
         }
         // Hạn mức mã sai mỗi ngày trên mã xác minh của chính người này với số (như khi xác nhận): đã chạm thì không gửi
         // thêm mã (mã gửi đi cũng không kiểm được).
         let lock_key = self.secret.phone_key(tenant.id(), &phone).await?;
-        let mine = phone_challenge::Entity::find()
-            .filter(phone_challenge::Column::Phone.eq(phone.as_str()))
-            .filter(phone_challenge::Column::UserId.eq(user_id))
-            .filter(
-                phone_challenge::Column::CreatedAt.gt(now() - crate::sign_in_codes::WRONG_WINDOW),
-            )
-            .scoped(tenant)
-            .all(read)
+        let mine = read
+            .find::<Challenge>()
+            .filter(Challenge::PHONE.eq(phone.as_str().to_owned()))
+            .filter(Challenge::USER_ID.eq(user_id))
+            .filter(Challenge::CREATED_AT.gt(now() - crate::sign_in_codes::WRONG_WINDOW))
+            .all()
             .await?;
-        let unlocked = crate::phone_lock::unlocked_at(read, tenant, &lock_key).await?;
+        let unlocked = crate::phone_lock::unlocked_at(&read, &lock_key).await?;
         self.check_wrong_today(&mine, None, true, unlocked, now())?;
         let otp = self.otp;
         let mut limits = vec![
@@ -345,21 +347,21 @@ impl ComplianceService {
         let id = Uuid::now_v7();
         let pepper = self.secret.derive_for(tenant.id(), OTP_PURPOSE).await?;
         let at = now();
-        let row = phone_challenge::ActiveModel {
-            id: Set(id),
-            tenant_id: Set(tenant.id().as_uuid()),
-            user_id: Set(user_id),
-            phone: Set(phone.as_str().to_owned()),
-            code_hash: Set(code_hash(&pepper, id, &code)),
-            attempts: Set(0),
-            expires_at: Set(at + autoxide_kernel::time::Duration::from_secs(otp.ttl_seconds)),
-            consumed_at: Set(None),
-            created_at: Set(at),
-            requester_block: Set(None),
+        let saved = Challenge {
+            id,
+            tenant_id: TenantKey::new(tenant.id()),
+            user_id,
+            phone: phone.as_str().to_owned(),
+            code_hash: code_hash(&pepper, id, &code),
+            attempts: 0,
+            expires_at: at + autoxide_kernel::time::Duration::from_secs(otp.ttl_seconds),
+            consumed_at: None,
+            created_at: at,
+            requester_block: None,
         };
-        let saved = phone_challenge::Entity::insert(row)
-            .exec_with_returning(tenant.database().write())
-            .await?;
+        let write = tenant.db().begin_write().await?;
+        write.insert(saved.clone()).exec().await?;
+        write.commit().await?;
 
         // Gửi NGOÀI transaction, chờ có hạn; lỗi thì xoá mã vừa tạo để người dùng xin lại.
         let minutes = Ord::max(otp.ttl_seconds.div_euclid(60), 1);
@@ -378,10 +380,9 @@ impl ComplianceService {
             )),
         };
         if let Err(error) = outcome {
-            phone_challenge::Entity::delete_by_id(id)
-                .scoped(tenant)
-                .exec(tenant.database().write())
-                .await?;
+            let write = tenant.db().begin_write().await?;
+            write.delete::<Challenge>().filter(Challenge::ID.eq(id)).exec().await?;
+            write.commit().await?;
             tracing::warn!(phone = %phone.masked(), code = error.code(), "phone verification sms failed");
             return Err(error);
         }
@@ -395,11 +396,14 @@ impl ComplianceService {
         tenant: &TenantContext,
         principal: &Principal,
         id: Uuid,
-    ) -> Result<phone_challenge::Model, Error> {
-        phone_challenge::Entity::find_by_id(id)
-            .scoped(tenant)
-            .filter(phone_challenge::Column::UserId.eq(principal.user_id()))
-            .one(tenant.database().read())
+    ) -> Result<Challenge, Error> {
+        tenant
+            .db()
+            .read()
+            .find::<Challenge>()
+            .filter(Challenge::ID.eq(id))
+            .filter(Challenge::USER_ID.eq(principal.user_id()))
+            .one()
             .await?
             .ok_or_else(challenge_not_found)
     }
@@ -423,18 +427,17 @@ impl ComplianceService {
             .ok_or_else(|| Error::internal("stored phone is not E.164"))?;
         let lock_key = self.secret.phone_key(tenant.id(), &number).await?;
 
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         // Khoá MỌI mã của cùng số (theo ID): hai lần xác nhận cùng mã, hay hai người cùng nhận một
         // số, nối đuôi nhau — bên sau đọc lại thấy kết quả của bên trước (Postgres `FOR UPDATE`;
         // SQLite vốn một bên ghi).
-        let locked = rows::lock(
-            &transaction,
-            phone_challenge::Entity::find()
-                .scoped(tenant)
-                .filter(phone_challenge::Column::Phone.eq(found.phone.clone())),
-            phone_challenge::Column::Id,
-        )
-        .await?;
+        let locked = transaction
+            .find::<Challenge>()
+            .filter(Challenge::PHONE.eq(found.phone.clone()))
+            .order_asc(Challenge::ID)
+            .for_update()
+            .all()
+            .await?;
         let Some(row) = locked.iter().find(|row| row.id == id).cloned() else {
             return Err(challenge_not_found());
         };
@@ -448,20 +451,17 @@ impl ComplianceService {
         // Hạn mức mã sai mỗi ngày (D-20261126-otp-nist): xin mã xác minh mới liên tục không mở thêm lượt đoán. Chỉ đếm mã
         // xác minh của chính người này với số — lần sai mã đăng nhập của người khác không chặn được đường xác minh lại số
         // (cách chủ số tự mở khoá).
-        let unlocked = crate::phone_lock::unlocked_at(&transaction, tenant, &lock_key).await?;
-        let mine: Vec<phone_challenge::Model> =
+        let unlocked = crate::phone_lock::unlocked_at(&transaction, &lock_key).await?;
+        let mine: Vec<Challenge> =
             locked.iter().filter(|other| other.user_id == user_id).cloned().collect();
         self.check_wrong_today(&mine, None, true, unlocked, at)?;
         let digits: String = code.chars().filter(|c| !c.is_whitespace()).collect();
         if !same(&code_hash(&pepper, id, &digits), &row.code_hash) {
-            phone_challenge::Entity::update_many()
-                .scoped(tenant)
-                .col_expr(
-                    phone_challenge::Column::Attempts,
-                    Expr::col(phone_challenge::Column::Attempts).add(1),
-                )
-                .filter(phone_challenge::Column::Id.eq(id))
-                .exec(&transaction)
+            transaction
+                .update::<Challenge>()
+                .set_expr(Challenge::ATTEMPTS, Challenge::ATTEMPTS.expr() + Expr::value(1))
+                .filter(Challenge::ID.eq(id))
+                .exec()
                 .await?;
             transaction.commit().await?;
             return Err(if row.attempts + 1 >= self.otp.max_attempts {
@@ -470,46 +470,43 @@ impl ComplianceService {
                 otp_invalid()
             });
         }
-        if Self::others_with_phone(&transaction, tenant, &phone_key, user_id).await? >= max {
+        if Self::others_with_phone(&transaction, &phone_key, user_id).await? >= max {
             return Err(phone_in_use());
         }
         // Dùng một lần: chỉ đổi dòng còn chưa dùng.
-        let consumed = phone_challenge::Entity::update_many()
-            .scoped(tenant)
-            .col_expr(phone_challenge::Column::ConsumedAt, Expr::value(at))
-            .filter(phone_challenge::Column::Id.eq(id))
-            .filter(phone_challenge::Column::ConsumedAt.is_null())
-            .exec(&transaction)
+        let consumed = transaction
+            .update::<Challenge>()
+            .set(Challenge::CONSUMED_AT, Some(at))
+            .filter(Challenge::ID.eq(id))
+            .filter(Challenge::CONSUMED_AT.is_null())
+            .exec()
             .await?;
-        if consumed.rows_affected != 1 {
+        if consumed != 1 {
             return Err(otp_invalid());
         }
         // Chủ số chứng minh lại được số từ tài khoản đã đăng nhập (NIST SP 800-63B-4 §4.1, gắn lại bộ xác thực): mở khoá
         // mã đăng nhập SMS của số (D-20261126-otp-nist).
-        crate::phone_lock::succeeded(&transaction, tenant, &row.phone, &lock_key, id, at).await?;
-        account_verification::Entity::insert(account_verification::ActiveModel {
-            tenant_id: Set(tenant.id().as_uuid()),
-            user_id: Set(user_id),
-            phone: Set(Some(row.phone.clone())),
-            phone_key: Set(phone_key),
-            phone_verified_at: Set(Some(at)),
-            updated_at: Set(at),
-        })
-        .on_conflict(
-            OnConflict::columns([
-                account_verification::Column::TenantId,
-                account_verification::Column::UserId,
-            ])
-            .update_columns([
-                account_verification::Column::Phone,
-                account_verification::Column::PhoneKey,
-                account_verification::Column::PhoneVerifiedAt,
-                account_verification::Column::UpdatedAt,
-            ])
-            .to_owned(),
-        )
-        .exec_without_returning(&transaction)
-        .await?;
+        crate::phone_lock::succeeded(&transaction, &row.phone, &lock_key, id, at).await?;
+        transaction
+            .insert(Verified {
+                tenant_id: TenantKey::new(tenant.id()),
+                user_id,
+                phone: Some(row.phone.clone()),
+                phone_key,
+                phone_verified_at: Some(at),
+                updated_at: at,
+            })
+            .on_conflict_update(
+                [Verified::TENANT_ID.key(), Verified::USER_ID.key()],
+                [
+                    Verified::PHONE.updated(),
+                    Verified::PHONE_KEY.updated(),
+                    Verified::PHONE_VERIFIED_AT.updated(),
+                    Verified::UPDATED_AT.updated(),
+                ],
+            )
+            .exec()
+            .await?;
         let event = events::PhoneVerified(json!({"user_id": user_id}));
         self.outbox
             .record(
@@ -532,21 +529,18 @@ impl ComplianceService {
         principal: &Principal,
     ) -> Result<(), Error> {
         let user_id = principal.user_id();
-        let transaction = tenant.database().begin_write().await?;
-        let changed = account_verification::Entity::update_many()
-            .col_expr(account_verification::Column::Phone, Expr::value(Option::<String>::None))
-            .col_expr(account_verification::Column::PhoneKey, Expr::value(""))
-            .col_expr(
-                account_verification::Column::PhoneVerifiedAt,
-                Expr::value(Option::<Timestamp>::None),
-            )
-            .col_expr(account_verification::Column::UpdatedAt, Expr::value(now()))
-            .filter(account_verification::Column::TenantId.eq(tenant.id().as_uuid()))
-            .filter(account_verification::Column::UserId.eq(user_id))
-            .filter(account_verification::Column::PhoneVerifiedAt.is_not_null())
-            .exec(&transaction)
+        let transaction = tenant.db().begin_write().await?;
+        let changed = transaction
+            .update::<Verified>()
+            .set(Verified::PHONE, None)
+            .set(Verified::PHONE_KEY, String::new())
+            .set(Verified::PHONE_VERIFIED_AT, None)
+            .set(Verified::UPDATED_AT, now())
+            .filter(Verified::USER_ID.eq(user_id))
+            .filter(Verified::PHONE_VERIFIED_AT.is_not_null())
+            .exec()
             .await?;
-        if changed.rows_affected > 0 {
+        if changed > 0 {
             let event = events::PhoneRemoved(json!({"user_id": user_id}));
             self.outbox
                 .record(
@@ -562,38 +556,39 @@ impl ComplianceService {
         Ok(())
     }
 
-    /// Xoá mã đã quá hạn giữ (job hằng ngày, mọi database).
+    /// Xoá mã đã quá hạn giữ (job hằng ngày, mọi khách của database của job).
     pub(crate) async fn purge_challenges(
         &self,
-        database: &autoxide_kernel::database::Database,
+        job: &autoxide_kernel::job::JobContext,
     ) -> Result<u64, Error> {
         let before =
             Timestamp::now() - autoxide_kernel::time::Duration::from_hours(CHALLENGE_KEEP_HOURS);
-        // tenant-scope: việc nền / kiểm tra quét mọi khách của database, chủ ý không lọc khách (rà soát bảo mật 2026-11)
-        let challenges = phone_challenge::Entity::delete_many()
-            .filter(phone_challenge::Column::CreatedAt.lt(before))
-            .exec(database.write())
-            .await?
-            .rows_affected;
+        // Việc nền quét mọi khách của database (handle mọi khách, chủ ý không lọc khách).
+        let transaction =
+            job.all_tenants("expired phone codes are purged in every tenant").begin_write().await?;
+        let challenges = transaction
+            .delete::<Challenge>()
+            .filter(Challenge::CREATED_AT.lt(before))
+            .exec()
+            .await?;
         // Client quen của số (D-20261126-otp-nist): giữ `KNOWN_CLIENT_DAYS` ngày kể từ lần đăng nhập đúng cuối.
         let forgotten = Timestamp::now()
             - autoxide_kernel::time::Duration::from_hours(
                 crate::sign_in_codes::KNOWN_CLIENT_DAYS * 24,
             );
-        // tenant-scope: việc nền quét mọi khách của database, chủ ý không lọc khách
-        let clients = crate::entity::phone_known_client::Entity::delete_many()
-            .filter(crate::entity::phone_known_client::Column::LastSuccessAt.lt(forgotten))
-            .exec(database.write())
-            .await?
-            .rows_affected;
+        let clients = transaction
+            .delete::<phone_known_client::Model>()
+            .filter(phone_known_client::Model::LAST_SUCCESS_AT.lt(forgotten))
+            .exec()
+            .await?;
         // Bộ đếm lần sai liên tiếp không đổi quá một năm: số đã thôi dùng, không giữ khoá của số mãi.
         let stale = Timestamp::now() - autoxide_kernel::time::Duration::from_hours(365 * 24);
-        // tenant-scope: việc nền quét mọi khách của database, chủ ý không lọc khách
-        let failures = crate::entity::phone_failure::Entity::delete_many()
-            .filter(crate::entity::phone_failure::Column::UpdatedAt.lt(stale))
-            .exec(database.write())
-            .await?
-            .rows_affected;
+        let failures = transaction
+            .delete::<phone_failure::Model>()
+            .filter(phone_failure::Model::UPDATED_AT.lt(stale))
+            .exec()
+            .await?;
+        transaction.commit().await?;
         Ok(challenges + clients + failures)
     }
 }

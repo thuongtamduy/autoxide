@@ -14,6 +14,7 @@ use autoxide_kernel::time::Timestamp;
 use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
 
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::doctor::{Finding, Probe};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::template::Output;
@@ -323,9 +324,12 @@ impl ComplianceService {
         profile: &legal_profile::Model,
     ) -> Result<bool, Error> {
         if let Some(id) = profile.kyc_profile_id {
-            let found = kyc_profile::Entity::find_by_id(id)
-                .filter(kyc_profile::Column::TenantId.eq(tenant.id().as_uuid()))
-                .one(tenant.database().read())
+            let found = tenant
+                .db()
+                .read()
+                .find::<kyc_profile::Model>()
+                .filter(kyc_profile::Model::ID.eq(id))
+                .one()
                 .await?;
             return Ok(found.is_some_and(|row| {
                 row.status == "verified" && row.expires_at.is_none_or(|at| at > Timestamp::now())

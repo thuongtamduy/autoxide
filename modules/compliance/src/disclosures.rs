@@ -12,6 +12,7 @@ use autoxide_kernel::time::Timestamp;
 use std::collections::BTreeMap;
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
@@ -191,12 +192,13 @@ impl ComplianceService {
         id: Uuid,
         fields: &[String],
     ) -> Result<BTreeMap<String, Value>, Error> {
+        let db_read = tenant.db().read();
         let read = tenant.database().read();
-        let kyc = kyc_profile::Entity::find()
-            .scoped(tenant)
-            .filter(kyc_profile::Column::SubjectKind.eq(kind))
-            .filter(kyc_profile::Column::SubjectId.eq(id.to_string()))
-            .one(read)
+        let kyc = db_read
+            .find::<kyc_profile::Model>()
+            .filter(kyc_profile::Model::SUBJECT_KIND.eq(kind.to_owned()))
+            .filter(kyc_profile::Model::SUBJECT_ID.eq(id.to_string()))
+            .one()
             .await?;
         let mut known: BTreeMap<&str, Value> = BTreeMap::new();
         known
@@ -233,8 +235,10 @@ impl ComplianceService {
                 json!(kyc.as_ref().and_then(|row| row.document_last4.clone())),
             );
             known.insert("kyc_status", json!(kyc.as_ref().map(|row| row.status.clone())));
-            let phone = account_verification::Entity::find_by_id((tenant.id().as_uuid(), id))
-                .one(read)
+            let phone = db_read
+                .find::<account_verification::Model>()
+                .filter(account_verification::Model::USER_ID.eq(id))
+                .one()
                 .await?
                 .and_then(|row| row.phone);
             known.insert("phone", json!(phone));

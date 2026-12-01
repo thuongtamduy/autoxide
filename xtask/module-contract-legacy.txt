@@ -5,7 +5,6 @@
 
 module-contract-legacy 14 modules/automations/src/lib.rs
 module-contract-legacy 16 modules/bookings/src/lib.rs
-module-contract-legacy 21 modules/compliance/src/lib.rs
 module-contract-legacy 16 modules/conversations/src/lib.rs
 module-contract-legacy 17 modules/invoices/src/lib.rs
 module-contract-legacy 20 modules/orders/src/lib.rs
@@ -15,7 +14,6 @@ module-contract-legacy 15 modules/plans/src/lib.rs
 # `context.kernel::<H>()` / `context.contribute::<dyn Trait>(…)`, rồi hạ số hay xoá dòng. Chỉ giảm.
 start-context-legacy 6 modules/automations/src/lib.rs
 start-context-legacy 4 modules/bookings/src/lib.rs
-start-context-legacy 8 modules/compliance/src/lib.rs
 start-context-legacy 7 modules/conversations/src/lib.rs
 start-context-legacy 3 modules/invoices/src/lib.rs
 start-context-legacy 7 modules/orders/src/lib.rs

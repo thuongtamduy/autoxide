@@ -5,13 +5,18 @@
 use std::sync::{Arc, Mutex};
 
 use autoxide_auth::api::{AuthExtensions, PhoneCodes};
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::tenancy::{DEFAULT_TENANT, ScopeExt};
+use autoxide_kernel::tenancy::DEFAULT_TENANT;
 use autoxide_kernel::unstable::sms::SmsSender;
 use autoxide_testkit::{FakeSmsSender, TestApp, TestDatabase};
 use uuid::Uuid;
 
 use crate::api::AccountVerification;
+
+type Challenge = crate::entity::phone_challenge::Model;
+type Failure = crate::entity::phone_failure::Model;
+type KnownClient = crate::entity::phone_known_client::Model;
 
 /// `auth` giả: giữ bộ mã `compliance` cắm vào.
 #[derive(Default)]
@@ -154,17 +159,17 @@ async fn sai_qua_han_muc_moi_ngay_thi_khoa_so() {
 
         // Qua 24 giờ (dời mốc tạo của các mã): gửi và kiểm lại được.
         {
-            use sea_orm::sea_query::Expr;
-            use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
             let past = autoxide_kernel::time::Timestamp::now()
                 - autoxide_kernel::time::Duration::from_hours(25);
-            crate::entity::phone_challenge::Entity::update_many()
-                .scoped(&tenant)
-                .col_expr(crate::entity::phone_challenge::Column::CreatedAt, Expr::value(past))
-                .filter(crate::entity::phone_challenge::Column::Phone.eq("+84912000111"))
-                .exec(app.database().write())
+            let write = tenant.db().begin_write().await.unwrap();
+            write
+                .update::<Challenge>()
+                .set(Challenge::CREATED_AT, past)
+                .filter(Challenge::PHONE.eq("+84912000111".to_owned()))
+                .exec()
                 .await
                 .unwrap();
+            write.commit().await.unwrap();
         }
         let third = codes.send(&tenant, "0912000111", None).await.unwrap();
         let code = code_in(&sms, "+84912000111");
@@ -295,19 +300,10 @@ async fn nguoi_la_het_luot_gui_ma_chu_so_van_nhan_duoc() {
 }
 
 /// Đặt bộ đếm lần sai liên tiếp của mọi số trong khách thành `failures` (như sau nhiều ngày đoán từ nhiều nơi).
-async fn set_failures(
-    app: &TestApp,
-    tenant: &autoxide_kernel::tenancy::TenantContext,
-    failures: i32,
-) {
-    use sea_orm::EntityTrait;
-    use sea_orm::sea_query::Expr;
-    crate::entity::phone_failure::Entity::update_many()
-        .col_expr(crate::entity::phone_failure::Column::Failures, Expr::value(failures))
-        .scoped(tenant)
-        .exec(app.database().write())
-        .await
-        .unwrap();
+async fn set_failures(tenant: &autoxide_kernel::tenancy::TenantContext, failures: i32) {
+    let write = tenant.db().begin_write().await.unwrap();
+    write.update::<Failure>().set(Failure::FAILURES, failures).exec().await.unwrap();
+    write.commit().await.unwrap();
 }
 
 /// NIST SP 800-63B-4 §3.2.2 (D-20261126-otp-nist): lần sai liên tiếp đếm bền, không theo cửa sổ thời gian. Từ 90 lần,
@@ -344,7 +340,7 @@ async fn sai_lien_tiep_toi_tran_cung_thi_khoa_den_khi_mo_khoa() {
         let first = codes.send(&tenant, "0912000555", stranger).await.unwrap();
         let wrong = wrong_for(&code_in(&sms, "+84912000555"));
         codes.verify(&tenant, first.id, &wrong).await.unwrap_err();
-        set_failures(&app, &tenant, 89).await;
+        set_failures(&tenant, 89).await;
         codes.verify(&tenant, first.id, &wrong).await.unwrap_err();
         let error = codes.verify(&tenant, first.id, &wrong).await.unwrap_err();
         assert_eq!(error.code(), "compliance.otp_locked", "the check path is locked too");
@@ -359,7 +355,7 @@ async fn sai_lien_tiep_toi_tran_cung_thi_khoa_den_khi_mo_khoa() {
         let mine = codes.send(&tenant, "0912000555", home).await.unwrap();
         let wrong = wrong_for(&code_in(&sms, "+84912000555"));
         codes.verify(&tenant, mine.id, &wrong).await.unwrap_err();
-        set_failures(&app, &tenant, 100).await;
+        set_failures(&tenant, 100).await;
         let error = codes.send(&tenant, "0912000555", home).await.unwrap_err();
         assert_eq!(error.code(), "compliance.otp_locked");
 
@@ -387,7 +383,7 @@ async fn sai_lien_tiep_toi_tran_cung_thi_khoa_den_khi_mo_khoa() {
         let pending_code = code_in(&sms, "+84912000555");
         let wrong = wrong_for(&pending_code);
         codes.verify(&tenant, pending.id, &wrong).await.unwrap_err();
-        set_failures(&app, &tenant, 100).await;
+        set_failures(&tenant, 100).await;
         let (status, sent) = crate::tests::call(
             &app,
             "POST",
@@ -412,7 +408,6 @@ async fn sai_lien_tiep_toi_tran_cung_thi_khoa_den_khi_mo_khoa() {
 #[tokio::test]
 async fn lan_sai_dong_thoi_deu_duoc_dem() {
     TestDatabase::run(async |test| {
-        use sea_orm::EntityTrait;
         let settings = [("AUTOXIDE_COMPLIANCE_OTP_PER_PHONE_PER_HOUR", "100")];
         let (app, codes, sms) = app_with(test, &settings).await;
         let tenant = app.default_tenant();
@@ -427,11 +422,7 @@ async fn lan_sai_dong_thoi_deu_duoc_dem() {
         let (a, b, c, d) = tokio::join!(verify(0), verify(1), verify(2), verify(3));
         let answers = [a, b, c, d];
         assert!(answers.iter().all(Result::is_err));
-        let rows = crate::entity::phone_failure::Entity::find()
-            .scoped(&tenant)
-            .all(app.database().read())
-            .await
-            .unwrap();
+        let rows = tenant.db().read().find::<Failure>().all().await.unwrap();
         assert_eq!(rows.iter().map(|row| row.failures).collect::<Vec<_>>(), [4]);
     })
     .await
@@ -442,8 +433,6 @@ async fn lan_sai_dong_thoi_deu_duoc_dem() {
 #[tokio::test]
 async fn job_don_client_quen_cu_va_bo_dem_cu() {
     TestDatabase::run(async |test| {
-        use sea_orm::sea_query::Expr;
-        use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
         let (app, codes, sms) = app(test).await;
         let tenant = app.default_tenant();
         let sent = codes.send(&tenant, "0912000777", ip("198.51.100.70")).await.unwrap();
@@ -461,47 +450,36 @@ async fn job_don_client_quen_cu_va_bo_dem_cu() {
             autoxide_kernel::time::Timestamp::now()
                 - autoxide_kernel::time::Duration::from_hours(days * 24)
         };
-        crate::entity::phone_known_client::Entity::update_many()
-            .col_expr(
-                crate::entity::phone_known_client::Column::LastSuccessAt,
-                Expr::value(days_ago(100)),
-            )
-            .scoped(&tenant)
-            .exec(app.database().write())
+        let write = tenant.db().begin_write().await.unwrap();
+        write
+            .update::<KnownClient>()
+            .set(KnownClient::LAST_SUCCESS_AT, days_ago(100))
+            .exec()
             .await
             .unwrap();
+        write.commit().await.unwrap();
         // Một bộ đếm không đổi 100 ngày (còn), một bộ đếm không đổi 400 ngày (bị xoá).
-        let counts = crate::entity::phone_failure::Entity::find()
-            .scoped(&tenant)
-            .all(app.database().read())
-            .await
-            .unwrap();
+        let counts =
+            tenant.db().read().find::<Failure>().order_asc(Failure::ID).all().await.unwrap();
         assert_eq!(counts.len(), 2);
+        let write = tenant.db().begin_write().await.unwrap();
         for (row, days) in counts.iter().zip([100, 400]) {
-            crate::entity::phone_failure::Entity::update_many()
-                .col_expr(
-                    crate::entity::phone_failure::Column::UpdatedAt,
-                    Expr::value(days_ago(days)),
-                )
-                .filter(crate::entity::phone_failure::Column::Id.eq(row.id))
-                .scoped(&tenant)
-                .exec(app.database().write())
+            write
+                .update::<Failure>()
+                .set(Failure::UPDATED_AT, days_ago(days))
+                .filter(Failure::ID.eq(row.id))
+                .exec()
                 .await
                 .unwrap();
         }
+        write.commit().await.unwrap();
         crate::tests::run_jobs(&app).await;
-        let read = app.database().read();
+        let read = tenant.db().read();
         assert!(
-            crate::entity::phone_known_client::Entity::find()
-                .scoped(&tenant)
-                .all(read)
-                .await
-                .unwrap()
-                .is_empty(),
+            read.find::<KnownClient>().all().await.unwrap().is_empty(),
             "a known client unseen for 100 days is removed"
         );
-        let left =
-            crate::entity::phone_failure::Entity::find().scoped(&tenant).all(read).await.unwrap();
+        let left = read.find::<Failure>().all().await.unwrap();
         assert_eq!(
             left.iter().map(|row| row.id).collect::<Vec<_>>(),
             [counts[0].id],
@@ -627,7 +605,7 @@ async fn mo_khoa_chi_khi_dang_khoa_va_tinh_lai_han_muc_ngay() {
         let open = codes.send(&tenant, "0912000444", ip("203.0.113.96")).await.unwrap();
         let open_code = code_in(&sms, "+84912000444");
         // Đang khoá: mở được, và hạn mức sai trong ngày tính lại.
-        set_failures(&app, &tenant, 95).await;
+        set_failures(&tenant, 95).await;
         let (_, done) =
             crate::tests::call(&app, "POST", "/phone-locks/unlock", "admin", Some(unlock)).await;
         assert_eq!(done["data"]["unlocked"], true, "{done}");
@@ -695,7 +673,7 @@ async fn xac_minh_so_co_han_muc_ma_sai_moi_ngay() {
         assert_eq!(status, autoxide_testkit::http::StatusCode::CREATED, "{sent}");
 
         // Quản trị viên mở khoá số đang khoá: hạn mức ngày của alice tính lại.
-        set_failures(&app, &tenant, 95).await;
+        set_failures(&tenant, 95).await;
         let unlock = serde_json::json!({"phone": "0912000321"});
         let (_, done) =
             crate::tests::call(&app, "POST", "/phone-locks/unlock", "admin", Some(unlock)).await;
@@ -705,6 +683,41 @@ async fn xac_minh_so_co_han_muc_ma_sai_moi_ngay() {
         let id = sent["data"]["id"].as_str().unwrap().to_owned();
         let (status, done) = confirm("alice", &id, &code_in(&sms, "+84912000321")).await;
         assert_eq!(status, autoxide_testkit::http::StatusCode::OK, "{done}");
+    })
+    .await
+    .unwrap();
+}
+
+// Cùng một số ở hai khách (kiểm của K2 #696): khoá unique của bộ đếm là (`tenant_id`, `phone_key`), nên mỗi khách đếm
+// riêng và lần sai ở khách này không bao giờ thành `unique_violation` (không suy ra được số có ở khách kia).
+#[tokio::test]
+async fn cung_so_o_hai_khach_dem_rieng() {
+    use autoxide_kernel::tenancy::{MAIN_PLACEMENT, TenantContext, TenantId, TenantStatus};
+    TestDatabase::run(async |test| {
+        let (app, _, _) = app(test).await;
+        let a = app.default_tenant();
+        let b = TenantContext::new(
+            TenantId::from_uuid(uuid::Uuid::now_v7()),
+            "second".to_owned(),
+            "Second".to_owned(),
+            TenantStatus::Active,
+            MAIN_PLACEMENT,
+            app.database().clone(),
+        );
+        // Cùng một giá trị khoá ở hai khách (trường hợp xấu nhất: khoá HMAC theo khách vốn đã khác nhau).
+        let key = "same-phone-key";
+        let at = autoxide_kernel::time::Timestamp::now();
+        for (tenant, times) in [(&a, 3), (&b, 2)] {
+            for _ in 0..times {
+                let tx = tenant.db().begin_write().await.unwrap();
+                crate::phone_lock::record_failure(&tx, tenant, key, at).await.unwrap();
+                tx.commit().await.unwrap();
+            }
+        }
+        let count = async |tenant: &TenantContext| {
+            crate::phone_lock::failures(&tenant.db().read(), key).await.unwrap()
+        };
+        assert_eq!((count(&a).await, count(&b).await), (3, 2));
     })
     .await
     .unwrap();
