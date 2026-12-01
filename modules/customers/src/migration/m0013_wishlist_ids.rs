@@ -41,7 +41,7 @@ fn index(name: &str, columns: &[&str], unique: bool) -> IndexCreateStatement {
     index.to_owned()
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl MigrationTrait for Migration {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         manager
@@ -119,9 +119,9 @@ mod tests {
     use autoxide_kernel::config::{Config, ConfigReader, ConfigSource};
     use autoxide_kernel::database::Database;
     use autoxide_kernel::migration::{Migrator, ModuleMigrations};
+    use autoxide_kernel::time::Duration as Span;
     use autoxide_kernel::time::Timestamp;
     use autoxide_testkit::TestDatabase;
-    use jiff::SignedDuration;
 
     use super::*;
 
@@ -168,14 +168,13 @@ mod tests {
                 .unwrap();
             let tenant = Uuid::now_v7();
             let profile = Uuid::now_v7();
-            let start = Timestamp::now() - SignedDuration::from_hours(48);
+            let start = Timestamp::now() - Span::from_hours(48);
             // Hơn một lô (`BATCH`), thêm theo thứ tự ngược với thời điểm để thứ tự ghi không trùng thứ tự `added_at`.
             let count = BATCH + 7;
             let mut products = Vec::new();
             for step in (0..count).rev() {
                 let product = Uuid::now_v7();
-                let added = start
-                    + SignedDuration::from_secs(<i64 as TryFrom<u64>>::try_from(step).unwrap());
+                let added = start + Span::from_secs(<i64 as TryFrom<u64>>::try_from(step).unwrap());
                 products.push((added, product));
                 let insert = Query::insert()
                     .into_table(Alias::new(TABLE))

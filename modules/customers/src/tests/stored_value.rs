@@ -2,10 +2,10 @@
 //! bị giới hạn, trả đồng thời không vượt số dư, giữ / xác nhận / trả theo đơn.
 
 use autoxide_kernel::money::{Currency, Money};
+use autoxide_kernel::time::Duration as Span;
 use autoxide_kernel::time::Timestamp;
 use autoxide_testkit::TestDatabase;
-use axum::http::StatusCode;
-use jiff::SignedDuration;
+use autoxide_testkit::http::StatusCode;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -181,7 +181,7 @@ async fn gift_card_issue_lookup_attach_void() {
                 Some(Uuid::from_u128(BUYER)),
                 &json!({"code": code}),
                 vnd(100_000),
-                Timestamp::now() + SignedDuration::from_mins(30),
+                Timestamp::now() + Span::from_mins(30),
             )
             .await
             .unwrap_err();
@@ -248,7 +248,7 @@ async fn concurrent_gift_card_redemptions_never_overdraw() {
                         Some(Uuid::from_u128(500 + buyer)),
                         &json!({"code": code}),
                         vnd(30_000),
-                        Timestamp::now() + SignedDuration::from_mins(30),
+                        Timestamp::now() + Span::from_mins(30),
                     )
                     .await
             });
@@ -283,7 +283,7 @@ async fn gift_card_hold_confirmed_or_released_with_order() {
         let tenant = shop.default_tenant();
         let tender = shop.tender("gift_card").unwrap();
         let buyer = Some(Uuid::from_u128(BUYER));
-        let until = Timestamp::now() + SignedDuration::from_mins(30);
+        let until = Timestamp::now() + Span::from_mins(30);
 
         // Khách vãng lai không trả được bằng thẻ.
         let error = tender
@@ -363,7 +363,7 @@ async fn store_credit_adjusted_by_staff_and_spent_once() {
         // Trả đơn 30.000 rồi đơn 30.000: lần hai chỉ còn 20.000.
         let tender = shop.tender("store_credit").unwrap();
         let tenant = shop.default_tenant();
-        let until = Timestamp::now() + SignedDuration::from_mins(30);
+        let until = Timestamp::now() + Span::from_mins(30);
         let buyer = Some(Uuid::from_u128(BUYER));
         // PT-6: số dư VND không trả cho đơn USD (không quy đổi theo đơn vị nhỏ).
         let usd = autoxide_kernel::money::Money::new(30_000, autoxide_kernel::money::Currency::USD);
@@ -397,7 +397,7 @@ async fn gift_card_attached_to_an_account_only_its_owner_can_spend() {
                     Some(Uuid::from_u128(buyer)),
                     &json!({"code": code}),
                     vnd(100_000),
-                    Timestamp::now() + SignedDuration::from_mins(30),
+                    Timestamp::now() + Span::from_mins(30),
                 )
                 .await
         };

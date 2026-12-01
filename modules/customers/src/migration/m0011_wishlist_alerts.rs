@@ -18,7 +18,7 @@ const TABLES: [&str; 3] = [
     "customers_wishlist_alert_settings",
 ];
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl MigrationTrait for Migration {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         manager

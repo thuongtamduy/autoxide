@@ -70,7 +70,7 @@ mod tests {
 
     struct Tracking;
 
-    #[async_trait::async_trait]
+    #[autoxide_kernel::async_trait]
     impl FactSource for Tracking {
         fn intents(&self) -> Vec<FactIntent> {
             vec![FactIntent {

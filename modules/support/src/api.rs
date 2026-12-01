@@ -113,7 +113,7 @@ impl TicketRef {
 //
 // `#[async_trait]`: Rust chưa cho gọi hàm `async` của trait qua `dyn Trait`; macro đổi hàm `async`
 // thành hàm trả `Box<dyn Future>`.
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 pub trait SupportIntake: Send + Sync {
     /// Creates a ticket; the same `reference` → the existing ticket.
     async fn open(&self, tenant: &TenantContext, ticket: NewTicket) -> Result<TicketRef, Error>;
@@ -140,7 +140,7 @@ impl FactIntent {
 
 /// A source of answers built from exact data (order status, shipment journey…). The answer
 /// is a sentence template i18n of the source module filled with real data — never text written by a model.
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 pub trait FactSource: Send + Sync {
     /// The intents this source answers.
     fn intents(&self) -> Vec<FactIntent>;
@@ -189,7 +189,7 @@ pub enum InboundOutcome {
 }
 
 /// The point where reply emails come back into a ticket (off by default: the node's `inbound_email` policy).
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 pub trait InboundMail: Send + Sync {
     /// Reply key of the ticket: the `Reply-To` address of the notification email is `support+<key>@<domain>`.
     async fn reply_address_key(
@@ -266,7 +266,7 @@ pub enum ReplyDecision {
 }
 
 /// The automatic responder (D-230) — `conversations` (step 61) calls it for chat messages.
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 pub trait AutoResponder: Send + Sync {
     async fn decide(
         &self,

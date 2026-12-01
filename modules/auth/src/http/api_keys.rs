@@ -423,7 +423,7 @@ async fn revoke_api_key(
 #[cfg(test)]
 mod tests {
     use autoxide_testkit::TestDatabase;
-    use axum::http::StatusCode;
+    use autoxide_testkit::http::StatusCode;
     use serde_json::json;
 
     use crate::api::{Accounts, NewAccount};
@@ -455,7 +455,7 @@ mod tests {
                 call(&app, "POST", "/api-keys", Some(&session), Some(body.clone())).await;
             assert_eq!(status, StatusCode::CREATED, "{created}");
             // Secret chỉ trả một lần: không ai được lưu response (D-149).
-            assert_eq!(headers["cache-control"], "no-store");
+            assert_eq!(&headers["cache-control"], "no-store");
             let key = created["data"]["key"].as_str().unwrap().to_owned();
             assert!(key.starts_with("axk1_"), "{key}");
             assert_eq!(created["data"]["permissions"], json!(["auth.users.read"]));
@@ -541,7 +541,7 @@ mod tests {
             let staff = bearer(&app, "eve@example.com", PASSWORD).await;
 
             let answer = app
-                .request(axum::http::Method::PUT, "/api/v1/kernel/settings/auth.api_keys.require_approval")
+                .request(autoxide_testkit::http::Method::PUT, "/api/v1/kernel/settings/auth.api_keys.require_approval")
                 .header("authorization", &boss)
                 .json(json!({"value": "true"}))
                 .send()

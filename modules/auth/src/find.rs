@@ -12,7 +12,7 @@ use crate::user::entity::{UserRow, realm_str};
 
 pub(crate) struct Users;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl FinderSource for Users {
     fn kind(&self) -> &'static str {
         "auth.user"

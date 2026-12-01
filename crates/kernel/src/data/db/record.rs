@@ -262,7 +262,8 @@ pub struct Updated<R> {
     _marker: PhantomData<fn() -> R>,
 }
 
-impl<R: Record> Col<R, String> {
+// Cột chữ, kể cả cột cho phép NULL (`LIKE` trên NULL cho NULL: dòng NULL không bao giờ khớp).
+impl<R: Record, T: super::value::Text> Col<R, T> {
     /// Contains `text`, ignoring case, with `%`, `_` and `\` in `text` matched literally. ASCII letters ignore
     /// case on both databases, and every letter matches when typed as stored (`Ưu` finds `Ưu đãi`). Other letters
     /// in another case depend on the database's `LOWER`: SQLite folds only ASCII (`ưu` does not find `Ưu đãi`);

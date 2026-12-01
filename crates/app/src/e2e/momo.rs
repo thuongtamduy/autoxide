@@ -596,11 +596,31 @@ async fn hoan_tien_hoi_ma_giao_dich_roi_gui_lenh_hoan() {
         );
         assert_eq!(sent["signature"], sign(ONE.2, &raw));
 
-        // MoMo từ chối (1081: đã hoàn / vượt số được hoàn) → `code` ổn định.
-        let refused = NewRefund::new(payment.id, vnd(10_000), "Again", "R-2");
-        let refused = ledger(app).refund(&tenant, Actor::system(), refused).await.unwrap_err();
-        assert_eq!(refused.code(), "payment.provider_rejected");
-        assert!(refused.message().contains("1081"), "{}", refused.message());
+        // MoMo trả 1081 (đã hoàn / vượt số được hoàn): có thể chính một lần gửi trước đã hoàn (phản hồi bị mất) — không
+        // phải từ chối dứt khoát: lượt hoàn `unknown`, số tiền vẫn giữ chỗ, người vận hành kiểm ở MoMo
+        // (D-20261130-unclaimed-payments).
+        let again = NewRefund::new(payment.id, vnd(10_000), "Again", "R-2");
+        // Lượt hoàn MỚI (mã khác) nhưng MoMo trả "đã hoàn" ngay ở lần gửi đầu: vẫn `unknown` — an toàn tiền, vì không
+        // phân biệt được với lần gửi trước của chính nó đã tới MoMo; người vận hành kiểm ở MoMo rồi ghi kết quả.
+        let again = ledger(app).refund(&tenant, Actor::system(), again).await.unwrap().into_inner();
+        assert_eq!(again.status, "unknown");
+        let stored = ledger(app).payment(&tenant, payment.id).await.unwrap().unwrap();
+        assert!(stored.refunded.minor() >= 10_000, "the amount stays reserved: {stored:?}");
+        let items = app
+            .get("/api/v1/ledger/exceptions?status=open")
+            .token("one")
+            .send()
+            .await
+            .unwrap()
+            .json();
+        let kinds: Vec<&str> = items["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|item| item["kind"].as_str())
+            .collect();
+        assert!(kinds.contains(&"refund_unknown"), "{items}");
+        assert!(!kinds.contains(&"refund_failed"), "{items}");
     })
     .await
     .unwrap();

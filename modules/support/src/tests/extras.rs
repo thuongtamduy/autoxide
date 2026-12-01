@@ -7,8 +7,8 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::module::{Module, StartContext};
 use autoxide_kernel::resource::{Resource, ResourceResolver};
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::StatusCode;
 use serde_json::json;
 use uuid::Uuid;
 
@@ -18,7 +18,7 @@ use super::{Harness, call, harness_with};
 #[derive(Default)]
 pub(crate) struct FakeComplaints(pub Mutex<Vec<(String, Uuid)>>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl ComplaintIntake for FakeComplaints {
     async fn open(
         &self,
@@ -40,7 +40,7 @@ struct Shop;
 
 struct Orders;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl ResourceResolver for Orders {
     async fn resolve(&self, _: &TenantContext, id: &str) -> Result<Option<Resource>, Error> {
         Ok((id == "1").then(|| Resource::new("Order 1")))

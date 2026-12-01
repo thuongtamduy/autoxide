@@ -5,6 +5,5 @@
   "momo.currency_not_supported": "MoMo chỉ nhận thanh toán bằng VND, không nhận {currency}.",
   "momo.notification_not_final": "Thông báo này của MoMo (mã kết quả {code}) chưa phải kết quả cuối; không ghi nhận gì.",
   "momo.order_already_created": "MoMo đã có thanh toán này từ một lần gọi trước và không cấp lại link thanh toán. Hãy tạo một thanh toán mới với mã tham chiếu mới.",
-  "momo.refund_already_sent": "MoMo đã nhận lệnh hoàn tiền này ở một lần gọi trước nên không gửi lại. Hãy xem kết quả ở trang MoMo for Business.",
   "momo.return_url_required": "MoMo cần trang người mua quay về sau khi trả tiền. Gửi `return_url` kèm thanh toán, hoặc đặt `momo.connection.account.return_url` cho khách này."
 }

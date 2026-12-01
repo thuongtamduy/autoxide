@@ -196,7 +196,7 @@ mod tests {
     use autoxide_kernel::event::Actor;
     use autoxide_kernel::tenancy::{MAIN_PLACEMENT, TenantContext, TenantId, TenantStatus};
     use autoxide_testkit::TestDatabase;
-    use axum::http::StatusCode;
+    use autoxide_testkit::http::StatusCode;
     use serde_json::json;
     use uuid::Uuid;
 

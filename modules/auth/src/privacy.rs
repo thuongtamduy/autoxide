@@ -28,7 +28,7 @@ pub(crate) struct AuthPersonalData {
     pub mfa: Arc<MfaService>,
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl PersonalData for AuthPersonalData {
     async fn export(&self, tenant: &TenantContext, user_id: Uuid) -> Result<Value, Error> {
         let user = self.users.get(tenant, user_id).await?.ok_or_else(|| user_not_found(user_id))?;

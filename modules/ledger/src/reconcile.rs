@@ -35,6 +35,16 @@ pub(crate) const RECONCILE_JOB: &str = "ledger.reconcile";
 /// Mục chờ đang được một lệnh khớp / nhận số thực thu giữ trong lúc ghi thu.
 const RESOLVING: &str = "resolving";
 
+/// `ledger.refund_unknown_needs_settlement` (409): mục `refund_unknown` chỉ giải bằng `settle-refund`.
+fn settle_refund_instead() -> Error {
+    Error::conflict(
+        "ledger.refund_unknown_needs_settlement",
+        "This refund's result is unknown: check it at the partner, then record the result with \
+         `POST /api/v1/ledger/exceptions/{id}/settle-refund` (`partner_refunded` or `partner_not_refunded`). It \
+         cannot be ignored or marked refunded outside while its amount is still reserved.",
+    )
+}
+
 pub(crate) fn exception_not_found() -> Error {
     Error::not_found("ledger.exception_not_found", "There is no such item to resolve.")
 }
@@ -120,6 +130,23 @@ pub(crate) const LATE_PAYMENT: &str = "late_payment";
 /// Loại mục: đối tác (hay sổ) từ chối hoàn — tiền còn phải trả lại tay.
 pub(crate) const REFUND_FAILED: &str = "refund_failed";
 
+/// Lượt hoàn mà kết quả ở đối tác chưa rõ (đối tác có thể đã nhận lệnh): giữ phần giữ chỗ, người vận hành kiểm ở phía
+/// đối tác, không hoàn tay khi chưa rõ (D-20261130-unclaimed-payments, kiểm độc lập #698 vòng 3).
+pub(crate) const REFUND_UNKNOWN: &str = "refund_unknown";
+
+/// Đối tác báo đã hoàn một lượt `ledger` đã ghi hỏng: người vận hành đối chiếu (có thể đã hoàn tay — hoàn hai lần).
+pub(crate) const REFUND_CONFLICT: &str = "refund_conflict";
+
+/// Khoá chống trùng của mục `refund_conflict` của lượt hoàn `refund`.
+pub(crate) fn refund_conflict_key(refund: Uuid) -> String {
+    format!("refund_conflict:{refund}")
+}
+
+/// Khoá chống trùng của mục `refund_unknown` của lượt hoàn `refund`.
+pub(crate) fn refund_unknown_key(refund: Uuid) -> String {
+    format!("refund_unknown:{refund}")
+}
+
 /// Ghi chú của mục `late_payment` do `ledger` đóng khi module nguồn giữ khoản tiền.
 const CLOSED_BY_SOURCE: &str =
     "Closed by the ledger: the source module counted this payment (e.g. the order went on).";
@@ -167,7 +194,7 @@ impl LedgerService {
         // phải mở để người vận hành thấy, không đóng `kept` (rà #591 N-a).
         let refunding = refund::Entity::find()
             .filter(refund::Column::PaymentId.eq(payment))
-            .filter(refund::Column::Status.is_in(["pending", "failed"]))
+            .filter(refund::Column::Status.is_in(["pending", "failed", "unknown"]))
             .scoped(tenant)
             .one(&transaction)
             .await?
@@ -180,6 +207,28 @@ impl LedgerService {
             .await?;
         transaction.commit().await?;
         Ok(())
+    }
+}
+
+impl LedgerService {
+    /// `dyn Ledger::report_unclaimed`: mở mục `late_payment` của khoản `payment` (một lần, theo khoá chống trùng) cho
+    /// người vận hành ghi tay hay hoàn — khoản module nguồn nhận mà không tính, cũng không tự hoàn được vì người đối
+    /// soát đã quyết về nó (vd chấp nhận số thiếu) (D-20261130-unclaimed-payments). Hoàn đủ sau đó thì mục tự đóng.
+    pub(crate) async fn report_unclaimed(
+        &self,
+        tenant: &TenantContext,
+        payment: Uuid,
+        reason: &str,
+    ) -> Result<(), Error> {
+        let reason: String = reason.chars().take(64).collect();
+        self.open_exception(
+            tenant,
+            LATE_PAYMENT,
+            &format!("ledger.payment:{payment}"),
+            serde_json::json!({"payment_id": payment, "reason": reason, "unclaimed": true}),
+            &late_payment_key(payment),
+        )
+        .await
     }
 }
 
@@ -243,7 +292,7 @@ pub(crate) async fn close_payment_items(
 
 /// Trong `transaction`: đóng các mục `items` còn mở (`resolved`, `resolution`, không người xử lý), mỗi mục phát
 /// `ledger.exception_resolved` một lần.
-async fn close_items(
+pub(crate) async fn close_items(
     transaction: &impl ConnectionTrait,
     tenant: &TenantContext,
     outbox: &autoxide_kernel::event::Outbox,
@@ -405,6 +454,12 @@ impl LedgerService {
             .ok_or_else(exception_not_found)?;
         if current.status != "open" {
             return Ok(current);
+        }
+        // Lượt hoàn chưa rõ kết quả: đóng mục bằng `ignore` / `refunded_outside` để lượt hoàn `unknown` giữ chỗ mãi, và
+        // `refunded_outside` chính là hoàn tay khi chưa rõ (hoàn hai lần) — chỉ giải bằng `settle-refund` (kiểm độc lập
+        // #698 vòng 5, N3).
+        if current.kind == REFUND_UNKNOWN {
+            return Err(settle_refund_instead());
         }
         let claimed = matches!(resolution, Resolution::Match(_) | Resolution::AcceptReceived(_));
         let (label, status) = match &resolution {

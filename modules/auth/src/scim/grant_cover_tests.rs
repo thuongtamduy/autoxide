@@ -2,8 +2,8 @@
 //! (D-20261121-scim-claim-covers, D-20261125-scim-grant-cover). Qua REST thật, cả SQLite và Postgres.
 
 use autoxide_kernel::event::Actor;
+use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::StatusCode;
 use serde_json::{Value, json};
 
 use super::tests::{scim, scim_token, setup, user_body};

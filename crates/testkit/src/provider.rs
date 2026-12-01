@@ -11,7 +11,9 @@
 //!
 //! Answers are queued by (method, path): each request takes the answer at the head of the queue; when one
 //! answer is left it is reused forever (the connector calling again gets the same answer). A request with no
-//! answer → 501 and is still recorded.
+//! answer → 501 and is still recorded. A fake that must compute its answer from the request (a token endpoint
+//! checking a PKCE verifier, a JWKS that rotates) sets [`FakeProviderServer::answer_with`]: it is asked first,
+//! and `None` falls back to the queued answers.
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -98,10 +100,14 @@ impl Reply {
     }
 }
 
+// Hàm trả lời động: `Arc` để lấy ra khỏi `Mutex` rồi gọi mà không giữ lock (hàm có thể tự khoá trạng thái của nó).
+type Responder = Arc<dyn Fn(&ProviderRequest) -> Option<Reply> + Send + Sync>;
+
 #[derive(Default)]
 struct Shared {
     replies: Mutex<HashMap<(String, String), VecDeque<Reply>>>,
     requests: Mutex<Vec<ProviderRequest>>,
+    responder: Mutex<Option<Responder>>,
 }
 
 /// A fake HTTP server on `127.0.0.1`, random port. Shuts down when the test process ends.
@@ -156,6 +162,16 @@ impl FakeProviderServer {
             .push_back(reply);
     }
 
+    /// Computes answers from the request: `responder` is asked first for every request, and `None` falls back to
+    /// the queued answers ([`reply`](Self::reply)). Setting it again replaces the previous one.
+    pub fn answer_with(
+        &self,
+        responder: impl Fn(&ProviderRequest) -> Option<Reply> + Send + Sync + 'static,
+    ) {
+        *self.shared.responder.lock().unwrap_or_else(PoisonError::into_inner) =
+            Some(Arc::new(responder));
+    }
+
     /// All requests received since the previous take, in order of arrival.
     pub fn take_requests(&self) -> Vec<ProviderRequest> {
         std::mem::take(&mut *self.shared.requests.lock().unwrap_or_else(PoisonError::into_inner))
@@ -170,19 +186,22 @@ async fn answer(
     body: Bytes,
 ) -> Response {
     let key = (method.as_str().to_owned(), uri.path().to_owned());
-    shared.requests.lock().unwrap_or_else(PoisonError::into_inner).push(ProviderRequest {
+    let request = ProviderRequest {
         method: key.0.clone(),
         path: key.1.clone(),
         query: uri.query().unwrap_or_default().to_owned(),
         headers,
         body,
-    });
-    let canned = {
+    };
+    let responder = shared.responder.lock().unwrap_or_else(PoisonError::into_inner).clone();
+    let computed = responder.and_then(|responder| responder(&request));
+    shared.requests.lock().unwrap_or_else(PoisonError::into_inner).push(request);
+    let canned = computed.or_else(|| {
         let mut replies = shared.replies.lock().unwrap_or_else(PoisonError::into_inner);
         replies.get_mut(&key).and_then(|queue| {
             if queue.len() > 1 { queue.pop_front() } else { queue.front().cloned() }
         })
-    };
+    });
     let Some(canned) = canned else {
         return (StatusCode::NOT_IMPLEMENTED, "no reply was set for this request").into_response();
     };
@@ -254,5 +273,37 @@ mod tests {
         assert!(started.elapsed() >= delay);
         assert_eq!(answer.status().as_u16(), 429);
         assert_eq!(answer.headers()["retry-after"], "7");
+    }
+
+    // Hàm trả lời động được hỏi trước; `None` rơi về câu đã xếp; request vẫn được ghi lại.
+    #[tokio::test]
+    async fn tra_loi_dong_truoc_cau_da_xep() {
+        let server = FakeProviderServer::start().await.unwrap();
+        server.reply("GET", "/queued", 200, json!({"from": "queue"}));
+        server.answer_with(|request| {
+            (request.path == "/echo").then(|| {
+                Reply::json(201, json!({"got": request.query_param("q")})).header("x-fake", "1")
+            })
+        });
+        let client = autoxide_kernel::provider::http_client(
+            std::time::Duration::from_secs(5),
+            autoxide_kernel::provider::Target::Fixed,
+        )
+        .unwrap();
+        let echo = client.get(format!("{}/echo?q=7", server.url())).send().await.unwrap();
+        assert_eq!(
+            (echo.status().as_u16(), echo.headers()["x-fake"].to_str().unwrap()),
+            (201, "1")
+        );
+        assert_eq!(
+            serde_json::from_slice::<Value>(&echo.bytes().await.unwrap()).unwrap(),
+            json!({"got": "7"})
+        );
+        let queued = client.get(format!("{}/queued", server.url())).send().await.unwrap();
+        assert_eq!(
+            serde_json::from_slice::<Value>(&queued.bytes().await.unwrap()).unwrap(),
+            json!({"from": "queue"})
+        );
+        assert_eq!(server.take_requests().len(), 2);
     }
 }

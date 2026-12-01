@@ -14,7 +14,7 @@ use crate::mfa::service::SECRET_PURPOSE;
 
 pub(crate) struct SealTotp;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl DataUpgrade for SealTotp {
     fn name(&self) -> &'static str {
         "u0001_seal_totp"
