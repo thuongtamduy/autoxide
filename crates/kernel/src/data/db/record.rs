@@ -262,25 +262,8 @@ pub struct Updated<R> {
     _marker: PhantomData<fn() -> R>,
 }
 
-/// The text searches of a nullable text column, the same as on a `String` column: a `NULL` value never matches.
-impl<R: Record> Col<R, Option<String>> {
-    // Cùng cột, xem như `String`: `LIKE` / so sánh trên `NULL` cho `NULL`, nên dòng `NULL` không bao giờ khớp.
-    fn as_text(self) -> Col<R, String> {
-        Col::new(self.name)
-    }
-
-    /// Like [`Col::contains`] on a `String` column; `NULL` never matches.
-    pub fn contains(self, text: &str) -> Cond<R> {
-        self.as_text().contains(text)
-    }
-
-    /// Like [`Col::contains_verbatim`] on a `String` column; `NULL` never matches.
-    pub fn contains_verbatim(self, text: &str) -> Cond<R> {
-        self.as_text().contains_verbatim(text)
-    }
-}
-
-impl<R: Record> Col<R, String> {
+// Cột chữ, kể cả cột cho phép NULL (`LIKE` trên NULL cho NULL: dòng NULL không bao giờ khớp).
+impl<R: Record, T: super::value::Text> Col<R, T> {
     /// Contains `text`, ignoring case, with `%`, `_` and `\` in `text` matched literally. ASCII letters ignore
     /// case on both databases, and every letter matches when typed as stored (`Ưu` finds `Ưu đãi`). Other letters
     /// in another case depend on the database's `LOWER`: SQLite folds only ASCII (`ưu` does not find `Ưu đãi`);
