@@ -4,19 +4,16 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{Schema, State, ValidJson, Validate, endpoint};
 use autoxide_kernel::response::{Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
-use axum::extract::State;
 use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
-use validator::Validate;
 
 use crate::service::CustomersService;
 use crate::wishlist_alerts::{AlertChoice, AlertState};
 
 /// Your wishlist alert settings.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 pub(crate) struct WishlistAlerts {
     /// Hear when a wishlist product is back in stock.
     pub back_in_stock: bool,
@@ -39,7 +36,7 @@ impl From<AlertState> for WishlistAlerts {
 
 /// Turn wishlist alerts on or off. Turning any on needs your consent: send the consent text and its
 /// version exactly as shown to you. Turning both off withdraws the consent.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SetWishlistAlertsRequest {
     back_in_stock: bool,
@@ -53,9 +50,9 @@ pub(crate) struct SetWishlistAlertsRequest {
 /// Get your wishlist alert settings.
 ///
 /// Any signed-in buyer. Both alerts are off until you turn them on.
-#[utoipa::path(
-    get, path = "/me/wishlist/alerts", extensions(("x-permissions" = json!([]))),
-    operation_id = "get_my_wishlist_alerts", security(("bearer" = [])),
+#[endpoint(
+    get, path = "/me/wishlist/alerts", signed_in,
+    operation_id = "get_my_wishlist_alerts",
     responses(
         (status = 200, description = "Your settings.", body = Data<WishlistAlerts>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
@@ -74,9 +71,9 @@ pub(crate) async fn get_wishlist_alerts(
 /// Any signed-in buyer, when the shop's plan has wishlist alerts. Alerts are advertising: at most one
 /// message a day by default with up to 10 products, only in the allowed hours, and each product at
 /// most once every 7 days for each kind. Every message has a link to stop them.
-#[utoipa::path(
-    put, path = "/me/wishlist/alerts", extensions(("x-permissions" = json!([]))),
-    operation_id = "set_my_wishlist_alerts", security(("bearer" = [])), request_body = SetWishlistAlertsRequest,
+#[endpoint(
+    put, path = "/me/wishlist/alerts", signed_in,
+    operation_id = "set_my_wishlist_alerts", request_body = SetWishlistAlertsRequest,
     responses(
         (status = 200, description = "Your settings after the change.", body = Data<WishlistAlerts>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),

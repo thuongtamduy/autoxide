@@ -8,12 +8,12 @@
 //!
 //! `grant_voucher` gọi NGOÀI transaction ghi của `customers`.
 
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::{Error, ErrorKind};
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
 use autoxide_promotions::api::{GrantVoucher, Voucher, VoucherSource};
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder};
 use uuid::Uuid;
 
 use super::ledger::{EXPENSE, LIABILITY, Line};
@@ -47,13 +47,15 @@ impl CustomersService {
         tenant: &TenantContext,
         kind: &str,
     ) -> Result<Vec<voucher_program::Model>, Error> {
-        Ok(voucher_program::Entity::find()
-            .filter(voucher_program::Column::Kind.eq(kind))
-            .filter(voucher_program::Column::Active.eq(true))
-            .scoped(tenant)
-            .order_by_asc(voucher_program::Column::Id)
-            .all(tenant.database().read())
-            .await?)
+        tenant
+            .db()
+            .read()
+            .find::<voucher_program::Model>()
+            .filter(voucher_program::Model::KIND.eq(kind.to_owned()))
+            .filter(voucher_program::Model::ACTIVE.eq(true))
+            .order_asc(voucher_program::Model::ID)
+            .all()
+            .await
     }
 
     /// Cấp voucher; lỗi nghiệp vụ (hết lượt, chương trình đã kết thúc) chỉ ghi log — việc tặng không
@@ -80,9 +82,12 @@ impl CustomersService {
         tenant: &TenantContext,
         fact: &order_fact::Model,
     ) -> Result<(), Error> {
-        let Some(user) = profile::Entity::find_by_id(fact.profile_id)
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let Some(user) = tenant
+            .db()
+            .read()
+            .find::<profile::Model>()
+            .filter(profile::Model::ID.eq(fact.profile_id))
+            .one()
             .await?
             .and_then(|row| row.user_id)
         else {
@@ -111,11 +116,13 @@ impl CustomersService {
             return Ok(0);
         }
         let today = Timestamp::now().date_in(&local_offset());
-        let rows = profile::Entity::find()
-            .filter(profile::Column::BirthdayMd.eq(today.format("%m-%d").to_string()))
-            .filter(profile::Column::UserId.is_not_null())
-            .scoped(tenant)
-            .all(tenant.database().read())
+        let rows = tenant
+            .db()
+            .read()
+            .find::<profile::Model>()
+            .filter(profile::Model::BIRTHDAY_MD.eq(Some(today.format("%m-%d").to_string())))
+            .filter(profile::Model::USER_ID.is_not_null())
+            .all()
             .await?;
         let count = rows.len() as u64;
         for row in rows {
@@ -143,18 +150,21 @@ impl CustomersService {
         if self.promotions.is_none() {
             return Err(promotions_missing());
         }
-        let program = voucher_program::Entity::find_by_id(program_id)
-            .filter(voucher_program::Column::Kind.eq(POINTS))
-            .filter(voucher_program::Column::Active.eq(true))
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let db = tenant.db();
+        let program = db
+            .read()
+            .find::<voucher_program::Model>()
+            .filter(voucher_program::Model::ID.eq(program_id))
+            .filter(voucher_program::Model::KIND.eq(POINTS.to_owned()))
+            .filter(voucher_program::Model::ACTIVE.eq(true))
+            .one()
             .await?
             .ok_or_else(program_not_found)?;
         let cost = program.points_cost.unwrap_or(0).max(1);
         let profile = self.me(tenant, user).await?;
         let reference = format!("voucher:{}", Uuid::now_v7());
         // 1. Trừ điểm (một transaction ngắn).
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = db.begin_write().await?;
         let taken = self
             .spend_now(
                 &transaction,
@@ -167,7 +177,7 @@ impl CustomersService {
                 Actor::user(user),
             )
             .await?;
-        let currency = current_rule(&transaction, tenant, now())
+        let currency = current_rule(&transaction, now())
             .await?
             .map_or_else(|| "VND".to_owned(), |rule| rule.currency);
         let value: i64 = taken
@@ -199,7 +209,7 @@ impl CustomersService {
             Ok(voucher) => Ok(voucher.into_inner()),
             Err(error) => {
                 // 3. Cấp lỗi: hoàn điểm thành lô mới cùng giá trị (bút toán đảo), rồi báo lỗi.
-                let transaction = tenant.database().begin_write().await?;
+                let transaction = db.begin_write().await?;
                 for (index, part) in taken.iter().enumerate() {
                     let lot = NewLot {
                         profile_id: profile.id,

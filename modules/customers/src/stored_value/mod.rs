@@ -9,18 +9,14 @@
 //! băm SHA-256 + 4 ký tự cuối; tra mã có giới hạn số lần (chống dò).
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::{Bounds, Handle, InTenant, Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::entitlement::Feature;
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::money::{Currency, Money};
-use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
-use autoxide_kernel::rows::{self, Bounds};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::throttle::{Outcome, Throttle};
-use sea_orm::sea_query::{Expr, OnConflict};
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, Condition, ConnectionTrait, EntityTrait, QueryFilter, Set,
-};
 use uuid::Uuid;
 
 use crate::entity::{gift_card, store_credit, stored_value_entry};
@@ -147,9 +143,9 @@ impl CustomersService {
         clippy::too_many_arguments,
         reason = "một dòng sổ cần đủ các trường; gom struct không rõ hơn"
     )]
-    pub(super) async fn sv_entry<C: ConnectionTrait>(
+    pub(super) async fn sv_entry(
         &self,
-        connection: &C,
+        transaction: &TenantTx,
         tenant: &TenantContext,
         instrument: &str,
         instrument_id: Uuid,
@@ -158,21 +154,22 @@ impl CustomersService {
         reference: &str,
         actor: Actor,
     ) -> Result<(), Error> {
-        stored_value_entry::Entity::insert(stored_value_entry::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            tenant_id: Set(tenant.id().as_uuid()),
-            instrument: Set(instrument.to_owned()),
-            instrument_id: Set(instrument_id),
-            kind: Set(kind.to_owned()),
-            amount_minor: Set(amount.minor()),
-            currency: Set(amount.currency().code().to_owned()),
-            reference: Set(reference.to_owned()),
-            reason: Set(None),
-            actor_id: Set(actor.user_id),
-            created_at: Set(now()),
-        })
-        .exec_without_returning(connection)
-        .await?;
+        transaction
+            .insert(stored_value_entry::Model {
+                id: Uuid::now_v7(),
+                tenant_id: TenantKey::new(tenant.id()),
+                instrument: instrument.to_owned(),
+                instrument_id,
+                kind: kind.to_owned(),
+                amount_minor: amount.minor(),
+                currency: amount.currency().code().to_owned(),
+                reference: reference.to_owned(),
+                reason: None,
+                actor_id: actor.user_id,
+                created_at: now(),
+            })
+            .exec()
+            .await?;
         Ok(())
     }
 
@@ -206,57 +203,58 @@ impl CustomersService {
         if !problems.is_empty() {
             return Err(Error::validation(problems));
         }
-        let read = tenant.database().read();
-        if let Some(existing) = gift_card::Entity::find()
-            .filter(gift_card::Column::IssuedReference.eq(card.reference.trim()))
-            .scoped(tenant)
-            .one(read)
+        let db = tenant.db();
+        let reference = card.reference.trim().to_owned();
+        if let Some(existing) = db
+            .read()
+            .find::<gift_card::Model>()
+            .filter(gift_card::Model::ISSUED_REFERENCE.eq(reference.clone()))
+            .one()
             .await?
         {
             return Ok((existing, None));
         }
         let code = new_code()?;
         let at = now();
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = db.begin_write().await?;
         let id = Uuid::now_v7();
-        let row = gift_card::ActiveModel {
-            id: Set(id),
-            tenant_id: Set(tenant.id().as_uuid()),
+        let row = gift_card::Model {
+            id,
+            tenant_id: TenantKey::new(tenant.id()),
             // Cột để dành: `Tender` chưa biết đơn thuộc cửa hàng nào nên chưa giới hạn được.
-            org_scope: Set(None),
-            code_hash: Set(autoxide_kernel::secret::sha256(&code)),
-            code_last4: Set(code[code.len() - 4..].to_owned()),
-            initial_minor: Set(card.amount.minor()),
-            balance_minor: Set(card.amount.minor()),
-            currency: Set(card.amount.currency().code().to_owned()),
-            status: Set("active".to_owned()),
-            expires_at: Set(card
-                .valid_months
-                .map(|months| crate::loyalty::expiry_after(at, months))),
-            owner_profile_id: Set(None),
-            issued_reference: Set(card.reference.trim().to_owned()),
-            issued_by: Set(Some(principal.user_id())),
-            created_at: Set(at),
-            updated_at: Set(at),
+            org_scope: None,
+            code_hash: autoxide_kernel::secret::sha256(&code),
+            code_last4: code[code.len() - 4..].to_owned(),
+            initial_minor: card.amount.minor(),
+            balance_minor: card.amount.minor(),
+            currency: card.amount.currency().code().to_owned(),
+            status: "active".to_owned(),
+            expires_at: card.valid_months.map(|months| crate::loyalty::expiry_after(at, months)),
+            owner_profile_id: None,
+            issued_reference: reference.clone(),
+            issued_by: Some(principal.user_id()),
+            created_at: at,
+            updated_at: at,
         };
-        // "Trùng thì bỏ qua" theo `reference`: hai lần phát hành cùng lúc chỉ ra một thẻ.
-        let inserted = gift_card::Entity::insert(row)
-            .on_conflict(OnConflict::new().do_nothing().to_owned())
-            .exec_without_returning(&transaction)
-            .await?;
+        // "Trùng thì bỏ qua" theo `reference`: hai lần phát hành cùng lúc chỉ ra một thẻ. Không nêu cột
+        // đích (`ON CONFLICT DO NOTHING`): trùng mã thẻ cũng bỏ qua như trước.
+        let inserted = transaction.insert(row).on_conflict_do_nothing([]).exec().await?;
         if inserted == 0 {
+            // Đọc trong transaction trước khi rollback: thấy thẻ bên kia vừa commit (Postgres READ COMMITTED
+            // đọc mới ở mỗi câu; SQLite chỉ một bên ghi).
+            let existing = transaction
+                .find::<gift_card::Model>()
+                .filter(gift_card::Model::ISSUED_REFERENCE.eq(reference))
+                .one()
+                .await?;
             transaction.rollback().await?;
-            let existing = gift_card::Entity::find()
-                .filter(gift_card::Column::IssuedReference.eq(card.reference.trim()))
-                .scoped(tenant)
-                .one(tenant.database().write())
-                .await?
-                .ok_or_else(|| Error::internal("gift card code collided"))?;
+            let existing = existing.ok_or_else(|| Error::internal("gift card code collided"))?;
             return Ok((existing, None));
         }
-        let row = gift_card::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(&transaction)
+        let row = transaction
+            .find::<gift_card::Model>()
+            .filter(gift_card::Model::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| Error::internal("new gift card vanished"))?;
         let actor = Actor::user(principal.user_id());
@@ -306,12 +304,14 @@ impl CustomersService {
         if let Outcome::Limited { retry_after } = throttle.check(tenant, &key).await? {
             return Err(lookup_throttled(retry_after));
         }
-        let found = gift_card::Entity::find()
+        let found = tenant
+            .db()
+            .read()
+            .find::<gift_card::Model>()
             .filter(
-                gift_card::Column::CodeHash.eq(autoxide_kernel::secret::sha256(&normalize(code))),
+                gift_card::Model::CODE_HASH.eq(autoxide_kernel::secret::sha256(&normalize(code))),
             )
-            .scoped(tenant)
-            .one(tenant.database().read())
+            .one()
             .await?;
         match found {
             Some(row) => Ok(row),
@@ -328,9 +328,12 @@ impl CustomersService {
         id: Uuid,
     ) -> Result<gift_card::Model, Error> {
         self.stored_value_allowed(tenant, &GIFT_CARDS).await?;
-        gift_card::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(tenant.database().read())
+        tenant
+            .db()
+            .read()
+            .find::<gift_card::Model>()
+            .filter(gift_card::Model::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(card_not_found)
     }
@@ -343,8 +346,12 @@ impl CustomersService {
         id: Uuid,
     ) -> Result<gift_card::Model, Error> {
         self.stored_value_allowed(tenant, &GIFT_CARDS).await?;
-        let transaction = tenant.database().begin_write().await?;
-        let row = rows::lock_one(&transaction, gift_card::Entity::find_by_id(id).scoped(tenant))
+        let transaction = tenant.db().begin_write().await?;
+        let row = transaction
+            .find::<gift_card::Model>()
+            .filter(gift_card::Model::ID.eq(id))
+            .for_update()
+            .one()
             .await?
             .ok_or_else(card_not_found)?;
         if row.status != "active" {
@@ -352,11 +359,16 @@ impl CustomersService {
         }
         let left = row.balance_minor;
         let currency = Currency::parse(&row.currency)?;
-        let mut active: gift_card::ActiveModel = row.into();
-        active.status = Set("void".to_owned());
-        active.balance_minor = Set(0);
-        active.updated_at = Set(now());
-        let row = active.update(&transaction).await?;
+        let row = transaction
+            .update::<gift_card::Model>()
+            .set(gift_card::Model::STATUS, "void".to_owned())
+            .set(gift_card::Model::BALANCE_MINOR, 0)
+            .set(gift_card::Model::UPDATED_AT, now())
+            .filter(gift_card::Model::ID.eq(id))
+            .returning()
+            .await?
+            .pop()
+            .ok_or_else(card_not_found)?;
         self.sv_entry(
             &transaction,
             tenant,
@@ -394,13 +406,16 @@ impl CustomersService {
         if row.owner_profile_id.is_some_and(|owner| owner != profile.id) {
             return Err(card_not_found());
         }
-        gift_card::Entity::update_many()
-            .col_expr(gift_card::Column::OwnerProfileId, Expr::value(profile.id))
-            .filter(gift_card::Column::Id.eq(row.id))
-            .filter(gift_card::Column::OwnerProfileId.is_null())
-            .scoped(tenant)
-            .exec(tenant.database().write())
+        // Một câu ghi: transaction ngắn.
+        let transaction = tenant.db().begin_write().await?;
+        transaction
+            .update::<gift_card::Model>()
+            .set(gift_card::Model::OWNER_PROFILE_ID, Some(profile.id))
+            .filter(gift_card::Model::ID.eq(row.id))
+            .filter(gift_card::Model::OWNER_PROFILE_ID.is_null())
+            .exec()
             .await?;
+        transaction.commit().await?;
         self.gift_card(tenant, row.id).await
     }
 
@@ -414,10 +429,12 @@ impl CustomersService {
         let profile = self.me(tenant, user).await?;
         // `created_at` đặt cùng lúc sinh id UUIDv7 (`issue`): thứ tự id là thứ tự phát hành; keyset theo id
         // (index `customers_gift_cards_owner_page`).
-        let select = gift_card::Entity::find()
-            .filter(gift_card::Column::OwnerProfileId.eq(profile.id))
-            .scoped(tenant);
-        fetch_page(select, gift_card::Column::Id, |row| row.id, page, tenant.database().read())
+        tenant
+            .db()
+            .read()
+            .find::<gift_card::Model>()
+            .filter(gift_card::Model::OWNER_PROFILE_ID.eq(Some(profile.id)))
+            .page(gift_card::Model::ID, page)
             .await
     }
 
@@ -427,9 +444,13 @@ impl CustomersService {
         profile_id: Uuid,
     ) -> Result<Option<store_credit::Model>, Error> {
         self.stored_value_allowed(tenant, &STORE_CREDIT).await?;
-        Ok(store_credit::Entity::find_by_id((tenant.id().as_uuid(), profile_id))
-            .one(tenant.database().read())
-            .await?)
+        tenant
+            .db()
+            .read()
+            .find::<store_credit::Model>()
+            .filter(store_credit::Model::PROFILE_ID.eq(profile_id))
+            .one()
+            .await
     }
 
     /// Nhân viên cộng (bồi thường) hay trừ số dư cửa hàng của hồ sơ, có `reference` + lý do. Không
@@ -458,58 +479,51 @@ impl CustomersService {
         if !problems.is_empty() {
             return Err(Error::validation(problems));
         }
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         // Ghi dòng sổ trước, "trùng thì bỏ qua" theo (hồ sơ, `reference`): gọi lại hay hai lần cùng
         // lúc chỉ đổi số dư một lần, không thành lỗi 500 trên Postgres.
-        let recorded = stored_value_entry::Entity::insert(stored_value_entry::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            tenant_id: Set(tenant.id().as_uuid()),
-            instrument: Set(CREDIT.to_owned()),
-            instrument_id: Set(profile.id),
-            kind: Set("adjust".to_owned()),
-            amount_minor: Set(amount.minor()),
-            currency: Set(amount.currency().code().to_owned()),
-            reference: Set(reference.trim().to_owned()),
-            reason: Set(Some(reason.trim().to_owned())),
-            actor_id: Set(Some(principal.user_id())),
-            created_at: Set(now()),
-        })
-        .on_conflict(OnConflict::new().do_nothing().to_owned())
-        .exec_without_returning(&transaction)
-        .await?;
-        if recorded > 0 {
-            store_credit::Entity::insert(store_credit::ActiveModel {
-                tenant_id: Set(tenant.id().as_uuid()),
-                profile_id: Set(profile.id),
-                balance_minor: Set(0),
-                currency: Set(amount.currency().code().to_owned()),
-                updated_at: Set(now()),
+        let recorded = transaction
+            .insert(stored_value_entry::Model {
+                id: Uuid::now_v7(),
+                tenant_id: TenantKey::new(tenant.id()),
+                instrument: CREDIT.to_owned(),
+                instrument_id: profile.id,
+                kind: "adjust".to_owned(),
+                amount_minor: amount.minor(),
+                currency: amount.currency().code().to_owned(),
+                reference: reference.trim().to_owned(),
+                reason: Some(reason.trim().to_owned()),
+                actor_id: Some(principal.user_id()),
+                created_at: now(),
             })
-            .on_conflict(
-                OnConflict::columns([
-                    store_credit::Column::TenantId,
-                    store_credit::Column::ProfileId,
-                ])
-                .do_nothing()
-                .to_owned(),
-            )
-            .exec_without_returning(&transaction)
+            .on_conflict_do_nothing([])
+            .exec()
             .await?;
-            let filter = Condition::all()
-                .add(store_credit::Column::TenantId.eq(tenant.id().as_uuid()))
-                .add(store_credit::Column::ProfileId.eq(profile.id))
-                .add(store_credit::Column::Currency.eq(amount.currency().code()));
-            if rows::adjust::<store_credit::Entity, _>(
-                &transaction,
-                store_credit::Column::BalanceMinor,
-                filter,
-                amount.minor(),
-                Bounds::NON_NEGATIVE,
-            )
-            .await?
-                == 0
-            {
-                let available = self.credit_balance(&transaction, tenant, profile.id).await?;
+        if recorded > 0 {
+            transaction
+                .insert(store_credit::Model {
+                    tenant_id: TenantKey::new(tenant.id()),
+                    profile_id: profile.id,
+                    balance_minor: 0,
+                    currency: amount.currency().code().to_owned(),
+                    updated_at: now(),
+                })
+                .on_conflict_do_nothing([
+                    store_credit::Model::TENANT_ID.key(),
+                    store_credit::Model::PROFILE_ID.key(),
+                ])
+                .exec()
+                .await?;
+            // Cộng trừ có cận (không âm), không đọc trước: số dư không đủ hay khác tiền tệ thì 0 dòng đổi.
+            let changed = transaction
+                .update::<store_credit::Model>()
+                .adjust(store_credit::Model::BALANCE_MINOR, amount.minor(), Bounds::NON_NEGATIVE)
+                .filter(store_credit::Model::PROFILE_ID.eq(profile.id))
+                .filter(store_credit::Model::CURRENCY.eq(amount.currency().code().to_owned()))
+                .exec()
+                .await?;
+            if changed == 0 {
+                let available = self.credit_balance(&transaction, profile.id).await?;
                 return Err(insufficient(available));
             }
             let value = i64::abs(amount.minor());
@@ -528,34 +542,40 @@ impl CustomersService {
             )
             .await?;
         }
+        // Đọc lại trong transaction ghi (thấy số dư vừa đổi), rồi commit.
+        let row = transaction
+            .find::<store_credit::Model>()
+            .filter(store_credit::Model::PROFILE_ID.eq(profile.id))
+            .one()
+            .await?;
         transaction.commit().await?;
-        store_credit::Entity::find_by_id((tenant.id().as_uuid(), profile.id))
-            .one(tenant.database().write())
-            .await?
-            .ok_or_else(|| Error::internal("store credit vanished"))
+        row.ok_or_else(|| Error::internal("store credit vanished"))
     }
 
     /// Tiền tệ của số dư của `profile` (`None`: chưa có số dư).
-    pub(super) async fn credit_currency<C: ConnectionTrait>(
+    // Khách do handle lọc (`tenant.db()`): không cần tham số khách.
+    pub(super) async fn credit_currency<H: Handle<Access = InTenant>>(
         &self,
-        connection: &C,
-        tenant: &TenantContext,
+        handle: &H,
         profile: Uuid,
     ) -> Result<Option<String>, Error> {
-        Ok(store_credit::Entity::find_by_id((tenant.id().as_uuid(), profile))
-            .one(connection)
+        Ok(handle
+            .find::<store_credit::Model>()
+            .filter(store_credit::Model::PROFILE_ID.eq(profile))
+            .one()
             .await?
             .map(|row| row.currency))
     }
 
-    pub(super) async fn credit_balance<C: ConnectionTrait>(
+    pub(super) async fn credit_balance<H: Handle<Access = InTenant>>(
         &self,
-        connection: &C,
-        tenant: &TenantContext,
+        handle: &H,
         profile: Uuid,
     ) -> Result<i64, Error> {
-        Ok(store_credit::Entity::find_by_id((tenant.id().as_uuid(), profile))
-            .one(connection)
+        Ok(handle
+            .find::<store_credit::Model>()
+            .filter(store_credit::Model::PROFILE_ID.eq(profile))
+            .one()
             .await?
             .map_or(0, |row| row.balance_minor))
     }

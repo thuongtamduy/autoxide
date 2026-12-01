@@ -56,7 +56,7 @@ async fn drop(manager: &SchemaManager<'_>, table: &str, name: &str) -> Result<()
     manager.drop_index(Index::drop().name(name).table(Alias::new(table)).to_owned()).await
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl MigrationTrait for Migration {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         for (table, name, columns) in ADDED {

@@ -13,49 +13,65 @@ mod wishlist_alerts;
 
 use std::sync::Arc;
 
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
+use autoxide_kernel::http::Routes;
+use autoxide_kernel::routes;
 
 use crate::service::CustomersService;
 
-pub(crate) fn routes(service: Arc<CustomersService>) -> OpenApiRouter {
-    OpenApiRouter::new()
-        .routes(routes!(staff::list_customers, staff::register_customer))
-        .routes(routes!(staff::get_customer, staff::update_customer))
-        .routes(routes!(staff::reveal_contact))
-        .routes(routes!(staff::list_customer_orders))
-        .routes(routes!(groups::list_groups, groups::create_group))
-        .routes(routes!(groups::get_group, groups::update_group, groups::delete_group))
-        .routes(routes!(groups::preview_group))
-        .routes(routes!(groups::add_member, groups::remove_member))
-        .routes(routes!(me::get_me, me::update_me))
-        .routes(routes!(me::list_my_orders))
-        .routes(routes!(loyalty::list_rules, loyalty::create_rule))
-        .routes(routes!(loyalty::list_tiers, loyalty::create_tier))
-        .routes(routes!(loyalty::list_rewards, loyalty::create_reward))
-        .routes(routes!(loyalty::set_reward))
-        .routes(routes!(loyalty::get_points))
-        .routes(routes!(loyalty::list_points_entries))
-        .routes(routes!(loyalty::adjust_points))
-        .routes(routes!(loyalty::get_my_points))
-        .routes(routes!(loyalty::list_my_rewards))
-        .routes(routes!(loyalty::redeem_voucher))
-        .routes(routes!(engagement::list_wishlist, engagement::add_wishlist))
-        .routes(routes!(engagement::merge_wishlist))
-        .routes(routes!(wishlist_alerts::get_wishlist_alerts, wishlist_alerts::set_wishlist_alerts))
-        .routes(routes!(engagement::remove_wishlist))
-        .routes(routes!(engagement::list_views, engagement::record_view))
-        .routes(routes!(engagement::my_referral))
-        .routes(routes!(engagement::apply_referral))
-        .routes(routes!(engagement::list_reminder_rules, engagement::create_reminder_rule))
-        .routes(routes!(engagement::list_referral_rules, engagement::create_referral_rule))
-        .routes(routes!(stored_value::issue_gift_card))
-        .routes(routes!(stored_value::get_gift_card))
-        .routes(routes!(stored_value::lookup_gift_card))
-        .routes(routes!(stored_value::void_gift_card))
-        .routes(routes!(stored_value::adjust_store_credit))
-        .routes(routes!(stored_value::my_gift_cards))
-        .routes(routes!(stored_value::attach_gift_card))
-        .routes(routes!(stored_value::my_store_credit))
-        .with_state(service)
+pub(crate) fn routes(service: Arc<CustomersService>) -> Routes {
+    routes![
+        staff::list_customers,
+        staff::register_customer,
+        staff::get_customer,
+        staff::update_customer,
+        staff::reveal_contact,
+        staff::list_customer_orders,
+        groups::list_groups,
+        groups::create_group,
+        groups::get_group,
+        groups::update_group,
+        groups::delete_group,
+        groups::preview_group,
+        groups::add_member,
+        groups::remove_member,
+        me::get_me,
+        me::update_me,
+        me::list_my_orders,
+        loyalty::list_rules,
+        loyalty::create_rule,
+        loyalty::list_tiers,
+        loyalty::create_tier,
+        loyalty::list_rewards,
+        loyalty::create_reward,
+        loyalty::set_reward,
+        loyalty::get_points,
+        loyalty::list_points_entries,
+        loyalty::adjust_points,
+        loyalty::get_my_points,
+        loyalty::list_my_rewards,
+        loyalty::redeem_voucher,
+        engagement::list_wishlist,
+        engagement::add_wishlist,
+        engagement::merge_wishlist,
+        wishlist_alerts::get_wishlist_alerts,
+        wishlist_alerts::set_wishlist_alerts,
+        engagement::remove_wishlist,
+        engagement::list_views,
+        engagement::record_view,
+        engagement::my_referral,
+        engagement::apply_referral,
+        engagement::list_reminder_rules,
+        engagement::create_reminder_rule,
+        engagement::list_referral_rules,
+        engagement::create_referral_rule,
+        stored_value::issue_gift_card,
+        stored_value::get_gift_card,
+        stored_value::lookup_gift_card,
+        stored_value::void_gift_card,
+        stored_value::adjust_store_credit,
+        stored_value::my_gift_cards,
+        stored_value::attach_gift_card,
+        stored_value::my_store_credit,
+    ]
+    .with_state(service)
 }

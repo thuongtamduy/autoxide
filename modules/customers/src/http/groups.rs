@@ -5,16 +5,12 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{NoContent, Path, Query, Schema, State, ValidJson, Validate, endpoint};
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
 use autoxide_kernel::response::{Created, Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
-use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
 use serde::Deserialize;
-use utoipa::ToSchema;
 use uuid::Uuid;
-use validator::Validate;
 
 use super::views::{CustomerGroupPreview, CustomerGroupResponse};
 use crate::permissions::{READ, SEGMENTS_MANAGE};
@@ -22,7 +18,7 @@ use crate::segments::{GroupInput, GroupRule};
 use crate::service::CustomersService;
 
 /// A new customer group.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = CreateCustomerGroupRequest)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CreateGroupRequest {
@@ -44,12 +40,11 @@ pub(crate) struct CreateGroupRequest {
 ///
 /// Requires `customers.segments.manage` or `customers.read`; you see the groups of the units in
 /// your scope.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/groups",
-    extensions(("x-permissions" = json!(["customers.read", "customers.segments.manage"]))),
+    permission = ["customers.read", "customers.segments.manage"],
     operation_id = "list_customer_groups",
-    security(("bearer" = [])),
     params(PageQuery),
     responses(
         (status = 200, description = "One page of groups.", body = Page<CustomerGroupResponse>),
@@ -74,12 +69,11 @@ pub(crate) async fn list_groups(
 /// Create a customer group.
 ///
 /// Requires `customers.segments.manage` at the unit. A rule group gets its members shortly after.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/groups",
-    extensions(("x-permissions" = json!(["customers.segments.manage"]))),
+    permission = "customers.segments.manage",
     operation_id = "create_customer_group",
-    security(("bearer" = [])),
     request_body = CreateGroupRequest,
     responses(
         (status = 201, description = "Created.", body = Data<CustomerGroupResponse>),
@@ -111,12 +105,11 @@ pub(crate) async fn create_group(
 /// Get a customer group with its number of members.
 ///
 /// Requires `customers.segments.manage` covering the group's unit.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/groups/{id}",
-    extensions(("x-permissions" = json!(["customers.segments.manage"]))),
+    permission = "customers.segments.manage",
     operation_id = "get_customer_group",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the group.")),
     responses(
         (status = 200, description = "The group.", body = Data<CustomerGroupResponse>),
@@ -136,7 +129,7 @@ pub(crate) async fn get_group(
 }
 
 /// Changes to a customer group. Omitted fields stay as they are; the kind and unit never change.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = UpdateCustomerGroupRequest)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct UpdateGroupRequest {
@@ -152,12 +145,11 @@ pub(crate) struct UpdateGroupRequest {
 /// Change a customer group.
 ///
 /// Requires `customers.segments.manage` covering the group's unit.
-#[utoipa::path(
+#[endpoint(
     put,
     path = "/groups/{id}",
-    extensions(("x-permissions" = json!(["customers.segments.manage"]))),
+    permission = "customers.segments.manage",
     operation_id = "update_customer_group",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the group.")),
     request_body = UpdateGroupRequest,
     responses(
@@ -194,12 +186,12 @@ pub(crate) async fn update_group(
 /// that name the group stop matching anyone.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/groups/{id}",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["customers.segments.manage"]))),
+    permission = "customers.segments.manage",
+    approval = "agent",
     operation_id = "delete_customer_group",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the group.")),
     responses(
         (status = 204, description = "Deleted."),
@@ -213,22 +205,21 @@ pub(crate) async fn delete_group(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
-) -> Result<StatusCode, Error> {
+) -> Result<NoContent, Error> {
     principal.require(&SEGMENTS_MANAGE)?;
     service.delete_group(&tenant, &principal, id).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(NoContent)
 }
 
 /// Count the customers a group matches now.
 ///
 /// Requires `customers.segments.manage` or `customers.read` covering the group's unit. For a rule
 /// group: customers matching the rule now (members follow shortly after a change); for a manual group: its members.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/groups/{id}/preview",
-    extensions(("x-permissions" = json!(["customers.read", "customers.segments.manage"]))),
+    permission = ["customers.read", "customers.segments.manage"],
     operation_id = "preview_customer_group",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the group.")),
     responses(
         (status = 200, description = "Number of matching customers.", body = Data<CustomerGroupPreview>),
@@ -254,12 +245,11 @@ pub(crate) async fn preview_group(
 ///
 /// Requires `customers.segments.manage` covering the group's unit and `customers.read` covering
 /// the customer. Adding a member twice does nothing.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/groups/{id}/members/{profile_id}",
-    extensions(("x-permissions" = json!(["customers.segments.manage"]))),
+    permission = "customers.segments.manage",
     operation_id = "add_customer_group_member",
-    security(("bearer" = [])),
     params(
         ("id" = Uuid, Path, description = "Id of the group."),
         ("profile_id" = Uuid, Path, description = "Id of the customer profile."),
@@ -277,10 +267,10 @@ pub(crate) async fn add_member(
     tenant: TenantContext,
     principal: Principal,
     Path((id, profile_id)): Path<(Uuid, Uuid)>,
-) -> Result<StatusCode, Error> {
+) -> Result<NoContent, Error> {
     principal.require(&SEGMENTS_MANAGE)?;
     service.add_member(&tenant, &principal, id, profile_id).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(NoContent)
 }
 
 /// Remove a customer from a manual group.
@@ -289,12 +279,12 @@ pub(crate) async fn add_member(
 /// the customer. Removing a non-member does nothing.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/groups/{id}/members/{profile_id}",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["customers.segments.manage"]))),
+    permission = "customers.segments.manage",
+    approval = "agent",
     operation_id = "remove_customer_group_member",
-    security(("bearer" = [])),
     params(
         ("id" = Uuid, Path, description = "Id of the group."),
         ("profile_id" = Uuid, Path, description = "Id of the customer profile."),
@@ -312,8 +302,8 @@ pub(crate) async fn remove_member(
     tenant: TenantContext,
     principal: Principal,
     Path((id, profile_id)): Path<(Uuid, Uuid)>,
-) -> Result<StatusCode, Error> {
+) -> Result<NoContent, Error> {
     principal.require(&SEGMENTS_MANAGE)?;
     service.remove_member(&tenant, &principal, id, profile_id).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(NoContent)
 }
