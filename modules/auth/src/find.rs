@@ -2,13 +2,13 @@
 //! chứa từ tìm (cột `search_text`, không dấu), cho người có `auth.users.read`.
 
 use autoxide_kernel::access::{OrgTarget, Permission, Principal};
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::find::{FinderSource, Found};
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
 
 use crate::permissions::USERS_READ;
-use crate::user::entity::{Column, Entity, realm_str};
+use crate::user::entity::{UserRow, realm_str};
 
 pub(crate) struct Users;
 
@@ -30,13 +30,15 @@ impl FinderSource for Users {
         query: &str,
         limit: u16,
     ) -> Result<Vec<Found>, Error> {
-        let rows = Entity::find()
-            .filter(Column::Realm.eq(realm_str(autoxide_kernel::access::Realm::Staff)))
-            .scoped(tenant)
-            .filter(autoxide_kernel::search::contains(Column::SearchText, query))
-            .order_by_desc(Column::Id)
+        let rows = tenant
+            .db()
+            .read()
+            .find::<UserRow>()
+            .filter(UserRow::REALM.eq(realm_str(autoxide_kernel::access::Realm::Staff).to_owned()))
+            .filter(UserRow::SEARCH_TEXT.contains(&autoxide_kernel::search::fold(query)))
+            .order_desc(UserRow::ID)
             .limit(u64::from(limit))
-            .all(tenant.database().read())
+            .all()
             .await?;
         Ok(rows
             .into_iter()

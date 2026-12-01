@@ -292,23 +292,6 @@ fn lookup<'a>(item: &'a Value, attribute: &str) -> Option<&'a Value> {
     attribute.split('.').try_fold(item, |current, part| current.get(part))
 }
 
-/// Mẫu `LIKE … ESCAPE '\'` cho `op` (`co`, `sw`, `ew`); `None` với `eq` / `ne`.
-pub(crate) fn like_pattern(op: Op, text: &str) -> Option<String> {
-    let mut escaped = String::with_capacity(text.len());
-    for character in text.chars() {
-        if matches!(character, '\\' | '%' | '_') {
-            escaped.push('\\');
-        }
-        escaped.push(character);
-    }
-    match op {
-        Op::Co => Some(format!("%{escaped}%")),
-        Op::Sw => Some(format!("{escaped}%")),
-        Op::Ew => Some(format!("%{escaped}")),
-        Op::Eq | Op::Ne => None,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use serde_json::json;
@@ -367,13 +350,6 @@ mod tests {
         assert!(parse(r#"value ew "@example.com" and type ne "home""#).unwrap().matches(&item));
         assert!(!parse(r#"type eq "home""#).unwrap().matches(&item));
         assert!(parse(r#"display pr or value pr"#).unwrap().matches(&item));
-    }
-
-    #[test]
-    fn mau_like_thoat_ky_tu() {
-        assert_eq!(like_pattern(Op::Co, "50%_a"), Some(r"%50\%\_a%".to_owned()));
-        assert_eq!(like_pattern(Op::Sw, "a"), Some("a%".to_owned()));
-        assert_eq!(like_pattern(Op::Eq, "a"), None);
     }
 }
 

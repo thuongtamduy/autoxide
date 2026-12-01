@@ -7,8 +7,9 @@
 //! - `confirm`: dùng token (một lần); có gắn thiết bị thì `device_secret` phải khớp; tài khoản bật
 //!   MFA thì vẫn hỏi mã như `/login`.
 
+use autoxide_kernel::db::{Queries as _, TenantTx};
+use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
 use std::sync::Arc;
 
 use autoxide_kernel::access::Realm;
@@ -135,8 +136,9 @@ impl LoginLinks {
             language: language.tag().to_owned(),
             device: secret.as_deref().map(sha256),
         };
-        let write = tenant.database().write();
-        self.jobs.enqueue(write, tenant, &job, EnqueueOptions::default()).await?;
+        let transaction = tenant.db().begin_write().await?;
+        self.jobs.enqueue(&transaction, tenant, &job, EnqueueOptions::default()).await?;
+        transaction.commit().await?;
         Ok(secret)
     }
 
@@ -155,14 +157,14 @@ impl LoginLinks {
         }
         let language = self.users.mail_language(tenant, user.id, fallback).await?;
         let subject = user.id.to_string();
-        let since = now() - SignedDuration::from_secs(COOLDOWN_SECONDS);
-        let recent =
-            tokens().recent(tenant.database().write(), tenant, PURPOSE, &subject, since).await?;
+        let since = now() - Duration::from_secs(COOLDOWN_SECONDS);
+        let transaction = tenant.db().begin_write().await?;
+        let recent = tokens().recent(&transaction, tenant, PURPOSE, &subject, since).await?;
         if !recent.is_empty() {
+            transaction.commit().await?;
             return Ok(());
         }
-        let ttl = SignedDuration::from_mins(self.minutes);
-        let transaction = tenant.database().begin_write().await?;
+        let ttl = Duration::from_mins(self.minutes);
         let raw = tokens()
             .issue(&transaction, tenant, PURPOSE, &subject, job.device.as_deref(), ttl)
             .await?
@@ -205,9 +207,9 @@ impl LoginLinks {
         else {
             return Err(invalid().with_reason(TokenRejection::Unknown.as_str()));
         };
-        let consumed = tokens().consume(tenant.database().write(), &tenant, PURPOSE, raw).await?;
+        let consumed = crate::token::consume_once(&tokens(), &tenant, PURPOSE, raw).await?;
         let Some(consumed) = consumed else {
-            let why = tokens().rejection(tenant.database().read(), &tenant, PURPOSE, raw).await?;
+            let why = tokens().rejection(&tenant.db().read(), &tenant, PURPOSE, raw).await?;
             return Err(invalid().with_reason(why.as_str()));
         };
         // Link gắn thiết bị: chỉ thiết bị giữ `device_secret` dùng được (link bị chặn giữa đường
@@ -218,7 +220,7 @@ impl LoginLinks {
             return Err(invalid().with_reason("device"));
         }
         let user_id: Uuid = consumed.subject.parse().map_err(|_| invalid())?;
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         self.claim_unverified(&transaction, &tenant, user_id).await?;
         let event = events::LoginLinkUsed::default();
         self.outbox
@@ -243,19 +245,17 @@ impl LoginLinks {
     /// email này đặt (D-20261121-login-link-claims). Tài khoản đã xác minh: không đổi gì.
     async fn claim_unverified(
         &self,
-        transaction: &sea_orm::DatabaseTransaction,
+        transaction: &TenantTx,
         tenant: &TenantContext,
         user_id: Uuid,
     ) -> Result<(), Error> {
-        use crate::user::entity as user;
-        use autoxide_kernel::tenancy::ScopeExt as _;
-        use sea_orm::sea_query::Expr;
-        use sea_orm::{ColumnTrait as _, EntityTrait as _, QueryFilter as _};
-        let Some(account) = autoxide_kernel::rows::lock_one(
-            transaction,
-            user::Entity::find_by_id(user_id).scoped(tenant),
-        )
-        .await?
+        use crate::user::entity::UserRow;
+        let Some(account) = transaction
+            .find::<UserRow>()
+            .filter(UserRow::ID.eq(user_id))
+            .for_update()
+            .one()
+            .await?
         else {
             return Ok(());
         };
@@ -263,22 +263,21 @@ impl LoginLinks {
             return Ok(());
         }
         let now = now();
-        user::Entity::update_many()
-            .col_expr(user::Column::PasswordHash, Expr::value(None::<String>))
-            .col_expr(user::Column::EmailVerifiedAt, Expr::value(Some(now)))
-            .col_expr(user::Column::UpdatedAt, Expr::value(now))
-            .filter(user::Column::Id.eq(user_id))
-            .scoped(tenant)
-            .exec(transaction)
+        transaction
+            .update::<UserRow>()
+            .set(UserRow::PASSWORD_HASH, None::<String>)
+            .set(UserRow::EMAIL_VERIFIED_AT, Some(now))
+            .set(UserRow::UPDATED_AT, now)
+            .filter(UserRow::ID.eq(user_id))
+            .exec()
             .await?;
         let actor = Actor::user(user_id);
-        SessionService::revoke_user(transaction, tenant, user_id).await?;
+        SessionService::revoke_user(transaction, user_id).await?;
         crate::passkey::remove_all_in(transaction, tenant, &self.outbox, actor, user_id, false)
             .await?;
         crate::api_key::revoke_all_in(transaction, tenant, &self.outbox, actor, user_id).await?;
-        crate::mfa::legacy::remove_in(transaction, tenant, &self.outbox, actor, user_id, false)
-            .await?;
-        crate::oidc::identity::delete_for_user(transaction, tenant, user_id).await?;
+        crate::mfa::remove_in(transaction, tenant, &self.outbox, actor, user_id, false).await?;
+        crate::oidc::identity::delete_for_user(transaction, user_id).await?;
         let reason = "locked_out";
         crate::user::revoke_durable_grants_in(
             transaction,
@@ -407,14 +406,10 @@ mod tests {
             let services = services(test).await;
             let user = ada(&services).await;
             // Email đã xác minh: link không gỡ TOTP (chỉ gỡ cửa của tài khoản chưa xác minh).
-            let transaction = services.database.begin_write().await.unwrap();
             let (tenant, email) = (&services.tenant, "ada@example.com");
+            let transaction = tenant.db().begin_write().await.unwrap();
             let now = Timestamp::now();
-            services
-                .users
-                .apply_verified_email(tenant, &transaction, user, email, now)
-                .await
-                .unwrap();
+            services.users.apply_verified_email(&transaction, user, email, now).await.unwrap();
             transaction.commit().await.unwrap();
             let setup =
                 services.mfa.start_totp(&services.tenant, user, "ada@example.com").await.unwrap();

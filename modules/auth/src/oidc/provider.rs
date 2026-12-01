@@ -6,67 +6,49 @@ use autoxide_kernel::time::Timestamp;
 use std::collections::BTreeSet;
 
 use autoxide_kernel::access::{Principal, Realm};
+use autoxide_kernel::db::{Queries as _, Record, TenantKey, TenantTx, is_unique_violation};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Outbox};
 use autoxide_kernel::secret::SecretKey;
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, EntityTrait, IntoActiveModel, QueryFilter, QueryOrder, Set,
-    SqlErr,
-};
+use autoxide_kernel::tenancy::TenantContext;
 use serde_json::json;
 use uuid::Uuid;
 
 use super::client::{OidcClient, UrlProblem};
 use crate::events;
 
-pub(crate) mod entity {
-    use autoxide_kernel::time::Timestamp;
-    use sea_orm::entity::prelude::*;
-
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "auth_oidc_provider")]
-    pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
-        pub tenant_id: Uuid,
-        #[sea_orm(primary_key, auto_increment = false)]
-        pub id: Uuid,
-        pub slug: String,
-        pub kind: String,
-        pub name: String,
-        /// `None` với GitHub (github.com); GitHub Enterprise Server: địa chỉ gốc của máy chủ.
-        pub issuer: Option<String>,
-        pub client_id: String,
-        /// `sealed:v1:<key_id>:…` (mang số phiên bản khoá).
-        pub client_secret: String,
-        pub scopes: String,
-        /// JSON: mảng địa chỉ quay về được phép.
-        pub redirect_uris: String,
-        /// JSON: mảng tên miền email được phép; `None`: mọi tên miền.
-        pub allowed_email_domains: Option<String>,
-        pub allow_signup: bool,
-        /// `staff` hay `customer` (D-309): loại tài khoản đăng nhập bằng nhà cung cấp này.
-        pub realm: String,
-        pub default_org_id: Option<Uuid>,
-        pub default_role_id: Option<Uuid>,
-        pub enabled: bool,
-        pub created_at: Timestamp,
-        pub updated_at: Timestamp,
-        /// Người tạo hay sửa gần nhất (D-20261121-oidc-link-covers); `None`: dòng có từ trước.
-        pub configured_by: Option<Uuid>,
-    }
-
-    impl ActiveModelBehavior for ActiveModel {}
-
-    impl autoxide_kernel::tenancy::TenantScoped for Entity {
-        fn tenant_column() -> Self::Column {
-            Column::TenantId
-        }
-    }
+/// Một nhà cung cấp đăng nhập (`auth_oidc_provider`). Khoá chính (`tenant_id`, `id`).
+#[derive(Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "auth_oidc_provider", scope = tenant)]
+pub(crate) struct ProviderRow {
+    pub tenant_id: TenantKey,
+    pub id: Uuid,
+    pub slug: String,
+    pub kind: String,
+    pub name: String,
+    /// `None` với GitHub (github.com); GitHub Enterprise Server: địa chỉ gốc của máy chủ.
+    pub issuer: Option<String>,
+    pub client_id: String,
+    /// `sealed:v1:<key_id>:…` (mang số phiên bản khoá).
+    pub client_secret: String,
+    pub scopes: String,
+    /// JSON: mảng địa chỉ quay về được phép.
+    pub redirect_uris: String,
+    /// JSON: mảng tên miền email được phép; `None`: mọi tên miền.
+    pub allowed_email_domains: Option<String>,
+    pub allow_signup: bool,
+    /// `staff` hay `customer` (D-309): loại tài khoản đăng nhập bằng nhà cung cấp này.
+    pub realm: String,
+    pub default_org_id: Option<Uuid>,
+    pub default_role_id: Option<Uuid>,
+    pub enabled: bool,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+    /// Người tạo hay sửa gần nhất (D-20261121-oidc-link-covers); `None`: dòng có từ trước.
+    pub configured_by: Option<Uuid>,
 }
 
-pub(crate) type Provider = entity::Model;
+pub(crate) type Provider = ProviderRow;
 
 /// Mục đích của lớp mã hoá cho `client_secret` (dữ liệu đi kèm: khách + ID nhà cung cấp).
 const SECRET_PURPOSE: &str = "auth.oidc_client_secret";
@@ -176,11 +158,7 @@ fn now() -> Timestamp {
 impl ProviderService {
     /// Mọi nhà cung cấp của khách, theo thứ tự tạo.
     pub(crate) async fn list(&self, tenant: &TenantContext) -> Result<Vec<Provider>, Error> {
-        Ok(entity::Entity::find()
-            .scoped(tenant)
-            .order_by_asc(entity::Column::Id)
-            .all(tenant.database().read())
-            .await?)
+        tenant.db().read().find::<ProviderRow>().order_asc(ProviderRow::ID).all().await
     }
 
     /// Một trang nhà cung cấp của khách (`enabled_only`: chỉ cái đang bật), mới nhất trước trừ `order=asc`; keyset trên khoá chính (tenant_id, id) / index (tenant_id, enabled, id).
@@ -190,24 +168,21 @@ impl ProviderService {
         enabled_only: bool,
         page: &autoxide_kernel::pagination::PageRequest,
     ) -> Result<autoxide_kernel::pagination::Page<Provider>, Error> {
-        let mut select = entity::Entity::find().scoped(tenant);
+        let read = tenant.db().read();
+        let mut select = read.find::<ProviderRow>();
         if enabled_only {
-            select = select.filter(entity::Column::Enabled.eq(true));
+            select = select.filter(ProviderRow::ENABLED.eq(true));
         }
-        autoxide_kernel::pagination::fetch_page(
-            select,
-            entity::Column::Id,
-            |row| row.id,
-            page,
-            tenant.database().read(),
-        )
-        .await
+        select.page_keyed(ProviderRow::ID, |row| row.id, page).await
     }
 
     pub(crate) async fn get(&self, tenant: &TenantContext, id: Uuid) -> Result<Provider, Error> {
-        entity::Entity::find_by_id((tenant.id().as_uuid(), id))
-            .scoped(tenant)
-            .one(tenant.database().read())
+        tenant
+            .db()
+            .read()
+            .find::<ProviderRow>()
+            .filter(ProviderRow::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| not_found_id(id))
     }
@@ -219,11 +194,13 @@ impl ProviderService {
         tenant: &TenantContext,
         slug: &str,
     ) -> Result<Provider, Error> {
-        entity::Entity::find()
-            .filter(entity::Column::Slug.eq(slug))
-            .filter(entity::Column::Enabled.eq(true))
-            .scoped(tenant)
-            .one(tenant.database().read())
+        tenant
+            .db()
+            .read()
+            .find::<ProviderRow>()
+            .filter(ProviderRow::SLUG.eq(slug.to_owned()))
+            .filter(ProviderRow::ENABLED.eq(true))
+            .one()
             .await?
             .ok_or_else(|| not_found_slug(slug))
     }
@@ -280,7 +257,7 @@ impl ProviderService {
         let id = Uuid::now_v7();
         let now = now();
         let mut row = Provider {
-            tenant_id: tenant.id().as_uuid(),
+            tenant_id: TenantKey::new(tenant.id()),
             id,
             slug: slug.clone(),
             kind: kind.as_str().to_owned(),
@@ -328,14 +305,12 @@ impl ProviderService {
         problems.extend(self.check_defaults(tenant, principal, &row).await?);
         crate::role::refuse_grants(problems)?;
         row.client_secret = self.seal(tenant, id, secret.trim()).await?;
-        let transaction = tenant.database().begin_write().await?;
-        let row =
-            row.into_active_model().reset_all().insert(&transaction).await.map_err(|error| {
-                match error.sql_err() {
-                    Some(SqlErr::UniqueConstraintViolation(_)) => slug_taken(&slug),
-                    _ => Error::from(error),
-                }
-            })?;
+        let transaction = tenant.db().begin_write().await?;
+        match transaction.insert(row.clone()).exec().await {
+            Ok(_) => {}
+            Err(error) if is_unique_violation(&error) => return Err(slug_taken(&slug)),
+            Err(error) => return Err(error),
+        }
         let event = events::OidcProviderCreated { before: None, after: Some(describe(&row)) };
         self.outbox
             .record(&transaction, tenant, Actor::from(principal), subject(row.id), &event)
@@ -412,23 +387,30 @@ impl ProviderService {
         }
         crate::role::refuse_grants(problems)?;
         row.updated_at = now();
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         // Chỉ các cột đổi được; khoá chính, `slug`, `kind`, `realm`, `created_at` giữ nguyên.
-        let mut active = before.clone().into_active_model();
-        active.name = Set(row.name.clone());
-        active.issuer = Set(row.issuer.clone());
-        active.client_id = Set(row.client_id.clone());
-        active.client_secret = Set(row.client_secret.clone());
-        active.scopes = Set(row.scopes.clone());
-        active.redirect_uris = Set(row.redirect_uris.clone());
-        active.allowed_email_domains = Set(row.allowed_email_domains.clone());
-        active.allow_signup = Set(row.allow_signup);
-        active.default_org_id = Set(row.default_org_id);
-        active.default_role_id = Set(row.default_role_id);
-        active.enabled = Set(row.enabled);
-        active.updated_at = Set(row.updated_at);
-        active.configured_by = Set(Some(principal.user_id()));
-        let row = active.update(&transaction).await?;
+        let updated = transaction
+            .update::<ProviderRow>()
+            .set(ProviderRow::NAME, row.name.clone())
+            .set(ProviderRow::ISSUER, row.issuer.clone())
+            .set(ProviderRow::CLIENT_ID, row.client_id.clone())
+            .set(ProviderRow::CLIENT_SECRET, row.client_secret.clone())
+            .set(ProviderRow::SCOPES, row.scopes.clone())
+            .set(ProviderRow::REDIRECT_URIS, row.redirect_uris.clone())
+            .set(ProviderRow::ALLOWED_EMAIL_DOMAINS, row.allowed_email_domains.clone())
+            .set(ProviderRow::ALLOW_SIGNUP, row.allow_signup)
+            .set(ProviderRow::DEFAULT_ORG_ID, row.default_org_id)
+            .set(ProviderRow::DEFAULT_ROLE_ID, row.default_role_id)
+            .set(ProviderRow::ENABLED, row.enabled)
+            .set(ProviderRow::UPDATED_AT, row.updated_at)
+            .set(ProviderRow::CONFIGURED_BY, Some(principal.user_id()))
+            .filter(ProviderRow::ID.eq(id))
+            .returning()
+            .await?;
+        let Some(row) = updated.into_iter().next() else {
+            transaction.rollback().await?;
+            return Err(not_found_id(id));
+        };
         let mut after = describe(&row);
         after["secret_changed"] = json!(secret_changed);
         let event =
@@ -450,13 +432,11 @@ impl ProviderService {
         id: Uuid,
     ) -> Result<(), Error> {
         let before = self.get(tenant, id).await?;
-        let transaction = tenant.database().begin_write().await?;
-        super::identity::delete_for_provider(&transaction, tenant, id).await?;
-        let deleted = entity::Entity::delete_by_id((tenant.id().as_uuid(), id))
-            .scoped(tenant)
-            .exec(&transaction)
-            .await?;
-        if deleted.rows_affected == 0 {
+        let transaction = tenant.db().begin_write().await?;
+        super::identity::delete_for_provider(&transaction, id).await?;
+        let deleted =
+            transaction.delete::<ProviderRow>().filter(ProviderRow::ID.eq(id)).exec().await?;
+        if deleted == 0 {
             transaction.rollback().await?;
             return Err(not_found_id(id));
         }
@@ -498,9 +478,9 @@ impl ProviderService {
             .default_org_id
             .unwrap_or_else(|| autoxide_kernel::tenancy::root_of(tenant.id()).as_uuid());
         let roles = BTreeSet::from([role]);
-        let read = tenant.database().read();
+        let read = tenant.db().read();
         let problems =
-            crate::role::grant_problems(read, tenant, principal, "default_", org, &roles).await?;
+            crate::role::grant_problems(&read, tenant, principal, "default_", org, &roles).await?;
         // Câu chung của `grant_problems` không nói cách làm tiếp với nhà cung cấp: thay bằng câu
         // chỉ đường. Tên ô (`default_role_ids`) giữ nguyên — đã có trong bản phát hành.
         let mut checked = Vec::with_capacity(problems.len());
@@ -697,28 +677,31 @@ fn domains(list: &[String]) -> Vec<String> {
 /// người cấu hình thì nhà cung cấp kẻ tấn công dựng sẵn gộp được vào tài khoản quyền cao. Liên kết sẵn
 /// có vẫn đăng nhập được; chỉ ngừng tự liên kết cho tới khi người quản lý lưu lại nhà cung cấp
 /// (D-20261125-durable-grants).
-pub(crate) async fn forget_configurer_in<C: sea_orm::ConnectionTrait>(
-    connection: &C,
+pub(crate) async fn forget_configurer_in(
+    transaction: &TenantTx,
     tenant: &TenantContext,
     outbox: &Outbox,
     actor: Actor,
     user_id: Uuid,
 ) -> Result<(), Error> {
-    let rows = entity::Entity::find()
-        .filter(entity::Column::ConfiguredBy.eq(user_id))
-        .scoped(tenant)
-        .all(connection)
+    let rows = transaction
+        .find::<ProviderRow>()
+        .filter(ProviderRow::CONFIGURED_BY.eq(Some(user_id)))
+        .all()
         .await?;
     for row in rows {
         let before = describe(&row);
-        let mut active = row.clone().into_active_model();
-        active.configured_by = Set(None);
-        active.update(connection).await?;
+        transaction
+            .update::<ProviderRow>()
+            .set(ProviderRow::CONFIGURED_BY, None)
+            .filter(ProviderRow::ID.eq(row.id))
+            .exec()
+            .await?;
         let mut after = before.clone();
         after["configured_by"] = serde_json::Value::Null;
         after["secret_changed"] = json!(false);
         let event = events::OidcProviderUpdated { before: Some(before), after: Some(after) };
-        outbox.record(connection, tenant, actor, subject(row.id), &event).await?;
+        outbox.record(transaction, tenant, actor, subject(row.id), &event).await?;
         tracing::info!(provider_id = %row.id, %user_id, "sign-in provider lost its configurer");
     }
     Ok(())
@@ -775,7 +758,9 @@ mod check_tests {
     fn entra(issuer: &str, allow_signup: bool) -> Provider {
         let now = Timestamp::now();
         Provider {
-            tenant_id: Uuid::now_v7(),
+            tenant_id: TenantKey::new(
+                autoxide_kernel::tenancy::TenantId::from_uuid(Uuid::now_v7()),
+            ),
             id: Uuid::now_v7(),
             slug: "entra".to_owned(),
             kind: Kind::Microsoft.as_str().to_owned(),

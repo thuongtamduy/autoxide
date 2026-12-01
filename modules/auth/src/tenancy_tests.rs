@@ -15,7 +15,7 @@ use autoxide_kernel::secret::SecretKey;
 use autoxide_kernel::tenancy::{MAIN_PLACEMENT, TenantContext, TenantId, TenantSeed, TenantStatus};
 use autoxide_testkit::{TestApp, TestDatabase};
 use axum::http::StatusCode;
-use sea_orm::{ActiveModelTrait, ConnectionTrait, Set, Statement};
+use sea_orm::{ConnectionTrait, Statement};
 use serde_json::json;
 use uuid::Uuid;
 
@@ -108,18 +108,18 @@ async fn totp_luu_ma_hoa_va_ma_cu_doc_duoc() {
         // Như bản trước bước 33: secret base32 lưu nguyên văn, đã xác nhận.
         let plain = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP";
         let now = Timestamp::now();
-        crate::mfa::entity::totp::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            tenant_id: Set(tenant.id().as_uuid()),
-            user_id: Set(ada.id),
-            secret: Set(plain.to_owned()),
-            confirmed_at: Set(Some(now)),
-            last_used_step: Set(None),
-            created_at: Set(now),
-        }
-        .insert(database.write())
-        .await
-        .unwrap();
+        let row = crate::mfa::entity::TotpRow {
+            id: Uuid::now_v7(),
+            tenant_id: autoxide_kernel::db::TenantKey::new(tenant.id()),
+            user_id: ada.id,
+            secret: plain.to_owned(),
+            confirmed_at: Some(now),
+            last_used_step: None,
+            created_at: now,
+        };
+        let transaction = tenant.db().begin_write().await.unwrap();
+        transaction.insert(row).exec().await.unwrap();
+        transaction.commit().await.unwrap();
 
         let stored = async || {
             let backend = database.write().get_database_backend();
