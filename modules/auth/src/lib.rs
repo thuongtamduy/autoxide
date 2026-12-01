@@ -90,14 +90,12 @@ mod web_tests;
 
 use std::sync::Arc;
 
-use autoxide_kernel::access::{Authenticator, Permission};
+use autoxide_kernel::access::Authenticator;
 use autoxide_kernel::config::{ConfigReader, Invalid};
 use autoxide_kernel::error::Error;
-use autoxide_kernel::event::EventInfo;
-use autoxide_kernel::job::{JobRegistration, Schedule};
+use autoxide_kernel::job::JobRegistration;
 use autoxide_kernel::mail::Mailer;
-use autoxide_kernel::migration::MigrationTrait;
-use autoxide_kernel::module::{Module, StartContext};
+use autoxide_kernel::module::{Manifest, Module, StartContext};
 
 use crate::access::RequestAuthenticator;
 use crate::api_key::ApiKeyService;
@@ -118,97 +116,45 @@ pub fn module() -> impl Module {
 struct AuthModule {
     /// Có sau `configure`.
     config: Option<AuthConfig>,
-    /// Có sau `start`.
-    state: Option<http::HttpState>,
-    cleanup: Option<Arc<cleanup::Cleanup>>,
-    resets: Option<Arc<reset::PasswordResets>>,
-    login_links: Option<Arc<login_link::LoginLinks>>,
-    invitations: Option<Arc<invitation::Invitations>>,
-    verifications: Option<Arc<verify::EmailVerifications>>,
-    administrator: Option<Arc<doctor::Administrator>>,
-    /// Issuer của máy chủ uỷ quyền OAuth khi bật (cho `doctor`).
-    oauth_issuer: Option<String>,
 }
 
+// Hợp đồng module (D-20261126-module-manifest): `manifest` khai mọi thứ tĩnh, `start` dựng service rồi đăng ký những
+// gì cần service (endpoint, tool MCP, job, event nghe, kiểm tra của `doctor`, hook tách khách, trait cho module khác).
 impl Module for AuthModule {
-    fn navigation(&self) -> autoxide_kernel::module::navigation::Navigation {
-        use autoxide_kernel::module::navigation::{NavGroup, NavItem, Navigation};
-        Navigation::default()
-            .group(NavGroup::new("organization", "Organization", "sitemap", 90))
-            .group(NavGroup::new("customers", "Customers", "users", 60))
-            .group(NavGroup::new("settings", "Settings", "gear", 110))
-            .item(
-                NavItem::new("organization.access", "organization", "People and roles", 20)
-                    .permissions(&[crate::permissions::USERS_READ, crate::permissions::ROLES_READ]),
-            )
-            .item(
-                NavItem::new("customers.accounts", "customers", "Buyer accounts", 10)
-                    .permissions(&[crate::permissions::CUSTOMERS_READ]),
-            )
-            .item(
-                NavItem::new("settings.api_keys", "settings", "API keys", 20)
-                    .mobile(autoxide_kernel::module::navigation::MobilePlacement::Hidden, 20),
-            )
-    }
-
-    fn name(&self) -> &'static str {
-        "auth"
-    }
-
-    // Core không chạy được nếu thiếu module này: `AUTOXIDE_MODULES` không tắt được nó (bước 70 P1).
-    fn essential(&self) -> bool {
-        true
-    }
-
-    // Module buộc phải có (`context.require::<…>()?` trong `start`); bật module này thì chúng được
-    // bật kèm (bước 70 P1). Thứ dùng "nếu có" (`.ok()`) không khai ở đây.
-    fn depends_on(&self) -> Vec<&'static str> {
-        vec!["mail"]
-    }
-
-    fn description(&self) -> &'static str {
-        "User accounts, sign-in with passwords, passkeys and TOTP, access and refresh tokens, \
-         API keys, roles and permissions."
-    }
-
-    // Module nền: không gói nào tắt được (bước 35, D-323).
-    fn features(&self) -> Vec<autoxide_kernel::entitlement::Feature> {
-        vec![api_key::API_KEYS_FEATURE, scim::SCIM_FEATURE]
-    }
-
-    fn limits(&self) -> Vec<autoxide_kernel::entitlement::Limit> {
-        vec![crate::role::MEMBERS_LIMIT]
-    }
-
-    fn always_enabled(&self) -> bool {
-        true
-    }
-
-    fn migrations(&self) -> Vec<Box<dyn MigrationTrait>> {
-        migration::all()
-    }
-
-    fn upgrades(&self) -> Vec<Box<dyn autoxide_kernel::migration::DataUpgrade>> {
-        migration::upgrades()
-    }
-
-    fn org_settings(&self) -> Vec<autoxide_kernel::tenancy::OrgSetting> {
-        settings::all()
-    }
-
-    fn client_config(&self) -> Result<Option<autoxide_kernel::module::ClientSection>, Error> {
-        let section = self.config.as_ref().map_or(Ok(None), client_config::section)?;
-        // Passkey và tự đăng ký là cấu hình theo khách: request xác định được khách thì lấy của khách.
-        Ok(match &self.state {
-            Some(state) => section.map(|section| {
-                section.per_tenant(Arc::new(client_config::TenantSignIn {
-                    passkeys: state.passkeys.clone(),
-                    orgs: state.orgs.clone(),
-                    self_registration: state.self_registration,
-                }))
-            }),
-            None => section,
-        })
+    fn manifest(&self) -> Manifest {
+        Manifest::new(
+            "auth",
+            "User accounts, sign-in with passwords, passkeys and TOTP, access and refresh tokens, \
+             API keys, roles and permissions.",
+        )
+        // Core không chạy được nếu thiếu module này: `AUTOXIDE_MODULES` không tắt được nó (bước 70 P1).
+        .essential()
+        // Module nền: không gói nào tắt được (bước 35, D-323).
+        .always_enabled()
+        // Module buộc phải có (`context.require::<…>()?` trong `start`); bật module này thì chúng được bật kèm (bước
+        // 70 P1). Thứ dùng "nếu có" (`.ok()`) không khai ở đây.
+        .depends_on(["mail"])
+        .features([api_key::API_KEYS_FEATURE, scim::SCIM_FEATURE])
+        .limits([crate::role::MEMBERS_LIMIT])
+        .migrations(migration::all)
+        .upgrades(migration::upgrades)
+        .records(records())
+        .org_settings(settings::all())
+        .tenant_settings(tenant_settings())
+        .retention(self.retention())
+        .permissions(permissions::all())
+        .events(events::all())
+        .schedules([cleanup::schedule()])
+        // `/register` báo 409 khi email đã có tài khoản; `/registrations` trả lời như nhau
+        // (D-20261121-registration-uniform). Hành vi cũ giữ tới ngày sunset.
+        .deprecations([autoxide_kernel::http::Deprecation::post("/register", "2026-11-21")
+            .sunset("2027-05-21")
+            .successor("/api/v1/auth/registrations")])
+        .body_limits(http::oauth::body_limits())
+        .translation("vi", include_str!("../locales/vi.json"))
+        .navigation(navigation())
+        // Tách / gộp khách (bước 38): chính sách ở `relocation.rs`; hook chép rào quyền đóng góp trong `start`.
+        .relocation(relocation::relocation())
     }
 
     fn configure(&mut self, reader: &mut ConfigReader<'_>) -> Result<(), Invalid> {
@@ -216,32 +162,10 @@ impl Module for AuthModule {
         Ok(())
     }
 
-    // Thời hạn lưu dữ liệu cá nhân (bước 37 C5, D-360), đọc từ cấu hình đang có.
-    fn retention(&self) -> Vec<autoxide_kernel::privacy::RetentionPolicy> {
-        use autoxide_kernel::privacy::{DataCategory, Keep, RetentionPolicy};
-        let Some(config) = &self.config else {
-            return Vec::new();
-        };
-        let days = u32::try_from(config.refresh_token_ttl.as_secs() / 86_400).unwrap_or(u32::MAX);
-        vec![
-            RetentionPolicy::new(
-                "auth.accounts",
-                "Accounts (email, name, password hash); kept until the account is deleted.",
-                DataCategory::Basic,
-                Keep::UntilDeleted,
-            ),
-            RetentionPolicy::new(
-                "auth.sessions",
-                "Sign-in sessions and refresh tokens (hashed).",
-                DataCategory::Security,
-                Keep::Days(days.max(1)),
-            )
-            .setting(config::REFRESH_TOKEN_DAYS.name),
-        ]
-    }
-
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
-        context.finder_source(Arc::new(find::Users))?;
+        context.contribute::<dyn autoxide_kernel::unstable::find::FinderSource>(Arc::new(
+            find::Users,
+        ))?;
         // Khách mới có role `admin` (mọi permission) như khách mặc định (bước 33).
         context.contribute::<dyn autoxide_kernel::tenancy::TenantSeed>(Arc::new(
             role::AdminRoleSeed,
@@ -251,10 +175,12 @@ impl Module for AuthModule {
             .clone()
             .ok_or_else(|| Error::internal("module `auth` started before it was configured"))?;
         // Service không giữ database: mỗi hàm nhận khách của request (bước 33).
-        let databases = context.tenancy();
-        let outbox = context.outbox()?;
-        self.cleanup = Some(Arc::new(cleanup::Cleanup));
-        self.administrator = Some(Arc::new(doctor::Administrator { databases: databases.clone() }));
+        // `kernel::<…>()`: một cách lấy mọi handle của kernel; kiểu đích cho trình biên dịch biết lấy handle nào.
+        let databases: autoxide_kernel::tenancy::DatabaseRegistry = context.kernel()?;
+        let outbox: autoxide_kernel::event::Outbox = context.kernel()?;
+        let jobs: autoxide_kernel::job::JobQueue = context.kernel()?;
+        let entitlements: autoxide_kernel::entitlement::EntitlementsHandle = context.kernel()?;
+        let administrator = Arc::new(doctor::Administrator { databases: databases.clone() });
         // Chính sách đăng nhập theo khách (D-20261126-tenant-login-policy): đọc cài đặt ở nút gốc qua `organizations`.
         let policy = policy::TenantPolicy::new(
             context.require::<dyn autoxide_organizations::api::OrgDirectory>().ok(),
@@ -263,7 +189,7 @@ impl Module for AuthModule {
             Passwords::new().with_policy(policy.clone()),
             outbox.clone(),
         ));
-        let secret = match config.token_secret {
+        let secret = match config.token_secret.clone() {
             Some(secret) => secret,
             None => {
                 tracing::warn!(
@@ -324,7 +250,7 @@ impl Module for AuthModule {
             mailer: mailer.clone(),
             translations: context.translations().clone(),
             outbox: outbox.clone(),
-            jobs: context.jobs(),
+            jobs: jobs.clone(),
             links: links.clone(),
             url: config.email_verification_url.clone(),
             report_url: config.email_change_report_url.clone(),
@@ -333,7 +259,7 @@ impl Module for AuthModule {
         let roles = Arc::new(
             RoleService::new(context.permissions().clone(), outbox.clone())
                 .with_translations(context.translations().clone())
-                .with_entitlements(context.entitlements()),
+                .with_entitlements(entitlements.clone()),
         );
         context.usage_counter(&crate::role::MEMBERS_LIMIT, Arc::new(crate::role::MemberCounter))?;
         let mut api_keys = ApiKeyService::new(
@@ -350,7 +276,7 @@ impl Module for AuthModule {
         }
         let api_keys = Arc::new(api_keys);
         let resets = Arc::new(reset::PasswordResets {
-            jobs: context.jobs(),
+            jobs: jobs.clone(),
             users: users.clone(),
             mailer: mailer.clone(),
             translations: context.translations().clone(),
@@ -400,7 +326,7 @@ impl Module for AuthModule {
             outbox.clone(),
         )?
         .map(Arc::new);
-        self.oauth_issuer = oauth.as_ref().map(|oauth| oauth.issuer.clone());
+        let oauth_issuer = oauth.as_ref().map(|oauth| oauth.issuer.clone());
         if let Some(oauth) = &oauth {
             context.provide::<dyn autoxide_kernel::access::AuthorizationServer>(Arc::new(
                 oauth::Metadata(oauth.clone()),
@@ -436,14 +362,16 @@ impl Module for AuthModule {
             mfa: mfa.clone(),
             passkeys: passkeys.clone(),
         }))?;
-        context.personal_data(Arc::new(privacy::AuthPersonalData {
-            users: users.clone(),
-            roles: roles.clone(),
-            sessions: sessions.clone(),
-            api_keys: api_keys.clone(),
-            passkeys: passkeys.clone(),
-            mfa: mfa.clone(),
-        }))?;
+        context.contribute::<dyn autoxide_kernel::privacy::PersonalData>(Arc::new(
+            privacy::AuthPersonalData {
+                users: users.clone(),
+                roles: roles.clone(),
+                sessions: sessions.clone(),
+                api_keys: api_keys.clone(),
+                passkeys: passkeys.clone(),
+                mfa: mfa.clone(),
+            },
+        ))?;
         // Đăng nhập bằng số: `compliance` (đăng ký sau) cắm bộ mã qua `AuthExtensions`.
         let phone = Arc::new(phone::PhoneSignIn::new(
             sessions.clone(),
@@ -465,7 +393,7 @@ impl Module for AuthModule {
         });
         let login_links = Arc::new(login_link::LoginLinks {
             enabled: config.login_link,
-            jobs: context.jobs(),
+            jobs: jobs.clone(),
             users: users.clone(),
             sessions: sessions.clone(),
             mailer: mailer.clone(),
@@ -476,7 +404,6 @@ impl Module for AuthModule {
             minutes: config.login_link_minutes,
             databases: databases.clone(),
         });
-        self.login_links = Some(login_links.clone());
         let oidc = Arc::new(oidc::OidcService {
             enabled: config.oidc,
             providers: oidc::ProviderService {
@@ -491,14 +418,14 @@ impl Module for AuthModule {
             secrets: secrets.as_ref().clone(),
             databases: databases.clone(),
             orgs: context.require::<dyn autoxide_organizations::api::OrgDirectory>().ok(),
-            entitlements: context.entitlements(),
+            entitlements: entitlements.clone(),
             self_registration: config.self_registration,
         });
         let invitations = Arc::new(invitation::Invitations {
             users: users.clone(),
             roles: roles.clone(),
             sessions: sessions.clone(),
-            jobs: context.jobs(),
+            jobs: jobs.clone(),
             mailer: mailer.clone(),
             translations: context.translations().clone(),
             outbox: outbox.clone(),
@@ -506,33 +433,34 @@ impl Module for AuthModule {
             links: links.clone(),
             url: config.invitation_url.clone(),
             days: config.invitation_days,
-            entitlements: context.entitlements(),
+            entitlements: entitlements.clone(),
         });
         context.provide::<dyn api::Invitations>(invitations.clone())?;
-        self.invitations = Some(invitations.clone());
         // Đồng bộ nhân viên qua SCIM (bước 66): khách lấy từ token SCIM qua sổ database.
         let scim = Arc::new(scim::ScimService {
             databases: databases.clone(),
             outbox: outbox.clone(),
-            entitlements: context.entitlements(),
+            entitlements: entitlements.clone(),
             users: users.clone(),
             roles: roles.clone(),
         });
         // Nhóm SCIM chưa có luật ánh xạ vào hộp việc (bước 51 P2).
-        context.work_source(Arc::new(scim::UnmappedGroups))?;
-        self.state = Some(http::HttpState {
+        context.contribute::<dyn autoxide_kernel::unstable::work::WorkSource>(Arc::new(
+            scim::UnmappedGroups,
+        ))?;
+        let state = http::HttpState {
             oauth,
             scim,
             phone,
             oidc,
             support,
-            invitations,
-            login_links,
+            invitations: invitations.clone(),
+            login_links: login_links.clone(),
             delegations,
             guardrails,
             orgs: context.require::<dyn autoxide_organizations::api::OrgDirectory>().ok(),
             reauth,
-            personal_data: context.personal_data_export(),
+            personal_data: context.kernel()?,
             sessions,
             users,
             roles,
@@ -543,175 +471,184 @@ impl Module for AuthModule {
             passkeys,
             self_registration: config.self_registration,
             country_header: config.country_header.clone(),
-        });
-        self.resets = Some(resets);
-        self.verifications = Some(verifications);
+        };
+        self.register(
+            context,
+            &config,
+            state,
+            administrator,
+            oauth_issuer,
+            login_links,
+            invitations,
+            resets,
+            verifications,
+        )
+    }
+}
+
+impl AuthModule {
+    // Phần đăng ký của `start` cần service đã dựng: endpoint, tool MCP, job, kiểm tra của `doctor`, event nghe, bản
+    // sao sandbox, hook tách khách, cấu hình cho giao diện.
+    #[allow(clippy::too_many_arguments)]
+    fn register(
+        &self,
+        context: &mut StartContext<'_>,
+        config: &AuthConfig,
+        state: http::HttpState,
+        administrator: Arc<doctor::Administrator>,
+        oauth_issuer: Option<String>,
+        login_links: Arc<login_link::LoginLinks>,
+        invitations: Arc<invitation::Invitations>,
+        resets: Arc<reset::PasswordResets>,
+        verifications: Arc<verify::EmailVerifications>,
+    ) -> Result<(), Error> {
+        let state = Arc::new(state);
+        context.tools(tools::all(&state))?;
+        // Endpoint của module (`#[endpoint]`), dưới `/api/v1/auth`. Clone trạng thái chỉ là clone vài `Arc`.
+        context.routes(http::endpoints((*state).clone()))?;
+        context.job(JobRegistration::new(cleanup::KIND, Arc::new(cleanup::Cleanup)))?;
+        context
+            .job(JobRegistration::new(reset::SEND_RESET, Arc::new(reset::ResetMailer(resets))))?;
+        context.job(JobRegistration::new(
+            invitation::SEND_INVITATION,
+            Arc::new(invitation::InvitationMailer(invitations)),
+        ))?;
+        context.job(JobRegistration::new(
+            login_link::SEND_LOGIN_LINK,
+            Arc::new(login_link::LoginLinkMailer(login_links)),
+        ))?;
+        context.job(JobRegistration::new(
+            email_report::SEND_EMAIL_CHANGED,
+            Arc::new(email_report::EmailChangedMailer(verifications)),
+        ))?;
+        context.check(autoxide_kernel::doctor::Check::new(
+            "administrator",
+            "An active account with the `admin` role exists, so someone can manage the server.",
+            administrator.clone(),
+        ))?;
+        context.check(autoxide_kernel::doctor::Check::new(
+            "token_secret",
+            "AUTOXIDE_AUTH_TOKEN_SECRET is set, so access tokens survive a restart and work \
+             on every server.",
+            Arc::new(doctor::TokenSecret { configured: config.token_secret.is_some() }),
+        ))?;
+        context.check(autoxide_kernel::doctor::Check::new(
+            "mcp_oauth",
+            "MCP clients (Claude, ChatGPT, IDEs) can sign in with OAuth instead of an API key.",
+            Arc::new(doctor::McpOAuth { issuer: oauth_issuer }),
+        ))?;
+        // Lệnh sinh dữ liệu đo (bước 39 B1): chỉ có khi bật cargo feature `bench-seed`.
+        #[cfg(feature = "bench-seed")]
+        context.task(bench_seed::task(administrator.databases.clone()))?;
+        // Uỷ quyền vào sandbox (bước 38, D-232): nghe event sandbox của kernel; rào quyền theo khách bị xoá.
+        for subscription in sandbox::subscriptions() {
+            context.subscribe(subscription)?;
+        }
+        for subscription in guardrail::subscriptions(Some(state.guardrails.clone())) {
+            context.subscribe(subscription)?;
+        }
+        // Sao role vào sandbox mới (bước 38, D-232).
+        context.contribute::<dyn autoxide_kernel::unstable::tenancy::sandbox::SandboxCopy>(
+            Arc::new(sandbox::RoleCopy { roles: state.roles.clone() }),
+        )?;
+        // Rào quyền chép sang khách mới ngay trong bước mở nó.
+        context.contribute::<dyn autoxide_kernel::tenancy::SwitchHook>(Arc::new(
+            guardrail::GuardrailSwitch(state.guardrails.clone()),
+        ))?;
+        // Passkey và tự đăng ký là cấu hình theo khách: request xác định được khách thì lấy của khách.
+        if let Some(section) = client_config::section(config)? {
+            context.client_config(section.per_tenant(Arc::new(client_config::TenantSignIn {
+                passkeys: state.passkeys.clone(),
+                orgs: state.orgs.clone(),
+                self_registration: state.self_registration,
+            })))?;
+        }
         Ok(())
     }
 
-    fn translations(&self) -> Vec<(&'static str, &'static str)> {
-        vec![("vi", include_str!("../locales/vi.json"))]
-    }
-
-    fn deprecations(&self) -> Vec<autoxide_kernel::http::Deprecation> {
-        // `/register` báo 409 khi email đã có tài khoản; `/registrations` trả lời như nhau
-        // (D-20261121-registration-uniform). Hành vi cũ giữ tới ngày sunset.
-        vec![
-            autoxide_kernel::http::Deprecation::post("/register", "2026-11-21")
-                .sunset("2027-05-21")
-                .successor("/api/v1/auth/registrations"),
-        ]
-    }
-
-    fn records(&self) -> Vec<autoxide_kernel::db::RecordInfo> {
-        vec![
-            autoxide_kernel::db::RecordInfo::of::<api_key::entity::KeyRow>(),
-            autoxide_kernel::db::RecordInfo::of::<api_key::entity::KeyPermissionRow>(),
-            autoxide_kernel::db::RecordInfo::of::<user::entity::UserRow>(),
-            autoxide_kernel::db::RecordInfo::of::<mfa::entity::TotpRow>(),
-            autoxide_kernel::db::RecordInfo::of::<mfa::entity::RecoveryCodeRow>(),
-            autoxide_kernel::db::RecordInfo::of::<passkey::entity::PasskeyRow>(),
-            autoxide_kernel::db::RecordInfo::of::<passkey::entity::CeremonyRow>(),
-            autoxide_kernel::db::RecordInfo::of::<oauth::entity::ClientRow>(),
-            autoxide_kernel::db::RecordInfo::of::<oauth::entity::GrantRow>(),
-            autoxide_kernel::db::RecordInfo::of::<oauth::entity::TokenRow>(),
-            autoxide_kernel::db::RecordInfo::of::<oidc::identity::IdentityRow>(),
-            autoxide_kernel::db::RecordInfo::of::<oidc::provider::ProviderRow>(),
-            autoxide_kernel::db::RecordInfo::of::<support::SupportGrantRow>(),
-            autoxide_kernel::db::RecordInfo::of::<delegation::DelegationRow>(),
-            autoxide_kernel::db::RecordInfo::of::<invitation::InvitationRow>(),
-            autoxide_kernel::db::RecordInfo::of::<guardrail::entity::GuardrailRow>(),
-            autoxide_kernel::db::RecordInfo::of::<scim::entity::ScimTokenRow>(),
-            autoxide_kernel::db::RecordInfo::of::<scim::entity::ScimUserRow>(),
-            autoxide_kernel::db::RecordInfo::of::<scim::entity::ScimGroupRow>(),
-            autoxide_kernel::db::RecordInfo::of::<scim::entity::ScimMemberRow>(),
-            autoxide_kernel::db::RecordInfo::of::<scim::entity::ScimMappingRow>(),
-            autoxide_kernel::db::RecordInfo::of::<scim::entity::ScimGrantRow>(),
-            autoxide_kernel::db::RecordInfo::of::<session::entity::RefreshTokenRow>(),
-            autoxide_kernel::db::RecordInfo::of::<session::challenge::ChallengeRow>(),
-            autoxide_kernel::db::RecordInfo::of::<role::entity::RoleRow>(),
-            autoxide_kernel::db::RecordInfo::of::<role::entity::RolePermissionRow>(),
-            autoxide_kernel::db::RecordInfo::of::<role::entity::UserRoleRow>(),
-        ]
-    }
-
-    fn permissions(&self) -> Vec<Permission> {
-        permissions::all()
-    }
-
-    fn tenant_settings(&self) -> Vec<autoxide_kernel::tenancy::TenantSetting> {
-        let mut settings = vec![api_key::REQUIRE_APPROVAL, step_up::STEP_UP, passkey::TENANT_RP_ID];
-        settings.extend(links::ALL);
-        settings
-    }
-
-    fn events(&self) -> Vec<EventInfo> {
-        events::all()
-    }
-
-    fn jobs(&self) -> Vec<JobRegistration> {
-        let mut jobs = Vec::new();
-        if let Some(cleanup) = &self.cleanup {
-            jobs.push(JobRegistration::new(cleanup::KIND, cleanup.clone()));
-        }
-        if let Some(resets) = &self.resets {
-            let mailer = Arc::new(reset::ResetMailer(resets.clone()));
-            jobs.push(JobRegistration::new(reset::SEND_RESET, mailer));
-        }
-        if let Some(invitations) = &self.invitations {
-            let mailer = Arc::new(invitation::InvitationMailer(invitations.clone()));
-            jobs.push(JobRegistration::new(invitation::SEND_INVITATION, mailer));
-        }
-        if let Some(links) = &self.login_links {
-            let mailer = Arc::new(login_link::LoginLinkMailer(links.clone()));
-            jobs.push(JobRegistration::new(login_link::SEND_LOGIN_LINK, mailer));
-        }
-        if let Some(verifications) = &self.verifications {
-            let mailer = Arc::new(email_report::EmailChangedMailer(verifications.clone()));
-            jobs.push(JobRegistration::new(email_report::SEND_EMAIL_CHANGED, mailer));
-        }
-        jobs
-    }
-
-    fn schedules(&self) -> Vec<Schedule> {
-        vec![cleanup::schedule()]
-    }
-
-    fn checks(&self) -> Vec<autoxide_kernel::doctor::Check> {
-        let Some(administrator) = self.administrator.clone() else {
+    // Thời hạn lưu dữ liệu cá nhân (bước 37 C5, D-360), đọc từ cấu hình đang có.
+    fn retention(&self) -> Vec<autoxide_kernel::privacy::RetentionPolicy> {
+        use autoxide_kernel::privacy::{DataCategory, Keep, RetentionPolicy};
+        let Some(config) = &self.config else {
             return Vec::new();
         };
-        // `administrator` chỉ có sau `start`, mà `start` cần `config`: có cái này là có cái kia.
-        let configured = self.config.as_ref().is_some_and(|config| config.token_secret.is_some());
+        let days = u32::try_from(config.refresh_token_ttl.as_secs() / 86_400).unwrap_or(u32::MAX);
         vec![
-            autoxide_kernel::doctor::Check::new(
-                "administrator",
-                "An active account with the `admin` role exists, so someone can manage the server.",
-                administrator,
+            RetentionPolicy::new(
+                "auth.accounts",
+                "Accounts (email, name, password hash); kept until the account is deleted.",
+                DataCategory::Basic,
+                Keep::UntilDeleted,
             ),
-            autoxide_kernel::doctor::Check::new(
-                "token_secret",
-                "AUTOXIDE_AUTH_TOKEN_SECRET is set, so access tokens survive a restart and work \
-                 on every server.",
-                Arc::new(doctor::TokenSecret { configured }),
-            ),
-            autoxide_kernel::doctor::Check::new(
-                "mcp_oauth",
-                "MCP clients (Claude, ChatGPT, IDEs) can sign in with OAuth instead of an API key.",
-                Arc::new(doctor::McpOAuth { issuer: self.oauth_issuer.clone() }),
-            ),
+            RetentionPolicy::new(
+                "auth.sessions",
+                "Sign-in sessions and refresh tokens (hashed).",
+                DataCategory::Security,
+                Keep::Days(days.max(1)),
+            )
+            .setting(config::REFRESH_TOKEN_DAYS.name),
         ]
     }
+}
 
-    // Lệnh sinh dữ liệu đo (bước 39 B1): chỉ có khi bật cargo feature `bench-seed`.
-    #[cfg(feature = "bench-seed")]
-    fn tasks(&self) -> Vec<autoxide_kernel::task::Task> {
-        self.administrator
-            .as_ref()
-            .map(|administrator| vec![bench_seed::task(administrator.databases.clone())])
-            .unwrap_or_default()
-    }
+// Menu của giao diện quản trị.
+fn navigation() -> autoxide_kernel::module::navigation::Navigation {
+    use autoxide_kernel::module::navigation::{NavGroup, NavItem, Navigation};
+    Navigation::default()
+        .group(NavGroup::new("organization", "Organization", "sitemap", 90))
+        .group(NavGroup::new("customers", "Customers", "users", 60))
+        .group(NavGroup::new("settings", "Settings", "gear", 110))
+        .item(
+            NavItem::new("organization.access", "organization", "People and roles", 20)
+                .permissions(&[crate::permissions::USERS_READ, crate::permissions::ROLES_READ]),
+        )
+        .item(
+            NavItem::new("customers.accounts", "customers", "Buyer accounts", 10)
+                .permissions(&[crate::permissions::CUSTOMERS_READ]),
+        )
+        .item(
+            NavItem::new("settings.api_keys", "settings", "API keys", 20)
+                .mobile(autoxide_kernel::module::navigation::MobilePlacement::Hidden, 20),
+        )
+}
 
-    fn tools(&self) -> Vec<autoxide_kernel::mcp::Tool> {
-        self.state.clone().map_or_else(Vec::new, |state| tools::all(&Arc::new(state)))
-    }
+// Mọi bản ghi (`#[derive(Record)]`) của module, cho bước đối chiếu lúc khởi động.
+fn records() -> Vec<autoxide_kernel::db::RecordInfo> {
+    vec![
+        autoxide_kernel::db::RecordInfo::of::<api_key::entity::KeyRow>(),
+        autoxide_kernel::db::RecordInfo::of::<api_key::entity::KeyPermissionRow>(),
+        autoxide_kernel::db::RecordInfo::of::<user::entity::UserRow>(),
+        autoxide_kernel::db::RecordInfo::of::<mfa::entity::TotpRow>(),
+        autoxide_kernel::db::RecordInfo::of::<mfa::entity::RecoveryCodeRow>(),
+        autoxide_kernel::db::RecordInfo::of::<passkey::entity::PasskeyRow>(),
+        autoxide_kernel::db::RecordInfo::of::<passkey::entity::CeremonyRow>(),
+        autoxide_kernel::db::RecordInfo::of::<oauth::entity::ClientRow>(),
+        autoxide_kernel::db::RecordInfo::of::<oauth::entity::GrantRow>(),
+        autoxide_kernel::db::RecordInfo::of::<oauth::entity::TokenRow>(),
+        autoxide_kernel::db::RecordInfo::of::<oidc::identity::IdentityRow>(),
+        autoxide_kernel::db::RecordInfo::of::<oidc::provider::ProviderRow>(),
+        autoxide_kernel::db::RecordInfo::of::<support::SupportGrantRow>(),
+        autoxide_kernel::db::RecordInfo::of::<delegation::DelegationRow>(),
+        autoxide_kernel::db::RecordInfo::of::<invitation::InvitationRow>(),
+        autoxide_kernel::db::RecordInfo::of::<guardrail::entity::GuardrailRow>(),
+        autoxide_kernel::db::RecordInfo::of::<scim::entity::ScimTokenRow>(),
+        autoxide_kernel::db::RecordInfo::of::<scim::entity::ScimUserRow>(),
+        autoxide_kernel::db::RecordInfo::of::<scim::entity::ScimGroupRow>(),
+        autoxide_kernel::db::RecordInfo::of::<scim::entity::ScimMemberRow>(),
+        autoxide_kernel::db::RecordInfo::of::<scim::entity::ScimMappingRow>(),
+        autoxide_kernel::db::RecordInfo::of::<scim::entity::ScimGrantRow>(),
+        autoxide_kernel::db::RecordInfo::of::<session::entity::RefreshTokenRow>(),
+        autoxide_kernel::db::RecordInfo::of::<session::challenge::ChallengeRow>(),
+        autoxide_kernel::db::RecordInfo::of::<role::entity::RoleRow>(),
+        autoxide_kernel::db::RecordInfo::of::<role::entity::RolePermissionRow>(),
+        autoxide_kernel::db::RecordInfo::of::<role::entity::UserRoleRow>(),
+    ]
+}
 
-    fn body_limits(&self) -> Vec<autoxide_kernel::http::BodyLimit> {
-        http::oauth::body_limits()
-    }
-
-    // Endpoint của module (`#[endpoint]`), dưới `/api/v1/auth`. Clone trạng thái chỉ là clone vài `Arc`.
-    fn endpoints(&self) -> autoxide_kernel::http::Routes {
-        self.state.clone().map_or_else(autoxide_kernel::http::Routes::new, http::endpoints)
-    }
-
-    // Tách / gộp khách (bước 38): chính sách ở `relocation.rs`.
-    fn relocation(&self) -> autoxide_kernel::tenancy::Relocation {
-        let relocation = relocation::relocation();
-        // Rào quyền chép sang khách mới ngay trong bước mở nó (gọi sau `start`).
-        match &self.state {
-            Some(state) => {
-                relocation.on_switch(Arc::new(guardrail::GuardrailSwitch(state.guardrails.clone())))
-            }
-            None => relocation,
-        }
-    }
-
-    // Uỷ quyền vào sandbox (bước 38, D-232): nghe event sandbox của kernel.
-    fn subscriptions(&self) -> Vec<autoxide_kernel::event::Subscription> {
-        let mut subscriptions = sandbox::subscriptions();
-        let guardrails = self.state.as_ref().map(|state| state.guardrails.clone());
-        subscriptions.extend(guardrail::subscriptions(guardrails));
-        subscriptions
-    }
-
-    // Sao role vào sandbox mới (bước 38, D-232).
-    fn sandbox_copy(
-        &self,
-    ) -> Option<Arc<dyn autoxide_kernel::unstable::tenancy::sandbox::SandboxCopy>> {
-        let roles = self.state.as_ref()?.roles.clone();
-        Some(Arc::new(sandbox::RoleCopy { roles }))
-    }
+fn tenant_settings() -> Vec<autoxide_kernel::tenancy::TenantSetting> {
+    let mut settings = vec![api_key::REQUIRE_APPROVAL, step_up::STEP_UP, passkey::TENANT_RP_ID];
+    settings.extend(links::ALL);
+    settings
 }
 
 /// Khoá ký token ngẫu nhiên 256 bit, khi người cài chưa đặt khoá.

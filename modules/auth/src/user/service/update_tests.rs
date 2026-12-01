@@ -171,7 +171,7 @@ async fn cat_cua_vao_tai_khoan_ghi_event_access_revoked() {
         let reasons: Vec<serde_json::Value> = rows
             .iter()
             .map(|(raw,)| {
-                let payload: serde_json::Value = serde_json::from_str(&raw).unwrap();
+                let payload: serde_json::Value = serde_json::from_str(raw).unwrap();
                 assert_eq!(payload["after"]["user_id"], ada.id.to_string());
                 payload["after"]["reason"].clone()
             })
