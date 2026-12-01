@@ -448,7 +448,7 @@ async fn outbox_count(app: &TestApp) -> i64 {
 }
 
 /// Thân của `publish` không bắt buộc: rỗng thì như mặc định; có thân thì đọc như mọi thân JSON (`ValidJson`):
-/// JSON hỏng 400 `invalid_json`, trường lạ 422 `invalid_body`.
+/// JSON hỏng 400 `invalid_json`, trường lạ 422 `invalid_body`, thiếu `Content-Type` 415.
 #[tokio::test]
 async fn dang_bai_than_tuy_chon() {
     TestDatabase::run(async |test| {
@@ -483,6 +483,18 @@ async fn dang_bai_than_tuy_chon() {
         assert_eq!(
             (unknown.status_code(), unknown.json()["code"].as_str()),
             (StatusCode::UNPROCESSABLE_ENTITY, Some("invalid_body"))
+        );
+        let untyped = app
+            .request(Method::POST, &uri)
+            .token("admin")
+            .header("if-match", "*")
+            .chunks([br#"{"ai_reviewed": false}"#.to_vec()])
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(
+            (untyped.status_code(), untyped.json()["code"].as_str()),
+            (StatusCode::UNSUPPORTED_MEDIA_TYPE, Some("unsupported_media_type"))
         );
         let empty = raw("  ").await;
         assert_eq!(empty.status_code(), StatusCode::OK, "{}", empty.json());
