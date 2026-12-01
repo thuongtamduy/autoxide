@@ -2,6 +2,9 @@
 //! `/api/v1/compliance`, kèm hai endpoint công khai cho giao diện: cấu hình đồng ý (chỉ trả mã của nhóm
 //! người xem đã đồng ý) và ghi bằng chứng đồng ý ẩn danh.
 
+use autoxide_kernel::http::{
+    NoContent, Params, Path, Query, Routes, Schema, State, Validate, endpoint,
+};
 use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 
@@ -12,33 +15,32 @@ use autoxide_kernel::i18n::Language;
 use autoxide_kernel::mail::MailTemplate;
 use autoxide_kernel::pagination::{NaturalOrderPageQuery, Page, PageQuery, PageRequest, page_of};
 use autoxide_kernel::response::{Created, Data, Problem};
+use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::tenancy::{Site, SiteQuery};
 use autoxide_kernel::version::Tagged;
-use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
-use utoipa::{IntoParams, ToSchema};
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::entity::tracking_tag;
 use crate::permissions::TRACKING_MANAGE;
 use crate::service::ComplianceService;
 use crate::tracking::{Banner, BannerChange, PROVIDERS, provider};
 
-pub(crate) fn routes(service: Arc<ComplianceService>) -> OpenApiRouter {
-    OpenApiRouter::new()
-        .routes(routes!(list_providers))
-        .routes(routes!(list_tags, create_tag))
-        .routes(routes!(get_tag, update_tag, delete_tag))
-        .routes(routes!(get_cookie_settings, set_cookie_settings))
-        .routes(routes!(cookie_stats))
-        .routes(routes!(public_consent_config))
-        .routes(routes!(record_cookie_consent))
-        .with_state(service)
+pub(crate) fn routes() -> Routes<Arc<ComplianceService>> {
+    routes![
+        list_providers,
+        list_tags,
+        create_tag,
+        get_tag,
+        update_tag,
+        delete_tag,
+        get_cookie_settings,
+        set_cookie_settings,
+        cookie_stats,
+        public_consent_config,
+        record_cookie_consent,
+    ]
 }
 
 // Câu chữ của banner theo cặp (tiêu đề, nội dung) dùng `MailTemplate` để có bản dịch ở
@@ -82,7 +84,7 @@ const MARKETING: MailTemplate = MailTemplate::new(
 );
 
 /// A built-in tracking provider.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = ComplianceTrackingProvider)]
 pub(crate) struct ProviderResponse {
     /// Key to use in `provider`, e.g. `ga4`.
@@ -99,7 +101,7 @@ pub(crate) struct ProviderResponse {
 }
 
 /// A tracking tag of a website.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = ComplianceTrackingTag)]
 pub(crate) struct TagResponse {
     pub id: Uuid,
@@ -132,7 +134,7 @@ impl From<tracking_tag::Model> for TagResponse {
 }
 
 /// The cookie banner of a website.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = ComplianceCookieSettings)]
 pub(crate) struct SettingsResponse {
     pub org_id: Uuid,
@@ -169,12 +171,11 @@ impl From<Banner> for SettingsResponse {
 ///
 /// Requires `compliance.tracking.manage`. Tenants only enter the tracking ID of these; no script.
 /// By key (A→Z unless `order=desc`); paged with `limit` / `cursor`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/tracking-providers",
-    extensions(("x-permissions" = json!(["compliance.tracking.manage"]))),
+    permission = "compliance.tracking.manage",
     operation_id = "list_compliance_tracking_providers",
-    security(("bearer" = [])),
     params(NaturalOrderPageQuery),
     responses(
         (status = 200, description = "One page of the providers.", body = Page<ProviderResponse>),
@@ -208,7 +209,7 @@ pub(crate) fn providers() -> Vec<ProviderResponse> {
 }
 
 /// Which tags.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct TagsQuery {
     /// Only the tags of this unit (website).
@@ -216,7 +217,7 @@ pub(crate) struct TagsQuery {
 }
 
 /// A tag to add.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = ComplianceTrackingTagRequest)]
 pub(crate) struct TagRequest {
@@ -229,7 +230,7 @@ pub(crate) struct TagRequest {
 }
 
 /// Changes to a tag.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = ComplianceTrackingTagChange)]
 pub(crate) struct TagChange {
@@ -241,12 +242,11 @@ pub(crate) struct TagChange {
 /// List the tracking tags of websites.
 ///
 /// Requires `compliance.tracking.manage`; only units in your scope.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/tracking-tags",
-    extensions(("x-permissions" = json!(["compliance.tracking.manage"]))),
+    permission = "compliance.tracking.manage",
     operation_id = "list_compliance_tracking_tags",
-    security(("bearer" = [])),
     params(TagsQuery, PageQuery),
     responses(
         (status = 200, description = "One page of tags.", body = Page<TagResponse>),
@@ -273,12 +273,11 @@ async fn list_tags(
 /// Requires `compliance.tracking.manage` on the unit. Only the ID; it loads only after the visitor
 /// consents to its category, and the provider is listed as a recipient of personal data in
 /// `GET /public/purposes`. The cookie policy version changes when a new provider becomes active.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/tracking-tags",
-    extensions(("x-permissions" = json!(["compliance.tracking.manage"]))),
+    permission = "compliance.tracking.manage",
     operation_id = "create_compliance_tracking_tag",
-    security(("bearer" = [])),
     request_body = TagRequest,
     responses(
         (status = 201, description = "The tag.", body = Data<TagResponse>, headers(("Location" = String, description = "Path of the tag."))),
@@ -304,12 +303,11 @@ async fn create_tag(
 /// Get a tracking tag.
 ///
 /// Requires `compliance.tracking.manage` on its unit.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/tracking-tags/{id}",
-    extensions(("x-permissions" = json!(["compliance.tracking.manage"]))),
+    permission = "compliance.tracking.manage",
     operation_id = "get_compliance_tracking_tag",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the tag.")),
     responses(
         (status = 200, description = "The tag.", body = Data<TagResponse>),
@@ -330,12 +328,11 @@ async fn get_tag(
 /// Pause, resume or change the ID of a tracking tag.
 ///
 /// Requires `compliance.tracking.manage` on its unit.
-#[utoipa::path(
+#[endpoint(
     patch,
     path = "/tracking-tags/{id}",
-    extensions(("x-permissions" = json!(["compliance.tracking.manage"]))),
+    permission = "compliance.tracking.manage",
     operation_id = "update_compliance_tracking_tag",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the tag.")),
     request_body = TagChange,
     responses(
@@ -363,12 +360,11 @@ async fn update_tag(
 /// Requires `compliance.tracking.manage` on its unit.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/tracking-tags/{id}",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["compliance.tracking.manage"]))),
+    permission = "compliance.tracking.manage", approval = "agent",
     operation_id = "delete_compliance_tracking_tag",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the tag.")),
     responses(
         (status = 204, description = "Removed."),
@@ -382,20 +378,19 @@ async fn delete_tag(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
-) -> Result<StatusCode, Error> {
+) -> Result<NoContent, Error> {
     service.delete_tag(&tenant, &principal, id).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(NoContent)
 }
 
 /// Get the cookie banner settings of a website.
 ///
 /// Requires `compliance.tracking.manage` on the unit.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/cookie-settings/{org_id}",
-    extensions(("x-permissions" = json!(["compliance.tracking.manage"]))),
+    permission = "compliance.tracking.manage",
     operation_id = "get_compliance_cookie_settings",
-    security(("bearer" = [])),
     params(("org_id" = Uuid, Path, description = "Unit of the website.")),
     responses(
         (status = 200, description = "The settings.", body = Data<SettingsResponse>),
@@ -414,7 +409,7 @@ async fn get_cookie_settings(
 }
 
 /// Cookie banner settings to save.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = ComplianceCookieSettingsRequest)]
 pub(crate) struct SettingsRequest {
@@ -429,12 +424,11 @@ pub(crate) struct SettingsRequest {
 ///
 /// Requires `compliance.tracking.manage` on the unit. Changing the categories asked about raises
 /// the policy version (visitors are asked again).
-#[utoipa::path(
+#[endpoint(
     put,
     path = "/cookie-settings/{org_id}",
-    extensions(("x-permissions" = json!(["compliance.tracking.manage"]))),
+    permission = "compliance.tracking.manage",
     operation_id = "set_compliance_cookie_settings",
-    security(("bearer" = [])),
     params(("org_id" = Uuid, Path, description = "Unit of the website.")),
     request_body = SettingsRequest,
     responses(
@@ -463,7 +457,7 @@ async fn set_cookie_settings(
 }
 
 /// Which website.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct StatsQuery {
     /// Unit of the website.
@@ -471,7 +465,7 @@ pub(crate) struct StatsQuery {
 }
 
 /// Consent counts of a website.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = ComplianceCookieStats)]
 pub(crate) struct StatsResponse {
     pub org_id: Uuid,
@@ -484,7 +478,7 @@ pub(crate) struct StatsResponse {
 }
 
 /// How many accepted a category.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = ComplianceCookieCategoryCount)]
 pub(crate) struct CategoryCount {
     pub category: String,
@@ -495,12 +489,11 @@ pub(crate) struct CategoryCount {
 ///
 /// Requires `compliance.tracking.manage` on the unit. Totals of the last 30 days only, never single
 /// records.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/cookie-consents/stats",
-    extensions(("x-permissions" = json!(["compliance.tracking.manage"]))),
+    permission = "compliance.tracking.manage",
     operation_id = "get_compliance_cookie_stats",
-    security(("bearer" = [])),
     params(StatsQuery),
     responses(
         (status = 200, description = "The counts.", body = Data<StatsResponse>),
@@ -531,7 +524,7 @@ async fn cookie_stats(
 }
 
 /// What the interface needs for the cookie banner.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct ConfigQuery {
     /// Categories the visitor already accepted (comma-separated, e.g. `analytics,marketing`), read
@@ -542,7 +535,7 @@ pub(crate) struct ConfigQuery {
 }
 
 /// A text of the banner.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = ComplianceBannerText)]
 pub(crate) struct BannerText {
     pub text: String,
@@ -551,7 +544,7 @@ pub(crate) struct BannerText {
 }
 
 /// A consent category of the banner.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = ComplianceConsentCategory)]
 pub(crate) struct CategoryResponse {
     /// `necessary`, `preferences`, `analytics` or `marketing`.
@@ -567,7 +560,7 @@ pub(crate) struct CategoryResponse {
 }
 
 /// A provider listed in a category.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = ComplianceConsentProvider)]
 pub(crate) struct CategoryProvider {
     pub key: String,
@@ -576,7 +569,7 @@ pub(crate) struct CategoryProvider {
 }
 
 /// A tag to load now.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = ComplianceTagToLoad)]
 pub(crate) struct LoadTag {
     pub provider: String,
@@ -588,7 +581,7 @@ pub(crate) struct LoadTag {
 }
 
 /// The cookie banner and the tags to load.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = ComplianceConsentConfig)]
 pub(crate) struct ConsentConfigResponse {
     /// `false`: show no banner and load no tag.
@@ -625,10 +618,10 @@ fn render(
 /// No sign-in (the tenant and website come from the domain or `?site=`). Without `granted` no tag is
 /// returned: nothing loads before consent. Rejecting all is as easy as accepting all, and no
 /// category is preselected. Load the tags after the page renders.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/public/consent-config",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "get_public_compliance_consent_config",
     params(ConfigQuery, SiteQuery),
     responses(
@@ -729,7 +722,7 @@ async fn public_consent_config(
 }
 
 /// A visitor's choice to record.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = ComplianceCookieConsentRequest)]
 pub(crate) struct ConsentRequest {
@@ -748,10 +741,10 @@ pub(crate) struct ConsentRequest {
 /// categories, the policy version and a hash of the network block — never the raw IP. A signed-in
 /// visitor's choice is also written to the consent ledger (purposes `analytics` / `marketing`).
 /// Limited per network block per hour.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/public/cookie-consents",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "record_public_compliance_cookie_consent",
     params(SiteQuery),
     request_body = ConsentRequest,
@@ -769,7 +762,7 @@ async fn record_cookie_consent(
     principal: Option<Principal>,
     client: ClientInfo,
     ValidJson(input): ValidJson<ConsentRequest>,
-) -> Result<StatusCode, Error> {
+) -> Result<NoContent, Error> {
     service
         .record_cookie_consent(
             &tenant,
@@ -781,5 +774,5 @@ async fn record_cookie_consent(
             input.policy_version,
         )
         .await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(NoContent)
 }

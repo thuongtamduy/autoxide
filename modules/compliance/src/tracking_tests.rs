@@ -5,8 +5,8 @@
 //! được, `csp_hosts` chỉ gồm nhà cung cấp đang bật.
 
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, root_of};
+use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::StatusCode;
 use sea_orm::EntityTrait;
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -58,7 +58,7 @@ async fn consent(
     if let Some(who) = who {
         request = request.token(who);
     }
-    request.send().await.unwrap().status()
+    request.send().await.unwrap().status_code()
 }
 
 #[tokio::test]

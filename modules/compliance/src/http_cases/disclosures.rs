@@ -1,12 +1,13 @@
 //! Route cung cấp thông tin cho cơ quan (D-364).
 
 use super::*;
+use autoxide_kernel::http::{Params, Schema, endpoint};
 use autoxide_kernel::time::Timestamp;
 
 // ---- Cung cấp thông tin cho cơ quan --------------------------------------------------------------
 
 /// A disclosure of information to a competent authority.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = ComplianceDisclosure)]
 pub(crate) struct DisclosureResponse {
     pub id: Uuid,
@@ -47,7 +48,7 @@ impl From<disclosure::Model> for DisclosureResponse {
 }
 
 /// Which disclosures.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct DisclosureQuery {
     /// Only the disclosures of this case.
@@ -55,7 +56,7 @@ pub(crate) struct DisclosureQuery {
 }
 
 /// A request of a competent authority for information about a seller.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = ComplianceDisclosureRequest)]
 pub(crate) struct DisclosureRequest {
@@ -80,12 +81,11 @@ pub(crate) struct DisclosureRequest {
 /// List disclosures to authorities.
 ///
 /// Requires `compliance.disclosures.manage`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/disclosures",
-    extensions(("x-permissions" = json!(["compliance.disclosures.manage"]))),
+    permission = "compliance.disclosures.manage",
     operation_id = "list_compliance_disclosures",
-    security(("bearer" = [])),
     params(DisclosureQuery, PageQuery),
     responses(
         (status = 200, description = "One page of disclosures (field names, no values).", body = Page<DisclosureResponse>),
@@ -114,12 +114,11 @@ pub(super) async fn list_disclosures(
 /// `compliance.session_required`). The answer has the values once; the record keeps the
 /// authority, its request, the legal basis and the names of the fields, and the event
 /// `compliance.disclosure_recorded` goes to the audit log.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/disclosures",
-    extensions(("x-permissions" = json!(["compliance.disclosures.manage"]))),
+    permission = "compliance.disclosures.manage",
     operation_id = "record_compliance_disclosure",
-    security(("bearer" = [])),
     request_body = DisclosureRequest,
     responses(
         (status = 201, description = "The record, with `values`.", body = Data<DisclosureResponse>, headers(("Location" = String, description = "Path of the list of disclosures."))),

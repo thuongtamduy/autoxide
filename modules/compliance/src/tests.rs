@@ -10,8 +10,8 @@ use std::time::Duration;
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::identity::IdentityVerifier;
 use autoxide_kernel::tenancy::DEFAULT_TENANT;
+use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{FakeIdentityVerifier, TestApp, TestDatabase};
-use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -58,14 +58,14 @@ pub(crate) async fn call(
     who: &str,
     body: Option<Value>,
 ) -> (StatusCode, Value) {
-    let method = Method::from_bytes(method.as_bytes()).unwrap();
+    let method = Method::from_name(method).unwrap();
     let mut request = app.request(method, &format!("/api/v1/compliance{uri}")).token(who);
     if let Some(body) = body {
         request = request.json(body);
     }
     let answer = request.send().await.unwrap();
     let body = if answer.body().is_empty() { Value::Null } else { answer.json() };
-    (answer.status(), body)
+    (answer.status_code(), body)
 }
 
 pub(crate) async fn run_jobs(app: &TestApp) {
@@ -94,7 +94,7 @@ pub(crate) async fn callback(app: &TestApp, reference: &str) -> StatusCode {
     for (name, value) in &headers {
         request = request.header(name, value);
     }
-    request.header("content-type", "application/json").send().await.unwrap().status()
+    request.header("content-type", "application/json").send().await.unwrap().status_code()
 }
 
 #[tokio::test]
@@ -506,7 +506,7 @@ struct FakeAuth;
 
 struct FakeNames;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl autoxide_kernel::resource::ResourceResolver for FakeNames {
     async fn resolve(
         &self,

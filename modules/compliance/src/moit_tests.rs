@@ -10,8 +10,8 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::module::{Module, StartContext};
 use autoxide_kernel::resource::{Resource, ResourceResolver};
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgId, OrgTree, TenantContext, TenantId};
+use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::StatusCode;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -24,7 +24,7 @@ const DRAFT: Uuid = Uuid::from_u128(200);
 
 struct FakePages;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl ResourceResolver for FakePages {
     async fn resolve(&self, _: &TenantContext, id: &str) -> Result<Option<Resource>, Error> {
         Ok(if id == PUBLISHED.to_string() {
@@ -272,7 +272,7 @@ async fn danh_sach_kiem_doi_theo_phien_ban_quy_tac() {
 
 struct SellerInfo(bool);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl Fact for SellerInfo {
     async fn holds(&self, _: TenantId, website: &WebsiteRef) -> Result<bool, Error> {
         assert_eq!(website.kind, "platform");

@@ -11,8 +11,8 @@
 //! - Bằng chứng đồng ý ẩn danh: `consent_id` do giao diện tạo, nhóm, phiên bản, IP băm; giữ theo quy tắc
 //!   `privacy.consent_proof_days`. Người đã đăng nhập thì ghi thêm vào sổ đồng ý chung.
 
+use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
 use std::collections::BTreeSet;
 use std::net::IpAddr;
 use std::sync::Arc;
@@ -843,7 +843,7 @@ impl ComplianceService {
     ) -> Result<Stats, Error> {
         principal.require(&TRACKING_MANAGE)?;
         let org = self.tracking_org(tenant, principal, Some(org)).await?;
-        let since = Timestamp::now() - SignedDuration::from_hours(24 * 30);
+        let since = Timestamp::now() - Duration::from_hours(24 * 30);
         let read = tenant.database().read();
         let base = || {
             cookie_consent::Entity::find()
@@ -886,7 +886,7 @@ impl ComplianceService {
             deleted += cookie_consent::Entity::delete_many()
                 .filter(
                     cookie_consent::Column::CreatedAt
-                        .lt(Timestamp::now() - SignedDuration::from_hours(24 * (i64::from(days)))),
+                        .lt(Timestamp::now() - Duration::from_hours(24 * (i64::from(days)))),
                 )
                 .scoped(&tenant)
                 .exec(database.write())
@@ -900,7 +900,7 @@ impl ComplianceService {
 /// Job hằng ngày `compliance.consent_proof_purge`.
 pub(crate) struct PurgeJob(pub Arc<ComplianceService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for PurgeJob {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         self.0.purge_cookie_consents(&job.database).await.map(|_| ())

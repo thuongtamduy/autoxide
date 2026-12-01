@@ -7,8 +7,8 @@
 //! NĐ 248/2026/NĐ-CP (từ 01/7/2026, thay NĐ 85/2021/NĐ-CP; cung cấp thông tin khi cơ quan yêu cầu), Luật Bảo vệ dữ liệu cá nhân
 //! 91/2025/QH15 (cung cấp dữ liệu cá nhân theo yêu cầu của cơ quan có thẩm quyền).
 
+use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
 use std::collections::BTreeMap;
 
 use autoxide_kernel::access::Principal;
@@ -113,7 +113,7 @@ impl ComplianceService {
         }
         let at = now();
         let requested_at = input.requested_at.unwrap_or(at);
-        if requested_at > at + SignedDuration::from_mins(5) {
+        if requested_at > at + Duration::from_mins(5) {
             problems.push(FieldError::new("requested_at", "range", "must not be in the future"));
         }
         if !problems.is_empty() {
