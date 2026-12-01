@@ -1,7 +1,7 @@
 //! Đọc công khai vị trí banner (bước 55, D-236): không cần đăng nhập; khách theo tên miền /
 //! header, website theo `site`. `Cache-Control: public, max-age=<tới mốc gần nhất>` và `ETag` (→ 304).
 
-use autoxide_kernel::http::{Params, Path, Query, Schema, State, endpoint};
+use autoxide_kernel::http::{Params, Path, PublicCache, Query, Schema, State, endpoint};
 use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 
@@ -9,8 +9,6 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::response::{Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::tenancy::{Site, SiteQuery};
-use axum::http::{HeaderValue, header};
-use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -139,33 +137,20 @@ pub(crate) fn placement(ready: ReadyPlacement) -> PublicPlacement {
     }
 }
 
-/// Câu trả lời công khai: `ETag` là dấu vân tay của thân (cùng khách), `max-age` tới mốc gần nhất.
+/// Câu trả lời công khai: `ETag` là dấu vân tay của thân (cùng khách), `max-age` tới mốc gần nhất. `If-None-Match`
+/// khớp thì lớp 304 của kernel trả 304.
 fn respond<T: Serialize>(
     tenant: &TenantContext,
     data: T,
     result_max_age: i64,
-    headers: &axum::http::HeaderMap,
-) -> Result<Response, Error> {
+) -> Result<PublicCache<Data<T>>, Error> {
     let body = Data { data };
     let etag = fingerprint(tenant, &body)?;
-    let mut response = if autoxide_kernel::version::if_none_match(headers, &etag) {
-        axum::http::StatusCode::NOT_MODIFIED.into_response()
-    } else {
-        body.into_response()
+    let cache = match u32::try_from(result_max_age) {
+        Ok(seconds) if seconds > 0 => PublicCache::new(body, seconds),
+        _ => PublicCache::revalidate(body),
     };
-    let cache = if result_max_age > 0 {
-        format!("public, max-age={result_max_age}")
-    } else {
-        "public, no-cache".to_owned()
-    };
-    let out = response.headers_mut();
-    if let Ok(value) = HeaderValue::from_str(&etag) {
-        out.insert(header::ETAG, value);
-    }
-    if let Ok(value) = HeaderValue::from_str(&cache) {
-        out.insert(header::CACHE_CONTROL, value);
-    }
-    Ok(response)
+    Ok(cache.with_etag(Some(etag)))
 }
 
 fn fingerprint<T: Serialize>(tenant: &TenantContext, value: &T) -> Result<String, Error> {
@@ -206,10 +191,9 @@ pub(crate) async fn list_public_placements(
     State(service): State<Arc<ContentService>>,
     tenant: TenantContext,
     site: Site,
-    headers: axum::http::HeaderMap,
     Query(keys): Query<KeysQuery>,
     Query(query): Query<PageQuery>,
-) -> Result<Response, Error> {
+) -> Result<PublicCache<Data<PublicPlacementsResponse>>, Error> {
     let keys: Vec<String> = keys.keys.split(',').map(str::to_owned).collect();
     let found = service
         .public_placements(&tenant, &site, &keys, &page(&query), Timestamp::now(), false)
@@ -219,7 +203,7 @@ pub(crate) async fn list_public_placements(
         locale,
         placements: placements.into_iter().map(placement).collect(),
     };
-    respond(&tenant, data, max_age, &headers)
+    respond(&tenant, data, max_age)
 }
 
 /// Read one placement (public).
@@ -244,10 +228,9 @@ pub(crate) async fn get_public_placement(
     State(service): State<Arc<ContentService>>,
     tenant: TenantContext,
     site: Site,
-    headers: axum::http::HeaderMap,
     Path(key): Path<String>,
     Query(query): Query<PageQuery>,
-) -> Result<Response, Error> {
+) -> Result<PublicCache<Data<PublicPlacement>>, Error> {
     let found = service
         .public_placements(&tenant, &site, &[key], &page(&query), Timestamp::now(), true)
         .await?;
@@ -257,5 +240,5 @@ pub(crate) async fn get_public_placement(
         .into_iter()
         .next()
         .ok_or_else(|| Error::internal("a strict read returned no placement"))?;
-    respond(&tenant, placement(ready), max_age, &headers)
+    respond(&tenant, placement(ready), max_age)
 }

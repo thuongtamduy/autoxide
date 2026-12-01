@@ -3,23 +3,22 @@
 //! Câu đếm dùng index `(tenant_id, review_requested_at, id)` (migration m0015).
 
 use autoxide_kernel::access::{OrgTarget, Permission, Principal};
+use autoxide_kernel::db::{Col, Cond, Queries as _};
 use autoxide_kernel::error::Error;
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::work::{Severity, WorkItem, WorkSource};
-use sea_orm::{ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder, QuerySelect};
+use uuid::Uuid;
 
-use crate::entity::entry::{Column, Entity};
+use crate::entries::Entry;
 use crate::permissions::CONTENT_PUBLISH;
 
 /// `content.review`: mục chờ duyệt.
 pub(crate) struct Review;
 
-fn waiting(
-    tenant: &TenantContext,
-    principal: &Principal,
-) -> Result<sea_orm::Select<Entity>, Error> {
-    let scope = principal.scope_condition(&CONTENT_PUBLISH, Column::OrgId, None)?;
-    Ok(Entity::find().filter(scope).scoped(tenant).filter(Column::ReviewRequestedAt.is_not_null()))
+/// Mục chờ duyệt trong phạm vi `content.publish` của người gọi.
+fn waiting(principal: &Principal) -> Result<Cond<Entry>, Error> {
+    let scope = principal.scope(&CONTENT_PUBLISH, Entry::ORG_ID, None::<Col<Entry, Uuid>>)?;
+    Ok(scope.with(Entry::REVIEW_REQUESTED_AT.is_not_null()))
 }
 
 #[autoxide_kernel::async_trait]
@@ -38,7 +37,8 @@ impl WorkSource for Review {
         principal: &Principal,
         _: OrgTarget,
     ) -> Result<u64, Error> {
-        Ok(waiting(tenant, principal)?.count(tenant.database().read()).await?)
+        let count = tenant.db().read().find::<Entry>().filter(waiting(principal)?).count().await?;
+        Ok(u64::try_from(count).unwrap_or(0))
     }
 
     async fn items(
@@ -48,11 +48,15 @@ impl WorkSource for Review {
         _: OrgTarget,
         limit: u16,
     ) -> Result<Vec<WorkItem>, Error> {
-        let rows = waiting(tenant, principal)?
-            .order_by_asc(Column::ReviewRequestedAt)
-            .order_by_asc(Column::Id)
+        let rows = tenant
+            .db()
+            .read()
+            .find::<Entry>()
+            .filter(waiting(principal)?)
+            .order_asc(Entry::REVIEW_REQUESTED_AT)
+            .order_asc(Entry::ID)
             .limit(u64::from(limit))
-            .all(tenant.database().read())
+            .all()
             .await?;
         Ok(rows
             .into_iter()
