@@ -600,8 +600,27 @@ async fn hoan_tien_hoi_ma_giao_dich_roi_gui_lenh_hoan() {
         // phải từ chối dứt khoát: lượt hoàn `unknown`, số tiền vẫn giữ chỗ, người vận hành kiểm ở MoMo
         // (D-20261130-unclaimed-payments).
         let again = NewRefund::new(payment.id, vnd(10_000), "Again", "R-2");
+        // Lượt hoàn MỚI (mã khác) nhưng MoMo trả "đã hoàn" ngay ở lần gửi đầu: vẫn `unknown` — an toàn tiền, vì không
+        // phân biệt được với lần gửi trước của chính nó đã tới MoMo; người vận hành kiểm ở MoMo rồi ghi kết quả.
         let again = ledger(app).refund(&tenant, Actor::system(), again).await.unwrap().into_inner();
         assert_eq!(again.status, "unknown");
+        let stored = ledger(app).payment(&tenant, payment.id).await.unwrap().unwrap();
+        assert!(stored.refunded.minor() >= 10_000, "the amount stays reserved: {stored:?}");
+        let items = app
+            .get("/api/v1/ledger/exceptions?status=open")
+            .token("one")
+            .send()
+            .await
+            .unwrap()
+            .json();
+        let kinds: Vec<&str> = items["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|item| item["kind"].as_str())
+            .collect();
+        assert!(kinds.contains(&"refund_unknown"), "{items}");
+        assert!(!kinds.contains(&"refund_failed"), "{items}");
     })
     .await
     .unwrap();
