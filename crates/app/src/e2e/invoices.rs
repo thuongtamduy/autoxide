@@ -32,14 +32,14 @@ const PERMISSIONS: [&str; 10] = [
     "ledger.read",
 ];
 
-struct Setup {
-    app: TestApp,
+pub(super) struct Setup {
+    pub(super) app: TestApp,
     provider: Arc<FakeEInvoiceProvider>,
     seller: OrgId,
     market: OrgId,
 }
 
-async fn setup(test: &TestDatabase) -> Setup {
+pub(super) async fn setup(test: &TestDatabase) -> Setup {
     let provider = Arc::new(FakeEInvoiceProvider::new());
     let mut builder = TestApp::builder(test)
         .user("clerk", 1, &PERMISSIONS)
@@ -69,7 +69,12 @@ async fn setup(test: &TestDatabase) -> Setup {
     Setup { app, provider, seller, market }
 }
 
-async fn call(app: &TestApp, method: &str, uri: &str, body: Option<Value>) -> (StatusCode, Value) {
+pub(super) async fn call(
+    app: &TestApp,
+    method: &str,
+    uri: &str,
+    body: Option<Value>,
+) -> (StatusCode, Value) {
     let method = Method::from_bytes(method.as_bytes()).unwrap();
     let mut request = app.request(method, &format!("/api/v1/invoices{uri}")).token("clerk");
     if let Some(body) = body {

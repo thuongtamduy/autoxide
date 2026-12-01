@@ -5,19 +5,16 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{
+    Params, Path, Query, Routes, Schema, State, ValidJson, Validate, endpoint,
+};
 use autoxide_kernel::pagination::{NaturalOrderPageQuery, Page, PageQuery, PageRequest};
 use autoxide_kernel::reference::Submitted;
-use autoxide_kernel::response::{Created, Data, Problem};
+use autoxide_kernel::response::{Created, Data, Problem, Saved};
+use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
-use axum::extract::{Path, Query, State};
-use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
-use utoipa::{IntoParams, ToSchema};
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::http::dto::{
     AdjustmentRequest, AdjustmentResponse, KindDto, LevelResponse, MovementResponse,
@@ -26,20 +23,21 @@ use crate::levels::{AdjustInput, LevelFilter, MovementFilter};
 use crate::permissions::{ADJUST, READ, SETTINGS_MANAGE};
 use crate::service::InventoryService;
 
-pub(crate) fn routes(service: Arc<InventoryService>) -> OpenApiRouter {
-    OpenApiRouter::new()
-        .routes(routes!(list_levels))
-        .routes(routes!(get_level, update_level))
-        .routes(routes!(list_movements))
-        .routes(routes!(create_adjustment))
-        .routes(routes!(get_adjustment))
-        .routes(routes!(list_lots))
-        .routes(routes!(valuation))
-        .with_state(service)
+pub(crate) fn routes() -> Routes<Arc<InventoryService>> {
+    routes![
+        list_levels,
+        get_level,
+        update_level,
+        list_movements,
+        create_adjustment,
+        get_adjustment,
+        list_lots,
+        valuation,
+    ]
 }
 
 /// Filters of the stock level list.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 pub(crate) struct LevelsQuery {
     /// Only this warehouse or store.
     pub org_id: Option<Uuid>,
@@ -62,12 +60,11 @@ impl From<LevelsQuery> for LevelFilter {
 /// List stock levels (variant × warehouse) in your scope.
 ///
 /// Requires `inventory.read`; its scope decides which warehouses you see.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/levels",
-    extensions(("x-permissions" = json!(["inventory.read"]))),
+    permission = "inventory.read",
     operation_id = "list_inventory_levels",
-    security(("bearer" = [])),
     params(LevelsQuery, PageQuery),
     responses(
         (status = 200, description = "One page of stock levels.", body = Page<LevelResponse>),
@@ -92,12 +89,11 @@ async fn list_levels(
 /// Get one stock level.
 ///
 /// Requires `inventory.read` covering the warehouse; a level outside your scope answers 404.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/levels/{id}",
-    extensions(("x-permissions" = json!(["inventory.read"]))),
+    permission = "inventory.read",
     operation_id = "get_inventory_level",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the stock level.")),
     responses(
         (status = 200, description = "The stock level.", body = Data<LevelResponse>),
@@ -118,7 +114,7 @@ async fn get_level(
 }
 
 /// Settings of a stock level.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = InventoryLevelUpdate)]
 pub(crate) struct LevelUpdateRequest {
@@ -130,12 +126,11 @@ pub(crate) struct LevelUpdateRequest {
 ///
 /// Requires `inventory.settings.manage` covering the warehouse. `inventory.low_stock` fires
 /// when the available stock falls from above the reorder point to it or below.
-#[utoipa::path(
+#[endpoint(
     patch,
     path = "/levels/{id}",
-    extensions(("x-permissions" = json!(["inventory.settings.manage"]))),
+    permission = "inventory.settings.manage",
     operation_id = "update_inventory_level",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the stock level.")),
     request_body = LevelUpdateRequest,
     responses(
@@ -159,7 +154,7 @@ async fn update_level(
 }
 
 /// Filters of the movement ledger.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 pub(crate) struct MovementsQuery {
     /// Only this warehouse or store.
     pub org_id: Option<Uuid>,
@@ -179,12 +174,11 @@ pub(crate) struct MovementsQuery {
 /// Requires `inventory.read`. Newest first unless `order=asc`. The ledger is append-only: each
 /// receipt, sale, return, adjustment, count, transfer or expiry adds lines and never changes
 /// them.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/movements",
-    extensions(("x-permissions" = json!(["inventory.read"]))),
+    permission = "inventory.read",
     operation_id = "list_inventory_movements",
-    security(("bearer" = [])),
     params(MovementsQuery, PageQuery),
     responses(
         (status = 200, description = "One page of ledger lines.", body = Page<MovementResponse>),
@@ -218,12 +212,11 @@ async fn list_movements(
 /// Requires `inventory.adjust` covering the warehouse. Every line needs a `reason_code` from the
 /// tenant's reason list `inventory.adjustment`. On hand never goes below 0. Send the same
 /// `reference` and content again to get the adjustment already made (`200`).
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/adjustments",
-    extensions(("x-permissions" = json!(["inventory.adjust"]))),
+    permission = "inventory.adjust",
     operation_id = "create_inventory_adjustment",
-    security(("bearer" = [])),
     request_body = AdjustmentRequest,
     responses(
         (status = 200, description = "The adjustment was made before with this `reference` and content.", body = Data<AdjustmentResponse>),
@@ -240,7 +233,7 @@ async fn create_adjustment(
     tenant: TenantContext,
     principal: Principal,
     ValidJson(input): ValidJson<AdjustmentRequest>,
-) -> Result<Response, Error> {
+) -> Result<Saved<AdjustmentResponse>, Error> {
     principal.require(&ADJUST)?;
     let input = AdjustInput {
         org_id: input.org_id,
@@ -250,12 +243,12 @@ async fn create_adjustment(
     Ok(match service.adjust(&tenant, &principal, input).await? {
         Submitted::Created(adjustment) => {
             let response = AdjustmentResponse::from(adjustment);
-            Created::new(format!("/inventory/adjustments/{}", response.id), response)
-                .into_response()
+            Saved::Created(Created::new(
+                format!("/inventory/adjustments/{}", response.id),
+                response,
+            ))
         }
-        Submitted::Replayed(adjustment) => {
-            Data { data: AdjustmentResponse::from(adjustment) }.into_response()
-        }
+        Submitted::Replayed(adjustment) => Saved::Existing(AdjustmentResponse::from(adjustment)),
     })
 }
 
@@ -263,12 +256,11 @@ async fn create_adjustment(
 ///
 /// Requires `inventory.read` covering the warehouse; an adjustment outside your scope answers
 /// 404.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/adjustments/{id}",
-    extensions(("x-permissions" = json!(["inventory.read"]))),
+    permission = "inventory.read",
     operation_id = "get_inventory_adjustment",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the adjustment.")),
     responses(
         (status = 200, description = "The adjustment.", body = Data<AdjustmentResponse>),
@@ -289,7 +281,7 @@ async fn get_adjustment(
 }
 
 /// Filters of the lot list.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 pub(crate) struct LotsQuery {
     /// Only lots in this warehouse or store; its setting `inventory.expiring_days` decides
     /// `expiring` (else the tenant's root setting, default 30 days).
@@ -301,7 +293,7 @@ pub(crate) struct LotsQuery {
 }
 
 /// A lot of a variant in a warehouse.
-#[derive(Debug, Clone, serde::Serialize, ToSchema)]
+#[derive(Debug, Clone, serde::Serialize, Schema)]
 #[schema(as = InventoryLot)]
 pub(crate) struct LotResponse {
     pub id: Uuid,
@@ -338,12 +330,11 @@ impl From<crate::lots::LotView> for LotResponse {
 ///
 /// Requires `inventory.read`. Lots that expired are written off by a daily job (ledger lines
 /// `expiry`); sales take the lots that expire first unless a lot is named.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/lots",
-    extensions(("x-permissions" = json!(["inventory.read"]))),
+    permission = "inventory.read",
     operation_id = "list_inventory_lots",
-    security(("bearer" = [])),
     params(LotsQuery, PageQuery),
     responses(
         (status = 200, description = "One page of lots.", body = Page<LotResponse>),
@@ -371,14 +362,14 @@ async fn list_lots(
 }
 
 /// Filter of the stock valuation.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 pub(crate) struct ValuationQuery {
     /// Only this warehouse or store.
     pub org_id: Option<Uuid>,
 }
 
 /// Value of the stock of one warehouse in one currency.
-#[derive(Debug, Clone, serde::Serialize, ToSchema)]
+#[derive(Debug, Clone, serde::Serialize, Schema)]
 #[schema(as = InventoryValuation)]
 pub(crate) struct ValuationResponse {
     pub org_id: Uuid,
@@ -392,12 +383,11 @@ pub(crate) struct ValuationResponse {
 ///
 /// Requires `inventory.read`; only warehouses in your scope. Units without a known cost are
 /// left out. By warehouse id then currency unless `order=desc`; paged with `limit` / `cursor`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/reports/valuation",
-    extensions(("x-permissions" = json!(["inventory.read"]))),
+    permission = "inventory.read",
     operation_id = "inventory_valuation",
-    security(("bearer" = [])),
     params(ValuationQuery, NaturalOrderPageQuery),
     responses(
         (status = 200, description = "One page of the value per warehouse and currency.", body = Page<ValuationResponse>),

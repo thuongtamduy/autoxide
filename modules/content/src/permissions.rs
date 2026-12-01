@@ -217,7 +217,7 @@ pub(crate) async fn require_org(
 
 /// Như [`require_org`] cho việc viết, TRONG transaction ghi `transaction` (tạo mục: nút do người
 /// tạo nêu, ngoài phạm vi → 403).
-pub(crate) async fn require_write_at<C: sea_orm::ConnectionTrait>(
+pub(crate) async fn require_write_at<C: autoxide_kernel::db::Executor>(
     principal: &Principal,
     transaction: &C,
     tenant: &TenantContext,

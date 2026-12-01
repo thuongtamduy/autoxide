@@ -107,15 +107,14 @@ impl ContentService {
     }
 
     /// Kiểm trang cha `parent` cho `entry`: là trang, cùng ngôn ngữ, cây không quá sâu.
-    pub(crate) async fn check_parent<C: ConnectionTrait>(
+    pub(crate) async fn check_parent(
         &self,
-        tenant: &TenantContext,
-        connection: &C,
+        connection: &impl Handle<Access = InTenant>,
         entry: &Entry,
         parent: Uuid,
         problems: &mut Vec<FieldError>,
     ) -> Result<(), Error> {
-        let Some(row) = Entity::find_by_id(parent).scoped(tenant).one(connection).await? else {
+        let Some(row) = connection.find::<Entry>().filter(Entry::ID.eq(parent)).one().await? else {
             problems.push(FieldError::new("parent_id", "not_found", "no page has this id"));
             return Ok(());
         };
@@ -127,8 +126,8 @@ impl ContentService {
             ));
             return Ok(());
         }
-        let below = subtree_height(connection, tenant, entry.id).await?;
-        if depth(connection, tenant, parent).await? + below > MAX_TREE_DEPTH {
+        let below = subtree_height(connection, entry.id).await?;
+        if depth(connection, parent).await? + below > MAX_TREE_DEPTH {
             problems.push(
                 FieldError::new(
                     "parent_id",
@@ -154,9 +153,11 @@ impl ContentService {
         fields: EntryFields,
     ) -> Result<Entry, Error> {
         permissions::require_create(principal)?;
-        let source = Entity::find_by_id(source_id)
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let read = tenant.db().read();
+        let source = read
+            .find::<Entry>()
+            .filter(Entry::ID.eq(source_id))
+            .one()
             .await?
             .ok_or_else(|| entry_not_found(source_id))?;
         permissions::require_write(principal, &source)?;
@@ -178,13 +179,13 @@ impl ContentService {
         if !problems.is_empty() {
             return Err(invalid(problems));
         }
-        let sibling = Entity::find()
-            .scoped(tenant)
-            .filter(Column::TranslationGroupId.eq(source.translation_group_id))
-            .filter(Column::Locale.eq(target.as_str()))
-            .one(tenant.database().read())
+        let sibling = read
+            .find::<Entry>()
+            .filter(Entry::TRANSLATION_GROUP_ID.eq(source.translation_group_id))
+            .filter(Entry::LOCALE.eq(target.clone()))
+            .exists()
             .await?;
-        if sibling.is_some() {
+        if sibling {
             return Err(Error::conflict(
                 "content.translation_exists",
                 "This entry already has a translation in `{locale}`.",
@@ -194,16 +195,17 @@ impl ContentService {
         let parent = match source.parent_id {
             None => None,
             Some(parent) => {
-                let parent = Entity::find_by_id(parent)
-                    .scoped(tenant)
-                    .one(tenant.database().read())
+                let parent = read
+                    .find::<Entry>()
+                    .filter(Entry::ID.eq(parent))
+                    .one()
                     .await?
                     .ok_or_else(|| entry_not_found(parent))?;
-                let translated = Entity::find()
-                    .scoped(tenant)
-                    .filter(Column::TranslationGroupId.eq(parent.translation_group_id))
-                    .filter(Column::Locale.eq(target.as_str()))
-                    .one(tenant.database().read())
+                let translated = read
+                    .find::<Entry>()
+                    .filter(Entry::TRANSLATION_GROUP_ID.eq(parent.translation_group_id))
+                    .filter(Entry::LOCALE.eq(target.clone()))
+                    .one()
                     .await?;
                 match translated {
                     Some(translated) => {
@@ -259,12 +261,15 @@ impl ContentService {
         tenant: &TenantContext,
         candidate: &Entry,
     ) -> Result<bool, Error> {
-        Ok(Entity::find()
-            .scoped(tenant)
-            .filter(Column::TranslationGroupId.eq(candidate.translation_group_id))
-            .filter(Column::Locale.eq(candidate.locale.as_str()))
-            .one(tenant.database().write())
-            .await?
-            .is_some())
+        // Đọc trên kết nối ghi (không qua bản sao đọc): ngay sau một lần ghi bị từ chối, phải thấy dòng vừa thắng.
+        let transaction = tenant.db().begin_write().await?;
+        let taken = transaction
+            .find::<Entry>()
+            .filter(Entry::TRANSLATION_GROUP_ID.eq(candidate.translation_group_id))
+            .filter(Entry::LOCALE.eq(candidate.locale.clone()))
+            .exists()
+            .await?;
+        transaction.rollback().await?;
+        Ok(taken)
     }
 }

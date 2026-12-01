@@ -8,8 +8,7 @@
 //! dòng `content_published`, term và tác giả. Không phát event, không xếp job lập index: dữ liệu
 //! giả không cần audit; bài đo tìm theo ý nghĩa tự lập index khi cần.
 
-use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
+use autoxide_kernel::time::{Duration, Timestamp};
 use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
@@ -77,7 +76,7 @@ struct Batch {
     authors: Vec<entry_author::ActiveModel>,
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl TaskRun for Seed {
     async fn run(&self, args: &TaskArgs) -> Result<String, Error> {
         let args = SeedArgs::parse(args, 100_000)?;
@@ -202,8 +201,7 @@ impl Seed {
         now: Timestamp,
     ) -> Result<Entry, Error> {
         let id = Uuid::now_v7();
-        let at =
-            now - SignedDuration::from_mins(i64::try_from(random.below(1_576_800)).unwrap_or(0));
+        let at = now - Duration::from_mins(i64::try_from(random.below(1_576_800)).unwrap_or(0));
         let by = random.pick(&pool.users).copied().unwrap_or_default();
         let mut row = blank(tenant, id, Kind::Post, locale, None, by, at);
         if let Some(group) = translation_of {
@@ -335,7 +333,7 @@ impl Seed {
                 sort_order: Set(0),
             });
         }
-        batch.entries.push(row.into_active_model());
+        batch.entries.push(entry::Model::from(row).into_active_model());
         Ok(())
     }
 }

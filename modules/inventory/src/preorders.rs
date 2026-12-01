@@ -2,7 +2,7 @@
 //!
 //! - Suất: biến thể `sale_mode = preorder` có `preorder_limit` (của `catalog`) thì tổng đang giữ / đã
 //!   xác nhận không vượt giới hạn. Tăng `reserved` của `inventory_preorder_counters` bằng MỘT câu
-//!   `UPDATE … WHERE reserved + q <= limit` (`rows::adjust` với trần là giới hạn) — không đọc rồi ghi,
+//!   `UPDATE … WHERE reserved + q <= limit` (`adjust` của `db` với trần là giới hạn) — không đọc rồi ghi,
 //!   nên 100 người đặt cùng lúc giới hạn 10 thì đúng 10 người được (`inventory.preorder_sold_out`).
 //!   Trả chỗ thì trừ lại.
 //! - Hàng về (nhập, chuyển đến, trả về, điều chỉnh tăng): job `inventory.allocate_preorders` chia
@@ -12,15 +12,11 @@
 
 use std::sync::Arc;
 
+use autoxide_kernel::db::{Bounds, Queries as _, TenantTx};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler, JobQueue};
-use autoxide_kernel::rows::{self, Bounds};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use sea_orm::sea_query::{Expr, OnConflict};
-use sea_orm::{
-    ActiveValue::Set, ColumnTrait, Condition, ConnectionTrait, EntityTrait, QueryFilter, QueryOrder,
-};
+use autoxide_kernel::tenancy::TenantContext;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
@@ -51,54 +47,41 @@ pub(crate) fn sold_out(variant: Uuid) -> Error {
     .with_param("variant_id", variant)
 }
 
-fn counter_filter(tenant: &TenantContext, variant: Uuid) -> Condition {
-    Condition::all()
-        .add(preorder_counter::Column::TenantId.eq(tenant.id().as_uuid()))
-        .add(preorder_counter::Column::VariantId.eq(variant))
-}
-
 /// Lấy `quantity` suất đặt trước của biến thể `variant` (giới hạn `limit`, chép từ `catalog` mỗi
 /// lần). Hết suất → `inventory.preorder_sold_out`.
-pub(crate) async fn take<C: ConnectionTrait>(
-    transaction: &C,
+pub(crate) async fn take(
+    transaction: &TenantTx,
     tenant: &TenantContext,
     variant: Uuid,
     limit: i64,
     quantity: i64,
 ) -> Result<(), Error> {
-    preorder_counter::Entity::insert(preorder_counter::ActiveModel {
-        id: Set(Uuid::now_v7()),
-        tenant_id: Set(tenant.id().as_uuid()),
-        variant_id: Set(variant),
-        reserved: Set(0),
-        preorder_limit: Set(limit),
-        updated_at: Set(now()),
-    })
-    .on_conflict(
-        OnConflict::columns([
-            preorder_counter::Column::TenantId,
-            preorder_counter::Column::VariantId,
-        ])
-        .do_nothing()
-        .to_owned(),
-    )
-    .exec_without_returning(transaction)
-    .await?;
-    preorder_counter::Entity::update_many()
-        .scoped(tenant)
-        .col_expr(preorder_counter::Column::PreorderLimit, Expr::value(limit))
-        .col_expr(preorder_counter::Column::UpdatedAt, Expr::value(now()))
-        .filter(counter_filter(tenant, variant))
-        .exec(transaction)
+    use preorder_counter::Model as Counter;
+    transaction
+        .insert(Counter {
+            id: Uuid::now_v7(),
+            tenant_id: tenant.id().into(),
+            variant_id: variant,
+            reserved: 0,
+            preorder_limit: limit,
+            updated_at: now(),
+        })
+        .on_conflict_do_nothing([Counter::TENANT_ID.key(), Counter::VARIANT_ID.key()])
+        .exec()
         .await?;
-    let changed = rows::adjust::<preorder_counter::Entity, _>(
-        transaction,
-        preorder_counter::Column::Reserved,
-        counter_filter(tenant, variant),
-        quantity,
-        Bounds::new(0, limit.max(0)),
-    )
-    .await?;
+    transaction
+        .update::<Counter>()
+        .set(Counter::PREORDER_LIMIT, limit)
+        .set(Counter::UPDATED_AT, now())
+        .filter(Counter::VARIANT_ID.eq(variant))
+        .exec()
+        .await?;
+    let changed = transaction
+        .update::<Counter>()
+        .adjust(Counter::RESERVED, quantity, Bounds::new(0, limit.max(0)))
+        .filter(Counter::VARIANT_ID.eq(variant))
+        .exec()
+        .await?;
     if changed == 0 {
         return Err(sold_out(variant));
     }
@@ -106,42 +89,39 @@ pub(crate) async fn take<C: ConnectionTrait>(
 }
 
 /// Trả `quantity` suất (huỷ, hết hạn). Biến thể không giới hạn suất thì không có bộ đếm: không làm gì.
-pub(crate) async fn give_back<C: ConnectionTrait>(
-    transaction: &C,
-    tenant: &TenantContext,
+pub(crate) async fn give_back(
+    transaction: &TenantTx,
     variant: Uuid,
     quantity: i64,
 ) -> Result<(), Error> {
-    rows::adjust::<preorder_counter::Entity, _>(
-        transaction,
-        preorder_counter::Column::Reserved,
-        counter_filter(tenant, variant),
-        -quantity,
-        Bounds::NON_NEGATIVE,
-    )
-    .await?;
+    use preorder_counter::Model as Counter;
+    transaction
+        .update::<Counter>()
+        .adjust(Counter::RESERVED, -quantity, Bounds::NON_NEGATIVE)
+        .filter(Counter::VARIANT_ID.eq(variant))
+        .exec()
+        .await?;
     Ok(())
 }
 
 /// Xếp job chia hàng về cho dòng tồn `level` khi nó có dòng đặt trước đang chờ (gọi trong transaction
 /// của biến động làm tăng `on_hand`). Job tính lại từ trạng thái nên xếp thừa cũng không sao.
-pub(crate) async fn schedule<C: ConnectionTrait>(
-    transaction: &C,
+pub(crate) async fn schedule(
+    transaction: &TenantTx,
     tenant: &TenantContext,
     level: Uuid,
 ) -> Result<(), Error> {
-    // `ExprTrait` chỉ nhập ở đây: nhập cả file thì `i64::max` / `min` bị trùng tên với nó.
-    use sea_orm::sea_query::ExprTrait;
-    let waiting = reservation_line::Entity::find()
-        .filter(reservation_line::Column::LevelId.eq(level))
-        .filter(reservation_line::Column::Preordered.eq(true))
+    use reservation_line::Model as Line;
+    let waiting = transaction
+        .find::<Line>()
+        .filter(Line::LEVEL_ID.eq(level))
+        .filter(Line::PREORDERED.eq(true))
         .filter(
-            Expr::col(reservation_line::Column::AllocatedQuantity)
-                .lt(Expr::col(reservation_line::Column::Quantity)
-                    .sub(Expr::col(reservation_line::Column::ReleasedQuantity))),
+            Line::ALLOCATED_QUANTITY
+                .expr()
+                .lt(Line::QUANTITY.expr() - Line::RELEASED_QUANTITY.expr()),
         )
-        .scoped(tenant)
-        .one(transaction)
+        .one()
         .await?;
     if waiting.is_some() {
         JobQueue::new("inventory")
@@ -164,107 +144,108 @@ impl InventoryService {
         tenant: &TenantContext,
         level_id: Uuid,
     ) -> Result<i64, Error> {
-        let database = tenant.database();
-        database
-            .write_with_retry(move || async move {
-                let transaction = database.begin_write().await?;
-                let Some(level) = rows::lock_one(
-                    &transaction,
-                    level::Entity::find_by_id(level_id).scoped(tenant),
-                )
+        let db = tenant.db();
+        db.write_with_retry(move || async move {
+            let transaction = db.begin_write().await?;
+            let Some(level) = transaction
+                .find::<level::Model>()
+                .filter(level::Model::ID.eq(level_id))
+                .for_update()
+                .one()
                 .await?
-                else {
-                    return Ok(0);
-                };
-                let open: Vec<Uuid> = reservation::Entity::find()
-                    .filter(reservation::Column::Status.is_in([
-                        ReservationStatus::Held.as_str(),
-                        ReservationStatus::Confirmed.as_str(),
-                    ]))
-                    .scoped(tenant)
-                    .all(&transaction)
-                    .await?
-                    .into_iter()
-                    .map(|row| row.id)
-                    .collect();
-                let lines = reservation_line::Entity::find()
-                    .filter(reservation_line::Column::LevelId.eq(level_id))
-                    .filter(reservation_line::Column::ReservationId.is_in(open))
-                    .scoped(tenant)
-                    .order_by_asc(reservation_line::Column::Id)
-                    .all(&transaction)
-                    .await?;
-                let remaining = |line: &reservation_line::Model| {
-                    line.quantity - line.fulfilled_quantity - line.released_quantity
-                };
-                // Hàng trong kho đã dành cho dòng thường và cho phần đặt trước đã chia mà chưa xuất.
-                let committed: i64 = lines
-                    .iter()
-                    .map(|line| {
-                        if line.preordered {
-                            (line.allocated_quantity - line.fulfilled_quantity).max(0)
-                        } else {
-                            remaining(line)
-                        }
-                    })
-                    .sum();
-                let mut free = level.on_hand - committed;
-                let mut given = 0;
-                for line in lines.iter().filter(|line| line.preordered) {
-                    if free <= 0 {
-                        break;
+            else {
+                return Ok(0);
+            };
+            let open: Vec<Uuid> = transaction
+                .find::<reservation::Model>()
+                .filter(reservation::Model::STATUS.is_in([
+                    ReservationStatus::Held.as_str().to_owned(),
+                    ReservationStatus::Confirmed.as_str().to_owned(),
+                ]))
+                .all()
+                .await?
+                .into_iter()
+                .map(|row| row.id)
+                .collect();
+            let lines = transaction
+                .find::<reservation_line::Model>()
+                .filter(reservation_line::Model::LEVEL_ID.eq(level_id))
+                .filter(reservation_line::Model::RESERVATION_ID.is_in(open))
+                .order_asc(reservation_line::Model::ID)
+                .all()
+                .await?;
+            let remaining = |line: &reservation_line::Model| {
+                line.quantity - line.fulfilled_quantity - line.released_quantity
+            };
+            // Hàng trong kho đã dành cho dòng thường và cho phần đặt trước đã chia mà chưa xuất.
+            let committed: i64 = lines
+                .iter()
+                .map(|line| {
+                    if line.preordered {
+                        (line.allocated_quantity - line.fulfilled_quantity).max(0)
+                    } else {
+                        remaining(line)
                     }
-                    let open_allocated = (line.allocated_quantity - line.fulfilled_quantity).max(0);
-                    let need = remaining(line) - open_allocated;
-                    if need <= 0 {
-                        continue;
-                    }
-                    let part = need.min(free);
-                    free -= part;
-                    given += part;
-                    reservation_line::Entity::update_many()
-                        .col_expr(
-                            reservation_line::Column::AllocatedQuantity,
-                            Expr::value(line.allocated_quantity + part),
-                        )
-                        .filter(reservation_line::Column::Id.eq(line.id))
-                        .scoped(tenant)
-                        .exec(&transaction)
-                        .await?;
-                    let order = reservation::Entity::find_by_id(line.reservation_id)
-                        .scoped(tenant)
-                        .one(&transaction)
-                        .await?
-                        .map(|row| row.order_id);
-                    let after = json!({
-                        "reservation_id": line.reservation_id,
-                        "order_id": order,
-                        "line_key": line.line_key,
-                        "variant_id": line.variant_id,
-                        "warehouse_org_id": line.org_id,
-                        "quantity": part,
-                        "allocated_quantity": line.allocated_quantity + part,
-                    });
-                    self.outbox
-                        .record(
-                            &transaction,
-                            tenant,
-                            Actor::system(),
-                            Some(format!("inventory.reservation:{}", line.reservation_id)),
-                            &events::PreorderAllocated(Change::after(after)),
-                        )
-                        .await?;
+                })
+                .sum();
+            let mut free = level.on_hand - committed;
+            let mut given = 0;
+            for line in lines.iter().filter(|line| line.preordered) {
+                if free <= 0 {
+                    break;
                 }
-                transaction.commit().await?;
-                Ok(given)
-            })
-            .await
+                let open_allocated = (line.allocated_quantity - line.fulfilled_quantity).max(0);
+                let need = remaining(line) - open_allocated;
+                if need <= 0 {
+                    continue;
+                }
+                let part = need.min(free);
+                free -= part;
+                given += part;
+                transaction
+                    .update::<reservation_line::Model>()
+                    .set(
+                        reservation_line::Model::ALLOCATED_QUANTITY,
+                        line.allocated_quantity + part,
+                    )
+                    .filter(reservation_line::Model::ID.eq(line.id))
+                    .exec()
+                    .await?;
+                let order = transaction
+                    .find::<reservation::Model>()
+                    .filter(reservation::Model::ID.eq(line.reservation_id))
+                    .one()
+                    .await?
+                    .map(|row| row.order_id);
+                let after = json!({
+                    "reservation_id": line.reservation_id,
+                    "order_id": order,
+                    "line_key": line.line_key,
+                    "variant_id": line.variant_id,
+                    "warehouse_org_id": line.org_id,
+                    "quantity": part,
+                    "allocated_quantity": line.allocated_quantity + part,
+                });
+                self.outbox
+                    .record(
+                        &transaction,
+                        tenant,
+                        Actor::system(),
+                        Some(format!("inventory.reservation:{}", line.reservation_id)),
+                        &events::PreorderAllocated(Change::after(after)),
+                    )
+                    .await?;
+            }
+            transaction.commit().await?;
+            Ok(given)
+        })
+        .await
     }
 }
 
 pub(crate) struct Allocate(pub Arc<InventoryService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for Allocate {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let tenant =

@@ -13,8 +13,8 @@ use std::sync::Arc;
 
 use autoxide_address::api::AdministrativeUnits;
 use autoxide_kernel::access::Principal;
+use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -82,12 +82,12 @@ pub(crate) async fn call(
     who: &str,
     body: Option<Value>,
 ) -> (StatusCode, Value) {
-    let method = Method::from_bytes(method.as_bytes()).unwrap();
+    let method = Method::from_name(method).unwrap();
     let mut request = app.request(method, &format!("/api/v1/shipping{uri}")).token(who);
     if let Some(body) = body {
         request = request.json(body);
     }
     let answer = request.send().await.unwrap();
-    let status = answer.status();
+    let status = answer.status_code();
     (status, if answer.body().is_empty() { Value::Null } else { answer.json() })
 }

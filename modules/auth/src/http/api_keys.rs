@@ -5,33 +5,32 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{
+    NoContent, Params, Path, Query, Routes, Schema, State, ValidJson, Validate, endpoint,
+};
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
 use autoxide_kernel::response::{Created, Data, Problem};
+use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
-use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
-use utoipa::{IntoParams, ToSchema};
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 use uuid::Uuid;
-use validator::Validate;
 
 use super::HttpState;
 use crate::api_key::{ApiKey, CreatedApiKey, NewApiKey, Reauth};
 
-pub(super) fn routes() -> OpenApiRouter<Arc<HttpState>> {
-    OpenApiRouter::new()
-        .routes(routes!(list_api_keys, create_api_key))
-        .routes(routes!(revoke_api_key))
-        .routes(routes!(list_all_api_keys))
-        .routes(routes!(revoke_any_api_key))
-        .routes(routes!(approve_api_key))
+pub(super) fn routes() -> Routes<Arc<HttpState>> {
+    routes![
+        list_api_keys,
+        create_api_key,
+        revoke_api_key,
+        list_all_api_keys,
+        revoke_any_api_key,
+        approve_api_key
+    ]
 }
 
 /// An API key of any user, for administrators.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct ManagedApiKeyResponse {
     #[serde(flatten)]
     key: ApiKeyResponse,
@@ -46,7 +45,7 @@ pub(crate) struct ManagedApiKeyResponse {
 }
 
 /// Which keys to list.
-#[derive(Debug, Default, Deserialize, IntoParams)]
+#[derive(Debug, Default, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct AllApiKeysQuery {
     /// Only the keys of this user.
@@ -62,12 +61,11 @@ pub(crate) struct AllApiKeysQuery {
 /// Requires `auth.api_keys.manage`, or `auth.api_keys.approve` to list the keys waiting for
 /// approval. Newest first unless `order=asc`, with the owner's name and
 /// email; secrets are never listed. Revoke one with `DELETE /api/v1/auth/all-api-keys/{id}`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/all-api-keys",
-    extensions(("x-permissions" = json!(["auth.api_keys.manage", "auth.api_keys.approve"]))),
+    permission = ["auth.api_keys.manage", "auth.api_keys.approve"],
     operation_id = "list_all_api_keys",
-    security(("bearer" = [])),
     params(AllApiKeysQuery, PageQuery),
     responses(
         (status = 200, description = "One page of keys.", body = Page<ManagedApiKeyResponse>),
@@ -119,12 +117,11 @@ async fn list_all_api_keys(
 ///
 /// Requires `auth.api_keys.manage`, and every permission of the key's owner (a staff member)
 /// unless you revoke one of your own keys from a password session. The key stops working at once; the audit log records who revoked it.
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/all-api-keys/{id}",
-    extensions(("x-permissions" = json!(["auth.api_keys.manage"]))),
+    permission = "auth.api_keys.manage",
     operation_id = "revoke_any_api_key",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the key.")),
     responses(
         (status = 204, description = "The key was revoked."),
@@ -138,13 +135,13 @@ async fn revoke_any_api_key(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
-) -> Result<StatusCode, Error> {
+) -> Result<NoContent, Error> {
     state.api_keys.revoke_any(&tenant, &principal, id).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(NoContent)
 }
 
 /// An API key, without its secret.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct ApiKeyResponse {
     id: Uuid,
     /// What the key is for.
@@ -214,12 +211,11 @@ impl From<ApiKey> for ApiKeyResponse {
 /// Requires `auth.api_keys.approve`, from a signed-in session (an API key cannot approve keys).
 /// The key works from now on; the audit log records who approved it. To refuse a key, revoke it
 /// with `DELETE /api/v1/auth/all-api-keys/{id}`.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/all-api-keys/{id}/approve",
-    extensions(("x-permissions" = json!(["auth.api_keys.approve"]))),
+    permission = "auth.api_keys.approve",
     operation_id = "approve_api_key",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the key.")),
     responses(
         (status = 200, description = "The key, now `active`.", body = Data<ApiKeyResponse>),
@@ -240,7 +236,7 @@ async fn approve_api_key(
 }
 
 /// A new API key, with its secret. The secret is shown only here.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct CreatedApiKeyResponse {
     /// The key. Send it as `Authorization: Bearer <key>`; no other header is needed: the key
     /// names its tenant. Store it now: it cannot be shown again. Shape: `axk1_`, the tenant ID
@@ -253,7 +249,7 @@ pub(crate) struct CreatedApiKeyResponse {
 }
 
 /// A key to create.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CreateApiKeyRequest {
     /// What the key is for, 1 to 100 characters.
@@ -335,12 +331,11 @@ impl From<CreatedApiKey> for CreatedApiKeyResponse {
 ///
 /// Any signed-in user. Newest first unless `order=asc`. Secrets are never listed. Called with
 /// an API key, the list holds only that key; called with an OAuth token, it is empty.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/api-keys",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "list_api_keys",
-    security(("bearer" = [])),
     params(PageQuery),
     responses(
         (status = 200, description = "One page of your keys.", body = Page<ApiKeyResponse>),
@@ -364,12 +359,11 @@ async fn list_api_keys(
 /// acts as you, limited to the permissions listed. Confirm it is you with your current
 /// password, a code from your authenticator app (`totp_code`) or one of your passkeys
 /// (`passkey_ceremony_id`, `passkey_credential`). The response carries the key itself, shown only once.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/api-keys",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "create_api_key",
-    security(("bearer" = [])),
     request_body = CreateApiKeyRequest,
     responses(
         (status = 201, description = "The key was created; `key` holds the secret.", body = Data<CreatedApiKeyResponse>),
@@ -404,12 +398,11 @@ async fn create_api_key(
 /// The key stops working at once. Called with an API key, only that same key can be revoked (a
 /// leaked key can switch itself off); any other id answers `404`. An OAuth token revokes no key
 /// (`404`).
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/api-keys/{id}",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "revoke_api_key",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the key.")),
     responses(
         (status = 204, description = "The key was revoked."),
@@ -422,9 +415,9 @@ async fn revoke_api_key(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
-) -> Result<StatusCode, Error> {
+) -> Result<NoContent, Error> {
     state.api_keys.revoke(&tenant, &principal, id).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(NoContent)
 }
 
 #[cfg(test)]

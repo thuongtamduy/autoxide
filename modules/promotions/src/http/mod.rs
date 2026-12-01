@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use utoipa_axum::router::OpenApiRouter;
+use autoxide_kernel::http::Routes;
 
 use crate::service::PromotionsService;
 
@@ -28,9 +28,8 @@ pub(crate) mod participations;
 pub(crate) mod public;
 pub(crate) mod reminders;
 
-pub(crate) fn routes(service: Arc<PromotionsService>) -> OpenApiRouter {
-    OpenApiRouter::new()
-        .merge(admin::routes(service.clone()))
+pub(crate) fn routes(service: Arc<PromotionsService>) -> Routes {
+    admin::routes(service.clone())
         .merge(notices::routes(service.clone()))
         .merge(participations::routes(service.clone()))
         .merge(insights::routes(service.clone()))

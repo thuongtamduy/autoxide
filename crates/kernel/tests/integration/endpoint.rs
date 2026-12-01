@@ -219,3 +219,89 @@ fn matchit_khop_voi_axum() {
         assert_eq!(axum_conflict, conflict, "axum {first} {second}");
     }
 }
+
+/// Fails: the error answer must not be stored either.
+#[endpoint(get, path = "/secret-error", public, responses((status = 404, description = "Not found.", body = autoxide_kernel::response::Problem)))]
+async fn secret_error() -> Result<&'static str, autoxide_kernel::error::Error> {
+    Err(autoxide_kernel::error::Error::not_found("probe.not_found", "No such thing."))
+}
+
+struct Secrets;
+
+impl Module for Secrets {
+    fn name(&self) -> &'static str {
+        "secrets"
+    }
+
+    fn endpoints(&self) -> Routes {
+        // `nested` khai sau `no_store`: không được đánh dấu.
+        let marked: Routes = routes![ping, secret_error];
+        marked.no_store().merge(routes![nested])
+    }
+}
+
+#[tokio::test]
+async fn no_store_danh_dau_moi_response_ke_ca_loi() {
+    TestDatabase::run(async |test| {
+        let app = TestApp::builder(test).module(Secrets).build().await.unwrap();
+        let ok = app.get("/api/v1/secrets/ping").send().await.unwrap();
+        assert_eq!(ok.status(), StatusCode::OK);
+        assert_eq!(ok.headers()["cache-control"], "no-store");
+        let error = app.get("/api/v1/secrets/secret-error").send().await.unwrap();
+        assert_eq!(error.status(), StatusCode::NOT_FOUND);
+        assert_eq!(error.headers()["cache-control"], "no-store");
+        let other = app.get("/api/v1/secrets").send().await.unwrap();
+        assert_eq!(other.status(), StatusCode::OK);
+        assert_ne!(
+            other.headers().get("cache-control").and_then(|value| value.to_str().ok()),
+            Some("no-store")
+        );
+    })
+    .await
+    .unwrap();
+}
+
+/// Echo the length of the raw body.
+#[endpoint(post, path = "/echo", public, responses((status = 200, description = "Length.", body = String)))]
+async fn echo(body: autoxide_kernel::http::Body) -> String {
+    body.0.len().to_string()
+}
+
+/// Send the browser on.
+#[endpoint(get, path = "/go", public, responses((status = 302, description = "Elsewhere.")))]
+async fn go() -> autoxide_kernel::http::Redirect {
+    autoxide_kernel::http::Redirect::found("https://example.com/next?a=1")
+}
+
+struct Raw;
+
+impl Module for Raw {
+    fn name(&self) -> &'static str {
+        "raw"
+    }
+
+    fn endpoints(&self) -> Routes {
+        routes![echo, go]
+    }
+}
+
+#[tokio::test]
+async fn body_tho_va_chuyen_huong() {
+    TestDatabase::run(async |test| {
+        let app = TestApp::builder(test).module(Raw).build().await.unwrap();
+        let answer = app
+            .request(axum::http::Method::POST, "/api/v1/raw/echo")
+            .header("content-type", "application/x-www-form-urlencoded")
+            .body(axum::body::Body::from("a=1&b=2"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(answer.status(), StatusCode::OK);
+        assert_eq!(answer.text(), "7");
+        let moved = app.get("/api/v1/raw/go").send().await.unwrap();
+        assert_eq!(moved.status(), StatusCode::FOUND);
+        assert_eq!(moved.headers()["location"], "https://example.com/next?a=1");
+    })
+    .await
+    .unwrap();
+}

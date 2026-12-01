@@ -2,18 +2,17 @@
 //! đăng, không bao giờ trả bản nháp. Có `ETag` (→ 304) và `Cache-Control: public, no-cache`:
 //! cache được nhưng hỏi lại máy chủ — website làm mới ngay nhờ webhook (D-102).
 
+use autoxide_kernel::http::{Params, Path, Query, Schema, State, endpoint};
 use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::response::{Data, Problem};
-use axum::extract::{Query, State};
 use axum::http::{HeaderValue, header};
 use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::BodyNode;
@@ -23,7 +22,7 @@ use crate::publishing::redirects::Resolved;
 use crate::service::ContentService;
 
 /// An image, as readers load it.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 pub(crate) struct PublicMedia {
     /// Media item id.
     id: Uuid,
@@ -42,7 +41,7 @@ pub(crate) struct PublicMedia {
 }
 
 /// A smaller copy of an image.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 pub(crate) struct PublicVariant {
     width: i32,
     height: i32,
@@ -80,7 +79,7 @@ pub(crate) fn media(item: Option<autoxide_media::api::MediaRef>, alt: &str) -> O
 }
 
 /// Search engine and sharing data.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 pub(crate) struct PublicSeo {
     /// Title for search engines; falls back to the entry title when empty.
     meta_title: String,
@@ -93,7 +92,7 @@ pub(crate) struct PublicSeo {
 }
 
 /// Another language version of the same entry.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 pub(crate) struct PublicTranslation {
     #[schema(example = "en")]
     locale: String,
@@ -101,7 +100,7 @@ pub(crate) struct PublicTranslation {
 }
 
 /// A category or tag of an entry.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 pub(crate) struct PublicTerm {
     id: Uuid,
     /// `category` or `tag`.
@@ -113,7 +112,7 @@ pub(crate) struct PublicTerm {
 }
 
 /// An author of an entry.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 pub(crate) struct PublicAuthor {
     id: Uuid,
     display_name: String,
@@ -122,7 +121,7 @@ pub(crate) struct PublicAuthor {
 }
 
 /// A published post or page, as readers see it.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 pub(crate) struct PublicEntryResponse {
     /// Stable id (also the id of feed items).
     id: Uuid,
@@ -197,7 +196,7 @@ pub(crate) struct PublicEntryResponse {
 }
 
 /// The detail layout of a custom content type, filled for one entry.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 pub(crate) struct PublicDetail {
     /// The layout (`{"type": "layout", …}`), blocks of switched-off modules left out.
     #[schema(value_type = Object)]
@@ -209,7 +208,7 @@ pub(crate) struct PublicDetail {
 }
 
 /// A record of another module embedded in an entry.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 pub(crate) struct PublicEmbed {
     #[schema(example = "catalog.product")]
     kind: String,
@@ -311,7 +310,7 @@ pub(crate) fn public_entry(view: PublicView) -> PublicEntryResponse {
 }
 
 /// What lives at an address.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub(crate) enum Resolution {
     /// A published entry: render it.
@@ -324,7 +323,7 @@ pub(crate) enum Resolution {
 }
 
 /// The address to look up.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct ResolveQuery {
     /// Language of the address.
@@ -396,10 +395,10 @@ pub(crate) async fn resolution(
 /// No sign-in needed. Tells the website, in one call, what to do with a request for an
 /// address in a language: render a published entry, redirect, or answer 410. Drafts are
 /// never returned, and a missing translation is 404 (no fallback to another language).
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/public/resolve",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "resolve_content_path",
     security((), ("bearer" = [])),
     params(ResolveQuery, SiteQuery),
@@ -461,7 +460,6 @@ fn fingerprint<T: Serialize>(tenant: &TenantContext, value: &T) -> Result<String
 use autoxide_kernel::pagination::{Page, PageQuery};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::tenancy::{OptionalTenant, Site, SiteQuery};
-use axum::extract::Path;
 
 use super::page_request;
 use crate::publishing::reading::PostFilter;
@@ -479,7 +477,7 @@ pub(crate) async fn views(
 }
 
 /// Which published posts to list.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct PostsQuery {
     /// Language of the posts.
@@ -502,10 +500,10 @@ pub(crate) struct PostsQuery {
 /// List published posts (public).
 ///
 /// No sign-in needed. Newest first by publication date; follow `next_cursor` for more.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/public/posts",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "list_public_content_posts",
     security((), ("bearer" = [])),
     params(PostsQuery, PageQuery, SiteQuery),
@@ -562,7 +560,7 @@ pub(crate) async fn list_posts(
 }
 
 /// Which categories or tags to list.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct PublicTermsQuery {
     /// Language of the posts counted, and of the names returned (the default language when a
@@ -574,7 +572,7 @@ pub(crate) struct PublicTermsQuery {
 }
 
 /// A category or tag with the number of its published posts.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 pub(crate) struct PublicTermCount {
     #[serde(flatten)]
     term: PublicTerm,
@@ -588,10 +586,10 @@ pub(crate) struct PublicTermCount {
 /// No sign-in needed. Only terms with at least one post in `locale` shown on this website are listed, each
 /// with that count, so a blog can show its topics and the size of each; follow `next_cursor`
 /// for more. Get a term's posts with `GET /api/v1/content/public/posts?term_id=`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/public/terms",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "list_public_content_terms",
     security((), ("bearer" = [])),
     params(PublicTermsQuery, PageQuery, SiteQuery),
@@ -624,7 +622,7 @@ pub(crate) async fn list_terms(
 }
 
 /// A navigation menu as readers see it.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 pub(crate) struct PublicMenu {
     key: String,
     /// The language actually returned (the default language when the menu is not translated).
@@ -633,7 +631,7 @@ pub(crate) struct PublicMenu {
 }
 
 /// An item of a public menu.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 pub(crate) struct PublicMenuItem {
     label: String,
     /// The address: a path in the site (for an entry), or the address given. Empty for a
@@ -665,7 +663,7 @@ fn menu_items(nodes: Vec<crate::taxonomy::menus::PublicNode>) -> Vec<PublicMenuI
 }
 
 /// The language of a public read.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct LocaleQuery {
     /// Language, e.g. `vi`; one the website writes in.
@@ -677,10 +675,10 @@ pub(crate) struct LocaleQuery {
 ///
 /// No sign-in needed. Items pointing to entries that are not published are left out, with
 /// their sub-items. A menu missing in the language falls back to the default language.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/public/menus/{key}",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "get_public_content_menu",
     security((), ("bearer" = [])),
     params(("key" = String, Path, description = "Key of the menu, e.g. `main`."), LocaleQuery),
@@ -703,7 +701,7 @@ pub(crate) async fn get_menu(
 }
 
 /// A category or tag as readers see it.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 pub(crate) struct PublicTermPage {
     #[serde(flatten)]
     term: PublicTerm,
@@ -721,10 +719,10 @@ pub(crate) struct PublicTermPage {
 /// No sign-in needed. Looks in the language, then in the default language (`locale` says
 /// which was used). Only a term that at least one entry shown on this website carries is found;
 /// any other term answers `404`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/public/terms/{taxonomy}/{slug}",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "get_public_content_term",
     security((), ("bearer" = [])),
     params(("taxonomy" = Taxonomy, Path, description = "`category` or `tag`."), ("slug" = String, Path, description = "Slug of the term."), LocaleQuery, SiteQuery),
@@ -768,7 +766,7 @@ pub(crate) async fn get_term(
 }
 
 /// An author as readers see them.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 pub(crate) struct PublicAuthorPage {
     id: Uuid,
     display_name: String,
@@ -781,10 +779,10 @@ pub(crate) struct PublicAuthorPage {
 /// Get an author by slug (public).
 ///
 /// No sign-in needed. The account behind the profile is not shown.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/public/authors/{slug}",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "get_public_content_author",
     security((), ("bearer" = [])),
     params(("slug" = String, Path, description = "Slug of the author.")),
@@ -820,7 +818,7 @@ pub(crate) async fn get_author(
 }
 
 /// One address of the sitemap.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 pub(crate) struct SitemapItem {
     id: Uuid,
     kind: Kind,
@@ -835,7 +833,7 @@ pub(crate) struct SitemapItem {
 }
 
 /// Which addresses to list.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct SitemapQuery {
     /// Only this language; omitted: every language.
@@ -845,10 +843,10 @@ pub(crate) struct SitemapQuery {
 /// List every published address, for a sitemap (public).
 ///
 /// No sign-in needed. Follow `next_cursor` (up to 200 per page) to get them all.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/public/sitemap",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "list_public_content_sitemap",
     security((), ("bearer" = [])),
     params(SitemapQuery, PageQuery, SiteQuery),
@@ -897,7 +895,7 @@ pub(crate) async fn sitemap(
 }
 
 /// Which feed to build.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct FeedQuery {
     /// Language of the posts, e.g. `vi`; one the website writes in.
@@ -910,10 +908,10 @@ pub(crate) struct FeedQuery {
 /// No sign-in needed. Each post has its body, summary, authors and images; use its `id` (a
 /// UUID that never changes) as the feed item id. Newest published first unless `order=asc`; paged
 /// with `limit` / `cursor`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/public/feed",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "get_public_content_feed",
     security((), ("bearer" = [])),
     params(FeedQuery, SiteQuery, PageQuery),
@@ -945,7 +943,7 @@ pub(crate) async fn feed(
 }
 
 /// A preview link.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct PreviewQuery {
     /// The token from `POST /api/v1/content/entries/{id}/preview-token`.
@@ -955,7 +953,7 @@ pub(crate) struct PreviewQuery {
 /// The draft of a post or page, as a preview link shows it: the content the website renders,
 /// without the internal fields of the admin view (who created it, who asked for a review, how it
 /// was created).
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 pub(crate) struct PreviewEntryResponse {
     id: Uuid,
     kind: Kind,
@@ -1077,10 +1075,10 @@ async fn preview_entry(
 /// No sign-in needed: the signed token is the permission. Returns the content of the latest
 /// draft, without the internal fields of the admin view. Answers with `Cache-Control: no-store`.
 /// Needs no tenant header: the token names its tenant.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/public/preview",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "get_public_content_preview",
     security((), ("bearer" = [])),
     params(PreviewQuery),
@@ -1105,7 +1103,7 @@ pub(crate) async fn preview(
 }
 
 /// A preview link for a draft.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 pub(crate) struct PreviewToken {
     /// Give it to `GET /api/v1/content/public/preview?token=…`.
     token: String,
@@ -1116,12 +1114,11 @@ pub(crate) struct PreviewToken {
 ///
 /// Requires `content.write`, or `content.write_own` for an entry you created. Anyone with the
 /// token can read the draft until it expires (10 minutes by default).
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/entries/{id}/preview-token",
-    extensions(("x-permissions" = json!(["content.write", "content.write_own"]))),
+    permission = ["content.write", "content.write_own"],
     operation_id = "create_content_preview_token",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the entry.")),
     responses(
         (status = 200, description = "The token.", body = Data<PreviewToken>),

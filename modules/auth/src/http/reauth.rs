@@ -5,29 +5,24 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{Headers, Routes, Schema, State, ValidJson, Validate, endpoint};
 use autoxide_kernel::i18n::Language;
-use autoxide_kernel::response::{Data, Problem};
+use autoxide_kernel::response::{Data, Problem, WithStatus};
+use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
-use axum::extract::State;
-use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 use uuid::Uuid;
-use validator::Validate;
 
 use super::HttpState;
 use crate::api_key::Reauth;
 use crate::reauth::Proof;
 
-pub(super) fn routes() -> OpenApiRouter<Arc<HttpState>> {
-    OpenApiRouter::new().routes(routes!(reauthenticate))
+pub(super) fn routes() -> Routes<Arc<HttpState>> {
+    routes![reauthenticate]
 }
 
 /// How you prove it is you.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Schema)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum ReauthMethod {
     /// Your current password, in `password`.
@@ -45,7 +40,7 @@ pub(crate) enum ReauthMethod {
 }
 
 /// Proof that you are the account owner, for one sensitive change.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ReauthRequest {
     #[schema(inline)]
@@ -70,7 +65,7 @@ pub(crate) struct ReauthRequest {
 }
 
 /// A confirmation token.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct ReauthResponse {
     /// Send it as `reauth_token` with the sensitive change (creating an API key, changing your
     /// email, turning on two-step sign-in, adding a passkey, deleting your account). Used once.
@@ -99,12 +94,11 @@ fn missing(field: &str) -> Error {
 /// Also the answer to 401 `step_up_required`: except with `email_link`, the response carries a new
 /// `access_token` for this session, confirmed now; retry the sensitive action with it. Use a
 /// passkey or an authenticator code when the account has one.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/me/reauth",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "reauthenticate",
-    security(("bearer" = [])),
     request_body = ReauthRequest,
     responses(
         (status = 200, description = "Confirmed; the token is in `reauth_token`.", body = Data<ReauthResponse>),
@@ -121,9 +115,9 @@ async fn reauthenticate(
     tenant: TenantContext,
     principal: Principal,
     language: Language,
-    headers: axum::http::HeaderMap,
+    headers: Headers,
     ValidJson(input): ValidJson<ReauthRequest>,
-) -> Result<(StatusCode, Data<ReauthResponse>), Error> {
+) -> Result<WithStatus, Error> {
     super::require_session(&principal)?;
     let proof = match input.method {
         ReauthMethod::Password => {
@@ -142,13 +136,11 @@ async fn reauthenticate(
             code: input.phone_code.ok_or_else(|| missing("phone_code"))?,
         },
     };
-    let status =
-        if input.method == ReauthMethod::EmailLink { StatusCode::ACCEPTED } else { StatusCode::OK };
+    let status = if input.method == ReauthMethod::EmailLink { 202 } else { 200 };
     let by_mail = input.method == ReauthMethod::EmailLink;
     let issued = state.reauth.issue(&tenant, principal.user_id(), proof, language).await?;
     // Phiên của chính token đang gọi được ghi là vừa xác thực (bước 54 P5).
-    let authorization =
-        headers.get(axum::http::header::AUTHORIZATION).and_then(|value| value.to_str().ok());
+    let authorization = headers.get("authorization");
     let session = crate::session::bearer_token(authorization)
         .and_then(|token| state.sessions.verify_access(token))
         .ok()
@@ -161,7 +153,7 @@ async fn reauthenticate(
     };
     let data =
         ReauthResponse { reauth_token: issued.token, expires_at: issued.expires_at, access_token };
-    Ok((status, Data { data }))
+    Ok(WithStatus::data(status, &data))
 }
 
 #[cfg(test)]

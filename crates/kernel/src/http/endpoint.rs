@@ -241,10 +241,27 @@ impl<S: Clone + Send + Sync + 'static> Routes<S> {
         Routes(self.0.layer(crate::tenancy::allowed_while_read_only()))
     }
 
+    /// Every response of the routes added so far — errors included — carries `Cache-Control: no-store`: no proxy,
+    /// browser or idempotency layer keeps it (D-149). For routes whose answers may hold a secret shown once (tokens,
+    /// new keys, recovery codes). [`NoStore`](super::NoStore) does the same for one success response. Routes added
+    /// after this call are not marked.
+    #[must_use]
+    pub fn no_store(self) -> Self {
+        Routes(self.0.layer(axum::middleware::map_response(no_store_response)))
+    }
+
     /// Gives the handlers their state (`State<T>`, where `T` is `state`'s type).
     pub fn with_state<S2: Clone + Send + Sync + 'static>(self, state: S) -> Routes<S2> {
         Routes(self.0.with_state(state))
     }
+}
+
+async fn no_store_response(mut response: axum::response::Response) -> axum::response::Response {
+    response.headers_mut().insert(
+        axum::http::header::CACHE_CONTROL,
+        axum::http::HeaderValue::from_static("no-store"),
+    );
+    response
 }
 
 impl Routes {

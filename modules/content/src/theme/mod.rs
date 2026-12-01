@@ -10,16 +10,16 @@ pub(crate) mod variants;
 use std::collections::BTreeMap;
 
 use autoxide_kernel::access::{OrgTarget, Principal};
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext};
+use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::tenancy::Site;
-use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, Set, SqlErr};
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
-use crate::entity::theme;
+use crate::entity::theme::ThemeRow;
 use crate::events::{self, Change};
 use crate::permissions::CONTENT_THEMES;
 use crate::service::{ContentService, now};
@@ -39,7 +39,7 @@ pub(crate) struct ThemeView {
     pub version: Timestamp,
 }
 
-fn stored(row: &theme::Model) -> BTreeMap<String, Value> {
+fn stored(row: &ThemeRow) -> BTreeMap<String, Value> {
     serde_json::from_str(&row.tokens).unwrap_or_default()
 }
 
@@ -92,14 +92,16 @@ impl ContentService {
         &self,
         tenant: &TenantContext,
         site: &Site,
-    ) -> Result<(BTreeMap<String, Value>, Vec<theme::Model>), Error> {
-        let rows = theme::Entity::find()
-            .scoped(tenant)
-            .filter(theme::Column::OrgId.is_in(site.lineage_ids()))
-            .all(tenant.database().read())
+    ) -> Result<(BTreeMap<String, Value>, Vec<ThemeRow>), Error> {
+        let rows = tenant
+            .db()
+            .read()
+            .find::<ThemeRow>()
+            .filter(ThemeRow::ORG_ID.is_in(site.lineage_ids()))
+            .all()
             .await?;
         // `lineage` gần nhất trước: ghi đè theo thứ tự ngược lại, gốc trước.
-        let mut ordered: Vec<&theme::Model> = Vec::new();
+        let mut ordered: Vec<&ThemeRow> = Vec::new();
         for org in site.lineage().iter().rev() {
             ordered.extend(rows.iter().filter(|row| row.org_id == org.as_uuid()));
         }
@@ -117,7 +119,7 @@ impl ContentService {
         principal.require(&CONTENT_THEMES)?;
         let site = Site::of(tenant, OrgId::from_uuid(org)).await?;
         let target = OrgTarget::new(site.org(), None);
-        principal.require_at(tenant.database().read(), &CONTENT_THEMES, target).await?;
+        principal.require_at(&tenant.db().read(), &CONTENT_THEMES, target).await?;
         self.theme_view(tenant, &site).await
     }
 
@@ -183,17 +185,13 @@ impl ContentService {
         principal.require(&CONTENT_THEMES)?;
         let site = Site::of(tenant, OrgId::from_uuid(org)).await?;
         let target = OrgTarget::new(site.org(), None);
-        principal.require_at(tenant.database().read(), &CONTENT_THEMES, target).await?;
+        principal.require_at(&tenant.db().read(), &CONTENT_THEMES, target).await?;
         let checked = tokens::check(input).map_err(Error::validation)?;
         self.check_theme_media(tenant, &checked).await?;
         let at = now();
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         principal.require_write_at(&transaction, &CONTENT_THEMES, target).await?;
-        let before = theme::Entity::find()
-            .scoped(tenant)
-            .filter(theme::Column::OrgId.eq(org))
-            .one(&transaction)
-            .await?;
+        let before = transaction.find::<ThemeRow>().filter(ThemeRow::ORG_ID.eq(org)).one().await?;
         let version = before.as_ref().map_or(Timestamp::UNIX_EPOCH, |row| row.updated_at);
         if expected.is_some_and(|expected| expected != version) {
             return Err(autoxide_kernel::version::changed());
@@ -201,28 +199,44 @@ impl ContentService {
         let text = serde_json::to_string(&checked).unwrap_or_else(|_| "{}".to_owned());
         let written = match &before {
             Some(row) => {
-                let mut active: theme::ActiveModel = row.clone().into();
-                active.tokens = Set(text);
-                active.updated_by = Set(Some(principal.user_id()));
-                active.updated_at = Set(at);
-                active.update(&transaction).await?
+                let changed = transaction
+                    .update::<ThemeRow>()
+                    .set(ThemeRow::TOKENS, text.clone())
+                    .set(ThemeRow::UPDATED_BY, Some(principal.user_id()))
+                    .set(ThemeRow::UPDATED_AT, at)
+                    .filter(ThemeRow::ID.eq(row.id))
+                    .exec()
+                    .await?;
+                if changed == 0 {
+                    return Err(autoxide_kernel::version::changed());
+                }
+                ThemeRow {
+                    tokens: text,
+                    updated_by: Some(principal.user_id()),
+                    updated_at: at,
+                    ..row.clone()
+                }
             }
-            None => theme::ActiveModel {
-                id: Set(Uuid::now_v7()),
-                tenant_id: Set(tenant.id().as_uuid()),
-                org_id: Set(org),
-                tokens: Set(text),
-                updated_by: Set(Some(principal.user_id())),
-                created_at: Set(at),
-                updated_at: Set(at),
+            None => {
+                let row = ThemeRow {
+                    id: Uuid::now_v7(),
+                    tenant_id: tenant.id().into(),
+                    org_id: org,
+                    tokens: text,
+                    updated_by: Some(principal.user_id()),
+                    created_at: at,
+                    updated_at: at,
+                };
+                // Hai người cùng tạo bộ giao diện đầu tiên của nút: bên sau nhận 412 như sửa trùng.
+                transaction.insert(row.clone()).exec().await.map_err(|error| {
+                    if autoxide_kernel::db::is_unique_violation(&error) {
+                        autoxide_kernel::version::changed()
+                    } else {
+                        error
+                    }
+                })?;
+                row
             }
-            .insert(&transaction)
-            .await
-            // Hai người cùng tạo bộ giao diện đầu tiên của nút: bên sau nhận 412 như sửa trùng.
-            .map_err(|error| match error.sql_err() {
-                Some(SqlErr::UniqueConstraintViolation(_)) => autoxide_kernel::version::changed(),
-                _ => error.into(),
-            })?,
         };
         let event = events::ThemeChanged(Change {
             before: before.as_ref().map(|row| json!({"org_id": row.org_id, "tokens": stored(row)})),

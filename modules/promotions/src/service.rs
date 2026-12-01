@@ -2,15 +2,17 @@
 //! lấy dữ liệu vào, kiểm permission, gọi service — nên hai đường cho cùng một kết quả (luật kiến
 //! trúc 8).
 //!
-//! Hàm chạm database của khách nhận `&TenantContext` và lọc bằng `.scoped(tenant)` (bước 33); dữ
-//! liệu luật dùng chung đọc ở database điều khiển (`DatabaseRegistry::control`).
+//! Hàm chạm database của khách đi qua handle `tenant.db()` (bước 33: handle tự lọc theo khách); dữ liệu luật dùng
+//! chung đọc ở database điều khiển (`ControlPlane`).
 
 use autoxide_kernel::access::{OrgTarget, Permission, Principal, Scope};
+use autoxide_kernel::db::{
+    Bounds, Cond, Executor, Queries as _, Record, Tenant, TenantKey, TenantTx,
+};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Outbox;
 use autoxide_kernel::tenancy::{DatabaseRegistry, OrgId, TenantContext, root_of};
-use autoxide_kernel::time::Timestamp;
-use sea_orm::{ConnectionTrait, DbErr, SqlErr};
+use autoxide_kernel::time::{TimeUnit, TimeZone, Timestamp};
 use uuid::Uuid;
 
 use std::sync::Arc;
@@ -19,7 +21,6 @@ use autoxide_catalog::api::Catalog;
 use autoxide_kernel::entitlement::EntitlementsHandle;
 use autoxide_kernel::i18n::Translations;
 use autoxide_organizations::api::OrgDirectory;
-use jiff::tz::TimeZone;
 
 use crate::compiled::CompiledCache;
 use crate::config::PromotionsConfig;
@@ -29,6 +30,8 @@ use crate::legal::LegalCache;
 /// lời gọi; `databases` chỉ để đọc dữ liệu luật ở database điều khiển.
 pub(crate) struct PromotionsService {
     pub(crate) databases: DatabaseRegistry,
+    /// Bảng mặt điều khiển của module (dữ liệu luật dùng chung mọi khách, D-198).
+    pub(crate) control: autoxide_kernel::db::ControlPlane,
     pub(crate) outbox: Outbox,
     pub(crate) entitlements: EntitlementsHandle,
     /// `dyn Catalog` của `catalog` (đăng ký trước): biến thể, giá tham chiếu, sàn giá.
@@ -69,8 +72,8 @@ impl PromotionsService {
         Ok(self
             .setting(tenant, org, "organizations.timezone")
             .await?
-            .and_then(|value| value.as_str().and_then(autoxide_kernel::time::zone))
-            .or_else(|| autoxide_kernel::time::zone("Asia/Ho_Chi_Minh"))
+            .and_then(|value| value.as_str().and_then(TimeZone::get))
+            .or_else(|| TimeZone::get("Asia/Ho_Chi_Minh"))
             .unwrap_or(TimeZone::UTC))
     }
 }
@@ -83,7 +86,7 @@ pub(crate) fn now() -> Timestamp {
 
 /// Cắt một thời điểm client gửi tới micro giây (như [`now`]).
 pub(crate) fn micros(at: Timestamp) -> Timestamp {
-    at.truncate(jiff::Unit::Microsecond)
+    at.truncate_to(TimeUnit::Microsecond)
 }
 
 /// Nút của chương trình mới khi người tạo không nêu: gốc nếu họ có `permission` cho cả khách; nút
@@ -119,7 +122,7 @@ pub(crate) fn at(org: Uuid) -> OrgTarget {
 }
 
 /// Đọc bản ghi thuộc nút `org`: cần `permission` phủ nút; không phủ thì báo như không có.
-pub(crate) async fn readable<C: ConnectionTrait>(
+pub(crate) async fn readable<C: Executor>(
     principal: &Principal,
     connection: &C,
     permission: &Permission,
@@ -134,7 +137,7 @@ pub(crate) async fn readable<C: ConnectionTrait>(
 
 /// Ghi bản ghi thuộc nút `org` trong transaction: không đọc được thì 404 (không lộ bản ghi tồn
 /// tại), đọc được mà không ghi được thì 403; nút đang khoá → `org_frozen`.
-pub(crate) async fn writable<C: ConnectionTrait>(
+pub(crate) async fn writable<C: Executor>(
     principal: &Principal,
     transaction: &C,
     write: &Permission,
@@ -150,11 +153,6 @@ pub(crate) async fn writable<C: ConnectionTrait>(
     principal.require_write_at(transaction, write, target).await
 }
 
-/// Lỗi vi phạm unique.
-pub(crate) fn is_unique_violation(error: &DbErr) -> bool {
-    matches!(error.sql_err(), Some(SqlErr::UniqueConstraintViolation(_)))
-}
-
 /// Tăng số phiên bản bộ chương trình của khách, cùng transaction với thay đổi: máy chủ nào cũng
 /// biết phải nạp lại `CompiledPromotions`.
 /// Khoá dòng phiên bản bộ luật đã biên dịch của khách tới hết `transaction` ghi (tạo dòng nếu chưa
@@ -163,48 +161,49 @@ pub(crate) fn is_unique_violation(error: &DbErr) -> bool {
 /// Khoá SAU dòng chương trình (cùng thứ tự với [`bump_revision`] ở cuối mọi lệnh ghi) để không
 /// deadlock.
 pub(crate) async fn lock_revision(
-    transaction: &sea_orm::DatabaseTransaction,
+    transaction: &TenantTx,
     tenant: &TenantContext,
 ) -> Result<(), Error> {
     use crate::entity::revision;
-    use sea_orm::sea_query::OnConflict;
-    use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, Set};
-    revision::Entity::insert(revision::ActiveModel {
-        tenant_id: Set(tenant.id().as_uuid()),
-        revision: Set(0),
-    })
-    .on_conflict(OnConflict::column(revision::Column::TenantId).do_nothing().to_owned())
-    .exec_without_returning(transaction)
-    .await?;
-    autoxide_kernel::rows::lock_one(
-        transaction,
-        revision::Entity::find().filter(revision::Column::TenantId.eq(tenant.id().as_uuid())),
-    )
-    .await?;
+    ensure_revision(transaction, tenant).await?;
+    // `for_update`: SQLite bỏ qua (transaction ghi đã giữ khoá cả database), Postgres khoá dòng.
+    transaction.find::<revision::Model>().for_update().one().await?;
     Ok(())
 }
 
-pub(crate) async fn bump_revision<C: ConnectionTrait>(
-    transaction: &C,
+pub(crate) async fn bump_revision(
+    transaction: &TenantTx,
     tenant: &TenantContext,
 ) -> Result<(), Error> {
     use crate::entity::revision;
-    use sea_orm::sea_query::OnConflict;
-    use sea_orm::{ColumnTrait, EntityTrait, Set};
-    revision::Entity::insert(revision::ActiveModel {
-        tenant_id: Set(tenant.id().as_uuid()),
-        revision: Set(0),
-    })
-    .on_conflict(OnConflict::column(revision::Column::TenantId).do_nothing().to_owned())
-    .exec_without_returning(transaction)
-    .await?;
-    autoxide_kernel::rows::adjust::<revision::Entity, _>(
-        transaction,
-        revision::Column::Revision,
-        revision::Column::TenantId.eq(tenant.id().as_uuid()),
-        1,
-        autoxide_kernel::rows::Bounds::ANY,
-    )
-    .await?;
+    ensure_revision(transaction, tenant).await?;
+    transaction
+        .update::<revision::Model>()
+        .adjust(revision::Model::REVISION, 1, Bounds::ANY)
+        .exec()
+        .await?;
     Ok(())
+}
+
+/// Dòng phiên bản của khách (mỗi khách một dòng, khoá `tenant_id`): tạo nếu chưa có.
+async fn ensure_revision(transaction: &TenantTx, tenant: &TenantContext) -> Result<(), Error> {
+    use crate::entity::revision;
+    transaction
+        .insert(revision::Model { tenant_id: TenantKey::new(tenant.id()), revision: 0 })
+        .on_conflict_do_nothing([revision::Model::TENANT_ID.key()])
+        .exec()
+        .await?;
+    Ok(())
+}
+
+/// Đọc qua một transaction ghi ngắn thay vì kết nối đọc (trước đây: kết nối ghi): thấy ngay dòng một request khác
+/// vừa commit, kể cả khi kết nối đọc là read replica còn trễ. Dùng cho kiểm "đã có chưa" của lệnh ghi gọi lại được.
+pub(crate) async fn read_fresh<R: Record<Scope = Tenant>>(
+    tenant: &TenantContext,
+    filter: Cond<R>,
+) -> Result<Vec<R>, Error> {
+    let transaction = tenant.db().begin_write().await?;
+    let rows = transaction.find::<R>().filter(filter).all().await?;
+    transaction.rollback().await?;
+    Ok(rows)
 }

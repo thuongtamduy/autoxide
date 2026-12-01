@@ -5,24 +5,22 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{
+    NoContent, Params, Path, Query, Schema, State, ValidJson, Validate, endpoint,
+};
 use autoxide_kernel::pagination::{Page, PageQuery};
 use autoxide_kernel::response::{Created, Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::version::{IfMatch, Tagged};
-use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
-use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
-use validator::Validate;
 
 use super::page_request;
 use crate::publishing::redirects::{Redirect, RedirectInput};
 use crate::service::ContentService;
 
 /// A redirect from an old address.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 pub(crate) struct RedirectResponse {
     id: Uuid,
     locale: String,
@@ -61,7 +59,7 @@ impl From<Redirect> for RedirectResponse {
 }
 
 /// A redirect to create or set.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RedirectRequest {
     /// Language; omitted: the default language.
@@ -94,7 +92,7 @@ impl From<RedirectRequest> for RedirectInput {
 }
 
 /// Which redirects to list.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct RedirectsQuery {
     /// Only this language.
@@ -109,12 +107,11 @@ pub(crate) struct RedirectsQuery {
 /// List redirects.
 ///
 /// Requires `content.manage`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/redirects",
-    extensions(("x-permissions" = json!(["content.manage"]))),
+    permission = "content.manage",
     operation_id = "list_content_redirects",
-    security(("bearer" = [])),
     params(RedirectsQuery, PageQuery),
     responses(
         (status = 200, description = "One page of redirects.", body = Page<RedirectResponse>),
@@ -149,12 +146,11 @@ pub(crate) async fn list_redirects(
 /// Requires `content.manage`. Refused when it would lead back to its own address
 /// (`content.redirect_loop`) or when a published entry lives at `from_path`. Retry safely with
 /// an `Idempotency-Key` header.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/redirects",
-    extensions(("x-permissions" = json!(["content.manage"]))),
+    permission = "content.manage",
     operation_id = "create_content_redirect",
-    security(("bearer" = [])),
     request_body = RedirectRequest,
     responses(
         (status = 201, description = "Created.", body = Data<RedirectResponse>),
@@ -177,12 +173,11 @@ pub(crate) async fn create_redirect(
 /// Get a redirect.
 ///
 /// Requires `content.manage`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/redirects/{id}",
-    extensions(("x-permissions" = json!(["content.manage"]))),
+    permission = "content.manage",
     operation_id = "get_content_redirect",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the redirect.")),
     responses(
         (status = 200, description = "The redirect.", body = Data<RedirectResponse>, headers(("ETag" = String, description = "Version of the redirect."))),
@@ -205,12 +200,11 @@ pub(crate) async fn get_redirect(
 ///
 /// Requires `content.manage`. Sends the whole redirect; it becomes a manual one. `If-Match`
 /// is required.
-#[utoipa::path(
+#[endpoint(
     patch,
     path = "/redirects/{id}",
-    extensions(("x-permissions" = json!(["content.manage"]))),
+    permission = "content.manage",
     operation_id = "update_content_redirect",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the redirect."), ("If-Match" = String, Header, description = "Required: the `ETag` you read (or `*`).")),
     request_body = RedirectRequest,
     responses(
@@ -242,12 +236,12 @@ pub(crate) async fn update_redirect(
 /// Requires `content.manage`. The old address then answers 404.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/redirects/{id}",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["content.manage"]))),
+    approval = "agent",
+    permission = "content.manage",
     operation_id = "delete_content_redirect",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the redirect.")),
     responses(
         (status = 204, description = "Deleted."),
@@ -261,7 +255,7 @@ pub(crate) async fn delete_redirect(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
-) -> Result<StatusCode, Error> {
+) -> Result<NoContent, Error> {
     service.delete_redirect(&tenant, &principal, id).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(NoContent)
 }

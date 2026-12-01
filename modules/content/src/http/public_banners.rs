@@ -1,6 +1,7 @@
 //! Đọc công khai vị trí banner (bước 55, D-236): không cần đăng nhập; khách theo tên miền /
 //! header, website theo `site`. `Cache-Control: public, max-age=<tới mốc gần nhất>` và `ETag` (→ 304).
 
+use autoxide_kernel::http::{Params, Path, Query, Schema, State, endpoint};
 use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 
@@ -8,12 +9,10 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::response::{Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::tenancy::{Site, SiteQuery};
-use axum::extract::{Path, Query, State};
 use axum::http::{HeaderValue, header};
 use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-use utoipa::{IntoParams, ToSchema};
 
 use super::placements::Ratio;
 use super::public::{PublicMedia, media};
@@ -21,7 +20,7 @@ use crate::banners::public::{PageContext, PublicPlacements, ReadyBanner, ReadyPl
 use crate::service::ContentService;
 
 /// A placement ready to draw, with its banners for the page asked about.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 pub(crate) struct PublicPlacement {
     #[schema(example = "home_hero")]
     key: String,
@@ -42,7 +41,7 @@ pub(crate) struct PublicPlacement {
 }
 
 /// A banner to show.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 pub(crate) struct PublicBanner {
     id: uuid::Uuid,
     /// `image` or `text`.
@@ -63,7 +62,7 @@ pub(crate) struct PublicBanner {
 }
 
 /// Several placements of one page.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 pub(crate) struct PublicPlacementsResponse {
     /// The language returned.
     locale: String,
@@ -72,7 +71,7 @@ pub(crate) struct PublicPlacementsResponse {
 }
 
 /// The page being shown and its language.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct PageQuery {
     /// Omitted: the website's default language.
@@ -89,7 +88,7 @@ pub(crate) struct PageQuery {
 }
 
 /// Which placements to read.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct KeysQuery {
     /// Keys of the placements, comma-separated, at most 10.
@@ -190,10 +189,10 @@ fn fingerprint<T: Serialize>(tenant: &TenantContext, value: &T) -> Result<String
 /// Banners whose picture or link target is no longer public are left out. Keys that do not exist
 /// or are switched off are left out. `Cache-Control` lets the answer be reused only until the
 /// next banner starts or ends (at most 60 seconds).
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/public/placements",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "list_public_content_placements",
     security((), ("bearer" = [])),
     params(KeysQuery, PageQuery, SiteQuery),
@@ -227,10 +226,10 @@ pub(crate) async fn list_public_placements(
 ///
 /// No sign-in needed. Same rules as `GET /api/v1/content/public/placements`, for one key; prefer
 /// that endpoint to read every placement of a page in one call.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/public/placements/{key}",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "get_public_content_placement",
     security((), ("bearer" = [])),
     params(("key" = String, Path, description = "Key of the placement, e.g. `home_hero`."), PageQuery, SiteQuery),

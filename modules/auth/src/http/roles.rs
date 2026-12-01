@@ -6,35 +6,37 @@ use std::sync::Arc;
 use autoxide_kernel::access::{Principal, Scope};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{
+    NoContent, Path, Query, Routes, Schema, State, ValidJson, Validate, endpoint,
+};
 use autoxide_kernel::pagination::{NaturalOrderPageQuery, Page, PageQuery, PageRequest, page_of};
 use autoxide_kernel::response::{Created, Data, Problem};
+use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::version::{IfMatch, Tagged};
-use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 use uuid::Uuid;
-use validator::Validate;
 
 use super::HttpState;
 use crate::permissions::{ROLES_MANAGE, ROLES_READ, USERS_READ};
 use crate::role::{Role, RoleInput};
 
-pub(super) fn routes() -> OpenApiRouter<Arc<HttpState>> {
-    OpenApiRouter::new()
-        .routes(routes!(list_permissions))
-        .routes(routes!(list_roles, create_role))
-        .routes(routes!(count_role_members))
-        .routes(routes!(get_role, replace_role, delete_role))
-        .routes(routes!(get_user_roles, replace_user_roles))
+pub(super) fn routes() -> Routes<Arc<HttpState>> {
+    routes![
+        list_permissions,
+        list_roles,
+        create_role,
+        count_role_members,
+        get_role,
+        replace_role,
+        delete_role,
+        get_user_roles,
+        replace_user_roles
+    ]
 }
 
 /// A permission that roles can grant.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct PermissionResponse {
     /// `<module>.<action>`.
     #[schema(example = "auth.roles.read")]
@@ -52,7 +54,7 @@ pub(crate) struct PermissionResponse {
 }
 
 /// A permission a role grants, with how far it reaches in the organization tree.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RoleGrant {
     #[schema(example = "notes.read")]
@@ -93,7 +95,7 @@ impl PermissionResponse {
 }
 
 /// A role: a named set of permissions given to users.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct RoleResponse {
     id: Uuid,
     #[schema(example = "editor")]
@@ -140,7 +142,7 @@ impl From<Role> for RoleResponse {
 }
 
 /// The full content of a role.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RoleRequest {
     /// Unique. Lowercase letters, digits, `_` and `-`, starting with a letter.
@@ -190,7 +192,7 @@ impl From<RoleRequest> for RoleInput {
 }
 
 /// The complete list of roles a user should have.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct UserRolesRequest {
     /// Ids of the roles. Replaces every role the user had; `[]` removes all.
@@ -208,12 +210,11 @@ fn roles(roles: Vec<Role>) -> Data<Vec<RoleResponse>> {
 /// grows when modules are added. Descriptions follow `Accept-Language`. By name (`order=desc`
 /// reverses it); paged with `limit` / `cursor`. Without `auth.roles.read`, read your own
 /// permissions with `GET /api/v1/me/permissions`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/permissions",
-    extensions(("x-permissions" = json!(["auth.roles.read"]))),
+    permission = "auth.roles.read",
     operation_id = "list_permissions",
-    security(("bearer" = [])),
     params(NaturalOrderPageQuery),
     responses(
         (status = 200, description = "One page of permissions, by name.", body = Page<PermissionResponse>),
@@ -236,12 +237,11 @@ async fn list_permissions(
 /// List roles.
 ///
 /// Requires `auth.roles.read`. Newest first unless `order=asc`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/roles",
-    extensions(("x-permissions" = json!(["auth.roles.read"]))),
+    permission = "auth.roles.read",
     operation_id = "list_roles",
-    security(("bearer" = [])),
     params(PageQuery),
     responses(
         (status = 200, description = "One page of roles.", body = Page<RoleResponse>),
@@ -262,7 +262,7 @@ async fn list_roles(
 }
 
 /// How many people hold one role.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct RoleCountResponse {
     role_id: Uuid,
     /// People holding the role, at any unit; each person once. List them with
@@ -281,12 +281,11 @@ impl From<(Uuid, usize)> for RoleCountResponse {
 /// Requires `auth.roles.read`. One entry per role of the tenant, including roles nobody holds, in
 /// the order of `GET /api/v1/auth/roles` (newest first unless `order=asc`); paged with `limit` /
 /// `cursor`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/roles/counts",
-    extensions(("x-permissions" = json!(["auth.roles.read"]))),
+    permission = "auth.roles.read",
     operation_id = "count_role_members",
-    security(("bearer" = [])),
     params(PageQuery),
     responses(
         (status = 200, description = "One page of counts, one entry per role, newest role first.", body = Page<RoleCountResponse>),
@@ -310,12 +309,11 @@ async fn count_role_members(
 /// Create a role.
 ///
 /// Requires `auth.roles.manage`.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/roles",
-    extensions(("x-permissions" = json!(["auth.roles.manage"]))),
+    permission = "auth.roles.manage",
     operation_id = "create_role",
-    security(("bearer" = [])),
     request_body = RoleRequest,
     responses(
         (status = 201, description = "The role was created.", body = Data<RoleResponse>),
@@ -339,12 +337,11 @@ async fn create_role(
 /// Get a role.
 ///
 /// Requires `auth.roles.read`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/roles/{id}",
-    extensions(("x-permissions" = json!(["auth.roles.read"]))),
+    permission = "auth.roles.read",
     operation_id = "get_role",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the role.")),
     responses(
         (status = 200, description = "The role.", body = Data<RoleResponse>, headers(("ETag" = String, description = "Version of the record: send it back in `If-Match` when changing it."))),
@@ -371,12 +368,11 @@ async fn get_role(
 /// permissions on their next request.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     put,
     path = "/roles/{id}",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["auth.roles.manage"]))),
+    permission = "auth.roles.manage", approval = "agent",
     operation_id = "replace_role",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the role."), ("If-Match" = Option<String>, Header, description = "The `ETag` you read. When given, the change is made only if nobody changed the record since; otherwise `412`.")),
     request_body = RoleRequest,
     responses(
@@ -409,12 +405,11 @@ async fn replace_role(
 /// you could take away: you have its permissions as widely, and every permission it bans.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/roles/{id}",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["auth.roles.manage"]))),
+    permission = "auth.roles.manage", approval = "agent",
     operation_id = "delete_role",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the role.")),
     responses(
         (status = 204, description = "The role was deleted."),
@@ -429,22 +424,21 @@ async fn delete_role(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
-) -> Result<StatusCode, Error> {
+) -> Result<NoContent, Error> {
     principal.require(&ROLES_MANAGE)?;
     state.roles.delete_as(&tenant, &principal, id).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(NoContent)
 }
 
 /// List the roles of a user.
 ///
 /// Requires `auth.users.read`. By name (`order=desc` reverses it); paged with `limit` /
 /// `cursor`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/users/{id}/roles",
-    extensions(("x-permissions" = json!(["auth.users.read"]))),
+    permission = "auth.users.read",
     operation_id = "get_user_roles",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the user."), NaturalOrderPageQuery),
     responses(
         (status = 200, description = "One page of the user's roles, by name.", body = Page<RoleResponse>),
@@ -473,12 +467,11 @@ async fn get_user_roles(
 /// user's next request. The last user with the `admin` role cannot lose it.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     put,
     path = "/users/{id}/roles",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["auth.roles.manage"]))),
+    permission = "auth.roles.manage", approval = "agent",
     operation_id = "replace_user_roles",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the user.")),
     request_body = UserRolesRequest,
     responses(

@@ -11,11 +11,11 @@ use std::collections::BTreeSet;
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
 
+use autoxide_kernel::db::{Cond, Queries as _};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::pagination::{Page, PageRequest, page_of};
 use autoxide_kernel::task::{Task, TaskArgs, TaskArgument, TaskRun};
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, Set};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
@@ -379,10 +379,11 @@ impl PromotionsService {
         if let Some(data) = self.legal_cache.fresh() {
             return Ok(data);
         }
-        let read = self.databases.control().read();
-        let limits = legal_limit::Entity::find()
-            .order_by_asc(legal_limit::Column::EffectiveFrom)
-            .all(read)
+        let read = self.control.read();
+        let limits = read
+            .find::<legal_limit::Model>()
+            .order_asc(legal_limit::Model::EFFECTIVE_FROM)
+            .all()
             .await?
             .into_iter()
             .filter_map(|row| {
@@ -401,9 +402,10 @@ impl PromotionsService {
                 })
             })
             .collect();
-        let rules = notice_rule::Entity::find()
-            .order_by_asc(notice_rule::Column::EffectiveFrom)
-            .all(read)
+        let rules = read
+            .find::<notice_rule::Model>()
+            .order_asc(notice_rule::Model::EFFECTIVE_FROM)
+            .all()
             .await?
             .into_iter()
             .filter_map(|row| {
@@ -433,11 +435,13 @@ impl PromotionsService {
         rules_text: &str,
     ) -> Result<Imported, Error> {
         let pack = parse_pack(limits_text, rules_text)?;
-        let control = self.databases.control();
-        let current = legal_pack::Entity::find()
-            .filter(legal_pack::Column::Code.eq(pack.code.clone()))
-            .order_by_desc(legal_pack::Column::Version)
-            .one(control.read())
+        let control = &self.control;
+        let current = control
+            .read()
+            .find::<legal_pack::Model>()
+            .filter(legal_pack::Model::CODE.eq(pack.code.clone()))
+            .order_desc(legal_pack::Model::VERSION)
+            .one()
             .await?;
         if let Some(current) = &current {
             if current.content_sha256 == pack.sha {
@@ -463,61 +467,66 @@ impl PromotionsService {
             .into_iter()
             .collect();
         let transaction = control.begin_write().await?;
-        legal_limit::Entity::delete_many()
-            .filter(legal_limit::Column::Jurisdiction.is_in(jurisdictions.clone()))
-            .exec(&transaction)
+        transaction
+            .delete::<legal_limit::Model>()
+            .filter(legal_limit::Model::JURISDICTION.is_in(jurisdictions.clone()))
+            .exec()
             .await?;
-        notice_rule::Entity::delete_many()
-            .filter(notice_rule::Column::Jurisdiction.is_in(jurisdictions))
-            .exec(&transaction)
+        transaction
+            .delete::<notice_rule::Model>()
+            .filter(notice_rule::Model::JURISDICTION.is_in(jurisdictions))
+            .exec()
             .await?;
         for limit in &pack.limits {
-            legal_limit::Entity::insert(legal_limit::ActiveModel {
-                id: Set(Uuid::now_v7()),
-                jurisdiction: Set(limit.jurisdiction.clone()),
-                promotion_kind: Set(limit.promotion_kind.clone()),
-                program_kind: Set(limit.program_kind.clone()),
-                max_bp: Set(limit.max_bp),
-                max_days_per_program: Set(limit.max_days_per_program),
-                max_days_per_year: Set(limit.max_days_per_year),
-                effective_from: Set(limit.effective_from.to_string()),
-                effective_to: Set(limit.effective_to.map(|to| to.to_string())),
-                legal_basis: Set(limit.legal_basis.clone()),
-                source_url: Set(limit.source_url.clone()),
-                note: Set(limit.note.clone()),
-                pack_version: Set(pack.version),
-            })
-            .exec_without_returning(&transaction)
-            .await?;
+            transaction
+                .insert(legal_limit::Model {
+                    id: Uuid::now_v7(),
+                    jurisdiction: limit.jurisdiction.clone(),
+                    promotion_kind: limit.promotion_kind.clone(),
+                    program_kind: limit.program_kind.clone(),
+                    max_bp: limit.max_bp,
+                    max_days_per_program: limit.max_days_per_program,
+                    max_days_per_year: limit.max_days_per_year,
+                    effective_from: limit.effective_from.to_string(),
+                    effective_to: limit.effective_to.map(|to| to.to_string()),
+                    legal_basis: limit.legal_basis.clone(),
+                    source_url: limit.source_url.clone(),
+                    note: limit.note.clone(),
+                    pack_version: pack.version,
+                })
+                .exec()
+                .await?;
         }
         for rule in &pack.rules {
-            notice_rule::Entity::insert(notice_rule::ActiveModel {
-                id: Set(Uuid::now_v7()),
-                jurisdiction: Set(rule.jurisdiction.clone()),
-                promotion_kind: Set(rule.promotion_kind.clone()),
-                notice_required: Set(rule.notice_required),
-                days_before: Set(rule.days_before),
-                authority: Set(rule.authority.clone()),
-                effective_from: Set(rule.effective_from.to_string()),
-                effective_to: Set(rule.effective_to.map(|to| to.to_string())),
-                legal_basis: Set(rule.legal_basis.clone()),
-                note: Set(rule.note.clone()),
-                pack_version: Set(pack.version),
-            })
-            .exec_without_returning(&transaction)
-            .await?;
+            transaction
+                .insert(notice_rule::Model {
+                    id: Uuid::now_v7(),
+                    jurisdiction: rule.jurisdiction.clone(),
+                    promotion_kind: rule.promotion_kind.clone(),
+                    notice_required: rule.notice_required,
+                    days_before: rule.days_before,
+                    authority: rule.authority.clone(),
+                    effective_from: rule.effective_from.to_string(),
+                    effective_to: rule.effective_to.map(|to| to.to_string()),
+                    legal_basis: rule.legal_basis.clone(),
+                    note: rule.note.clone(),
+                    pack_version: pack.version,
+                })
+                .exec()
+                .await?;
         }
-        legal_pack::Entity::insert(legal_pack::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            code: Set(pack.code.clone()),
-            version: Set(pack.version),
-            checked_on: Set(pack.checked_on.clone()),
-            source_note: Set(pack.source_note.clone()),
-            content_sha256: Set(pack.sha.clone()),
-            imported_at: Set(now()),
-        })
-        .exec_without_returning(&transaction)
-        .await?;
+        transaction
+            .insert(legal_pack::Model {
+                id: Uuid::now_v7(),
+                code: pack.code.clone(),
+                version: pack.version,
+                checked_on: pack.checked_on.clone(),
+                source_note: pack.source_note.clone(),
+                content_sha256: pack.sha.clone(),
+                imported_at: now(),
+            })
+            .exec()
+            .await?;
         let platform = self.databases.default_tenant();
         self.outbox
             .record(
@@ -553,7 +562,7 @@ pub(crate) fn task(service: Arc<PromotionsService>) -> Task {
 
 struct LoadTask(Arc<PromotionsService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl TaskRun for LoadTask {
     async fn run(&self, args: &TaskArgs) -> Result<String, Error> {
         let read = |path: &str| {
@@ -601,7 +610,7 @@ impl TaskRun for LoadTask {
 /// 30 ngày mà chưa có dòng kế tiếp.
 pub(crate) struct LegalCheck(pub Arc<PromotionsService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl autoxide_kernel::doctor::Probe for LegalCheck {
     async fn probe(&self) -> autoxide_kernel::doctor::Finding {
         use autoxide_kernel::doctor::Finding;
@@ -652,14 +661,17 @@ impl PromotionsService {
         page: &PageRequest,
     ) -> Result<Page<legal_limit::Model>, Error> {
         let day = day.unwrap_or_else(|| crate::compliance::legal_day(Timestamp::now())).to_string();
-        let rows = legal_limit::Entity::find()
-            .filter(legal_limit::Column::EffectiveFrom.lte(day.clone()))
+        let rows = self
+            .control
+            .read()
+            .find::<legal_limit::Model>()
+            .filter(legal_limit::Model::EFFECTIVE_FROM.lte(day.clone()))
             .filter(
-                sea_orm::Condition::any()
-                    .add(legal_limit::Column::EffectiveTo.is_null())
-                    .add(legal_limit::Column::EffectiveTo.gt(day)),
+                Cond::any()
+                    .with(legal_limit::Model::EFFECTIVE_TO.is_null())
+                    .with(legal_limit::Model::EFFECTIVE_TO.gt(Some(day))),
             )
-            .all(self.databases.control().read())
+            .all()
             .await?;
         page_of(
             rows,
@@ -681,14 +693,17 @@ impl PromotionsService {
         page: &PageRequest,
     ) -> Result<Page<notice_rule::Model>, Error> {
         let day = day.unwrap_or_else(|| crate::compliance::legal_day(Timestamp::now())).to_string();
-        let rows = notice_rule::Entity::find()
-            .filter(notice_rule::Column::EffectiveFrom.lte(day.clone()))
+        let rows = self
+            .control
+            .read()
+            .find::<notice_rule::Model>()
+            .filter(notice_rule::Model::EFFECTIVE_FROM.lte(day.clone()))
             .filter(
-                sea_orm::Condition::any()
-                    .add(notice_rule::Column::EffectiveTo.is_null())
-                    .add(notice_rule::Column::EffectiveTo.gt(day)),
+                Cond::any()
+                    .with(notice_rule::Model::EFFECTIVE_TO.is_null())
+                    .with(notice_rule::Model::EFFECTIVE_TO.gt(Some(day))),
             )
-            .all(self.databases.control().read())
+            .all()
             .await?;
         page_of(
             rows,

@@ -14,7 +14,7 @@ macro_rules! text_enum {
         $(#[$meta])*
         #[derive(
             Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord,
-            serde::Serialize, serde::Deserialize, utoipa::ToSchema,
+            serde::Serialize, serde::Deserialize, autoxide_kernel::http::Schema,
         )]
         #[serde(rename_all = "snake_case")]
         #[schema(as = $schema)]

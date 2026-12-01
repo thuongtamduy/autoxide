@@ -1,19 +1,19 @@
 //! Job và lịch của `shipping`. Mọi job chạy lại được (job chạy ít nhất một lần).
 
-use jiff::SignedDuration;
 use std::sync::Arc;
 use std::time::Duration;
 
+use autoxide_kernel::db::{Queries, TenantKey};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::job::{Job, JobContext, JobHandler, JobRegistration, Schedule};
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect};
+use autoxide_kernel::time::Duration as Span;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::api::ShipmentStatus;
-use crate::entity::shipment;
+use crate::entity::ShipmentRow;
 use crate::service::{ShippingService, now};
 
 pub(crate) const BOOK: &str = "shipping.book";
@@ -118,7 +118,7 @@ fn payload<T: for<'de> Deserialize<'de>>(job: &JobContext) -> Result<T, Error> {
 
 struct Book(Arc<ShippingService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for Book {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let BookShipment { shipment_id } = payload(job)?;
@@ -128,7 +128,7 @@ impl JobHandler for Book {
 
 struct Cancel(Arc<ShippingService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for Cancel {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let CancelShipment { shipment_id } = payload(job)?;
@@ -145,7 +145,7 @@ impl JobHandler for Cancel {
 
 struct Webhook(Arc<ShippingService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for Webhook {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let ProcessWebhook { inbox_id } = payload(job)?;
@@ -157,30 +157,30 @@ impl JobHandler for Webhook {
 async fn due(
     job: &JobContext,
     statuses: &[ShipmentStatus],
-    older_than: SignedDuration,
-) -> Result<Vec<(Uuid, Uuid)>, Error> {
-    Ok(shipment::Entity::find()
-        .select_only()
-        .column(shipment::Column::TenantId)
-        .column(shipment::Column::Id)
-        .filter(shipment::Column::Status.is_in(statuses.iter().map(|status| status.as_str())))
-        .filter(shipment::Column::CarrierAccountId.is_not_null())
-        .filter(shipment::Column::StatusAt.lte(now() - older_than))
+    older_than: Span,
+) -> Result<Vec<(TenantKey, Uuid)>, Error> {
+    // tenant-scope: lịch chạy một lần cho cả database, tìm vận đơn cần hỏi lại của mọi khách; mỗi vận đơn sau đó
+    // xử lý qua `TenantContext` của đúng khách.
+    let sweep = job.all_tenants("shipments due for a carrier check, every tenant");
+    sweep
+        .read()
+        .find::<ShipmentRow>()
+        .filter(ShipmentRow::STATUS.is_in(statuses.iter().map(|status| status.as_str().to_owned())))
+        .filter(ShipmentRow::CARRIER_ACCOUNT_ID.is_not_null())
+        .filter(ShipmentRow::STATUS_AT.lte(now() - older_than))
         .limit(200)
-        .into_tuple()
-        .all(job.database.read())
-        .await?)
+        .select((ShipmentRow::TENANT_ID, ShipmentRow::ID))
+        .all()
+        .await
 }
 
 struct Reconcile(Arc<ShippingService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for Reconcile {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        for (tenant, id) in
-            due(job, &[ShipmentStatus::Booking], SignedDuration::from_mins(10)).await?
-        {
-            let tenant = self.0.databases.tenant(TenantId::from_uuid(tenant)).await?;
+        for (tenant, id) in due(job, &[ShipmentStatus::Booking], Span::from_mins(10)).await? {
+            let tenant = self.0.databases.tenant(TenantId::from_uuid(tenant.as_uuid())).await?;
             if let Err(error) = self.0.reconcile_booking(&tenant, id).await {
                 tracing::warn!(shipment_id = %id, error = %error, "cannot reconcile a stuck booking");
             }
@@ -191,7 +191,7 @@ impl JobHandler for Reconcile {
 
 struct Poll(Arc<ShippingService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for Poll {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let moving = [
@@ -202,8 +202,8 @@ impl JobHandler for Poll {
             ShipmentStatus::DeliveryFailed,
             ShipmentStatus::Returning,
         ];
-        for (tenant, id) in due(job, &moving, SignedDuration::from_mins(30)).await? {
-            let tenant = self.0.databases.tenant(TenantId::from_uuid(tenant)).await?;
+        for (tenant, id) in due(job, &moving, Span::from_mins(30)).await? {
+            let tenant = self.0.databases.tenant(TenantId::from_uuid(tenant.as_uuid())).await?;
             // Chỉ hãng không gửi webhook mới cần hỏi.
             if !self.0.polls(&tenant, id).await.unwrap_or(false) {
                 continue;
@@ -218,7 +218,7 @@ impl JobHandler for Poll {
 
 struct Cod(Arc<ShippingService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for Cod {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let PostCod { shipment_id } = payload(job)?;
@@ -228,7 +228,7 @@ impl JobHandler for Cod {
 
 struct Settle(Arc<ShippingService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for Settle {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let SettleCod { line_id } = payload(job)?;
@@ -238,7 +238,7 @@ impl JobHandler for Settle {
 
 struct WriteOff(Arc<ShippingService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for WriteOff {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let WriteOffCod { discrepancy_id } = payload(job)?;
@@ -249,19 +249,22 @@ impl JobHandler for WriteOff {
 /// Lịch hằng ngày: khoản COD đã thu mà quá hạn chưa vào bảng kê → chênh lệch `overdue`.
 struct Aging(Arc<ShippingService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for Aging {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        let tenants: Vec<Uuid> = shipment::Entity::find()
-            .select_only()
-            .column(shipment::Column::TenantId)
-            .filter(shipment::Column::CodStatus.eq("collected"))
-            .distinct()
-            .into_tuple()
-            .all(job.database.read())
+        // tenant-scope: lịch hằng ngày cho cả database: khách nào còn COD đã thu; mỗi khách sau đó xử lý qua
+        // `TenantContext` của đúng khách.
+        let sweep = job.all_tenants("tenants with collected cash on delivery");
+        let tenants: Vec<(TenantKey,)> = sweep
+            .read()
+            .find::<ShipmentRow>()
+            .filter(ShipmentRow::COD_STATUS.eq("collected".to_owned()))
+            .select((ShipmentRow::TENANT_ID,))
+            .group_by(ShipmentRow::TENANT_ID)
+            .all()
             .await?;
-        for tenant in tenants {
-            let tenant = self.0.databases.tenant(TenantId::from_uuid(tenant)).await?;
+        for (tenant,) in tenants {
+            let tenant = self.0.databases.tenant(TenantId::from_uuid(tenant.as_uuid())).await?;
             if let Err(error) = self.0.cod_aging(&tenant).await {
                 tracing::warn!(error = %error, "cannot check overdue cash on delivery");
             }

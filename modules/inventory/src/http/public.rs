@@ -6,27 +6,23 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::{Error, FieldError};
+use autoxide_kernel::http::{Params, PublicCache, Query, Routes, State, endpoint};
 use autoxide_kernel::reference::fingerprint;
 use autoxide_kernel::response::{Data, Problem};
+use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
-use axum::extract::{Query, State};
-use axum::http::{HeaderValue, header};
-use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
-use utoipa::IntoParams;
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 use uuid::Uuid;
 
 use crate::public::{MAX_PUBLIC_VARIANTS, PublicAvailability};
 use crate::service::InventoryService;
 
-pub(crate) fn routes(service: Arc<InventoryService>) -> OpenApiRouter {
-    OpenApiRouter::new().routes(routes!(public_availability)).with_state(service)
+pub(crate) fn routes() -> Routes<Arc<InventoryService>> {
+    routes![public_availability,]
 }
 
 /// Query of the public availability.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct AvailabilityQuery {
     /// Variant ids, comma separated (1 to 100).
@@ -40,10 +36,10 @@ pub(crate) struct AvailabilityQuery {
 /// No sign-in needed. For each variant and store: `in_stock`, `low` with the `quantity` left (only
 /// below a small threshold), `out` or `preorder`. Large stock numbers are never shown. Unknown or
 /// hidden variants are left out. Answers carry an `ETag` and may be cached for a few seconds.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/public/availability",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "get_public_inventory_availability",
     security((), ("bearer" = [])),
     params(AvailabilityQuery),
@@ -58,7 +54,7 @@ async fn public_availability(
     tenant: TenantContext,
     _principal: Option<Principal>,
     Query(query): Query<AvailabilityQuery>,
-) -> Result<Response, Error> {
+) -> Result<PublicCache<Data<Vec<PublicAvailability>>>, Error> {
     let mut ids = Vec::new();
     for raw in query.variant_ids.split(',').map(str::trim).filter(|raw| !raw.is_empty()) {
         let id = raw.parse::<Uuid>().map_err(|_| {
@@ -76,12 +72,6 @@ async fn public_availability(
     let rows = service.public_availability(&tenant, &ids, query.store_id).await?;
     // Có ID khách trong dấu vân tay: hai khách cùng câu trả lời vẫn khác `ETag`.
     let etag = fingerprint(&(tenant.id().as_uuid(), &rows))?;
-    let mut response = Data { data: rows }.into_response();
-    if let Ok(value) = HeaderValue::from_str(&format!("\"{}\"", &etag[..etag.len().min(32)])) {
-        response.headers_mut().insert(header::ETAG, value);
-    }
-    response
-        .headers_mut()
-        .insert(header::CACHE_CONTROL, HeaderValue::from_static("public, max-age=5"));
-    Ok(response)
+    let etag = format!("\"{}\"", &etag[..etag.len().min(32)]);
+    Ok(PublicCache::new(Data { data: rows }, 5).with_etag(Some(etag)))
 }

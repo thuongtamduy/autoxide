@@ -7,29 +7,28 @@
 pub(crate) mod public;
 
 use autoxide_kernel::access::{OrgTarget, Principal};
+use autoxide_kernel::db::{Col, Handle, InTenant, Queries as _, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
-use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext, root_of};
+use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
 use autoxide_kernel::time::Timestamp;
-use sea_orm::sea_query::Condition;
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, PaginatorTrait, QueryFilter, Set,
-};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::entity::{entry, published, shared_section};
+use crate::entity::shared_section::SharedSectionRow;
+use crate::entries::Entry;
 use crate::entries::layout;
 use crate::events::{self, Change};
 use crate::permissions::{CONTENT_READ, CONTENT_WRITE};
+use crate::publishing::Published;
 use crate::service::{ContentService, now};
 
 /// Loại của khu trong tập bản ghi trích từ bố cục (kiểm cùng chỗ với bản ghi nhúng).
 pub(crate) const KIND: &str = "content.shared_section";
 const NAME_MAX: usize = 120;
 
-pub(crate) type SharedSection = shared_section::Model;
+pub(crate) type SharedSection = SharedSectionRow;
 
 /// Dữ liệu tạo / thay một khu.
 pub(crate) struct SectionInput {
@@ -56,11 +55,12 @@ impl ContentService {
         page: &PageRequest,
     ) -> Result<Page<SharedSection>, Error> {
         principal.require(&CONTENT_READ)?;
-        let scope =
-            principal.scope_condition(&CONTENT_READ, shared_section::Column::OrgId, None)?;
-        let select = shared_section::Entity::find().filter(scope).scoped(tenant);
-        let read = tenant.database().read();
-        fetch_page(select, shared_section::Column::Id, |row| row.id, page, read).await
+        let scope = principal.scope(
+            &CONTENT_READ,
+            SharedSection::ORG_ID,
+            None::<Col<SharedSection, Uuid>>,
+        )?;
+        tenant.db().read().find::<SharedSection>().filter(scope).page(SharedSection::ID, page).await
     }
 
     /// Khu `id`. Cần `content.read` ở nút của khu.
@@ -71,9 +71,9 @@ impl ContentService {
         id: Uuid,
     ) -> Result<SharedSection, Error> {
         principal.require(&CONTENT_READ)?;
-        let read = tenant.database().read();
-        let row = find(read, tenant, id).await?;
-        hidden(principal.require_at(read, &CONTENT_READ, target(&row)).await, id)?;
+        let read = tenant.db().read();
+        let row = find(&read, id).await?;
+        hidden(principal.require_at(&read, &CONTENT_READ, target(&row)).await, id)?;
         Ok(row)
     }
 
@@ -88,20 +88,19 @@ impl ContentService {
         let org = input.org_id.map_or(root_of(tenant.id()), OrgId::from_uuid);
         let (name, text) = self.check_section(tenant, &input).await?;
         let at = now();
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         principal.require_write_at(&transaction, &CONTENT_WRITE, OrgTarget::new(org, None)).await?;
-        let row = shared_section::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            tenant_id: Set(tenant.id().as_uuid()),
-            org_id: Set(org.as_uuid()),
-            name: Set(name),
-            layout: Set(text),
-            created_by: Set(Some(principal.user_id())),
-            created_at: Set(at),
-            updated_at: Set(at),
-        }
-        .insert(&transaction)
-        .await?;
+        let row = SharedSection {
+            id: Uuid::now_v7(),
+            tenant_id: tenant.id().into(),
+            org_id: org.as_uuid(),
+            name,
+            layout: text,
+            created_by: Some(principal.user_id()),
+            created_at: at,
+            updated_at: at,
+        };
+        transaction.insert(row.clone()).exec().await?;
         self.record_section(&transaction, tenant, principal, None, Some(&row), 0).await?;
         transaction.commit().await?;
         Ok(row)
@@ -119,19 +118,27 @@ impl ContentService {
         principal.require(&CONTENT_WRITE)?;
         let (name, text) = self.check_section(tenant, &input).await?;
         let at = now();
-        let transaction = tenant.database().begin_write().await?;
-        let before = find(&transaction, tenant, id).await?;
+        let transaction = tenant.db().begin_write().await?;
+        let before = find(&transaction, id).await?;
         hidden(principal.require_at(&transaction, &CONTENT_READ, target(&before)).await, id)?;
         principal.require_write_at(&transaction, &CONTENT_WRITE, target(&before)).await?;
         if expected.is_some_and(|expected| expected != before.updated_at) {
             return Err(autoxide_kernel::version::changed());
         }
-        let mut active: shared_section::ActiveModel = before.clone().into();
-        active.name = Set(name);
-        active.layout = Set(text);
-        active.updated_at = Set(at);
-        let after = active.update(&transaction).await?;
-        let pages = self.pages_using(&transaction, tenant, id).await?;
+        let changed = transaction
+            .update::<SharedSection>()
+            .set(SharedSection::NAME, name.clone())
+            .set(SharedSection::LAYOUT, text.clone())
+            .set(SharedSection::UPDATED_AT, at)
+            .filter(SharedSection::ID.eq(id))
+            .exec()
+            .await?;
+        // Khu vừa bị xoá đồng thời: như mọi thay đổi đồng thời của bản đã đọc.
+        if changed == 0 {
+            return Err(autoxide_kernel::version::changed());
+        }
+        let after = SharedSection { name, layout: text, updated_at: at, ..before.clone() };
+        let pages = self.pages_using(&transaction, id).await?;
         self.record_section(&transaction, tenant, principal, Some(&before), Some(&after), pages)
             .await?;
         transaction.commit().await?;
@@ -147,14 +154,14 @@ impl ContentService {
         expected: Option<Timestamp>,
     ) -> Result<(), Error> {
         principal.require(&CONTENT_WRITE)?;
-        let transaction = tenant.database().begin_write().await?;
-        let before = find(&transaction, tenant, id).await?;
+        let transaction = tenant.db().begin_write().await?;
+        let before = find(&transaction, id).await?;
         hidden(principal.require_at(&transaction, &CONTENT_READ, target(&before)).await, id)?;
         principal.require_write_at(&transaction, &CONTENT_WRITE, target(&before)).await?;
         if expected.is_some_and(|expected| expected != before.updated_at) {
             return Err(autoxide_kernel::version::changed());
         }
-        let pages = self.pages_using(&transaction, tenant, id).await?;
+        let pages = self.pages_using(&transaction, id).await?;
         if pages > 0 {
             return Err(Error::conflict(
                 "content.shared_section_in_use",
@@ -162,11 +169,7 @@ impl ContentService {
             )
             .with_param("count", pages));
         }
-        shared_section::Entity::delete_many()
-            .scoped(tenant)
-            .filter(shared_section::Column::Id.eq(id))
-            .exec(&transaction)
-            .await?;
+        transaction.delete::<SharedSection>().filter(SharedSection::ID.eq(id)).exec().await?;
         self.record_section(&transaction, tenant, principal, Some(&before), None, 0).await?;
         transaction.commit().await?;
         Ok(())
@@ -227,13 +230,16 @@ impl ContentService {
         let found: Vec<Uuid> = if parsed.is_empty() {
             Vec::new()
         } else {
-            shared_section::Entity::find()
-                .scoped(tenant)
-                .filter(shared_section::Column::Id.is_in(parsed))
-                .all(tenant.database().read())
+            tenant
+                .db()
+                .read()
+                .find::<SharedSection>()
+                .filter(SharedSection::ID.is_in(parsed))
+                .select((SharedSection::ID,))
+                .all()
                 .await?
                 .into_iter()
-                .map(|row| row.id)
+                .map(|(id,)| id)
                 .collect()
         };
         for id in ids {
@@ -253,45 +259,33 @@ impl ContentService {
 
     /// Số trang (bản nháp hay bản đăng) có khối dùng khu `id`. Quét chữ trong thân trang của khách:
     /// chỉ chạy khi sửa hay xoá khu (hiếm), không ở đường đọc công khai (D-20261122-shared-sections).
-    async fn pages_using<C: ConnectionTrait>(
-        &self,
-        connection: &C,
-        tenant: &TenantContext,
-        id: Uuid,
-    ) -> Result<u64, Error> {
+    async fn pages_using(&self, transaction: &TenantTx, id: Uuid) -> Result<u64, Error> {
+        // ID ở dạng chữ thường (`Uuid::to_string`); kernel so không phân biệt hoa thường.
         let needle = id.to_string();
-        let drafts = entry::Entity::find()
-            .scoped(tenant)
-            .filter(entry::Column::Kind.eq("page"))
-            .filter(entry::Column::Body.contains(&needle))
-            .count(connection)
+        let drafts = transaction
+            .find::<Entry>()
+            .filter(Entry::KIND.eq("page".to_owned()))
+            .filter(Entry::BODY.contains(&needle))
+            .count()
             .await?;
         // Trang đã đăng mà bản nháp đã bỏ khu vẫn đang hiện khu: đếm cả bản đăng, không đếm trùng.
-        let published = published::Entity::find()
-            .scoped(tenant)
-            .filter(published::Column::Kind.eq("page"))
-            .filter(published::Column::Body.contains(&needle))
-            .filter(
-                Condition::all().add(
-                    published::Column::EntryId.not_in_subquery(
-                        sea_orm::sea_query::Query::select()
-                            .column(entry::Column::Id)
-                            .from(entry::Entity)
-                            .and_where(entry::Column::TenantId.eq(tenant.id().as_uuid()))
-                            .and_where(entry::Column::Kind.eq("page"))
-                            .and_where(entry::Column::Body.contains(&needle))
-                            .to_owned(),
-                    ),
-                ),
-            )
-            .count(connection)
+        let in_drafts = transaction
+            .sub(Entry::ID)
+            .filter(Entry::KIND.eq("page".to_owned()))
+            .filter(Entry::BODY.contains(&needle));
+        let published = transaction
+            .find::<Published>()
+            .filter(Published::KIND.eq("page".to_owned()))
+            .filter(Published::BODY.contains(&needle))
+            .filter(!Published::ENTRY_ID.in_sub(in_drafts))
+            .count()
             .await?;
-        Ok(drafts + published)
+        Ok(u64::try_from(drafts + published).unwrap_or(0))
     }
 
-    async fn record_section<C: ConnectionTrait>(
+    async fn record_section(
         &self,
-        connection: &C,
+        connection: &TenantTx,
         tenant: &TenantContext,
         principal: &Principal,
         before: Option<&SharedSection>,
@@ -323,14 +317,14 @@ impl ContentService {
     }
 }
 
-async fn find<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
+async fn find(
+    connection: &impl Handle<Access = InTenant>,
     id: Uuid,
 ) -> Result<SharedSection, Error> {
-    shared_section::Entity::find_by_id(id)
-        .scoped(tenant)
-        .one(connection)
+    connection
+        .find::<SharedSection>()
+        .filter(SharedSection::ID.eq(id))
+        .one()
         .await?
         .ok_or_else(|| shared_section_not_found(id))
 }
