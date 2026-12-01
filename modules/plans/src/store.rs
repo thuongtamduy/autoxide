@@ -13,8 +13,8 @@
 //! huỷ khi hết kỳ — không bao giờ thành gói miễn phí. Hoàn tiền / thu hồi: huỷ ngay (chỉ đọc).
 //! Tiền do Apple / Google thu và giữ (D-187).
 
+use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
 use std::sync::Arc;
 
 use autoxide_kernel::error::{Error, ErrorKind};
@@ -415,7 +415,7 @@ impl PlansService {
         )
         .await?;
         let active = bought.state == PurchaseState::Active;
-        let end = bought.expires_at.unwrap_or(at + SignedDuration::from_hours(24 * 36500));
+        let end = bought.expires_at.unwrap_or(at + Duration::from_hours(24 * 36500));
         match (current, active) {
             (None, false) => return Ok(()),
             (None, true) => {
@@ -503,7 +503,7 @@ impl PlansService {
                     row.status = Set("canceled".to_owned());
                     row.canceled_at = Set(Some(at));
                     row.delete_after =
-                        Set(Some(at + SignedDuration::from_hours(24 * (i64::from(retention)))));
+                        Set(Some(at + Duration::from_hours(24 * (i64::from(retention)))));
                 } else {
                     // Hết hạn, không gia hạn: vòng đời huỷ khi hết kỳ.
                     row.cancel_at_period_end = Set(true);

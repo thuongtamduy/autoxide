@@ -3,8 +3,8 @@
 //!
 //! Mọi bảng ở database điều khiển (`databases.control()`); event ghi dưới khách nền tảng.
 
+use autoxide_kernel::time;
 use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -142,7 +142,7 @@ pub(crate) struct PlansService {
     pub entitlements: EntitlementsHandle,
     pub cache: Cache,
     /// Hạn của một chỗ giữ chưa xác nhận.
-    pub hold: SignedDuration,
+    pub hold: time::Duration,
     /// Sổ khách của kernel: khoá hẳn khách (`suspend`, xoá sau thời hạn lưu).
     pub tenants: Option<Arc<autoxide_kernel::tenancy::TenantAdmin>>,
     /// Gửi mail nhắc thanh toán (module `mail`); `None` thì không nhắc.
