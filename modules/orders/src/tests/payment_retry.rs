@@ -4,7 +4,7 @@
 
 use super::CatalogExt as _;
 use autoxide_testkit::TestDatabase;
-use axum::http::StatusCode;
+use autoxide_testkit::http::StatusCode;
 use serde_json::{Value, json};
 
 use super::checkout::{body, checkout, ready_cart};

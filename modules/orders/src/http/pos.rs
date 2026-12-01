@@ -6,17 +6,13 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{Params, Path, Query, Schema, State, ValidJson, Validate, endpoint};
 use autoxide_kernel::money::Money;
 use autoxide_kernel::reference::Submitted;
 use autoxide_kernel::response::{Created, Data, Problem};
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
-use axum::extract::{Path, Query, State};
-use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
-use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
-use validator::Validate;
 
 use super::dto::{OrderResponse, PosQuoteResponse};
 use crate::entity::pos_shift;
@@ -24,7 +20,7 @@ use crate::pos::{PosCart, PosLine, PosPayment};
 use crate::service::OrdersService;
 
 /// A cash register shift.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = OrdersPosShift)]
 pub(crate) struct ShiftResponse {
     id: Uuid,
@@ -75,7 +71,7 @@ impl ShiftResponse {
 }
 
 /// Open a shift.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = OrdersOpenShiftRequest)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct OpenShiftRequest {
@@ -92,10 +88,10 @@ pub(crate) struct OpenShiftRequest {
 /// Open a cash register shift.
 ///
 /// Requires `orders.pos.shift` at the store. One open shift per register.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/pos/shifts",
-    extensions(("x-permissions" = json!(["orders.pos.shift"]))),
+    permission = "orders.pos.shift",
     operation_id = "open_pos_shift",
     request_body = OpenShiftRequest,
     responses(
@@ -121,7 +117,7 @@ pub(crate) async fn open_shift(
 }
 
 /// Close a shift.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = OrdersCloseShiftRequest)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CloseShiftRequest {
@@ -141,10 +137,10 @@ pub(crate) struct CloseShiftRequest {
 /// needs a reason and a note; it is booked at once to the store's suspense account. Above the
 /// store's threshold (`orders.cash_variance_approval_minor`) the shift waits for someone else to
 /// approve it.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/pos/shifts/{id}/close",
-    extensions(("x-permissions" = json!(["orders.pos.shift"]))),
+    permission = "orders.pos.shift",
     operation_id = "close_pos_shift",
     params(("id" = Uuid, Path, description = "Id of the shift.")),
     request_body = CloseShiftRequest,
@@ -182,10 +178,11 @@ pub(crate) async fn close_shift(
 /// Requires `orders.pos.shift` at the store, and being someone else than who closed the shift.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/pos/shifts/{id}/approve",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["orders.pos.shift"]))),
+    permission = "orders.pos.shift",
+    approval = "agent",
     operation_id = "approve_pos_shift",
     params(("id" = Uuid, Path, description = "Id of the shift.")),
     responses(
@@ -207,7 +204,7 @@ pub(crate) async fn approve_shift(
 }
 
 /// A line sold at the counter.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = OrdersPosLine)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct PosLineRequest {
@@ -216,7 +213,7 @@ pub(crate) struct PosLineRequest {
 }
 
 /// A payment taken at the counter.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = OrdersPosPayment)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct PosPaymentRequest {
@@ -231,7 +228,7 @@ pub(crate) struct PosPaymentRequest {
 }
 
 /// A cart at the counter.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = OrdersPosQuoteRequest)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct PosQuoteRequest {
@@ -245,7 +242,7 @@ pub(crate) struct PosQuoteRequest {
 }
 
 /// A sale at the counter.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = OrdersPosSaleRequest)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct PosSaleRequest {
@@ -277,10 +274,10 @@ fn cart_of(lines: Vec<PosLineRequest>, codes: Vec<String>, customer_id: Option<U
 ///
 /// Requires `orders.pos.sell` at the store of the open shift. Same prices and promotions as a
 /// sale; nothing is saved.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/pos/quote",
-    extensions(("x-permissions" = json!(["orders.pos.sell"]))),
+    permission = "orders.pos.sell",
     operation_id = "quote_pos_cart",
     request_body = PosQuoteRequest,
     responses(
@@ -304,7 +301,7 @@ pub(crate) async fn quote(
 }
 
 /// A sale made at the counter.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = OrdersPosSale)]
 pub(crate) struct PosSaleResponse {
     /// The order, `delivered` (the customer takes the goods).
@@ -321,10 +318,10 @@ pub(crate) struct PosSaleResponse {
 /// the payments must add up to the total. The order is created `delivered`; the cash register
 /// invoice follows the store's invoice policy. Sending the same `reference` again returns the same
 /// sale (200).
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/pos/sales",
-    extensions(("x-permissions" = json!(["orders.pos.sell"]))),
+    permission = "orders.pos.sell",
     operation_id = "create_pos_sale",
     request_body = PosSaleRequest,
     responses(
@@ -342,7 +339,7 @@ pub(crate) async fn sell(
     tenant: TenantContext,
     principal: Principal,
     ValidJson(input): ValidJson<PosSaleRequest>,
-) -> Result<Response, Error> {
+) -> Result<autoxide_kernel::response::Saved<PosSaleResponse>, Error> {
     let cart = cart_of(input.lines, input.codes, input.customer_id);
     let payments = input
         .payments
@@ -366,14 +363,17 @@ pub(crate) async fn sell(
         quote: sold.quote.as_ref().map(PosQuoteResponse::new),
     };
     Ok(if created {
-        Created::new(format!("/orders/{}", sold.order_id), data).into_response()
+        autoxide_kernel::response::Saved::Created(Created::new(
+            format!("/orders/{}", sold.order_id),
+            data,
+        ))
     } else {
-        Data { data }.into_response()
+        autoxide_kernel::response::Saved::Existing(data)
     })
 }
 
 /// Look up a product at the counter.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct PosCatalogQuery {
     /// The open shift (its store's prices and stock).
@@ -386,10 +386,10 @@ pub(crate) struct PosCatalogQuery {
 ///
 /// Requires `orders.pos.sell` at the store of the open shift. Answers one unit priced like a sale
 /// (with stock problems, if any).
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/pos/catalog",
-    extensions(("x-permissions" = json!(["orders.pos.sell"]))),
+    permission = "orders.pos.sell",
     operation_id = "lookup_pos_product",
     params(PosCatalogQuery),
     responses(

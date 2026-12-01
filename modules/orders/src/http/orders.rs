@@ -6,19 +6,17 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{
+    Headers, Params, Path, Query, Schema, State, ValidJson, Validate, endpoint,
+};
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
 use autoxide_kernel::reference::Submitted;
 use autoxide_kernel::response::{Created, Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::version::Tagged;
-use axum::extract::{Path, Query, State};
-use axum::http::HeaderMap;
-use axum::response::{IntoResponse, Response};
+
 use serde::Deserialize;
-use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
-use validator::Validate;
 
 use super::carts::CART_TOKEN;
 use super::dto::{CheckoutResponse, OrderResponse, PaymentActionResponse, PublicPaymentResponse};
@@ -30,7 +28,7 @@ use crate::service::OrdersService;
 use autoxide_kernel::i18n::Language;
 
 /// Contact for the order.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = OrdersContactRequest)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ContactRequest {
@@ -45,7 +43,7 @@ pub(crate) struct ContactRequest {
 }
 
 /// Place the order of a cart.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = OrdersCheckoutRequest)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CheckoutRequest {
@@ -86,7 +84,7 @@ pub(crate) struct CheckoutRequest {
 }
 
 /// A way to pay from value kept by the shop.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = OrdersTenderInput)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct TenderInput {
@@ -99,7 +97,7 @@ pub(crate) struct TenderInput {
 }
 
 /// Pay in instalments through a licensed partner (the partner pays the shop in full).
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = OrdersInstallmentRequest)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct InstallmentRequest {
@@ -118,10 +116,10 @@ pub(crate) struct InstallmentRequest {
 /// computed again; when they differ from `quote_token` nothing is ordered (`orders.quote_changed`).
 /// Stock and promotion uses are held until the payment deadline; `payment_actions` say what the
 /// buyer does next (go to the payment partner, scan a QR code, pay on delivery).
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/checkout",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "orders_checkout",
     security((), ("bearer" = [])),
     params(
@@ -144,17 +142,19 @@ pub(crate) async fn checkout(
     tenant: TenantContext,
     principal: Option<Principal>,
     language: Language,
-    headers: HeaderMap,
+    headers: Headers,
     ValidJson(input): ValidJson<CheckoutRequest>,
-) -> Result<Response, Error> {
+) -> Result<
+    autoxide_kernel::http::Replayed<autoxide_kernel::response::Saved<CheckoutResponse>>,
+    Error,
+> {
     let key = headers
         .get("idempotency-key")
-        .and_then(|value| value.to_str().ok())
         .map(str::trim)
         .filter(|key| !key.is_empty())
         .ok_or_else(errors::idempotency_key_required)?
         .to_owned();
-    let token = headers.get(CART_TOKEN).and_then(|value| value.to_str().ok());
+    let token = headers.get(CART_TOKEN);
     let owner = Owner::of(principal.as_ref(), token).ok_or_else(errors::cart_token_invalid)?;
     let request = CheckoutInput {
         cart_id: input.cart_id,
@@ -204,11 +204,15 @@ pub(crate) async fn checkout(
         orders.push(OrderResponse::new(view)?);
     }
     let body = CheckoutResponse { orders, payment_actions: actions };
+    // Lần đầu: 201 + `Location`; gửi lại: 200, có `Idempotent-Replayed: true`.
     Ok(if created {
         let location = format!("/orders/me/orders/{}", placed.order_ids[0]);
-        Created::new(location, body).into_response()
+        super::replay::marked(
+            autoxide_kernel::response::Saved::Created(Created::new(location, body)),
+            false,
+        )
     } else {
-        super::replay::marked(Data { data: body }, true)
+        super::replay::marked(autoxide_kernel::response::Saved::Existing(body), true)
     })
 }
 
@@ -216,10 +220,10 @@ pub(crate) async fn checkout(
 ///
 /// Public, with the `status_token` of a payment action; works until the payment deadline (and
 /// after the payment succeeded). Poll it while the buyer pays.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/public/payments/{token}",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "get_orders_public_payment",
     security(()),
     params(("token" = String, Path, description = "`status_token` of the payment action.")),
@@ -240,10 +244,10 @@ pub(crate) async fn public_payment(
 /// Your orders.
 ///
 /// Signed in: orders you placed with your account, newest first by default.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/me/orders",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "list_my_orders",
     params(PageQuery),
     responses(
@@ -268,10 +272,10 @@ pub(crate) async fn my_orders(
 /// One of your orders.
 ///
 /// Signed in: an order you placed with your account, with lines and payments.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/me/orders/{id}",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "get_my_order",
     params(("id" = Uuid, Path, description = "Id of the order.")),
     responses(
@@ -291,7 +295,7 @@ pub(crate) async fn my_order(
 }
 
 /// Filter of the staff order list.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct OrderListQuery {
     /// `pending_payment`, `confirmed`, `preparing`, `shipping`, `delivered`, `delivery_failed`,
@@ -314,10 +318,10 @@ pub(crate) struct OrderListQuery {
 /// List orders.
 ///
 /// Requires `orders.read` (orders of shops in your scope).
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/",
-    extensions(("x-permissions" = json!(["orders.read"]))),
+    permission = "orders.read",
     operation_id = "list_orders",
     params(OrderListQuery, PageQuery),
     responses(
@@ -355,10 +359,10 @@ pub(crate) async fn list_orders(
 /// Read an order.
 ///
 /// Requires `orders.read` at the order's shop.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/{id}",
-    extensions(("x-permissions" = json!(["orders.read"]))),
+    permission = "orders.read",
     operation_id = "get_order",
     params(("id" = Uuid, Path, description = "Id of the order.")),
     responses(

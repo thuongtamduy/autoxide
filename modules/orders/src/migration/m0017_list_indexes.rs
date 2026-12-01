@@ -45,7 +45,7 @@ const REPLACED: [(&str, &str, &[&str]); 5] = [
     ("orders_invoice_links", "orders_invoice_links_order_idx", &["tenant_id", "order_id"]),
 ];
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl MigrationTrait for Migration {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         for (table, name, columns) in ADDED {

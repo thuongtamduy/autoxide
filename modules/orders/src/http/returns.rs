@@ -6,18 +6,14 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{Params, Path, Query, Schema, State, ValidJson, Validate, endpoint};
 use autoxide_kernel::money::Money;
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
 use autoxide_kernel::reference::Submitted;
 use autoxide_kernel::response::{Created, Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
-use axum::extract::{Path, Query, State};
-use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
-use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::entity::{refund, return_request};
 use crate::return_refund::Breakdown;
@@ -25,7 +21,7 @@ use crate::returns::{self, Received, ReturnAction, ReturnFilter, ReturnInput};
 use crate::service::OrdersService;
 
 /// One line to return.
-#[derive(Debug, Deserialize, ToSchema)]
+#[derive(Debug, Deserialize, Schema)]
 #[schema(as = OrdersReturnLineRequest)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ReturnLineRequest {
@@ -36,7 +32,7 @@ pub(crate) struct ReturnLineRequest {
 }
 
 /// Ask to return items of a delivered order.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = OrdersReturnRequest)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ReturnRequestBody {
@@ -70,7 +66,7 @@ impl ReturnRequestBody {
 }
 
 /// One line of a return.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = OrdersReturnLine)]
 pub(crate) struct ReturnLineResponse {
     line_id: Uuid,
@@ -98,7 +94,7 @@ impl From<returns::ReturnLine> for ReturnLineResponse {
 }
 
 /// How the refund of a return was computed.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = OrdersReturnRefundBreakdown)]
 pub(crate) struct BreakdownResponse {
     /// What was paid for the returned units (after discounts).
@@ -127,7 +123,7 @@ impl BreakdownResponse {
 }
 
 /// A return.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = OrdersReturn)]
 pub(crate) struct ReturnResponse {
     id: Uuid,
@@ -200,10 +196,10 @@ impl ReturnResponse {
 /// returned or in another open return cannot be asked again. Free gifts are added when returning
 /// makes the promotion's condition fail and the promotion wants gifts back. Send an
 /// `Idempotency-Key` header to retry safely.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/me/orders/{id}/returns",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "request_my_return",
     params(("id" = Uuid, Path, description = "Id of the order.")),
     request_body = ReturnRequestBody,
@@ -229,7 +225,7 @@ pub(crate) async fn request_return(
 }
 
 /// A way to send items back.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = OrdersReturnMethodOption)]
 pub(crate) struct MethodOptionResponse {
     /// `pickup`, `drop_off` or `in_store`.
@@ -240,7 +236,7 @@ pub(crate) struct MethodOptionResponse {
 }
 
 /// When the refund should reach you.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = OrdersRefundEta)]
 pub(crate) struct RefundEtaResponse {
     min_days: u16,
@@ -250,7 +246,7 @@ pub(crate) struct RefundEtaResponse {
 }
 
 /// What a return would give.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = OrdersReturnPreview)]
 pub(crate) struct ReturnPreviewResponse {
     /// Money you would get back.
@@ -272,10 +268,10 @@ pub(crate) struct ReturnPreviewResponse {
 /// Signed in: same body as asking to return, nothing is saved. Gives the money you would get
 /// back (with discounts taken back shown), the ways to send items back and their fee, when the
 /// refund should arrive and the deadline. Invalid input gets the same errors as asking.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/me/orders/{id}/returns/preview",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "preview_my_return",
     params(("id" = Uuid, Path, description = "Id of the order.")),
     request_body = ReturnRequestBody,
@@ -322,10 +318,10 @@ pub(crate) async fn preview_return(
 }
 
 /// One of your returns.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/me/returns/{id}",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "get_my_return",
     params(("id" = Uuid, Path, description = "Id of the return.")),
     responses(
@@ -345,7 +341,7 @@ pub(crate) async fn my_return(
 }
 
 /// Filters of the return list.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct ReturnListQuery {
     /// `requested`, `approved`, `rejected`, `received`, `refunded` or `closed`.
@@ -359,10 +355,10 @@ pub(crate) struct ReturnListQuery {
 /// List returns.
 ///
 /// Requires `orders.read` (returns of orders of shops in your scope).
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/returns",
-    extensions(("x-permissions" = json!(["orders.read"]))),
+    permission = "orders.read",
     operation_id = "list_returns",
     params(ReturnListQuery, PageQuery),
     responses(
@@ -394,10 +390,10 @@ pub(crate) async fn list_returns(
 /// Read a return.
 ///
 /// Requires `orders.read` at the order's shop. The photos are in `media_ids`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/returns/{id}",
-    extensions(("x-permissions" = json!(["orders.read"]))),
+    permission = "orders.read",
     operation_id = "get_return",
     params(("id" = Uuid, Path, description = "Id of the return.")),
     responses(
@@ -418,7 +414,7 @@ pub(crate) async fn get_return(
 }
 
 /// A line received back.
-#[derive(Debug, Deserialize, ToSchema)]
+#[derive(Debug, Deserialize, Schema)]
 #[schema(as = OrdersReceivedLineRequest)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ReceivedLineRequest {
@@ -430,7 +426,7 @@ pub(crate) struct ReceivedLineRequest {
 }
 
 /// A step of a return.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = OrdersReturnTransitionRequest)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ReturnTransitionRequest {
@@ -451,10 +447,10 @@ pub(crate) struct ReturnTransitionRequest {
 /// computed amount back through the payment partner (or records a refund paid by the shop for
 /// cash payments); `close` ends it (exchanges close after receiving). An AI agent cannot run `refund`
 /// when money is due back: a person does that step.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/returns/{id}/transitions",
-    extensions(("x-permissions" = json!(["orders.returns.manage"]))),
+    permission = "orders.returns.manage",
     operation_id = "transition_return",
     params(("id" = Uuid, Path, description = "Id of the return.")),
     request_body = ReturnTransitionRequest,
@@ -540,7 +536,7 @@ pub(crate) async fn return_action(
 }
 
 /// A refund of an order.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = OrdersRefund)]
 pub(crate) struct RefundResponse {
     id: Uuid,
@@ -577,7 +573,7 @@ impl RefundResponse {
 }
 
 /// Refund part or all of an order.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = OrdersRefundRequest)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RefundRequestBody {
@@ -596,10 +592,11 @@ pub(crate) struct RefundRequestBody {
 /// pays the buyer back itself. The total refunded never exceeds what was paid.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/{id}/refunds",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["orders.refund"]))),
+    permission = "orders.refund",
+    approval = "agent",
     operation_id = "refund_order",
     params(("id" = Uuid, Path, description = "Id of the order.")),
     request_body = RefundRequestBody,
@@ -620,15 +617,18 @@ pub(crate) async fn refund_order(
     principal: Principal,
     Path(id): Path<Uuid>,
     ValidJson(body): ValidJson<RefundRequestBody>,
-) -> Result<Response, Error> {
+) -> Result<autoxide_kernel::response::Saved<RefundResponse>, Error> {
     let submitted = service
         .staff_refund(&tenant, &principal, id, body.amount, body.reason, body.reference)
         .await?;
     Ok(match submitted {
-        Submitted::Created(row) => {
-            Created::new(format!("/orders/{id}/refunds"), RefundResponse::new(row)?).into_response()
+        Submitted::Created(row) => autoxide_kernel::response::Saved::Created(Created::new(
+            format!("/orders/{id}/refunds"),
+            RefundResponse::new(row)?,
+        )),
+        Submitted::Replayed(row) => {
+            autoxide_kernel::response::Saved::Existing(RefundResponse::new(row)?)
         }
-        Submitted::Replayed(row) => Data { data: RefundResponse::new(row)? }.into_response(),
     })
 }
 
@@ -636,10 +636,10 @@ pub(crate) async fn refund_order(
 ///
 /// Requires `orders.read` at the order's shop. Newest first unless `order=asc`; paged with `limit`
 /// / `cursor`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/{id}/refunds",
-    extensions(("x-permissions" = json!(["orders.read"]))),
+    permission = "orders.read",
     operation_id = "list_order_refunds",
     params(("id" = Uuid, Path, description = "Id of the order."), PageQuery),
     responses(

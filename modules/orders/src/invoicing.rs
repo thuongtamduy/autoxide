@@ -85,7 +85,7 @@ struct OnStage {
     stage: Stage,
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl EventHandler for OnStage {
     async fn handle(&self, event: &Delivered) -> Result<(), Error> {
         let Some(id) = order_of(event) else { return Ok(()) };
@@ -125,7 +125,7 @@ fn skip_unfixable(outcome: Result<(), Error>, order_id: Uuid) -> Result<(), Erro
 
 struct OnRefund(Arc<OrdersService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl EventHandler for OnRefund {
     async fn handle(&self, event: &Delivered) -> Result<(), Error> {
         let (Some(id), Some(return_id)) = (

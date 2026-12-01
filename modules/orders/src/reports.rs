@@ -12,8 +12,8 @@
 //! - Kho báo cáo gộp (bước 38) dùng event `orders.order_*` (payload có `tenant_id`, `org_id`,
 //!   `channel`, tiền, dòng).
 
+use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -109,7 +109,7 @@ impl OrdersService {
         page: &PageRequest,
     ) -> Result<Page<SalesRow>, Error> {
         principal.require(&REPORTS_READ)?;
-        if to <= from || to - from > SignedDuration::from_hours(24 * 366) {
+        if to <= from || to > from + Duration::from_hours(24 * 366) {
             return Err(Error::validation(vec![FieldError::new(
                 "to",
                 "range",
@@ -410,7 +410,7 @@ struct ExportFilter {
 /// Xuất danh sách đơn theo bộ lọc của `GET /api/v1/orders` (P16, D-213): cùng phạm vi `orders.read`.
 pub(crate) struct OrderExport(pub Arc<OrdersService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl ExportSource for OrderExport {
     fn info(&self) -> ExportInfo {
         ExportInfo::new("orders.list_orders", "orders", COLUMNS.to_vec())

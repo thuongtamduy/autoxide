@@ -17,7 +17,7 @@ impl MigrationName for Migration {
 
 const TABLES: [&str; 3] = ["orders_warranty_claims", "orders_warranties", "orders_line_serials"];
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl MigrationTrait for Migration {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         // SQLite chỉ thêm được một cột mỗi câu `ALTER TABLE`.

@@ -5,7 +5,7 @@
 //! `AUTOXIDE_ORDERS_CHECKOUT_STUCK_MINUTES` (máy chết giữa giữ chỗ và tạo đơn) được job
 //! `orders.recover_checkouts` trả chỗ.
 
-use jiff::SignedDuration;
+use autoxide_kernel::time::Duration;
 use std::sync::Arc;
 
 use autoxide_inventory::api::ReleaseReason;
@@ -32,7 +32,7 @@ pub(crate) fn subscriptions(service: &Arc<OrdersService>) -> Vec<Subscription> {
 
 struct OwnEvents(Arc<OrdersService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl EventHandler for OwnEvents {
     async fn handle(&self, event: &Delivered) -> Result<(), Error> {
         let Some(promotions) = &self.0.sources.promotions else { return Ok(()) };
@@ -61,7 +61,7 @@ impl OrdersService {
     /// Một lô lượt đặt treo ở `reserving` trong `database` (mọi khách): trả chỗ, đánh dấu `failed`.
     pub(crate) async fn recover_checkouts(&self, database: &Database) -> Result<u64, Error> {
         let before =
-            crate::service::now() - SignedDuration::from_mins(self.config.checkout_stuck_minutes);
+            crate::service::now() - Duration::from_mins(self.config.checkout_stuck_minutes);
         let stuck: Vec<(Uuid, Uuid)> = checkout::Entity::find()
             .select_only()
             .column(checkout::Column::TenantId)

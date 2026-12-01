@@ -51,8 +51,8 @@ use autoxide_kernel::module::{Module, StartContext};
 use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgId, OrgTree, TenantContext};
 use autoxide_shipping::api::{Quote, QuoteRequest, ShippingOption, ShippingRates};
+use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestAppBuilder, TestDatabase};
-use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -127,7 +127,7 @@ impl FakeShipping {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl ShippingRates for FakeShipping {
     async fn quote(&self, _tenant: &TenantContext, request: &QuoteRequest) -> Result<Quote, Error> {
         let options = [serde_json::to_value(self.option(request)).unwrap(), store_option(request)];
@@ -293,7 +293,7 @@ impl<'a> Call<'a> {
         uri: &str,
         body: Option<Value>,
     ) -> (StatusCode, Value) {
-        let method = Method::from_bytes(method.as_bytes()).unwrap();
+        let method = Method::from_name(method).unwrap();
         let mut request = self.app.request(method, &format!("/api/v1/orders{uri}"));
         if let Some(who) = self.who {
             request = request.token(who);
@@ -305,7 +305,7 @@ impl<'a> Call<'a> {
             request = request.json(body);
         }
         let answer = request.send().await.unwrap();
-        let status = answer.status();
+        let status = answer.status_code();
         (status, if answer.body().is_empty() { Value::Null } else { answer.json() })
     }
 }
@@ -516,7 +516,7 @@ impl FakeOrgs {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl autoxide_organizations::api::OrgDirectory for FakeOrgs {
     async fn unit(
         &self,

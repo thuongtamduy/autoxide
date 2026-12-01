@@ -4,11 +4,11 @@
 
 use super::CatalogExt as _;
 use autoxide_kernel::money::Currency;
+use autoxide_kernel::time::Duration as Span;
 use autoxide_kernel::time::Timestamp;
 use autoxide_ledger::api::AccountKey;
 use autoxide_testkit::TestDatabase;
-use axum::http::StatusCode;
-use jiff::SignedDuration;
+use autoxide_testkit::http::StatusCode;
 use sea_orm::sea_query::Expr;
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 use serde_json::{Value, json};
@@ -163,7 +163,7 @@ async fn chua_tra_phan_con_lai_thi_chua_giao_qua_han_thi_huy_va_giu_lai() {
         advance_plan::Entity::update_many()
             .col_expr(
                 advance_plan::Column::BalanceDueAt,
-                Expr::value(Timestamp::now() - SignedDuration::from_hours(1)),
+                Expr::value(Timestamp::now() - Span::from_hours(1)),
             )
             .filter(advance_plan::Column::OrderId.eq(id))
             .exec(shop.database().write())
@@ -252,7 +252,7 @@ async fn link_phan_con_lai_bi_thay_thu_muon_thi_hoan() {
         payment::Entity::update_many()
             .col_expr(
                 payment::Column::ExpiresAt,
-                Expr::value(Timestamp::now() - SignedDuration::from_mins(1)),
+                Expr::value(Timestamp::now() - Span::from_mins(1)),
             )
             .filter(payment::Column::OrderId.eq(id))
             .filter(payment::Column::Purpose.eq(crate::advance::PURPOSE_BALANCE))

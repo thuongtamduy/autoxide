@@ -51,7 +51,7 @@ fn target(status: ShipmentStatus) -> Option<OrderStatus> {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl EventHandler for ShippingEvents {
     async fn handle(&self, event: &Delivered) -> Result<(), Error> {
         let Ok(shipment) = serde_json::from_value::<ShipmentEvent>(event.payload["after"].clone())

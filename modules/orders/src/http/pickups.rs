@@ -5,21 +5,18 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{Path, Schema, State, ValidJson, Validate, endpoint};
 use autoxide_kernel::response::{Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
-use axum::extract::{Path, State};
 use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
 use uuid::Uuid;
-use validator::Validate;
 
 use super::dto::OrderResponse;
 use crate::pickups::Collector;
 use crate::service::OrdersService;
 
 /// An order ready in store.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = OrdersPickupReady)]
 pub(crate) struct PickupReadyResponse {
     order_id: Uuid,
@@ -36,10 +33,10 @@ pub(crate) struct PickupReadyResponse {
 /// Requires `orders.manage` at the order's shop. For an order collected in store that is
 /// `confirmed` (accepted now) or `preparing`: the buyer gets a 6-digit pickup code and the items
 /// are held for the pickup method's hold days. Sent again: the same pickup.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/{id}/pickup/ready",
-    extensions(("x-permissions" = json!(["orders.manage"]))),
+    permission = "orders.manage",
     operation_id = "mark_order_pickup_ready",
     params(("id" = Uuid, Path, description = "Id of the order.")),
     responses(
@@ -69,7 +66,7 @@ pub(crate) async fn ready(
 }
 
 /// Who collects the order.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = OrdersPickupHandoverRequest)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct HandoverRequest {
@@ -86,10 +83,10 @@ pub(crate) struct HandoverRequest {
 /// Requires `orders.manage` at the order's shop. Give the buyer's `code`, or the `proxy_name`
 /// and `proxy_phone` given when ordering; the order becomes `delivered`. Sent again after the
 /// handover: the order.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/{id}/pickup/handover",
-    extensions(("x-permissions" = json!(["orders.manage"]))),
+    permission = "orders.manage",
     operation_id = "hand_over_order_pickup",
     params(("id" = Uuid, Path, description = "Id of the order.")),
     request_body = HandoverRequest,

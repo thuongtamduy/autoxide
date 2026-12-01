@@ -13,7 +13,7 @@ use autoxide_testkit::{TestApp, TestDatabase};
 /// Engine giả: vùng `VN` có múi giờ Việt Nam; vùng khác không khai, đường đủ trả ngày cố định.
 struct Engine;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl TaxEngine for Engine {
     async fn quote(&self, _: &TenantContext, _: TaxQuoteRequest) -> Result<TaxQuote, Error> {
         Err(Error::internal("not used by this test"))
@@ -40,7 +40,7 @@ impl TaxEngine for Engine {
         Ok(Date::new(2000, 1, 1).unwrap())
     }
     async fn tax_date_in(&self, jurisdiction: &str, at: Timestamp) -> Result<Option<Date>, Error> {
-        let zone = autoxide_kernel::time::zone("Asia/Ho_Chi_Minh").unwrap();
+        let zone = autoxide_kernel::time::TimeZone::get("Asia/Ho_Chi_Minh").unwrap();
         Ok((jurisdiction == "VN").then(|| at.date_in(&zone)))
     }
 }
@@ -71,7 +71,7 @@ async fn ngay_thue_cua_don_theo_gio_viet_nam_o_ranh_gioi_nua_dem() {
 /// Engine giả theo giờ Việt Nam cho mọi người bán (như vùng thuế `vn`).
 struct Vietnam;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl TaxEngine for Vietnam {
     async fn quote(&self, _: &TenantContext, _: TaxQuoteRequest) -> Result<TaxQuote, Error> {
         Err(Error::internal("not used by this test"))
@@ -95,7 +95,7 @@ impl TaxEngine for Vietnam {
         Err(Error::internal("not used by this test"))
     }
     async fn tax_date(&self, _: &TenantContext, _: OrgId, at: Timestamp) -> Result<Date, Error> {
-        Ok(at.date_in(&autoxide_kernel::time::zone("Asia/Ho_Chi_Minh").unwrap()))
+        Ok(at.date_in(&autoxide_kernel::time::TimeZone::get("Asia/Ho_Chi_Minh").unwrap()))
     }
 }
 

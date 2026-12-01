@@ -5,21 +5,18 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{Params, Path, Query, Schema, State, ValidJson, Validate, endpoint};
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
 use autoxide_kernel::response::{Created, Data, Problem};
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
-use axum::extract::{Path, Query, State};
 use serde::{Deserialize, Serialize};
-use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::entity::{warranty, warranty_claim};
 use crate::service::OrdersService;
 
 /// Serial numbers of an order line.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = OrdersSerialsRequest)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SerialsRequest {
@@ -30,7 +27,7 @@ pub(crate) struct SerialsRequest {
 }
 
 /// The serial numbers recorded for an order line.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = OrdersSerials)]
 pub(crate) struct SerialsResponse {
     serials: Vec<String>,
@@ -41,10 +38,10 @@ pub(crate) struct SerialsResponse {
 /// Requires `orders.manage` at the selling node. Usually done while preparing the order; each
 /// serial gets its own warranty when the order is delivered (at once, if it already is). Adding
 /// a serial that is already recorded changes nothing.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/{id}/lines/{line_id}/serials",
-    extensions(("x-permissions" = json!(["orders.manage"]))),
+    permission = "orders.manage",
     operation_id = "record_line_serials",
     params(
         ("id" = Uuid, Path, description = "Id of the order."),
@@ -71,7 +68,7 @@ pub(crate) async fn record_serials(
 }
 
 /// A warranty of an order line (or of one serial number).
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = OrdersWarranty)]
 pub(crate) struct WarrantyResponse {
     id: Uuid,
@@ -106,7 +103,7 @@ impl WarrantyResponse {
 }
 
 /// Find warranties by serial number or buyer phone.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct WarrantyQuery {
     /// Serial number printed on the product.
@@ -120,10 +117,10 @@ pub(crate) struct WarrantyQuery {
 /// Requires `orders.warranty.manage`; only warranties of nodes in your scope. Give `serial`,
 /// `phone` or both (either matches). Newest first unless `order=asc`; paged with `limit` /
 /// `cursor`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/warranties",
-    extensions(("x-permissions" = json!(["orders.warranty.manage"]))),
+    permission = "orders.warranty.manage",
     operation_id = "find_warranties",
     params(WarrantyQuery, PageQuery),
     responses(
@@ -158,10 +155,10 @@ pub(crate) async fn find_warranties(
 ///
 /// Signed in: warranties of products you ordered with your account. Newest first unless
 /// `order=asc`; paged with `limit` / `cursor`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/me/warranties",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "list_my_warranties",
     params(PageQuery),
     responses(
@@ -182,7 +179,7 @@ pub(crate) async fn my_warranties(
 }
 
 /// A warranty claim.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = OrdersWarrantyClaim)]
 pub(crate) struct ClaimResponse {
     id: Uuid,
@@ -221,7 +218,7 @@ impl ClaimResponse {
 }
 
 /// A product received for warranty.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = OrdersWarrantyClaimRequest)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ClaimRequest {
@@ -237,10 +234,10 @@ pub(crate) struct ClaimRequest {
 ///
 /// Requires `orders.warranty.manage` at the receiving node. The warranty must still be active.
 /// The claim gets a number and a due date (`orders.warranty_claim_days` of the node).
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/warranty-claims",
-    extensions(("x-permissions" = json!(["orders.warranty.manage"]))),
+    permission = "orders.warranty.manage",
     operation_id = "create_warranty_claim",
     request_body = ClaimRequest,
     responses(
@@ -265,7 +262,7 @@ pub(crate) async fn create_claim(
 }
 
 /// A change of a warranty claim's status.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = OrdersWarrantyClaimTransition)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ClaimTransitionRequest {
@@ -282,10 +279,10 @@ pub(crate) struct ClaimTransitionRequest {
 /// Requires `orders.warranty.manage` at the claim's node. Allowed: `received` → `inspecting` or
 /// `rejected`; `inspecting` → `repairing`, `replacing` or `rejected`; `repairing` / `replacing` →
 /// `ready`; `ready` → `returned`. Asking for the current status again changes nothing.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/warranty-claims/{id}/transitions",
-    extensions(("x-permissions" = json!(["orders.warranty.manage"]))),
+    permission = "orders.warranty.manage",
     operation_id = "transition_warranty_claim",
     params(("id" = Uuid, Path, description = "Id of the claim.")),
     request_body = ClaimTransitionRequest,

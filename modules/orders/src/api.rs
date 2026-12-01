@@ -267,7 +267,7 @@ pub struct OrderSummary {
 //
 // `#[async_trait]`: Rust chưa cho gọi hàm `async` của trait qua `dyn Trait`; macro này đổi hàm
 // `async` thành hàm trả `Box<dyn Future>` để gọi được.
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 pub trait Orders: Send + Sync {
     /// One order, or `None`.
     async fn find(&self, tenant: &TenantContext, id: Uuid) -> Result<Option<OrderSummary>, Error>;
@@ -359,7 +359,7 @@ impl ImportedOrder {
 }
 
 /// An order from outside (step 48 sales channels, 56 data import).
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 pub trait OrderIntake: Send + Sync {
     /// Deduplicated by (`channel`, `external_ref`) — resending returns `Replayed`. Holds and confirms stock
     /// at once; a shortage does NOT reject (the channel already sold): the order gets `stock_shortage` and
@@ -381,7 +381,7 @@ pub trait OrderIntake: Send + Sync {
 }
 
 /// A refund decided by another module (a step 46 dispute): same service as `POST /{id}/refunds`.
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 pub trait OrderRefunds: Send + Sync {
     /// Returns the ID of the refund; the same `reference` + the same content → `Replayed`.
     async fn refund(
@@ -395,7 +395,7 @@ pub trait OrderRefunds: Send + Sync {
 }
 
 /// Defers completion of an order (a step 46 dispute, a return request).
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 pub trait OrderHolds: Send + Sync {
     /// Calling again with the same `reference` adds no line.
     async fn hold_completion(
@@ -415,7 +415,7 @@ pub trait OrderHolds: Send + Sync {
 
 /// Looks up the verified number of an order-view token (D-202). `auth` uses the kernel's neutral version
 /// (`autoxide_kernel::unstable::sms::VerifiedPhoneTokens`, the same implementation) so as not to depend on `orders`.
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 pub trait OrderLookups: Send + Sync {
     /// The phone number (E.164) that passed OTP for order-view token `token`, while the token is still valid.
     async fn verified_phone(
@@ -463,7 +463,7 @@ impl SellerGroup {
 }
 
 /// Splits a cart by seller (step 46 plugs in).
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 pub trait SellerSplit: Send + Sync {
     /// Groups lines by selling node. Errors if a seller may not sell (KYC, temporarily locked).
     async fn split(
@@ -495,14 +495,14 @@ impl BuyerProfile {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 pub trait BuyerGroups: Send + Sync {
     async fn profile_of(&self, tenant: &TenantContext, buyer: Uuid) -> Result<BuyerProfile, Error>;
 }
 
 /// A way to pay with an internal value (points, gift card, balance — step 47 plugs in). Confirm / refund:
 /// the implementer listens to `orders.order_confirmed` / `orders.order_cancelled` / `orders.refund_completed`.
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 pub trait Tender: Send + Sync {
     /// `points`, `gift_card`, `store_credit`.
     fn kind(&self) -> &'static str;

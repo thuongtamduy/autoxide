@@ -94,7 +94,7 @@ pub(crate) fn all() -> Vec<BlockType> {
 /// Dữ liệu của khối `orders.reviews`.
 pub(crate) struct ReviewBlocks(pub(crate) Arc<OrdersService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl BlockData for ReviewBlocks {
     async fn resolve(
         &self,

@@ -10,7 +10,7 @@ use autoxide_kernel::error::{Error, ErrorKind};
 use autoxide_kernel::money::Money;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_testkit::TestDatabase;
-use axum::http::StatusCode;
+use autoxide_testkit::http::StatusCode;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -25,7 +25,7 @@ struct FakeTender {
     released: Mutex<Vec<String>>,
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl Tender for FakeTender {
     fn kind(&self) -> &'static str {
         "points"

@@ -15,8 +15,8 @@
 //! - **Tóm tắt AI** (D-109): job gọi `TextModel` ngoài transaction, kết quả theo JSON Schema thành bản
 //!   nháp; chỉ bản nhân viên duyệt mới công khai, kèm nhãn AI.
 
+use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -318,9 +318,7 @@ impl OrdersService {
             .one(tenant.database().read())
             .await?
             .ok_or_else(errors::review_not_found)?;
-        if now() - current.created_at
-            > SignedDuration::from_hours(24 * self.config.review_edit_days)
-        {
+        if now() > current.created_at + Duration::from_hours(24 * self.config.review_edit_days) {
             return Err(errors::review_edit_closed());
         }
         let mut problems = Vec::new();
@@ -999,7 +997,7 @@ pub(crate) fn registrations(service: &Arc<OrdersService>) -> Vec<JobRegistration
 
 struct SummarizeJob(Arc<OrdersService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for SummarizeJob {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let Some(tenant) = &job.tenant else { return Ok(()) };
@@ -1016,7 +1014,7 @@ pub(crate) fn subscriptions() -> Vec<Subscription> {
 /// Bên nghe `privacy::USER_DELETED` — cả khi module đang tắt (chế độ "nghỉ", bước 70 P9).
 pub(crate) struct UserDeleted;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl EventHandler for UserDeleted {
     async fn handle(&self, event: &Delivered) -> Result<(), Error> {
         let Some(user) = autoxide_kernel::privacy::deleted_user(event) else { return Ok(()) };
@@ -1028,7 +1026,7 @@ impl EventHandler for UserDeleted {
 /// dòng hàng của sản phẩm. Chỉ đọc bảng của `orders`.
 pub(crate) struct VerifiedBuyer(pub Arc<OrdersService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl BadgeResolver for VerifiedBuyer {
     async fn badges(
         &self,

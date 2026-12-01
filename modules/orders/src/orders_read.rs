@@ -5,8 +5,8 @@ use autoxide_kernel::access::{OrgTarget, Principal};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
 use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext};
+use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
 use sea_orm::{ColumnTrait, Condition, EntityTrait, QueryFilter, QueryOrder};
 use uuid::Uuid;
 
@@ -86,7 +86,7 @@ impl OrdersService {
             return_until: row
                 .delivered_at
                 .filter(|_| row.status != crate::api::OrderStatus::Cancelled.as_str())
-                .map(|at| at + SignedDuration::from_hours(24 * policy.return_window_days)),
+                .map(|at| at + Duration::from_hours(24 * policy.return_window_days)),
         };
         let advance = self.advance_plan(read, tenant, row.id).await?;
         Ok(OrderView { order: row, lines, payments, pickup, deadlines, advance })
@@ -177,7 +177,7 @@ impl OrdersService {
 }
 
 /// `Orders` cho module khác (bước 46–49): cùng dữ liệu với REST.
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl crate::api::Orders for OrdersService {
     async fn find(
         &self,

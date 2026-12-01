@@ -5,17 +5,13 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{Headers, Path, Schema, State, ValidJson, Validate, endpoint};
 use autoxide_kernel::response::{Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::version::{IfMatch, Tagged};
-use axum::extract::{Path, State};
-use axum::http::HeaderMap;
-use axum::response::Response;
+
 use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
 use uuid::Uuid;
-use validator::Validate;
 
 use super::dto::{OrderResponse, PaymentActionResponse};
 use crate::api::OrderStatus;
@@ -23,7 +19,7 @@ use crate::service::OrdersService;
 use autoxide_kernel::i18n::Language;
 
 /// A status change of an order.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = OrdersTransitionRequest)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct TransitionRequest {
@@ -40,10 +36,10 @@ pub(crate) struct TransitionRequest {
 /// `ETag`. Only moves of the lifecycle table are allowed; cancelling a paid order refunds it
 /// through the payment partner. An AI agent cannot cancel an order that still holds money (refund it
 /// first with `POST /api/v1/orders/{id}/refunds`, which waits for a person's approval).
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/{id}/transitions",
-    extensions(("x-permissions" = json!(["orders.manage"]))),
+    permission = "orders.manage",
     operation_id = "transition_order",
     params(("id" = Uuid, Path, description = "Id of the order."), ("If-Match" = String, Header, description = "The `ETag` you read.")),
     request_body = TransitionRequest,
@@ -78,7 +74,7 @@ pub(crate) async fn transition(
 }
 
 /// Cancel one of your orders.
-#[derive(Debug, Default, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Default, Deserialize, Validate, Schema)]
 #[schema(as = CancelMyOrderRequest)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CancelRequest {
@@ -93,10 +89,11 @@ pub(crate) struct CancelRequest {
 /// order is refunded through the payment partner.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/me/orders/{id}/cancel",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!([]))),
+    signed_in,
+    approval = "agent",
     operation_id = "cancel_my_order",
     params(("id" = Uuid, Path, description = "Id of the order.")),
     request_body = CancelRequest,
@@ -120,7 +117,7 @@ pub(crate) async fn cancel_mine(
 }
 
 /// A shipment to request.
-#[derive(Debug, Default, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Default, Deserialize, Validate, Schema)]
 #[schema(as = RequestOrderShipmentRequest)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ShipmentRequestBody {
@@ -130,7 +127,7 @@ pub(crate) struct ShipmentRequestBody {
 }
 
 /// A shipment requested from the shipping module.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = OrdersShipmentRequested)]
 pub(crate) struct ShipmentRequestedResponse {
     order_id: Uuid,
@@ -145,10 +142,10 @@ pub(crate) struct ShipmentRequestedResponse {
 /// Requires `orders.manage` at the order's shop. Accepts the order (`preparing`) when it is
 /// `confirmed`, then asks the shipping module for a shipment of the items to deliver (with the
 /// cash to collect for cash-on-delivery orders). Sent again while preparing: the same request.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/{id}/shipments",
-    extensions(("x-permissions" = json!(["orders.manage"]))),
+    permission = "orders.manage",
     operation_id = "request_order_shipment",
     params(("id" = Uuid, Path, description = "Id of the order.")),
     request_body = ShipmentRequestBody,
@@ -167,14 +164,14 @@ pub(crate) async fn request_shipment(
     principal: Principal,
     Path(id): Path<Uuid>,
     ValidJson(input): ValidJson<ShipmentRequestBody>,
-) -> Result<(axum::http::StatusCode, Data<ShipmentRequestedResponse>), Error> {
+) -> Result<autoxide_kernel::response::Accepted<ShipmentRequestedResponse>, Error> {
     let request = service.request_shipment(&tenant, &principal, id, input.note).await?;
     let data = ShipmentRequestedResponse {
         order_id: id,
         request_key: request.request_key,
         cod_amount: request.cod_amount,
     };
-    Ok((axum::http::StatusCode::ACCEPTED, Data { data }))
+    Ok(autoxide_kernel::response::Accepted(data))
 }
 
 /// Resend the payment of an order.
@@ -183,10 +180,10 @@ pub(crate) async fn request_shipment(
 /// deadline: the payment actions still valid (starting the payment again when it could not be
 /// started at checkout), to send to the buyer. For an order with pre-ordered items paid in part
 /// whose balance was asked: the balance payment, opened again when the previous link expired.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/{id}/payment-link",
-    extensions(("x-permissions" = json!(["orders.manage"]))),
+    permission = "orders.manage",
     operation_id = "resend_order_payment_link",
     params(("id" = Uuid, Path, description = "Id of the order.")),
     responses(
@@ -209,7 +206,7 @@ pub(crate) async fn payment_link(
 }
 
 /// Where to send the buyer back after paying.
-#[derive(Debug, Default, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Default, Deserialize, Validate, Schema)]
 #[schema(as = OrdersPaymentLinkRequest)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct PaymentLinkRequest {
@@ -242,10 +239,10 @@ async fn payment_actions(
 /// pre-ordered items whose balance was asked, opens the balance payment again. A payment still
 /// valid is returned as is. Sending the same `Idempotency-Key` again returns the payment actions
 /// without starting anything. At most 10 times an hour per order.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/public/orders/{id}/payment-link",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "restart_guest_order_payment",
     security(()),
     params(
@@ -267,10 +264,10 @@ pub(crate) async fn guest_payment_link(
     State(service): State<Arc<OrdersService>>,
     tenant: TenantContext,
     language: Language,
-    headers: HeaderMap,
+    headers: Headers,
     Path(id): Path<Uuid>,
     ValidJson(input): ValidJson<PaymentLinkRequest>,
-) -> Result<Response, Error> {
+) -> Result<autoxide_kernel::http::Replayed<Data<Vec<PaymentActionResponse>>>, Error> {
     let access = super::guests::access(&service, &tenant, &headers).await?;
     let key =
         super::guests::idempotency_key(&headers).unwrap_or_else(|| Uuid::now_v7().to_string());
@@ -287,10 +284,10 @@ pub(crate) async fn guest_payment_link(
 /// order: when the payment could not be started at checkout or its link expired, starts it again
 /// and returns the payment actions. Sending the same `Idempotency-Key` again returns the payment
 /// actions without starting anything. At most 10 times an hour per order.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/me/orders/{id}/payment-link",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "restart_my_order_payment",
     params(
         ("id" = Uuid, Path, description = "Id of the order."),
@@ -311,10 +308,10 @@ pub(crate) async fn my_payment_link(
     tenant: TenantContext,
     principal: Principal,
     language: Language,
-    headers: HeaderMap,
+    headers: Headers,
     Path(id): Path<Uuid>,
     ValidJson(input): ValidJson<PaymentLinkRequest>,
-) -> Result<Response, Error> {
+) -> Result<autoxide_kernel::http::Replayed<Data<Vec<PaymentActionResponse>>>, Error> {
     let key =
         super::guests::idempotency_key(&headers).unwrap_or_else(|| Uuid::now_v7().to_string());
     let submitted =
@@ -331,10 +328,11 @@ pub(crate) async fn my_payment_link(
 /// while the time to pay lasts. Calling again returns the same payment.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/me/orders/{id}/payments",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!([]))),
+    signed_in,
+    approval = "agent",
     operation_id = "pay_my_order_balance",
     params(("id" = Uuid, Path, description = "Id of the order.")),
     responses(

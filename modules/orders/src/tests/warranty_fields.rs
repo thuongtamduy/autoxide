@@ -3,10 +3,10 @@
 
 use super::CatalogExt as _;
 use autoxide_kernel::access::Scope;
+use autoxide_kernel::time::Duration as Span;
 use autoxide_kernel::time::Timestamp;
 use autoxide_testkit::TestDatabase;
-use axum::http::StatusCode;
-use jiff::SignedDuration;
+use autoxide_testkit::http::StatusCode;
 use sea_orm::sea_query::Expr;
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 use serde_json::{Value, json};
@@ -241,7 +241,7 @@ async fn bao_hanh_theo_serial_va_theo_dong_phieu_bao_hanh() {
         assert_eq!(rows.len(), 1, "{found}");
         assert_eq!(rows[0]["status"], "active");
         let ends: Timestamp = serde_json::from_value(rows[0]["ends_at"].clone()).unwrap();
-        assert!(ends > Timestamp::now() + SignedDuration::from_hours(24 * 360) && ends < Timestamp::now() + SignedDuration::from_hours(24 * 370));
+        assert!(ends > Timestamp::now() + Span::from_hours(24 * 360) && ends < Timestamp::now() + Span::from_hours(24 * 370));
         let (_, by_phone) = tech.send("GET", "/warranties?phone=0901234567", None).await;
         assert_eq!(by_phone["data"].as_array().unwrap().len(), 3, "2 serial + 1 dòng: {by_phone}");
         let (_, mine) = Call::as_user(&shop, "buyer1").send("GET", "/me/warranties", None).await;
@@ -293,7 +293,7 @@ async fn bao_hanh_theo_serial_va_theo_dong_phieu_bao_hanh() {
 
         // Hết hạn: job đánh dấu, tiếp nhận bị từ chối.
         warranty::Entity::update_many()
-            .col_expr(warranty::Column::EndsAt, Expr::value(Timestamp::now() - SignedDuration::from_hours(24)))
+            .col_expr(warranty::Column::EndsAt, Expr::value(Timestamp::now() - Span::from_hours(24)))
             .filter(warranty::Column::Id.eq(warranty_id.parse::<Uuid>().unwrap()))
             .exec(shop.database().write())
             .await

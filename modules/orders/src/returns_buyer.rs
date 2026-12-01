@@ -2,8 +2,8 @@
 //! yêu cầu trả (hạn, lý do, cách gửi trả, ảnh kèm), xem trước tiền hoàn — không ghi gì, gọi được
 //! bao nhiêu lần cũng được — và yêu cầu hãng tới lấy hàng trả.
 
+use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::{Date, Timestamp};
-use jiff::SignedDuration;
 use std::collections::HashMap;
 
 use autoxide_kernel::error::{Error, FieldError};
@@ -230,7 +230,7 @@ impl OrdersService {
             return Err(errors::return_not_allowed(status));
         }
         let delivered_at = row.delivered_at.unwrap_or(row.updated_at);
-        let deadline_at = delivered_at + SignedDuration::from_hours(24 * policy.return_window_days);
+        let deadline_at = delivered_at + Duration::from_hours(24 * policy.return_window_days);
         if crate::service::now() > deadline_at {
             return Err(errors::return_window_closed(policy.return_window_days));
         }

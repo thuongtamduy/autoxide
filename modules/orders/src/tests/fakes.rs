@@ -79,7 +79,7 @@ impl FakeInventory {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl Inventory for FakeInventory {
     async fn availability(
         &self,
@@ -295,7 +295,7 @@ impl FakePromotions {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl Promotions for FakePromotions {
     async fn evaluate(&self, _tenant: &TenantContext, cart: &Cart) -> Result<Evaluation, Error> {
         *self.last_evaluated.lock().unwrap() = Some(cart.clone());

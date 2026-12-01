@@ -10,7 +10,7 @@
 //!   hạn xử lý theo cài đặt `orders.warranty_claim_days` (cần đối chiếu quy định về thời hạn sửa
 //!   chữa, NĐ 55/2024 — dữ liệu, không viết cứng); event `orders.warranty_claim_changed`.
 
-use jiff::SignedDuration;
+use autoxide_kernel::time::Duration;
 use std::sync::Arc;
 
 use autoxide_kernel::access::{OrgTarget, Principal};
@@ -57,7 +57,7 @@ pub(crate) fn subscriptions(service: &Arc<OrdersService>) -> Vec<Subscription> {
 
 struct OpenOnDelivery(Arc<OrdersService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl EventHandler for OpenOnDelivery {
     async fn handle(&self, event: &Delivered) -> Result<(), Error> {
         let Some(id) =
@@ -376,7 +376,7 @@ impl OrdersService {
                         status: Set("received".to_owned()),
                         issue: Set(issue),
                         resolution: Set(None),
-                        due_at: Set(at + SignedDuration::from_hours(24 * days)),
+                        due_at: Set(at + Duration::from_hours(24 * days)),
                         created_by: Set(user),
                         created_at: Set(at),
                         updated_at: Set(at),

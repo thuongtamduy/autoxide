@@ -6,18 +6,15 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{
+    Download, Headers, Path, Query, Schema, State, ValidJson, Validate, endpoint,
+};
 use autoxide_kernel::money::Money;
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
 use autoxide_kernel::response::{Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
-use axum::extract::{Path, Query, State};
-use axum::http::{HeaderMap, HeaderValue, header};
-use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::entity::invoice_link;
 use crate::guests::ORDER_TOKEN;
@@ -25,7 +22,7 @@ use crate::invoicing::InvoiceRequest;
 use crate::service::OrdersService;
 
 /// Company details for a VAT invoice.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = OrdersInvoiceRequest)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct InvoiceRequestBody {
@@ -55,7 +52,7 @@ impl From<InvoiceRequestBody> for InvoiceRequest {
 }
 
 /// A document of an order (invoice or adjustment).
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = OrdersDocument)]
 pub(crate) struct DocumentResponse {
     document_id: Uuid,
@@ -108,7 +105,7 @@ fn document_response(
 }
 
 /// What an invoice request did.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = OrdersInvoiceRequested)]
 pub(crate) struct InvoiceRequestedResponse {
     /// The invoice, when issued now; `null` when it will be issued at the time the shop's policy
@@ -138,10 +135,10 @@ async fn requested(
 ///
 /// Requires `orders.manage` at the order's shop. Saves the company details and issues the invoice
 /// now when the order reached the time the shop's policy says (or the policy is `on_request`).
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/{id}/invoice",
-    extensions(("x-permissions" = json!(["orders.manage"]))),
+    permission = "orders.manage",
     operation_id = "request_order_invoice",
     params(("id" = Uuid, Path, description = "Id of the order.")),
     request_body = InvoiceRequestBody,
@@ -168,10 +165,10 @@ pub(crate) async fn request_invoice(
 /// Ask for the invoice of one of your orders.
 ///
 /// Signed in: an order you placed. Same rules as the staff request.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/me/orders/{id}/invoice",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "request_my_order_invoice",
     params(("id" = Uuid, Path, description = "Id of the order.")),
     request_body = InvoiceRequestBody,
@@ -208,10 +205,10 @@ async fn documents(
 ///
 /// Signed in: an order you placed. Invoices and adjustments issued for it. Newest first unless
 /// `order=asc`; paged with `limit` / `cursor`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/me/orders/{id}/documents",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "list_my_order_documents",
     params(("id" = Uuid, Path, description = "Id of the order."), PageQuery),
     responses(
@@ -237,10 +234,10 @@ pub(crate) async fn my_documents(
 ///
 /// Public with the `Order-Token` header: only the order the token opens. Newest first unless
 /// `order=asc`; paged with `limit` / `cursor`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/public/orders/{id}/documents",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "list_guest_order_documents",
     security(()),
     params(
@@ -258,35 +255,29 @@ pub(crate) async fn my_documents(
 pub(crate) async fn guest_documents(
     State(service): State<Arc<OrdersService>>,
     tenant: TenantContext,
-    headers: HeaderMap,
+    headers: Headers,
     Path(id): Path<Uuid>,
     Query(page): Query<PageQuery>,
 ) -> Result<Page<DocumentResponse>, Error> {
-    let token = headers.get(ORDER_TOKEN).and_then(|value| value.to_str().ok());
+    let token = headers.get(ORDER_TOKEN);
     let access = service.guest_access(&tenant, token).await?;
     service.guest_order(&tenant, &access, id).await?;
     let page = PageRequest::try_from(page)?;
     documents(&service, &tenant, id, &page).await
 }
 
-fn pdf(rendered: autoxide_invoices::api::Rendered) -> Response {
-    let disposition = format!("inline; filename=\"{}\"", rendered.file_name.replace('"', ""));
-    let mut response = rendered.body.into_response();
-    let headers = response.headers_mut();
-    headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(rendered.content_type));
-    if let Ok(value) = HeaderValue::from_str(&disposition) {
-        headers.insert(header::CONTENT_DISPOSITION, value);
-    }
-    response
+// Bản in: trình duyệt mở để xem / in (`inline`), không tải về.
+fn pdf(rendered: autoxide_invoices::api::Rendered) -> Download {
+    Download::new(rendered.body, rendered.content_type, rendered.file_name).inline()
 }
 
 /// Print a document of one of your orders.
 ///
 /// Signed in: an order you placed. Answers the PDF.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/me/orders/{id}/documents/{document_id}",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "print_my_order_document",
     params(
         ("id" = Uuid, Path, description = "Id of the order."),
@@ -303,7 +294,7 @@ pub(crate) async fn print_my_document(
     tenant: TenantContext,
     principal: Principal,
     Path((id, document_id)): Path<(Uuid, Uuid)>,
-) -> Result<Response, Error> {
+) -> Result<Download, Error> {
     let view = service.my_order(&tenant, principal.user_id(), id).await?;
     let rendered = service.order_document_pdf(&tenant, id, document_id, &view.order.locale).await?;
     Ok(pdf(rendered))
@@ -312,10 +303,10 @@ pub(crate) async fn print_my_document(
 /// Print a document of a guest order.
 ///
 /// Public with the `Order-Token` header. Answers the PDF.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/public/orders/{id}/documents/{document_id}",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "print_guest_order_document",
     security(()),
     params(
@@ -332,10 +323,10 @@ pub(crate) async fn print_my_document(
 pub(crate) async fn print_guest_document(
     State(service): State<Arc<OrdersService>>,
     tenant: TenantContext,
-    headers: HeaderMap,
+    headers: Headers,
     Path((id, document_id)): Path<(Uuid, Uuid)>,
-) -> Result<Response, Error> {
-    let token = headers.get(ORDER_TOKEN).and_then(|value| value.to_str().ok());
+) -> Result<Download, Error> {
+    let token = headers.get(ORDER_TOKEN);
     let access = service.guest_access(&tenant, token).await?;
     let row = service.guest_order(&tenant, &access, id).await?;
     let rendered = service.order_document_pdf(&tenant, id, document_id, &row.locale).await?;

@@ -10,8 +10,8 @@
 //! Mã và token chỉ lưu bản băm; mã không bao giờ vào job hay log (gửi SMS đồng bộ, NGOÀI
 //! transaction). Số điện thoại so bằng khoá liên hệ theo khách (`SecretKey::phone_key`).
 
+use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
 use std::net::IpAddr;
 
 use autoxide_address::api::AddressInput;
@@ -328,7 +328,7 @@ impl OrdersService {
         let code = random_code()?;
         let id = Uuid::now_v7();
         let pepper = self.pepper(tenant).await?;
-        let expires_at = at + SignedDuration::from_mins(CODE_TTL_MINUTES);
+        let expires_at = at + Duration::from_mins(CODE_TTL_MINUTES);
         lookup_code::ActiveModel {
             id: Set(id),
             tenant_id: Set(tenant.id().as_uuid()),
@@ -448,7 +448,7 @@ impl OrdersService {
             .ok_or_else(errors::lookup_code_invalid)?;
         let token = random_token(32)?;
         let at = now();
-        let expires_at = at + SignedDuration::from_mins(self.config.lookup_token_minutes);
+        let expires_at = at + Duration::from_mins(self.config.lookup_token_minutes);
         lookup_token::ActiveModel {
             id: Set(Uuid::now_v7()),
             tenant_id: Set(tenant.id().as_uuid()),
@@ -934,7 +934,7 @@ fn subject(order_id: Uuid) -> Option<String> {
 
 // `auth` (bước 34) hỏi số điện thoại đã qua OTP của một token xem đơn để tạo tài khoản (D-202):
 // qua trait của kernel, vì `auth` không phụ thuộc `orders` (D-20261122-late-apis).
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl autoxide_kernel::unstable::sms::VerifiedPhoneTokens for OrdersService {
     async fn verified_phone(
         &self,
@@ -957,7 +957,7 @@ impl autoxide_kernel::unstable::sms::VerifiedPhoneTokens for OrdersService {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl crate::api::OrderLookups for OrdersService {
     async fn verified_phone(
         &self,

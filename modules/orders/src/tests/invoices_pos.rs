@@ -18,7 +18,7 @@ use autoxide_kernel::tenancy::TenantContext;
 use autoxide_ledger::api::AccountKey;
 use autoxide_notifications::api::{Notifier, Recipient};
 use autoxide_testkit::TestDatabase;
-use axum::http::StatusCode;
+use autoxide_testkit::http::StatusCode;
 use futures_util::future::join_all;
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -73,7 +73,7 @@ pub(super) fn document(draft: &NewDocument, relation: Option<(&str, Uuid, &str)>
     .unwrap()
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl Invoices for FakeInvoices {
     async fn create_document(
         &self,
