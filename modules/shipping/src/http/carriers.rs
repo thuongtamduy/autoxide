@@ -6,24 +6,19 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{Headers, Path, Query, Schema, State, ValidJson, Validate, endpoint};
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
-use autoxide_kernel::response::{Created, Data, Problem};
+use autoxide_kernel::response::{Accepted, Created, Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
-use axum::body::Bytes;
-use axum::extract::{Path, Query, State};
-use axum::http::{HeaderMap, StatusCode};
 use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::carriers::{AccountDraft, AccountView};
 use crate::permissions::CARRIERS_MANAGE;
 use crate::service::ShippingService;
 
 /// A new carrier account.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = NewShippingCarrierAccount)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct NewAccountRequest {
@@ -46,7 +41,7 @@ pub(crate) struct NewAccountRequest {
 }
 
 /// Changes of a carrier account; leave out what stays. `credentials` replaces every field.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = ShippingCarrierAccountChanges)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct AccountChangesRequest {
@@ -58,7 +53,7 @@ pub(crate) struct AccountChangesRequest {
 }
 
 /// A carrier account. Credentials are never returned: only the names of the fields set.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = ShippingCarrierAccount)]
 pub(crate) struct AccountResponse {
     id: Uuid,
@@ -110,10 +105,10 @@ impl From<AccountView> for AccountResponse {
 /// List carrier accounts.
 ///
 /// Needs `shipping.carriers.manage`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/carrier-accounts",
-    extensions(("x-permissions" = json!(["shipping.carriers.manage"]))),
+    permission = "shipping.carriers.manage",
     operation_id = "list_shipping_carrier_accounts",
     security(("bearer" = [])),
     params(PageQuery),
@@ -139,10 +134,10 @@ pub(crate) async fn list_accounts(
 ///
 /// Needs `shipping.carriers.manage` at the unit and the plan feature `shipping.carriers`. The
 /// answer holds `webhook_path` once: give it to the carrier as the status webhook.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/carrier-accounts",
-    extensions(("x-permissions" = json!(["shipping.carriers.manage"]))),
+    permission = "shipping.carriers.manage",
     operation_id = "create_shipping_carrier_account",
     security(("bearer" = [])),
     request_body = NewAccountRequest,
@@ -174,10 +169,10 @@ pub(crate) async fn create_account(
 }
 
 /// Change a carrier account.
-#[utoipa::path(
+#[endpoint(
     patch,
     path = "/carrier-accounts/{id}",
-    extensions(("x-permissions" = json!(["shipping.carriers.manage"]))),
+    permission = "shipping.carriers.manage",
     operation_id = "update_shipping_carrier_account",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the carrier account.")),
@@ -212,10 +207,10 @@ pub(crate) async fn update_account(
 /// Test a carrier account.
 ///
 /// Asks the carrier whether the credentials work and records the answer in `check_status`.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/carrier-accounts/{id}/test",
-    extensions(("x-permissions" = json!(["shipping.carriers.manage"]))),
+    permission = "shipping.carriers.manage",
     operation_id = "test_shipping_carrier_account",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the carrier account.")),
@@ -238,7 +233,7 @@ pub(crate) async fn test_account(
 }
 
 /// Receipt of a carrier webhook.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = ShippingWebhookReceipt)]
 pub(crate) struct WebhookReceipt {
     id: Uuid,
@@ -251,11 +246,11 @@ pub(crate) struct WebhookReceipt {
 /// connector then checks the request (signature, or what the carrier offers) on the raw body; the
 /// body is stored as received and applied in the background. Repeated or late updates are applied
 /// once, in order.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/webhooks/{carrier_code}/{hook}/{token}",
     operation_id = "receive_shipping_webhook_for_tenant",
-    extensions(("x-public" = json!(true))),
+    public,
     security(()),
     params(
         ("carrier_code" = String, Path, description = "Code of the carrier."),
@@ -273,11 +268,11 @@ pub(crate) struct WebhookReceipt {
 pub(crate) async fn receive_webhook_for_tenant(
     State(service): State<Arc<ShippingService>>,
     Path((carrier_code, hook, token)): Path<(String, String, String)>,
-    headers: HeaderMap,
-    body: Bytes,
-) -> Result<(StatusCode, Data<WebhookReceipt>), Error> {
+    headers: Headers,
+    body: bytes::Bytes,
+) -> Result<Accepted<WebhookReceipt>, Error> {
     let id = service.receive_webhook_by_hook(&carrier_code, &hook, &token, &headers, &body).await?;
-    Ok((StatusCode::ACCEPTED, Data { data: WebhookReceipt { id } }))
+    Ok(Accepted(WebhookReceipt { id }))
 }
 
 /// Receive a status webhook from a carrier.
@@ -286,11 +281,11 @@ pub(crate) async fn receive_webhook_for_tenant(
 /// `webhook_path` named the tenant); the tenant comes from the `autoxide-tenant` header or the
 /// domain. The signature is checked on the raw body; the body is stored as received and applied
 /// in the background. Repeated or late updates are applied once, in order.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/webhooks/{carrier_code}/{token}",
     operation_id = "receive_shipping_webhook",
-    extensions(("x-public" = json!(true))),
+    public,
     security(()),
     params(
         ("carrier_code" = String, Path, description = "Code of the carrier."),
@@ -308,9 +303,9 @@ pub(crate) async fn receive_webhook(
     State(service): State<Arc<ShippingService>>,
     tenant: TenantContext,
     Path((carrier_code, token)): Path<(String, String)>,
-    headers: HeaderMap,
-    body: Bytes,
-) -> Result<(StatusCode, Data<WebhookReceipt>), Error> {
+    headers: Headers,
+    body: bytes::Bytes,
+) -> Result<Accepted<WebhookReceipt>, Error> {
     let id = service.receive_webhook(&tenant, &carrier_code, &token, &headers, &body).await?;
-    Ok((StatusCode::ACCEPTED, Data { data: WebhookReceipt { id } }))
+    Ok(Accepted(WebhookReceipt { id }))
 }

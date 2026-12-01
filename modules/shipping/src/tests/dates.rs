@@ -3,8 +3,8 @@
 //! công khai bằng đúng báo giá của giỏ một dòng. Cả SQLite và Postgres.
 
 use autoxide_catalog::api::testing::FakeCatalog;
+use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::{Date, Timestamp};
-use jiff::SignedDuration;
 
 use autoxide_catalog::api::Catalog;
 use autoxide_kernel::tenancy::OrgId;
@@ -82,7 +82,7 @@ async fn dated_shop(test: &TestDatabase) -> (TestApp, Tree, String, String) {
 async fn ngay_giao_theo_lich_va_ngay_nghi() {
     TestDatabase::run(async |test| {
         let (app, tree, _, calendar) = dated_shop(test).await;
-        let tz = autoxide_kernel::time::zone("Asia/Ho_Chi_Minh").unwrap();
+        let tz = autoxide_kernel::time::TimeZone::get("Asia/Ho_Chi_Minh").unwrap();
         let today = Timestamp::now().date_in(&tz);
         let body = json!({"org_id": tree.a.as_uuid(),
             "destination": {"country": "VN", "province_code": "01", "commune_code": "00004", "line": "1"},
@@ -110,7 +110,6 @@ async fn ngay_giao_theo_lich_va_ngay_nghi() {
         let (_, detail) = call(&app, "GET", &format!("/calendars/{calendar}"), "boss", None).await;
         assert_eq!(detail["data"]["days"][0]["kind"], "closed");
         assert_eq!(detail["data"]["working_days"], json!([1, 2, 3, 4, 5, 6, 7]));
-        let _ = today.weekday();
     })
     .await
     .unwrap();
@@ -126,7 +125,7 @@ async fn uoc_tinh_cong_khai_bang_bao_gia_mot_dong() {
             .send()
             .await
             .unwrap();
-        assert_eq!(answer.status(), StatusCode::OK, "{}", answer.text());
+        assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.text());
         assert!(answer.header("cache-control").contains("max-age"));
         let estimate = answer.json();
         assert_eq!(estimate["data"]["estimate"], true);
@@ -153,7 +152,7 @@ async fn uoc_tinh_cong_khai_bang_bao_gia_mot_dong() {
             .send()
             .await
             .unwrap();
-        assert_eq!(answer.status(), StatusCode::NOT_FOUND);
+        assert_eq!(answer.status_code(), StatusCode::NOT_FOUND);
     })
     .await
     .unwrap();
@@ -180,7 +179,7 @@ async fn nhan_tai_cua_hang_gio_san_sang_va_han_giu() {
         assert_eq!(option["kind"], "pickup", "{quote}");
         assert_eq!(option["hold_days"], 3);
         let ready: Timestamp = serde_json::from_value(option["ready_at"].clone()).unwrap();
-        assert!(ready >= Timestamp::now() + SignedDuration::from_mins(119), "{option}");
+        assert!(ready >= Timestamp::now() + Duration::from_mins(119), "{option}");
     })
     .await
     .unwrap();
