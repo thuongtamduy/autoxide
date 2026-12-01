@@ -250,7 +250,7 @@ impl RoleService {
             .filter_map(|(org,)| org)
             .collect();
         units.sort_unstable();
-        let total = page.wants_total().then(|| units.len() as u64);
+        let total = page.wants_total().then_some(units.len() as u64);
         let mut orgs: Vec<Uuid> = match page.order() {
             Order::Asc => {
                 units.into_iter().filter(|org| after.is_none_or(|after| *org > after)).collect()

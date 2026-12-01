@@ -786,9 +786,10 @@ fn lower_text(attribute: &str, value: &Literal) -> Result<String, ScimError> {
 }
 
 /// So cột (đã lưu chữ thường) với `wanted` (đã chữ thường): so đúng từng ký tự, như `LIKE` của Postgres.
-pub(crate) fn text_condition<R: Record, T: Text>(column: Col<R, T>, op: Op, wanted: &str) -> Cond<R>
+pub(crate) fn text_condition<R, T>(column: Col<R, T>, op: Op, wanted: &str) -> Cond<R>
 where
-    T: From<String>,
+    R: Record,
+    T: Text + From<String>,
 {
     match op {
         Op::Co => column.contains_verbatim(wanted),
