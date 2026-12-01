@@ -107,7 +107,7 @@ async fn rotate_api_key(
 #[cfg(test)]
 mod tests {
     use autoxide_testkit::TestDatabase;
-    use axum::http::StatusCode;
+    use autoxide_testkit::http::StatusCode;
     use serde_json::json;
 
     use crate::api::{Accounts, NewAccount};

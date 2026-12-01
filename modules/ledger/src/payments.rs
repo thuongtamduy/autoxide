@@ -88,6 +88,10 @@ pub(crate) fn describe_payment(row: &payment::Model) -> Result<Payment, Error> {
         method: row.method.clone(),
         description: row.description.clone(),
         amount: money(row.amount_minor, &row.amount_currency)?,
+        received: match row.captured_at {
+            Some(_) => Some(money(collected(row), &row.amount_currency)?),
+            None => None,
+        },
         refunded: money(row.refunded_minor, &row.amount_currency)?,
         status: row.status.clone(),
         checkout_url: row.checkout_url.clone(),
@@ -647,9 +651,22 @@ impl LedgerService {
                 } else {
                     refund::Entity::find()
                         .scoped(tenant)
-                        .filter(refund::Column::ProviderRef.eq(reference))
+                        .filter(refund::Column::ProviderRef.eq(reference.clone()))
                         .one(database.write())
                         .await?
+                };
+                // Lượt hoàn chưa có mã của đối tác (phản hồi lúc gửi bị mất — `pending` / `unknown`): đối tác chống trùng
+                // và báo theo id lượt hoàn của `ledger` (vd MoMo dùng nó làm mã lệnh hoàn) — khớp theo id, vẫn chỉ
+                // lượt của thanh toán qua đúng đối tác này (kiểm ở dưới).
+                let found = match (found, reference.parse::<Uuid>()) {
+                    (None, Ok(refund_id)) => {
+                        refund::Entity::find_by_id(refund_id)
+                            .scoped(tenant)
+                            .filter(refund::Column::ProviderRef.is_null())
+                            .one(database.write())
+                            .await?
+                    }
+                    (found, _) => found,
                 };
                 let found = match found {
                     Some(found) => Self::find_payment(database.write(), tenant, found.payment_id)
@@ -872,6 +889,44 @@ impl LedgerService {
                 Ok(())
             })
             .await
+    }
+
+    /// `dyn Ledger::cancel_payments`: mọi lượt thu `pending` của nguồn (`source_module`, `source_id`) → `failed` (lý do
+    /// `reason`), qua đúng đường của thông báo "hỏng" (khoá dòng, chỉ đi tới, event `ledger.payment_failed`). Tiền
+    /// vẫn về sau đó thì là tiền về muộn: mục `late_payment` mở, module nguồn hoàn (D-20261130-unclaimed-payments).
+    pub(crate) async fn cancel_payments(
+        &self,
+        tenant: &TenantContext,
+        source_module: &str,
+        source_id: &str,
+        reason: &str,
+    ) -> Result<(), Error> {
+        let reason: String = reason.chars().take(64).collect();
+        // Lặp theo trang (theo id), không bỏ sót khi nguồn có nhiều lượt; đọc qua handle `tenant.db()`. Lượt vừa tạo mà
+        // read replica chưa thấy vẫn được bắt: tiền về cho nó sau đó đi đường "không được tính" của module nguồn.
+        let mut after: Option<Uuid> = None;
+        loop {
+            let mut select = payment::Entity::find()
+                .select_only()
+                .column(payment::Column::Id)
+                .filter(payment::Column::SourceModule.eq(source_module))
+                .filter(payment::Column::SourceId.eq(source_id))
+                .filter(payment::Column::Status.eq("pending"))
+                .scoped(tenant)
+                .order_by_asc(payment::Column::Id)
+                .limit(200);
+            if let Some(last) = after {
+                select = select.filter(payment::Column::Id.gt(last));
+            }
+            let page: Vec<Uuid> = select.into_tuple().all(&tenant.db().read()).await?;
+            for id in &page {
+                self.fail_payment(tenant, *id, &reason).await?;
+            }
+            match page.last() {
+                Some(last) if page.len() == 200 => after = Some(*last),
+                _ => return Ok(()),
+            }
+        }
     }
 
     /// Thanh toán `pending` quá hạn trên `database` → `expired` (job mỗi phút). Trả số đã đổi.

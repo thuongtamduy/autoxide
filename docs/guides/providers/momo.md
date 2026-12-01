@@ -102,7 +102,7 @@ sent to MoMo and the answer is final at once.
 | `momo.amount_out_of_range` | Outside 1,000–50,000,000 VND. | Use another payment method. |
 | `momo.currency_not_supported` | Not VND. | Charge in VND. |
 | `momo.order_already_created` | An earlier attempt already reached MoMo, and MoMo does not hand out the payment link again. | Create a new payment with a new reference. |
-| `momo.refund_already_sent` | An earlier attempt of this refund already reached MoMo; it was not sent again. | Check the refund in the MoMo for Business portal. |
+| `payment.refund_already_sent` | An earlier attempt of this refund already reached MoMo (codes 40, 41), or MoMo says the transaction was already refunded (1081); it was not sent again. The ledger keeps the refund `unknown` with a `refund_unknown` item. | Check the refund in the MoMo for Business portal, then settle the item: `POST /api/v1/ledger/exceptions/{id}/settle-refund` with `partner_refunded` or `partner_not_refunded`. Do not refund by hand before that. |
 | `payment.provider_rejected` | MoMo refused; the message has MoMo's result code. | See MoMo's list of result codes. |
 | `payment.provider_unavailable` | MoMo did not answer, or is busy. | Try again later. |
 | `public_url_missing` | The server has no public address. | The operator sets `AUTOXIDE_HTTP_PUBLIC_URL`. |

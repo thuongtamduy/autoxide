@@ -289,6 +289,7 @@
   "payload_too_large": "Thân request lớn hơn mức endpoint này nhận ({limit} byte).",
   "payment.not_supported": "Đối tác `{provider}` không hỗ trợ việc này.",
   "payment.provider_rejected": "Đối tác thanh toán từ chối: {reason}.",
+  "payment.refund_already_sent": "Đối tác `{provider}` đã nhận lệnh hoàn tiền này ở một lần gửi trước nên không gửi lại; hãy kiểm kết quả ở phía đối tác.",
   "payment.provider_unavailable": "Đối tác thanh toán đang không trả lời. Hãy thử lại sau.",
   "payment.signature_invalid": "Chữ ký của thông báo từ đối tác không hợp lệ.",
   "permission_denied": "Việc này cần permission `{permission}` (nêu nhiều permission thì có một trong số đó là đủ). Hãy nhờ quản trị viên cấp cho bạn một role có permission đó.",

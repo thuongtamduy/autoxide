@@ -27,7 +27,7 @@ pub(crate) fn schedule() -> Schedule {
 /// bằng các index `…_sweep_idx`; không ghi event nên không cần biết khách của từng dòng.
 pub(crate) struct Cleanup;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for Cleanup {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let now = Timestamp::now();
@@ -122,26 +122,16 @@ mod tests {
     use autoxide_kernel::database::Database;
     use autoxide_kernel::event::Actor;
     use autoxide_testkit::TestDatabase;
-    use sea_orm::{ConnectionTrait as _, Statement};
 
     use crate::session::LoginOutcome;
     use crate::user::NewUser;
 
     async fn count(database: &Database, table: &str) -> i64 {
-        let backend = database.write().get_database_backend();
-        let sql = format!("SELECT COUNT(*) AS n FROM {table}");
-        let row = database
-            .write()
-            .query_one_raw(Statement::from_string(backend, sql))
-            .await
-            .unwrap()
-            .unwrap();
-        row.try_get("", "n").unwrap()
+        crate::testing::count_rows(database, table).await
     }
 
     async fn age(database: &Database, sql: &str) {
-        let backend = database.write().get_database_backend();
-        database.write().execute_raw(Statement::from_string(backend, sql)).await.unwrap();
+        crate::testing::write_sql(database, sql).await;
     }
 
     #[tokio::test]

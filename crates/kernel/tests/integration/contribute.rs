@@ -119,7 +119,7 @@ struct NoHook;
 impl SwitchHook for NoHook {
     async fn switch(
         &self,
-        _control: &sea_orm::DatabaseTransaction,
+        _control: &autoxide_kernel::db::AllTenantsTx,
         _relocation: &RelocationSwitch,
     ) -> Result<(), Error> {
         Ok(())

@@ -26,8 +26,6 @@ time-legacy 3 crates/testkit/src/stale.rs
 time-legacy 2 crates/testkit/src/storage.rs
 time-legacy 1 crates/testkit/src/template.rs
 time-legacy 2 crates/testkit/src/voice.rs
-time-legacy 2 modules/auth/src/migration/m0019_move_tokens.rs
-time-legacy 2 modules/auth/src/migration/m0038_api_key_networks.rs
 time-legacy 11 modules/automations/src/definition/trigger.rs
 time-legacy 3 modules/automations/src/metrics/mod.rs
 time-legacy 3 modules/automations/src/metrics/record.rs
@@ -126,6 +124,3 @@ time-legacy 3 modules/plans/src/store.rs
 time-legacy 4 modules/plans/src/tests/billing.rs
 time-legacy 2 modules/plans/src/tests/lifecycle.rs
 time-legacy 6 modules/plans/src/tests/store.rs
-time-legacy 2 modules/reporting/src/extract.rs
-time-legacy 2 modules/reporting/src/forward.rs
-time-legacy 1 modules/reporting/src/service.rs

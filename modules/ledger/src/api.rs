@@ -346,6 +346,9 @@ pub struct Payment {
     pub method: String,
     pub description: String,
     pub amount: Money,
+    /// What the partner actually collected, once collected (can differ from `amount` when reconciliation accepted
+    /// another amount); `null` before. Refunds never exceed it.
+    pub received: Option<Money>,
     /// Refunded or being refunded.
     pub refunded: Money,
     /// `pending`, `succeeded`, `failed`, `expired` or `needs_review` (the partner reported another
@@ -377,7 +380,9 @@ pub struct Refund {
     pub id: Uuid,
     pub payment_id: Uuid,
     pub amount: Money,
-    /// `pending`, `succeeded` or `failed`.
+    /// `pending`, `succeeded`, `failed` or `unknown` (the partner may have taken it but its answer was lost: the
+    /// amount stays reserved and a `refund_unknown` item asks to check it at the partner — never refund it by hand
+    /// before that).
     pub status: String,
     pub provider_ref: Option<String>,
     pub reason: String,
@@ -469,6 +474,89 @@ pub fn refund_refused(error: &Error) -> bool {
     use autoxide_kernel::error::ErrorKind;
     let kind = error.kind();
     kind.status() < 500 && !matches!(kind, ErrorKind::Conflict | ErrorKind::TooManyRequests)
+}
+
+/// Refunds a payment its source module did not count (a voided billing period, a booking already paid by another
+/// payment…): the one way every source module handles such money, so it never sits unreconciled.
+///
+/// - Amount: `received` (what the source module was told was collected), else what the ledger recorded as collected,
+///   capped at what is left of the payment (already refunded parts count). Nothing left: done.
+/// - `reference` must be fixed for that payment (e.g. `<module>:<id>:unclaimed:<payment>`): a redelivered event never
+///   refunds twice. A refund already sent with it is sent again as stored (same amount and reason) while it is still
+///   `pending` — the partner had not answered —, and is done once it succeeded or failed.
+/// - No partner can refund it, or the partner refused it: the ledger has opened a `refund_failed` reconciliation item
+///   for the operator, and this returns `Ok` so the event is not retried.
+/// - Any other error (a passing 409 / 429 / 5xx, a mistake in the request such as another currency, an unknown
+///   payment) is returned, so the caller's event is retried and ends in the dead-letter queue if it never works.
+pub async fn refund_unclaimed(
+    ledger: &dyn Ledger,
+    tenant: &TenantContext,
+    payment: Uuid,
+    received: Option<Money>,
+    reason: &str,
+    reference: String,
+) -> Result<(), Error> {
+    // Lượt hoàn cùng mã đã có: gửi lại đúng số và lý do đã lưu (`ledger` gửi lại lượt còn `pending` tới đối tác) —
+    // không tính lại trần, vì phần đang treo đã nằm trong `refunded` (kiểm độc lập #698, N1). Đã xong hay đã hỏng (mục
+    // `refund_failed` đã mở): xong.
+    if let Some(stored) = ledger.refund_by_reference(tenant, payment, &reference).await? {
+        if stored.status != "pending" {
+            return Ok(());
+        }
+        let again = NewRefund::new(payment, stored.amount, stored.reason, reference);
+        return finish_unclaimed(payment, ledger.refund(tenant, Actor::system(), again).await);
+    }
+    let amount = match ledger.payment(tenant, payment).await? {
+        Some(found) => {
+            let collected = found.received.unwrap_or(found.amount);
+            let wanted = received.unwrap_or(collected);
+            if wanted.currency() == collected.currency() {
+                let left = collected.minor().saturating_sub(found.refunded.minor());
+                Money::new(wanted.minor().min(left), wanted.currency())
+            } else {
+                // Khác loại tiền với lượt thu: `ledger` trả `ledger.currency_mixed`, event thử lại rồi vào dead-letter.
+                wanted
+            }
+        }
+        None => received.ok_or_else(unknown_payment)?,
+    };
+    if !amount.is_positive() {
+        return Ok(());
+    }
+    tracing::warn!(payment_id = %payment, amount = amount.minor(), "refunding a payment its source did not count");
+    let refund = NewRefund::new(payment, amount, reason, reference);
+    finish_unclaimed(payment, ledger.refund(tenant, Actor::system(), refund).await)
+}
+
+// Kết quả của một lượt `refund` của `refund_unclaimed`: chỉ nuốt lỗi mà `ledger` đã mở mục `refund_failed`.
+fn finish_unclaimed(payment: Uuid, result: Result<Submitted<Refund>, Error>) -> Result<(), Error> {
+    match result {
+        Ok(_) => Ok(()),
+        Err(error) if refund_refused(&error) && !REQUEST_ERRORS.contains(&error.code()) => {
+            // Không đối tác nào hoàn được / đối tác từ chối: `ledger` đã mở mục `refund_failed` cho người vận hành.
+            tracing::warn!(
+                payment_id = %payment,
+                code = error.code(),
+                "unclaimed payment refund refused; left to the reconciliation queue"
+            );
+            Ok(())
+        }
+        Err(error) => Err(error),
+    }
+}
+
+// Lỗi của chính yêu cầu hoàn (không mở mục đối soát nào): `refund_unclaimed` trả lại để event thử lại.
+const REQUEST_ERRORS: [&str; 6] = [
+    "validation_failed",
+    "reference_reused",
+    "ledger.refund_exceeds_payment",
+    "ledger.currency_mixed",
+    "ledger.payment_not_found",
+    "ledger.payment_state",
+];
+
+fn unknown_payment() -> Error {
+    Error::not_found("ledger.payment_not_found", "There is no such payment.")
 }
 
 /// A refund. `reference` is unique per payment.
@@ -976,6 +1064,51 @@ pub trait Ledger: Send + Sync {
     async fn keep_late_payment(&self, tenant: &TenantContext, payment: Uuid) -> Result<(), Error> {
         // Mặc định không làm gì: giữ tương thích cho bên ngoài tự cài `Ledger` (thêm hàm không phá vỡ).
         let _ = (tenant, payment);
+        Ok(())
+    }
+
+    /// The refund of `payment` sent with `reference`, if any (in whatever status: `pending` when the partner has not
+    /// answered yet — sending the same refund again resends it).
+    async fn refund_by_reference(
+        &self,
+        tenant: &TenantContext,
+        payment: Uuid,
+        reference: &str,
+    ) -> Result<Option<Refund>, Error> {
+        // Mặc định: không tra được (bên ngoài tự cài `Ledger` cũ) — `refund_unclaimed` tính như lượt hoàn mới.
+        let _ = (tenant, payment, reference);
+        Ok(None)
+    }
+
+    /// The source module no longer wants the payments it asked for `source_module` / `source_id` (for example a
+    /// billing period was voided): every one still `pending` becomes `failed` (reason `reason`, at most 64
+    /// characters) and `ledger.payment_failed` is emitted. Money that still arrives for such a payment is late:
+    /// the ledger opens a `late_payment` reconciliation item, and the source module refunds it. Payments in another
+    /// status are left as they are; calling it again does nothing more.
+    async fn cancel_payments(
+        &self,
+        tenant: &TenantContext,
+        source_module: &str,
+        source_id: &str,
+        reason: &str,
+    ) -> Result<(), Error> {
+        // Mặc định không làm gì: giữ tương thích cho bên ngoài tự cài `Ledger` (thêm hàm không phá vỡ).
+        let _ = (tenant, source_module, source_id, reason);
+        Ok(())
+    }
+
+    /// The source module received `payment` but will neither count nor refund it on its own, because a person
+    /// already decided about it (e.g. reconciliation accepted a short amount the source cannot use): opens the
+    /// payment's `late_payment` reconciliation item (once; details carry `reason`, at most 64 characters) so the
+    /// operator records it by hand or refunds it — the money never sits unnoticed. Calling it again does nothing more.
+    async fn report_unclaimed(
+        &self,
+        tenant: &TenantContext,
+        payment: Uuid,
+        reason: &str,
+    ) -> Result<(), Error> {
+        // Mặc định không làm gì: giữ tương thích cho bên ngoài tự cài `Ledger` (thêm hàm không phá vỡ).
+        let _ = (tenant, payment, reason);
         Ok(())
     }
 

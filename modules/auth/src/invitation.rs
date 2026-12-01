@@ -113,7 +113,7 @@ impl Job for InvitationJob {
 
 pub(crate) struct InvitationMailer(pub Arc<Invitations>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for InvitationMailer {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let tenant = job
@@ -638,7 +638,7 @@ fn invalid() -> Error {
     )
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl crate::api::Invitations for Invitations {
     async fn invite(
         &self,

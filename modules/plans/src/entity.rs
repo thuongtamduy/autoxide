@@ -301,6 +301,8 @@ pub(crate) mod billing_period {
         pub due_at: Timestamp,
         pub paid_at: Option<Timestamp>,
         pub provider_reference: Option<String>,
+        /// Lượt thu của `ledger` đã trả kỳ; `None`: trả tay hay trả trước khi có cột này.
+        pub payment_id: Option<Uuid>,
         pub reminders: String,
         pub created_at: Timestamp,
         pub updated_at: Timestamp,

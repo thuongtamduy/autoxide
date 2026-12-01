@@ -54,7 +54,7 @@ pub(crate) struct TenantSignIn {
     pub self_registration: bool,
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl autoxide_kernel::module::TenantClientSection for TenantSignIn {
     async fn overrides(
         &self,

@@ -1,44 +1,34 @@
 //! Endpoint REST của module `reporting`, dưới `/api/v1/reporting`. Handler chỉ: lấy dữ liệu vào →
 //! kiểm permission → gọi service → trả envelope.
 
-use autoxide_kernel::time::{Date, Timestamp};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{Params, Query, Routes, Schema, State, ValidJson, Validate, endpoint};
 use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::pagination::{NaturalOrderPageQuery, Page, PageQuery, PageRequest, page_of};
 use autoxide_kernel::response::{Data, Problem};
+use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
-use axum::extract::{Query, State};
+use autoxide_kernel::time::{Date, Timestamp};
 use serde::{Deserialize, Serialize};
-use utoipa::{IntoParams, ToSchema};
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 use uuid::Uuid;
-use validator::Validate;
 
-use crate::entity::fact;
+use crate::entity::FactRow;
 use crate::permissions::{REPORTING_MANAGE, REPORTING_READ};
 use crate::service::{
     CurrencyTotal, Filter, GroupBy, KindInfo, Lag, MissingRate, Reporting, Summary, SummaryGroup,
     SummaryQuery,
 };
 
-pub(crate) fn routes(service: Arc<Reporting>) -> OpenApiRouter {
-    OpenApiRouter::new()
-        .routes(routes!(list_kinds))
-        .routes(routes!(summary))
-        .routes(routes!(list_facts))
-        .routes(routes!(lag))
-        .routes(routes!(rebuild))
-        .with_state(service)
+pub(crate) fn routes(service: Arc<Reporting>) -> Routes {
+    routes![list_kinds, summary, list_facts, lag, rebuild].with_state(service)
 }
 
 /// A kind of report figure a module declares.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct KindResponse {
     /// `<module>.<figure>`.
     #[schema(example = "invoices.issued_total")]
@@ -67,7 +57,7 @@ impl From<&KindInfo> for KindResponse {
 }
 
 /// Which report figures to read. Every filter only narrows what you may see; it never widens it.
-#[derive(Debug, Default, Deserialize, IntoParams, ToSchema)]
+#[derive(Debug, Default, Deserialize, Params, Schema)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct FilterQuery {
     /// The fact kind, e.g. `invoices.issued_total` (see `GET /kinds`). Required for the summary.
@@ -96,7 +86,7 @@ pub(crate) struct FilterQuery {
 }
 
 /// How to sum report figures.
-#[derive(Debug, Default, Deserialize, IntoParams, ToSchema)]
+#[derive(Debug, Default, Deserialize, Params, Schema)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct SummaryOptions {
     /// `day` (the default; at most 366 days), `week` (keyed by its Monday), `month` (keyed by its
@@ -200,7 +190,7 @@ pub(crate) fn checked<T>(value: T, problems: Vec<FieldError>) -> Result<T, Error
 }
 
 /// The total of one currency (or of a figure without money: `currency` is null).
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct CurrencyTotalResponse {
     /// ISO 4217 code; null for figures that count things.
     currency: Option<String>,
@@ -225,7 +215,7 @@ impl From<CurrencyTotal> for CurrencyTotalResponse {
 }
 
 /// One group of the summary.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct SummaryGroupResponse {
     /// The group: a day `YYYY-MM-DD` (first day of the week or month), a tenant id, a unit id or a
     /// unit group id; `total` for the totals.
@@ -253,7 +243,7 @@ impl From<SummaryGroup> for SummaryGroupResponse {
 }
 
 /// A currency and day without an exchange rate to the asked currency.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct MissingRateResponse {
     #[schema(example = "USD")]
     currency: String,
@@ -267,7 +257,7 @@ impl From<MissingRate> for MissingRateResponse {
 }
 
 /// Sums of one fact kind over a period.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct SummaryResponse {
     kind: String,
     from: Date,
@@ -294,7 +284,7 @@ impl From<Summary> for SummaryResponse {
 }
 
 /// One report fact.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct FactResponse {
     id: Uuid,
     /// The tenant the fact comes from.
@@ -313,10 +303,10 @@ pub(crate) struct FactResponse {
     dimensions: BTreeMap<String, String>,
 }
 
-impl TryFrom<fact::Model> for FactResponse {
+impl TryFrom<FactRow> for FactResponse {
     type Error = Error;
 
-    fn try_from(row: fact::Model) -> Result<Self, Error> {
+    fn try_from(row: FactRow) -> Result<Self, Error> {
         let amount = match (row.amount_minor, row.amount_currency.as_deref()) {
             (Some(minor), Some(currency)) => Some(Money::from_columns(minor, currency)?),
             _ => None,
@@ -335,14 +325,14 @@ impl TryFrom<fact::Model> for FactResponse {
     }
 }
 
-pub(crate) fn fact_page(page: Page<fact::Model>) -> Result<Page<FactResponse>, Error> {
+pub(crate) fn fact_page(page: Page<FactRow>) -> Result<Page<FactResponse>, Error> {
     let Page { data, pagination } = page;
     let data = data.into_iter().map(FactResponse::try_from).collect::<Result<_, _>>()?;
     Ok(Page { data, pagination })
 }
 
 /// How far behind the report store is for one tenant.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct LagResponse {
     tenant_id: Uuid,
     /// Facts not yet pushed to the store.
@@ -365,7 +355,7 @@ impl From<Lag> for LagResponse {
 }
 
 /// Push the kept facts of a tenant to the report store again.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RebuildRequest {
     /// A tenant of your customer tree; omit for your own tenant.
@@ -373,7 +363,7 @@ pub(crate) struct RebuildRequest {
 }
 
 /// How many facts will be pushed again.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct RebuildResponse {
     requeued: u64,
 }
@@ -382,12 +372,11 @@ pub(crate) struct RebuildResponse {
 ///
 /// Requires `reporting.read`. Each module declares the figures its events produce. By name unless
 /// `order=desc`; paged with `limit` / `cursor`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/kinds",
-    extensions(("x-permissions" = json!(["reporting.read"]))),
+    permission = "reporting.read",
     operation_id = "list_report_kinds",
-    security(("bearer" = [])),
     params(NaturalOrderPageQuery),
     responses(
         (status = 200, description = "One page of the fact kinds, by name.", body = Page<KindResponse>),
@@ -421,12 +410,11 @@ pub(crate) fn kind_list(
 /// Requires `reporting.read`. With scope `tenant` you see your tenant and every tenant below it
 /// (on any database); with a narrower scope only the facts of your units. Reads the daily totals of
 /// the store at the root tenant of your customer tree; facts arrive a few seconds after the change.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/summary",
-    extensions(("x-permissions" = json!(["reporting.read"]))),
+    permission = "reporting.read",
     operation_id = "report_summary",
-    security(("bearer" = [])),
     params(FilterQuery, SummaryOptions),
     responses(
         (status = 200, description = "The sums, per group and in total.", body = Data<SummaryResponse>),
@@ -455,12 +443,11 @@ async fn summary(
 ///
 /// Requires `reporting.read`, with the same visibility as the summary. Newest first unless
 /// `order=asc`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/facts",
-    extensions(("x-permissions" = json!(["reporting.read"]))),
+    permission = "reporting.read",
     operation_id = "list_report_facts",
-    security(("bearer" = [])),
     params(FilterQuery, PageQuery),
     responses(
         (status = 200, description = "One page of facts.", body = Page<FactResponse>),
@@ -490,12 +477,11 @@ async fn list_facts(
 ///
 /// Requires `reporting.manage`. One line for your tenant and each tenant below it, by tenant id
 /// unless `order=desc`; paged with `limit` / `cursor`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/lag",
-    extensions(("x-permissions" = json!(["reporting.manage"]))),
+    permission = "reporting.manage",
     operation_id = "report_lag",
-    security(("bearer" = [])),
     params(NaturalOrderPageQuery),
     responses(
         (status = 200, description = "One page of the facts waiting to be pushed, per tenant.", body = Page<LagResponse>),
@@ -521,12 +507,11 @@ async fn lag(
 /// Requires `reporting.manage`. Marks the facts the tenant still keeps (see
 /// `AUTOXIDE_REPORTING_LOCAL_RETENTION_DAYS`) as not pushed; the store never counts a fact twice.
 /// Safe to call again.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/rebuild",
-    extensions(("x-permissions" = json!(["reporting.manage"]))),
+    permission = "reporting.manage",
     operation_id = "report_rebuild",
-    security(("bearer" = [])),
     request_body = RebuildRequest,
     responses(
         (status = 200, description = "The number of facts that will be pushed again.", body = Data<RebuildResponse>),

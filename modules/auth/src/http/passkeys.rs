@@ -430,7 +430,7 @@ async fn login(
 #[cfg(test)]
 mod tests {
     use autoxide_testkit::TestDatabase;
-    use axum::http::StatusCode;
+    use autoxide_testkit::http::StatusCode;
     use serde_json::json;
 
     use crate::http::test_support::{PASSWORD, app, bearer, call};
@@ -628,20 +628,14 @@ mod tests {
             );
 
             // Hai event `auth.passkey_removed`, đều do quản trị viên.
-            use sea_orm::ConnectionTrait as _;
-            let backend = services.database.read().get_database_backend();
-            let rows = services
-                .database
-                .read()
-                .query_all_raw(sea_orm::Statement::from_string(
-                    backend,
-                    "SELECT payload FROM auth_events WHERE name = 'auth.passkey_removed'",
-                ))
+            let removed: Vec<String> = crate::testing::recorded_events(&services.database)
                 .await
-                .unwrap();
-            assert_eq!(rows.len(), 2);
-            for row in rows {
-                let payload: String = row.try_get("", "payload").unwrap();
+                .into_iter()
+                .filter(|(name, ..)| name == "auth.passkey_removed")
+                .map(|(_, _, _, payload)| payload)
+                .collect();
+            assert_eq!(removed.len(), 2);
+            for payload in removed {
                 assert!(payload.contains("\"by_administrator\":true"), "{payload}");
             }
         })

@@ -9882,17 +9882,23 @@ export type Data_LedgerExceptionResponse = {
     /**
      * `amount_mismatch`, `unmatched_credit`, `duplicate_payment`, `missing_in_statement`,
      * `unknown_in_statement`, `late_payment` (money arrived after the payment's deadline or after the
-     * partner reported it failed) or `refund_failed` (the partner refused a refund: the money is still
+     * partner reported it failed), `refund_failed` (the partner refused a refund: the money is still
      * to be returned by hand, then resolve with `refunded_outside`; it closes on its own once the
-     * payment is refunded in full through the partner).
+     * payment is refunded in full through the partner), `refund_unknown` (the partner may have taken a
+     * refund but its answer was lost: check it at the partner before doing anything by hand; it closes
+     * on its own when the partner reports the result, otherwise record what the partner says with
+     * `POST /api/v1/ledger/exceptions/{id}/settle-refund`) or `refund_conflict` (the partner reports a
+     * refund done that the ledger recorded as failed: check whether the buyer was also refunded by hand).
      */
     kind: string;
     note?: string | null;
     /**
      * How it was closed: `match`, `accept_received`, `ignore`, `refunded_outside` (by a person), or
      * by the ledger (`resolved_by` is empty): `refunded` (the payment was refunded in full through the
-     * partner) or `kept` (a `late_payment` the source module counted, e.g. the order went on). Empty
-     * while `open`.
+     * partner, or a `refund_unknown` refund turned out done), `kept` (a `late_payment` the source module
+     * counted, e.g. the order went on) or `failed` (a `refund_unknown` refund turned out not made). A
+     * `refund_unknown` item settled by a person (`settle-refund`) has `refunded` or `failed` and its
+     * `resolved_by`. Empty while `open`.
      */
     resolution?: string | null;
     resolved_by?: string | null;
@@ -9999,6 +10005,7 @@ export type Data_LedgerPayment = {
     provider_ref?: string | null;
     /** QR payload, when the partner gives one, or the VietQR code of a bank transfer payment. */
     qr_payload?: string | null;
+    received?: Money | null;
     reference: string;
     /** Refunded or being refunded. */
     refunded: Money;
@@ -10105,7 +10112,11 @@ export type Data_LedgerRefund = {
     provider_ref?: string | null;
     reason: string;
     reference: string;
-    /** `pending`, `succeeded` or `failed`. */
+    /**
+     * `pending`, `succeeded`, `failed` or `unknown` (the partner may have taken it but its answer was lost: the
+     * amount stays reserved and a `refund_unknown` item asks to check it at the partner — never refund it by hand
+     * before that).
+     */
     status: string;
     updated_at: string;
   };
@@ -17338,17 +17349,23 @@ export type LedgerExceptionResponse = {
   /**
    * `amount_mismatch`, `unmatched_credit`, `duplicate_payment`, `missing_in_statement`,
    * `unknown_in_statement`, `late_payment` (money arrived after the payment's deadline or after the
-   * partner reported it failed) or `refund_failed` (the partner refused a refund: the money is still
+   * partner reported it failed), `refund_failed` (the partner refused a refund: the money is still
    * to be returned by hand, then resolve with `refunded_outside`; it closes on its own once the
-   * payment is refunded in full through the partner).
+   * payment is refunded in full through the partner), `refund_unknown` (the partner may have taken a
+   * refund but its answer was lost: check it at the partner before doing anything by hand; it closes
+   * on its own when the partner reports the result, otherwise record what the partner says with
+   * `POST /api/v1/ledger/exceptions/{id}/settle-refund`) or `refund_conflict` (the partner reports a
+   * refund done that the ledger recorded as failed: check whether the buyer was also refunded by hand).
    */
   kind: string;
   note?: string | null;
   /**
    * How it was closed: `match`, `accept_received`, `ignore`, `refunded_outside` (by a person), or
    * by the ledger (`resolved_by` is empty): `refunded` (the payment was refunded in full through the
-   * partner) or `kept` (a `late_payment` the source module counted, e.g. the order went on). Empty
-   * while `open`.
+   * partner, or a `refund_unknown` refund turned out done), `kept` (a `late_payment` the source module
+   * counted, e.g. the order went on) or `failed` (a `refund_unknown` refund turned out not made). A
+   * `refund_unknown` item settled by a person (`settle-refund`) has `refunded` or `failed` and its
+   * `resolved_by`. Empty while `open`.
    */
   resolution?: string | null;
   resolved_by?: string | null;
@@ -17490,6 +17507,7 @@ export type LedgerPayment = {
   provider_ref?: string | null;
   /** QR payload, when the partner gives one, or the VietQR code of a bank transfer payment. */
   qr_payload?: string | null;
+  received?: Money | null;
   reference: string;
   /** Refunded or being refunded. */
   refunded: Money;
@@ -17627,7 +17645,11 @@ export type LedgerRefund = {
   provider_ref?: string | null;
   reason: string;
   reference: string;
-  /** `pending`, `succeeded` or `failed`. */
+  /**
+   * `pending`, `succeeded`, `failed` or `unknown` (the partner may have taken it but its answer was lost: the
+   * amount stays reserved and a `refund_unknown` item asks to check it at the partner — never refund it by hand
+   * before that).
+   */
   status: string;
   updated_at: string;
 };
@@ -17647,7 +17669,9 @@ export type LedgerResolveRequest = {
   /**
    * `match` (record the money for `payment_id` when the partner collected exactly the amount
    * due), `accept_received` (record the amount the partner collected for `payment_id`, even
-   * when it differs from the amount due), `ignore`, or `refunded_outside`.
+   * when it differs from the amount due; a module that cannot use a short amount, such as a
+   * subscription billing period, does not refund it on its own but reopens it as a
+   * `late_payment` item to record by hand or refund), `ignore`, or `refunded_outside`.
    */
   action: string;
   /** Up to 500 characters. */
@@ -17676,6 +17700,18 @@ export type LedgerSealStatus = {
   period_id?: string | null;
   sealed: number;
   total: number;
+};
+
+/** The partner's result of a refund, checked by a person. */
+export type LedgerSettleRefundRequest = {
+  /** Up to 500 characters (e.g. where it was checked). */
+  note?: string | null;
+  /**
+   * `partner_refunded` (the partner made the refund: it is recorded as done, with its entry and the
+   * `ledger.payment_refunded` event) or `partner_not_refunded` (the partner did not: the reserved amount
+   * is released and a `refund_failed` item opens, to refund another way).
+   */
+  outcome: string;
 };
 
 /** Debit or credit. */
@@ -23822,17 +23858,23 @@ export type Page_LedgerExceptionResponse = {
     /**
      * `amount_mismatch`, `unmatched_credit`, `duplicate_payment`, `missing_in_statement`,
      * `unknown_in_statement`, `late_payment` (money arrived after the payment's deadline or after the
-     * partner reported it failed) or `refund_failed` (the partner refused a refund: the money is still
+     * partner reported it failed), `refund_failed` (the partner refused a refund: the money is still
      * to be returned by hand, then resolve with `refunded_outside`; it closes on its own once the
-     * payment is refunded in full through the partner).
+     * payment is refunded in full through the partner), `refund_unknown` (the partner may have taken a
+     * refund but its answer was lost: check it at the partner before doing anything by hand; it closes
+     * on its own when the partner reports the result, otherwise record what the partner says with
+     * `POST /api/v1/ledger/exceptions/{id}/settle-refund`) or `refund_conflict` (the partner reports a
+     * refund done that the ledger recorded as failed: check whether the buyer was also refunded by hand).
      */
     kind: string;
     note?: string | null;
     /**
      * How it was closed: `match`, `accept_received`, `ignore`, `refunded_outside` (by a person), or
      * by the ledger (`resolved_by` is empty): `refunded` (the payment was refunded in full through the
-     * partner) or `kept` (a `late_payment` the source module counted, e.g. the order went on). Empty
-     * while `open`.
+     * partner, or a `refund_unknown` refund turned out done), `kept` (a `late_payment` the source module
+     * counted, e.g. the order went on) or `failed` (a `refund_unknown` refund turned out not made). A
+     * `refund_unknown` item settled by a person (`settle-refund`) has `refunded` or `failed` and its
+     * `resolved_by`. Empty while `open`.
      */
     resolution?: string | null;
     resolved_by?: string | null;
@@ -23917,6 +23959,7 @@ export type Page_LedgerPayment = {
     provider_ref?: string | null;
     /** QR payload, when the partner gives one, or the VietQR code of a bank transfer payment. */
     qr_payload?: string | null;
+    received?: Money | null;
     reference: string;
     /** Refunded or being refunded. */
     refunded: Money;
@@ -47277,6 +47320,24 @@ export interface paths {
       requestBody: LedgerResolveRequest;
       responses: {
         200: Data_LedgerExceptionResponse;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        409: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/ledger/exceptions/{id}/settle-refund": {
+    /** Settle a refund whose result is unknown. */
+    post: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
+      requestBody: LedgerSettleRefundRequest;
+      responses: {
+        200: Data_LedgerExceptionResponse;
+        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         404: Problem;

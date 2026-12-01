@@ -1,6 +1,7 @@
 //! Test passkey trên database gate đang chọn (gate chạy cả SQLite và Postgres), với
 //! authenticator phần mềm thay cho thiết bị thật.
 
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
@@ -458,15 +459,14 @@ async fn dat_lai_mat_khau_dong_moi_cua_mo_bang_mat_khau_cu() {
 
         // Đổi email (đúng chủ): mail đặt lại đã gửi tới địa chỉ cũ hết dùng được. (Bỏ lượt chặn
         // gửi dồn 60 giây của mail đặt lại vừa rồi.)
-        use sea_orm::ConnectionTrait as _;
-        let older = sea_orm::sea_query::Query::update()
-            .table(sea_orm::sea_query::Alias::new("auth_tokens"))
-            .value(
-                sea_orm::sea_query::Alias::new("created_at"),
-                Timestamp::now() - Duration::from_mins(5),
-            )
-            .to_owned();
-        services.database.write().execute(&older).await.unwrap();
+        let older = autoxide_testkit::all_tenants(&services.database).begin_write().await.unwrap();
+        older
+            .sql("UPDATE auth_tokens SET created_at = :created")
+            .bind("created", Timestamp::now() - Duration::from_mins(5))
+            .execute()
+            .await
+            .unwrap();
+        older.commit().await.unwrap();
         crate::testing::request_reset(&services, "ada@example.com", Language::En).await;
         let old_reset = crate::testing::last_token(&services);
         services

@@ -296,7 +296,7 @@ fn unmapped<H: Handle<Access = InTenant>>(handle: &H) -> Find<'_, H, ScimGroupRo
 /// Nguồn việc `auth.scim_unmapped_groups` (hộp việc, bước 51): nhóm SCIM chưa có luật ánh xạ.
 pub(crate) struct UnmappedGroups;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl WorkSource for UnmappedGroups {
     fn id(&self) -> &'static str {
         "auth.scim_unmapped_groups"

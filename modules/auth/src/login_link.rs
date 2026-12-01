@@ -73,7 +73,7 @@ impl Job for LoginLinkJob {
 /// Bên chạy job [`SEND_LOGIN_LINK`].
 pub(crate) struct LoginLinkMailer(pub Arc<LoginLinks>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for LoginLinkMailer {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let tenant = job

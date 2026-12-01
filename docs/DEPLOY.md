@@ -87,8 +87,9 @@ gh attestation verify oci://ghcr.io/<owner>/autoxide:<version> --owner <owner> \
   | jq '.[0].verificationResult.statement.predicate.packages[].name'
 ```
 
-Compose starts PostgreSQL, applies every migration once (the `migrate` service), then
-starts the server on `127.0.0.1:8080`. Check it:
+Compose starts PostgreSQL, upgrades the database once (the `upgrade` service runs
+`autoxide upgrade`, see [Upgrading with one command](#upgrading-with-one-command)), then starts the
+server on `127.0.0.1:8080`. Check it:
 
 ```bash
 curl http://127.0.0.1:8080/health/ready
@@ -182,7 +183,35 @@ git pull
 docker compose up -d --build
 ```
 
-The `migrate` service applies new migrations before the new server starts.
+The `upgrade` service runs `autoxide upgrade` before the new server starts: it backs up the databases
+that have pending migrations into the `backups` volume, migrates them and checks the result. When it
+fails or refuses (its report says why: `docker compose logs upgrade`), the server does not start and
+the database is either unchanged or can be rolled back as the report says. With nothing pending (an
+ordinary restart) it does nothing.
+
+To go back to the release you came from, use the new image (only it can revert its own
+migrations), then the old one:
+
+```bash
+docker compose stop app
+docker compose run --rm upgrade rollback --to <old version> --dry-run
+docker compose run --rm upgrade rollback --to <old version> --yes
+# set AUTOXIDE_IMAGE (or check out the old compose.yml) back to <old version>, then:
+docker compose up -d
+```
+
+If the rollback refuses, restore the backup the upgrade took: it is in the `backups` volume, under
+`/var/lib/autoxide/backups/upgrade-<from>-to-<to>-<time>/` (see "Back up and restore" below for
+`autoxide restore`). Old backups stay there: delete the folders you no longer need.
+
+**The `backups` volume with the 0.21.0 image:** the image creates `/var/lib/autoxide/backups` for
+the server's user only from the release after 0.21.0. A `backups` volume first created by a 0.21.0
+container is owned by `root`, so a backup into it is refused and the server does not start. Docker
+gives an empty volume the owner of the image's folder when a newer image first uses it, so this only
+happens when the 0.21.0 image itself has migrations to apply (a database from before 0.21.0). Then
+either take your own backup and run `docker compose run --rm upgrade upgrade --no-backup` once, or
+let the server's user own the volume:
+`docker run --rm -v <project>_backups:/backups alpine chown 10001:10001 /backups`.
 
 **Updating from 0.17 or earlier:** experimental modules (bookings, newsletter, comments, support,
 conversations, analytics, reporting, automations) no longer run unless `AUTOXIDE_MODULES` names
@@ -445,7 +474,7 @@ The rules that matter after that, with `IMAGE` and `RUN` as defined there:
   a database not migrated yet get 503 until it is), under a lock so that two servers starting
   together never both migrate. With
   `AUTOXIDE_BOOTSTRAP_ADMIN_EMAIL` it also creates the first administrator, and with
-  `AUTOXIDE_STARTUP_TASKS` it loads reference data — what `compose.quickstart.yml` does. For
+  `AUTOXIDE_STARTUP_TASKS` it loads reference data. For
   several servers, keep running `migrate up` once per deployment: you see what changes, and a
   failed migration stops the deployment before the new version takes requests.
 - Everything the server writes is in the volume `autoxide-data` (`/var/lib/autoxide/data`):
@@ -454,14 +483,15 @@ The rules that matter after that, with `IMAGE` and `RUN` as defined there:
 - `docker run -p 8080:8080` publishes the port on every network interface of the machine; use
   `-p 127.0.0.1:8080:8080` and a reverse proxy ([A.4](#4-put-it-on-the-internet)). Put more
   settings in `autoxide.env` (one `NAME=value` per line, no quotes).
-- Update: pull the new image, apply its migrations, replace the container. `--all` also migrates
-  every tenant database (placement) in multi-tenant mode and changes nothing otherwise; a placement
-  that fails does not stop the others, the command names it and exits with code 1.
+- Update: pull the new image, upgrade with it (`autoxide upgrade`, see
+  [Upgrading with one command](#upgrading-with-one-command): backup, migrations of the main database
+  and of every tenant database, checks), replace the container. Mount a volume on
+  `/var/lib/autoxide/backups` for the backup it takes first.
 
 ```bash
 IMAGE=ghcr.io/thuongtamduy/autoxide:<new version>
 docker pull $IMAGE
-$RUN $IMAGE migrate up --all
+$RUN -v autoxide-backups:/var/lib/autoxide/backups $IMAGE upgrade
 docker rm -f autoxide
 docker run -d --name autoxide --restart unless-stopped --env-file autoxide.env \
   -v autoxide-data:/var/lib/autoxide/data -p 127.0.0.1:8080:8080 $IMAGE serve
@@ -1021,7 +1051,7 @@ lot per server more than its limit each minute. The limit per address stays per 
 ## Kubernetes
 
 [`deploy/kubernetes/autoxide.yaml`](../deploy/kubernetes/autoxide.yaml) is a minimal, commented
-example: a migration `Job`, a `Deployment` of two pods, a `Service` and an `Ingress` with HTTPS. It
+example: an upgrade `Job`, a `Deployment` of two pods, a `Service` and an `Ingress` with HTTPS. It
 follows the rules of [Running several servers](#running-several-servers):
 
 - PostgreSQL runs outside the cluster file (a managed database or your own operator); SQLite allows
@@ -1030,8 +1060,10 @@ follows the rules of [Running several servers](#running-several-servers):
   nothing on disk, so any pod can be replaced.
 - Secrets (`DATABASE_URL`, `AUTOXIDE_AUTH_TOKEN_SECRET`, `AUTOXIDE_SECRET_KEY`, the S3 keys, the SMTP
   URL) live in a Kubernetes `Secret` you create with `kubectl create secret`, never in the file.
-- Migrations run once per release in the `Job`; pods refuse to start while one is pending, so the
-  old pods keep serving until the `Job` has finished.
+- `autoxide upgrade` runs once per release in the `Job`; pods refuse to start while a migration is
+  pending, so the old pods keep serving until the `Job` has finished. Pods keep nothing on disk, so
+  the Job relies on the scheduled backups in S3 (`--backup recent --backup-max-age-hours 30`): it
+  refuses to migrate unless each database has a good backup from the last 30 hours.
 - `readinessProbe` on `/health/ready`, `livenessProbe` on `/health/live`, a drain of 15 seconds and
   `terminationGracePeriodSeconds: 50` give rolling updates without dropped requests (see
   [Updating without dropping requests](#updating-without-dropping-requests)).

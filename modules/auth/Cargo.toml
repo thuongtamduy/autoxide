@@ -19,20 +19,17 @@ bench-seed = ["dep:autoxide-testkit"]
 
 [dependencies]
 autoxide-testkit = { workspace = true, optional = true }
-jiff.workspace = true
 argon2.workspace = true
-async-trait.workspace = true
 autoxide-kernel = { workspace = true, features = ["unstable"] }
 autoxide-organizations.workspace = true
-axum.workspace = true
 base64.workspace = true
 getrandom.workspace = true
 hmac.workspace = true
+idna.workspace = true
 metrics.workspace = true
 p256.workspace = true
 reqwest.workspace = true
 ring.workspace = true
-sea-orm.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
@@ -40,10 +37,7 @@ tokio.workspace = true
 totp-rs.workspace = true
 webauthn_rp.workspace = true
 tracing.workspace = true
-utoipa.workspace = true
-utoipa-axum.workspace = true
 uuid.workspace = true
-validator.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true

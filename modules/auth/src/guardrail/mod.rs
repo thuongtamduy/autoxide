@@ -11,7 +11,6 @@
 //! - Khách bị xoá hẳn (`kernel.tenant_deleted`): rào đặt cho nó và rào nó đặt bị xoá.
 
 pub(crate) mod entity;
-mod legacy;
 mod service;
 
 pub(crate) use service::{GuardrailService, GuardrailSwitch, GuardrailView, subscriptions};

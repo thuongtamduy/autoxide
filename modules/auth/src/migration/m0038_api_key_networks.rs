@@ -2,10 +2,10 @@
 //! phẩy; NULL là mọi địa chỉ) và hạn bắt buộc — key cũ chưa có hạn được đặt hạn 365 ngày kể từ lúc
 //! nâng cấp (CHANGELOG báo trước), để không key nào sống mãi.
 
+use autoxide_kernel::migration::prelude::sea_orm::sea_query::{Expr, Query};
 use autoxide_kernel::migration::prelude::*;
+use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
-use sea_orm::sea_query::{Expr, Query};
 
 pub(crate) struct Migration;
 
@@ -18,7 +18,7 @@ impl MigrationName for Migration {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl MigrationTrait for Migration {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         manager
@@ -31,7 +31,7 @@ impl MigrationTrait for Migration {
             .await?;
         // Giá trị tính trong ứng dụng (UTC), không dùng hàm thời gian của database: hai database
         // viết khác nhau.
-        let expires_at = Timestamp::now() + SignedDuration::from_hours(24 * LEGACY_KEY_DAYS);
+        let expires_at = Timestamp::now() + Duration::from_days(LEGACY_KEY_DAYS);
         let update = Query::update()
             .table("auth_api_key")
             .value("expires_at", expires_at)

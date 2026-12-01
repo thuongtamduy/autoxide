@@ -2,8 +2,8 @@
 //! hơn 64 ký tự. SQLite không giới hạn độ dài `varchar` nên không phải làm gì; Postgres đổi kiểu
 //! cột (`ALTER TABLE … ALTER COLUMN … TYPE`), giữ dữ liệu.
 
+use autoxide_kernel::migration::prelude::sea_orm::DbBackend;
 use autoxide_kernel::migration::prelude::*;
-use sea_orm::DbBackend;
 
 pub(crate) struct Migration;
 
@@ -13,7 +13,7 @@ impl MigrationName for Migration {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl MigrationTrait for Migration {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         if manager.get_database_backend() != DbBackend::Postgres {

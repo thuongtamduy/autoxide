@@ -172,7 +172,7 @@ pub(crate) async fn holds_any_role(
 /// Bộ đếm thật cho job đối soát của `plans`: số người khác nhau giữ role ở khách.
 pub(crate) struct MemberCounter;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl autoxide_kernel::entitlement::UsageCounter for MemberCounter {
     async fn count(&self, tenant: &TenantContext) -> Result<i64, Error> {
         let users: BTreeSet<Uuid> = tenant
@@ -737,7 +737,7 @@ const ADMIN_DESCRIPTION: &str =
 /// `(tenant_id, name)` giữ một dòng. Khách mặc định có sẵn role này từ migration (m0003, m0026).
 pub(crate) struct AdminRoleSeed;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl autoxide_kernel::tenancy::TenantSeed for AdminRoleSeed {
     async fn seed(&self, tenant: &TenantContext) -> Result<(), Error> {
         let transaction = tenant.db().begin_write().await?;
