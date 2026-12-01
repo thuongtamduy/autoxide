@@ -17,16 +17,15 @@
 use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 
+use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, Delivered, EventHandler, Subscription};
 use autoxide_kernel::pagination::PageRequest;
-use autoxide_kernel::tenancy::{DatabaseRegistry, ScopeExt, TenantContext, TenantId, root_of};
+use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext, TenantId, root_of};
 use autoxide_kernel::unstable::tenancy::sandbox::SandboxRecipients;
-use sea_orm::sea_query::Expr;
-use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, Set};
 use uuid::Uuid;
 
-use crate::delegation::entity;
+use crate::delegation::DelegationRow;
 
 pub(crate) const SANDBOX_CREATED: &str = "kernel.sandbox_created";
 pub(crate) const SANDBOX_EXTENDED: &str = "kernel.sandbox_extended";
@@ -65,13 +64,13 @@ impl EventHandler for SandboxAccess {
         };
         let expires_at: Option<Timestamp> =
             serde_json::from_value(event.payload["expires_at"].clone()).unwrap_or(None);
+        let transaction = source.db().begin_write().await?;
         let live = || {
-            entity::Entity::find()
-                .filter(entity::Column::ChildTenantId.eq(sandbox))
-                .filter(entity::Column::RevokedAt.is_null())
-                .scoped(source)
+            transaction
+                .find::<DelegationRow>()
+                .filter(DelegationRow::CHILD_TENANT_ID.eq(sandbox))
+                .filter(DelegationRow::REVOKED_AT.is_null())
         };
-        let write = source.database().write();
         match event.name.as_str() {
             SANDBOX_CREATED => {
                 // Vai trò được chọn mà không có ở khách (ID bịa hay của khách khác): không uỷ quyền gì,
@@ -92,47 +91,47 @@ impl EventHandler for SandboxAccess {
                     tracing::warn!(sandbox_id = %sandbox, "no role to delegate into the sandbox");
                     return Ok(());
                 };
-                if live().filter(entity::Column::RoleId.eq(role)).one(write).await?.is_some() {
+                if live().filter(DelegationRow::ROLE_ID.eq(role)).exists().await? {
+                    transaction.commit().await?;
                     return Ok(());
                 }
-                entity::ActiveModel {
-                    tenant_id: Set(source.id().as_uuid()),
-                    id: Set(Uuid::now_v7()),
-                    child_tenant_id: Set(sandbox),
-                    role_id: Set(role),
-                    org_id: Set(root_of(TenantId::from_uuid(sandbox)).as_uuid()),
-                    reason: Set(REASON.to_owned()),
-                    granted_by: Set(event.actor.user_id),
-                    expires_at: Set(expires_at),
-                    revoked_at: Set(None),
-                    revoked_by: Set(None),
-                    created_at: Set(now()),
-                }
-                .insert(write)
-                .await?;
+                let row = DelegationRow {
+                    tenant_id: TenantKey::new(source.id()),
+                    id: Uuid::now_v7(),
+                    child_tenant_id: sandbox,
+                    role_id: role,
+                    org_id: root_of(TenantId::from_uuid(sandbox)).as_uuid(),
+                    reason: REASON.to_owned(),
+                    granted_by: event.actor.user_id,
+                    expires_at,
+                    revoked_at: None,
+                    revoked_by: None,
+                    created_at: now(),
+                };
+                transaction.insert(row).exec().await?;
                 tracing::info!(sandbox_id = %sandbox, "sandbox delegation granted");
             }
             SANDBOX_EXTENDED => {
-                entity::Entity::update_many()
-                    .col_expr(entity::Column::ExpiresAt, Expr::value(expires_at))
-                    .filter(entity::Column::ChildTenantId.eq(sandbox))
-                    .filter(entity::Column::RevokedAt.is_null())
-                    .scoped(source)
-                    .exec(write)
+                transaction
+                    .update::<DelegationRow>()
+                    .set(DelegationRow::EXPIRES_AT, expires_at)
+                    .filter(DelegationRow::CHILD_TENANT_ID.eq(sandbox))
+                    .filter(DelegationRow::REVOKED_AT.is_null())
+                    .exec()
                     .await?;
             }
             SANDBOX_DELETED => {
-                entity::Entity::update_many()
-                    .col_expr(entity::Column::RevokedAt, Expr::value(Some(now())))
-                    .filter(entity::Column::ChildTenantId.eq(sandbox))
-                    .filter(entity::Column::RevokedAt.is_null())
-                    .scoped(source)
-                    .exec(write)
+                transaction
+                    .update::<DelegationRow>()
+                    .set(DelegationRow::REVOKED_AT, Some(now()))
+                    .filter(DelegationRow::CHILD_TENANT_ID.eq(sandbox))
+                    .filter(DelegationRow::REVOKED_AT.is_null())
+                    .exec()
                     .await?;
             }
             _ => {}
         }
-        Ok(())
+        transaction.commit().await
     }
 }
 
@@ -147,11 +146,12 @@ impl SandboxRecipients for StaffRecipients {
         let Some(source_id) = sandbox.sandbox_of() else { return Ok(false) };
         let source = self.databases.tenant(source_id).await?;
         let at = now();
-        let roles: Vec<Uuid> = entity::Entity::find()
-            .filter(entity::Column::ChildTenantId.eq(sandbox.id().as_uuid()))
-            .filter(entity::Column::RevokedAt.is_null())
-            .scoped(&source)
-            .all(source.database().read())
+        let read = source.db().read();
+        let roles: Vec<Uuid> = read
+            .find::<DelegationRow>()
+            .filter(DelegationRow::CHILD_TENANT_ID.eq(sandbox.id().as_uuid()))
+            .filter(DelegationRow::REVOKED_AT.is_null())
+            .all()
             .await?
             .into_iter()
             .filter(|row| row.expires_at.is_none_or(|expires| expires > at))
@@ -160,13 +160,14 @@ impl SandboxRecipients for StaffRecipients {
         if roles.is_empty() {
             return Ok(false);
         }
-        let user = crate::user::entity::Entity::find()
-            .filter(crate::user::entity::Column::Realm.eq("staff"))
-            .filter(crate::user::entity::Column::Email.eq(autoxide_kernel::email::normalize(email)))
-            .filter(crate::user::entity::Column::EmailVerifiedAt.is_not_null())
-            .filter(crate::user::entity::Column::DisabledAt.is_null())
-            .scoped(&source)
-            .one(source.database().read())
+        use crate::user::entity::UserRow;
+        let user = read
+            .find::<UserRow>()
+            .filter(UserRow::REALM.eq("staff".to_owned()))
+            .filter(UserRow::EMAIL.eq(autoxide_kernel::email::normalize(email)))
+            .filter(UserRow::EMAIL_VERIFIED_AT.is_not_null())
+            .filter(UserRow::DISABLED_AT.is_null())
+            .one()
             .await?;
         let Some(user) = user else { return Ok(false) };
         crate::role::holds_any_role(&source, user.id, &roles).await

@@ -50,7 +50,7 @@ impl<T: Serialize> IntoResponse for Accepted<T> {
     }
 }
 
-/// `{"data": ...}` (or no body) with a success status the handler picks at run time, when one endpoint answers
+/// `{"data": ...}` with a success status the handler picks at run time, when one endpoint answers
 /// with different statuses (signing in: 200 with tokens, 201 when the account was just made, 202 when a second
 /// factor is still needed). A status outside `200..=299` answers `500`. Use [`Data`], [`Created`], [`Accepted`],
 /// `Queued` or `NoContent` when the status is fixed.

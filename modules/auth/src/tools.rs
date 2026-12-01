@@ -635,6 +635,7 @@ mod tests {
             }),
             guardrails: Arc::new(crate::guardrail::GuardrailService::new(
                 autoxide_kernel::tenancy::DatabaseRegistry::single(services.database.clone()),
+                autoxide_testkit::control_plane(&services.database, "auth"),
                 services.roles.catalog().clone(),
                 autoxide_kernel::event::Outbox::standalone("auth"),
             )),

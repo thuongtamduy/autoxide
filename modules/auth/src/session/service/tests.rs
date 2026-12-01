@@ -245,11 +245,14 @@ async fn refresh_token_het_han_khong_dung_duoc() {
         let (sessions, _, _, tenant) = setup(test).await;
         let tokens =
             sessions.login(&tenant, "ada@example.com", PASSWORD, None).await.unwrap().tokens();
-        Entity::update_many()
-            .col_expr(Column::ExpiresAt, Expr::value(now()))
-            .exec(tenant.database().write())
+        let transaction = tenant.db().begin_write().await.unwrap();
+        transaction
+            .update::<RefreshTokenRow>()
+            .set(RefreshTokenRow::EXPIRES_AT, now())
+            .exec()
             .await
             .unwrap();
+        transaction.commit().await.unwrap();
 
         let error = sessions.refresh(Some(&tenant), &tokens.refresh_token).await.unwrap_err();
 
@@ -266,20 +269,26 @@ async fn mat_khau_doi_giua_luc_kiem_va_luc_cap_thi_khong_cap() {
     TestDatabase::run(async |test| {
         let (sessions, users, user, tenant) = setup(test).await;
         let (_, verified) = sessions.check_password(&tenant, user.id, PASSWORD).await.unwrap();
-        let write = tenant.database().write();
-        assert!(lock_grant(write, &tenant, user.id, Some(&verified)).await.unwrap());
+        // Mỗi lần hỏi một transaction ngắn, như transaction cấp phiên.
+        let granted = async |hash: Option<&str>| {
+            let transaction = tenant.db().begin_write().await.unwrap();
+            let granted = lock_grant(&transaction, user.id, hash).await.unwrap();
+            transaction.commit().await.unwrap();
+            granted
+        };
+        assert!(granted(Some(&verified)).await);
 
         users
             .set_password(&tenant, Actor::system(), user.id, "a brand new passphrase".to_owned())
             .await
             .unwrap();
-        assert!(!lock_grant(write, &tenant, user.id, Some(&verified)).await.unwrap());
-        assert!(lock_grant(write, &tenant, user.id, None).await.unwrap());
+        assert!(!granted(Some(&verified)).await);
+        assert!(granted(None).await);
 
         let disable =
             crate::user::UserChanges { name: None, disabled: Some(true), ..Default::default() };
         users.update(&tenant, Actor::system(), user.id, disable, None).await.unwrap();
-        assert!(!lock_grant(write, &tenant, user.id, None).await.unwrap());
+        assert!(!granted(None).await);
     })
     .await
     .unwrap();
@@ -314,7 +323,7 @@ async fn tai_khoan_bi_khoa_mat_quyen() {
         let (sessions, _, user, tenant) = setup(test).await;
         let tokens =
             sessions.login(&tenant, "ada@example.com", PASSWORD, None).await.unwrap().tokens();
-        crate::user::entity_for_tests::disable(tenant.database().write(), user.id).await;
+        crate::user::entity_for_tests::disable(&tenant, user.id).await;
 
         let me = sessions.authenticate(&tenant, Some(&bearer(&tokens))).await.unwrap_err();
         let refresh = sessions.refresh(Some(&tenant), &tokens.refresh_token).await.unwrap_err();

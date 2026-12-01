@@ -42,11 +42,13 @@ impl UserService {
         if password.chars().count() > password::MAX_LENGTH {
             return Err(invalid_credentials());
         }
-        let row = Entity::find()
-            .filter(Column::Realm.eq(entity::realm_str(realm)))
-            .filter(Column::Email.eq(autoxide_kernel::email::normalize(email)))
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let row = tenant
+            .db()
+            .read()
+            .find::<UserRow>()
+            .filter(UserRow::REALM.eq(entity::realm_str(realm).to_owned()))
+            .filter(UserRow::EMAIL.eq(autoxide_kernel::email::normalize(email)))
+            .one()
             .await?;
         let stored = row.as_ref().and_then(|row| row.password_hash.clone());
         let verification = self.passwords.verify(password.to_owned(), stored.clone()).await?;
@@ -81,14 +83,16 @@ impl UserService {
             let hash = self.passwords.hash(password.to_owned()).await?;
             // Chỉ thay nếu hash vẫn là hash vừa kiểm: không đè mật khẩu vừa được
             // đổi bởi một request khác.
-            let updated = Entity::update_many()
-                .col_expr(Column::PasswordHash, Expr::value(Some(hash.clone())))
-                .filter(Column::Id.eq(id))
-                .filter(Column::PasswordHash.eq(stored))
-                .scoped(tenant)
-                .exec(tenant.database().write())
+            let transaction = tenant.db().begin_write().await?;
+            let updated = transaction
+                .update::<UserRow>()
+                .set(UserRow::PASSWORD_HASH, Some(hash.clone()))
+                .filter(UserRow::ID.eq(id))
+                .filter(UserRow::PASSWORD_HASH.eq(Some(stored.to_owned())))
+                .exec()
                 .await?;
-            Ok::<_, Error>((updated.rows_affected == 1).then_some(hash))
+            transaction.commit().await?;
+            Ok::<_, Error>((updated == 1).then_some(hash))
         }
         .await;
         match result {
@@ -172,26 +176,26 @@ impl UserService {
         let hash = self.passwords.hash(password).await?;
         // Đổi mật khẩu và thu hồi mọi phiên đăng nhập trong CÙNG một transaction: kẻ
         // giữ mật khẩu cũ (hay refresh token cũ) mất quyền ngay khi mật khẩu đổi.
-        let transaction = tenant.database().begin_write().await?;
-        let mut update = Entity::update_many()
-            .col_expr(Column::PasswordHash, Expr::value(Some(hash)))
-            .col_expr(Column::UpdatedAt, Expr::value(now()))
-            .filter(Column::Id.eq(id))
-            .scoped(tenant);
+        let transaction = tenant.db().begin_write().await?;
+        let mut update = transaction
+            .update::<UserRow>()
+            .set(UserRow::PASSWORD_HASH, Some(hash))
+            .set(UserRow::UPDATED_AT, now())
+            .filter(UserRow::ID.eq(id));
         if only_if_unset {
-            update = update.filter(Column::PasswordHash.is_null());
+            update = update.filter(UserRow::PASSWORD_HASH.is_null());
         }
-        let updated = update.exec(&transaction).await?;
-        if updated.rows_affected == 0 {
+        let updated = update.exec().await?;
+        if updated == 0 {
             transaction.rollback().await?;
             if only_if_unset && self.get(tenant, id).await?.is_some() {
                 return Err(password_already_set());
             }
             return Err(user_not_found(id));
         }
-        SessionService::revoke_user(&transaction, tenant, id).await?;
-        SessionService::drop_mfa_challenges(&transaction, tenant, id).await?;
-        crate::passkey::drop_ceremonies_in(&transaction, tenant, id).await?;
+        SessionService::revoke_user(&transaction, id).await?;
+        SessionService::drop_mfa_challenges(&transaction, id).await?;
+        crate::passkey::drop_ceremonies_in(&transaction, id).await?;
         let subject = id.to_string();
         // Link đăng nhập và token xác nhận lại đang chờ: phát trước khi đổi mật khẩu, không còn
         // hiệu lực sau đó.
@@ -231,16 +235,16 @@ impl UserService {
     /// `auth.identity_unlinked`.
     pub(super) async fn forget_identities(
         &self,
-        transaction: &sea_orm::DatabaseTransaction,
+        transaction: &TenantTx,
         tenant: &TenantContext,
         actor: Actor,
         id: Uuid,
     ) -> Result<(), Error> {
-        let linked = crate::oidc::identity::for_user_in(transaction, tenant, id).await?;
+        let linked = crate::oidc::identity::for_user_in(transaction, id).await?;
         if linked.is_empty() {
             return Ok(());
         }
-        crate::oidc::identity::delete_for_user(transaction, tenant, id).await?;
+        crate::oidc::identity::delete_for_user(transaction, id).await?;
         for identity in linked {
             let event = events::IdentityUnlinked {
                 before: Some(serde_json::json!({

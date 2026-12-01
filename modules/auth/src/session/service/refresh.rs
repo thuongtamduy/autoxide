@@ -24,12 +24,14 @@ impl SessionService {
     ) -> Result<Tokens, Error> {
         let now = now();
         // Đọc trên kết nối ghi: token vừa cấp có thể chưa kịp sang read replica.
-        let row = Entity::find()
-            .filter(Column::TokenHash.eq(token::hash_refresh_token(refresh_token)))
-            .scoped(tenant)
-            .one(tenant.database().write())
-            .await?
-            .ok_or_else(invalid_refresh_token)?;
+        let read = tenant.db().begin_write().await?;
+        let row = read
+            .find::<RefreshTokenRow>()
+            .filter(RefreshTokenRow::TOKEN_HASH.eq(token::hash_refresh_token(refresh_token)))
+            .one()
+            .await?;
+        read.commit().await?;
+        let row = row.ok_or_else(invalid_refresh_token)?;
         // Kiểm "đã dùng" TRƯỚC "đã thu hồi": token đã dùng luôn bị báo là dùng lại,
         // kể cả khi một request đồng thời khác vừa thu hồi cả họ — client nhận cùng
         // một mã cho cùng một tình huống.
@@ -41,7 +43,7 @@ impl SessionService {
         }
         let user = self.users.get(tenant, row.user_id).await?.ok_or_else(invalid_refresh_token)?;
         if !user.is_active() {
-            revoke_family(tenant.database().write(), tenant, row.family_id).await?;
+            end_family(tenant, row.family_id).await?;
             return Err(crate::user::user_disabled());
         }
 
@@ -58,31 +60,31 @@ impl SessionService {
         };
         let (new_token, new_row) =
             new_refresh_token(tenant, user.id, row.family_id, now, expires_at, session)?;
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         // Khoá dòng người dùng TRƯỚC (Postgres khoá dòng này tới hết transaction): đổi mật
         // khẩu hay khoá tài khoản cũng ghi dòng này trước khi thu hồi phiên, nên hai việc
         // nối đuôi nhau — token mới không lọt qua lệnh thu hồi (D-079). Tài khoản vừa bị
         // khoá thì dừng ở đây.
-        if !lock_active_user(&transaction, tenant, user.id).await? {
+        if !lock_active_user(&transaction, user.id).await? {
             transaction.rollback().await?;
-            revoke_family(tenant.database().write(), tenant, row.family_id).await?;
+            end_family(tenant, row.family_id).await?;
             return Err(crate::user::user_disabled());
         }
         // Đánh dấu "đã dùng" CÓ ĐIỀU KIỆN: hai request cùng đổi một token thì chỉ một
         // bên cập nhật được dòng này (database khoá dòng), bên kia thấy 0 dòng.
-        let claimed = Entity::update_many()
-            .col_expr(Column::UsedAt, Expr::value(Some(now)))
-            .filter(Column::Id.eq(row.id))
-            .filter(Column::UsedAt.is_null())
-            .filter(Column::RevokedAt.is_null())
-            .scoped(tenant)
-            .exec(&transaction)
+        let claimed = transaction
+            .update::<RefreshTokenRow>()
+            .set(RefreshTokenRow::USED_AT, Some(now))
+            .filter(RefreshTokenRow::ID.eq(row.id))
+            .filter(RefreshTokenRow::USED_AT.is_null())
+            .filter(RefreshTokenRow::REVOKED_AT.is_null())
+            .exec()
             .await?;
-        if claimed.rows_affected == 0 {
+        if claimed == 0 {
             transaction.rollback().await?;
             return Err(self.reuse_detected(tenant, &row).await);
         }
-        new_row.insert(&transaction).await?;
+        transaction.insert(new_row).exec().await?;
         transaction.commit().await?;
         let session = Stamp { id: row.family_id, authenticated_at };
         self.tokens(tenant, user.id, session, &new_token, expires_at, now)
@@ -99,16 +101,18 @@ impl SessionService {
         session: Uuid,
     ) -> Result<String, Error> {
         let now = now();
-        let updated = Entity::update_many()
-            .col_expr(Column::AuthenticatedAt, Expr::value(Some(now)))
-            .filter(Column::FamilyId.eq(session))
-            .filter(Column::UserId.eq(user_id))
-            .filter(Column::UsedAt.is_null())
-            .filter(Column::RevokedAt.is_null())
-            .scoped(tenant)
-            .exec(tenant.database().write())
+        let transaction = tenant.db().begin_write().await?;
+        let updated = transaction
+            .update::<RefreshTokenRow>()
+            .set(RefreshTokenRow::AUTHENTICATED_AT, Some(now))
+            .filter(RefreshTokenRow::FAMILY_ID.eq(session))
+            .filter(RefreshTokenRow::USER_ID.eq(user_id))
+            .filter(RefreshTokenRow::USED_AT.is_null())
+            .filter(RefreshTokenRow::REVOKED_AT.is_null())
+            .exec()
             .await?;
-        if updated.rows_affected == 0 {
+        transaction.commit().await?;
+        if updated == 0 {
             // Phiên đã kết thúc (đăng xuất, thu hồi): không cấp token mới cho nó.
             return Err(crate::token::invalid_token());
         }
@@ -118,7 +122,7 @@ impl SessionService {
     pub(super) async fn reuse_detected(
         &self,
         tenant: &TenantContext,
-        row: &entity::Model,
+        row: &RefreshTokenRow,
     ) -> Error {
         tracing::warn!(
             user_id = %row.user_id,
@@ -126,8 +130,8 @@ impl SessionService {
             "refresh token reused; revoking the whole session"
         );
         let ended = async {
-            let transaction = tenant.database().begin_write().await?;
-            revoke_family(&transaction, tenant, row.family_id).await?;
+            let transaction = tenant.db().begin_write().await?;
+            revoke_family(&transaction, row.family_id).await?;
             let event = events::RefreshTokenReused::default();
             let subject = events::user_subject(row.user_id);
             self.outbox
@@ -150,4 +154,11 @@ impl SessionService {
 
 pub(super) fn invalid_refresh_token() -> Error {
     Error::unauthenticated("auth.invalid_refresh_token", "Your session has ended. Sign in again.")
+}
+
+/// Thu hồi họ `family_id` trong một transaction riêng (lệnh ghi lẻ, như trước trên kết nối ghi).
+async fn end_family(tenant: &TenantContext, family_id: Uuid) -> Result<(), Error> {
+    let transaction = tenant.db().begin_write().await?;
+    revoke_family(&transaction, family_id).await?;
+    transaction.commit().await
 }

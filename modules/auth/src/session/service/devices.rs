@@ -18,14 +18,18 @@ impl SessionService {
             return Ok(());
         };
         let tenant = &tenant;
-        let row = Entity::find()
-            .filter(Column::TokenHash.eq(token::hash_refresh_token(refresh_token)))
-            .scoped(tenant)
-            .one(tenant.database().write())
+        let transaction = tenant.db().begin_write().await?;
+        let row = transaction
+            .find::<RefreshTokenRow>()
+            .filter(RefreshTokenRow::TOKEN_HASH.eq(token::hash_refresh_token(refresh_token)))
+            .one()
             .await?;
-        if let Some(row) = row {
-            let transaction = tenant.database().begin_write().await?;
-            revoke_family(&transaction, tenant, row.family_id).await?;
+        let Some(row) = row else {
+            transaction.rollback().await?;
+            return Ok(());
+        };
+        {
+            revoke_family(&transaction, row.family_id).await?;
             let event = events::SignedOut::default();
             let subject = events::user_subject(row.user_id);
             self.outbox
@@ -41,29 +45,24 @@ impl SessionService {
     /// trong `connection` để đi cùng transaction của bên gọi.
     /// Bỏ mọi lượt chờ mã MFA của `user_id` trong `connection`: đổi mật khẩu thì lượt mở bằng
     /// mật khẩu cũ hết dùng được.
-    pub(crate) async fn drop_mfa_challenges<C: ConnectionTrait>(
-        connection: &C,
-        tenant: &TenantContext,
+    pub(crate) async fn drop_mfa_challenges(
+        transaction: &TenantTx,
         user_id: Uuid,
     ) -> Result<(), Error> {
-        challenge::drop_for_user(connection, tenant, user_id).await
+        challenge::drop_for_user(transaction, user_id).await
     }
 
-    pub(crate) async fn revoke_user<C: ConnectionTrait>(
-        connection: &C,
-        tenant: &TenantContext,
-        user_id: Uuid,
-    ) -> Result<(), Error> {
+    pub(crate) async fn revoke_user(transaction: &TenantTx, user_id: Uuid) -> Result<(), Error> {
         // Chỉ token chưa dùng: token đã đổi lấy token mới thì không dùng lại được nữa, và bảng
         // giữ hàng nghìn dòng như vậy mỗi phiên (một dòng mỗi lần refresh). Gửi lại token đã dùng
         // vẫn bị phát hiện (dòng còn đó với `used_at`) và thu hồi cả họ.
-        Entity::update_many()
-            .col_expr(Column::RevokedAt, Expr::value(Some(now())))
-            .filter(Column::UserId.eq(user_id))
-            .filter(Column::UsedAt.is_null())
-            .filter(Column::RevokedAt.is_null())
-            .scoped(tenant)
-            .exec(connection)
+        transaction
+            .update::<RefreshTokenRow>()
+            .set(RefreshTokenRow::REVOKED_AT, Some(now()))
+            .filter(RefreshTokenRow::USER_ID.eq(user_id))
+            .filter(RefreshTokenRow::USED_AT.is_null())
+            .filter(RefreshTokenRow::REVOKED_AT.is_null())
+            .exec()
             .await?;
         Ok(())
     }
@@ -79,13 +78,15 @@ impl SessionService {
         session_id: Uuid,
         country: &str,
     ) -> Result<(), Error> {
-        entity::Entity::update_many()
-            .col_expr(entity::Column::Country, Expr::value(Some(country.to_owned())))
-            .filter(entity::Column::FamilyId.eq(session_id))
-            .filter(entity::Column::Country.is_null())
-            .scoped(tenant)
-            .exec(tenant.database().write())
+        let transaction = tenant.db().begin_write().await?;
+        transaction
+            .update::<RefreshTokenRow>()
+            .set(RefreshTokenRow::COUNTRY, Some(country.to_owned()))
+            .filter(RefreshTokenRow::FAMILY_ID.eq(session_id))
+            .filter(RefreshTokenRow::COUNTRY.is_null())
+            .exec()
             .await?;
+        transaction.commit().await?;
         Ok(())
     }
 
@@ -95,11 +96,15 @@ impl SessionService {
         user_id: Uuid,
         page: &PageRequest,
     ) -> Result<Page<Session>, Error> {
-        let select = live_tokens(tenant, user_id, now());
         // Họ token sinh bằng UUIDv7 lúc đăng nhập: xếp theo `family_id` là xếp theo lúc
         // phiên bắt đầu, và mỗi họ chỉ có một token còn sống — cursor ổn định.
-        let read = tenant.database().read();
-        let page = fetch_page(select, Column::FamilyId, |row| row.family_id, page, read).await?;
+        let page = tenant
+            .db()
+            .read()
+            .find::<RefreshTokenRow>()
+            .filter(live_tokens(user_id, now()))
+            .page_keyed(RefreshTokenRow::FAMILY_ID, |row| row.family_id, page)
+            .await?;
         Ok(page.map(Session::from))
     }
 
@@ -111,19 +116,19 @@ impl SessionService {
         user_id: Uuid,
         session_id: Uuid,
     ) -> Result<(), Error> {
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         // Khoá dòng người dùng trước, như refresh: refresh đang chạy dở xong hẳn rồi mới
         // tới lượt thu hồi, nên token nó vừa cấp cũng bị thu hồi.
-        lock_user(&transaction, tenant, user_id).await?;
-        let revoked = Entity::update_many()
-            .col_expr(Column::RevokedAt, Expr::value(Some(now())))
-            .filter(Column::UserId.eq(user_id))
-            .filter(Column::FamilyId.eq(session_id))
-            .filter(Column::RevokedAt.is_null())
-            .scoped(tenant)
-            .exec(&transaction)
+        lock_user(&transaction, user_id).await?;
+        let revoked = transaction
+            .update::<RefreshTokenRow>()
+            .set(RefreshTokenRow::REVOKED_AT, Some(now()))
+            .filter(RefreshTokenRow::USER_ID.eq(user_id))
+            .filter(RefreshTokenRow::FAMILY_ID.eq(session_id))
+            .filter(RefreshTokenRow::REVOKED_AT.is_null())
+            .exec()
             .await?;
-        if revoked.rows_affected == 0 {
+        if revoked == 0 {
             transaction.rollback().await?;
             return Err(session_not_found(session_id));
         }
@@ -146,20 +151,20 @@ impl SessionService {
         keep: Option<Uuid>,
     ) -> Result<u64, Error> {
         let now = now();
-        let transaction = tenant.database().begin_write().await?;
-        lock_user(&transaction, tenant, user_id).await?;
-        let mut live = live_tokens(tenant, user_id, now);
-        let mut revoke = Entity::update_many()
-            .col_expr(Column::RevokedAt, Expr::value(Some(now)))
-            .filter(Column::UserId.eq(user_id))
-            .filter(Column::RevokedAt.is_null())
-            .scoped(tenant);
+        let transaction = tenant.db().begin_write().await?;
+        lock_user(&transaction, user_id).await?;
+        let mut live = transaction.find::<RefreshTokenRow>().filter(live_tokens(user_id, now));
+        let mut revoke = transaction
+            .update::<RefreshTokenRow>()
+            .set(RefreshTokenRow::REVOKED_AT, Some(now))
+            .filter(RefreshTokenRow::USER_ID.eq(user_id))
+            .filter(RefreshTokenRow::REVOKED_AT.is_null());
         if let Some(keep) = keep {
-            live = live.filter(Column::FamilyId.ne(keep));
-            revoke = revoke.filter(Column::FamilyId.ne(keep));
+            live = live.filter(RefreshTokenRow::FAMILY_ID.ne(keep));
+            revoke = revoke.filter(RefreshTokenRow::FAMILY_ID.ne(keep));
         }
-        let ended = live.count(&transaction).await?;
-        revoke.exec(&transaction).await?;
+        let ended = live.count().await?.unsigned_abs();
+        revoke.exec().await?;
         // Đăng xuất khắp nơi cũng cắt các client MCP người dùng đã duyệt (D-20261126-mcp-oauth mục 9).
         crate::oauth::revoke_user_grants_in(&transaction, tenant, &self.outbox, actor, user_id)
             .await?;
@@ -183,17 +188,13 @@ pub(super) fn session_not_found(id: Uuid) -> Error {
 }
 
 /// Thu hồi mọi refresh token của họ `family_id`.
-pub(super) async fn revoke_family<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
-    family_id: Uuid,
-) -> Result<(), Error> {
-    Entity::update_many()
-        .col_expr(Column::RevokedAt, Expr::value(Some(now())))
-        .filter(Column::FamilyId.eq(family_id))
-        .filter(Column::RevokedAt.is_null())
-        .scoped(tenant)
-        .exec(connection)
+pub(super) async fn revoke_family(transaction: &TenantTx, family_id: Uuid) -> Result<(), Error> {
+    transaction
+        .update::<RefreshTokenRow>()
+        .set(RefreshTokenRow::REVOKED_AT, Some(now()))
+        .filter(RefreshTokenRow::FAMILY_ID.eq(family_id))
+        .filter(RefreshTokenRow::REVOKED_AT.is_null())
+        .exec()
         .await?;
     Ok(())
 }
