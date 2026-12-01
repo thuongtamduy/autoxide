@@ -6,14 +6,13 @@ use std::sync::Arc;
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::decimal::Rounding;
 use autoxide_kernel::error::{Error, FieldError};
+use autoxide_kernel::http::{Schema, Validate};
 use autoxide_kernel::mcp::{PageInput, Tool};
 use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::pagination::Page;
 use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
 use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::api::{Entry, LineAccount, NewEntry, NewLine, Side};
 use crate::http::{TrialBalanceResponse, describe_trial};
@@ -21,7 +20,7 @@ use crate::permissions::{POST, READ, RECONCILE, SETTINGS_MANAGE};
 use crate::service::{EntryFilter, LedgerService};
 
 /// Which account and day.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct BalanceInput {
     /// Id of the account.
@@ -31,7 +30,7 @@ pub(crate) struct BalanceInput {
 }
 
 /// The balance of an account.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 pub(crate) struct BalanceItem {
     account_id: Uuid,
     purpose: String,
@@ -42,7 +41,7 @@ pub(crate) struct BalanceItem {
 }
 
 /// Which entries.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct EntriesInput {
     /// Only the book of this unit.
@@ -64,7 +63,7 @@ pub(crate) struct EntriesInput {
 }
 
 /// Which book and days.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct TrialInput {
     /// Unit of the book; default the tenant's root.
@@ -78,7 +77,7 @@ pub(crate) struct TrialInput {
 // Trường phẳng (client MCP không đọc `$ref`): dòng khai inline, số tiền là chữ thập phân theo đơn
 // vị chính trong `currency` của bút toán.
 /// One line of an entry.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct LineInput {
     account_id: Uuid,
@@ -89,7 +88,7 @@ pub(crate) struct LineInput {
 }
 
 /// A manual entry.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct PostInput {
     /// Unit of the book; default the tenant's root.
@@ -108,7 +107,7 @@ pub(crate) struct PostInput {
 }
 
 /// Which payment.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct PaymentInput {
     /// Id of the payment.
@@ -116,7 +115,7 @@ pub(crate) struct PaymentInput {
 }
 
 /// The partner's answer to simulate for a sandbox payment.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SimulateInput {
     /// Id of the payment: for an order, find it with
@@ -131,7 +130,7 @@ pub(crate) struct SimulateInput {
 }
 
 /// Which items.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ExceptionsInput {
     /// `open` (default), `resolved` or `ignored`.
@@ -145,7 +144,7 @@ pub(crate) struct ExceptionsInput {
 }
 
 /// How to resolve an item.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ResolveInput {
     /// Id of the item.
@@ -161,7 +160,7 @@ pub(crate) struct ResolveInput {
 }
 
 /// A difference waiting for a person.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 pub(crate) struct ExceptionItem {
     id: Uuid,
     kind: String,
@@ -423,7 +422,7 @@ pub(crate) fn all(service: &Arc<LedgerService>) -> Vec<Tool> {
 }
 
 /// A currency pair and day.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RateLookupInput {
     /// e.g. `USD`.
@@ -435,7 +434,7 @@ pub(crate) struct RateLookupInput {
 }
 
 /// An exchange rate to record.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RateRecordInput {
     /// e.g. `USD`.

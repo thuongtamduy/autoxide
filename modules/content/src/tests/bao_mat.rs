@@ -341,14 +341,11 @@ async fn gan_the_tac_gia_dong_thoi() {
             }
         }
         let now =
-            crate::taxonomy::terms::term_ids_of(tenant.database().read(), &tenant, &[entry.id])
-                .await
-                .unwrap();
+            crate::taxonomy::terms::term_ids_of(&tenant.db().read(), &[entry.id]).await.unwrap();
         assert!(sets.contains(&now[&entry.id]), "one of the sets won whole: {now:?}");
-        let now =
-            crate::taxonomy::authors::author_ids_of(tenant.database().read(), &tenant, &[entry.id])
-                .await
-                .unwrap();
+        let now = crate::taxonomy::authors::author_ids_of(&tenant.db().read(), &[entry.id])
+            .await
+            .unwrap();
         assert!(now[&entry.id] == authors || now[&entry.id] == [authors[1]]);
 
         for _ in 0..4 {

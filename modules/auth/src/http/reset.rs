@@ -3,9 +3,10 @@
 use std::sync::Arc;
 
 use autoxide_kernel::error::Error;
+use autoxide_kernel::http::Queued;
 use autoxide_kernel::http::{NoContent, Routes, Schema, State, ValidJson, Validate, endpoint};
 use autoxide_kernel::i18n::Language;
-use autoxide_kernel::response::{Problem, WithStatus};
+use autoxide_kernel::response::Problem;
 use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::tenancy::OptionalTenant;
@@ -64,9 +65,9 @@ async fn request_reset(
     tenant: TenantContext,
     language: Language,
     ValidJson(input): ValidJson<ResetRequest>,
-) -> Result<WithStatus, Error> {
+) -> Result<Queued, Error> {
     state.resets.request(&tenant, &input.email, input.realm, language).await?;
-    Ok(WithStatus::empty(202))
+    Ok(Queued)
 }
 
 /// Choose a new password with the token from the reset mail.

@@ -50,10 +50,10 @@ impl<T: Serialize> IntoResponse for Accepted<T> {
     }
 }
 
-/// `{"data": ...}` with a success status the handler picks at run time, when one endpoint answers
+/// `{"data": ...}` (or no body) with a success status the handler picks at run time, when one endpoint answers
 /// with different statuses (signing in: 200 with tokens, 201 when the account was just made, 202 when a second
-/// factor is still needed). A status outside `200..=299` answers `500`. Use [`Data`], [`Created`], [`Accepted`] or
-/// `NoContent` when the status is fixed.
+/// factor is still needed). A status outside `200..=299` answers `500`. Use [`Data`], [`Created`], [`Accepted`],
+/// `Queued` or `NoContent` when the status is fixed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WithStatus {
     status: u16,
@@ -68,11 +68,6 @@ impl WithStatus {
             Ok(body) => WithStatus { status, body: Some(body) },
             Err(_) => WithStatus { status: 500, body: None },
         }
-    }
-
-    /// Status `status` without a body (e.g. `202`: the mail is on its way).
-    pub fn empty(status: u16) -> Self {
-        WithStatus { status, body: None }
     }
 
     /// The status.
@@ -366,12 +361,9 @@ mod tests {
         let created = WithStatus::data(201, &1).into_response();
         assert_eq!(created.status(), StatusCode::CREATED);
         assert!(created.headers().get(header::LOCATION).is_none());
-        let empty = WithStatus::empty(202).into_response();
-        assert_eq!(empty.status(), StatusCode::ACCEPTED);
-        assert!(empty.headers().get(header::CONTENT_TYPE).is_none());
         // Không phải 2xx: lỗi nội bộ, không gửi mã sai.
         assert_eq!(
-            WithStatus::empty(404).into_response().status(),
+            WithStatus::data(404, &1).into_response().status(),
             StatusCode::INTERNAL_SERVER_ERROR
         );
     }

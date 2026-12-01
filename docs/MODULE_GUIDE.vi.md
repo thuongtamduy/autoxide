@@ -178,6 +178,11 @@ lớn module có sẵn còn dùng entity SeaORM và `Database::read()` / `write(
 đó còn tới khi chúng chuyển xong, nhưng module mới không dùng (nó kéo theo phụ thuộc vào thư viện
 kernel đã bọc; xem [Độ ổn định của hợp đồng module](#độ-ổn-định-của-hợp-đồng-module)).
 
+Báo cáo tổng hợp không cần SQL viết tay: `find::<R>().select((R::KEY, sum(R::AMOUNT))).group_by(R::KEY)`,
+rồi `having(sum(…).gt(0))`, `order_by_agg_desc(sum(…))` + `limit(n)` cho top N, `count_groups()` cho số nhóm,
+và `page_ranked(…)` cho danh sách trả client xếp theo tổng (keyset theo tổng và khoá nhóm). Mọi câu đó vẫn
+được lọc theo khách của handle.
+
 ### Đa khách: phân loại mọi bảng, lọc mọi truy vấn
 
 Một bản cài phục vụ nhiều khách hàng (tenant) mà dữ liệu không bao giờ được lẫn nhau. Dữ liệu

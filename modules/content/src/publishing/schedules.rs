@@ -15,17 +15,17 @@ use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::{Queries as _, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Outbox};
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use sea_orm::sea_query::Expr;
-use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter, Set};
+use autoxide_kernel::tenancy::TenantContext;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
 
-use crate::entity::{entry, published, schedule};
+use crate::entity::published::PublishedRow;
+use crate::entity::schedule::ScheduleRow;
 use crate::entries::revisions::{self, Reason, Snapshot};
 use crate::entries::{Entry, Status, lock};
 use crate::events::{self, Change};
@@ -36,7 +36,7 @@ use crate::service::{ContentService, entry_not_found, invalid, now};
 pub(crate) const RUN: &str = "content.run_schedule";
 
 /// Một lịch.
-pub(crate) type Schedule = schedule::Model;
+pub(crate) type Schedule = ScheduleRow;
 
 /// What a schedule does: `publish` or `unpublish`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Schema)]
@@ -148,20 +148,19 @@ impl ContentService {
             self.check_publishable(tenant, &entry).await?;
         }
         let by = Some(principal.user_id());
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         // Khoá dòng mục: hai request đặt lịch cùng lúc chạy lần lượt.
-        if !lock(&transaction, tenant, entry_id).await? {
+        if !lock(&transaction, entry_id).await? {
             return Err(entry_not_found(entry_id));
         }
-        let current = self
-            .reload(tenant, &transaction, entry_id, expected.unwrap_or(entry.updated_at))
-            .await?;
-        let pending = schedule::Entity::find()
-            .scoped(tenant)
-            .filter(schedule::Column::EntryId.eq(entry_id))
-            .filter(schedule::Column::Action.eq(action.as_str()))
-            .filter(schedule::Column::Status.eq("scheduled"))
-            .count(&transaction)
+        let current =
+            self.reload(&transaction, entry_id, expected.unwrap_or(entry.updated_at)).await?;
+        let pending = transaction
+            .find::<Schedule>()
+            .filter(Schedule::ENTRY_ID.eq(entry_id))
+            .filter(Schedule::ACTION.eq(action.as_str().to_owned()))
+            .filter(Schedule::STATUS.eq("scheduled".to_owned()))
+            .count()
             .await?;
         if pending > 0 {
             return Err(Error::conflict(
@@ -178,23 +177,22 @@ impl ContentService {
             ),
             Action::Unpublish => None,
         };
-        let row = schedule::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            tenant_id: Set(tenant.id().as_uuid()),
-            entry_id: Set(entry_id),
-            action: Set(action.as_str().to_owned()),
-            revision_id: Set(revision_id),
-            run_at: Set(run_at),
-            status: Set("scheduled".to_owned()),
-            error_code: Set(None),
-            created_by: Set(by),
-            ai_reviewed_by: Set((ai_reviewed && action == Action::Publish && current.ai_generated)
-                .then_some(principal.user_id())),
-            created_at: Set(now),
-            updated_at: Set(now),
-        }
-        .insert(&transaction)
-        .await?;
+        let row = Schedule {
+            id: Uuid::now_v7(),
+            tenant_id: tenant.id().into(),
+            entry_id,
+            action: action.as_str().to_owned(),
+            revision_id,
+            run_at,
+            status: "scheduled".to_owned(),
+            error_code: None,
+            created_by: by,
+            ai_reviewed_by: (ai_reviewed && action == Action::Publish && current.ai_generated)
+                .then_some(principal.user_id()),
+            created_at: now,
+            updated_at: now,
+        };
+        transaction.insert(row.clone()).exec().await?;
         let job = RunSchedule { schedule_id: row.id };
         let options = EnqueueOptions::default().run_at(run_at);
         self.jobs.enqueue(&transaction, tenant, &job, options).await?;
@@ -223,34 +221,14 @@ impl ContentService {
     ) -> Result<autoxide_kernel::pagination::Page<Schedule>, Error> {
         principal.require(&CONTENT_READ)?;
         // Chỉ lịch của mục trong phạm vi `content.read` (bước 34).
-        let scope = principal.scope_condition(
-            &CONTENT_READ,
-            crate::entity::entry::Column::OrgId,
-            Some(crate::entity::entry::Column::CreatedBy),
-        )?;
-        let permitted = sea_orm::sea_query::Query::select()
-            .column(crate::entity::entry::Column::Id)
-            .from(crate::entity::entry::Entity)
-            .cond_where(scope)
-            .and_where(crate::entity::entry::Column::TenantId.eq(tenant.id().as_uuid()))
-            .to_owned();
-        let mut select = schedule::Entity::find()
-            .filter(schedule::Column::EntryId.in_subquery(permitted))
-            .scoped(tenant);
+        let scope = principal.scope(&CONTENT_READ, Entry::ORG_ID, Some(Entry::CREATED_BY))?;
+        let read = tenant.db().read();
+        let permitted = read.sub(Entry::ID).filter(scope);
+        let mut select = read.find::<Schedule>().filter(Schedule::ENTRY_ID.in_sub(permitted));
         if let Some(status) = status {
-            select = select.filter(schedule::Column::Status.eq(status));
+            select = select.filter(Schedule::STATUS.eq(status.to_owned()));
         }
-        let key = |row: &Schedule| autoxide_kernel::pagination::SortValue::Time(row.run_at);
-        autoxide_kernel::pagination::fetch_page_by(
-            select,
-            schedule::Column::RunAt,
-            key,
-            schedule::Column::Id,
-            |row| row.id,
-            page,
-            tenant.database().read(),
-        )
-        .await
+        select.page_by(Schedule::RUN_AT, |row| row.run_at, Schedule::ID, page).await
     }
 
     /// Một trang lịch của mục `entry_id`, mới trước (theo id), keyset trong database (index
@@ -264,16 +242,13 @@ impl ContentService {
     ) -> Result<autoxide_kernel::pagination::Page<Schedule>, Error> {
         principal.require(&CONTENT_READ)?;
         self.get(tenant, principal, entry_id).await?;
-        let select =
-            schedule::Entity::find().scoped(tenant).filter(schedule::Column::EntryId.eq(entry_id));
-        autoxide_kernel::pagination::fetch_page(
-            select,
-            schedule::Column::Id,
-            |row| row.id,
-            page,
-            tenant.database().read(),
-        )
-        .await
+        tenant
+            .db()
+            .read()
+            .find::<Schedule>()
+            .filter(Schedule::ENTRY_ID.eq(entry_id))
+            .page(Schedule::ID, page)
+            .await
     }
 
     /// Huỷ lịch `id` đang chờ. Cần `content.publish`.
@@ -284,15 +259,18 @@ impl ContentService {
         id: Uuid,
     ) -> Result<Schedule, Error> {
         principal.require(&CONTENT_PUBLISH)?;
-        let before = schedule::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let read = tenant.db().read();
+        let before = read
+            .find::<Schedule>()
+            .filter(Schedule::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| schedule_not_found(id))?;
         // Lịch của mục ngoài phạm vi theo nút: như không có (bước 34).
-        let entry = crate::entity::entry::Entity::find_by_id(before.entry_id)
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let entry = read
+            .find::<Entry>()
+            .filter(Entry::ID.eq(before.entry_id))
+            .one()
             .await?
             .ok_or_else(|| schedule_not_found(id))?;
         crate::permissions::require_org(
@@ -305,8 +283,8 @@ impl ContentService {
         .map_err(|error| {
             if error.code() == "content.not_found" { schedule_not_found(id) } else { error }
         })?;
-        let transaction = tenant.database().begin_write().await?;
-        let canceled = set_schedule_status(tenant, &transaction, id, "canceled", None).await?;
+        let transaction = tenant.db().begin_write().await?;
+        let canceled = set_schedule_status(&transaction, id, "canceled", None).await?;
         let Some(after) = canceled else {
             return Err(Error::conflict(
                 "content.schedule_not_pending",
@@ -340,9 +318,11 @@ impl ContentService {
         id: Uuid,
         now: Timestamp,
     ) -> Result<(), Error> {
-        let Some(row) =
-            schedule::Entity::find_by_id(id).scoped(tenant).one(tenant.database().write()).await?
-        else {
+        // Đọc trên kết nối ghi (không qua bản sao đọc): job chạy ngay sau khi lịch được ghi.
+        let transaction = tenant.db().begin_write().await?;
+        let found = transaction.find::<Schedule>().filter(Schedule::ID.eq(id)).one().await?;
+        transaction.rollback().await?;
+        let Some(row) = found else {
             return Ok(());
         };
         if row.status != "scheduled" {
@@ -359,9 +339,9 @@ impl ContentService {
                     error.code()
                 };
                 tracing::warn!(schedule_id = %id, code, "content schedule failed");
-                let transaction = tenant.database().begin_write().await?;
+                let transaction = tenant.db().begin_write().await?;
                 if let Some(after) =
-                    set_schedule_status(tenant, &transaction, id, "failed", Some(code)).await?
+                    set_schedule_status(&transaction, id, "failed", Some(code)).await?
                 {
                     let change = Change {
                         before: Some(schedule_summary(&row)),
@@ -391,17 +371,19 @@ impl ContentService {
         row: &Schedule,
         now: Timestamp,
     ) -> Result<(), Error> {
-        let entry = entry::Entity::find_by_id(row.entry_id)
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let read = tenant.db().read();
+        let entry = read
+            .find::<Entry>()
+            .filter(Entry::ID.eq(row.entry_id))
+            .one()
             .await?
             .ok_or_else(|| entry_not_found(row.entry_id))?;
         // Bản sẽ đăng: bản nháp lúc đặt lịch (revision đã ghim).
         let version = match (row.action.as_str(), row.revision_id) {
             ("publish", Some(revision_id)) => {
-                let revision =
-                    revisions::revision_entity(tenant.database().read(), tenant, revision_id)
-                        .await?;
+                let revision = revisions::revision_entity(&read, revision_id)
+                    .await?
+                    .ok_or_else(|| revisions::revision_not_found(revision_id))?;
                 let snapshot: Snapshot =
                     serde_json::from_str(&revision.snapshot).map_err(Error::internal)?;
                 let mut version = entry.clone();
@@ -416,15 +398,16 @@ impl ContentService {
             }
             _ => None,
         };
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         paths::lock_tree(&transaction, tenant, &entry.locale).await?;
         // Nhận lịch: chỉ một lần chạy qua được câu này.
-        if set_schedule_status(tenant, &transaction, row.id, "succeeded", None).await?.is_none() {
+        if set_schedule_status(&transaction, row.id, "succeeded", None).await?.is_none() {
             return Ok(());
         }
-        let current = entry::Entity::find_by_id(row.entry_id)
-            .scoped(tenant)
-            .one(&transaction)
+        let current = transaction
+            .find::<Entry>()
+            .filter(Entry::ID.eq(row.entry_id))
+            .one()
             .await?
             .ok_or_else(|| entry_not_found(row.entry_id))?;
         let actor = row.created_by.map_or_else(Actor::system, Actor::user);
@@ -434,10 +417,10 @@ impl ContentService {
                 // khoá: một lệnh `move` có thể vừa xong giữa lúc đọc `entry` và lúc khoá.
                 version.parent_id = current.parent_id;
                 version.parent_key = current.parent_key;
-                if let Some(live) = published::Entity::find()
-                    .scoped(tenant)
-                    .filter(published::Column::EntryId.eq(row.entry_id))
-                    .one(&transaction)
+                if let Some(live) = transaction
+                    .find::<PublishedRow>()
+                    .filter(PublishedRow::ENTRY_ID.eq(row.entry_id))
+                    .one()
                     .await?
                     && live.content_modified_at > row.created_at
                 {
@@ -464,7 +447,7 @@ impl ContentService {
                 after.status = Status::Published.as_str().to_owned();
                 after.has_unpublished_changes = differs(&current, &version);
                 after.updated_at = now;
-                let after = self.save_state(tenant, &transaction, &current, &after).await?;
+                let after = self.save_state(&transaction, &current, &after).await?;
                 let change = Change {
                     before: Some(crate::entries::summary(&current)),
                     after: Some(crate::entries::summary(&after)),
@@ -510,7 +493,7 @@ impl ContentService {
                 after.status = Status::Draft.as_str().to_owned();
                 after.has_unpublished_changes = false;
                 after.updated_at = now;
-                let after = self.save_state(tenant, &transaction, &current, &after).await?;
+                let after = self.save_state(&transaction, &current, &after).await?;
                 let stale = vec![(after.id, removed, String::new())];
                 let change = Change {
                     before: Some(crate::entries::summary(&current)),
@@ -536,25 +519,24 @@ impl ContentService {
     /// Huỷ các lịch `actions` đang chờ của mục `entry_id`, trong `transaction` của thao tác gây
     /// ra (gỡ, lưu trữ), mỗi lịch kèm event `content.schedule_canceled`. Không huỷ thì một lịch
     /// đăng đặt từ trước sẽ đăng lại mục vừa bị gỡ hay lưu trữ. Trả số lịch đã huỷ.
-    pub(crate) async fn cancel_pending_schedules<C: sea_orm::ConnectionTrait>(
+    pub(crate) async fn cancel_pending_schedules(
         &self,
         tenant: &TenantContext,
-        transaction: &C,
+        transaction: &TenantTx,
         actor: Actor,
         entry_id: Uuid,
         actions: &[Action],
     ) -> Result<u64, Error> {
-        let pending = schedule::Entity::find()
-            .scoped(tenant)
-            .filter(schedule::Column::EntryId.eq(entry_id))
-            .filter(schedule::Column::Status.eq("scheduled"))
-            .filter(schedule::Column::Action.is_in(actions.iter().map(|action| action.as_str())))
-            .all(transaction)
+        let pending = transaction
+            .find::<Schedule>()
+            .filter(Schedule::ENTRY_ID.eq(entry_id))
+            .filter(Schedule::STATUS.eq("scheduled".to_owned()))
+            .filter(Schedule::ACTION.is_in(actions.iter().map(|action| action.as_str().to_owned())))
+            .all()
             .await?;
         let mut canceled = 0;
         for before in pending {
-            let Some(after) =
-                set_schedule_status(tenant, transaction, before.id, "canceled", None).await?
+            let Some(after) = set_schedule_status(transaction, before.id, "canceled", None).await?
             else {
                 continue;
             };
@@ -586,19 +568,20 @@ pub(crate) async fn cancel_schedules_by(
     outbox: Option<&Outbox>,
     user_id: Uuid,
 ) -> Result<u64, Error> {
-    let pending = schedule::Entity::find()
-        .scoped(tenant)
-        .filter(schedule::Column::CreatedBy.eq(user_id))
-        .filter(schedule::Column::Status.eq("scheduled"))
-        .all(tenant.database().read())
+    let pending = tenant
+        .db()
+        .read()
+        .find::<Schedule>()
+        .filter(Schedule::CREATED_BY.eq(Some(user_id)))
+        .filter(Schedule::STATUS.eq("scheduled".to_owned()))
+        .all()
         .await?;
     let mut canceled = 0;
     // Mỗi lịch một transaction ngắn, kèm event như huỷ bằng tay (audit, webhook). Lịch vừa
     // chạy hay vừa bị huỷ ở nơi khác thì bỏ qua: nhận lại event xoá tài khoản cũng an toàn.
     for before in pending {
-        let transaction = tenant.database().begin_write().await?;
-        let Some(after) =
-            set_schedule_status(tenant, &transaction, before.id, "canceled", None).await?
+        let transaction = tenant.db().begin_write().await?;
+        let Some(after) = set_schedule_status(&transaction, before.id, "canceled", None).await?
         else {
             transaction.rollback().await?;
             continue;
@@ -626,26 +609,23 @@ pub(crate) async fn cancel_schedules_by(
 }
 
 /// Đổi trạng thái lịch `id` từ `scheduled` sang `status`; `None` nếu lịch không còn chờ.
-async fn set_schedule_status<C: sea_orm::ConnectionTrait>(
-    tenant: &TenantContext,
-    connection: &C,
+async fn set_schedule_status(
+    transaction: &TenantTx,
     id: Uuid,
     status: &str,
     error: Option<&str>,
 ) -> Result<Option<Schedule>, Error> {
-    let updated = schedule::Entity::update_many()
-        .scoped(tenant)
-        .col_expr(schedule::Column::Status, Expr::value(status))
-        .col_expr(schedule::Column::ErrorCode, Expr::value(error.map(str::to_owned)))
-        .col_expr(schedule::Column::UpdatedAt, Expr::value(now()))
-        .filter(schedule::Column::Id.eq(id))
-        .filter(schedule::Column::Status.eq("scheduled"))
-        .exec(connection)
-        .await?;
-    if updated.rows_affected == 0 {
-        return Ok(None);
-    }
-    Ok(schedule::Entity::find_by_id(id).scoped(tenant).one(connection).await?)
+    Ok(transaction
+        .update::<Schedule>()
+        .set(Schedule::STATUS, status.to_owned())
+        .set(Schedule::ERROR_CODE, error.map(str::to_owned))
+        .set(Schedule::UPDATED_AT, now())
+        .filter(Schedule::ID.eq(id))
+        .filter(Schedule::STATUS.eq("scheduled".to_owned()))
+        .returning()
+        .await?
+        .into_iter()
+        .next())
 }
 
 /// Bản nháp `draft` có khác phiên bản vừa đăng `version` không.

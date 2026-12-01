@@ -4,11 +4,11 @@ use autoxide_kernel::time::{Date, Timestamp};
 use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::http::Schema;
-use autoxide_kernel::pagination::{Page, PageRequest, SortValue, fetch_page_by, page_of};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
+use autoxide_kernel::pagination::{Page, PageRequest, page_of};
+use autoxide_kernel::tenancy::TenantContext;
 use serde::Serialize;
 use uuid::Uuid;
 
@@ -178,21 +178,15 @@ impl PromotionsService {
         // `day` lưu dạng chữ `YYYY-MM-DD`: so sánh chữ đúng thứ tự ngày trên cả hai database. Keyset trong
         // database theo (`day`, id); `day` duy nhất trong một chương trình nên index unique
         // `promotions_stats_daily_unique` (tenant_id, promotion_id, day) đã đủ cho trang.
-        let select = stats::Entity::find()
-            .filter(stats::Column::PromotionId.eq(view.row.id))
-            .filter(stats::Column::Day.gte(from.to_string()))
-            .filter(stats::Column::Day.lte(to.to_string()))
-            .scoped(tenant);
-        let rows = fetch_page_by(
-            select,
-            stats::Column::Day,
-            |row| SortValue::Text(row.day.clone()),
-            stats::Column::Id,
-            |row| row.id,
-            page,
-            tenant.database().read(),
-        )
-        .await?;
+        let rows = tenant
+            .db()
+            .read()
+            .find::<stats::Model>()
+            .filter(stats::Model::PROMOTION_ID.eq(view.row.id))
+            .filter(stats::Model::DAY.gte(from.to_string()))
+            .filter(stats::Model::DAY.lte(to.to_string()))
+            .page_by(stats::Model::DAY, |row| row.day.clone(), stats::Model::ID, page)
+            .await?;
         let pagination = rows.pagination;
         let data = rows
             .data

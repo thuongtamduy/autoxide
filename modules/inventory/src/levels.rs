@@ -1,18 +1,15 @@
 //! Dòng tồn, sổ biến động và điều chỉnh tồn có lý do (D-223).
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::{Col, Handle, InTenant, Queries as _, sum};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::money::Money;
-use autoxide_kernel::pagination::{Page, PageRequest, fetch_page, page_of};
+use autoxide_kernel::pagination::{Page, PageRequest, page_of};
 use autoxide_kernel::reference::{self, Reference, Submitted};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::{Date, Timestamp};
 use autoxide_kernel::unstable::reasons::{ReasonDefault, ReasonList};
-use sea_orm::sea_query::{Expr, ExprTrait as _};
-use sea_orm::{
-    ActiveValue::Set, ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QueryOrder,
-};
 use serde::Serialize;
 use uuid::Uuid;
 
@@ -110,20 +107,24 @@ impl InventoryService {
         filter: &LevelFilter,
         page: &PageRequest,
     ) -> Result<Page<level::Model>, Error> {
-        let scope = principal.scope_condition(&READ, level::Column::OrgId, None)?;
-        let mut select = level::Entity::find().scoped(tenant).filter(scope);
+        let scope =
+            principal.scope(&READ, level::Model::ORG_ID, None::<Col<level::Model, Uuid>>)?;
+        let db = tenant.db();
+        let read = db.read();
+        let mut select = read.find::<level::Model>().filter(scope);
         if let Some(org) = filter.org_id {
-            select = select.filter(level::Column::OrgId.eq(org));
+            select = select.filter(level::Model::ORG_ID.eq(org));
         }
         if let Some(variant) = filter.variant_id {
-            select = select.filter(level::Column::VariantId.eq(variant));
+            select = select.filter(level::Model::VARIANT_ID.eq(variant));
         }
         if filter.below_reorder {
-            select = select.filter(level::Column::ReorderPoint.is_not_null()).filter(
-                Expr::col(level::Column::Available).lte(Expr::col(level::Column::ReorderPoint)),
-            );
+            // `available <= reorder_point`; điểm đặt hàng `NULL` thì không khớp (cảnh báo tắt).
+            select = select
+                .filter(level::Model::REORDER_POINT.is_not_null())
+                .filter(level::Model::AVAILABLE.expr().lte(level::Model::REORDER_POINT));
         }
-        fetch_page(select, level::Column::Id, |row| row.id, page, tenant.database().read()).await
+        select.page(level::Model::ID, page).await
     }
 
     pub(crate) async fn get_level(
@@ -132,13 +133,15 @@ impl InventoryService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<level::Model, Error> {
-        let read = tenant.database().read();
-        let row = level::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(read)
+        let db = tenant.db();
+        let read = db.read();
+        let row = read
+            .find::<level::Model>()
+            .filter(level::Model::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| errors::level_not_found(id))?;
-        readable(principal, read, &READ, row.org_id, || errors::level_not_found(id)).await?;
+        readable(principal, &read, &READ, row.org_id, || errors::level_not_found(id)).await?;
         Ok(row)
     }
 
@@ -160,10 +163,11 @@ impl InventoryService {
                 .with_param("max", crate::service::MAX_QUANTITY),
             ]));
         }
-        let transaction = tenant.database().begin_write().await?;
-        let row = level::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(&transaction)
+        let transaction = tenant.db().begin_write().await?;
+        let row = transaction
+            .find::<level::Model>()
+            .filter(level::Model::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| errors::level_not_found(id))?;
         // Ngoài phạm vi: báo như không có (không lộ dòng tồn của kho khác).
@@ -172,17 +176,15 @@ impl InventoryService {
         })
         .await?;
         writable(principal, &transaction, &SETTINGS_MANAGE, row.org_id).await?;
-        level::Entity::update_many()
-            .col_expr(level::Column::ReorderPoint, Expr::value(reorder_point))
-            .col_expr(level::Column::UpdatedAt, Expr::value(now()))
-            .filter(level::Column::Id.eq(id))
-            .scoped(tenant)
-            .exec(&transaction)
-            .await?;
-        let row = level::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(&transaction)
+        let row = transaction
+            .update::<level::Model>()
+            .set(level::Model::REORDER_POINT, reorder_point)
+            .set(level::Model::UPDATED_AT, now())
+            .filter(level::Model::ID.eq(id))
+            .returning()
             .await?
+            .into_iter()
+            .next()
             .ok_or_else(|| errors::level_not_found(id))?;
         transaction.commit().await?;
         Ok(row)
@@ -195,24 +197,27 @@ impl InventoryService {
         filter: &MovementFilter,
         page: &PageRequest,
     ) -> Result<Page<movement::Model>, Error> {
-        let scope = principal.scope_condition(&READ, movement::Column::OrgId, None)?;
-        let mut select = movement::Entity::find().scoped(tenant).filter(scope);
+        let scope =
+            principal.scope(&READ, movement::Model::ORG_ID, None::<Col<movement::Model, Uuid>>)?;
+        let db = tenant.db();
+        let read = db.read();
+        let mut select = read.find::<movement::Model>().filter(scope);
         if let Some(org) = filter.org_id {
-            select = select.filter(movement::Column::OrgId.eq(org));
+            select = select.filter(movement::Model::ORG_ID.eq(org));
         }
         if let Some(variant) = filter.variant_id {
-            select = select.filter(movement::Column::VariantId.eq(variant));
+            select = select.filter(movement::Model::VARIANT_ID.eq(variant));
         }
         if let Some(kind) = filter.kind {
-            select = select.filter(movement::Column::Kind.eq(kind.as_str()));
+            select = select.filter(movement::Model::KIND.eq(kind.as_str().to_owned()));
         }
         if let Some(from) = filter.from {
-            select = select.filter(movement::Column::CreatedAt.gte(from));
+            select = select.filter(movement::Model::CREATED_AT.gte(from));
         }
         if let Some(to) = filter.to {
-            select = select.filter(movement::Column::CreatedAt.lt(to));
+            select = select.filter(movement::Model::CREATED_AT.lt(to));
         }
-        fetch_page(select, movement::Column::Id, |row| row.id, page, tenant.database().read()).await
+        select.page(movement::Model::ID, page).await
     }
 
     pub(crate) async fn get_adjustment(
@@ -221,14 +226,16 @@ impl InventoryService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<Adjustment, Error> {
-        let read = tenant.database().read();
-        let row = adjustment::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(read)
+        let db = tenant.db();
+        let read = db.read();
+        let row = read
+            .find::<adjustment::Model>()
+            .filter(adjustment::Model::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| errors::adjustment_not_found(id))?;
-        readable(principal, read, &READ, row.org_id, || errors::adjustment_not_found(id)).await?;
-        let movements = movements_of(read, tenant, "adjustment", row.id).await?;
+        readable(principal, &read, &READ, row.org_id, || errors::adjustment_not_found(id)).await?;
+        let movements = movements_of(&read, "adjustment", row.id).await?;
         Ok(Adjustment { row, movements })
     }
 
@@ -344,36 +351,36 @@ impl InventoryService {
             org_id: input.org_id,
             lines: &input.lines,
         })?;
-        let database = tenant.database();
+        let db = tenant.db();
         let (input, reference, fingerprint, variants) =
             (&input, &reference, &fingerprint, &variants);
-        reference::submit_once(database, move || async move {
-            let transaction = database.begin_write().await?;
+        crate::service::submit_once(&db, move || async move {
+            let transaction = db.begin_write().await?;
             writable(principal, &transaction, &ADJUST, input.org_id).await?;
-            let stored = adjustment::Entity::find()
-                .filter(adjustment::Column::Reference.eq(reference.as_str()))
-                .scoped(tenant)
-                .one(&transaction)
+            let stored = transaction
+                .find::<adjustment::Model>()
+                .filter(adjustment::Model::REFERENCE.eq(reference.as_str().to_owned()))
+                .one()
                 .await?
                 .map(|row| {
                     let fingerprint = row.reference_fingerprint.clone();
                     (row, fingerprint)
                 });
             if let Some(row) = reference::replayed(stored, reference, fingerprint)? {
-                let movements = movements_of(&transaction, tenant, "adjustment", row.id).await?;
+                let movements = movements_of(&transaction, "adjustment", row.id).await?;
                 return Ok(Submitted::Replayed(Adjustment { row, movements }));
             }
-            let row = adjustment::ActiveModel {
-                id: Set(Uuid::now_v7()),
-                tenant_id: Set(tenant.id().as_uuid()),
-                org_id: Set(input.org_id),
-                reference: Set(reference.as_str().to_owned()),
-                reference_fingerprint: Set(fingerprint.clone()),
-                kind: Set("adjustment".to_owned()),
-                actor_id: Set(Some(principal.user_id())),
-                created_at: Set(now()),
+            let row = adjustment::Model {
+                id: Uuid::now_v7(),
+                tenant_id: tenant.id().into(),
+                org_id: input.org_id,
+                reference: reference.as_str().to_owned(),
+                reference_fingerprint: fingerprint.clone(),
+                kind: "adjustment".to_owned(),
+                actor_id: Some(principal.user_id()),
+                created_at: now(),
             };
-            let row = adjustment::Entity::insert(row).exec_with_returning(&transaction).await?;
+            transaction.insert(row.clone()).exec().await?;
             // Khoá dòng tồn theo thứ tự ID tăng dần: hai lệnh cùng chạm A và B không chờ nhau mãi.
             let mut lines = Vec::with_capacity(input.lines.len());
             for line in &input.lines {
@@ -440,19 +447,18 @@ impl InventoryService {
 }
 
 /// Dòng sổ biến động của chứng từ `source_type:source_id`, theo thứ tự ghi.
-pub(crate) async fn movements_of<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
+pub(crate) async fn movements_of<H: Handle<Access = InTenant>>(
+    handle: &H,
     source_type: &str,
     source_id: Uuid,
 ) -> Result<Vec<movement::Model>, Error> {
-    Ok(movement::Entity::find()
-        .filter(movement::Column::SourceType.eq(source_type))
-        .filter(movement::Column::SourceId.eq(source_id))
-        .scoped(tenant)
-        .order_by_asc(movement::Column::Id)
-        .all(connection)
-        .await?)
+    handle
+        .find::<movement::Model>()
+        .filter(movement::Model::SOURCE_TYPE.eq(source_type.to_owned()))
+        .filter(movement::Model::SOURCE_ID.eq(source_id))
+        .order_asc(movement::Model::ID)
+        .all()
+        .await
 }
 
 /// Giá trị tồn của một kho theo một tiền tệ: Σ `on_hand` × giá vốn bình quân.
@@ -478,29 +484,30 @@ impl InventoryService {
         org: Option<Uuid>,
         page: &PageRequest,
     ) -> Result<Page<Valuation>, Error> {
-        use sea_orm::QuerySelect;
-        let scope = principal.scope_condition(&READ, level::Column::OrgId, None)?;
-        let mut select = level::Entity::find()
-            .select_only()
-            .column(level::Column::OrgId)
-            .column(level::Column::AverageCostCurrency)
-            // Postgres trả `numeric` cho `SUM(bigint)`: ép về BIGINT cho cả hai database.
-            .column_as(Expr::cust("CAST(COALESCE(SUM(on_hand), 0) AS BIGINT)"), "units")
-            .column_as(
-                Expr::cust("CAST(COALESCE(SUM(on_hand * average_cost_minor), 0) AS BIGINT)"),
-                "value_minor",
-            )
-            .filter(level::Column::AverageCostCurrency.is_not_null())
-            .filter(level::Column::OnHand.gt(0))
-            .filter(scope)
-            .scoped(tenant)
-            .group_by(level::Column::OrgId)
-            .group_by(level::Column::AverageCostCurrency);
+        use level::Model as Level;
+        let scope = principal.scope(&READ, Level::ORG_ID, None::<Col<Level, Uuid>>)?;
+        let db = tenant.db();
+        let read = db.read();
+        let mut select = read
+            .find::<Level>()
+            .filter(Level::AVERAGE_COST_CURRENCY.is_not_null())
+            .filter(Level::ON_HAND.gt(0))
+            .filter(scope);
         if let Some(org) = org {
-            select = select.filter(level::Column::OrgId.eq(org));
+            select = select.filter(Level::ORG_ID.eq(org));
         }
-        let rows: Vec<(Uuid, Option<String>, i64, i64)> =
-            select.into_tuple().all(tenant.database().read()).await?;
+        // `db::sum` ép về BIGINT (Postgres trả `numeric` cho `SUM(bigint)`) cho cả hai database.
+        let rows: Vec<(Uuid, Option<String>, i64, i64)> = select
+            .select((
+                Level::ORG_ID,
+                Level::AVERAGE_COST_CURRENCY,
+                sum(Level::ON_HAND),
+                sum(Level::ON_HAND.expr() * Level::AVERAGE_COST_MINOR.expr()),
+            ))
+            .group_by(Level::ORG_ID)
+            .group_by(Level::AVERAGE_COST_CURRENCY)
+            .all()
+            .await?;
         let found: Vec<Valuation> = rows
             .into_iter()
             .filter_map(|(org_id, currency, units, value_minor)| {

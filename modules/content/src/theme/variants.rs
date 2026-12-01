@@ -9,22 +9,19 @@
 use std::collections::BTreeMap;
 
 use autoxide_kernel::access::{OrgTarget, Principal};
+use autoxide_kernel::db::{Cond, Handle, InTenant, Queries as _, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
-use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext};
+use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use autoxide_kernel::time::{TimeZone, Timestamp};
 use autoxide_kernel::unstable::tenancy::Site;
-use sea_orm::sea_query::Condition;
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, PaginatorTrait, QueryFilter, Set,
-};
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
 use super::schedule::{self, Schedule};
 use super::{presets, tokens};
-use crate::entity::theme_variant;
+use crate::entity::theme_variant::ThemeVariantRow;
 use crate::events::{self, Change};
 use crate::permissions::CONTENT_THEMES;
 use crate::service::{ContentService, now};
@@ -35,7 +32,7 @@ pub(crate) const EFFECTS: [&str; 6] =
 pub(crate) const INTENSITIES: [&str; 2] = ["low", "medium"];
 const NAME_MAX: usize = 120;
 
-pub(crate) type Variant = theme_variant::Model;
+pub(crate) type Variant = ThemeVariantRow;
 
 /// Dữ liệu tạo / thay một bản chủ đề. Khi có `preset_key`, trường bỏ trống lấy từ chủ đề mẫu (lịch
 /// theo năm `year`, mặc định năm nay ở múi giờ của website).
@@ -122,17 +119,17 @@ impl ContentService {
         site: &Site,
         now: Timestamp,
     ) -> Result<Vec<Variant>, Error> {
-        Ok(theme_variant::Entity::find()
-            .scoped(tenant)
-            .filter(theme_variant::Column::OrgId.is_in(site.lineage_ids()))
-            .filter(theme_variant::Column::Status.eq("active"))
+        tenant
+            .db()
+            .read()
+            .find::<Variant>()
+            .filter(Variant::ORG_ID.is_in(site.lineage_ids()))
+            .filter(Variant::STATUS.eq("active".to_owned()))
             .filter(
-                Condition::any()
-                    .add(theme_variant::Column::EndsAt.is_null())
-                    .add(theme_variant::Column::EndsAt.gt(now)),
+                Cond::any().with(Variant::ENDS_AT.is_null()).with(Variant::ENDS_AT.gt(Some(now))),
             )
-            .all(tenant.database().read())
-            .await?)
+            .all()
+            .await
     }
 
     /// Một trang bản chủ đề của website `org`. Cần `content.themes.manage` ở nút đó.
@@ -144,11 +141,13 @@ impl ContentService {
         page: &PageRequest,
     ) -> Result<Page<Variant>, Error> {
         let site = self.themes_site(tenant, principal, org).await?;
-        let select = theme_variant::Entity::find()
-            .scoped(tenant)
-            .filter(theme_variant::Column::OrgId.eq(site.org().as_uuid()));
-        let read = tenant.database().read();
-        fetch_page(select, theme_variant::Column::Id, |row| row.id, page, read).await
+        tenant
+            .db()
+            .read()
+            .find::<Variant>()
+            .filter(Variant::ORG_ID.eq(site.org().as_uuid()))
+            .page(Variant::ID, page)
+            .await
     }
 
     /// Bản chủ đề `id`.
@@ -159,9 +158,9 @@ impl ContentService {
         id: Uuid,
     ) -> Result<Variant, Error> {
         principal.require(&CONTENT_THEMES)?;
-        let read = tenant.database().read();
-        let row = find(read, tenant, id).await?;
-        hidden(principal.require_at(read, &CONTENT_THEMES, target(&row)).await, id)?;
+        let read = tenant.db().read();
+        let row = find(&read, id).await?;
+        hidden(principal.require_at(&read, &CONTENT_THEMES, target(&row)).await, id)?;
         Ok(row)
     }
 
@@ -180,44 +179,43 @@ impl ContentService {
         let zone = self.site_zone(tenant, site.org()).await;
         let fields = self.check_variant(tenant, &site, &zone, input, None).await?;
         let at = now();
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         principal
             .require_write_at(&transaction, &CONTENT_THEMES, OrgTarget::new(site.org(), None))
             .await?;
-        let count = theme_variant::Entity::find()
-            .scoped(tenant)
-            .filter(theme_variant::Column::OrgId.eq(site.org().as_uuid()))
-            .count(&transaction)
+        let count = transaction
+            .find::<Variant>()
+            .filter(Variant::ORG_ID.eq(site.org().as_uuid()))
+            .count()
             .await?;
         let max = u64::from(self.config.theme_variants_max);
-        if count >= max {
+        if u64::try_from(count).unwrap_or(u64::MAX) >= max {
             return Err(Error::conflict(
                 "content.theme_variants_limit",
                 "This website already has {max} theme variants; delete one first.",
             )
             .with_param("max", max));
         }
-        let row = theme_variant::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            tenant_id: Set(tenant.id().as_uuid()),
-            org_id: Set(site.org().as_uuid()),
-            name: Set(fields.name),
-            overrides: Set(fields.overrides),
-            effect: Set(fields.effect),
-            effect_intensity: Set(fields.effect_intensity),
-            schedule: Set(fields.schedule),
-            starts_at: Set(fields.starts_at),
-            ends_at: Set(fields.ends_at),
-            priority: Set(fields.priority),
-            status: Set("draft".to_owned()),
-            preset_key: Set(fields.preset_key),
-            created_by: Set(Some(principal.user_id())),
-            updated_by: Set(Some(principal.user_id())),
-            created_at: Set(at),
-            updated_at: Set(at),
-        }
-        .insert(&transaction)
-        .await?;
+        let row = Variant {
+            id: Uuid::now_v7(),
+            tenant_id: tenant.id().into(),
+            org_id: site.org().as_uuid(),
+            name: fields.name,
+            overrides: fields.overrides,
+            effect: fields.effect,
+            effect_intensity: fields.effect_intensity,
+            schedule: fields.schedule,
+            starts_at: fields.starts_at,
+            ends_at: fields.ends_at,
+            priority: fields.priority,
+            status: "draft".to_owned(),
+            preset_key: fields.preset_key,
+            created_by: Some(principal.user_id()),
+            updated_by: Some(principal.user_id()),
+            created_at: at,
+            updated_at: at,
+        };
+        transaction.insert(row.clone()).exec().await?;
         self.record_variant(&transaction, tenant, principal, None, Some(&row)).await?;
         transaction.commit().await?;
         Ok(row)
@@ -236,16 +234,16 @@ impl ContentService {
         let site = Site::of(tenant, OrgId::from_uuid(before.org_id)).await?;
         let zone = self.site_zone(tenant, site.org()).await;
         let fields = self.check_variant(tenant, &site, &zone, input, Some(&before)).await?;
-        self.change_variant(tenant, principal, id, expected, |active| {
-            active.name = Set(fields.name);
-            active.overrides = Set(fields.overrides);
-            active.effect = Set(fields.effect);
-            active.effect_intensity = Set(fields.effect_intensity);
-            active.schedule = Set(fields.schedule);
-            active.starts_at = Set(fields.starts_at);
-            active.ends_at = Set(fields.ends_at);
-            active.priority = Set(fields.priority);
-            active.preset_key = Set(fields.preset_key);
+        self.change_variant(tenant, principal, id, expected, |row| {
+            row.name = fields.name;
+            row.overrides = fields.overrides;
+            row.effect = fields.effect;
+            row.effect_intensity = fields.effect_intensity;
+            row.schedule = fields.schedule;
+            row.starts_at = fields.starts_at;
+            row.ends_at = fields.ends_at;
+            row.priority = fields.priority;
+            row.preset_key = fields.preset_key;
         })
         .await
     }
@@ -259,8 +257,8 @@ impl ContentService {
         status: &'static str,
         expected: Option<Timestamp>,
     ) -> Result<Variant, Error> {
-        self.change_variant(tenant, principal, id, expected, |active| {
-            active.status = Set(status.to_owned());
+        self.change_variant(tenant, principal, id, expected, |row| {
+            row.status = status.to_owned();
         })
         .await
     }
@@ -289,8 +287,8 @@ impl ContentService {
         if source.preset_key.is_some() {
             // Giữ dấu mẫu gốc để biết bản chép từ mẫu nào (không đọc lại mẫu).
             copied = self
-                .change_variant(tenant, principal, copied.id, Some(copied.updated_at), |active| {
-                    active.preset_key = Set(source.preset_key.clone());
+                .change_variant(tenant, principal, copied.id, Some(copied.updated_at), |row| {
+                    row.preset_key = source.preset_key.clone();
                 })
                 .await?;
         }
@@ -306,8 +304,8 @@ impl ContentService {
         expected: Option<Timestamp>,
     ) -> Result<(), Error> {
         principal.require(&CONTENT_THEMES)?;
-        let transaction = tenant.database().begin_write().await?;
-        let before = find(&transaction, tenant, id).await?;
+        let transaction = tenant.db().begin_write().await?;
+        let before = find(&transaction, id).await?;
         hidden(principal.require_at(&transaction, &CONTENT_THEMES, target(&before)).await, id)?;
         principal.require_write_at(&transaction, &CONTENT_THEMES, target(&before)).await?;
         if expected.is_some_and(|expected| expected != before.updated_at) {
@@ -319,11 +317,7 @@ impl ContentService {
                 "The theme variant is on; pause it before deleting it.",
             ));
         }
-        theme_variant::Entity::delete_many()
-            .scoped(tenant)
-            .filter(theme_variant::Column::Id.eq(id))
-            .exec(&transaction)
-            .await?;
+        transaction.delete::<Variant>().filter(Variant::ID.eq(id)).exec().await?;
         self.record_variant(&transaction, tenant, principal, Some(&before), None).await?;
         transaction.commit().await?;
         Ok(())
@@ -335,21 +329,44 @@ impl ContentService {
         principal: &Principal,
         id: Uuid,
         expected: Option<Timestamp>,
-        change: impl FnOnce(&mut theme_variant::ActiveModel),
+        change: impl FnOnce(&mut Variant),
     ) -> Result<Variant, Error> {
         principal.require(&CONTENT_THEMES)?;
-        let transaction = tenant.database().begin_write().await?;
-        let before = find(&transaction, tenant, id).await?;
+        let transaction = tenant.db().begin_write().await?;
+        let before = find(&transaction, id).await?;
         hidden(principal.require_at(&transaction, &CONTENT_THEMES, target(&before)).await, id)?;
         principal.require_write_at(&transaction, &CONTENT_THEMES, target(&before)).await?;
         if expected.is_some_and(|expected| expected != before.updated_at) {
             return Err(autoxide_kernel::version::changed());
         }
-        let mut active: theme_variant::ActiveModel = before.clone().into();
-        change(&mut active);
-        active.updated_by = Set(Some(principal.user_id()));
-        active.updated_at = Set(now());
-        let after = active.update(&transaction).await?;
+        let mut after = before.clone();
+        change(&mut after);
+        after.updated_by = Some(principal.user_id());
+        after.updated_at = now();
+        let update = crate::entity::set_fields!(transaction.update::<Variant>(), after, Variant {
+            name => NAME,
+            overrides => OVERRIDES,
+            effect => EFFECT,
+            effect_intensity => EFFECT_INTENSITY,
+            schedule => SCHEDULE,
+            starts_at => STARTS_AT,
+            ends_at => ENDS_AT,
+            priority => PRIORITY,
+            status => STATUS,
+            preset_key => PRESET_KEY,
+            updated_by => UPDATED_BY,
+            updated_at => UPDATED_AT,
+        });
+        // Chỉ ghi khi dòng còn đúng bản đã đọc: ghi cả mọi cột từ `before`, nên một thay đổi đồng thời (Postgres
+        // READ COMMITTED) không được bị ghi đè.
+        let changed = update
+            .filter(Variant::ID.eq(id))
+            .filter(Variant::UPDATED_AT.eq(before.updated_at))
+            .exec()
+            .await?;
+        if changed == 0 {
+            return Err(autoxide_kernel::version::changed());
+        }
         self.record_variant(&transaction, tenant, principal, Some(&before), Some(&after)).await?;
         transaction.commit().await?;
         Ok(after)
@@ -365,7 +382,7 @@ impl ContentService {
         principal.require(&CONTENT_THEMES)?;
         let site = Site::of(tenant, OrgId::from_uuid(org)).await?;
         let target = OrgTarget::new(site.org(), None);
-        principal.require_at(tenant.database().read(), &CONTENT_THEMES, target).await?;
+        principal.require_at(&tenant.db().read(), &CONTENT_THEMES, target).await?;
         Ok(site)
     }
 
@@ -513,9 +530,9 @@ impl ContentService {
         })
     }
 
-    async fn record_variant<C: ConnectionTrait>(
+    async fn record_variant(
         &self,
-        connection: &C,
+        connection: &TenantTx,
         tenant: &TenantContext,
         principal: &Principal,
         before: Option<&Variant>,
@@ -555,14 +572,11 @@ struct Fields {
     preset_key: Option<String>,
 }
 
-async fn find<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
-    id: Uuid,
-) -> Result<Variant, Error> {
-    theme_variant::Entity::find_by_id(id)
-        .scoped(tenant)
-        .one(connection)
+async fn find(connection: &impl Handle<Access = InTenant>, id: Uuid) -> Result<Variant, Error> {
+    connection
+        .find::<Variant>()
+        .filter(Variant::ID.eq(id))
+        .one()
         .await?
         .ok_or_else(|| variant_not_found(id))
 }

@@ -53,7 +53,8 @@ impl CustomFields {
     }
 
     /// Filter condition `cf.<key>=<operator>:<value>` on the record ID column `column` of module
-    /// `module`. Errors when the field does not exist, cannot be filtered, or the value is wrong.
+    /// `module`. Errors when the field does not exist, cannot be filtered, or the value is wrong. For the `db`
+    /// layer, use [`cond`](Self::cond).
     #[allow(clippy::too_many_arguments)]
     pub async fn condition<Col: ColumnTrait>(
         &self,
@@ -64,6 +65,38 @@ impl CustomFields {
         key: &str,
         filter: &str,
     ) -> Result<Condition, Error> {
+        let subquery = self.index_subquery(tenant, module, target, key, filter).await?;
+        let subquery = crate::db::scope_kernel_sub(subquery, tenant);
+        Ok(Condition::all().add(column.in_subquery(subquery)))
+    }
+
+    /// [`condition`](Self::condition) for the `db` layer: the rows of `R` whose record ID column `id` matches
+    /// `cf.<key>=<operator>:<value>`, same operators and errors. The subquery reads `<module>_custom_index` of
+    /// `tenant` only, and the condition is refused by a query of another tenant's handle (like `Queries::sub`).
+    #[allow(clippy::too_many_arguments)]
+    pub async fn cond<R: crate::db::Record>(
+        &self,
+        tenant: &TenantContext,
+        module: &str,
+        target: &str,
+        id: crate::db::Col<R, Uuid>,
+        key: &str,
+        filter: &str,
+    ) -> Result<crate::db::Cond<R>, Error> {
+        let subquery = self.index_subquery(tenant, module, target, key, filter).await?;
+        Ok(id.in_kernel_sub(subquery, tenant))
+    }
+
+    // Câu con `SELECT record_id FROM <module>_custom_index WHERE …` của `condition` / `cond` (một nguồn cho cả hai); bộ
+    // lọc khách do `scope_kernel_sub` / `in_kernel_sub` thêm.
+    async fn index_subquery(
+        &self,
+        tenant: &TenantContext,
+        module: &str,
+        target: &str,
+        key: &str,
+        filter: &str,
+    ) -> Result<sea_orm::sea_query::SelectStatement, Error> {
         let path = format!("cf.{key}");
         let fields = self.definitions(tenant, target).await?;
         let field = fields.iter().find(|field| field.key == key).ok_or_else(|| {
@@ -105,7 +138,6 @@ impl CustomFields {
         subquery
             .column(Alias::new("record_id"))
             .from(Alias::new(&table))
-            .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
             .and_where(Expr::col(Alias::new("field_id")).eq(field.id));
         let numeric = keys.first().is_some_and(|(_, number)| number.is_some());
         match (operator, numeric) {
@@ -135,7 +167,7 @@ impl CustomFields {
             }
             _ => return Err(bad()),
         }
-        Ok(Condition::all().add(column.in_subquery(subquery.to_owned())))
+        Ok(subquery.to_owned())
     }
 }
 

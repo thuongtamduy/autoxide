@@ -55,9 +55,7 @@ impl Reply {
         self
     }
 
-    /// Adds header `name: value` (replaces an earlier one of the same name). Both come from the handler's own code
-    /// (`Cache-Control`, `WWW-Authenticate` of the protocol), never from what a caller sent: a header built from
-    /// input could split the response or set one the caller chose.
+    /// Adds header `name: value` (replaces an earlier one of the same name).
     #[must_use]
     pub fn header(mut self, name: impl Into<String>, value: impl Into<String>) -> Self {
         self.headers.push((name.into(), value.into()));

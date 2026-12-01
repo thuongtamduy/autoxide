@@ -5,6 +5,7 @@ use std::marker::PhantomData;
 use sea_orm::sea_query::{self, LockType, Query, SelectStatement};
 use uuid::Uuid;
 
+use super::grouped::Grouped;
 use super::handle::{AcceptedBy, Access, Handle, Tx, tenant_of_handle};
 use super::record::{
     Col, Cond, On, Record, Scope as _, Selection, SubOrigin, Subs, count, foreign_sub,
@@ -41,6 +42,7 @@ pub trait Queries: Handle + Sized {
             left_joined: Vec::new(),
             error,
             within: None,
+            shaped: false,
             _marker: PhantomData,
         }
     }
@@ -95,18 +97,21 @@ impl<S: Record, T> Sub<S, T> {
 /// A `SELECT` of rows of `R`, built step by step.
 #[non_exhaustive]
 pub struct Find<'h, H, R> {
-    handle: &'h H,
-    statement: SelectStatement,
+    pub(super) handle: &'h H,
+    pub(super) statement: SelectStatement,
     joined: Vec<&'static str>,
     left_joined: Vec<&'static str>,
-    error: Option<Error>,
-    within: Option<std::time::Duration>,
+    pub(super) error: Option<Error>,
+    pub(super) within: Option<std::time::Duration>,
+    // Câu đã có ORDER BY hay LIMIT (từ `order_*` / `limit`): `Grouped::page_ranked` tự sắp và tự đặt trần nên từ
+    // chối câu đã có — thứ tự cũ đứng trước sẽ quyết trang và con trỏ bỏ nhóm âm thầm.
+    pub(super) shaped: bool,
     _marker: PhantomData<fn() -> R>,
 }
 
 impl<'h, H: Handle, R: Record> Find<'h, H, R> {
     // Điều kiện mang subquery của handle khác (khách khác, hay "mọi khách") thì từ chối khi chạy.
-    fn check(&mut self, subs: &[SubOrigin]) {
+    pub(super) fn check(&mut self, subs: &[SubOrigin]) {
         if self.error.is_none() {
             self.error = foreign_sub(subs, self.handle.access().tenant());
         }
@@ -205,6 +210,7 @@ impl<'h, H: Handle, R: Record> Find<'h, H, R> {
     #[must_use]
     pub fn order_asc<T: DbValue>(mut self, column: Col<R, T>) -> Self {
         self.statement.order_by_expr(column.sq(), sea_query::Order::Asc);
+        self.shaped = true;
         self
     }
 
@@ -212,6 +218,7 @@ impl<'h, H: Handle, R: Record> Find<'h, H, R> {
     #[must_use]
     pub fn order_desc<T: DbValue>(mut self, column: Col<R, T>) -> Self {
         self.statement.order_by_expr(column.sq(), sea_query::Order::Desc);
+        self.shaped = true;
         self
     }
 
@@ -219,6 +226,7 @@ impl<'h, H: Handle, R: Record> Find<'h, H, R> {
     #[must_use]
     pub fn limit(mut self, limit: u64) -> Self {
         self.statement.limit(limit);
+        self.shaped = true;
         self
     }
 
@@ -262,11 +270,13 @@ impl<'h, H: Handle, R: Record> Find<'h, H, R> {
     pub fn select<S: Selection<R>>(mut self, selection: S) -> Grouped<'h, H, R, S::Out> {
         self.statement.clear_selects();
         self.check_joined(&selection.joined_tables());
+        let mut selected = Vec::new();
         for (expr, subs) in selection.exprs() {
             self.check(&subs);
-            self.statement.expr(expr);
+            self.statement.expr(expr.clone());
+            selected.push(expr);
         }
-        Grouped { find: self, _marker: PhantomData }
+        Grouped::new(self, selected)
     }
 
     /// Whole rows of `R` plus `selection` (columns of joined records, expressions): each row reads as
@@ -682,46 +692,8 @@ impl<H: Handle, R: Record, Out: FromRow> With<'_, H, R, Out> {
     }
 }
 
-/// A `select((…))` with optional `group_by`, read as tuples.
-#[non_exhaustive]
-pub struct Grouped<'h, H, R, Out> {
-    find: Find<'h, H, R>,
-    _marker: PhantomData<fn() -> Out>,
-}
-
-impl<H: Handle, R: Record, Out: FromRow> Grouped<'_, H, R, Out> {
-    /// `GROUP BY column`.
-    #[must_use]
-    pub fn group_by<T: DbValue>(mut self, column: Col<R, T>) -> Self {
-        self.find.statement.add_group_by([column.sq()]);
-        self
-    }
-
-    /// `ORDER BY column ASC`.
-    #[must_use]
-    pub fn order_asc<T: DbValue>(mut self, column: Col<R, T>) -> Self {
-        self.find.statement.order_by_expr(column.sq(), sea_query::Order::Asc);
-        self
-    }
-
-    /// `ORDER BY column DESC`.
-    #[must_use]
-    pub fn order_desc<T: DbValue>(mut self, column: Col<R, T>) -> Self {
-        self.find.statement.order_by_expr(column.sq(), sea_query::Order::Desc);
-        self
-    }
-
-    /// Every row.
-    pub async fn all(self) -> Result<Vec<Out>, Error> {
-        if let Some(error) = self.find.error {
-            return Err(error);
-        }
-        read_rows(self.find.handle, &self.find.statement, self.find.within, Out::from_row).await
-    }
-}
-
 // Đọc mọi dòng của câu, có trần thời gian khi `within` có giá trị (`super::bounded`).
-async fn read_rows<H: Handle, T>(
+pub(super) async fn read_rows<H: Handle, T>(
     handle: &H,
     statement: &SelectStatement,
     within: Option<std::time::Duration>,

@@ -4,15 +4,13 @@
 //! và ghi nhận. Bản CSV chống CSV injection bằng `autoxide_kernel::csv`.
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::http::Schema;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::{Date, Timestamp};
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder};
 use serde::Serialize;
 use uuid::Uuid;
-
-use autoxide_kernel::tenancy::ScopeExt;
 
 use crate::compiled::program_of;
 use crate::compliance::legal_day;
@@ -96,11 +94,13 @@ impl PromotionsService {
         let start_day = legal_day(program.starts_at);
         let legal = self.legal().await?;
         let rule = legal.rule(&self.config.jurisdiction, kind, start_day).cloned();
-        let recorded = notice::Entity::find()
-            .filter(notice::Column::PromotionId.eq(id))
-            .scoped(tenant)
-            .order_by_asc(notice::Column::AuthorityCode)
-            .all(tenant.database().read())
+        let recorded = tenant
+            .db()
+            .read()
+            .find::<notice::Model>()
+            .filter(notice::Model::PROMOTION_ID.eq(id))
+            .order_asc(notice::Model::AUTHORITY_CODE)
+            .all()
             .await?;
         let mut authorities = Vec::new();
         if let Some(rule) = &rule {
