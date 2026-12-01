@@ -16,8 +16,8 @@
 //! - Slug chỉ thật sự được giữ khi lượt cấp phát được ghi (unique): hai người chờ cùng slug thì người
 //!   đến bước cấp phát sau bị từ chối (`tenant_slug_taken`) — không lộ email nào đang chờ slug nào.
 
+use autoxide_kernel::time;
 use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -433,7 +433,7 @@ impl PlansService {
         };
         let token = random_token(32)?;
         let at = now();
-        let expires_at = at + SignedDuration::from_hours(CONFIRM_HOURS);
+        let expires_at = at + time::Duration::from_hours(CONFIRM_HOURS);
         let transaction = self.databases.control().begin_write().await?;
         let existing = entity::Entity::find()
             .filter(entity::Column::Email.eq(job.email.as_str()))
@@ -563,7 +563,7 @@ impl PlansService {
                         .col_expr(entity::Column::Terms, Expr::value(terms))
                         .col_expr(
                             entity::Column::ExpiresAt,
-                            Expr::value(at + SignedDuration::from_hours(24 * KYC_DAYS)),
+                            Expr::value(at + time::Duration::from_hours(24 * KYC_DAYS)),
                         )
                         .col_expr(entity::Column::UpdatedAt, Expr::value(at))
                         .filter(entity::Column::Id.eq(row.id))
@@ -782,7 +782,7 @@ impl PlansService {
             .exec(control.write())
             .await?
             .rows_affected;
-        let before = at - SignedDuration::from_hours(24 * KEEP_DAYS);
+        let before = at - time::Duration::from_hours(24 * KEEP_DAYS);
         entity::Entity::delete_many()
             .filter(entity::Column::Status.is_in(["expired", "rejected"]))
             .filter(entity::Column::UpdatedAt.lt(before))
@@ -790,7 +790,7 @@ impl PlansService {
             .await?;
         self.guard.purge_nonces(control.write(), MODULE).await?;
         Throttle::new(MODULE, 1, HOUR)?
-            .purge(control, at - SignedDuration::from_hours(24 * 2))
+            .purge(control, at - time::Duration::from_hours(24 * 2))
             .await?;
         if expired > 0 {
             tracing::info!(expired, "tenant sign-ups expired");

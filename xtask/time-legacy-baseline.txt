@@ -59,13 +59,3 @@ time-legacy 5 modules/conversations/src/voice/callbacks.rs
 time-legacy 6 modules/conversations/src/voice/hours.rs
 time-legacy 2 modules/conversations/src/voice/recordings.rs
 time-legacy 2 modules/notes/src/sync_tests.rs
-time-legacy 3 modules/plans/src/config.rs
-time-legacy 7 modules/plans/src/lifecycle.rs
-time-legacy 3 modules/plans/src/merge.rs
-time-legacy 2 modules/plans/src/service.rs
-time-legacy 2 modules/plans/src/service/subscriptions.rs
-time-legacy 5 modules/plans/src/signup.rs
-time-legacy 3 modules/plans/src/store.rs
-time-legacy 4 modules/plans/src/tests/billing.rs
-time-legacy 2 modules/plans/src/tests/lifecycle.rs
-time-legacy 6 modules/plans/src/tests/store.rs
