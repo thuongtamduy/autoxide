@@ -13,14 +13,14 @@
 //! ```
 
 use autoxide_kernel::error::Error;
+use autoxide_kernel::http::Schema;
 use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
 
 /// Defines a string enum with `as_str` / `parse`, shared by the database, the API and OpenAPI.
 macro_rules! vocabulary {
     ($(#[$meta:meta])* $name:ident as $alias:ident { $($(#[$vmeta:meta])* $variant:ident = $text:literal),+ $(,)? }) => {
         $(#[$meta])*
-        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Schema)]
         #[schema(as = $alias)]
         #[serde(rename_all = "snake_case")]
         pub(crate) enum $name {

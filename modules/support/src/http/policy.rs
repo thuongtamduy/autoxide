@@ -5,14 +5,11 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{Params, Path, Query, Schema, State, ValidJson, Validate, endpoint};
 use autoxide_kernel::response::{Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
-use axum::extract::{Path, Query, State};
 use serde::{Deserialize, Serialize};
-use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::permissions::{SETTINGS_MANAGE, TICKETS_READ, TICKETS_REPLY};
 use crate::policy::{Effective, Policy};
@@ -20,7 +17,7 @@ use crate::report::Summary;
 use crate::service::SupportService;
 
 /// The policy in force at a unit, and where it comes from.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 #[schema(as = SupportPolicyInForce)]
 pub(crate) struct PolicyResponse {
     /// The unit asked about.
@@ -38,7 +35,7 @@ impl PolicyResponse {
 }
 
 /// A policy to set on a unit (every field; units below without their own policy inherit it).
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = SetSupportPolicyRequest)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct PolicyRequest {
@@ -50,10 +47,10 @@ pub(crate) struct PolicyRequest {
 ///
 /// Requires `support.tickets.reply` or `support.settings.manage` (staff need the categories and
 /// response-time targets). Units without their own policy show the inherited one (`defined_at`).
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/policies/{org_id}",
-    extensions(("x-permissions" = json!(["support.tickets.reply", "support.settings.manage"]))),
+    permission = ["support.tickets.reply", "support.settings.manage"],
     operation_id = "get_support_policy",
     security(("bearer" = [])),
     params(("org_id" = Uuid, Path, description = "The unit.")),
@@ -80,10 +77,10 @@ pub(crate) async fn get_policy(
 ///
 /// Requires `support.settings.manage` at the unit. Every error of the policy is reported at once.
 /// New tickets use it at once; open tickets keep their deadlines until their priority changes.
-#[utoipa::path(
+#[endpoint(
     put,
     path = "/policies/{org_id}",
-    extensions(("x-permissions" = json!(["support.settings.manage"]))),
+    permission = "support.settings.manage",
     operation_id = "set_support_policy",
     security(("bearer" = [])),
     params(("org_id" = Uuid, Path, description = "The unit.")),
@@ -113,10 +110,10 @@ pub(crate) async fn set_policy(
 /// above (or the defaults).
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/policies/{org_id}",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["support.settings.manage"]))),
+    approval = "agent", permission = "support.settings.manage",
     operation_id = "reset_support_policy",
     security(("bearer" = [])),
     params(("org_id" = Uuid, Path, description = "The unit.")),
@@ -138,7 +135,7 @@ pub(crate) async fn reset_policy(
 }
 
 /// The period and units of a report.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct ReportQuery {
     /// Tickets created from this moment (included).
@@ -154,10 +151,10 @@ pub(crate) struct ReportQuery {
 /// Requires `support.tickets.read`; counts the tickets in your scope created in the period: how
 /// many, how many solved and late, median minutes to the first answer and to solved, and the
 /// average customer rating.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/reports/summary",
-    extensions(("x-permissions" = json!(["support.tickets.read"]))),
+    permission = "support.tickets.read",
     operation_id = "support_report_summary",
     security(("bearer" = [])),
     params(ReportQuery),

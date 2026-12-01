@@ -11,7 +11,7 @@ use crate::service::SupportService;
 use crate::status::Channel;
 use crate::tickets::{Opening, Who};
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl SupportIntake for SupportService {
     async fn open(&self, tenant: &TenantContext, ticket: NewTicket) -> Result<TicketRef, Error> {
         let requester = match ticket.requester {
@@ -55,21 +55,24 @@ impl SupportIntake for SupportService {
 /// Bộ tra loại đối tượng `support.ticket` cho sổ đối tượng: phiếu có thật, không công khai.
 pub(crate) struct TicketResolver;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl autoxide_kernel::resource::ResourceResolver for TicketResolver {
     async fn resolve(
         &self,
         tenant: &TenantContext,
         id: &str,
     ) -> Result<Option<autoxide_kernel::resource::Resource>, Error> {
-        use autoxide_kernel::tenancy::ScopeExt;
-        use sea_orm::EntityTrait;
+        use crate::entity::ticket;
+        use autoxide_kernel::db::Queries as _;
         let Ok(id) = id.parse::<uuid::Uuid>() else {
             return Ok(None);
         };
-        let row = crate::entity::ticket::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let row = tenant
+            .db()
+            .read()
+            .find::<ticket::Model>()
+            .filter(ticket::Model::ID.eq(id))
+            .one()
             .await?;
         Ok(row.map(|row| {
             autoxide_kernel::resource::Resource::new(format!("Support ticket {}", row.number))

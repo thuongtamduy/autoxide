@@ -18,8 +18,8 @@ use autoxide_kernel::access::{Principal, Scope};
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, root_of};
 use autoxide_media::api::Media;
 use autoxide_notifications::api::Notifier;
+use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestAppBuilder, TestDatabase};
-use axum::http::{Method, StatusCode};
 use serde_json::Value;
 use uuid::Uuid;
 
@@ -85,7 +85,7 @@ pub(crate) async fn call(
     who: &str,
     body: Option<Value>,
 ) -> (StatusCode, Value) {
-    let method = Method::from_bytes(method.as_bytes()).unwrap();
+    let method = Method::from_name(method).unwrap();
     let mut request = app.request(method, &format!("/api/v1/support{uri}"));
     if !who.is_empty() {
         request = request.token(who);
@@ -94,14 +94,14 @@ pub(crate) async fn call(
         request = request.json(body);
     }
     let answer = request.send().await.unwrap();
-    let status = answer.status();
+    let status = answer.status_code();
     (status, if answer.body().is_empty() { Value::Null } else { answer.json() })
 }
 
 /// Token form chống spam cho form mở phiếu.
 pub(crate) async fn form_token(app: &TestApp) -> String {
     let issued = app.get("/api/v1/antispam/token?scope=support:tickets").send().await.unwrap();
-    assert_eq!(issued.status(), StatusCode::OK, "{}", issued.text());
+    assert_eq!(issued.status_code(), StatusCode::OK, "{}", issued.text());
     issued.json()["data"]["token"].as_str().unwrap().to_owned()
 }
 

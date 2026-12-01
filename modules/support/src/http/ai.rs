@@ -5,12 +5,11 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
+use autoxide_kernel::http::{Path, Query, Schema, State, endpoint};
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
 use autoxide_kernel::response::{Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
-use axum::extract::{Path, Query, State};
 use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::ai::Draft;
@@ -18,7 +17,7 @@ use crate::permissions::TICKETS_REPLY;
 use crate::service::SupportService;
 
 /// A draft answer staff review before sending. Never sent by itself.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 #[schema(as = SupportReplyDraft)]
 pub(crate) struct DraftResponse {
     id: Uuid,
@@ -46,10 +45,10 @@ impl From<Draft> for DraftResponse {
 /// Requires `support.tickets.reply` covering the ticket. The model reads the ticket's messages
 /// (emails and phone numbers removed) and the saved replies of the unit; the result is only a
 /// draft — edit it, then send it as a message with `ai_assisted: true`.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/tickets/{id}/reply-suggestions",
-    extensions(("x-permissions" = json!(["support.tickets.reply"]))),
+    permission = "support.tickets.reply",
     operation_id = "suggest_support_reply",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the ticket.")),
@@ -77,10 +76,10 @@ pub(crate) async fn suggest_reply(
 ///
 /// Requires `support.tickets.reply` covering the ticket. Newest first unless `order=asc`; paged with
 /// `limit` / `cursor`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/tickets/{id}/reply-drafts",
-    extensions(("x-permissions" = json!(["support.tickets.reply"]))),
+    permission = "support.tickets.reply",
     operation_id = "list_support_reply_drafts",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the ticket."), PageQuery),

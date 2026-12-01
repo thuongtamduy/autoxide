@@ -112,10 +112,3 @@ time-legacy 3 modules/plans/src/store.rs
 time-legacy 4 modules/plans/src/tests/billing.rs
 time-legacy 2 modules/plans/src/tests/lifecycle.rs
 time-legacy 6 modules/plans/src/tests/store.rs
-time-legacy 2 modules/support/src/autoreply_admin.rs
-time-legacy 3 modules/support/src/guest.rs
-time-legacy 7 modules/support/src/hours.rs
-time-legacy 3 modules/support/src/report.rs
-time-legacy 3 modules/support/src/sla.rs
-time-legacy 3 modules/support/src/tests/auto.rs
-time-legacy 11 modules/support/src/tests/sla.rs

@@ -1,25 +1,16 @@
 //! Bảng `support_links`: phiếu gắn với bản ghi khác (`<kind>:<id>`, sổ đối tượng D-123).
+//!
+//! Khoá chính ghép (`tenant_id`, `ticket_id`, `target`): không cột nào mang `#[record(primary_key)]`.
 
+use autoxide_kernel::db::{Record, TenantKey};
 use autoxide_kernel::time::Timestamp;
-use sea_orm::entity::prelude::*;
+use uuid::Uuid;
 
-#[sea_orm::model]
-#[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-#[sea_orm(table_name = "support_links")]
+#[derive(Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "support_links", scope = tenant)]
 pub struct Model {
-    #[sea_orm(primary_key, auto_increment = false)]
-    pub tenant_id: Uuid,
-    #[sea_orm(primary_key, auto_increment = false)]
+    pub tenant_id: TenantKey,
     pub ticket_id: Uuid,
-    #[sea_orm(primary_key, auto_increment = false)]
     pub target: String,
     pub created_at: Timestamp,
-}
-
-impl ActiveModelBehavior for ActiveModel {}
-
-impl autoxide_kernel::tenancy::TenantScoped for Entity {
-    fn tenant_column() -> Self::Column {
-        Column::TenantId
-    }
 }

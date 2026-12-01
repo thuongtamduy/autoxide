@@ -1,15 +1,15 @@
 //! Hình dạng JSON trả ra. Nhân viên thấy liên lạc đầy đủ; người mua và khách vãng lai thấy email /
 //! số điện thoại đã che (D-202) và không thấy ghi chú nội bộ.
+use autoxide_kernel::http::Schema;
 use autoxide_kernel::time::Timestamp;
 use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::service::{Message, Ticket, body_html, mask_email, mask_phone};
 use crate::status::{AuthorKind, Channel, MessageKind, Priority, Resolution, Status};
 
 /// A support ticket.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 #[schema(as = SupportTicket)]
 pub(crate) struct TicketResponse {
     pub id: Uuid,
@@ -51,7 +51,7 @@ pub(crate) struct TicketResponse {
 }
 
 /// Who asked. Customers and guests see their own email or phone number masked.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 #[schema(as = SupportRequester)]
 pub(crate) struct RequesterView {
     /// The customer account, when the ticket belongs to one.
@@ -108,7 +108,7 @@ impl TicketResponse {
 
 /// One message of a ticket. Messages are never edited; a hidden message keeps its place with
 /// `hidden: true` (staff still see its text and the reason).
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 #[schema(as = SupportMessage)]
 pub(crate) struct MessageResponse {
     pub id: Uuid,
@@ -155,7 +155,7 @@ impl From<Message> for MessageResponse {
 }
 
 /// A ticket with its messages, oldest first.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 #[schema(as = SupportTicketDetail)]
 pub(crate) struct TicketDetail {
     #[serde(flatten)]
@@ -176,7 +176,7 @@ impl TicketDetail {
 }
 
 /// A ticket just opened. Guests get `access_token` once: keep it to see and answer the ticket.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 #[schema(as = SupportOpenedTicket)]
 pub(crate) struct OpenedTicket {
     #[serde(flatten)]

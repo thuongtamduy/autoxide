@@ -1,15 +1,15 @@
 //! Bảng `support_auto_replies`: nhật ký trả lời tự động.
 
+use autoxide_kernel::db::{Record, TenantKey};
 use autoxide_kernel::time::Timestamp;
-use sea_orm::entity::prelude::*;
+use uuid::Uuid;
 
-#[sea_orm::model]
-#[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-#[sea_orm(table_name = "support_auto_replies")]
+#[derive(Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "support_auto_replies", scope = tenant)]
 pub struct Model {
-    #[sea_orm(primary_key, auto_increment = false)]
+    #[record(primary_key)]
     pub id: Uuid,
-    pub tenant_id: Uuid,
+    pub tenant_id: TenantKey,
     pub org_id: Uuid,
     pub thread: String,
     pub message_ref: String,
@@ -20,12 +20,4 @@ pub struct Model {
     pub feedback: Option<String>,
     pub reply_message_id: Option<Uuid>,
     pub created_at: Timestamp,
-}
-
-impl ActiveModelBehavior for ActiveModel {}
-
-impl autoxide_kernel::tenancy::TenantScoped for Entity {
-    fn tenant_column() -> Self::Column {
-        Column::TenantId
-    }
 }

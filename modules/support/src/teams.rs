@@ -8,19 +8,15 @@
 //!   `principal_of` — quyền có thể đã đổi từ lúc thêm vào nhóm).
 
 use autoxide_kernel::access::{OrgTarget, Principal};
+use autoxide_kernel::db::{Executor, Queries as _, TenantKey, TenantTx, is_unique_violation};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::pagination::{Page, PageRequest, SortValue, fetch_page, fetch_page_by};
-use autoxide_kernel::tenancy::{OrgId, OrgTree, ScopeExt, TenantContext};
-use sea_orm::sea_query::Expr;
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, IntoActiveModel, QueryFilter,
-    QueryOrder, Set, SqlErr,
-};
+use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext};
 use serde_json::json;
 use uuid::Uuid;
 
-use crate::entity::{routing_rule, team, team_member, ticket};
+use crate::entity::{routing_rule, team, team_member};
 use crate::events::{self, Change};
 use crate::permissions::{SETTINGS_MANAGE, TICKETS_REPLY};
 use crate::service::{SupportService, Ticket, finish, now, org_exists, required_text};
@@ -59,7 +55,7 @@ impl SupportService {
             return Ok(false);
         };
         let target = OrgTarget::new(org, Some(user));
-        Ok(them.require_at(tenant.database().read(), &TICKETS_REPLY, target).await.is_ok())
+        Ok(them.require_at(&tenant.db().read(), &TICKETS_REPLY, target).await.is_ok())
     }
 
     /// Người được giao bằng tay: chính người gọi, hay người làm được phiếu ở nút của phiếu.
@@ -85,12 +81,12 @@ impl SupportService {
         ticket: &Ticket,
         team: Uuid,
     ) -> Result<(), Error> {
-        let read = tenant.database().read();
-        let row = team::Entity::find_by_id(team).scoped(tenant).one(read).await?;
+        let read = tenant.db().read();
+        let row = read.find::<Team>().filter(Team::ID.eq(team)).one().await?;
         let covers = match row {
             Some(row) => {
                 OrgTree::is_within(
-                    read,
+                    &read,
                     tenant.id(),
                     OrgId::from_uuid(ticket.org_id),
                     &[OrgId::from_uuid(row.org_id)],
@@ -118,18 +114,18 @@ impl SupportService {
         tenant: &TenantContext,
         ticket: &Ticket,
     ) -> Result<(), Error> {
-        let read = tenant.database().read();
+        let read = tenant.db().read();
         let org = OrgId::from_uuid(ticket.org_id);
-        let mut lineage = OrgTree::ancestors(read, tenant.id(), org).await?;
+        let mut lineage = OrgTree::ancestors(&read, tenant.id(), org).await?;
         if lineage.is_empty() {
             lineage.push(org);
         }
-        let rules = routing_rule::Entity::find()
-            .filter(routing_rule::Column::OrgId.is_in(lineage.iter().map(OrgId::as_uuid)))
-            .scoped(tenant)
-            .order_by_asc(routing_rule::Column::Position)
-            .order_by_asc(routing_rule::Column::Id)
-            .all(read)
+        let rules = read
+            .find::<Rule>()
+            .filter(Rule::ORG_ID.is_in(lineage.iter().map(OrgId::as_uuid)))
+            .order_asc(Rule::POSITION)
+            .order_asc(Rule::ID)
+            .all()
             .await?;
         // Nút gần nhất trước (thứ tự của `lineage`), rồi theo `position`.
         let rule = lineage.iter().find_map(|node| {
@@ -144,11 +140,11 @@ impl SupportService {
         };
         // Ứng viên: thành viên đang nhận việc, lâu chưa được giao nhất trước; chỉ người làm được
         // phiếu ở nút của phiếu (hỏi ngoài transaction ghi).
-        let members = team_member::Entity::find()
-            .filter(team_member::Column::TeamId.eq(rule.team_id))
-            .filter(team_member::Column::Accepting.eq(true))
-            .scoped(tenant)
-            .all(read)
+        let members = read
+            .find::<Member>()
+            .filter(Member::TEAM_ID.eq(rule.team_id))
+            .filter(Member::ACCEPTING.eq(true))
+            .all()
             .await?;
         let mut eligible = Vec::new();
         for member in &members {
@@ -156,39 +152,36 @@ impl SupportService {
                 eligible.push(member.user_id);
             }
         }
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         // Khoá dòng nhóm: hai phiếu cùng lúc không cùng chọn một người (Postgres xếp hàng ở đây;
         // SQLite vốn một bên ghi).
-        team::Entity::update_many()
-            .col_expr(team::Column::UpdatedAt, Expr::col(team::Column::UpdatedAt))
-            .filter(team::Column::Id.eq(rule.team_id))
-            .scoped(tenant)
-            .exec(&transaction)
-            .await?;
-        let before = ticket::Entity::find_by_id(ticket.id)
-            .scoped(tenant)
-            .one(&transaction)
+        transaction.find::<Team>().filter(Team::ID.eq(rule.team_id)).for_update().one().await?;
+        // Khoá phiếu (sau nhóm): ghi lại cả dòng ở dưới, không đè thay đổi người khác vừa ghi.
+        let before = transaction
+            .find::<Ticket>()
+            .filter(Ticket::ID.eq(ticket.id))
+            .for_update()
+            .one()
             .await?
             .filter(|row| row.assignee_user_id.is_none() && row.team_id.is_none());
         let Some(before) = before else {
             transaction.rollback().await?;
             return Ok(());
         };
-        let chosen = pick(&transaction, tenant, rule.team_id, &eligible).await?;
+        let chosen = pick(&transaction, rule.team_id, &eligible).await?;
         let at = now();
-        let mut row = before.clone().into_active_model();
-        row.team_id = Set(Some(rule.team_id));
-        row.assignee_user_id = Set(chosen);
-        row.updated_at = Set(at);
-        let after =
-            ticket::Entity::update(row).validate()?.scoped(tenant).exec(&transaction).await?;
+        let mut row = before.clone();
+        row.team_id = Some(rule.team_id);
+        row.assignee_user_id = chosen;
+        row.updated_at = at;
+        let after = crate::service::save_ticket(&transaction, row).await?;
         if let Some(user) = chosen {
-            team_member::Entity::update_many()
-                .col_expr(team_member::Column::LastAssignedAt, Expr::value(at))
-                .filter(team_member::Column::TeamId.eq(rule.team_id))
-                .filter(team_member::Column::UserId.eq(user))
-                .scoped(tenant)
-                .exec(&transaction)
+            transaction
+                .update::<Member>()
+                .set(Member::LAST_ASSIGNED_AT, Some(at))
+                .filter(Member::TEAM_ID.eq(rule.team_id))
+                .filter(Member::USER_ID.eq(user))
+                .exec()
                 .await?;
         }
         self.system_line(&transaction, tenant, ticket.id, "assigned", at).await?;
@@ -207,9 +200,12 @@ impl SupportService {
     ) -> Result<Page<Team>, Error> {
         let permission =
             if principal.has(&SETTINGS_MANAGE) { &SETTINGS_MANAGE } else { &TICKETS_REPLY };
-        let scope = principal.scope_condition(permission, team::Column::OrgId, None)?;
-        let select = team::Entity::find().filter(scope).scoped(tenant);
-        fetch_page(select, team::Column::Id, |row| row.id, page, tenant.database().read()).await
+        let scope = principal.scope(
+            permission,
+            Team::ORG_ID,
+            None::<autoxide_kernel::db::Col<Team, Uuid>>,
+        )?;
+        tenant.db().read().find::<Team>().filter(scope).page(Team::ID, page).await
     }
 
     /// Nhóm `id` và thành viên.
@@ -219,23 +215,24 @@ impl SupportService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<(Team, Vec<Member>), Error> {
-        let read = tenant.database().read();
-        let row = team::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(read)
+        let read = tenant.db().read();
+        let row = read
+            .find::<Team>()
+            .filter(Team::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| team_not_found(id))?;
         let permission =
             if principal.has(&SETTINGS_MANAGE) { &SETTINGS_MANAGE } else { &TICKETS_REPLY };
         let target = OrgTarget::new(OrgId::from_uuid(row.org_id), None);
-        principal.require_at(read, permission, target).await.map_err(|error| {
+        principal.require_at(&read, permission, target).await.map_err(|error| {
             if error.code() == "org_out_of_scope" { team_not_found(id) } else { error }
         })?;
-        let members = team_member::Entity::find()
-            .filter(team_member::Column::TeamId.eq(id))
-            .scoped(tenant)
-            .order_by_asc(team_member::Column::UserId)
-            .all(read)
+        let members = read
+            .find::<Member>()
+            .filter(Member::TEAM_ID.eq(id))
+            .order_asc(Member::USER_ID)
+            .all()
             .await?;
         Ok((row, members))
     }
@@ -255,22 +252,20 @@ impl SupportService {
             problems.push(FieldError::new("org_id", "unknown", "is not a unit of this shop"));
         }
         finish(problems)?;
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         principal
             .require_write_at(&transaction, &SETTINGS_MANAGE, OrgTarget::new(org, None))
             .await?;
         let at = now();
-        let row = team::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            tenant_id: Set(tenant.id().as_uuid()),
-            org_id: Set(org_id),
-            name: Set(name.clone()),
-            created_at: Set(at),
-            updated_at: Set(at),
-        }
-        .insert(&transaction)
-        .await
-        .map_err(|error| name_taken(error, &name))?;
+        let row = Team {
+            id: Uuid::now_v7(),
+            tenant_id: TenantKey::new(tenant.id()),
+            org_id,
+            name: name.clone(),
+            created_at: at,
+            updated_at: at,
+        };
+        transaction.insert(row.clone()).exec().await.map_err(|error| name_taken(error, &name))?;
         self.settings_event(
             &transaction,
             tenant,
@@ -289,31 +284,24 @@ impl SupportService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<(), Error> {
-        let transaction = tenant.database().begin_write().await?;
-        let row = team::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(&transaction)
+        let transaction = tenant.db().begin_write().await?;
+        let row = transaction
+            .find::<Team>()
+            .filter(Team::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| team_not_found(id))?;
         let target = OrgTarget::new(OrgId::from_uuid(row.org_id), None);
         principal.require_write_at(&transaction, &SETTINGS_MANAGE, target).await?;
-        team_member::Entity::delete_many()
-            .filter(team_member::Column::TeamId.eq(id))
-            .scoped(tenant)
-            .exec(&transaction)
+        transaction.delete::<Member>().filter(Member::TEAM_ID.eq(id)).exec().await?;
+        transaction.delete::<Rule>().filter(Rule::TEAM_ID.eq(id)).exec().await?;
+        transaction
+            .update::<Ticket>()
+            .set(Ticket::TEAM_ID, None)
+            .filter(Ticket::TEAM_ID.eq(Some(id)))
+            .exec()
             .await?;
-        routing_rule::Entity::delete_many()
-            .filter(routing_rule::Column::TeamId.eq(id))
-            .scoped(tenant)
-            .exec(&transaction)
-            .await?;
-        ticket::Entity::update_many()
-            .col_expr(ticket::Column::TeamId, Expr::value(Option::<Uuid>::None))
-            .filter(ticket::Column::TeamId.eq(id))
-            .scoped(tenant)
-            .exec(&transaction)
-            .await?;
-        team::Entity::delete_by_id(id).scoped(tenant).exec(&transaction).await?;
+        transaction.delete::<Team>().filter(Team::ID.eq(id)).exec().await?;
         self.settings_event(&transaction, tenant, principal, json!({"team": id, "deleted": true}))
             .await?;
         transaction.commit().await?;
@@ -334,7 +322,7 @@ impl SupportService {
         let org = OrgId::from_uuid(team.org_id);
         let existing = members.iter().find(|member| member.user_id == user).cloned();
         let manager = principal
-            .require_at(tenant.database().read(), &SETTINGS_MANAGE, OrgTarget::new(org, None))
+            .require_at(&tenant.db().read(), &SETTINGS_MANAGE, OrgTarget::new(org, None))
             .await;
         // Chính thành viên tự bật / tắt "nhận việc" không cần quyền cài đặt.
         let self_toggle = user == principal.user_id() && existing.is_some();
@@ -344,29 +332,29 @@ impl SupportService {
         if existing.is_none() && !self.can_work(tenant, org, user).await? {
             return Err(crate::tickets::assignee_out_of_scope(user));
         }
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         let at = now();
         let row = match existing {
-            Some(existing) => {
-                let mut row = existing.into_active_model();
-                row.accepting = Set(accepting);
-                team_member::Entity::update(row)
-                    .validate()?
-                    .scoped(tenant)
-                    .exec(&transaction)
-                    .await?
-            }
-            None => {
-                team_member::ActiveModel {
-                    tenant_id: Set(tenant.id().as_uuid()),
-                    team_id: Set(team_id),
-                    user_id: Set(user),
-                    accepting: Set(accepting),
-                    last_assigned_at: Set(None),
-                    created_at: Set(at),
-                }
-                .insert(&transaction)
+            Some(existing) => transaction
+                .update::<Member>()
+                .set(Member::ACCEPTING, accepting)
+                .filter(Member::TEAM_ID.eq(team_id))
+                .filter(Member::USER_ID.eq(user))
+                .returning()
                 .await?
+                .pop()
+                .unwrap_or(Member { accepting, ..existing }),
+            None => {
+                let row = Member {
+                    tenant_id: TenantKey::new(tenant.id()),
+                    team_id,
+                    user_id: user,
+                    accepting,
+                    last_assigned_at: None,
+                    created_at: at,
+                };
+                transaction.insert(row.clone()).exec().await?;
+                row
             }
         };
         self.settings_event(
@@ -389,14 +377,14 @@ impl SupportService {
         user: Uuid,
     ) -> Result<(), Error> {
         let (team, _) = self.team(tenant, principal, team_id).await?;
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         let target = OrgTarget::new(OrgId::from_uuid(team.org_id), None);
         principal.require_write_at(&transaction, &SETTINGS_MANAGE, target).await?;
-        team_member::Entity::delete_many()
-            .filter(team_member::Column::TeamId.eq(team_id))
-            .filter(team_member::Column::UserId.eq(user))
-            .scoped(tenant)
-            .exec(&transaction)
+        transaction
+            .delete::<Member>()
+            .filter(Member::TEAM_ID.eq(team_id))
+            .filter(Member::USER_ID.eq(user))
+            .exec()
             .await?;
         self.settings_event(
             &transaction,
@@ -417,23 +405,14 @@ impl SupportService {
         org_id: Uuid,
         page: &PageRequest,
     ) -> Result<Page<Rule>, Error> {
-        let read = tenant.database().read();
+        let read = tenant.db().read();
         let target = OrgTarget::new(OrgId::from_uuid(org_id), None);
-        principal.require_at(read, &SETTINGS_MANAGE, target).await?;
+        principal.require_at(&read, &SETTINGS_MANAGE, target).await?;
         // Thứ tự tự nhiên: vị trí rồi ID (quy tắc khớp trước đứng trước); `order=desc` đảo lại.
-        let select = routing_rule::Entity::find()
-            .filter(routing_rule::Column::OrgId.eq(org_id))
-            .scoped(tenant);
-        fetch_page_by(
-            select,
-            routing_rule::Column::Position,
-            |row| SortValue::Integer(i64::from(row.position)),
-            routing_rule::Column::Id,
-            |row| row.id,
-            page,
-            read,
-        )
-        .await
+        read.find::<Rule>()
+            .filter(Rule::ORG_ID.eq(org_id))
+            .page_by(Rule::POSITION, |row| row.position, Rule::ID, page)
+            .await
     }
 
     /// Thêm quy tắc; nhóm phải phủ nút của quy tắc, loại phải có.
@@ -450,13 +429,13 @@ impl SupportService {
         {
             problems.push(crate::tickets::category_unknown());
         }
-        let read = tenant.database().read();
-        let team = team::Entity::find_by_id(input.team_id).scoped(tenant).one(read).await?;
+        let read = tenant.db().read();
+        let team = read.find::<Team>().filter(Team::ID.eq(input.team_id)).one().await?;
         let org = OrgId::from_uuid(input.org_id);
         let covers = match &team {
             Some(team) => {
                 team.org_id == input.org_id
-                    || OrgTree::is_within(read, tenant.id(), org, &[OrgId::from_uuid(team.org_id)])
+                    || OrgTree::is_within(&read, tenant.id(), org, &[OrgId::from_uuid(team.org_id)])
                         .await?
             }
             None => false,
@@ -469,22 +448,21 @@ impl SupportService {
             ));
         }
         finish(problems)?;
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         principal
             .require_write_at(&transaction, &SETTINGS_MANAGE, OrgTarget::new(org, None))
             .await?;
-        let row = routing_rule::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            tenant_id: Set(tenant.id().as_uuid()),
-            org_id: Set(input.org_id),
-            category: Set(category),
-            channel: Set(input.channel.map(|channel| channel.as_str().to_owned())),
-            team_id: Set(input.team_id),
-            position: Set(input.position),
-            created_at: Set(now()),
-        }
-        .insert(&transaction)
-        .await?;
+        let row = Rule {
+            id: Uuid::now_v7(),
+            tenant_id: TenantKey::new(tenant.id()),
+            org_id: input.org_id,
+            category,
+            channel: input.channel.map(|channel| channel.as_str().to_owned()),
+            team_id: input.team_id,
+            position: input.position,
+            created_at: now(),
+        };
+        transaction.insert(row.clone()).exec().await?;
         self.settings_event(
             &transaction,
             tenant,
@@ -503,15 +481,16 @@ impl SupportService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<(), Error> {
-        let transaction = tenant.database().begin_write().await?;
-        let row = routing_rule::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(&transaction)
+        let transaction = tenant.db().begin_write().await?;
+        let row = transaction
+            .find::<Rule>()
+            .filter(Rule::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| rule_not_found(id))?;
         let target = OrgTarget::new(OrgId::from_uuid(row.org_id), None);
         principal.require_write_at(&transaction, &SETTINGS_MANAGE, target).await?;
-        routing_rule::Entity::delete_by_id(id).scoped(tenant).exec(&transaction).await?;
+        transaction.delete::<Rule>().filter(Rule::ID.eq(id)).exec().await?;
         self.settings_event(&transaction, tenant, principal, json!({"rule": id, "deleted": true}))
             .await?;
         transaction.commit().await?;
@@ -519,7 +498,7 @@ impl SupportService {
     }
 
     /// Event `support.settings_changed` cho audit.
-    pub(crate) async fn settings_event<C: ConnectionTrait>(
+    pub(crate) async fn settings_event<C: Executor>(
         &self,
         connection: &C,
         tenant: &TenantContext,
@@ -533,21 +512,20 @@ impl SupportService {
 
 /// Người nhận phiếu tiếp theo của nhóm `team`: trong `eligible`, người lâu chưa được giao nhất
 /// (chưa từng được giao đứng đầu), hoà thì theo ID.
-async fn pick<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
+async fn pick(
+    transaction: &TenantTx,
     team: Uuid,
     eligible: &[Uuid],
 ) -> Result<Option<Uuid>, Error> {
     if eligible.is_empty() {
         return Ok(None);
     }
-    let mut members = team_member::Entity::find()
-        .filter(team_member::Column::TeamId.eq(team))
-        .filter(team_member::Column::Accepting.eq(true))
-        .filter(team_member::Column::UserId.is_in(eligible.to_vec()))
-        .scoped(tenant)
-        .all(connection)
+    let mut members = transaction
+        .find::<Member>()
+        .filter(Member::TEAM_ID.eq(team))
+        .filter(Member::ACCEPTING.eq(true))
+        .filter(Member::USER_ID.is_in(eligible.to_vec()))
+        .all()
         .await?;
     // Sắp trong Rust: `NULLS FIRST` viết khác nhau giữa SQLite và Postgres.
     members.sort_by_key(|member| (member.last_assigned_at, member.user_id));
@@ -564,13 +542,14 @@ fn rule_not_found(id: Uuid) -> Error {
         .with_param("id", id)
 }
 
-fn name_taken(error: sea_orm::DbErr, name: &str) -> Error {
-    match error.sql_err() {
-        Some(SqlErr::UniqueConstraintViolation(_)) => Error::conflict(
+fn name_taken(error: Error, name: &str) -> Error {
+    if is_unique_violation(&error) {
+        Error::conflict(
             "support.team_name_taken",
             "This unit already has a support team named `{name}`.",
         )
-        .with_param("name", name),
-        _ => Error::from(error),
+        .with_param("name", name)
+    } else {
+        error
     }
 }
