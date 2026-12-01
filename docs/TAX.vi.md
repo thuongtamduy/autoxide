@@ -73,11 +73,14 @@ curl -X POST https://api.example.com/api/v1/tax/quote \
 - Câu trả lời có `snapshot` (thuế suất và ID, phiên bản gói, cách làm tròn): lưu kèm chứng từ.
 - **Dòng hoá đơn: chế độ giá và thuế cố định.** Chứng từ có chế độ giá mặc định (`prices_include_tax`); một dòng
   có thể tự đặt chế độ của nó (`lines[].prices_include_tax`), nên một hoá đơn trộn được cả hai. Dòng của chứng từ bán
-  có thể mang thuế module bán đã tính (`lines[].fixed_tax`, vd phí giao của đơn): được giữ khi lệch thuế tính cho dòng
-  theo ngày thuế của hoá đơn không quá một đơn vị tiền nhỏ nhất, lệch hơn thì dùng số tính được (thuế suất đã đổi từ
-  lúc bán). Dòng được tính thuế theo nhóm cùng chế độ giá, làm tròn một lần mỗi thuế suất trong nhóm; hoá đơn vẫn ghi
+  có thể mang thuế module bán đã tính (`lines[].fixed_tax`, vd phí giao của đơn): được giữ khi thuế tính cho dòng theo
+  ngày thuế của hoá đơn lớn hơn 0 và lệch không quá một đơn vị tiền nhỏ nhất, và tổng thuế cố định của mọi dòng như
+  thế cùng thuế suất lệch tổng số tính được không quá một đơn vị; không thì dùng số tính được (thuế suất đã đổi từ
+  lúc bán). Dòng miễn thuế, không chịu thuế hay 0% không bao giờ giữ thuế cố định. Dòng được tính thuế theo nhóm cùng chế độ giá, làm tròn một lần mỗi thuế suất trong nhóm; hoá đơn vẫn ghi
   mỗi dòng giá chưa thuế, thuế suất và tiền thuế (NĐ 123/2020/NĐ-CP Điều 10, sửa bởi NĐ 70/2025/NĐ-CP — cần đối chiếu
-  văn bản gốc).
+  văn bản gốc). Nhà cung cấp hoá đơn điện tử luôn nhận đơn giá **chưa thuế**: với dòng giá gồm thuế là tiền chưa thuế
+  chia số lượng, làm tròn lên, phần dư (dưới một đơn vị tiền nhỏ nhất mỗi đơn vị số lượng) gửi là chiết khấu của dòng,
+  nên tiền chưa thuế của dòng giữ đúng.
 
 `POST /api/v1/tax/withholding` tính số sàn khấu trừ khi trả tiền cho người bán. Tool MCP: `tax.quote`,
 `tax.rates`.

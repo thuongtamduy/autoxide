@@ -50697,7 +50697,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Money",
-                "description": "The tax the selling module gave for this line; `tax` equals it unless the rate changed since."
+                "description": "The tax the selling module gave for this line; `tax` equals it unless it did not match the computed tax."
               },
               {
                 "type": "null"
@@ -50795,7 +50795,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Money",
-                "description": "Tax the selling module already computed for this line (e.g. the shipping fee of an order), on a sales\ndocument. Kept when it is within one minor unit of the tax computed for the line on the document's tax\ndate; otherwise (the rate changed since) the computed tax is used. With a tax-inclusive price, the line\ntotal stays the line amount and the tax is taken out of it; otherwise the tax is added to it."
+                "description": "Tax the selling module already computed for this line (e.g. the shipping fee of an order), on a sales\ndocument. Kept when the tax computed for the line on the document's tax date is above zero and within one\nminor unit of it, and the fixed taxes of all lines at that rate add up to within one minor unit of the\ncomputed ones; otherwise (the rate changed since) the computed tax is used. An exempt, non-taxable or 0%\nline never keeps it. With a tax-inclusive price, the line\ntotal stays the line amount and the tax is taken out of it; otherwise the tax is added to it."
               },
               {
                 "type": "null"

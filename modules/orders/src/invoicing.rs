@@ -272,11 +272,12 @@ fn link_kind_of(kind: &str) -> String {
     if kind == "cash_register_invoice" { "cash_register" } else { "sales" }.to_owned()
 }
 
-/// Hoá đơn bán (không phải điều chỉnh) khác số đơn đã chốt (LG-10): đơn trộn hai chế độ giá; thuế của một dòng
-/// hoá đơn lệch quá [`TOLERANCE`] so với thuế đơn đã tính cho dòng đó (khớp theo SKU, phí giao: dòng không có mã —
-/// so tiền thuế, không so thuế suất: hàng chịu nhiều tầng thuế như TTĐB rồi GTGT có thuế dòng khác `trước thuế ×
-/// suất GTGT`, kiểm độc lập #575, V4); hay tổng hoá đơn lệch tổng đơn quá [`TOLERANCE`] mỗi dòng. Ngưỡng cho phép
-/// hoá đơn làm tròn thuế theo cách của nó (vd phí giao gồm thuế ghi trên hoá đơn giá chưa thuế lệch tối đa 1 đồng).
+/// Hoá đơn bán (không phải điều chỉnh) khác số đơn đã chốt (LG-10): thuế của một dòng hoá đơn lệch quá
+/// [`TOLERANCE`] so với thuế đơn đã tính cho dòng đó (khớp theo SKU, phí giao: dòng không có mã — so tiền thuế, không
+/// so thuế suất: hàng chịu nhiều tầng thuế như TTĐB rồi GTGT có thuế dòng khác `trước thuế × suất GTGT`, kiểm độc lập
+/// #575, V4); hay tổng hoá đơn lệch tổng đơn quá [`TOLERANCE`] mỗi dòng. Hoá đơn giữ chế độ giá của từng dòng đơn và
+/// thuế phí giao đơn đã chốt (D-20261130-invoice-line-price-mode); ngưỡng còn cho hoá đơn cũ lập theo một chế độ giá,
+/// làm tròn thuế theo cách của nó (vd phí giao gồm thuế ghi trên hoá đơn giá chưa thuế lệch tối đa 1 đồng).
 pub(crate) fn differs_from_order(
     settled: &Settled,
     link_kind: &str,

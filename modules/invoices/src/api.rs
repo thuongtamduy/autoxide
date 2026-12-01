@@ -109,8 +109,10 @@ pub struct NewDocumentLine {
     /// shipping fee that includes it).
     pub prices_include_tax: Option<bool>,
     /// Tax the selling module already computed for this line (e.g. the shipping fee of an order), on a sales
-    /// document. Kept when it is within one minor unit of the tax computed for the line on the document's tax
-    /// date; otherwise (the rate changed since) the computed tax is used. With a tax-inclusive price, the line
+    /// document. Kept when the tax computed for the line on the document's tax date is above zero and within one
+    /// minor unit of it, and the fixed taxes of all lines at that rate add up to within one minor unit of the
+    /// computed ones; otherwise (the rate changed since) the computed tax is used. An exempt, non-taxable or 0%
+    /// line never keeps it. With a tax-inclusive price, the line
     /// total stays the line amount and the tax is taken out of it; otherwise the tax is added to it.
     pub fixed_tax: Option<Money>,
 }
@@ -285,7 +287,7 @@ pub struct DocumentLine {
     pub total: Money,
     /// The line's own price mode (`true`: its price includes tax); `null`: the document's.
     pub prices_include_tax: Option<bool>,
-    /// The tax the selling module gave for this line; `tax` equals it unless the rate changed since.
+    /// The tax the selling module gave for this line; `tax` equals it unless it did not match the computed tax.
     pub fixed_tax: Option<Money>,
 }
 

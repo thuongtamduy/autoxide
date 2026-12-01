@@ -85,12 +85,20 @@ async fn chung_tu_phat_hanh_duoc_gui_qua_sepay_va_duoc_chap_nhan() {
         let line = NewDocumentLine::new("Service fee", rust_decimal::Decimal::ONE, Money::new(200_000, Currency::VND))
             .service()
             .tax_category("vat.standard");
+        // Dòng nhập giá gồm thuế (phí giao như đơn gửi sang, kiểm độc lập #733): SePay phải nhận đơn giá chưa thuế.
+        let shipping = NewDocumentLine::new("Shipping", rust_decimal::Decimal::ONE, Money::new(30_000, Currency::VND))
+            .service()
+            .tax_category("vat.standard")
+            .prices_include_tax(true);
+        let boxes = NewDocumentLine::new("Box", rust_decimal::Decimal::new(3, 0), Money::new(10_001, Currency::VND))
+            .tax_category("vat.standard")
+            .prices_include_tax(true);
         let document = NewDocument::new(
             root_of(DEFAULT_TENANT),
             "vat_invoice",
             Currency::VND,
             Buyer::business("Buyer Co", "0101234567"),
-            vec![line],
+            vec![line, shipping, boxes],
             "demo",
             "R-1",
         );
@@ -133,6 +141,24 @@ async fn chung_tu_phat_hanh_duoc_gui_qua_sepay_va_duoc_chap_nhan() {
         assert_eq!(sent["provider_account_id"], ACCOUNT);
         assert_eq!(sent["buyer"]["tax_code"], "0101234567");
         assert_eq!(sent["items"][0]["unit_price"], 200_000);
+        // Dòng giá gồm thuế: đơn giá gửi đi là giá chưa thuế, thành tiền chưa thuế (đơn giá × số lượng − chiết khấu)
+        // cộng thuế đúng bằng số khách trả; tổng hoá đơn khớp tổng các dòng.
+        let amount = |item: &Value| {
+            let quantity = item["quantity"].as_i64().unwrap();
+            let discount = item.get("discount_amount").map_or(0, |value| value.as_i64().unwrap());
+            item["unit_price"].as_i64().unwrap() * quantity - discount
+        };
+        let tax = |item: &Value| item["tax_amount"].as_i64().unwrap();
+        let shipping = &sent["items"][1];
+        assert!(tax(shipping) > 0, "{shipping}");
+        assert_eq!(shipping["unit_price"].as_i64().unwrap() + tax(shipping), 30_000, "{shipping}");
+        assert!(shipping.get("discount_amount").is_none(), "{shipping}");
+        let boxes = &sent["items"][2];
+        assert_eq!(amount(boxes) + tax(boxes), 30_003, "{boxes}");
+        assert!(boxes.get("discount_amount").map_or(0, |value| value.as_i64().unwrap()) < 3, "{boxes}");
+        let items = sent["items"].as_array().unwrap();
+        let total: i64 = items.iter().map(|item| amount(item) + tax(item)).sum();
+        assert_eq!(sent["total_amount"], total);
         assert_eq!(sent["currency"], "VND");
 
         // Hỏi lại: cơ quan thuế đã cấp mã.

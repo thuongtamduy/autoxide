@@ -79,10 +79,15 @@ curl -X POST https://api.example.com/api/v1/tax/quote \
 - **Invoice lines: price mode and fixed tax.** A document has a default price mode (`prices_include_tax`); a
   line can set its own (`lines[].prices_include_tax`), so one invoice can mix both. A line of a sales document can
   carry the tax its selling module already computed (`lines[].fixed_tax`, e.g. an order's shipping fee): it is kept
-  when it is within one minor unit of the tax computed for the line on the invoice's tax date, otherwise the computed
-  tax is used (the rate changed since the sale). Lines are taxed in groups of the same price mode, rounding once per
+  when the tax computed for the line on the invoice's tax date is above zero and within one minor unit of it, and the
+  fixed taxes of all such lines at that rate add up to within one minor unit of the computed ones; otherwise the
+  computed tax is used (the rate changed since the sale). An exempt, non-taxable or 0% line never keeps a
+  fixed tax. Lines are taxed in groups of the same price mode, rounding once per
   rate in each group; the invoice still shows, for every line, the amount before tax, the rate and the tax
-  (Decree 123/2020/ND-CP Article 10 as amended by Decree 70/2025/ND-CP — check the originals).
+  (Decree 123/2020/ND-CP Article 10 as amended by Decree 70/2025/ND-CP — check the originals). An e-invoice provider
+  always receives the unit price **before tax**: for a tax-inclusive line it is the pre-tax amount divided by the
+  quantity, rounded up, and the remainder (less than one minor unit per unit of quantity) is sent as the line's
+  discount, so the line's pre-tax amount stays exact.
 
 `POST /api/v1/tax/withholding` computes what a platform withholds from a payment to a seller.
 MCP tools: `tax.quote`, `tax.rates`.

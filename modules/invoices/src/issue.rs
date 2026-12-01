@@ -514,12 +514,21 @@ impl InvoicesService {
         for item in lines.iter().filter(|item| item.kind != "note") {
             let net = Money::new(item.net_minor, currency);
             let tax = Money::new(item.tax_minor, currency);
+            // Đơn giá gửi đi là giá chưa thuế, kể cả khi dòng nhập giá gồm thuế (kiểm độc lập #733).
+            let unit_price = crate::line_tax::invoiced_unit_price(
+                Money::new(item.unit_price_minor, currency),
+                autoxide_kernel::decimal::from_column(&item.quantity)?,
+                Money::new(item.discount_minor, currency),
+                net,
+                Money::new(item.total_minor, currency),
+                item.tax_inclusive.unwrap_or(row.prices_include_tax),
+            )?;
             items.push(
                 EInvoiceLine::new(
                     item.line_no,
                     &item.description,
                     &item.quantity,
-                    Money::new(item.unit_price_minor, currency),
+                    unit_price,
                     net,
                     tax,
                 )
