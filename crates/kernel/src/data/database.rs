@@ -318,7 +318,7 @@ pub fn is_transient(error: &(dyn std::error::Error + 'static)) -> bool {
 }
 
 /// The database error code (Postgres SQLSTATE, SQLite result code) in `error`, if any.
-fn database_code(error: &DbErr) -> Option<String> {
+pub(crate) fn database_code(error: &DbErr) -> Option<String> {
     let runtime = match error {
         DbErr::Conn(runtime) | DbErr::Exec(runtime) | DbErr::Query(runtime) => runtime,
         _ => return None,

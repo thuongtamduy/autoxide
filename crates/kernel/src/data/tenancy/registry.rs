@@ -600,6 +600,25 @@ impl DatabaseRegistry {
         })
     }
 
+    /// The database a placement points to, as a key equal for two placements on the same database (scheme, host,
+    /// port, database name or file; no user or password): `autoxide upgrade --parallel` migrates those one after
+    /// the other. `None` when the URL cannot be read (the migration then reports why).
+    pub(crate) async fn placement_target(&self, id: PlacementId) -> Option<String> {
+        if id == MAIN_PLACEMENT {
+            return Some("main".to_owned());
+        }
+        let select = Query::select()
+            .column(Alias::new("url_sealed"))
+            .from(Alias::new("kernel_placements"))
+            .and_where(Expr::col(Alias::new("id")).eq(id.as_uuid()))
+            .to_owned();
+        let row = self.0.control.read().query_one(&select).await.ok()??;
+        let sealed: Option<String> = row.try_get("", "url_sealed").ok()?;
+        let Some(sealed) = sealed else { return Some("main".to_owned()) };
+        let url = self.unseal(id, PLACEMENT_URL, &sealed).await.ok()?;
+        Some(target_key(&url))
+    }
+
     /// Opens an encrypted placement URL. An unencrypted value (copied into the table by hand) is returned verbatim.
     async fn unseal(&self, id: PlacementId, purpose: &str, sealed: &str) -> Result<String, Error> {
         if !crate::secret::is_sealed(sealed) {
@@ -711,4 +730,44 @@ fn tenant_select() -> SelectStatement {
             Expr::col((placements, Alias::new("id"))).equals((tenants, Alias::new("placement_id"))),
         )
         .to_owned()
+}
+
+// Khoá "cùng một database" của một URL: bỏ user, mật khẩu và tham số; host viết thường; port mặc định của Postgres
+// điền vào. URL không đọc được thì chính nó (không gộp nhầm).
+fn target_key(url: &str) -> String {
+    match url::Url::parse(url) {
+        Ok(parsed) => {
+            let host = parsed.host_str().unwrap_or_default().to_ascii_lowercase();
+            let port =
+                parsed.port().or_else(|| (parsed.scheme().starts_with("postgres")).then_some(5432));
+            let scheme =
+                if parsed.scheme().starts_with("postgres") { "postgres" } else { parsed.scheme() };
+            format!(
+                "{scheme}://{host}:{}{}",
+                port.unwrap_or(0),
+                parsed.path().trim_end_matches('/')
+            )
+        }
+        Err(_) => url.to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod target_tests {
+    use super::target_key;
+
+    #[test]
+    fn cung_database_cung_khoa() {
+        assert_eq!(
+            target_key("postgres://a:secret@DB.example:5432/t1?sslmode=require"),
+            target_key("postgresql://b@db.example/t1")
+        );
+        assert_ne!(target_key("postgres://db/t1"), target_key("postgres://db/t2"));
+        assert_eq!(
+            target_key("sqlite://data/p1.sqlite?mode=rwc"),
+            target_key("sqlite://data/p1.sqlite")
+        );
+        assert_ne!(target_key("sqlite://data/p1.sqlite"), target_key("sqlite://data/p2.sqlite"));
+        assert!(!target_key("postgres://u:secret@db/t1").contains("secret"));
+    }
 }
