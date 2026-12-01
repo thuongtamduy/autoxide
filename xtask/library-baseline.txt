@@ -10,7 +10,7 @@
 wrapped-libraries 7 modules/automations/Cargo.toml
 wrapped-libraries 7 modules/bookings/Cargo.toml
 wrapped-libraries 1 modules/catalog/Cargo.toml
-wrapped-libraries 7 modules/compliance/Cargo.toml
+wrapped-libraries 2 modules/compliance/Cargo.toml
 wrapped-libraries 7 modules/conversations/Cargo.toml
 wrapped-libraries 7 modules/customers/Cargo.toml
 wrapped-libraries 6 modules/invoices/Cargo.toml

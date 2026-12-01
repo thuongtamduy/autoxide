@@ -11,7 +11,7 @@ use autoxide_kernel::identity::IdentityVerifier;
 use autoxide_kernel::tenancy::DEFAULT_TENANT;
 use autoxide_kernel::unstable::sms::{SmsMessage, SmsReceipt, SmsSender};
 use autoxide_testkit::{FakeIdentityVerifier, FakeSmsSender, TestApp, TestDatabase};
-use axum::http::StatusCode;
+use autoxide_testkit::http::StatusCode;
 use sea_orm::sea_query::Expr;
 use sea_orm::{EntityTrait, PaginatorTrait};
 use serde_json::{Value, json};

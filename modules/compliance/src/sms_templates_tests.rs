@@ -8,7 +8,7 @@ use autoxide_auth::api::{AuthExtensions, PhoneCodes};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::unstable::sms::SmsSender;
 use autoxide_testkit::{FakeSmsSender, TestApp, TestDatabase};
-use axum::http::{Method, StatusCode};
+use autoxide_testkit::http::{Method, StatusCode};
 use serde_json::{Value, json};
 
 use crate::tests::call;
@@ -31,7 +31,7 @@ async fn put_setting(app: &TestApp, name: &str, value: &str) -> (StatusCode, Val
         .send()
         .await
         .unwrap();
-    (answer.status(), answer.json())
+    (answer.status_code(), answer.json())
 }
 
 #[tokio::test]

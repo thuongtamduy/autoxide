@@ -8,7 +8,7 @@ use autoxide_kernel::job::{EnqueueOptions, Job, JobQueue};
 use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::StatusCode;
+use autoxide_testkit::http::StatusCode;
 use sea_orm::sea_query::Expr;
 use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, Statement};
 use serde::Serialize;

@@ -5,7 +5,7 @@ use autoxide_kernel::identity::{OutcomeStatus, VerificationOutcome};
 use autoxide_kernel::tenancy::DEFAULT_TENANT;
 use autoxide_kernel::time::{Date, Duration, Timestamp};
 use autoxide_testkit::TestDatabase;
-use axum::http::StatusCode;
+use autoxide_testkit::http::StatusCode;
 use sea_orm::{EntityTrait, Set};
 use serde_json::json;
 use uuid::Uuid;

@@ -368,11 +368,11 @@ async fn sai_lien_tiep_toi_tran_cung_thi_khoa_den_khi_mo_khoa() {
         let (status, _) =
             crate::tests::call(&app, "POST", "/phone-locks/unlock", "alice", Some(unlock.clone()))
                 .await;
-        assert_eq!(status, axum::http::StatusCode::FORBIDDEN);
+        assert_eq!(status, autoxide_testkit::http::StatusCode::FORBIDDEN);
         let (status, done) =
             crate::tests::call(&app, "POST", "/phone-locks/unlock", "admin", Some(unlock.clone()))
                 .await;
-        assert_eq!(status, axum::http::StatusCode::OK, "{done}");
+        assert_eq!(status, autoxide_testkit::http::StatusCode::OK, "{done}");
         assert_eq!(done["data"]["unlocked"], true);
         assert_eq!(unlock_events(&app).await, 1, "the unlock is in the audit log");
         let (_, again) =
@@ -396,12 +396,12 @@ async fn sai_lien_tiep_toi_tran_cung_thi_khoa_den_khi_mo_khoa() {
             Some(serde_json::json!({"phone": "0912000555"})),
         )
         .await;
-        assert_eq!(status, axum::http::StatusCode::CREATED, "{sent}");
+        assert_eq!(status, autoxide_testkit::http::StatusCode::CREATED, "{sent}");
         let id = sent["data"]["id"].as_str().unwrap();
         let body = serde_json::json!({"code": code_in(&sms, "+84912000555")});
         let uri = format!("/me/phone-verifications/{id}/confirm");
         let (status, confirmed) = crate::tests::call(&app, "POST", &uri, "alice", Some(body)).await;
-        assert_eq!(status, axum::http::StatusCode::OK, "{confirmed}");
+        assert_eq!(status, autoxide_testkit::http::StatusCode::OK, "{confirmed}");
         codes.send(&tenant, "0912000555", home).await.unwrap();
     })
     .await
@@ -557,7 +557,7 @@ async fn het_luot_gui_ma_dang_nhap_van_xac_minh_duoc_so() {
             Some(serde_json::json!({"phone": "0912000888"})),
         )
         .await;
-        assert_eq!(status, axum::http::StatusCode::CREATED, "{sent}");
+        assert_eq!(status, autoxide_testkit::http::StatusCode::CREATED, "{sent}");
     })
     .await
     .unwrap();
@@ -578,7 +578,7 @@ async fn dang_nhap_dung_khong_lam_het_han_ma_xac_minh() {
             Some(serde_json::json!({"phone": "0912000999"})),
         )
         .await;
-        assert_eq!(status, axum::http::StatusCode::CREATED, "{sent}");
+        assert_eq!(status, autoxide_testkit::http::StatusCode::CREATED, "{sent}");
         let id = sent["data"]["id"].as_str().unwrap().to_owned();
         let verification_code = code_in(&sms, "+84912000999");
         let signin = codes.send(&tenant, "0912000999", ip("198.51.100.90")).await.unwrap();
@@ -586,7 +586,7 @@ async fn dang_nhap_dung_khong_lam_het_han_ma_xac_minh() {
         let uri = format!("/me/phone-verifications/{id}/confirm");
         let body = serde_json::json!({"code": verification_code});
         let (status, confirmed) = crate::tests::call(&app, "POST", &uri, "alice", Some(body)).await;
-        assert_eq!(status, axum::http::StatusCode::OK, "{confirmed}");
+        assert_eq!(status, autoxide_testkit::http::StatusCode::OK, "{confirmed}");
     })
     .await
     .unwrap();
@@ -676,23 +676,23 @@ async fn xac_minh_so_co_han_muc_ma_sai_moi_ngay() {
 
         // alice nhập sai hai lần: mã đúng sau đó, và xin mã mới, đều 429.
         let (status, sent) = start("alice").await;
-        assert_eq!(status, axum::http::StatusCode::CREATED, "{sent}");
+        assert_eq!(status, autoxide_testkit::http::StatusCode::CREATED, "{sent}");
         let id = sent["data"]["id"].as_str().unwrap().to_owned();
         let right = code_in(&sms, "+84912000321");
         for _ in 0..2 {
             let (status, _) = confirm("alice", &id, &wrong_for(&right)).await;
-            assert_eq!(status, axum::http::StatusCode::UNPROCESSABLE_ENTITY);
+            assert_eq!(status, autoxide_testkit::http::StatusCode::UNPROCESSABLE_ENTITY);
         }
         let (status, problem) = confirm("alice", &id, &right).await;
-        assert_eq!(status, axum::http::StatusCode::TOO_MANY_REQUESTS, "{problem}");
+        assert_eq!(status, autoxide_testkit::http::StatusCode::TOO_MANY_REQUESTS, "{problem}");
         assert_eq!(problem["code"], "compliance.otp_daily_limit");
         let (status, problem) = start("alice").await;
-        assert_eq!(status, axum::http::StatusCode::TOO_MANY_REQUESTS, "{problem}");
+        assert_eq!(status, autoxide_testkit::http::StatusCode::TOO_MANY_REQUESTS, "{problem}");
         assert_eq!(problem["code"], "compliance.otp_daily_limit");
 
         // bob cùng số: không bị chặn.
         let (status, sent) = start("bob").await;
-        assert_eq!(status, axum::http::StatusCode::CREATED, "{sent}");
+        assert_eq!(status, autoxide_testkit::http::StatusCode::CREATED, "{sent}");
 
         // Quản trị viên mở khoá số đang khoá: hạn mức ngày của alice tính lại.
         set_failures(&app, &tenant, 95).await;
@@ -701,10 +701,10 @@ async fn xac_minh_so_co_han_muc_ma_sai_moi_ngay() {
             crate::tests::call(&app, "POST", "/phone-locks/unlock", "admin", Some(unlock)).await;
         assert_eq!(done["data"]["unlocked"], true, "{done}");
         let (status, sent) = start("alice").await;
-        assert_eq!(status, axum::http::StatusCode::CREATED, "{sent}");
+        assert_eq!(status, autoxide_testkit::http::StatusCode::CREATED, "{sent}");
         let id = sent["data"]["id"].as_str().unwrap().to_owned();
         let (status, done) = confirm("alice", &id, &code_in(&sms, "+84912000321")).await;
-        assert_eq!(status, axum::http::StatusCode::OK, "{done}");
+        assert_eq!(status, autoxide_testkit::http::StatusCode::OK, "{done}");
     })
     .await
     .unwrap();
