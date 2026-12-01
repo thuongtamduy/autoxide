@@ -398,6 +398,16 @@ impl TenantRelocations {
         let (prepared, _, _, context) = self.reopen(row).await?;
         let mut options = Options::parse(&row.options)?;
         let (source, target) = (prepared.source.id, prepared.target_id);
+        // Nút của nhánh (khi tách) đọc TRƯỚC khi mở transaction ghi của database điều khiển: đích có thể chính là
+        // database đó (placement `main`), và trên SQLite pool ghi chỉ có một kết nối — đọc qua nó trong lúc
+        // transaction đang giữ thì chờ mãi (`ConnectionAcquire(Timeout)`).
+        let branch = match prepared.kind {
+            RelocationKind::Split => Some(
+                super::plan::branch(context.target(), context.target_tenant(), prepared.org)
+                    .await?,
+            ),
+            RelocationKind::Merge => None,
+        };
         // Hook của module nhận handle mọi khách của lớp `db` bọc đúng transaction này; phần còn lại của bước
         // dùng transaction bên trong, commit một lần ở cuối.
         let control = crate::db::Tx {
@@ -421,10 +431,7 @@ impl TenantRelocations {
                 let from_root = self.root(source).await?;
                 options.from_root = Some(from_root);
                 options.to_root = Some(if options.keep_parent { from_root } else { target });
-                let branch =
-                    super::plan::branch(context.target(), context.target_tenant(), prepared.org)
-                        .await?;
-                domains = self.move_domains(transaction, source, target, Some(&branch)).await?;
+                domains = self.move_domains(transaction, source, target, branch.as_deref()).await?;
                 self.set_status(
                     transaction,
                     &[target],
