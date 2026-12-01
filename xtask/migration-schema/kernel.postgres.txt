@@ -890,3 +890,40 @@
     UNIQUE index kernel_event_deliveries_subscriber_idx (tenant_id, module, event_id, subscriber)
     index kernel_event_deliveries_module_sweep_idx (module, delivered_at, event_id)
     index kernel_event_deliveries_pending_sweep_idx (delivered_at, failed_at, next_attempt_at)
+
+## m0045_upgrade_records
+~ table kernel_backups
+    column id uuid NOT NULL
+    column database_key character varying(64) NOT NULL
+    column status character varying(16) NOT NULL
+    column active_key character varying(80) NULL
+    column storage_prefix character varying(255) NOT NULL
+    column started_at timestamp with time zone NOT NULL
+    column heartbeat_at timestamp with time zone NOT NULL
+    column finished_at timestamp with time zone NULL
+    column size_bytes bigint NULL
+    column rows bigint NULL
+    column files bigint NULL
+    column tables integer NULL
+    column autoxide_version character varying(32) NOT NULL
+    column error text NULL
+    column pinned_until timestamp with time zone NULL
+    UNIQUE index (auto) (active_key)
+    UNIQUE index (auto) (id)
+    index kernel_backups_database_started (database_key, started_at)
+~ table kernel_migration_runs
+    column id uuid NOT NULL
+    column placement character varying(64) NULL
+    column status character varying(16) NOT NULL
+    column requested_by uuid NULL
+    column result text NOT NULL
+    column error text NULL
+    column created_at timestamp with time zone NOT NULL
+    column updated_at timestamp with time zone NOT NULL
+    column active_key character varying(16) NULL
+    column kind character varying(16) NOT NULL DEFAULT 'placements'::character varying
+    column from_version character varying(32) NULL
+    column to_version character varying(32) NULL
+    column backup character varying(1024) NULL
+    UNIQUE index (auto) (id)
+    UNIQUE index kernel_migration_runs_active_key_idx (active_key)
