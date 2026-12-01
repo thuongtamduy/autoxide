@@ -120,6 +120,8 @@ impl Module for ReportingModule {
         );
         // Nhóm nút ngoài cây (D-232) để lọc / gom báo cáo.
         service.groups = context.require::<dyn autoxide_organizations::api::OrgGroups>().ok();
+        // Dời số liệu giữa hai kho cùng database (`rehome`) đi trong một transaction của handle mọi khách.
+        service.control = Some(context.kernel()?);
         let service = Arc::new(service);
         // Nghe đúng các event mà module khác khai số liệu cho nó.
         for (_, source) in sources {
