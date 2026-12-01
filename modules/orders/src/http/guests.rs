@@ -12,17 +12,15 @@ use std::sync::Arc;
 use autoxide_address::api::AddressInput;
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::{ClientInfo, ValidJson};
+use autoxide_kernel::http::{
+    ClientInfo, Headers, Path, Schema, State, ValidJson, Validate, endpoint,
+};
 use autoxide_kernel::response::{Created, Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
-use axum::extract::{Path, State};
-use axum::http::HeaderMap;
-use axum::response::Response;
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use utoipa::ToSchema;
 use uuid::Uuid;
-use validator::Validate;
 
 use super::dto::OrderResponse;
 use crate::guests::{
@@ -32,10 +30,9 @@ use crate::guests::{
 use crate::service::OrdersService;
 
 /// `Idempotency-Key` của request (không bắt buộc với thao tác vãng lai).
-pub(super) fn idempotency_key(headers: &HeaderMap) -> Option<String> {
+pub(super) fn idempotency_key(headers: &Headers) -> Option<String> {
     headers
         .get("idempotency-key")
-        .and_then(|value| value.to_str().ok())
         .map(str::trim)
         .filter(|key| !key.is_empty() && key.len() <= 200)
         .map(str::to_owned)
@@ -44,14 +41,14 @@ pub(super) fn idempotency_key(headers: &HeaderMap) -> Option<String> {
 pub(super) async fn access(
     service: &OrdersService,
     tenant: &TenantContext,
-    headers: &HeaderMap,
+    headers: &Headers,
 ) -> Result<GuestAccess, Error> {
-    let token = headers.get(ORDER_TOKEN).and_then(|value| value.to_str().ok());
+    let token = headers.get(ORDER_TOKEN);
     service.guest_access(tenant, token).await
 }
 
 /// Look up a guest order.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = OrdersLookupRequest)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct LookupRequest {
@@ -64,7 +61,7 @@ pub(crate) struct LookupRequest {
 }
 
 /// A one-time code was sent by SMS.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = OrdersCodeSent)]
 pub(crate) struct CodeSentResponse {
     /// Id of the code: confirm with it.
@@ -96,10 +93,10 @@ impl From<CodeSent> for CodeSentResponse {
 /// `POST /public/orders/lookup/{lookup_id}/confirm`. A wrong phone number and an unknown order
 /// number get the same answer. Limited per order number and phone number
 /// (`AUTOXIDE_ORDERS_LOOKUP_PER_HOUR`) and per client address.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/public/orders/lookup",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "lookup_guest_order",
     security(()),
     request_body = LookupRequest,
@@ -122,7 +119,7 @@ pub(crate) async fn lookup(
 }
 
 /// The one-time code received by SMS.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = OrdersLookupConfirmRequest)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ConfirmRequest {
@@ -132,7 +129,7 @@ pub(crate) struct ConfirmRequest {
 }
 
 /// Access to one guest order.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = OrdersAccessToken)]
 pub(crate) struct AccessResponse {
     /// Send it in the `Order-Token` header to see and act on this one order. Returned once.
@@ -155,10 +152,10 @@ impl From<AccessIssued> for AccessResponse {
 ///
 /// Public. A right code gives an access token for this one order (valid for
 /// `AUTOXIDE_ORDERS_LOOKUP_TOKEN_MINUTES`). A code works once and fails after 5 wrong tries.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/public/orders/lookup/{id}/confirm",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "confirm_guest_order_lookup",
     security(()),
     params(("id" = Uuid, Path, description = "`lookup_id` of the code sent.")),
@@ -179,7 +176,7 @@ pub(crate) async fn confirm_lookup(
 }
 
 /// Contact of a guest order, masked.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = OrdersMaskedContact)]
 pub(crate) struct MaskedContactResponse {
     /// Initials of family and middle names, then the given name (`N. V. An`).
@@ -189,7 +186,7 @@ pub(crate) struct MaskedContactResponse {
 }
 
 /// An order seen with an `Order-Token`: personal data is masked.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = OrdersGuestOrder)]
 pub(crate) struct GuestOrderResponse {
     #[serde(flatten)]
@@ -226,10 +223,10 @@ async fn guest_view(
 ///
 /// Public with the `Order-Token` header: only the order the token opens. Phone, name and address
 /// are masked.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/public/orders/{id}",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "get_guest_order",
     security(()),
     params(
@@ -245,7 +242,7 @@ async fn guest_view(
 pub(crate) async fn get_guest_order(
     State(service): State<Arc<OrdersService>>,
     tenant: TenantContext,
-    headers: HeaderMap,
+    headers: Headers,
     Path(id): Path<Uuid>,
 ) -> Result<Data<GuestOrderResponse>, Error> {
     let access = access(&service, &tenant, &headers).await?;
@@ -254,7 +251,7 @@ pub(crate) async fn get_guest_order(
 }
 
 /// Cancel a guest order.
-#[derive(Debug, Default, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Default, Deserialize, Validate, Schema)]
 #[schema(as = OrdersGuestCancelRequest)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct GuestCancelRequest {
@@ -267,10 +264,10 @@ pub(crate) struct GuestCancelRequest {
 /// Public with the `Order-Token` header. Same rule as for signed-in buyers: allowed until the
 /// status the shop's policy says (`orders.buyer_cancel_until`); a paid order is refunded through
 /// the payment partner. Sending the same `Idempotency-Key` again returns the order.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/public/orders/{id}/cancel",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "cancel_guest_order",
     security(()),
     params(
@@ -290,10 +287,10 @@ pub(crate) struct GuestCancelRequest {
 pub(crate) async fn cancel_guest_order(
     State(service): State<Arc<OrdersService>>,
     tenant: TenantContext,
-    headers: HeaderMap,
+    headers: Headers,
     Path(id): Path<Uuid>,
     ValidJson(input): ValidJson<GuestCancelRequest>,
-) -> Result<Response, Error> {
+) -> Result<autoxide_kernel::http::Replayed<Data<GuestOrderResponse>>, Error> {
     let access = access(&service, &tenant, &headers).await?;
     let key = idempotency_key(&headers).unwrap_or_else(|| Uuid::now_v7().to_string());
     let submitted = service.guest_cancel(&tenant, &access, id, input.reason, &key).await?;
@@ -305,10 +302,10 @@ pub(crate) async fn cancel_guest_order(
 ///
 /// Public with the `Order-Token` header. Sends a second one-time code by SMS to the phone number of
 /// the order; only this token can use it. Only while the goods have not left the warehouse.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/public/orders/{id}/address/otp",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "send_guest_address_code",
     security(()),
     params(
@@ -327,7 +324,7 @@ pub(crate) async fn cancel_guest_order(
 pub(crate) async fn send_address_code(
     State(service): State<Arc<OrdersService>>,
     tenant: TenantContext,
-    headers: HeaderMap,
+    headers: Headers,
     Path(id): Path<Uuid>,
 ) -> Result<Data<CodeSentResponse>, Error> {
     let access = access(&service, &tenant, &headers).await?;
@@ -336,7 +333,7 @@ pub(crate) async fn send_address_code(
 }
 
 /// A new delivery address.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = OrdersGuestAddressRequest)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct AddressRequest {
@@ -357,10 +354,10 @@ pub(crate) struct AddressRequest {
 /// Public with the `Order-Token` header and the second code. Only before the goods leave the
 /// warehouse (no shipment requested yet). The shipping fee is computed again for the same shipping
 /// method: when it changes, nothing changes and the answer is `orders.address_change_needs_payment`.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/public/orders/{id}/address",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "change_guest_order_address",
     security(()),
     params(
@@ -380,10 +377,10 @@ pub(crate) struct AddressRequest {
 pub(crate) async fn change_address(
     State(service): State<Arc<OrdersService>>,
     tenant: TenantContext,
-    headers: HeaderMap,
+    headers: Headers,
     Path(id): Path<Uuid>,
     ValidJson(input): ValidJson<AddressRequest>,
-) -> Result<Response, Error> {
+) -> Result<autoxide_kernel::http::Replayed<Data<GuestOrderResponse>>, Error> {
     let access = access(&service, &tenant, &headers).await?;
     let key = idempotency_key(&headers).unwrap_or_else(|| Uuid::now_v7().to_string());
     let change = AddressChange {
@@ -398,7 +395,7 @@ pub(crate) async fn change_address(
 }
 
 /// A message to customer support about an order.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = OrdersSupportRequest)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SupportRequest {
@@ -407,7 +404,7 @@ pub(crate) struct SupportRequest {
 }
 
 /// The support ticket opened.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = OrdersSupportTicket)]
 pub(crate) struct SupportTicketResponse {
     ticket_id: Uuid,
@@ -431,10 +428,10 @@ impl From<autoxide_support::api::TicketRef> for SupportTicketResponse {
 ///
 /// Public with the `Order-Token` header. The ticket is linked to the order; the asker is the phone
 /// number proved by the code. Sending the same `Idempotency-Key` again returns the same ticket.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/public/orders/{id}/support",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "open_guest_order_support",
     security(()),
     params(
@@ -453,7 +450,7 @@ impl From<autoxide_support::api::TicketRef> for SupportTicketResponse {
 pub(crate) async fn guest_support(
     State(service): State<Arc<OrdersService>>,
     tenant: TenantContext,
-    headers: HeaderMap,
+    headers: Headers,
     Path(id): Path<Uuid>,
     ValidJson(input): ValidJson<SupportRequest>,
 ) -> Result<Created<SupportTicketResponse>, Error> {
@@ -468,10 +465,10 @@ pub(crate) async fn guest_support(
 ///
 /// Signed in: an order you placed. The ticket is linked to the order. Sending the same
 /// `Idempotency-Key` again returns the same ticket.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/me/orders/{id}/support",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "open_my_order_support",
     params(
         ("id" = Uuid, Path, description = "Id of the order."),
@@ -489,7 +486,7 @@ pub(crate) async fn my_order_support(
     State(service): State<Arc<OrdersService>>,
     tenant: TenantContext,
     principal: Principal,
-    headers: HeaderMap,
+    headers: Headers,
     Path(id): Path<Uuid>,
     ValidJson(input): ValidJson<SupportRequest>,
 ) -> Result<Created<SupportTicketResponse>, Error> {
@@ -501,7 +498,7 @@ pub(crate) async fn my_order_support(
 }
 
 /// Attach guest orders to your account.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = OrdersClaimRequest)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ClaimRequest {
@@ -511,7 +508,7 @@ pub(crate) struct ClaimRequest {
 }
 
 /// Guest orders attached to your account.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = OrdersClaimed)]
 pub(crate) struct ClaimResponse {
     order_ids: Vec<Uuid>,
@@ -521,10 +518,10 @@ pub(crate) struct ClaimResponse {
 ///
 /// Signed in. The lookup token proves the phone number (by the one-time code); every guest order
 /// of this shop with that phone number becomes yours. Calling again changes nothing more.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/me/orders/claim",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "claim_guest_orders",
     request_body = ClaimRequest,
     responses(

@@ -4,11 +4,11 @@
 
 use super::CatalogExt as _;
 use autoxide_kernel::tenancy::ScopeExt;
+use autoxide_kernel::time::Duration as Span;
 use autoxide_kernel::time::Timestamp;
 use autoxide_ledger::api::Side;
 use autoxide_testkit::TestDatabase;
-use axum::http::StatusCode;
-use jiff::SignedDuration;
+use autoxide_testkit::http::StatusCode;
 use sea_orm::sea_query::Expr;
 use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, Statement};
 use serde_json::{Value, json};
@@ -53,7 +53,7 @@ pub(super) async fn transition(
         request = request.header("If-Match", etag);
     }
     let answer = request.send().await.unwrap();
-    (answer.status(), answer.json())
+    (answer.status_code(), answer.json())
 }
 
 pub(super) async fn etag(shop: &Shop, id: Uuid) -> String {
@@ -248,7 +248,7 @@ async fn shipment_request_and_carrier_events_drive_the_order_and_post_balanced_r
         order::Entity::update_many()
             .col_expr(
                 order::Column::DeliveredAt,
-                Expr::value(Timestamp::now() - SignedDuration::from_hours(24 * 8)),
+                Expr::value(Timestamp::now() - Span::from_hours(24 * 8)),
             )
             .filter(order::Column::Id.eq(id))
             .scoped(&tenant)
@@ -275,7 +275,7 @@ async fn unaccepted_order_is_cancelled_after_acceptance_hours() {
         order::Entity::update_many()
             .col_expr(
                 order::Column::ConfirmedAt,
-                Expr::value(Timestamp::now() - SignedDuration::from_hours(5)),
+                Expr::value(Timestamp::now() - Span::from_hours(5)),
             )
             .filter(order::Column::Id.eq(id))
             .exec(shop.database().write())

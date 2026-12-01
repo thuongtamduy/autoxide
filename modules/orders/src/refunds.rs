@@ -422,7 +422,7 @@ impl OrdersService {
 /// Nghe `ledger.payment_refunded` (chỉ khoản của `orders`).
 pub(crate) struct LedgerRefunds(pub Arc<OrdersService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl EventHandler for LedgerRefunds {
     async fn handle(&self, event: &Delivered) -> Result<(), Error> {
         let payload = &event.payload;
@@ -436,7 +436,7 @@ impl EventHandler for LedgerRefunds {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl crate::api::OrderRefunds for OrdersService {
     async fn refund(
         &self,

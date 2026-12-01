@@ -81,7 +81,7 @@ mod tests {
 
     struct Split;
 
-    #[async_trait::async_trait]
+    #[autoxide_kernel::async_trait]
     impl SellerSplit for Split {
         async fn split(
             &self,
@@ -94,7 +94,7 @@ mod tests {
 
     struct Groups;
 
-    #[async_trait::async_trait]
+    #[autoxide_kernel::async_trait]
     impl BuyerGroups for Groups {
         async fn profile_of(
             &self,

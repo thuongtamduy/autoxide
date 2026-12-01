@@ -49581,7 +49581,7 @@ export interface paths {
   "/api/v1/orders/carts/{id}/merge": {
     /** Merge a guest cart into your cart. */
     post: {
-      parameters: { header: { "Cart-Token": string; "Accept-Language"?: string }; path: { id: string }; };
+      parameters: { header: { "Cart-Token": string; "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       responses: {
         200: Data_OrdersCart;
         401: Problem;
@@ -49626,7 +49626,7 @@ export interface paths {
   "/api/v1/orders/carts/{id}/vouchers": {
     /** Use vouchers of your wallet for the cart. */
     put: {
-      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; };
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       requestBody: SetOrdersCartVouchersRequest;
       responses: {
         200: Data_OrdersCart;
@@ -49675,7 +49675,7 @@ export interface paths {
   "/api/v1/orders/me/orders/claim": {
     /** Attach your guest orders to your account. */
     post: {
-      parameters: { header: { "Accept-Language"?: string }; };
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; };
       requestBody: OrdersClaimRequest;
       responses: {
         200: Data_OrdersClaimed;
@@ -49704,7 +49704,7 @@ export interface paths {
   "/api/v1/orders/me/orders/{id}/cancel": {
     /** Cancel one of your orders. */
     post: {
-      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; };
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       requestBody: CancelMyOrderRequest;
       responses: {
         200: Data_OrdersOrder;
@@ -49750,7 +49750,7 @@ export interface paths {
   "/api/v1/orders/me/orders/{id}/invoice": {
     /** Ask for the invoice of one of your orders. */
     post: {
-      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; };
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       requestBody: OrdersInvoiceRequest;
       responses: {
         200: Data_OrdersInvoiceRequested;
@@ -49767,7 +49767,7 @@ export interface paths {
   "/api/v1/orders/me/orders/{id}/lines/{line_id}/review": {
     /** Edit your review of an item. */
     put: {
-      parameters: { header: { "Accept-Language"?: string }; path: { id: string; line_id: string }; };
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string; line_id: string }; };
       requestBody: OrdersReviewRequest;
       responses: {
         200: Data_OrdersReview;
@@ -49782,7 +49782,7 @@ export interface paths {
     };
     /** Review an item you received. */
     post: {
-      parameters: { header: { "Accept-Language"?: string }; path: { id: string; line_id: string }; };
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string; line_id: string }; };
       requestBody: OrdersReviewRequest;
       responses: {
         201: Data_OrdersReview;
@@ -49816,7 +49816,7 @@ export interface paths {
   "/api/v1/orders/me/orders/{id}/payments": {
     /** Pay the balance of your order. */
     post: {
-      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; };
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       responses: {
         200: Data_OrdersPaymentAction;
         202: Record<string, unknown>;
@@ -49832,7 +49832,7 @@ export interface paths {
   "/api/v1/orders/me/orders/{id}/returns": {
     /** Ask to return items. */
     post: {
-      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; };
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       requestBody: OrdersReturnRequest;
       responses: {
         201: Data_OrdersReturn;
@@ -49849,7 +49849,7 @@ export interface paths {
   "/api/v1/orders/me/orders/{id}/returns/preview": {
     /** Preview a return. */
     post: {
-      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; };
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       requestBody: OrdersReturnRequest;
       responses: {
         200: Data_OrdersReturnPreview;
@@ -49926,7 +49926,7 @@ export interface paths {
   "/api/v1/orders/pos/quote": {
     /** Price a cart at the counter. */
     post: {
-      parameters: { header: { "Accept-Language"?: string }; };
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; };
       requestBody: OrdersPosQuoteRequest;
       responses: {
         200: Data_OrdersPosQuote;
@@ -49943,7 +49943,7 @@ export interface paths {
   "/api/v1/orders/pos/sales": {
     /** Sell at the counter. */
     post: {
-      parameters: { header: { "Accept-Language"?: string }; };
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; };
       requestBody: OrdersPosSaleRequest;
       responses: {
         200: Data_OrdersPosSale;
@@ -49961,7 +49961,7 @@ export interface paths {
   "/api/v1/orders/pos/shifts": {
     /** Open a cash register shift. */
     post: {
-      parameters: { header: { "Accept-Language"?: string }; };
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; };
       requestBody: OrdersOpenShiftRequest;
       responses: {
         201: Data_OrdersPosShift;
@@ -49977,7 +49977,7 @@ export interface paths {
   "/api/v1/orders/pos/shifts/{id}/approve": {
     /** Approve the cash difference of a shift. */
     post: {
-      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; };
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       responses: {
         200: Data_OrdersPosShift;
         202: Record<string, unknown>;
@@ -49993,7 +49993,7 @@ export interface paths {
   "/api/v1/orders/pos/shifts/{id}/close": {
     /** Close a cash register shift. */
     post: {
-      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; };
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       requestBody: OrdersCloseShiftRequest;
       responses: {
         200: Data_OrdersPosShift;
@@ -50010,7 +50010,7 @@ export interface paths {
   "/api/v1/orders/products/{product_id}/review-summaries": {
     /** Write an AI summary draft of a product's reviews. */
     post: {
-      parameters: { header: { "Accept-Language"?: string }; path: { product_id: string }; };
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { product_id: string }; };
       requestBody: OrdersSummaryRequest;
       responses: {
         201: Data_OrdersReviewSummary;
@@ -50221,7 +50221,7 @@ export interface paths {
   "/api/v1/orders/public/reviews/{id}/helpful": {
     /** Vote a review "helpful". */
     put: {
-      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; };
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       responses: {
         200: Data_OrdersReviewHelpful;
         401: Problem;
@@ -50234,7 +50234,7 @@ export interface paths {
     };
     /** Take back a "helpful" vote. */
     delete: {
-      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; };
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       responses: {
         200: Data_OrdersReviewHelpful;
         401: Problem;
@@ -50290,7 +50290,7 @@ export interface paths {
   "/api/v1/orders/returns/{id}/transitions": {
     /** Move a return forward. */
     post: {
-      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; };
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       requestBody: OrdersReturnTransitionRequest;
       responses: {
         200: Data_OrdersReturn;
@@ -50307,7 +50307,7 @@ export interface paths {
   "/api/v1/orders/review-summaries/{id}/approve": {
     /** Approve an AI summary draft. */
     post: {
-      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; };
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       responses: {
         200: Data_OrdersReviewSummary;
         401: Problem;
@@ -50322,7 +50322,7 @@ export interface paths {
   "/api/v1/orders/review-summaries/{id}/reject": {
     /** Reject an AI summary draft. */
     post: {
-      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; };
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       responses: {
         200: Data_OrdersReviewSummary;
         401: Problem;
@@ -50364,7 +50364,7 @@ export interface paths {
   "/api/v1/orders/reviews/{id}/moderation": {
     /** Hide or reopen a review. */
     post: {
-      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; };
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       requestBody: OrdersModerateReviewRequest;
       responses: {
         200: Data_OrdersReview;
@@ -50380,7 +50380,7 @@ export interface paths {
   "/api/v1/orders/reviews/{id}/reply": {
     /** Answer a review publicly. */
     post: {
-      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; };
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       requestBody: OrdersReplyReviewRequest;
       responses: {
         200: Data_OrdersReview;
@@ -50422,7 +50422,7 @@ export interface paths {
     };
     /** Block a buyer from paying on delivery. */
     post: {
-      parameters: { header: { "Accept-Language"?: string }; };
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; };
       requestBody: OrdersCodBlockRequest;
       responses: {
         201: Data_OrdersCodBlock;
@@ -50437,7 +50437,7 @@ export interface paths {
   "/api/v1/orders/risk/cod-blocks/{id}": {
     /** Lift a cash-on-delivery block. */
     delete: {
-      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; };
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       responses: {
         200: Data_OrdersCodBlock;
         202: Record<string, unknown>;
@@ -50464,7 +50464,7 @@ export interface paths {
     };
     /** Add a cash-on-delivery rule. */
     post: {
-      parameters: { header: { "Accept-Language"?: string }; };
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; };
       requestBody: OrdersCodRuleRequest;
       responses: {
         201: Data_OrdersCodRule;
@@ -50479,7 +50479,7 @@ export interface paths {
   "/api/v1/orders/risk/cod-rules/{id}": {
     /** End a cash-on-delivery rule. */
     delete: {
-      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; };
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       responses: {
         200: Data_OrdersCodRule;
         202: Record<string, unknown>;
@@ -50508,7 +50508,7 @@ export interface paths {
   "/api/v1/orders/warranty-claims": {
     /** Receive a product for warranty. */
     post: {
-      parameters: { header: { "Accept-Language"?: string }; };
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; };
       requestBody: OrdersWarrantyClaimRequest;
       responses: {
         201: Data_OrdersWarrantyClaim;
@@ -50525,7 +50525,7 @@ export interface paths {
   "/api/v1/orders/warranty-claims/{id}/transitions": {
     /** Move a warranty claim on. */
     post: {
-      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; };
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       requestBody: OrdersWarrantyClaimTransition;
       responses: {
         200: Data_OrdersWarrantyClaim;
@@ -50556,7 +50556,7 @@ export interface paths {
   "/api/v1/orders/{id}/invoice": {
     /** Ask for the invoice of an order (staff). */
     post: {
-      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; };
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       requestBody: OrdersInvoiceRequest;
       responses: {
         200: Data_OrdersInvoiceRequested;
@@ -50573,7 +50573,7 @@ export interface paths {
   "/api/v1/orders/{id}/lines/{line_id}/serials": {
     /** Record serial numbers of an order line. */
     post: {
-      parameters: { header: { "Accept-Language"?: string }; path: { id: string; line_id: string }; };
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string; line_id: string }; };
       requestBody: OrdersSerialsRequest;
       responses: {
         200: Data_OrdersSerials;
@@ -50589,7 +50589,7 @@ export interface paths {
   "/api/v1/orders/{id}/payment-link": {
     /** Resend the payment of an order. */
     post: {
-      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; };
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       responses: {
         200: Data_Vec_OrdersPaymentAction;
         401: Problem;
@@ -50604,7 +50604,7 @@ export interface paths {
   "/api/v1/orders/{id}/pickup/handover": {
     /** Hand an order over at the counter. */
     post: {
-      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; };
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       requestBody: OrdersPickupHandoverRequest;
       responses: {
         200: Data_OrdersOrder;
@@ -50621,7 +50621,7 @@ export interface paths {
   "/api/v1/orders/{id}/pickup/ready": {
     /** Mark an order ready for collection. */
     post: {
-      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; };
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       responses: {
         200: Data_OrdersPickupReady;
         401: Problem;
@@ -50649,7 +50649,7 @@ export interface paths {
     };
     /** Refund an order. */
     post: {
-      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; };
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       requestBody: OrdersRefundRequest;
       responses: {
         200: Data_OrdersRefund;
@@ -50668,7 +50668,7 @@ export interface paths {
   "/api/v1/orders/{id}/shipments": {
     /** Request a shipment for an order. */
     post: {
-      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; };
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       requestBody: RequestOrderShipmentRequest;
       responses: {
         202: Data_OrdersShipmentRequested;
@@ -50685,7 +50685,7 @@ export interface paths {
   "/api/v1/orders/{id}/transitions": {
     /** Move an order through its lifecycle. */
     post: {
-      parameters: { header: { "If-Match": string; "Accept-Language"?: string }; path: { id: string }; };
+      parameters: { header: { "If-Match": string; "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       requestBody: OrdersTransitionRequest;
       responses: {
         200: Data_OrdersOrder;

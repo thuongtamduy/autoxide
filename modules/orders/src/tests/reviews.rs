@@ -12,7 +12,7 @@ use autoxide_kernel::event::Event;
 use autoxide_kernel::unstable::moderation::ModerationPolicy;
 use autoxide_testkit::TestDatabase;
 use autoxide_testkit::ai::FakeTextModel;
-use axum::http::StatusCode;
+use autoxide_testkit::http::StatusCode;
 use futures_util::future::join_all;
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -36,7 +36,7 @@ impl Event for UserDeleted {
 #[derive(Default)]
 struct Policy(std::sync::Mutex<Vec<String>>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl ModerationPolicy for Policy {
     async fn hide_reasons(
         &self,

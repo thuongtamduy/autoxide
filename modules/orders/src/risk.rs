@@ -17,8 +17,8 @@
 //! pháp của người bán — **cần người có chuyên môn xác nhận** và khách ghi vào sổ căn cứ xử lý của
 //! `compliance`.
 
+use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
 use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
@@ -85,7 +85,7 @@ pub(crate) fn subscriptions(service: &Arc<OrdersService>) -> Vec<Subscription> {
 
 struct Outcomes(Arc<OrdersService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl EventHandler for Outcomes {
     async fn handle(&self, event: &Delivered) -> Result<(), Error> {
         let after = &event.payload["after"];
@@ -405,7 +405,7 @@ impl OrdersService {
             ));
         }
         let at = now();
-        if expires_at <= at || expires_at > at + SignedDuration::from_hours(24 * 365) {
+        if expires_at <= at || expires_at > at + Duration::from_hours(24 * 365) {
             problems.push(FieldError::new(
                 "expires_at",
                 "range",

@@ -5,19 +5,17 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{
+    Headers, Params, Path, Query, Schema, State, ValidJson, Validate, endpoint,
+};
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
 use autoxide_kernel::reference::Submitted;
 use autoxide_kernel::response::{Created, Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_promotions::api::Eligibility;
-use axum::extract::{Path, Query, State};
-use axum::http::HeaderMap;
-use axum::response::{IntoResponse, Response};
+
 use serde::Deserialize;
-use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
-use validator::Validate;
 
 use super::dto::{CartResponse, CartSummaryResponse};
 use crate::api::Attribution;
@@ -28,13 +26,13 @@ use crate::service::OrdersService;
 /// Header mang token của giỏ vãng lai.
 pub(crate) const CART_TOKEN: &str = "cart-token";
 
-fn owner(principal: Option<&Principal>, headers: &HeaderMap) -> Result<Owner, Error> {
-    let token = headers.get(CART_TOKEN).and_then(|value| value.to_str().ok());
+fn owner(principal: Option<&Principal>, headers: &Headers) -> Result<Owner, Error> {
+    let token = headers.get(CART_TOKEN);
     Owner::of(principal, token).ok_or_else(errors::cart_token_invalid)
 }
 
 /// A new cart.
-#[derive(Debug, Default, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Default, Deserialize, Validate, Schema)]
 #[schema(as = CreateOrdersCartRequest)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CreateCartRequest {
@@ -53,10 +51,10 @@ pub(crate) struct CreateCartRequest {
 /// Public. Signed in: your cart at this shop (an existing active cart is returned with 200).
 /// Guest: the answer carries `cart_token` once — send it back in the `Cart-Token` header for
 /// every call on this cart.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/carts",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "create_orders_cart",
     security((), ("bearer" = [])),
     request_body = CreateCartRequest,
@@ -72,7 +70,7 @@ pub(crate) async fn create_cart(
     tenant: TenantContext,
     principal: Option<Principal>,
     ValidJson(input): ValidJson<CreateCartRequest>,
-) -> Result<Response, Error> {
+) -> Result<autoxide_kernel::response::Saved<CartResponse>, Error> {
     let created = service
         .create_cart(
             &tenant,
@@ -85,10 +83,13 @@ pub(crate) async fn create_cart(
     Ok(match created {
         Submitted::Created(new) => {
             let location = format!("/orders/carts/{}", new.view.cart.id);
-            Created::new(location, CartResponse::new(new.view, new.token)).into_response()
+            autoxide_kernel::response::Saved::Created(Created::new(
+                location,
+                CartResponse::new(new.view, new.token),
+            ))
         }
         Submitted::Replayed(new) => {
-            Data { data: CartResponse::new(new.view, None) }.into_response()
+            autoxide_kernel::response::Saved::Existing(CartResponse::new(new.view, None))
         }
     })
 }
@@ -97,10 +98,10 @@ pub(crate) async fn create_cart(
 ///
 /// Signed-in owner, or guest with the `Cart-Token` header. Prices, discounts, shipping fees and
 /// taxes are computed again by the server on every read; numbers sent by clients are never used.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/carts/{id}",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "get_orders_cart",
     security((), ("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the cart."), ("Cart-Token" = Option<String>, Header, description = "Token of a guest cart.")),
@@ -114,7 +115,7 @@ pub(crate) async fn get_cart(
     State(service): State<Arc<OrdersService>>,
     tenant: TenantContext,
     principal: Option<Principal>,
-    headers: HeaderMap,
+    headers: Headers,
     Path(id): Path<Uuid>,
 ) -> Result<Data<CartResponse>, Error> {
     let owner = owner(principal.as_ref(), &headers)?;
@@ -123,7 +124,7 @@ pub(crate) async fn get_cart(
 }
 
 /// The quantity of one product in the cart.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = SetOrdersCartLineRequest)]
 // Không `deny_unknown_fields`: giá / tổng client gửi kèm bị bỏ qua (đặc tả 45), không làm lỗi.
 pub(crate) struct SetLineRequest {
@@ -135,10 +136,10 @@ pub(crate) struct SetLineRequest {
 ///
 /// Signed-in owner, or guest with `Cart-Token`. Only the quantity is taken: prices are always the
 /// server's. Stock is checked but not held until checkout.
-#[utoipa::path(
+#[endpoint(
     put,
     path = "/carts/{id}/lines/{variant_id}",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "set_orders_cart_line",
     security((), ("bearer" = [])),
     params(
@@ -159,7 +160,7 @@ pub(crate) async fn set_line(
     State(service): State<Arc<OrdersService>>,
     tenant: TenantContext,
     principal: Option<Principal>,
-    headers: HeaderMap,
+    headers: Headers,
     Path((id, variant)): Path<(Uuid, Uuid)>,
     ValidJson(input): ValidJson<SetLineRequest>,
 ) -> Result<Data<CartResponse>, Error> {
@@ -169,7 +170,7 @@ pub(crate) async fn set_line(
 }
 
 /// Coupon codes of the cart.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = SetOrdersCartCodesRequest)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CodesRequest {
@@ -181,10 +182,10 @@ pub(crate) struct CodesRequest {
 ///
 /// Signed-in owner, or guest with `Cart-Token`. A code that does not apply does not fail: the
 /// cart lists it in `rejected_codes` with the reason.
-#[utoipa::path(
+#[endpoint(
     put,
     path = "/carts/{id}/codes",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "set_orders_cart_codes",
     security((), ("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the cart."), ("Cart-Token" = Option<String>, Header, description = "Token of a guest cart.")),
@@ -201,7 +202,7 @@ pub(crate) async fn set_codes(
     State(service): State<Arc<OrdersService>>,
     tenant: TenantContext,
     principal: Option<Principal>,
-    headers: HeaderMap,
+    headers: Headers,
     Path(id): Path<Uuid>,
     ValidJson(input): ValidJson<CodesRequest>,
 ) -> Result<Data<CartResponse>, Error> {
@@ -212,7 +213,7 @@ pub(crate) async fn set_codes(
 }
 
 /// Vouchers of the cart.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = SetOrdersCartVouchersRequest)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct VouchersRequest {
@@ -224,10 +225,10 @@ pub(crate) struct VouchersRequest {
 ///
 /// Signed-in owner only (vouchers live in an account's wallet). A voucher that does not apply is
 /// listed in `rejected_codes` with the reason.
-#[utoipa::path(
+#[endpoint(
     put,
     path = "/carts/{id}/vouchers",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "set_orders_cart_vouchers",
     params(("id" = Uuid, Path, description = "Id of the cart.")),
     request_body = VouchersRequest,
@@ -251,7 +252,7 @@ pub(crate) async fn set_vouchers(
 }
 
 /// Delivery of the cart.
-#[derive(Debug, Default, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Default, Deserialize, Validate, Schema)]
 #[schema(as = SetOrdersCartDeliveryRequest)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct DeliveryRequest {
@@ -272,10 +273,10 @@ pub(crate) struct DeliveryRequest {
 ///
 /// Signed-in owner, or guest with `Cart-Token`. The cart lists the delivery options for the
 /// address in `shipping.options`; choose one by its `option_key`.
-#[utoipa::path(
+#[endpoint(
     put,
     path = "/carts/{id}/delivery",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "set_orders_cart_delivery",
     security((), ("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the cart."), ("Cart-Token" = Option<String>, Header, description = "Token of a guest cart.")),
@@ -292,7 +293,7 @@ pub(crate) async fn set_delivery(
     State(service): State<Arc<OrdersService>>,
     tenant: TenantContext,
     principal: Option<Principal>,
-    headers: HeaderMap,
+    headers: Headers,
     Path(id): Path<Uuid>,
     ValidJson(input): ValidJson<DeliveryRequest>,
 ) -> Result<Data<CartResponse>, Error> {
@@ -310,7 +311,7 @@ pub(crate) async fn set_delivery(
 }
 
 /// Payment method of the cart.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = SetOrdersCartPaymentMethodRequest)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct PaymentMethodRequest {
@@ -323,10 +324,10 @@ pub(crate) struct PaymentMethodRequest {
 ///
 /// Signed-in owner, or guest with `Cart-Token`. Some promotions depend on the payment method, so
 /// the cart is priced again.
-#[utoipa::path(
+#[endpoint(
     put,
     path = "/carts/{id}/payment-method",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "set_orders_cart_payment_method",
     security((), ("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the cart."), ("Cart-Token" = Option<String>, Header, description = "Token of a guest cart.")),
@@ -343,7 +344,7 @@ pub(crate) async fn set_payment_method(
     State(service): State<Arc<OrdersService>>,
     tenant: TenantContext,
     principal: Option<Principal>,
-    headers: HeaderMap,
+    headers: Headers,
     Path(id): Path<Uuid>,
     ValidJson(input): ValidJson<PaymentMethodRequest>,
 ) -> Result<Data<CartResponse>, Error> {
@@ -353,7 +354,7 @@ pub(crate) async fn set_payment_method(
 }
 
 /// Referral of the cart.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = SetOrdersCartAttributionRequest)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct AttributionRequest {
@@ -369,10 +370,10 @@ pub(crate) struct AttributionRequest {
 /// Record who referred the buyer to the cart.
 ///
 /// Signed-in owner, or guest with `Cart-Token`. The order keeps it for commissions.
-#[utoipa::path(
+#[endpoint(
     put,
     path = "/carts/{id}/attribution",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "set_orders_cart_attribution",
     security((), ("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the cart."), ("Cart-Token" = Option<String>, Header, description = "Token of a guest cart.")),
@@ -389,7 +390,7 @@ pub(crate) async fn set_attribution(
     State(service): State<Arc<OrdersService>>,
     tenant: TenantContext,
     principal: Option<Principal>,
-    headers: HeaderMap,
+    headers: Headers,
     Path(id): Path<Uuid>,
     ValidJson(input): ValidJson<AttributionRequest>,
 ) -> Result<Data<CartResponse>, Error> {
@@ -403,10 +404,10 @@ pub(crate) async fn set_attribution(
 ///
 /// Signed-in owner, or guest with `Cart-Token`. Lists usable offers, offers not reached yet with
 /// the reason, and the best combination. Empty when promotions are not installed.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/carts/{id}/promotions",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "list_orders_cart_promotions",
     security((), ("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the cart."), ("Cart-Token" = Option<String>, Header, description = "Token of a guest cart.")),
@@ -420,7 +421,7 @@ pub(crate) async fn cart_promotions(
     State(service): State<Arc<OrdersService>>,
     tenant: TenantContext,
     principal: Option<Principal>,
-    headers: HeaderMap,
+    headers: Headers,
     Path(id): Path<Uuid>,
 ) -> Result<Data<Option<Eligibility>>, Error> {
     let owner = owner(principal.as_ref(), &headers)?;
@@ -432,10 +433,10 @@ pub(crate) async fn cart_promotions(
 /// Signed in, with the guest cart's `Cart-Token` header (call it right after signing in).
 /// Quantities add up (capped at the maximum), coupon codes are kept; the guest cart becomes
 /// `merged`. Calling again returns your cart without adding twice.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/carts/{id}/merge",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "merge_orders_cart",
     params(("id" = Uuid, Path, description = "Id of the guest cart."), ("Cart-Token" = String, Header, description = "Token of the guest cart.")),
     responses(
@@ -448,12 +449,11 @@ pub(crate) async fn merge_cart(
     State(service): State<Arc<OrdersService>>,
     tenant: TenantContext,
     principal: Principal,
-    headers: HeaderMap,
+    headers: Headers,
     Path(id): Path<Uuid>,
 ) -> Result<Data<CartResponse>, Error> {
     let token = headers
         .get(CART_TOKEN)
-        .and_then(|value| value.to_str().ok())
         .filter(|token| !token.trim().is_empty())
         .ok_or_else(errors::cart_token_invalid)?;
     let view = service.merge(&tenant, principal.user_id(), id, token.trim()).await?;
@@ -461,7 +461,7 @@ pub(crate) async fn merge_cart(
 }
 
 /// Filter of the staff cart list.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct CartListQuery {
     /// `abandoned` (default), `active`, `merged` or `converted`.
@@ -473,10 +473,10 @@ pub(crate) struct CartListQuery {
 /// List carts, like abandoned carts.
 ///
 /// Requires `orders.read` (carts of shops in your scope).
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/carts",
-    extensions(("x-permissions" = json!(["orders.read"]))),
+    permission = "orders.read",
     operation_id = "list_orders_carts",
     params(CartListQuery, PageQuery),
     responses(

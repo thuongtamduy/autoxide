@@ -42,7 +42,7 @@ pub(crate) async fn local_year(
             .setting(tenant, org, "organizations.timezone")
             .await?
             .and_then(|found| found.value)
-            .and_then(|value| value.as_str().and_then(autoxide_kernel::time::zone));
+            .and_then(|value| value.as_str().and_then(autoxide_kernel::time::TimeZone::get));
         if let Some(zone) = zone {
             return Ok(at.date_in(&zone).year());
         }

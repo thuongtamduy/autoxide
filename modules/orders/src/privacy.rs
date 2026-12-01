@@ -20,7 +20,7 @@ fn json_of(raw: &str) -> Value {
     serde_json::from_str(raw).unwrap_or_else(|_| Value::from(raw))
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl PersonalData for OrderPrivacy {
     async fn export(&self, tenant: &TenantContext, user_id: Uuid) -> Result<Value, Error> {
         let rows = order::Entity::find()

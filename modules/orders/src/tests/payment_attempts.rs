@@ -6,7 +6,7 @@ use super::CatalogExt as _;
 use autoxide_kernel::database::statement;
 use autoxide_ledger::api::Ledger as _;
 use autoxide_testkit::TestDatabase;
-use axum::http::StatusCode;
+use autoxide_testkit::http::StatusCode;
 use sea_orm::ConnectionTrait as _;
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -22,7 +22,8 @@ async fn send(
     headers: &[(&str, &str)],
     body: Value,
 ) -> (StatusCode, Option<String>, Value) {
-    let mut request = shop.request(axum::http::Method::POST, &format!("/api/v1/orders{uri}"));
+    let mut request =
+        shop.request(autoxide_testkit::http::Method::POST, &format!("/api/v1/orders{uri}"));
     for (name, value) in headers {
         request = request.header(name, value);
     }
@@ -30,7 +31,7 @@ async fn send(
     let replayed =
         answer.headers().get("idempotent-replayed").map(|value| value.to_str().unwrap().to_owned());
     let json = if answer.body().is_empty() { Value::Null } else { answer.json() };
-    (answer.status(), replayed, json)
+    (answer.status_code(), replayed, json)
 }
 
 /// Đơn vãng lai trả qua cổng (`card`): (id đơn, số đơn, kết quả đặt hàng).

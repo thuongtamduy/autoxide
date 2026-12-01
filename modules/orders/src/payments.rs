@@ -640,7 +640,7 @@ impl OrdersService {
 /// Nghe `ledger.payment_succeeded` (chỉ khoản của `orders`).
 pub(crate) struct LedgerEvents(pub Arc<OrdersService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl EventHandler for LedgerEvents {
     async fn handle(&self, event: &Delivered) -> Result<(), Error> {
         let payload = &event.payload;

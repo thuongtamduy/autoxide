@@ -3,13 +3,13 @@
 
 use super::CatalogExt as _;
 use super::money;
+use autoxide_kernel::time::Duration as Span;
 use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
 use std::sync::atomic::Ordering;
 
 use autoxide_kernel::tenancy::{OrgId, ScopeExt};
 use autoxide_testkit::TestDatabase;
-use axum::http::StatusCode;
+use autoxide_testkit::http::StatusCode;
 use futures_util::future::join_all;
 use sea_orm::sea_query::Expr;
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder};
@@ -67,7 +67,7 @@ pub(crate) async fn checkout(
         request = request.header("Idempotency-Key", key);
     }
     let answer = request.send().await.unwrap();
-    let status = answer.status();
+    let status = answer.status_code();
     (status, if answer.body().is_empty() { Value::Null } else { answer.json() })
 }
 
@@ -362,7 +362,7 @@ async fn online_payment_confirms_once_and_unpaid_order_expires() {
         let late: Uuid = placed["data"]["orders"][0]["id"].as_str().unwrap().parse().unwrap();
         assert_eq!(placed["data"]["payment_actions"][0]["kind"], "qr");
         order::Entity::update_many()
-            .col_expr(order::Column::PaymentDueAt, Expr::value(Timestamp::now() - SignedDuration::from_mins(1)))
+            .col_expr(order::Column::PaymentDueAt, Expr::value(Timestamp::now() - Span::from_mins(1)))
             .filter(order::Column::Id.eq(late))
             .exec(shop.database().write())
             .await
@@ -395,12 +395,8 @@ async fn crash_after_reserve_is_recovered_by_job() {
         // Máy chết ngay sau bước giữ tồn: lượt đặt kẹt ở `reserving`, đơn chưa có.
         let id = Uuid::now_v7();
         let lines = vec![ReserveLine::new(shirt.to_string(), shirt, 2)];
-        let request = ReserveRequest::new(
-            id,
-            shop.tree.a,
-            Timestamp::now() + SignedDuration::from_hours(1),
-            lines,
-        );
+        let request =
+            ReserveRequest::new(id, shop.tree.a, Timestamp::now() + Span::from_hours(1), lines);
         shop.inventory.reserve(&tenant, &request).await.unwrap();
         let stuck = checkout::ActiveModel {
             id: sea_orm::Set(id),
@@ -412,8 +408,8 @@ async fn crash_after_reserve_is_recovered_by_job() {
             state: sea_orm::Set("reserving".to_owned()),
             failure_code: sea_orm::Set(None),
             holds: sea_orm::Set("{}".to_owned()),
-            created_at: sea_orm::Set(Timestamp::now() - SignedDuration::from_hours(1)),
-            updated_at: sea_orm::Set(Timestamp::now() - SignedDuration::from_hours(1)),
+            created_at: sea_orm::Set(Timestamp::now() - Span::from_hours(1)),
+            updated_at: sea_orm::Set(Timestamp::now() - Span::from_hours(1)),
         };
         sea_orm::ActiveModelTrait::insert(stuck, shop.database().write()).await.unwrap();
         assert_eq!(shop.inventory.available(shop.tree.a, shirt), 3);

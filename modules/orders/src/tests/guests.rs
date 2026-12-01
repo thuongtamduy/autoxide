@@ -2,8 +2,8 @@
 //! huỷ / đổi địa chỉ / mở hỗ trợ bằng token, gắn đơn vào tài khoản, trả lời tự động về trạng thái đơn.
 
 use super::CatalogExt as _;
+use autoxide_kernel::time::Duration as Span;
 use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
 use std::sync::{Arc, Mutex};
 
 use autoxide_kernel::error::Error;
@@ -12,8 +12,8 @@ use autoxide_kernel::unstable::sms::SmsSender;
 use autoxide_support::api::{
     FactIntent, FactSource, NewTicket, Requester, SupportFacts, SupportIntake, TicketRef,
 };
+use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{FakeSmsSender, TestDatabase};
-use axum::http::StatusCode;
 use sea_orm::sea_query::Expr;
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 use serde_json::{Value, json};
@@ -32,7 +32,7 @@ struct FakeSupport {
     facts: Mutex<Vec<Arc<dyn FactSource>>>,
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl SupportIntake for FakeSupport {
     async fn open(&self, _tenant: &TenantContext, ticket: NewTicket) -> Result<TicketRef, Error> {
         let mut tickets = self.tickets.lock().unwrap();
@@ -110,7 +110,7 @@ pub(super) async fn public(
     key: Option<&str>,
     body: Option<Value>,
 ) -> (StatusCode, Value) {
-    let method = axum::http::Method::from_bytes(method.as_bytes()).unwrap();
+    let method = autoxide_testkit::http::Method::from_name(method).unwrap();
     let mut request = shop.request(method, &format!("/api/v1/orders{uri}"));
     if let Some(token) = token {
         request = request.header("Order-Token", token);
@@ -122,7 +122,7 @@ pub(super) async fn public(
         request = request.json(body);
     }
     let answer = request.send().await.unwrap();
-    let status = answer.status();
+    let status = answer.status_code();
     (status, if answer.body().is_empty() { Value::Null } else { answer.json() })
 }
 
@@ -215,7 +215,7 @@ async fn gui_lai_otp_phai_cho_va_tra_qua_nhieu_bi_chan() {
         lookup_code::Entity::update_many()
             .col_expr(
                 lookup_code::Column::CreatedAt,
-                Expr::value(Timestamp::now() - SignedDuration::from_mins(2)),
+                Expr::value(Timestamp::now() - Span::from_mins(2)),
             )
             .filter(lookup_code::Column::OrderId.eq(uuid::Uuid::parse_str(&order).unwrap()))
             .exec(guests.shop.database().write())
@@ -278,7 +278,7 @@ async fn token_xem_don_che_du_lieu_va_het_han() {
         lookup_token::Entity::update_many()
             .col_expr(
                 lookup_token::Column::ExpiresAt,
-                Expr::value(Timestamp::now() - SignedDuration::from_mins(1)),
+                Expr::value(Timestamp::now() - Span::from_mins(1)),
             )
             .exec(guests.shop.database().write())
             .await
@@ -352,7 +352,7 @@ async fn access_token_again(guests: &Guests, number: &str) -> String {
     lookup_code::Entity::update_many()
         .col_expr(
             lookup_code::Column::CreatedAt,
-            Expr::value(Timestamp::now() - SignedDuration::from_mins(5)),
+            Expr::value(Timestamp::now() - Span::from_mins(5)),
         )
         .exec(guests.shop.database().write())
         .await
@@ -631,7 +631,10 @@ async fn khach_tu_sua_mau_sms_ma_tra_don() {
         let set = |name: &str, value: &str| {
             guests
                 .shop
-                .request(axum::http::Method::PUT, &format!("/api/v1/kernel/settings/{name}"))
+                .request(
+                    autoxide_testkit::http::Method::PUT,
+                    &format!("/api/v1/kernel/settings/{name}"),
+                )
                 .token("boss")
                 .json(json!({"value": value}))
                 .send()

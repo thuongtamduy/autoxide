@@ -47,7 +47,7 @@ fn uuid_at(value: &Value, key: &str) -> Option<Uuid> {
     value[key].as_str().and_then(|raw| raw.parse().ok())
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl EventHandler for PreorderEvents {
     async fn handle(&self, event: &Delivered) -> Result<(), Error> {
         let (before, after) = (&event.payload["before"], &event.payload["after"]);

@@ -66,6 +66,47 @@ impl IntoResponse for Queued {
     }
 }
 
+/// The response `body`, marked `Idempotent-Replayed: true` when `replayed`: for an endpoint that makes a write safe
+/// to retry itself (a public endpoint the kernel's idempotency layer does not cover, a sale keyed by its own
+/// `reference`), so its caller sees a retry exactly as the kernel marks one. `Replayed::from(submitted)` takes the
+/// flag from a [`Submitted`](crate::reference::Submitted).
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Replayed<T> {
+    /// The answer.
+    pub body: T,
+    /// The earlier result of the same request was found (a retry), not created now.
+    pub replayed: bool,
+}
+
+impl<T> Replayed<T> {
+    /// `body`, marked when `replayed`.
+    pub fn new(body: T, replayed: bool) -> Self {
+        Replayed { body, replayed }
+    }
+}
+
+impl<T> From<crate::reference::Submitted<T>> for Replayed<T> {
+    fn from(submitted: crate::reference::Submitted<T>) -> Self {
+        match submitted {
+            crate::reference::Submitted::Created(body) => Replayed::new(body, false),
+            crate::reference::Submitted::Replayed(body) => Replayed::new(body, true),
+        }
+    }
+}
+
+impl<T: IntoResponse> IntoResponse for Replayed<T> {
+    fn into_response(self) -> Response {
+        let mut response = self.body.into_response();
+        if self.replayed {
+            response
+                .headers_mut()
+                .insert(super::idempotency::IDEMPOTENT_REPLAYED, HeaderValue::from_static("true"));
+        }
+        response
+    }
+}
+
 /// A response that carries a secret shown only once (a new API key, a webhook signing secret): the wrapped
 /// response with `Cache-Control: no-store`, so no proxy or browser keeps it and the idempotency layer does not
 /// store it in the database - a retry with the same `Idempotency-Key` gets `409 idempotency_result_not_kept`
@@ -91,6 +132,8 @@ pub struct Download {
     pub content_type: String,
     /// The name the client saves it as.
     pub file_name: String,
+    /// `attachment` (saved; the default) or `inline` (shown in the browser, see [`inline`](Self::inline)).
+    pub disposition: Disposition,
 }
 
 impl Download {
@@ -100,7 +143,20 @@ impl Download {
         content_type: impl Into<String>,
         file_name: impl Into<String>,
     ) -> Self {
-        Download { bytes, content_type: content_type.into(), file_name: file_name.into() }
+        Download {
+            bytes,
+            content_type: content_type.into(),
+            file_name: file_name.into(),
+            disposition: Disposition::Attachment,
+        }
+    }
+
+    /// Shown in the browser (`Content-Disposition: inline`) instead of saved: a document the browser shows safely,
+    /// such as a PDF to print.
+    #[must_use]
+    pub fn inline(mut self) -> Self {
+        self.disposition = Disposition::Inline;
+        self
     }
 }
 
@@ -108,7 +164,7 @@ impl IntoResponse for Download {
     fn into_response(self) -> Response {
         let content_type = HeaderValue::from_str(&self.content_type)
             .unwrap_or(HeaderValue::from_static("application/octet-stream"));
-        let disposition = content_disposition(Disposition::Attachment, &self.file_name);
+        let disposition = content_disposition(self.disposition, &self.file_name);
         let mut response = (StatusCode::OK, self.bytes).into_response();
         let headers = response.headers_mut();
         headers.insert(header::CONTENT_TYPE, content_type);
@@ -229,5 +285,33 @@ mod tests {
             .into_response();
         assert_eq!(response.headers()[header::ETAG], "\"abc\"");
         assert_eq!(response.headers()[header::CACHE_CONTROL], "public, no-cache");
+    }
+}
+
+#[cfg(test)]
+mod replayed_tests {
+    use super::*;
+    use crate::reference::Submitted;
+    use crate::response::Data;
+
+    #[test]
+    fn phat_lai_moi_gan_header() {
+        let first = Replayed::from(Submitted::Created(Data { data: 1 })).into_response();
+        assert!(first.headers().get("idempotent-replayed").is_none());
+        let again = Replayed::from(Submitted::Replayed(Data { data: 1 })).into_response();
+        assert_eq!(again.status(), StatusCode::OK);
+        assert_eq!(again.headers().get("idempotent-replayed").unwrap(), "true");
+        let empty = Replayed::new(NoContent, true).into_response();
+        assert_eq!(empty.status(), StatusCode::NO_CONTENT);
+        assert_eq!(empty.headers().get("idempotent-replayed").unwrap(), "true");
+    }
+
+    #[test]
+    fn tai_ve_inline_de_xem_trong_trinh_duyet() {
+        let shown =
+            Download::new(b"%PDF".to_vec(), "application/pdf", "HD-1.pdf").inline().into_response();
+        let disposition = shown.headers().get("content-disposition").unwrap().to_str().unwrap();
+        assert!(disposition.starts_with("inline; filename=\"HD-1.pdf\""), "{disposition}");
+        assert_eq!(shown.headers().get("content-type").unwrap(), "application/pdf");
     }
 }

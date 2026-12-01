@@ -8,8 +8,8 @@ use autoxide_kernel::event::Actor;
 use autoxide_kernel::money::Money;
 use autoxide_kernel::secret::sha256;
 use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext};
+use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
 use sea_orm::sea_query::Expr;
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QueryOrder, Set,
@@ -145,7 +145,7 @@ impl OrdersService {
                     let transaction = database.begin_write().await?;
                     let current = crate::lifecycle::lock(&transaction, tenant, order_id).await?;
                     let at = now();
-                    let due = at + SignedDuration::from_hours(terms.balance_due_hours);
+                    let due = at + Duration::from_hours(terms.balance_due_hours);
                     let moved = advance_plan::Entity::update_many()
                         .col_expr(advance_plan::Column::Status, Expr::value(BALANCE_REQUESTED))
                         .col_expr(advance_plan::Column::BalanceAttempt, Expr::value(1))

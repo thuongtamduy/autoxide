@@ -68,7 +68,7 @@ impl OrderFacts {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl FactSource for OrderFacts {
     fn intents(&self) -> Vec<FactIntent> {
         vec![FactIntent::new(
