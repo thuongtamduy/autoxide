@@ -5,6 +5,7 @@
 //! người đọc thấy đúng một nguyên nhân thay vì một loạt lỗi kéo theo.
 
 mod database_version;
+mod update_check;
 
 use std::process::ExitCode;
 
@@ -43,7 +44,7 @@ struct Report {
 
 pub fn run(arguments: &Arguments) -> ExitCode {
     let (report, configuration_valid) = match settings::load() {
-        Ok(settings) => match super::block_on(async { Ok(diagnose(settings).await) }) {
+        Ok(settings) => match super::block_on(async { Ok(diagnose(settings, true).await) }) {
             Ok(lines) => (lines, true),
             Err(error) => return super::report_failure(&error),
         },
@@ -101,9 +102,10 @@ fn line(name: &str, finding: Option<Finding>) -> Line {
     }
 }
 
-/// Các bước kiểm hỏng (`tên`, lời báo) — `autoxide upgrade` chạy lại `doctor` sau khi nâng.
+/// Các bước kiểm hỏng (`tên`, lời báo) — `autoxide upgrade` chạy lại `doctor` sau khi nâng. Không hỏi bản mới (vừa
+/// nâng xong, và bước đó không bao giờ hỏng).
 pub(crate) async fn failed_checks(settings: Settings) -> Vec<(String, String)> {
-    diagnose(settings)
+    diagnose(settings, false)
         .await
         .into_iter()
         .filter(|line| line.status == "failed")
@@ -111,8 +113,22 @@ pub(crate) async fn failed_checks(settings: Settings) -> Vec<(String, String)> {
         .collect()
 }
 
-/// Chạy mọi bước sau khi cấu hình đã hợp lệ.
-async fn diagnose(settings: Settings) -> Vec<Line> {
+/// Chạy mọi bước sau khi cấu hình đã hợp lệ. `ask_update`: thêm bước `update` (gọi mạng) khi
+/// `AUTOXIDE_UPDATE_CHECK` bật; nó chạy song song với các bước khác nên không làm lệnh chậm thêm.
+async fn diagnose(settings: Settings, ask_update: bool) -> Vec<Line> {
+    let update =
+        (ask_update && settings.startup.update_check).then(|| tokio::spawn(update_check::probe()));
+    let mut lines = diagnose_local(settings).await;
+    if let Some(update) = update {
+        let finding = update.await.unwrap_or_else(|error| {
+            Finding::ok(format!("Could not check for a newer release ({error})."))
+        });
+        lines.push(line("update", Some(finding)));
+    }
+    lines
+}
+
+async fn diagnose_local(settings: Settings) -> Vec<Line> {
     let Settings { config, mut modules, values, .. } = settings;
     let mut lines = vec![line("configuration", Some(Finding::ok("The configuration is valid.")))];
     lines.push(line("modules", Some(Finding::ok(crate::modules::summary(&modules)))));
@@ -434,7 +450,7 @@ mod tests {
             let dir =
                 std::env::temp_dir().join(format!("autoxide-doctor-{}", uuid::Uuid::now_v7()));
 
-            let lines = diagnose(settings(test.url(), &dir)).await;
+            let lines = diagnose(settings(test.url(), &dir), false).await;
             assert_eq!(
                 statuses(&lines),
                 [
@@ -466,7 +482,7 @@ mod tests {
             setup.modules.migrator().unwrap().up(&database).await.unwrap();
             database.close().await.unwrap();
 
-            let lines = diagnose(settings(test.url(), &dir)).await;
+            let lines = diagnose(settings(test.url(), &dir), false).await;
             let found = statuses(&lines);
             for expected in [
                 ("migrations", "ok"),
@@ -515,7 +531,7 @@ mod tests {
                 .await
                 .unwrap();
             database.close().await.unwrap();
-            let lines = diagnose(settings(test.url(), &dir)).await;
+            let lines = diagnose(settings(test.url(), &dir), false).await;
             let migrations = lines.iter().find(|line| line.name == "migrations").unwrap();
             assert_eq!(migrations.status, "failed");
             assert!(migrations.message.contains("m9999_from_a_newer_release"), "{migrations:?}");

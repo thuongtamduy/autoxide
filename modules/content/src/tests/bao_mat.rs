@@ -4,7 +4,6 @@
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::event::{Delivered, EventHandler};
 use autoxide_kernel::time::{Duration, Timestamp};
-use sea_orm::EntityTrait;
 
 use super::*;
 use crate::publishing::redirects::{RedirectInput, Resolved};
@@ -13,7 +12,6 @@ use crate::taxonomy::authors::AuthorInput;
 use crate::taxonomy::menus::ItemInput;
 use crate::taxonomy::terms::{Taxonomy, TermInput};
 use autoxide_kernel::tenancy::TenantContext;
-use sea_orm::{ColumnTrait as _, QueryFilter as _};
 
 /// Agent dùng API key `key` của người dùng `user_id`, chỉ có quyền `_own`.
 fn agent(user_id: Uuid, key: Uuid) -> Principal {
@@ -433,12 +431,7 @@ async fn xoa_tai_khoan_bo_nguoi_duyet() {
         let after = content.get(&tenant, &editor(), entry.id).await.unwrap();
         assert_eq!(after.review_requested_by, None);
         assert!(after.review_requested_at.is_some(), "the request itself stays");
-        let published = crate::entity::published::Entity::find()
-            .filter(crate::entity::published::Column::EntryId.eq(entry.id))
-            .one(database.read())
-            .await
-            .unwrap()
-            .unwrap();
+        let published = published_of(&tenant, entry.id).await.unwrap();
         assert_eq!(published.ai_reviewed_by, None);
         assert!(published.ai_reviewed_at.is_some(), "readers still see ai_reviewed");
     })

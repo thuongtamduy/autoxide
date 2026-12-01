@@ -1,16 +1,15 @@
 //! Bảng `content_campaign_drafts`: yêu cầu bộ nháp chiến dịch từ một chương trình khuyến mại (bước 67).
 
 use autoxide_kernel::time::Timestamp;
-use sea_orm::entity::prelude::*;
+use uuid::Uuid;
 
-#[sea_orm::model]
-#[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-#[sea_orm(table_name = "content_campaign_drafts")]
-pub struct Model {
-    #[sea_orm(primary_key, auto_increment = false)]
+#[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "content_campaign_drafts", scope = tenant)]
+pub(crate) struct CampaignDraftRow {
+    #[record(primary_key)]
     pub id: Uuid,
     /// Khách sở hữu dòng (bước 33).
-    pub tenant_id: Uuid,
+    pub tenant_id: autoxide_kernel::db::TenantKey,
     pub org_id: Option<Uuid>,
     pub promotion_id: Uuid,
     pub locale: String,
@@ -29,12 +28,4 @@ pub struct Model {
     pub requested_by: Uuid,
     pub created_at: Timestamp,
     pub finished_at: Option<Timestamp>,
-}
-
-impl ActiveModelBehavior for ActiveModel {}
-
-impl autoxide_kernel::tenancy::TenantScoped for Entity {
-    fn tenant_column() -> Self::Column {
-        Column::TenantId
-    }
 }

@@ -11,8 +11,8 @@
 //!
 //! Mọi câu đếm dùng index bắt đầu bằng `tenant_id`, chạy như nhau trên SQLite và Postgres.
 
+use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
@@ -103,7 +103,7 @@ impl CatalogService {
         tenant: &TenantContext,
         products: &[Uuid],
     ) -> Result<(), Error> {
-        let since = now() - SignedDuration::from_hours(24 * WINDOW_DAYS);
+        let since = now() - Duration::from_hours(24 * WINDOW_DAYS);
         for product in products {
             let units = self.units_sold(tenant, *product, since).await?;
             let pairs = self.co_purchased(tenant, *product, since).await?;
@@ -322,10 +322,10 @@ impl CatalogService {
 /// có dòng vừa bỏ.
 pub(crate) struct RefreshSales(pub(crate) Arc<CatalogService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for RefreshSales {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        let since = now() - SignedDuration::from_hours(24 * WINDOW_DAYS);
+        let since = now() - Duration::from_hours(24 * WINDOW_DAYS);
         let rows: Vec<(Uuid, Uuid)> = sold_product::Entity::find()
             .select_only()
             .column(sold_product::Column::TenantId)

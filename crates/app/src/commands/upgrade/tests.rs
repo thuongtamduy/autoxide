@@ -7,6 +7,10 @@ use sea_orm::ConnectionTrait as _;
 
 use super::*;
 
+// Các ca của kiểm độc lập #687: lượt chờ được nhận, `--backup recent`, bảng tương thích từng placement, placement cùng
+// database, chạy lại sau `partial`.
+mod review;
+
 fn settings(database_url: &str, dir: &std::path::Path) -> Settings {
     settings_in(database_url, dir, "single")
 }
@@ -512,6 +516,92 @@ async fn mot_placement_hong() {
         let error = report.databases[1].error.clone().unwrap_or_default();
         assert!(error.contains("deliberate failure"), "{error}");
         assert!(!error.contains("://"), "{error}");
+        let _ = std::fs::remove_dir_all(dir);
+    })
+    .await
+    .unwrap();
+}
+
+/// Nhiều khách: chỉ sao lưu placement còn migration chờ (`p1`, không `p2` đã ở bản mới), migrate song song, phần
+/// placement ghi thành lượt `kind = upgrade` kèm phiên bản đi và đến. SQLite luôn một placement một lúc.
+#[tokio::test]
+async fn nhieu_khach_song_song_luot_upgrade() {
+    TestDatabase::run(async |test| {
+        let dir = scratch("parallel");
+        let first = upgrade_in(test, &dir, &Arguments::default(), "multi").await;
+        assert_eq!(first.outcome, Outcome::Done, "{first:?}");
+        let setup = settings_in(test.url(), &dir, "multi");
+        let database = Database::connect(&setup.config.database).await.unwrap();
+        let registry = DatabaseRegistry::new(
+            database.clone(),
+            setup.config.database.clone(),
+            setup.config.tenancy.clone(),
+        );
+        let placements = setup.modules.placements(&registry).unwrap();
+        let mut urls = Vec::new();
+        for name in ["p1", "p2"] {
+            let url = test.extra_database().await.unwrap();
+            placements
+                .add(autoxide_kernel::tenancy::NewPlacement::new(
+                    name,
+                    autoxide_kernel::tenancy::PlacementKind::Shared,
+                    url.parse().unwrap(),
+                ))
+                .await
+                .unwrap();
+            urls.push(url);
+        }
+        placements.up_all().await.unwrap();
+        let migrator = setup.modules.migrator().unwrap();
+        let p1 =
+            Database::connect(&settings_in(&urls[0], &dir, "multi").config.database).await.unwrap();
+        for target in [&database, &p1] {
+            migrator.down(target, "kernel", 1).await.unwrap();
+        }
+        p1.close().await.unwrap();
+
+        let backup = dir.join("backup");
+        let arguments = Arguments {
+            backup_dir: Some(backup.clone()),
+            parallel: Some(4),
+            ..Arguments::default()
+        };
+        let report = upgrade_in(test, &dir, &arguments, "multi").await;
+        assert_eq!(report.outcome, Outcome::Done, "{report:?}");
+        let sqlite = database.backend() == autoxide_kernel::config::DatabaseBackend::Sqlite;
+        assert_eq!(report.parallel, if sqlite { 1 } else { 4 });
+        let applied: Vec<(&str, usize)> =
+            report.databases.iter().map(|entry| (entry.name.as_str(), entry.applied)).collect();
+        assert_eq!(applied, [("main", 1), ("p1", 1), ("p2", 0)]);
+        assert!(backup.join("backup.json").is_file());
+        assert!(backup.join("placements/p1/backup.json").is_file(), "p1 còn migration chờ");
+        assert!(!backup.join("placements/p2").exists(), "p2 đã ở bản mới: không sao lưu lại");
+
+        let select = sea_orm::sea_query::Query::select()
+            .columns(
+                ["kind", "from_version", "to_version", "status"]
+                    .map(sea_orm::sea_query::Alias::new),
+            )
+            .from(sea_orm::sea_query::Alias::new("kernel_migration_runs"))
+            .order_by(sea_orm::sea_query::Alias::new("created_at"), sea_orm::sea_query::Order::Asc)
+            .to_owned();
+        let rows: Vec<_> = database
+            .read()
+            .query_all(&select)
+            .await
+            .unwrap()
+            .into_iter()
+            .filter(|row| row.try_get::<String>("", "kind").unwrap() == "upgrade")
+            .collect();
+        assert_eq!(rows.len(), 2, "mỗi lần chạy `upgrade` có placement là một lượt");
+        let last = rows.last().unwrap();
+        let to: String = last.try_get("", "to_version").unwrap();
+        let from: Option<String> = last.try_get("", "from_version").unwrap();
+        let status: String = last.try_get("", "status").unwrap();
+        assert_eq!(to, env!("CARGO_PKG_VERSION"));
+        assert_eq!(from, report.from);
+        assert_eq!(status, "done");
+        database.close().await.unwrap();
         let _ = std::fs::remove_dir_all(dir);
     })
     .await

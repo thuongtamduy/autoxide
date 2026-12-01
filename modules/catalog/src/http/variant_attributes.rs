@@ -6,32 +6,26 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{Path, Query, Routes, Schema, State, ValidJson, Validate, endpoint};
 use autoxide_kernel::pagination::{NaturalOrderPageQuery, Page, PageRequest};
 use autoxide_kernel::response::{Data, Problem};
+use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
-use axum::extract::{Path, Query, State};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use utoipa::ToSchema;
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::entity::variant_attribute;
 use crate::permissions::{PRODUCTS_READ, PRODUCTS_WRITE};
 use crate::service::CatalogService;
 use crate::variant_attributes::VariantAttributeInput;
 
-pub(crate) fn routes(service: Arc<CatalogService>) -> OpenApiRouter {
-    OpenApiRouter::new()
-        .routes(routes!(get_variant_attributes, put_variant_attributes))
-        .with_state(service)
+pub(crate) fn routes(service: Arc<CatalogService>) -> Routes {
+    routes![get_variant_attributes, put_variant_attributes,].with_state(service)
 }
 
 /// The value of one attribute on a variant.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = CatalogVariantAttributeValue)]
 pub(crate) struct VariantAttributeDto {
@@ -46,7 +40,7 @@ pub(crate) struct VariantAttributeDto {
 }
 
 /// The whole set of attribute values of a variant.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = CatalogVariantAttributes)]
 pub(crate) struct VariantAttributesRequest {
@@ -54,7 +48,7 @@ pub(crate) struct VariantAttributesRequest {
 }
 
 /// One stored value of an attribute on a variant (an `options` attribute has one row per option).
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = CatalogVariantAttributeStored)]
 pub(crate) struct VariantAttributeResponse {
     pub attribute_id: Uuid,
@@ -89,12 +83,11 @@ impl From<variant_attribute::Model> for VariantAttributeResponse {
 ///
 /// Requires `catalog.products.read` covering the product. In the order of the last replace
 /// (`PUT`) unless `order=desc`; paged with `limit` / `cursor`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/variants/{id}/attributes",
-    extensions(("x-permissions" = json!(["catalog.products.read"]))),
+    permission = "catalog.products.read",
     operation_id = "get_catalog_variant_attributes",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the variant."), NaturalOrderPageQuery),
     responses(
         (status = 200, description = "One page of the values.", body = Page<VariantAttributeResponse>),
@@ -125,12 +118,11 @@ async fn get_variant_attributes(
 /// /attributes`), the same as for products. Text values may carry translations in `texts`. The
 /// public product page (`GET /public/products/by-slug/{slug}`) lists them per variant in the
 /// language asked.
-#[utoipa::path(
+#[endpoint(
     put,
     path = "/variants/{id}/attributes",
-    extensions(("x-permissions" = json!(["catalog.products.write"]))),
+    permission = "catalog.products.write",
     operation_id = "put_catalog_variant_attributes",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the variant.")),
     request_body = VariantAttributesRequest,
     responses(

@@ -12,17 +12,21 @@ use autoxide_kernel::time::{Duration, Timestamp};
 use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::task::{Task, TaskArgs, TaskRun};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_testkit::bench_seed::{self, Pseudo, SeedArgs};
-use sea_orm::{EntityTrait, IntoActiveModel, PaginatorTrait, Set};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::entity::{entry, entry_author, entry_term, published, published_word, revision};
+use crate::entity::entry_author::EntryAuthorRow;
+use crate::entity::entry_term::EntryTermRow;
+use crate::entity::published::PublishedRow;
+use crate::entity::revision::RevisionRow;
 use crate::entries::revisions::{Reason, Snapshot};
 use crate::entries::{Entry, Kind, Status, blank, body};
+use crate::publishing::words::IndexedWord;
 use crate::service::ContentService;
 use crate::taxonomy::authors::AuthorInput;
 use crate::taxonomy::terms::{Taxonomy, TermInput};
@@ -68,12 +72,12 @@ struct Pool {
 /// Các dòng của một lô bài.
 #[derive(Default)]
 struct Batch {
-    entries: Vec<entry::ActiveModel>,
-    revisions: Vec<revision::ActiveModel>,
-    published: Vec<published::ActiveModel>,
-    words: Vec<published_word::ActiveModel>,
-    terms: Vec<entry_term::ActiveModel>,
-    authors: Vec<entry_author::ActiveModel>,
+    entries: Vec<Entry>,
+    revisions: Vec<RevisionRow>,
+    published: Vec<PublishedRow>,
+    words: Vec<IndexedWord>,
+    terms: Vec<EntryTermRow>,
+    authors: Vec<EntryAuthorRow>,
 }
 
 #[autoxide_kernel::async_trait]
@@ -81,8 +85,7 @@ impl TaskRun for Seed {
     async fn run(&self, args: &TaskArgs) -> Result<String, Error> {
         let args = SeedArgs::parse(args, 100_000)?;
         let tenant = args.tenant(&self.service.databases).await?;
-        let existing =
-            entry::Entity::find().scoped(&tenant).count(tenant.database().read()).await?;
+        let existing = tenant.db().read().find::<Entry>().count().await?;
         if existing > 0 {
             return Err(bench_seed::refused(&format!(
                 "the customer already has {existing} entries; seed only a fresh database"
@@ -246,69 +249,66 @@ impl Seed {
         batch: &mut Batch,
         row: Entry,
     ) -> Result<(), Error> {
-        let tenant_id = tenant.id().as_uuid();
+        let tenant_id = TenantKey::new(tenant.id());
         let revision_id = Uuid::now_v7();
         let at = row.created_at;
-        batch.revisions.push(revision::ActiveModel {
-            id: Set(revision_id),
-            tenant_id: Set(tenant_id),
-            entry_id: Set(row.id),
-            snapshot: Set(serde_json::to_string(&Snapshot::of(&row)).map_err(Error::internal)?),
-            reason: Set(Reason::Published.as_str().to_owned()),
-            created_by: Set(row.created_by),
-            created_at: Set(at),
+        batch.revisions.push(RevisionRow {
+            id: revision_id,
+            tenant_id,
+            entry_id: row.id,
+            snapshot: serde_json::to_string(&Snapshot::of(&row)).map_err(Error::internal)?,
+            reason: Reason::Published.as_str().to_owned(),
+            created_by: row.created_by,
+            created_at: at,
         });
         let path = format!("/{}/{}", self.service.config.post_path_prefix, row.slug);
         // Chỉ mục từ như khi đăng qua API (PT-15).
         for word in crate::publishing::words::words(&row.search_key) {
-            batch.words.push(published_word::ActiveModel {
-                tenant_id: Set(tenant_id),
-                entry_id: Set(row.id),
-                word: Set(word),
-                locale: Set(row.locale.clone()),
+            batch.words.push(IndexedWord {
+                tenant_id,
+                entry_id: row.id,
+                word,
+                locale: row.locale.clone(),
             });
         }
-        batch.published.push(
-            published::Model {
-                entry_id: row.id,
-                tenant_id,
-                org_id: row.org_id,
-                kind: row.kind.clone(),
-                type_id: None,
-                locale: row.locale.clone(),
-                translation_group_id: row.translation_group_id,
-                parent_id: None,
-                revision_id,
-                path,
-                title: row.title.clone(),
-                slug: row.slug.clone(),
-                excerpt: row.excerpt.clone(),
-                body: row.body.clone(),
-                body_schema_version: row.body_schema_version,
-                plain_text: row.plain_text.clone(),
-                search_key: row.search_key.clone(),
-                word_count: row.word_count,
-                reading_time_minutes: row.reading_time_minutes,
-                featured_media_id: row.featured_media_id,
-                featured_media_alt: String::new(),
-                meta_title: String::new(),
-                meta_description: String::new(),
-                og_media_id: None,
-                canonical_url: String::new(),
-                noindex: false,
-                ai_generated: false,
-                ai_assisted: false,
-                restricted_at: None,
-                ai_reviewed_by: None,
-                ai_reviewed_at: None,
-                published_at: at,
-                first_published_at: at,
-                content_modified_at: at,
-                updated_at: at,
-                custom_fields: None,
-            }
-            .into_active_model(),
-        );
+        batch.published.push(PublishedRow {
+            entry_id: row.id,
+            tenant_id,
+            org_id: row.org_id,
+            kind: row.kind.clone(),
+            type_id: None,
+            locale: row.locale.clone(),
+            translation_group_id: row.translation_group_id,
+            parent_id: None,
+            revision_id,
+            path,
+            title: row.title.clone(),
+            slug: row.slug.clone(),
+            excerpt: row.excerpt.clone(),
+            body: row.body.clone(),
+            body_schema_version: row.body_schema_version,
+            plain_text: row.plain_text.clone(),
+            search_key: row.search_key.clone(),
+            word_count: row.word_count,
+            reading_time_minutes: row.reading_time_minutes,
+            featured_media_id: row.featured_media_id,
+            featured_media_alt: String::new(),
+            meta_title: String::new(),
+            meta_description: String::new(),
+            og_media_id: None,
+            canonical_url: String::new(),
+            noindex: false,
+            ai_generated: false,
+            ai_assisted: false,
+            restricted_at: None,
+            ai_reviewed_by: None,
+            ai_reviewed_at: None,
+            published_at: at,
+            first_published_at: at,
+            content_modified_at: at,
+            updated_at: at,
+            custom_fields: None,
+        });
         // Một danh mục, ba thẻ (khác nhau), một tác giả.
         let mut terms = vec![random.pick(&pool.categories).copied()];
         while terms.len() < 4 {
@@ -318,35 +318,35 @@ impl Seed {
             }
         }
         for (order, term) in terms.into_iter().flatten().enumerate() {
-            batch.terms.push(entry_term::ActiveModel {
-                tenant_id: Set(tenant_id),
-                entry_id: Set(row.id),
-                term_id: Set(term),
-                sort_order: Set(i32::try_from(order).map_err(Error::internal)?),
+            batch.terms.push(EntryTermRow {
+                tenant_id,
+                entry_id: row.id,
+                term_id: term,
+                sort_order: i32::try_from(order).map_err(Error::internal)?,
             });
         }
         if let Some(author) = random.pick(&pool.authors) {
-            batch.authors.push(entry_author::ActiveModel {
-                tenant_id: Set(tenant_id),
-                entry_id: Set(row.id),
-                author_id: Set(*author),
-                sort_order: Set(0),
+            batch.authors.push(EntryAuthorRow {
+                tenant_id,
+                entry_id: row.id,
+                author_id: *author,
+                sort_order: 0,
             });
         }
-        batch.entries.push(entry::Model::from(row).into_active_model());
+        batch.entries.push(row);
         Ok(())
     }
 }
 
 /// Ghi một lô: bài trước, rồi các bảng trỏ tới bài.
 async fn flush(tenant: &TenantContext, batch: Batch) -> Result<(), Error> {
-    let database = tenant.database();
-    bench_seed::insert_all(database, batch.entries).await?;
-    bench_seed::insert_all(database, batch.revisions).await?;
-    bench_seed::insert_all(database, batch.published).await?;
-    bench_seed::insert_all(database, batch.words).await?;
-    bench_seed::insert_all(database, batch.terms).await?;
-    bench_seed::insert_all(database, batch.authors).await
+    let db = tenant.db();
+    bench_seed::insert_records(&db, batch.entries).await?;
+    bench_seed::insert_records(&db, batch.revisions).await?;
+    bench_seed::insert_records(&db, batch.published).await?;
+    bench_seed::insert_records(&db, batch.words).await?;
+    bench_seed::insert_records(&db, batch.terms).await?;
+    bench_seed::insert_records(&db, batch.authors).await
 }
 
 #[cfg(test)]
@@ -377,13 +377,15 @@ mod tests {
             assert!(report.starts_with("Made 1201 published entries"), "{report}");
             let made = bench_seed::read_ids(&ids, IDS_KEY).unwrap();
             assert_eq!(made.len(), 1201);
-            let read = database.read();
-            assert_eq!(published::Entity::find().count(read).await.unwrap(), 1201);
+            let db = tenant.db();
+            let read = db.read();
+            assert_eq!(read.find::<PublishedRow>().count().await.unwrap(), 1201);
             // Bài chẵn có bản dịch: 601 bài `en`, 600 bài `vi`.
-            let first = published::Entity::find_by_id((tenant.id().as_uuid(), made[0]));
-            let first = first.one(read).await.unwrap().unwrap();
-            let second = published::Entity::find_by_id((tenant.id().as_uuid(), made[1]));
-            let second = second.one(read).await.unwrap().unwrap();
+            let one = async |id: Uuid| {
+                let found = read.find::<PublishedRow>().filter(PublishedRow::ENTRY_ID.eq(id));
+                found.one().await.unwrap().unwrap()
+            };
+            let (first, second) = (one(made[0]).await, one(made[1]).await);
             assert_eq!((first.locale.as_str(), second.locale.as_str()), ("en", "vi"));
             assert_eq!(first.translation_group_id, second.translation_group_id);
             // Đọc công khai đi qua đúng đường thật: danh sách và một bài theo đường dẫn.

@@ -11,11 +11,14 @@ use crate::testing::service_with;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::tenancy::Site;
 
-async fn rows_of(database: &Database, entry_id: Uuid) -> u64 {
-    use sea_orm::{ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter};
-    crate::entity::embedding::Entity::find()
-        .filter(crate::entity::embedding::Column::EntryId.eq(entry_id))
-        .count(database.read())
+async fn rows_of(database: &Database, entry_id: Uuid) -> i64 {
+    use crate::entity::embedding::EmbeddingRow;
+    use autoxide_kernel::db::Queries as _;
+    autoxide_testkit::all_tenants(database)
+        .read()
+        .find::<EmbeddingRow>()
+        .filter(EmbeddingRow::ENTRY_ID.eq(entry_id))
+        .count()
         .await
         .unwrap()
 }
@@ -153,9 +156,15 @@ async fn nhieu_may_chu_va_doi_mo_hinh() {
         let other = Arc::new(FakeEmbedder::new(128).with_model("another-model"));
         let (third, _, database) = service_with(test, config(&[]), ai, other).await;
         let tenant = TenantContext::default_on(database.clone());
-        assert_eq!(third.catch_up_embeddings(&database).await.unwrap(), 2);
+        assert_eq!(
+            third.catch_up_embeddings(&autoxide_testkit::all_tenants(&database)).await.unwrap(),
+            2
+        );
         third.index_entry(&tenant, a.id).await.unwrap();
-        assert_eq!(third.catch_up_embeddings(&database).await.unwrap(), 1);
+        assert_eq!(
+            third.catch_up_embeddings(&autoxide_testkit::all_tenants(&database)).await.unwrap(),
+            1
+        );
     })
     .await
     .unwrap();
@@ -169,7 +178,10 @@ async fn embedding_tat_chi_tim_theo_chu() {
         let ada = editor();
         let dalat = content.create(&tenant, &ada, vi_post("Đà Lạt mùa hoa", "Hoa.")).await.unwrap();
         content.index_entry(&tenant, dalat.id).await.unwrap();
-        assert_eq!(content.catch_up_embeddings(&database).await.unwrap(), 0);
+        assert_eq!(
+            content.catch_up_embeddings(&autoxide_testkit::all_tenants(&database)).await.unwrap(),
+            0
+        );
         let hits = content.search(&tenant, Some(&ada), &query("da lat"), None).await.unwrap();
         assert_eq!(
             (hits.len(), hits[0].matched_by.clone(), hits[0].similarity),

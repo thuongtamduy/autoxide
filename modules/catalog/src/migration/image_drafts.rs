@@ -13,7 +13,7 @@ impl MigrationName for CreateImageDrafts {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl MigrationTrait for CreateImageDrafts {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         let mut drafts = table("catalog_image_drafts");

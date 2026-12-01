@@ -2,7 +2,7 @@
 //! chữ theo ngôn ngữ, mỗi biến thể một bộ.
 
 use autoxide_testkit::TestDatabase;
-use axum::http::StatusCode;
+use autoxide_testkit::http::StatusCode;
 use serde_json::{Value, json};
 
 use super::public::{drain, on_sale, price_list, public};
