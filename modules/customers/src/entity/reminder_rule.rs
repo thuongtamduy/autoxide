@@ -1,25 +1,17 @@
 //! Bảng `customers_reminder_rules`.
 
+use autoxide_kernel::db::{Record, TenantKey};
 use autoxide_kernel::time::Timestamp;
-use sea_orm::entity::prelude::*;
+use uuid::Uuid;
 
-#[sea_orm::model]
-#[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-#[sea_orm(table_name = "customers_reminder_rules")]
+#[derive(Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "customers_reminder_rules", scope = tenant)]
 pub struct Model {
-    #[sea_orm(primary_key, auto_increment = false)]
+    #[record(primary_key)]
     pub id: Uuid,
-    pub tenant_id: Uuid,
+    pub tenant_id: TenantKey,
     pub delays_minutes: String,
     pub enabled: bool,
     pub effective_from: Timestamp,
     pub created_at: Timestamp,
-}
-
-impl ActiveModelBehavior for ActiveModel {}
-
-impl autoxide_kernel::tenancy::TenantScoped for Entity {
-    fn tenant_column() -> Self::Column {
-        Column::TenantId
-    }
 }

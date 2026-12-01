@@ -11,22 +11,22 @@ use autoxide_kernel::time::Timestamp;
 use std::sync::{Arc, OnceLock};
 
 use autoxide_kernel::access::Realm;
+use autoxide_kernel::db::{Queries as _, TenantKey, is_unique_violation};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Outbox};
 use autoxide_kernel::module::Later;
 use autoxide_kernel::phone::PhoneNumber;
 use autoxide_kernel::secret::SecretKey;
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::throttle::{Outcome, Throttle};
 use autoxide_kernel::unstable::sms::VerifiedPhoneTokens;
-use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, Set, SqlErr};
 use serde_json::json;
 use uuid::Uuid;
 
 use crate::api::{AuthExtensions, PhoneCodeSent, PhoneCodes};
 use crate::events;
 use crate::session::{LoginOutcome, SessionService};
-use crate::user::entity;
+use crate::user::entity::{self, UserRow};
 
 /// Cách đăng nhập ghi trên phiên.
 const METHOD: &str = "phone_otp";
@@ -235,9 +235,12 @@ impl PhoneSignIn {
     ) -> Result<(), Error> {
         let phone = self.codes()?.verify(tenant, challenge, code).await?;
         let key = self.secret.phone_key(tenant.id(), &phone).await?;
-        let own = entity::Entity::find_by_id(user_id)
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let own = tenant
+            .db()
+            .read()
+            .find::<UserRow>()
+            .filter(UserRow::ID.eq(user_id))
+            .one()
             .await?
             .and_then(|row| row.phone_key);
         if own.as_deref() != Some(key.as_str()) {
@@ -251,11 +254,13 @@ impl PhoneSignIn {
     }
 
     async fn find(&self, tenant: &TenantContext, key: &str) -> Result<Option<Uuid>, Error> {
-        Ok(entity::Entity::find()
-            .filter(entity::Column::PhoneKey.eq(key))
-            .filter(entity::Column::Realm.eq(entity::realm_str(Realm::Customer)))
-            .scoped(tenant)
-            .one(tenant.database().read())
+        Ok(tenant
+            .db()
+            .read()
+            .find::<UserRow>()
+            .filter(UserRow::PHONE_KEY.eq(Some(key.to_owned())))
+            .filter(UserRow::REALM.eq(entity::realm_str(Realm::Customer).to_owned()))
+            .one()
             .await?
             .map(|row| row.id))
     }
@@ -273,29 +278,27 @@ impl PhoneSignIn {
         let name = name.map_or_else(|| phone.masked(), str::to_owned);
         // Lưu tới micro giây như mọi mốc thời gian của module.
         let at = Timestamp::now();
-        let transaction = tenant.database().begin_write().await?;
-        let inserted = entity::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            tenant_id: Set(tenant.id().as_uuid()),
-            email: Set(String::new()),
-            search_text: Set(crate::user::search_text("", &name)),
-            name: Set(name.clone()),
-            password_hash: Set(None),
-            disabled_at: Set(None),
-            email_verified_at: Set(None),
-            created_at: Set(at),
-            updated_at: Set(at),
-            last_sign_in_at: Set(None),
-            locale: Set(None),
-            time_zone: Set(None),
-            realm: Set(entity::realm_str(Realm::Customer).to_owned()),
-            phone_key: Set(Some(key.to_owned())),
-        }
-        .insert(&transaction)
-        .await;
-        let row = match inserted {
-            Ok(row) => row,
-            Err(error) if matches!(error.sql_err(), Some(SqlErr::UniqueConstraintViolation(_))) => {
+        let transaction = tenant.db().begin_write().await?;
+        let row = UserRow {
+            id: Uuid::now_v7(),
+            tenant_id: TenantKey::new(tenant.id()),
+            email: String::new(),
+            search_text: crate::user::search_text("", &name),
+            name: name.clone(),
+            password_hash: None,
+            disabled_at: None,
+            email_verified_at: None,
+            created_at: at,
+            updated_at: at,
+            last_sign_in_at: None,
+            locale: None,
+            time_zone: None,
+            realm: entity::realm_str(Realm::Customer).to_owned(),
+            phone_key: Some(key.to_owned()),
+        };
+        match transaction.insert(row.clone()).exec().await {
+            Ok(_) => {}
+            Err(error) if is_unique_violation(&error) => {
                 transaction.rollback().await?;
                 let id = self
                     .find(tenant, key)
@@ -303,8 +306,8 @@ impl PhoneSignIn {
                     .ok_or_else(|| Error::internal("phone account vanished"))?;
                 return Ok((id, false));
             }
-            Err(error) => return Err(error.into()),
-        };
+            Err(error) => return Err(error),
+        }
         let event = events::UserCreated {
             before: None,
             after: Some(json!({"email": "", "name": row.name, "admin": false, "sign_in": method})),

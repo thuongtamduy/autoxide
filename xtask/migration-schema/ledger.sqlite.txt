@@ -662,3 +662,23 @@
     index ledger_payments_expiry_sweep_idx (status, expires_at)
     index ledger_payments_source_idx (tenant_id, source_module, source_id)
     FOREIGN KEY (book_id) REFERENCES ledger_books(id) ON DELETE NO ACTION
+
+## m0014_refund_retry_index
+~ table ledger_refunds
+    column id uuid_text NOT NULL
+    column tenant_id uuid_text NOT NULL
+    column payment_id uuid_text NOT NULL
+    column amount_minor integer NOT NULL
+    column amount_currency varchar(3) NOT NULL
+    column status varchar(16) NOT NULL
+    column provider_ref varchar(100) NULL
+    column reason varchar(200) NOT NULL
+    column reference varchar(100) NOT NULL
+    column reference_fingerprint varchar(64) NOT NULL
+    column created_at timestamp_with_timezone_text NOT NULL
+    column updated_at timestamp_with_timezone_text NOT NULL
+    UNIQUE index (auto) (id)
+    UNIQUE index ledger_refunds_reference_idx (tenant_id, payment_id, reference)
+    index ledger_refunds_provider_ref_idx (tenant_id, provider_ref)
+    index ledger_refunds_status_sweep_idx (status, updated_at)
+    FOREIGN KEY (payment_id) REFERENCES ledger_payments(id) ON DELETE NO ACTION

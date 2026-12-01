@@ -115,15 +115,16 @@ impl BookingsService {
     /// xác nhận, hoàn lại đúng số đã thu (lịch thu thiếu vẫn `held` tới khi hết hạn giữ). Đã xử lý
     /// rồi thì thôi (event đến lại).
     ///
-    /// Trả `true` khi khoản `payment_id` được tính làm cọc của lịch (kể cả khi event đến lại sau khi đã tính):
-    /// bên gọi báo `ledger` giữ khoản đó (`keep_late_payment`).
+    /// Trả khoản `payment_id` được xử lý thế nào: tính làm cọc (kể cả event đến lại sau khi đã tính — bên gọi báo
+    /// `ledger` giữ khoản), đã xếp hoàn qua lịch (cọc về muộn / thu thiếu), hay không thuộc lịch nào (lịch không còn,
+    /// không có cọc, đã có cọc bằng khoản khác, khác loại tiền — bên gọi hoàn khoản đó, D-20261130-unclaimed-payments).
     pub(crate) async fn deposit_paid(
         &self,
         tenant: &TenantContext,
         id: Uuid,
         payment_id: Uuid,
         received: Option<Money>,
-    ) -> Result<bool, Error> {
+    ) -> Result<DepositClaim, Error> {
         let transaction = tenant.database().begin_write().await?;
         // Khoá lịch (D-181): lịch đang bị `expire` (held → expired, trả chỗ) thì chờ nó xong rồi đi
         // nhánh hoàn cọc — không ghi đè `expired` thành `confirmed` trên chỗ đã nhả cho người khác.
@@ -133,20 +134,32 @@ impl BookingsService {
         )
         .await?
         else {
-            return Ok(false);
+            return Ok(DepositClaim::Unclaimed("booking_not_found"));
         };
-        if !matches!(before.deposit_status.as_str(), "pending" | "none")
-            || before.deposit_minor <= 0
+        if before.payment_id == Some(payment_id)
+            && !matches!(before.deposit_status.as_str(), "pending" | "none")
         {
-            // Event đến lại sau khi đã tính khoản này làm cọc: vẫn báo giữ (lần trước có thể đã lỗi ở bước đó).
-            return Ok(before.deposit_status == "paid" && before.payment_id == Some(payment_id));
+            // Event đến lại của khoản đã xử lý: đã tính làm cọc thì báo giữ lại (lần trước có thể lỗi ở bước đó);
+            // đã xếp hoàn qua lịch thì thôi.
+            return Ok(if before.deposit_status == "paid" {
+                DepositClaim::Counted
+            } else {
+                DepositClaim::Handled
+            });
+        }
+        if before.deposit_minor <= 0 {
+            return Ok(DepositClaim::Unclaimed("no_deposit"));
+        }
+        if !matches!(before.deposit_status.as_str(), "pending" | "none") {
+            // Cọc đã trả (hay đang hoàn) bằng một khoản khác: khoản này trả hai lần.
+            return Ok(DepositClaim::Unclaimed("already_paid"));
         }
         let deposit = Money::from_columns(before.deposit_minor, &before.currency)?;
         if received.is_some_and(|money| money.currency() != deposit.currency()) {
-            // Lượt thu `bookings` tự tạo luôn cùng loại tiền với cọc: khác thì không tự xác nhận
-            // hay hoàn theo số đó — để người xử lý ở `ledger`.
-            tracing::error!(booking_id = %id, "deposit payment in another currency; left for review");
-            return Ok(false);
+            // Lượt thu `bookings` tự tạo luôn cùng loại tiền với cọc: khác thì không xác nhận theo số đó, hoàn
+            // đúng khoản đã nhận.
+            tracing::error!(booking_id = %id, "deposit payment in another currency; refunding it");
+            return Ok(DepositClaim::Unclaimed("other_currency"));
         }
         let covered = received.is_none_or(|money| money.compare(deposit).is_ok_and(|o| o.is_ge()));
         let mut after = before.clone();
@@ -187,8 +200,23 @@ impl BookingsService {
         }
         self.queue_refund(&transaction, tenant, &saved).await?;
         transaction.commit().await?;
-        Ok(saved.deposit_status == "paid")
+        Ok(if saved.deposit_status == "paid" {
+            DepositClaim::Counted
+        } else {
+            DepositClaim::Handled
+        })
     }
+}
+
+/// Một khoản `ledger` báo đã thu cho cọc của một lịch được xử lý thế nào.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum DepositClaim {
+    /// Tính làm cọc của lịch.
+    Counted,
+    /// Đã xếp hoàn qua lịch (`refund_pending`): tiền về muộn hay thu thiếu.
+    Handled,
+    /// Không thuộc lịch nào (lý do): bên gọi hoàn khoản đó.
+    Unclaimed(&'static str),
 }
 
 struct ExpireHolds(Arc<BookingsService>);
@@ -234,14 +262,31 @@ impl EventHandler for PaymentListener {
             }
             _ => None,
         };
-        let counted = self.0.deposit_paid(&event.tenant, id, payment, received).await?;
-        // Một luật "muộn" như `orders` (rà #591 C1): `bookings` quyết giữ hay hoàn. Đã tính làm cọc (lịch được
-        // xác nhận) thì báo `ledger` giữ khoản — mục `late_payment` (nếu `ledger` thấy tiền về sau hạn hay sau khi
-        // đối tác báo hỏng) đóng `kept`, không ai hoàn tay cọc của lịch đang giữ chỗ. Không tính (lịch đã hết hạn,
-        // thu thiếu) thì `bookings` tự hoàn qua `ledger.refund`, mục tự đóng khi hoàn đủ. Lỗi thì event thử lại.
-        if counted && let Some(ledger) = &self.0.ledger {
-            ledger.keep_late_payment(&event.tenant, payment).await?;
+        let claim = self.0.deposit_paid(&event.tenant, id, payment, received).await?;
+        let Some(ledger) = &self.0.ledger else {
+            return Ok(());
+        };
+        match claim {
+            // Một luật "muộn" như `orders` (rà #591 C1): `bookings` quyết giữ hay hoàn. Đã tính làm cọc (lịch được
+            // xác nhận) thì báo `ledger` giữ khoản — mục `late_payment` (nếu `ledger` thấy tiền về sau hạn hay sau
+            // khi đối tác báo hỏng) đóng `kept`. Lỗi thì event thử lại.
+            DepositClaim::Counted => ledger.keep_late_payment(&event.tenant, payment).await,
+            // Lịch đã hết hạn, thu thiếu: `bookings` tự hoàn qua job của lịch, mục tự đóng khi hoàn đủ.
+            DepositClaim::Handled => Ok(()),
+            // Khoản không thuộc lịch nào (trả hai lần, lịch không còn…): hoàn đúng số đã nhận, mã cố định
+            // (D-20261130-unclaimed-payments).
+            DepositClaim::Unclaimed(why) => {
+                tracing::warn!(booking_id = %id, payment_id = %payment, reason = why, "deposit payment not counted; refunding it");
+                autoxide_ledger::api::refund_unclaimed(
+                    ledger.as_ref(),
+                    &event.tenant,
+                    payment,
+                    received,
+                    "Booking payment not counted",
+                    format!("bookings:{id}:unclaimed:{payment}"),
+                )
+                .await
+            }
         }
-        Ok(())
     }
 }

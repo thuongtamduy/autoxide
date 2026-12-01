@@ -2,8 +2,8 @@
 //! (D-20261121-scim-claim-covers, D-20261125-scim-grant-cover). Qua REST thật, cả SQLite và Postgres.
 
 use autoxide_kernel::event::Actor;
+use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::StatusCode;
 use serde_json::{Value, json};
 
 use super::tests::{scim, scim_token, setup, user_body};
@@ -201,7 +201,7 @@ async fn token_quyen_thap_khong_xoa_tai_khoan_quyen_cao() {
         let (_, low_token) = sync_operator(&app, &services, "it@example.com").await;
         let target = scim_user(&app, &admin_token, "chief@example.com").await;
         let id = uuid::Uuid::parse_str(&target).unwrap();
-        crate::role::grant_admin(services.database.write(), &services.tenant, id).await.unwrap();
+        crate::testing::grant_admin(&services.tenant, id).await;
 
         let path = format!("/Users/{target}");
         let (status, body) = scim(&app, "DELETE", &path, &low_token, None).await;
@@ -292,7 +292,7 @@ async fn put_user_doi_email_tai_khoan_admin_bi_chan() {
         let (_, low_token) = sync_operator(&app, &services, "it@example.com").await;
         let target = scim_user(&app, &admin_token, "chief@example.com").await;
         let id = uuid::Uuid::parse_str(&target).unwrap();
-        crate::role::grant_admin(services.database.write(), &services.tenant, id).await.unwrap();
+        crate::testing::grant_admin(&services.tenant, id).await;
         let mut body = user_body("chief@example.com", "chief@example.com");
         body["emails"] =
             json!([{"value": "attacker@example.com", "type": "work", "primary": true}]);
@@ -322,7 +322,6 @@ async fn creator_status(app: &TestApp, admin: &str, created_by: uuid::Uuid) -> S
 
 #[tokio::test]
 async fn token_cua_nguoi_tao_bi_khoa_hay_bi_xoa() {
-    use sea_orm::{ColumnTrait as _, EntityTrait as _, QueryFilter as _};
     TestDatabase::run(async |test| {
         let (app, services, admin, admin_token) = setup(test).await;
         let tenant = &services.tenant;
@@ -353,15 +352,18 @@ async fn token_cua_nguoi_tao_bi_khoa_hay_bi_xoa() {
         let (gone, gone_token) = tokens.remove(0);
         let (locked, locked_token) = tokens.remove(0);
         services.users.delete(tenant, Actor::system(), gone).await.unwrap();
-        crate::user::entity::Entity::update_many()
-            .col_expr(
-                crate::user::entity::Column::DisabledAt,
-                sea_orm::sea_query::Expr::value(Some(autoxide_kernel::time::Timestamp::now())),
-            )
-            .filter(crate::user::entity::Column::Id.eq(locked))
-            .exec(services.database.write())
-            .await
-            .unwrap();
+        {
+            use crate::user::entity::UserRow;
+            let transaction = tenant.db().begin_write().await.unwrap();
+            transaction
+                .update::<UserRow>()
+                .set(UserRow::DISABLED_AT, Some(autoxide_kernel::time::Timestamp::now()))
+                .filter(UserRow::ID.eq(locked))
+                .exec()
+                .await
+                .unwrap();
+            transaction.commit().await.unwrap();
+        }
         // Xoá tài khoản thu hồi luôn token SCIM nó tạo (D-20261125-durable-grants); khoá thẳng trong
         // database (không qua service) thì token còn, nhưng người tạo bị khoá nên token không làm được gì.
         let (status, _) = scim(&app, "GET", "/Users", &gone_token, None).await;
@@ -448,7 +450,7 @@ async fn dat_luat_cho_khoa_nhom_cua_lan_ghi_thanh_vien() {
     // "nhóm → admin". Đặt luật phải chờ khoá nhóm, rồi thấy X. Người đưa X vào (token quyền thấp)
     // không cấp được `admin`, nên X chờ duyệt (`waiting_user_ids`, D-20261128-scim-owners), không
     // thành admin.
-    use sea_orm::{ActiveModelTrait as _, EntityTrait as _, Set};
+    use autoxide_kernel::db::Queries as _;
     TestDatabase::run(async |test| {
         let (app, services, admin, admin_token) = setup(test).await;
         let (_, low_token) = sync_operator(&app, &services, "it@example.com").await;
@@ -464,25 +466,24 @@ async fn dat_luat_cho_khoa_nhom_cua_lan_ghi_thanh_vien() {
         let admin_role = admin_role(&app, &admin).await;
         let body =
             json!({"group_id": group_id, "org_id": tenant.id().as_uuid(), "role_id": admin_role});
-        let transaction = tenant.database().begin_write().await.unwrap();
-        autoxide_kernel::rows::lock_one(
-            &transaction,
-            super::entity::group::Entity::find_by_id((tenant.id().as_uuid(), group_id)),
-        )
-        .await
-        .unwrap()
-        .unwrap();
-        super::entity::member::ActiveModel {
-            tenant_id: Set(tenant.id().as_uuid()),
-            id: Set(uuid::Uuid::now_v7()),
-            group_id: Set(group_id),
-            user_id: Set(stranger_id),
-            added_by: Set(Some(low)),
-            created_at: Set(autoxide_kernel::time::Timestamp::now()),
-        }
-        .insert(&transaction)
-        .await
-        .unwrap();
+        let transaction = tenant.db().begin_write().await.unwrap();
+        transaction
+            .find::<super::entity::ScimGroupRow>()
+            .filter(super::entity::ScimGroupRow::ID.eq(group_id))
+            .for_update()
+            .one()
+            .await
+            .unwrap()
+            .unwrap();
+        let member = super::entity::ScimMemberRow {
+            tenant_id: autoxide_kernel::db::TenantKey::new(tenant.id()),
+            id: uuid::Uuid::now_v7(),
+            group_id,
+            user_id: stranger_id,
+            added_by: Some(low),
+            created_at: autoxide_kernel::time::Timestamp::now(),
+        };
+        transaction.insert(member).exec().await.unwrap();
 
         let mapping = call(&app, "POST", "/scim/group-mappings", Some(&admin), Some(body));
         let finished = std::sync::atomic::AtomicBool::new(false);
@@ -519,7 +520,7 @@ async fn token_quyen_thap_khong_doi_user_name_tai_khoan_quyen_cao() {
         let (_, low_token) = sync_operator(&app, &services, "it@example.com").await;
         let target = scim_user(&app, &admin_token, "chief@example.com").await;
         let id = uuid::Uuid::parse_str(&target).unwrap();
-        crate::role::grant_admin(services.database.write(), &services.tenant, id).await.unwrap();
+        crate::testing::grant_admin(&services.tenant, id).await;
         let path = format!("/Users/{target}");
         for operation in [
             json!({"op": "replace", "path": "userName", "value": "attacker@example.com"}),
@@ -780,7 +781,6 @@ async fn lay_lai_tai_khoan_hay_xoa_tai_khoan_thu_hoi_token_scim_no_tao() {
 async fn token_con_ma_nguoi_tao_da_mat_thi_creator_status_deleted() {
     // Dữ liệu cũ (trước khi xoá tài khoản thu hồi token): token còn mà người tạo không còn — danh
     // sách báo `deleted` và token không làm được gì cần permission.
-    use sea_orm::{ColumnTrait as _, EntityTrait as _, QueryFilter as _};
     TestDatabase::run(async |test| {
         let (app, services, admin, admin_token) = setup(test).await;
         let tenant = &services.tenant;
@@ -794,16 +794,19 @@ async fn token_con_ma_nguoi_tao_da_mat_thi_creator_status_deleted() {
             services.users.create_with_roles(tenant, Actor::system(), input, true).await.unwrap();
         let gone_token =
             scim_token(&app, &bearer(&app, "gone@example.com", PASSWORD).await, None).await;
-        crate::role::entity::user_role::Entity::delete_many()
-            .filter(crate::role::entity::user_role::Column::UserId.eq(gone.id))
-            .exec(services.database.write())
-            .await
-            .unwrap();
-        crate::user::entity::Entity::delete_many()
-            .filter(crate::user::entity::Column::Id.eq(gone.id))
-            .exec(services.database.write())
-            .await
-            .unwrap();
+        {
+            use crate::role::entity::UserRoleRow;
+            use crate::user::entity::UserRow;
+            let transaction = tenant.db().begin_write().await.unwrap();
+            transaction
+                .delete::<UserRoleRow>()
+                .filter(UserRoleRow::USER_ID.eq(gone.id))
+                .exec()
+                .await
+                .unwrap();
+            transaction.delete::<UserRow>().filter(UserRow::ID.eq(gone.id)).exec().await.unwrap();
+            transaction.commit().await.unwrap();
+        }
         assert_eq!(creator_status(&app, &admin, gone.id).await, "deleted");
         let stranger = scim_user(&app, &gone_token, "stranger@example.com").await;
         let add = patch(json!([{"op": "add", "path": "members", "value": [{"value": stranger}]}]));

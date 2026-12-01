@@ -9,22 +9,16 @@
 //! Đẩy theo cờ `forwarded_at IS NULL`, không theo "id lớn hơn lần trước": id UUIDv7 sinh lúc ghi,
 //! dòng id nhỏ có thể commit muộn hơn dòng id lớn.
 
-use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use autoxide_kernel::database::Database;
+use autoxide_kernel::db::{AllTenants, Expr, Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::job::{JobContext, JobHandler};
 use autoxide_kernel::tenancy::{TenantContext, TenantId, ensure_serving};
-use sea_orm::sea_query::{Expr, ExprTrait as _, OnConflict};
-use sea_orm::{
-    ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect, Set,
-};
-use uuid::Uuid;
+use autoxide_kernel::time::{Duration, Timestamp};
 
-use crate::entity::{daily, dimension, fact, local_fact};
+use crate::entity::{DailyRow, DimensionRow, FactRow, LocalFactRow};
 use crate::service::Reporting;
 
 /// Loại job (và tên lịch) đẩy số liệu.
@@ -34,37 +28,41 @@ pub(crate) const PRUNE_LOCAL: &str = "reporting.prune_local";
 
 pub(crate) struct ForwardJob(pub Arc<Reporting>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for ForwardJob {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        self.0.forward_database(&job.database).await.map(|_| ())
+        let all = job.all_tenants("reporting forward: find the tenants with facts not pushed yet");
+        self.0.forward_database(all).await.map(|_| ())
     }
 }
 
 pub(crate) struct PruneLocalJob(pub Arc<Reporting>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for PruneLocalJob {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        self.0.prune_local(&job.database).await.map(|_| ())
+        let all =
+            job.all_tenants("reporting prune: local retention applies to the whole installation");
+        self.0.prune_local(all).await.map(|_| ())
     }
 }
 
 impl Reporting {
-    /// Đẩy mọi số liệu chưa đẩy của `database` lên kho của cây tương ứng; trả số dòng đã đẩy.
+    /// Đẩy mọi số liệu chưa đẩy của database của `all` lên kho của cây tương ứng; trả số dòng đã đẩy.
     /// Khách cùng gốc đi cùng nhau, gốc nối tiếp nhau (không mở nhiều database cùng lúc). Gốc đang
     /// bảo trì: số liệu của cây đó chờ lần sau, các cây khác vẫn đẩy.
-    pub(crate) async fn forward_database(&self, database: &Database) -> Result<u64, Error> {
-        let tenants: Vec<Uuid> = local_fact::Entity::find()
-            .select_only()
-            .column(local_fact::Column::TenantId)
-            .filter(local_fact::Column::ForwardedAt.is_null())
-            .distinct()
-            .into_tuple()
-            .all(database.read())
+    pub(crate) async fn forward_database(&self, all: AllTenants<'_>) -> Result<u64, Error> {
+        let tenants: Vec<(TenantKey,)> = all
+            .read()
+            .find::<LocalFactRow>()
+            .filter(LocalFactRow::FORWARDED_AT.is_null())
+            .select((LocalFactRow::TENANT_ID,))
+            .group_by(LocalFactRow::TENANT_ID)
+            .all()
             .await?;
         let mut by_root: BTreeMap<TenantId, Vec<TenantId>> = BTreeMap::new();
-        for tenant in tenants.into_iter().map(TenantId::from_uuid) {
+        for (tenant,) in tenants {
+            let tenant = TenantId::from_uuid(tenant.as_uuid());
             by_root.entry(self.root_of(tenant).await?).or_default().push(tenant);
         }
         let mut moved = 0;
@@ -77,7 +75,14 @@ impl Reporting {
                 }
             };
             for source in sources {
-                moved += self.forward_tenant(database, source, &store).await?;
+                let source = match self.databases.tenant(source).await {
+                    Ok(source) => source,
+                    Err(error) => {
+                        tracing::warn!(tenant_id = %source, %error, "reporting forward skipped a tenant");
+                        continue;
+                    }
+                };
+                moved += self.forward_tenant(&source, &store).await?;
             }
         }
         Ok(moved)
@@ -90,35 +95,37 @@ impl Reporting {
         Ok(store)
     }
 
-    /// Đẩy số liệu chưa đẩy của khách `source` (dữ liệu ở `database`) vào kho `store`, theo lô.
+    /// Đẩy số liệu chưa đẩy của khách `source` vào kho `store`, theo lô.
     async fn forward_tenant(
         &self,
-        database: &Database,
-        source: TenantId,
+        source: &TenantContext,
         store: &TenantContext,
     ) -> Result<u64, Error> {
+        let db = source.db();
         let mut moved = 0;
         loop {
-            let batch = local_fact::Entity::find()
-                .filter(local_fact::Column::TenantId.eq(source.as_uuid()))
-                .filter(local_fact::Column::ForwardedAt.is_null())
-                .order_by_asc(local_fact::Column::Id)
+            let batch = db
+                .read()
+                .find::<LocalFactRow>()
+                .filter(LocalFactRow::FORWARDED_AT.is_null())
+                .order_asc(LocalFactRow::ID)
                 .limit(self.config.forward_batch)
-                .all(database.read())
+                .all()
                 .await?;
             if batch.is_empty() {
                 return Ok(moved);
             }
-            let ids: Vec<Uuid> = batch.iter().map(|row| row.id).collect();
+            let ids: Vec<uuid::Uuid> = batch.iter().map(|row| row.id).collect();
             let full = batch.len() as u64 == self.config.forward_batch;
             write_store(store, &batch).await?;
             // Đích đã commit: giờ mới đánh dấu nguồn.
-            local_fact::Entity::update_many()
-                .col_expr(local_fact::Column::ForwardedAt, Expr::value(now()))
-                .filter(local_fact::Column::TenantId.eq(source.as_uuid()))
-                .filter(local_fact::Column::Id.is_in(ids))
-                .exec(database.write())
+            let tx = db.begin_write().await?;
+            tx.update::<LocalFactRow>()
+                .set(LocalFactRow::FORWARDED_AT, Some(now()))
+                .filter(LocalFactRow::ID.is_in(ids))
+                .exec()
                 .await?;
+            tx.commit().await?;
             moved += batch.len() as u64;
             if !full {
                 return Ok(moved);
@@ -126,15 +133,18 @@ impl Reporting {
         }
     }
 
-    /// Xoá số liệu cục bộ đã đẩy quá hạn giữ; trả số dòng đã xoá.
-    pub(crate) async fn prune_local(&self, database: &Database) -> Result<u64, Error> {
-        let cutoff = now() - SignedDuration::from_hours(24 * self.config.local_retention_days);
-        // tenant-scope: việc nền / kiểm tra quét mọi khách của database, chủ ý không lọc khách (rà soát bảo mật 2026-11)
-        let result = local_fact::Entity::delete_many()
-            .filter(local_fact::Column::ForwardedAt.lt(cutoff))
-            .exec(database.write())
+    /// Xoá số liệu cục bộ đã đẩy quá hạn giữ ở database của `all`; trả số dòng đã xoá.
+    pub(crate) async fn prune_local(&self, all: AllTenants<'_>) -> Result<u64, Error> {
+        let cutoff = now() - Duration::from_hours(24 * self.config.local_retention_days);
+        // Handle mọi khách (`JobContext::all_tenants`): hạn giữ là của cả bản cài, cố ý không lọc theo khách.
+        let tx = all.begin_write().await?;
+        let deleted = tx
+            .delete::<LocalFactRow>()
+            .filter(LocalFactRow::FORWARDED_AT.lt(Some(cutoff)))
+            .exec()
             .await?;
-        Ok(result.rows_affected)
+        tx.commit().await?;
+        Ok(deleted)
     }
 }
 
@@ -144,101 +154,93 @@ fn now() -> Timestamp {
 
 /// Một transaction ở database của khách gốc: chèn từng số liệu (trùng thì bỏ qua), số liệu thật sự
 /// được chèn thì ghi chiều và cộng vào tổng theo ngày.
-async fn write_store(store: &TenantContext, batch: &[local_fact::Model]) -> Result<(), Error> {
-    let root = store.id().as_uuid();
-    let transaction = store.database().begin_write().await?;
+async fn write_store(store: &TenantContext, batch: &[LocalFactRow]) -> Result<(), Error> {
+    let root = TenantKey::from(store.id());
+    let tx = store.db().begin_write().await?;
     let received = now();
     for row in batch {
-        let inserted = fact::Entity::insert(fact::ActiveModel {
-            id: Set(row.id),
-            tenant_id: Set(root),
-            source_tenant_id: Set(row.tenant_id),
-            kind: Set(row.kind.clone()),
-            org_id: Set(row.org_id),
-            occurred_at: Set(row.occurred_at),
-            local_day: Set(row.local_day),
-            amount_minor: Set(row.amount_minor),
-            amount_currency: Set(row.amount_currency.clone()),
-            quantity: Set(row.quantity),
-            dimensions: Set(row.dimensions.clone()),
-            received_at: Set(received),
-        })
-        // Không nêu cột: khoá chính `id` và unique `(tenant_id, source_tenant_id, id)` đều có thể đụng
-        // khi hai lần đẩy chạy cùng lúc; Postgres chỉ bỏ qua đúng ràng buộc đã nêu.
-        .on_conflict(OnConflict::new().do_nothing().to_owned())
-        .exec_without_returning(&transaction)
-        .await?;
+        let fact = FactRow {
+            id: row.id,
+            tenant_id: root,
+            source_tenant_id: row.tenant_id.as_uuid(),
+            kind: row.kind.clone(),
+            org_id: row.org_id,
+            occurred_at: row.occurred_at,
+            local_day: row.local_day,
+            amount_minor: row.amount_minor,
+            amount_currency: row.amount_currency.clone(),
+            quantity: row.quantity,
+            dimensions: row.dimensions.clone(),
+            received_at: received,
+        };
+        // Trùng (đẩy lại, hay hai lần đẩy chạy cùng lúc) thì bỏ qua. Không nêu cột (`ON CONFLICT DO NOTHING`): khoá
+        // chính `id` và unique `(tenant_id, source_tenant_id, id)` đều có thể đụng khi hai lần đẩy chạy cùng lúc;
+        // Postgres chỉ bỏ qua đúng ràng buộc đã nêu (test `daily_rollup_equals_sum_of_facts` bắt ca này).
+        let inserted = tx.insert(fact).on_conflict_do_nothing([]).exec().await?;
         if inserted != 1 {
             continue;
         }
         let dimensions: BTreeMap<String, String> =
             serde_json::from_str(&row.dimensions).map_err(Error::internal)?;
         if !dimensions.is_empty() {
-            let rows = dimensions.into_iter().map(|(name, value)| dimension::ActiveModel {
-                tenant_id: Set(root),
-                fact_id: Set(row.id),
-                name: Set(name),
-                value: Set(value),
+            let rows = dimensions.into_iter().map(|(name, value)| DimensionRow {
+                tenant_id: root,
+                fact_id: row.id,
+                name,
+                value,
             });
-            dimension::Entity::insert_many(rows).exec_without_returning(&transaction).await?;
+            tx.insert_many(rows).exec().await?;
         }
-        add_daily(&transaction, root, row).await?;
+        add_daily(&tx, root, row).await?;
     }
-    transaction.commit().await?;
+    tx.commit().await?;
     Ok(())
 }
 
 /// Cộng một số liệu vào dòng tổng theo ngày: tạo dòng 0 nếu chưa có (trùng thì bỏ qua), rồi cộng
 /// bằng `UPDATE … SET x = x + ?` — hai câu chạy như nhau trên SQLite và Postgres, không dùng
 /// `INSERT OR REPLACE` (chỉ SQLite, và xoá dòng cũ).
-async fn add_daily<C: ConnectionTrait>(
-    transaction: &C,
-    root: Uuid,
-    row: &local_fact::Model,
-) -> Result<(), Error> {
+async fn add_daily(tx: &TenantTx, root: TenantKey, row: &LocalFactRow) -> Result<(), Error> {
     let currency = row.amount_currency.clone().unwrap_or_default();
-    daily::Entity::insert(daily::ActiveModel {
-        tenant_id: Set(root),
-        source_tenant_id: Set(row.tenant_id),
-        org_id: Set(row.org_id),
-        kind: Set(row.kind.clone()),
-        local_day: Set(row.local_day),
-        currency: Set(currency.clone()),
-        amount_minor: Set(0),
-        quantity: Set(0),
-        fact_count: Set(0),
-    })
-    .on_conflict(
-        OnConflict::columns([
-            daily::Column::TenantId,
-            daily::Column::SourceTenantId,
-            daily::Column::OrgId,
-            daily::Column::Kind,
-            daily::Column::LocalDay,
-            daily::Column::Currency,
+    let source = row.tenant_id.as_uuid();
+    let zero = DailyRow {
+        tenant_id: root,
+        source_tenant_id: source,
+        org_id: row.org_id,
+        kind: row.kind.clone(),
+        local_day: row.local_day,
+        currency: currency.clone(),
+        amount_minor: 0,
+        quantity: 0,
+        fact_count: 0,
+    };
+    tx.insert(zero)
+        .on_conflict_do_nothing([
+            DailyRow::TENANT_ID.key(),
+            DailyRow::SOURCE_TENANT_ID.key(),
+            DailyRow::ORG_ID.key(),
+            DailyRow::KIND.key(),
+            DailyRow::LOCAL_DAY.key(),
+            DailyRow::CURRENCY.key(),
         ])
-        .do_nothing()
-        .to_owned(),
-    )
-    .exec_without_returning(transaction)
-    .await?;
-    daily::Entity::update_many()
-        .col_expr(
-            daily::Column::AmountMinor,
-            Expr::col(daily::Column::AmountMinor).add(row.amount_minor.unwrap_or(0)),
+        .exec()
+        .await?;
+    tx.update::<DailyRow>()
+        .set_expr(
+            DailyRow::AMOUNT_MINOR,
+            DailyRow::AMOUNT_MINOR.expr() + Expr::value(row.amount_minor.unwrap_or(0)),
         )
-        .col_expr(
-            daily::Column::Quantity,
-            Expr::col(daily::Column::Quantity).add(row.quantity.unwrap_or(0)),
+        .set_expr(
+            DailyRow::QUANTITY,
+            DailyRow::QUANTITY.expr() + Expr::value(row.quantity.unwrap_or(0)),
         )
-        .col_expr(daily::Column::FactCount, Expr::col(daily::Column::FactCount).add(1i64))
-        .filter(daily::Column::TenantId.eq(root))
-        .filter(daily::Column::SourceTenantId.eq(row.tenant_id))
-        .filter(daily::Column::OrgId.eq(row.org_id))
-        .filter(daily::Column::Kind.eq(row.kind.as_str()))
-        .filter(daily::Column::LocalDay.eq(row.local_day))
-        .filter(daily::Column::Currency.eq(currency))
-        .exec(transaction)
+        .set_expr(DailyRow::FACT_COUNT, DailyRow::FACT_COUNT.expr() + Expr::value(1_i64))
+        .filter(DailyRow::SOURCE_TENANT_ID.eq(source))
+        .filter(DailyRow::ORG_ID.eq(row.org_id))
+        .filter(DailyRow::KIND.eq(row.kind.clone()))
+        .filter(DailyRow::LOCAL_DAY.eq(row.local_day))
+        .filter(DailyRow::CURRENCY.eq(currency))
+        .exec()
         .await?;
     Ok(())
 }

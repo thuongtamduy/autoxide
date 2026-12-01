@@ -355,6 +355,15 @@ pub trait PaymentGateway: Send + Sync {
         intent: &PaymentIntent,
     ) -> Result<GatewayPayment, Error>;
 
+    /// Sends a refund. The partner deduplicates on `intent.refund_id`: sending the same refund again must never make
+    /// it twice. Errors fall in three groups, which the ledger handles differently:
+    ///
+    /// - **Final refusal** — a 4xx other than 409 / 429 (e.g. [`provider_rejected`], [`not_supported`]): the partner
+    ///   definitely did not and will not make this refund. Only trusted on the first send of a refund.
+    /// - **Already sent** — [`refund_already_sent`] (409): the partner received this refund in an earlier attempt and
+    ///   did not make it again; this answer does not tell its result.
+    /// - **Passing** — 409 (other codes), 429, 5xx, [`provider_unavailable`], no readable answer: the partner may or
+    ///   may not have received it; send the same refund again later.
     async fn refund(&self, tenant: TenantId, intent: &RefundIntent)
     -> Result<GatewayRefund, Error>;
 
@@ -688,6 +697,18 @@ pub fn provider_rejected(reason: impl ToString) -> Error {
         "The payment partner refused: {reason}.",
     )
     .with_param("reason", reason)
+}
+
+/// `payment.refund_already_sent` (409): the partner `provider` already received this refund in an earlier attempt
+/// (it deduplicates on the refund id), so it was not made again; the answer does not tell its result — check it at the
+/// partner. See [`PaymentGateway::refund`].
+pub fn refund_already_sent(provider: &str) -> Error {
+    Error::conflict(
+        "payment.refund_already_sent",
+        "The partner `{provider}` already received this refund in an earlier attempt, so it was not sent again; \
+         check its result at the partner.",
+    )
+    .with_param("provider", provider)
 }
 
 /// `payment.not_supported` (422): the partner does not support this.

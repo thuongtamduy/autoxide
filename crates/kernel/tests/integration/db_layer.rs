@@ -1124,3 +1124,47 @@ async fn snapshot_ghi_chay_lai_va_moi_khach_cua_database_khac() {
     .await
     .unwrap();
 }
+
+// Cờ tính bằng `case_when` có subquery, chọn trong cùng câu với các cột (D-319: một câu cho cả trang) — và subquery của
+// khách khác vẫn bị từ chối khi nằm trong cột chọn.
+#[tokio::test]
+async fn chon_bieu_thuc_co_subquery_trong_mot_cau() {
+    TestDatabase::run(async |test| {
+        let database = open(test).await;
+        let (a, b) = (tenant(&database, 0xA), tenant(&database, 0xB));
+        seed(&a, &b).await;
+        let read = a.db().read();
+        let red = read
+            .sub(ProductAttr::PRODUCT_ID)
+            .filter(ProductAttr::VALUE_TEXT.eq(Some("red".to_owned())));
+        let flag = Expr::case_when(
+            Entry::PRODUCT_ID.in_sub(red),
+            Expr::value(Some("x".to_owned())),
+            Expr::value(None),
+        );
+        let mut rows: Vec<(Uuid, Option<String>)> =
+            read.find::<Entry>().select((Entry::PRODUCT_ID, flag)).all().await.unwrap();
+        rows.sort();
+        let base = 0x1000;
+        assert_eq!(
+            rows,
+            vec![
+                (id(base + 0x70), Some("x".to_owned())),
+                (id(base + 0x71), None),
+                (id(base + 0x72), Some("x".to_owned())),
+            ]
+        );
+        let read_b = b.db().read();
+        let foreign = Expr::case_when(
+            Entry::PRODUCT_ID.in_sub(read_b.sub(ProductAttr::PRODUCT_ID)),
+            Expr::value(1_i64),
+            Expr::value(0_i64),
+        );
+        assert!(read.find::<Entry>().select((Entry::ID, foreign)).all().await.is_err());
+    })
+    .await
+    .unwrap();
+}
+
+// Tìm chữ trên cột cho phép NULL (`Text`): tách riêng để file này không vượt giới hạn độ dài.
+mod text;

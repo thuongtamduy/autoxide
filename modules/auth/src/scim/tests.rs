@@ -1,9 +1,10 @@
 //! Đồng bộ nhân viên qua SCIM (bước 66) qua REST với module `auth` thật, cả SQLite và Postgres:
 //! token SCIM, `Users` (lọc, tạo, thay, PATCH, xoá), khoá và thu hồi khi `active = false`.
 
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::event::Actor;
+use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 
 use crate::http::test_support::{PASSWORD, app, bearer, call};
@@ -47,7 +48,7 @@ pub(crate) async fn scim(
     token: &str,
     body: Option<Value>,
 ) -> (StatusCode, Value) {
-    let method = Method::from_bytes(method.as_bytes()).unwrap();
+    let method = Method::from_name(method).unwrap();
     let mut request = app
         .request(method, &format!("{BASE}{path}"))
         .header("authorization", &format!("Bearer {token}"));
@@ -55,7 +56,7 @@ pub(crate) async fn scim(
         request = request.header("content-type", "application/scim+json").bytes(body.to_string());
     }
     let response = request.send().await.unwrap();
-    let status = response.status();
+    let status = response.status_code();
     if !response.body().is_empty() {
         let content_type = response.header("content-type").to_owned();
         assert_eq!(content_type, "application/scim+json", "{}", response.text());
@@ -117,7 +118,7 @@ async fn tao_doc_va_kham_pha_theo_rfc() {
             .await
             .unwrap();
         assert_scim_error(
-            response.status(),
+            response.status_code(),
             &response.json(),
             StatusCode::BAD_REQUEST,
             Some("invalidSyntax"),
@@ -203,6 +204,18 @@ async fn loc_eq_co_sw_dung() {
         let (_, page) = scim(&app, "GET", "/Users?count=0", &token, None).await;
         assert_eq!(page["totalResults"], 3);
         assert_eq!(page["Resources"], json!([]));
+        // Trang cuối đúng, và `startIndex` vượt tổng: trang rỗng, vẫn báo tổng.
+        let (_, page) = scim(&app, "GET", "/Users?startIndex=3&count=5", &token, None).await;
+        assert_eq!(
+            (page["totalResults"].as_u64(), page["itemsPerPage"].as_u64()),
+            (Some(3), Some(1))
+        );
+        let path = format!("/Users?startIndex={}&count=5", u32::MAX);
+        let (_, page) = scim(&app, "GET", &path, &token, None).await;
+        assert_eq!(
+            (page["totalResults"].as_u64(), page["Resources"].clone()),
+            (Some(3), json!([]))
+        );
 
         for bad in ["title eq \"x\"", "userName gt \"a\"", "userName eq", "active co true"] {
             let path = format!("/Users?filter={}", urlencode(bad));
@@ -518,20 +531,12 @@ async fn token_khach_a_khong_dong_bo_khach_b() {
 
 /// (tên event, `actor_kind`) đã ghi vào `auth_events`.
 async fn audit_kinds(services: &Services) -> Vec<(String, String)> {
-    use sea_orm::ConnectionTrait;
-    let backend = services.database.write().get_database_backend();
-    let rows = services
-        .database
-        .write()
-        .query_all_raw(sea_orm::Statement::from_string(
-            backend,
-            "SELECT name, actor_kind FROM auth_events ORDER BY id",
-        ))
+    autoxide_testkit::all_tenants(&services.database)
+        .read()
+        .sql("SELECT name, actor_kind FROM auth_events ORDER BY id")
+        .all()
         .await
-        .unwrap();
-    rows.iter()
-        .map(|row| (row.try_get("", "name").unwrap(), row.try_get("", "actor_kind").unwrap()))
-        .collect()
+        .unwrap()
 }
 
 /// Mã hoá phần trăm cho query (đủ cho bộ lọc trong test).
@@ -550,7 +555,6 @@ pub(crate) fn urlencode(text: &str) -> String {
 /// người đó; email đổi qua SCIM của tài khoản được nhận về không tự coi là đã xác minh.
 #[tokio::test]
 async fn token_scim_khong_vuot_quyen_nguoi_tao() {
-    use sea_orm::{ColumnTrait as _, EntityTrait as _, QueryFilter as _};
     TestDatabase::run(async |test| {
         let (app, services, _, admin_token) = setup(test).await;
         let tenant = &services.tenant;
@@ -594,15 +598,18 @@ async fn token_scim_khong_vuot_quyen_nguoi_tao() {
             password: Some(PASSWORD.to_owned()),
         };
         let plain = services.users.create(tenant, Actor::system(), plain).await.unwrap();
-        crate::user::entity::Entity::update_many()
-            .col_expr(
-                crate::user::entity::Column::EmailVerifiedAt,
-                sea_orm::sea_query::Expr::value(Some(autoxide_kernel::time::Timestamp::now())),
-            )
-            .filter(crate::user::entity::Column::Id.eq(plain.id))
-            .exec(services.database.write())
-            .await
-            .unwrap();
+        {
+            use crate::user::entity::UserRow;
+            let transaction = tenant.db().begin_write().await.unwrap();
+            transaction
+                .update::<UserRow>()
+                .set(UserRow::EMAIL_VERIFIED_AT, Some(autoxide_kernel::time::Timestamp::now()))
+                .filter(UserRow::ID.eq(plain.id))
+                .exec()
+                .await
+                .unwrap();
+            transaction.commit().await.unwrap();
+        }
         let (status, claimed) = scim(
             &app,
             "POST",
@@ -641,7 +648,7 @@ async fn token_scim_khong_vuot_quyen_nguoi_tao() {
 
         // Tài khoản được nâng quyền sau khi SCIM tạo: token của IT không khoá được nữa; token của
         // admin thì được.
-        crate::role::grant_admin(services.database.write(), tenant, id).await.unwrap();
+        crate::testing::grant_admin(tenant, id).await;
         let deactivate = json!({
             "schemas": ["urn:ietf:params:scim:api:messages:2.0:PatchOp"],
             "Operations": [{"op": "replace", "value": {"active": false}}],

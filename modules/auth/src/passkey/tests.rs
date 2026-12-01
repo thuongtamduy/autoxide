@@ -1,6 +1,7 @@
 //! Test passkey trên database gate đang chọn (gate chạy cả SQLite và Postgres), với
 //! authenticator phần mềm thay cho thiết bị thật.
 
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
@@ -356,6 +357,48 @@ async fn dung_dong_thoi_mot_nghi_thuc_chi_mot_ben_duoc() {
     .unwrap();
 }
 
+/// Hai lần đăng nhập cùng lúc bằng hai chữ ký cùng bộ đếm (bản sao của một authenticator), mỗi lần một nghi thức:
+/// đúng một lần được nhận — bộ đếm ghi có điều kiện (so-và-đổi), trên cả hai database.
+#[tokio::test]
+async fn hai_ban_sao_authenticator_dong_thoi_chi_mot_ben_duoc() {
+    TestDatabase::run(async |test| {
+        let services = crate::testing::services(test).await;
+        let tenant = services.tenant.clone();
+        let ada = user(&services, "ada@example.com").await;
+        let mut phone = SoftAuthenticator::new(9);
+        register(&services, ada, &mut phone).await;
+        let passkeys: Arc<PasskeyService> = services.passkeys.clone();
+        // Lần đầu ghi bộ đếm vào database (từ đây bộ đếm được kiểm).
+        let (ceremony, response) = sign_in(&passkeys, &tenant, &mut phone).await;
+        passkeys.finish_login(&tenant, ceremony, &response, None).await.unwrap();
+
+        let mut copy = phone.clone();
+        let first = sign_in(&passkeys, &tenant, &mut phone).await;
+        let second = sign_in(&passkeys, &tenant, &mut copy).await;
+        let attempts: Vec<_> = [first, second]
+            .into_iter()
+            .map(|(ceremony, response)| {
+                let passkeys = passkeys.clone();
+                let tenant = tenant.clone();
+                tokio::spawn(async move {
+                    passkeys.finish_login(&tenant, ceremony, &response, None).await
+                })
+            })
+            .collect();
+        let mut succeeded = 0;
+        for attempt in attempts {
+            match attempt.await.unwrap() {
+                Ok(_) => succeeded += 1,
+                Err(error) => assert_eq!(error.code(), "auth.passkey_sign_in_failed"),
+            }
+        }
+
+        assert_eq!(succeeded, 1);
+    })
+    .await
+    .unwrap();
+}
+
 /// Kẻ gian giữ mật khẩu cũ mở sẵn ba thứ rồi chờ: nghi thức thêm passkey, mail đổi email về địa
 /// chỉ của nó, lượt chờ mã MFA. Chủ tài khoản đặt lại mật khẩu: cả ba hết dùng được (D-156). Đổi
 /// email thì mail đặt lại gửi tới địa chỉ cũ hết dùng được.
@@ -416,15 +459,14 @@ async fn dat_lai_mat_khau_dong_moi_cua_mo_bang_mat_khau_cu() {
 
         // Đổi email (đúng chủ): mail đặt lại đã gửi tới địa chỉ cũ hết dùng được. (Bỏ lượt chặn
         // gửi dồn 60 giây của mail đặt lại vừa rồi.)
-        use sea_orm::ConnectionTrait as _;
-        let older = sea_orm::sea_query::Query::update()
-            .table(sea_orm::sea_query::Alias::new("auth_tokens"))
-            .value(
-                sea_orm::sea_query::Alias::new("created_at"),
-                Timestamp::now() - Duration::from_mins(5),
-            )
-            .to_owned();
-        services.database.write().execute(&older).await.unwrap();
+        let older = autoxide_testkit::all_tenants(&services.database).begin_write().await.unwrap();
+        older
+            .sql("UPDATE auth_tokens SET created_at = :created")
+            .bind("created", Timestamp::now() - Duration::from_mins(5))
+            .execute()
+            .await
+            .unwrap();
+        older.commit().await.unwrap();
         crate::testing::request_reset(&services, "ada@example.com", Language::En).await;
         let old_reset = crate::testing::last_token(&services);
         services

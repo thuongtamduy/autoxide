@@ -124,12 +124,6 @@ impl From<Error> for ScimError {
     }
 }
 
-impl From<sea_orm::DbErr> for ScimError {
-    fn from(error: sea_orm::DbErr) -> Self {
-        ScimError::from(Error::from(error))
-    }
-}
-
 impl ScimError {
     /// Câu trả lời SCIM (RFC 7644 §3.12): thân lỗi SCIM, `application/scim+json`; lớp chuẩn hoá lỗi của kernel giữ
     /// nguyên thân này.

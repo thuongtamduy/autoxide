@@ -2,8 +2,8 @@
 //! trang với REST và trả đúng trang, đúng con trỏ như REST. Chạy trên SQLite và Postgres.
 
 use autoxide_kernel::event::Actor;
+use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestDatabase, tool};
-use axum::http::StatusCode;
 use serde_json::{Value, json};
 
 use crate::http::test_support::{PASSWORD, app, bearer, call};

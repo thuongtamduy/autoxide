@@ -5,7 +5,7 @@
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::time::Timestamp;
 use autoxide_testkit::TestDatabase;
-use axum::http::StatusCode;
+use autoxide_testkit::http::StatusCode;
 
 use super::tests::{app, claims, fake_server, oidc_body, provider, sign_in, token};
 use crate::http::test_support::PASSWORD;
@@ -44,23 +44,23 @@ async fn nguoi_cau_hinh_bi_khoa_het_cua_vao_thi_nha_cung_cap_khong_tu_gop() {
         provider(&app, &planted_token, oidc_body(&fake, "evil", false)).await;
         let root =
             services.users.find_by_email(&tenant, "root@example.com").await.unwrap().unwrap();
-        let transaction = tenant.database().begin_write().await.unwrap();
+        let transaction = tenant.db().begin_write().await.unwrap();
         services
             .users
-            .apply_verified_email(&tenant, &transaction, root.id, &root.email, Timestamp::now())
+            .apply_verified_email(&transaction, root.id, &root.email, Timestamp::now())
             .await
             .unwrap();
         transaction.commit().await.unwrap();
 
         // Khoá hết cửa vào của P (như khi SCIM đổi email), rồi P được trao toàn quyền.
-        let transaction = tenant.database().begin_write().await.unwrap();
+        let transaction = tenant.db().begin_write().await.unwrap();
         services
             .users
             .lock_out_in(&tenant, &transaction, Actor::system(), planted.id)
             .await
             .unwrap();
         transaction.commit().await.unwrap();
-        crate::role::grant_admin(services.database.write(), &tenant, planted.id).await.unwrap();
+        crate::testing::grant_admin(&tenant, planted.id).await;
 
         let (status, body) =
             sign_in(&app, &fake, "evil", claims(&fake, "evil", "s-root", "root@example.com", true))
@@ -116,10 +116,10 @@ async fn nguoi_cau_hinh_mat_quyen_quan_ly_oidc_thi_nha_cung_cap_khong_tu_gop() {
             .set_user_roles(&tenant, Actor::system(), ada.id, vec![editor.id])
             .await
             .unwrap();
-        let transaction = tenant.database().begin_write().await.unwrap();
+        let transaction = tenant.db().begin_write().await.unwrap();
         services
             .users
-            .apply_verified_email(&tenant, &transaction, ada.id, &ada.email, Timestamp::now())
+            .apply_verified_email(&transaction, ada.id, &ada.email, Timestamp::now())
             .await
             .unwrap();
         transaction.commit().await.unwrap();
@@ -238,7 +238,7 @@ async fn tu_dang_ky_voi_role_mac_dinh_kiem_lai_nguoi_cau_hinh() {
 /// Gói giả: không còn chỗ nhân sự nào (`auth.members`), mọi thứ khác không giới hạn.
 struct NoSeats;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl autoxide_kernel::entitlement::Entitlements for NoSeats {
     async fn snapshot(
         &self,

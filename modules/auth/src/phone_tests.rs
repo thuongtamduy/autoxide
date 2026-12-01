@@ -2,16 +2,16 @@
 //! đăng nhập lại cùng tài khoản, hai lần tạo đồng thời một tài khoản, xác nhận lại bằng mã. Bộ mã giả
 //! cắm qua `AuthExtensions` như `compliance` làm. Cả SQLite và Postgres.
 
+use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::phone::PhoneNumber;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::StatusCode;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -27,7 +27,7 @@ struct FakeCodes {
     recorded: Mutex<Vec<(Uuid, String)>>,
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl PhoneCodes for FakeCodes {
     async fn send(
         &self,
@@ -43,7 +43,7 @@ impl PhoneCodes for FakeCodes {
         })?;
         let id = Uuid::now_v7();
         self.sent.lock().unwrap().insert(id, (phone, false));
-        Ok(PhoneCodeSent { id, expires_at: Timestamp::now() + SignedDuration::from_mins(5) })
+        Ok(PhoneCodeSent { id, expires_at: Timestamp::now() + Duration::from_mins(5) })
     }
     async fn verify(&self, _: &TenantContext, id: Uuid, code: &str) -> Result<PhoneNumber, Error> {
         let mut sent = self.sent.lock().unwrap();
@@ -201,7 +201,7 @@ async fn xac_nhan_lai_bang_ma_cua_dung_so() {
 /// Bộ cấp token giả (thay `orders`): token `good-<số>` là số đã xác thực, token khác là hết hạn.
 struct FakeTokens;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl autoxide_kernel::unstable::sms::VerifiedPhoneTokens for FakeTokens {
     async fn verified_phone(
         &self,

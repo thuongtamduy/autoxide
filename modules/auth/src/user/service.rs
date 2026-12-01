@@ -5,25 +5,19 @@ use autoxide_kernel::access::Realm;
 use autoxide_kernel::time::Timestamp;
 use std::collections::HashMap;
 
+use autoxide_kernel::db::{Expr, Queries as _, TenantKey, TenantTx, is_unique_violation};
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
-use autoxide_kernel::rows;
+use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tokens::OneTimeTokens;
-use sea_orm::sea_query::{Expr, ExprTrait as _};
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, DatabaseTransaction, EntityTrait, QueryFilter, QuerySelect, Set,
-    SqlErr,
-};
 use uuid::Uuid;
-use validator::ValidateEmail;
 
-use super::entity::{self, Column, Entity};
+use super::entity::{self, UserRow};
 use crate::api::{Accounts, NewAccount, User, Users};
 use crate::events;
 use crate::password::{self, Passwords, Verification};
 use crate::session::SessionService;
 use autoxide_kernel::event::{Actor, Outbox};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
 use serde_json::json;
 
 mod credentials;
@@ -112,7 +106,7 @@ impl UserService {
         tenant: &TenantContext,
         id: Uuid,
     ) -> Result<Option<User>, Error> {
-        let row = Entity::find_by_id(id).scoped(tenant).one(tenant.database().read()).await?;
+        let row = tenant.db().read().find::<UserRow>().filter(UserRow::ID.eq(id)).one().await?;
         Ok(row.map(User::from))
     }
 
@@ -175,30 +169,27 @@ impl UserService {
             None => None,
         };
         let now = now();
-        let transaction = tenant.database().begin_write().await?;
-        let row = entity::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            tenant_id: Set(tenant.id().as_uuid()),
-            email: Set(email.clone()),
-            search_text: Set(search_text(&email, &name)),
-            name: Set(name),
-            password_hash: Set(password_hash),
-            disabled_at: Set(None),
-            email_verified_at: Set(None),
-            created_at: Set(now),
-            updated_at: Set(now),
-            last_sign_in_at: Set(None),
-            locale: Set(None),
-            time_zone: Set(None),
-            realm: Set(entity::realm_str(realm).to_owned()),
-            phone_key: Set(None),
-        }
-        .insert(&transaction)
-        .await
-        .map_err(|error| match error.sql_err() {
+        let transaction = tenant.db().begin_write().await?;
+        let row = UserRow {
+            id: Uuid::now_v7(),
+            tenant_id: TenantKey::new(tenant.id()),
+            email: email.clone(),
+            search_text: search_text(&email, &name),
+            name,
+            password_hash,
+            disabled_at: None,
+            email_verified_at: None,
+            created_at: now,
+            updated_at: now,
+            last_sign_in_at: None,
+            locale: None,
+            time_zone: None,
+            realm: entity::realm_str(realm).to_owned(),
+            phone_key: None,
+        };
+        transaction.insert(row.clone()).exec().await.map_err(|error| {
             // Hai request tạo cùng email đồng thời: index unique quyết bên nào thắng.
-            Some(SqlErr::UniqueConstraintViolation(_)) => email_taken(&email),
-            _ => Error::from(error),
+            if is_unique_violation(&error) { email_taken(&email) } else { error }
         })?;
         if admin {
             crate::role::grant_admin(&transaction, tenant, row.id).await?;
@@ -239,7 +230,7 @@ impl UserService {
             None => None,
         };
         let time_zone = match &changes.time_zone {
-            Some(Some(raw)) => match autoxide_kernel::time::zone(raw.trim()) {
+            Some(Some(raw)) => match autoxide_kernel::time::TimeZone::get(raw.trim()) {
                 Some(_) => Some(Some(raw.trim().to_owned())),
                 None => {
                     problems.push(FieldError::new(
@@ -256,10 +247,11 @@ impl UserService {
         if !problems.is_empty() {
             return Err(Error::validation(problems));
         }
-        let transaction = tenant.database().begin_write().await?;
-        let before = Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(&transaction)
+        let transaction = tenant.db().begin_write().await?;
+        let before = transaction
+            .find::<UserRow>()
+            .filter(UserRow::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| user_not_found(id))?;
         if expected.is_some_and(|expected| expected != before.updated_at) {
@@ -271,44 +263,47 @@ impl UserService {
         // `RoleService::set_user_roles`, nên hai việc chạy cùng lúc trên Postgres chờ nhau thay
         // vì deadlock (D-156).
         let admins_before = if changes.disabled == Some(true) {
-            lock_row(&transaction, tenant, id).await?;
-            crate::role::count_active_admins(&transaction, tenant).await?
+            lock_row(&transaction, id).await?;
+            crate::role::count_active_admins(&transaction).await?
         } else {
             0
         };
         let now = now();
-        let mut update = Entity::update_many().col_expr(Column::UpdatedAt, Expr::value(now));
+        let mut update = transaction.update::<UserRow>().set(UserRow::UPDATED_AT, now);
         if let Some(name) = name {
-            update =
-                update.col_expr(Column::SearchText, Expr::value(search_text(&before.email, &name)));
-            update = update.col_expr(Column::Name, Expr::value(name));
+            update = update.set(UserRow::SEARCH_TEXT, search_text(&before.email, &name));
+            update = update.set(UserRow::NAME, name);
         }
         if let Some(locale) = locale {
-            update = update.col_expr(Column::Locale, Expr::value(locale));
+            update = update.set(UserRow::LOCALE, locale);
         }
         if let Some(time_zone) = time_zone {
-            update = update.col_expr(Column::TimeZone, Expr::value(time_zone));
+            update = update.set(UserRow::TIME_ZONE, time_zone);
         }
         match changes.disabled {
             // Đã khoá rồi thì giữ nguyên thời điểm khoá cũ.
             Some(true) => {
-                update = update.col_expr(
-                    Column::DisabledAt,
-                    Expr::col(Column::DisabledAt).if_null(Expr::value(now)),
+                update = update.set_expr(
+                    UserRow::DISABLED_AT,
+                    Expr::case_when(
+                        UserRow::DISABLED_AT.is_null(),
+                        Expr::value(Some(now)),
+                        UserRow::DISABLED_AT.expr(),
+                    ),
                 );
             }
             Some(false) => {
-                update = update.col_expr(Column::DisabledAt, Expr::value(None::<Timestamp>));
+                update = update.set(UserRow::DISABLED_AT, None);
             }
             None => {}
         }
         if let Some(expected) = expected {
             // Kiểm phiên bản ngay trong câu `UPDATE`: người khác vừa sửa thì 0 dòng.
-            update = update.filter(Column::UpdatedAt.eq(expected));
+            update = update.filter(UserRow::UPDATED_AT.eq(expected));
         }
         // Câu `UPDATE` này cũng khoá dòng người dùng tới hết transaction.
-        let updated = update.filter(Column::Id.eq(id)).scoped(tenant).exec(&transaction).await?;
-        if updated.rows_affected == 0 {
+        let updated = update.filter(UserRow::ID.eq(id)).exec().await?;
+        if updated == 0 {
             transaction.rollback().await?;
             return Err(match expected {
                 Some(_) => autoxide_kernel::version::changed(),
@@ -316,19 +311,18 @@ impl UserService {
             });
         }
         if changes.disabled == Some(true) {
-            SessionService::revoke_user(&transaction, tenant, id).await?;
+            SessionService::revoke_user(&transaction, id).await?;
             revoke_durable_grants_in(&transaction, tenant, &self.outbox, actor, id, "disabled")
                 .await?;
-            if admins_before > 0
-                && crate::role::count_active_admins(&transaction, tenant).await? == 0
-            {
+            if admins_before > 0 && crate::role::count_active_admins(&transaction).await? == 0 {
                 transaction.rollback().await?;
                 return Err(crate::role::last_admin());
             }
         }
-        let row = Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(&transaction)
+        let row = transaction
+            .find::<UserRow>()
+            .filter(UserRow::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| user_not_found(id))?;
         let event =
@@ -352,16 +346,16 @@ impl UserService {
         actor: Actor,
         id: Uuid,
     ) -> Result<(), Error> {
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         // Dòng người dùng trước, role toàn quyền sau (xem `update`).
-        lock_row(&transaction, tenant, id).await?;
-        let admins_before = crate::role::count_active_admins(&transaction, tenant).await?;
-        let deleted = Entity::delete_by_id(id).scoped(tenant).exec(&transaction).await?;
-        if deleted.rows_affected == 0 {
+        lock_row(&transaction, id).await?;
+        let admins_before = crate::role::count_active_admins(&transaction).await?;
+        let deleted = transaction.delete::<UserRow>().filter(UserRow::ID.eq(id)).exec().await?;
+        if deleted == 0 {
             transaction.rollback().await?;
             return Err(user_not_found(id));
         }
-        if admins_before > 0 && crate::role::count_active_admins(&transaction, tenant).await? == 0 {
+        if admins_before > 0 && crate::role::count_active_admins(&transaction).await? == 0 {
             transaction.rollback().await?;
             return Err(crate::role::last_admin());
         }
@@ -369,9 +363,9 @@ impl UserService {
             .forget(&transaction, tenant, &id.to_string())
             .await?;
         // Liên kết đăng nhập ngoài (bước 40 P3): không có foreign key, xoá cùng transaction.
-        crate::oidc::identity::delete_for_user(&transaction, tenant, id).await?;
+        crate::oidc::identity::delete_for_user(&transaction, id).await?;
         // Liên kết SCIM (bước 66): không có foreign key, xoá cùng transaction.
-        crate::scim::forget_user(&transaction, tenant, id).await?;
+        crate::scim::forget_user(&transaction, id).await?;
         // Token SCIM và vai người cấu hình nhà cung cấp đăng nhập: không để lại thứ mồ côi.
         revoke_durable_grants_in(&transaction, tenant, &self.outbox, actor, id, "deleted").await?;
         // Chỉ ghi id: audit log không giữ lại email hay tên của người đã xin xoá.
@@ -399,11 +393,13 @@ impl UserService {
         realm: Realm,
         email: &str,
     ) -> Result<Option<User>, Error> {
-        let row = Entity::find()
-            .filter(Column::Realm.eq(entity::realm_str(realm)))
-            .filter(Column::Email.eq(autoxide_kernel::email::normalize(email)))
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let row = tenant
+            .db()
+            .read()
+            .find::<UserRow>()
+            .filter(UserRow::REALM.eq(entity::realm_str(realm).to_owned()))
+            .filter(UserRow::EMAIL.eq(autoxide_kernel::email::normalize(email)))
+            .one()
             .await?;
         Ok(row.map(User::from))
     }
@@ -412,30 +408,29 @@ impl UserService {
     /// `email` khác email hiện tại thì nó thay email hiện tại (đổi email). Trả email cũ.
     pub(crate) async fn apply_verified_email(
         &self,
-        tenant: &TenantContext,
-        transaction: &DatabaseTransaction,
+        transaction: &TenantTx,
         id: Uuid,
         email: &str,
         at: Timestamp,
     ) -> Result<String, Error> {
-        let row = Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(transaction)
+        let row = transaction
+            .find::<UserRow>()
+            .filter(UserRow::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| user_not_found(id))?;
-        Entity::update_many()
-            .col_expr(Column::Email, Expr::value(email))
-            .col_expr(Column::SearchText, Expr::value(search_text(email, &row.name)))
-            .col_expr(Column::EmailVerifiedAt, Expr::value(Some(at)))
-            .col_expr(Column::UpdatedAt, Expr::value(at))
-            .filter(Column::Id.eq(id))
-            .scoped(tenant)
-            .exec(transaction)
+        transaction
+            .update::<UserRow>()
+            .set(UserRow::EMAIL, email.to_owned())
+            .set(UserRow::SEARCH_TEXT, search_text(email, &row.name))
+            .set(UserRow::EMAIL_VERIFIED_AT, Some(at))
+            .set(UserRow::UPDATED_AT, at)
+            .filter(UserRow::ID.eq(id))
+            .exec()
             .await
-            .map_err(|error| match error.sql_err() {
+            .map_err(|error| {
                 // Trong lúc chờ xác minh, người khác đã lấy email này.
-                Some(SqlErr::UniqueConstraintViolation(_)) => email_taken(email),
-                _ => Error::from(error),
+                if is_unique_violation(&error) { email_taken(email) } else { error }
             })?;
         Ok(row.email)
     }
@@ -461,19 +456,20 @@ impl UserService {
         status: Option<UserStatus>,
         page: &PageRequest,
     ) -> Result<Page<User>, Error> {
+        let read = tenant.db().read();
         let mut select =
-            Entity::find().filter(Column::Realm.eq(entity::realm_str(realm))).scoped(tenant);
+            read.find::<UserRow>().filter(UserRow::REALM.eq(entity::realm_str(realm).to_owned()));
         if let Some(search) = search.map(str::trim).filter(|search| !search.is_empty()) {
-            // Không có index nào giúp được tìm "chứa": quét bảng người dùng.
-            select = select.filter(autoxide_kernel::search::contains(Column::SearchText, search));
+            // Không có index nào giúp được tìm "chứa": quét bảng người dùng. Cột lưu sẵn dạng bỏ dấu, viết thường.
+            select = select
+                .filter(UserRow::SEARCH_TEXT.contains(&autoxide_kernel::search::fold(search)));
         }
         select = match status {
-            Some(UserStatus::Active) => select.filter(Column::DisabledAt.is_null()),
-            Some(UserStatus::Disabled) => select.filter(Column::DisabledAt.is_not_null()),
+            Some(UserStatus::Active) => select.filter(UserRow::DISABLED_AT.is_null()),
+            Some(UserStatus::Disabled) => select.filter(UserRow::DISABLED_AT.is_not_null()),
             None => select,
         };
-        let read = tenant.database().read();
-        let page = fetch_page(select, Column::Id, |row| row.id, page, read).await?;
+        let page = select.page(UserRow::ID, page).await?;
         Ok(page.map(User::from))
     }
 
@@ -487,10 +483,12 @@ impl UserService {
         if ids.is_empty() {
             return Ok(HashMap::new());
         }
-        let rows = Entity::find()
-            .filter(Column::Id.is_in(ids.iter().copied()))
-            .scoped(tenant)
-            .all(tenant.database().read())
+        let rows = tenant
+            .db()
+            .read()
+            .find::<UserRow>()
+            .filter(UserRow::ID.is_in(ids.iter().copied()))
+            .all()
             .await?;
         Ok(rows.into_iter().map(|row| (row.id, User::from(row))).collect())
     }
@@ -521,28 +519,58 @@ impl UserService {
         tenant: &TenantContext,
         id: Uuid,
     ) -> Result<Option<OwnAccount>, Error> {
-        use sea_orm::{ConnectionTrait as _, FromQueryResult as _, QueryTrait as _};
-        let pending = Expr::case(
-            crate::role::holds_mfa_role(tenant)
-                .and(crate::role::has_second_factor_condition(tenant).not()),
-            "x",
-        )
-        .finally(Expr::val(Option::<String>::None));
-        let read = tenant.database().read();
-        let statement = Entity::find_by_id(id)
-            .scoped(tenant)
-            .column_as(Into::<Expr>::into(pending), "mfa_pending")
-            .build(read.get_database_backend());
-        let Some(row) = read.query_one_raw(statement).await? else {
+        let read = tenant.db().read();
+        let pending = Expr::case_when(
+            crate::role::holds_mfa_role(&read)
+                .with(!crate::role::has_second_factor_condition(&read)),
+            Expr::value(Some("x".to_owned())),
+            Expr::value(None),
+        );
+        let found = read
+            .find::<UserRow>()
+            .filter(UserRow::ID.eq(id))
+            .select((
+                UserRow::EMAIL,
+                UserRow::NAME,
+                UserRow::DISABLED_AT,
+                UserRow::EMAIL_VERIFIED_AT,
+                UserRow::CREATED_AT,
+                UserRow::UPDATED_AT,
+                UserRow::REALM,
+                UserRow::LOCALE,
+                UserRow::TIME_ZONE,
+                password_flag(),
+                pending,
+            ))
+            .all()
+            .await?;
+        let Some(row) = found.into_iter().next() else {
             return Ok(None);
         };
-        let model = entity::Model::from_query_result(&row, "")?;
-        let mfa_pending = row.try_get::<Option<String>>("", "mfa_pending")?.is_some();
-        Ok(Some(OwnAccount {
-            has_password: model.password_hash.is_some(),
-            mfa_pending,
-            user: User::from(model),
-        }))
+        let (
+            email,
+            name,
+            disabled_at,
+            email_verified_at,
+            created_at,
+            updated_at,
+            realm,
+            locale,
+            time_zone,
+        ) = (row.0, row.1, row.2, row.3, row.4, row.5, row.6, row.7, row.8);
+        let user = User {
+            id,
+            email,
+            name,
+            disabled_at,
+            email_verified_at,
+            created_at,
+            updated_at,
+            realm: entity::realm_of(&realm),
+            locale,
+            time_zone,
+        };
+        Ok(Some(OwnAccount { has_password: row.9.is_some(), mfa_pending: row.10.is_some(), user }))
     }
 
     pub(crate) async fn facts(
@@ -553,33 +581,24 @@ impl UserService {
         if ids.is_empty() {
             return Ok(HashMap::new());
         }
-        use crate::mfa::entity::totp;
-        // Một câu cho cả trang (D-319): cờ MFA là subquery tương quan theo `auth_user.id`, không
-        // phải câu thứ hai. Mỗi cờ chỉ là `x` hay `NULL` — chạy như nhau trên SQLite và Postgres.
-        let flag = |condition: Expr| -> Expr {
-            Expr::case(condition, "x").finally(Expr::val(Option::<String>::None)).into()
-        };
-        let confirmed_totp = sea_orm::sea_query::Query::select()
-            .expr(Expr::val(1))
-            .from(totp::Entity)
-            .and_where(Expr::col((totp::Entity, totp::Column::UserId)).equals((Entity, Column::Id)))
-            .and_where(Expr::col((totp::Entity, totp::Column::TenantId)).eq(tenant.id().as_uuid()))
-            .and_where(Expr::col((totp::Entity, totp::Column::ConfirmedAt)).is_not_null())
-            .to_owned();
-        // Chỉ cần biết có hay không: không đọc hash ra.
-        let rows: Vec<FactsRow> = Entity::find()
-            .select_only()
-            .column(Column::Id)
-            .column_as(
-                flag(Expr::col((Entity, Column::PasswordHash)).is_not_null()),
-                "has_password",
-            )
-            .column_as(flag(Expr::exists(confirmed_totp)), "mfa_enabled")
-            .column(Column::LastSignInAt)
-            .filter(Column::Id.is_in(ids.iter().copied()))
-            .scoped(tenant)
-            .into_tuple()
-            .all(tenant.database().read())
+        use crate::mfa::entity::TotpRow;
+        // Một câu cho cả trang (D-319): cờ MFA là câu con trong cột chọn, không phải câu thứ hai. Chỉ cần biết có hay
+        // không: không đọc hash ra.
+        let read = tenant.db().read();
+        let confirmed = read
+            .sub(TotpRow::USER_ID)
+            .filter(TotpRow::USER_ID.is_in(ids.iter().copied()))
+            .filter(TotpRow::CONFIRMED_AT.is_not_null());
+        let mfa = Expr::case_when(
+            UserRow::ID.in_sub(confirmed),
+            Expr::value(Some("x".to_owned())),
+            Expr::value(None),
+        );
+        let rows: Vec<FactsRow> = read
+            .find::<UserRow>()
+            .filter(UserRow::ID.is_in(ids.iter().copied()))
+            .select((UserRow::ID, password_flag(), mfa, UserRow::LAST_SIGN_IN_AT))
+            .all()
             .await?;
         Ok(rows
             .into_iter()
@@ -605,23 +624,23 @@ impl UserService {
     pub(crate) async fn lock_out_in(
         &self,
         tenant: &TenantContext,
-        transaction: &DatabaseTransaction,
+        transaction: &TenantTx,
         actor: Actor,
         id: Uuid,
     ) -> Result<(), Error> {
-        Entity::update_many()
-            .col_expr(Column::PasswordHash, Expr::value(Option::<String>::None))
-            .col_expr(Column::UpdatedAt, Expr::value(now()))
-            .filter(Column::Id.eq(id))
-            .scoped(tenant)
-            .exec(transaction)
+        transaction
+            .update::<UserRow>()
+            .set(UserRow::PASSWORD_HASH, None)
+            .set(UserRow::UPDATED_AT, now())
+            .filter(UserRow::ID.eq(id))
+            .exec()
             .await?;
-        SessionService::revoke_user(transaction, tenant, id).await?;
-        SessionService::drop_mfa_challenges(transaction, tenant, id).await?;
-        crate::passkey::drop_ceremonies_in(transaction, tenant, id).await?;
+        SessionService::revoke_user(transaction, id).await?;
+        SessionService::drop_mfa_challenges(transaction, id).await?;
+        crate::passkey::drop_ceremonies_in(transaction, id).await?;
         crate::passkey::remove_all_in(transaction, tenant, &self.outbox, actor, id, false).await?;
         crate::api_key::revoke_all_in(transaction, tenant, &self.outbox, actor, id).await?;
-        crate::mfa::legacy::remove_in(transaction, tenant, &self.outbox, actor, id, false).await?;
+        crate::mfa::remove_in(transaction, tenant, &self.outbox, actor, id, false).await?;
         let subject = id.to_string();
         // Link đăng nhập và token xác nhận lại đang chờ cũng là cửa vào của kẻ chiếm (link gửi tới
         // email của nó trước khi bị khoá); liên kết nhà cung cấp ngoài nó đã gắn cũng vậy — gỡ như
@@ -644,8 +663,8 @@ impl UserService {
 /// Ghi thêm event `auth.access_revoked` (hợp đồng `autoxide_kernel::accounts::ACCESS_REVOKED`, lý do `reason`):
 /// module khác dừng thứ tài khoản dựng để làm thay nó (luật tự động của `automations`) mà không đọc bảng của
 /// `auth` (D-20261126-automation-owner-revoked).
-pub(crate) async fn revoke_durable_grants_in<C: sea_orm::ConnectionTrait>(
-    connection: &C,
+pub(crate) async fn revoke_durable_grants_in(
+    connection: &TenantTx,
     tenant: &TenantContext,
     outbox: &autoxide_kernel::event::Outbox,
     actor: Actor,
@@ -663,7 +682,7 @@ pub(crate) async fn revoke_durable_grants_in<C: sea_orm::ConnectionTrait>(
     outbox.record(connection, tenant, actor, events::user_subject(id), &event).await
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl Accounts for UserService {
     async fn create(&self, tenant: &TenantContext, account: NewAccount) -> Result<User, Error> {
         let input =
@@ -673,22 +692,22 @@ impl Accounts for UserService {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl Users for UserService {
     async fn find(&self, tenant: &TenantContext, id: Uuid) -> Result<Option<User>, Error> {
         self.get(tenant, id).await
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl crate::api::TenantAdmins for UserService {
     async fn admins(&self, tenant: &TenantContext) -> Result<Vec<User>, Error> {
-        let read = tenant.database().read();
-        let ids = crate::role::active_admin_ids(read, tenant).await?;
+        let read = tenant.db().read();
+        let ids = crate::role::active_admin_ids(&read).await?;
         if ids.is_empty() {
             return Ok(Vec::new());
         }
-        let rows = Entity::find().scoped(tenant).filter(Column::Id.is_in(ids)).all(read).await?;
+        let rows = read.find::<UserRow>().filter(UserRow::ID.is_in(ids)).all().await?;
         let mut users: Vec<User> = rows.into_iter().map(User::from).collect();
         users.sort_unstable_by_key(|user| user.id);
         Ok(users)
@@ -696,7 +715,7 @@ impl crate::api::TenantAdmins for UserService {
 }
 
 /// Ảnh chụp những gì audit cần biết về một người dùng (không có hash mật khẩu).
-fn snapshot(row: &entity::Model) -> serde_json::Value {
+fn snapshot(row: &UserRow) -> serde_json::Value {
     json!({
         "email": row.email,
         "name": row.name,
@@ -737,7 +756,7 @@ pub(crate) fn email_taken(email: &str) -> Error {
 
 /// Lỗi của trường `field` nếu `email` (đã chuẩn hoá) không phải địa chỉ email hợp lệ.
 pub(crate) fn check_email_field(field: &str, email: &str) -> Option<FieldError> {
-    let valid = email.chars().count() <= EMAIL_MAX_LENGTH && email.validate_email();
+    let valid = email.chars().count() <= EMAIL_MAX_LENGTH && html5_email(email);
     (!valid).then(|| {
         FieldError::new(
             field,
@@ -765,13 +784,19 @@ pub(crate) fn user_disabled() -> Error {
 }
 
 /// Khoá dòng người dùng `id` tới hết transaction (`rows::lock_one`, D-181).
-async fn lock_row(
-    transaction: &DatabaseTransaction,
-    tenant: &TenantContext,
-    id: Uuid,
-) -> Result<(), Error> {
-    rows::lock_one(transaction, Entity::find_by_id(id).scoped(tenant)).await?;
+async fn lock_row(transaction: &TenantTx, id: Uuid) -> Result<(), Error> {
+    transaction.find::<UserRow>().filter(UserRow::ID.eq(id)).for_update().one().await?;
     Ok(())
+}
+
+/// Cờ "tài khoản có mật khẩu" chọn trong câu (không đọc hash ra): `x` hay `NULL`, chạy như nhau trên SQLite và
+/// Postgres.
+fn password_flag() -> Expr<UserRow, Option<String>> {
+    Expr::case_when(
+        UserRow::PASSWORD_HASH.is_not_null(),
+        Expr::value(Some("x".to_owned())),
+        Expr::value(None),
+    )
 }
 
 pub(crate) fn invalid_credentials() -> Error {
@@ -791,3 +816,105 @@ mod account_tests;
 
 #[cfg(test)]
 mod update_tests;
+
+/// Địa chỉ có dạng email theo luật HTML5 (`input type=email`) mà module dùng từ đầu (trước là `validator`, giữ nguyên
+/// luật khi bỏ thư viện): phần trước `@` chỉ chữ số Latin, chữ cái Latin và `.!#$%&'*+/=?^_`{|}~-` (tối đa 64 ký tự);
+/// tên miền gồm các nhãn ASCII 1–63 ký tự chữ / số / `-` (không mở đầu hay kết thúc bằng `-`), hay một địa chỉ IP trong
+/// `[…]` (tối đa 255 ký tự); tên miền Unicode (`tên.vn`) qua bước chuyển IDNA (UTS 46) rồi xét lại như vậy — đúng thứ tự
+/// của `validator` 0.21, nên ký tự đảo chiều, ký tự toàn khổ hay nhãn mở đầu bằng dấu kết hợp bị từ chối như trước.
+fn html5_email(email: &str) -> bool {
+    const USER_EXTRA: &str = ".!#$%&'*+/=?^_`{|}~-";
+    let Some((user, domain)) = email.rsplit_once('@') else { return false };
+    if user.chars().count() > 64 || domain.chars().count() > 255 {
+        return false;
+    }
+    let user_ok = !user.is_empty()
+        && user.chars().all(|c| c.is_ascii_alphanumeric() || USER_EXTRA.contains(c));
+    user_ok
+        && (ascii_domain(domain)
+            || idna::domain_to_ascii(domain).is_ok_and(|ascii| ascii_domain(&ascii)))
+}
+
+/// Tên miền ASCII (các nhãn 1–63 ký tự chữ / số / `-`, không mở đầu hay kết thúc bằng `-`) hay IP trong `[…]`.
+fn ascii_domain(domain: &str) -> bool {
+    domain.split('.').all(domain_label) || ip_literal(domain)
+}
+
+/// Một nhãn ASCII của tên miền: 1–63 ký tự chữ / số / `-`, không mở đầu hay kết thúc bằng `-`.
+fn domain_label(label: &str) -> bool {
+    (1..=63).contains(&label.len())
+        && label.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+        && !label.starts_with('-')
+        && !label.ends_with('-')
+}
+
+/// Tên miền kết thúc bằng một địa chỉ IP trong ngoặc vuông (`[127.0.0.1]`, `[2001:db8::1]`).
+fn ip_literal(domain: &str) -> bool {
+    let Some(inner) =
+        domain.strip_suffix(']').and_then(|rest| rest.rsplit_once('[')).map(|(_, ip)| ip)
+    else {
+        return false;
+    };
+    !inner.is_empty()
+        && inner.chars().all(|c| c.is_ascii_hexdigit() || c == ':' || c == '.')
+        && inner.parse::<std::net::IpAddr>().is_ok()
+}
+
+#[cfg(test)]
+mod email_rule_tests {
+    use super::html5_email;
+
+    // Cùng các ca của bộ test `validator` (lấy từ Django) mà module từng dùng: luật không đổi khi bỏ thư viện.
+    #[test]
+    fn luat_email_html5_nhu_truoc() {
+        let cases = [
+            ("email@here.com", true),
+            ("weirder-email@here.and.there.com", true),
+            (r#"!def!xyz%abc@example.com"#, true),
+            ("email@[127.0.0.1]", true),
+            ("email@[2001:dB8::1]", true),
+            ("email@[2001:dB8:0:0:0:0:0:1]", true),
+            ("email@[::fffF:127.0.0.1]", true),
+            ("example@valid-----hyphens.com", true),
+            ("example@valid-with-hyphens.com", true),
+            ("test@domain.with.idn.tld.उदाहरण.परीक्षा", true),
+            (r#""test@test"@example.com"#, false),
+            ("a@atm.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", true),
+            ("a@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.atm", true),
+            ("a@atm.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", false),
+            ("", false),
+            ("abc", false),
+            ("abc@", false),
+            ("abc@bar", true),
+            ("a @x.cz", false),
+            ("abc@.com", false),
+            ("something@@somewhere.com", false),
+            ("email@127.0.0.1", true),
+            ("email@[127.0.0.256]", false),
+            ("email@[2001:db8::12345]", false),
+            ("email@[2001:db8:0:0:0:0:1]", false),
+            ("email@[::ffff:127.0.0.256]", false),
+            ("example@invalid-.com", false),
+            ("example@-invalid.com", false),
+            ("example@invalid.com-", false),
+            ("example@inv-.alid-.com", false),
+            ("example@inv-.-alid.com", false),
+            ("test@example.com\n\n<script src=\"x.js\">", false),
+            ("trailingdot@shouldfail.com.", false),
+            ("a@b.com\n", false),
+            ("a\n@b.com", false),
+            ("a@[127.0.0.1]\n", false),
+            ("John.Doe@exam_ple.com", false),
+            ("ada@tên.vn", true),
+            // Kiểm độc lập #731: ký tự đảo chiều (RLO, LRI), `@` toàn khổ, nhãn mở đầu bằng dấu kết hợp — `validator`
+            // từ chối qua IDNA; địa chỉ như vậy hiển thị thành địa chỉ khác (giả mạo).
+            ("a@exa\u{202E}mple.com", false),
+            ("a@a\u{2066}b.com", false),
+            ("a@b\u{FF20}c.com", false),
+            ("a@x.\u{301}com", false),
+        ];
+        for (input, expected) in cases {
+            assert_eq!(html5_email(input), expected, "{input:?}");
+        }
+    }
+}

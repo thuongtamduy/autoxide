@@ -8,21 +8,18 @@
 //! không đếm hai lần. Số liệu cục bộ chưa đẩy đi theo dữ liệu (chính sách `ByOrg`) và được đẩy
 //! bình thường dưới khách mới. Nhật ký ở `reporting_rehomes` (database của khách nhận).
 
-use autoxide_kernel::time::{Date, Timestamp};
 use std::sync::Arc;
 
+use autoxide_kernel::db::{Expr, Queries as _, TenantKey, TenantTx, count, sum};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Delivered, EventHandler};
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler, JobQueue};
 use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext, TenantId};
-use sea_orm::sea_query::{Expr, OnConflict};
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QuerySelect, Set,
-};
+use autoxide_kernel::time::{Date, Timestamp};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::entity::{daily, dimension, fact, rehome};
+use crate::entity::{DailyRow, DimensionRow, FactRow, RehomeRow};
 use crate::service::Reporting;
 
 /// Event của kernel mà bộ nghe nhận.
@@ -51,21 +48,23 @@ pub(crate) struct RelocationListener {
     pub(crate) jobs: JobQueue,
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl EventHandler for RelocationListener {
     async fn handle(&self, event: &Delivered) -> Result<(), Error> {
         let rehome: Rehome =
             serde_json::from_value(event.payload.clone()).map_err(Error::internal)?;
         let options =
             EnqueueOptions::default().unique_key(format!("rehome:{}", rehome.relocation_id));
-        self.jobs.enqueue(event.tenant.database().write(), &event.tenant, &rehome, options).await?;
+        let tx = event.tenant.db().begin_write().await?;
+        self.jobs.enqueue(&tx, &event.tenant, &rehome, options).await?;
+        tx.commit().await?;
         Ok(())
     }
 }
 
 pub(crate) struct RehomeJob(pub Arc<Reporting>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for RehomeJob {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let rehome: Rehome =
@@ -97,191 +96,179 @@ impl Reporting {
         // Tách: chỉ các nút của nhánh (nay là cây của khách mới). Gộp: mọi số liệu của khách bị gộp.
         let orgs: Option<Vec<Uuid>> = match (rehome.kind.as_str(), rehome.org_id) {
             ("split", Some(org)) => Some(
-                OrgTree::descendants(
-                    tenant.database().read(),
-                    tenant.id(),
-                    &[OrgId::from_uuid(org)],
-                )
-                .await?
-                .into_iter()
-                .map(|org| org.as_uuid())
-                .collect(),
+                OrgTree::descendants(&tenant.db().read(), tenant.id(), &[OrgId::from_uuid(org)])
+                    .await?
+                    .into_iter()
+                    .map(|org| org.as_uuid())
+                    .collect(),
             ),
             _ => None,
         };
-        let log = rehome::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            tenant_id: Set(tenant.id().as_uuid()),
-            relocation_id: Set(rehome.relocation_id),
-            from_root: Set(from_root),
-            to_root: Set(to_root),
-            status: Set("running".to_owned()),
-            moved_facts: Set(0),
-            started_at: Set(now()),
-            finished_at: Set(None),
-        }
-        .insert(tenant.database().write())
-        .await?;
+        let log = RehomeRow {
+            id: Uuid::now_v7(),
+            tenant_id: TenantKey::from(tenant.id()),
+            relocation_id: rehome.relocation_id,
+            from_root,
+            to_root,
+            status: "running".to_owned(),
+            moved_facts: 0,
+            started_at: now(),
+            finished_at: None,
+        };
+        let log_id = log.id;
+        let tx = tenant.db().begin_write().await?;
+        tx.insert(log).exec().await?;
+        tx.commit().await?;
         let from_store = self.databases.tenant(TenantId::from_uuid(from_root)).await?;
         let to_store = self.databases.tenant(TenantId::from_uuid(to_root)).await?;
-        let mut select = fact::Entity::find()
-            .filter(fact::Column::TenantId.eq(from_root))
-            .filter(fact::Column::SourceTenantId.eq(source));
+        // Kho cũ (handle của khách gốc cũ: chỉ số liệu của kho đó).
+        let from_read = from_store.db().read();
+        let mut select = from_read.find::<FactRow>().filter(FactRow::SOURCE_TENANT_ID.eq(source));
         if let Some(orgs) = &orgs {
-            select = select.filter(fact::Column::OrgId.is_in(orgs.iter().copied()));
+            select = select.filter(FactRow::ORG_ID.is_in(orgs.iter().copied()));
         }
-        let facts = select.all(from_store.database().read()).await?;
+        let facts = select.all().await?;
         let ids: Vec<Uuid> = facts.iter().map(|row| row.id).collect();
         let mut dimensions = Vec::new();
         for chunk in ids.chunks(500) {
             dimensions.extend(
-                dimension::Entity::find()
-                    .filter(dimension::Column::TenantId.eq(from_root))
-                    .filter(dimension::Column::FactId.is_in(chunk.iter().copied()))
-                    .all(from_store.database().read())
+                from_read
+                    .find::<DimensionRow>()
+                    .filter(DimensionRow::FACT_ID.is_in(chunk.iter().copied()))
+                    .all()
                     .await?,
             );
         }
         if from_root == to_root {
             // Cùng kho (khoá chính của số liệu chỉ là `id`): đổi khách nguồn tại chỗ.
-            let write = to_store.database().begin_write().await?;
+            let write = to_store.db().begin_write().await?;
             for chunk in ids.chunks(500) {
-                fact::Entity::update_many()
-                    .col_expr(fact::Column::SourceTenantId, Expr::value(target))
-                    .filter(fact::Column::TenantId.eq(from_root))
-                    .filter(fact::Column::SourceTenantId.eq(source))
-                    .filter(fact::Column::Id.is_in(chunk.iter().copied()))
-                    .exec(&write)
+                write
+                    .update::<FactRow>()
+                    .set(FactRow::SOURCE_TENANT_ID, target)
+                    .filter(FactRow::SOURCE_TENANT_ID.eq(source))
+                    .filter(FactRow::ID.is_in(chunk.iter().copied()))
+                    .exec()
                     .await?;
             }
-            recompute_daily(&write, to_root, target).await?;
-            recompute_daily(&write, from_root, source).await?;
+            let root = TenantKey::from(to_store.id());
+            recompute_daily(&write, root, target).await?;
+            recompute_daily(&write, root, source).await?;
             write.commit().await?;
-            return self.finish(tenant, log, facts.len() as u64, rehome.relocation_id).await;
+            return self.finish(tenant, log_id, facts.len() as u64, rehome.relocation_id).await;
         }
         // Kho mới: chèn (trùng thì bỏ qua), tính lại tổng của khách nguồn mới.
-        let write = to_store.database().begin_write().await?;
-        for chunk in facts.chunks(100) {
-            let rows = chunk.iter().cloned().map(|row| {
-                fact::ActiveModel::from(fact::Model {
-                    tenant_id: to_root,
-                    source_tenant_id: target,
-                    ..row
-                })
-            });
-            fact::Entity::insert_many(rows)
-                .on_conflict_do_nothing()
-                .exec_without_returning(&write)
-                .await?;
-        }
-        for chunk in dimensions.chunks(100) {
-            let rows = chunk.iter().cloned().map(|row| {
-                dimension::ActiveModel::from(dimension::Model { tenant_id: to_root, ..row })
-            });
-            dimension::Entity::insert_many(rows)
-                .on_conflict_do_nothing()
-                .exec_without_returning(&write)
-                .await?;
-        }
-        recompute_daily(&write, to_root, target).await?;
+        let to_root_key = TenantKey::from(to_store.id());
+        let write = to_store.db().begin_write().await?;
+        let moved = facts.iter().cloned().map(|row| FactRow {
+            tenant_id: to_root_key,
+            source_tenant_id: target,
+            ..row
+        });
+        // Không nêu cột: như `forward::write_store`, mọi ràng buộc unique đều bỏ qua.
+        write.insert_many(moved).on_conflict_do_nothing([]).exec().await?;
+        let moved =
+            dimensions.iter().cloned().map(|row| DimensionRow { tenant_id: to_root_key, ..row });
+        write
+            .insert_many(moved)
+            .on_conflict_do_nothing([
+                DimensionRow::TENANT_ID.key(),
+                DimensionRow::FACT_ID.key(),
+                DimensionRow::NAME.key(),
+            ])
+            .exec()
+            .await?;
+        recompute_daily(&write, to_root_key, target).await?;
         write.commit().await?;
         // Kho cũ: xoá phần đã có ở kho mới, tính lại tổng của khách nguồn cũ.
-        let write = from_store.database().begin_write().await?;
+        let write = from_store.db().begin_write().await?;
         for chunk in ids.chunks(500) {
-            dimension::Entity::delete_many()
-                .filter(dimension::Column::TenantId.eq(from_root))
-                .filter(dimension::Column::FactId.is_in(chunk.iter().copied()))
-                .exec(&write)
+            write
+                .delete::<DimensionRow>()
+                .filter(DimensionRow::FACT_ID.is_in(chunk.iter().copied()))
+                .exec()
                 .await?;
-            fact::Entity::delete_many()
-                .filter(fact::Column::TenantId.eq(from_root))
-                .filter(fact::Column::SourceTenantId.eq(source))
-                .filter(fact::Column::Id.is_in(chunk.iter().copied()))
-                .exec(&write)
+            write
+                .delete::<FactRow>()
+                .filter(FactRow::SOURCE_TENANT_ID.eq(source))
+                .filter(FactRow::ID.is_in(chunk.iter().copied()))
+                .exec()
                 .await?;
         }
-        recompute_daily(&write, from_root, source).await?;
+        recompute_daily(&write, TenantKey::from(from_store.id()), source).await?;
         write.commit().await?;
-        self.finish(tenant, log, facts.len() as u64, rehome.relocation_id).await
+        self.finish(tenant, log_id, facts.len() as u64, rehome.relocation_id).await
     }
 
     /// Ghi xong vào nhật ký dời kho.
     async fn finish(
         &self,
         tenant: &TenantContext,
-        log: rehome::Model,
+        log: Uuid,
         moved: u64,
         relocation: Uuid,
     ) -> Result<u64, Error> {
-        let mut done: rehome::ActiveModel = log.into();
-        done.status = Set("done".to_owned());
-        done.moved_facts = Set(i64::try_from(moved).unwrap_or(i64::MAX));
-        done.finished_at = Set(Some(now()));
-        done.update(tenant.database().write()).await?;
+        let tx = tenant.db().begin_write().await?;
+        tx.update::<RehomeRow>()
+            .set(RehomeRow::STATUS, "done".to_owned())
+            .set(RehomeRow::MOVED_FACTS, i64::try_from(moved).unwrap_or(i64::MAX))
+            .set(RehomeRow::FINISHED_AT, Some(now()))
+            .filter(RehomeRow::ID.eq(log))
+            .exec()
+            .await?;
+        tx.commit().await?;
         tracing::info!(relocation_id = %relocation, moved, "report store rehomed");
         Ok(moved)
     }
 }
 
-/// Tính lại tổng theo ngày của khách nguồn `source` trong kho của gốc `root` từ số liệu đang có.
-async fn recompute_daily<C: ConnectionTrait>(
-    connection: &C,
-    root: Uuid,
-    source: Uuid,
-) -> Result<(), Error> {
-    daily::Entity::delete_many()
-        .filter(daily::Column::TenantId.eq(root))
-        .filter(daily::Column::SourceTenantId.eq(source))
-        .exec(connection)
+/// Tính lại tổng theo ngày của khách nguồn `source` trong kho của khách gốc `root` (handle của `tx`) từ số liệu
+/// đang có.
+async fn recompute_daily(tx: &TenantTx, root: TenantKey, source: Uuid) -> Result<(), Error> {
+    tx.delete::<DailyRow>().filter(DailyRow::SOURCE_TENANT_ID.eq(source)).exec().await?;
+    // `COALESCE(amount_currency, '')`: số liệu không có tiền mang tiền rỗng, như khoá của `reporting_daily`.
+    let currency = || Expr::coalesce(FactRow::AMOUNT_CURRENCY, Expr::value(String::new()));
+    let groups: Vec<(Uuid, String, Date, String, i64, i64, i64)> = tx
+        .find::<FactRow>()
+        .filter(FactRow::SOURCE_TENANT_ID.eq(source))
+        .select((
+            FactRow::ORG_ID,
+            FactRow::KIND,
+            FactRow::LOCAL_DAY,
+            currency(),
+            sum(Expr::coalesce(FactRow::AMOUNT_MINOR, Expr::value(0_i64))),
+            sum(Expr::coalesce(FactRow::QUANTITY, Expr::value(0_i64))),
+            count(),
+        ))
+        .group_by(FactRow::ORG_ID)
+        .group_by(FactRow::KIND)
+        .group_by(FactRow::LOCAL_DAY)
+        .group_by_expr(currency())
+        .all()
         .await?;
-    // `CAST(SUM(…) AS BIGINT)`: Postgres trả `numeric` cho tổng của `bigint`.
-    let groups: Vec<(Uuid, String, Date, String, i64, i64, i64)> = fact::Entity::find()
-        .select_only()
-        .column(fact::Column::OrgId)
-        .column(fact::Column::Kind)
-        .column(fact::Column::LocalDay)
-        .column_as(Expr::cust("COALESCE(amount_currency, '')"), "currency")
-        .column_as(Expr::cust("CAST(COALESCE(SUM(amount_minor), 0) AS BIGINT)"), "amount")
-        .column_as(Expr::cust("CAST(COALESCE(SUM(quantity), 0) AS BIGINT)"), "quantity")
-        .column_as(Expr::cust("CAST(COUNT(*) AS BIGINT)"), "facts")
-        .filter(fact::Column::TenantId.eq(root))
-        .filter(fact::Column::SourceTenantId.eq(source))
-        .group_by(fact::Column::OrgId)
-        .group_by(fact::Column::Kind)
-        .group_by(fact::Column::LocalDay)
-        .group_by(Expr::cust("COALESCE(amount_currency, '')"))
-        .into_tuple()
-        .all(connection)
+    let rows = groups.into_iter().map(
+        |(org_id, kind, local_day, currency, amount_minor, quantity, fact_count)| DailyRow {
+            tenant_id: root,
+            source_tenant_id: source,
+            org_id,
+            kind,
+            local_day,
+            currency,
+            amount_minor,
+            quantity,
+            fact_count,
+        },
+    );
+    tx.insert_many(rows)
+        .on_conflict_do_nothing([
+            DailyRow::TENANT_ID.key(),
+            DailyRow::SOURCE_TENANT_ID.key(),
+            DailyRow::ORG_ID.key(),
+            DailyRow::KIND.key(),
+            DailyRow::LOCAL_DAY.key(),
+            DailyRow::CURRENCY.key(),
+        ])
+        .exec()
         .await?;
-    for chunk in groups.chunks(100) {
-        let rows = chunk.iter().cloned().map(
-            |(org_id, kind, local_day, currency, amount, quantity, facts)| daily::ActiveModel {
-                tenant_id: Set(root),
-                source_tenant_id: Set(source),
-                org_id: Set(org_id),
-                kind: Set(kind),
-                local_day: Set(local_day),
-                currency: Set(currency),
-                amount_minor: Set(amount),
-                quantity: Set(quantity),
-                fact_count: Set(facts),
-            },
-        );
-        daily::Entity::insert_many(rows)
-            .on_conflict(
-                OnConflict::columns([
-                    daily::Column::TenantId,
-                    daily::Column::SourceTenantId,
-                    daily::Column::OrgId,
-                    daily::Column::Kind,
-                    daily::Column::LocalDay,
-                    daily::Column::Currency,
-                ])
-                .do_nothing()
-                .to_owned(),
-            )
-            .exec_without_returning(connection)
-            .await?;
-    }
     Ok(())
 }

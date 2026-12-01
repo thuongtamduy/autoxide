@@ -101,6 +101,10 @@ struct State {
     busy_refunds: usize,
     /// Payments the source module kept with `keep_late_payment`, in order.
     kept: Vec<Uuid>,
+    /// `(source_module, source_id, reason)` of each `cancel_payments` call, in order.
+    cancelled: Vec<(String, String, String)>,
+    /// `(payment, reason)` of each `report_unclaimed` call, in order.
+    reported: Vec<(Uuid, String)>,
     /// The `return_url` the caller sent for each payment through the gateway, in order.
     return_urls: Vec<Option<String>>,
 }
@@ -239,7 +243,8 @@ impl FakeLedger {
     }
 
     /// The next `count` `refund` calls answer a conflict (409 `ledger.payment_state`: not a final refusal;
-    /// sending the same refund again later works).
+    /// sending the same refund again later works). Like the real ledger, a new refund is reserved first (a
+    /// `pending` refund that counts in `refunded`) and the error comes after.
     pub fn conflict_next_refunds(&self, count: usize) {
         lock(&self.state).busy_refunds = count;
     }
@@ -249,6 +254,17 @@ impl FakeLedger {
         lock(&self.state).kept.clone()
     }
 
+    /// `(source_module, source_id, reason)` of each [`Ledger::cancel_payments`] call, in order. The payments still
+    /// `pending` of that source were marked `failed`.
+    pub fn cancelled(&self) -> Vec<(String, String, String)> {
+        lock(&self.state).cancelled.clone()
+    }
+
+    /// `(payment, reason)` of each [`Ledger::report_unclaimed`] call, in order.
+    pub fn reported(&self) -> Vec<(Uuid, String)> {
+        lock(&self.state).reported.clone()
+    }
+
     /// The partner collected `payment`: marks it `succeeded` as the real `ledger` does before it emits
     /// `ledger.payment_succeeded` (for tests that emit the event themselves).
     pub fn collect(&self, payment: Uuid) {
@@ -256,6 +272,7 @@ impl FakeLedger {
         if let Some(found) = state.payments.iter_mut().find(|found| found.id == payment) {
             found.status = "succeeded".to_owned();
             found.captured_at = Some(Timestamp::now());
+            found.received = Some(found.amount);
             found.updated_at = Timestamp::now();
         }
     }
@@ -290,6 +307,7 @@ impl FakeLedger {
             if let Some(found) = state.payments.iter_mut().find(|found| found.id == payment.id) {
                 found.status = "succeeded".to_owned();
                 found.captured_at = Some(Timestamp::now());
+                found.received = Some(amount);
                 found.updated_at = Timestamp::now();
             }
         }
@@ -372,6 +390,7 @@ impl FakeLedger {
             method: request.method,
             description: request.description,
             amount: request.amount,
+            received: None,
             refunded: Money::zero(request.amount.currency()),
             status: "pending".to_owned(),
             checkout_url: (!transfer).then(|| format!("https://pay.example/{id}")),
@@ -579,6 +598,36 @@ impl Ledger for FakeLedger {
         Ok(())
     }
 
+    async fn report_unclaimed(
+        &self,
+        _: &TenantContext,
+        payment: Uuid,
+        reason: &str,
+    ) -> Result<(), Error> {
+        lock(&self.state).reported.push((payment, reason.to_owned()));
+        Ok(())
+    }
+
+    async fn cancel_payments(
+        &self,
+        _: &TenantContext,
+        source_module: &str,
+        source_id: &str,
+        reason: &str,
+    ) -> Result<(), Error> {
+        let mut state = lock(&self.state);
+        for payment in state.payments.iter_mut().filter(|payment| {
+            payment.status == "pending"
+                && payment.source_module == source_module
+                && payment.source_id.as_deref() == Some(source_id)
+        }) {
+            payment.status = "failed".to_owned();
+            payment.updated_at = Timestamp::now();
+        }
+        state.cancelled.push((source_module.to_owned(), source_id.to_owned(), reason.to_owned()));
+        Ok(())
+    }
+
     async fn refund(
         &self,
         _: &TenantContext,
@@ -586,25 +635,31 @@ impl Ledger for FakeLedger {
         refund: NewRefund,
     ) -> Result<Submitted<Refund>, Error> {
         let mut state = lock(&self.state);
-        if let Some(found) = state
-            .refunds
-            .iter()
-            .find(|found| found.payment_id == refund.payment && found.reference == refund.reference)
-        {
-            return Ok(Submitted::Replayed(found.clone()));
+        let busy = || {
+            // Mã có sẵn của `ledger` (đã có bản dịch): lỗi tạm, gửi lại cùng mã sau.
+            Error::conflict(
+                "ledger.payment_state",
+                "The payment is `{status}`; this cannot be done now.",
+            )
+            .with_param("status", "pending")
+        };
+        if let Some(index) = state.refunds.iter().position(|found| {
+            found.payment_id == refund.payment && found.reference == refund.reference
+        }) {
+            // Như `ledger` thật: gửi lại cùng mã gửi lại lượt hoàn còn `pending` tới đối tác.
+            if state.refunds[index].status == "pending" {
+                if state.busy_refunds > 0 {
+                    state.busy_refunds -= 1;
+                    return Err(busy());
+                }
+                state.refunds[index].status = "succeeded".to_owned();
+                state.refunds[index].updated_at = Timestamp::now();
+            }
+            return Ok(Submitted::Replayed(state.refunds[index].clone()));
         }
         if state.refuse_refunds > 0 {
             state.refuse_refunds -= 1;
             return Err(autoxide_kernel::unstable::payment::not_supported(FAKE_LEDGER_PROVIDER));
-        }
-        if state.busy_refunds > 0 {
-            state.busy_refunds -= 1;
-            // Mã có sẵn của `ledger` (đã có bản dịch): thanh toán đang ở trạng thái chưa hoàn được.
-            return Err(Error::conflict(
-                "ledger.payment_state",
-                "The payment is `{status}`; this cannot be done now.",
-            )
-            .with_param("status", "pending"));
         }
         let now = Timestamp::now();
         if let Some(payment) = state.payments.iter_mut().find(|found| found.id == refund.payment) {
@@ -614,11 +669,17 @@ impl Ledger for FakeLedger {
             );
             payment.updated_at = now;
         }
+        // Như `ledger` thật: giữ chỗ số hoàn (dòng `pending`) TRƯỚC khi gọi đối tác; đối tác lỗi tạm thì dòng ở lại
+        // `pending` và lỗi trả về.
+        let busy_now = state.busy_refunds > 0;
+        if busy_now {
+            state.busy_refunds -= 1;
+        }
         let made = Refund {
             id: Uuid::now_v7(),
             payment_id: refund.payment,
             amount: refund.amount,
-            status: "succeeded".to_owned(),
+            status: if busy_now { "pending" } else { "succeeded" }.to_owned(),
             provider_ref: None,
             reason: refund.reason,
             reference: refund.reference,
@@ -626,7 +687,23 @@ impl Ledger for FakeLedger {
             updated_at: now,
         };
         state.refunds.push(made.clone());
+        if busy_now {
+            return Err(busy());
+        }
         Ok(Submitted::Created(made))
+    }
+
+    async fn refund_by_reference(
+        &self,
+        _: &TenantContext,
+        payment: Uuid,
+        reference: &str,
+    ) -> Result<Option<Refund>, Error> {
+        Ok(lock(&self.state)
+            .refunds
+            .iter()
+            .find(|found| found.payment_id == payment && found.reference == reference)
+            .cloned())
     }
 
     async fn payment(&self, _: &TenantContext, id: Uuid) -> Result<Option<Payment>, Error> {

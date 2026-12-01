@@ -6,16 +6,13 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{Path, Query, Schema, State, ValidJson, Validate, endpoint};
 use autoxide_kernel::money::Money;
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
 use autoxide_kernel::response::{Created, Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
-use axum::extract::{Path, Query, State};
 use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
 use uuid::Uuid;
-use validator::Validate;
 
 use super::views::try_page;
 use crate::entity::{loyalty_rule, points_entry, points_lot, tier, voucher_program};
@@ -24,7 +21,7 @@ use crate::permissions::{LOYALTY_ADJUST, LOYALTY_MANAGE, READ};
 use crate::service::CustomersService;
 
 /// A loyalty rule: how points are earned and redeemed from `effective_from` on.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 pub(crate) struct LoyaltyRule {
     pub id: Uuid,
     /// Paid for goods per earning unit (smallest currency unit), e.g. `10000`.
@@ -56,7 +53,7 @@ impl LoyaltyRule {
 }
 
 /// A new loyalty rule; it replaces the current one from `effective_from` on.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CreateLoyaltyRuleRequest {
     earn_per_minor: i64,
@@ -76,7 +73,7 @@ pub(crate) struct CreateLoyaltyRuleRequest {
 }
 
 /// A membership tier version.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 pub(crate) struct MembershipTier {
     pub id: Uuid,
     pub code: String,
@@ -105,7 +102,7 @@ impl MembershipTier {
 }
 
 /// A new membership tier, or a new version of one (same `code`).
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CreateMembershipTierRequest {
     /// `a-z`, `0-9`, `_`, e.g. `gold`.
@@ -120,7 +117,7 @@ pub(crate) struct CreateMembershipTierRequest {
 }
 
 /// A voucher reward: a voucher promotion given on birthdays, after a purchase or for points.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 pub(crate) struct VoucherReward {
     pub id: Uuid,
     /// `birthday`, `purchase` or `points`.
@@ -148,7 +145,7 @@ impl From<voucher_program::Model> for VoucherReward {
 }
 
 /// A new voucher reward.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CreateVoucherRewardRequest {
     /// `birthday`, `purchase` or `points`.
@@ -160,14 +157,14 @@ pub(crate) struct CreateVoucherRewardRequest {
 }
 
 /// Turn a voucher reward on or off.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SetVoucherRewardRequest {
     active: bool,
 }
 
 /// A lot of points with its own expiry.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 pub(crate) struct PointsLot {
     pub id: Uuid,
     pub earned: i64,
@@ -191,7 +188,7 @@ impl From<points_lot::Model> for PointsLot {
 }
 
 /// Loyalty points of a customer, with the program rules shown to buyers.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 pub(crate) struct CustomerPoints {
     /// Points that can be used now.
     pub balance: i64,
@@ -215,7 +212,7 @@ impl CustomerPoints {
 }
 
 /// One line of the points history.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 pub(crate) struct PointsEntry {
     pub id: Uuid,
     /// `earn`, `hold`, `redeem`, `release`, `expire`, `adjust`, `reverse` or `restore`.
@@ -241,7 +238,7 @@ impl From<points_entry::Model> for PointsEntry {
 }
 
 /// A manual change of points.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct AdjustPointsRequest {
     /// Positive adds a lot under the current rule; negative removes points, oldest first.
@@ -253,7 +250,7 @@ pub(crate) struct AdjustPointsRequest {
 }
 
 /// Exchange points for a voucher.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RedeemVoucherRequest {
     /// A voucher reward of kind `points`.
@@ -261,7 +258,7 @@ pub(crate) struct RedeemVoucherRequest {
 }
 
 /// The voucher put in your wallet.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 pub(crate) struct RedeemedVoucher {
     pub voucher_id: Uuid,
     pub promotion_id: Uuid,
@@ -270,9 +267,9 @@ pub(crate) struct RedeemedVoucher {
 /// List loyalty rules (all versions).
 ///
 /// Requires `customers.loyalty.manage`.
-#[utoipa::path(
+#[endpoint(
     get, path = "/loyalty/rules",
-    extensions(("x-permissions" = json!(["customers.loyalty.manage"]))),
+    permission = "customers.loyalty.manage",
     operation_id = "list_loyalty_rules", security(("bearer" = [])), params(PageQuery),
     responses(
         (status = 200, description = "One page of rule versions.", body = Page<LoyaltyRule>),
@@ -295,9 +292,9 @@ pub(crate) async fn list_rules(
 ///
 /// Requires `customers.loyalty.manage` for the whole shop. Rules are dated data: a new version
 /// takes effect at `effective_from` (now or later) and never changes the past.
-#[utoipa::path(
+#[endpoint(
     post, path = "/loyalty/rules",
-    extensions(("x-permissions" = json!(["customers.loyalty.manage"]))),
+    permission = "customers.loyalty.manage",
     operation_id = "create_loyalty_rule", security(("bearer" = [])), request_body = CreateLoyaltyRuleRequest,
     responses(
         (status = 201, description = "Added.", body = Data<LoyaltyRule>),
@@ -330,9 +327,9 @@ pub(crate) async fn create_rule(
 /// List membership tiers (all versions).
 ///
 /// Requires `customers.loyalty.manage`.
-#[utoipa::path(
+#[endpoint(
     get, path = "/loyalty/tiers",
-    extensions(("x-permissions" = json!(["customers.loyalty.manage"]))),
+    permission = "customers.loyalty.manage",
     operation_id = "list_membership_tiers", security(("bearer" = [])), params(PageQuery),
     responses(
         (status = 200, description = "One page of tier versions.", body = Page<MembershipTier>),
@@ -355,9 +352,9 @@ pub(crate) async fn list_tiers(
 ///
 /// Requires `customers.loyalty.manage` for the whole shop. Customers move between tiers by what
 /// they spent on goods over the last 12 months; checked when an order completes and every day.
-#[utoipa::path(
+#[endpoint(
     post, path = "/loyalty/tiers",
-    extensions(("x-permissions" = json!(["customers.loyalty.manage"]))),
+    permission = "customers.loyalty.manage",
     operation_id = "create_membership_tier", security(("bearer" = [])), request_body = CreateMembershipTierRequest,
     responses(
         (status = 201, description = "Added.", body = Data<MembershipTier>),
@@ -390,9 +387,9 @@ pub(crate) async fn create_tier(
 /// List voucher rewards.
 ///
 /// Requires `customers.loyalty.manage`.
-#[utoipa::path(
+#[endpoint(
     get, path = "/loyalty/voucher-rewards",
-    extensions(("x-permissions" = json!(["customers.loyalty.manage"]))),
+    permission = "customers.loyalty.manage",
     operation_id = "list_voucher_rewards", security(("bearer" = [])), params(PageQuery),
     responses(
         (status = 200, description = "One page of voucher rewards.", body = Page<VoucherReward>),
@@ -418,9 +415,9 @@ pub(crate) async fn list_rewards(
 ///
 /// Requires `customers.loyalty.manage` for the whole shop. Vouchers are granted through the
 /// promotions module; granting twice for the same birthday year, order or exchange gives nothing more.
-#[utoipa::path(
+#[endpoint(
     post, path = "/loyalty/voucher-rewards",
-    extensions(("x-permissions" = json!(["customers.loyalty.manage"]))),
+    permission = "customers.loyalty.manage",
     operation_id = "create_voucher_reward", security(("bearer" = [])), request_body = CreateVoucherRewardRequest,
     responses(
         (status = 201, description = "Added.", body = Data<VoucherReward>),
@@ -449,9 +446,9 @@ pub(crate) async fn create_reward(
 /// Turn a voucher reward on or off.
 ///
 /// Requires `customers.loyalty.manage` for the whole shop.
-#[utoipa::path(
+#[endpoint(
     put, path = "/loyalty/voucher-rewards/{id}",
-    extensions(("x-permissions" = json!(["customers.loyalty.manage"]))),
+    permission = "customers.loyalty.manage",
     operation_id = "set_voucher_reward", security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the voucher reward.")),
     request_body = SetVoucherRewardRequest,
@@ -478,9 +475,9 @@ pub(crate) async fn set_reward(
 /// Get the loyalty points of a customer.
 ///
 /// Requires `customers.read` covering the customer's unit.
-#[utoipa::path(
+#[endpoint(
     get, path = "/{id}/points",
-    extensions(("x-permissions" = json!(["customers.read"]))),
+    permission = "customers.read",
     operation_id = "get_customer_points", security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the customer profile.")),
     responses(
@@ -504,9 +501,9 @@ pub(crate) async fn get_points(
 /// List the points history of a customer.
 ///
 /// Requires `customers.read` covering the customer's unit. Newest first unless `order=asc`.
-#[utoipa::path(
+#[endpoint(
     get, path = "/{id}/points/entries",
-    extensions(("x-permissions" = json!(["customers.read"]))),
+    permission = "customers.read",
     operation_id = "list_customer_points_entries", security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the customer profile."), PageQuery),
     responses(
@@ -536,9 +533,10 @@ pub(crate) async fn list_points_entries(
 /// same `reference` never applies twice; every change is in the history with its reason.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     post, path = "/{id}/points/adjustments",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["customers.loyalty.adjust"]))),
+    permission = "customers.loyalty.adjust",
+    approval = "agent",
     operation_id = "adjust_customer_points", security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the customer profile.")),
     request_body = AdjustPointsRequest,
@@ -568,9 +566,9 @@ pub(crate) async fn adjust_points(
 /// Get your loyalty points and the program rules.
 ///
 /// Any signed-in buyer. Pay with points at checkout with the tender `points`.
-#[utoipa::path(
+#[endpoint(
     get, path = "/me/points",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "get_my_points", security(("bearer" = [])),
     responses(
         (status = 200, description = "Your balance, lots and the rule in force.", body = Data<CustomerPoints>),
@@ -589,9 +587,9 @@ pub(crate) async fn get_my_points(
 /// List the voucher rewards you can get for points.
 ///
 /// Any signed-in buyer.
-#[utoipa::path(
+#[endpoint(
     get, path = "/me/points/rewards",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "list_my_point_rewards", security(("bearer" = [])), params(PageQuery),
     responses(
         (status = 200, description = "One page of active rewards.", body = Page<VoucherReward>),
@@ -615,9 +613,9 @@ pub(crate) async fn list_my_rewards(
 ///
 /// Any signed-in buyer. The points are taken first; if the voucher cannot be granted they come
 /// back and the error says why. Send an `Idempotency-Key` so a retry does not exchange twice.
-#[utoipa::path(
+#[endpoint(
     post, path = "/me/points/vouchers",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "redeem_my_points_for_voucher", security(("bearer" = [])), request_body = RedeemVoucherRequest,
     responses(
         (status = 201, description = "The voucher is in your wallet.", body = Data<RedeemedVoucher>),

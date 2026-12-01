@@ -16,26 +16,25 @@
 //!    khác, hay tới kẻ chiếm): chủ tài khoản nhờ quản trị viên.
 
 use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
 use std::sync::Arc;
 
+use autoxide_kernel::db::{Queries as _, TenantTx};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::i18n::Language;
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler};
 use autoxide_kernel::mail::MailTemplate;
-use autoxide_kernel::rows;
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::time::Duration;
 use autoxide_kernel::tokens::{OneTimeTokens, TokenRejection};
 use autoxide_kernel::unstable::tenancy::link_token;
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
 
 use crate::events;
 use crate::reset::ResetJob;
-use crate::user::entity as user_row;
+use crate::user::entity::UserRow;
 use crate::verify::EmailVerifications;
 
 /// Loại job gửi mail báo tới địa chỉ cũ.
@@ -88,7 +87,7 @@ impl Job for EmailChangedJob {
 /// Bên chạy job [`SEND_EMAIL_CHANGED`].
 pub(crate) struct EmailChangedMailer(pub Arc<EmailVerifications>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for EmailChangedMailer {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let tenant = job
@@ -106,7 +105,7 @@ impl EmailVerifications {
     pub(crate) async fn enqueue_email_changed(
         &self,
         tenant: &TenantContext,
-        transaction: &sea_orm::DatabaseTransaction,
+        transaction: &TenantTx,
         job: &EmailChangedJob,
     ) -> Result<(), Error> {
         self.jobs.enqueue(transaction, tenant, job, EnqueueOptions::default()).await?;
@@ -121,9 +120,9 @@ impl EmailVerifications {
     ) -> Result<(), Error> {
         let language = if job.language == Language::Vi.tag() { Language::Vi } else { Language::En };
         let language = self.users.mail_language(tenant, job.user_id, language).await?;
-        let ttl = SignedDuration::from_hours(24 * REPORT_DAYS);
+        let ttl = Duration::from_days(REPORT_DAYS);
         let subject = job.user_id.to_string();
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         let raw = tokens()
             .issue(&transaction, tenant, PURPOSE, &subject, Some(&job.old_email), ttl)
             .await?
@@ -178,7 +177,7 @@ impl EmailVerifications {
             return Err(invalid_report_token().with_reason(TokenRejection::Unknown.as_str()));
         };
         let tenant = &tenant;
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         let consumed = tokens().consume(&transaction, tenant, PURPOSE, token).await?;
         let found = consumed
             .and_then(|consumed| Some((consumed.subject.parse::<Uuid>().ok()?, consumed.data?)));
@@ -188,8 +187,8 @@ impl EmailVerifications {
             return Err(invalid_report_token().with_reason(why.as_str()));
         };
         // Khoá dòng người dùng: hai lần báo cùng lúc (hay báo trong lúc đổi email) xét lần lượt.
-        let locked = user_row::Entity::find_by_id(user_id).scoped(tenant);
-        let Some(row) = rows::lock_one(&transaction, locked).await? else {
+        let locked = transaction.find::<UserRow>().filter(UserRow::ID.eq(user_id)).for_update();
+        let Some(row) = locked.one().await? else {
             // Tài khoản đã bị xoá: cùng lỗi như token sai, không cho dò gì.
             transaction.rollback().await?;
             return Err(invalid_report_token());
@@ -197,19 +196,16 @@ impl EmailVerifications {
         let current = row.email.clone();
         // Địa chỉ cũ còn trống thì trả lại (index unique: kiểm trước, vì lỗi ràng buộc làm hỏng
         // cả transaction trên Postgres).
-        let taken = user_row::Entity::find()
-            .filter(user_row::Column::Email.eq(old_email.as_str()))
-            .filter(user_row::Column::Realm.eq(row.realm.as_str()))
-            .filter(user_row::Column::Id.ne(user_id))
-            .scoped(tenant)
-            .one(&transaction)
-            .await?
-            .is_some();
+        let taken = transaction
+            .find::<UserRow>()
+            .filter(UserRow::EMAIL.eq(old_email.clone()))
+            .filter(UserRow::REALM.eq(row.realm.clone()))
+            .filter(UserRow::ID.ne(user_id))
+            .exists()
+            .await?;
         let restored = !taken;
         if restored && current != old_email {
-            self.users
-                .apply_verified_email(tenant, &transaction, user_id, &old_email, now())
-                .await?;
+            self.users.apply_verified_email(&transaction, user_id, &old_email, now()).await?;
         }
         let actor = Actor::user(user_id);
         self.users.lock_out_in(tenant, &transaction, actor, user_id).await?;
@@ -397,27 +393,27 @@ mod tests {
                 email_verified: true,
                 name: None,
             };
-            let write = tenant.database().write();
-            crate::oidc::identity::insert(write, &tenant, ada, Uuid::now_v7(), &external)
-                .await
-                .unwrap();
+            crate::testing::link_identity(&tenant, ada, Uuid::now_v7(), &external).await.unwrap();
             let one_time = OneTimeTokens::new("auth");
             let mut pending = Vec::new();
+            let transaction = tenant.db().begin_write().await.unwrap();
             for purpose in ["login_link", "reauth"] {
-                let ttl = jiff::SignedDuration::from_mins(10);
+                let ttl = autoxide_kernel::time::Duration::from_mins(10);
                 let issued = one_time
-                    .issue(write, &tenant, purpose, &ada.to_string(), None, ttl)
+                    .issue(&transaction, &tenant, purpose, &ada.to_string(), None, ttl)
                     .await
                     .unwrap();
                 pending.push((purpose, issued.token));
             }
+            transaction.commit().await.unwrap();
             let report = change(&services, ada, "thief@evil.example").await;
 
             services.verifications.report(Some(&tenant), &report, Language::En).await.unwrap();
             let linked = crate::oidc::identity::for_user(&tenant, ada).await.unwrap();
             assert!(linked.is_empty(), "external sign-in links removed");
             for (purpose, token) in pending {
-                let used = one_time.consume(write, &tenant, purpose, &token).await.unwrap();
+                let used =
+                    crate::token::consume_once(&one_time, &tenant, purpose, &token).await.unwrap();
                 assert!(used.is_none(), "{purpose} token revoked");
             }
             let user = services.users.get(&tenant, ada).await.unwrap().unwrap();
@@ -506,13 +502,11 @@ mod tests {
             let (services, ada) = setup(test).await;
             let tenant = services.tenant.clone();
             let report = change(&services, ada, "ada@new.example").await;
-            use sea_orm::ConnectionTrait as _;
-            use sea_orm::sea_query::{Alias, Query};
-            let expire = Query::update()
-                .table(Alias::new("auth_tokens"))
-                .value(Alias::new("expires_at"), Timestamp::now() - SignedDuration::from_mins(1))
-                .to_owned();
-            services.database.write().execute(&expire).await.unwrap();
+            crate::testing::set_token_expiry(
+                &services.database,
+                Timestamp::now() - autoxide_kernel::time::Duration::from_mins(1),
+            )
+            .await;
             let error = services
                 .verifications
                 .report(Some(&tenant), &report, Language::En)

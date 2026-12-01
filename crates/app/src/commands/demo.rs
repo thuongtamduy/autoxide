@@ -468,6 +468,10 @@ mod tests {
         ] {
             assert!(text.contains(&expected), "{path} must default AUTOXIDE_MODULES to {expected}");
         }
+        // Ví dụ Kubernetes đặt biến tường minh (ConfigMap không có giá trị mặc định kiểu compose).
+        let kubernetes = include_str!("../../../../deploy/kubernetes/autoxide.yaml");
+        let line = format!("AUTOXIDE_MODULES: \"{}\"", crate::modules::SAMPLE_MODULES);
+        assert!(kubernetes.contains(&line), "deploy/kubernetes/autoxide.yaml must set {line}");
     }
 
     #[test]

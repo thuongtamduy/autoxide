@@ -166,13 +166,23 @@ async fn ma_loi_cua_momo_thanh_code_on_dinh() {
         // Hoàn tiền: lệnh đã tới MoMo ở lần trước (41) không được gửi thành lệnh mới; 1080 thử lại.
         momo.reply("POST", QUERY, 200, json!({"resultCode": 0, "amount": 20_000, "transId": 77}));
         let refund = RefundIntent::new(Uuid::now_v7(), "order-1", vnd(5_000), "Return");
-        let cases = [(41, "momo.refund_already_sent"), (1080, "payment.provider_unavailable")];
+        let cases = [
+            (41, "payment.refund_already_sent"),
+            (1081, "payment.refund_already_sent"),
+            (1080, "payment.provider_unavailable"),
+        ];
         for (result_code, _) in cases {
             momo.reply("POST", REFUND, 200, json!({"resultCode": result_code}));
         }
         for (_, code) in cases {
             assert_eq!(gateway.refund(tenant.id(), &refund).await.unwrap_err().code(), code);
         }
+        // Trả lời 4xx không có `resultCode` đọc được (vd 400 / 408 / 429 của proxy, thân rỗng): không biết MoMo đã xử
+        // lý hay chưa — lỗi tạm, không bao giờ là từ chối dứt khoát.
+        momo.reply("POST", QUERY, 200, json!({"resultCode": 0, "amount": 20_000, "transId": 77}));
+        momo.reply("POST", REFUND, 429, json!({}));
+        let unclear = gateway.refund(tenant.id(), &refund).await.unwrap_err();
+        assert_eq!(unclear.code(), "payment.provider_unavailable");
         // Giao dịch gốc chưa thu được thì không gửi lệnh hoàn. (Câu "đã thu" còn ở đầu hàng của
         // máy chủ giả: một lần gọi lấy nó ra.)
         momo.reply("POST", QUERY, 200, json!({"resultCode": 1000, "message": "Waiting."}));

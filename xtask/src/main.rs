@@ -113,7 +113,7 @@ const USAGE: &str = "usage: cargo xtask check
        cargo xtask stable-signatures             the stable public API of kernel and testkit exposes no wrapped library or unstable type
        cargo xtask publish-check [--no-verify]   package every crate as for crates.io (publishes nothing)
        cargo xtask sdk [--check | --extract-examples <dir>]
-       cargo xtask upgrade-test [--from <tag>] [--image <image>] [--database sqlite|postgres|both]
+       cargo xtask upgrade-test [--from <tag>|previous|oldest] [--image <image>] [--database sqlite|postgres|both]
        cargo xtask new-module <module> <entity>   e.g. new-module bookmarks bookmark
        cargo xtask new-module --minimal <module>  the smallest module that runs (one endpoint, no table)
        cargo xtask new-module --external <dir> <module> <entity> [--core-path <autoxide checkout>]

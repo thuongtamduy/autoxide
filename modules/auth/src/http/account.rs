@@ -118,7 +118,7 @@ async fn delete_own_account(
 #[cfg(test)]
 mod tests {
     use autoxide_testkit::TestDatabase;
-    use axum::http::StatusCode;
+    use autoxide_testkit::http::StatusCode;
     use serde_json::json;
 
     use crate::api::{Accounts, NewAccount};
@@ -213,7 +213,7 @@ mod tests {
 mod web_requests {
     use autoxide_kernel::event::Actor;
     use autoxide_testkit::TestDatabase;
-    use axum::http::StatusCode;
+    use autoxide_testkit::http::StatusCode;
     use serde_json::json;
 
     use crate::api::{Accounts, NewAccount};

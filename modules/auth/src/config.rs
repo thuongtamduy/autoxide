@@ -263,7 +263,7 @@ pub(crate) struct AuthConfig {
     /// Trang báo "không phải tôi" sau khi đổi email, có `{token}`; `None`: mail chứa token.
     pub email_change_report_url: Option<String>,
     /// Header mang quốc gia của người gọi do proxy tin cậy đặt (D-272).
-    pub country_header: Option<axum::http::HeaderName>,
+    pub country_header: Option<String>,
     /// `None`: passkey tắt.
     pub passkey: Option<PasskeyConfig>,
     /// Hạn của token xác nhận lại (D-308).
@@ -391,8 +391,13 @@ impl AuthConfig {
         let email_verification_url = reader.optional_with(&EMAIL_VERIFICATION_URL, token_url);
         let email_change_report_url = reader.optional_with(&EMAIL_CHANGE_REPORT_URL, token_url);
         let country_header = reader.optional_with(&COUNTRY_HEADER, |raw| {
-            axum::http::HeaderName::from_bytes(raw.trim().as_bytes())
-                .map_err(|_| "must be an HTTP header name, e.g. `CF-IPCountry`".to_owned())
+            // Tên header (RFC 9110 `token`), lưu chữ thường như mọi tên header đọc từ request.
+            let name = raw.trim();
+            let tchar = |c: char| c.is_ascii_alphanumeric() || "!#$%&'*+-.^_`|~".contains(c);
+            if name.is_empty() || !name.chars().all(tchar) {
+                return Err("must be an HTTP header name, e.g. `CF-IPCountry`".to_owned());
+            }
+            Ok(name.to_ascii_lowercase())
         });
         let rp_id = reader.optional_with(&PASSKEY_RP_ID, |raw| {
             let domain = raw.trim().to_ascii_lowercase();

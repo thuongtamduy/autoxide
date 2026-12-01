@@ -11,12 +11,11 @@ use autoxide_kernel::entitlement::{
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
+use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::StatusCode;
-use sea_orm::{ColumnTrait as _, EntityTrait as _, QueryFilter as _};
 use serde_json::{Value, json};
 
-use super::entity::mapping;
+use super::entity::ScimMappingRow;
 use super::tests::{scim, scim_token, user_body};
 use crate::http::test_support::{PASSWORD, call_with};
 use crate::testing::Services;
@@ -46,7 +45,7 @@ impl Members {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl Entitlements for Members {
     async fn snapshot(&self, _: TenantId) -> Result<Arc<TenantEntitlements>, Error> {
         Ok(Arc::new(
@@ -294,11 +293,14 @@ async fn bo_qua_phan_go_thi_giu_cho() {
         assert_eq!(status, StatusCode::OK, "{body}");
         assert!(is_admin(&setup, &chief).await);
         assert!(setup.plan.used().contains(&reference(&chief)));
-        mapping::Entity::delete_many()
-            .filter(mapping::Column::GroupId.eq(uuid::Uuid::parse_str(&bosses).unwrap()))
-            .exec(setup.tenant.database().write())
+        let transaction = setup.tenant.db().begin_write().await.unwrap();
+        transaction
+            .delete::<ScimMappingRow>()
+            .filter(ScimMappingRow::GROUP_ID.eq(uuid::Uuid::parse_str(&bosses).unwrap()))
+            .exec()
             .await
             .unwrap();
+        transaction.commit().await.unwrap();
         let path = format!("/Groups/{other}");
         let (status, body) =
             scim(&setup.app, "PATCH", &path, &setup.low_token, Some(add(&chief))).await;

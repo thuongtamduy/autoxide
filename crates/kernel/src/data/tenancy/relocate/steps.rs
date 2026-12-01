@@ -398,7 +398,13 @@ impl TenantRelocations {
         let (prepared, _, _, context) = self.reopen(row).await?;
         let mut options = Options::parse(&row.options)?;
         let (source, target) = (prepared.source.id, prepared.target_id);
-        let transaction = self.control().begin_write().await?;
+        // Hook của module nhận handle mọi khách của lớp `db` bọc đúng transaction này; phần còn lại của bước
+        // dùng transaction bên trong, commit một lần ở cuối.
+        let control = crate::db::Tx {
+            transaction: self.control().begin_write().await?,
+            access: crate::db::EveryTenant,
+        };
+        let transaction = &control.transaction;
         // Việc đồng bộ của module (vd chép rào quyền) TRƯỚC khi khách mới hoạt động, trong cùng
         // transaction: lỗi thì không gì đổi, khách mới không mở.
         let switch = super::RelocationSwitch {
@@ -407,7 +413,7 @@ impl TenantRelocations {
             target: TenantId::from_uuid(target),
         };
         for hook in self.setup.policies()?.switch_hooks() {
-            hook.switch(&transaction, &switch).await?;
+            hook.switch(&control, &switch).await?;
         }
         let domains: Vec<String>;
         match prepared.kind {
@@ -418,16 +424,16 @@ impl TenantRelocations {
                 let branch =
                     super::plan::branch(context.target(), context.target_tenant(), prepared.org)
                         .await?;
-                domains = self.move_domains(&transaction, source, target, Some(&branch)).await?;
+                domains = self.move_domains(transaction, source, target, Some(&branch)).await?;
                 self.set_status(
-                    &transaction,
+                    transaction,
                     &[target],
                     &[TenantStatus::Provisioning],
                     TenantStatus::Active,
                 )
                 .await?;
                 self.set_status(
-                    &transaction,
+                    transaction,
                     &[source],
                     &[TenantStatus::Moving],
                     TenantStatus::Active,
@@ -437,22 +443,22 @@ impl TenantRelocations {
             RelocationKind::Merge => {
                 options.from_root = Some(self.root(source).await?);
                 options.to_root = Some(self.root(target).await?);
-                domains = self.move_domains(&transaction, source, target, None).await?;
+                domains = self.move_domains(transaction, source, target, None).await?;
                 tenant::Entity::update_many()
                     .col_expr(tenant::Column::ParentId, Expr::value(target))
                     .col_expr(tenant::Column::UpdatedAt, Expr::value(now()))
                     .filter(tenant::Column::ParentId.eq(source))
-                    .exec(&transaction)
+                    .exec(transaction)
                     .await?;
                 self.set_status(
-                    &transaction,
+                    transaction,
                     &[source],
                     &[TenantStatus::Moving],
                     TenantStatus::Merged,
                 )
                 .await?;
                 self.set_status(
-                    &transaction,
+                    transaction,
                     &[target],
                     &[TenantStatus::Moving],
                     TenantStatus::Active,
@@ -461,11 +467,11 @@ impl TenantRelocations {
             }
         }
         let json = options.json()?;
-        self.set_state(&transaction, row, runner, store::SWITCHED, |query| {
+        self.set_state(transaction, row, runner, store::SWITCHED, |query| {
             Ok(query.col_expr(Column::Options, Expr::value(json)))
         })
         .await?;
-        transaction.commit().await?;
+        control.commit().await?;
         for domain in &domains {
             self.registry.invalidate_domain(domain);
         }

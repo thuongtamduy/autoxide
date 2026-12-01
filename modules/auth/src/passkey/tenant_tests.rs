@@ -5,8 +5,8 @@
 
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::unstable::tenancy::TenantDomains;
+use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::StatusCode;
 use serde_json::{Value, json};
 
 use super::testing::SoftAuthenticator;
@@ -30,7 +30,7 @@ async fn put_rp(app: &TestApp, admin: &str, value: &str) -> (StatusCode, Value) 
         .send()
         .await
         .unwrap();
-    (response.status(), response.json())
+    (response.status_code(), response.json())
 }
 
 async fn sign_in_with(app: &TestApp, device: &mut SoftAuthenticator) -> (StatusCode, Value) {

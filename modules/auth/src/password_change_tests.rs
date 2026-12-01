@@ -4,7 +4,7 @@
 
 use autoxide_kernel::event::Actor;
 use autoxide_testkit::TestDatabase;
-use axum::http::StatusCode;
+use autoxide_testkit::http::StatusCode;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -41,8 +41,7 @@ async fn boss_with_credentials(
         email_verified: true,
         name: None,
     };
-    let write = services.tenant.database().write();
-    crate::oidc::identity::insert(write, &services.tenant, user.id, Uuid::now_v7(), &external)
+    crate::testing::link_identity(&services.tenant, user.id, Uuid::now_v7(), &external)
         .await
         .unwrap();
     (session, key, user.id)

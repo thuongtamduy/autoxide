@@ -364,31 +364,25 @@ name = "autoxide-auth"
 version = "0.21.0"
 dependencies = [
  "argon2",
- "async-trait",
  "autoxide-kernel",
  "autoxide-organizations",
  "autoxide-testkit",
- "axum",
  "base64 0.23.1",
  "getrandom 0.4.3",
  "hmac 0.13.0",
- "jiff",
+ "idna",
  "metrics",
  "p256",
  "proptest",
  "reqwest",
  "ring",
- "sea-orm",
  "serde",
  "serde_json",
  "sha2 0.11.1",
  "tokio",
  "totp-rs",
  "tracing",
- "utoipa",
- "utoipa-axum",
  "uuid",
- "validator",
  "webauthn_rp",
 ]
 
@@ -557,7 +551,6 @@ dependencies = [
 name = "autoxide-customers"
 version = "0.21.0"
 dependencies = [
- "async-trait",
  "autoxide-catalog",
  "autoxide-compliance",
  "autoxide-inventory",
@@ -567,18 +560,12 @@ dependencies = [
  "autoxide-orders",
  "autoxide-promotions",
  "autoxide-testkit",
- "axum",
  "getrandom 0.4.3",
- "jiff",
- "sea-orm",
  "serde",
  "serde_json",
  "tokio",
  "tracing",
- "utoipa",
- "utoipa-axum",
  "uuid",
- "validator",
 ]
 
 [[package]]
@@ -1040,24 +1027,17 @@ dependencies = [
 name = "autoxide-reporting"
 version = "0.21.0"
 dependencies = [
- "async-trait",
  "autoxide-kernel",
  "autoxide-ledger",
  "autoxide-organizations",
  "autoxide-testkit",
- "axum",
  "futures-util",
- "jiff",
  "rust_decimal",
- "sea-orm",
  "serde",
  "serde_json",
  "tokio",
  "tracing",
- "utoipa",
- "utoipa-axum",
  "uuid",
- "validator",
 ]
 
 [[package]]

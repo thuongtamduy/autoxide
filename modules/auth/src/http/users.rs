@@ -569,7 +569,7 @@ async fn set_user_password(
 #[cfg(test)]
 mod tests {
     use autoxide_testkit::TestDatabase;
-    use axum::http::StatusCode;
+    use autoxide_testkit::http::StatusCode;
     use serde_json::json;
 
     use autoxide_kernel::event::Actor;
@@ -600,7 +600,7 @@ mod tests {
 
             let (status, headers, _) = call(&app, "GET", &path, Some(&admin), None).await;
             assert_eq!(status, StatusCode::OK);
-            let etag = headers[axum::http::header::ETAG].to_str().unwrap().to_owned();
+            let etag = headers["etag"].to_owned();
 
             let patch = |if_match: String, name: &str| {
                 let (admin, path, name) = (admin.clone(), path.clone(), name.to_owned());
@@ -613,7 +613,7 @@ mod tests {
             };
             let (status, headers, body) = patch(etag.clone(), "Ada L").await;
             assert_eq!(status, StatusCode::OK, "{body}");
-            let newer = headers[axum::http::header::ETAG].to_str().unwrap().to_owned();
+            let newer = headers["etag"].to_owned();
             assert_ne!(newer, etag);
 
             // Người thứ hai còn giữ ETag cũ: bị từ chối, tên không bị đè.
@@ -845,7 +845,7 @@ mod tests {
             assert_eq!(status, StatusCode::CREATED, "{created}");
             let location =
                 format!("/api/v1/auth/users/{}", created["data"]["id"].as_str().unwrap());
-            assert_eq!(headers[axum::http::header::LOCATION], location.as_str());
+            assert_eq!(&headers["location"], location.as_str());
             assert_eq!(created["data"]["email"], "bob@example.com");
             assert!(created["data"]["disabled_at"].is_null());
             assert!(created["data"].get("password").is_none());
@@ -925,7 +925,7 @@ mod tests {
 mod event_tests {
     use autoxide_kernel::time::Timestamp;
     use autoxide_testkit::TestDatabase;
-    use axum::http::StatusCode;
+    use autoxide_testkit::http::StatusCode;
     use serde_json::json;
 
     use crate::api::{Accounts, NewAccount};

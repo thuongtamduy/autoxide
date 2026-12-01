@@ -485,9 +485,11 @@ jobs:
         if: always()
 
   upgrade:
-    # Bản phát hành trước ghi dữ liệu, bản này đọc lại trên cùng database (đặc tả 31 B1, D-246).
-    # Không trong `./gate.sh`: cần tải hay build image của tag cũ.
-    name: upgrade from the last release (${{ matrix.database }})
+    # Bản phát hành cũ ghi dữ liệu, bản này nâng bằng `autoxide upgrade`, đọc lại, lùi bằng `rollback --to` (đặc tả 31
+    # B1, D-246). Ma trận nâng cấp (bước 71 G3, D-20261130-upgrade-matrix): từ bản trước (thêm kịch bản bản cũ và mới
+    # chạy song song, nhiều khách có database riêng) và từ bản cũ nhất còn hỗ trợ (`OLDEST_UPGRADE_FROM`), trên cả hai
+    # database. Không trong `./gate.sh`: cần tải hay build image của tag cũ.
+    name: upgrade from the ${{ matrix.from }} release (${{ matrix.database }})
     # Pull request: chỉ khi thay đổi có thể đổi dạng dữ liệu đã lưu; push `main` và chạy tay: luôn (job `plan`,
     # D-20261121-ci-batch-release-faster).
     needs: plan
@@ -501,6 +503,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        from: [previous, oldest]
         database: [sqlite, postgres]
     services:
       postgres:
@@ -530,7 +533,10 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - run: cargo xtask upgrade-test --database ${{ matrix.database }}
+      - run: cargo xtask upgrade-test --database "$DATABASE" --from "$FROM"
+        env:
+          DATABASE: ${{ matrix.database }}
+          FROM: ${{ matrix.from }}
 
   # Kiểm bảo mật và cú pháp của chính các workflow (D-20261123-supply-chain): zizmor (quyền token, action chưa ghim
   # SHA hay SHA không thuộc repo của action, chèn lệnh từ dữ liệu PR, trigger nguy hiểm, lộ credential qua checkout)

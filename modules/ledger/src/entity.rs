@@ -306,7 +306,7 @@ pub(crate) mod refund {
         pub payment_id: Uuid,
         pub amount_minor: i64,
         pub amount_currency: String,
-        /// `pending`, `succeeded`, `failed`.
+        /// `pending`, `succeeded`, `failed`, `unknown` (đối tác có thể đã nhận mà phản hồi bị mất: giữ phần giữ chỗ).
         pub status: String,
         pub provider_ref: Option<String>,
         pub reason: String,
@@ -400,7 +400,8 @@ pub(crate) mod exception {
         pub dedupe_key: String,
         /// `open`, `resolved`, `ignored`.
         pub status: String,
-        /// Người xử lý: `match`, `accept_received`, `ignore`, `refunded_outside`; `ledger` tự đóng: `refunded`.
+        /// Người xử lý: `match`, `accept_received`, `ignore`, `refunded_outside`; `ledger` tự đóng: `refunded`, `kept`,
+        /// `failed` (mục `refund_unknown` khi đối tác báo kết quả).
         pub resolution: Option<String>,
         pub note: Option<String>,
         pub resolved_by: Option<Uuid>,

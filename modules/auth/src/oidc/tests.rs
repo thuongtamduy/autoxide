@@ -1,5 +1,5 @@
 //! Đăng nhập qua nhà cung cấp danh tính (bước 40 P3) qua REST, với máy chủ OIDC giả chạy trong test
-//! (axum trên 127.0.0.1): discovery, JWKS, token endpoint, API kiểu GitHub. `id_token` ký ES256 bằng
+//! (`FakeProviderServer` của testkit trên 127.0.0.1): discovery, JWKS, token endpoint, API kiểu GitHub. `id_token` ký ES256 bằng
 //! khoá sinh lúc chạy — không có khoá riêng nào trong repo. RS256 kiểm bằng ví dụ RFC 7515 ở `jwt`.
 
 use autoxide_kernel::time::Timestamp;
@@ -9,10 +9,9 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::mail::Mailer;
+use autoxide_testkit::http::{Method, StatusCode};
+use autoxide_testkit::{FakeProviderServer, ProviderRequest, Reply};
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::body::Bytes;
-use axum::http::{Method, StatusCode, Uri};
-use axum::response::{IntoResponse, Response};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use p256::ecdsa::SigningKey;
@@ -135,19 +134,12 @@ fn decode(text: &str) -> String {
     String::from_utf8(out).unwrap()
 }
 
-fn json_response(status: StatusCode, body: Value) -> Response {
-    let mut response = (status, axum::Json(body)).into_response();
-    response.headers_mut().insert("cache-control", "max-age=3600".parse().unwrap());
-    response
+fn json_response(status: StatusCode, body: Value) -> Reply {
+    Reply::json(status.as_u16(), body).header("cache-control", "max-age=3600")
 }
 
-async fn answer(
-    axum::extract::State(fake): axum::extract::State<Arc<Fake>>,
-    method: Method,
-    uri: Uri,
-    body: Bytes,
-) -> Response {
-    let path = uri.path().to_owned();
+fn answer(fake: &Fake, request: &ProviderRequest) -> Reply {
+    let path = request.path.clone();
     let base = fake.base().to_owned();
     if let Some(prefix) = path.strip_suffix("/.well-known/openid-configuration") {
         // Microsoft đa tenant: issuer trong discovery là mẫu `{tenantid}`.
@@ -171,8 +163,10 @@ async fn answer(
         fake.jwks_fetches.fetch_add(1, Ordering::SeqCst);
         return json_response(StatusCode::OK, fake.jwks());
     }
-    if method == Method::POST && (path.ends_with("/token") || path.ends_with("/access_token")) {
-        let fields = form(&body);
+    if request.method == Method::POST.as_str()
+        && (path.ends_with("/token") || path.ends_with("/access_token"))
+    {
+        let fields = form(&request.body);
         let code = fields.get("code").cloned().unwrap_or_default();
         let Some(pending) = fake.codes.lock().unwrap().remove(&code) else {
             return json_response(StatusCode::BAD_REQUEST, json!({"error": "invalid_grant"}));
@@ -204,11 +198,10 @@ async fn answer(
 pub(super) async fn fake_server() -> Arc<Fake> {
     let fake = Arc::new(Fake::default());
     fake.rotate("k1", true);
-    let service = axum::handler::Handler::with_state(answer, fake.clone());
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap();
-    fake.base.set(format!("http://{address}")).unwrap();
-    tokio::spawn(async move { axum::serve(listener, service.into_make_service()).await });
+    let server = FakeProviderServer::start().await.unwrap();
+    fake.base.set(server.url().to_owned()).unwrap();
+    let answering = fake.clone();
+    server.answer_with(move |request| Some(answer(&answering, request)));
     fake
 }
 
@@ -316,7 +309,7 @@ pub(super) async fn callback(
         .send()
         .await
         .unwrap();
-    (response.status(), response.json())
+    (response.status_code(), response.json())
 }
 
 /// Cả lượt đăng nhập với `claims`.
@@ -406,10 +399,10 @@ async fn lien_ket_theo_email_da_xac_minh() {
         let tenant = services.tenant.clone();
         let root =
             services.users.find_by_email(&tenant, "root@example.com").await.unwrap().unwrap();
-        let transaction = tenant.database().begin_write().await.unwrap();
+        let transaction = tenant.db().begin_write().await.unwrap();
         services
             .users
-            .apply_verified_email(&tenant, &transaction, root.id, &root.email, Timestamp::now())
+            .apply_verified_email(&transaction, root.id, &root.email, Timestamp::now())
             .await
             .unwrap();
         transaction.commit().await.unwrap();
@@ -445,13 +438,9 @@ async fn khong_gop_khi_email_chua_xac_minh() {
         let tenant = services.tenant.clone();
         let root =
             services.users.find_by_email(&tenant, "root@example.com").await.unwrap().unwrap();
-        let transaction = tenant.database().begin_write().await.unwrap();
+        let transaction = tenant.db().begin_write().await.unwrap();
         let now = Timestamp::now();
-        services
-            .users
-            .apply_verified_email(&tenant, &transaction, root.id, &root.email, now)
-            .await
-            .unwrap();
+        services.users.apply_verified_email(&transaction, root.id, &root.email, now).await.unwrap();
         transaction.commit().await.unwrap();
         let (_, body) =
             sign_in(&app, &fake, "idp", claims(&fake, "idp", "s-2", "root@example.com", false))
@@ -482,13 +471,9 @@ async fn microsoft_khong_tin_claim_email_khi_thieu_xms_edov() {
         let tenant = services.tenant.clone();
         let root =
             services.users.find_by_email(&tenant, "root@example.com").await.unwrap().unwrap();
-        let transaction = tenant.database().begin_write().await.unwrap();
+        let transaction = tenant.db().begin_write().await.unwrap();
         let now = Timestamp::now();
-        services
-            .users
-            .apply_verified_email(&tenant, &transaction, root.id, &root.email, now)
-            .await
-            .unwrap();
+        services.users.apply_verified_email(&transaction, root.id, &root.email, now).await.unwrap();
         transaction.commit().await.unwrap();
         let tid = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
         let entra = |verified: Option<bool>| {
@@ -530,13 +515,9 @@ async fn state_dung_mot_lan() {
         let tenant = services.tenant.clone();
         let root =
             services.users.find_by_email(&tenant, "root@example.com").await.unwrap().unwrap();
-        let transaction = tenant.database().begin_write().await.unwrap();
+        let transaction = tenant.db().begin_write().await.unwrap();
         let now = Timestamp::now();
-        services
-            .users
-            .apply_verified_email(&tenant, &transaction, root.id, &root.email, now)
-            .await
-            .unwrap();
+        services.users.apply_verified_email(&transaction, root.id, &root.email, now).await.unwrap();
         transaction.commit().await.unwrap();
         let query = start(&app, "idp", None).await;
         let code = approve(&fake, &query, claims(&fake, "idp", "s-1", "root@example.com", true));
@@ -601,13 +582,9 @@ async fn kid_la_thi_tai_lai_jwks_mot_lan() {
         let tenant = services.tenant.clone();
         let root =
             services.users.find_by_email(&tenant, "root@example.com").await.unwrap().unwrap();
-        let transaction = tenant.database().begin_write().await.unwrap();
+        let transaction = tenant.db().begin_write().await.unwrap();
         let now = Timestamp::now();
-        services
-            .users
-            .apply_verified_email(&tenant, &transaction, root.id, &root.email, now)
-            .await
-            .unwrap();
+        services.users.apply_verified_email(&transaction, root.id, &root.email, now).await.unwrap();
         transaction.commit().await.unwrap();
         let good = || claims(&fake, "idp", "s-1", "root@example.com", true);
         assert_eq!(sign_in(&app, &fake, "idp", good()).await.0, StatusCode::OK);
@@ -637,13 +614,9 @@ async fn mfa_van_ap_dung() {
         let tenant = services.tenant.clone();
         let root =
             services.users.find_by_email(&tenant, "root@example.com").await.unwrap().unwrap();
-        let transaction = tenant.database().begin_write().await.unwrap();
+        let transaction = tenant.db().begin_write().await.unwrap();
         let now = Timestamp::now();
-        services
-            .users
-            .apply_verified_email(&tenant, &transaction, root.id, &root.email, now)
-            .await
-            .unwrap();
+        services.users.apply_verified_email(&transaction, root.id, &root.email, now).await.unwrap();
         transaction.commit().await.unwrap();
         let setup = services.mfa.start_totp(&tenant, root.id, "root@example.com").await.unwrap();
         let seconds = u64::try_from(Timestamp::now().as_unix_seconds()).unwrap();
@@ -1023,10 +996,10 @@ async fn khong_tu_gop_tai_khoan_quyen_cao_hon_nguoi_cau_hinh() {
         provider(&app, &manager_token, oidc_body(&fake, "idp", false)).await;
         for email in ["root@example.com", "ada@example.com"] {
             let user = services.users.find_by_email(&tenant, email).await.unwrap().unwrap();
-            let transaction = tenant.database().begin_write().await.unwrap();
+            let transaction = tenant.db().begin_write().await.unwrap();
             services
                 .users
-                .apply_verified_email(&tenant, &transaction, user.id, email, Timestamp::now())
+                .apply_verified_email(&transaction, user.id, email, Timestamp::now())
                 .await
                 .unwrap();
             transaction.commit().await.unwrap();
@@ -1056,10 +1029,10 @@ async fn luot_gan_trinh_duyet_doi_browser_secret() {
         // Ada (không role) đã xác minh email: đăng nhập lần đầu tự liên kết.
         let tenant = services.tenant.clone();
         let ada = services.users.find_by_email(&tenant, "ada@example.com").await.unwrap().unwrap();
-        let transaction = tenant.database().begin_write().await.unwrap();
+        let transaction = tenant.db().begin_write().await.unwrap();
         services
             .users
-            .apply_verified_email(&tenant, &transaction, ada.id, &ada.email, Timestamp::now())
+            .apply_verified_email(&transaction, ada.id, &ada.email, Timestamp::now())
             .await
             .unwrap();
         transaction.commit().await.unwrap();

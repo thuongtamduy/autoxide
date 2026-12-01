@@ -1,7 +1,7 @@
 //! Nhóm SCIM → role ở nút (bước 66) qua REST, cả SQLite và Postgres.
 
 use autoxide_testkit::TestDatabase;
-use axum::http::StatusCode;
+use autoxide_testkit::http::StatusCode;
 use serde_json::{Value, json};
 
 use super::tests::{scim, setup, urlencode, user_body};

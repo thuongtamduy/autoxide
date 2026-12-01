@@ -10,8 +10,8 @@ use super::*;
 /// có mọi permission của role với phạm vi bao được phạm vi role sẽ phủ khi gán ở `org_id` (không
 /// tự nâng quyền — cả về tên lẫn về độ rộng). `field`: tiền tố tên ô (`memberships[0].`).
 /// Dùng cho membership, lời mời, luật nhóm SCIM và role mặc định của nhà cung cấp OIDC.
-pub(crate) async fn grant_problems<C: ConnectionTrait>(
-    connection: &C,
+pub(crate) async fn grant_problems<H: Handle<Access = InTenant> + autoxide_kernel::db::Executor>(
+    connection: &H,
     tenant: &TenantContext,
     actor: &Principal,
     field: &str,
@@ -40,12 +40,9 @@ pub(crate) async fn grant_problems<C: ConnectionTrait>(
     // Chuỗi tổ tiên của nút (kể cả chính nó và gốc — gốc có thể chưa có dòng trong cây).
     let mut chain = ancestors;
     chain.extend([org, root]);
-    let found = role::Entity::find()
-        .filter(role::Column::Id.is_in(roles.iter().copied()))
-        .scoped(tenant)
-        .all(connection)
-        .await?;
-    let mut grants = permissions_of(connection, tenant, found.iter().map(|row| row.id)).await?;
+    let found =
+        connection.find::<RoleRow>().filter(RoleRow::ID.is_in(roles.iter().copied())).all().await?;
+    let mut grants = permissions_of(connection, found.iter().map(|row| row.id)).await?;
     for role_id in roles {
         let Some(row) = found.iter().find(|row| row.id == *role_id) else {
             problems.push(FieldError::new(
@@ -120,8 +117,10 @@ pub(crate) fn refuse_grants(problems: Vec<FieldError>) -> Result<(), Error> {
 /// SCIM, luật ánh xạ, đồng bộ SCIM — D-20261125-scim-grant-cover): `authority` phải cấp được từng
 /// cặp (nút, role) trong `give` và trong `take` ("chỉ cấp, giữ hay gỡ cái mình có"); không thì 403
 /// `auth.role_beyond_you`. Token SCIM: `authority` là người tạo token, tính lúc dùng token.
-pub(crate) async fn require_grantable<C: ConnectionTrait>(
-    connection: &C,
+pub(crate) async fn require_grantable<
+    H: Handle<Access = InTenant> + autoxide_kernel::db::Executor,
+>(
+    connection: &H,
     tenant: &TenantContext,
     authority: &Principal,
     give: &[(Uuid, Uuid)],
@@ -144,8 +143,8 @@ pub(crate) async fn require_grantable<C: ConnectionTrait>(
 /// Gỡ một role (khỏi một người, hay xoá hẳn role) còn bỏ các permission CẤM của nó — cấm thắng mọi role khác, nên
 /// bỏ cấm là mở thêm quyền: người gỡ phải có mọi permission role cấm (cùng luật với [`rules_beyond`] khi sửa role,
 /// D-20261126-no-self-grant). Một luật dùng chung cho `PUT /users/{id}/roles`, membership, xoá role và SCIM.
-pub(crate) async fn grantable<C: ConnectionTrait>(
-    connection: &C,
+pub(crate) async fn grantable<H: Handle<Access = InTenant> + autoxide_kernel::db::Executor>(
+    connection: &H,
     tenant: &TenantContext,
     authority: &Principal,
     (org_id, role_id): (Uuid, Uuid),
@@ -159,7 +158,7 @@ pub(crate) async fn grantable<C: ConnectionTrait>(
     if giving {
         return Ok(true);
     }
-    let mut rules = permissions_of(connection, tenant, [role_id]).await?;
+    let mut rules = permissions_of(connection, [role_id]).await?;
     let denies = rules.remove(&role_id).unwrap_or_default().denies;
     let root = root_of(tenant.id());
     Ok(denies.iter().all(|permission| lifts_ban(authority, root, permission)))
@@ -168,8 +167,8 @@ pub(crate) async fn grantable<C: ConnectionTrait>(
 /// `actor` bao được mọi quyền của `target` không — tên permission LẪN phạm vi (nút, độ sâu) của từng grant,
 /// cùng luật với khi gán role ([`grant_problems`]); dùng cho việc tác động lên tài khoản người khác (xoá, khoá,
 /// đổi email, nhận về tài khoản, thu hồi API key — `require_covers`). Trước đây chỉ so tên (P16 (i)).
-pub(crate) async fn covers_all<C: ConnectionTrait>(
-    connection: &C,
+pub(crate) async fn covers_all<H: Handle<Access = InTenant> + autoxide_kernel::db::Executor>(
+    connection: &H,
     tenant: &TenantContext,
     actor: &Principal,
     target: &Principal,

@@ -10,8 +10,8 @@
 //! cột NOT NULL không `DEFAULT` cho bảng có dữ liệu cần dựng lại bảng, không đáng cho một giá trị
 //! mà ứng dụng luôn đặt (D-304).
 
+use autoxide_kernel::migration::prelude::sea_orm::{ConnectionTrait, Statement};
 use autoxide_kernel::migration::prelude::*;
-use sea_orm::{ConnectionTrait, Statement};
 
 pub(crate) struct Migration;
 
@@ -28,7 +28,7 @@ async fn execute(manager: &SchemaManager<'_>, sql: &str) -> Result<(), DbErr> {
     Ok(())
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl MigrationTrait for Migration {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         manager
