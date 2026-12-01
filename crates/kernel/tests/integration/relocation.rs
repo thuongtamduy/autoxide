@@ -8,6 +8,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use autoxide_kernel::database::Database;
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::event::{Actor, outbox_migration};
 use autoxide_kernel::i18n::Language;
 use autoxide_kernel::job::jobs_migration;
