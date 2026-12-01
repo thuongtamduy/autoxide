@@ -439,3 +439,70 @@ async fn unit_in(app: &TestApp, slug: &str, parent: Uuid, name: &str) -> Uuid {
     assert_eq!(answer.status(), 201, "{}", answer.text());
     answer.json()["data"]["id"].as_str().unwrap().parse().unwrap()
 }
+
+/// Tách vào database điều khiển (placement `main`): khách con `c` (database riêng) tách nhánh `north` thành khách gốc
+/// mới ở `main`. Bước `switch` giữ transaction ghi của `main`; trước đây nó còn đọc nút của nhánh qua pool ghi của
+/// database đích — chính `main` — nên trên SQLite (pool ghi một kết nối) lượt tách treo tới hết giờ chờ kết nối.
+#[tokio::test]
+async fn split_into_the_control_database() {
+    TestDatabase::run(async |test| {
+        let dir = std::env::temp_dir().join(format!("autoxide-relocate-{}", Uuid::now_v7()));
+        let mut builder = TestApp::builder(test)
+            .setting("AUTOXIDE_FILES_DIR", &dir.join("files").display().to_string())
+            .setting("AUTOXIDE_MAIL_FILE_DIR", &dir.join("mail").display().to_string())
+            .setting("AUTOXIDE_TENANCY_CACHE_SECONDS", "1")
+            .setting("AUTOXIDE_RELOCATION_DRAIN_SECONDS", "10")
+            .tenant("a")
+            .child_tenant("c", "a", true)
+            .principal_in("c", "owner", Principal::with_all_permissions(Uuid::from_u128(2)));
+        for module in crate::modules::all() {
+            builder = builder.boxed_module(module);
+        }
+        let app = builder.build().await.unwrap();
+        app.skip_relocation_wait().unwrap();
+        let service = app.api::<TenantRelocations>().unwrap();
+        let (a, c) = (tenant(&app, "a").await, tenant(&app, "c").await);
+        assert_ne!(a.placement(), c.placement(), "the child has its own database");
+        let main = a.database().clone();
+        let answer = app
+            .post("/api/v1/organizations/unit-types")
+            .token("owner")
+            .header("autoxide-tenant", "c")
+            .json(json!({"code": "store", "name": "Store"}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(answer.status(), 201, "{}", answer.text());
+        let child = c.id().as_uuid();
+        let north = unit_in(&app, "c", child, "North").await;
+        let shop = unit_in(&app, "c", north, "North shop").await;
+        let ledger = app.api::<dyn Ledger>().unwrap();
+        sell(ledger.as_ref(), &c, north, "N-1").await;
+        sell(ledger.as_ref(), &c, shop, "N-2").await;
+        settle(&app).await;
+
+        let split = RelocationInput::new(
+            RelocationKind::Split,
+            "c".to_owned(),
+            "The north branch becomes its own company on the main database.".to_owned(),
+        )
+        .org_id(Some(north))
+        .slug(Some("c-north".to_owned()))
+        .name(Some("C North".to_owned()))
+        .placement(Some("main".to_owned()))
+        .keep_parent(false);
+        let started = service.start(Actor::system(), &split, None, false).await.unwrap();
+        let done = service.run(started.id, "test").await.unwrap();
+        assert_eq!(done.state, "done", "{done:?}");
+        settle(&app).await;
+        let moved = tenant(&app, "c-north").await;
+        assert_eq!(moved.id().as_uuid(), north);
+        assert_eq!(moved.placement(), a.placement(), "the new tenant is on the control database");
+        // Hai nút của nhánh và sổ của chúng đi theo sang `main`.
+        assert_eq!(count(&main, "organizations_unit", ("tenant_id", north)).await, 2);
+        assert_eq!(count(&main, "ledger_books", ("tenant_id", north)).await, 2);
+        checks_pass(&app).await;
+    })
+    .await
+    .unwrap();
+}
