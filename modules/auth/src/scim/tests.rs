@@ -2,8 +2,8 @@
 //! token SCIM, `Users` (lọc, tạo, thay, PATCH, xoá), khoá và thu hồi khi `active = false`.
 
 use autoxide_kernel::event::Actor;
+use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 
 use crate::http::test_support::{PASSWORD, app, bearer, call};
@@ -47,7 +47,7 @@ pub(crate) async fn scim(
     token: &str,
     body: Option<Value>,
 ) -> (StatusCode, Value) {
-    let method = Method::from_bytes(method.as_bytes()).unwrap();
+    let method = Method::from_name(method).unwrap();
     let mut request = app
         .request(method, &format!("{BASE}{path}"))
         .header("authorization", &format!("Bearer {token}"));
@@ -55,7 +55,7 @@ pub(crate) async fn scim(
         request = request.header("content-type", "application/scim+json").bytes(body.to_string());
     }
     let response = request.send().await.unwrap();
-    let status = response.status();
+    let status = response.status_code();
     if !response.body().is_empty() {
         let content_type = response.header("content-type").to_owned();
         assert_eq!(content_type, "application/scim+json", "{}", response.text());
@@ -117,7 +117,7 @@ async fn tao_doc_va_kham_pha_theo_rfc() {
             .await
             .unwrap();
         assert_scim_error(
-            response.status(),
+            response.status_code(),
             &response.json(),
             StatusCode::BAD_REQUEST,
             Some("invalidSyntax"),

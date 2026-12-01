@@ -3,8 +3,8 @@
 
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::{StatusCode, header};
 use serde_json::{Value, json};
 
 use crate::http::test_support::{PASSWORD, app_built, bearer, call};
@@ -104,14 +104,14 @@ async fn form(app: &TestApp, path: &str, pairs: &[(&str, &str)]) -> (StatusCode,
         .join("&");
     let answer = app
         .post(&format!("/api/v1/auth{path}"))
-        .header(header::CONTENT_TYPE.as_str(), "application/x-www-form-urlencoded")
+        .header("content-type", "application/x-www-form-urlencoded")
         .bytes(body)
         .unchecked()
         .send()
         .await
         .unwrap();
     let json = serde_json::from_slice(answer.body()).unwrap_or(Value::Null);
-    (answer.status(), json)
+    (answer.status_code(), json)
 }
 
 /// Đăng ký động, `/authorize`, người dùng duyệt `permissions`: trả `client_id` và mã.
@@ -140,7 +140,7 @@ async fn approved_code_for(
     );
     let answer = app.get(&authorize).send().await.unwrap();
     assert_eq!(answer.status(), StatusCode::FOUND);
-    let location = answer.header(header::LOCATION).to_owned();
+    let location = answer.header("location").to_owned();
     assert!(location.starts_with("https://app.example.test/connect?request="), "{location}");
     let token = query_of(&location)["request"].clone();
 
@@ -206,14 +206,14 @@ async fn exchange_for(
 
 async fn mcp_status(app: &TestApp, token: &str) -> StatusCode {
     app.post("/mcp")
-        .header(header::AUTHORIZATION.as_str(), &format!("Bearer {token}"))
-        .header(header::ACCEPT.as_str(), "application/json, text/event-stream")
+        .header("authorization", &format!("Bearer {token}"))
+        .header("accept", "application/json, text/event-stream")
         .json(json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}))
         .unchecked()
         .send()
         .await
         .unwrap()
-        .status()
+        .status_code()
 }
 
 #[tokio::test]
@@ -316,7 +316,7 @@ async fn token_endpoint_khong_cho_luu_cache() {
             .join("&");
             let answer = app
                 .post("/api/v1/auth/oauth/token")
-                .header(header::CONTENT_TYPE.as_str(), "application/x-www-form-urlencoded")
+                .header("content-type", "application/x-www-form-urlencoded")
                 .bytes(body)
                 .unchecked()
                 .send()
@@ -538,7 +538,7 @@ async fn request_token(app: &TestApp, client_id: &str, redirect: &str) -> String
     );
     let answer = app.get(&authorize).send().await.unwrap();
     assert_eq!(answer.status(), StatusCode::FOUND, "{}", answer.text());
-    query_of(answer.header(header::LOCATION))["request"].clone()
+    query_of(answer.header("location"))["request"].clone()
 }
 
 #[tokio::test]

@@ -8,8 +8,8 @@ use std::sync::Arc;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::mail::Mailer;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::StatusCode;
 use sea_orm::ConnectionTrait;
 use sea_orm::sea_query::ExprTrait as _;
 use serde_json::{Value, json};
@@ -102,7 +102,7 @@ async fn call(
     tenant: Option<&str>,
     body: Option<Value>,
 ) -> (StatusCode, Value) {
-    let method = axum::http::Method::from_bytes(method.as_bytes()).unwrap();
+    let method = autoxide_testkit::http::Method::from_name(method).unwrap();
     let mut request = setup.app.request(method, &format!("/api/v1/auth{path}")).token(token);
     if let Some(tenant) = tenant {
         request = request.header("autoxide-tenant", tenant);
@@ -111,7 +111,7 @@ async fn call(
         request = request.json(body);
     }
     let response = request.send().await.unwrap();
-    let status = response.status();
+    let status = response.status_code();
     (status, if response.body().is_empty() { Value::Null } else { response.json() })
 }
 

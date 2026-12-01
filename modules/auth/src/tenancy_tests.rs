@@ -13,8 +13,8 @@ use autoxide_kernel::migration::{DataUpgrade, UpgradeContext};
 use autoxide_kernel::pagination::{Order, PageRequest};
 use autoxide_kernel::secret::SecretKey;
 use autoxide_kernel::tenancy::{MAIN_PLACEMENT, TenantContext, TenantId, TenantSeed, TenantStatus};
+use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::StatusCode;
 use sea_orm::{ConnectionTrait, Statement};
 use serde_json::json;
 use uuid::Uuid;
@@ -295,7 +295,7 @@ async fn me(app: &TestApp, token: &str, tenant: Option<&str>) -> (StatusCode, se
         request = request.header("autoxide-tenant", tenant);
     }
     let response = request.send().await.unwrap();
-    (response.status(), response.json())
+    (response.status_code(), response.json())
 }
 
 /// Cùng email và mật khẩu ở hai khách: đăng nhập theo khách request nêu; access token mang khách

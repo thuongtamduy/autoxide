@@ -9,7 +9,7 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::tenancy::{OrgId, TenantContext, TenantId};
 use autoxide_organizations::api::{EffectiveSetting, OrgDirectory, Unit};
 use autoxide_testkit::TestDatabase;
-use axum::http::StatusCode;
+use autoxide_testkit::http::StatusCode;
 use serde_json::{Value, json};
 
 use crate::http::test_support::{PASSWORD, app_built, call_with};

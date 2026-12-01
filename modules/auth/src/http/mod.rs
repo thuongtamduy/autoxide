@@ -184,8 +184,8 @@ pub(crate) mod test_support {
     use autoxide_kernel::event::Actor;
     use autoxide_kernel::mail::Mailer;
     use autoxide_kernel::module::Module;
+    use autoxide_testkit::http::{Method, StatusCode};
     use autoxide_testkit::{TestApp, TestAppBuilder, TestDatabase};
-    use axum::http::{Method, StatusCode, header};
     use serde_json::Value;
 
     use crate::testing::Services;
@@ -259,6 +259,21 @@ pub(crate) mod test_support {
         (app, services)
     }
 
+    /// Header của một câu trả lời, đọc theo tên không phân biệt hoa thường (`headers["etag"]`); `""` khi thiếu.
+    #[derive(Debug, Default)]
+    pub struct Headers(Vec<(String, String)>);
+
+    impl std::ops::Index<&str> for Headers {
+        type Output = str;
+
+        fn index(&self, name: &str) -> &str {
+            self.0
+                .iter()
+                .find(|(key, _)| key.eq_ignore_ascii_case(name))
+                .map_or("", |(_, value)| value.as_str())
+        }
+    }
+
     /// Gọi `method /api/v1/auth{path}`; trả trạng thái, header và thân JSON (`Null`
     /// khi thân rỗng).
     pub async fn call(
@@ -267,11 +282,9 @@ pub(crate) mod test_support {
         path: &str,
         authorization: Option<&str>,
         body: Option<Value>,
-    ) -> (StatusCode, axum::http::HeaderMap, Value) {
-        let headers: Vec<_> = authorization
-            .map(|value| (header::AUTHORIZATION.as_str(), value))
-            .into_iter()
-            .collect();
+    ) -> (StatusCode, Headers, Value) {
+        let headers: Vec<_> =
+            authorization.map(|value| ("authorization", value)).into_iter().collect();
         call_with(app, method, path, &headers, body).await
     }
 
@@ -282,8 +295,8 @@ pub(crate) mod test_support {
         path: &str,
         headers: &[(&str, &str)],
         body: Option<Value>,
-    ) -> (StatusCode, axum::http::HeaderMap, Value) {
-        let method = Method::from_bytes(method.as_bytes()).unwrap();
+    ) -> (StatusCode, Headers, Value) {
+        let method = Method::from_name(method).unwrap();
         let mut request = app.request(method, &format!("/api/v1/auth{path}"));
         for (name, value) in headers {
             request = request.header(name, value);
@@ -297,7 +310,14 @@ pub(crate) mod test_support {
         } else {
             serde_json::from_slice(answer.body()).unwrap()
         };
-        (answer.status(), answer.headers().clone(), json)
+        let headers = answer
+            .headers()
+            .iter()
+            .map(|(name, value)| {
+                (name.as_str().to_owned(), value.to_str().unwrap_or("").to_owned())
+            })
+            .collect();
+        (answer.status_code(), Headers(headers), json)
     }
 
     /// Đăng nhập `email` và trả header `Authorization` dùng được ngay.

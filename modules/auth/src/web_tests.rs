@@ -9,8 +9,8 @@ use autoxide_kernel::event::Actor;
 use autoxide_kernel::mail::Mailer;
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgId, OrgTree, TenantContext};
 use autoxide_organizations::api::{EffectiveSetting, OrgDirectory, Unit};
+use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::StatusCode;
 use serde_json::json;
 use uuid::Uuid;
 

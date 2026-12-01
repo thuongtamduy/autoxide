@@ -6,8 +6,8 @@ use std::sync::Arc;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::mail::Mailer;
 use autoxide_organizations::api::OrgDirectory;
+use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::StatusCode;
 
 use super::tests::{claims, fake_server, oidc_body, provider, sign_in, token};
 use crate::http::test_support::PASSWORD;
