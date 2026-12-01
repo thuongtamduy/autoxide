@@ -12,13 +12,13 @@ use serde_json::json;
 use crate::e2e::media::{admin_token, call, start};
 
 /// Mọi module của binary cộng module mẫu `notes` (không đăng ký mặc định).
-fn modules() -> Modules {
+pub(super) fn modules() -> Modules {
     let mut all: Vec<Box<dyn Module>> = crate::modules::all();
     all.push(Box::new(autoxide_notes::module()));
     Modules::new(all).unwrap()
 }
 
-async fn connect(url: &str) -> Database {
+pub(super) async fn connect(url: &str) -> Database {
     let source = ConfigSource::from_pairs([("DATABASE_URL", url)]);
     let settings = crate::settings::read(&source).unwrap();
     Database::connect(&settings.config.database).await.unwrap()
