@@ -6,7 +6,7 @@ use std::sync::Arc;
 use autoxide_media::api::Media;
 use autoxide_media::api::testing::FakeMedia;
 use autoxide_testkit::TestDatabase;
-use axum::http::StatusCode;
+use autoxide_testkit::http::StatusCode;
 use serde_json::{Value, json};
 use uuid::Uuid;
 

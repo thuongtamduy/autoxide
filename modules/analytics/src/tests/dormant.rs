@@ -1,15 +1,17 @@
 //! Chế độ nghỉ (bước 70 P9): `analytics` có trong chương trình nhưng đang tắt vẫn góp phần vào bản xuất dữ
 //! liệu cá nhân và vẫn gỡ `user_id` khỏi sự kiện khi tài khoản bị xoá — bảng của nó còn từ hồi module chạy.
 
+use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::event::{Delivered, EventHandler};
 use autoxide_kernel::module::Modules;
 use autoxide_kernel::privacy::USER_DELETED;
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
 use autoxide_testkit::{TestApp, TestDatabase};
-use sea_orm::{ActiveModelTrait, EntityTrait, IntoActiveModel};
 use serde_json::json;
 use uuid::Uuid;
+
+use crate::entity::EventRow;
 
 /// App có `analytics` nhưng tắt, cùng bảng của `analytics` ở database chính như hồi nó còn chạy.
 async fn dormant_app(test: &TestDatabase) -> (TestApp, TenantContext) {
@@ -37,13 +39,13 @@ async fn module_tat_van_xuat_va_xoa_du_lieu_ca_nhan() {
         let user = Uuid::now_v7();
         let now = Timestamp::now();
         let id = Uuid::now_v7();
-        crate::entity::event::Model {
+        let row = EventRow {
             id,
-            tenant_id: tenant.id().as_uuid(),
+            tenant_id: TenantKey::from(tenant.id()),
             site_org_id: tenant.id().as_uuid(),
             occurred_at: now,
             day: "2026-11-25".into(),
-            kind: "page_view".into(),
+            r#type: "page_view".into(),
             session_key: "s".into(),
             user_id: Some(user),
             path: "/pricing".into(),
@@ -57,11 +59,10 @@ async fn module_tat_van_xuat_va_xoa_du_lieu_ca_nhan() {
             utm_content: None,
             object: None,
             props: None,
-        }
-        .into_active_model()
-        .insert(app.database().write())
-        .await
-        .unwrap();
+        };
+        let tx = tenant.db().begin_write().await.unwrap();
+        tx.insert(row).exec().await.unwrap();
+        tx.commit().await.unwrap();
 
         let exported = app.modules().personal_data().export(&tenant, user).await.unwrap();
         assert_eq!(exported["analytics"]["events"][0]["path"], "/pricing", "{exported:?}");
@@ -70,12 +71,9 @@ async fn module_tat_van_xuat_va_xoa_du_lieu_ca_nhan() {
         let deleted = user_deleted(&tenant, user);
         crate::privacy::DormantPrivacy.handle(&deleted).await.unwrap();
         crate::privacy::DormantPrivacy.handle(&deleted).await.unwrap();
-        let event = crate::entity::event::Entity::find_by_id(id)
-            .scoped(&tenant)
-            .one(app.database().read())
-            .await
-            .unwrap()
-            .unwrap();
+        let read = tenant.db().read();
+        let event =
+            read.find::<EventRow>().filter(EventRow::ID.eq(id)).one().await.unwrap().unwrap();
         assert_eq!(event.user_id, None);
         let exported = app.modules().personal_data().export(&tenant, user).await.unwrap();
         assert_eq!(exported["analytics"], json!({"events": []}));

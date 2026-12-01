@@ -43,6 +43,7 @@ mod tests;
 use std::sync::Arc;
 
 use autoxide_kernel::config::{ConfigReader, Invalid};
+use autoxide_kernel::db::RecordInfo;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Subscription;
 use autoxide_kernel::module::{Manifest, Module, StartContext};
@@ -77,6 +78,34 @@ impl Module for PromotionsModule {
         // bật kèm (bước 70 P1). Thứ dùng "nếu có" (`.ok()`) không khai ở đây.
         .depends_on(["catalog"])
         .migrations(migration::all)
+        .records([
+            RecordInfo::of::<entity::promotion::Model>(),
+            RecordInfo::of::<entity::translation::Model>(),
+            RecordInfo::of::<entity::target::Model>(),
+            RecordInfo::of::<entity::customer_group::Model>(),
+            RecordInfo::of::<entity::channel::Model>(),
+            RecordInfo::of::<entity::condition::Model>(),
+            RecordInfo::of::<entity::schedule::Model>(),
+            RecordInfo::of::<entity::tier::Model>(),
+            RecordInfo::of::<entity::gift_option::Model>(),
+            RecordInfo::of::<entity::code::Model>(),
+            RecordInfo::of::<entity::voucher::Model>(),
+            RecordInfo::of::<entity::flash_item::Model>(),
+            RecordInfo::of::<entity::funding::Model>(),
+            RecordInfo::of::<entity::participation::Model>(),
+            RecordInfo::of::<entity::customer_usage::Model>(),
+            RecordInfo::of::<entity::daily_usage::Model>(),
+            RecordInfo::of::<entity::redemption::Model>(),
+            RecordInfo::of::<entity::hold::Model>(),
+            RecordInfo::of::<entity::stats::Model>(),
+            RecordInfo::of::<entity::version::Model>(),
+            RecordInfo::of::<entity::notice::Model>(),
+            RecordInfo::of::<entity::reminder::Model>(),
+            RecordInfo::of::<entity::legal_pack::Model>(),
+            RecordInfo::of::<entity::legal_limit::Model>(),
+            RecordInfo::of::<entity::notice_rule::Model>(),
+            RecordInfo::of::<entity::revision::Model>(),
+        ])
         // Dữ liệu luật dùng chung mọi khách (D-198); khai bằng chữ để `cargo xtask check` đọc được.
         .control_plane_tables([
             "promotions_legal_packs",
@@ -114,6 +143,7 @@ impl Module for PromotionsModule {
         // `kernel::<…>()`: một cách lấy mọi handle của kernel; kiểu đích cho trình biên dịch biết lấy handle nào.
         let service = Arc::new(PromotionsService {
             databases: context.kernel()?,
+            control: context.kernel()?,
             outbox: context.kernel()?,
             entitlements: context.kernel()?,
             catalog,

@@ -26,17 +26,18 @@ use std::sync::Arc;
 use autoxide_kernel::access::{PermissionCatalog, Principal};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Outbox;
+use autoxide_kernel::http::Schema;
 use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext, TenantId};
-use axum::http::{HeaderValue, StatusCode, header};
-use axum::response::{IntoResponse, Response};
-use jiff::SignedDuration;
+use autoxide_kernel::time::Duration;
+use autoxide_kernel::unstable::http::Reply;
 use serde_json::{Map, Value, json};
 
 pub(crate) use self::clients::{
     ClientDirectory, RegisteredClient, Registration, RegistrationResponse,
 };
 pub(crate) use self::consent::{AuthorizeQuery, Decision, DecisionResult, RequestView};
-pub(crate) use self::grants::{GrantView, revoke_user_grants_in};
+pub(crate) use self::grants::GrantView;
+pub(crate) use self::grants::revoke_user_grants_in;
 pub(crate) use self::tokens::{ACCESS_PREFIX, RevokeForm, TokenForm, TokenResponse};
 use crate::guardrail::GuardrailService;
 use crate::role::RoleService;
@@ -58,7 +59,7 @@ pub(crate) struct OAuthConfig {
     pub dynamic_registration: bool,
     pub allow_private_networks: bool,
     pub grant_days: i64,
-    pub access_ttl: SignedDuration,
+    pub access_ttl: Duration,
 }
 
 /// Máy chủ uỷ quyền. Có mặt chỉ khi bật (có public URL không path và trang consent).
@@ -127,7 +128,7 @@ impl OAuthService {
             let key = autoxide_kernel::throttle::address_key("oauth_register", ip);
             if !throttle.hit(&platform, &key).await?.is_allowed() {
                 return Err(OAuthError::new(
-                    StatusCode::TOO_MANY_REQUESTS,
+                    429,
                     "slow_down",
                     "Too many client registrations from this address; retry in an hour.",
                 ));
@@ -223,35 +224,32 @@ impl autoxide_kernel::access::AuthorizationServer for Metadata {
 /// Lỗi theo RFC 6749 §5.2 (và RFC 7591 §3.2.2 cho đăng ký, RFC 7009 cho thu hồi): `{error, error_description}`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct OAuthError {
-    pub status: StatusCode,
+    /// Mã HTTP.
+    pub status: u16,
     pub error: &'static str,
     pub description: String,
 }
 
 impl OAuthError {
-    pub(crate) fn new(
-        status: StatusCode,
-        error: &'static str,
-        description: impl Into<String>,
-    ) -> Self {
+    pub(crate) fn new(status: u16, error: &'static str, description: impl Into<String>) -> Self {
         OAuthError { status, error, description: description.into() }
     }
 
     pub(crate) fn invalid_request(description: impl Into<String>) -> Self {
-        Self::new(StatusCode::BAD_REQUEST, "invalid_request", description)
+        Self::new(400, "invalid_request", description)
     }
 
     pub(crate) fn invalid_grant(description: impl Into<String>) -> Self {
-        Self::new(StatusCode::BAD_REQUEST, "invalid_grant", description)
+        Self::new(400, "invalid_grant", description)
     }
 
     pub(crate) fn invalid_client(description: impl Into<String>) -> Self {
-        Self::new(StatusCode::UNAUTHORIZED, "invalid_client", description)
+        Self::new(401, "invalid_client", description)
     }
 
     pub(crate) fn unavailable() -> Self {
         Self::new(
-            StatusCode::NOT_FOUND,
+            404,
             "invalid_request",
             "OAuth sign-in is not set up on this server; connect with an API key instead.",
         )
@@ -262,34 +260,22 @@ impl OAuthError {
 impl From<Error> for OAuthError {
     fn from(error: Error) -> Self {
         match error.kind() {
-            autoxide_kernel::error::ErrorKind::Unavailable => OAuthError::new(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "temporarily_unavailable",
-                error.message(),
-            ),
+            autoxide_kernel::error::ErrorKind::Unavailable => {
+                OAuthError::new(503, "temporarily_unavailable", error.message())
+            }
             autoxide_kernel::error::ErrorKind::TooManyRequests => {
-                OAuthError::new(StatusCode::TOO_MANY_REQUESTS, "slow_down", error.message())
+                OAuthError::new(429, "slow_down", error.message())
             }
             _ => {
                 tracing::error!(%error, "OAuth endpoint failed");
-                OAuthError::new(
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    "server_error",
-                    "Internal error.",
-                )
+                OAuthError::new(500, "server_error", "Internal error.")
             }
         }
     }
 }
 
-impl From<sea_orm::DbErr> for OAuthError {
-    fn from(error: sea_orm::DbErr) -> Self {
-        OAuthError::from(Error::from(error))
-    }
-}
-
 /// Error answer of the OAuth endpoints (RFC 6749 §5.2, RFC 7591 §3.2.2).
-#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+#[derive(Debug, serde::Serialize, Schema)]
 #[schema(as = OAuthErrorResponse)]
 pub(crate) struct ErrorBody {
     /// Machine-readable error, e.g. `invalid_grant`, `invalid_request`, `invalid_client_metadata`.
@@ -298,22 +284,18 @@ pub(crate) struct ErrorBody {
     pub error_description: String,
 }
 
-impl IntoResponse for OAuthError {
-    fn into_response(self) -> Response {
-        let body = ErrorBody { error: self.error, error_description: self.description };
+impl OAuthError {
+    /// Câu trả lời theo RFC 6749 §5.2: `{error, error_description}`, `Cache-Control: no-store`, kèm
+    /// `WWW-Authenticate` khi 401. Lớp chuẩn hoá lỗi của kernel giữ nguyên thân này (không đổi sang Problem).
+    pub(crate) fn reply(self) -> Reply {
         let status = self.status;
-        let mut response = (status, axum::Json(body)).into_response();
-        let headers = response.headers_mut();
-        headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-        if status == StatusCode::UNAUTHORIZED {
-            headers.insert(
-                header::WWW_AUTHENTICATE,
-                HeaderValue::from_static("Basic realm=\"oauth\""),
-            );
+        let body = ErrorBody { error: self.error, error_description: self.description };
+        let reply = Reply::json(status, &body).header("Cache-Control", "no-store");
+        if status == 401 {
+            reply.header("WWW-Authenticate", "Basic realm=\"oauth\"")
+        } else {
+            reply
         }
-        // Lớp chuẩn hoá lỗi của kernel giữ nguyên thân này (không đổi sang Problem).
-        response.extensions_mut().insert(autoxide_kernel::http::StandardErrorBody);
-        response
     }
 }
 

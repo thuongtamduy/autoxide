@@ -1,16 +1,16 @@
 //! Bảng `content_redirects`: chuyển hướng từ một đường dẫn cũ.
 
 use autoxide_kernel::time::Timestamp;
-use sea_orm::entity::prelude::*;
+use uuid::Uuid;
 
-#[sea_orm::model]
-#[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-#[sea_orm(table_name = "content_redirects")]
-pub struct Model {
-    #[sea_orm(primary_key, auto_increment = false)]
+/// Dòng của `content_redirects` (lớp `db` của kernel, D-20261126-kernel-data-layer).
+#[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "content_redirects", scope = tenant)]
+pub(crate) struct RedirectRow {
+    #[record(primary_key)]
     pub id: Uuid,
     /// Khách sở hữu dòng (bước 33).
-    pub tenant_id: Uuid,
+    pub tenant_id: autoxide_kernel::db::TenantKey,
     pub locale: String,
     pub from_path: String,
     /// Đích là một mục (theo ID: không thành chuỗi chuyển hướng)…
@@ -26,12 +26,4 @@ pub struct Model {
     pub created_by: Option<Uuid>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
-}
-
-impl ActiveModelBehavior for ActiveModel {}
-
-impl autoxide_kernel::tenancy::TenantScoped for Entity {
-    fn tenant_column() -> Self::Column {
-        Column::TenantId
-    }
 }

@@ -1,15 +1,17 @@
 //! Chế độ nghỉ (bước 70 P9): `content` có trong chương trình nhưng đang tắt vẫn góp phần vào bản xuất dữ
 //! liệu cá nhân và vẫn gỡ hồ sơ tác giả khi tài khoản bị xoá — bảng của nó còn từ hồi module chạy.
 
+use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::event::{Delivered, EventHandler};
 use autoxide_kernel::module::Modules;
 use autoxide_kernel::privacy::USER_DELETED;
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
 use autoxide_testkit::{TestApp, TestDatabase};
-use sea_orm::{ActiveModelTrait, EntityTrait, IntoActiveModel};
 use serde_json::json;
 use uuid::Uuid;
+
+use crate::entity::author::AuthorRow;
 
 /// Module đứng tên cho module mà `content` phụ thuộc (`ai`, `media`): bộ chọn module chỉ cần tên
 /// có mặt; module tắt không dùng gì của chúng.
@@ -53,9 +55,9 @@ async fn module_tat_van_xuat_va_xoa_du_lieu_ca_nhan() {
         let user = Uuid::now_v7();
         let now = Timestamp::now();
         let id = Uuid::now_v7();
-        crate::entity::author::Model {
+        let row = AuthorRow {
             id,
-            tenant_id: tenant.id().as_uuid(),
+            tenant_id: TenantKey::new(tenant.id()),
             user_id: Some(user),
             display_name: "Ada".into(),
             slug: "ada".into(),
@@ -64,11 +66,10 @@ async fn module_tat_van_xuat_va_xoa_du_lieu_ca_nhan() {
             website_url: String::new(),
             created_at: now,
             updated_at: now,
-        }
-        .into_active_model()
-        .insert(app.database().write())
-        .await
-        .unwrap();
+        };
+        let transaction = tenant.db().begin_write().await.unwrap();
+        transaction.insert(row).exec().await.unwrap();
+        transaction.commit().await.unwrap();
 
         let exported = app.modules().personal_data().export(&tenant, user).await.unwrap();
         assert_eq!(exported["content"]["authors"][0]["display_name"], "Ada", "{exported:?}");
@@ -77,12 +78,10 @@ async fn module_tat_van_xuat_va_xoa_du_lieu_ca_nhan() {
         let deleted = user_deleted(&tenant, user);
         crate::privacy::DormantPrivacy.handle(&deleted).await.unwrap();
         crate::privacy::DormantPrivacy.handle(&deleted).await.unwrap();
-        let left = crate::entity::author::Entity::find_by_id(id)
-            .scoped(&tenant)
-            .one(app.database().read())
-            .await
-            .unwrap();
-        assert!(left.is_none());
+        let db = tenant.db();
+        let read = db.read();
+        let left = read.find::<AuthorRow>().filter(AuthorRow::ID.eq(id)).exists().await.unwrap();
+        assert!(!left);
         let exported = app.modules().personal_data().export(&tenant, user).await.unwrap();
         assert_eq!(exported["content"], json!({"authors": [], "entries": []}));
     })

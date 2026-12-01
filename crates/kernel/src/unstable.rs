@@ -26,6 +26,11 @@ pub use crate::ops::{
     summary, tags, texts, usages, work,
 };
 
+/// The experimental part of the HTTP layer: answers whose shape another standard fixes.
+pub mod http {
+    pub use crate::http::reply::Reply;
+}
+
 /// The experimental part of multi-tenancy: sandboxes, distribution to child tenants, moving a tenant, custom domains,
 /// sites, link tokens, and checking a return address against the tenant's domains. The stable part stays in
 /// [`crate::tenancy`] (including `TenantKind` and `TenantTableRows`, which stable items use).

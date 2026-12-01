@@ -41,14 +41,12 @@ mod tests;
 
 use std::sync::Arc;
 
-use autoxide_kernel::access::Permission;
 use autoxide_kernel::config::{ConfigReader, Invalid};
 use autoxide_kernel::doctor::{Check, Finding, Probe};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Subscription;
-use autoxide_kernel::migration::prelude::MigrationTrait;
-use autoxide_kernel::module::{Module, StartContext};
-use utoipa_axum::router::OpenApiRouter;
+use autoxide_kernel::module::{Manifest, Module, Stability, StartContext};
+use autoxide_kernel::privacy::PersonalData;
 
 use crate::api::CarrierRegistry;
 use crate::config::ShippingConfig;
@@ -63,58 +61,30 @@ pub fn module() -> impl Module {
 #[derive(Default)]
 struct ShippingModule {
     config: Option<ShippingConfig>,
-    /// Có sau `start`.
-    service: Option<Arc<ShippingService>>,
 }
 
+// Hợp đồng module (D-20261126-module-manifest): `manifest` khai mọi thứ tĩnh, `start` dựng service rồi đăng ký những
+// gì cần service (route, tool MCP, job, event nghe, trait cho module khác).
 impl Module for ShippingModule {
-    fn name(&self) -> &'static str {
-        "shipping"
-    }
-
-    // Thử nghiệm từ bước 71 G1 (D-20261130-module-tiers-1-0): chưa có người dùng thật. Chỉ chạy khi
-    // `AUTOXIDE_MODULES` nêu tên.
-    fn stability(&self) -> autoxide_kernel::module::Stability {
-        autoxide_kernel::module::Stability::Experimental
-    }
-
-    fn description(&self) -> &'static str {
-        "Shipping: buyer address books, shipping rates set by each shop (zones by province, weight \
-         tiers, free shipping, store pickup), carriers plugged in as connectors, shipments with \
-         parcels and tracking, and cash-on-delivery reconciliation."
-    }
-
-    fn migrations(&self) -> Vec<Box<dyn MigrationTrait>> {
-        migration::all()
-    }
-
-    fn permissions(&self) -> Vec<Permission> {
-        permissions::all()
-    }
-
-    fn events(&self) -> Vec<autoxide_kernel::event::EventInfo> {
-        events::all()
-    }
-
-    fn features(&self) -> Vec<autoxide_kernel::entitlement::Feature> {
-        service::features()
-    }
-
-    fn limits(&self) -> Vec<autoxide_kernel::entitlement::Limit> {
-        vec![service::CARRIER_ACCOUNTS_LIMIT]
-    }
-
-    fn jobs(&self) -> Vec<autoxide_kernel::job::JobRegistration> {
-        self.service.as_ref().map_or_else(Vec::new, jobs::registrations)
-    }
-
-    fn schedules(&self) -> Vec<autoxide_kernel::job::Schedule> {
-        jobs::schedules()
-    }
-
-    fn reason_lists(&self) -> Vec<autoxide_kernel::unstable::reasons::ReasonList> {
+    fn manifest(&self) -> Manifest {
         use autoxide_kernel::unstable::reasons::{ReasonDefault, ReasonList};
-        vec![ReasonList::new(
+        Manifest::new(
+            "shipping",
+            "Shipping: buyer address books, shipping rates set by each shop (zones by province, weight \
+             tiers, free shipping, store pickup), carriers plugged in as connectors, shipments with \
+             parcels and tracking, and cash-on-delivery reconciliation.",
+        )
+        // Thử nghiệm từ bước 71 G1 (D-20261130-module-tiers-1-0): chưa có người dùng thật. Chỉ chạy khi
+        // `AUTOXIDE_MODULES` nêu tên.
+        .stability(Stability::Experimental)
+        .migrations(migration::all)
+        .records(entity::records())
+        .permissions(permissions::all())
+        .events(events::all())
+        .features(service::features())
+        .limits([service::CARRIER_ACCOUNTS_LIMIT])
+        .schedules(jobs::schedules())
+        .reason_lists([ReasonList::new(
             cod::RESOLUTION_LIST,
             vec![
                 ReasonDefault::new("carrier_corrected", "The carrier corrected its statement"),
@@ -122,11 +92,9 @@ impl Module for ShippingModule {
                 ReasonDefault::new("returned_confirmed", "Return confirmed with the carrier"),
                 ReasonDefault::new("written_off", "Written off: will not be collected"),
             ],
-        )]
-    }
-
-    fn translations(&self) -> Vec<(&'static str, &'static str)> {
-        vec![("vi", include_str!("../locales/vi.json"))]
+        )])
+        .relocation(relocation::relocation())
+        .translation("vi", include_str!("../locales/vi.json"))
     }
 
     fn configure(&mut self, reader: &mut ConfigReader<'_>) -> Result<(), Invalid> {
@@ -143,17 +111,19 @@ impl Module for ShippingModule {
         if config.fake_carrier {
             registry.register(Arc::new(api::fake::FakeCarrier::new()))?;
         }
+        let fake = config.fake_carrier;
+        // `kernel::<…>()`: một cách lấy mọi handle của kernel; kiểu đích cho trình biên dịch biết lấy handle nào.
         let parts = service::Parts {
-            outbox: context.outbox()?,
-            jobs: context.jobs(),
-            entitlements: context.entitlements(),
-            databases: context.tenancy(),
+            outbox: context.kernel()?,
+            jobs: context.kernel()?,
+            entitlements: context.kernel()?,
+            databases: context.kernel()?,
             secret: (*context.require::<autoxide_kernel::secret::SecretKey>()?).clone(),
             providers: (*context.require::<autoxide_kernel::provider::ProviderAccounts>()?).clone(),
             carriers: registry.clone(),
             // `ledger` đăng ký trước `shipping`; chưa cài thì không ghi sổ COD.
             ledger: context.require::<dyn autoxide_ledger::api::Ledger>().ok(),
-            reasons: context.reason_codes(),
+            reasons: context.kernel()?,
             // `catalog` và `organizations` đăng ký trước `shipping`; thiếu thì không có ước tính công
             // khai / dùng giờ mở cửa mặc định.
             catalog: context.require::<dyn autoxide_catalog::api::Catalog>().ok(),
@@ -161,7 +131,7 @@ impl Module for ShippingModule {
             units,
         };
         let service = Arc::new(ShippingService::new(parts, config));
-        context.personal_data(Arc::new(privacy::Erasure))?;
+        context.contribute::<dyn PersonalData>(Arc::new(privacy::Erasure))?;
         // `Arc<ShippingService>` tự đổi thành `Arc<dyn …>`: module khác chỉ thấy trait.
         context.provide::<dyn api::AddressBook>(service.clone())?;
         context.provide::<dyn api::ShippingRates>(service.clone())?;
@@ -170,22 +140,25 @@ impl Module for ShippingModule {
         if let Ok(facts) = context.require::<dyn autoxide_support::api::SupportFacts>() {
             facts.attach(facts::ShippingFacts::new(context.translations().clone()))?;
         }
-        self.service = Some(service);
-        Ok(())
-    }
-
-    fn subscriptions(&self) -> Vec<Subscription> {
-        let Some(service) = self.service.clone() else {
-            return Vec::new();
-        };
         // Yêu cầu giao / huỷ đơn của `orders` (có thể chưa cài: `optional`).
-        let mut all = listeners::subscriptions(&service);
+        for subscription in listeners::subscriptions(&service) {
+            context.subscribe(subscription)?;
+        }
         // Tài khoản bị xoá: xoá sổ địa chỉ (`privacy.rs`).
-        all.push(Subscription::new(
+        context.subscribe(Subscription::new(
             autoxide_kernel::privacy::USER_DELETED,
             Arc::new(privacy::Erasure),
-        ));
-        all
+        ))?;
+        for job in jobs::registrations(&service) {
+            context.job(job)?;
+        }
+        context.check(Check::new(
+            "fake_carrier",
+            "The in-memory fake carrier is off (it must never run in production).",
+            Arc::new(FakeCarrierProbe(fake)),
+        ))?;
+        context.tools(tools::all(&service))?;
+        context.routes(http::routes(service))
     }
 
     // Chế độ "nghỉ" (bước 70 P9): module tắt vẫn xuất và xoá sổ địa chỉ của người mua.
@@ -196,33 +169,12 @@ impl Module for ShippingModule {
         context.personal_data(Arc::new(privacy::Erasure))?;
         context.on_user_deleted(Arc::new(privacy::Erasure))
     }
-
-    fn tools(&self) -> Vec<autoxide_kernel::mcp::Tool> {
-        self.service.as_ref().map_or_else(Vec::new, tools::all)
-    }
-
-    fn routes(&self) -> OpenApiRouter {
-        self.service.clone().map_or_else(OpenApiRouter::new, http::routes)
-    }
-
-    fn relocation(&self) -> autoxide_kernel::tenancy::Relocation {
-        relocation::relocation()
-    }
-
-    fn checks(&self) -> Vec<Check> {
-        let fake = self.config.as_ref().is_some_and(|config| config.fake_carrier);
-        vec![Check::new(
-            "fake_carrier",
-            "The in-memory fake carrier is off (it must never run in production).",
-            Arc::new(FakeCarrierProbe(fake)),
-        )]
-    }
 }
 
 /// `autoxide doctor`: cảnh báo khi hãng giả đang bật.
 struct FakeCarrierProbe(bool);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl Probe for FakeCarrierProbe {
     async fn probe(&self) -> Finding {
         if self.0 {

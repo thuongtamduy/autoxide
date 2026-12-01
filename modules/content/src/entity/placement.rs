@@ -1,16 +1,16 @@
 //! Bảng `content_placements`: vị trí hiển thị banner theo khoá (bước 55, D-236).
 
 use autoxide_kernel::time::Timestamp;
-use sea_orm::entity::prelude::*;
+use uuid::Uuid;
 
-#[sea_orm::model]
-#[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-#[sea_orm(table_name = "content_placements")]
-pub struct Model {
-    #[sea_orm(primary_key, auto_increment = false)]
+/// Dòng của `content_placements` (lớp `db` của kernel, D-20261126-kernel-data-layer).
+#[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "content_placements", scope = tenant)]
+pub(crate) struct PlacementRow {
+    #[record(primary_key)]
     pub id: Uuid,
     /// Khách sở hữu dòng (bước 33).
-    pub tenant_id: Uuid,
+    pub tenant_id: autoxide_kernel::db::TenantKey,
     pub key: String,
     pub name: String,
     pub description: String,
@@ -38,12 +38,4 @@ pub struct Model {
     pub created_at: Timestamp,
     /// Phiên bản (`ETag`).
     pub updated_at: Timestamp,
-}
-
-impl ActiveModelBehavior for ActiveModel {}
-
-impl autoxide_kernel::tenancy::TenantScoped for Entity {
-    fn tenant_column() -> Self::Column {
-        Column::TenantId
-    }
 }

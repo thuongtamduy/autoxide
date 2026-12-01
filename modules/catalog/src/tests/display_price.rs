@@ -1,8 +1,8 @@
 //! Event `catalog.display_price_changed` (D-233): phát khi giá công khai đổi thật, không phát khi
 //! dựng lại mà giá như cũ.
 
+use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::StatusCode;
 use serde_json::{Value, json};
 
 use super::app;

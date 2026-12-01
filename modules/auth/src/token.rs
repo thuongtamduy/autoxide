@@ -260,7 +260,7 @@ pub(crate) async fn resolve<'t>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use jiff::SignedDuration;
+    use autoxide_kernel::time::Duration as TimeSpan;
 
     fn tokens() -> AccessTokens {
         AccessTokens::new(b"0123456789abcdef0123456789abcdef".to_vec(), Duration::from_secs(900))
@@ -344,8 +344,8 @@ mod tests {
         let token =
             tokens().issue(DEFAULT_TENANT, Uuid::now_v7(), now(), Uuid::nil(), now()).unwrap();
 
-        let still_valid = tokens().verify(&token, now() + SignedDuration::from_secs(899));
-        let expired = tokens().verify(&token, now() + SignedDuration::from_secs(900));
+        let still_valid = tokens().verify(&token, now() + TimeSpan::from_secs(899));
+        let expired = tokens().verify(&token, now() + TimeSpan::from_secs(900));
 
         assert!(still_valid.is_ok());
         assert_eq!(expired.unwrap_err().code(), "auth.token_expired");
@@ -528,4 +528,18 @@ mod properties {
             prop_assert_eq!(rotated.verify(&token, now).unwrap().tenant, tenant);
         }
     }
+}
+
+/// Dùng token một lần `raw` của `tokens` cho `purpose` trong một transaction ngắn của khách `tenant` (lệnh ghi lẻ, như
+/// trước trên kết nối ghi): `None` khi token lạ, sai mục đích, hết hạn hay đã dùng.
+pub(crate) async fn consume_once(
+    tokens: &autoxide_kernel::tokens::OneTimeTokens,
+    tenant: &TenantContext,
+    purpose: &str,
+    raw: &str,
+) -> Result<Option<autoxide_kernel::tokens::Consumed>, Error> {
+    let transaction = tenant.db().begin_write().await?;
+    let consumed = tokens.consume(&transaction, tenant, purpose, raw).await?;
+    transaction.commit().await?;
+    Ok(consumed)
 }

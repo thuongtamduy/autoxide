@@ -67,8 +67,6 @@ use autoxide_kernel::resource::{ResourceChange, ResourceEvent};
 use autoxide_kernel::unstable::custom_fields::CustomFieldTarget;
 use autoxide_kernel::unstable::texts::OverridableText;
 use autoxide_media::api::Media;
-// `Deprecation::new` của kernel còn nhận `Method` của axum: chưa có kiểu thay ở kernel.
-use axum::http::Method;
 
 use crate::ai::{semantic, translate};
 use crate::config::ContentConfig;
@@ -108,22 +106,17 @@ impl Module for ContentModule {
         const SINCE: &str = "2026-11-14";
         const SUNSET: &str = "2027-05-14";
         let deprecations = [
-            Deprecation::new(Method::GET, "/menus", SINCE)
-                .sunset(SUNSET)
-                .successor("/api/v1/menus"),
-            Deprecation::new(Method::GET, "/menus/{key}", SINCE)
-                .sunset(SUNSET)
-                .successor("/api/v1/menus/{id}"),
-            Deprecation::new(Method::PUT, "/menus/{key}", SINCE)
-                .sunset(SUNSET)
-                .successor("/api/v1/menus/{id}"),
-            Deprecation::new(Method::GET, "/public/menus/{key}", SINCE)
+            Deprecation::get("/menus", SINCE).sunset(SUNSET).successor("/api/v1/menus"),
+            Deprecation::get("/menus/{key}", SINCE).sunset(SUNSET).successor("/api/v1/menus/{id}"),
+            Deprecation::put("/menus/{key}", SINCE).sunset(SUNSET).successor("/api/v1/menus/{id}"),
+            Deprecation::get("/public/menus/{key}", SINCE)
                 .sunset(SUNSET)
                 .successor("/api/v1/menus/public/{key}"),
         ];
         let day = std::time::Duration::from_secs(24 * 3600);
-        // Trang trong sandbox (bước 38, D-232): bản sao cần service, nên chỉ khai sau `start` (kernel đọc danh sách
-        // này sau khi mọi module đã khởi động).
+        // Trang trong sandbox (bước 38, D-232): bản sao cần service, nên chỉ khai sau `start`. Dựa vào việc kernel gọi
+        // lại `manifest()` sau khi mọi module đã khởi động (`registry/sandbox.rs` đọc `promotable` lúc đó); trước
+        // `start` danh sách rỗng.
         let promotable = self.service.clone().map_or_else(Vec::new, sandbox::promotable);
         Manifest::new(
             "content",
@@ -143,6 +136,36 @@ impl Module for ContentModule {
             RecordInfo::of::<publishing::words::IndexedWord>(),
             RecordInfo::of::<publishing::words::EntryTermLink>(),
             RecordInfo::of::<publishing::words::EntryAuthorLink>(),
+            // Bảng đã chuyển sang lớp `db` (bước 71 G2).
+            RecordInfo::of::<entity::entry::EntryRow>(),
+            RecordInfo::of::<entity::published::PublishedRow>(),
+            RecordInfo::of::<entity::revision::RevisionRow>(),
+            RecordInfo::of::<entity::schedule::ScheduleRow>(),
+            RecordInfo::of::<entity::term::TermRow>(),
+            RecordInfo::of::<entity::term_translation::TermTranslationRow>(),
+            RecordInfo::of::<entity::author::AuthorRow>(),
+            RecordInfo::of::<entity::entry_term::EntryTermRow>(),
+            RecordInfo::of::<entity::entry_author::EntryAuthorRow>(),
+            RecordInfo::of::<entity::redirect::RedirectRow>(),
+            RecordInfo::of::<entity::content_type::ContentTypeRow>(),
+            RecordInfo::of::<entity::edit_lock::EditLockRow>(),
+            RecordInfo::of::<entity::tree_lock::TreeLockRow>(),
+            RecordInfo::of::<entity::menu::MenuRow>(),
+            RecordInfo::of::<entity::menu_item::MenuItemRow>(),
+            RecordInfo::of::<entity::translation_request::TranslationRequestRow>(),
+            RecordInfo::of::<entity::banner::BannerRow>(),
+            RecordInfo::of::<entity::placement::PlacementRow>(),
+            RecordInfo::of::<entity::theme::ThemeRow>(),
+            RecordInfo::of::<entity::theme_variant::ThemeVariantRow>(),
+            RecordInfo::of::<entity::site_region::SiteRegionRow>(),
+            RecordInfo::of::<entity::shared_section::SharedSectionRow>(),
+            RecordInfo::of::<entity::page_template::PageTemplateRow>(),
+            RecordInfo::of::<entity::not_found_path::NotFoundPathRow>(),
+            RecordInfo::of::<entity::site_health::SiteHealthRow>(),
+            RecordInfo::of::<entity::ai_turn::AiTurnRow>(),
+            RecordInfo::of::<entity::campaign_draft::CampaignDraftRow>(),
+            RecordInfo::of::<entity::embedding::EmbeddingRow>(),
+            RecordInfo::of::<entity::embedding_state::EmbeddingStateRow>(),
         ])
         .tenant_settings([
             config::TENANT_LOCALES,

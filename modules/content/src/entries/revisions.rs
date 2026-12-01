@@ -4,12 +4,13 @@
 
 use autoxide_kernel::error::Error;
 use autoxide_kernel::time::Timestamp;
-use sea_orm::{ActiveModelTrait, ConnectionTrait, Set};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 
-use crate::entity::{entry, revision};
+use crate::entity::published::PublishedRow;
+use crate::entity::revision::RevisionRow;
+use crate::entity::schedule::ScheduleRow;
 
 /// Vì sao có revision.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -60,7 +61,7 @@ pub(crate) struct Snapshot {
 }
 
 impl Snapshot {
-    pub(crate) fn of(entry: &entry::Model) -> Self {
+    pub(crate) fn of(entry: &Entry) -> Self {
         Snapshot {
             title: entry.title.clone(),
             slug: entry.slug.clone(),
@@ -80,43 +81,41 @@ impl Snapshot {
     }
 }
 
-/// Ghi một revision của `entry` (trạng thái hiện tại của nó), trong `connection`.
-pub(crate) async fn record<C: ConnectionTrait>(
-    connection: &C,
+/// Ghi một revision của `entry` (trạng thái hiện tại của nó), trong `transaction`.
+pub(crate) async fn record(
+    transaction: &TenantTx,
     tenant: &TenantContext,
-    entry: &entry::Model,
+    entry: &Entry,
     reason: Reason,
     by: Option<Uuid>,
     at: Timestamp,
-) -> Result<revision::Model, Error> {
+) -> Result<Revision, Error> {
     let snapshot = serde_json::to_string(&Snapshot::of(entry)).map_err(Error::internal)?;
-    Ok(revision::ActiveModel {
-        id: Set(Uuid::now_v7()),
-        tenant_id: Set(tenant.id().as_uuid()),
-        entry_id: Set(entry.id),
-        snapshot: Set(snapshot),
-        reason: Set(reason.as_str().to_owned()),
-        created_by: Set(by),
-        created_at: Set(at),
-    }
-    .insert(connection)
-    .await?)
+    let row = RevisionRow {
+        id: Uuid::now_v7(),
+        tenant_id: tenant.id().into(),
+        entry_id: entry.id,
+        snapshot,
+        reason: reason.as_str().to_owned(),
+        created_by: by,
+        created_at: at,
+    };
+    transaction.insert(row.clone()).exec().await?;
+    Ok(row)
 }
 
 use autoxide_kernel::access::Principal;
-use autoxide_kernel::database::Database;
+use autoxide_kernel::db::{AllTenants, Handle, InTenant, Queries as _, TenantKey, TenantTx, count};
 use autoxide_kernel::job::{JobContext, JobHandler};
-use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext, TenantId};
-use sea_orm::sea_query::ExprTrait as _;
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
+use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::tenancy::{TenantContext, TenantId};
 
 use crate::entries::{Entry, EntryFields};
 use crate::permissions::{self, CONTENT_READ};
 use crate::service::ContentService;
 
 /// Một revision.
-pub(crate) type Revision = revision::Model;
+pub(crate) type Revision = RevisionRow;
 
 pub(crate) const PRUNE: &str = "content.prune_revisions";
 
@@ -130,9 +129,13 @@ impl ContentService {
         page: &PageRequest,
     ) -> Result<Page<Revision>, Error> {
         self.get(tenant, principal, entry_id).await?;
-        let select =
-            revision::Entity::find().scoped(tenant).filter(revision::Column::EntryId.eq(entry_id));
-        fetch_page(select, revision::Column::Id, |row| row.id, page, tenant.database().read()).await
+        tenant
+            .db()
+            .read()
+            .find::<Revision>()
+            .filter(Revision::ENTRY_ID.eq(entry_id))
+            .page(Revision::ID, page)
+            .await
     }
 
     /// Revision `id` của mục `entry_id`. Cần `content.read`.
@@ -148,9 +151,7 @@ impl ContentService {
         self.get(tenant, principal, entry_id).await.map_err(|error| {
             if error.code() == "content.not_found" { revision_not_found(id) } else { error }
         })?;
-        revision::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(tenant.database().read())
+        revision_entity(&tenant.db().read(), id)
             .await?
             .filter(|row| row.entry_id == entry_id)
             .ok_or_else(|| revision_not_found(id))
@@ -169,9 +170,7 @@ impl ContentService {
         permissions::require_create(principal)?;
         // Không cần `content.read`: khôi phục là sửa mục, quyền sửa (kể cả `content.write_own`
         // trên mục của mình) kiểm ở `update_inner`; ở đây chỉ kiểm revision thuộc mục.
-        let revision = revision::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let revision = revision_entity(&tenant.db().read(), id)
             .await?
             .filter(|row| row.entry_id == entry_id)
             .ok_or_else(|| revision_not_found(id))?;
@@ -189,26 +188,26 @@ impl ContentService {
         .await
     }
 
-    /// Bớt revision của mỗi mục trên `database` xuống `AUTOXIDE_CONTENT_MAX_REVISIONS`, cũ đi
+    /// Bớt revision của mỗi mục trên database của `sweep` xuống `AUTOXIDE_CONTENT_MAX_REVISIONS`, cũ đi
     /// trước — trừ revision bản công khai hay một lịch đang chờ còn trỏ tới. Job theo lịch chạy
     /// một lần mỗi database (bước 33): tìm (khách, mục) có quá nhiều revision trên cả database,
     /// rồi xoá theo từng khách. Trả số revision đã xoá.
-    pub(crate) async fn prune_revisions(&self, database: &Database) -> Result<u64, Error> {
+    pub(crate) async fn prune_revisions(&self, sweep: &AllTenants<'_>) -> Result<u64, Error> {
         let keep = u64::from(self.config.max_revisions);
-        // Quét cả database qua index `(tenant_id, entry_id, …)`.
-        let crowded: Vec<(Uuid, Uuid)> = revision::Entity::find()
-            .select_only()
-            .column(revision::Column::TenantId)
-            .column(revision::Column::EntryId)
-            .group_by(revision::Column::TenantId)
-            .group_by(revision::Column::EntryId)
-            .having(revision::Column::Id.count().gt(i64::try_from(keep).unwrap_or(i64::MAX)))
-            .into_tuple()
-            .all(database.read())
+        // Handle mọi khách: quét cả database qua index `(tenant_id, entry_id, …)` để biết (khách, mục) nào quá
+        // nhiều revision; xoá sau đó trên handle của chính khách đó.
+        let crowded: Vec<(TenantKey, Uuid)> = sweep
+            .read()
+            .find::<Revision>()
+            .select((Revision::TENANT_ID, Revision::ENTRY_ID))
+            .group_by(Revision::TENANT_ID)
+            .group_by(Revision::ENTRY_ID)
+            .having(count::<Revision>().gt(i64::try_from(keep).unwrap_or(i64::MAX)))
+            .all()
             .await?;
         let mut by_tenant: std::collections::BTreeMap<Uuid, Vec<Uuid>> = Default::default();
         for (tenant, entry) in crowded {
-            by_tenant.entry(tenant).or_default().push(entry);
+            by_tenant.entry(tenant.as_uuid()).or_default().push(entry);
         }
         let mut removed = 0;
         for (id, entries) in by_tenant {
@@ -234,75 +233,68 @@ impl ContentService {
         crowded: Vec<Uuid>,
     ) -> Result<u64, Error> {
         let mut removed = 0;
+        let db = tenant.db();
         for entry_id in crowded {
-            let ids: Vec<Uuid> = revision::Entity::find()
-                .scoped(tenant)
-                .select_only()
-                .column(revision::Column::Id)
-                .filter(revision::Column::EntryId.eq(entry_id))
-                .order_by_desc(revision::Column::CreatedAt)
-                .order_by_desc(revision::Column::Id)
-                .into_tuple::<Uuid>()
-                .all(tenant.database().read())
+            let read = db.read();
+            let ids: Vec<Uuid> = read
+                .find::<Revision>()
+                .filter(Revision::ENTRY_ID.eq(entry_id))
+                .order_desc(Revision::CREATED_AT)
+                .order_desc(Revision::ID)
+                .select((Revision::ID,))
+                .all()
                 .await?
                 .into_iter()
+                .map(|(id,)| id)
                 .skip(usize::try_from(keep).unwrap_or(usize::MAX))
                 .collect();
-            let mut protected: Vec<Uuid> = crate::entity::published::Entity::find()
-                .scoped(tenant)
-                .filter(crate::entity::published::Column::EntryId.eq(entry_id))
-                .one(tenant.database().read())
+            let mut protected: Vec<Uuid> = read
+                .find::<PublishedRow>()
+                .filter(PublishedRow::ENTRY_ID.eq(entry_id))
+                .select((PublishedRow::REVISION_ID,))
+                .all()
                 .await?
-                .map(|row| row.revision_id)
                 .into_iter()
+                .map(|(id,)| id)
                 .collect();
             protected.extend(
-                crate::entity::schedule::Entity::find()
-                    .scoped(tenant)
-                    .filter(crate::entity::schedule::Column::EntryId.eq(entry_id))
-                    .filter(crate::entity::schedule::Column::Status.eq("scheduled"))
-                    .all(tenant.database().read())
+                read.find::<ScheduleRow>()
+                    .filter(ScheduleRow::ENTRY_ID.eq(entry_id))
+                    .filter(ScheduleRow::STATUS.eq("scheduled".to_owned()))
+                    .select((ScheduleRow::REVISION_ID,))
+                    .all()
                     .await?
                     .into_iter()
-                    .filter_map(|row| row.revision_id),
+                    .filter_map(|(id,)| id),
             );
             let doomed: Vec<Uuid> = ids.into_iter().filter(|id| !protected.contains(id)).collect();
             if doomed.is_empty() {
                 continue;
             }
-            let deleted = revision::Entity::delete_many()
-                .scoped(tenant)
-                .filter(revision::Column::Id.is_in(doomed))
-                // Lịch có thể vừa ghim một revision trong lúc này: không xoá revision đang được trỏ tới.
-                .filter(
-                    revision::Column::Id.not_in_subquery(
-                        sea_orm::sea_query::Query::select()
-                            .column(crate::entity::schedule::Column::RevisionId)
-                            .from(crate::entity::schedule::Entity)
-                            .and_where(
-                                crate::entity::schedule::Column::TenantId.eq(tenant.id().as_uuid()),
-                            )
-                            .and_where(crate::entity::schedule::Column::Status.eq("scheduled"))
-                            .and_where(crate::entity::schedule::Column::RevisionId.is_not_null())
-                            .to_owned(),
-                    ),
-                )
+            let transaction = db.begin_write().await?;
+            // Lịch có thể vừa ghim một revision trong lúc này: đọc lại trong transaction ghi, không xoá revision
+            // đang được trỏ tới (cột `revision_id` của lịch có thể `NULL`, nên đọc ra thay vì subquery).
+            let pinned: Vec<Uuid> = transaction
+                .find::<ScheduleRow>()
+                .filter(ScheduleRow::ENTRY_ID.eq(entry_id))
+                .filter(ScheduleRow::STATUS.eq("scheduled".to_owned()))
+                .select((ScheduleRow::REVISION_ID,))
+                .all()
+                .await?
+                .into_iter()
+                .filter_map(|(id,)| id)
+                .collect();
+            let doomed: Vec<Uuid> = doomed.into_iter().filter(|id| !pinned.contains(id)).collect();
+            let published = transaction.sub(PublishedRow::REVISION_ID);
+            let deleted = transaction
+                .delete::<Revision>()
+                .filter(Revision::ID.is_in(doomed))
                 // Một lịch có thể vừa chạy xong: revision nó ghim giờ là bản công khai.
-                .filter(
-                    revision::Column::Id.not_in_subquery(
-                        sea_orm::sea_query::Query::select()
-                            .column(crate::entity::published::Column::RevisionId)
-                            .from(crate::entity::published::Entity)
-                            .and_where(
-                                crate::entity::published::Column::TenantId
-                                    .eq(tenant.id().as_uuid()),
-                            )
-                            .to_owned(),
-                    ),
-                )
-                .exec(tenant.database().write())
+                .filter(!Revision::ID.in_sub(published))
+                .exec()
                 .await?;
-            removed += deleted.rows_affected;
+            transaction.commit().await?;
+            removed += deleted;
         }
         Ok(removed)
     }
@@ -310,13 +302,14 @@ impl ContentService {
     /// Số revision của mục `entry_id` (cho test).
     #[cfg(test)]
     pub(crate) async fn revision_count(&self, tenant: &TenantContext, entry_id: Uuid) -> u64 {
-        use sea_orm::PaginatorTrait as _;
-        revision::Entity::find()
-            .scoped(tenant)
-            .filter(revision::Column::EntryId.eq(entry_id))
-            .count(tenant.database().read())
+        tenant
+            .db()
+            .read()
+            .find::<Revision>()
+            .filter(Revision::ENTRY_ID.eq(entry_id))
+            .count()
             .await
-            .unwrap_or(0)
+            .map_or(0, |count| u64::try_from(count).unwrap_or(0))
     }
 }
 
@@ -326,7 +319,10 @@ pub(crate) struct Prune(pub std::sync::Arc<ContentService>);
 #[autoxide_kernel::async_trait]
 impl JobHandler for Prune {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        self.0.prune_revisions(&job.database).await.map(|_| ())
+        let sweep = job.all_tenants(
+            "content: entries with too many revisions, across every tenant on this database",
+        );
+        self.0.prune_revisions(&sweep).await.map(|_| ())
     }
 }
 
@@ -352,17 +348,12 @@ pub(crate) fn fields_of(snapshot: Snapshot) -> EntryFields {
     }
 }
 
-/// Revision `id`, đọc thẳng (không kiểm quyền — cho job).
-pub(crate) async fn revision_entity<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
+/// Revision `id`, đọc thẳng (không kiểm quyền — cho job); `None`: không có.
+pub(crate) async fn revision_entity(
+    handle: &impl Handle<Access = InTenant>,
     id: Uuid,
-) -> Result<Revision, Error> {
-    revision::Entity::find_by_id(id)
-        .scoped(tenant)
-        .one(connection)
-        .await?
-        .ok_or_else(|| revision_not_found(id))
+) -> Result<Option<Revision>, Error> {
+    handle.find::<Revision>().filter(Revision::ID.eq(id)).one().await
 }
 
 pub(crate) fn revision_not_found(id: Uuid) -> Error {

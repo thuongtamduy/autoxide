@@ -5,17 +5,15 @@
 use autoxide_kernel::access::Scope;
 use autoxide_kernel::money::Currency;
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgId, OrgTree, root_of};
-use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::time::{Duration, Timestamp};
 use autoxide_ledger::api::{AccountKey, Counterparty, Ledger};
-use jiff::SignedDuration;
 
 use autoxide_ledger::api::testing::FakeLedger;
-use sea_orm::sea_query::Expr;
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 
 use super::*;
 use crate::api::CarrierRegistry;
 use crate::api::fake::FakeCarrier;
+use crate::entity::ShipmentRow;
 
 const ALL: [&str; 6] = [
     "shipping.settings.manage",
@@ -291,15 +289,15 @@ async fn cod_qua_han_chua_doi_soat() {
         let tenant = app.default_tenant();
         let service = service_with_ledger(&app);
         assert_eq!(service.cod_aging(&tenant).await.unwrap(), 0, "not overdue yet");
-        crate::entity::shipment::Entity::update_many()
-            .col_expr(
-                crate::entity::shipment::Column::DeliveredAt,
-                Expr::value(Some(Timestamp::now() - SignedDuration::from_hours(24 * 20))),
-            )
-            .filter(crate::entity::shipment::Column::Id.eq(Uuid::parse_str(&id).unwrap()))
-            .exec(tenant.database().write())
+        let transaction = tenant.db().begin_write().await.unwrap();
+        transaction
+            .update::<ShipmentRow>()
+            .set(ShipmentRow::DELIVERED_AT, Some(Timestamp::now() - Duration::from_hours(24 * 20)))
+            .filter(ShipmentRow::ID.eq(Uuid::parse_str(&id).unwrap()))
+            .exec()
             .await
             .unwrap();
+        transaction.commit().await.unwrap();
         assert_eq!(service.cod_aging(&tenant).await.unwrap(), 1);
         assert_eq!(service.cod_aging(&tenant).await.unwrap(), 0, "opened once");
         let (_, list) = call(&app, "GET", "/cod/discrepancies", "boss", None).await;

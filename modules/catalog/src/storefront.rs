@@ -11,8 +11,8 @@
 //! `catalog.rebuild_storefront` dựng lại cả khách; lịch mỗi phút dựng lại sản phẩm có giá hẹn giờ
 //! vừa bắt đầu hay hết hạn.
 
+use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
@@ -569,7 +569,7 @@ fn empty_entry(
 /// Bộ chạy job [`Refresh`].
 pub(crate) struct Refresher(pub(crate) Arc<CatalogService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for Refresher {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let Some(tenant) = &job.tenant else { return Ok(()) };
@@ -593,11 +593,11 @@ impl JobHandler for Refresher {
 /// (chồng lên lần chạy trước để không sót; dựng lại là tính lại, chạy hai lần không sao).
 pub(crate) struct ScheduledPrices(pub(crate) Arc<CatalogService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for ScheduledPrices {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let to = Timestamp::now();
-        let from = to - SignedDuration::from_mins(2);
+        let from = to - Duration::from_mins(2);
         let rows: Vec<(Uuid, Uuid)> = price::Entity::find()
             .select_only()
             .column(price::Column::TenantId)
@@ -657,7 +657,7 @@ pub(crate) fn task(service: Arc<CatalogService>) -> Task {
 
 struct RebuildTask(Arc<CatalogService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl TaskRun for RebuildTask {
     async fn run(&self, args: &TaskArgs) -> Result<String, Error> {
         let tenant = match args.get("tenant") {

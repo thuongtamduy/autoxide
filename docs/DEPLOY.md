@@ -87,8 +87,9 @@ gh attestation verify oci://ghcr.io/<owner>/autoxide:<version> --owner <owner> \
   | jq '.[0].verificationResult.statement.predicate.packages[].name'
 ```
 
-Compose starts PostgreSQL, applies every migration once (the `migrate` service), then
-starts the server on `127.0.0.1:8080`. Check it:
+Compose starts PostgreSQL, upgrades the database once (the `upgrade` service runs
+`autoxide upgrade`, see [Upgrading with one command](#upgrading-with-one-command)), then starts the
+server on `127.0.0.1:8080`. Check it:
 
 ```bash
 curl http://127.0.0.1:8080/health/ready
@@ -182,7 +183,35 @@ git pull
 docker compose up -d --build
 ```
 
-The `migrate` service applies new migrations before the new server starts.
+The `upgrade` service runs `autoxide upgrade` before the new server starts: it backs up the databases
+that have pending migrations into the `backups` volume, migrates them and checks the result. When it
+fails or refuses (its report says why: `docker compose logs upgrade`), the server does not start and
+the database is either unchanged or can be rolled back as the report says. With nothing pending (an
+ordinary restart) it does nothing.
+
+To go back to the release you came from, use the new image (only it can revert its own
+migrations), then the old one:
+
+```bash
+docker compose stop app
+docker compose run --rm upgrade rollback --to <old version> --dry-run
+docker compose run --rm upgrade rollback --to <old version> --yes
+# set AUTOXIDE_IMAGE (or check out the old compose.yml) back to <old version>, then:
+docker compose up -d
+```
+
+If the rollback refuses, restore the backup the upgrade took: it is in the `backups` volume, under
+`/var/lib/autoxide/backups/upgrade-<from>-to-<to>-<time>/` (see "Back up and restore" below for
+`autoxide restore`). Old backups stay there: delete the folders you no longer need.
+
+**The `backups` volume with the 0.21.0 image:** the image creates `/var/lib/autoxide/backups` for
+the server's user only from the release after 0.21.0. A `backups` volume first created by a 0.21.0
+container is owned by `root`, so a backup into it is refused and the server does not start. Docker
+gives an empty volume the owner of the image's folder when a newer image first uses it, so this only
+happens when the 0.21.0 image itself has migrations to apply (a database from before 0.21.0). Then
+either take your own backup and run `docker compose run --rm upgrade upgrade --no-backup` once, or
+let the server's user own the volume:
+`docker run --rm -v <project>_backups:/backups alpine chown 10001:10001 /backups`.
 
 **Updating from 0.17 or earlier:** experimental modules (bookings, newsletter, comments, support,
 conversations, analytics, reporting, automations) no longer run unless `AUTOXIDE_MODULES` names
@@ -445,7 +474,7 @@ The rules that matter after that, with `IMAGE` and `RUN` as defined there:
   a database not migrated yet get 503 until it is), under a lock so that two servers starting
   together never both migrate. With
   `AUTOXIDE_BOOTSTRAP_ADMIN_EMAIL` it also creates the first administrator, and with
-  `AUTOXIDE_STARTUP_TASKS` it loads reference data — what `compose.quickstart.yml` does. For
+  `AUTOXIDE_STARTUP_TASKS` it loads reference data. For
   several servers, keep running `migrate up` once per deployment: you see what changes, and a
   failed migration stops the deployment before the new version takes requests.
 - Everything the server writes is in the volume `autoxide-data` (`/var/lib/autoxide/data`):
@@ -454,14 +483,15 @@ The rules that matter after that, with `IMAGE` and `RUN` as defined there:
 - `docker run -p 8080:8080` publishes the port on every network interface of the machine; use
   `-p 127.0.0.1:8080:8080` and a reverse proxy ([A.4](#4-put-it-on-the-internet)). Put more
   settings in `autoxide.env` (one `NAME=value` per line, no quotes).
-- Update: pull the new image, apply its migrations, replace the container. `--all` also migrates
-  every tenant database (placement) in multi-tenant mode and changes nothing otherwise; a placement
-  that fails does not stop the others, the command names it and exits with code 1.
+- Update: pull the new image, upgrade with it (`autoxide upgrade`, see
+  [Upgrading with one command](#upgrading-with-one-command): backup, migrations of the main database
+  and of every tenant database, checks), replace the container. Mount a volume on
+  `/var/lib/autoxide/backups` for the backup it takes first.
 
 ```bash
 IMAGE=ghcr.io/thuongtamduy/autoxide:<new version>
 docker pull $IMAGE
-$RUN $IMAGE migrate up --all
+$RUN -v autoxide-backups:/var/lib/autoxide/backups $IMAGE upgrade
 docker rm -f autoxide
 docker run -d --name autoxide --restart unless-stopped --env-file autoxide.env \
   -v autoxide-data:/var/lib/autoxide/data -p 127.0.0.1:8080:8080 $IMAGE serve
@@ -1021,7 +1051,7 @@ lot per server more than its limit each minute. The limit per address stays per 
 ## Kubernetes
 
 [`deploy/kubernetes/autoxide.yaml`](../deploy/kubernetes/autoxide.yaml) is a minimal, commented
-example: a migration `Job`, a `Deployment` of two pods, a `Service` and an `Ingress` with HTTPS. It
+example: an upgrade `Job`, a `Deployment` of two pods, a `Service` and an `Ingress` with HTTPS. It
 follows the rules of [Running several servers](#running-several-servers):
 
 - PostgreSQL runs outside the cluster file (a managed database or your own operator); SQLite allows
@@ -1030,8 +1060,10 @@ follows the rules of [Running several servers](#running-several-servers):
   nothing on disk, so any pod can be replaced.
 - Secrets (`DATABASE_URL`, `AUTOXIDE_AUTH_TOKEN_SECRET`, `AUTOXIDE_SECRET_KEY`, the S3 keys, the SMTP
   URL) live in a Kubernetes `Secret` you create with `kubectl create secret`, never in the file.
-- Migrations run once per release in the `Job`; pods refuse to start while one is pending, so the
-  old pods keep serving until the `Job` has finished.
+- `autoxide upgrade` runs once per release in the `Job`; pods refuse to start while a migration is
+  pending, so the old pods keep serving until the `Job` has finished. Pods keep nothing on disk, so
+  the Job relies on the scheduled backups in S3 (`--backup recent --backup-max-age-hours 30`): it
+  refuses to migrate unless each database has a good backup from the last 30 hours.
 - `readinessProbe` on `/health/ready`, `livenessProbe` on `/health/live`, a drain of 15 seconds and
   `terminationGracePeriodSeconds: 50` give rolling updates without dropped requests (see
   [Updating without dropping requests](#updating-without-dropping-requests)).
@@ -1478,8 +1510,8 @@ does the whole upgrade:
    that one first), and lists the manual steps of the releases in between. Do each one, then run
    again with `--confirm <id>` for each. It also refuses a database migrated by a newer release
    (error `kernel.database_newer`).
-2. Backs up the main database, every tenant database and their files, the way `autoxide backup --all`
-   does, before the first migration, into `--backup-dir` (default:
+2. Backs up the main database, every tenant database that has pending migrations and their files,
+   the way `autoxide backup --all` does, before the first migration, into `--backup-dir` (default:
    `backups/upgrade-<from>-to-<to>-<time>` in the current directory; inside a container, mount it on
    a volume). If the backup fails, nothing is migrated. `--no-backup` skips it: use it only when you
    have another way back (point-in-time recovery, a snapshot of the volume). A new install has
@@ -1487,17 +1519,29 @@ does the whole upgrade:
    volume not mounted: a tenant database added earlier was migrated when it was added), cannot be
    backed up, so the command refuses and names it. A module turned off that still holds data makes
    the backup refuse too (see `autoxide doctor`); then upgrade with `--no-backup` after a backup of
-   your own.
-3. Applies the migrations of the main database, then of every tenant database. A tenant database
-   that fails does not stop the others.
+   your own. `--backup recent` takes no backup and relies on the scheduled backups instead
+   (`AUTOXIDE_BACKUP_INTERVAL_HOURS`): it refuses unless each of those databases has a good scheduled
+   backup newer than `--backup-max-age-hours` (default 24) whose files are still in the file
+   storage. The report lists them under `recent_backups` (with their folder in the storage), and they
+   are kept for 30 days whatever `AUTOXIDE_BACKUP_KEEP` says, then rotate as usual. Unlike
+   `--backup now`, a scheduled backup holds no uploaded files unless `AUTOXIDE_BACKUP_INCLUDE_FILES=true`:
+   keep a copy of the file storage (bucket or directory) of your own.
+3. Applies the migrations of the main database, then of every tenant database, `--parallel` of them at
+   the same time (1 to 16, default 2; always 1 when the main database is SQLite; tenant databases that
+   point to the same database one after the other). A tenant database
+   that fails does not stop the others. Each tenant database is checked against the release table
+   too (too old, or a manual step not confirmed), like the main database. The tenant part is recorded
+   as a migration run of kind `upgrade` with both releases (`GET /api/v1/kernel/placements/migrations`);
+   a run of the tenant databases queued from the API meanwhile becomes part of it.
 4. Runs the checks of `autoxide doctor` and prints a report with the way back: `rollback --to` the
    release you came from, or restore the backup.
 
 `--dry-run` only prints what it would do, and only reads: the servers of the current release keep
 serving every tenant meanwhile. `--json` prints the report as JSON for scripts:
 `outcome` is one of `up_to_date`, `planned`, `done`, `partial`, `failed` or `refused`. The
-other fields are `from`, `to`, `backup`, `databases` (each with `pending`, `applied` and `error`),
-`doctor_failed` and `rollback`. The exit code is:
+other fields are `from`, `to`, `backup`, `recent_backups` (with `--backup recent` only),
+`parallel`, `databases` (each with `pending`, `applied` and `error`), `doctor_failed` and
+`rollback`. The exit code is:
 
 - 0: done, or nothing to do;
 - 1: refused before changing anything, or the main database could not be upgraded;
@@ -1505,7 +1549,18 @@ other fields are `from`, `to`, `backup`, `databases` (each with `pending`, `appl
 - 3: the main database is upgraded but some tenant databases failed.
 
 Running it again continues where it stopped: what is applied is skipped. A rerun takes a new backup
-while migrations are still pending.
+of the main database and of the tenant databases still behind, not of those already upgraded; its
+report keeps the release you came from and names the backup of the first run (`earlier_backup`).
+
+### Knowing a new release is out
+
+`autoxide doctor` adds a line `update` that says whether a newer release than the binary exists (a
+warning, never a failure). To find out it makes one HTTPS request to the project's GitHub page
+(`/releases/latest`), at most 3 seconds, at the same time as its other checks; it reads only the
+name of the release GitHub points to, follows no redirect and sends nothing about your installation
+(no version, host name or identifier; the `User-Agent` is just `autoxide`). Without Internet access
+the line only says the check could not be made. `autoxide serve` never makes this request. Set
+`AUTOXIDE_UPDATE_CHECK=false` to turn the check off.
 
 ### Rolling back to an earlier release
 

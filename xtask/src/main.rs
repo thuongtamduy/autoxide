@@ -77,6 +77,7 @@ mod mcp_principal;
 mod metric_labels;
 mod migration_releases;
 mod migration_safety;
+mod migration_schema;
 mod module_contract;
 mod permission_first;
 mod publish;
@@ -105,13 +106,14 @@ const USAGE: &str = "usage: cargo xtask check
        cargo xtask decisions                     regenerate docs/decisions/INDEX.md
        cargo xtask regen [--check]               regenerate every generated file (openapi, mcp-tools, .env.example, SDK, decisions index)
        cargo xtask changelog                     fold changelog.d/ fragments into CHANGELOG.md (at release)
+       cargo xtask migration-schema [--postgres <url>]   regenerate xtask/migration-schema/ (schema after each migration)
        cargo xtask migration-releases record <X.Y.Z> [--from <file>]   record the migrations of a release (at release)
        cargo xtask api-diff [--base <ref>]       default base: the last release tag before HEAD
        cargo xtask semver [--base <rev>] [--changed <rev>] [--deny] [--markdown] [--shard <k>/<n>]
        cargo xtask stable-signatures             the stable public API of kernel and testkit exposes no wrapped library or unstable type
        cargo xtask publish-check [--no-verify]   package every crate as for crates.io (publishes nothing)
        cargo xtask sdk [--check | --extract-examples <dir>]
-       cargo xtask upgrade-test [--from <tag>] [--image <image>] [--database sqlite|postgres|both]
+       cargo xtask upgrade-test [--from <tag>|previous|oldest] [--image <image>] [--database sqlite|postgres|both]
        cargo xtask new-module <module> <entity>   e.g. new-module bookmarks bookmark
        cargo xtask new-module --minimal <module>  the smallest module that runs (one endpoint, no table)
        cargo xtask new-module --external <dir> <module> <entity> [--core-path <autoxide checkout>]
@@ -162,6 +164,8 @@ fn main() -> ExitCode {
         ["migration-releases", "record", version, "--from", file] => {
             migration_releases(version, Some(file))
         }
+        ["migration-schema"] => migration_schema(None),
+        ["migration-schema", "--postgres", url] => migration_schema(Some(url)),
         ["api-diff"] => api_diff(None),
         ["api-diff", "--base", base] => api_diff(Some(base)),
         ["semver", rest @ ..] => semver(rest, shard),
@@ -188,6 +192,19 @@ fn main() -> ExitCode {
         ["test-shards", rest @ ..] => test_shards(rest),
         _ => {
             eprintln!("{USAGE}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn migration_schema(postgres: Option<&str>) -> ExitCode {
+    let result = workspace::load()
+        .map_err(|error| error.to_string())
+        .and_then(|workspace| migration_schema::run(&workspace.root, postgres));
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("xtask migration-schema: {error}");
             ExitCode::FAILURE
         }
     }

@@ -19,7 +19,7 @@ impl MigrationName for CreateCollections {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl MigrationTrait for CreateCollections {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         let mut collections = table("catalog_collections");

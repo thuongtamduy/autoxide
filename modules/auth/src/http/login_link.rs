@@ -3,30 +3,24 @@
 use std::sync::Arc;
 
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{Headers, Routes, Schema, State, ValidJson, Validate, endpoint};
 use autoxide_kernel::i18n::Language;
-use autoxide_kernel::response::{Data, Problem};
+use autoxide_kernel::response::{Accepted, Data, Problem, WithStatus};
+use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::tenancy::OptionalTenant;
-use axum::extract::State;
-use axum::http::{HeaderMap, StatusCode};
-use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
-use validator::Validate;
 
 use super::HttpState;
 use super::session::{MfaChallengeResponse, TokenResponse};
 use crate::session::LoginOutcome;
 
-pub(super) fn routes() -> OpenApiRouter<Arc<HttpState>> {
-    OpenApiRouter::new().routes(routes!(request_link)).routes(routes!(confirm_link))
+pub(super) fn routes() -> Routes<Arc<HttpState>> {
+    routes![request_link, confirm_link]
 }
 
 /// Ask for a sign-in link.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct LoginLinkRequest {
     #[validate(length(min = 1, max = 254))]
@@ -42,7 +36,7 @@ pub(crate) struct LoginLinkRequest {
 }
 
 /// What to keep while waiting for the mail.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct LoginLinkResponse {
     /// With `bind_device`: send it back with the token. `null` otherwise. Returned even when no
     /// account has this email, so the answer reveals nothing.
@@ -50,7 +44,7 @@ pub(crate) struct LoginLinkResponse {
 }
 
 /// Finish signing in with the token from the mail.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct LoginLinkConfirmation {
     #[validate(length(min = 1, max = 512))]
@@ -65,10 +59,10 @@ pub(crate) struct LoginLinkConfirmation {
 /// No sign-in needed; off unless the server turns it on (`AUTOXIDE_AUTH_LOGIN_LINK`). Always
 /// answers 202 the same way, whether or not an account has this email; the mail (if any) goes
 /// out shortly after. The link works once, for `AUTOXIDE_AUTH_LOGIN_LINK_MINUTES` minutes.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/login/link",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "request_login_link",
     request_body = LoginLinkRequest,
     responses(
@@ -82,22 +76,22 @@ async fn request_link(
     tenant: TenantContext,
     language: Language,
     ValidJson(input): ValidJson<LoginLinkRequest>,
-) -> Result<(StatusCode, Data<LoginLinkResponse>), Error> {
+) -> Result<Accepted<LoginLinkResponse>, Error> {
     let device_secret = state
         .login_links
         .request(&tenant, &input.email, input.realm, input.bind_device, language)
         .await?;
-    Ok((StatusCode::ACCEPTED, Data { data: LoginLinkResponse { device_secret } }))
+    Ok(Accepted(LoginLinkResponse { device_secret }))
 }
 
 /// Sign in with the token from a sign-in link.
 ///
 /// The token works once. When two-step sign-in is on, answers 202 with an `mfa_token`, as
 /// `POST /api/v1/auth/login` does. Needs no tenant header: the token names its tenant.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/login/link/confirm",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "confirm_login_link",
     request_body = LoginLinkConfirmation,
     responses(
@@ -112,22 +106,22 @@ async fn request_link(
 async fn confirm_link(
     State(state): State<Arc<HttpState>>,
     OptionalTenant(tenant): OptionalTenant,
-    headers: HeaderMap,
+    headers: Headers,
     ValidJson(input): ValidJson<LoginLinkConfirmation>,
-) -> Result<Response, Error> {
-    let user_agent = super::user_agent(&headers);
+) -> Result<WithStatus, Error> {
+    let user_agent = super::user_agent_of(&headers);
     let (tenant, outcome) = state
         .login_links
         .confirm(tenant.as_ref(), &input.token, input.device_secret.as_deref(), user_agent)
         .await?;
     Ok(match outcome {
         LoginOutcome::Tokens(tokens) => {
-            super::note_country(&state, &tenant, &headers, tokens.session_id).await;
-            Data { data: TokenResponse::from(tokens) }.into_response()
+            super::note_country_of(&state, &tenant, &headers, tokens.session_id).await;
+            WithStatus::data(200, &TokenResponse::from(tokens))
         }
         LoginOutcome::MfaRequired { mfa_token, expires_in } => {
             let data = MfaChallengeResponse::new(mfa_token, expires_in);
-            (StatusCode::ACCEPTED, Data { data }).into_response()
+            WithStatus::data(202, &data)
         }
     })
 }

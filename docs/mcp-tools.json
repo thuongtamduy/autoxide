@@ -11833,6 +11833,48 @@
       "annotations": {
         "destructive": false,
         "read_only": false,
+        "requires_approval_for_agent": true,
+        "returns_secret": false
+      },
+      "deprecation": null,
+      "description": "Settle a refund whose result is unknown (a `refund_unknown` item: the partner may have taken it but its answer was lost). Check it at the partner first: `partner_refunded` records it as done, `partner_not_refunded` releases the reserved amount and opens a `refund_failed` item.",
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "exception_id": {
+            "description": "Id of the `refund_unknown` item.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "note": {
+            "description": "Up to 500 characters.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "outcome": {
+            "description": "`partner_refunded` or `partner_not_refunded`, as checked at the partner.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "exception_id",
+          "outcome"
+        ],
+        "type": "object"
+      },
+      "name": "ledger.settle_refund",
+      "output_schema": null,
+      "permissions": [
+        "ledger.refunds_create"
+      ],
+      "stability": "experimental"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "read_only": false,
         "requires_approval_for_agent": false,
         "returns_secret": false
       },

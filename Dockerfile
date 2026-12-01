@@ -53,7 +53,7 @@ ARG SOURCE_DATE_EPOCH=0
 ENV SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH}
 RUN cargo auditable build --release --locked -p autoxide \
     && cp target/release/autoxide /usr/local/bin/autoxide \
-    && mkdir -p /rootfs/var/lib/autoxide/data
+    && mkdir -p /rootfs/var/lib/autoxide/data /rootfs/var/lib/autoxide/backups
 # Văn bản giấy phép của mọi crate trong binary (D-20261126-third-party-licenses): nghĩa vụ giữ thông báo bản quyền khi
 # phân phối binary. Đi cùng image, và workflow phát hành lấy từ đây đưa vào tarball và trang Release.
 RUN cargo about generate --manifest-path crates/app/Cargo.toml --locked about.hbs \
@@ -81,7 +81,9 @@ COPY LICENSE-MIT LICENSE-APACHE /usr/share/doc/autoxide/
 COPY --from=build --chown=10001:10001 /rootfs/var/lib/autoxide /var/lib/autoxide
 USER 10001:10001
 WORKDIR /var/lib/autoxide
-# Mọi dữ liệu ghi xuống đĩa (SQLite, file tải lên, mail ghi ra file) nằm trong `data/`.
+# Mọi dữ liệu ghi xuống đĩa (SQLite, file tải lên, mail ghi ra file) nằm trong `data/`. `backups/` (của user 10001, như
+# `data/`) là chỗ `autoxide upgrade` sao lưu trước khi nâng: compose gắn một volume có tên vào đó, và volume mới nhận chủ
+# sở hữu của thư mục trong image nên ghi được.
 VOLUME ["/var/lib/autoxide/data"]
 ENV AUTOXIDE_HTTP_ADDRESS=0.0.0.0:8080 \
     AUTOXIDE_LOG_FORMAT=json

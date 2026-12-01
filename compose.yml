@@ -46,11 +46,17 @@ services:
       retries: 20
     restart: unless-stopped
 
-  # Áp dụng migration (database chính rồi mọi database riêng của khách) rồi thoát; máy chủ chỉ
-  # khởi động khi bước này xong. Một khách hỏng thì các khách khác vẫn được nâng, bước báo lỗi.
-  migrate:
+  # Nâng cấp một bước (`autoxide upgrade`, docs/DEPLOY.md "Upgrading with one command") rồi thoát; máy chủ chỉ
+  # khởi động khi bước này xong. Kiểm bản đang cài nâng được không, sao lưu database còn migration chờ vào volume
+  # `backups`, migrate database chính rồi mọi database riêng của khách, kiểm lại, in đường lui. Không có gì chờ
+  # (khởi động lại thường ngày) thì không làm gì. Hỏng thì máy chủ không khởi động: `docker compose logs upgrade`.
+  upgrade:
     <<: *autoxide
-    command: ["migrate", "up", "--all"]
+    command: ["upgrade"]
+    volumes:
+      - data:/var/lib/autoxide/data
+      # Bản sao lưu trước khi nâng (`backups/upgrade-<từ>-to-<đến>-<giờ>` ở thư mục làm việc của image).
+      - backups:/var/lib/autoxide/backups
     # Chạy một lần rồi thoát: không có máy chủ để hỏi (HEALTHCHECK của image chỉ dành cho `serve`).
     healthcheck:
       disable: true
@@ -74,7 +80,7 @@ services:
       # Chỉ mở trên máy này; đặt reverse proxy (TLS) phía trước khi ra internet.
       - "127.0.0.1:8080:8080"
     depends_on:
-      migrate:
+      upgrade:
         condition: service_completed_successfully
     restart: unless-stopped
     # Docker mặc định chỉ chờ 10 giây rồi giết tiến trình; cho đủ khoảng rút
@@ -84,3 +90,4 @@ services:
 volumes:
   postgres:
   data:
+  backups:

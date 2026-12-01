@@ -282,7 +282,7 @@ impl CatalogBlocks {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl BlockData for CatalogBlocks {
     async fn resolve(
         &self,

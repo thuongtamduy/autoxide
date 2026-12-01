@@ -2,6 +2,7 @@
 //! Tool không bật bộ sưu tập (`active`): chỉ tạo / sửa bản nháp, người dùng bật lên (D-109). Chữ do
 //! agent viết mặc định mang dấu `ai_assisted`, như tool banner của `content`.
 
+use autoxide_kernel::http::{Schema, Validate};
 use autoxide_kernel::time::Timestamp;
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -14,9 +15,7 @@ use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::version::{IfMatch, etag};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use utoipa::ToSchema;
 use uuid::Uuid;
-use validator::Validate;
 
 use super::service::{CollectionDetail, CollectionPatch, CollectionText, NewCollection};
 use crate::http::collections::{CollectionResponse, collection_response};
@@ -24,7 +23,7 @@ use crate::permissions::{COLLECTIONS_MANAGE, PRODUCTS_READ};
 use crate::service::CatalogService;
 
 /// Paging and filter of the collection list.
-#[derive(Debug, Default, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Default, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = CatalogListCollectionsInput)]
 pub(crate) struct ListCollectionsInput {
@@ -39,7 +38,7 @@ pub(crate) struct ListCollectionsInput {
 }
 
 /// Texts of a collection in one language.
-#[derive(Debug, Clone, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Deserialize, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = CatalogCollectionTextInput)]
 pub(crate) struct TextInput {
@@ -55,7 +54,7 @@ pub(crate) struct TextInput {
 
 /// A collection to draft. Without `id`: a new draft. With `id` and `version`: change it (fields
 /// left out stay).
-#[derive(Debug, Default, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Default, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = CatalogSaveCollectionInput)]
 pub(crate) struct SaveCollectionInput {

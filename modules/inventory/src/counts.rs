@@ -6,16 +6,11 @@
 //! giữa lúc đếm và lúc áp dụng không bị tính lại, và không bao giờ ghi đè `on_hand` bằng số đếm.
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::{Col, Handle, InTenant, Queries as _, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
-use autoxide_kernel::rows;
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use sea_orm::sea_query::{Expr, OnConflict};
-use sea_orm::{
-    ActiveValue::Set, ColumnTrait, ConnectionTrait, DatabaseTransaction, EntityTrait, QueryFilter,
-    QueryOrder,
-};
+use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::tenancy::TenantContext;
 use serde_json::json;
 use uuid::Uuid;
 
@@ -60,16 +55,12 @@ fn not_found(id: Uuid) -> Error {
         .with_param("id", id)
 }
 
-async fn load<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
-    row: count::Model,
-) -> Result<Count, Error> {
-    let lines = count_line::Entity::find()
-        .filter(count_line::Column::CountId.eq(row.id))
-        .scoped(tenant)
-        .order_by_asc(count_line::Column::Id)
-        .all(connection)
+async fn load<H: Handle<Access = InTenant>>(handle: &H, row: count::Model) -> Result<Count, Error> {
+    let lines = handle
+        .find::<count_line::Model>()
+        .filter(count_line::Model::COUNT_ID.eq(row.id))
+        .order_asc(count_line::Model::ID)
+        .all()
         .await?;
     Ok(Count { row, lines })
 }
@@ -90,22 +81,22 @@ impl InventoryService {
             )]));
         }
         self.check_stock_unit(tenant, org).await?;
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         writable(principal, &transaction, &COUNT, org).await?;
         let stamp = now();
-        let row = count::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            tenant_id: Set(tenant.id().as_uuid()),
-            number: Set(document_number(&transaction, tenant, "KK").await?),
-            org_id: Set(org),
-            status: Set(status::OPEN.to_owned()),
-            note: Set(note.unwrap_or_default()),
-            applied_at: Set(None),
-            created_by: Set(Some(principal.user_id())),
-            created_at: Set(stamp),
-            updated_at: Set(stamp),
+        let row = count::Model {
+            id: Uuid::now_v7(),
+            tenant_id: tenant.id().into(),
+            number: document_number(&transaction, tenant, "KK").await?,
+            org_id: org,
+            status: status::OPEN.to_owned(),
+            note: note.unwrap_or_default(),
+            applied_at: None,
+            created_by: Some(principal.user_id()),
+            created_at: stamp,
+            updated_at: stamp,
         };
-        let row = count::Entity::insert(row).exec_with_returning(&transaction).await?;
+        transaction.insert(row.clone()).exec().await?;
         transaction.commit().await?;
         Ok(Count { row, lines: Vec::new() })
     }
@@ -116,16 +107,18 @@ impl InventoryService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<Count, Error> {
-        let read = tenant.database().read();
-        let row = count::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(read)
+        let db = tenant.db();
+        let read = db.read();
+        let row = read
+            .find::<count::Model>()
+            .filter(count::Model::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| not_found(id))?;
-        if readable(principal, read, &READ, row.org_id, || not_found(id)).await.is_err() {
-            readable(principal, read, &COUNT, row.org_id, || not_found(id)).await?;
+        if readable(principal, &read, &READ, row.org_id, || not_found(id)).await.is_err() {
+            readable(principal, &read, &COUNT, row.org_id, || not_found(id)).await?;
         }
-        load(read, tenant, row).await
+        load(&read, row).await
     }
 
     pub(crate) async fn list_counts(
@@ -136,32 +129,37 @@ impl InventoryService {
         status: Option<&str>,
         page: &PageRequest,
     ) -> Result<Page<Count>, Error> {
-        let scope = principal.scope_condition(&COUNT, count::Column::OrgId, None)?;
-        let mut select = count::Entity::find().scoped(tenant).filter(scope);
+        let scope =
+            principal.scope(&COUNT, count::Model::ORG_ID, None::<Col<count::Model, Uuid>>)?;
+        let db = tenant.db();
+        let read = db.read();
+        let mut select = read.find::<count::Model>().filter(scope);
         if let Some(org) = org {
-            select = select.filter(count::Column::OrgId.eq(org));
+            select = select.filter(count::Model::ORG_ID.eq(org));
         }
         if let Some(status) = status {
-            select = select.filter(count::Column::Status.eq(status));
+            select = select.filter(count::Model::STATUS.eq(status.to_owned()));
         }
-        let read = tenant.database().read();
-        let found = fetch_page(select, count::Column::Id, |row| row.id, page, read).await?;
+        let found = select.page(count::Model::ID, page).await?;
         let mut data = Vec::with_capacity(found.data.len());
         for row in found.data {
-            data.push(load(read, tenant, row).await?);
+            data.push(load(&read, row).await?);
         }
         Ok(Page { data, pagination: found.pagination })
     }
 
     async fn lock_count(
         &self,
-        transaction: &DatabaseTransaction,
-        tenant: &TenantContext,
+        transaction: &TenantTx,
         principal: &Principal,
         id: Uuid,
         permission: &autoxide_kernel::access::Permission,
     ) -> Result<count::Model, Error> {
-        let row = rows::lock_one(transaction, count::Entity::find_by_id(id).scoped(tenant))
+        let row = transaction
+            .find::<count::Model>()
+            .filter(count::Model::ID.eq(id))
+            .for_update()
+            .one()
             .await?
             .ok_or_else(|| not_found(id))?;
         readable(principal, transaction, &COUNT, row.org_id, || not_found(id)).await?;
@@ -212,62 +210,58 @@ impl InventoryService {
         {
             return Err(errors::not_tracked(line.variant_id));
         }
-        let database = tenant.database();
+        let db = tenant.db();
         let lines = &lines;
-        database
-            .write_with_retry(move || async move {
-                let transaction = database.begin_write().await?;
-                let row = self.lock_count(&transaction, tenant, principal, id, &COUNT).await?;
-                if row.status != status::OPEN {
-                    return Err(invalid_transition(&row.status, status::OPEN));
-                }
-                let stamp = now();
-                for line in lines {
-                    let expected = level::Entity::find()
-                        .filter(level::Column::OrgId.eq(row.org_id))
-                        .filter(level::Column::VariantId.eq(line.variant_id))
-                        .scoped(tenant)
-                        .one(&transaction)
-                        .await?
-                        .map_or(0, |level| level.on_hand);
-                    count_line::Entity::insert(count_line::ActiveModel {
-                        id: Set(Uuid::now_v7()),
-                        tenant_id: Set(tenant.id().as_uuid()),
-                        count_id: Set(row.id),
-                        variant_id: Set(line.variant_id),
-                        counted: Set(line.counted),
-                        expected_at_count: Set(expected),
-                        counted_at: Set(stamp),
-                        reason_code: Set(line.reason_code.clone()),
+        db.write_with_retry(move || async move {
+            let transaction = db.begin_write().await?;
+            let row = self.lock_count(&transaction, principal, id, &COUNT).await?;
+            if row.status != status::OPEN {
+                return Err(invalid_transition(&row.status, status::OPEN));
+            }
+            let stamp = now();
+            for line in lines {
+                let expected = transaction
+                    .find::<level::Model>()
+                    .filter(level::Model::ORG_ID.eq(row.org_id))
+                    .filter(level::Model::VARIANT_ID.eq(line.variant_id))
+                    .one()
+                    .await?
+                    .map_or(0, |level| level.on_hand);
+                use count_line::Model as Line;
+                transaction
+                    .insert(Line {
+                        id: Uuid::now_v7(),
+                        tenant_id: tenant.id().into(),
+                        count_id: row.id,
+                        variant_id: line.variant_id,
+                        counted: line.counted,
+                        expected_at_count: expected,
+                        counted_at: stamp,
+                        reason_code: line.reason_code.clone(),
                     })
-                    .on_conflict(
-                        OnConflict::columns([
-                            count_line::Column::TenantId,
-                            count_line::Column::CountId,
-                            count_line::Column::VariantId,
-                        ])
-                        .update_columns([
-                            count_line::Column::Counted,
-                            count_line::Column::ExpectedAtCount,
-                            count_line::Column::CountedAt,
-                            count_line::Column::ReasonCode,
-                        ])
-                        .to_owned(),
+                    .on_conflict_update(
+                        [Line::TENANT_ID.key(), Line::COUNT_ID.key(), Line::VARIANT_ID.key()],
+                        [
+                            Line::COUNTED.updated(),
+                            Line::EXPECTED_AT_COUNT.updated(),
+                            Line::COUNTED_AT.updated(),
+                            Line::REASON_CODE.updated(),
+                        ],
                     )
-                    .exec_without_returning(&transaction)
+                    .exec()
                     .await?;
-                }
-                count::Entity::update_many()
-                    .col_expr(count::Column::UpdatedAt, Expr::value(stamp))
-                    .filter(count::Column::Id.eq(id))
-                    .scoped(tenant)
-                    .exec(&transaction)
-                    .await?;
-                let count = load(&transaction, tenant, row).await?;
-                transaction.commit().await?;
-                Ok(count)
-            })
-            .await
+            }
+            transaction
+                .update::<count::Model>()
+                .set(count::Model::UPDATED_AT, stamp)
+                .filter(count::Model::ID.eq(id))
+                .exec()
+                .await?;
+            let count = load(&transaction, row).await?;
+            transaction.commit().await?;
+            Ok(count)
+        })
+        .await
     }
 
     /// Nhập số đếm từ CSV: cột `sku` (hay mã vạch), `counted`, `reason_code` (tuỳ chọn); dòng đầu là
@@ -340,10 +334,12 @@ impl InventoryService {
     ) -> Result<Count, Error> {
         self.reasons.ensure(tenant, ADJUSTMENT_REASONS, DEFAULT_REASON).await?;
         // Cờ lô của các biến thể đã đếm: hỏi `Catalog` TRƯỚC transaction.
-        let ids: Vec<Uuid> = count_line::Entity::find()
-            .filter(count_line::Column::CountId.eq(id))
-            .scoped(tenant)
-            .all(tenant.database().read())
+        let ids: Vec<Uuid> = tenant
+            .db()
+            .read()
+            .find::<count_line::Model>()
+            .filter(count_line::Model::COUNT_ID.eq(id))
+            .all()
             .await?
             .into_iter()
             .map(|line| line.variant_id)
@@ -359,99 +355,95 @@ impl InventoryService {
                 .collect()
         };
         let lot_tracked = &lot_tracked;
-        let database = tenant.database();
-        database
-            .write_with_retry(move || async move {
-                let transaction = database.begin_write().await?;
-                let row = self.lock_count(&transaction, tenant, principal, id, &ADJUST).await?;
-                if row.status != status::OPEN {
-                    return Err(invalid_transition(&row.status, status::APPLIED));
+        let db = tenant.db();
+        db.write_with_retry(move || async move {
+            let transaction = db.begin_write().await?;
+            let row = self.lock_count(&transaction, principal, id, &ADJUST).await?;
+            if row.status != status::OPEN {
+                return Err(invalid_transition(&row.status, status::APPLIED));
+            }
+            let lines = load(&transaction, row.clone()).await?.lines;
+            let mut keyed = Vec::new();
+            for line in &lines {
+                let difference = line.counted - line.expected_at_count;
+                if difference != 0 {
+                    keyed.push((
+                        stock::level_id(&transaction, tenant, row.org_id, line.variant_id).await?,
+                        line,
+                        difference,
+                    ));
                 }
-                let lines = load(&transaction, tenant, row.clone()).await?.lines;
-                let mut keyed = Vec::new();
-                for line in &lines {
-                    let difference = line.counted - line.expected_at_count;
-                    if difference != 0 {
-                        keyed.push((
-                            stock::level_id(&transaction, tenant, row.org_id, line.variant_id)
-                                .await?,
-                            line,
-                            difference,
-                        ));
-                    }
-                }
-                keyed.sort_by_key(|(level, _, _)| *level);
-                let mut touched = Touched::default();
-                for (_, line, difference) in &keyed {
-                    let new = NewMovement {
-                        org: row.org_id,
-                        variant: line.variant_id,
-                        kind: MovementKind::Count,
-                        quantity: *difference,
-                        touches_available: true,
-                        unit_cost: None,
-                        lot_id: None,
-                        reason_code: Some(
-                            line.reason_code.clone().unwrap_or_else(|| DEFAULT_REASON.to_owned()),
-                        ),
-                        note: row.number.clone(),
-                        source_type: "count",
-                        source_id: row.id,
-                        actor: Some(principal.user_id()),
+            }
+            keyed.sort_by_key(|(level, _, _)| *level);
+            let mut touched = Touched::default();
+            for (_, line, difference) in &keyed {
+                let new = NewMovement {
+                    org: row.org_id,
+                    variant: line.variant_id,
+                    kind: MovementKind::Count,
+                    quantity: *difference,
+                    touches_available: true,
+                    unit_cost: None,
+                    lot_id: None,
+                    reason_code: Some(
+                        line.reason_code.clone().unwrap_or_else(|| DEFAULT_REASON.to_owned()),
+                    ),
+                    note: row.number.clone(),
+                    source_type: "count",
+                    source_id: row.id,
+                    actor: Some(principal.user_id()),
+                };
+                if *difference < 0 {
+                    // Thiếu: trừ lô hết hạn trước (biến thể theo dõi lô), giữ tổng lô ≤ `on_hand`.
+                    let tracking = crate::lots::Tracking {
+                        lot_tracked: lot_tracked.contains(&line.variant_id),
+                        serial_status: "written_off",
+                        ..crate::lots::Tracking::default()
                     };
-                    if *difference < 0 {
-                        // Thiếu: trừ lô hết hạn trước (biến thể theo dõi lô), giữ tổng lô ≤ `on_hand`.
-                        let tracking = crate::lots::Tracking {
-                            lot_tracked: lot_tracked.contains(&line.variant_id),
-                            serial_status: "written_off",
-                            ..crate::lots::Tracking::default()
-                        };
-                        crate::lots::record_out(&transaction, tenant, &mut touched, new, &tracking)
-                            .await?;
-                    } else {
-                        // Thừa: thành hàng không gắn lô (không biết lô của hàng đếm thừa).
-                        stock::record(&transaction, tenant, &mut touched, new).await?;
-                    }
+                    crate::lots::record_out(&transaction, tenant, &mut touched, new, &tracking)
+                        .await?;
+                } else {
+                    // Thừa: thành hàng không gắn lô (không biết lô của hàng đếm thừa).
+                    stock::record(&transaction, tenant, &mut touched, new).await?;
                 }
-                let stamp = now();
-                count::Entity::update_many()
-                    .col_expr(count::Column::Status, Expr::value(status::APPLIED))
-                    .col_expr(count::Column::AppliedAt, Expr::value(Some(stamp)))
-                    .col_expr(count::Column::UpdatedAt, Expr::value(stamp))
-                    .filter(count::Column::Id.eq(id))
-                    .scoped(tenant)
-                    .exec(&transaction)
-                    .await?;
-                let row = count::Entity::find_by_id(id)
-                    .scoped(tenant)
-                    .one(&transaction)
-                    .await?
-                    .ok_or_else(|| not_found(id))?;
-                let count = load(&transaction, tenant, row).await?;
-                let actor = Actor::from(principal);
-                let after = json!({
-                    "id": count.row.id,
-                    "number": count.row.number,
-                    "org_id": count.row.org_id,
-                    "differences": keyed.iter().map(|(_, line, difference)| json!({
-                        "variant_id": line.variant_id,
-                        "difference": difference,
-                    })).collect::<Vec<_>>(),
-                });
-                self.outbox
-                    .record(
-                        &transaction,
-                        tenant,
-                        actor,
-                        Some(format!("inventory.count:{id}")),
-                        &events::CountApplied(Change::after(after)),
-                    )
-                    .await?;
-                stock::publish(&transaction, tenant, &self.outbox, &actor, touched).await?;
-                transaction.commit().await?;
-                Ok(count)
-            })
-            .await
+            }
+            let stamp = now();
+            let row = transaction
+                .update::<count::Model>()
+                .set(count::Model::STATUS, status::APPLIED.to_owned())
+                .set(count::Model::APPLIED_AT, Some(stamp))
+                .set(count::Model::UPDATED_AT, stamp)
+                .filter(count::Model::ID.eq(id))
+                .returning()
+                .await?
+                .into_iter()
+                .next()
+                .ok_or_else(|| not_found(id))?;
+            let count = load(&transaction, row).await?;
+            let actor = Actor::from(principal);
+            let after = json!({
+                "id": count.row.id,
+                "number": count.row.number,
+                "org_id": count.row.org_id,
+                "differences": keyed.iter().map(|(_, line, difference)| json!({
+                    "variant_id": line.variant_id,
+                    "difference": difference,
+                })).collect::<Vec<_>>(),
+            });
+            self.outbox
+                .record(
+                    &transaction,
+                    tenant,
+                    actor,
+                    Some(format!("inventory.count:{id}")),
+                    &events::CountApplied(Change::after(after)),
+                )
+                .await?;
+            stock::publish(&transaction, tenant, &self.outbox, &actor, touched).await?;
+            transaction.commit().await?;
+            Ok(count)
+        })
+        .await
     }
 
     pub(crate) async fn cancel_count(
@@ -460,24 +452,22 @@ impl InventoryService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<Count, Error> {
-        let transaction = tenant.database().begin_write().await?;
-        let row = self.lock_count(&transaction, tenant, principal, id, &COUNT).await?;
+        let transaction = tenant.db().begin_write().await?;
+        let row = self.lock_count(&transaction, principal, id, &COUNT).await?;
         if row.status != status::OPEN {
             return Err(invalid_transition(&row.status, status::CANCELLED));
         }
-        count::Entity::update_many()
-            .col_expr(count::Column::Status, Expr::value(status::CANCELLED))
-            .col_expr(count::Column::UpdatedAt, Expr::value(now()))
-            .filter(count::Column::Id.eq(id))
-            .scoped(tenant)
-            .exec(&transaction)
-            .await?;
-        let row = count::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(&transaction)
+        let row = transaction
+            .update::<count::Model>()
+            .set(count::Model::STATUS, status::CANCELLED.to_owned())
+            .set(count::Model::UPDATED_AT, now())
+            .filter(count::Model::ID.eq(id))
+            .returning()
             .await?
+            .into_iter()
+            .next()
             .ok_or_else(|| not_found(id))?;
-        let count = load(&transaction, tenant, row).await?;
+        let count = load(&transaction, row).await?;
         transaction.commit().await?;
         Ok(count)
     }

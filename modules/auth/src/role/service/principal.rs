@@ -10,35 +10,32 @@ impl RoleService {
         tenant: &TenantContext,
         user_id: Uuid,
     ) -> Result<Principal, Error> {
-        use sea_orm::sea_query::ExprTrait as _;
         // MỘT câu cho mọi request đã đăng nhập (đường nóng): mỗi dòng là một role của
         // người dùng kèm một permission của role đó (NULL nếu role không có permission
         // nào). Trước đây là hai câu — trên Postgres mỗi câu thêm một vòng mạng (D-076).
-        let mut select = Query::select();
-        select
-            .column((role::Entity, role::Column::AllPermissions))
-            .column((role::Entity, role::Column::RequiresMfa))
-            .column((user_role::Entity, user_role::Column::OrgId))
-            .column((role_permission::Entity, role_permission::Column::Permission))
-            .column((role_permission::Entity, role_permission::Column::Scope))
-            .column((role_permission::Entity, role_permission::Column::Effect))
-            .from(user_role::Entity)
-            .inner_join(
-                role::Entity,
-                Expr::col((role::Entity, role::Column::Id))
-                    .equals((user_role::Entity, user_role::Column::RoleId)),
-            )
-            .left_join(
-                role_permission::Entity,
-                Expr::col((role_permission::Entity, role_permission::Column::RoleId))
-                    .equals((role::Entity, role::Column::Id)),
-            )
-            .and_where(Expr::col((user_role::Entity, user_role::Column::UserId)).eq(user_id))
-            .and_where(
-                Expr::col((user_role::Entity, user_role::Column::TenantId))
-                    .eq(tenant.id().as_uuid()),
-            );
-        let rows = tenant.database().read().query_all(&select).await?;
+        let rows = tenant
+            .db()
+            .read()
+            .find::<UserRoleRow>()
+            .filter(UserRoleRow::USER_ID.eq(user_id))
+            .join(UserRoleRow::ROLE_ID.eq_col(RoleRow::ID))
+            .left_join(RoleRow::ID.eq_col(RolePermissionRow::ROLE_ID))
+            .select((
+                RoleRow::ALL_PERMISSIONS.joined(),
+                RoleRow::REQUIRES_MFA.joined(),
+                UserRoleRow::ORG_ID,
+                RolePermissionRow::PERMISSION.left_joined(),
+                RolePermissionRow::SCOPE.left_joined(),
+                RolePermissionRow::EFFECT.left_joined(),
+            ))
+            .all()
+            .await?;
+        let rows: Vec<GrantRow> = rows
+            .into_iter()
+            .map(|(all, mfa, org, permission, scope, effect)| {
+                (Some(all), Some(mfa), org, permission, scope, effect)
+            })
+            .collect();
         principal_from_rows(tenant, user_id, &rows, &self.catalog).await
     }
 
@@ -73,62 +70,58 @@ impl RoleService {
         user_id: Uuid,
         session: Option<Uuid>,
     ) -> Result<Option<(User, Principal, bool)>, Error> {
-        use crate::session::entity as refresh;
-        use sea_orm::FromQueryResult as _;
-        use sea_orm::sea_query::{Alias, Asterisk, ExprTrait as _};
-        let tenant_id = tenant.id().as_uuid();
-        // Mỗi dòng: cả dòng người dùng, kèm một role và một permission của role đó. Người dùng
-        // không có role nào vẫn ra một dòng (LEFT JOIN), cột role là NULL.
-        let mut select = Query::select();
-        select
-            .column((user::Entity, Asterisk))
-            .column((role::Entity, role::Column::AllPermissions))
-            .column((role::Entity, role::Column::RequiresMfa))
-            .column((user_role::Entity, user_role::Column::OrgId))
-            .column((role_permission::Entity, role_permission::Column::Permission))
-            .column((role_permission::Entity, role_permission::Column::Scope))
-            .column((role_permission::Entity, role_permission::Column::Effect))
-            .from(user::Entity)
-            .left_join(
-                user_role::Entity,
-                Expr::col((user_role::Entity, user_role::Column::UserId))
-                    .equals((user::Entity, user::Column::Id))
-                    .and(Expr::col((user_role::Entity, user_role::Column::TenantId)).eq(tenant_id)),
-            )
-            .left_join(
-                role::Entity,
-                Expr::col((role::Entity, role::Column::Id))
-                    .equals((user_role::Entity, user_role::Column::RoleId)),
-            )
-            .left_join(
-                role_permission::Entity,
-                Expr::col((role_permission::Entity, role_permission::Column::RoleId))
-                    .equals((role::Entity, role::Column::Id)),
-            )
-            .and_where(Expr::col((user::Entity, user::Column::Id)).eq(user_id))
-            .and_where(Expr::col((user::Entity, user::Column::TenantId)).eq(tenant_id));
-        if let Some(session) = session {
-            // Phiên còn sống = họ còn refresh token chưa dùng, chưa thu hồi. Đăng xuất thu hồi cả
-            // họ; đổi mật khẩu, khoá tài khoản thu hồi token chưa dùng của mọi họ. Index
-            // `auth_refresh_token_family_idx` (tenant_id, family_id).
-            let mut live = Query::select();
-            live.expr(Expr::val(1))
-                .from(refresh::Entity)
-                .and_where(Expr::col((refresh::Entity, refresh::Column::TenantId)).eq(tenant_id))
-                .and_where(Expr::col((refresh::Entity, refresh::Column::FamilyId)).eq(session))
-                .and_where(Expr::col((refresh::Entity, refresh::Column::UsedAt)).is_null())
-                .and_where(Expr::col((refresh::Entity, refresh::Column::RevokedAt)).is_null());
-            select.expr_as(Expr::exists(live), Alias::new(SESSION_LIVE));
-        }
-        let rows = tenant.database().read().query_all(&select).await?;
-        let Some(first) = rows.first() else {
+        use crate::session::entity::RefreshTokenRow;
+        use autoxide_kernel::db::Expr;
+        let read = tenant.db().read();
+        // Phiên còn sống = họ còn refresh token chưa dùng, chưa thu hồi. Đăng xuất thu hồi cả họ; đổi mật khẩu, khoá
+        // tài khoản thu hồi token chưa dùng của mọi họ. Index `auth_refresh_token_family_idx` (tenant_id, family_id).
+        // Viết thành "khách của dòng nằm trong khách của các token còn sống của họ" (cùng nghĩa với `EXISTS`): cờ
+        // `'x'` khi còn, NULL khi không; không có phiên thì cờ luôn `'x'`.
+        let live_flag = match session {
+            Some(session) => {
+                let live = read
+                    .sub(RefreshTokenRow::TENANT_ID)
+                    .filter(RefreshTokenRow::FAMILY_ID.eq(session))
+                    .filter(RefreshTokenRow::USED_AT.is_null())
+                    .filter(RefreshTokenRow::REVOKED_AT.is_null());
+                Expr::case_when(
+                    UserRow::TENANT_ID.in_sub(live),
+                    Expr::value(Some(LIVE.to_owned())),
+                    Expr::value(None),
+                )
+            }
+            None => Expr::value(Some(LIVE.to_owned())),
+        };
+        // Mỗi dòng: cả dòng người dùng, kèm một role và một permission của role đó. Người dùng không có role nào vẫn
+        // ra một dòng (LEFT JOIN, bộ lọc khách nằm trong ON), cột role là NULL.
+        let rows = read
+            .find::<UserRow>()
+            .filter(UserRow::ID.eq(user_id))
+            .left_join(UserRow::ID.eq_col(UserRoleRow::USER_ID))
+            .left_join(UserRoleRow::ROLE_ID.eq_col(RoleRow::ID))
+            .left_join(RoleRow::ID.eq_col(RolePermissionRow::ROLE_ID))
+            .with((
+                RoleRow::ALL_PERMISSIONS.left_joined(),
+                RoleRow::REQUIRES_MFA.left_joined(),
+                UserRoleRow::ORG_ID.left_joined(),
+                RolePermissionRow::PERMISSION.left_joined(),
+                RolePermissionRow::SCOPE.left_joined(),
+                RolePermissionRow::EFFECT.left_joined(),
+                live_flag,
+            ))
+            .all()
+            .await?;
+        let Some((first, _)) = rows.first() else {
             return Ok(None);
         };
-        let user = User::from(user::Model::from_query_result(first, "")?);
-        let live = match session {
-            Some(_) => first.try_get::<bool>("", SESSION_LIVE)?,
-            None => true,
-        };
+        let user = User::from(first.clone());
+        let live = rows.first().is_some_and(|(_, extra)| extra.6.is_some());
+        let rows: Vec<GrantRow> = rows
+            .into_iter()
+            .map(|(_, (all, mfa, org, permission, scope, effect, _))| {
+                (all, mfa, org, permission, scope, effect)
+            })
+            .collect();
         let principal = principal_from_rows(tenant, user_id, &rows, &self.catalog).await?;
         Ok(Some((user, principal, live)))
     }
@@ -144,17 +137,18 @@ impl RoleService {
         target: Uuid,
     ) -> Result<(), Error> {
         // Người mua không quản lý qua đây (D-309): `GET /customers`, `PATCH /customers/{id}`.
-        let read = tenant.database().read();
-        let staff = user::Entity::find_by_id(target)
-            .filter(user::Column::Realm.eq("staff"))
-            .scoped(tenant)
-            .one(read)
+        let read = tenant.db().read();
+        let staff = read
+            .find::<UserRow>()
+            .filter(UserRow::ID.eq(target))
+            .filter(UserRow::REALM.eq("staff".to_owned()))
+            .exists()
             .await?;
-        if staff.is_none() {
+        if !staff {
             return Err(crate::user::user_not_found(target));
         }
         let target = self.principal(tenant, target).await?;
-        if super::grants::covers_all(read, tenant, actor, &target).await? {
+        if super::grants::covers_all(&read, tenant, actor, &target).await? {
             return Ok(());
         }
         Err(Error::forbidden(
@@ -165,8 +159,8 @@ impl RoleService {
     }
 }
 
-/// Tên cột "phiên còn sống" trong câu của [`RoleService::session_principal`].
-const SESSION_LIVE: &str = "session_live";
+/// Giá trị cờ "phiên còn sống" trong câu của [`RoleService::session_principal`].
+const LIVE: &str = "x";
 
 /// Giá trị cột `effect` của `auth_role_permission`.
 pub(super) const ALLOW: &str = "allow";
@@ -180,16 +174,15 @@ pub(crate) struct RoleRules {
 }
 
 /// Luật của từng role trong `role_ids`, một câu truy vấn cho cả danh sách.
-pub(super) async fn permissions_of<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
+pub(super) async fn permissions_of<H: Handle<Access = InTenant>>(
+    connection: &H,
     role_ids: impl IntoIterator<Item = Uuid>,
 ) -> Result<HashMap<Uuid, RoleRules>, Error> {
-    let rows = role_permission::Entity::find()
-        .filter(role_permission::Column::RoleId.is_in(role_ids))
-        .scoped(tenant)
-        .order_by_asc(role_permission::Column::Permission)
-        .all(connection)
+    let rows = connection
+        .find::<RolePermissionRow>()
+        .filter(RolePermissionRow::ROLE_ID.is_in(role_ids))
+        .order_asc(RolePermissionRow::PERMISSION)
+        .all()
         .await?;
     let mut by_role: HashMap<Uuid, RoleRules> = HashMap::new();
     for row in rows {
@@ -213,13 +206,9 @@ pub(crate) async fn role_grants(
     if ids.is_empty() {
         return Ok(std::collections::HashMap::new());
     }
-    let read = tenant.database().read();
-    let rows = role::Entity::find()
-        .filter(role::Column::Id.is_in(ids.iter().copied()))
-        .scoped(tenant)
-        .all(read)
-        .await?;
-    let mut permissions = permissions_of(read, tenant, rows.iter().map(|row| row.id)).await?;
+    let read = tenant.db().read();
+    let rows = read.find::<RoleRow>().filter(RoleRow::ID.is_in(ids.iter().copied())).all().await?;
+    let mut permissions = permissions_of(&read, rows.iter().map(|row| row.id)).await?;
     Ok(rows
         .into_iter()
         .map(|row| {
@@ -229,6 +218,12 @@ pub(crate) async fn role_grants(
         .collect())
 }
 
+/// Một dòng (role, permission) của một người dùng, như câu đọc quyền trả: `all_permissions`, `requires_mfa` của role
+/// (`None` khi người dùng không có role nào), nút giữ role, rồi permission, độ sâu và `effect` (`None` khi role
+/// không có permission nào).
+pub(super) type GrantRow =
+    (Option<bool>, Option<bool>, Option<Uuid>, Option<String>, Option<String>, Option<String>);
+
 /// Quyền của người dùng `user_id` từ các dòng (role, permission) của [`RoleService::principal`]
 /// hay [`RoleService::user_principal`]. Dòng không có role (`all_permissions` NULL, do LEFT JOIN)
 /// được bỏ qua. Permission bị một role cấm (`effect = deny`) bị bỏ khỏi kết quả, kể cả khi role
@@ -237,14 +232,14 @@ pub(crate) async fn role_grants(
 pub(super) async fn principal_from_rows(
     tenant: &TenantContext,
     user_id: Uuid,
-    rows: &[sea_orm::QueryResult],
+    rows: &[GrantRow],
     catalog: &PermissionCatalog,
 ) -> Result<Principal, Error> {
     // Role bắt buộc MFA (D-308): chỉ khi có role như vậy mới tra MFA của tài khoản — đường
     // nóng của mọi người khác giữ một câu.
     let mut has_mfa = None;
-    for row in rows {
-        if row.try_get::<Option<bool>>("", "requires_mfa")? == Some(true) {
+    for (_, requires_mfa, ..) in rows {
+        if *requires_mfa == Some(true) {
             has_mfa = Some(has_second_factor(tenant, user_id).await?);
             break;
         }
@@ -253,17 +248,16 @@ pub(super) async fn principal_from_rows(
     let mut grants = Vec::with_capacity(rows.len());
     let mut denied = Vec::new();
     let mut everything = false;
-    for row in rows {
-        let Some(all_permissions) = row.try_get::<Option<bool>>("", "all_permissions")? else {
+    for (all_permissions, requires_mfa, org_id, permission, scope, effect) in rows {
+        let Some(all_permissions) = *all_permissions else {
             continue;
         };
-        let permission = row.try_get::<Option<String>>("", "permission")?;
-        if row.try_get::<Option<String>>("", "effect")?.as_deref() == Some(DENY) {
+        let permission = permission.clone();
+        if effect.as_deref() == Some(DENY) {
             denied.extend(permission);
             continue;
         }
-        if row.try_get::<Option<bool>>("", "requires_mfa")? == Some(true) && has_mfa == Some(false)
-        {
+        if *requires_mfa == Some(true) && has_mfa == Some(false) {
             continue;
         }
         // Role `admin` chỉ gán được ở nút gốc (`set_memberships` chặn chỗ khác).
@@ -274,11 +268,8 @@ pub(super) async fn principal_from_rows(
         let Some(permission) = permission else {
             continue;
         };
-        let org = row.try_get::<Option<Uuid>>("", "org_id")?.map_or(root, OrgId::from_uuid);
-        let scope = row
-            .try_get::<Option<String>>("", "scope")?
-            .and_then(|scope| Scope::parse(&scope))
-            .unwrap_or(Scope::Tenant);
+        let org = org_id.map_or(root, OrgId::from_uuid);
+        let scope = scope.as_deref().and_then(Scope::parse).unwrap_or(Scope::Tenant);
         grants.push((permission, Grant::new(org, scope)));
     }
     let principal = if everything {
@@ -302,11 +293,13 @@ pub(crate) async fn roles_blocked_by_mfa(
     if ids.is_empty() {
         return Ok(std::collections::HashSet::new());
     }
-    let strict: std::collections::HashSet<Uuid> = role::Entity::find()
-        .filter(role::Column::Id.is_in(ids.iter().copied()))
-        .filter(role::Column::RequiresMfa.eq(true))
-        .scoped(tenant)
-        .all(tenant.database().read())
+    let strict: std::collections::HashSet<Uuid> = tenant
+        .db()
+        .read()
+        .find::<RoleRow>()
+        .filter(RoleRow::ID.is_in(ids.iter().copied()))
+        .filter(RoleRow::REQUIRES_MFA.eq(true))
+        .all()
         .await?
         .into_iter()
         .map(|row| row.id)
@@ -323,30 +316,28 @@ pub(crate) async fn roles_blocked_by_mfa(
 /// nhập không qua yếu tố thứ hai từ chối tài khoản này (`auth.passkey_required`): chỉ passkey mở phiên
 /// (rà soát bảo mật 2026-11, M-8 của `docs/security/review-2026-11.md`).
 pub(crate) async fn passkey_required(tenant: &TenantContext, user_id: Uuid) -> Result<bool, Error> {
-    let read = tenant.database().read();
-    let holder = user::Entity::find_by_id(user_id)
-        .filter(holds_mfa_role(tenant))
-        .scoped(tenant)
-        .one(read)
+    use crate::mfa::entity::TotpRow;
+    use crate::passkey::entity::PasskeyRow;
+    let read = tenant.db().read();
+    let holder = read
+        .find::<UserRow>()
+        .filter(UserRow::ID.eq(user_id))
+        .filter(holds_mfa_role(&read))
+        .exists()
         .await?;
-    if holder.is_none() {
+    if !holder {
         return Ok(false);
     }
-    let totp = crate::mfa::entity::totp::Entity::find()
-        .filter(crate::mfa::entity::totp::Column::UserId.eq(user_id))
-        .filter(crate::mfa::entity::totp::Column::ConfirmedAt.is_not_null())
-        .scoped(tenant)
-        .one(read)
+    let totp = read
+        .find::<TotpRow>()
+        .filter(TotpRow::USER_ID.eq(user_id))
+        .filter(TotpRow::CONFIRMED_AT.is_not_null())
+        .exists()
         .await?;
-    if totp.is_some() {
+    if totp {
         return Ok(false);
     }
-    let passkey = crate::passkey::entity::passkey::Entity::find()
-        .filter(crate::passkey::entity::passkey::Column::UserId.eq(user_id))
-        .scoped(tenant)
-        .one(read)
-        .await?;
-    Ok(passkey.is_some())
+    read.find::<PasskeyRow>().filter(PasskeyRow::USER_ID.eq(user_id)).exists().await
 }
 
 /// Lỗi khi đăng nhập không qua yếu tố thứ hai mà tài khoản phải dùng passkey ([`passkey_required`]).
@@ -363,71 +354,38 @@ pub(crate) async fn has_second_factor(
     tenant: &TenantContext,
     user_id: Uuid,
 ) -> Result<bool, Error> {
-    let read = tenant.database().read();
-    let totp = crate::mfa::entity::totp::Entity::find()
-        .filter(crate::mfa::entity::totp::Column::UserId.eq(user_id))
-        .filter(crate::mfa::entity::totp::Column::ConfirmedAt.is_not_null())
-        .scoped(tenant)
-        .one(read)
+    use crate::mfa::entity::TotpRow;
+    use crate::passkey::entity::PasskeyRow;
+    let read = tenant.db().read();
+    let totp = read
+        .find::<TotpRow>()
+        .filter(TotpRow::USER_ID.eq(user_id))
+        .filter(TotpRow::CONFIRMED_AT.is_not_null())
+        .exists()
         .await?;
-    if totp.is_some() {
+    if totp {
         return Ok(true);
     }
-    let passkey = crate::passkey::entity::passkey::Entity::find()
-        .filter(crate::passkey::entity::passkey::Column::UserId.eq(user_id))
-        .scoped(tenant)
-        .one(read)
-        .await?;
-    Ok(passkey.is_some())
+    read.find::<PasskeyRow>().filter(PasskeyRow::USER_ID.eq(user_id)).exists().await
 }
 
-/// Điều kiện SQL đặt trong câu đọc `auth_user`: người dùng của dòng đang đọc giữ ít nhất một
-/// role bắt buộc MFA ở khách `tenant` (dùng cho cờ `mfa_required` của `GET /me`, không tốn câu riêng).
-pub(crate) fn holds_mfa_role(tenant: &TenantContext) -> Expr {
-    let tenant_id = tenant.id().as_uuid();
-    let held = Query::select()
-        .expr(Expr::val(1))
-        .from(user_role::Entity)
-        .inner_join(
-            role::Entity,
-            Expr::col((role::Entity, role::Column::Id))
-                .equals((user_role::Entity, user_role::Column::RoleId)),
-        )
-        .and_where(
-            Expr::col((user_role::Entity, user_role::Column::UserId))
-                .equals((user::Entity, user::Column::Id)),
-        )
-        .and_where(Expr::col((user_role::Entity, user_role::Column::TenantId)).eq(tenant_id))
-        .and_where(Expr::col((role::Entity, role::Column::TenantId)).eq(tenant_id))
-        .and_where(Expr::col((role::Entity, role::Column::RequiresMfa)).eq(true))
-        .to_owned();
-    Expr::exists(held)
+/// Điều kiện đặt trong câu đọc `auth_user`: người dùng của dòng đang đọc giữ ít nhất một role bắt buộc MFA ở khách
+/// của `handle` (dùng cho cờ `mfa_required` của `GET /me`, không tốn câu riêng). Subquery dựng từ `handle`: chỉ dùng
+/// trong câu của chính handle đó.
+pub(crate) fn holds_mfa_role<H: Handle<Access = InTenant>>(handle: &H) -> Cond<UserRow> {
+    let strict = handle.sub(RoleRow::ID).filter(RoleRow::REQUIRES_MFA.eq(true));
+    UserRow::ID.in_sub(handle.sub(UserRoleRow::USER_ID).filter(UserRoleRow::ROLE_ID.in_sub(strict)))
 }
 
-/// Điều kiện SQL đặt trong câu đọc `auth_user`: người dùng của dòng đang đọc đã bật MFA (TOTP đã
-/// xác nhận, hay có passkey) — cùng nghĩa với [`has_second_factor`].
-pub(crate) fn has_second_factor_condition(tenant: &TenantContext) -> Expr {
-    use crate::mfa::entity::totp;
-    use crate::passkey::entity::passkey;
-    let tenant_id = tenant.id().as_uuid();
-    let totp = Query::select()
-        .expr(Expr::val(1))
-        .from(totp::Entity)
-        .and_where(
-            Expr::col((totp::Entity, totp::Column::UserId))
-                .equals((user::Entity, user::Column::Id)),
-        )
-        .and_where(Expr::col((totp::Entity, totp::Column::TenantId)).eq(tenant_id))
-        .and_where(Expr::col((totp::Entity, totp::Column::ConfirmedAt)).is_not_null())
-        .to_owned();
-    let passkey = Query::select()
-        .expr(Expr::val(1))
-        .from(passkey::Entity)
-        .and_where(
-            Expr::col((passkey::Entity, passkey::Column::UserId))
-                .equals((user::Entity, user::Column::Id)),
-        )
-        .and_where(Expr::col((passkey::Entity, passkey::Column::TenantId)).eq(tenant_id))
-        .to_owned();
-    Expr::exists(totp).or(Expr::exists(passkey))
+/// Điều kiện đặt trong câu đọc `auth_user`: người dùng của dòng đang đọc đã bật MFA (TOTP đã xác nhận, hay có
+/// passkey) — cùng nghĩa với [`has_second_factor`].
+pub(crate) fn has_second_factor_condition<H: Handle<Access = InTenant>>(
+    handle: &H,
+) -> Cond<UserRow> {
+    use crate::mfa::entity::TotpRow;
+    use crate::passkey::entity::PasskeyRow;
+    let totp = handle.sub(TotpRow::USER_ID).filter(TotpRow::CONFIRMED_AT.is_not_null());
+    Cond::any()
+        .with(UserRow::ID.in_sub(totp))
+        .with(UserRow::ID.in_sub(handle.sub(PasskeyRow::USER_ID)))
 }

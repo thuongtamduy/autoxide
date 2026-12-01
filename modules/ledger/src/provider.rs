@@ -104,6 +104,34 @@ impl Ledger for Provider {
         self.0.keep_late_payment(tenant, payment).await
     }
 
+    async fn refund_by_reference(
+        &self,
+        tenant: &TenantContext,
+        payment: Uuid,
+        reference: &str,
+    ) -> Result<Option<Refund>, Error> {
+        self.0.refund_by_reference(tenant, payment, reference).await
+    }
+
+    async fn report_unclaimed(
+        &self,
+        tenant: &TenantContext,
+        payment: Uuid,
+        reason: &str,
+    ) -> Result<(), Error> {
+        self.0.report_unclaimed(tenant, payment, reason).await
+    }
+
+    async fn cancel_payments(
+        &self,
+        tenant: &TenantContext,
+        source_module: &str,
+        source_id: &str,
+        reason: &str,
+    ) -> Result<(), Error> {
+        self.0.cancel_payments(tenant, source_module, source_id, reason).await
+    }
+
     async fn payment(&self, tenant: &TenantContext, id: Uuid) -> Result<Option<Payment>, Error> {
         match LedgerService::find_payment(tenant.database().read(), tenant, id).await? {
             Some(row) => Ok(Some(crate::payments::describe_payment(&row)?)),

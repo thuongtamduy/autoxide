@@ -2,7 +2,7 @@
 //! consent của người dùng, đổi mã lấy token, gọi MCP, xoay refresh token, mã dùng lại thu hồi grant.
 
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::tenancy::{ScopeExt as _, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_testkit::{TestApp, TestDatabase};
 use axum::http::{StatusCode, header};
 use serde_json::{Value, json};
@@ -10,7 +10,8 @@ use serde_json::{Value, json};
 use crate::http::test_support::{PASSWORD, app_built, bearer, call};
 use crate::user::NewUser;
 
-use super::entity::{grant, token};
+use super::entity::{GrantRow, TokenRow};
+use autoxide_kernel::db::Queries as _;
 
 const PUBLIC: &str = "https://api.example.test";
 const CONSENT: &str = "https://app.example.test/connect?request={token}";
@@ -63,18 +64,18 @@ async fn oauth_setup(test: &TestDatabase) -> (TestApp, String, TenantContext) {
 
 /// Số access / refresh token còn lưu của khách và số grant đã thu hồi.
 async fn stored(tenant: &TenantContext) -> (usize, usize) {
-    use sea_orm::{ColumnTrait as _, EntityTrait as _, QueryFilter as _};
-    let tokens = token::Entity::find()
-        .filter(token::Column::Kind.is_in(["access", "refresh"]))
-        .scoped(tenant)
-        .all(&tenant.db().read())
+    let read = tenant.db().read();
+    let tokens = read
+        .find::<TokenRow>()
+        .filter(TokenRow::KIND.is_in(["access".to_owned(), "refresh".to_owned()]))
+        .all()
         .await
         .unwrap()
         .len();
-    let revoked = grant::Entity::find()
-        .filter(grant::Column::RevokedAt.is_not_null())
-        .scoped(tenant)
-        .all(&tenant.db().read())
+    let revoked = read
+        .find::<GrantRow>()
+        .filter(GrantRow::REVOKED_AT.is_not_null())
+        .all()
         .await
         .unwrap()
         .len();
@@ -288,6 +289,45 @@ async fn luong_day_du_tu_dang_ky_toi_goi_mcp_va_thu_hoi() {
         let list = grants["data"].as_array().unwrap();
         assert_eq!(list.len(), 3);
         assert!(list.iter().all(|grant| grant["client_host"].is_string()));
+    })
+    .await
+    .unwrap();
+}
+
+/// Câu trả lời của `/oauth/token`: luôn `Cache-Control: no-store` (cả khi lỗi); câu mang token thêm `Pragma: no-cache`
+/// (RFC 6749 §5.1).
+#[tokio::test]
+async fn token_endpoint_khong_cho_luu_cache() {
+    TestDatabase::run(async |test| {
+        let (app, session) = oauth_app(test).await;
+        let mut statuses = Vec::new();
+        for verifier in ["wrong-verifier-wrong-verifier-wrong-verifier-00", pkce_verifier()] {
+            let (client_id, code) = approved_code(&app, &session, &["notes.write"]).await;
+            let body = [
+                ("grant_type", "authorization_code"),
+                ("code", code.as_str()),
+                ("code_verifier", verifier),
+                ("client_id", client_id.as_str()),
+                ("redirect_uri", "http://127.0.0.1:51234/cb"),
+            ]
+            .iter()
+            .map(|(name, value)| format!("{name}={}", encode(value)))
+            .collect::<Vec<_>>()
+            .join("&");
+            let answer = app
+                .post("/api/v1/auth/oauth/token")
+                .header(header::CONTENT_TYPE.as_str(), "application/x-www-form-urlencoded")
+                .bytes(body)
+                .unchecked()
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(answer.header("cache-control"), "no-store", "{verifier}");
+            let pragma = if answer.status() == StatusCode::OK { "no-cache" } else { "" };
+            assert_eq!(answer.header("pragma"), pragma, "{verifier}");
+            statuses.push(answer.status());
+        }
+        assert_eq!(statuses, [StatusCode::BAD_REQUEST, StatusCode::OK]);
     })
     .await
     .unwrap();
@@ -871,11 +911,12 @@ async fn doi_token_dong_thoi_voi_thu_hoi_khong_de_lai_token_con_song() {
                 assert_eq!(answer["error"], "invalid_grant", "{answer}");
             }
         }
-        use sea_orm::{ColumnTrait as _, EntityTrait as _, QueryFilter as _};
-        let live = grant::Entity::find()
-            .filter(grant::Column::RevokedAt.is_null())
-            .scoped(&tenant)
-            .all(&tenant.db().read())
+        let live = tenant
+            .db()
+            .read()
+            .find::<GrantRow>()
+            .filter(GrantRow::REVOKED_AT.is_null())
+            .all()
             .await
             .unwrap();
         assert!(live.is_empty(), "{live:?}");

@@ -3,8 +3,8 @@
 
 use std::sync::Arc;
 
+use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::StatusCode;
 use serde_json::json;
 use uuid::Uuid;
 

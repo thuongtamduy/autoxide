@@ -86,7 +86,6 @@ mod verify;
 #[cfg(test)]
 mod web_tests;
 
-use jiff::SignedDuration;
 use std::sync::Arc;
 
 use autoxide_kernel::access::{Authenticator, Permission};
@@ -97,7 +96,6 @@ use autoxide_kernel::job::{JobRegistration, Schedule};
 use autoxide_kernel::mail::Mailer;
 use autoxide_kernel::migration::prelude::MigrationTrait;
 use autoxide_kernel::module::{Module, StartContext};
-use utoipa_axum::router::OpenApiRouter;
 
 use crate::access::RequestAuthenticator;
 use crate::api_key::ApiKeyService;
@@ -373,6 +371,7 @@ impl Module for AuthModule {
         });
         let guardrails = Arc::new(guardrail::GuardrailService::new(
             databases.clone(),
+            context.kernel::<autoxide_kernel::db::ControlPlane>()?,
             context.permissions().clone(),
             outbox.clone(),
         ));
@@ -387,8 +386,7 @@ impl Module for AuthModule {
             dynamic_registration: config.oauth_dynamic_registration,
             allow_private_networks: config.oauth_allow_private_networks,
             grant_days: config.oauth_grant_days,
-            access_ttl: SignedDuration::try_from(config.access_token_ttl)
-                .unwrap_or_else(|_| SignedDuration::from_mins(15)),
+            access_ttl: autoxide_kernel::time::Duration::from_std(config.access_token_ttl),
         });
         let oauth = oauth::OAuthService::enabled(
             oauth_config,
@@ -416,7 +414,7 @@ impl Module for AuthModule {
             databases: databases.clone(),
             delegations: delegations.clone(),
             step_up: step_up::StepUpPolicy {
-                window: SignedDuration::from_mins(config.step_up_minutes),
+                window: autoxide_kernel::time::Duration::from_mins(config.step_up_minutes),
                 settings: context.require::<dyn autoxide_kernel::tenancy::TenantSettings>().ok(),
             },
         };
@@ -461,8 +459,7 @@ impl Module for AuthModule {
             phone: phone.clone(),
             mailer: mailer.clone(),
             translations: context.translations().clone(),
-            ttl: SignedDuration::try_from(config.reauth_ttl)
-                .unwrap_or_else(|_| SignedDuration::from_mins(10)),
+            ttl: autoxide_kernel::time::Duration::from_std(config.reauth_ttl),
         });
         let login_links = Arc::new(login_link::LoginLinks {
             enabled: config.login_link,
@@ -577,6 +574,26 @@ impl Module for AuthModule {
             autoxide_kernel::db::RecordInfo::of::<mfa::entity::RecoveryCodeRow>(),
             autoxide_kernel::db::RecordInfo::of::<passkey::entity::PasskeyRow>(),
             autoxide_kernel::db::RecordInfo::of::<passkey::entity::CeremonyRow>(),
+            autoxide_kernel::db::RecordInfo::of::<oauth::entity::ClientRow>(),
+            autoxide_kernel::db::RecordInfo::of::<oauth::entity::GrantRow>(),
+            autoxide_kernel::db::RecordInfo::of::<oauth::entity::TokenRow>(),
+            autoxide_kernel::db::RecordInfo::of::<oidc::identity::IdentityRow>(),
+            autoxide_kernel::db::RecordInfo::of::<oidc::provider::ProviderRow>(),
+            autoxide_kernel::db::RecordInfo::of::<support::SupportGrantRow>(),
+            autoxide_kernel::db::RecordInfo::of::<delegation::DelegationRow>(),
+            autoxide_kernel::db::RecordInfo::of::<invitation::InvitationRow>(),
+            autoxide_kernel::db::RecordInfo::of::<guardrail::entity::GuardrailRow>(),
+            autoxide_kernel::db::RecordInfo::of::<scim::entity::ScimTokenRow>(),
+            autoxide_kernel::db::RecordInfo::of::<scim::entity::ScimUserRow>(),
+            autoxide_kernel::db::RecordInfo::of::<scim::entity::ScimGroupRow>(),
+            autoxide_kernel::db::RecordInfo::of::<scim::entity::ScimMemberRow>(),
+            autoxide_kernel::db::RecordInfo::of::<scim::entity::ScimMappingRow>(),
+            autoxide_kernel::db::RecordInfo::of::<scim::entity::ScimGrantRow>(),
+            autoxide_kernel::db::RecordInfo::of::<session::entity::RefreshTokenRow>(),
+            autoxide_kernel::db::RecordInfo::of::<session::challenge::ChallengeRow>(),
+            autoxide_kernel::db::RecordInfo::of::<role::entity::RoleRow>(),
+            autoxide_kernel::db::RecordInfo::of::<role::entity::RolePermissionRow>(),
+            autoxide_kernel::db::RecordInfo::of::<role::entity::UserRoleRow>(),
         ]
     }
 
@@ -665,13 +682,7 @@ impl Module for AuthModule {
         http::oauth::body_limits()
     }
 
-    fn routes(&self) -> OpenApiRouter {
-        // Clone trạng thái chỉ là clone vài `Arc`: tăng bộ đếm tham chiếu, không chép
-        // service.
-        self.state.clone().map_or_else(OpenApiRouter::new, http::routes)
-    }
-
-    // Endpoint đã chuyển sang `#[endpoint]` (bước 71 G2): kernel gộp chúng với `routes` dưới cùng `/api/v1/auth`.
+    // Endpoint của module (`#[endpoint]`), dưới `/api/v1/auth`. Clone trạng thái chỉ là clone vài `Arc`.
     fn endpoints(&self) -> autoxide_kernel::http::Routes {
         self.state.clone().map_or_else(autoxide_kernel::http::Routes::new, http::endpoints)
     }
@@ -717,10 +728,10 @@ fn random_secret() -> Result<Vec<u8>, Error> {
 pub(crate) mod testing {
     //! Đồ dùng chung cho test trong crate này.
 
+    use autoxide_kernel::time::Duration;
     use autoxide_kernel::time::Timestamp;
     /// Bên gửi mail giả dùng chung (testkit).
     pub use autoxide_testkit::FakeMailer;
-    use jiff::SignedDuration;
 
     use std::sync::Arc;
 
@@ -900,7 +911,7 @@ pub(crate) mod testing {
             phone: phone.clone(),
             mailer: mails.clone(),
             translations: translations.clone(),
-            ttl: SignedDuration::from_mins(10),
+            ttl: Duration::from_mins(10),
         });
         Services {
             reauth,
@@ -918,6 +929,28 @@ pub(crate) mod testing {
             tenant: TenantContext::default_on(database.clone()),
             database,
         }
+    }
+
+    /// Trao role `admin` (mọi permission) cho người dùng `user_id` của khách `tenant`.
+    pub async fn grant_admin(tenant: &TenantContext, user_id: uuid::Uuid) {
+        let transaction = tenant.db().begin_write().await.unwrap();
+        crate::role::grant_admin(&transaction, tenant, user_id).await.unwrap();
+        transaction.commit().await.unwrap();
+    }
+
+    /// Thêm liên kết đăng nhập ngoài `external` (nhà cung cấp `provider_id`) cho người dùng `user_id`.
+    pub async fn link_identity(
+        tenant: &TenantContext,
+        user_id: uuid::Uuid,
+        provider_id: uuid::Uuid,
+        external: &crate::oidc::identity::External,
+    ) -> Result<crate::oidc::identity::Identity, autoxide_kernel::error::Error> {
+        let transaction = tenant.db().begin_write().await?;
+        let linked =
+            crate::oidc::identity::insert(&transaction, tenant, user_id, provider_id, external)
+                .await?;
+        transaction.commit().await?;
+        Ok(linked)
     }
 
     /// Token (chuỗi base64url 43 ký tự) trong mail cuối cùng đã gửi.

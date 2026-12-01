@@ -44,6 +44,13 @@ pub struct FakePaymentGateway {
     statement: Mutex<Vec<StatementLine>>,
     /// No `split` and `collection_on_behalf` (to try a cash-flow mode the gateway does not support).
     limited: AtomicBool,
+    /// Number of upcoming `refund` calls the partner takes (records) whose answer is then lost
+    /// (`payment.provider_unavailable`).
+    lost_refund_answers: AtomicUsize,
+    /// The gateway does not refund at all.
+    no_refunds: AtomicBool,
+    /// Number of upcoming `refund` calls the partner refuses for good (`payment.provider_rejected`).
+    refused_refunds: AtomicUsize,
 }
 
 impl FakePaymentGateway {
@@ -59,6 +66,24 @@ impl FakePaymentGateway {
     /// Refunds wait for a webhook instead of finishing at once.
     pub fn refunds_pending(&self, pending: bool) {
         self.refunds_pending.store(pending, Ordering::SeqCst);
+    }
+
+    /// The next `count` refunds reach the partner (it records and makes them) but their answer is lost: the call
+    /// returns `payment.provider_unavailable`. Sending the same refund again then answers
+    /// `payment.refund_already_sent` (409), like partners that deduplicate on the refund id.
+    pub fn lose_refund_answers(&self, count: usize) {
+        self.lost_refund_answers.store(count, Ordering::SeqCst);
+    }
+
+    /// The next `count` refunds are refused for good by the partner (`payment.provider_rejected`, 422), before it
+    /// records them.
+    pub fn refuse_refunds(&self, count: usize) {
+        self.refused_refunds.store(count, Ordering::SeqCst);
+    }
+
+    /// The gateway stops supporting refunds (no `with_refunds`).
+    pub fn without_refunds(&self, without: bool) {
+        self.no_refunds.store(without, Ordering::SeqCst);
     }
 
     /// Removes the gateway's ability to split money and collect on behalf (both are on by default).
@@ -137,9 +162,10 @@ impl PaymentGateway for FakePaymentGateway {
     }
 
     fn capabilities(&self) -> GatewayCapabilities {
-        let basic = GatewayCapabilities::new(&["card", "wallet", "vietqr"])
-            .with_refunds(true)
-            .with_statements();
+        let mut basic = GatewayCapabilities::new(&["card", "wallet", "vietqr"]).with_statements();
+        if !self.no_refunds.load(Ordering::SeqCst) {
+            basic = basic.with_refunds(true);
+        }
         if self.limited.load(Ordering::SeqCst) {
             basic
         } else {
@@ -167,8 +193,26 @@ impl PaymentGateway for FakePaymentGateway {
         intent: &RefundIntent,
     ) -> Result<GatewayRefund, Error> {
         self.take_failure()?;
+        let refused = self
+            .refused_refunds
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |left| left.checked_sub(1))
+            .is_ok();
+        if refused {
+            return Err(autoxide_kernel::unstable::payment::provider_rejected("refund refused"));
+        }
         if let Ok(mut refunds) = self.refunds.lock() {
+            // Như đối tác chống trùng theo id lượt hoàn: lệnh đã nhận thì không làm lại.
+            if refunds.iter().any(|sent| sent.refund_id == intent.refund_id) {
+                return Err(autoxide_kernel::unstable::payment::refund_already_sent(FAKE_PROVIDER));
+            }
             refunds.push(intent.clone());
+        }
+        let lost = self
+            .lost_refund_answers
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |left| left.checked_sub(1))
+            .is_ok();
+        if lost {
+            return Err(provider_unavailable());
         }
         let status = if self.refunds_pending.load(Ordering::SeqCst) {
             RefundStatus::Pending

@@ -5,10 +5,11 @@ use std::marker::PhantomData;
 use sea_orm::sea_query::{self, LockType, Query, SelectStatement};
 use uuid::Uuid;
 
+use super::grouped::Grouped;
 use super::handle::{AcceptedBy, Access, Handle, Tx, tenant_of_handle};
 use super::record::{
     Col, Cond, On, Record, Scope as _, Selection, SubOrigin, Subs, count, foreign_sub,
-    global_check, global_refused, table, tenant_filter,
+    global_check, global_refused, qualified, table, tenant_filter,
 };
 use super::value::{DbValue, FromRow, Row, SortKey, TieKey, UuidKey};
 use crate::error::Error;
@@ -38,8 +39,10 @@ pub trait Queries: Handle + Sized {
             handle: self,
             statement,
             joined: Vec::new(),
+            left_joined: Vec::new(),
             error,
             within: None,
+            shaped: false,
             _marker: PhantomData,
         }
     }
@@ -94,17 +97,21 @@ impl<S: Record, T> Sub<S, T> {
 /// A `SELECT` of rows of `R`, built step by step.
 #[non_exhaustive]
 pub struct Find<'h, H, R> {
-    handle: &'h H,
-    statement: SelectStatement,
+    pub(super) handle: &'h H,
+    pub(super) statement: SelectStatement,
     joined: Vec<&'static str>,
-    error: Option<Error>,
-    within: Option<std::time::Duration>,
+    left_joined: Vec<&'static str>,
+    pub(super) error: Option<Error>,
+    pub(super) within: Option<std::time::Duration>,
+    // Câu đã có ORDER BY hay LIMIT (từ `order_*` / `limit`): `Grouped::page_ranked` tự sắp và tự đặt trần nên từ
+    // chối câu đã có — thứ tự cũ đứng trước sẽ quyết trang và con trỏ bỏ nhóm âm thầm.
+    pub(super) shaped: bool,
     _marker: PhantomData<fn() -> R>,
 }
 
 impl<'h, H: Handle, R: Record> Find<'h, H, R> {
     // Điều kiện mang subquery của handle khác (khách khác, hay "mọi khách") thì từ chối khi chạy.
-    fn check(&mut self, subs: &[SubOrigin]) {
+    pub(super) fn check(&mut self, subs: &[SubOrigin]) {
         if self.error.is_none() {
             self.error = foreign_sub(subs, self.handle.access().tenant());
         }
@@ -119,15 +126,16 @@ impl<'h, H: Handle, R: Record> Find<'h, H, R> {
     }
 
     /// `INNER JOIN S ON …`. `S` is a table of the same module (the derive refuses records of other modules'
-    /// tables) and is filtered by tenant too.
+    /// tables) and is filtered by tenant too; on a handle over every tenant, a row of `S` only matches a row of the
+    /// same tenant.
     #[must_use]
     pub fn join<S: Record>(mut self, on: On<R, S>) -> Self
     where
         S::Scope: AcceptedBy<H::Access>,
     {
         let mut condition = sea_query::Condition::all().add(on.expr);
-        if let Some(tenant) = tenant_of_handle::<H, S>(self.handle) {
-            condition = condition.add(tenant_filter::<S>(tenant));
+        if let Some(same_tenant) = same_tenant::<H, R, S>(self.handle) {
+            condition = condition.add(same_tenant);
         }
         if self.error.is_none() {
             self.error = global_check::<S>().map(global_refused);
@@ -137,7 +145,62 @@ impl<'h, H: Handle, R: Record> Find<'h, H, R> {
         self
     }
 
-    /// A condition on a record joined with [`join`](Self::join).
+    /// `LEFT JOIN S ON …`: every row of the query stays, with `S`'s columns `NULL` when no row of `S` matches. `on`
+    /// links `S` to `R` or to a record joined before (`R::ID.eq_col(S::R_ID)`, then `S::T_ID.eq_col(T::ID)`). The
+    /// tenant filter of `S` goes into the `ON` condition, not into `WHERE`: a row of another tenant never matches,
+    /// and a row of `R` without a match is kept. On a handle over every tenant, a row of `S` only matches a row of `A`
+    /// of the same tenant. Read `S`'s columns with [`Col::left_joined`](super::Col::left_joined).
+    #[must_use]
+    pub fn left_join<A: Record, S: Record>(mut self, on: On<A, S>) -> Self
+    where
+        S::Scope: AcceptedBy<H::Access>,
+    {
+        let known = A::TABLE == R::TABLE
+            || self.joined.contains(&A::TABLE)
+            || self.left_joined.contains(&A::TABLE);
+        if !known && self.error.is_none() {
+            self.error = Some(Error::internal(format!(
+                "`{}` is joined on `{}`, which is not in the query",
+                S::TABLE,
+                A::TABLE
+            )));
+        }
+        let mut condition = sea_query::Condition::all().add(on.expr);
+        if let Some(same_tenant) = same_tenant::<H, A, S>(self.handle) {
+            condition = condition.add(same_tenant);
+        }
+        if self.error.is_none() {
+            self.error = global_check::<S>().map(global_refused);
+        }
+        self.statement.left_join(table::<S>(), condition);
+        self.left_joined.push(S::TABLE);
+        self
+    }
+
+    // Cột của bảng nối được chọn phải thuộc bảng đã nối; đọc kiểu không `Option` thì phải là INNER JOIN.
+    fn check_joined(&mut self, tables: &[(&'static str, bool)]) {
+        for (table, inner) in tables {
+            if self.error.is_some() {
+                return;
+            }
+            if self.joined.contains(table) {
+                continue;
+            }
+            self.error = Some(if self.left_joined.contains(table) && *inner {
+                Error::internal(format!(
+                    "`{table}` is left-joined: select its columns with `left_joined()`"
+                ))
+            } else if self.left_joined.contains(table) {
+                continue;
+            } else {
+                Error::internal(format!("`{table}` is selected but not joined"))
+            });
+        }
+    }
+
+    /// A condition on a record joined with [`join`](Self::join). Only inner-joined records are accepted: a
+    /// condition in `WHERE` on a [`left_join`](Self::left_join)ed record would drop the rows it keeps, so put such
+    /// a condition into the `on` of the left join instead.
     pub fn filter_joined<S: Record>(mut self, condition: Cond<S>) -> Result<Self, Error> {
         if !self.joined.contains(&S::TABLE) {
             return Err(Error::internal(format!("`{}` is filtered but not joined", S::TABLE)));
@@ -151,6 +214,7 @@ impl<'h, H: Handle, R: Record> Find<'h, H, R> {
     #[must_use]
     pub fn order_asc<T: DbValue>(mut self, column: Col<R, T>) -> Self {
         self.statement.order_by_expr(column.sq(), sea_query::Order::Asc);
+        self.shaped = true;
         self
     }
 
@@ -158,6 +222,7 @@ impl<'h, H: Handle, R: Record> Find<'h, H, R> {
     #[must_use]
     pub fn order_desc<T: DbValue>(mut self, column: Col<R, T>) -> Self {
         self.statement.order_by_expr(column.sq(), sea_query::Order::Desc);
+        self.shaped = true;
         self
     }
 
@@ -165,6 +230,7 @@ impl<'h, H: Handle, R: Record> Find<'h, H, R> {
     #[must_use]
     pub fn limit(mut self, limit: u64) -> Self {
         self.statement.limit(limit);
+        self.shaped = true;
         self
     }
 
@@ -207,11 +273,26 @@ impl<'h, H: Handle, R: Record> Find<'h, H, R> {
     /// reads as the tuple of the selected types.
     pub fn select<S: Selection<R>>(mut self, selection: S) -> Grouped<'h, H, R, S::Out> {
         self.statement.clear_selects();
+        self.check_joined(&selection.joined_tables());
+        let mut selected = Vec::new();
+        for (expr, subs) in selection.exprs() {
+            self.check(&subs);
+            self.statement.expr(expr.clone());
+            selected.push(expr);
+        }
+        Grouped::new(self, selected)
+    }
+
+    /// Whole rows of `R` plus `selection` (columns of joined records, expressions): each row reads as
+    /// `(R, (…))`. For a query that needs the row and a few joined values in one round trip, such as the signed-in
+    /// user with their roles (`left_join` + [`Col::left_joined`](super::Col::left_joined)).
+    pub fn with<S: Selection<R>>(mut self, selection: S) -> With<'h, H, R, S::Out> {
+        self.check_joined(&selection.joined_tables());
         for (expr, subs) in selection.exprs() {
             self.check(&subs);
             self.statement.expr(expr);
         }
-        Grouped { find: self, _marker: PhantomData }
+        With { find: self, _marker: PhantomData }
     }
 
     /// One page ordered by the ID column `id` (UUIDv7, so newest first under `Order::Desc`), with the same
@@ -587,46 +668,36 @@ pub trait HasId: Record {
     fn id(&self) -> Uuid;
 }
 
-/// A `select((…))` with optional `group_by`, read as tuples.
+/// Whole rows plus extra columns ([`Find::with`]), read as `(R, Out)`.
 #[non_exhaustive]
-pub struct Grouped<'h, H, R, Out> {
+pub struct With<'h, H, R, Out> {
     find: Find<'h, H, R>,
     _marker: PhantomData<fn() -> Out>,
 }
 
-impl<H: Handle, R: Record, Out: FromRow> Grouped<'_, H, R, Out> {
-    /// `GROUP BY column`.
-    #[must_use]
-    pub fn group_by<T: DbValue>(mut self, column: Col<R, T>) -> Self {
-        self.find.statement.add_group_by([column.sq()]);
-        self
-    }
-
-    /// `ORDER BY column ASC`.
+impl<H: Handle, R: Record, Out: FromRow> With<'_, H, R, Out> {
+    /// `ORDER BY column ASC` (a column of `R`).
     #[must_use]
     pub fn order_asc<T: DbValue>(mut self, column: Col<R, T>) -> Self {
-        self.find.statement.order_by_expr(column.sq(), sea_query::Order::Asc);
+        self.find = self.find.order_asc(column);
         self
     }
 
-    /// `ORDER BY column DESC`.
-    #[must_use]
-    pub fn order_desc<T: DbValue>(mut self, column: Col<R, T>) -> Self {
-        self.find.statement.order_by_expr(column.sq(), sea_query::Order::Desc);
-        self
-    }
-
-    /// Every row.
-    pub async fn all(self) -> Result<Vec<Out>, Error> {
+    /// Runs it.
+    pub async fn all(self) -> Result<Vec<(R, Out)>, Error> {
         if let Some(error) = self.find.error {
             return Err(error);
         }
-        read_rows(self.find.handle, &self.find.statement, self.find.within, Out::from_row).await
+        let offset = R::COLUMNS.len();
+        read_rows(self.find.handle, &self.find.statement, self.find.within, |row| {
+            Ok((R::read(row)?, Out::from_row_at(row, offset)?))
+        })
+        .await
     }
 }
 
 // Đọc mọi dòng của câu, có trần thời gian khi `within` có giá trị (`super::bounded`).
-async fn read_rows<H: Handle, T>(
+pub(super) async fn read_rows<H: Handle, T>(
     handle: &H,
     statement: &SelectStatement,
     within: Option<std::time::Duration>,
@@ -639,4 +710,18 @@ async fn read_rows<H: Handle, T>(
         None => connection.all(statement).await?,
     };
     rows.iter().map(|row| read(&Row(row))).collect()
+}
+
+// Điều kiện khách của bảng nối `S` (đặt trong `ON`): handle của một khách lọc `S` theo khách đó; handle mọi khách
+// (`EveryTenant`) không có khách để lọc, nên buộc dòng của `S` cùng khách với dòng `A` nó nối vào — nối theo ID thôi
+// thì dòng của khách khác trùng ID sẽ khớp.
+fn same_tenant<H: Handle, A: Record, S: Record>(handle: &H) -> Option<sea_query::Expr>
+where
+    S::Scope: AcceptedBy<H::Access>,
+{
+    if let Some(tenant) = tenant_of_handle::<H, S>(handle) {
+        return Some(tenant_filter::<S>(tenant));
+    }
+    (A::Scope::TENANT && S::Scope::TENANT)
+        .then(|| sea_query::ExprTrait::eq(qualified::<S>("tenant_id"), qualified::<A>("tenant_id")))
 }

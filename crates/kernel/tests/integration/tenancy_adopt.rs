@@ -368,3 +368,63 @@ async fn adopt_tu_choi_khi_quen_index_cu() {
     .await
     .unwrap();
 }
+
+/// Dòng `NO_TENANT` (việc của cả database, vd job theo lịch) không phải của khách nào: `down` giữ nó, không từ chối
+/// (ma trận nâng cấp: `rollback --to 0.14.0` từng hỏng vì job theo lịch trong `newsletter_jobs`).
+#[tokio::test]
+async fn adopt_down_giu_dong_cua_ca_database() {
+    TestDatabase::run(async |test| {
+        let (database, _, _) = seeded(test).await;
+        full().up(&database).await.unwrap();
+        run(
+            &database,
+            "INSERT INTO demo_parent (tenant_id, id, name) VALUES (?, ?, ?)",
+            vec![
+                autoxide_kernel::tenancy::NO_TENANT.as_uuid().into(),
+                Uuid::now_v7().into(),
+                "whole database".into(),
+            ],
+        )
+        .await;
+        // Cùng khoá với dòng của khách mặc định (`demo_kv.key`, unique khi bỏ `tenant_id`): bản `NO_TENANT` bị bỏ, bản
+        // của khách mặc định giữ nguyên.
+        run(
+            &database,
+            "INSERT INTO demo_kv (tenant_id, key, value) VALUES (?, ?, ?)",
+            vec![autoxide_kernel::tenancy::NO_TENANT.as_uuid().into(), "k".into(), "twin".into()],
+        )
+        .await;
+        full().down(&database, "demo", 1).await.unwrap();
+        assert_eq!(count(&database, "SELECT COUNT(*) FROM demo_parent").await, 2);
+        assert_eq!(count(&database, "SELECT COUNT(*) FROM demo_kv").await, 1);
+        assert_eq!(count(&database, "SELECT COUNT(*) FROM demo_kv WHERE value = 'v'").await, 1);
+    })
+    .await
+    .unwrap();
+}
+
+/// Bản `NO_TENANT` trùng khoá ở bảng mà bảng khác trỏ khoá ngoại vào (`demo_child` → `demo_parent`, `ON DELETE
+/// CASCADE`): không xoá (có thể kéo theo dòng của khách mặc định), từ chối và không đổi gì.
+#[tokio::test]
+async fn adopt_down_khong_xoa_ban_trung_khoa_dang_duoc_tham_chieu() {
+    TestDatabase::run(async |test| {
+        let (database, _, _) = seeded(test).await;
+        full().up(&database).await.unwrap();
+        run(
+            &database,
+            "INSERT INTO demo_parent (tenant_id, id, name) VALUES (?, ?, ?)",
+            vec![
+                autoxide_kernel::tenancy::NO_TENANT.as_uuid().into(),
+                Uuid::now_v7().into(),
+                "Ada".into(),
+            ],
+        )
+        .await;
+        let refused = full().down(&database, "demo", 1).await.unwrap_err();
+        assert!(refused.to_string().contains("cannot be removed safely"), "{refused}");
+        assert_eq!(count(&database, "SELECT COUNT(*) FROM demo_parent").await, 2);
+        assert_eq!(count(&database, "SELECT COUNT(*) FROM demo_child").await, 1);
+    })
+    .await
+    .unwrap();
+}

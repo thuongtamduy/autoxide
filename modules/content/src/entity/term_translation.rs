@@ -1,17 +1,14 @@
 //! Bảng `content_term_translations`: tên, slug, mô tả của term theo ngôn ngữ.
 
-use sea_orm::entity::prelude::*;
+use uuid::Uuid;
 
-#[sea_orm::model]
-#[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-#[sea_orm(table_name = "content_term_translations")]
-pub struct Model {
+/// Dòng của `content_term_translations` (lớp `db` của kernel, D-20261126-kernel-data-layer).
+#[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "content_term_translations", scope = tenant)]
+pub(crate) struct TermTranslationRow {
     /// Khách sở hữu dòng (bước 33), cột đầu của khoá chính.
-    #[sea_orm(primary_key, auto_increment = false)]
-    pub tenant_id: Uuid,
-    #[sea_orm(primary_key, auto_increment = false)]
+    pub tenant_id: autoxide_kernel::db::TenantKey,
     pub term_id: Uuid,
-    #[sea_orm(primary_key, auto_increment = false)]
     pub locale: String,
     pub taxonomy: String,
     pub name: String,
@@ -19,12 +16,4 @@ pub struct Model {
     pub description: String,
     pub meta_title: String,
     pub meta_description: String,
-}
-
-impl ActiveModelBehavior for ActiveModel {}
-
-impl autoxide_kernel::tenancy::TenantScoped for Entity {
-    fn tenant_column() -> Self::Column {
-        Column::TenantId
-    }
 }

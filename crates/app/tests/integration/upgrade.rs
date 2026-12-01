@@ -19,6 +19,9 @@ use std::process::{Child, Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
 use autoxide_testkit::TestDatabase;
+
+// Kịch bản chỉ chạy từ bản phát hành ngay trước (ma trận nâng cấp của CI).
+mod matrix;
 use sea_orm::DbBackend;
 use serde_json::{Value, json};
 
@@ -163,6 +166,8 @@ fn current(directory: &Path, environment: &[(String, String)], arguments: &[&str
         .current_dir(directory)
         .env_clear()
         .envs(environment.iter().map(|(key, value)| (key.as_str(), value.as_str())))
+        // `doctor` của bản này không hỏi GitHub trong test.
+        .env("AUTOXIDE_UPDATE_CHECK", "false")
         .output()
         .unwrap()
 }

@@ -173,7 +173,7 @@ pub(crate) fn task(service: Arc<CatalogService>) -> Task {
 
 struct LoadTask(Arc<CatalogService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl TaskRun for LoadTask {
     async fn run(&self, args: &TaskArgs) -> Result<String, Error> {
         let text = match (args.get("path"), args.get("pack").unwrap_or("vn")) {
@@ -212,7 +212,7 @@ impl TaskRun for LoadTask {
 /// tờ hết hạn theo ngày, không có event nào báo).
 pub(crate) struct RefreshDocuments(pub(crate) Arc<CatalogService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for RefreshDocuments {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let rows: Vec<(Uuid, Uuid)> = product_document::Entity::find()

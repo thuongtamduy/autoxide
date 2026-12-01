@@ -5,10 +5,10 @@
 
 use std::collections::HashMap;
 
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::resource::{Resource, ResourceResolver};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder};
+use autoxide_kernel::tenancy::TenantContext;
 use uuid::Uuid;
 
 use crate::entity::{promotion, translation};
@@ -36,17 +36,17 @@ impl ResourceResolver for PromotionResolver {
         if wanted.is_empty() {
             return Ok(HashMap::new());
         }
-        let read = tenant.database().read();
-        let rows = promotion::Entity::find()
-            .filter(promotion::Column::Id.is_in(wanted.clone()))
-            .scoped(tenant)
-            .all(read)
+        let read = tenant.db().read();
+        let rows = read
+            .find::<promotion::Model>()
+            .filter(promotion::Model::ID.is_in(wanted.clone()))
+            .all()
             .await?;
-        let texts = translation::Entity::find()
-            .filter(translation::Column::PromotionId.is_in(wanted))
-            .scoped(tenant)
-            .order_by_asc(translation::Column::Id)
-            .all(read)
+        let texts = read
+            .find::<translation::Model>()
+            .filter(translation::Model::PROMOTION_ID.is_in(wanted))
+            .order_asc(translation::Model::ID)
+            .all()
             .await?;
         let now = crate::service::now();
         Ok(rows

@@ -14,7 +14,6 @@ use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::tenancy::{Site, SiteQuery};
 use autoxide_kernel::version::{IfMatch, Tagged};
-use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
@@ -316,7 +315,7 @@ pub(crate) async fn public_type_entries(
     Query(query): Query<TypeEntriesQuery>,
     Query(paging): Query<PageQuery>,
     Query(raw): Query<std::collections::HashMap<String, String>>,
-) -> Result<Response, Error> {
+) -> Result<autoxide_kernel::http::PublicCache<Page<PublicEntryResponse>>, Error> {
     let mut problems = Vec::new();
     let languages = service.site_languages(&tenant, &site).await?;
     let locale = service.check_locale(&languages, query.locale.as_deref(), "locale", &mut problems);
@@ -329,7 +328,7 @@ pub(crate) async fn public_type_entries(
     let (_, found) =
         service.public_type_entries(&tenant, &site, &key, &locale, &filters, &page).await?;
     let page = views(&service, &tenant, found).await?;
-    Ok(public_cache(page.into_response()))
+    Ok(public_cache(page))
 }
 
 /// What the new content type is for.

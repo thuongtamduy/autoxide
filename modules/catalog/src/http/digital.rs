@@ -7,41 +7,39 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{
+    Headers, NoContent, Params, Path, Query, Routes, Schema, State, StreamedDownload, ValidJson,
+    Validate, endpoint,
+};
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
 use autoxide_kernel::response::{Created, Data, Problem};
+use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
-use axum::body::Body;
-use axum::extract::{Path, Query, State};
-use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
-use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
-use utoipa::{IntoParams, ToSchema};
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::digital::{FileLink, GrantView, NewAsset, token_path};
 use crate::entity::digital_asset;
 use crate::service::CatalogService;
 
-pub(crate) fn routes(service: Arc<CatalogService>) -> OpenApiRouter {
-    OpenApiRouter::new()
-        .routes(routes!(list_assets, attach_asset))
-        .routes(routes!(remove_asset))
-        .routes(routes!(list_order_downloads))
-        .routes(routes!(revoke_order_downloads))
-        .routes(routes!(reissue_order_downloads))
-        .routes(routes!(list_my_downloads))
-        .routes(routes!(use_my_download))
-        .routes(routes!(use_download_token))
-        .routes(routes!(download_file))
-        .with_state(service)
+pub(crate) fn routes(service: Arc<CatalogService>) -> Routes {
+    routes![
+        list_assets,
+        attach_asset,
+        remove_asset,
+        list_order_downloads,
+        revoke_order_downloads,
+        reissue_order_downloads,
+        list_my_downloads,
+        use_my_download,
+        use_download_token,
+        download_file,
+    ]
+    .with_state(service)
 }
 
 /// A file of a digital product variant.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = CatalogDigitalAsset)]
 pub(crate) struct AssetResponse {
     pub id: Uuid,
@@ -79,7 +77,7 @@ impl From<digital_asset::Model> for AssetResponse {
 }
 
 /// Attach a file to a digital variant.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = CatalogAttachDigitalAsset)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct AttachAssetRequest {
@@ -94,7 +92,7 @@ pub(crate) struct AttachAssetRequest {
 }
 
 /// The right of a buyer to download one file of one order line.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = CatalogDownloadGrant)]
 pub(crate) struct GrantResponse {
     pub id: Uuid,
@@ -135,7 +133,7 @@ impl From<GrantView> for GrantResponse {
 }
 
 /// A short-lived address of the file, after one download was spent.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = CatalogDownloadLink)]
 pub(crate) struct LinkResponse {
     /// Path (under the same host) to `GET` the file; works without signing in until `expires_at`,
@@ -159,7 +157,7 @@ impl From<FileLink> for LinkResponse {
 }
 
 /// How many rights were revoked.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = CatalogDownloadsRevoked)]
 pub(crate) struct RevokedResponse {
     pub revoked: u64,
@@ -169,12 +167,11 @@ pub(crate) struct RevokedResponse {
 ///
 /// Requires `catalog.products.read` on the unit owning the product. Newest first unless
 /// `order=asc`; paged with `limit` / `cursor`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/variants/{id}/digital-assets",
-    extensions(("x-permissions" = json!(["catalog.products.read"]))),
+    permission = "catalog.products.read",
     operation_id = "list_catalog_digital_assets",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the variant."), PageQuery),
     responses(
         (status = 200, description = "One page of the files.", body = Page<AssetResponse>),
@@ -204,12 +201,11 @@ async fn list_assets(
 /// `files.manage`). Upload the file first with `POST /api/v1/files`; its content is copied, so the
 /// product keeps working if the uploaded file is deleted. A digital product needs at least one
 /// file before it can be put on sale.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/variants/{id}/digital-assets",
-    extensions(("x-permissions" = json!(["catalog.products.write"]))),
+    permission = "catalog.products.write",
     operation_id = "attach_catalog_digital_asset",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the variant.")),
     request_body = AttachAssetRequest,
     responses(
@@ -243,12 +239,12 @@ async fn attach_asset(
 /// still download it, and for the last file of a product on sale.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/digital-assets/{id}",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["catalog.products.write"]))),
+    approval = "agent",
+    permission = "catalog.products.write",
     operation_id = "remove_catalog_digital_asset",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the file.")),
     responses(
         (status = 204, description = "Removed."),
@@ -263,9 +259,9 @@ async fn remove_asset(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
-) -> Result<StatusCode, Error> {
+) -> Result<NoContent, Error> {
     service.remove_asset(&tenant, &principal, id).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(NoContent)
 }
 
 /// List the download rights of an order.
@@ -273,12 +269,11 @@ async fn remove_asset(
 /// Requires `catalog.downloads.manage` on the unit owning the products; only the rights you
 /// manage are listed. Tokens are never shown here: use the reissue endpoint to send new ones.
 /// Newest first unless `order=asc`; paged with `limit` / `cursor`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/orders/{id}/downloads",
-    extensions(("x-permissions" = json!(["catalog.downloads.manage"]))),
+    permission = "catalog.downloads.manage",
     operation_id = "list_catalog_order_downloads",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the order (module `orders`)."), PageQuery),
     responses(
         (status = 200, description = "One page of the rights.", body = Page<GrantResponse>),
@@ -306,12 +301,11 @@ async fn list_order_downloads(
 /// Requires `catalog.downloads.manage` on the unit owning the products. Tokens and file
 /// addresses already handed out stop working at once. Cancelling or refunding the order in module
 /// `orders` does this by itself.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/orders/{id}/downloads/revoke",
-    extensions(("x-permissions" = json!(["catalog.downloads.manage"]))),
+    permission = "catalog.downloads.manage",
     operation_id = "revoke_catalog_order_downloads",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the order (module `orders`).")),
     responses(
         (status = 200, description = "Revoked; `revoked` is 0 when they already were.", body = Data<RevokedResponse>),
@@ -336,12 +330,11 @@ async fn revoke_order_downloads(
 /// (not revoked, not expired): a new token replaces the old one, downloads left and expiry stay.
 /// The answer is the only time the new `token_path` is shown — send it to the buyer (e.g. a
 /// buyer without an account who lost the link).
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/orders/{id}/downloads/reissue",
-    extensions(("x-permissions" = json!(["catalog.downloads.manage"]))),
+    permission = "catalog.downloads.manage",
     operation_id = "reissue_catalog_order_downloads",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the order (module `orders`).")),
     responses(
         (status = 200, description = "The rights with their new `token_path`.", body = Data<Vec<GrantResponse>>),
@@ -363,12 +356,11 @@ async fn reissue_order_downloads(
 /// List your download rights.
 ///
 /// Any signed-in buyer; only the rights of your own paid orders, newest first.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/downloads",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "list_my_catalog_downloads",
-    security(("bearer" = [])),
     params(PageQuery),
     responses(
         (status = 200, description = "One page of rights.", body = Page<GrantResponse>),
@@ -389,12 +381,11 @@ async fn list_my_downloads(
 /// Spend one download of one of your rights.
 ///
 /// Any signed-in buyer, for a right of their own order. Answers a short-lived address of the file.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/downloads/{id}",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "use_my_catalog_download",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the download right.")),
     responses(
         (status = 200, description = "One download spent; `url` serves the file.", body = Data<LinkResponse>),
@@ -417,10 +408,10 @@ async fn use_my_download(
 ///
 /// No sign-in needed: the token of the download link the buyer received is the proof. Answers a
 /// short-lived address of the file (`AUTOXIDE_CATALOG_DOWNLOAD_LINK_SECONDS`).
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/public/downloads/{token}",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "use_catalog_download_token",
     security(()),
     params(("token" = String, Path, description = "Token of the download link.")),
@@ -440,7 +431,7 @@ async fn use_download_token(
 }
 
 /// Signature of a file address.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct SignedQuery {
     /// Expiry, Unix seconds.
@@ -453,10 +444,10 @@ pub(crate) struct SignedQuery {
 ///
 /// No sign-in needed; the address comes from spending a download and is valid until `exp`. Send
 /// `Range: bytes=…` to resume (one range). Does not spend a download.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/public/downloads/{id}/file",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "download_catalog_digital_file",
     security(()),
     params(("id" = Uuid, Path, description = "Id of the download right."), SignedQuery),
@@ -472,47 +463,21 @@ async fn download_file(
     tenant: TenantContext,
     Path(id): Path<Uuid>,
     Query(query): Query<SignedQuery>,
-    headers: HeaderMap,
-) -> Result<Response, Error> {
-    let range = headers.get(header::RANGE).and_then(|value| value.to_str().ok());
+    headers: Headers,
+) -> Result<StreamedDownload, Error> {
+    let range = headers.get("range");
     let served = service.signed_file(&tenant, id, query.exp, &query.sig, range).await?;
-    let total = served.asset.size;
-    let status = if served.range.is_some() { StatusCode::PARTIAL_CONTENT } else { StatusCode::OK };
-    let mut response = (status, Body::from_stream(served.file.content)).into_response();
-    let headers = response.headers_mut();
-    let content_type = HeaderValue::from_str(&served.asset.content_type)
-        .unwrap_or_else(|_| HeaderValue::from_static("application/octet-stream"));
-    headers.insert(header::CONTENT_TYPE, content_type);
-    headers.insert(header::CONTENT_LENGTH, HeaderValue::from(served.file.size));
-    headers.insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
-    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("private, no-store"));
-    if let Some(range) = &served.range
-        && let Ok(value) =
-            HeaderValue::from_str(&format!("bytes {}-{}/{total}", range.start, range.end - 1))
-    {
-        headers.insert(header::CONTENT_RANGE, value);
+    let total = u64::try_from(served.asset.size).unwrap_or(0);
+    let mut download = StreamedDownload::new(
+        served.file.content,
+        served.asset.content_type.clone(),
+        served.asset.file_name.clone(),
+    )
+    .length(served.file.size)
+    .accept_ranges()
+    .cache_control("private, no-store");
+    if let Some(range) = &served.range {
+        download = download.range(range.start, range.end, total);
     }
-    headers.insert(header::CONTENT_DISPOSITION, disposition(&served.asset.file_name));
-    Ok(response)
-}
-
-/// `Content-Disposition: attachment` với tên file: bản ASCII thay ký tự lạ bằng `_`, bản UTF-8
-/// theo RFC 5987 (`filename*`) cho tên có dấu.
-fn disposition(name: &str) -> HeaderValue {
-    let ascii: String = name
-        .chars()
-        .map(|c| if c.is_ascii_graphic() && c != '"' && c != '\\' || c == ' ' { c } else { '_' })
-        .collect();
-    let encoded: String = name
-        .bytes()
-        .map(|byte| {
-            if byte.is_ascii_alphanumeric() || b".-_~".contains(&byte) {
-                (byte as char).to_string()
-            } else {
-                format!("%{byte:02X}")
-            }
-        })
-        .collect();
-    HeaderValue::from_str(&format!("attachment; filename=\"{ascii}\"; filename*=UTF-8''{encoded}"))
-        .unwrap_or_else(|_| HeaderValue::from_static("attachment"))
+    Ok(download)
 }

@@ -260,3 +260,48 @@ async fn no_store_danh_dau_moi_response_ke_ca_loi() {
     .await
     .unwrap();
 }
+
+/// Echo the length of the raw body.
+#[endpoint(post, path = "/echo", public, responses((status = 200, description = "Length.", body = String)))]
+async fn echo(body: autoxide_kernel::http::Body) -> String {
+    body.0.len().to_string()
+}
+
+/// Send the browser on.
+#[endpoint(get, path = "/go", public, responses((status = 302, description = "Elsewhere.")))]
+async fn go() -> autoxide_kernel::http::Redirect {
+    autoxide_kernel::http::Redirect::found("https://example.com/next?a=1")
+}
+
+struct Raw;
+
+impl Module for Raw {
+    fn name(&self) -> &'static str {
+        "raw"
+    }
+
+    fn endpoints(&self) -> Routes {
+        routes![echo, go]
+    }
+}
+
+#[tokio::test]
+async fn body_tho_va_chuyen_huong() {
+    TestDatabase::run(async |test| {
+        let app = TestApp::builder(test).module(Raw).build().await.unwrap();
+        let answer = app
+            .request(axum::http::Method::POST, "/api/v1/raw/echo")
+            .header("content-type", "application/x-www-form-urlencoded")
+            .body(axum::body::Body::from("a=1&b=2"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(answer.status(), StatusCode::OK);
+        assert_eq!(answer.text(), "7");
+        let moved = app.get("/api/v1/raw/go").send().await.unwrap();
+        assert_eq!(moved.status(), StatusCode::FOUND);
+        assert_eq!(moved.headers()["location"], "https://example.com/next?a=1");
+    })
+    .await
+    .unwrap();
+}

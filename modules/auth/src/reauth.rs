@@ -6,8 +6,8 @@
 //! Token lưu ở bảng `auth_tokens` (kernel, D-117) với mục đích `reauth`, chủ là ID người dùng;
 //! dùng ở người khác hay sau khi hết hạn thì như token lạ.
 
+use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
 use std::sync::Arc;
 
 use autoxide_kernel::error::{Error, FieldError};
@@ -64,7 +64,7 @@ pub(crate) struct Reauthentication {
     pub mailer: Arc<dyn Mailer>,
     pub translations: Translations,
     /// Hạn của token (`AUTOXIDE_AUTH_REAUTH_MINUTES`).
-    pub ttl: SignedDuration,
+    pub ttl: Duration,
 }
 
 impl Reauthentication {
@@ -116,7 +116,7 @@ impl Reauthentication {
                 None
             }
         };
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         let issued = tokens()
             .issue(&transaction, tenant, PURPOSE, &user_id.to_string(), None, self.ttl)
             .await?;
@@ -139,7 +139,7 @@ pub(crate) async fn consume(
     user_id: Uuid,
     token: &str,
 ) -> Result<(), Error> {
-    let transaction = tenant.database().begin_write().await?;
+    let transaction = tenant.db().begin_write().await?;
     let consumed = tokens().consume(&transaction, tenant, PURPOSE, token.trim()).await?;
     if consumed.is_none_or(|consumed| consumed.subject != user_id.to_string()) {
         transaction.rollback().await?;

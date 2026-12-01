@@ -20,20 +20,16 @@
 //! của phần thô.
 
 use autoxide_kernel::access::Realm;
+use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
 use std::sync::Arc;
 
+use autoxide_kernel::db::{Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
-use autoxide_kernel::rows;
-use sea_orm::sea_query::Expr;
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, PaginatorTrait, QueryFilter, Set,
-};
+use autoxide_kernel::pagination::{Page, PageRequest};
 use uuid::Uuid;
 
-use super::entity::{self, Column, Entity};
+use super::entity::RefreshTokenRow;
 use crate::api::User;
 use crate::token::{self, AccessTokens};
 use crate::user::UserService;
@@ -42,7 +38,7 @@ use super::{LoginThrottle, challenge};
 use crate::events;
 use crate::mfa::MfaService;
 use autoxide_kernel::event::{Actor, Outbox};
-use autoxide_kernel::tenancy::{DatabaseRegistry, ScopeExt, TenantContext};
+use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext};
 use autoxide_kernel::unstable::tenancy::link_token;
 use serde_json::json;
 
@@ -84,8 +80,8 @@ pub(crate) struct Session {
     pub expires_at: Timestamp,
 }
 
-impl From<entity::Model> for Session {
-    fn from(row: entity::Model) -> Self {
+impl From<RefreshTokenRow> for Session {
+    fn from(row: RefreshTokenRow) -> Self {
         Session {
             id: row.family_id,
             user_agent: row.user_agent,
@@ -104,7 +100,7 @@ const USER_AGENT_MAX_CHARS: usize = 255;
 pub(crate) struct SessionService {
     users: Arc<UserService>,
     access_tokens: AccessTokens,
-    refresh_token_ttl: SignedDuration,
+    refresh_token_ttl: Duration,
     throttle: LoginThrottle,
     mfa: Arc<MfaService>,
     outbox: Outbox,
@@ -144,8 +140,7 @@ impl SessionService {
         outbox: Outbox,
         databases: DatabaseRegistry,
     ) -> Result<Self, Error> {
-        let refresh_token_ttl = SignedDuration::try_from(refresh_token_ttl)
-            .map_err(|error| Error::internal(format!("refresh token lifetime: {error}")))?;
+        let refresh_token_ttl = Duration::from_std(refresh_token_ttl);
         Ok(SessionService {
             users,
             access_tokens,
@@ -168,7 +163,7 @@ impl SessionService {
     pub(crate) async fn refresh_token_ttl(
         &self,
         tenant: &TenantContext,
-    ) -> Result<SignedDuration, Error> {
+    ) -> Result<Duration, Error> {
         self.policy.session_ttl(tenant, self.refresh_token_ttl).await
     }
 
@@ -213,8 +208,7 @@ impl SessionService {
             // Mật khẩu đúng: trả lại lượt vừa xin, nhưng chưa xoá các lần sai trước — đúng
             // mật khẩu mới là nửa đường.
             self.throttle.refund_login(tenant, email, ip).await?;
-            let write = tenant.database().write();
-            let raw = challenge::open(write, tenant, user.id, now()).await?;
+            let raw = challenge::open(tenant, user.id, now()).await?;
             return Ok(LoginOutcome::MfaRequired {
                 mfa_token: link_token(tenant, &raw),
                 expires_in: challenge::CHALLENGE_TTL_SECONDS.unsigned_abs(),
@@ -310,8 +304,7 @@ impl SessionService {
             return Err(crate::user::user_disabled());
         }
         if self.mfa.status(tenant, user.id).await?.totp_enabled {
-            let write = tenant.database().write();
-            let raw = challenge::open(write, tenant, user.id, now()).await?;
+            let raw = challenge::open(tenant, user.id, now()).await?;
             return Ok(LoginOutcome::MfaRequired {
                 mfa_token: link_token(tenant, &raw),
                 expires_in: challenge::CHALLENGE_TTL_SECONDS.unsigned_abs(),
@@ -433,9 +426,7 @@ impl SessionService {
         code: &str,
         user_agent: Option<&str>,
     ) -> Result<Tokens, Error> {
-        let write = tenant.database().write();
-        let (challenge_id, user_id) =
-            challenge::claim_attempt(write, tenant, mfa_token, now()).await?;
+        let (challenge_id, user_id) = challenge::claim_attempt(tenant, mfa_token, now()).await?;
         let user =
             self.users.get(tenant, user_id).await?.ok_or_else(challenge::invalid_mfa_token)?;
         let key = account_key(user.id);
@@ -488,17 +479,17 @@ impl SessionService {
         };
         let (refresh_token, row) =
             new_refresh_token(tenant, user_id, family_id, now, expires_at, session)?;
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         let still_valid = match &proof {
-            Proof::Password(hash) => lock_grant(&transaction, tenant, user_id, Some(hash)).await?,
-            Proof::Active => lock_grant(&transaction, tenant, user_id, None).await?,
+            Proof::Password(hash) => lock_grant(&transaction, user_id, Some(hash)).await?,
+            Proof::Active => lock_grant(&transaction, user_id, None).await?,
             Proof::Challenge(id) => {
-                challenge::consume(&transaction, tenant, *id).await?
-                    && lock_grant(&transaction, tenant, user_id, None).await?
+                challenge::consume(&transaction, *id).await?
+                    && lock_grant(&transaction, user_id, None).await?
             }
             Proof::Passkey(id) => {
-                crate::passkey::still_registered_in(&transaction, tenant, *id, user_id).await?
-                    && lock_grant(&transaction, tenant, user_id, None).await?
+                crate::passkey::still_registered_in(&transaction, *id, user_id).await?
+                    && lock_grant(&transaction, user_id, None).await?
             }
         };
         if !still_valid {
@@ -509,13 +500,13 @@ impl SessionService {
                 Proof::Active | Proof::Passkey(_) => crate::user::user_disabled(),
             });
         }
-        row.insert(&transaction).await?;
+        transaction.insert(row).exec().await?;
         // Lúc mở phiên gần nhất, cho danh sách người dùng (đề bài giao diện B1).
-        crate::user::entity::Entity::update_many()
-            .col_expr(crate::user::entity::Column::LastSignInAt, Expr::value(now))
-            .filter(crate::user::entity::Column::Id.eq(user_id))
-            .scoped(tenant)
-            .exec(&transaction)
+        transaction
+            .update::<crate::user::entity::UserRow>()
+            .set(crate::user::entity::UserRow::LAST_SIGN_IN_AT, Some(now))
+            .filter(crate::user::entity::UserRow::ID.eq(user_id))
+            .exec()
             .await?;
         let event = events::SignedIn { before: None, after: Some(json!({"method": method})) };
         let subject = events::user_subject(user_id);
@@ -588,22 +579,20 @@ impl SessionService {
     }
 }
 
-/// Khoá dòng người dùng `user_id` tới hết transaction (`rows::lock_one`, D-181): refresh, thu
-/// hồi phiên, khoá tài khoản hay đổi mật khẩu của cùng người dùng nối đuôi nhau thay vì chen nhau
-/// (D-079) — Postgres bằng `FOR UPDATE`, SQLite vốn chỉ có một bên ghi. `true` nếu có dòng
-/// (và, với `only_active`, tài khoản chưa bị khoá).
-async fn lock_user_row<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
+/// Khoá dòng người dùng `user_id` tới hết transaction (`for_update`, D-181): refresh, thu hồi phiên, khoá tài khoản
+/// hay đổi mật khẩu của cùng người dùng nối đuôi nhau thay vì chen nhau (D-079) — Postgres bằng `FOR UPDATE`, SQLite
+/// vốn chỉ có một bên ghi. `true` nếu có dòng (và, với `only_active`, tài khoản chưa bị khoá).
+async fn lock_user_row(
+    transaction: &TenantTx,
     user_id: Uuid,
     only_active: bool,
 ) -> Result<bool, Error> {
-    use crate::user::entity::{Column as User, Entity as Users};
-    let mut select = Users::find_by_id(user_id).scoped(tenant);
+    use crate::user::entity::UserRow;
+    let mut find = transaction.find::<UserRow>().filter(UserRow::ID.eq(user_id));
     if only_active {
-        select = select.filter(User::DisabledAt.is_null());
+        find = find.filter(UserRow::DISABLED_AT.is_null());
     }
-    Ok(rows::lock_one(connection, select).await?.is_some())
+    Ok(find.for_update().one().await?.is_some())
 }
 
 /// Điều chứng minh người dùng khi mở phiên (xem `SessionService::start_session`).
@@ -622,29 +611,12 @@ enum Proof {
 /// `true` nếu tài khoản còn hoạt động và — khi có `password_hash` — mật khẩu vẫn là mật khẩu
 /// vừa kiểm. Khoá dòng có điều kiện (`rows::lock_one`): chạy như nhau trên SQLite và Postgres,
 /// và chờ transaction đang đổi mật khẩu / khoá tài khoản xong rồi mới xét (D-156, D-181).
-pub(crate) async fn lock_grant<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
-    user_id: Uuid,
-    password_hash: Option<&str>,
-) -> Result<bool, Error> {
-    use crate::user::entity::{Column as User, Entity as Users};
-    let mut select = Users::find_by_id(user_id).filter(User::DisabledAt.is_null()).scoped(tenant);
-    if let Some(hash) = password_hash {
-        select = select.filter(User::PasswordHash.eq(hash));
-    }
-    Ok(rows::lock_one(connection, select).await?.is_some())
-}
-
-/// Như [`lock_grant`], trong transaction ghi của lớp `db` (vùng đã chuyển sang handle của kernel). Khoá dòng người dùng
-/// tới hết transaction: đổi mật khẩu hay khoá tài khoản xen giữa thì chờ, rồi thấy đúng trạng thái.
-pub(crate) async fn lock_grant_in(
-    transaction: &autoxide_kernel::db::TenantTx,
+pub(crate) async fn lock_grant(
+    transaction: &TenantTx,
     user_id: Uuid,
     password_hash: Option<&str>,
 ) -> Result<bool, Error> {
     use crate::user::entity::UserRow;
-    use autoxide_kernel::db::Queries as _;
     let mut find = transaction
         .find::<UserRow>()
         .filter(UserRow::ID.eq(user_id))
@@ -656,32 +628,23 @@ pub(crate) async fn lock_grant_in(
 }
 
 /// Khoá dòng người dùng `user_id` (xem [`lock_user_row`]).
-async fn lock_user<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
-    user_id: Uuid,
-) -> Result<(), Error> {
-    lock_user_row(connection, tenant, user_id, false).await.map(|_| ())
+async fn lock_user(transaction: &TenantTx, user_id: Uuid) -> Result<(), Error> {
+    lock_user_row(transaction, user_id, false).await.map(|_| ())
 }
 
 /// Khoá dòng người dùng `user_id` nếu tài khoản còn hoạt động; `false` nếu đã bị khoá
 /// (hoặc không còn).
-async fn lock_active_user<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
-    user_id: Uuid,
-) -> Result<bool, Error> {
-    lock_user_row(connection, tenant, user_id, true).await
+async fn lock_active_user(transaction: &TenantTx, user_id: Uuid) -> Result<bool, Error> {
+    lock_user_row(transaction, user_id, true).await
 }
 
 /// Refresh token còn dùng được của người dùng `user_id`: mỗi phiên đúng một dòng.
-fn live_tokens(tenant: &TenantContext, user_id: Uuid, now: Timestamp) -> sea_orm::Select<Entity> {
-    Entity::find()
-        .scoped(tenant)
-        .filter(Column::UserId.eq(user_id))
-        .filter(Column::UsedAt.is_null())
-        .filter(Column::RevokedAt.is_null())
-        .filter(Column::ExpiresAt.gt(now))
+fn live_tokens(user_id: Uuid, now: Timestamp) -> autoxide_kernel::db::Cond<RefreshTokenRow> {
+    autoxide_kernel::db::Cond::all()
+        .with(RefreshTokenRow::USER_ID.eq(user_id))
+        .with(RefreshTokenRow::USED_AT.is_null())
+        .with(RefreshTokenRow::REVOKED_AT.is_null())
+        .with(RefreshTokenRow::EXPIRES_AT.gt(now))
 }
 
 /// Thông tin của một phiên, chép sang mỗi refresh token của nó.
@@ -709,23 +672,23 @@ fn new_refresh_token(
     now: Timestamp,
     expires_at: Timestamp,
     session: SessionDetails,
-) -> Result<(String, entity::ActiveModel), Error> {
+) -> Result<(String, RefreshTokenRow), Error> {
     let token = token::random_token(REFRESH_TOKEN_BYTES)?;
-    let row = entity::ActiveModel {
-        id: Set(Uuid::now_v7()),
-        tenant_id: Set(tenant.id().as_uuid()),
-        family_id: Set(family_id),
-        user_id: Set(user_id),
-        token_hash: Set(token::hash_refresh_token(&token)),
-        expires_at: Set(expires_at),
-        used_at: Set(None),
-        revoked_at: Set(None),
-        created_at: Set(now),
-        user_agent: Set(session.user_agent),
-        session_started_at: Set(Some(session.started_at)),
-        authenticated_at: Set(Some(session.authenticated_at)),
-        sign_in_method: Set(session.sign_in_method),
-        country: Set(session.country),
+    let row = RefreshTokenRow {
+        id: Uuid::now_v7(),
+        tenant_id: TenantKey::new(tenant.id()),
+        family_id,
+        user_id,
+        token_hash: token::hash_refresh_token(&token),
+        expires_at,
+        used_at: None,
+        revoked_at: None,
+        created_at: now,
+        user_agent: session.user_agent,
+        session_started_at: Some(session.started_at),
+        sign_in_method: session.sign_in_method,
+        country: session.country,
+        authenticated_at: Some(session.authenticated_at),
     };
     Ok((token, row))
 }

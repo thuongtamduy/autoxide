@@ -1,8 +1,8 @@
 //! Số câu SQL của đường đọc công khai (D-20261120-step39-hot-paths): không tăng theo số sản phẩm
 //! trên trang (không N+1).
 
+use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::StatusCode;
 
 use super::app_with;
 use super::public::{drain, on_sale, price_list};
@@ -74,7 +74,7 @@ struct CountingOrgs {
     many: std::sync::atomic::AtomicUsize,
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl autoxide_organizations::api::OrgDirectory for CountingOrgs {
     async fn unit(
         &self,

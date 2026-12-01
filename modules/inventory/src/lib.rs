@@ -39,6 +39,7 @@ mod tests;
 use std::sync::Arc;
 
 use autoxide_kernel::config::{ConfigReader, Invalid};
+use autoxide_kernel::db::RecordInfo;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Subscription;
 use autoxide_kernel::module::{Manifest, Module, Stability, StartContext};
@@ -72,6 +73,33 @@ impl Module for InventoryModule {
         // bật kèm (bước 70 P1). Thứ dùng "nếu có" (`.ok()`) không khai ở đây.
         .depends_on(["catalog"])
         .migrations(migration::all)
+        .records([
+            RecordInfo::of::<entity::level::Model>(),
+            RecordInfo::of::<entity::movement::Model>(),
+            RecordInfo::of::<entity::adjustment::Model>(),
+            RecordInfo::of::<entity::settings::Model>(),
+            RecordInfo::of::<entity::source::Model>(),
+            RecordInfo::of::<entity::reservation::Model>(),
+            RecordInfo::of::<entity::reservation_line::Model>(),
+            RecordInfo::of::<entity::fulfilment::Model>(),
+            RecordInfo::of::<entity::restock::Model>(),
+            RecordInfo::of::<entity::transfer::Model>(),
+            RecordInfo::of::<entity::transfer_line::Model>(),
+            RecordInfo::of::<entity::count::Model>(),
+            RecordInfo::of::<entity::count_line::Model>(),
+            RecordInfo::of::<entity::lot::Model>(),
+            RecordInfo::of::<entity::serial::Model>(),
+            RecordInfo::of::<entity::supplier::Model>(),
+            RecordInfo::of::<entity::purchase_order::Model>(),
+            RecordInfo::of::<entity::purchase_order_line::Model>(),
+            RecordInfo::of::<entity::receipt::Model>(),
+            RecordInfo::of::<entity::receipt_line::Model>(),
+            RecordInfo::of::<entity::supplier_return::Model>(),
+            RecordInfo::of::<entity::supplier_return_line::Model>(),
+            RecordInfo::of::<entity::preorder_counter::Model>(),
+            RecordInfo::of::<entity::restock_alert::Model>(),
+            RecordInfo::of::<entity::line_release::Model>(),
+        ])
         .permissions(permissions::all())
         .events(events::all())
         .translation("vi", include_str!("../locales/vi.json"))

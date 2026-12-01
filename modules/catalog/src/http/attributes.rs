@@ -7,19 +7,16 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{
+    NoContent, Params, Path, Query, Routes, Schema, State, ValidJson, Validate, endpoint,
+};
 use autoxide_kernel::pagination::{NaturalOrderPageQuery, Page, PageQuery, PageRequest};
 use autoxide_kernel::response::{Created, Data, Problem};
+use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
-use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use utoipa::{IntoParams, ToSchema};
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::attributes::{AttributeDetail, CategoryAttributeInput, NewAttribute, OptionInput};
 use crate::entity::{category_attribute, product_attribute, product_document, restriction_rule};
@@ -28,23 +25,29 @@ use crate::permissions::{CATEGORIES_MANAGE, DOCUMENTS_MANAGE, PRODUCTS_READ, PRO
 use crate::restrictions::{AttributeChanges, AttributeValueInput, NewDocument};
 use crate::service::{CatalogService, texts_of};
 
-pub(crate) fn routes(service: Arc<CatalogService>) -> OpenApiRouter {
-    OpenApiRouter::new()
-        .routes(routes!(list_attributes, create_attribute))
-        .routes(routes!(update_attribute))
-        .routes(routes!(put_attribute_options))
-        .routes(routes!(get_category_attributes, put_category_attributes))
-        .routes(routes!(get_category_restrictions, put_category_restrictions))
-        .routes(routes!(list_restriction_rules))
-        .routes(routes!(get_product_attributes, put_product_attributes))
-        .routes(routes!(list_product_documents, add_product_document))
-        .routes(routes!(delete_product_document))
-        .routes(routes!(count_products))
-        .with_state(service)
+pub(crate) fn routes(service: Arc<CatalogService>) -> Routes {
+    routes![
+        list_attributes,
+        create_attribute,
+        update_attribute,
+        put_attribute_options,
+        get_category_attributes,
+        put_category_attributes,
+        get_category_restrictions,
+        put_category_restrictions,
+        list_restriction_rules,
+        get_product_attributes,
+        put_product_attributes,
+        list_product_documents,
+        add_product_document,
+        delete_product_document,
+        count_products,
+    ]
+    .with_state(service)
 }
 
 /// A choosable value of an `option` / `options` attribute.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = CatalogAttributeOption)]
 pub(crate) struct AttributeOptionDto {
@@ -55,7 +58,7 @@ pub(crate) struct AttributeOptionDto {
 }
 
 /// An attribute products can have (origin, material, size of the box…).
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = CatalogAttribute)]
 pub(crate) struct AttributeResponse {
     pub id: Uuid,
@@ -103,12 +106,11 @@ impl From<AttributeDetail> for AttributeResponse {
 ///
 /// Requires `catalog.products.read`. By code (A→Z unless `order=desc`); paged with `limit` /
 /// `cursor`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/attributes",
-    extensions(("x-permissions" = json!(["catalog.products.read"]))),
+    permission = "catalog.products.read",
     operation_id = "list_catalog_attributes",
-    security(("bearer" = [])),
     params(NaturalOrderPageQuery),
     responses(
         (status = 200, description = "One page of the attributes, by code.", body = Page<AttributeResponse>),
@@ -130,7 +132,7 @@ async fn list_attributes(
 }
 
 /// A new attribute.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = CatalogCreateAttribute)]
 pub(crate) struct CreateAttributeRequest {
@@ -154,12 +156,11 @@ pub(crate) struct CreateAttributeRequest {
 /// Create an attribute.
 ///
 /// Requires `catalog.categories.manage` for the whole tenant.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/attributes",
-    extensions(("x-permissions" = json!(["catalog.categories.manage"]))),
+    permission = "catalog.categories.manage",
     operation_id = "create_catalog_attribute",
-    security(("bearer" = [])),
     request_body = CreateAttributeRequest,
     responses(
         (status = 201, description = "Created.", body = Data<AttributeResponse>, headers(("Location" = String, description = "Path of the attribute."))),
@@ -190,7 +191,7 @@ async fn create_attribute(
 }
 
 /// Changes to an attribute; its code and type cannot change.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = CatalogUpdateAttribute)]
 pub(crate) struct UpdateAttributeRequest {
@@ -207,12 +208,11 @@ pub(crate) struct UpdateAttributeRequest {
 /// Change an attribute.
 ///
 /// Requires `catalog.categories.manage`.
-#[utoipa::path(
+#[endpoint(
     patch,
     path = "/attributes/{id}",
-    extensions(("x-permissions" = json!(["catalog.categories.manage"]))),
+    permission = "catalog.categories.manage",
     operation_id = "update_catalog_attribute",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the attribute.")),
     request_body = UpdateAttributeRequest,
     responses(
@@ -242,7 +242,7 @@ async fn update_attribute(
 }
 
 /// The whole set of options of an attribute.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = CatalogAttributeOptions)]
 pub(crate) struct OptionsRequest {
@@ -253,12 +253,11 @@ pub(crate) struct OptionsRequest {
 /// Replace the options of an `option` / `options` attribute.
 ///
 /// Requires `catalog.categories.manage`. Removing an option products still use is refused.
-#[utoipa::path(
+#[endpoint(
     put,
     path = "/attributes/{id}/options",
-    extensions(("x-permissions" = json!(["catalog.categories.manage"]))),
+    permission = "catalog.categories.manage",
     operation_id = "put_catalog_attribute_options",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the attribute.")),
     request_body = OptionsRequest,
     responses(
@@ -287,7 +286,7 @@ async fn put_attribute_options(
 }
 
 /// An attribute of a category.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = CatalogCategoryAttribute)]
 pub(crate) struct CategoryAttributeDto {
@@ -324,7 +323,7 @@ impl From<category_attribute::Model> for CategoryAttributeDto {
 }
 
 /// The whole set of attributes of a category.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = CatalogCategoryAttributes)]
 pub(crate) struct CategoryAttributesRequest {
@@ -335,12 +334,11 @@ pub(crate) struct CategoryAttributesRequest {
 ///
 /// Requires `catalog.products.read`. In the order of the last replace (`PUT`) unless `order=desc`;
 /// paged with `limit` / `cursor`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/categories/{id}/attributes",
-    extensions(("x-permissions" = json!(["catalog.products.read"]))),
+    permission = "catalog.products.read",
     operation_id = "get_catalog_category_attributes",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the category."), NaturalOrderPageQuery),
     responses(
         (status = 200, description = "One page of the attributes of the category.", body = Page<CategoryAttributeDto>),
@@ -366,12 +364,11 @@ async fn get_category_attributes(
 ///
 /// Requires `catalog.categories.manage`. The readiness of every product in the category and its
 /// subcategories is computed again.
-#[utoipa::path(
+#[endpoint(
     put,
     path = "/categories/{id}/attributes",
-    extensions(("x-permissions" = json!(["catalog.categories.manage"]))),
+    permission = "catalog.categories.manage",
     operation_id = "put_catalog_category_attributes",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the category.")),
     request_body = CategoryAttributesRequest,
     responses(
@@ -407,7 +404,7 @@ async fn put_category_attributes(
 }
 
 /// The restricted-goods rules linked to a category.
-#[derive(Debug, Deserialize, Serialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Serialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = CatalogCategoryRestrictions)]
 pub(crate) struct RestrictionsDto {
@@ -418,12 +415,11 @@ pub(crate) struct RestrictionsDto {
 /// List the restricted-goods rules of a category.
 ///
 /// Requires `catalog.products.read`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/categories/{id}/restrictions",
-    extensions(("x-permissions" = json!(["catalog.products.read"]))),
+    permission = "catalog.products.read",
     operation_id = "get_catalog_category_restrictions",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the category.")),
     responses(
         (status = 200, description = "The rule codes.", body = Data<RestrictionsDto>),
@@ -448,12 +444,11 @@ async fn get_category_restrictions(
 /// Requires `catalog.categories.manage`. Products of a category with a `prohibited` rule cannot go
 /// on sale; with a `conditional` rule they need valid documents. Readiness of the products in the
 /// category and below is computed again.
-#[utoipa::path(
+#[endpoint(
     put,
     path = "/categories/{id}/restrictions",
-    extensions(("x-permissions" = json!(["catalog.categories.manage"]))),
+    permission = "catalog.categories.manage",
     operation_id = "put_catalog_category_restrictions",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the category.")),
     request_body = RestrictionsDto,
     responses(
@@ -477,7 +472,7 @@ async fn put_category_restrictions(
 }
 
 /// A rule of prohibited or conditional goods (shared data, read only).
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = CatalogRestrictionRule)]
 pub(crate) struct RestrictionRuleResponse {
     #[schema(example = "VN")]
@@ -519,12 +514,11 @@ impl From<restriction_rule::Model> for RestrictionRuleResponse {
 /// catalog.load_restrictions`; check the legal basis of each rule against the source text. By
 /// jurisdiction, code, then effective date (A→Z unless `order=desc`); paged with `limit` /
 /// `cursor`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/restriction-rules",
-    extensions(("x-permissions" = json!(["catalog.products.read"]))),
+    permission = "catalog.products.read",
     operation_id = "list_catalog_restriction_rules",
-    security(("bearer" = [])),
     params(NaturalOrderPageQuery),
     responses(
         (status = 200, description = "One page of the rules.", body = Page<RestrictionRuleResponse>),
@@ -545,7 +539,7 @@ async fn list_restriction_rules(
 }
 
 /// A value of an attribute on a product.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = CatalogAttributeValue)]
 pub(crate) struct AttributeValueDto {
@@ -556,7 +550,7 @@ pub(crate) struct AttributeValueDto {
 }
 
 /// The whole set of attribute values of a product.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = CatalogProductAttributes)]
 pub(crate) struct ProductAttributesRequest {
@@ -564,7 +558,7 @@ pub(crate) struct ProductAttributesRequest {
 }
 
 /// A stored attribute value (decimals are stored scaled by the attribute's `scale`).
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = CatalogStoredAttributeValue)]
 pub(crate) struct StoredValueResponse {
     pub attribute_id: Uuid,
@@ -592,12 +586,11 @@ impl From<product_attribute::Model> for StoredValueResponse {
 ///
 /// Requires `catalog.products.read` covering the product. In the order of the last replace
 /// (`PUT`) unless `order=desc`; paged with `limit` / `cursor`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/products/{id}/attributes",
-    extensions(("x-permissions" = json!(["catalog.products.read"]))),
+    permission = "catalog.products.read",
     operation_id = "get_catalog_product_attributes",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the product."), NaturalOrderPageQuery),
     responses(
         (status = 200, description = "One page of the values.", body = Page<StoredValueResponse>),
@@ -624,12 +617,11 @@ async fn get_product_attributes(
 ///
 /// Requires `catalog.products.write` covering the product. The product's readiness is computed
 /// again.
-#[utoipa::path(
+#[endpoint(
     put,
     path = "/products/{id}/attributes",
-    extensions(("x-permissions" = json!(["catalog.products.write"]))),
+    permission = "catalog.products.write",
     operation_id = "put_catalog_product_attributes",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the product.")),
     request_body = ProductAttributesRequest,
     responses(
@@ -658,7 +650,7 @@ async fn put_product_attributes(
 }
 
 /// A licence or certificate of a conditional product.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = CatalogProductDocument)]
 pub(crate) struct DocumentResponse {
     pub id: Uuid,
@@ -693,12 +685,11 @@ impl From<product_document::Model> for DocumentResponse {
 ///
 /// Requires `catalog.documents.manage` covering the product. Newest first unless `order=asc`;
 /// paged with `limit` / `cursor`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/products/{id}/documents",
-    extensions(("x-permissions" = json!(["catalog.documents.manage"]))),
+    permission = "catalog.documents.manage",
     operation_id = "list_catalog_product_documents",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the product."), PageQuery),
     responses(
         (status = 200, description = "One page of the documents.", body = Page<DocumentResponse>),
@@ -722,7 +713,7 @@ async fn list_product_documents(
 }
 
 /// A new document.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = CatalogCreateDocument)]
 pub(crate) struct CreateDocumentRequest {
@@ -740,12 +731,11 @@ pub(crate) struct CreateDocumentRequest {
 ///
 /// Requires `catalog.documents.manage` covering the product. The product's readiness is computed
 /// again.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/products/{id}/documents",
-    extensions(("x-permissions" = json!(["catalog.documents.manage"]))),
+    permission = "catalog.documents.manage",
     operation_id = "add_catalog_product_document",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the product.")),
     request_body = CreateDocumentRequest,
     responses(
@@ -781,12 +771,12 @@ async fn add_product_document(
 /// Requires `catalog.documents.manage` covering the product.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/products/{id}/documents/{document_id}",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["catalog.documents.manage"]))),
+    approval = "agent",
+    permission = "catalog.documents.manage",
     operation_id = "delete_catalog_product_document",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the product."), ("document_id" = Uuid, Path, description = "Id of the document.")),
     responses(
         (status = 204, description = "Removed."),
@@ -800,21 +790,21 @@ async fn delete_product_document(
     tenant: TenantContext,
     principal: Principal,
     Path((id, document_id)): Path<(Uuid, Uuid)>,
-) -> Result<StatusCode, Error> {
+) -> Result<NoContent, Error> {
     principal.require(&DOCUMENTS_MANAGE)?;
     service.delete_document(&tenant, &principal, id, document_id).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(NoContent)
 }
 
 /// What to count by.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 pub(crate) struct CountsQuery {
     /// `status` (default) or `readiness`.
     pub group_by: Option<String>,
 }
 
 /// A count of products.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = CatalogProductCount)]
 pub(crate) struct CountResponse {
     /// A status (`draft`, `active`, `inactive`, `archived`) or a readiness (`ready`,
@@ -828,12 +818,11 @@ pub(crate) struct CountResponse {
 /// Requires `catalog.products.read`. Every key is listed, with 0 when there is no product, in a
 /// fixed order (`draft`, `active`, `inactive`, `archived`; or `ready`, `missing_attributes`,
 /// `missing_documents`, `restricted`; `order=desc` reverses it); paged with `limit` / `cursor`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/products/counts",
-    extensions(("x-permissions" = json!(["catalog.products.read"]))),
+    permission = "catalog.products.read",
     operation_id = "count_catalog_products",
-    security(("bearer" = [])),
     params(CountsQuery, NaturalOrderPageQuery),
     responses(
         (status = 200, description = "One page of the counts, one per key.", body = Page<CountResponse>),

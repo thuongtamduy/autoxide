@@ -3,16 +3,15 @@
 use std::collections::BTreeMap;
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::{Queries, TenantKey};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::secret::sha256;
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use sea_orm::sea_query::Expr;
-use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, Set};
+use autoxide_kernel::tenancy::TenantContext;
 use uuid::Uuid;
 
 use crate::api::{ShipmentStatus, events as names};
-use crate::entity::{parcel, shipment, shipment_item};
+use crate::entity::{ParcelRow, ShipmentItemRow, ShipmentRow};
 use crate::errors;
 use crate::permissions::SHIPMENTS_MANAGE;
 use crate::service::{ShippingService, now};
@@ -63,8 +62,8 @@ impl ShippingService {
             crate::limits::within_load(total)?;
         }
         invalid(problems)?;
-        let transaction = tenant.database().begin_write().await?;
-        let row = lock_shipment(&transaction, tenant, id).await?;
+        let transaction = tenant.db().begin_write().await?;
+        let row = lock_shipment(&transaction, id).await?;
         writable(principal, &transaction, &SHIPMENTS_MANAGE, row.org_id, || {
             errors::shipment_not_found(id)
         })
@@ -72,48 +71,45 @@ impl ShippingService {
         if status_of(&row) != ShipmentStatus::Pending {
             return Err(errors::already_booked());
         }
-        let items = shipment_item::Entity::find()
-            .filter(shipment_item::Column::ShipmentId.eq(id))
-            .scoped(tenant)
-            .all(&transaction)
+        let items = transaction
+            .find::<ShipmentItemRow>()
+            .filter(ShipmentItemRow::SHIPMENT_ID.eq(id))
+            .all()
             .await?;
         let mut placed: BTreeMap<String, Uuid> = BTreeMap::new();
-        parcel::Entity::delete_many()
-            .filter(parcel::Column::ShipmentId.eq(id))
-            .scoped(tenant)
-            .exec(&transaction)
-            .await?;
+        transaction.delete::<ParcelRow>().filter(ParcelRow::SHIPMENT_ID.eq(id)).exec().await?;
         let mut first = None;
         for (index, input) in parcels.iter().enumerate() {
             let parcel_id = Uuid::now_v7();
             first.get_or_insert(parcel_id);
-            parcel::ActiveModel {
-                id: Set(parcel_id),
-                tenant_id: Set(tenant.id().as_uuid()),
-                shipment_id: Set(id),
-                position: Set(i32::try_from(index + 1).unwrap_or(i32::MAX)),
-                weight_grams: Set(input.weight_grams),
-                length_mm: Set(input.length_mm),
-                width_mm: Set(input.width_mm),
-                height_mm: Set(input.height_mm),
-                tracking_number: Set(None),
-            }
-            .insert(&transaction)
-            .await?;
+            transaction
+                .insert(ParcelRow {
+                    id: parcel_id,
+                    tenant_id: TenantKey::new(tenant.id()),
+                    shipment_id: id,
+                    position: i32::try_from(index + 1).unwrap_or(i32::MAX),
+                    weight_grams: input.weight_grams,
+                    length_mm: input.length_mm,
+                    width_mm: input.width_mm,
+                    height_mm: input.height_mm,
+                    tracking_number: None,
+                })
+                .exec()
+                .await?;
             for key in &input.items {
                 placed.insert(key.clone(), parcel_id);
             }
         }
         for item in items {
             let parcel = placed.get(&item.order_line_key).copied().or(first);
-            shipment_item::Entity::update_many()
-                .col_expr(shipment_item::Column::ParcelId, Expr::value(parcel))
-                .filter(shipment_item::Column::Id.eq(item.id))
-                .scoped(tenant)
-                .exec(&transaction)
+            transaction
+                .update::<ShipmentItemRow>()
+                .set(ShipmentItemRow::PARCEL_ID, parcel)
+                .filter(ShipmentItemRow::ID.eq(item.id))
+                .exec()
                 .await?;
         }
-        let view = self.view_of(&transaction, tenant, row).await?;
+        let view = self.view_of(&transaction, row).await?;
         transaction.commit().await?;
         Ok(view)
     }
@@ -127,8 +123,8 @@ impl ShippingService {
         id: Uuid,
         lines: BTreeMap<String, i64>,
     ) -> Result<ShipmentView, Error> {
-        let transaction = tenant.database().begin_write().await?;
-        let row = lock_shipment(&transaction, tenant, id).await?;
+        let transaction = tenant.db().begin_write().await?;
+        let row = lock_shipment(&transaction, id).await?;
         writable(principal, &transaction, &SHIPMENTS_MANAGE, row.org_id, || {
             errors::shipment_not_found(id)
         })
@@ -136,10 +132,10 @@ impl ShippingService {
         if status_of(&row) != ShipmentStatus::Pending {
             return Err(errors::already_booked());
         }
-        let items = shipment_item::Entity::find()
-            .filter(shipment_item::Column::ShipmentId.eq(id))
-            .scoped(tenant)
-            .all(&transaction)
+        let items = transaction
+            .find::<ShipmentItemRow>()
+            .filter(ShipmentItemRow::SHIPMENT_ID.eq(id))
+            .all()
             .await?;
         let mut problems = Vec::new();
         let mut moving_total = 0i64;
@@ -164,12 +160,11 @@ impl ShippingService {
             problems.push(FieldError::new("lines", "split", "move some, not all, of the items"));
         }
         invalid(problems)?;
-        let siblings = shipment::Entity::find()
-            .filter(shipment::Column::OrderId.eq(row.order_id))
-            .scoped(tenant)
-            .all(&transaction)
-            .await?
-            .len();
+        let siblings = transaction
+            .find::<ShipmentRow>()
+            .filter(ShipmentRow::ORDER_ID.eq(row.order_id))
+            .count()
+            .await?;
         let at = now();
         let mut new_row = row.clone();
         new_row.id = Uuid::now_v7();
@@ -182,10 +177,7 @@ impl ShippingService {
         // COD ở lại vận đơn gốc: số tiền thu hộ do `orders` quyết, tách hàng không chia tiền.
         new_row.cod_minor = None;
         new_row.cod_status = "none".to_owned();
-        let new_row = sea_orm::IntoActiveModel::into_active_model(new_row)
-            .reset_all()
-            .insert(&transaction)
-            .await?;
+        transaction.insert(new_row.clone()).exec().await?;
         let parcel_id = Uuid::now_v7();
         // Cân kiện tách ra ≤ cân của vận đơn gốc (đã kiểm trần lúc tạo): tính `i128`, so trần.
         let mut weight = 0i128;
@@ -198,37 +190,36 @@ impl ShippingService {
             copy.shipment_id = new_row.id;
             copy.parcel_id = Some(parcel_id);
             copy.quantity = take;
-            sea_orm::IntoActiveModel::into_active_model(copy)
-                .reset_all()
-                .insert(&transaction)
-                .await?;
+            transaction.insert(copy).exec().await?;
             if take == item.quantity {
-                shipment_item::Entity::delete_by_id(item.id)
-                    .scoped(tenant)
-                    .exec(&transaction)
+                transaction
+                    .delete::<ShipmentItemRow>()
+                    .filter(ShipmentItemRow::ID.eq(item.id))
+                    .exec()
                     .await?;
             } else {
-                shipment_item::Entity::update_many()
-                    .col_expr(shipment_item::Column::Quantity, Expr::value(item.quantity - take))
-                    .filter(shipment_item::Column::Id.eq(item.id))
-                    .scoped(tenant)
-                    .exec(&transaction)
+                transaction
+                    .update::<ShipmentItemRow>()
+                    .set(ShipmentItemRow::QUANTITY, item.quantity - take)
+                    .filter(ShipmentItemRow::ID.eq(item.id))
+                    .exec()
                     .await?;
             }
         }
-        parcel::ActiveModel {
-            id: Set(parcel_id),
-            tenant_id: Set(tenant.id().as_uuid()),
-            shipment_id: Set(new_row.id),
-            position: Set(1),
-            weight_grams: Set(crate::limits::within_load(weight)?),
-            length_mm: Set(None),
-            width_mm: Set(None),
-            height_mm: Set(None),
-            tracking_number: Set(None),
-        }
-        .insert(&transaction)
-        .await?;
+        transaction
+            .insert(ParcelRow {
+                id: parcel_id,
+                tenant_id: TenantKey::new(tenant.id()),
+                shipment_id: new_row.id,
+                position: 1,
+                weight_grams: crate::limits::within_load(weight)?,
+                length_mm: None,
+                width_mm: None,
+                height_mm: None,
+                tracking_number: None,
+            })
+            .exec()
+            .await?;
         self.add_event(
             &transaction,
             tenant,
@@ -252,7 +243,7 @@ impl ShippingService {
             &new_row,
         )
         .await?;
-        let view = self.view_of(&transaction, tenant, new_row).await?;
+        let view = self.view_of(&transaction, new_row).await?;
         transaction.commit().await?;
         Ok(view)
     }

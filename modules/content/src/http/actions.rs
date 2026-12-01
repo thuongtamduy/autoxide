@@ -76,24 +76,11 @@ pub(crate) async fn publish_entry(
     principal: Principal,
     Path(id): Path<Uuid>,
     if_match: IfMatch,
-    body: axum::body::Bytes,
+    body: Option<ValidJson<PublishRequest>>,
 ) -> Result<Tagged<EntryResponse>, Error> {
     let expected = if_match.required()?;
     // Thân không bắt buộc: rỗng thì dùng mặc định.
-    let input: PublishRequest = if body.iter().all(u8::is_ascii_whitespace) {
-        PublishRequest::default()
-    } else {
-        serde_json::from_slice(&body).map_err(|error| {
-            Error::validation(vec![
-                autoxide_kernel::error::FieldError::new(
-                    "body",
-                    "invalid",
-                    "is not valid: {reason}",
-                )
-                .with_param("reason", error),
-            ])
-        })?
-    };
+    let input = body.map(|ValidJson(input)| input).unwrap_or_default();
     let entry = service
         .publish(&tenant, &principal, id, expected, input.published_at, input.ai_reviewed)
         .await?;

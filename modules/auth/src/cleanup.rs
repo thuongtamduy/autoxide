@@ -2,21 +2,25 @@
 //! refresh token hết hạn hay đã thu hồi, lượt MFA hết hạn. Không có job này các bảng
 //! đó lớn mãi (D-047).
 
-use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
-use std::time::Duration;
+use autoxide_kernel::time::{Duration, Timestamp};
 
+use autoxide_kernel::db::{AllTenants, Col, Cond, Queries as _, Record, Tenant};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::job::{JobContext, JobHandler, Schedule};
-use sea_orm::ConnectionTrait;
-use sea_orm::sea_query::{Alias, Condition, Expr, ExprTrait as _, Query};
+use uuid::Uuid;
+
+use crate::invitation::InvitationRow;
+use crate::oauth::entity::{ClientRow, GrantRow, TokenRow};
+use crate::passkey::entity::CeremonyRow;
+use crate::session::challenge::ChallengeRow;
+use crate::session::entity::RefreshTokenRow;
 
 /// Loại job (cũng là tên lịch).
 pub(crate) const KIND: &str = "auth.cleanup";
 
 /// Chạy mỗi giờ.
 pub(crate) fn schedule() -> Schedule {
-    Schedule::new(KIND, KIND, Duration::from_secs(3600))
+    Schedule::new(KIND, KIND, std::time::Duration::from_secs(3600))
 }
 
 /// Lịch chạy một lần mỗi database (bước 33): quét dòng hết hạn của MỌI khách trên database đó
@@ -27,8 +31,8 @@ pub(crate) struct Cleanup;
 impl JobHandler for Cleanup {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let now = Timestamp::now();
-        let day_ago = now - SignedDuration::from_hours(24);
-        let connection = job.database.write();
+        let day_ago = now - Duration::from_hours(24);
+        let sweep = job.all_tenants("expired sign-in data of every tenant");
         let mut removed = 0;
         // Số đếm của cửa sổ đã qua lâu và không còn khoá (bảng `auth_throttle` của kernel).
         let throttle = autoxide_kernel::throttle::Throttle::new(
@@ -40,47 +44,36 @@ impl JobHandler for Cleanup {
         // Refresh token đã hết hạn, hay đã thu hồi hơn một ngày (gửi lại token đã xoá
         // vẫn bị từ chối như token lạ).
         // Hai lệnh, mỗi lệnh dùng một index (`OR` của hai cột không dùng được index nào).
-        let expired = Condition::all().add(Expr::col(Alias::new("expires_at")).lt(now));
-        removed += delete(connection, "auth_refresh_token", expired).await?;
-        let revoked = Condition::all().add(Expr::col(Alias::new("revoked_at")).lt(day_ago));
-        removed += delete(connection, "auth_refresh_token", revoked).await?;
-        removed += delete(
-            connection,
-            "auth_mfa_challenge",
-            Condition::all().add(Expr::col(Alias::new("expires_at")).lt(now)),
-        )
-        .await?;
+        let token = RefreshTokenRow::ID;
+        removed += delete(&sweep, token, RefreshTokenRow::EXPIRES_AT.lt(now)).await?;
+        removed += delete(&sweep, token, RefreshTokenRow::REVOKED_AT.lt(Some(day_ago))).await?;
+        removed += delete(&sweep, ChallengeRow::ID, ChallengeRow::EXPIRES_AT.lt(now)).await?;
         // Token đặt lại mật khẩu và xác minh email đã hết hạn hay đã dùng (bảng `auth_tokens`
         // của kernel).
+        let transaction = sweep.begin_write().await?;
         removed +=
-            autoxide_kernel::tokens::OneTimeTokens::new("auth").purge(connection, now).await?;
+            autoxide_kernel::tokens::OneTimeTokens::new("auth").purge(&transaction, now).await?;
+        transaction.commit().await?;
         // Lời mời hết hạn quá lâu (D-312); event audit của nó giữ.
-        let stale = now - SignedDuration::from_hours(24 * (crate::invitation::KEEP_DAYS));
-        let expired = Condition::all().add(Expr::col(Alias::new("expires_at")).lt(stale));
-        removed += delete(connection, "auth_invitation", expired).await?;
+        let stale = now - Duration::from_days(crate::invitation::KEEP_DAYS);
+        removed += delete(&sweep, InvitationRow::ID, InvitationRow::EXPIRES_AT.lt(stale)).await?;
         // Nghi thức passkey bỏ dở.
-        let expired = Condition::all().add(Expr::col(Alias::new("expires_at")).lt(now));
-        removed += delete(connection, "auth_passkey_ceremony", expired).await?;
+        removed += delete(&sweep, CeremonyRow::ID, CeremonyRow::EXPIRES_AT.lt(now)).await?;
         // Token OAuth (mã, access, refresh) hết hạn; client đăng ký động chưa từng dùng sau 30 ngày hay bỏ rơi 90 ngày
         // (client dùng lại thì tự đăng ký lại; grant đã cấp không phụ thuộc dòng client) — D-20261126-mcp-oauth.
-        let expired = Condition::all().add(Expr::col(Alias::new("expires_at")).lt(now));
-        removed += delete(connection, "auth_oauth_tokens", expired).await?;
-        let unused = Condition::all()
-            .add(Expr::col(Alias::new("last_used_at")).is_null())
-            .add(Expr::col(Alias::new("created_at")).lt(now - SignedDuration::from_hours(24 * 30)));
-        removed += delete(connection, "auth_oauth_clients", unused).await?;
-        let abandoned = Condition::all().add(
-            Expr::col(Alias::new("last_used_at")).lt(now - SignedDuration::from_hours(24 * 90)),
-        );
-        removed += delete(connection, "auth_oauth_clients", abandoned).await?;
+        removed += delete(&sweep, TokenRow::ID, TokenRow::EXPIRES_AT.lt(now)).await?;
+        let unused = Cond::all()
+            .with(ClientRow::LAST_USED_AT.is_null())
+            .with(ClientRow::CREATED_AT.lt(now - Duration::from_days(30)));
+        removed += delete(&sweep, ClientRow::ID, unused).await?;
+        let abandoned = ClientRow::LAST_USED_AT.lt(Some(now - Duration::from_days(90)));
+        removed += delete(&sweep, ClientRow::ID, abandoned).await?;
         // Grant con của đổi token (sống vài phút) hết hạn quá 30 ngày: danh sách của người dùng không phình mãi; event
         // audit của nó giữ (D-20261128-agent-token-exchange).
-        let exchanged =
-            Condition::all().add(Expr::col(Alias::new("parent_grant_id")).is_not_null()).add(
-                Expr::col(Alias::new("expires_at"))
-                    .lt(now - autoxide_kernel::time::Duration::from_days(30)),
-            );
-        removed += delete(connection, "auth_oauth_grants", exchanged).await?;
+        let exchanged = Cond::all()
+            .with(GrantRow::PARENT_GRANT_ID.is_not_null())
+            .with(GrantRow::EXPIRES_AT.lt(now - Duration::from_days(30)));
+        removed += delete(&sweep, GrantRow::ID, exchanged).await?;
         tracing::info!(removed, "expired sign-in data removed");
         Ok(())
     }
@@ -90,26 +83,32 @@ impl JobHandler for Cleanup {
 /// không bị giữ suốt lúc dọn một bảng lớn.
 const BATCH: u64 = 1000;
 
-/// Xoá mọi dòng của `table` thoả `condition`, theo lô [`BATCH`] dòng
-/// (`DELETE … WHERE id IN (SELECT id … LIMIT n)` — chạy như nhau trên SQLite và Postgres).
-async fn delete<C: ConnectionTrait>(
-    connection: &C,
-    table: &str,
-    condition: Condition,
+/// Xoá mọi dòng của `R` thoả `condition`, theo lô [`BATCH`] dòng: mỗi lô một transaction — đọc ID của lô (`LIMIT`)
+/// rồi xoá theo ID; chạy như nhau trên SQLite và Postgres.
+async fn delete<R: Record<Scope = Tenant>>(
+    sweep: &AllTenants<'_>,
+    id: Col<R, Uuid>,
+    condition: Cond<R>,
 ) -> Result<u64, Error> {
     let mut removed = 0;
     loop {
-        let ids = Query::select()
-            .column(Alias::new("id"))
-            .from(Alias::new(table))
-            .cond_where(condition.clone())
+        let transaction = sweep.begin_write().await?;
+        let ids: Vec<Uuid> = transaction
+            .find::<R>()
+            .filter(condition.clone())
             .limit(BATCH)
-            .to_owned();
-        let mut statement = Query::delete();
-        statement
-            .from_table(Alias::new(table))
-            .and_where(Expr::col(Alias::new("id")).in_subquery(ids));
-        let deleted = connection.execute(&statement).await?.rows_affected();
+            .select((id,))
+            .all()
+            .await?
+            .into_iter()
+            .map(|(id,)| id)
+            .collect();
+        let deleted = if ids.is_empty() {
+            0
+        } else {
+            transaction.delete::<R>().filter(id.is_in(ids)).exec().await?
+        };
+        transaction.commit().await?;
         removed += deleted;
         if deleted < BATCH {
             return Ok(removed);
@@ -123,7 +122,7 @@ mod tests {
     use autoxide_kernel::database::Database;
     use autoxide_kernel::event::Actor;
     use autoxide_testkit::TestDatabase;
-    use sea_orm::Statement;
+    use sea_orm::{ConnectionTrait as _, Statement};
 
     use crate::session::LoginOutcome;
     use crate::user::NewUser;

@@ -9,11 +9,11 @@ impl RoleService {
         tenant: &TenantContext,
         user_id: Uuid,
     ) -> Result<Vec<Role>, Error> {
-        let connection = tenant.database().read();
-        if user::Entity::find_by_id(user_id).scoped(tenant).one(connection).await?.is_none() {
+        let connection = &tenant.db().read();
+        if !connection.find::<UserRow>().filter(UserRow::ID.eq(user_id)).exists().await? {
             return Err(crate::user::user_not_found(user_id));
         }
-        roles_of_user(connection, tenant, user_id).await
+        roles_of_user(connection, user_id).await
     }
 
     /// Một trang role của người dùng `user_id`, theo tên (trừ `order=desc`); keyset trên unique (tenant_id,
@@ -24,25 +24,18 @@ impl RoleService {
         user_id: Uuid,
         page: &PageRequest,
     ) -> Result<Page<Role>, Error> {
-        let connection = tenant.database().read();
-        if user::Entity::find_by_id(user_id).scoped(tenant).one(connection).await?.is_none() {
+        let connection = &tenant.db().read();
+        if !connection.find::<UserRow>().filter(UserRow::ID.eq(user_id)).exists().await? {
             return Err(crate::user::user_not_found(user_id));
         }
-        let select = role::Entity::find()
-            .filter(role::Column::Id.in_subquery(held_roles(tenant, user_id)))
-            .scoped(tenant);
-        let page = fetch_page_by(
-            select,
-            role::Column::Name,
-            |row| SortValue::Text(row.name.clone()),
-            role::Column::Id,
-            |row| row.id,
-            page,
-            connection,
-        )
-        .await?;
+        let held = connection.sub(UserRoleRow::ROLE_ID).filter(UserRoleRow::USER_ID.eq(user_id));
+        let page = connection
+            .find::<RoleRow>()
+            .filter(RoleRow::ID.in_sub(held))
+            .page_by(RoleRow::NAME, |row| row.name.clone(), RoleRow::ID, page)
+            .await?;
         let mut permissions =
-            permissions_of(connection, tenant, page.data.iter().map(|row| row.id)).await?;
+            permissions_of(connection, page.data.iter().map(|row| row.id)).await?;
         Ok(page.map(|row| {
             let granted = permissions.remove(&row.id).unwrap_or_default();
             to_role(row, granted)
@@ -113,27 +106,27 @@ impl RoleService {
                 .with_param("max_roles_per_user", MAX_ROLES_PER_USER),
             ]));
         }
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         // Cập nhật dòng người dùng trước: khoá dòng đó tới hết transaction, nên hai
         // request gán role cho cùng một người chạy lần lượt (Postgres); SQLite vốn
         // chỉ một bên ghi. Đồng thời biết người dùng có tồn tại không.
-        let touched = user::Entity::update_many()
-            .col_expr(user::Column::UpdatedAt, Expr::value(now()))
-            .filter(user::Column::Id.eq(user_id))
+        let touched = transaction
+            .update::<UserRow>()
+            .set(UserRow::UPDATED_AT, now())
+            .filter(UserRow::ID.eq(user_id))
             // Người mua không có role (D-309): như không có người dùng này.
-            .filter(user::Column::Realm.eq("staff"))
-            .scoped(tenant)
-            .exec(&transaction)
+            .filter(UserRow::REALM.eq("staff".to_owned()))
+            .exec()
             .await?;
-        if touched.rows_affected == 0 {
+        if touched == 0 {
             return Err(crate::user::user_not_found(user_id));
         }
-        let found = role::Entity::find()
-            .filter(role::Column::Id.is_in(role_ids.iter().copied()))
-            .scoped(tenant)
-            .count(&transaction)
+        let found = transaction
+            .find::<RoleRow>()
+            .filter(RoleRow::ID.is_in(role_ids.iter().copied()))
+            .count()
             .await?;
-        if found != role_ids.len() as u64 {
+        if usize::try_from(found).ok() != Some(role_ids.len()) {
             return Err(Error::validation(vec![FieldError::new(
                 "role_ids",
                 "unknown",
@@ -145,11 +138,11 @@ impl RoleService {
         if let Some(authority) = authority {
             // Chỉ cấp, giữ hay gỡ cái mình cấp được (PT-9): so role thêm / gỡ ở nút gốc, đọc dưới khoá dòng
             // người dùng ở trên nên không lệch với lần gán chạy song song.
-            let held: BTreeSet<Uuid> = user_role::Entity::find()
-                .filter(user_role::Column::UserId.eq(user_id))
-                .filter(user_role::Column::OrgId.eq(root))
-                .scoped(tenant)
-                .all(&transaction)
+            let held: BTreeSet<Uuid> = transaction
+                .find::<UserRoleRow>()
+                .filter(UserRoleRow::USER_ID.eq(user_id))
+                .filter(UserRoleRow::ORG_ID.eq(Some(root)))
+                .all()
                 .await?
                 .into_iter()
                 .map(|row| row.role_id)
@@ -165,34 +158,35 @@ impl RoleService {
                 return Err(error);
             }
         }
-        let admins_before = count_active_admins(&transaction, tenant).await?;
-        let before = role_names(&roles_of_user(&transaction, tenant, user_id).await?);
-        user_role::Entity::delete_many()
-            .filter(user_role::Column::UserId.eq(user_id))
-            .filter(user_role::Column::OrgId.eq(root))
-            .scoped(tenant)
-            .exec(&transaction)
+        let admins_before = count_active_admins(&transaction).await?;
+        let before = role_names(&roles_of_user(&transaction, user_id).await?);
+        transaction
+            .delete::<UserRoleRow>()
+            .filter(UserRoleRow::USER_ID.eq(user_id))
+            .filter(UserRoleRow::ORG_ID.eq(Some(root)))
+            .exec()
             .await?;
         let now = now();
         for role_id in &role_ids {
-            user_role::ActiveModel {
-                id: Set(Uuid::now_v7()),
-                tenant_id: Set(tenant.id().as_uuid()),
-                user_id: Set(user_id),
-                role_id: Set(*role_id),
-                org_id: Set(Some(root)),
-                created_at: Set(now),
-            }
-            .insert(&transaction)
-            .await?;
+            transaction
+                .insert(UserRoleRow {
+                    id: Uuid::now_v7(),
+                    tenant_id: TenantKey::new(tenant.id()),
+                    user_id,
+                    role_id: *role_id,
+                    org_id: Some(root),
+                    created_at: now,
+                })
+                .exec()
+                .await?;
         }
         // Chỉ chặn khi thay đổi này lấy đi admin cuối cùng. Lúc mới cài chưa có admin
         // nào thì việc gán role vẫn được phép.
-        if admins_before > 0 && count_active_admins(&transaction, tenant).await? == 0 {
+        if admins_before > 0 && count_active_admins(&transaction).await? == 0 {
             transaction.rollback().await?;
             return Err(last_admin());
         }
-        let after = roles_of_user(&transaction, tenant, user_id).await?;
+        let after = roles_of_user(&transaction, user_id).await?;
         let event =
             events::UserRolesChanged { before: Some(before), after: Some(role_names(&after)) };
         self.outbox
@@ -211,8 +205,8 @@ impl RoleService {
         tenant: &TenantContext,
         user_id: Uuid,
     ) -> Result<Vec<Membership>, Error> {
-        let connection = tenant.database().read();
-        if user::Entity::find_by_id(user_id).scoped(tenant).one(connection).await?.is_none() {
+        let connection = &tenant.db().read();
+        if !connection.find::<UserRow>().filter(UserRow::ID.eq(user_id)).exists().await? {
             return Err(crate::user::user_not_found(user_id));
         }
         memberships_of(connection, tenant, user_id).await
@@ -227,8 +221,8 @@ impl RoleService {
         user_id: Uuid,
         page: &PageRequest,
     ) -> Result<Page<Membership>, Error> {
-        let connection = tenant.database().read();
-        if user::Entity::find_by_id(user_id).scoped(tenant).one(connection).await?.is_none() {
+        let connection = &tenant.db().read();
+        if !connection.find::<UserRow>().filter(UserRow::ID.eq(user_id)).exists().await? {
             return Err(crate::user::user_not_found(user_id));
         }
         let after = match page.text_key_after(ORG_CURSOR)? {
@@ -241,48 +235,48 @@ impl RoleService {
             })?),
             None => None,
         };
-        // Cột `org_id` luôn có giá trị: service luôn ghi, m0047 gắn dòng NULL cũ về nút gốc (= id của khách).
-        let units = user_role::Entity::find()
-            .select_only()
-            .column(user_role::Column::OrgId)
-            .distinct()
-            .filter(user_role::Column::UserId.eq(user_id))
-            .filter(user_role::Column::OrgId.is_not_null())
-            .scoped(tenant);
-        let total =
-            if page.wants_total() { Some(units.clone().count(connection).await?) } else { None };
-        let mut select = units;
-        select = match (after, page.order()) {
-            (Some(after), Order::Asc) => select.filter(user_role::Column::OrgId.gt(after)),
-            (Some(after), Order::Desc) => select.filter(user_role::Column::OrgId.lt(after)),
-            (None, _) => select,
+        // Cột `org_id` luôn có giá trị: service luôn ghi, m0047 gắn dòng NULL cũ về nút gốc (= id của khách). Các nút
+        // khác nhau của một người có trần (mỗi lần gán tối đa `MAX_ROLES_PER_USER` nút): đọc hết rồi cắt trang theo
+        // nút, cùng con trỏ như trước.
+        let mut units: Vec<Uuid> = connection
+            .find::<UserRoleRow>()
+            .filter(UserRoleRow::USER_ID.eq(user_id))
+            .filter(UserRoleRow::ORG_ID.is_not_null())
+            .select((UserRoleRow::ORG_ID,))
+            .group_by(UserRoleRow::ORG_ID)
+            .all()
+            .await?
+            .into_iter()
+            .filter_map(|(org,)| org)
+            .collect();
+        units.sort_unstable();
+        let total = page.wants_total().then_some(units.len() as u64);
+        let mut orgs: Vec<Uuid> = match page.order() {
+            Order::Asc => {
+                units.into_iter().filter(|org| after.is_none_or(|after| *org > after)).collect()
+            }
+            Order::Desc => units
+                .into_iter()
+                .rev()
+                .filter(|org| after.is_none_or(|after| *org < after))
+                .collect(),
         };
-        select = match page.order() {
-            Order::Asc => select.order_by_asc(user_role::Column::OrgId),
-            Order::Desc => select.order_by_desc(user_role::Column::OrgId),
-        };
-        let mut orgs: Vec<Option<Uuid>> = select
-            .limit(u64::from(page.limit()) + 1)
-            .into_tuple::<Option<Uuid>>()
-            .all(connection)
-            .await?;
         let limit = page.limit() as usize;
         let has_more = orgs.len() > limit;
         orgs.truncate(limit);
-        let orgs: Vec<Uuid> = orgs.into_iter().flatten().collect();
-        let rows = user_role::Entity::find()
-            .filter(user_role::Column::UserId.eq(user_id))
-            .filter(user_role::Column::OrgId.is_in(orgs.iter().copied()))
-            .scoped(tenant)
-            .all(connection)
+        let rows = connection
+            .find::<UserRoleRow>()
+            .filter(UserRoleRow::USER_ID.eq(user_id))
+            .filter(UserRoleRow::ORG_ID.is_in(orgs.iter().map(|org| Some(*org))))
+            .all()
             .await?;
-        let roles = role::Entity::find()
-            .filter(role::Column::Id.is_in(rows.iter().map(|row| row.role_id)))
-            .scoped(tenant)
-            .order_by_asc(role::Column::Name)
-            .all(connection)
+        let roles = connection
+            .find::<RoleRow>()
+            .filter(RoleRow::ID.is_in(rows.iter().map(|row| row.role_id)))
+            .order_asc(RoleRow::NAME)
+            .all()
             .await?;
-        let mut grants = permissions_of(connection, tenant, roles.iter().map(|row| row.id)).await?;
+        let mut grants = permissions_of(connection, roles.iter().map(|row| row.id)).await?;
         let roles: Vec<Role> = roles
             .into_iter()
             .map(|row| {
@@ -305,7 +299,11 @@ impl RoleService {
             })
             .collect();
         let next_cursor = has_more
-            .then(|| orgs.last().map(|org| text_key_cursor(ORG_CURSOR, &org.to_string())))
+            .then(|| {
+                orgs.last().map(|org| {
+                    autoxide_kernel::pagination::text_key_cursor(ORG_CURSOR, &org.to_string())
+                })
+            })
             .flatten();
         Ok(Page { data, pagination: Pagination::new(page.limit(), next_cursor).with_total(total) })
     }
@@ -365,17 +363,17 @@ impl RoleService {
             );
         }
         // Lỗi ở trên chưa trả ngay: kiểm tiếp nút và role để báo mọi lỗi một lần (D-083).
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         // Khoá dòng người dùng (như `set_user_roles`): hai lần gán cho cùng người nối đuôi nhau.
-        let touched = user::Entity::update_many()
-            .col_expr(user::Column::UpdatedAt, Expr::value(now()))
-            .filter(user::Column::Id.eq(user_id))
+        let touched = transaction
+            .update::<UserRow>()
+            .set(UserRow::UPDATED_AT, now())
+            .filter(UserRow::ID.eq(user_id))
             // Người mua không có role (D-309): như không có người dùng này.
-            .filter(user::Column::Realm.eq("staff"))
-            .scoped(tenant)
-            .exec(&transaction)
+            .filter(UserRow::REALM.eq("staff".to_owned()))
+            .exec()
             .await?;
-        if touched.rows_affected == 0 {
+        if touched == 0 {
             return Err(crate::user::user_not_found(user_id));
         }
         for (index, (org_id, roles)) in wanted.iter().enumerate() {
@@ -389,10 +387,10 @@ impl RoleService {
         }
         // Membership bị bỏ (nút, role) cũng phải là thứ người gán gỡ được — kể cả permission cấm của role
         // (D-20261126-no-self-grant); đọc dưới khoá dòng người dùng ở trên.
-        let held = user_role::Entity::find()
-            .filter(user_role::Column::UserId.eq(user_id))
-            .scoped(tenant)
-            .all(&transaction)
+        let held = transaction
+            .find::<UserRoleRow>()
+            .filter(UserRoleRow::USER_ID.eq(user_id))
+            .all()
             .await?;
         let take: Vec<(Uuid, Uuid)> = held
             .iter()
@@ -408,29 +406,26 @@ impl RoleService {
             transaction.rollback().await?;
             return Err(error);
         }
-        let admins_before = count_active_admins(&transaction, tenant).await?;
+        let admins_before = count_active_admins(&transaction).await?;
         let before = memberships_json(&memberships_of(&transaction, tenant, user_id).await?);
-        user_role::Entity::delete_many()
-            .filter(user_role::Column::UserId.eq(user_id))
-            .scoped(tenant)
-            .exec(&transaction)
-            .await?;
+        transaction.delete::<UserRoleRow>().filter(UserRoleRow::USER_ID.eq(user_id)).exec().await?;
         let now = now();
         for (org_id, roles) in &wanted {
             for role_id in roles {
-                user_role::ActiveModel {
-                    id: Set(Uuid::now_v7()),
-                    tenant_id: Set(tenant.id().as_uuid()),
-                    user_id: Set(user_id),
-                    role_id: Set(*role_id),
-                    org_id: Set(Some(*org_id)),
-                    created_at: Set(now),
-                }
-                .insert(&transaction)
-                .await?;
+                transaction
+                    .insert(UserRoleRow {
+                        id: Uuid::now_v7(),
+                        tenant_id: TenantKey::new(tenant.id()),
+                        user_id,
+                        role_id: *role_id,
+                        org_id: Some(*org_id),
+                        created_at: now,
+                    })
+                    .exec()
+                    .await?;
             }
         }
-        if admins_before > 0 && count_active_admins(&transaction, tenant).await? == 0 {
+        if admins_before > 0 && count_active_admins(&transaction).await? == 0 {
             transaction.rollback().await?;
             return Err(last_admin());
         }
@@ -455,9 +450,9 @@ impl RoleService {
         filter: &MembershipFilter,
         page: &PageRequest,
     ) -> Result<Page<MembershipRow>, Error> {
-        let connection = tenant.database().read();
+        let connection = &tenant.db().read();
         let root = root_of(tenant.id()).as_uuid();
-        let mut select = user_role::Entity::find().scoped(tenant);
+        let mut select = connection.find::<UserRoleRow>();
         if let Some(org_id) = filter.org_id {
             let orgs: Vec<Uuid> = if filter.inherited {
                 let lineage =
@@ -473,20 +468,19 @@ impl RoleService {
             } else {
                 vec![org_id]
             };
-            select = select.filter(user_role::Column::OrgId.is_in(orgs));
+            select = select.filter(UserRoleRow::ORG_ID.is_in(orgs.into_iter().map(Some)));
         }
         if let Some(role_id) = filter.role_id {
-            select = select.filter(user_role::Column::RoleId.eq(role_id));
+            select = select.filter(UserRoleRow::ROLE_ID.eq(role_id));
         }
         if let Some(user_id) = filter.user_id {
-            select = select.filter(user_role::Column::UserId.eq(user_id));
+            select = select.filter(UserRoleRow::USER_ID.eq(user_id));
         }
-        let page =
-            fetch_page(select, user_role::Column::Id, |row| row.id, page, connection).await?;
-        let names: HashMap<Uuid, String> = role::Entity::find()
-            .filter(role::Column::Id.is_in(page.data.iter().map(|row| row.role_id)))
-            .scoped(tenant)
-            .all(connection)
+        let page = select.page(UserRoleRow::ID, page).await?;
+        let names: HashMap<Uuid, String> = connection
+            .find::<RoleRow>()
+            .filter(RoleRow::ID.is_in(page.data.iter().map(|row| row.role_id)))
+            .all()
             .await?
             .into_iter()
             .map(|row| (row.id, row.name))
@@ -513,24 +507,14 @@ impl RoleService {
         tenant: &TenantContext,
         page: &PageRequest,
     ) -> Result<Page<(Uuid, usize)>, Error> {
-        let connection = tenant.database().read();
-        let roles = fetch_page(
-            role::Entity::find().scoped(tenant),
-            role::Column::Id,
-            |row| row.id,
-            page,
-            connection,
-        )
-        .await?;
-        let counts: HashMap<Uuid, i64> = user_role::Entity::find()
-            .select_only()
-            .column(user_role::Column::RoleId)
-            .column_as(Expr::col(user_role::Column::UserId).count_distinct(), "members")
-            .filter(user_role::Column::RoleId.is_in(roles.data.iter().map(|row| row.id)))
-            .scoped(tenant)
-            .group_by(user_role::Column::RoleId)
-            .into_tuple::<(Uuid, i64)>()
-            .all(connection)
+        let connection = tenant.db().read();
+        let roles = connection.find::<RoleRow>().page(RoleRow::ID, page).await?;
+        let counts: HashMap<Uuid, i64> = connection
+            .find::<UserRoleRow>()
+            .filter(UserRoleRow::ROLE_ID.is_in(roles.data.iter().map(|row| row.id)))
+            .select((UserRoleRow::ROLE_ID, count_distinct(UserRoleRow::USER_ID)))
+            .group_by(UserRoleRow::ROLE_ID)
+            .all()
             .await?
             .into_iter()
             .collect();
@@ -549,23 +533,21 @@ impl RoleService {
         tenant: &TenantContext,
     ) -> Result<Vec<(Uuid, usize)>, Error> {
         use std::collections::{BTreeMap, BTreeSet};
-        let connection = tenant.database().read();
-        let roles: Vec<Uuid> = role::Entity::find()
-            .select_only()
-            .column(role::Column::Id)
-            .scoped(tenant)
-            .order_by_asc(role::Column::Id)
-            .into_tuple()
-            .all(connection)
-            .await?;
-        let pairs: Vec<(Uuid, Uuid)> = user_role::Entity::find()
-            .select_only()
-            .column(user_role::Column::RoleId)
-            .column(user_role::Column::UserId)
-            .distinct()
-            .scoped(tenant)
-            .into_tuple()
-            .all(connection)
+        let connection = tenant.db().read();
+        let roles: Vec<Uuid> = connection
+            .find::<RoleRow>()
+            .order_asc(RoleRow::ID)
+            .all()
+            .await?
+            .into_iter()
+            .map(|row| row.id)
+            .collect();
+        let pairs: Vec<(Uuid, Uuid)> = connection
+            .find::<UserRoleRow>()
+            .select((UserRoleRow::ROLE_ID, UserRoleRow::USER_ID))
+            .group_by(UserRoleRow::ROLE_ID)
+            .group_by(UserRoleRow::USER_ID)
+            .all()
             .await?;
         let mut holders: BTreeMap<Uuid, BTreeSet<Uuid>> = BTreeMap::new();
         for (role, user) in pairs {
@@ -586,16 +568,14 @@ impl RoleService {
         tenant: &TenantContext,
     ) -> Result<Vec<MemberCount>, Error> {
         use std::collections::{BTreeMap, BTreeSet};
-        let connection = tenant.database().read();
+        let connection = &tenant.db().read();
         let root = root_of(tenant.id()).as_uuid();
-        let rows: Vec<(Option<Uuid>, Uuid)> = user_role::Entity::find()
-            .select_only()
-            .column(user_role::Column::OrgId)
-            .column(user_role::Column::UserId)
-            .distinct()
-            .scoped(tenant)
-            .into_tuple()
-            .all(connection)
+        let rows: Vec<(Option<Uuid>, Uuid)> = connection
+            .find::<UserRoleRow>()
+            .select((UserRoleRow::ORG_ID, UserRoleRow::USER_ID))
+            .group_by(UserRoleRow::ORG_ID)
+            .group_by(UserRoleRow::USER_ID)
+            .all()
             .await?;
         let mut people: BTreeMap<Uuid, BTreeSet<Uuid>> = BTreeMap::new();
         for (org, user) in rows {
@@ -630,37 +610,18 @@ impl RoleService {
 /// Tên thứ tự trong con trỏ của trang membership theo nút.
 const ORG_CURSOR: &str = "org_id";
 
-/// Câu con: id các role người dùng `user_id` giữ ở khách `tenant` (ở bất kỳ nút nào).
-fn held_roles(tenant: &TenantContext, user_id: Uuid) -> sea_orm::sea_query::SelectStatement {
-    Query::select()
-        .column(user_role::Column::RoleId)
-        .from(user_role::Entity)
-        .and_where(user_role::Column::TenantId.eq(tenant.id().as_uuid()))
-        .and_where(user_role::Column::UserId.eq(user_id))
-        .to_owned()
-}
-
-pub(super) async fn roles_of_user<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
+pub(super) async fn roles_of_user<H: Handle<Access = InTenant>>(
+    connection: &H,
     user_id: Uuid,
 ) -> Result<Vec<Role>, Error> {
-    let rows = role::Entity::find()
-        .filter(
-            role::Column::Id.in_subquery(
-                Query::select()
-                    .column(user_role::Column::RoleId)
-                    .from(user_role::Entity)
-                    .and_where(user_role::Column::TenantId.eq(tenant.id().as_uuid()))
-                    .and_where(user_role::Column::UserId.eq(user_id))
-                    .to_owned(),
-            ),
-        )
-        .scoped(tenant)
-        .order_by_asc(role::Column::Name)
-        .all(connection)
+    let held = connection.sub(UserRoleRow::ROLE_ID).filter(UserRoleRow::USER_ID.eq(user_id));
+    let rows = connection
+        .find::<RoleRow>()
+        .filter(RoleRow::ID.in_sub(held))
+        .order_asc(RoleRow::NAME)
+        .all()
         .await?;
-    let mut permissions = permissions_of(connection, tenant, rows.iter().map(|row| row.id)).await?;
+    let mut permissions = permissions_of(connection, rows.iter().map(|row| row.id)).await?;
     Ok(rows
         .into_iter()
         .map(|row| {
@@ -671,24 +632,21 @@ pub(super) async fn roles_of_user<C: ConnectionTrait>(
 }
 
 /// Membership của người `user_id`, gom theo nút (nút theo ID; role theo tên).
-pub(super) async fn memberships_of<C: ConnectionTrait>(
-    connection: &C,
+pub(super) async fn memberships_of<H: Handle<Access = InTenant>>(
+    connection: &H,
     tenant: &TenantContext,
     user_id: Uuid,
 ) -> Result<Vec<Membership>, Error> {
     let root = root_of(tenant.id()).as_uuid();
-    let rows = user_role::Entity::find()
-        .filter(user_role::Column::UserId.eq(user_id))
-        .scoped(tenant)
-        .all(connection)
+    let rows =
+        connection.find::<UserRoleRow>().filter(UserRoleRow::USER_ID.eq(user_id)).all().await?;
+    let roles = connection
+        .find::<RoleRow>()
+        .filter(RoleRow::ID.is_in(rows.iter().map(|row| row.role_id)))
+        .order_asc(RoleRow::NAME)
+        .all()
         .await?;
-    let roles = role::Entity::find()
-        .filter(role::Column::Id.is_in(rows.iter().map(|row| row.role_id)))
-        .scoped(tenant)
-        .order_by_asc(role::Column::Name)
-        .all(connection)
-        .await?;
-    let mut grants = permissions_of(connection, tenant, roles.iter().map(|row| row.id)).await?;
+    let mut grants = permissions_of(connection, roles.iter().map(|row| row.id)).await?;
     let roles: Vec<Role> = roles
         .into_iter()
         .map(|row| {
@@ -716,34 +674,35 @@ pub(super) fn memberships_json(memberships: &[Membership]) -> serde_json::Value 
 
 /// Thêm các role `roles` ở nút `org_id` cho người dùng `user_id` (bỏ qua role đã có ở nút đó),
 /// trong `transaction` của bên gọi (chấp nhận lời mời).
-pub(crate) async fn add_roles<C: ConnectionTrait>(
-    transaction: &C,
+pub(crate) async fn add_roles(
+    transaction: &TenantTx,
     tenant: &TenantContext,
     user_id: Uuid,
     org_id: Uuid,
     roles: &BTreeSet<Uuid>,
 ) -> Result<(), Error> {
-    let held: BTreeSet<Uuid> = user_role::Entity::find()
-        .filter(user_role::Column::UserId.eq(user_id))
-        .filter(user_role::Column::OrgId.eq(org_id))
-        .scoped(tenant)
-        .all(transaction)
+    let held: BTreeSet<Uuid> = transaction
+        .find::<UserRoleRow>()
+        .filter(UserRoleRow::USER_ID.eq(user_id))
+        .filter(UserRoleRow::ORG_ID.eq(Some(org_id)))
+        .all()
         .await?
         .into_iter()
         .map(|row| row.role_id)
         .collect();
     let now = now();
     for role_id in roles.difference(&held) {
-        user_role::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            tenant_id: Set(tenant.id().as_uuid()),
-            user_id: Set(user_id),
-            role_id: Set(*role_id),
-            org_id: Set(Some(org_id)),
-            created_at: Set(now),
-        }
-        .insert(transaction)
-        .await?;
+        transaction
+            .insert(UserRoleRow {
+                id: Uuid::now_v7(),
+                tenant_id: TenantKey::new(tenant.id()),
+                user_id,
+                role_id: *role_id,
+                org_id: Some(org_id),
+                created_at: now,
+            })
+            .exec()
+            .await?;
     }
     Ok(())
 }
@@ -752,11 +711,13 @@ pub(crate) async fn add_roles<C: ConnectionTrait>(
 /// D-310).
 pub(crate) async fn root_roles(tenant: &TenantContext, user_id: Uuid) -> Result<Vec<Uuid>, Error> {
     let root = root_of(tenant.id()).as_uuid();
-    Ok(user_role::Entity::find()
-        .filter(user_role::Column::UserId.eq(user_id))
-        .filter(user_role::Column::OrgId.eq(root))
-        .scoped(tenant)
-        .all(tenant.database().read())
+    Ok(tenant
+        .db()
+        .read()
+        .find::<UserRoleRow>()
+        .filter(UserRoleRow::USER_ID.eq(user_id))
+        .filter(UserRoleRow::ORG_ID.eq(Some(root)))
+        .all()
         .await?
         .into_iter()
         .map(|row| row.role_id)

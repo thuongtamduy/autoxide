@@ -78,7 +78,7 @@ async fn chain(test: &TestDatabase) -> (Chain, crate::testing::Services) {
         .await
         .unwrap();
     let admin_id = person(&services, &parent, "boss@parent.example").await;
-    let write = parent.database().begin_write().await.unwrap();
+    let write = parent.db().begin_write().await.unwrap();
     crate::role::grant_admin(&write, &parent, admin_id).await.unwrap();
     write.commit().await.unwrap();
     let agent_id = person(&services, &parent, "agent@parent.example").await;
@@ -172,7 +172,7 @@ async fn uy_quyen_cha_vao_con_va_audit_hai_phia() {
 
         // Khách con thấy uỷ quyền nhận được.
         let child_admin = person(&services, &chain.child, "boss@child.example").await;
-        let write = chain.child.database().begin_write().await.unwrap();
+        let write = chain.child.db().begin_write().await.unwrap();
         crate::role::grant_admin(&write, &chain.child, child_admin).await.unwrap();
         write.commit().await.unwrap();
         let child_boss = sign_in(&chain.app, "child", "boss@child.example").await;

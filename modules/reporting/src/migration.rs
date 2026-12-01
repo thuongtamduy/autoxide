@@ -25,7 +25,7 @@ impl MigrationName for CreateRehomes {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl MigrationTrait for CreateRehomes {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         manager
@@ -88,7 +88,7 @@ impl MigrationName for CreateReporting {
 const TABLES: [&str; 4] =
     ["reporting_daily", "reporting_fact_dimensions", "reporting_facts", "reporting_local_facts"];
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl MigrationTrait for CreateReporting {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         manager

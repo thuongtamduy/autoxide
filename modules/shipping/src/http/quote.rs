@@ -5,15 +5,12 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{Schema, State, ValidJson, Validate, endpoint};
 use autoxide_kernel::money::Money;
 use autoxide_kernel::response::{Data, Problem};
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
-use axum::extract::State;
 use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
 use uuid::Uuid;
-use validator::Validate;
 
 use super::addresses::PostalAddressRequest;
 use crate::api::{Address, MethodKind, Quote, QuoteItem, QuoteRequest, ShippingOption};
@@ -22,7 +19,7 @@ use crate::permissions::READ;
 use crate::service::ShippingService;
 
 /// One line of the cart, with the figures of the variant (from the catalog).
-#[derive(Debug, Clone, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Deserialize, Schema)]
 #[schema(as = ShippingQuoteItem)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ItemBody {
@@ -45,7 +42,7 @@ fn yes() -> bool {
 }
 
 /// A cart to quote.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = ShippingQuoteRequest)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct QuoteBody {
@@ -67,7 +64,7 @@ pub(crate) struct QuoteBody {
 }
 
 /// Expected delivery dates.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = ShippingEta)]
 pub(crate) struct EtaBody {
     earliest_date: Date,
@@ -78,7 +75,7 @@ pub(crate) struct EtaBody {
 }
 
 /// A way to ship the cart.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = ShippingOption)]
 pub(crate) struct OptionBody {
     method_id: Uuid,
@@ -139,7 +136,7 @@ impl From<ShippingOption> for OptionBody {
 }
 
 /// A method that cannot ship this cart, and why.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = ShippingUnavailableMethod)]
 pub(crate) struct UnavailableBody {
     method_code: String,
@@ -149,7 +146,7 @@ pub(crate) struct UnavailableBody {
 }
 
 /// Shipping options of a cart.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = ShippingQuote)]
 pub(crate) struct QuoteResponse {
     /// Cheapest first; empty when nothing in the cart needs shipping.
@@ -215,10 +212,10 @@ pub(crate) async fn request_of(
 /// Needs `shipping.read` at the store. The same computation orders use at checkout: inherited
 /// methods, zones by province, weight tiers with volumetric weight, free shipping, store pickup.
 /// Methods that cannot ship the cart are listed in `unavailable` with a reason.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/quote",
-    extensions(("x-permissions" = json!(["shipping.read"]))),
+    permission = "shipping.read",
     operation_id = "quote_shipping",
     security(("bearer" = [])),
     request_body = QuoteBody,

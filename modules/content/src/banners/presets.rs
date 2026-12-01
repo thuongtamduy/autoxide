@@ -3,15 +3,14 @@
 //! sẵn thêm phần còn thiếu bằng `POST /placements/presets`.
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext, TenantSeed};
-use sea_orm::{EntityTrait, IntoActiveModel, PaginatorTrait};
+use autoxide_kernel::tenancy::{TenantContext, TenantSeed};
 use serde_json::{Map, Value, json};
 use std::sync::Arc;
 use uuid::Uuid;
 
 use super::placements::{Placement, PlacementInput, checked};
-use crate::entity::placement;
 use crate::permissions::CONTENT_MANAGE;
 use crate::service::{ContentService, now};
 
@@ -159,22 +158,19 @@ impl ContentService {
         principal: &Principal,
     ) -> Result<Vec<Placement>, Error> {
         principal.require(&CONTENT_MANAGE)?;
-        let transaction = tenant.database().begin_write().await?;
-        let keys: Vec<String> = placement::Entity::find()
-            .scoped(tenant)
-            .all(&transaction)
+        let transaction = tenant.db().begin_write().await?;
+        let keys: Vec<String> = transaction
+            .find::<Placement>()
+            .select((Placement::KEY,))
+            .all()
             .await?
             .into_iter()
-            .map(|row| row.key)
+            .map(|(key,)| key)
             .collect();
         let missing: Vec<Placement> =
             rows(tenant)?.into_iter().filter(|row| !keys.contains(&row.key)).collect();
         if !missing.is_empty() {
-            placement::Entity::insert_many(
-                missing.iter().cloned().map(IntoActiveModel::into_active_model),
-            )
-            .exec(&transaction)
-            .await?;
+            transaction.insert_many(missing.iter().cloned()).exec().await?;
         }
         transaction.commit().await?;
         Ok(missing)
@@ -187,14 +183,10 @@ pub(crate) struct Seed;
 #[autoxide_kernel::async_trait]
 impl TenantSeed for Seed {
     async fn seed(&self, tenant: &TenantContext) -> Result<(), Error> {
-        let transaction = tenant.database().begin_write().await?;
-        let existing = placement::Entity::find().scoped(tenant).count(&transaction).await?;
+        let transaction = tenant.db().begin_write().await?;
+        let existing = transaction.find::<Placement>().count().await?;
         if existing == 0 {
-            placement::Entity::insert_many(
-                rows(tenant)?.into_iter().map(IntoActiveModel::into_active_model),
-            )
-            .exec(&transaction)
-            .await?;
+            transaction.insert_many(rows(tenant)?).exec().await?;
         }
         transaction.commit().await?;
         Ok(())

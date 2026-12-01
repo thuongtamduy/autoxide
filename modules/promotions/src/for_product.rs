@@ -2,14 +2,14 @@
 //! yết giữ nguyên (Luật 19/2023: không trình bày giá có mã như giá đã giảm sẵn).
 
 use autoxide_catalog::api::PriceQuery;
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::http::Schema;
 use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::pagination::{Page, PageRequest, page_of};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::tenancy::Site;
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
 use serde::Serialize;
 use uuid::Uuid;
 
@@ -78,25 +78,25 @@ impl PromotionsService {
         if !found.iter().any(|variant| variant.product_id == product_id) {
             return Err(product_not_found(product_id));
         }
-        let read = tenant.database().read();
+        let read = tenant.db().read();
         let now = crate::service::now();
-        let programs = promotion::Entity::find()
-            .filter(promotion::Column::Status.eq(Status::Active.as_str()))
-            .filter(promotion::Column::Public.eq(true))
-            .filter(promotion::Column::Trigger.eq(Trigger::Code.as_str()))
-            .filter(promotion::Column::OrgId.is_in(site.lineage_ids()))
-            .filter(promotion::Column::StartsAt.lte(now))
-            .filter(promotion::Column::EndsAt.gt(now))
-            .scoped(tenant)
-            .order_by_asc(promotion::Column::Id)
-            .all(read)
+        let programs = read
+            .find::<promotion::Model>()
+            .filter(promotion::Model::STATUS.eq(Status::Active.as_str().to_owned()))
+            .filter(promotion::Model::PUBLIC.eq(true))
+            .filter(promotion::Model::TRIGGER.eq(Trigger::Code.as_str().to_owned()))
+            .filter(promotion::Model::ORG_ID.is_in(site.lineage_ids()))
+            .filter(promotion::Model::STARTS_AT.lte(now))
+            .filter(promotion::Model::ENDS_AT.gt(now))
+            .order_asc(promotion::Model::ID)
+            .all()
             .await?;
         let ids: Vec<Uuid> = programs.iter().map(|row| row.id).collect();
-        let texts = translation::Entity::find()
-            .filter(translation::Column::PromotionId.is_in(ids))
-            .scoped(tenant)
-            .order_by_asc(translation::Column::Id)
-            .all(read)
+        let texts = read
+            .find::<translation::Model>()
+            .filter(translation::Model::PROMOTION_ID.is_in(ids))
+            .order_asc(translation::Model::ID)
+            .all()
             .await?;
         let mut out = Vec::new();
         for program in &programs {
@@ -110,13 +110,13 @@ impl PromotionsService {
             line.has_compare_at = price.compare_at.is_some();
             cart.lines.push(line);
             let baseline = self.evaluate_cart(tenant, &cart, &Options::default()).await?.evaluation;
-            let codes = code::Entity::find()
-                .filter(code::Column::PromotionId.eq(program.id))
-                .filter(code::Column::Purpose.eq(Purpose::Redeem.as_str()))
-                .scoped(tenant)
-                .order_by_asc(code::Column::Id)
+            let codes = read
+                .find::<code::Model>()
+                .filter(code::Model::PROMOTION_ID.eq(program.id))
+                .filter(code::Model::PURPOSE.eq(Purpose::Redeem.as_str().to_owned()))
+                .order_asc(code::Model::ID)
                 .limit(CODES_PER_PROGRAM)
-                .all(read)
+                .all()
                 .await?;
             for found in codes {
                 let mut trial = cart.clone();

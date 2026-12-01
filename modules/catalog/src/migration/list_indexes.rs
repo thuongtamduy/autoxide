@@ -70,7 +70,7 @@ const REPLACED: [(&str, &str, &[&str]); 4] = [
     ("catalog_digital_assets", "catalog_digital_assets_variant_idx", &["tenant_id", "variant_id"]),
 ];
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl MigrationTrait for CreateListIndexes {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         for (table, name, columns) in ADDED {
