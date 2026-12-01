@@ -10,7 +10,7 @@
 // `running` của người khác thì người đó đã chết giữa chừng: đánh dấu `failed` (phần đã áp dụng vẫn còn, chạy lại
 // sẽ bỏ qua). Dòng `pending` là job đã xếp mà chưa chạy: để yên, trừ khi quá [`STALE_PENDING_SECONDS`] (job đã mất).
 
-use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, Set};
+use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, Set};
 use uuid::Uuid;
 
 use super::entity::{self, Column, Entity};
@@ -40,17 +40,21 @@ pub(crate) struct RunKind<'a> {
     pub(crate) name: &'a str,
     pub(crate) from: Option<&'a str>,
     pub(crate) to: Option<&'a str>,
+    // Chỗ sao lưu của lượt `upgrade` (cột `backup`).
+    pub(crate) backup: Option<&'a str>,
 }
 
 impl RunKind<'_> {
     pub(crate) const PLACEMENTS: RunKind<'static> =
-        RunKind { name: super::kind::PLACEMENTS, from: None, to: None };
+        RunKind { name: super::kind::PLACEMENTS, from: None, to: None, backup: None };
 }
 
-// Lượt `Direct` nhận được lượt `row` đang chờ: cùng là migrate placement, cùng phạm vi (hay chính nó chạy mọi
-// placement). Lượt rollback không nhận lượt nào.
+// Lượt `Direct` nhận được lượt `row` đang chờ: lượt chờ là migrate placement, lượt mới cũng migrate placement (kể cả
+// phần placement của `upgrade`, luôn phủ mọi placement), cùng phạm vi hay chính nó chạy mọi placement. Lượt rollback
+// không nhận lượt nào. Nhận lượt của API thay vì báo `busy`: `upgrade` gặp `busy` SAU khi đã migrate database chính
+// thì để placement ở bản cũ (kiểm độc lập #687).
 fn adoptable(row: &entity::Model, placement: Option<&str>, kind: RunKind<'_>) -> bool {
-    kind.name == super::kind::PLACEMENTS
+    matches!(kind.name, super::kind::PLACEMENTS | super::kind::UPGRADE)
         && row.kind == super::kind::PLACEMENTS
         && (placement.is_none() || row.placement.as_deref() == placement)
 }
@@ -67,7 +71,7 @@ pub(crate) async fn claim(control: &Database, claim: Claim<'_>) -> Result<Option
     let active = recover(control, keep).await?;
     match (claim, active) {
         (Claim::Queued(id), Some(row)) if row.id == id => {
-            Ok(Some(running(control, id, None).await?))
+            Ok(Some(running(control, id, None, None).await?))
         }
         (Claim::Queued(id), None) => {
             let Some(row) = Entity::find_by_id(id).one(control.write()).await? else {
@@ -76,7 +80,7 @@ pub(crate) async fn claim(control: &Database, claim: Claim<'_>) -> Result<Option
             if !matches!(row.status.as_str(), "pending" | "running") {
                 return Ok(None);
             }
-            Ok(Some(running(control, id, None).await?))
+            Ok(Some(running(control, id, None, None).await?))
         }
         // Lượt khác đang giữ chỗ: lượt của job này đã xong (bị lượt dòng lệnh nhận rồi khép) thì thôi; còn chờ thì
         // job thử lại sau.
@@ -91,7 +95,7 @@ pub(crate) async fn claim(control: &Database, claim: Claim<'_>) -> Result<Option
         }
         (Claim::Direct { placement, kind }, Some(row)) if adoptable(&row, placement, kind) => {
             let scope = placement.map(str::to_owned);
-            Ok(Some(running(control, row.id, Some(scope)).await?))
+            Ok(Some(running(control, row.id, Some(scope), Some(kind)).await?))
         }
         (Claim::Direct { .. }, Some(row)) => Err(busy(row.id)),
         (Claim::Direct { placement, kind }, None) => insert_direct(control, placement, kind).await,
@@ -112,7 +116,7 @@ async fn insert_direct(
             match active {
                 Some(row) if adoptable(&row, placement, kind) => {
                     let scope = placement.map(str::to_owned);
-                    Ok(Some(running(control, row.id, Some(scope)).await?))
+                    Ok(Some(running(control, row.id, Some(scope), Some(kind)).await?))
                 }
                 Some(row) => Err(busy(row.id)),
                 None => try_insert_direct(control, placement, kind).await,
@@ -130,8 +134,11 @@ async fn try_insert_direct(
     kind: RunKind<'_>,
 ) -> Result<Option<Uuid>, Error> {
     let at = now();
+    let id = Uuid::now_v7();
+    // `Entity::insert(…).exec` chỉ trả khoá chính (không đọc lại mọi cột như `ActiveModel::insert`); cột `backup` (m0045)
+    // không nằm trong entity mà ghi riêng: sổ lượt vẫn dùng được trên database đã lùi qua m0045.
     let row = entity::ActiveModel {
-        id: Set(Uuid::now_v7()),
+        id: Set(id),
         placement: Set(placement.map(str::to_owned)),
         status: Set("running".to_owned()),
         requested_by: Set(None),
@@ -143,17 +150,30 @@ async fn try_insert_direct(
         kind: Set(kind.name.to_owned()),
         from_version: Set(kind.from.map(str::to_owned)),
         to_version: Set(kind.to.map(str::to_owned)),
-    }
-    .insert(control.write())
-    .await
-    .map_err(|error| {
+    };
+    Entity::insert(row).exec(control.write()).await.map_err(|error| {
         if matches!(error.sql_err(), Some(sea_orm::SqlErr::UniqueConstraintViolation(_))) {
             busy(Uuid::nil())
         } else {
             Error::from(error)
         }
     })?;
-    Ok(Some(row.id))
+    if let Some(backup) = kind.backup {
+        set_backup(control, id, backup).await?;
+    }
+    Ok(Some(id))
+}
+
+// Cột `backup` của lượt `id` (chỉ lượt `upgrade` có, và chỉ khi database chính đã có m0045).
+async fn set_backup(control: &Database, id: Uuid, backup: &str) -> Result<(), Error> {
+    use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Query};
+    let update = Query::update()
+        .table(Alias::new("kernel_migration_runs"))
+        .value(Alias::new("backup"), backup)
+        .and_where(Expr::col(Alias::new("id")).eq(id))
+        .to_owned();
+    sea_orm::ConnectionTrait::execute(control.write(), &update).await?;
+    Ok(())
 }
 
 // Đang giữ khoá: kết thúc lượt `active` bỏ dở (trừ lượt `keep`), trả lượt `active` còn lại.
@@ -182,23 +202,34 @@ fn stale(row: &entity::Model) -> bool {
     }
 }
 
-// Đặt lượt `id` thành `running` và giữ khoá `active`; `scope`: đổi phạm vi (lượt `Direct` nhận lượt đang chờ).
+// Đặt lượt `id` thành `running` và giữ khoá `active`; `scope`: đổi phạm vi (lượt `Direct` nhận lượt đang chờ);
+// `kind`: lượt nhận được mang loại, phiên bản và chỗ sao lưu của lượt nhận nó (`upgrade` nhận lượt `placements`).
 async fn running(
     control: &Database,
     id: Uuid,
     scope: Option<Option<String>>,
+    kind: Option<RunKind<'_>>,
 ) -> Result<Uuid, Error> {
-    let mut active = entity::ActiveModel {
-        id: Set(id),
-        status: Set("running".to_owned()),
-        updated_at: Set(now()),
-        active_key: Set(Some(ACTIVE.to_owned())),
-        ..Default::default()
-    };
+    use sea_orm::sea_query::Expr;
+    // `UPDATE` không đọc lại dòng (như `finish`): chạy được cả khi database đã lùi qua cột mới hơn của sổ lượt.
+    let mut update = Entity::update_many()
+        .col_expr(Column::Status, Expr::value("running"))
+        .col_expr(Column::UpdatedAt, Expr::value(now()))
+        .col_expr(Column::ActiveKey, Expr::value(Some(ACTIVE.to_owned())))
+        .filter(Column::Id.eq(id));
     if let Some(scope) = scope {
-        active.placement = Set(scope);
+        update = update.col_expr(Column::Placement, Expr::value(scope));
     }
-    active.update(control.write()).await?;
+    if let Some(kind) = kind {
+        update = update
+            .col_expr(Column::Kind, Expr::value(kind.name))
+            .col_expr(Column::FromVersion, Expr::value(kind.from.map(str::to_owned)))
+            .col_expr(Column::ToVersion, Expr::value(kind.to.map(str::to_owned)));
+    }
+    update.exec(control.write()).await?;
+    if let Some(backup) = kind.and_then(|kind| kind.backup) {
+        set_backup(control, id, backup).await?;
+    }
     Ok(id)
 }
 
@@ -210,18 +241,19 @@ pub(crate) async fn finish(
     error: Option<String>,
 ) -> Result<(), Error> {
     let status = if error.is_some() { "failed" } else { "done" };
-    let mut active = entity::ActiveModel {
-        id: Set(id),
-        status: Set(status.to_owned()),
-        updated_at: Set(now()),
-        active_key: Set(None),
-        error: Set(error),
-        ..Default::default()
-    };
+    // `UPDATE` không đọc lại dòng (khác `ActiveModel::update`, đọc lại MỌI cột của entity): `rollback --to` đóng lượt sau
+    // khi đã lùi database chính, lúc cột mới hơn bản đích (vd `backup` của m0045) đã bị gỡ.
+    let mut update = Entity::update_many()
+        .col_expr(Column::Status, sea_orm::sea_query::Expr::value(status))
+        .col_expr(Column::UpdatedAt, sea_orm::sea_query::Expr::value(now()))
+        .col_expr(Column::ActiveKey, sea_orm::sea_query::Expr::value(Option::<String>::None))
+        .col_expr(Column::Error, sea_orm::sea_query::Expr::value(error))
+        .filter(Column::Id.eq(id));
     if let Some(applied) = applied {
-        active.result = Set(serde_json::to_string(applied).map_err(Error::internal)?);
+        let result = serde_json::to_string(applied).map_err(Error::internal)?;
+        update = update.col_expr(Column::Result, sea_orm::sea_query::Expr::value(result));
     }
-    active.update(control.write()).await?;
+    update.exec(control.write()).await?;
     tracing::info!(run_id = %id, status, "placement migration run finished");
     Ok(())
 }

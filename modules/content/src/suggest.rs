@@ -5,14 +5,14 @@
 //! Lọc bằng chỉ mục từ của bản công khai (`publishing::words`: tiêu đề, tóm tắt và thân, không dấu), rồi xếp hai tầng
 //! trong ứng dụng: tiêu đề khớp đúng dấu trước, còn lại sau (D-202).
 
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::search;
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::suggest::{SuggestSource, Suggestion};
 use autoxide_kernel::unstable::tenancy::Site;
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
 
-use crate::entity::published;
+use crate::publishing::Published;
 use crate::publishing::reading::on_site;
 use crate::publishing::words;
 
@@ -38,7 +38,8 @@ impl SuggestSource for Entries {
         let _slot = self.0.admit_public_suggest(tenant)?;
         // Lấy dư một ít để tầng "khớp đúng dấu" có chỗ chen lên trước khi cắt còn `limit`.
         let fetch = u64::from(limit).saturating_mul(2);
-        let read = tenant.database().read();
+        let db = tenant.db();
+        let read = db.read();
         // Chỉ mục từ (PT-15, D-20261126-content-word-index) thay `LIKE '%q%'` trên mọi bài.
         let lineage = site.lineage_ids();
         let matching = words::Matching {
@@ -53,23 +54,24 @@ impl SuggestSource for Entries {
         if ids.is_empty() {
             return Ok(Vec::new());
         }
-        let rows = published::Entity::find()
-            .scoped(tenant)
-            .filter(published::Column::RestrictedAt.is_null())
-            .filter(published::Column::Noindex.eq(false))
-            .filter(published::Column::Locale.eq(locale))
-            .filter(on_site(&lineage))
-            .filter(published::Column::EntryId.is_in(ids))
-            .order_by_desc(published::Column::PublishedAt)
+        let on_site = on_site(&read, &lineage, Some(locale)).await?;
+        let rows = read
+            .find::<Published>()
+            .filter(Published::RESTRICTED_AT.is_null())
+            .filter(Published::NOINDEX.eq(false))
+            .filter(Published::LOCALE.eq(locale.to_owned()))
+            .filter(on_site)
+            .filter(Published::ENTRY_ID.is_in(ids))
+            .order_desc(Published::PUBLISHED_AT)
             .limit(fetch)
-            .all(read)
+            .all()
             .await?;
         Ok(rank(rows, q, limit))
     }
 }
 
 /// Xếp hai tầng: tiêu đề chứa từ tìm đúng dấu trước; giữ thứ tự mới nhất trong mỗi tầng.
-fn rank(rows: Vec<published::Model>, q: &str, limit: u16) -> Vec<Suggestion> {
+fn rank(rows: Vec<Published>, q: &str, limit: u16) -> Vec<Suggestion> {
     let wanted = search::exact_key(q);
     let (exact, loose): (Vec<_>, Vec<_>) =
         rows.into_iter().partition(|row| search::exact_key(&row.title).contains(&wanted));

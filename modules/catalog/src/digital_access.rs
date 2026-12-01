@@ -2,7 +2,7 @@
 //! quyền của người mua đang đăng nhập, xem / thu hồi / cấp lại token theo đơn. Phần gắn file và
 //! phát / thu hồi theo event ở `digital.rs`.
 
-use jiff::SignedDuration;
+use autoxide_kernel::time::Duration;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
@@ -104,7 +104,7 @@ impl CatalogService {
             .one(write)
             .await?
             .ok_or_else(download_not_found)?;
-        let expires_at = now() + SignedDuration::from_secs(self.config.download_link_seconds);
+        let expires_at = now() + Duration::from_secs(self.config.download_link_seconds);
         let signature =
             self.link_signature(tenant, current.id, expires_at.as_unix_seconds()).await?;
         let url = format!(

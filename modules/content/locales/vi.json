@@ -92,7 +92,6 @@
   "field:is not a banner of this placement": "không phải banner của vị trí này",
   "field:is not a setting of this display": "không phải cài đặt của kiểu hiển thị này",
   "field:is not public; make it public first": "chưa công khai; hãy công khai trước",
-  "field:is not valid: {reason}": "không hợp lệ: {reason}",
   "field:is {size} bytes of JSON; at most {max_bytes} are accepted": "dài {size} byte JSON; chỉ nhận tối đa {max_bytes}",
   "field:media item {id} does not exist": "không có tệp media {id}",
   "field:media item {id} is not public": "tệp media {id} không công khai",

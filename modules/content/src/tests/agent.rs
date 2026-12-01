@@ -2,12 +2,10 @@
 //! `ai_generated` / `ai_reviewed`.
 
 use autoxide_kernel::access::Principal;
-use sea_orm::EntityTrait;
 
 use super::*;
 use crate::entries::revisions::Snapshot;
 use autoxide_kernel::tenancy::TenantContext;
-use sea_orm::{ColumnTrait as _, QueryFilter as _};
 
 /// Agent dùng API key `key` của người dùng `user_id`.
 fn agent(user_id: Uuid, key: Uuid) -> Principal {
@@ -124,23 +122,13 @@ async fn xin_duyet_va_xac_nhan_da_duyet() {
         );
         let entry = content.publish(&tenant, &ada, entry.id, None, None, true).await.unwrap();
         assert_eq!(entry.review_requested_at, None);
-        let published = crate::entity::published::Entity::find()
-            .filter(crate::entity::published::Column::EntryId.eq(entry.id))
-            .one(database.read())
-            .await
-            .unwrap()
-            .unwrap();
+        let published = published_of(&tenant, entry.id).await.unwrap();
         assert!(published.ai_generated);
         assert_eq!(published.ai_reviewed_by, Some(ada.user_id()));
         assert!(published.ai_reviewed_at.is_some());
         // Đăng lại mà không xác nhận: không còn ghi là đã duyệt.
         content.publish(&tenant, &ada, entry.id, None, None, false).await.unwrap();
-        let published = crate::entity::published::Entity::find()
-            .filter(crate::entity::published::Column::EntryId.eq(entry.id))
-            .one(database.read())
-            .await
-            .unwrap()
-            .unwrap();
+        let published = published_of(&tenant, entry.id).await.unwrap();
         assert_eq!(published.ai_reviewed_by, None);
 
         // Revision giữ cờ; khôi phục đưa cờ về nháp.

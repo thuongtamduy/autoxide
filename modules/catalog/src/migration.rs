@@ -119,7 +119,7 @@ const TABLES: [&str; 17] = [
     "catalog_store_overrides",
 ];
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl MigrationTrait for CreateCatalog {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         // Sản phẩm. `readiness` là cột dẫn xuất (D-223…D-227); `ever_active`: đã từng mở bán thì
@@ -555,7 +555,7 @@ const ATTRIBUTE_TABLES: [&str; 7] = [
     "catalog_product_documents",
 ];
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl MigrationTrait for CreateAttributes {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         // Thuộc tính của khách (xuất xứ, chất liệu…). `decimal` lưu nguyên theo `scale`.
@@ -717,7 +717,7 @@ impl MigrationName for CreatePriceChanges {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl MigrationTrait for CreatePriceChanges {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         // Đổi giá hàng loạt (D-222): nháp → xem trước → duyệt → job ghi dòng giá `bulk`.
@@ -763,7 +763,7 @@ impl MigrationName for CreateStorefront {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl MigrationTrait for CreateStorefront {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         // Bảng dẫn xuất cho đọc công khai: một dòng mỗi (nút bán có giá riêng, sản phẩm). Giá,

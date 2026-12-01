@@ -2,8 +2,8 @@
 //! trước, cùng số theo giá trị; theo `next_cursor` tới hết không trùng không sót, hai chiều; tool
 //! `analytics.top_pages` cùng trang với REST.
 
+use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestDatabase, tool};
-use axum::http::StatusCode;
 use serde_json::{Value, json};
 
 use super::{CHROME, at, browser, harness, page};
@@ -25,7 +25,7 @@ async fn xep_hang_phan_trang_nhieu_nhat_truoc_va_tool_nhu_rest() {
             let mut uri = format!("/api/v1/analytics/pages?{RANGE}&limit={limit}{query}");
             loop {
                 let answer = app.get(&uri).token("boss").send().await.unwrap();
-                assert_eq!(answer.status(), StatusCode::OK, "{}", answer.text());
+                assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.text());
                 let body = answer.json();
                 let rows = body["data"].as_array().unwrap();
                 assert!(rows.len() <= limit as usize);
@@ -56,14 +56,14 @@ async fn xep_hang_phan_trang_nhieu_nhat_truoc_va_tool_nhu_rest() {
             .get(&format!("/api/v1/analytics/pages?{RANGE}&cursor={forged}"))
             .token("boss")
             .send();
-        assert_eq!(tampered.await.unwrap().status(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(tampered.await.unwrap().status_code(), StatusCode::UNPROCESSABLE_ENTITY);
         let wrong =
             app.get(&format!("/api/v1/analytics/pages?{RANGE}&limit=0")).token("boss").send();
-        assert_eq!(wrong.await.unwrap().status(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(wrong.await.unwrap().status_code(), StatusCode::UNPROCESSABLE_ENTITY);
         // Không có quyền: 403 trước lỗi tham số trang.
         let denied =
             app.get(&format!("/api/v1/analytics/pages?{RANGE}&limit=0")).token("buyer").send();
-        assert_eq!(denied.await.unwrap().status(), StatusCode::FORBIDDEN);
+        assert_eq!(denied.await.unwrap().status_code(), StatusCode::FORBIDDEN);
 
         // Tool cùng tham số: cùng `data` và `pagination`, rồi theo `next_cursor` của tool tới hết.
         let rest =
@@ -189,7 +189,7 @@ async fn xep_hang_theo_loai_event_va_con_tro_cua_bang_khac() {
             .get(&format!("/api/v1/analytics/types?{RANGE}&limit=1&cursor={cursor}"))
             .token("boss")
             .send();
-        assert_eq!(crossed.await.unwrap().status(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(crossed.await.unwrap().status_code(), StatusCode::UNPROCESSABLE_ENTITY);
     })
     .await
     .unwrap();

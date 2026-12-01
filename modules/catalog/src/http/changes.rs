@@ -5,18 +5,14 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{Path, Query, Routes, Schema, State, ValidJson, Validate, endpoint};
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
 use autoxide_kernel::response::{Created, Data, Problem};
+use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
-use axum::extract::{Path, Query, State};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use utoipa::ToSchema;
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::bulk::{ChangeFilter, NewChange};
 use crate::derived::NewRoundingRule;
@@ -24,19 +20,21 @@ use crate::entity::{price_change, rounding_rule};
 use crate::permissions::{PRICES_APPROVE, PRICES_READ, PRICES_WRITE};
 use crate::service::CatalogService;
 
-pub(crate) fn routes(service: Arc<CatalogService>) -> OpenApiRouter {
-    OpenApiRouter::new()
-        .routes(routes!(list_rounding_rules, create_rounding_rule))
-        .routes(routes!(create_price_change))
-        .routes(routes!(get_price_change))
-        .routes(routes!(preview_price_change))
-        .routes(routes!(approve_price_change))
-        .with_state(service)
+pub(crate) fn routes(service: Arc<CatalogService>) -> Routes {
+    routes![
+        list_rounding_rules,
+        create_rounding_rule,
+        create_price_change,
+        get_price_change,
+        preview_price_change,
+        approve_price_change,
+    ]
+    .with_state(service)
 }
 
 /// A rule that rounds prices to nice values: multiples of `step_minor`, or `k × step_minor +
 /// ending_minor` (step 10000 and ending 9000 give 129000, 199000…).
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = CatalogRoundingRule)]
 pub(crate) struct RoundingRuleResponse {
     pub id: Uuid,
@@ -64,12 +62,11 @@ impl From<rounding_rule::Model> for RoundingRuleResponse {
 /// List the rounding rules of the tenant.
 ///
 /// Requires `catalog.prices.read`. Newest first unless `order=asc`; paged with `limit` / `cursor`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/rounding-rules",
-    extensions(("x-permissions" = json!(["catalog.prices.read"]))),
+    permission = "catalog.prices.read",
     operation_id = "list_catalog_rounding_rules",
-    security(("bearer" = [])),
     params(PageQuery),
     responses(
         (status = 200, description = "One page of the rounding rules.", body = Page<RoundingRuleResponse>),
@@ -91,7 +88,7 @@ async fn list_rounding_rules(
 }
 
 /// A new rounding rule.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = CatalogCreateRoundingRule)]
 pub(crate) struct CreateRoundingRuleRequest {
@@ -109,12 +106,11 @@ pub(crate) struct CreateRoundingRuleRequest {
 ///
 /// Requires `catalog.prices.write`. Rounding is done on whole minor units, never with floating
 /// point.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/rounding-rules",
-    extensions(("x-permissions" = json!(["catalog.prices.write"]))),
+    permission = "catalog.prices.write",
     operation_id = "create_catalog_rounding_rule",
-    security(("bearer" = [])),
     request_body = CreateRoundingRuleRequest,
     responses(
         (status = 201, description = "Created.", body = Data<RoundingRuleResponse>, headers(("Location" = String, description = "Path of the rule."))),
@@ -143,7 +139,7 @@ async fn create_rounding_rule(
 
 /// Which variants a bulk change covers: the union of the categories (with their subcategories),
 /// products and variants listed. All empty: every variant with a price in the list.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = CatalogPriceChangeFilter)]
 pub(crate) struct FilterDto {
@@ -156,7 +152,7 @@ pub(crate) struct FilterDto {
 }
 
 /// A bulk price change.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = CatalogPriceChange)]
 pub(crate) struct ChangeResponse {
     pub id: Uuid,
@@ -212,7 +208,7 @@ impl From<price_change::Model> for ChangeResponse {
 }
 
 /// A new bulk price change.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = CatalogCreatePriceChange)]
 pub(crate) struct CreateChangeRequest {
@@ -233,12 +229,11 @@ pub(crate) struct CreateChangeRequest {
 ///
 /// Requires `catalog.prices.write` covering the list. Nothing changes until it is previewed and
 /// approved.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/price-lists/{id}/changes",
-    extensions(("x-permissions" = json!(["catalog.prices.write"]))),
+    permission = "catalog.prices.write",
     operation_id = "create_catalog_price_change",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the price list.")),
     request_body = CreateChangeRequest,
     responses(
@@ -276,12 +271,11 @@ async fn create_price_change(
 /// Get a bulk price change.
 ///
 /// Requires `catalog.prices.read` covering the list.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/price-lists/{id}/changes/{change_id}",
-    extensions(("x-permissions" = json!(["catalog.prices.read"]))),
+    permission = "catalog.prices.read",
     operation_id = "get_catalog_price_change",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the price list."), ("change_id" = Uuid, Path, description = "Id of the change.")),
     responses(
         (status = 200, description = "The change.", body = Data<ChangeResponse>),
@@ -304,12 +298,11 @@ async fn get_price_change(
 ///
 /// Requires `catalog.prices.write` covering the list. Counts the variants, shows up to 20 rows
 /// before / after and the price-floor violations; no price is written.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/price-lists/{id}/changes/{change_id}/preview",
-    extensions(("x-permissions" = json!(["catalog.prices.write"]))),
+    permission = "catalog.prices.write",
     operation_id = "preview_catalog_price_change",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the price list."), ("change_id" = Uuid, Path, description = "Id of the change.")),
     responses(
         (status = 200, description = "The change with its preview.", body = Data<ChangeResponse>),
@@ -335,12 +328,11 @@ async fn preview_price_change(
 /// Requires `catalog.prices.approve` covering the list. When the unit setting
 /// `catalog.price_change_requires_second_person` is on, the approver must not be the person who
 /// made the change.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/price-lists/{id}/changes/{change_id}/approve",
-    extensions(("x-permissions" = json!(["catalog.prices.approve"]))),
+    permission = "catalog.prices.approve",
     operation_id = "approve_catalog_price_change",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the price list."), ("change_id" = Uuid, Path, description = "Id of the change.")),
     responses(
         (status = 200, description = "Approved; the prices are written by a job (status becomes `applied`).", body = Data<ChangeResponse>),

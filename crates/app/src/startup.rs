@@ -83,6 +83,17 @@ pub const STARTUP_TASKS: Setting = Setting::new(
 )
 .with_example("address.import,tax.import_pack,promotions.load_legal_data");
 
+// Không phải việc lúc khởi động, nhưng đọc cùng chỗ để `.env.example` liệt kê cạnh các biến của chương trình (không
+// thuộc module nào). Chỉ `autoxide doctor` dùng (bước 71 G3 phần d).
+pub const UPDATE_CHECK: Setting = Setting::new(
+    "AUTOXIDE_UPDATE_CHECK",
+    "Let `autoxide doctor` ask the project's GitHub page whether a newer release exists (`true`, or \
+     `false` to turn it off). One HTTPS request of at most 3 seconds, made only by `doctor` (never by `serve`), \
+     that sends nothing about this installation: no version, no host name, no identifier. Set \
+     `false` on servers without Internet access or when you track releases another way.",
+)
+.with_default("true");
+
 /// Chờ tiến trình khác migrate xong tối đa chừng này: migration lớn trên bảng nhiều dòng có thể
 /// mất vài phút; lâu hơn thì nhiều khả năng tiến trình kia treo, người vận hành cần biết.
 pub(crate) const LOCK_WAIT: Duration = Duration::from_secs(15 * 60);
@@ -96,6 +107,8 @@ pub struct StartupConfig {
     pub migrate: bool,
     pub admin: Option<AdminBootstrap>,
     pub tasks: Vec<String>,
+    /// `autoxide doctor` hỏi có bản phát hành mới hơn không (`AUTOXIDE_UPDATE_CHECK`).
+    pub update_check: bool,
     /// Nạp dữ liệu mẫu của mọi module (`SampleData`) vào khách mặc định, sau các task. Không đọc từ biến môi trường:
     /// chỉ `autoxide demo` bật (bước 71 G6), nên `serve` không bao giờ tự ghi dữ liệu mẫu vào database thật.
     pub sample_data: bool,
@@ -137,8 +150,16 @@ impl StartupConfig {
         let password_file = reader.optional::<PathBuf>(&BOOTSTRAP_ADMIN_PASSWORD_FILE);
         let tasks = reader.optional_with(&STARTUP_TASKS, parse_tasks);
         let password_out = reader.get::<PathBuf>(&BOOTSTRAP_ADMIN_PASSWORD_OUT);
-        let (migrate, email, password, password_file, tasks, password_out) =
-            (migrate?, email?, password?, password_file?, tasks?, password_out?);
+        // Chỉ `doctor` dùng: giá trị lạ không được làm `serve` từ chối khởi động, nên đọc dễ dãi (chỉ `false` / `0` / `no` /
+        // `off` là tắt).
+        let update_check = reader.get_with(&UPDATE_CHECK, |raw| {
+            Ok::<bool, String>(!matches!(
+                raw.trim().to_ascii_lowercase().as_str(),
+                "false" | "0" | "no" | "off"
+            ))
+        });
+        let (migrate, email, password, password_file, tasks, password_out, update_check) =
+            (migrate?, email?, password?, password_file?, tasks?, password_out?, update_check?);
         let email = email.map(|email| email.trim().to_owned()).filter(|email| !email.is_empty());
         let password = match (password, password_file) {
             (Some(_), Some(_)) => {
@@ -167,7 +188,13 @@ impl StartupConfig {
             }
             (None, None) => None,
         };
-        Ok(StartupConfig { migrate, admin, tasks: tasks.unwrap_or_default(), sample_data: false })
+        Ok(StartupConfig {
+            migrate,
+            admin,
+            tasks: tasks.unwrap_or_default(),
+            update_check,
+            sample_data: false,
+        })
     }
 
     /// Có việc nào phải làm dưới khoá không.

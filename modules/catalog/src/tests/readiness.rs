@@ -2,8 +2,8 @@
 //! cần giấy tờ còn hạn, `readiness` và số liệu đầu trang (D-223…D-227).
 
 use autoxide_kernel::time::{Date, Timestamp};
+use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::StatusCode;
 use serde_json::{Value, json};
 
 use super::{app, call, create_product};
