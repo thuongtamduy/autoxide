@@ -1,27 +1,26 @@
 //! Service của module `reporting`: ai thấy gì (phạm vi theo cây khách hàng và cây tổ chức), đọc kho
 //! của cây, quy đổi nhiều tiền tệ. REST và tool MCP cùng gọi vào đây (luật kiến trúc 8).
 
-use autoxide_kernel::time::{Date, Timestamp};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
 use autoxide_kernel::access::{Principal, Scope};
+use autoxide_kernel::db::{Queries as _, count, max, min, sum};
 use autoxide_kernel::decimal::Rounding;
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::money::{Currency, Money};
-use autoxide_kernel::pagination::{Page, PageRequest, fetch_page, page_of};
+use autoxide_kernel::pagination::{Page, PageRequest, page_of};
 use autoxide_kernel::tenancy::{
     DatabaseRegistry, OrgId, OrgTree, TenantContext, TenantId, root_of,
 };
+use autoxide_kernel::time::{Date, Timestamp};
 use autoxide_kernel::unstable::report::{FactKind, FactSource};
 use autoxide_ledger::api::Ledger;
 use autoxide_organizations::api::{OrgDirectory, OrgGroups};
-use sea_orm::sea_query::{Expr, Func};
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect, QueryTrait};
 use uuid::Uuid;
 
 use crate::config::ReportingConfig;
-use crate::entity::{daily, dimension, fact, local_fact};
+use crate::entity::{DailyRow, DimensionRow, FactRow, LocalFactRow};
 use crate::permissions::{REPORTING_MANAGE, REPORTING_READ};
 
 /// Một loại số liệu đã khai, kèm module khai.
@@ -269,7 +268,7 @@ impl Reporting {
         } else {
             // Độ sâu hẹp hơn: chỉ số liệu của chính khách này ở các nút của người xem. Cây tổ chức
             // ở database của khách này, kho ở database của khách gốc: đổ danh sách nút ra trước.
-            let read = viewer.database().read();
+            let read = &viewer.db().read();
             let mut allowed: BTreeSet<Uuid> = BTreeSet::new();
             if tenant_wide {
                 allowed.extend(
@@ -428,40 +427,36 @@ impl Reporting {
         }
         let visible = self.visible(viewer, principal, &query.filter).await?;
         let store = self.store(visible.root).await?;
-        let mut select = daily::Entity::find()
-            .select_only()
-            .filter(daily::Column::TenantId.eq(visible.root.as_uuid()))
-            .filter(daily::Column::Kind.eq(kind))
-            .filter(daily::Column::SourceTenantId.is_in(visible.tenants.clone()))
-            .filter(daily::Column::LocalDay.gte(from))
-            .filter(daily::Column::LocalDay.lte(to));
+        // Kho của cây (handle của khách gốc: chỉ dòng của kho đó).
+        let read = store.db().read();
+        let mut select = read
+            .find::<DailyRow>()
+            .filter(DailyRow::KIND.eq(kind.to_owned()))
+            .filter(DailyRow::SOURCE_TENANT_ID.is_in(visible.tenants.clone()))
+            .filter(DailyRow::LOCAL_DAY.gte(from))
+            .filter(DailyRow::LOCAL_DAY.lte(to));
         if let Some(orgs) = &visible.orgs {
-            select = select.filter(daily::Column::OrgId.is_in(orgs.clone()));
+            select = select.filter(DailyRow::ORG_ID.is_in(orgs.clone()));
         }
-        // Cột nhóm thêm: khách nguồn hay nút; theo ngày / tuần / tháng thì chỉ cần (ngày, tiền).
+        // Cột nhóm thêm: khách nguồn hay nút; theo ngày / tuần / tháng thì chỉ cần (ngày, tiền). `extra` vắng:
+        // chọn và nhóm lại `source_tenant_id` (đúng theo bộ lọc), rồi bỏ khi gom theo ngày.
         let extra = match query.group_by {
-            GroupBy::Tenant => Some(daily::Column::SourceTenantId),
-            GroupBy::Org | GroupBy::Group => Some(daily::Column::OrgId),
-            _ => None,
-        };
-        // `extra` vắng: chọn lại `tenant_id` (một giá trị) để kiểu dòng giữ nguyên.
-        let extra_column = extra.unwrap_or(daily::Column::TenantId);
-        // Postgres trả `numeric` cho `SUM(bigint)`: ép về BIGINT cho cả hai database.
-        let sum = |column: daily::Column| {
-            Expr::from(Func::cast_as(Func::sum(Expr::col(column)), "BIGINT"))
+            GroupBy::Org | GroupBy::Group => DailyRow::ORG_ID,
+            _ => DailyRow::SOURCE_TENANT_ID,
         };
         let rows: Vec<(Uuid, Date, String, i64, i64, i64)> = select
-            .column(extra_column)
-            .column(daily::Column::LocalDay)
-            .column(daily::Column::Currency)
-            .column_as(sum(daily::Column::AmountMinor), "amount")
-            .column_as(sum(daily::Column::Quantity), "quantity")
-            .column_as(sum(daily::Column::FactCount), "facts")
-            .group_by(extra_column)
-            .group_by(daily::Column::LocalDay)
-            .group_by(daily::Column::Currency)
-            .into_tuple()
-            .all(store.database().read())
+            .select((
+                extra,
+                DailyRow::LOCAL_DAY,
+                DailyRow::CURRENCY,
+                sum(DailyRow::AMOUNT_MINOR),
+                sum(DailyRow::QUANTITY),
+                sum(DailyRow::FACT_COUNT),
+            ))
+            .group_by(extra)
+            .group_by(DailyRow::LOCAL_DAY)
+            .group_by(DailyRow::CURRENCY)
+            .all()
             .await?;
         // Tỉ giá đọc trước, ngoài transaction, theo khách của NGƯỜI XEM (sổ tỉ giá của họ).
         let mut rates: HashMap<(String, Date), Option<rust_decimal::Decimal>> = HashMap::new();
@@ -485,7 +480,7 @@ impl Reporting {
             let key = match query.group_by {
                 GroupBy::Day => day.to_string(),
                 GroupBy::Week => day
-                    .checked_sub_days(i64::from(day.weekday().to_monday_zero_offset()))
+                    .checked_sub_days(i64::from(day.day_of_week().number_from_monday() - 1))
                     .unwrap_or(day)
                     .to_string(),
                 GroupBy::Month => format!("{:04}-{:02}-01", day.year(), day.month()),
@@ -579,7 +574,7 @@ impl Reporting {
         principal: &Principal,
         filter: &Filter,
         page: &PageRequest,
-    ) -> Result<Page<fact::Model>, Error> {
+    ) -> Result<Page<FactRow>, Error> {
         principal.require(&REPORTING_READ)?;
         let kind = match filter.kind.as_deref() {
             Some(kind) => Some(self.kind(kind)?),
@@ -599,29 +594,26 @@ impl Reporting {
         let (from, to) = Self::range(filter, GroupBy::Day)?;
         let visible = self.visible(viewer, principal, filter).await?;
         let store = self.store(visible.root).await?;
-        let root = visible.root.as_uuid();
-        let mut select = fact::Entity::find()
-            .filter(fact::Column::TenantId.eq(root))
-            .filter(fact::Column::SourceTenantId.is_in(visible.tenants))
-            .filter(fact::Column::LocalDay.gte(from))
-            .filter(fact::Column::LocalDay.lte(to));
+        let read = store.db().read();
+        let mut select = read
+            .find::<FactRow>()
+            .filter(FactRow::SOURCE_TENANT_ID.is_in(visible.tenants))
+            .filter(FactRow::LOCAL_DAY.gte(from))
+            .filter(FactRow::LOCAL_DAY.lte(to));
         if let Some(kind) = kind {
-            select = select.filter(fact::Column::Kind.eq(kind.kind.kind));
+            select = select.filter(FactRow::KIND.eq(kind.kind.kind.to_owned()));
         }
         if let Some(orgs) = visible.orgs {
-            select = select.filter(fact::Column::OrgId.is_in(orgs));
+            select = select.filter(FactRow::ORG_ID.is_in(orgs));
         }
         for (name, value) in &filter.dimensions {
-            let matching = dimension::Entity::find()
-                .select_only()
-                .column(dimension::Column::FactId)
-                .filter(dimension::Column::TenantId.eq(root))
-                .filter(dimension::Column::Name.eq(name.as_str()))
-                .filter(dimension::Column::Value.eq(value.as_str()))
-                .into_query();
-            select = select.filter(fact::Column::Id.in_subquery(matching));
+            let matching = read
+                .sub(DimensionRow::FACT_ID)
+                .filter(DimensionRow::NAME.eq(name.clone()))
+                .filter(DimensionRow::VALUE.eq(value.clone()));
+            select = select.filter(FactRow::ID.in_sub(matching));
         }
-        fetch_page(select, fact::Column::Id, |row| row.id, page, store.database().read()).await
+        select.page(FactRow::ID, page).await
     }
 
     /// Khách cây của người quản lý: khách mình và mọi khách cấp dưới.
@@ -653,30 +645,28 @@ impl Reporting {
                 Ok(context) => context,
                 Err(_) => continue,
             };
-            let (pending, oldest): (i64, Option<Timestamp>) = local_fact::Entity::find()
-                .select_only()
-                .column_as(Expr::from(Func::count(Expr::col(local_fact::Column::Id))), "pending")
-                .column_as(
-                    Expr::from(Func::min(Expr::col(local_fact::Column::CreatedAt))),
-                    "oldest",
-                )
-                .filter(local_fact::Column::TenantId.eq(tenant.as_uuid()))
-                .filter(local_fact::Column::ForwardedAt.is_null())
-                .into_tuple()
-                .one(context.database().read())
-                .await?
-                .unwrap_or((0, None));
+            let pending: Vec<(i64, Option<Timestamp>)> = context
+                .db()
+                .read()
+                .find::<LocalFactRow>()
+                .filter(LocalFactRow::FORWARDED_AT.is_null())
+                .select((count(), min(LocalFactRow::CREATED_AT)))
+                .all()
+                .await?;
+            let (pending, oldest) = pending.into_iter().next().unwrap_or((0, None));
             let last = match &store {
                 None => None,
-                Some(store) => fact::Entity::find()
-                    .select_only()
-                    .column_as(Expr::from(Func::max(Expr::col(fact::Column::ReceivedAt))), "last")
-                    .filter(fact::Column::TenantId.eq(root.as_uuid()))
-                    .filter(fact::Column::SourceTenantId.eq(tenant.as_uuid()))
-                    .into_tuple::<Option<Timestamp>>()
-                    .one(store.database().read())
+                Some(store) => store
+                    .db()
+                    .read()
+                    .find::<FactRow>()
+                    .filter(FactRow::SOURCE_TENANT_ID.eq(tenant.as_uuid()))
+                    .select((max(FactRow::RECEIVED_AT),))
+                    .all()
                     .await?
-                    .flatten(),
+                    .into_iter()
+                    .next()
+                    .and_then(|(last,)| last),
             };
             lags.push(Lag {
                 tenant_id: tenant,
@@ -702,13 +692,15 @@ impl Reporting {
             return Err(tenant_not_found());
         }
         let context = self.databases.tenant(tenant).await.map_err(|_| tenant_not_found())?;
-        let result = local_fact::Entity::update_many()
-            .col_expr(local_fact::Column::ForwardedAt, Expr::value(None::<Timestamp>))
-            .filter(local_fact::Column::TenantId.eq(tenant.as_uuid()))
-            .filter(local_fact::Column::ForwardedAt.is_not_null())
-            .exec(context.database().write())
+        let tx = context.db().begin_write().await?;
+        let requeued = tx
+            .update::<LocalFactRow>()
+            .set(LocalFactRow::FORWARDED_AT, None)
+            .filter(LocalFactRow::FORWARDED_AT.is_not_null())
+            .exec()
             .await?;
-        Ok(result.rows_affected)
+        tx.commit().await?;
+        Ok(requeued)
     }
 }
 

@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::{Grant, Principal, Scope};
 use autoxide_kernel::error::Error;
-use autoxide_kernel::module::{Module, StartContext};
+use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext};
 use autoxide_organizations::api::OrgGroups;
@@ -20,7 +20,7 @@ use crate::test_support::{Sales, service, settle};
 #[derive(Clone, Default)]
 struct FakeGroups(Arc<HashMap<Uuid, Vec<OrgId>>>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl OrgGroups for FakeGroups {
     async fn members(
         &self,
@@ -32,8 +32,8 @@ impl OrgGroups for FakeGroups {
 }
 
 impl Module for FakeGroups {
-    fn name(&self) -> &'static str {
-        "fakegroups"
+    fn manifest(&self) -> Manifest {
+        Manifest::new("fakegroups", "Test unit groups for the reporting tests.")
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {

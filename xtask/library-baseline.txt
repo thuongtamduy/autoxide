@@ -20,7 +20,6 @@ wrapped-libraries 6 modules/invoices/Cargo.toml
 wrapped-libraries 1 modules/ledger/Cargo.toml
 wrapped-libraries 7 modules/orders/Cargo.toml
 wrapped-libraries 7 modules/plans/Cargo.toml
-wrapped-libraries 7 modules/reporting/Cargo.toml
 wrapped-libraries 7 modules/shipping/Cargo.toml
 wrapped-libraries 7 modules/support/Cargo.toml
 raw-database 2 modules/auth/src/bench_seed.rs
@@ -238,11 +237,6 @@ raw-database 15 modules/orders/src/risk.rs
 raw-database 2 modules/orders/src/shipping_events.rs
 raw-database 17 modules/orders/src/warranty.rs
 raw-database 1 modules/plans/src/signup.rs
-raw-database 1 modules/reporting/src/extract.rs
-raw-database 1 modules/reporting/src/forward.rs
-raw-database 9 modules/reporting/src/rehome.rs
-raw-database 6 modules/reporting/src/service.rs
-raw-database 1 modules/reporting/src/test_support.rs
 raw-database 10 modules/shipping/src/addresses.rs
 raw-database 14 modules/shipping/src/booking.rs
 raw-database 7 modules/shipping/src/calendars.rs

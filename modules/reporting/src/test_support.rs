@@ -5,8 +5,7 @@ use std::sync::{Arc, OnceLock};
 
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, Delivered, Event, EventInfo, Outbox};
-use autoxide_kernel::migration::prelude::MigrationTrait;
-use autoxide_kernel::module::{Module, StartContext};
+use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::money::Money;
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use autoxide_kernel::unstable::report::{
@@ -49,41 +48,42 @@ fn sold(event: &Delivered) -> Result<Vec<Fact>, Error> {
 pub(crate) struct Sales(pub Arc<OnceLock<Outbox>>);
 
 impl Module for Sales {
-    fn name(&self) -> &'static str {
-        "sales"
-    }
-
-    fn migrations(&self) -> Vec<Box<dyn MigrationTrait>> {
-        vec![
-            autoxide_kernel::event::outbox_migration("m0001_events", "sales"),
-            autoxide_kernel::event::outbox_actor_migration("m0002_actor", "sales"),
-            autoxide_kernel::tenancy::migration::adopt(
-                "m0003_tenancy",
-                vec![autoxide_kernel::event::tenant_table("sales")],
-            ),
-            autoxide_kernel::event::outbox_access_migration("k0001_access", "sales"),
-        ]
-    }
-
-    fn events(&self) -> Vec<EventInfo> {
-        vec![EventInfo::new("sales.sold", "A sale (`org_id`, `amount`, `channel`).")]
-    }
-
-    fn facts(&self) -> Vec<FactSource> {
-        vec![FactSource::new("sales.sold", vec![SALES_AMOUNT, SALES_COUNT], sold)]
+    fn manifest(&self) -> Manifest {
+        Manifest::new(
+            "sales",
+            "A test module that records sales and declares report facts for them.",
+        )
+        .migrations(|| {
+            vec![
+                autoxide_kernel::event::outbox_migration("m0001_events", "sales"),
+                autoxide_kernel::event::outbox_actor_migration("m0002_actor", "sales"),
+                autoxide_kernel::tenancy::migration::adopt(
+                    "m0003_tenancy",
+                    vec![autoxide_kernel::event::tenant_table("sales")],
+                ),
+                autoxide_kernel::event::outbox_access_migration("k0001_access", "sales"),
+            ]
+        })
+        .events([EventInfo::new("sales.sold", "A sale (`org_id`, `amount`, `channel`).")])
+        .unstable(|unstable| unstable.facts(sources()))
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
-        let _ = self.0.set(context.outbox()?);
+        let _ = self.0.set(context.kernel()?);
         Ok(())
     }
+}
+
+/// Nguồn số liệu của `sales`.
+pub(crate) fn sources() -> Vec<FactSource> {
+    vec![FactSource::new("sales.sold", vec![SALES_AMOUNT, SALES_COUNT], sold)]
 }
 
 impl Sales {
     /// Ghi một lần bán ở khách `tenant` (event trong transaction, như module thật).
     pub(crate) async fn sell(&self, tenant: &TenantContext, org: Option<OrgId>, amount: Money) {
         let outbox = self.0.get().unwrap();
-        let transaction = tenant.database().begin_write().await.unwrap();
+        let transaction = tenant.db().begin_write().await.unwrap();
         let payload = json!({"org_id": org, "amount": amount, "channel": "web"});
         outbox.record(&transaction, tenant, Actor::system(), None, &Sold(payload)).await.unwrap();
         transaction.commit().await.unwrap();
@@ -104,7 +104,7 @@ pub(crate) fn tree<'a>(builder: TestAppBuilder<'a>, sales: &Sales) -> TestAppBui
 
 /// Service dựng trên sổ database của app (như module thật dựng lúc khởi động).
 pub(crate) fn service(app: &TestApp) -> Reporting {
-    let sources = vec![("sales", Sales::default().facts().remove(0))];
+    let sources = vec![("sales", sources().remove(0))];
     Reporting::new(app.registry().clone(), None, None, &sources, ReportingConfig::default())
 }
 
@@ -113,6 +113,6 @@ pub(crate) async fn settle(app: &TestApp, service: &Reporting) {
     let dispatcher = app.modules().dispatcher().unwrap();
     while dispatcher.run_once().await.unwrap() > 0 {}
     for (_, _, database) in app.registry().databases().await.unwrap() {
-        service.forward_database(&database).await.unwrap();
+        service.forward_database(autoxide_testkit::all_tenants(&database)).await.unwrap();
     }
 }

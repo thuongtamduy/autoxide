@@ -5,6 +5,7 @@ use autoxide_kernel::time::{Date, Timestamp};
 use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Delivered;
 use autoxide_kernel::module::Module;
@@ -13,11 +14,10 @@ use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use autoxide_kernel::unstable::report::Fact;
 use autoxide_organizations::api::{EffectiveSetting, OrgDirectory, Unit};
 use autoxide_testkit::{TestApp, TestDatabase};
-use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, PaginatorTrait, QueryFilter};
 use serde_json::json;
 
 use crate::config::ReportingConfig;
-use crate::entity::{daily, fact, local_fact};
+use crate::entity::{DailyRow, FactRow, LocalFactRow};
 use crate::service::{Reporting, SummaryQuery};
 use crate::test_support::{SALES_AMOUNT, Sales, service, settle, tree};
 
@@ -38,11 +38,22 @@ fn boss() -> Principal {
 }
 
 async fn local_count(tenant: &TenantContext) -> u64 {
-    local_fact::Entity::find()
-        .filter(local_fact::Column::TenantId.eq(tenant.id().as_uuid()))
-        .count(tenant.database().read())
-        .await
-        .unwrap()
+    locals(tenant).await.len() as u64
+}
+
+/// Số liệu cục bộ của khách `tenant`.
+async fn locals(tenant: &TenantContext) -> Vec<LocalFactRow> {
+    tenant.db().read().find::<LocalFactRow>().order_asc(LocalFactRow::ID).all().await.unwrap()
+}
+
+/// Số liệu ở kho của khách gốc `root`.
+async fn facts(root: &TenantContext) -> Vec<FactRow> {
+    root.db().read().find::<FactRow>().all().await.unwrap()
+}
+
+/// Tổng theo ngày ở kho của khách gốc `root`.
+async fn dailies(root: &TenantContext) -> Vec<DailyRow> {
+    root.db().read().find::<DailyRow>().all().await.unwrap()
 }
 
 #[tokio::test]
@@ -57,7 +68,7 @@ async fn fact_extracted_once_on_redelivery() {
         // Một event, hai số liệu (tiền, số lần).
         assert_eq!(local_count(&parent).await, 2);
         // Giao lại đúng event đó (bộ phát giao ít nhất một lần): không thêm dòng nào.
-        let row = local_fact::Entity::find().one(parent.database().read()).await.unwrap().unwrap();
+        let row = locals(&parent).await.remove(0);
         let event = Delivered::new(
             parent.clone(),
             "sales",
@@ -65,7 +76,7 @@ async fn fact_extracted_once_on_redelivery() {
             json!({"amount": vnd(1000), "channel": "web"}),
         )
         .id(row.source_event_id);
-        let source = Sales::default().facts().remove(0);
+        let source = crate::test_support::sources().remove(0);
         let reporting = service(&app);
         reporting.record_local(&parent, event.id, source.extract(&event).unwrap()).await.unwrap();
         assert_eq!(local_count(&parent).await, 2);
@@ -95,8 +106,7 @@ async fn forward_is_idempotent_after_crash() {
         assert_eq!(requeued, 2);
         settle(&app, &reporting).await;
         assert_eq!(total(&reporting, &parent, &boss()).await, 1000, "counted once");
-        let facts = fact::Entity::find().count(parent.database().read()).await.unwrap();
-        assert_eq!(facts, 4);
+        assert_eq!(facts(&parent).await.len(), 4);
     })
     .await
     .unwrap();
@@ -115,16 +125,15 @@ async fn forward_survives_root_maintenance() {
             let id = parent.id();
             let registry = app.registry().clone();
             async move {
-                let backend = control.write().get_database_backend();
-                control
-                    .write()
-                    .execute_raw(autoxide_kernel::database::statement(
-                        backend,
-                        "UPDATE kernel_tenants SET status = $1 WHERE id = $2",
-                        [status.into(), id.as_uuid().into()],
-                    ))
+                let all = autoxide_testkit::all_tenants(&control);
+                let tx = all.begin_write().await.unwrap();
+                tx.sql("UPDATE kernel_tenants SET status = :status WHERE id = :id")
+                    .bind("status", status.to_owned())
+                    .bind("id", id.as_uuid())
+                    .execute()
                     .await
                     .unwrap();
+                tx.commit().await.unwrap();
                 registry.invalidate(id);
             }
         };
@@ -132,11 +141,8 @@ async fn forward_survives_root_maintenance() {
         sales.sell(&shop_a, None, vnd(500)).await;
         settle(&app, &reporting).await;
         // Kho của cây đang bảo trì: số liệu chờ ở database của con, không mất.
-        let pending = local_fact::Entity::find()
-            .filter(local_fact::Column::ForwardedAt.is_null())
-            .count(shop_a.database().read())
-            .await
-            .unwrap();
+        let pending =
+            locals(&shop_a).await.into_iter().filter(|row| row.forwarded_at.is_none()).count();
         assert_eq!(pending, 2);
         let mut query = SummaryQuery::default();
         query.filter.kind = Some(SALES_AMOUNT.kind.to_owned());
@@ -184,8 +190,7 @@ async fn child_on_other_database_appears_within_forward_interval() {
         assert_eq!(body["data"]["totals"]["by_currency"][0]["amount"], "1200");
         assert_eq!(body["data"]["totals"]["by_currency"][0]["currency"], "VND");
         // Kho nằm ở database của khách gốc, không ở database của con.
-        let at_child = fact::Entity::find().count(shop_a.database().read()).await.unwrap();
-        assert_eq!(at_child, 0);
+        assert!(facts(&shop_a).await.is_empty());
     })
     .await
     .unwrap();
@@ -224,18 +229,18 @@ async fn daily_rollup_equals_sum_of_facts() {
         // Hai lần đẩy chạy cùng lúc trên mỗi database vẫn không đếm hai lần.
         for (_, _, database) in app.registry().databases().await.unwrap() {
             let (a, b) = tokio::join!(
-                reporting.forward_database(&database),
-                reporting.forward_database(&database)
+                reporting.forward_database(autoxide_testkit::all_tenants(&database)),
+                reporting.forward_database(autoxide_testkit::all_tenants(&database))
             );
             a.unwrap();
             b.unwrap();
         }
         let expected: i64 = (1..=200).sum();
         assert_eq!(total(&reporting, &parent, &boss()).await, expected);
-        let rows = daily::Entity::find().all(parent.database().read()).await.unwrap();
+        let rows = dailies(&parent).await;
         assert_eq!(rows.iter().map(|row| row.amount_minor).sum::<i64>(), expected);
         assert_eq!(rows.iter().map(|row| row.fact_count).sum::<i64>(), 200);
-        let facts = fact::Entity::find().all(parent.database().read()).await.unwrap();
+        let facts = facts(&parent).await;
         assert_eq!(facts.iter().filter_map(|row| row.amount_minor).sum::<i64>(), expected);
     })
     .await
@@ -245,7 +250,7 @@ async fn daily_rollup_equals_sum_of_facts() {
 /// Cây tổ chức giả: mọi nút đặt múi giờ Việt Nam.
 struct VietnamTime;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl OrgDirectory for VietnamTime {
     async fn unit(&self, _: &TenantContext, _: OrgId) -> Result<Option<Unit>, Error> {
         Ok(None)
@@ -275,7 +280,7 @@ async fn local_day_uses_org_timezone() {
         let sales = Sales::default();
         let app = tree(TestApp::builder(test), &sales).build().await.unwrap();
         let shop = app.tenant("shop-a").await.unwrap();
-        let sources = vec![("sales", Sales::default().facts().remove(0))];
+        let sources = vec![("sales", crate::test_support::sources().remove(0))];
         let reporting = Reporting::new(
             app.registry().clone(),
             Some(Arc::new(VietnamTime)),
@@ -289,7 +294,7 @@ async fn local_day_uses_org_timezone() {
             let fact = Fact::new(SALES_AMOUNT.kind, at(moment)).amount(vnd(amount));
             reporting.record_local(&shop, uuid::Uuid::now_v7(), vec![fact]).await.unwrap();
         }
-        let rows = local_fact::Entity::find().all(shop.database().read()).await.unwrap();
+        let rows = locals(&shop).await;
         let day = |amount: i64| {
             rows.iter().find(|row| row.amount_minor == Some(amount)).unwrap().local_day
         };
