@@ -10,6 +10,7 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::{Error, FieldError};
+use autoxide_kernel::http::{Schema, Validate};
 use autoxide_kernel::mcp::Tool;
 use autoxide_kernel::pagination::{Page, PageQuery};
 use autoxide_kernel::tenancy::TenantContext;
@@ -17,9 +18,7 @@ use autoxide_kernel::version::{IfMatch, etag};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use utoipa::ToSchema;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::ai::pages::TurnKind;
 use crate::entries::patch::Operation;
@@ -48,7 +47,7 @@ fn fields<T: DeserializeOwned + Validate>(value: Value) -> Result<T, Error> {
                 .with_param("error", error.to_string()),
         ])
     })?;
-    parsed.validate()?;
+    parsed.check()?;
     Ok(parsed)
 }
 
@@ -97,12 +96,12 @@ struct Versioned<T> {
 }
 
 /// No arguments.
-#[derive(Debug, Default, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Default, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct NoArgs {}
 
 /// A page to read.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct PageId {
     /// Id of the page.
@@ -110,7 +109,7 @@ pub(crate) struct PageId {
 }
 
 /// A change to a page's block layout: either the whole `layout` or JSON Patch `operations`.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct UpdateLayoutInput {
     /// Id of the page.
@@ -131,7 +130,7 @@ pub(crate) struct UpdateLayoutInput {
 }
 
 /// Paging, optionally for one website.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ListInput {
     /// The website (organization unit); left out: the whole tenant.
@@ -145,7 +144,7 @@ pub(crate) struct ListInput {
 }
 
 /// A theme variant to create (as a draft) or replace.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SaveVariantInput {
     /// Id of the variant to replace; left out: create a new draft variant.
@@ -159,7 +158,7 @@ pub(crate) struct SaveVariantInput {
 }
 
 /// A custom content type to create or change.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SaveTypeInput {
     /// Key of the type to change; left out: create a new type.
@@ -174,7 +173,7 @@ pub(crate) struct SaveTypeInput {
 }
 
 /// A request to the AI page builder.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct AiPageInput {
     /// Id of the page.
@@ -186,7 +185,7 @@ pub(crate) struct AiPageInput {
 }
 
 /// Which website.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SiteInput {
     /// The website (organization unit).

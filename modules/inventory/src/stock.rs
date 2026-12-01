@@ -1,4 +1,4 @@
-//! Lõi ghi tồn: MỌI thay đổi `on_hand` / `available` đi qua file này, và chỉ bằng `rows::adjust`
+//! Lõi ghi tồn: MỌI thay đổi `on_hand` / `available` đi qua file này, và chỉ bằng `adjust` của `db`
 //! (một câu `UPDATE … SET c = c + Δ WHERE …` có điều kiện, không đọc trước — D-181). Sổ biến động
 //! `inventory_movements` chỉ được thêm dòng.
 //!
@@ -8,15 +8,11 @@
 
 use std::collections::BTreeMap;
 
+use autoxide_kernel::db::{Bounds, Queries as _, TenantTx};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, Outbox};
 use autoxide_kernel::money::Money;
-use autoxide_kernel::rows::{self, Bounds};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use sea_orm::sea_query::{Expr, OnConflict};
-use sea_orm::{
-    ActiveValue::Set, ColumnTrait, Condition, ConnectionTrait, EntityTrait, QueryFilter,
-};
+use autoxide_kernel::tenancy::TenantContext;
 use serde_json::json;
 use uuid::Uuid;
 
@@ -98,50 +94,41 @@ impl Touched {
     }
 }
 
-fn by_id(tenant: &TenantContext, id: Uuid) -> Condition {
-    Condition::all()
-        .add(level::Column::Id.eq(id))
-        .add(level::Column::TenantId.eq(tenant.id().as_uuid()))
-}
-
 /// ID dòng tồn (biến thể × kho), tạo dòng `0 / 0` nếu chưa có. Trong transaction ghi.
-pub(crate) async fn level_id<C: ConnectionTrait>(
-    transaction: &C,
+pub(crate) async fn level_id(
+    transaction: &TenantTx,
     tenant: &TenantContext,
     org: Uuid,
     variant: Uuid,
 ) -> Result<Uuid, Error> {
-    let row = level::ActiveModel {
-        id: Set(Uuid::now_v7()),
-        tenant_id: Set(tenant.id().as_uuid()),
-        org_id: Set(org),
-        variant_id: Set(variant),
-        on_hand: Set(0),
-        available: Set(0),
-        incoming: Set(0),
-        reorder_point: Set(None),
-        allow_negative: Set(false),
-        average_cost_minor: Set(0),
-        average_cost_currency: Set(None),
-        updated_at: Set(now()),
+    let row = level::Model {
+        id: Uuid::now_v7(),
+        tenant_id: tenant.id().into(),
+        org_id: org,
+        variant_id: variant,
+        on_hand: 0,
+        available: 0,
+        incoming: 0,
+        reorder_point: None,
+        allow_negative: false,
+        average_cost_minor: 0,
+        average_cost_currency: None,
+        updated_at: now(),
     };
-    level::Entity::insert(row)
-        .on_conflict(
-            OnConflict::columns([
-                level::Column::TenantId,
-                level::Column::OrgId,
-                level::Column::VariantId,
-            ])
-            .do_nothing()
-            .to_owned(),
-        )
-        .exec_without_returning(transaction)
+    transaction
+        .insert(row)
+        .on_conflict_do_nothing([
+            level::Model::TENANT_ID.key(),
+            level::Model::ORG_ID.key(),
+            level::Model::VARIANT_ID.key(),
+        ])
+        .exec()
         .await?;
-    let found = level::Entity::find()
-        .filter(level::Column::OrgId.eq(org))
-        .filter(level::Column::VariantId.eq(variant))
-        .scoped(tenant)
-        .one(transaction)
+    let found = transaction
+        .find::<level::Model>()
+        .filter(level::Model::ORG_ID.eq(org))
+        .filter(level::Model::VARIANT_ID.eq(variant))
+        .one()
         .await?
         .ok_or_else(|| Error::internal("stock level vanished right after it was created"))?;
     Ok(found.id)
@@ -149,8 +136,8 @@ pub(crate) async fn level_id<C: ConnectionTrait>(
 
 /// Ghi một dòng sổ biến động và đổi tồn theo nó. Hàng ra mà `on_hand` không đủ →
 /// `inventory.insufficient_stock` (transaction của bên gọi phải bỏ).
-pub(crate) async fn record<C: ConnectionTrait>(
-    transaction: &C,
+pub(crate) async fn record(
+    transaction: &TenantTx,
     tenant: &TenantContext,
     touched: &mut Touched,
     new: NewMovement,
@@ -161,7 +148,11 @@ pub(crate) async fn record<C: ConnectionTrait>(
     {
         // Giá vốn bình quân cần đọc rồi ghi: khoá dòng trước (Postgres `FOR UPDATE`; SQLite đã
         // giữ quyền ghi cả database).
-        let row = rows::lock_one(transaction, level::Entity::find_by_id(level).scoped(tenant))
+        let row = transaction
+            .find::<level::Model>()
+            .filter(level::Model::ID.eq(level))
+            .for_update()
+            .one()
             .await?
             .ok_or_else(|| Error::internal("stock level vanished while locked"))?;
         let average = average_cost(
@@ -174,31 +165,27 @@ pub(crate) async fn record<C: ConnectionTrait>(
         if average != row.average_cost_minor
             || row.average_cost_currency.as_deref() != Some(cost.currency().code())
         {
-            level::Entity::update_many()
-                .scoped(tenant)
-                .col_expr(level::Column::AverageCostMinor, Expr::value(average))
-                .col_expr(
-                    level::Column::AverageCostCurrency,
-                    Expr::value(cost.currency().code().to_owned()),
-                )
-                .filter(by_id(tenant, level))
-                .exec(transaction)
+            transaction
+                .update::<level::Model>()
+                .set(level::Model::AVERAGE_COST_MINOR, average)
+                .set(level::Model::AVERAGE_COST_CURRENCY, Some(cost.currency().code().to_owned()))
+                .filter(level::Model::ID.eq(level))
+                .exec()
                 .await?;
             touched.costs.insert(level, Money::new(average, cost.currency()));
         }
     }
-    let changed = rows::adjust::<level::Entity, _>(
-        transaction,
-        level::Column::OnHand,
-        by_id(tenant, level),
-        new.quantity,
-        Bounds::NON_NEGATIVE,
-    )
-    .await?;
+    let changed = transaction
+        .update::<level::Model>()
+        .adjust(level::Model::ON_HAND, new.quantity, Bounds::NON_NEGATIVE)
+        .filter(level::Model::ID.eq(level))
+        .exec()
+        .await?;
     if changed == 0 {
-        let on_hand = level::Entity::find_by_id(level)
-            .scoped(tenant)
-            .one(transaction)
+        let on_hand = transaction
+            .find::<level::Model>()
+            .filter(level::Model::ID.eq(level))
+            .one()
             .await?
             .map_or(0, |row| row.on_hand);
         return Err(errors::insufficient_stock(&format!(
@@ -208,14 +195,12 @@ pub(crate) async fn record<C: ConnectionTrait>(
     }
     let available = if new.touches_available {
         // `available` được âm (vd hàng hỏng khi đã giữ hết chỗ): chỉ chặn tràn.
-        let changed = rows::adjust::<level::Entity, _>(
-            transaction,
-            level::Column::Available,
-            by_id(tenant, level),
-            new.quantity,
-            Bounds::ANY,
-        )
-        .await?;
+        let changed = transaction
+            .update::<level::Model>()
+            .adjust(level::Model::AVAILABLE, new.quantity, Bounds::ANY)
+            .filter(level::Model::ID.eq(level))
+            .exec()
+            .await?;
         if changed == 0 {
             return Err(Error::internal("available stock would overflow"));
         }
@@ -224,47 +209,44 @@ pub(crate) async fn record<C: ConnectionTrait>(
         0
     };
     touched.add(level, new.quantity, available);
-    let row = movement::ActiveModel {
-        id: Set(Uuid::now_v7()),
-        tenant_id: Set(tenant.id().as_uuid()),
-        org_id: Set(new.org),
-        variant_id: Set(new.variant),
-        level_id: Set(level),
-        kind: Set(new.kind.as_str().to_owned()),
-        quantity: Set(new.quantity),
-        unit_cost_minor: Set(new.unit_cost.map(Money::minor)),
-        unit_cost_currency: Set(new.unit_cost.map(|cost| cost.currency().code().to_owned())),
-        lot_id: Set(new.lot_id),
-        reason_code: Set(new.reason_code),
-        note: Set(new.note),
-        source_type: Set(new.source_type.to_owned()),
-        source_id: Set(new.source_id),
-        actor_id: Set(new.actor),
-        created_at: Set(now()),
+    let inserted = movement::Model {
+        id: Uuid::now_v7(),
+        tenant_id: tenant.id().into(),
+        org_id: new.org,
+        variant_id: new.variant,
+        level_id: level,
+        kind: new.kind.as_str().to_owned(),
+        quantity: new.quantity,
+        unit_cost_minor: new.unit_cost.map(Money::minor),
+        unit_cost_currency: new.unit_cost.map(|cost| cost.currency().code().to_owned()),
+        lot_id: new.lot_id,
+        reason_code: new.reason_code,
+        note: new.note,
+        source_type: new.source_type.to_owned(),
+        source_id: new.source_id,
+        actor_id: new.actor,
+        created_at: now(),
     };
-    let inserted = movement::Entity::insert(row).exec_with_returning(transaction).await?;
+    transaction.insert(inserted.clone()).exec().await?;
     touched.movements.push(inserted.clone());
     Ok(inserted)
 }
 
 /// Đổi `available` của dòng tồn `level` thêm `delta` trong `bounds` (giữ chỗ / trả chỗ). `false`:
 /// không đủ (không đổi gì).
-pub(crate) async fn move_available<C: ConnectionTrait>(
-    transaction: &C,
-    tenant: &TenantContext,
+pub(crate) async fn move_available(
+    transaction: &TenantTx,
     touched: &mut Touched,
     level: Uuid,
     delta: i64,
     bounds: Bounds,
 ) -> Result<bool, Error> {
-    let changed = rows::adjust::<level::Entity, _>(
-        transaction,
-        level::Column::Available,
-        by_id(tenant, level),
-        delta,
-        bounds,
-    )
-    .await?;
+    let changed = transaction
+        .update::<level::Model>()
+        .adjust(level::Model::AVAILABLE, delta, bounds)
+        .filter(level::Model::ID.eq(level))
+        .exec()
+        .await?;
     if changed > 0 {
         touched.add(level, 0, delta);
     }
@@ -273,20 +255,17 @@ pub(crate) async fn move_available<C: ConnectionTrait>(
 
 /// Đổi `incoming` (hàng đang về: chuyển kho đang đi đường, đơn đặt hàng) của dòng tồn `level`
 /// thêm `delta`, không xuống dưới 0.
-pub(crate) async fn move_incoming<C: ConnectionTrait>(
-    transaction: &C,
-    tenant: &TenantContext,
+pub(crate) async fn move_incoming(
+    transaction: &TenantTx,
     level: Uuid,
     delta: i64,
 ) -> Result<(), Error> {
-    let changed = rows::adjust::<level::Entity, _>(
-        transaction,
-        level::Column::Incoming,
-        by_id(tenant, level),
-        delta,
-        Bounds::NON_NEGATIVE,
-    )
-    .await?;
+    let changed = transaction
+        .update::<level::Model>()
+        .adjust(level::Model::INCOMING, delta, Bounds::NON_NEGATIVE)
+        .filter(level::Model::ID.eq(level))
+        .exec()
+        .await?;
     if changed == 0 {
         return Err(Error::internal("incoming stock would go below zero"));
     }
@@ -295,23 +274,14 @@ pub(crate) async fn move_incoming<C: ConnectionTrait>(
 
 /// Đổi tồn của lô `lot` thêm `delta`, không xuống dưới 0. Lỗi `inventory.lot_unavailable` khi
 /// lô không đủ.
-pub(crate) async fn move_lot<C: ConnectionTrait>(
-    transaction: &C,
-    tenant: &TenantContext,
-    lot: Uuid,
-    delta: i64,
-) -> Result<(), Error> {
-    let filter = Condition::all()
-        .add(crate::entity::lot::Column::Id.eq(lot))
-        .add(crate::entity::lot::Column::TenantId.eq(tenant.id().as_uuid()));
-    let changed = rows::adjust::<crate::entity::lot::Entity, _>(
-        transaction,
-        crate::entity::lot::Column::OnHand,
-        filter,
-        delta,
-        Bounds::NON_NEGATIVE,
-    )
-    .await?;
+pub(crate) async fn move_lot(transaction: &TenantTx, lot: Uuid, delta: i64) -> Result<(), Error> {
+    use crate::entity::lot::Model as Lot;
+    let changed = transaction
+        .update::<Lot>()
+        .adjust(Lot::ON_HAND, delta, Bounds::NON_NEGATIVE)
+        .filter(Lot::ID.eq(lot))
+        .exec()
+        .await?;
     if changed == 0 {
         return Err(crate::lots::lot_unavailable(&lot.to_string()));
     }
@@ -351,8 +321,8 @@ fn round_half_away(numerator: i128, denominator: i128) -> i128 {
 /// Ghi event của mọi thay đổi trong `touched` vào outbox (cùng transaction): một
 /// `inventory.level_changed` mỗi dòng tồn (gộp), `low_stock` / `out_of_stock` khi vượt ngưỡng,
 /// `movement_recorded` mỗi dòng sổ, `cost_changed` mỗi giá vốn mới. Cập nhật `updated_at`.
-pub(crate) async fn publish<C: ConnectionTrait>(
-    transaction: &C,
+pub(crate) async fn publish(
+    transaction: &TenantTx,
     tenant: &TenantContext,
     outbox: &Outbox,
     actor: &Actor,
@@ -360,15 +330,16 @@ pub(crate) async fn publish<C: ConnectionTrait>(
 ) -> Result<(), Error> {
     let stamp = now();
     for (id, delta) in &touched.levels {
-        level::Entity::update_many()
-            .scoped(tenant)
-            .col_expr(level::Column::UpdatedAt, Expr::value(stamp))
-            .filter(by_id(tenant, *id))
-            .exec(transaction)
+        transaction
+            .update::<level::Model>()
+            .set(level::Model::UPDATED_AT, stamp)
+            .filter(level::Model::ID.eq(*id))
+            .exec()
             .await?;
-        let row = level::Entity::find_by_id(*id)
-            .scoped(tenant)
-            .one(transaction)
+        let row = transaction
+            .find::<level::Model>()
+            .filter(level::Model::ID.eq(*id))
+            .one()
             .await?
             .ok_or_else(|| Error::internal("stock level vanished in its own transaction"))?;
         let before_available = row.available - delta.available;
@@ -444,9 +415,10 @@ pub(crate) async fn publish<C: ConnectionTrait>(
             .await?;
     }
     for (id, cost) in &touched.costs {
-        let row = level::Entity::find_by_id(*id)
-            .scoped(tenant)
-            .one(transaction)
+        let row = transaction
+            .find::<level::Model>()
+            .filter(level::Model::ID.eq(*id))
+            .one()
             .await?
             .ok_or_else(|| Error::internal("stock level vanished in its own transaction"))?;
         let after = json!({

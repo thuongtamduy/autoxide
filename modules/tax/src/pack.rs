@@ -10,19 +10,19 @@ use autoxide_kernel::time::Date;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::decimal::{Decimal, parse, to_column};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::money::Money;
-use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
+use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::task::{Task, TaskArgs, TaskArgument, TaskRun};
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, Set};
 use serde::Deserialize;
 use serde_json::json;
 use uuid::Uuid;
 
 use crate::engine::Basis;
-use crate::entity::{category, jurisdiction, pack, rate, rule, withholding};
+use crate::entity::{Category, Jurisdiction, Pack as PackRow, Rate, Rule, Withholding};
 use crate::events;
 use crate::service::{TaxService, now};
 
@@ -234,7 +234,10 @@ pub(crate) fn parse_pack(text: &str) -> Result<Pack, Error> {
             problems.push(format!("{what}: unknown jurisdiction"));
         }
         if found.code == crate::service::TIME_ZONE_RULE
-            && found.value["time_zone"].as_str().and_then(autoxide_kernel::time::zone).is_none()
+            && found.value["time_zone"]
+                .as_str()
+                .and_then(autoxide_kernel::time::TimeZone::get)
+                .is_none()
         {
             problems.push(format!("{what}: `value.time_zone` must be an IANA time zone"));
         }
@@ -267,19 +270,20 @@ pub(crate) struct Imported {
 
 impl TaxService {
     /// Gói mới nhất đã nhập của mã `code`.
-    pub(crate) async fn latest_pack(&self, code: &str) -> Result<Option<pack::Model>, Error> {
-        Ok(pack::Entity::find()
-            .filter(pack::Column::Code.eq(code))
-            .order_by_desc(pack::Column::Version)
-            .one(self.databases.control().read())
-            .await?)
+    pub(crate) async fn latest_pack(&self, code: &str) -> Result<Option<PackRow>, Error> {
+        self.control
+            .read()
+            .find::<PackRow>()
+            .filter(PackRow::CODE.eq(code.to_owned()))
+            .order_desc(PackRow::VERSION)
+            .one()
+            .await
     }
 
     /// Gói đã nhập, theo thứ tự nhập (ID sinh lúc nhập; bản cao hơn luôn nhập sau bản thấp), keyset
     /// theo khoá chính.
-    pub(crate) async fn packs(&self, page: &PageRequest) -> Result<Page<pack::Model>, Error> {
-        let read = self.databases.control().read();
-        fetch_page(pack::Entity::find(), pack::Column::Id, |row| row.id, page, read).await
+    pub(crate) async fn packs(&self, page: &PageRequest) -> Result<Page<PackRow>, Error> {
+        self.control.read().find::<PackRow>().page(PackRow::ID, page).await
     }
 
     /// Nhập gói (đã đọc dạng chữ). Cùng nội dung đã nhập: không đổi gì.
@@ -300,121 +304,118 @@ impl TaxService {
         let version = parsed.version;
         let codes: Vec<String> =
             parsed.jurisdictions.iter().map(|found| found.code.clone()).collect();
-        let transaction = self.databases.control().begin_write().await?;
+        let transaction = self.control.begin_write().await?;
         // Gói thay hẳn dữ liệu của các vùng thuế nó nêu.
-        rate::Entity::delete_many()
-            .filter(rate::Column::Jurisdiction.is_in(codes.clone()))
-            .exec(&transaction)
+        transaction.delete::<Rate>().filter(Rate::JURISDICTION.is_in(codes.clone())).exec().await?;
+        transaction
+            .delete::<Withholding>()
+            .filter(Withholding::JURISDICTION.is_in(codes.clone()))
+            .exec()
             .await?;
-        withholding::Entity::delete_many()
-            .filter(withholding::Column::Jurisdiction.is_in(codes.clone()))
-            .exec(&transaction)
+        transaction.delete::<Rule>().filter(Rule::JURISDICTION.is_in(codes.clone())).exec().await?;
+        transaction
+            .delete::<Category>()
+            .filter(Category::JURISDICTION.is_in(codes.clone()))
+            .exec()
             .await?;
-        rule::Entity::delete_many()
-            .filter(rule::Column::Jurisdiction.is_in(codes.clone()))
-            .exec(&transaction)
-            .await?;
-        category::Entity::delete_many()
-            .filter(category::Column::Jurisdiction.is_in(codes.clone()))
-            .exec(&transaction)
-            .await?;
-        jurisdiction::Entity::delete_many()
-            .filter(jurisdiction::Column::Code.is_in(codes))
-            .exec(&transaction)
-            .await?;
+        transaction.delete::<Jurisdiction>().filter(Jurisdiction::CODE.is_in(codes)).exec().await?;
         for found in &parsed.jurisdictions {
-            jurisdiction::Entity::insert(jurisdiction::ActiveModel {
-                code: Set(found.code.clone()),
-                name: Set(found.name.clone()),
-                default_currency: Set(found.default_currency.clone()),
-                pack_code: Set(parsed.code.clone()),
-                pack_version: Set(version),
-            })
-            .exec_without_returning(&transaction)
-            .await?;
+            transaction
+                .insert(Jurisdiction {
+                    code: found.code.clone(),
+                    name: found.name.clone(),
+                    default_currency: found.default_currency.clone(),
+                    pack_code: parsed.code.clone(),
+                    pack_version: version,
+                })
+                .exec()
+                .await?;
         }
         for found in &parsed.categories {
-            category::Entity::insert(category::ActiveModel {
-                id: Set(Uuid::now_v7()),
-                jurisdiction: Set(found.jurisdiction.clone()),
-                code: Set(found.code.clone()),
-                name_en: Set(found.name_en.clone()),
-                name_vi: Set(found.name_vi.clone()),
-                tax_kind: Set(found.tax_kind.clone()),
-                pack_version: Set(version),
-            })
-            .exec_without_returning(&transaction)
-            .await?;
+            transaction
+                .insert(Category {
+                    id: Uuid::now_v7(),
+                    jurisdiction: found.jurisdiction.clone(),
+                    code: found.code.clone(),
+                    name_en: found.name_en.clone(),
+                    name_vi: found.name_vi.clone(),
+                    tax_kind: found.tax_kind.clone(),
+                    pack_version: version,
+                })
+                .exec()
+                .await?;
         }
         for found in &parsed.rates {
-            rate::Entity::insert(rate::ActiveModel {
-                id: Set(Uuid::now_v7()),
-                jurisdiction: Set(found.jurisdiction.clone()),
-                category_code: Set(found.category_code.clone()),
-                tax_kind: Set(found.tax_kind.clone()),
-                basis: Set(found.basis.clone()),
-                rate_percent: Set(to_column(parse(&found.rate_percent)?)),
-                per_unit_minor: Set(found.per_unit.map(Money::minor)),
-                per_unit_currency: Set(found
-                    .per_unit
-                    .map(|unit| unit.currency().code().to_owned())),
-                stage: Set(found.stage),
-                effective_from: Set(found.effective_from.clone()),
-                effective_to: Set(found.effective_to.clone()),
-                legal_basis: Set(found.legal_basis.clone()),
-                pack_version: Set(version),
-            })
-            .exec_without_returning(&transaction)
-            .await?;
+            transaction
+                .insert(Rate {
+                    id: Uuid::now_v7(),
+                    jurisdiction: found.jurisdiction.clone(),
+                    category_code: found.category_code.clone(),
+                    tax_kind: found.tax_kind.clone(),
+                    basis: found.basis.clone(),
+                    rate_percent: to_column(parse(&found.rate_percent)?),
+                    per_unit_minor: found.per_unit.map(Money::minor),
+                    per_unit_currency: found.per_unit.map(|unit| unit.currency().code().to_owned()),
+                    stage: found.stage,
+                    effective_from: found.effective_from.clone(),
+                    effective_to: found.effective_to.clone(),
+                    legal_basis: found.legal_basis.clone(),
+                    pack_version: version,
+                })
+                .exec()
+                .await?;
         }
         for found in &parsed.withholding_rates {
-            withholding::Entity::insert(withholding::ActiveModel {
-                id: Set(Uuid::now_v7()),
-                jurisdiction: Set(found.jurisdiction.clone()),
-                payer_kind: Set(found.payer_kind.clone()),
-                payee_regime: Set(found.payee_regime.clone()),
-                business_line: Set(found.business_line.clone()),
-                tax_kind: Set(found.tax_kind.clone()),
-                rate_percent: Set(to_column(parse(&found.rate_percent)?)),
-                threshold_minor: Set(found.threshold.map(Money::minor)),
-                threshold_currency: Set(found
-                    .threshold
-                    .map(|limit| limit.currency().code().to_owned())),
-                effective_from: Set(found.effective_from.clone()),
-                effective_to: Set(found.effective_to.clone()),
-                legal_basis: Set(found.legal_basis.clone()),
-                pack_version: Set(version),
-            })
-            .exec_without_returning(&transaction)
-            .await?;
+            transaction
+                .insert(Withholding {
+                    id: Uuid::now_v7(),
+                    jurisdiction: found.jurisdiction.clone(),
+                    payer_kind: found.payer_kind.clone(),
+                    payee_regime: found.payee_regime.clone(),
+                    business_line: found.business_line.clone(),
+                    tax_kind: found.tax_kind.clone(),
+                    rate_percent: to_column(parse(&found.rate_percent)?),
+                    threshold_minor: found.threshold.map(Money::minor),
+                    threshold_currency: found
+                        .threshold
+                        .map(|limit| limit.currency().code().to_owned()),
+                    effective_from: found.effective_from.clone(),
+                    effective_to: found.effective_to.clone(),
+                    legal_basis: found.legal_basis.clone(),
+                    pack_version: version,
+                })
+                .exec()
+                .await?;
         }
         for found in &parsed.rules {
-            rule::Entity::insert(rule::ActiveModel {
-                id: Set(Uuid::now_v7()),
-                jurisdiction: Set(found.jurisdiction.clone()),
-                code: Set(found.code.clone()),
-                value: Set(found.value.to_string()),
-                effective_from: Set(found.effective_from.clone()),
-                effective_to: Set(found.effective_to.clone()),
-                legal_basis: Set(found.legal_basis.clone()),
-                pack_version: Set(version),
-            })
-            .exec_without_returning(&transaction)
-            .await?;
+            transaction
+                .insert(Rule {
+                    id: Uuid::now_v7(),
+                    jurisdiction: found.jurisdiction.clone(),
+                    code: found.code.clone(),
+                    value: found.value.to_string(),
+                    effective_from: found.effective_from.clone(),
+                    effective_to: found.effective_to.clone(),
+                    legal_basis: found.legal_basis.clone(),
+                    pack_version: version,
+                })
+                .exec()
+                .await?;
         }
         let id = Uuid::now_v7();
-        pack::Entity::insert(pack::ActiveModel {
-            id: Set(id),
-            code: Set(parsed.code.clone()),
-            version: Set(version),
-            checked_on: Set(parsed.checked_on.clone()),
-            source_note: Set(parsed.source_note.clone()),
-            content_sha256: Set(sha),
-            imported_by: Set(actor.user_id),
-            imported_at: Set(now()),
-        })
-        .exec_without_returning(&transaction)
-        .await?;
+        transaction
+            .insert(PackRow {
+                id,
+                code: parsed.code.clone(),
+                version,
+                checked_on: parsed.checked_on.clone(),
+                source_note: parsed.source_note.clone(),
+                content_sha256: sha,
+                imported_by: actor.user_id,
+                imported_at: now(),
+            })
+            .exec()
+            .await?;
         let platform = self.databases.default_tenant();
         let event = events::PackImported(json!({
             "code": parsed.code, "version": version, "rates": parsed.rates.len()
@@ -470,7 +471,7 @@ pub(crate) fn task(service: Arc<TaxService>) -> Task {
 
 struct ImportTask(Arc<TaxService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl TaskRun for ImportTask {
     async fn run(&self, args: &TaskArgs) -> Result<String, Error> {
         let text = match args.get("path") {

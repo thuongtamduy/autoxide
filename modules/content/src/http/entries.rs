@@ -5,24 +5,21 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{Params, Path, Query, Schema, State, ValidJson, Validate, endpoint};
 use autoxide_kernel::pagination::{Page, SortChoicePageQuery};
 use autoxide_kernel::response::{Created, Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::version::{IfMatch, Tagged};
-use axum::extract::{Path, Query, State};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
-use validator::Validate;
 
 use super::{BodyNode, choice, parent_filter, present, sorted_page_request};
 use crate::entries::{Entry, EntryFields, EntryFilter, EntrySort, Kind, NewEntry, Status};
 use crate::service::ContentService;
 
 /// A post or page — its working draft.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 pub(crate) struct EntryResponse {
     id: Uuid,
     kind: Kind,
@@ -218,7 +215,7 @@ pub(crate) async fn tagged(
 }
 
 /// Filters and order of the entry list.
-#[derive(Debug, Clone, Default, Deserialize, IntoParams)]
+#[derive(Debug, Clone, Default, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct EntriesQuery {
     /// `post`, `page` or `custom`.
@@ -350,7 +347,7 @@ impl EntriesQuery {
 }
 
 /// The editable fields of an entry. Omitted fields stay as they are.
-#[derive(Debug, Clone, Default, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Clone, Default, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct EntryFieldsInput {
     /// 1 to 300 characters.
@@ -421,7 +418,7 @@ impl From<EntryFieldsInput> for EntryFields {
 }
 
 /// A new post or page, created as a draft.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 pub(crate) struct CreateEntryRequest {
     pub kind: Kind,
     /// With `kind = custom`: the custom content type (`GET /types`); its own fields go in
@@ -439,7 +436,7 @@ pub(crate) struct CreateEntryRequest {
 }
 
 /// Changes to the draft of an entry.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 pub(crate) struct UpdateEntryRequest {
     #[serde(flatten)]
     pub fields: EntryFieldsInput,
@@ -453,12 +450,11 @@ pub(crate) struct UpdateEntryRequest {
 ///
 /// Requires `content.read`. Newest first unless `order=asc`. Filter on the tenant's filterable
 /// custom fields with `cf.<key>=<eq|in|gte|lte|prefix>:<value>`, e.g. `cf.owner=eq:ada`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/entries",
-    extensions(("x-permissions" = json!(["content.read"]))),
+    permission = "content.read",
     operation_id = "list_content_entries",
-    security(("bearer" = [])),
     params(EntriesQuery, SortChoicePageQuery),
     responses(
         (status = 200, description = "One page of entries.", body = Page<EntryResponse>),
@@ -496,12 +492,11 @@ pub(crate) async fn list_entries(
 /// page must be one you created and the entry is always marked `ai_generated`. An empty or
 /// missing `slug` is made from the title (`-2`, `-3`… are added when taken). Retry safely with an
 /// `Idempotency-Key` header.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/entries",
-    extensions(("x-permissions" = json!(["content.write", "content.write_own"]))),
+    permission = ["content.write", "content.write_own"],
     operation_id = "create_content_entry",
-    security(("bearer" = [])),
     request_body = CreateEntryRequest,
     responses(
         (status = 201, description = "Created.", body = Data<EntryResponse>),
@@ -533,12 +528,11 @@ pub(crate) async fn create_entry(
 /// Get a post or page (its draft).
 ///
 /// Requires `content.read`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/entries/{id}",
-    extensions(("x-permissions" = json!(["content.read"]))),
+    permission = "content.read",
     operation_id = "get_content_entry",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the entry.")),
     responses(
         (status = 200, description = "The entry.", body = Data<EntryResponse>, headers(("ETag" = String, description = "Version of the entry: send it back in `If-Match` when changing it."))),
@@ -561,12 +555,11 @@ pub(crate) async fn get_entry(
 /// Requires `content.write`, or `content.write_own` for an entry you created. A published entry
 /// keeps showing its published version until it
 /// is published again (`has_unpublished_changes` turns `true`). `If-Match` is required.
-#[utoipa::path(
+#[endpoint(
     patch,
     path = "/entries/{id}",
-    extensions(("x-permissions" = json!(["content.write", "content.write_own"]))),
+    permission = ["content.write", "content.write_own"],
     operation_id = "update_content_entry",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the entry."), ("If-Match" = String, Header, description = "Required: the `ETag` you read (or `*`). The change is made only if nobody changed the entry since; otherwise `412`.")),
     request_body = UpdateEntryRequest,
     responses(

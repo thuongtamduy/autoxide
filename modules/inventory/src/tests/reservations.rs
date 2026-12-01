@@ -2,18 +2,18 @@
 //! kho, combo, bán khi hết hàng, nhập lại hàng trả về.
 
 use super::CatalogExt as _;
+use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
 use std::sync::Arc;
 
 use autoxide_catalog::api::SaleMode;
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::job::{EnqueueOptions, Job, JobQueue};
 use autoxide_kernel::reference::Submitted;
 use autoxide_kernel::tenancy::OrgId;
+use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::StatusCode;
 use futures_util::future::join_all;
-use sea_orm::{ConnectionTrait, Statement};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
@@ -34,7 +34,7 @@ fn request(org: OrgId, lines: &[(&str, Uuid, i64)]) -> ReserveRequest {
     ReserveRequest::new(
         Uuid::now_v7(),
         org,
-        Timestamp::now() + SignedDuration::from_mins(30),
+        Timestamp::now() + Duration::from_mins(30),
         lines
             .iter()
             .map(|(key, variant, quantity)| ReserveLine::new(*key, *variant, *quantity))
@@ -164,20 +164,15 @@ pub(super) async fn expire_now(app: &TestApp) {
 
 /// Đẩy hạn của mọi chỗ giữ về quá khứ.
 pub(super) async fn age_holds(app: &TestApp) {
-    let write = app.database().write();
-    let backend = write.get_database_backend();
-    let past = (Timestamp::now() - SignedDuration::from_mins(1)).to_rfc3339();
-    let sql = match backend {
-        sea_orm::DatabaseBackend::Postgres => {
-            format!(
-                "UPDATE inventory_reservations SET expires_at = '{past}'::timestamptz WHERE status = 'held'"
-            )
-        }
-        _ => {
-            format!("UPDATE inventory_reservations SET expires_at = '{past}' WHERE status = 'held'")
-        }
-    };
-    write.execute_raw(Statement::from_string(backend, sql)).await.unwrap();
+    let all = autoxide_testkit::all_tenants(app.database());
+    let transaction = all.begin_write().await.unwrap();
+    transaction
+        .sql("UPDATE inventory_reservations SET expires_at = :past WHERE status = 'held'")
+        .bind("past", Timestamp::now() - Duration::from_mins(1))
+        .execute()
+        .await
+        .unwrap();
+    transaction.commit().await.unwrap();
 }
 
 #[tokio::test]
@@ -435,7 +430,7 @@ async fn khong_nguon_thi_loi_va_han_giu_qua_dai() {
             api.reserve(&tenant, &request(shop.tree.chain, &[("1", item, 1)])).await.unwrap_err();
         assert_eq!(error.code(), "inventory.no_source");
         let mut long = request(shop.tree.a, &[("1", item, 1)]);
-        long.expires_at = Timestamp::now() + SignedDuration::from_hours(100);
+        long.expires_at = Timestamp::now() + Duration::from_hours(100);
         let error = api.reserve(&tenant, &long).await.unwrap_err();
         assert_eq!(error.code(), "inventory.hold_too_long");
     })

@@ -1,6 +1,9 @@
 //! Tạo, ghi và đọc bài: create / insert / get / list / published_paths.
 
 use super::*;
+use crate::entity::entry_author::EntryAuthorRow;
+use crate::entity::entry_term::EntryTermRow;
+use crate::entity::schedule::ScheduleRow;
 use autoxide_kernel::time::Timestamp;
 
 impl ContentService {
@@ -17,7 +20,7 @@ impl ContentService {
         if let Some(parent) = input.parent_id {
             // Trang cha không có thì `check_parent` báo bên dưới, cùng các lỗi khác.
             if let Some(row) =
-                Entity::find_by_id(parent).scoped(tenant).one(tenant.database().read()).await?
+                tenant.db().read().find::<Entry>().filter(Entry::ID.eq(parent)).one().await?
             {
                 permissions::require_parent(principal, &row)?;
             }
@@ -41,9 +44,13 @@ impl ContentService {
         // Mục của loại tự định nghĩa (D-235): loại phải có và đang bật; slug không trùng trong loại.
         let content_type = match (input.kind, input.type_id) {
             (Kind::Custom, Some(type_id)) => {
-                let found = crate::entity::content_type::Entity::find_by_id(type_id)
-                    .scoped(tenant)
-                    .one(tenant.database().read())
+                use crate::entity::content_type::ContentTypeRow;
+                let found = tenant
+                    .db()
+                    .read()
+                    .find::<ContentTypeRow>()
+                    .filter(ContentTypeRow::ID.eq(type_id))
+                    .one()
                     .await?
                     .filter(|row| row.active);
                 if found.is_none() {
@@ -113,8 +120,7 @@ impl ContentService {
         self.apply(tenant, &mut candidate, fields, &mut problems).await?;
         mark_agent_written(principal, &mut candidate);
         if let Some(parent) = input.parent_id {
-            self.check_parent(tenant, tenant.database().read(), &candidate, parent, &mut problems)
-                .await?;
+            self.check_parent(&tenant.db().read(), &candidate, parent, &mut problems).await?;
         }
         if !problems.is_empty() {
             return Err(invalid(problems));
@@ -135,7 +141,7 @@ impl ContentService {
         let base = candidate.slug.clone();
         let field_target = self.entry_field_target(tenant, &candidate).await?;
         for _ in 0..SLUG_ATTEMPTS {
-            let transaction = tenant.database().begin_write().await?;
+            let transaction = tenant.db().begin_write().await?;
             // Nút của mục mới phải trong phạm vi viết của người tạo, và đang hoạt động (bước 34).
             permissions::require_write_at(principal, &transaction, tenant, &candidate).await?;
             if let Some(parent) = candidate.parent_id {
@@ -146,12 +152,12 @@ impl ContentService {
                 crate::publishing::paths::lock_tree(&transaction, tenant, &candidate.locale)
                     .await?;
                 let mut problems = Vec::new();
-                self.check_parent(tenant, &transaction, &candidate, parent, &mut problems).await?;
+                self.check_parent(&transaction, &candidate, parent, &mut problems).await?;
                 if !problems.is_empty() {
                     transaction.rollback().await?;
                     return Err(invalid(problems));
                 }
-                if !lock(&transaction, tenant, parent).await? {
+                if !lock(&transaction, parent).await? {
                     return Err(invalid(vec![FieldError::new(
                         "parent_id",
                         "not_found",
@@ -160,14 +166,14 @@ impl ContentService {
                 }
             }
             if auto_slug {
-                candidate.slug = free_slug(&transaction, tenant, &candidate, &base).await?;
-            } else if slug_taken(&transaction, tenant, &candidate).await? {
+                candidate.slug = free_slug(&transaction, &candidate, &base).await?;
+            } else if slug_taken(&transaction, &candidate).await? {
                 return Err(slug_conflict(&candidate.slug));
             }
-            let inserted = candidate.clone().into_active_model().insert(&transaction).await;
+            let inserted = transaction.insert(candidate.clone()).exec().await;
             let entry = match inserted {
-                Ok(entry) => entry,
-                Err(error) if is_unique_violation(&error) => {
+                Ok(_) => candidate.clone(),
+                Err(error) if autoxide_kernel::db::is_unique_violation(&error) => {
                     transaction.rollback().await?;
                     if self.translation_taken(tenant, &candidate).await? {
                         return Err(Error::conflict(
@@ -181,7 +187,7 @@ impl ContentService {
                     }
                     continue;
                 }
-                Err(error) => return Err(error.into()),
+                Err(error) => return Err(error),
             };
             if let Some(values) = stored_custom(&entry) {
                 self.custom_fields
@@ -228,9 +234,12 @@ impl ContentService {
         id: Uuid,
     ) -> Result<Entry, Error> {
         principal.require(&CONTENT_READ)?;
-        let entry = Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let entry = tenant
+            .db()
+            .read()
+            .find::<Entry>()
+            .filter(Entry::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| entry_not_found(id))?;
         permissions::require_org(principal, tenant, &entry, permissions::Need::Read).await?;
@@ -247,11 +256,12 @@ impl ContentService {
     ) -> Result<Page<Entry>, Error> {
         principal.require(&CONTENT_READ)?;
         // Theo nút (bước 34): chỉ mục trong phạm vi `content.read`; `own` = mục mình tạo.
-        let scope =
-            principal.scope_condition(&CONTENT_READ, Column::OrgId, Some(Column::CreatedBy))?;
-        let mut select = Entity::find().filter(scope).scoped(tenant);
+        let scope = principal.scope(&CONTENT_READ, Entry::ORG_ID, Some(Entry::CREATED_BY))?;
+        let db = tenant.db();
+        let read = db.read();
+        let mut select = read.find::<Entry>().filter(scope);
         if let Some(org) = filter.owner_org {
-            select = select.filter(Column::OrgId.eq(org));
+            select = select.filter(Entry::ORG_ID.eq(Some(org)));
         }
         if let Some(org) = filter.site {
             let site = autoxide_kernel::unstable::tenancy::Site::of(
@@ -259,73 +269,71 @@ impl ContentService {
                 autoxide_kernel::tenancy::OrgId::from_uuid(org),
             )
             .await?;
-            select = select.filter(Column::OrgId.is_in(site.lineage_ids()));
+            select = select.filter(Entry::ORG_ID.is_in(site.lineage_ids().into_iter().map(Some)));
         }
         if let Some(kind) = filter.kind {
-            select = select.filter(Column::Kind.eq(kind.as_str()));
+            select = select.filter(Entry::KIND.eq(kind.as_str().to_owned()));
         }
         if let Some(type_id) = filter.type_id {
-            select = select.filter(Column::TypeId.eq(type_id));
+            select = select.filter(Entry::TYPE_ID.eq(Some(type_id)));
         }
         if let Some(locale) = &filter.locale {
-            select = select.filter(Column::Locale.eq(locale.as_str()));
+            select = select.filter(Entry::LOCALE.eq(locale.clone()));
         }
         if let Some(status) = filter.status {
-            select = select.filter(Column::Status.eq(status.as_str()));
+            select = select.filter(Entry::STATUS.eq(status.as_str().to_owned()));
         }
         select = match filter.parent {
             ParentFilter::Any => select,
-            ParentFilter::Root => select.filter(Column::ParentKey.eq(ROOT)),
-            ParentFilter::Id(id) => select.filter(Column::ParentKey.eq(id)),
+            ParentFilter::Root => select.filter(Entry::PARENT_KEY.eq(ROOT)),
+            ParentFilter::Id(id) => select.filter(Entry::PARENT_KEY.eq(id)),
         };
         if let Some(search) = filter.search.as_deref().filter(|search| !search.trim().is_empty()) {
-            select = select.filter(autoxide_kernel::search::contains(Column::SearchKey, search));
+            select =
+                select.filter(Entry::SEARCH_KEY.contains(&autoxide_kernel::search::fold(search)));
         }
         if let Some(group) = filter.translation_group_id {
-            select = select.filter(Column::TranslationGroupId.eq(group));
+            select = select.filter(Entry::TRANSLATION_GROUP_ID.eq(group));
         }
         if let Some(term) = filter.term_id {
-            select = select.filter(crate::taxonomy::terms::has_term(tenant, term));
+            let linked = read.sub(EntryTermRow::ENTRY_ID).filter(EntryTermRow::TERM_ID.eq(term));
+            select = select.filter(Entry::ID.in_sub(linked));
         }
         if let Some(author) = filter.author_id {
-            select = select.filter(crate::taxonomy::authors::has_author(tenant, author));
+            let linked =
+                read.sub(EntryAuthorRow::ENTRY_ID).filter(EntryAuthorRow::AUTHOR_ID.eq(author));
+            select = select.filter(Entry::ID.in_sub(linked));
         }
         select = match filter.review_requested {
-            Some(true) => select.filter(Column::ReviewRequestedAt.is_not_null()),
-            Some(false) => select.filter(Column::ReviewRequestedAt.is_null()),
+            Some(true) => select.filter(Entry::REVIEW_REQUESTED_AT.is_not_null()),
+            Some(false) => select.filter(Entry::REVIEW_REQUESTED_AT.is_null()),
             None => select,
         };
         if let Some(scheduled) = filter.scheduled {
-            let waiting = sea_orm::sea_query::Query::select()
-                .column(crate::entity::schedule::Column::EntryId)
-                .from(crate::entity::schedule::Entity)
-                .and_where(crate::entity::schedule::Column::TenantId.eq(tenant.id().as_uuid()))
-                .and_where(crate::entity::schedule::Column::Status.eq("scheduled"))
-                .to_owned();
-            select = if scheduled {
-                select.filter(Column::Id.in_subquery(waiting))
-            } else {
-                select.filter(Column::Id.not_in_subquery(waiting))
-            };
+            let waiting = read
+                .sub(ScheduleRow::ENTRY_ID)
+                .filter(ScheduleRow::STATUS.eq("scheduled".to_owned()));
+            let pending = Entry::ID.in_sub(waiting);
+            select = select.filter(if scheduled { pending } else { !pending });
         }
         if let Some(creator) = filter.created_by {
-            select = select.filter(Column::CreatedBy.eq(creator));
+            select = select.filter(Entry::CREATED_BY.eq(Some(creator)));
         }
         if let Some(ai) = filter.ai_generated {
-            select = select.filter(Column::AiGenerated.eq(ai));
+            select = select.filter(Entry::AI_GENERATED.eq(ai));
         }
         for (key, value) in &filter.custom {
             let condition = self
                 .custom_fields
-                .condition(tenant, "content", crate::resource::ENTRY, Column::Id, key, value)
+                .cond(tenant, "content", crate::resource::ENTRY, Entry::ID, key, value)
                 .await?;
             select = select.filter(condition);
         }
         if !filter.tags_any.is_empty() || !filter.tags_all.is_empty() {
-            select = select.filter(autoxide_kernel::unstable::tags::TagIndex.condition(
+            select = select.filter(autoxide_kernel::unstable::tags::TagIndex.cond(
                 tenant,
                 crate::resource::ENTRY,
-                Column::Id,
+                Entry::ID,
                 &filter.tags_any,
                 &filter.tags_all,
             ));
@@ -333,21 +341,14 @@ impl ContentService {
         if let Some(missing) = &filter.missing_locale {
             // Nhóm bản dịch đã có mục bằng ngôn ngữ đó thì loại; mục chính nó bằng ngôn ngữ đó
             // cũng bị loại theo (cùng nhóm).
-            let translated = sea_orm::sea_query::Query::select()
-                .column(Column::TranslationGroupId)
-                .from(Entity)
-                .and_where(Column::TenantId.eq(tenant.id().as_uuid()))
-                .and_where(Column::Locale.eq(missing.as_str()))
-                .to_owned();
-            select = select.filter(Column::TranslationGroupId.not_in_subquery(translated));
+            let translated =
+                read.sub(Entry::TRANSLATION_GROUP_ID).filter(Entry::LOCALE.eq(missing.clone()));
+            select = select.filter(!Entry::TRANSLATION_GROUP_ID.in_sub(translated));
         }
-        let read = tenant.database().read();
         match filter.sort {
-            EntrySort::CreatedAt => fetch_page(select, Column::Id, |row| row.id, page, read).await,
+            EntrySort::CreatedAt => select.page(Entry::ID, page).await,
             EntrySort::UpdatedAt => {
-                let key = |row: &Entry| SortValue::Time(row.updated_at);
-                fetch_page_by(select, Column::UpdatedAt, key, Column::Id, |row| row.id, page, read)
-                    .await
+                select.page_by(Entry::UPDATED_AT, |row| row.updated_at, Entry::ID, page).await
             }
         }
     }
@@ -361,16 +362,14 @@ impl ContentService {
         if ids.is_empty() {
             return Ok(std::collections::HashMap::new());
         }
-        use crate::entity::published;
-        let rows: Vec<(Uuid, String, Timestamp)> = published::Entity::find()
-            .scoped(tenant)
-            .select_only()
-            .column(published::Column::EntryId)
-            .column(published::Column::Path)
-            .column(published::Column::PublishedAt)
-            .filter(published::Column::EntryId.is_in(ids.iter().copied()))
-            .into_tuple()
-            .all(tenant.database().read())
+        use crate::publishing::Published;
+        let rows: Vec<(Uuid, String, Timestamp)> = tenant
+            .db()
+            .read()
+            .find::<Published>()
+            .filter(Published::ENTRY_ID.is_in(ids.iter().copied()))
+            .select((Published::ENTRY_ID, Published::PATH, Published::PUBLISHED_AT))
+            .all()
             .await?;
         Ok(rows.into_iter().map(|(id, path, at)| (id, (path, at))).collect())
     }

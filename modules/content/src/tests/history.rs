@@ -2,8 +2,7 @@ use super::*;
 use crate::publishing::redirects::Resolved;
 use crate::publishing::schedules::Action;
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
+use autoxide_kernel::time::{Duration, Timestamp};
 
 fn title(resolved: Resolved) -> String {
     match resolved {
@@ -56,7 +55,8 @@ async fn revision_xem_khoi_phuc_don_bot() {
         );
         assert!(events(&database).await.contains(&"content.entry_restored".to_owned()));
 
-        let removed = content.prune_revisions(&database).await.unwrap();
+        let removed =
+            content.prune_revisions(&autoxide_testkit::all_tenants(&database)).await.unwrap();
         assert_eq!(
             content.revision_count(&tenant, entry.id).await,
             11,
@@ -87,12 +87,12 @@ async fn hen_gio_dang_va_go() {
                 &ada,
                 entry.id,
                 Action::Publish,
-                Timestamp::now() - SignedDuration::from_mins(1),
+                Timestamp::now() - Duration::from_mins(1),
                 None,
             )
             .await;
         assert_eq!(past.unwrap_err().fields()[0].code, "schedule_in_past");
-        let at = Timestamp::now() + SignedDuration::from_hours(1);
+        let at = Timestamp::now() + Duration::from_hours(1);
         let schedule = content
             .create_schedule(&tenant, &ada, entry.id, Action::Publish, at, None)
             .await
@@ -187,7 +187,7 @@ async fn lich_loi_thoi_va_chay_dong_thoi() {
         let tenant = TenantContext::default_on(database.clone());
         let ada = editor();
         let entry = content.create(&tenant, &ada, post("Original")).await.unwrap();
-        let at = Timestamp::now() + SignedDuration::from_hours(1);
+        let at = Timestamp::now() + Duration::from_hours(1);
         let schedule = content
             .create_schedule(&tenant, &ada, entry.id, Action::Publish, at, None)
             .await

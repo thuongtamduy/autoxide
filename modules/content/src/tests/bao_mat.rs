@@ -3,9 +3,7 @@
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::event::{Delivered, EventHandler};
-use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
-use sea_orm::EntityTrait;
+use autoxide_kernel::time::{Duration, Timestamp};
 
 use super::*;
 use crate::publishing::redirects::{RedirectInput, Resolved};
@@ -14,7 +12,6 @@ use crate::taxonomy::authors::AuthorInput;
 use crate::taxonomy::menus::ItemInput;
 use crate::taxonomy::terms::{Taxonomy, TermInput};
 use autoxide_kernel::tenancy::TenantContext;
-use sea_orm::{ColumnTrait as _, QueryFilter as _};
 
 /// Agent dùng API key `key` của người dùng `user_id`, chỉ có quyền `_own`.
 fn agent(user_id: Uuid, key: Uuid) -> Principal {
@@ -41,7 +38,7 @@ async fn go_va_luu_tru_huy_lich_dang() {
         let (content, _, database) = service(test, config(&[])).await;
         let tenant = TenantContext::default_on(database.clone());
         let ada = editor();
-        let at = Timestamp::now() + SignedDuration::from_hours(1);
+        let at = Timestamp::now() + Duration::from_hours(1);
 
         let entry = content.create(&tenant, &ada, post("Taken down")).await.unwrap();
         content.publish(&tenant, &ada, entry.id, None, None, false).await.unwrap();
@@ -137,7 +134,7 @@ async fn publish_own_bi_gioi_han() {
         content.publish(&tenant, &ada, mine.id, None, None, false).await.unwrap();
 
         let dated = content.create(&tenant, &bot, post("Dated")).await.unwrap();
-        let when = Some(Timestamp::now() + SignedDuration::from_hours(24 * 30));
+        let when = Some(Timestamp::now() + Duration::from_hours(24 * 30));
         let error = content.publish(&tenant, &bot, dated.id, None, when, false).await.unwrap_err();
         assert_eq!(error.code(), "validation_failed");
         assert_eq!(field_codes(&error), [("published_at".into(), "not_allowed".into())]);
@@ -342,14 +339,11 @@ async fn gan_the_tac_gia_dong_thoi() {
             }
         }
         let now =
-            crate::taxonomy::terms::term_ids_of(tenant.database().read(), &tenant, &[entry.id])
-                .await
-                .unwrap();
+            crate::taxonomy::terms::term_ids_of(&tenant.db().read(), &[entry.id]).await.unwrap();
         assert!(sets.contains(&now[&entry.id]), "one of the sets won whole: {now:?}");
-        let now =
-            crate::taxonomy::authors::author_ids_of(tenant.database().read(), &tenant, &[entry.id])
-                .await
-                .unwrap();
+        let now = crate::taxonomy::authors::author_ids_of(&tenant.db().read(), &[entry.id])
+            .await
+            .unwrap();
         assert!(now[&entry.id] == authors || now[&entry.id] == [authors[1]]);
 
         for _ in 0..4 {
@@ -437,12 +431,7 @@ async fn xoa_tai_khoan_bo_nguoi_duyet() {
         let after = content.get(&tenant, &editor(), entry.id).await.unwrap();
         assert_eq!(after.review_requested_by, None);
         assert!(after.review_requested_at.is_some(), "the request itself stays");
-        let published = crate::entity::published::Entity::find()
-            .filter(crate::entity::published::Column::EntryId.eq(entry.id))
-            .one(database.read())
-            .await
-            .unwrap()
-            .unwrap();
+        let published = published_of(&tenant, entry.id).await.unwrap();
         assert_eq!(published.ai_reviewed_by, None);
         assert!(published.ai_reviewed_at.is_some(), "readers still see ai_reviewed");
     })

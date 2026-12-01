@@ -4,7 +4,7 @@ use crate::taxonomy::authors::AuthorInput;
 use crate::taxonomy::menus::ItemInput;
 use crate::taxonomy::terms::{Taxonomy, TermInput};
 use autoxide_kernel::tenancy::TenantContext;
-use jiff::SignedDuration;
+use autoxide_kernel::time::Duration;
 
 fn name(locale: &str, name: &str) -> TermInput {
     TermInput { locale: Some(locale.into()), name: Some(name.into()), ..Default::default() }
@@ -220,9 +220,8 @@ async fn danh_muc_va_the() {
         );
         content.delete_term(&tenant, &ada, tag.term.id).await.unwrap();
         assert_eq!(
-            crate::taxonomy::terms::term_ids_of(tenant.database().read(), &tenant, &[entry.id])
-                .await
-                .unwrap()[&entry.id],
+            crate::taxonomy::terms::term_ids_of(&tenant.db().read(), &[entry.id]).await.unwrap()
+                [&entry.id],
             [travel.term.id]
         );
     })
@@ -265,18 +264,15 @@ async fn tac_gia() {
             1
         );
         let refs =
-            crate::taxonomy::authors::authors_of(tenant.database().read(), &tenant, &[entry.id])
-                .await
-                .unwrap();
+            crate::taxonomy::authors::authors_of(&tenant.db().read(), &[entry.id]).await.unwrap();
         let names: Vec<&str> =
             refs[&entry.id].iter().map(|author| author.display_name.as_str()).collect();
         assert_eq!(names, ["Trần Đạt", "Ada Lovelace"]);
         assert_eq!(content.author_by_slug(&tenant, "tran-dat").await.unwrap().id, b.id);
         content.delete_author(&tenant, &ada, b.id).await.unwrap();
-        let left =
-            crate::taxonomy::authors::author_ids_of(tenant.database().read(), &tenant, &[entry.id])
-                .await
-                .unwrap();
+        let left = crate::taxonomy::authors::author_ids_of(&tenant.db().read(), &[entry.id])
+            .await
+            .unwrap();
         assert_eq!(left[&entry.id], [a.id]);
     })
     .await
@@ -328,7 +324,7 @@ async fn menu() {
                 "main",
                 None,
                 tree.clone(),
-                Some(menu.created_at - SignedDuration::from_secs(1)),
+                Some(menu.created_at - Duration::from_secs(1)),
             )
             .await;
         assert_eq!(stale.unwrap_err().kind(), ErrorKind::PreconditionFailed);
@@ -511,8 +507,7 @@ async fn doc_menu_cu() {
 #[tokio::test]
 async fn phan_loai_cong_khai_chi_theo_bai_dang_hien() {
     TestDatabase::run(async |test| {
-        use sea_orm::sea_query::Expr;
-        use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
+        use crate::publishing::Published;
         let (content, _, database) = service(test, config(&[])).await;
         let tenant = TenantContext::default_on(database.clone());
         let site = autoxide_kernel::unstable::tenancy::Site::whole(&tenant);
@@ -548,15 +543,15 @@ async fn phan_loai_cong_khai_chi_theo_bai_dang_hien() {
         assert_eq!(by_slug().await.unwrap().1.id, secret.term.id);
 
         // Bài bị ẩn vì vụ việc (D-363): như chưa đăng.
-        crate::entity::published::Entity::update_many()
-            .col_expr(
-                crate::entity::published::Column::RestrictedAt,
-                Expr::value(Some(autoxide_kernel::time::Timestamp::now())),
-            )
-            .filter(crate::entity::published::Column::EntryId.eq(entry.id))
-            .exec(database.write())
+        let transaction = tenant.db().begin_write().await.unwrap();
+        transaction
+            .update::<Published>()
+            .set(Published::RESTRICTED_AT, Some(autoxide_kernel::time::Timestamp::now()))
+            .filter(Published::ENTRY_ID.eq(entry.id))
+            .exec()
             .await
             .unwrap();
+        transaction.commit().await.unwrap();
         assert!(
             listed(content.public_terms(&tenant, &site, "en", None, &first).await.unwrap())
                 .is_empty()

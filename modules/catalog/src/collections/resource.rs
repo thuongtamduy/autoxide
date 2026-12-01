@@ -21,7 +21,7 @@ pub(crate) const PATH_PREFIX: &str = "collections";
 
 pub(crate) struct CollectionResolver;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl ResourceResolver for CollectionResolver {
     async fn resolve(&self, tenant: &TenantContext, id: &str) -> Result<Option<Resource>, Error> {
         let mut found = self.resolve_many(tenant, &[id.to_owned()], None).await?;

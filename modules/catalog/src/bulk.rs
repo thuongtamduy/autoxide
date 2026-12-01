@@ -515,7 +515,7 @@ fn change_state(status: &str) -> Error {
 /// Bộ chạy job [`ApplyChange`].
 pub(crate) struct Applier(pub(crate) Arc<CatalogService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for Applier {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let Some(tenant) = &job.tenant else { return Ok(()) };

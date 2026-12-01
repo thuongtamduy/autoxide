@@ -1,16 +1,16 @@
 //! Bảng `content_translation_requests`: yêu cầu dịch một mục bằng AI (D-109), chạy bằng job.
 
 use autoxide_kernel::time::Timestamp;
-use sea_orm::entity::prelude::*;
+use uuid::Uuid;
 
-#[sea_orm::model]
-#[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-#[sea_orm(table_name = "content_translation_requests")]
-pub struct Model {
-    #[sea_orm(primary_key, auto_increment = false)]
+/// Dòng của `content_translation_requests` (lớp `db` của kernel, D-20261126-kernel-data-layer).
+#[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "content_translation_requests", scope = tenant)]
+pub(crate) struct TranslationRequestRow {
+    #[record(primary_key)]
     pub id: Uuid,
     /// Khách sở hữu dòng (bước 33).
-    pub tenant_id: Uuid,
+    pub tenant_id: autoxide_kernel::db::TenantKey,
     pub source_entry_id: Uuid,
     /// Revision của bản gốc được ghim lúc yêu cầu: sửa bản gốc sau đó không đổi bản dịch này.
     pub source_revision_id: Uuid,
@@ -32,12 +32,4 @@ pub struct Model {
     pub created_by_api_key_id: Option<Uuid>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
-}
-
-impl ActiveModelBehavior for ActiveModel {}
-
-impl autoxide_kernel::tenancy::TenantScoped for Entity {
-    fn tenant_column() -> Self::Column {
-        Column::TenantId
-    }
 }

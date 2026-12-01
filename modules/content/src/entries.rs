@@ -8,26 +8,22 @@ pub(crate) mod patch;
 pub(crate) mod review;
 pub(crate) mod revisions;
 
+use autoxide_kernel::http::Schema;
 use autoxide_kernel::time::Timestamp;
 use std::collections::BTreeSet;
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::{Cond, Handle, InTenant, Queries as _, TenantTx, Update};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::pagination::{Page, PageRequest, SortValue, fetch_page, fetch_page_by};
-use autoxide_kernel::rows;
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, IntoActiveModel, QueryFilter,
-    QuerySelect, Set, SqlErr,
-};
+use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::tenancy::TenantContext;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::entity::ROOT;
-use crate::entity::entry::{self, Column, Entity};
+use crate::entity::entry;
 use crate::entries::revisions::Reason;
 use crate::events::{self, Change};
 use crate::permissions::{self, CONTENT_READ};
@@ -43,7 +39,7 @@ mod update;
 const SLUG_ATTEMPTS: usize = 12;
 
 /// Một mục (bản nháp làm việc).
-pub(crate) type Entry = entry::Model;
+pub(crate) type Entry = entry::EntryRow;
 
 /// Độ sâu tối đa của cây trang (trang gốc là cấp 1).
 pub(crate) const MAX_TREE_DEPTH: usize = 5;
@@ -56,7 +52,7 @@ const META_TITLE_MAX: usize = 300;
 const META_DESCRIPTION_MAX: usize = 1000;
 
 /// What an entry is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum Kind {
     /// A dated article, at `/<post prefix>/<slug>`; grouped by categories and tags.
@@ -88,7 +84,7 @@ impl Kind {
 }
 
 /// Where an entry is in its life.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum Status {
     /// Never published, or taken down: readers do not see it.
@@ -180,7 +176,7 @@ pub(crate) enum ParentFilter {
 
 // Sắp danh sách quản trị theo gì.
 /// Field to sort the entry list by.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, Schema)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum EntrySort {
     /// Creation time (the default).
@@ -262,7 +258,7 @@ pub(crate) fn blank(
 ) -> Entry {
     Entry {
         id,
-        tenant_id: tenant.id().as_uuid(),
+        tenant_id: tenant.id().into(),
         org_id: Some(autoxide_kernel::tenancy::root_of(tenant.id()).as_uuid()),
         kind: kind.as_str().to_owned(),
         type_id: None,
@@ -309,47 +305,55 @@ pub(crate) fn stored_custom(entry: &Entry) -> Option<serde_json::Map<String, Val
     entry.custom_fields.as_deref().and_then(|text| serde_json::from_str(text).ok())
 }
 
-pub(crate) fn changed_columns(before: &Entry, after: &Entry) -> entry::ActiveModel {
-    let mut row: entry::ActiveModel = before.clone().into_active_model();
+/// `UPDATE` của mục `before.id` chỉ đặt các cột khác nhau giữa `before` và `after` (lọc thêm ở chỗ gọi).
+pub(crate) fn changed_columns<'t>(
+    transaction: &'t TenantTx,
+    before: &Entry,
+    after: &Entry,
+) -> Update<'t, InTenant, Entry> {
+    let mut update = transaction.update::<Entry>().filter(Entry::ID.eq(before.id));
+    // Mỗi trường một lần `set`: hằng cột `Entry::<TÊN>` do `#[derive(Record)]` sinh.
     macro_rules! set_if_changed {
-        ($($field:ident),*) => {
-            $(if before.$field != after.$field { row.$field = Set(after.$field.clone()); })*
+        ($($field:ident => $column:ident),* $(,)?) => {
+            $(if before.$field != after.$field {
+                update = update.set(Entry::$column, after.$field.clone());
+            })*
         };
     }
     set_if_changed!(
-        custom_fields,
-        parent_id,
-        parent_key,
-        status,
-        has_unpublished_changes,
-        title,
-        slug,
-        excerpt,
-        body,
-        body_schema_version,
-        plain_text,
-        search_key,
-        word_count,
-        reading_time_minutes,
-        featured_media_id,
-        featured_media_alt,
-        meta_title,
-        meta_description,
-        og_media_id,
-        canonical_url,
-        noindex,
-        created_by,
-        created_by_api_key_id,
-        ai_generated,
-        ai_assisted,
-        review_requested_at,
-        review_requested_by,
-        translated_from_revision_id,
-        updated_at,
-        revised_at,
-        translation_group_id
+        custom_fields => CUSTOM_FIELDS,
+        parent_id => PARENT_ID,
+        parent_key => PARENT_KEY,
+        status => STATUS,
+        has_unpublished_changes => HAS_UNPUBLISHED_CHANGES,
+        title => TITLE,
+        slug => SLUG,
+        excerpt => EXCERPT,
+        body => BODY,
+        body_schema_version => BODY_SCHEMA_VERSION,
+        plain_text => PLAIN_TEXT,
+        search_key => SEARCH_KEY,
+        word_count => WORD_COUNT,
+        reading_time_minutes => READING_TIME_MINUTES,
+        featured_media_id => FEATURED_MEDIA_ID,
+        featured_media_alt => FEATURED_MEDIA_ALT,
+        meta_title => META_TITLE,
+        meta_description => META_DESCRIPTION,
+        og_media_id => OG_MEDIA_ID,
+        canonical_url => CANONICAL_URL,
+        noindex => NOINDEX,
+        created_by => CREATED_BY,
+        created_by_api_key_id => CREATED_BY_API_KEY_ID,
+        ai_generated => AI_GENERATED,
+        ai_assisted => AI_ASSISTED,
+        review_requested_at => REVIEW_REQUESTED_AT,
+        review_requested_by => REVIEW_REQUESTED_BY,
+        translated_from_revision_id => TRANSLATED_FROM_REVISION_ID,
+        updated_at => UPDATED_AT,
+        revised_at => REVISED_AT,
+        translation_group_id => TRANSLATION_GROUP_ID,
     );
-    row
+    update
 }
 
 /// Những gì audit cần biết về một mục (thân bài không chép vào audit — quá lớn — chỉ số chữ).
@@ -372,32 +376,27 @@ pub(crate) fn summary(entry: &Entry) -> Value {
     })
 }
 
-/// Khoá dòng mục `id` tới hết transaction (`rows::lock_one`, D-181). `false`: không còn.
-pub(crate) async fn lock<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
-    id: Uuid,
-) -> Result<bool, Error> {
-    Ok(rows::lock_one(connection, Entity::find_by_id(id).scoped(tenant)).await?.is_some())
+/// Khoá dòng mục `id` tới hết transaction (`FOR UPDATE`, D-181). `false`: không còn.
+pub(crate) async fn lock(transaction: &TenantTx, id: Uuid) -> Result<bool, Error> {
+    Ok(transaction.find::<Entry>().for_update().filter(Entry::ID.eq(id)).one().await?.is_some())
 }
 
 /// Khoá dòng mục `id` tới hết `transaction` (như [`lock`]) rồi đọc nó trong transaction đó;
 /// mục không còn: `content.not_found`.
-pub(crate) async fn lock_entry<C: ConnectionTrait>(
-    transaction: &C,
-    tenant: &TenantContext,
-    id: Uuid,
-) -> Result<Entry, Error> {
+pub(crate) async fn lock_entry(transaction: &TenantTx, id: Uuid) -> Result<Entry, Error> {
     // Khoá và đọc trong một câu.
-    rows::lock_one(transaction, Entity::find_by_id(id).scoped(tenant))
+    transaction
+        .find::<Entry>()
+        .for_update()
+        .filter(Entry::ID.eq(id))
+        .one()
         .await?
         .ok_or_else(|| entry_not_found(id))
 }
 
 /// Cấp của trang `id` trong cây (trang gốc: 1).
-pub(crate) async fn depth<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
+pub(crate) async fn depth(
+    handle: &impl Handle<Access = InTenant>,
     id: Uuid,
 ) -> Result<usize, Error> {
     let mut current = Some(id);
@@ -409,32 +408,36 @@ pub(crate) async fn depth<C: ConnectionTrait>(
                 "the page tree is deeper than expected; it may contain a cycle",
             ));
         }
-        current = Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(connection)
+        current = handle
+            .find::<Entry>()
+            .filter(Entry::ID.eq(id))
+            .select((Entry::PARENT_ID,))
+            .all()
             .await?
-            .and_then(|row| row.parent_id);
+            .into_iter()
+            .next()
+            .and_then(|(parent,)| parent);
     }
     Ok(level)
 }
 
 /// Số cấp của cây con bắt đầu từ mục `id` (chỉ có nó: 1).
-pub(crate) async fn subtree_height<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
+pub(crate) async fn subtree_height(
+    handle: &impl Handle<Access = InTenant>,
     id: Uuid,
 ) -> Result<usize, Error> {
     let mut level = 1;
     let mut current = vec![id];
     loop {
-        let children: Vec<Uuid> = Entity::find()
-            .scoped(tenant)
-            .select_only()
-            .column(Column::Id)
-            .filter(Column::ParentKey.is_in(current))
-            .into_tuple()
-            .all(connection)
-            .await?;
+        let children: Vec<Uuid> = handle
+            .find::<Entry>()
+            .filter(Entry::PARENT_KEY.is_in(current))
+            .select((Entry::ID,))
+            .all()
+            .await?
+            .into_iter()
+            .map(|(id,)| id)
+            .collect();
         if children.is_empty() || level > MAX_TREE_DEPTH + 1 {
             return Ok(level);
         }
@@ -444,66 +447,60 @@ pub(crate) async fn subtree_height<C: ConnectionTrait>(
 }
 
 /// Cùng nút (website) với `candidate`: mỗi website một bộ slug, một bộ đường dẫn (D-307).
-fn same_site(candidate: &Entry) -> sea_orm::Condition {
+fn same_site(candidate: &Entry) -> Cond<Entry> {
     match candidate.org_id {
-        Some(org) => sea_orm::Condition::all().add(Column::OrgId.eq(org)),
-        None => sea_orm::Condition::all().add(Column::OrgId.is_null()),
+        Some(org) => Entry::ORG_ID.eq(Some(org)),
+        None => Entry::ORG_ID.is_null(),
     }
 }
 
+/// Cùng phạm vi slug với `candidate` (ngôn ngữ, loại, cha, website), trừ chính nó.
+fn same_scope(candidate: &Entry) -> Cond<Entry> {
+    Cond::all()
+        .with(Entry::LOCALE.eq(candidate.locale.clone()))
+        .with(Entry::KIND.eq(candidate.kind.clone()))
+        .with(Entry::PARENT_KEY.eq(candidate.parent_key))
+        .with(same_site(candidate))
+        .with(Entry::ID.ne(candidate.id))
+}
+
 /// Slug của `candidate` đã có mục khác dùng trong cùng phạm vi (ngôn ngữ, loại, cha).
-async fn slug_taken<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
+async fn slug_taken(
+    handle: &impl Handle<Access = InTenant>,
     candidate: &Entry,
 ) -> Result<bool, Error> {
-    Ok(Entity::find()
-        .scoped(tenant)
-        .filter(Column::Locale.eq(candidate.locale.as_str()))
-        .filter(Column::Kind.eq(candidate.kind.as_str()))
-        .filter(Column::ParentKey.eq(candidate.parent_key))
-        .filter(same_site(candidate))
-        .filter(Column::Slug.eq(candidate.slug.as_str()))
-        .filter(Column::Id.ne(candidate.id))
-        .one(connection)
-        .await?
-        .is_some())
+    handle
+        .find::<Entry>()
+        .filter(same_scope(candidate))
+        .filter(Entry::SLUG.eq(candidate.slug.clone()))
+        .exists()
+        .await
 }
 
 /// Slug còn trống trong phạm vi của `candidate`: `base`, rồi `base-2`, `base-3`… Hỏi từng nhóm ứng viên bằng
 /// `slug IN (…)` — dùng unique index trên cả hai database (PT-16; `LIKE 'base-%'` quét cả bảng trên Postgres).
-async fn free_slug<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
+async fn free_slug(
+    handle: &impl Handle<Access = InTenant>,
     candidate: &Entry,
     base: &str,
 ) -> Result<String, Error> {
     for window in 0.. {
         let wanted = autoxide_kernel::slug::candidates(base, window);
-        let taken: BTreeSet<String> = Entity::find()
-            .scoped(tenant)
-            .select_only()
-            .column(Column::Slug)
-            .filter(Column::Locale.eq(candidate.locale.as_str()))
-            .filter(Column::Kind.eq(candidate.kind.as_str()))
-            .filter(Column::ParentKey.eq(candidate.parent_key))
-            .filter(same_site(candidate))
-            .filter(Column::Id.ne(candidate.id))
-            .filter(Column::Slug.is_in(wanted.iter().map(String::as_str)))
-            .into_tuple::<String>()
-            .all(connection)
+        let taken: BTreeSet<String> = handle
+            .find::<Entry>()
+            .filter(same_scope(candidate))
+            .filter(Entry::SLUG.is_in(wanted.iter().cloned()))
+            .select((Entry::SLUG,))
+            .all()
             .await?
             .into_iter()
+            .map(|(slug,)| slug)
             .collect();
         if let Some(free) = wanted.into_iter().find(|slug| !taken.contains(slug)) {
             return Ok(free);
         }
     }
     Err(Error::conflict("content.slug_taken", "Could not find a free slug; give one yourself."))
-}
-
-pub(crate) fn is_unique_violation(error: &sea_orm::DbErr) -> bool {
-    matches!(error.sql_err(), Some(SqlErr::UniqueConstraintViolation(_)))
 }
 
 fn slug_conflict(slug: &str) -> Error {

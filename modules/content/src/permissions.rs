@@ -190,7 +190,8 @@ pub(crate) async fn require_org(
     need: Need,
 ) -> Result<(), Error> {
     let at = target(tenant, entry);
-    let read = tenant.database().read();
+    let db = tenant.db();
+    let read = &db.read();
     let hidden = |error: Error| {
         if error.code() == "org_out_of_scope" {
             crate::service::entry_not_found(entry.id)
@@ -217,7 +218,7 @@ pub(crate) async fn require_org(
 
 /// Như [`require_org`] cho việc viết, TRONG transaction ghi `transaction` (tạo mục: nút do người
 /// tạo nêu, ngoài phạm vi → 403).
-pub(crate) async fn require_write_at<C: sea_orm::ConnectionTrait>(
+pub(crate) async fn require_write_at<C: autoxide_kernel::db::Executor>(
     principal: &Principal,
     transaction: &C,
     tenant: &TenantContext,

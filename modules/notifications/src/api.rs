@@ -10,11 +10,11 @@
 //! with an advertising label and an unsubscribe link.
 
 use autoxide_kernel::error::Error;
+use autoxide_kernel::http::Schema;
 pub use autoxide_kernel::template::Variable;
 use autoxide_kernel::tenancy::TenantId;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use utoipa::ToSchema;
 use uuid::Uuid;
 
 /// Fake notification sender for other modules' tests (feature `testing`).
@@ -22,7 +22,7 @@ use uuid::Uuid;
 pub mod testing;
 
 /// Group of a notification kind: decides whether preferences and consent apply.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Schema)]
 #[serde(rename_all = "snake_case")]
 #[schema(as = NotificationCategory)]
 #[non_exhaustive]
@@ -55,7 +55,7 @@ impl Category {
 
 /// Where a notification goes.
 #[derive(
-    Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, ToSchema,
+    Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, Schema,
 )]
 #[serde(rename_all = "snake_case")]
 #[schema(as = NotificationChannel)]
@@ -281,7 +281,7 @@ impl Notification {
 }
 
 /// Why a channel was not used.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[serde(rename_all = "snake_case")]
 #[schema(as = NotificationSkipReason)]
 #[non_exhaustive]
@@ -321,7 +321,7 @@ impl SkipReason {
 }
 
 /// A channel that was not used, and why.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[schema(as = NotificationSkipped)]
 #[non_exhaustive]
 pub struct Skipped {
@@ -330,7 +330,7 @@ pub struct Skipped {
 }
 
 /// What `notify` did.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[schema(as = NotificationOutcome)]
 #[non_exhaustive]
 pub struct Outcome {
@@ -343,7 +343,7 @@ pub struct Outcome {
 /// Sends a notification.
 //
 // `#[async_trait]`: gọi hàm `async` qua `dyn Trait`.
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 pub trait Notifier: Send + Sync {
     /// Declares a notification kind; call in `Module::start`. Error on a duplicate key, a key without the
     /// module prefix, or no channels.

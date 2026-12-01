@@ -52,14 +52,14 @@ async fn new_page(app: &TestApp, title: &str) -> String {
         Some(json!({"kind": "page", "title": title})),
     )
     .await;
-    assert_eq!(created.status(), StatusCode::CREATED, "{}", created.json());
+    assert_eq!(created.status_code(), StatusCode::CREATED, "{}", created.json());
     created.json()["data"]["id"].as_str().unwrap().to_owned()
 }
 
 async fn thread(app: &TestApp, id: &str) -> Value {
     let answer =
         send(app, "GET", &format!("/entries/{id}/ai/thread"), Some("reader"), &[], None).await;
-    assert_eq!(answer.status(), StatusCode::OK, "{}", answer.json());
+    assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.json());
     answer.json()["data"][0].clone()
 }
 
@@ -76,11 +76,11 @@ async fn ai_tao_trang_chi_la_ban_nhap_va_sua_tiep_bang_json_patch() {
         let app = ai_app(test, model.clone()).await;
         let id = new_page(&app, "Sale").await;
         let refused = send(&app, "POST", &format!("/entries/{id}/ai/compose"), Some("reader"), &[], Some(json!({"instruction": "x"}))).await;
-        assert_eq!(refused.status(), StatusCode::FORBIDDEN);
+        assert_eq!(refused.status_code(), StatusCode::FORBIDDEN);
         let empty = send(&app, "POST", &format!("/entries/{id}/ai/compose"), Some("admin"), &[], Some(json!({"instruction": " "}))).await;
-        assert_eq!(empty.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(empty.status_code(), StatusCode::UNPROCESSABLE_ENTITY);
         let queued = send(&app, "POST", &format!("/entries/{id}/ai/compose"), Some("admin"), &[], Some(json!({"instruction": "Trang sale hè có hỏi đáp"}))).await;
-        assert_eq!(queued.status(), StatusCode::ACCEPTED, "{}", queued.json());
+        assert_eq!(queued.status_code(), StatusCode::ACCEPTED, "{}", queued.json());
         assert_eq!(queued.json()["data"]["status"], "queued");
         run_jobs(&app).await;
 
@@ -99,16 +99,16 @@ async fn ai_tao_trang_chi_la_ban_nhap_va_sua_tiep_bang_json_patch() {
 
         // Sửa tiếp: JSON Patch trên bố cục hiện tại; lượt giữ revision trước để hoàn tác.
         let queued = send(&app, "POST", &format!("/entries/{id}/ai/edit"), Some("admin"), &[], Some(json!({"instruction": "Đổi tiêu đề thành tháng 7", "selection": ["hero"]}))).await;
-        assert_eq!(queued.status(), StatusCode::ACCEPTED, "{}", queued.json());
+        assert_eq!(queued.status_code(), StatusCode::ACCEPTED, "{}", queued.json());
         run_jobs(&app).await;
         let turn = thread(&app, &id).await;
         assert_eq!(turn["status"], "succeeded", "{turn}");
         let page = send(&app, "GET", &format!("/entries/{id}"), Some("admin"), &[], None).await;
         assert_eq!(page.json()["data"]["body"]["sections"][0]["props"]["heading"], "Sale tháng 7");
         let previous = turn["previous_revision_id"].as_str().unwrap();
-        let etag = page.header(header::ETAG).to_owned();
+        let etag = page.header("etag").to_owned();
         let undone = send(&app, "POST", &format!("/entries/{id}/revisions/{previous}/restore"), Some("admin"), &[("if-match", &etag)], None).await;
-        assert_eq!(undone.status(), StatusCode::OK, "{}", undone.json());
+        assert_eq!(undone.status_code(), StatusCode::OK, "{}", undone.json());
         assert_eq!(undone.json()["data"]["body"]["sections"][0]["props"]["heading"], "Sale hè");
         let prompt = model.prompts.lock().unwrap()[1].clone();
         assert!(prompt.input.iter().any(|part| matches!(part, Part::Text(text) if text.contains("Selected blocks"))));
@@ -137,9 +137,9 @@ async fn ai_dung_khoi_la_thi_thu_lai_roi_bao_loi_va_khong_ghi_de() {
         // Có người sửa trong lúc AI làm: kết quả không ghi đè.
         let id = new_page(&app, "Xung đột").await;
         send(&app, "POST", &format!("/entries/{id}/ai/compose"), Some("admin"), &[], Some(json!({"instruction": "Bất kỳ"}))).await;
-        let etag = send(&app, "GET", &format!("/entries/{id}"), Some("admin"), &[], None).await.header(header::ETAG).to_owned();
+        let etag = send(&app, "GET", &format!("/entries/{id}"), Some("admin"), &[], None).await.header("etag").to_owned();
         let edited = send(&app, "PATCH", &format!("/entries/{id}"), Some("admin"), &[("if-match", &etag)], Some(json!({"excerpt": "người sửa"}))).await;
-        assert_eq!(edited.status(), StatusCode::OK);
+        assert_eq!(edited.status_code(), StatusCode::OK);
         run_jobs(&app).await;
         let turn = thread(&app, &id).await;
         assert_eq!(turn["status"], "failed", "{turn}");

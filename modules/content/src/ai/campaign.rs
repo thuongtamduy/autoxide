@@ -16,11 +16,11 @@ use std::collections::BTreeSet;
 
 use autoxide_kernel::access::{Principal, PrincipalSnapshot};
 use autoxide_kernel::ai::{Effort, Part, Prompt};
+use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::entitlement::{Limit, Period};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler};
-use autoxide_kernel::tenancy::{OrgId, OrgTree, ScopeExt, TenantContext};
-use sea_orm::{ActiveModelTrait, EntityTrait, Set};
+use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
@@ -28,7 +28,7 @@ use uuid::Uuid;
 use super::pages::{MAX_RETRIES, TurnKind};
 use crate::banners::items::{BannerFields, Link, NewBanner, Via};
 use crate::banners::promotions::PROMOTION;
-use crate::entity::campaign_draft;
+use crate::entity::campaign_draft::CampaignDraftRow;
 use crate::entries::{EntryFields, Kind, NewEntry};
 use crate::permissions::{self, CONTENT_BANNERS};
 use crate::service::{AI_SUGGESTIONS, ContentService, invalid, now};
@@ -59,7 +59,7 @@ const SUBJECT_MAX: usize = 200;
 const PREHEADER_MAX: usize = 150;
 const BODY_MAX: usize = 10_000;
 
-pub(crate) type CampaignDraft = campaign_draft::Model;
+pub(crate) type CampaignDraft = CampaignDraftRow;
 
 /// Yêu cầu bộ nháp chiến dịch.
 #[derive(Debug, Clone, Default)]
@@ -128,7 +128,7 @@ impl Job for CampaignJob {
 /// Bộ chạy job.
 pub(crate) struct CampaignDrafts(pub(crate) std::sync::Arc<ContentService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for CampaignDrafts {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let tenant = job.tenant.as_ref().ok_or_else(|| {
@@ -274,32 +274,30 @@ impl ContentService {
             .await?;
         // Nút của các bản nháp phải là nút của khách (PT-8); phạm vi kiểm lúc job tạo bản nháp.
         if let Some(org) = input.org_id {
-            OrgTree::ensure_exists(tenant.database().read(), tenant.id(), OrgId::from_uuid(org))
-                .await?;
+            OrgTree::ensure_exists(&tenant.db().read(), tenant.id(), OrgId::from_uuid(org)).await?;
         }
         let snapshot = serde_json::to_string(&principal.snapshot()).map_err(Error::internal)?;
-        let transaction = tenant.database().begin_write().await?;
-        let row = campaign_draft::ActiveModel {
-            id: Set(id),
-            tenant_id: Set(tenant.id().as_uuid()),
-            org_id: Set(input.org_id),
-            promotion_id: Set(input.promotion_id),
-            locale: Set(locale),
-            channels: Set(json!(channels).to_string()),
-            instruction: Set(instruction),
-            banner_placement: Set(placement.map(str::to_owned)),
-            newsletter_list_id: Set(input.newsletter_list_id),
-            status: Set("queued".to_owned()),
-            tries: Set(0),
-            error_code: Set(None),
-            results: Set(None),
-            principal: Set(snapshot),
-            requested_by: Set(principal.user_id()),
-            created_at: Set(now()),
-            finished_at: Set(None),
-        }
-        .insert(&transaction)
-        .await?;
+        let transaction = tenant.db().begin_write().await?;
+        let row = CampaignDraftRow {
+            id,
+            tenant_id: TenantKey::new(tenant.id()),
+            org_id: input.org_id,
+            promotion_id: input.promotion_id,
+            locale,
+            channels: json!(channels).to_string(),
+            instruction,
+            banner_placement: placement.map(str::to_owned),
+            newsletter_list_id: input.newsletter_list_id,
+            status: "queued".to_owned(),
+            tries: 0,
+            error_code: None,
+            results: None,
+            principal: snapshot,
+            requested_by: principal.user_id(),
+            created_at: now(),
+            finished_at: None,
+        };
+        transaction.insert(row.clone()).exec().await?;
         let options = EnqueueOptions::default().max_attempts(1);
         self.jobs.enqueue(&transaction, tenant, &CampaignJob { draft_id: id }, options).await?;
         transaction.commit().await?;
@@ -316,9 +314,12 @@ impl ContentService {
         id: Uuid,
     ) -> Result<CampaignDraft, Error> {
         principal.require(&permissions::CONTENT_READ)?;
-        let row = campaign_draft::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let row = tenant
+            .db()
+            .read()
+            .find::<CampaignDraftRow>()
+            .filter(CampaignDraftRow::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| draft_not_found(id))?;
         if row.requested_by != principal.user_id() && !principal.has(&permissions::CONTENT_WRITE) {
@@ -333,9 +334,12 @@ impl ContentService {
         tenant: &TenantContext,
         id: Uuid,
     ) -> Result<(), Error> {
-        let Some(row) = campaign_draft::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let Some(row) = tenant
+            .db()
+            .read()
+            .find::<CampaignDraftRow>()
+            .filter(CampaignDraftRow::ID.eq(id))
+            .one()
             .await?
         else {
             return Ok(());
@@ -556,14 +560,20 @@ impl ContentService {
         } else {
             "partial"
         };
-        let mut active: campaign_draft::ActiveModel = row.clone().into();
-        active.status = Set(status.to_owned());
-        active.tries = Set(tries);
-        active.error_code = Set(error.as_ref().map(|error| error.code().to_owned()));
-        active.results = Set(Some(serde_json::to_string(&results).map_err(Error::internal)?));
-        active.finished_at = Set(Some(now()));
-        let transaction = tenant.database().begin_write().await?;
-        active.update(&transaction).await?;
+        let transaction = tenant.db().begin_write().await?;
+        transaction
+            .update::<CampaignDraftRow>()
+            .set(CampaignDraftRow::STATUS, status.to_owned())
+            .set(CampaignDraftRow::TRIES, tries)
+            .set(CampaignDraftRow::ERROR_CODE, error.as_ref().map(|error| error.code().to_owned()))
+            .set(
+                CampaignDraftRow::RESULTS,
+                Some(serde_json::to_string(&results).map_err(Error::internal)?),
+            )
+            .set(CampaignDraftRow::FINISHED_AT, Some(now()))
+            .filter(CampaignDraftRow::ID.eq(row.id))
+            .exec()
+            .await?;
         transaction.commit().await?;
         tracing::info!(campaign_draft_id = %row.id, status, created, "campaign drafts finished");
         Ok(())

@@ -1,10 +1,10 @@
 //! Chương trình: tạo, sửa, khoá sau khi chạy, lưu vết, kiểm tuân thủ khi bật, rò rỉ giữa cửa hàng.
 
 use super::CatalogExt as _;
+use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
 use autoxide_testkit::TestDatabase;
-use axum::http::StatusCode;
-use jiff::SignedDuration;
+use autoxide_testkit::http::StatusCode;
 use serde_json::json;
 
 use super::{activate, body, call, create, load_legal, running, setup};
@@ -49,7 +49,7 @@ async fn khong_tao_duoc_khi_ends_at_truoc_starts_at_va_bao_moi_loi_mot_lan() {
         let setup = setup(test, true).await;
         let bad = body(
             setup.tree.a,
-            json!({"ends_at": Timestamp::now() - SignedDuration::from_hours(24), "value_bp": 20000, "title": ""}),
+            json!({"ends_at": Timestamp::now() - Duration::from_hours(24), "value_bp": 20000, "title": ""}),
         );
         let (status, error) = call(&setup.app, "POST", "/promotions", "boss", Some(bad)).await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
@@ -72,7 +72,7 @@ async fn sua_sau_khi_chay_bi_khoa_va_moi_lan_doi_co_phien_ban() {
         let (status, error) =
             call(&setup.app, "PATCH", &uri, "boss", Some(json!({"usage_limit": 5}))).await;
         assert_eq!(status, StatusCode::CONFLICT, "{error}");
-        let later = Timestamp::now() + SignedDuration::from_hours(24 * 9);
+        let later = Timestamp::now() + Duration::from_hours(24 * 9);
         let (status, changed) = call(
             &setup.app,
             "PATCH",
@@ -305,17 +305,18 @@ async fn ro_ri_giua_hai_cua_hang_anh_em() {
 
 /// Payload của mọi event `promotions.automatic_prices_changed` đã ghi, cũ trước.
 async fn price_events(setup: &super::Setup) -> Vec<serde_json::Value> {
-    use sea_orm::{ConnectionTrait, Statement};
-    let read = setup.app.database().read();
-    let sql = "SELECT payload FROM promotions_events \
-               WHERE name = 'promotions.automatic_prices_changed' ORDER BY id";
-    let rows =
-        read.query_all_raw(Statement::from_string(read.get_database_backend(), sql)).await.unwrap();
-    rows.iter()
-        .map(|row| {
-            let payload: String = row.try_get("", "payload").unwrap();
-            serde_json::from_str(&payload).unwrap()
-        })
+    use autoxide_kernel::db::Queries as _;
+    autoxide_testkit::all_tenants(setup.app.database())
+        .read()
+        .sql(
+            "SELECT payload FROM promotions_events \
+             WHERE name = 'promotions.automatic_prices_changed' ORDER BY id",
+        )
+        .all::<(String,)>()
+        .await
+        .unwrap()
+        .iter()
+        .map(|(payload,)| serde_json::from_str(payload).unwrap())
         .collect()
 }
 
@@ -424,7 +425,8 @@ async fn danh_sach_cong_khai_kem_thong_bao_va_tran_theo_luat() {
             "/api/v1/promotions/public/promotions?site={}&locale=vi",
             setup.tree.a.as_uuid()
         );
-        let answer = setup.app.request(axum::http::Method::GET, &uri).send().await.unwrap();
+        let answer =
+            setup.app.request(autoxide_testkit::http::Method::GET, &uri).send().await.unwrap();
         assert_eq!(answer.status(), StatusCode::OK, "{}", answer.text());
         let etag = answer.header("etag").to_owned();
         let found: serde_json::Value = serde_json::from_slice(answer.body()).unwrap();
@@ -440,7 +442,7 @@ async fn danh_sach_cong_khai_kem_thong_bao_va_tran_theo_luat() {
         // Không đổi gì: cùng ETag → 304.
         let again = setup
             .app
-            .request(axum::http::Method::GET, &uri)
+            .request(autoxide_testkit::http::Method::GET, &uri)
             .header("if-none-match", &etag)
             .send()
             .await
@@ -475,14 +477,14 @@ async fn flash_sale_cong_khai_voi_suat_con_that() {
         let request = crate::api::ReserveRequest::new(
             uuid::Uuid::now_v7(),
             setup.cart(&[(variant, 2)]),
-            Timestamp::now() + SignedDuration::from_hours(1),
+            Timestamp::now() + Duration::from_hours(1),
         );
         setup.promotions().reserve(&setup.tenant(), &request).await.unwrap();
         let uri = format!(
             "/api/v1/promotions/public/promotions/flash-sales?site={}",
             setup.tree.a.as_uuid()
         );
-        let answer = setup.app.request(axum::http::Method::GET, &uri).send().await.unwrap();
+        let answer = setup.app.request(autoxide_testkit::http::Method::GET, &uri).send().await.unwrap();
         assert_eq!(answer.status(), StatusCode::OK, "{}", answer.text());
         let found: serde_json::Value = serde_json::from_slice(answer.body()).unwrap();
         let sale = &found["data"][0];
@@ -507,7 +509,7 @@ async fn nhac_khi_flash_sale_bat_dau_gui_mot_lan_kem_dong_y_rieng() {
     TestDatabase::run(async |test| {
         let setup = setup(test, true).await;
         let variant = setup.catalog.add(setup.tree.a, 200_000, &[]);
-        let starts = Timestamp::now() + SignedDuration::from_hours(1);
+        let starts = Timestamp::now() + Duration::from_hours(1);
         let id = create(
             &setup,
             body(
@@ -543,16 +545,15 @@ async fn nhac_khi_flash_sale_bat_dau_gui_mot_lan_kem_dong_y_rieng() {
 
         // Tới hạn: job gửi đúng một lần, chạy lại không gửi thêm.
         {
-            use sea_orm::sea_query::Expr;
-            use sea_orm::EntityTrait;
-            crate::entity::reminder::Entity::update_many()
-                .col_expr(
-                    crate::entity::reminder::Column::RemindAt,
-                    Expr::value(Timestamp::now() - SignedDuration::from_secs(1)),
-                )
-                .exec(setup.app.database().write())
+            let tenant = setup.tenant();
+            let write = tenant.db().begin_write().await.unwrap();
+            write
+                .update::<crate::entity::reminder::Model>()
+                .set(crate::entity::reminder::Model::REMIND_AT, Timestamp::now() - Duration::from_secs(1))
+                .exec()
                 .await
                 .unwrap();
+            write.commit().await.unwrap();
         }
         for _ in 0..2 {
             autoxide_kernel::job::JobQueue::new("promotions")
@@ -579,7 +580,7 @@ async fn bam_nhac_toi_dong_thoi_chi_mot_loi_nhac() {
     TestDatabase::run(async |test| {
         let setup = std::sync::Arc::new(setup(test, true).await);
         let variant = setup.catalog.add(setup.tree.a, 200_000, &[]);
-        let starts = Timestamp::now() + SignedDuration::from_hours(2);
+        let starts = Timestamp::now() + Duration::from_hours(2);
         let id = create(
             &setup,
             body(
@@ -610,9 +611,8 @@ async fn bam_nhac_toi_dong_thoi_chi_mot_loi_nhac() {
             statuses.push(task.await.unwrap());
         }
         assert!(statuses.iter().all(|status| status.is_success()), "{statuses:?}");
-        use sea_orm::{EntityTrait, PaginatorTrait};
-        let rows = crate::entity::reminder::Entity::find()
-            .count(setup.app.database().read())
+        use autoxide_kernel::db::Queries as _;
+        let rows = setup.tenant().db().read().find::<crate::entity::reminder::Model>().count()
             .await
             .unwrap();
         assert_eq!(rows, 1);

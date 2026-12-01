@@ -2,6 +2,7 @@
 //! nháp, cache (`Cache-Control`, `ETag`, 304), `If-Match` bắt buộc, link xem trước, tool MCP
 //! với tham số `version`. Gate chạy trên cả SQLite và Postgres.
 
+use autoxide_kernel::db::Queries as _;
 use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
@@ -9,8 +10,8 @@ use autoxide_kernel::ai::{Embedder, TextModel};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_media::api::Media;
 use autoxide_testkit::ai::{FakeEmbedder, FakeTextModel};
+use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase, TestResponse, tool};
-use axum::http::{Method, StatusCode, header};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -87,7 +88,7 @@ async fn send(
     headers: &[(&str, &str)],
     body: Option<Value>,
 ) -> TestResponse {
-    let method = Method::from_bytes(method.as_bytes()).unwrap();
+    let method = Method::from_name(method).unwrap();
     let mut request = app.request(method, &format!("/api/v1/content{uri}"));
     if let Some(who) = who {
         request = request.token(who);
@@ -108,76 +109,76 @@ async fn vong_doi_va_endpoint_cong_khai() {
     TestDatabase::run(async |test| {
         let app = app(test).await;
         let created = send(&app, "POST", "/entries", Some("admin"), &[], Some(json!({"kind": "post", "title": "Đường đến Đà Lạt"}))).await;
-        assert_eq!(created.status(), StatusCode::CREATED, "{}", created.json());
+        assert_eq!(created.status_code(), StatusCode::CREATED, "{}", created.json());
         let id = created.json()["data"]["id"].as_str().unwrap().to_owned();
         let read = send(&app, "GET", &format!("/entries/{id}"), Some("admin"), &[], None).await;
-        let etag = read.header(header::ETAG).to_owned();
+        let etag = read.header("etag").to_owned();
 
         let change = json!({"excerpt": "Một chuyến đi"});
         let missing = send(&app, "PATCH", &format!("/entries/{id}"), Some("admin"), &[], Some(change.clone())).await;
-        assert_eq!((missing.status(), missing.json()["code"].as_str()), (StatusCode::PRECONDITION_REQUIRED, Some("precondition_required")));
+        assert_eq!((missing.status_code(), missing.json()["code"].as_str()), (StatusCode::PRECONDITION_REQUIRED, Some("precondition_required")));
         let changed = send(&app, "PATCH", &format!("/entries/{id}"), Some("admin"), &[("if-match", &etag)], Some(change.clone())).await;
-        assert_eq!(changed.status(), StatusCode::OK, "{}", changed.json());
+        assert_eq!(changed.status_code(), StatusCode::OK, "{}", changed.json());
         let stale = send(&app, "PATCH", &format!("/entries/{id}"), Some("admin"), &[("if-match", &etag)], Some(change)).await;
-        assert_eq!(stale.status(), StatusCode::PRECONDITION_FAILED);
-        let etag = changed.header(header::ETAG).to_owned();
+        assert_eq!(stale.status_code(), StatusCode::PRECONDITION_FAILED);
+        let etag = changed.header("etag").to_owned();
 
         // Nháp: không endpoint công khai nào thấy.
         let path = "/public/resolve?locale=en&path=/blog/duong-den-da-lat";
-        assert_eq!(send(&app, "GET", path, None, &[], None).await.status(), StatusCode::NOT_FOUND);
+        assert_eq!(send(&app, "GET", path, None, &[], None).await.status_code(), StatusCode::NOT_FOUND);
         assert_eq!(send(&app, "GET", "/public/posts?locale=en", None, &[], None).await.json()["data"], json!([]));
         assert_eq!(send(&app, "GET", "/public/sitemap", None, &[], None).await.json()["data"], json!([]));
         assert_eq!(send(&app, "GET", "/public/feed?locale=en", None, &[], None).await.json()["data"], json!([]));
 
         let reader_publish = send(&app, "POST", &format!("/entries/{id}/publish"), Some("reader"), &[("if-match", &etag)], None).await;
-        assert_eq!(reader_publish.status(), StatusCode::FORBIDDEN);
+        assert_eq!(reader_publish.status_code(), StatusCode::FORBIDDEN);
         let published = send(&app, "POST", &format!("/entries/{id}/publish"), Some("admin"), &[("if-match", &etag)], None).await;
-        assert_eq!(published.status(), StatusCode::OK, "{}", published.json());
+        assert_eq!(published.status_code(), StatusCode::OK, "{}", published.json());
 
         let found = send(&app, "GET", path, None, &[], None).await;
-        assert_eq!(found.status(), StatusCode::OK, "{}", found.json());
+        assert_eq!(found.status_code(), StatusCode::OK, "{}", found.json());
         assert_eq!((found.json()["data"]["type"].as_str(), found.json()["data"]["entry"]["excerpt"].as_str()), (Some("entry"), Some("Một chuyến đi")));
-        assert_eq!(found.header(header::CACHE_CONTROL), "public, max-age=0, s-maxage=60, stale-while-revalidate=300");
-        let public_etag = found.header(header::ETAG).to_owned();
+        assert_eq!(found.header("cache-control"), "public, max-age=0, s-maxage=60, stale-while-revalidate=300");
+        let public_etag = found.header("etag").to_owned();
         let again = send(&app, "GET", path, None, &[("if-none-match", &public_etag)], None).await;
-        assert_eq!(again.status(), StatusCode::NOT_MODIFIED);
+        assert_eq!(again.status_code(), StatusCode::NOT_MODIFIED);
         let vi = send(&app, "GET", "/public/resolve?locale=vi&path=/blog/duong-den-da-lat", None, &[], None).await;
-        assert_eq!((vi.status(), vi.json()["code"].as_str()), (StatusCode::NOT_FOUND, Some("content.not_found")), "no fallback");
+        assert_eq!((vi.status_code(), vi.json()["code"].as_str()), (StatusCode::NOT_FOUND, Some("content.not_found")), "no fallback");
         let unsupported = send(&app, "GET", "/public/resolve?locale=fr&path=/x", None, &[], None).await;
-        assert_eq!(unsupported.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(unsupported.status_code(), StatusCode::UNPROCESSABLE_ENTITY);
 
         let posts = send(&app, "GET", "/public/posts?locale=en&q=da%20lat", None, &[], None).await.json();
         assert_eq!(posts["data"][0]["path"], "/blog/duong-den-da-lat");
         // Câu tìm công khai có giới hạn độ dài (như tìm theo ý nghĩa).
         let longest = send(&app, "GET", &format!("/public/posts?locale=en&q={}", "a".repeat(200)), None, &[], None).await;
-        assert_eq!(longest.status(), StatusCode::OK);
+        assert_eq!(longest.status_code(), StatusCode::OK);
         let too_long = send(&app, "GET", &format!("/public/posts?locale=en&q={}", "a".repeat(201)), None, &[], None).await;
-        assert_eq!((too_long.status(), too_long.json()["errors"][0]["field"].as_str()), (StatusCode::UNPROCESSABLE_ENTITY, Some("q")));
+        assert_eq!((too_long.status_code(), too_long.json()["errors"][0]["field"].as_str()), (StatusCode::UNPROCESSABLE_ENTITY, Some("q")));
         let sitemap = send(&app, "GET", "/public/sitemap?locale=en", None, &[], None).await.json();
         assert_eq!((sitemap["data"][0]["path"].as_str(), sitemap["data"][0]["kind"].as_str()), (Some("/blog/duong-den-da-lat"), Some("post")));
         assert_eq!(send(&app, "GET", "/public/feed?locale=en&limit=5", None, &[], None).await.json()["data"].as_array().unwrap().len(), 1);
-        assert_eq!(send(&app, "GET", "/public/feed?locale=en&limit=0", None, &[], None).await.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(send(&app, "GET", "/public/feed?locale=en&limit=0", None, &[], None).await.status_code(), StatusCode::UNPROCESSABLE_ENTITY);
         let author = send(&app, "GET", "/public/authors/nobody", None, &[], None).await;
         assert_eq!(author.json()["code"], "content.author_not_found");
 
         let menu = json!({"items": [{"label": "Blog", "entry_id": id}]});
         let put = send(&app, "PUT", "/menus/main?locale=en", Some("admin"), &[("if-match", "*")], Some(menu)).await;
-        assert_eq!(put.status(), StatusCode::OK, "{}", put.json());
+        assert_eq!(put.status_code(), StatusCode::OK, "{}", put.json());
         let public_menu = send(&app, "GET", "/public/menus/main?locale=vi", None, &[], None).await.json();
         assert_eq!((public_menu["data"]["locale"].as_str(), public_menu["data"]["items"][0]["href"].as_str()), (Some("en"), Some("/blog/duong-den-da-lat")));
 
         // Link xem trước: thấy bản nháp mới nhất, không được cache.
         let draft = send(&app, "GET", &format!("/entries/{id}"), Some("admin"), &[], None).await;
-        let draft_etag = draft.header(header::ETAG).to_owned();
+        let draft_etag = draft.header("etag").to_owned();
         let edit = json!({"title": "Bản nháp mới"});
         send(&app, "PATCH", &format!("/entries/{id}"), Some("admin"), &[("if-match", &draft_etag)], Some(edit)).await;
         let denied = send(&app, "POST", &format!("/entries/{id}/preview-token"), Some("reader"), &[], None).await;
-        assert_eq!(denied.status(), StatusCode::FORBIDDEN);
+        assert_eq!(denied.status_code(), StatusCode::FORBIDDEN);
         let token = send(&app, "POST", &format!("/entries/{id}/preview-token"), Some("admin"), &[], None).await.json();
         let token = token["data"]["token"].as_str().unwrap().to_owned();
         let preview = send(&app, "GET", &format!("/public/preview?token={token}"), None, &[], None).await;
-        assert_eq!((preview.status(), preview.json()["data"]["title"].as_str()), (StatusCode::OK, Some("Bản nháp mới")));
-        assert_eq!(preview.header(header::CACHE_CONTROL), "no-store");
+        assert_eq!((preview.status_code(), preview.json()["data"]["title"].as_str()), (StatusCode::OK, Some("Bản nháp mới")));
+        assert_eq!(preview.header("cache-control"), "no-store");
         // Token có thể tới tay người ngoài: không lộ ID người dùng hay trường nội bộ.
         let shown = preview.json()["data"].clone();
         for internal in ["created_by", "created_via", "review_requested_by", "review_requested_at", "translated_from_revision_id"] {
@@ -185,7 +186,7 @@ async fn vong_doi_va_endpoint_cong_khai() {
         }
         assert_eq!(send(&app, "GET", path, None, &[], None).await.json()["data"]["entry"]["title"], "Đường đến Đà Lạt", "readers still see the published version");
         let bad = send(&app, "GET", "/public/preview?token=abc.def", None, &[], None).await;
-        assert_eq!((bad.status(), bad.json()["code"].as_str()), (StatusCode::NOT_FOUND, Some("content.preview_token_invalid")));
+        assert_eq!((bad.status_code(), bad.json()["code"].as_str()), (StatusCode::NOT_FOUND, Some("content.preview_token_invalid")));
     })
     .await
     .unwrap();
@@ -281,7 +282,7 @@ async fn etag_resolve_theo_ca_cau_tra_loi() {
         .await;
         let id = created.json()["data"]["id"].as_str().unwrap().to_owned();
         let read = send(&app, "GET", &format!("/entries/{id}"), Some("admin"), &[], None).await;
-        let etag = read.header(header::ETAG).to_owned();
+        let etag = read.header("etag").to_owned();
         let published = send(
             &app,
             "POST",
@@ -291,10 +292,10 @@ async fn etag_resolve_theo_ca_cau_tra_loi() {
             None,
         )
         .await;
-        assert_eq!(published.status(), StatusCode::OK, "{}", published.json());
+        assert_eq!(published.status_code(), StatusCode::OK, "{}", published.json());
         let path = "/public/resolve?locale=en&path=/blog/tagged";
         let first = send(&app, "GET", path, None, &[], None).await;
-        let first_etag = first.header(header::ETAG).to_owned();
+        let first_etag = first.header("etag").to_owned();
         assert!(!first_etag.is_empty());
 
         let tag = send(
@@ -306,7 +307,7 @@ async fn etag_resolve_theo_ca_cau_tra_loi() {
             Some(json!({"taxonomy": "tag", "locale": "en", "name": "Food"})),
         )
         .await;
-        assert_eq!(tag.status(), StatusCode::CREATED, "{}", tag.json());
+        assert_eq!(tag.status_code(), StatusCode::CREATED, "{}", tag.json());
         let tag_id = tag.json()["data"]["id"].as_str().unwrap().to_owned();
         let linked = send(
             &app,
@@ -317,14 +318,14 @@ async fn etag_resolve_theo_ca_cau_tra_loi() {
             Some(json!({"term_ids": [tag_id]})),
         )
         .await;
-        assert_eq!(linked.status(), StatusCode::OK, "{}", linked.json());
+        assert_eq!(linked.status_code(), StatusCode::OK, "{}", linked.json());
 
         // Danh sách thẻ công khai: thẻ có bài đã đăng, kèm số bài; thẻ chưa có bài thì không hiện.
         let unused = json!({"taxonomy": "tag", "locale": "en", "name": "Unused"});
         let unused = send(&app, "POST", "/terms", Some("admin"), &[], Some(unused)).await;
-        assert_eq!(unused.status(), StatusCode::CREATED, "{}", unused.json());
+        assert_eq!(unused.status_code(), StatusCode::CREATED, "{}", unused.json());
         let terms = send(&app, "GET", "/public/terms?locale=en", None, &[], None).await;
-        assert_eq!(terms.status(), StatusCode::OK, "{}", terms.json());
+        assert_eq!(terms.status_code(), StatusCode::OK, "{}", terms.json());
         let listed = terms.json()["data"].clone();
         assert_eq!(listed.as_array().unwrap().len(), 1, "{listed}");
         assert_eq!(
@@ -339,15 +340,14 @@ async fn etag_resolve_theo_ca_cau_tra_loi() {
             send(&app, "GET", "/public/terms?locale=en&taxonomy=category", None, &[], None).await;
         assert_eq!(categories.json()["data"], json!([]));
         let bad = send(&app, "GET", "/public/terms?locale=fr", None, &[], None).await;
-        assert_eq!(bad.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(bad.status_code(), StatusCode::UNPROCESSABLE_ENTITY);
 
         let again = send(&app, "GET", path, None, &[("if-none-match", &first_etag)], None).await;
-        assert_eq!(again.status(), StatusCode::OK, "the tag changed the answer");
-        assert_ne!(again.header(header::ETAG), first_etag);
+        assert_eq!(again.status_code(), StatusCode::OK, "the tag changed the answer");
+        assert_ne!(again.header("etag"), first_etag);
         let same =
-            send(&app, "GET", path, None, &[("if-none-match", again.header(header::ETAG))], None)
-                .await;
-        assert_eq!(same.status(), StatusCode::NOT_MODIFIED);
+            send(&app, "GET", path, None, &[("if-none-match", again.header("etag"))], None).await;
+        assert_eq!(same.status_code(), StatusCode::NOT_MODIFIED);
     })
     .await
     .unwrap();
@@ -404,17 +404,17 @@ async fn menu_cu_bao_deprecated() {
         let body = json!({"items": [{"label": "Home", "url": "/"}]});
         let put =
             send(&app, "PUT", "/menus/main", Some("admin"), &[("if-match", "*")], Some(body)).await;
-        assert_eq!(put.status(), StatusCode::OK, "{}", put.json());
+        assert_eq!(put.status_code(), StatusCode::OK, "{}", put.json());
         for (method, uri, who) in [
             ("GET", "/menus", Some("admin")),
             ("GET", "/menus/main", Some("admin")),
             ("GET", "/public/menus/main?locale=en", None),
         ] {
             let response = send(&app, method, uri, who, &[], None).await;
-            assert_eq!(response.status(), StatusCode::OK, "{uri}");
+            assert_eq!(response.status_code(), StatusCode::OK, "{uri}");
             assert!(response.headers().contains_key("deprecation"), "{uri}");
             assert!(response.header("sunset").contains("2027"), "{uri}");
-            assert!(response.header(header::LINK).contains("/api/v1/menus"), "{uri}");
+            assert!(response.header("link").contains("/api/v1/menus"), "{uri}");
         }
         assert!(put.headers().contains_key("deprecation"));
         let document = serde_json::to_value(app.openapi()).unwrap();
@@ -441,13 +441,64 @@ fn embed_body(items: &[(&str, &str)]) -> Value {
 
 /// Số event `content` đang nằm trong outbox (chưa giao: test không chạy bộ phát).
 async fn outbox_count(app: &TestApp) -> i64 {
-    use sea_orm::ConnectionTrait;
-    let database = app.database().read();
     let sql = "SELECT COUNT(*) AS n FROM content_events";
-    let row = database
-        .query_one_raw(sea_orm::Statement::from_string(database.get_database_backend(), sql))
-        .await
-        .unwrap()
-        .unwrap();
-    row.try_get("", "n").unwrap()
+    let rows: Vec<(i64,)> =
+        autoxide_testkit::all_tenants(app.database()).read().sql(sql).all().await.unwrap();
+    rows[0].0
+}
+
+/// Thân của `publish` không bắt buộc: rỗng thì như mặc định; có thân thì đọc như mọi thân JSON (`ValidJson`):
+/// JSON hỏng 400 `invalid_json`, trường lạ 422 `invalid_body`, thiếu `Content-Type` 415.
+#[tokio::test]
+async fn dang_bai_than_tuy_chon() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        let created = send(
+            &app,
+            "POST",
+            "/entries",
+            Some("admin"),
+            &[],
+            Some(json!({"kind": "post", "title": "Hi"})),
+        )
+        .await;
+        let id = created.json()["data"]["id"].as_str().unwrap().to_owned();
+        let uri = format!("/api/v1/content/entries/{id}/publish");
+        let raw = async |body: &str| {
+            app.request(Method::POST, &uri)
+                .token("admin")
+                .header("if-match", "*")
+                .header("content-type", "application/json")
+                .chunks([body.as_bytes().to_vec()])
+                .send()
+                .await
+                .unwrap()
+        };
+        let broken = raw("{not json").await;
+        assert_eq!(
+            (broken.status_code(), broken.json()["code"].as_str()),
+            (StatusCode::BAD_REQUEST, Some("invalid_json"))
+        );
+        let unknown = raw(r#"{"surprise": 1}"#).await;
+        assert_eq!(
+            (unknown.status_code(), unknown.json()["code"].as_str()),
+            (StatusCode::UNPROCESSABLE_ENTITY, Some("invalid_body"))
+        );
+        let untyped = app
+            .request(Method::POST, &uri)
+            .token("admin")
+            .header("if-match", "*")
+            .chunks([br#"{"ai_reviewed": false}"#.to_vec()])
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(
+            (untyped.status_code(), untyped.json()["code"].as_str()),
+            (StatusCode::UNSUPPORTED_MEDIA_TYPE, Some("unsupported_media_type"))
+        );
+        let empty = raw("  ").await;
+        assert_eq!(empty.status_code(), StatusCode::OK, "{}", empty.json());
+    })
+    .await
+    .unwrap();
 }

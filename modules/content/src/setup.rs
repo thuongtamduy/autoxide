@@ -2,17 +2,17 @@
 //! liệu, không có nút "xong".
 
 use autoxide_kernel::access::Permission;
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::setup::{SetupInfo, SetupStep};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use sea_orm::{ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter};
+use autoxide_kernel::tenancy::TenantContext;
 
-use crate::entity::entry::{Column, Entity};
+use crate::entries::Entry;
 use crate::permissions::CONTENT_PUBLISH;
 
 pub(crate) struct FirstPage;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl SetupStep for FirstPage {
     fn info(&self) -> SetupInfo {
         SetupInfo::new(
@@ -28,12 +28,14 @@ impl SetupStep for FirstPage {
     }
 
     async fn done(&self, tenant: &TenantContext) -> Result<bool, Error> {
-        let published = Entity::find()
-            .scoped(tenant)
-            .filter(Column::Kind.eq("page"))
-            .filter(Column::Status.eq("published"))
-            .count(tenant.database().read())
+        let published = tenant
+            .db()
+            .read()
+            .find::<Entry>()
+            .filter(Entry::KIND.eq("page".to_owned()))
+            .filter(Entry::STATUS.eq("published".to_owned()))
+            .exists()
             .await?;
-        Ok(published > 0)
+        Ok(published)
     }
 }

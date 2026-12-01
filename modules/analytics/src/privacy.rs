@@ -10,24 +10,22 @@
 //!
 //! Mọi việc chạy lại bao nhiêu lần cũng ra cùng kết quả (bên nhận event chịu được nhận lại).
 
-use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
 use std::sync::Arc;
 
 use autoxide_compliance::api::ConsentSubject;
 use autoxide_kernel::database::Database;
+use autoxide_kernel::db::{AllTenants, Queries as _};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Delivered, EventHandler};
 use autoxide_kernel::job::{JobContext, JobHandler};
 use autoxide_kernel::privacy::PersonalData;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::throttle::Throttle;
-use sea_orm::sea_query::Expr;
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
+use autoxide_kernel::time::{Duration, Timestamp};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::entity::{daily, day_key, event, funnel_daily, rollup};
+use crate::entity::{DailyRow, DayKeyRow, EventRow, FunnelDailyRow, RollupRow};
 use crate::service::{AnalyticsService, PERSONAL_PURPOSE, day_of, now, personal_key};
 
 pub(crate) const CLEANUP: &str = "analytics.cleanup";
@@ -42,10 +40,11 @@ pub(crate) struct Cleaned {
 
 pub(crate) struct Cleanup(pub Arc<AnalyticsService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for Cleanup {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        self.0.cleanup(&job.database, now()).await.map(|_| ())
+        let all = job.all_tenants("analytics cleanup: retention applies to the whole installation");
+        self.0.cleanup(&job.database, all, now()).await.map(|_| ())
     }
 }
 
@@ -56,45 +55,27 @@ impl AnalyticsService {
     pub(crate) async fn cleanup(
         &self,
         database: &Database,
+        all: AllTenants<'_>,
         now: Timestamp,
     ) -> Result<Cleaned, Error> {
-        let write = database.write();
         let raw_before =
-            now - SignedDuration::from_hours(24 * (i64::from(self.config.raw_retention_days)));
-        // tenant-scope: việc nền / kiểm tra quét mọi khách của database, chủ ý không lọc khách (rà soát bảo mật 2026-11)
-        let events = event::Entity::delete_many()
-            .filter(event::Column::OccurredAt.lt(raw_before))
-            .exec(write)
-            .await?
-            .rows_affected;
+            now - Duration::from_hours(24 * (i64::from(self.config.raw_retention_days)));
         let kept_before =
-            day_of(now - SignedDuration::from_hours(24 * (i64::from(self.config.retention_days))));
-        // tenant-scope: việc nền / kiểm tra quét mọi khách của database, chủ ý không lọc khách (rà soát bảo mật 2026-11)
-        let daily = daily::Entity::delete_many()
-            .filter(daily::Column::Day.lt(kept_before.as_str()))
-            .exec(write)
-            .await?
-            .rows_affected;
-        // tenant-scope: việc nền / kiểm tra quét mọi khách của database, chủ ý không lọc khách (rà soát bảo mật 2026-11)
-        funnel_daily::Entity::delete_many()
-            .filter(funnel_daily::Column::Day.lt(kept_before.as_str()))
-            .exec(write)
-            .await?;
+            day_of(now - Duration::from_hours(24 * (i64::from(self.config.retention_days))));
         let today = day_of(now);
-        // tenant-scope: việc nền / kiểm tra quét mọi khách của database, chủ ý không lọc khách (rà soát bảo mật 2026-11)
-        let keys = day_key::Entity::delete_many()
-            .filter(day_key::Column::Day.lt(today.as_str()))
-            .exec(write)
-            .await?
-            .rows_affected;
+        // Handle mọi khách (`JobContext::all_tenants`): hạn lưu là của cả bản cài, cố ý không lọc theo khách.
+        let tx = all.begin_write().await?;
+        let events =
+            tx.delete::<EventRow>().filter(EventRow::OCCURRED_AT.lt(raw_before)).exec().await?;
+        let daily =
+            tx.delete::<DailyRow>().filter(DailyRow::DAY.lt(kept_before.clone())).exec().await?;
+        tx.delete::<FunnelDailyRow>().filter(FunnelDailyRow::DAY.lt(kept_before)).exec().await?;
+        let keys = tx.delete::<DayKeyRow>().filter(DayKeyRow::DAY.lt(today)).exec().await?;
         // Dấu "đã gộp" chỉ cần cho ngày còn sự kiện thô.
-        // tenant-scope: việc nền / kiểm tra quét mọi khách của database, chủ ý không lọc khách (rà soát bảo mật 2026-11)
-        rollup::Entity::delete_many()
-            .filter(rollup::Column::Day.lt(day_of(raw_before).as_str()))
-            .exec(write)
-            .await?;
+        tx.delete::<RollupRow>().filter(RollupRow::DAY.lt(day_of(raw_before))).exec().await?;
+        tx.commit().await?;
         Throttle::new("analytics", 1, std::time::Duration::from_secs(60))?
-            .purge(database, now - SignedDuration::from_hours(1))
+            .purge(database, now - Duration::from_hours(1))
             .await?;
         let cleaned = Cleaned { events, daily, keys };
         if cleaned != Cleaned::default() {
@@ -106,17 +87,17 @@ impl AnalyticsService {
     /// Gỡ `user_id` khỏi sự kiện của mọi người ở khách `tenant` không còn đồng ý theo dõi theo
     /// người; trả số sự kiện đã gỡ.
     pub(crate) async fn forget_withdrawn(&self, tenant: &TenantContext) -> Result<u64, Error> {
-        let users: Vec<Uuid> = event::Entity::find()
-            .select_only()
-            .column(event::Column::UserId)
-            .distinct()
-            .filter(event::Column::TenantId.eq(tenant.id().as_uuid()))
-            .filter(event::Column::UserId.is_not_null())
-            .into_tuple::<Option<Uuid>>()
-            .all(tenant.database().read())
+        let users: Vec<Uuid> = tenant
+            .db()
+            .read()
+            .find::<EventRow>()
+            .filter(EventRow::USER_ID.is_not_null())
+            .select((EventRow::USER_ID,))
+            .group_by(EventRow::USER_ID)
+            .all()
             .await?
             .into_iter()
-            .flatten()
+            .filter_map(|(user,)| user)
             .collect();
         if users.is_empty() {
             return Ok(0);
@@ -147,19 +128,21 @@ pub(crate) async fn forget_users(tenant: &TenantContext, users: &[Uuid]) -> Resu
     if users.is_empty() {
         return Ok(0);
     }
-    Ok(event::Entity::update_many()
-        .col_expr(event::Column::UserId, Expr::value(Option::<Uuid>::None))
-        .filter(event::Column::TenantId.eq(tenant.id().as_uuid()))
-        .filter(event::Column::UserId.is_in(users.iter().copied()))
-        .exec(tenant.database().write())
-        .await?
-        .rows_affected)
+    let tx = tenant.db().begin_write().await?;
+    let forgotten = tx
+        .update::<EventRow>()
+        .set(EventRow::USER_ID, None)
+        .filter(EventRow::USER_ID.is_in(users.iter().copied().map(Some)))
+        .exec()
+        .await?;
+    tx.commit().await?;
+    Ok(forgotten)
 }
 
 /// Người dùng rút đồng ý (`compliance.consent_withdrawn`) hay bị xoá (`auth.user_deleted`).
 pub(crate) struct Forget(pub Arc<AnalyticsService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl EventHandler for Forget {
     async fn handle(&self, delivered: &Delivered) -> Result<(), Error> {
         if let Some(user) = autoxide_kernel::privacy::deleted_user(delivered) {
@@ -177,7 +160,7 @@ impl EventHandler for Forget {
 }
 
 // Dữ liệu cá nhân: sự kiện còn gắn với người dùng (chỉ có khi người đó đồng ý).
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl PersonalData for AnalyticsService {
     async fn export(&self, tenant: &TenantContext, user_id: Uuid) -> Result<Value, Error> {
         export(tenant, user_id).await
@@ -189,14 +172,14 @@ impl PersonalData for AnalyticsService {
 /// service. Rút đồng ý thì không: module tắt không nhận event nào ngoài `auth.user_deleted`.
 pub(crate) struct DormantPrivacy;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl PersonalData for DormantPrivacy {
     async fn export(&self, tenant: &TenantContext, user_id: Uuid) -> Result<Value, Error> {
         export(tenant, user_id).await
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl EventHandler for DormantPrivacy {
     async fn handle(&self, delivered: &Delivered) -> Result<(), Error> {
         if let Some(user) = autoxide_kernel::privacy::deleted_user(delivered) {
@@ -208,18 +191,20 @@ impl EventHandler for DormantPrivacy {
 
 /// Sự kiện còn gắn với người `user_id`.
 async fn export(tenant: &TenantContext, user_id: Uuid) -> Result<Value, Error> {
-    let rows = event::Entity::find()
-        .filter(event::Column::TenantId.eq(tenant.id().as_uuid()))
-        .filter(event::Column::UserId.eq(user_id))
-        .order_by_asc(event::Column::OccurredAt)
-        .all(tenant.database().read())
+    let rows = tenant
+        .db()
+        .read()
+        .find::<EventRow>()
+        .filter(EventRow::USER_ID.eq(Some(user_id)))
+        .order_asc(EventRow::OCCURRED_AT)
+        .all()
         .await?;
     let events: Vec<Value> = rows
         .into_iter()
         .map(|row| {
             json!({
                 "occurred_at": row.occurred_at,
-                "type": row.kind,
+                "type": row.r#type,
                 "path": row.path,
                 "object": row.object,
                 "site": row.site_org_id,

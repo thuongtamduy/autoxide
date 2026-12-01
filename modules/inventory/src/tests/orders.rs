@@ -2,10 +2,11 @@
 //! trước — nhận lại nhiều lần vẫn chỉ áp một lần.
 
 use super::CatalogExt as _;
+use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
 use std::sync::Arc;
 
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::event::Outbox;
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::json;
@@ -48,7 +49,7 @@ async fn nhan_lai_event_xac_nhan_huy_va_tra_hang() {
         let api = shop.api::<dyn Inventory>().unwrap();
         let tenant = shop.default_tenant();
         let reserve = |order: Uuid| {
-            ReserveRequest::new(order, shop.tree.a, Timestamp::now() + SignedDuration::from_mins(30), vec![ReserveLine::new("1", item, 3)])
+            ReserveRequest::new(order, shop.tree.a, Timestamp::now() + Duration::from_mins(30), vec![ReserveLine::new("1", item, 3)])
         };
         let (kept, dropped) = (Uuid::now_v7(), Uuid::now_v7());
         api.reserve(&tenant, &reserve(kept)).await.unwrap();
@@ -86,35 +87,26 @@ raw_event!(PreorderCancelled, "orders.preorder_cancelled");
 
 /// Giao lại MỌI event của bảng outbox `orders_events` (như khi bộ phát giao lại sau sự cố): cùng ID event.
 async fn redeliver(app: &TestApp) {
-    use sea_orm::{ConnectionTrait, Statement};
-    let write = app.database().write();
-    let backend = write.get_database_backend();
-    write
-        .execute_raw(Statement::from_string(
-            backend,
-            "UPDATE orders_events SET delivered_at = NULL, claimed_until = NULL",
-        ))
+    let all = autoxide_testkit::all_tenants(app.database());
+    let transaction = all.begin_write().await.unwrap();
+    transaction
+        .sql("UPDATE orders_events SET delivered_at = NULL, claimed_until = NULL")
+        .execute()
         .await
         .unwrap();
+    transaction.commit().await.unwrap();
     drain(app).await;
-    let row = write
-        .query_one_raw(Statement::from_string(
-            backend,
-            "SELECT COUNT(*) AS n FROM orders_events WHERE delivered_at IS NULL",
-        ))
-        .await
-        .unwrap()
-        .unwrap();
-    assert_eq!(row.try_get::<i64>("", "n").unwrap(), 0, "every event was delivered again");
+    let count = |sql: &'static str| async move {
+        let rows: Vec<(i64,)> = all.read().sql(sql).all().await.unwrap();
+        rows[0].0
+    };
+    let left = count("SELECT COUNT(*) FROM orders_events WHERE delivered_at IS NULL").await;
+    assert_eq!(left, 0, "every event was delivered again");
     // Bên nhận trả lỗi thì event vẫn được đánh dấu đã chia, lỗi nằm ở bảng giao của kernel
     // (D-20261128-event-per-subscriber): kiểm cả ở đó.
-    let sql = "SELECT COUNT(*) AS n FROM kernel_event_deliveries WHERE delivered_at IS NULL";
-    let row = write
-        .query_one_raw(autoxide_kernel::database::statement(backend, sql, []))
-        .await
-        .unwrap()
-        .unwrap();
-    assert_eq!(row.try_get::<i64>("", "n").unwrap(), 0, "no subscriber failed on a redelivery");
+    let failed =
+        count("SELECT COUNT(*) FROM kernel_event_deliveries WHERE delivered_at IS NULL").await;
+    assert_eq!(failed, 0, "no subscriber failed on a redelivery");
 }
 
 #[tokio::test]
@@ -134,7 +126,7 @@ async fn huy_rieng_phan_dat_truoc_tra_suat_dung_mot_lan() {
         let request = ReserveRequest::new(
             order,
             shop.tree.a,
-            Timestamp::now() + SignedDuration::from_mins(30),
+            Timestamp::now() + Duration::from_mins(30),
             vec![ReserveLine::new("ready", ready, 2), ReserveLine::new("pre", pre, 4)],
         );
         api.reserve(&tenant, &request).await.unwrap();
@@ -144,7 +136,7 @@ async fn huy_rieng_phan_dat_truoc_tra_suat_dung_mot_lan() {
             ReserveRequest::new(
                 Uuid::now_v7(),
                 shop.tree.a,
-                Timestamp::now() + SignedDuration::from_mins(30),
+                Timestamp::now() + Duration::from_mins(30),
                 vec![ReserveLine::new("pre", pre, quantity)],
             )
         };
@@ -208,7 +200,7 @@ async fn giao_hang_xuat_kho_mot_lan_du_nhan_lai_event() {
         let request = ReserveRequest::new(
             order,
             shop.tree.a,
-            Timestamp::now() + SignedDuration::from_mins(30),
+            Timestamp::now() + Duration::from_mins(30),
             vec![ReserveLine::new("1", item, 3)],
         );
         api.reserve(&tenant, &request).await.unwrap();

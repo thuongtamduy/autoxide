@@ -13,8 +13,8 @@ use autoxide_kernel::migration::prelude::MigrationTrait;
 use autoxide_kernel::module::{Module, StartContext};
 use autoxide_kernel::storage::Storage;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{MemoryStorage, TestApp, TestDatabase};
-use axum::http::{Method, StatusCode};
 use bytes::Bytes;
 use futures_util::StreamExt as _;
 use serde_json::{Value, json};
@@ -32,7 +32,7 @@ const BUYER: u128 = 9;
 /// `dyn Files` giả: một file, ai có `catalog.products.write` cũng được xem.
 struct FakeFiles;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl Files for FakeFiles {
     async fn find(
         &self,
@@ -191,7 +191,7 @@ async fn spend(app: &TestApp, token: &str, host: Option<&str>) -> (StatusCode, V
         app.request(Method::POST, &format!("/api/v1/catalog/public/downloads/{token}"));
     request = request.host(host.unwrap_or("a.example"));
     let answer = request.send().await.unwrap();
-    let status = answer.status();
+    let status = answer.status_code();
     (status, if answer.body().is_empty() { Value::Null } else { answer.json() })
 }
 

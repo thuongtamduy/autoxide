@@ -6,13 +6,13 @@ use std::collections::BTreeSet;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::ai::{Effort, Part, Prompt};
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use sea_orm::{ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter, QuerySelect};
+use autoxide_kernel::tenancy::TenantContext;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::entity::{entry, term_translation};
+use crate::entity::term_translation::TermTranslationRow;
 use crate::entries::{Entry, Status};
 use crate::permissions::{self, CONTENT_READ};
 use crate::service::{ContentService, entry_not_found};
@@ -94,9 +94,12 @@ impl ContentService {
         id: Uuid,
     ) -> Result<Vec<Finding>, Error> {
         principal.require(&CONTENT_READ)?;
-        let entry = entry::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let entry = tenant
+            .db()
+            .read()
+            .find::<crate::entries::Entry>()
+            .filter(crate::entries::Entry::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| entry_not_found(id))?;
         crate::permissions::require_org(principal, tenant, &entry, crate::permissions::Need::Read)
@@ -107,13 +110,14 @@ impl ContentService {
         let mut last_level = 1;
         walk(&body, "body", &mut last_level, &mut findings);
 
-        let read = tenant.database().read();
-        let same_title = entry::Entity::find()
-            .scoped(tenant)
-            .filter(entry::Column::Locale.eq(entry.locale.as_str()))
-            .filter(entry::Column::Title.eq(entry.title.as_str()))
-            .filter(entry::Column::Id.ne(entry.id))
-            .count(read)
+        let db = tenant.db();
+        let read = db.read();
+        let same_title = read
+            .find::<Entry>()
+            .filter(Entry::LOCALE.eq(entry.locale.clone()))
+            .filter(Entry::TITLE.eq(entry.title.clone()))
+            .filter(Entry::ID.ne(entry.id))
+            .count()
             .await?;
         if same_title > 0 {
             findings.push(
@@ -127,15 +131,14 @@ impl ContentService {
                 .with("same_title", same_title),
             );
         }
-        let translated: BTreeSet<String> = entry::Entity::find()
-            .scoped(tenant)
-            .select_only()
-            .column(entry::Column::Locale)
-            .filter(entry::Column::TranslationGroupId.eq(entry.translation_group_id))
-            .into_tuple::<String>()
-            .all(read)
+        let translated: BTreeSet<String> = read
+            .find::<Entry>()
+            .filter(Entry::TRANSLATION_GROUP_ID.eq(entry.translation_group_id))
+            .select((Entry::LOCALE,))
+            .all()
             .await?
             .into_iter()
+            .map(|(locale,)| locale)
             .collect();
         let languages = self.languages(tenant).await?;
         let missing: Vec<&str> = languages
@@ -168,24 +171,26 @@ impl ContentService {
         id: Uuid,
     ) -> Result<Suggestion, Error> {
         permissions::require_create(principal)?;
-        let entry = entry::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let entry = tenant
+            .db()
+            .read()
+            .find::<crate::entries::Entry>()
+            .filter(crate::entries::Entry::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| entry_not_found(id))?;
         permissions::require_write(principal, &entry)?;
         permissions::require_org(principal, tenant, &entry, permissions::Need::Write).await?;
         self.entitlements.require_feature(tenant.id(), &crate::service::AI_SUGGESTIONS).await?;
         self.ai.ready()?;
-        let terms: Vec<(Uuid, String)> = term_translation::Entity::find()
-            .scoped(tenant)
-            .select_only()
-            .column(term_translation::Column::TermId)
-            .column(term_translation::Column::Name)
-            .filter(term_translation::Column::Locale.eq(entry.locale.as_str()))
+        let terms: Vec<(Uuid, String)> = tenant
+            .db()
+            .read()
+            .find::<TermTranslationRow>()
+            .filter(TermTranslationRow::LOCALE.eq(entry.locale.clone()))
             .limit(TERMS_OFFERED_MAX)
-            .into_tuple()
-            .all(tenant.database().read())
+            .select((TermTranslationRow::TERM_ID, TermTranslationRow::NAME))
+            .all()
             .await?;
         let prompt = seo_prompt(&entry, &terms);
         let answer = self.ai.generate(tenant, prompt).await?;

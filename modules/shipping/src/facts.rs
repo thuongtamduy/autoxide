@@ -6,15 +6,15 @@
 
 use std::sync::Arc;
 
+use autoxide_kernel::db::{Cond, Queries};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::i18n::{Language, Translations};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_support::api::{FactIntent, FactSource, Requester};
-use sea_orm::{ColumnTrait, Condition, EntityTrait, QueryFilter, QueryOrder};
 use serde_json::{Value, json};
 
 use crate::api::ShipmentStatus;
-use crate::entity::shipment;
+use crate::entity::ShipmentRow;
 
 pub(crate) const TRACKING: &str = "shipping.tracking";
 
@@ -82,7 +82,7 @@ impl ShippingFacts {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl FactSource for ShippingFacts {
     fn intents(&self) -> Vec<FactIntent> {
         vec![FactIntent::new(
@@ -113,24 +113,29 @@ impl FactSource for ShippingFacts {
         }
         let text =
             |key: &str| params[key].as_str().map(str::trim).filter(|value| !value.is_empty());
-        let mut condition = Condition::any();
+        let mut condition = Cond::any();
+        let mut given = false;
         if let Some(tracking) = text("tracking_number") {
-            condition = condition.add(shipment::Column::TrackingNumber.eq(tracking));
+            condition = condition.with(ShipmentRow::TRACKING_NUMBER.eq(Some(tracking.to_owned())));
+            given = true;
         }
         if let Some(order) = text("order_number") {
-            condition = condition.add(shipment::Column::OrderNumber.eq(order));
+            condition = condition.with(ShipmentRow::ORDER_NUMBER.eq(order.to_owned()));
+            given = true;
         }
-        if condition.is_empty() {
+        if !given {
             return Ok(None);
         }
-        let rows = shipment::Entity::find()
+        let rows = tenant
+            .db()
+            .read()
+            .find::<ShipmentRow>()
             .filter(condition)
-            .scoped(tenant)
-            .order_by_desc(shipment::Column::Id)
-            .all(tenant.database().read())
+            .order_desc(ShipmentRow::ID)
+            .all()
             .await?;
         // Chỉ vận đơn của chính người hỏi.
-        let mine: Vec<&shipment::Model> = rows
+        let mine: Vec<&ShipmentRow> = rows
             .iter()
             .filter(|row| match requester {
                 Requester::User(user) => row.buyer_id == Some(*user),

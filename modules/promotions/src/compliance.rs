@@ -4,17 +4,16 @@
 //! cảnh báo không chặn. Hạn mức là dữ liệu (`promotions_legal_limits`); không có dữ liệu thì không
 //! tự cho qua (`promotions.no_legal_data`).
 
-use autoxide_kernel::time::{Date, Timestamp};
-use jiff::SignedDuration;
+use autoxide_kernel::time::{Date, Duration, TimeZone, Timestamp};
 use std::collections::{BTreeMap, BTreeSet};
 
 use autoxide_catalog::api::{FloorAction, PriceQuery};
+use autoxide_kernel::db::{AcceptedBy, Queries, Tenant, TenantKey, TenantTx};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
+use autoxide_kernel::http::Schema;
 use autoxide_kernel::money::Currency;
-use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext};
-use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter};
+use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use serde::Serialize;
-use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::entity::{notice, promotion};
@@ -23,7 +22,7 @@ use crate::model::{Exclusivity, Kind, Program, RewardSelection, Scope, Status};
 use crate::service::PromotionsService;
 
 /// How serious a failed check is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Schema)]
 #[serde(rename_all = "snake_case")]
 #[schema(as = PromotionsCheckSeverity)]
 pub(crate) enum Severity {
@@ -34,7 +33,7 @@ pub(crate) enum Severity {
 }
 
 /// One check made before a promotion is turned on.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Schema)]
 #[schema(as = PromotionsActivationCheck)]
 pub(crate) struct Check {
     /// What was checked, or the error code when it failed: `legal_limit` /
@@ -66,16 +65,14 @@ pub(crate) fn legal_day(at: Timestamp) -> Date {
 
 /// Đầu ngày `day` theo giờ của vùng luật, đổi ra UTC.
 pub(crate) fn day_start(day: Date) -> Timestamp {
-    let midnight = day.to_jiff().to_datetime(jiff::civil::Time::midnight());
     // Việt Nam không đổi giờ theo mùa: luôn có đúng một thời điểm; nhánh dự phòng chỉ để không
     // phải `unwrap`.
-    autoxide_kernel::time::from_local(&legal_zone(), midnight)
-        .unwrap_or_else(|| day.start_of_day_utc())
+    day.start_of_day_in(&legal_zone()).unwrap_or_else(|| day.start_of_day_utc())
 }
 
 /// Múi giờ của vùng luật. Dữ liệu múi giờ đóng gói sẵn nên luôn có; UTC chỉ để không phải `unwrap`.
-fn legal_zone() -> jiff::tz::TimeZone {
-    autoxide_kernel::time::zone("Asia/Ho_Chi_Minh").unwrap_or(jiff::tz::TimeZone::UTC)
+fn legal_zone() -> TimeZone {
+    TimeZone::get("Asia/Ho_Chi_Minh").unwrap_or(TimeZone::UTC)
 }
 
 /// Số ngày (theo lịch) chương trình chạy trong năm `year`.
@@ -84,7 +81,7 @@ fn days_in_year(starts_at: Timestamp, ends_at: Timestamp, year: i16) -> i64 {
         return 0;
     };
     let from = legal_day(starts_at).max(first);
-    let to = legal_day(ends_at - SignedDuration::from_micros(1)).min(last);
+    let to = legal_day(ends_at - Duration::from_micros(1)).min(last);
     if to < from { 0 } else { to.days_since(from) + 1 }
 }
 
@@ -202,7 +199,7 @@ impl PromotionsService {
             .with("max", format!("{}%", crate::engine::show_percent(limit.max_bp)))
             .with("legal_basis", &limit.legal_basis),
         );
-        checks.push(self.duration_check(tenant.database().read(), tenant, program, limit).await?);
+        checks.push(self.duration_check(&tenant.db().read(), program, limit).await?);
         checks.extend(self.notice_checks(tenant, program, &legal, start_day).await?);
         if !variants.is_empty() {
             checks.extend(self.floor_checks(tenant, program, currency, &variants).await?);
@@ -242,13 +239,15 @@ impl PromotionsService {
     /// Số ngày giảm giá: của chương trình và cộng các chương trình giảm giá khác trên cùng mục
     /// tiêu trong năm (D-225). `connection`: kết nối đọc khi chỉ kiểm, transaction ghi khi bật
     /// (kiểm lại sau khi đã khoá — xem `write_activation`).
-    pub(crate) async fn duration_check<C: ConnectionTrait>(
+    pub(crate) async fn duration_check<H: Queries>(
         &self,
-        connection: &C,
-        tenant: &TenantContext,
+        connection: &H,
         program: &Program,
         limit: &crate::legal::LegalLimit,
-    ) -> Result<Check, Error> {
+    ) -> Result<Check, Error>
+    where
+        Tenant: AcceptedBy<H::Access>,
+    {
         let own = ((program.ends_at - program.starts_at).as_secs() + 86_399) / 86_400;
         if let Some(max) = limit.max_days_per_program
             && own > i64::from(max)
@@ -262,7 +261,7 @@ impl PromotionsService {
             return Ok(check("duration", true, Severity::Error).with("days", own));
         };
         let year = legal_day(program.starts_at).year();
-        let others = self.overlapping_on(connection, tenant, program, false).await?;
+        let others = self.overlapping_on(connection, program, false).await?;
         let mut days = days_in_year(program.starts_at, program.ends_at, year);
         for other in others.iter().filter(|other| legal_kind(other) == "price_reduction") {
             days += days_in_year(other.starts_at, other.ends_at, year);
@@ -293,10 +292,12 @@ impl PromotionsService {
             return Ok(vec![check("notice", true, Severity::Error).with("required", false)]);
         }
         let authorities = self.authorities(tenant, program, &rule.authority).await?;
-        let recorded = notice::Entity::find()
-            .filter(notice::Column::PromotionId.eq(program.id))
-            .scoped(tenant)
-            .all(tenant.database().read())
+        let recorded = tenant
+            .db()
+            .read()
+            .find::<notice::Model>()
+            .filter(notice::Model::PROMOTION_ID.eq(program.id))
+            .all()
             .await?;
         let mut checks = Vec::new();
         for authority in authorities {
@@ -410,43 +411,45 @@ impl PromotionsService {
         program: &Program,
         same_time: bool,
     ) -> Result<Vec<Program>, Error> {
-        self.overlapping_on(tenant.database().read(), tenant, program, same_time).await
+        self.overlapping_on(&tenant.db().read(), program, same_time).await
     }
 
     /// Như [`Self::overlapping_programs`], đọc qua `read` (kết nối đọc hay transaction ghi).
-    async fn overlapping_on<C: ConnectionTrait>(
+    async fn overlapping_on<H: Queries>(
         &self,
-        read: &C,
-        tenant: &TenantContext,
+        read: &H,
         program: &Program,
         same_time: bool,
-    ) -> Result<Vec<Program>, Error> {
-        let mut select = promotion::Entity::find()
-            .filter(promotion::Column::OrgId.eq(program.org_id))
-            .filter(promotion::Column::Id.ne(program.id))
-            .filter(promotion::Column::Status.is_in([
-                Status::Scheduled.as_str(),
-                Status::Active.as_str(),
-                Status::Paused.as_str(),
-                Status::Ended.as_str(),
-            ]))
-            .scoped(tenant);
+    ) -> Result<Vec<Program>, Error>
+    where
+        Tenant: AcceptedBy<H::Access>,
+    {
+        let mut select = read
+            .find::<promotion::Model>()
+            .filter(promotion::Model::ORG_ID.eq(program.org_id))
+            .filter(promotion::Model::ID.ne(program.id))
+            .filter(
+                promotion::Model::STATUS.is_in(
+                    [Status::Scheduled, Status::Active, Status::Paused, Status::Ended]
+                        .map(|status| status.as_str().to_owned()),
+                ),
+            );
         if same_time {
             select = select
-                .filter(promotion::Column::StartsAt.lt(program.ends_at))
-                .filter(promotion::Column::EndsAt.gt(program.starts_at));
+                .filter(promotion::Model::STARTS_AT.lt(program.ends_at))
+                .filter(promotion::Model::ENDS_AT.gt(program.starts_at));
         } else {
             let year = legal_day(program.starts_at).year();
-            let first = Date::new(year, 1, 1)
-                .map(|day| day.start_of_day_utc() - SignedDuration::from_hours(7));
+            let first =
+                Date::new(year, 1, 1).map(|day| day.start_of_day_utc() - Duration::from_hours(7));
             if let Some(first) = first {
-                select = select.filter(promotion::Column::EndsAt.gt(first)).filter(
-                    promotion::Column::StartsAt.lt(first + SignedDuration::from_hours(24 * 366)),
-                );
+                select = select
+                    .filter(promotion::Model::ENDS_AT.gt(first))
+                    .filter(promotion::Model::STARTS_AT.lt(first + Duration::from_hours(24 * 366)));
             }
         }
-        let rows = select.all(read).await?;
-        let views = crate::programs::load_children(read, tenant, rows).await?;
+        let rows = select.all().await?;
+        let views = crate::programs::load_children(read, rows).await?;
         Ok(views
             .iter()
             .map(crate::compiled::program_of)
@@ -456,9 +459,9 @@ impl PromotionsService {
 
     /// Ghi nhận thông báo đã nộp (hay không cần) cho một nơi nhận.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) async fn record_notice<C: ConnectionTrait>(
+    pub(crate) async fn record_notice(
         &self,
-        transaction: &C,
+        transaction: &TenantTx,
         tenant: &TenantContext,
         promotion_id: Uuid,
         authority: &str,
@@ -467,38 +470,48 @@ impl PromotionsService {
         submitted_at: Option<Timestamp>,
         by: Option<Uuid>,
     ) -> Result<notice::Model, Error> {
-        use sea_orm::{ActiveModelTrait, Set};
-        let existing = notice::Entity::find()
-            .filter(notice::Column::PromotionId.eq(promotion_id))
-            .filter(notice::Column::AuthorityCode.eq(authority))
-            .scoped(tenant)
-            .one(transaction)
+        let existing = transaction
+            .find::<notice::Model>()
+            .filter(notice::Model::PROMOTION_ID.eq(promotion_id))
+            .filter(notice::Model::AUTHORITY_CODE.eq(authority.to_owned()))
+            .one()
             .await?;
         let now = crate::service::now();
         let row = match existing {
             Some(found) => {
-                let mut row: notice::ActiveModel = found.into();
-                row.status = Set(status.to_owned());
-                row.reference = Set(reference);
-                row.submitted_at = Set(submitted_at);
-                row.submitted_by = Set(by);
-                row.updated_at = Set(now);
-                row.update(transaction).await?
+                transaction
+                    .update::<notice::Model>()
+                    .set(notice::Model::STATUS, status.to_owned())
+                    .set(notice::Model::REFERENCE, reference.clone())
+                    .set(notice::Model::SUBMITTED_AT, submitted_at)
+                    .set(notice::Model::SUBMITTED_BY, by)
+                    .set(notice::Model::UPDATED_AT, now)
+                    .filter(notice::Model::ID.eq(found.id))
+                    .exec()
+                    .await?;
+                notice::Model {
+                    status: status.to_owned(),
+                    reference,
+                    submitted_at,
+                    submitted_by: by,
+                    updated_at: now,
+                    ..found
+                }
             }
             None => {
-                notice::ActiveModel {
-                    id: Set(Uuid::now_v7()),
-                    tenant_id: Set(tenant.id().as_uuid()),
-                    promotion_id: Set(promotion_id),
-                    authority_code: Set(authority.to_owned()),
-                    status: Set(status.to_owned()),
-                    reference: Set(reference),
-                    submitted_at: Set(submitted_at),
-                    submitted_by: Set(by),
-                    updated_at: Set(now),
-                }
-                .insert(transaction)
-                .await?
+                let row = notice::Model {
+                    id: Uuid::now_v7(),
+                    tenant_id: TenantKey::new(tenant.id()),
+                    promotion_id,
+                    authority_code: authority.to_owned(),
+                    status: status.to_owned(),
+                    reference,
+                    submitted_at,
+                    submitted_by: by,
+                    updated_at: now,
+                };
+                transaction.insert(row.clone()).exec().await?;
+                row
             }
         };
         Ok(row)
@@ -549,10 +562,11 @@ impl PromotionsService {
             return Err(Error::validation(problems));
         }
         let actor = autoxide_kernel::event::Actor::from(principal);
-        let transaction = tenant.database().begin_write().await?;
-        let program = promotion::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(&transaction)
+        let transaction = tenant.db().begin_write().await?;
+        let program = transaction
+            .find::<promotion::Model>()
+            .filter(promotion::Model::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| crate::programs::not_found(id))?;
         crate::service::writable(

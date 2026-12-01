@@ -9,13 +9,16 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::resource::{Resource, ResourceRef, ResourceResolver};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
+use autoxide_kernel::tenancy::TenantContext;
 use uuid::Uuid;
 
-use crate::entity::{entry, published, term, term_translation};
+use crate::entity::entry::EntryRow;
+use crate::entity::published::PublishedRow;
+use crate::entity::term::TermRow;
+use crate::entity::term_translation::TermTranslationRow;
 use crate::service::ContentService;
 
 /// Tên loại đối tượng của bài viết, trang.
@@ -34,7 +37,7 @@ fn uuids(ids: &[String]) -> Vec<Uuid> {
 // Không cần service: mọi thứ đọc từ database của khách được hỏi.
 pub(crate) struct EntryResolver;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl ResourceResolver for EntryResolver {
     async fn resolve(&self, tenant: &TenantContext, id: &str) -> Result<Option<Resource>, Error> {
         Ok(self.resolve_many(tenant, &[id.to_owned()], None).await?.remove(id))
@@ -51,16 +54,14 @@ impl ResourceResolver for EntryResolver {
         if ids.is_empty() {
             return Ok(HashMap::new());
         }
-        let read = tenant.database().read();
-        let drafts = entry::Entity::find()
-            .scoped(tenant)
-            .filter(entry::Column::Id.is_in(ids.clone()))
-            .all(read)
-            .await?;
-        let mut live: HashMap<Uuid, published::Model> = published::Entity::find()
-            .scoped(tenant)
-            .filter(published::Column::EntryId.is_in(ids))
-            .all(read)
+        let db = tenant.db();
+        let read = db.read();
+        let drafts =
+            read.find::<EntryRow>().filter(EntryRow::ID.is_in(ids.iter().copied())).all().await?;
+        let mut live: HashMap<Uuid, PublishedRow> = read
+            .find::<PublishedRow>()
+            .filter(PublishedRow::ENTRY_ID.is_in(ids))
+            .all()
             .await?
             .into_iter()
             .map(|row| (row.entry_id, row))
@@ -94,7 +95,7 @@ impl ResourceResolver for EntryResolver {
 
 pub(crate) struct TermResolver(pub Arc<ContentService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl ResourceResolver for TermResolver {
     async fn resolve(&self, tenant: &TenantContext, id: &str) -> Result<Option<Resource>, Error> {
         Ok(self.resolve_many(tenant, &[id.to_owned()], None).await?.remove(id))
@@ -113,12 +114,14 @@ impl ResourceResolver for TermResolver {
             return Ok(HashMap::new());
         }
         let config = &self.0.config;
-        let texts = term_translation::Entity::find()
-            .scoped(tenant)
-            .filter(term_translation::Column::TermId.is_in(ids))
-            .all(tenant.database().read())
+        let texts = tenant
+            .db()
+            .read()
+            .find::<TermTranslationRow>()
+            .filter(TermTranslationRow::TERM_ID.is_in(ids))
+            .all()
             .await?;
-        let mut by_term: HashMap<Uuid, Vec<term_translation::Model>> = HashMap::new();
+        let mut by_term: HashMap<Uuid, Vec<TermTranslationRow>> = HashMap::new();
         for text in texts {
             by_term.entry(text.term_id).or_default().push(text);
         }
@@ -159,12 +162,14 @@ impl ResourceResolver for TermResolver {
         let Ok(id) = id.parse::<Uuid>() else {
             return Ok(Vec::new());
         };
-        let rows = term::Entity::find()
-            .scoped(tenant)
-            .filter(term::Column::ParentId.eq(id))
-            .order_by_asc(term::Column::Id)
+        let rows = tenant
+            .db()
+            .read()
+            .find::<TermRow>()
+            .filter(TermRow::PARENT_ID.eq(Some(id)))
+            .order_asc(TermRow::ID)
             .limit(u64::try_from(limit).unwrap_or(u64::MAX))
-            .all(tenant.database().read())
+            .all()
             .await?;
         Ok(rows.into_iter().map(|row| ResourceRef::new(TERM, row.id.to_string())).collect())
     }

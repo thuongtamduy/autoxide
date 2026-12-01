@@ -14,7 +14,7 @@ use crate::service::{TaxService, describe_profile};
 
 pub(crate) struct Provider(pub Arc<TaxService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl TaxEngine for Provider {
     async fn quote(
         &self,

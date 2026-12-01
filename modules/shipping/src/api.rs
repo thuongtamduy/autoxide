@@ -82,7 +82,7 @@ pub struct BuyerAddress {
 }
 
 /// A buyer's address book, for `orders` (cart, checkout).
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 pub trait AddressBook: Send + Sync {
     /// Address `id` of buyer `buyer_id`; another person's or missing →
     /// `shipping.address_not_found`.
@@ -223,7 +223,9 @@ impl QuoteItem {
 
 /// Kind of shipping method: `table_rate` (the shop's own weight tiers per zone), `carrier` (the fee
 /// a carrier account quotes), `pickup` (collect in store).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, utoipa::ToSchema)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, autoxide_kernel::http::Schema,
+)]
 #[serde(rename_all = "snake_case")]
 #[schema(as = ShippingMethodKind)]
 #[non_exhaustive]
@@ -336,7 +338,7 @@ impl UnavailableMethod {
 }
 
 /// Quotes shipping fees (published by the `shipping` module).
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 pub trait ShippingRates: Send + Sync {
     /// The valid ways to ship, cheapest first. A carrier error / timeout: that method goes into `unavailable`,
     /// without breaking the whole quote. Do not call inside a write transaction (it may call the carrier).
@@ -355,7 +357,9 @@ pub trait ShippingRates: Send + Sync {
 // ---- Yêu cầu giao: `orders` nhúng vào payload event --------------------------------------------
 
 /// Direction of a shipment: `outbound` (to the buyer) or `return` (picked up from the buyer).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, utoipa::ToSchema)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, autoxide_kernel::http::Schema,
+)]
 #[serde(rename_all = "snake_case")]
 #[schema(as = ShippingDirection)]
 #[non_exhaustive]
@@ -536,7 +540,9 @@ impl ShipmentItem {
 }
 
 /// Common status of a shipment, mapped from each carrier's own statuses.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, utoipa::ToSchema)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, autoxide_kernel::http::Schema,
+)]
 #[serde(rename_all = "snake_case")]
 #[schema(as = ShippingStatus)]
 #[non_exhaustive]

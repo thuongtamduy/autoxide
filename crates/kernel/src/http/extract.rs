@@ -2,7 +2,7 @@
 
 use axum::Json;
 use axum::extract::rejection::JsonRejection;
-use axum::extract::{FromRequest, Request};
+use axum::extract::{FromRequest, OptionalFromRequest, Request};
 use serde::de::DeserializeOwned;
 
 use super::Validate;
@@ -28,29 +28,61 @@ where
     type Rejection = Error;
 
     async fn from_request(request: Request, state: &S) -> Result<Self, Self::Rejection> {
-        // Đọc thân một lần để từ chối ký tự NUL trước khi đọc thành `T` (D-157); rồi để `Json`
-        // của axum làm phần còn lại như cũ (kiểm `content-type`, lỗi cú pháp, lỗi dữ liệu).
-        let (parts, body) = request.into_parts();
-        let bytes =
-            axum::body::Bytes::from_request(Request::from_parts(parts.clone(), body), state)
-                .await
-                .map_err(|rejection| {
-                    if rejection.status().as_u16() == 413 {
-                        Error::new(ErrorKind::PayloadTooLarge, "payload_too_large", "{detail}")
-                            .with_param("detail", rejection.body_text())
-                    } else {
-                        Error::new(ErrorKind::BadRequest, "bad_request", "{detail}")
-                            .with_param("detail", rejection.body_text())
-                    }
-                })?;
-        if contains_nul_escape(&bytes) {
-            return Err(nul_refused());
-        }
-        let request = Request::from_parts(parts, axum::body::Body::from(bytes));
-        let Json(value) = Json::<T>::from_request(request, state).await.map_err(from_rejection)?;
-        value.check()?;
-        Ok(ValidJson(value))
+        read(request, state, false).await?.map(ValidJson).ok_or_else(|| {
+            // Không xảy ra: `read` chỉ trả `None` khi cho phép thân rỗng.
+            Error::new(ErrorKind::BadRequest, "bad_request", "The request body is missing.")
+        })
     }
+}
+
+/// An optional JSON body: `body: Option<ValidJson<PublishRequest>>`. An empty body (or only whitespace) gives
+/// `None`, with or without `content-type`; any other body is read and checked exactly like [`ValidJson`] (same
+/// errors, same size limit, unknown fields refused when `T` refuses them).
+//
+// `OptionalFromRequest` là trait của axum cho extractor bọc trong `Option<…>`: axum gọi nó thay cho `FromRequest`.
+impl<S, T> OptionalFromRequest<S> for ValidJson<T>
+where
+    S: Send + Sync,
+    T: DeserializeOwned + Validate,
+{
+    type Rejection = Error;
+
+    async fn from_request(request: Request, state: &S) -> Result<Option<Self>, Self::Rejection> {
+        Ok(read(request, state, true).await?.map(ValidJson))
+    }
+}
+
+/// Reads and checks the body; `None` only when `allow_empty` and the body is empty or whitespace.
+async fn read<S, T>(request: Request, state: &S, allow_empty: bool) -> Result<Option<T>, Error>
+where
+    S: Send + Sync,
+    T: DeserializeOwned + Validate,
+{
+    // Đọc thân một lần để từ chối ký tự NUL trước khi đọc thành `T` (D-157); rồi để `Json`
+    // của axum làm phần còn lại như cũ (kiểm `content-type`, lỗi cú pháp, lỗi dữ liệu).
+    let (parts, body) = request.into_parts();
+    let applied = parts.extensions.get::<super::body_limit::AppliedLimit>().copied();
+    let bytes = axum::body::Bytes::from_request(Request::from_parts(parts.clone(), body), state)
+        .await
+        .map_err(|rejection| {
+            if rejection.status().as_u16() == 413 {
+                super::body_limit::too_large_while_reading(applied, rejection.body_text())
+            } else {
+                Error::new(ErrorKind::BadRequest, "bad_request", "{detail}")
+                    .with_param("detail", rejection.body_text())
+            }
+        })?;
+    if allow_empty && bytes.iter().all(u8::is_ascii_whitespace) {
+        return Ok(None);
+    }
+    if contains_nul_escape(&bytes) {
+        return Err(nul_refused());
+    }
+    let request = Request::from_parts(parts, axum::body::Body::from(bytes));
+    let Json(value) =
+        <Json<T> as FromRequest<S>>::from_request(request, state).await.map_err(from_rejection)?;
+    value.check()?;
+    Ok(Some(value))
 }
 
 /// Turns axum's JSON read error into the common error, keeping its description (e.g. "missing field `name`
@@ -166,5 +198,65 @@ mod tests {
         assert!(value_contains_nul(&serde_json::json!({"a": ["x", "y\u{0}"]})));
         assert!(value_contains_nul(&serde_json::json!({"k\u{0}": 1})));
         assert!(!value_contains_nul(&serde_json::json!({"a": ["x"], "b": 2})));
+    }
+
+    #[derive(Debug, serde::Deserialize, PartialEq)]
+    #[serde(deny_unknown_fields)]
+    struct Publish {
+        at: Option<String>,
+    }
+
+    impl Validate for Publish {
+        fn check(&self) -> Result<(), Error> {
+            match &self.at {
+                Some(at) if at.is_empty() => {
+                    Err(Error::validation(vec![crate::error::FieldError::new(
+                        "at",
+                        "length",
+                        "must not be empty",
+                    )]))
+                }
+                _ => Ok(()),
+            }
+        }
+    }
+
+    fn request(body: &str, json: bool) -> Request {
+        let mut builder = axum::http::Request::builder().method("POST").uri("/");
+        if json {
+            builder = builder.header("content-type", "application/json");
+        }
+        builder.body(axum::body::Body::from(body.to_owned())).unwrap()
+    }
+
+    async fn optional(body: &str, json: bool) -> Result<Option<Publish>, Error> {
+        <ValidJson<Publish> as OptionalFromRequest<()>>::from_request(request(body, json), &())
+            .await
+            .map(|found| found.map(|ValidJson(value)| value))
+    }
+
+    #[tokio::test]
+    async fn than_tuy_chon_rong_la_none_con_lai_nhu_valid_json() {
+        // Rỗng hay chỉ khoảng trắng: `None`, kể cả không có `content-type`.
+        assert_eq!(optional("", false).await.unwrap(), None);
+        assert_eq!(optional(" \n\t", true).await.unwrap(), None);
+        // Có thân: đọc và kiểm như `ValidJson`.
+        assert_eq!(
+            optional(r#"{"at":"x"}"#, true).await.unwrap(),
+            Some(Publish { at: Some("x".into()) })
+        );
+        assert_eq!(optional("{}", true).await.unwrap(), Some(Publish { at: None }));
+        assert_eq!(optional(r#"{"other":1}"#, true).await.unwrap_err().code(), "invalid_body");
+        assert_eq!(optional(r#"{"at":""}"#, true).await.unwrap_err().code(), "validation_failed");
+        assert_eq!(optional("{", true).await.unwrap_err().code(), "invalid_json");
+        assert_eq!(optional("{}", false).await.unwrap_err().code(), "unsupported_media_type");
+        assert_eq!(
+            optional(r#"{"at":"a\u0000"}"#, true).await.unwrap_err().code(),
+            "invalid_character"
+        );
+        // Thân bắt buộc: rỗng là lỗi như trước.
+        let required =
+            <ValidJson<Publish> as FromRequest<()>>::from_request(request("", true), &()).await;
+        assert_eq!(required.unwrap_err().code(), "invalid_json");
     }
 }

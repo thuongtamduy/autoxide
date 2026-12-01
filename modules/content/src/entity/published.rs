@@ -1,18 +1,16 @@
 //! Bảng `content_published`: bản công khai của mục (chỉ có khi đang công khai).
 
 use autoxide_kernel::time::Timestamp;
-use sea_orm::entity::prelude::*;
+use uuid::Uuid;
 
-#[sea_orm::model]
-#[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-#[sea_orm(table_name = "content_published")]
-pub struct Model {
+/// Dòng của `content_published` (lớp `db` của kernel, D-20261126-kernel-data-layer).
+#[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "content_published", scope = tenant)]
+pub(crate) struct PublishedRow {
     /// Khách sở hữu dòng (bước 33), cột đầu của khoá chính.
-    #[sea_orm(primary_key, auto_increment = false)]
-    pub tenant_id: Uuid,
+    pub tenant_id: autoxide_kernel::db::TenantKey,
     /// Nút sở hữu, chép từ mục khi đăng (bước 34): đọc công khai lọc theo website.
     pub org_id: Option<Uuid>,
-    #[sea_orm(primary_key, auto_increment = false)]
     pub entry_id: Uuid,
     pub kind: String,
     /// Loại nội dung tự định nghĩa của mục `kind = custom` (bước 67, D-235).
@@ -57,12 +55,4 @@ pub struct Model {
     /// Trường tự định nghĩa chép từ mục khi đăng (bước 51 P19); đọc công khai chỉ trả trường mức
     /// `public` đang bật.
     pub custom_fields: Option<String>,
-}
-
-impl ActiveModelBehavior for ActiveModel {}
-
-impl autoxide_kernel::tenancy::TenantScoped for Entity {
-    fn tenant_column() -> Self::Column {
-        Column::TenantId
-    }
 }

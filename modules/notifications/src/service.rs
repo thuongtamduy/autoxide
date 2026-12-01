@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use autoxide_auth::api::{TenantAdmins, Users};
 use autoxide_compliance::api::{ComplianceRules, ConsentKey, ConsentLedger, ConsentSubject};
+use autoxide_kernel::db::{Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Outbox;
 use autoxide_kernel::i18n::{Language, Translations};
@@ -15,13 +16,11 @@ use autoxide_kernel::job::{EnqueueOptions, Job, JobQueue};
 use autoxide_kernel::mail::Mailer;
 use autoxide_kernel::phone::PhoneNumber;
 use autoxide_kernel::secret::SecretKey;
-use autoxide_kernel::tenancy::{DatabaseRegistry, ScopeExt, TenantAdmin, TenantContext};
+use autoxide_kernel::tenancy::{DatabaseRegistry, TenantAdmin, TenantContext};
 use autoxide_kernel::throttle::Throttle;
 use autoxide_kernel::unstable::push::{MobilePushSender, WebPushSender};
 use autoxide_kernel::unstable::sms::SmsSender;
 use autoxide_kernel::unstable::zns::ZnsSender;
-use sea_orm::sea_query::OnConflict;
-use sea_orm::{ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter, Set};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
@@ -30,7 +29,7 @@ use crate::api::{
     Category, Channel, Notification, NotificationKind, Outcome, Recipient, SkipReason, Skipped,
 };
 use crate::config::NotificationsConfig;
-use crate::entity::{device_token, invitation, message, preference, push_subscription};
+use crate::entity::{DeviceToken, Invitation, Message, Preference, PushSubscription};
 use crate::registry::Kinds;
 
 /// Mã nước mặc định khi chuẩn hoá số điện thoại không có `+`.
@@ -159,7 +158,7 @@ pub(crate) fn parse_skip_reason(raw: &str) -> Option<SkipReason> {
 }
 
 /// Kết quả từ các dòng tin của một thông báo.
-fn outcome_of(rows: &[message::Model]) -> Outcome {
+fn outcome_of(rows: &[Message]) -> Outcome {
     let mut outcome = Outcome::default();
     for row in rows {
         let channel = Channel::parse(&row.channel);
@@ -171,6 +170,11 @@ fn outcome_of(rows: &[message::Model]) -> Outcome {
         }
     }
     outcome
+}
+
+/// Các dòng tin của một thông báo (theo khoá chống trùng), đọc trong transaction ghi.
+async fn messages_of(transaction: &TenantTx, dedupe_key: &str) -> Result<Vec<Message>, Error> {
+    transaction.find::<Message>().filter(Message::DEDUPE_KEY.eq(dedupe_key.to_owned())).all().await
 }
 
 /// Đối tượng đồng ý của một tin quảng cáo: người dùng, hay địa chỉ của kênh.
@@ -317,11 +321,13 @@ impl NotificationsService {
     ) -> Result<HashMap<String, bool>, Error> {
         let kind_target = format!("kind:{}", kind.key());
         let category_target = format!("category:{}", kind.category.as_str());
-        let rows = preference::Entity::find()
-            .scoped(tenant)
-            .filter(preference::Column::UserId.eq(user))
-            .filter(preference::Column::Target.is_in([kind_target.clone(), category_target]))
-            .all(tenant.database().read())
+        let rows = tenant
+            .db()
+            .read()
+            .find::<Preference>()
+            .filter(Preference::USER_ID.eq(user))
+            .filter(Preference::TARGET.is_in([kind_target.clone(), category_target]))
+            .all()
             .await?;
         let mut enabled = HashMap::new();
         for row in rows.iter().filter(|row| row.target != kind_target) {
@@ -351,24 +357,17 @@ impl NotificationsService {
         user: Uuid,
         channel: Channel,
     ) -> Result<bool, Error> {
-        let read = tenant.database().read();
-        let count = match channel {
+        let db = tenant.db();
+        let read = db.read();
+        match channel {
             Channel::WebPush => {
-                push_subscription::Entity::find()
-                    .scoped(tenant)
-                    .filter(push_subscription::Column::UserId.eq(user))
-                    .count(read)
-                    .await?
+                read.find::<PushSubscription>()
+                    .filter(PushSubscription::USER_ID.eq(user))
+                    .exists()
+                    .await
             }
-            _ => {
-                device_token::Entity::find()
-                    .scoped(tenant)
-                    .filter(device_token::Column::UserId.eq(user))
-                    .count(read)
-                    .await?
-            }
-        };
-        Ok(count > 0)
+            _ => read.find::<DeviceToken>().filter(DeviceToken::USER_ID.eq(user)).exists().await,
+        }
     }
 
     /// Đồng ý quảng cáo còn hiệu lực cho (đối tượng, mục đích, kênh). Không có sổ đồng ý: không.
@@ -392,7 +391,13 @@ impl NotificationsService {
         kind: &NotificationKind,
         notification: Notification,
     ) -> Result<Outcome, Error> {
-        let existing = self.messages_of(tenant, &notification.dedupe_key).await?;
+        // Đọc trên kết nối ghi (transaction ngắn): thấy cả tin vừa ghi bởi lần gọi trước.
+        let existing = {
+            let transaction = tenant.db().begin_write().await?;
+            let rows = messages_of(&transaction, &notification.dedupe_key).await?;
+            transaction.commit().await?;
+            rows
+        };
         if !existing.is_empty() {
             return Ok(outcome_of(&existing));
         }
@@ -462,7 +467,7 @@ impl NotificationsService {
         };
         let purpose =
             if kind.category == Category::Marketing { kind.consent_purpose() } else { "" };
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         let at = now();
         for plan in &mut plans {
             if kind.invitation && plan.skip.is_none() {
@@ -471,64 +476,58 @@ impl NotificationsService {
                     (None, Some(user)) => user.to_string(),
                     (None, None) => String::new(),
                 };
-                let fresh = invitation::Entity::insert(invitation::ActiveModel {
-                    tenant_id: Set(tenant.id().as_uuid()),
-                    channel: Set(plan.channel.as_str().to_owned()),
-                    subject_key: Set(autoxide_kernel::secret::sha256(&format!(
-                        "notifications-invitation|{subject}"
-                    ))),
-                    sent_at: Set(at),
-                })
-                .on_conflict(
-                    OnConflict::columns([
-                        invitation::Column::TenantId,
-                        invitation::Column::Channel,
-                        invitation::Column::SubjectKey,
+                let fresh = transaction
+                    .insert(Invitation {
+                        tenant_id: TenantKey::new(tenant.id()),
+                        channel: plan.channel.as_str().to_owned(),
+                        subject_key: autoxide_kernel::secret::sha256(&format!(
+                            "notifications-invitation|{subject}"
+                        )),
+                        sent_at: at,
+                    })
+                    .on_conflict_do_nothing([
+                        Invitation::TENANT_ID.key(),
+                        Invitation::CHANNEL.key(),
+                        Invitation::SUBJECT_KEY.key(),
                     ])
-                    .do_nothing()
-                    .to_owned(),
-                )
-                .exec_without_returning(&transaction)
-                .await?;
+                    .exec()
+                    .await?;
                 if fresh == 0 {
                     plan.skip = Some(SkipReason::InvitationUsed);
                 }
             }
             let id = Uuid::now_v7();
-            let inserted = message::Entity::insert(message::ActiveModel {
-                id: Set(id),
-                tenant_id: Set(tenant.id().as_uuid()),
-                kind: Set(kind.key().to_owned()),
-                category: Set(kind.category.as_str().to_owned()),
-                channel: Set(plan.channel.as_str().to_owned()),
-                user_id: Set(who.user_id),
-                address: Set(plan.address.clone()),
-                purpose: Set(purpose.to_owned()),
-                locale: Set(locale.to_owned()),
-                params: Set(params.clone()),
-                link: Set(notification.link.clone()),
-                status: Set(if plan.skip.is_some() { "skipped" } else { "queued" }.to_owned()),
-                skip_reason: Set(plan.skip.map_or("", SkipReason::as_str).to_owned()),
-                not_before: Set(None),
-                attempts: Set(0),
-                provider_reference: Set(None),
-                error_code: Set(None),
-                unsubscribe_token_hash: Set(None),
-                dedupe_key: Set(notification.dedupe_key.clone()),
-                created_at: Set(at),
-                sent_at: Set(None),
-            })
-            .on_conflict(
-                OnConflict::columns([
-                    message::Column::TenantId,
-                    message::Column::DedupeKey,
-                    message::Column::Channel,
+            let inserted = transaction
+                .insert(Message {
+                    id,
+                    tenant_id: TenantKey::new(tenant.id()),
+                    kind: kind.key().to_owned(),
+                    category: kind.category.as_str().to_owned(),
+                    channel: plan.channel.as_str().to_owned(),
+                    user_id: who.user_id,
+                    address: plan.address.clone(),
+                    purpose: purpose.to_owned(),
+                    locale: locale.to_owned(),
+                    params: params.clone(),
+                    link: notification.link.clone(),
+                    status: if plan.skip.is_some() { "skipped" } else { "queued" }.to_owned(),
+                    skip_reason: plan.skip.map_or("", SkipReason::as_str).to_owned(),
+                    not_before: None,
+                    attempts: 0,
+                    provider_reference: None,
+                    error_code: None,
+                    unsubscribe_token_hash: None,
+                    dedupe_key: notification.dedupe_key.clone(),
+                    created_at: at,
+                    sent_at: None,
+                })
+                .on_conflict_do_nothing([
+                    Message::TENANT_ID.key(),
+                    Message::DEDUPE_KEY.key(),
+                    Message::CHANNEL.key(),
                 ])
-                .do_nothing()
-                .to_owned(),
-            )
-            .exec_without_returning(&transaction)
-            .await?;
+                .exec()
+                .await?;
             if inserted > 0 && plan.skip.is_none() {
                 self.jobs
                     .enqueue(
@@ -540,21 +539,9 @@ impl NotificationsService {
                     .await?;
             }
         }
+        let rows = messages_of(&transaction, &notification.dedupe_key).await?;
         transaction.commit().await?;
-        let rows = self.messages_of(tenant, &notification.dedupe_key).await?;
         Ok(outcome_of(&rows))
-    }
-
-    async fn messages_of(
-        &self,
-        tenant: &TenantContext,
-        dedupe_key: &str,
-    ) -> Result<Vec<message::Model>, Error> {
-        Ok(message::Entity::find()
-            .scoped(tenant)
-            .filter(message::Column::DedupeKey.eq(dedupe_key))
-            .all(tenant.database().write())
-            .await?)
     }
 
     /// Tham số của mẫu từ JSON đã lưu: chữ giữ nguyên, số và đúng / sai thành chữ.

@@ -5,17 +5,15 @@
 use std::sync::Arc;
 
 use autoxide_kernel::ai::{Embedder, TextModel};
-use autoxide_kernel::time::{SignedDuration, Timestamp};
+use autoxide_kernel::time::{Duration, Timestamp};
 use autoxide_media::api::Media;
 use autoxide_testkit::ai::{FakeEmbedder, FakeTextModel};
+use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::{StatusCode, header};
-use sea_orm::EntityTrait;
-use sea_orm::sea_query::Expr;
 use serde_json::json;
 
 use super::send;
-use crate::entity::edit_lock;
+use crate::entity::edit_lock::EditLockRow;
 use crate::testing::FakeMedia;
 
 const EDITORS: [&str; 6] = ["ann", "bob", "cid", "dan", "eve", "fay"];
@@ -50,19 +48,17 @@ async fn page(app: &TestApp) -> String {
         Some(json!({"kind": "page", "title": "Hè"})),
     )
     .await;
-    assert_eq!(created.status(), StatusCode::CREATED, "{}", created.json());
+    assert_eq!(created.status_code(), StatusCode::CREATED, "{}", created.json());
     created.json()["data"]["id"].as_str().unwrap().to_owned()
 }
 
 /// Đẩy mọi khoá về quá khứ, như thể đã qua 2 phút.
 async fn expire(app: &TestApp) {
-    let past = Timestamp::now() - SignedDuration::from_secs(1);
+    let past = Timestamp::now() - Duration::from_secs(1);
     // tenant-scope: test đẩy mọi khoá của database test về quá khứ.
-    edit_lock::Entity::update_many()
-        .col_expr(edit_lock::Column::ExpiresAt, Expr::value(past))
-        .exec(app.database().write())
-        .await
-        .unwrap();
+    let transaction = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+    transaction.update::<EditLockRow>().set(EditLockRow::EXPIRES_AT, past).exec().await.unwrap();
+    transaction.commit().await.unwrap();
 }
 
 #[tokio::test]
@@ -73,10 +69,13 @@ async fn khoa_sua_giu_gia_han_nha_va_chiem_lai_khi_het_han() {
         let uri = format!("/entries/{id}/edit-lock");
 
         let none = send(&app, "GET", &uri, Some("reader"), &[], None).await;
-        assert_eq!((none.status(), none.json()["data"].clone()), (StatusCode::OK, json!(null)));
+        assert_eq!(
+            (none.status_code(), none.json()["data"].clone()),
+            (StatusCode::OK, json!(null))
+        );
 
         let taken = send(&app, "POST", &uri, Some("ann"), &[], None).await;
-        assert_eq!(taken.status(), StatusCode::OK, "{}", taken.json());
+        assert_eq!(taken.status_code(), StatusCode::OK, "{}", taken.json());
         let lock = taken.json()["data"].clone();
         assert_eq!(
             (lock["mine"].as_bool(), lock["entry_id"].as_str()),
@@ -91,7 +90,7 @@ async fn khoa_sua_giu_gia_han_nha_va_chiem_lai_khi_het_han() {
         );
         let refused = send(&app, "POST", &uri, Some("bob"), &[], None).await;
         assert_eq!(
-            (refused.status(), refused.json()["code"].as_str()),
+            (refused.status_code(), refused.json()["code"].as_str()),
             (StatusCode::CONFLICT, Some("content.edit_locked"))
         );
         assert!(
@@ -103,9 +102,9 @@ async fn khoa_sua_giu_gia_han_nha_va_chiem_lai_khi_het_han() {
             refused.json()
         );
         let not_yours = send(&app, "DELETE", &uri, Some("bob"), &[], None).await;
-        assert_eq!(not_yours.status(), StatusCode::CONFLICT);
+        assert_eq!(not_yours.status_code(), StatusCode::CONFLICT);
         assert_eq!(
-            send(&app, "POST", &uri, Some("reader"), &[], None).await.status(),
+            send(&app, "POST", &uri, Some("reader"), &[], None).await.status_code(),
             StatusCode::FORBIDDEN
         );
 
@@ -116,7 +115,7 @@ async fn khoa_sua_giu_gia_han_nha_va_chiem_lai_khi_het_han() {
 
         // Khoá chỉ để báo: người khác vẫn ghi được nếu `If-Match` khớp.
         let read = send(&app, "GET", &format!("/entries/{id}"), Some("bob"), &[], None).await;
-        let etag = read.header(header::ETAG).to_owned();
+        let etag = read.header("etag").to_owned();
         let saved = send(
             &app,
             "PATCH",
@@ -126,7 +125,7 @@ async fn khoa_sua_giu_gia_han_nha_va_chiem_lai_khi_het_han() {
             Some(json!({"excerpt": "x"})),
         )
         .await;
-        assert_eq!(saved.status(), StatusCode::OK, "{}", saved.json());
+        assert_eq!(saved.status_code(), StatusCode::OK, "{}", saved.json());
 
         // Hết hạn: người khác chiếm được, khoá mới tính lại lúc chiếm.
         expire(&app).await;
@@ -135,20 +134,23 @@ async fn khoa_sua_giu_gia_han_nha_va_chiem_lai_khi_het_han() {
             json!(null)
         );
         let took_over = send(&app, "POST", &uri, Some("bob"), &[], None).await;
-        assert_eq!(took_over.status(), StatusCode::OK, "{}", took_over.json());
+        assert_eq!(took_over.status_code(), StatusCode::OK, "{}", took_over.json());
         assert_ne!(took_over.json()["data"]["acquired_at"], lock["acquired_at"]);
         assert_ne!(took_over.json()["data"]["user_id"], lock["user_id"]);
 
         // Nhả rồi nhả lại: không lỗi; người khác chiếm được ngay.
         assert_eq!(
-            send(&app, "DELETE", &uri, Some("bob"), &[], None).await.status(),
+            send(&app, "DELETE", &uri, Some("bob"), &[], None).await.status_code(),
             StatusCode::NO_CONTENT
         );
         assert_eq!(
-            send(&app, "DELETE", &uri, Some("bob"), &[], None).await.status(),
+            send(&app, "DELETE", &uri, Some("bob"), &[], None).await.status_code(),
             StatusCode::NO_CONTENT
         );
-        assert_eq!(send(&app, "POST", &uri, Some("ann"), &[], None).await.status(), StatusCode::OK);
+        assert_eq!(
+            send(&app, "POST", &uri, Some("ann"), &[], None).await.status_code(),
+            StatusCode::OK
+        );
 
         let missing = send(
             &app,
@@ -159,7 +161,7 @@ async fn khoa_sua_giu_gia_han_nha_va_chiem_lai_khi_het_han() {
             None,
         )
         .await;
-        assert_eq!(missing.status(), StatusCode::NOT_FOUND);
+        assert_eq!(missing.status_code(), StatusCode::NOT_FOUND);
     })
     .await
     .unwrap();
@@ -175,23 +177,24 @@ async fn hai_nguoi_cung_giu_khoa_chi_mot_duoc() {
             if round == 2 {
                 // Khoá cũ đã hết hạn: các bên cùng chiếm lại, vẫn chỉ một được.
                 assert_eq!(
-                    send(&app, "POST", &uri, Some("ann"), &[], None).await.status(),
+                    send(&app, "POST", &uri, Some("ann"), &[], None).await.status_code(),
                     StatusCode::OK
                 );
                 expire(&app).await;
             }
             let attempts = EDITORS.map(|who| send(&app, "POST", &uri, Some(who), &[], None));
             let answers = futures_join(attempts).await;
-            let won: Vec<_> = answers.iter().filter(|a| a.status() == StatusCode::OK).collect();
+            let won: Vec<_> =
+                answers.iter().filter(|a| a.status_code() == StatusCode::OK).collect();
             assert_eq!(
                 won.len(),
                 1,
                 "round {round}: {:?}",
-                answers.iter().map(|a| a.status()).collect::<Vec<_>>()
+                answers.iter().map(|a| a.status_code()).collect::<Vec<_>>()
             );
             for answer in &answers {
                 assert!(
-                    matches!(answer.status(), StatusCode::OK | StatusCode::CONFLICT),
+                    matches!(answer.status_code(), StatusCode::OK | StatusCode::CONFLICT),
                     "{}",
                     answer.json()
                 );

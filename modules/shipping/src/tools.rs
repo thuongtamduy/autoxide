@@ -5,14 +5,13 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
+use autoxide_kernel::http::{Schema, Validate};
 use autoxide_kernel::mcp::{PageInput, Tool};
 use autoxide_kernel::money::Money;
 use autoxide_kernel::pagination::Page;
 use autoxide_kernel::tenancy::TenantContext;
 use serde::Deserialize;
-use utoipa::ToSchema;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::api::ShipmentStatus;
 use crate::http::addresses::PostalAddressRequest;
@@ -26,7 +25,7 @@ use crate::service::ShippingService;
 use crate::shipments::ShipmentFilter;
 
 /// A cart to quote (amounts in minor units of `currency`).
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = ShippingQuoteInput)]
 pub(crate) struct QuoteInput {
@@ -47,7 +46,7 @@ pub(crate) struct QuoteInput {
 }
 
 /// Shipments to list.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = ShippingListShipmentsInput)]
 pub(crate) struct ListShipmentsInput {
@@ -66,7 +65,7 @@ pub(crate) struct ListShipmentsInput {
 }
 
 /// A shipment to act on.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = ShippingShipmentId)]
 pub(crate) struct ShipmentId {
@@ -75,7 +74,7 @@ pub(crate) struct ShipmentId {
 }
 
 /// A status set by hand.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = ShippingUpdateStatusInput)]
 pub(crate) struct UpdateStatusInput {
@@ -87,7 +86,7 @@ pub(crate) struct UpdateStatusInput {
 }
 
 /// Discrepancies to list.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = ShippingListDiscrepanciesInput)]
 pub(crate) struct ListDiscrepanciesInput {

@@ -3,33 +3,34 @@
 //! giá trị của BẢN ĐĂNG (bảng index `content_published_custom_index`, ghi lúc đăng) — không bao giờ
 //! theo giá trị nháp (D-20261123-content-types-later).
 
+use autoxide_kernel::db::{Cond, Handle, InTenant, Queries as _, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::pagination::{Page, PageRequest, SortValue, fetch_page_by};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::tenancy::Site;
-use sea_orm::sea_query::Alias;
-use sea_orm::sea_query::{Expr, ExprTrait, Query};
-use sea_orm::{ColumnTrait, Condition, ConnectionTrait, EntityTrait, QueryFilter};
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
 use super::{ContentType, field_target, type_not_found};
-use crate::entity::{content_type, published};
+use crate::entity::content_type::ContentTypeRow;
 use crate::publishing::Published;
-use crate::publishing::reading::on_site;
 use crate::service::ContentService;
 
-/// Mục `kind = custom` chỉ công khai khi loại của nó đang bật (`subquery`, như nhau trên hai database).
-pub(crate) fn type_is_active(tenant: &TenantContext) -> Condition {
-    let active = Query::select()
-        .column(content_type::Column::Id)
-        .from(content_type::Entity)
-        .and_where(Expr::col(content_type::Column::TenantId).eq(tenant.id().as_uuid()))
-        .and_where(Expr::col(content_type::Column::Active).eq(true))
-        .to_owned();
-    Condition::any()
-        .add(published::Column::TypeId.is_null())
-        .add(published::Column::TypeId.in_subquery(active))
+/// Mục `kind = custom` chỉ công khai khi loại của nó đang bật. Đọc trước ID các loại đang bật (mỗi khách chỉ vài
+/// loại) thay cho subquery: cột `type_id` của bản đăng cho phép `NULL`, subquery có kiểu của lớp `db` không so được nó
+/// với `id` của loại.
+pub(crate) async fn type_is_active(
+    read: &impl Handle<Access = InTenant>,
+) -> Result<Cond<Published>, Error> {
+    let active: Vec<(Uuid,)> = read
+        .find::<ContentTypeRow>()
+        .filter(ContentTypeRow::ACTIVE.eq(true))
+        .select((ContentTypeRow::ID,))
+        .all()
+        .await?;
+    Ok(Cond::any()
+        .with(Published::TYPE_ID.is_null())
+        .with(Published::TYPE_ID.is_in(active.into_iter().map(|(id,)| Some(id)))))
 }
 
 impl ContentService {
@@ -46,27 +47,28 @@ impl ContentService {
     ) -> Result<(ContentType, Page<Published>), Error> {
         let found = self.find_type(tenant, key).await.ok().filter(|row| row.active && row.listable);
         let Some(row) = found else { return Err(type_not_found(key)) };
-        let mut select = published::Entity::find()
-            .scoped(tenant)
-            .filter(published::Column::RestrictedAt.is_null())
-            .filter(published::Column::TypeId.eq(row.id))
-            .filter(published::Column::Locale.eq(locale))
-            .filter(on_site(&site.lineage_ids()));
+        let db = tenant.db();
+        let read = db.read();
+        let on_site =
+            crate::publishing::reading::on_site(&read, &site.lineage_ids(), Some(locale)).await?;
+        let mut select = read
+            .find::<Published>()
+            .filter(Published::RESTRICTED_AT.is_null())
+            .filter(Published::TYPE_ID.eq(Some(row.id)))
+            .filter(Published::LOCALE.eq(locale.to_owned()))
+            .filter(on_site);
         if !filters.is_empty() {
             select = select.filter(self.public_filters(tenant, &row, filters).await?);
         }
-        let sort = |entry: &Published| SortValue::Time(entry.published_at);
-        let read = tenant.database().read();
-        let page = fetch_page_by(
-            select,
-            published::Column::PublishedAt,
-            sort,
-            published::Column::EntryId,
-            |entry| entry.entry_id,
-            page,
-            read,
-        )
-        .await?;
+        let page = select
+            .page_by_keyed(
+                Published::PUBLISHED_AT,
+                |entry| entry.published_at,
+                Published::ENTRY_ID,
+                |entry| entry.entry_id,
+                page,
+            )
+            .await?;
         Ok((row, page))
     }
 }
@@ -82,10 +84,10 @@ impl ContentService {
         tenant: &TenantContext,
         row: &ContentType,
         filters: &[(String, String)],
-    ) -> Result<Condition, Error> {
+    ) -> Result<Cond<Published>, Error> {
         let target = field_target(&row.key);
         let public = self.custom_fields.public_keys(tenant, &target).await?;
-        let mut condition = Condition::all();
+        let mut condition = Cond::all();
         let mut problems = Vec::new();
         for (key, value) in filters {
             if !public.contains(key) {
@@ -99,10 +101,10 @@ impl ContentService {
             }
             match self
                 .custom_fields
-                .condition(tenant, PUBLISHED_INDEX, &target, published::Column::EntryId, key, value)
+                .cond(tenant, PUBLISHED_INDEX, &target, Published::ENTRY_ID, key, value)
                 .await
             {
-                Ok(found) => condition = condition.add(found),
+                Ok(found) => condition = condition.with(found),
                 Err(error) if !error.fields().is_empty() => {
                     problems.extend(error.fields().iter().cloned())
                 }
@@ -114,24 +116,27 @@ impl ContentService {
 
     /// Ghi index lọc của bản đăng của mục `entry_id` (loại `type_id`) theo giá trị trường đã đăng
     /// `stored` — cùng transaction với bản đăng.
-    pub(crate) async fn write_published_index<C: ConnectionTrait>(
+    pub(crate) async fn write_published_index(
         &self,
-        connection: &C,
+        transaction: &TenantTx,
         tenant: &TenantContext,
         type_id: Uuid,
         entry_id: Uuid,
         stored: Option<&str>,
     ) -> Result<(), Error> {
-        let Some(row) =
-            content_type::Entity::find_by_id(type_id).scoped(tenant).one(connection).await?
+        let Some(row) = transaction
+            .find::<ContentTypeRow>()
+            .filter(ContentTypeRow::ID.eq(type_id))
+            .one()
+            .await?
         else {
-            return remove_published_index(connection, tenant, entry_id).await;
+            return self.remove_published_index(transaction, tenant, entry_id).await;
         };
         let values: Map<String, Value> =
             stored.and_then(|text| serde_json::from_str(text).ok()).unwrap_or_default();
         self.custom_fields
             .write_index(
-                connection,
+                transaction,
                 tenant,
                 PUBLISHED_INDEX,
                 &field_target(&row.key),
@@ -140,19 +145,17 @@ impl ContentService {
             )
             .await
     }
-}
 
-/// Bỏ index lọc của bản đăng của mục `entry_id` (gỡ, xoá mục).
-pub(crate) async fn remove_published_index<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
-    entry_id: Uuid,
-) -> Result<(), Error> {
-    let delete = Query::delete()
-        .from_table(Alias::new(format!("{PUBLISHED_INDEX}_custom_index")))
-        .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
-        .and_where(Expr::col(Alias::new("record_id")).eq(entry_id))
-        .to_owned();
-    connection.execute(&delete).await?;
-    Ok(())
+    /// Bỏ index lọc của bản đăng của mục `entry_id` (gỡ, xoá mục): ghi lại index với không giá trị nào
+    /// (kernel xoá mọi dòng của bản ghi trước khi ghi).
+    pub(crate) async fn remove_published_index(
+        &self,
+        transaction: &TenantTx,
+        tenant: &TenantContext,
+        entry_id: Uuid,
+    ) -> Result<(), Error> {
+        self.custom_fields
+            .write_index(transaction, tenant, PUBLISHED_INDEX, "", entry_id, &Map::new())
+            .await
+    }
 }

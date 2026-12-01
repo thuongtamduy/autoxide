@@ -13,7 +13,7 @@ impl MigrationName for Migration {
 
 const TABLE: &str = "content_translation_requests";
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl MigrationTrait for Migration {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         manager

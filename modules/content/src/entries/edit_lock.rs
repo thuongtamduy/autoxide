@@ -8,17 +8,15 @@
 //! đó đọc lại dòng để biết ai thắng.
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::{Cond, Queries as _};
 use autoxide_kernel::error::Error;
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
-use sea_orm::sea_query::{Expr, OnConflict};
-use sea_orm::{ColumnTrait, Condition, EntityTrait, QueryFilter, Set};
+use autoxide_kernel::http::Schema;
+use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::time::{Duration, Timestamp};
 use serde::Serialize;
-use utoipa::ToSchema;
 use uuid::Uuid;
 
-use crate::entity::edit_lock::{self, Column, Entity};
+use crate::entity::edit_lock::EditLockRow;
 use crate::permissions;
 use crate::service::{ContentService, entry_not_found, now};
 
@@ -26,7 +24,7 @@ use crate::service::{ContentService, entry_not_found, now};
 pub(crate) const EDIT_LOCK_SECONDS: i64 = 120;
 
 /// Who is editing an entry, and until when.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 pub(crate) struct EditLock {
     /// The entry being edited.
     pub entry_id: Uuid,
@@ -44,7 +42,7 @@ pub(crate) struct EditLock {
     pub mine: bool,
 }
 
-fn view(row: edit_lock::Model, principal: &Principal) -> EditLock {
+fn view(row: EditLockRow, principal: &Principal) -> EditLock {
     let mine = holds(&row, principal);
     EditLock {
         entry_id: row.entry_id,
@@ -56,7 +54,7 @@ fn view(row: edit_lock::Model, principal: &Principal) -> EditLock {
     }
 }
 
-fn holds(row: &edit_lock::Model, principal: &Principal) -> bool {
+fn holds(row: &EditLockRow, principal: &Principal) -> bool {
     row.user_id == principal.user_id() && row.api_key_id == principal.credential_id()
 }
 
@@ -72,12 +70,12 @@ pub(crate) fn locked(lock: &EditLock) -> Error {
 }
 
 /// Điều kiện "khoá này của người gọi" (cùng người, cùng API key — NULL so bằng `IS NULL`).
-fn owned_by(principal: &Principal) -> Condition {
+fn owned_by(principal: &Principal) -> Cond<EditLockRow> {
     let key = match principal.credential_id() {
-        Some(key) => Column::ApiKeyId.eq(key),
-        None => Column::ApiKeyId.is_null(),
+        Some(key) => EditLockRow::API_KEY_ID.eq(Some(key)),
+        None => EditLockRow::API_KEY_ID.is_null(),
     };
-    Condition::all().add(Column::UserId.eq(principal.user_id())).add(key)
+    Cond::all().with(EditLockRow::USER_ID.eq(principal.user_id())).with(key)
 }
 
 /// Khoá còn hiệu lực của mục `id` (không kiểm quyền).
@@ -86,10 +84,8 @@ async fn current(
     principal: &Principal,
     id: Uuid,
 ) -> Result<Option<EditLock>, Error> {
-    let row = Entity::find_by_id((tenant.id().as_uuid(), id))
-        .scoped(tenant)
-        .one(tenant.database().read())
-        .await?;
+    let row =
+        tenant.db().read().find::<EditLockRow>().filter(EditLockRow::ENTRY_ID.eq(id)).one().await?;
     Ok(row.filter(|row| row.expires_at > now()).map(|row| view(row, principal)))
 }
 
@@ -115,36 +111,51 @@ impl ContentService {
     ) -> Result<EditLock, Error> {
         self.require_editable(tenant, principal, id).await?;
         let now = now();
-        let row = edit_lock::ActiveModel {
-            tenant_id: Set(tenant.id().as_uuid()),
-            entry_id: Set(id),
-            user_id: Set(principal.user_id()),
-            api_key_id: Set(principal.credential_id()),
-            acquired_at: Set(now),
-            expires_at: Set(now + SignedDuration::from_secs(EDIT_LOCK_SECONDS)),
+        let expires_at = now + Duration::from_secs(EDIT_LOCK_SECONDS);
+        let row = EditLockRow {
+            tenant_id: tenant.id().into(),
+            entry_id: id,
+            user_id: principal.user_id(),
+            api_key_id: principal.credential_id(),
+            acquired_at: now,
+            expires_at,
         };
-        // Chỉ đè dòng cũ khi nó đã hết hạn hay là của chính người gọi. Gia hạn giữ `acquired_at`
-        // cũ; chiếm lại khoá hết hạn của người khác thì `acquired_at` mới.
-        // `ColumnTrait` ghi cột kèm tên bảng: trong `DO UPDATE … WHERE` đó là dòng đang có.
-        let takeover = Column::ExpiresAt.lte(now);
-        let renewal = owned_by(principal);
-        let acquired_at = Expr::case(takeover.clone(), Expr::val(now))
-            .finally(Expr::col((Entity, Column::AcquiredAt)));
-        Entity::insert(row)
-            .on_conflict(
-                OnConflict::columns([Column::TenantId, Column::EntryId])
-                    .update_columns([Column::UserId, Column::ApiKeyId, Column::ExpiresAt])
-                    .value(Column::AcquiredAt, acquired_at)
-                    .action_cond_where(Condition::any().add(takeover).add(renewal))
-                    .to_owned(),
-            )
-            .exec_without_returning(tenant.database().write())
+        let transaction = tenant.db().begin_write().await?;
+        let inserted = transaction
+            .insert(row.clone())
+            .on_conflict_do_nothing([EditLockRow::TENANT_ID.key(), EditLockRow::ENTRY_ID.key()])
+            .exec()
             .await?;
-        let stored = Entity::find_by_id((tenant.id().as_uuid(), id))
-            .scoped(tenant)
-            .one(tenant.database().write())
-            .await?
-            .ok_or_else(|| entry_not_found(id))?;
+        let stored = if inserted > 0 {
+            row
+        } else {
+            // Đã có dòng: khoá nó rồi chỉ đè khi nó đã hết hạn hay là của chính người gọi. Gia hạn giữ
+            // `acquired_at` cũ; chiếm lại khoá hết hạn của người khác thì `acquired_at` mới.
+            let held = transaction
+                .find::<EditLockRow>()
+                .for_update()
+                .filter(EditLockRow::ENTRY_ID.eq(id))
+                .one()
+                .await?
+                .ok_or_else(|| entry_not_found(id))?;
+            let takeover = held.expires_at <= now;
+            if takeover || holds(&held, principal) {
+                let acquired_at = if takeover { now } else { held.acquired_at };
+                transaction
+                    .update::<EditLockRow>()
+                    .set(EditLockRow::USER_ID, principal.user_id())
+                    .set(EditLockRow::API_KEY_ID, principal.credential_id())
+                    .set(EditLockRow::EXPIRES_AT, expires_at)
+                    .set(EditLockRow::ACQUIRED_AT, acquired_at)
+                    .filter(EditLockRow::ENTRY_ID.eq(id))
+                    .exec()
+                    .await?;
+                EditLockRow { acquired_at, ..row }
+            } else {
+                held
+            }
+        };
+        transaction.commit().await?;
         let lock = view(stored, principal);
         if lock.mine { Ok(lock) } else { Err(locked(&lock)) }
     }
@@ -158,13 +169,15 @@ impl ContentService {
         id: Uuid,
     ) -> Result<(), Error> {
         self.require_editable(tenant, principal, id).await?;
-        let removed = Entity::delete_many()
-            .filter(Column::EntryId.eq(id))
+        let transaction = tenant.db().begin_write().await?;
+        let removed = transaction
+            .delete::<EditLockRow>()
+            .filter(EditLockRow::ENTRY_ID.eq(id))
             .filter(owned_by(principal))
-            .scoped(tenant)
-            .exec(tenant.database().write())
+            .exec()
             .await?;
-        if removed.rows_affected > 0 {
+        transaction.commit().await?;
+        if removed > 0 {
             return Ok(());
         }
         match current(tenant, principal, id).await? {

@@ -3,28 +3,23 @@
 //! cho mỗi việc, chịu được gọi lại.
 //!
 //! Không bao giờ bán quá tồn: mỗi phần giữ là MỘT câu `UPDATE … SET available = available − q
-//! WHERE … AND available >= q` (`rows::adjust`). Chọn kho đọc `available` trong transaction rồi để
+//! WHERE … AND available >= q` (`adjust` của `db`). Chọn kho đọc `available` trong transaction rồi để
 //! câu đó làm trọng tài: đọc đã cũ (Postgres, bên khác vừa giữ) thì câu trả 0 dòng, cả transaction
 //! bỏ, chạy lại với số đọc mới (tối đa [`PLAN_ATTEMPTS`] lần) — không "cộng bù" bằng tay.
 //!
-//! Mọi chuyển trạng thái khoá dòng chỗ giữ trước (`rows::lock_one`): xác nhận, trả, xuất, hết hạn
+//! Mọi chuyển trạng thái khoá dòng chỗ giữ trước (`for_update`): xác nhận, trả, xuất, hết hạn
 //! của cùng một đơn nối đuôi nhau; chỉ bên đổi được trạng thái mới cộng / trừ tồn.
 
+use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
 use std::collections::{BTreeMap, HashMap};
 
 use autoxide_catalog::api::{ProductKind, SaleMode, VariantSnapshot};
+use autoxide_kernel::db::{Bounds, Handle, InTenant, Queries as _, TenantTx};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::reference::{self, Reference, Submitted};
-use autoxide_kernel::rows::{self, Bounds};
-use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext};
-use sea_orm::sea_query::Expr;
-use sea_orm::{
-    ActiveValue::Set, ColumnTrait, ConnectionTrait, DatabaseTransaction, EntityTrait, QueryFilter,
-    QueryOrder,
-};
+use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use serde::Serialize;
 use serde_json::json;
 use uuid::Uuid;
@@ -110,16 +105,15 @@ pub(crate) fn remaining(line: &reservation_line::Model) -> i64 {
 }
 
 /// Đọc chỗ giữ của đơn `order` kèm các dòng.
-pub(crate) async fn load<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
+pub(crate) async fn load<H: Handle<Access = InTenant>>(
+    handle: &H,
     row: reservation::Model,
 ) -> Result<Reservation, Error> {
-    let lines = reservation_line::Entity::find()
-        .filter(reservation_line::Column::ReservationId.eq(row.id))
-        .scoped(tenant)
-        .order_by_asc(reservation_line::Column::Id)
-        .all(connection)
+    let lines = handle
+        .find::<reservation_line::Model>()
+        .filter(reservation_line::Model::RESERVATION_ID.eq(row.id))
+        .order_asc(reservation_line::Model::ID)
+        .all()
         .await?;
     present(row, &lines)
 }
@@ -170,45 +164,39 @@ fn subject(id: Uuid) -> Option<String> {
     Some(format!("inventory.reservation:{id}"))
 }
 
-pub(crate) async fn find_by_order<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
+/// Chỗ giữ của đơn `order` trong transaction ghi; `lock`: khoá dòng tới hết transaction (`FOR UPDATE`).
+pub(crate) async fn find_by_order(
+    transaction: &TenantTx,
     order: Uuid,
     lock: bool,
 ) -> Result<Option<reservation::Model>, Error> {
     let select =
-        reservation::Entity::find().filter(reservation::Column::OrderId.eq(order)).scoped(tenant);
-    Ok(if lock {
-        rows::lock_one(connection, select).await?
-    } else {
-        select.one(connection).await?
-    })
+        transaction.find::<reservation::Model>().filter(reservation::Model::ORDER_ID.eq(order));
+    if lock { select.for_update().one().await } else { select.one().await }
 }
 
 /// Đổi trạng thái chỗ giữ `row` có điều kiện (`WHERE status = <cũ>`); `false`: bên khác đã đổi.
 async fn set_status(
-    transaction: &DatabaseTransaction,
-    tenant: &TenantContext,
+    transaction: &TenantTx,
     row: &reservation::Model,
     to: ReservationStatus,
     reason: Option<ReleaseReason>,
 ) -> Result<bool, Error> {
-    let mut update = reservation::Entity::update_many()
-        .col_expr(reservation::Column::Status, Expr::value(to.as_str()))
-        .col_expr(reservation::Column::UpdatedAt, Expr::value(now()));
+    let mut update = transaction
+        .update::<reservation::Model>()
+        .set(reservation::Model::STATUS, to.as_str().to_owned())
+        .set(reservation::Model::UPDATED_AT, now());
     if to != ReservationStatus::Held {
-        update = update.col_expr(reservation::Column::ExpiresAt, Expr::value(None::<Timestamp>));
+        update = update.set(reservation::Model::EXPIRES_AT, None::<Timestamp>);
     }
     if let Some(reason) = reason {
-        update = update.col_expr(reservation::Column::ReleaseReason, Expr::value(reason.as_str()));
+        update = update.set(reservation::Model::RELEASE_REASON, Some(reason.as_str().to_owned()));
     }
     let changed = update
-        .filter(reservation::Column::Id.eq(row.id))
-        .filter(reservation::Column::Status.eq(row.status.clone()))
-        .scoped(tenant)
-        .exec(transaction)
-        .await?
-        .rows_affected;
+        .filter(reservation::Model::ID.eq(row.id))
+        .filter(reservation::Model::STATUS.eq(row.status.clone()))
+        .exec()
+        .await?;
     Ok(changed == 1)
 }
 
@@ -221,11 +209,12 @@ impl InventoryService {
         fixed: Option<Uuid>,
         province: Option<&str>,
     ) -> Result<(Vec<Uuid>, bool), Error> {
-        let read = tenant.database().read();
-        let own = settings::Entity::find()
-            .filter(settings::Column::OrgId.eq(selling))
-            .scoped(tenant)
-            .one(read)
+        let db = tenant.db();
+        let read = db.read();
+        let own = read
+            .find::<settings::Model>()
+            .filter(settings::Model::ORG_ID.eq(selling))
+            .one()
             .await?;
         let (prefer_nearby, allow_split) =
             own.as_ref().map_or((false, false), |row| (row.prefer_nearby, row.allow_split));
@@ -233,13 +222,13 @@ impl InventoryService {
             self.check_stock_unit(tenant, fixed).await?;
             return Ok((vec![fixed], false));
         }
-        let sources = source::Entity::find()
-            .filter(source::Column::SellingOrgId.eq(selling))
-            .filter(source::Column::Active.eq(true))
-            .scoped(tenant)
-            .order_by_asc(source::Column::Priority)
-            .order_by_asc(source::Column::Id)
-            .all(read)
+        let sources = read
+            .find::<source::Model>()
+            .filter(source::Model::SELLING_ORG_ID.eq(selling))
+            .filter(source::Model::ACTIVE.eq(true))
+            .order_asc(source::Model::PRIORITY)
+            .order_asc(source::Model::ID)
+            .all()
             .await?;
         let mut orgs: Vec<Uuid> = sources.iter().map(|row| row.warehouse_org_id).collect();
         if orgs.is_empty() {
@@ -249,10 +238,10 @@ impl InventoryService {
             orgs.push(selling);
         }
         if prefer_nearby && let Some(province) = province {
-            let rows = settings::Entity::find()
-                .filter(settings::Column::OrgId.is_in(orgs.clone()))
-                .scoped(tenant)
-                .all(read)
+            let rows = read
+                .find::<settings::Model>()
+                .filter(settings::Model::ORG_ID.is_in(orgs.clone()))
+                .all()
                 .await?;
             let near: Vec<Uuid> = rows
                 .iter()
@@ -378,7 +367,7 @@ impl InventoryService {
             problems.push(FieldError::new("expires_at", "range", "must be in the future"));
         }
         fail_if_any(problems)?;
-        if request.expires_at > now() + SignedDuration::from_hours(self.config.max_hold_hours) {
+        if request.expires_at > now() + Duration::from_hours(self.config.max_hold_hours) {
             return Err(Error::new(
                 ErrorKind::Validation,
                 "inventory.hold_too_long",
@@ -413,20 +402,19 @@ impl InventoryService {
         let order_reference =
             Reference::checked(&request.order_id.to_string(), "order_id", &mut Vec::new())
                 .ok_or_else(|| Error::internal("an order id is always a valid reference"))?;
-        let database = tenant.database();
+        let db = tenant.db();
         let (needs, candidates, fingerprint, order_reference) =
             (&needs, &candidates, &fingerprint, &order_reference);
         for _ in 0..PLAN_ATTEMPTS {
-            let outcome = reference::submit_once(database, move || async move {
-                let transaction = database.begin_write().await?;
-                let stored = find_by_order(&transaction, tenant, request.order_id, false)
-                    .await?
-                    .map(|row| {
+            let outcome = crate::service::submit_once(&db, move || async move {
+                let transaction = db.begin_write().await?;
+                let stored =
+                    find_by_order(&transaction, request.order_id, false).await?.map(|row| {
                         let print = row.fingerprint.clone();
                         (row, print)
                     });
                 if let Some(row) = reference::replayed(stored, order_reference, fingerprint)? {
-                    return Ok(Submitted::Replayed(load(&transaction, tenant, row).await?));
+                    return Ok(Submitted::Replayed(load(&transaction, row).await?));
                 }
                 let reservation = self
                     .hold(
@@ -455,7 +443,7 @@ impl InventoryService {
     #[allow(clippy::too_many_arguments)]
     async fn hold(
         &self,
-        transaction: &DatabaseTransaction,
+        transaction: &TenantTx,
         tenant: &TenantContext,
         request: &ReserveRequest,
         needs: &[Need],
@@ -464,11 +452,11 @@ impl InventoryService {
         fingerprint: &str,
     ) -> Result<Reservation, Error> {
         let variant_ids: Vec<Uuid> = needs.iter().map(|need| need.variant).collect();
-        let levels = level::Entity::find()
-            .filter(level::Column::OrgId.is_in(candidates.to_vec()))
-            .filter(level::Column::VariantId.is_in(variant_ids))
-            .scoped(tenant)
-            .all(transaction)
+        let levels = transaction
+            .find::<level::Model>()
+            .filter(level::Model::ORG_ID.is_in(candidates.to_vec()))
+            .filter(level::Model::VARIANT_ID.is_in(variant_ids))
+            .all()
             .await?;
         let mut available: HashMap<(Uuid, Uuid), i64> =
             levels.iter().map(|row| ((row.org_id, row.variant_id), row.available)).collect();
@@ -497,59 +485,51 @@ impl InventoryService {
         for (level, pick) in &ordered {
             let bounds =
                 if needs[pick.need].negative_ok { Bounds::ANY } else { Bounds::NON_NEGATIVE };
-            if !stock::move_available(
-                transaction,
-                tenant,
-                &mut touched,
-                *level,
-                -pick.quantity,
-                bounds,
-            )
-            .await?
+            if !stock::move_available(transaction, &mut touched, *level, -pick.quantity, bounds)
+                .await?
             {
                 return Err(stale());
             }
         }
         let stamp = now();
-        let row = reservation::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            tenant_id: Set(tenant.id().as_uuid()),
-            order_id: Set(request.order_id),
-            selling_org_id: Set(request.selling_org_id.as_uuid()),
-            status: Set(ReservationStatus::Held.as_str().to_owned()),
-            expires_at: Set(Some(request.expires_at)),
-            fingerprint: Set(fingerprint.to_owned()),
-            release_reason: Set(None),
-            created_at: Set(stamp),
-            updated_at: Set(stamp),
+        let row = reservation::Model {
+            id: Uuid::now_v7(),
+            tenant_id: tenant.id().into(),
+            order_id: request.order_id,
+            selling_org_id: request.selling_org_id.as_uuid(),
+            status: ReservationStatus::Held.as_str().to_owned(),
+            expires_at: Some(request.expires_at),
+            fingerprint: fingerprint.to_owned(),
+            release_reason: None,
+            created_at: stamp,
+            updated_at: stamp,
         };
-        let row = reservation::Entity::insert(row).exec_with_returning(transaction).await?;
+        transaction.insert(row.clone()).exec().await?;
         let mut lines = Vec::with_capacity(picks.len());
         // Dòng lưu theo thứ tự dòng đơn (không theo thứ tự khoá).
         let mut by_need: Vec<&(Uuid, &Pick)> = ordered.iter().collect();
         by_need.sort_by_key(|(_, pick)| pick.need);
         for (level, pick) in by_need {
             let need = &needs[pick.need];
-            let line = reservation_line::ActiveModel {
-                id: Set(Uuid::now_v7()),
-                tenant_id: Set(tenant.id().as_uuid()),
-                reservation_id: Set(row.id),
-                line_key: Set(need.line_key.clone()),
-                variant_id: Set(need.variant),
-                bundle_variant_id: Set(need.bundle),
-                per_unit: Set(need.per_unit),
-                level_id: Set(*level),
-                org_id: Set(pick.org),
-                quantity: Set(pick.quantity),
-                fulfilled_quantity: Set(0),
-                released_quantity: Set(0),
-                backordered: Set(pick.backordered),
-                preordered: Set(need.preorder),
-                allocated_quantity: Set(0),
+            let line = reservation_line::Model {
+                id: Uuid::now_v7(),
+                tenant_id: tenant.id().into(),
+                reservation_id: row.id,
+                line_key: need.line_key.clone(),
+                variant_id: need.variant,
+                bundle_variant_id: need.bundle,
+                per_unit: need.per_unit,
+                level_id: *level,
+                org_id: pick.org,
+                quantity: pick.quantity,
+                fulfilled_quantity: 0,
+                released_quantity: 0,
+                backordered: pick.backordered,
+                preordered: need.preorder,
+                allocated_quantity: 0,
             };
-            lines.push(
-                reservation_line::Entity::insert(line).exec_with_returning(transaction).await?,
-            );
+            transaction.insert(line.clone()).exec().await?;
+            lines.push(line);
         }
         let reservation = present(row, &lines)?;
         self.outbox
@@ -571,44 +551,39 @@ impl InventoryService {
         tenant: &TenantContext,
         order: Uuid,
     ) -> Result<Reservation, Error> {
-        let database = tenant.database();
-        database
-            .write_with_retry(move || async move {
-                let transaction = database.begin_write().await?;
-                let row = find_by_order(&transaction, tenant, order, true)
-                    .await?
-                    .ok_or_else(|| not_found(order))?;
-                match status_of(&row)? {
-                    ReservationStatus::Held => {}
-                    ReservationStatus::Confirmed | ReservationStatus::Fulfilled => {
-                        return load(&transaction, tenant, row).await;
-                    }
-                    ReservationStatus::Released | ReservationStatus::Expired => {
-                        return Err(expired(order));
-                    }
+        let db = tenant.db();
+        db.write_with_retry(move || async move {
+            let transaction = db.begin_write().await?;
+            let row =
+                find_by_order(&transaction, order, true).await?.ok_or_else(|| not_found(order))?;
+            match status_of(&row)? {
+                ReservationStatus::Held => {}
+                ReservationStatus::Confirmed | ReservationStatus::Fulfilled => {
+                    return load(&transaction, row).await;
                 }
-                if !set_status(&transaction, tenant, &row, ReservationStatus::Confirmed, None)
-                    .await?
-                {
-                    return Err(Error::internal("a locked reservation changed under its lock"));
+                ReservationStatus::Released | ReservationStatus::Expired => {
+                    return Err(expired(order));
                 }
-                let row = find_by_order(&transaction, tenant, order, false)
-                    .await?
-                    .ok_or_else(|| not_found(order))?;
-                let reservation = load(&transaction, tenant, row).await?;
-                self.outbox
-                    .record(
-                        &transaction,
-                        tenant,
-                        Actor::system(),
-                        subject(reservation.id),
-                        &events::ReservationConfirmed(Change::after(snapshot(&reservation))),
-                    )
-                    .await?;
-                transaction.commit().await?;
-                Ok(reservation)
-            })
-            .await
+            }
+            if !set_status(&transaction, &row, ReservationStatus::Confirmed, None).await? {
+                return Err(Error::internal("a locked reservation changed under its lock"));
+            }
+            let row =
+                find_by_order(&transaction, order, false).await?.ok_or_else(|| not_found(order))?;
+            let reservation = load(&transaction, row).await?;
+            self.outbox
+                .record(
+                    &transaction,
+                    tenant,
+                    Actor::system(),
+                    subject(reservation.id),
+                    &events::ReservationConfirmed(Change::after(snapshot(&reservation))),
+                )
+                .await?;
+            transaction.commit().await?;
+            Ok(reservation)
+        })
+        .await
     }
 
     /// Trả phần chưa xuất (xem `api::Inventory::release`). `actor`: người gỡ bằng tay, hay hệ thống.
@@ -619,44 +594,41 @@ impl InventoryService {
         reason: ReleaseReason,
         actor: &Actor,
     ) -> Result<Option<Reservation>, Error> {
-        let database = tenant.database();
-        database
-            .write_with_retry(move || async move {
-                let transaction = database.begin_write().await?;
-                let Some(row) = find_by_order(&transaction, tenant, order, true).await? else {
-                    return Ok(None);
-                };
-                let status = status_of(&row)?;
-                let open = matches!(status, ReservationStatus::Held | ReservationStatus::Confirmed);
-                // Hết hạn chỉ áp cho chỗ còn `held` và đã quá hạn (job và `confirm` đua nhau: bên
-                // khoá trước thắng, bên sau thấy trạng thái mới).
-                let due = row.expires_at.is_some_and(|at| at <= now());
-                if !open
-                    || (reason == ReleaseReason::Expired
-                        && (status != ReservationStatus::Held || !due))
-                {
-                    return Ok(Some(load(&transaction, tenant, row).await?));
-                }
-                let reservation =
-                    self.release_locked(&transaction, tenant, row, reason, actor).await?;
-                transaction.commit().await?;
-                Ok(Some(reservation))
-            })
-            .await
+        let db = tenant.db();
+        db.write_with_retry(move || async move {
+            let transaction = db.begin_write().await?;
+            let Some(row) = find_by_order(&transaction, order, true).await? else {
+                return Ok(None);
+            };
+            let status = status_of(&row)?;
+            let open = matches!(status, ReservationStatus::Held | ReservationStatus::Confirmed);
+            // Hết hạn chỉ áp cho chỗ còn `held` và đã quá hạn (job và `confirm` đua nhau: bên
+            // khoá trước thắng, bên sau thấy trạng thái mới).
+            let due = row.expires_at.is_some_and(|at| at <= now());
+            if !open
+                || (reason == ReleaseReason::Expired && (status != ReservationStatus::Held || !due))
+            {
+                return Ok(Some(load(&transaction, row).await?));
+            }
+            let reservation = self.release_locked(&transaction, tenant, row, reason, actor).await?;
+            transaction.commit().await?;
+            Ok(Some(reservation))
+        })
+        .await
     }
 
     async fn release_locked(
         &self,
-        transaction: &DatabaseTransaction,
+        transaction: &TenantTx,
         tenant: &TenantContext,
         row: reservation::Model,
         reason: ReleaseReason,
         actor: &Actor,
     ) -> Result<Reservation, Error> {
-        let mut lines = reservation_line::Entity::find()
-            .filter(reservation_line::Column::ReservationId.eq(row.id))
-            .scoped(tenant)
-            .all(transaction)
+        let mut lines = transaction
+            .find::<reservation_line::Model>()
+            .filter(reservation_line::Model::RESERVATION_ID.eq(row.id))
+            .all()
             .await?;
         lines.sort_by_key(|line| line.level_id);
         let mut touched = Touched::default();
@@ -668,28 +640,18 @@ impl InventoryService {
                 continue;
             }
             if line.preordered {
-                crate::preorders::give_back(transaction, tenant, line.variant_id, left).await?;
+                crate::preorders::give_back(transaction, line.variant_id, left).await?;
             }
-            if !stock::move_available(
-                transaction,
-                tenant,
-                &mut touched,
-                line.level_id,
-                left,
-                Bounds::ANY,
-            )
-            .await?
+            if !stock::move_available(transaction, &mut touched, line.level_id, left, Bounds::ANY)
+                .await?
             {
                 return Err(Error::internal("available stock would overflow"));
             }
-            reservation_line::Entity::update_many()
-                .col_expr(
-                    reservation_line::Column::ReleasedQuantity,
-                    Expr::value(line.released_quantity + left),
-                )
-                .filter(reservation_line::Column::Id.eq(line.id))
-                .scoped(tenant)
-                .exec(transaction)
+            transaction
+                .update::<reservation_line::Model>()
+                .set(reservation_line::Model::RELEASED_QUANTITY, line.released_quantity + left)
+                .filter(reservation_line::Model::ID.eq(line.id))
+                .exec()
                 .await?;
         }
         let to = if reason == ReleaseReason::Expired {
@@ -699,15 +661,16 @@ impl InventoryService {
         } else {
             ReservationStatus::Released
         };
-        if !set_status(transaction, tenant, &row, to, Some(reason)).await? {
+        if !set_status(transaction, &row, to, Some(reason)).await? {
             return Err(Error::internal("a locked reservation changed under its lock"));
         }
-        let row = reservation::Entity::find_by_id(row.id)
-            .scoped(tenant)
-            .one(transaction)
+        let row = transaction
+            .find::<reservation::Model>()
+            .filter(reservation::Model::ID.eq(row.id))
+            .one()
             .await?
             .ok_or_else(|| Error::internal("reservation vanished under its lock"))?;
-        let reservation = load(transaction, tenant, row).await?;
+        let reservation = load(transaction, row).await?;
         let mut after = snapshot(&reservation);
         after["reason"] = json!(reason.as_str());
         let change = Change::after(after);
@@ -771,47 +734,51 @@ impl InventoryService {
             None => reference::fingerprint(&request.lines)?,
         };
         // Cờ lô / serial của các biến thể trong chỗ giữ: hỏi `Catalog` TRƯỚC transaction.
-        let variant_ids: Vec<Uuid> =
-            match find_by_order(tenant.database().read(), tenant, request.order_id, false).await? {
-                Some(row) => reservation_line::Entity::find()
-                    .filter(reservation_line::Column::ReservationId.eq(row.id))
-                    .scoped(tenant)
-                    .all(tenant.database().read())
-                    .await?
-                    .into_iter()
-                    .map(|line| line.variant_id)
-                    .collect(),
-                None => Vec::new(),
-            };
+        let db = tenant.db();
+        let read = db.read();
+        let found = read
+            .find::<reservation::Model>()
+            .filter(reservation::Model::ORDER_ID.eq(request.order_id))
+            .one()
+            .await?;
+        let variant_ids: Vec<Uuid> = match found {
+            Some(row) => read
+                .find::<reservation_line::Model>()
+                .filter(reservation_line::Model::RESERVATION_ID.eq(row.id))
+                .all()
+                .await?
+                .into_iter()
+                .map(|line| line.variant_id)
+                .collect(),
+            None => Vec::new(),
+        };
         let variants = if variant_ids.is_empty() {
             HashMap::new()
         } else {
             self.variants(tenant, &variant_ids).await?
         };
-        let database = tenant.database();
         let (key, fingerprint, variants) = (&key, &fingerprint, &variants);
-        database
-            .write_with_retry(move || async move {
-                let transaction = database.begin_write().await?;
+        db.write_with_retry(move || async move {
+                let transaction = db.begin_write().await?;
                 let order = request.order_id;
-                let row = find_by_order(&transaction, tenant, order, true)
+                let row = find_by_order(&transaction, order, true)
                     .await?
                     .ok_or_else(|| not_found(order))?;
-                let done = fulfilment::Entity::find()
-                    .filter(fulfilment::Column::ReservationId.eq(row.id))
-                    .filter(fulfilment::Column::FulfilmentKey.eq(key.as_str()))
-                    .scoped(tenant)
-                    .one(&transaction)
+                let done = transaction
+                    .find::<fulfilment::Model>()
+                    .filter(fulfilment::Model::RESERVATION_ID.eq(row.id))
+                    .filter(fulfilment::Model::FULFILMENT_KEY.eq(key.as_str().to_owned()))
+                    .one()
                     .await?
                     .map(|done| ((), done.fingerprint));
                 if reference::replayed(done, key, fingerprint)?.is_some() {
-                    return load(&transaction, tenant, row).await;
+                    return load(&transaction, row).await;
                 }
                 let status = status_of(&row)?;
                 // Event giao hàng tới khi chỗ giữ đã xuất hết (tới lại, hay sau lần giao khác): không còn gì để xuất.
                 if delivery.is_some() && status == ReservationStatus::Fulfilled {
                     tracing::debug!(order_id = %order, "reservation already fulfilled; nothing to issue");
-                    return load(&transaction, tenant, row).await;
+                    return load(&transaction, row).await;
                 }
                 // Nhân viên đã trả tay chỗ giữ (đối soát tay hàng đã giao, xem docs/INVENTORY.md): xong, không xuất.
                 if delivery.is_some()
@@ -827,7 +794,7 @@ impl InventoryService {
                         reservation_id = %row.id,
                         "goods delivered after staff released the reservation; nothing issued, check that the sale was recorded with an adjustment"
                     );
-                    return load(&transaction, tenant, row).await;
+                    return load(&transaction, row).await;
                 }
                 // Chỗ giữ HỆ THỐNG tự trả (hết hạn giữ, thanh toán lỗi) mà hàng vẫn tới tay người mua (vd chuyển
                 // khoản tới muộn): hàng vật lý đã đi, nên event giao hàng vẫn xuất phần đã trả lại, trừ thẳng tồn
@@ -843,17 +810,16 @@ impl InventoryService {
                 if !lapsed && !matches!(status, ReservationStatus::Held | ReservationStatus::Confirmed) {
                     return Err(expired(order));
                 }
-                let lines = reservation_line::Entity::find()
-                    .filter(reservation_line::Column::ReservationId.eq(row.id))
-                    .scoped(tenant)
-                    .order_by_asc(reservation_line::Column::Id)
-                    .all(&transaction)
+                let lines = transaction
+                    .find::<reservation_line::Model>()
+                    .filter(reservation_line::Model::RESERVATION_ID.eq(row.id))
+                    .order_asc(reservation_line::Model::ID)
+                    .all()
                     .await?;
                 let plan = match delivery {
                     Some(wanted) => {
                         let plan = crate::delivery::plan(
                             &transaction,
-                            tenant,
                             order,
                             &lines,
                             variants,
@@ -862,7 +828,7 @@ impl InventoryService {
                         )
                         .await?;
                         if plan.is_empty() {
-                            return load(&transaction, tenant, row).await;
+                            return load(&transaction, row).await;
                         }
                         if lapsed {
                             tracing::warn!(
@@ -912,32 +878,29 @@ impl InventoryService {
                         .await?;
                     let done = fulfilled.entry(take.index).or_default();
                     *done += quantity;
-                    let mut update = reservation_line::Entity::update_many().col_expr(
-                        reservation_line::Column::FulfilledQuantity,
-                        Expr::value(line.fulfilled_quantity + *done),
+                    let mut update = transaction.update::<reservation_line::Model>().set(
+                        reservation_line::Model::FULFILLED_QUANTITY,
+                        line.fulfilled_quantity + *done,
                     );
                     if lapsed {
-                        update = update.col_expr(
-                            reservation_line::Column::ReleasedQuantity,
-                            Expr::value(line.released_quantity - *done),
+                        update = update.set(
+                            reservation_line::Model::RELEASED_QUANTITY,
+                            line.released_quantity - *done,
                         );
                     }
-                    update
-                        .filter(reservation_line::Column::Id.eq(line.id))
-                        .scoped(tenant)
-                        .exec(&transaction)
-                        .await?;
+                    update.filter(reservation_line::Model::ID.eq(line.id)).exec().await?;
                 }
-                fulfilment::Entity::insert(fulfilment::ActiveModel {
-                    id: Set(Uuid::now_v7()),
-                    tenant_id: Set(tenant.id().as_uuid()),
-                    reservation_id: Set(row.id),
-                    fulfilment_key: Set(key.as_str().to_owned()),
-                    fingerprint: Set(fingerprint.clone()),
-                    created_at: Set(now()),
-                })
-                .exec_without_returning(&transaction)
-                .await?;
+                transaction
+                    .insert(fulfilment::Model {
+                        id: Uuid::now_v7(),
+                        tenant_id: tenant.id().into(),
+                        reservation_id: row.id,
+                        fulfilment_key: key.as_str().to_owned(),
+                        fingerprint: fingerprint.clone(),
+                        created_at: now(),
+                    })
+                    .exec()
+                    .await?;
                 let finished = lines.iter().enumerate().all(|(index, line)| {
                     remaining(line) - fulfilled.get(&index).copied().unwrap_or(0) == 0
                 });
@@ -949,16 +912,17 @@ impl InventoryService {
                 // Chỗ giữ đã hết hạn / đã trả giữ nguyên trạng thái (lịch sử); dòng `sale` vẫn ghi ở trên.
                 if !lapsed
                     && to.as_str() != row.status
-                    && !set_status(&transaction, tenant, &row, to, None).await?
+                    && !set_status(&transaction, &row, to, None).await?
                 {
                     return Err(Error::internal("a locked reservation changed under its lock"));
                 }
-                let row = reservation::Entity::find_by_id(row.id)
-                    .scoped(tenant)
-                    .one(&transaction)
+                let row = transaction
+                    .find::<reservation::Model>()
+                    .filter(reservation::Model::ID.eq(row.id))
+                    .one()
                     .await?
                     .ok_or_else(|| not_found(order))?;
-                let reservation = load(&transaction, tenant, row).await?;
+                let reservation = load(&transaction, row).await?;
                 if status == ReservationStatus::Held {
                     self.outbox
                         .record(
@@ -1010,31 +974,31 @@ impl InventoryService {
         self.check_stock_unit(tenant, org).await?;
         let fingerprint = reference::fingerprint(request)?;
         let lines_json = serde_json::to_string(&request.lines).map_err(Error::internal)?;
-        let database = tenant.database();
+        let db = tenant.db();
         let (reference, fingerprint, lines_json, variants) =
             (&reference, &fingerprint, &lines_json, &variants);
-        reference::submit_once(database, move || async move {
-            let transaction = database.begin_write().await?;
-            let stored = restock::Entity::find()
-                .filter(restock::Column::Reference.eq(reference.as_str()))
-                .scoped(tenant)
-                .one(&transaction)
+        crate::service::submit_once(&db, move || async move {
+            let transaction = db.begin_write().await?;
+            let stored = transaction
+                .find::<restock::Model>()
+                .filter(restock::Model::REFERENCE.eq(reference.as_str().to_owned()))
+                .one()
                 .await?
                 .map(|row| ((), row.reference_fingerprint));
             if reference::replayed(stored, reference, fingerprint)?.is_some() {
                 return Ok(Submitted::Replayed(()));
             }
-            let row = restock::ActiveModel {
-                id: Set(Uuid::now_v7()),
-                tenant_id: Set(tenant.id().as_uuid()),
-                reference: Set(reference.as_str().to_owned()),
-                reference_fingerprint: Set(fingerprint.clone()),
-                order_id: Set(request.order_id),
-                org_id: Set(org),
-                lines: Set(lines_json.clone()),
-                created_at: Set(now()),
+            let row = restock::Model {
+                id: Uuid::now_v7(),
+                tenant_id: tenant.id().into(),
+                reference: reference.as_str().to_owned(),
+                reference_fingerprint: fingerprint.clone(),
+                order_id: request.order_id,
+                org_id: org,
+                lines: lines_json.clone(),
+                created_at: now(),
             };
-            let row = restock::Entity::insert(row).exec_with_returning(&transaction).await?;
+            transaction.insert(row.clone()).exec().await?;
             let mut touched = Touched::default();
             let mut sellable: Vec<(Uuid, &crate::api::RestockLine)> = Vec::new();
             for line in request.lines.iter().filter(|line| line.sellable) {

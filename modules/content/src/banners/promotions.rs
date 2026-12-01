@@ -9,14 +9,12 @@
 
 use std::sync::Arc;
 
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, Delivered, EventHandler, Subscription};
-use autoxide_kernel::tenancy::ScopeExt;
-use sea_orm::sea_query::Expr;
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 use serde_json::json;
 
-use crate::entity::banner;
+use crate::entity::banner::BannerRow;
 use crate::events::{self, Change};
 use crate::service::{ContentService, now};
 
@@ -35,7 +33,7 @@ pub(crate) fn subscriptions(service: &Arc<ContentService>) -> Vec<Subscription> 
 
 pub(crate) struct Ended(pub Arc<ContentService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl EventHandler for Ended {
     async fn handle(&self, event: &Delivered) -> Result<(), Error> {
         let Some(id) = event
@@ -60,24 +58,24 @@ impl ContentService {
         id: &str,
     ) -> Result<(), Error> {
         let at = now();
-        let transaction = tenant.database().begin_write().await?;
-        let rows = banner::Entity::find()
-            .scoped(tenant)
-            .filter(banner::Column::LinkKind.eq(kind))
-            .filter(banner::Column::LinkId.eq(id))
-            .filter(banner::Column::Status.ne("archived"))
-            .all(&transaction)
+        let transaction = tenant.db().begin_write().await?;
+        let rows = transaction
+            .find::<BannerRow>()
+            .filter(BannerRow::LINK_KIND.eq(kind.to_owned()))
+            .filter(BannerRow::LINK_ID.eq(Some(id.to_owned())))
+            .filter(BannerRow::STATUS.ne("archived".to_owned()))
+            .all()
             .await?;
         if rows.is_empty() {
             return Ok(());
         }
         let ids: Vec<uuid::Uuid> = rows.iter().map(|row| row.id).collect();
-        banner::Entity::update_many()
-            .col_expr(banner::Column::Status, Expr::value("archived"))
-            .col_expr(banner::Column::UpdatedAt, Expr::value(at))
-            .scoped(tenant)
-            .filter(banner::Column::Id.is_in(ids))
-            .exec(&transaction)
+        transaction
+            .update::<BannerRow>()
+            .set(BannerRow::STATUS, "archived".to_owned())
+            .set(BannerRow::UPDATED_AT, at)
+            .filter(BannerRow::ID.is_in(ids))
+            .exec()
             .await?;
         for row in &rows {
             let event = events::BannerChanged(Change {

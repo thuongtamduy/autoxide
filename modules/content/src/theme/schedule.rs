@@ -4,9 +4,7 @@
 //! để test được; chỉ nhìn tối đa [`HORIZON_DAYS`] ngày tới khi tìm mốc đổi kế tiếp.
 
 use autoxide_kernel::error::FieldError;
-use autoxide_kernel::time::{self, Date, SignedDuration, Timestamp};
-use jiff::civil::{Time, Weekday};
-use jiff::tz::TimeZone;
+use autoxide_kernel::time::{Date, DateTime, Duration, TimeOfDay, TimeZone, Timestamp, Weekday};
 use serde_json::{Map, Value, json};
 
 /// Tìm mốc đổi chủ đề trong chừng này ngày tới (đủ cho mọi lịch `daily` / `weekly`).
@@ -20,8 +18,8 @@ pub(crate) enum Schedule {
         ends_at: Timestamp,
     },
     Repeat {
-        start: Time,
-        end: Time,
+        start: TimeOfDay,
+        end: TimeOfDay,
         days: Option<Vec<Weekday>>,
         from: Option<Date>,
         until: Option<Date>,
@@ -143,8 +141,12 @@ fn moment(
     found
 }
 
-fn clock(object: &Map<String, Value>, key: &str, errors: &mut Vec<FieldError>) -> Option<Time> {
-    let found = object.get(key).and_then(Value::as_str).and_then(time::parse_clock);
+fn clock(
+    object: &Map<String, Value>,
+    key: &str,
+    errors: &mut Vec<FieldError>,
+) -> Option<TimeOfDay> {
+    let found = object.get(key).and_then(Value::as_str).and_then(TimeOfDay::parse_hm);
     if found.is_none() {
         errors.push(FieldError::new(
             format!("schedule.{key}"),
@@ -185,16 +187,14 @@ impl Schedule {
                     {
                         continue;
                     }
-                    if days.as_ref().is_some_and(|days| !days.contains(&date.weekday())) {
+                    if days.as_ref().is_some_and(|days| !days.contains(&date.day_of_week())) {
                         continue;
                     }
-                    let civil = date.to_jiff();
                     // Hết trước giờ bắt đầu: lần chạy qua nửa đêm, kết thúc ngày hôm sau.
-                    let end_day = if end > start { Some(civil) } else { civil.tomorrow().ok() };
+                    let end_day = if end > start { Some(date) } else { date.succ() };
                     let (Some(window_start), Some(window_end)) = (
-                        time::from_local(zone, civil.to_datetime(*start)),
-                        end_day
-                            .and_then(|end_day| time::from_local(zone, end_day.to_datetime(*end))),
+                        zone.to_timestamp(DateTime::new(date, *start)),
+                        end_day.and_then(|end_day| zone.to_timestamp(DateTime::new(end_day, *end))),
                     ) else {
                         // Giờ không có ở địa phương (nhảy giờ mùa hè): bỏ lần đó.
                         continue;
@@ -213,7 +213,7 @@ impl Schedule {
 
     /// Mốc bắt đầu hay kết thúc gần nhất sau `now`, trong [`HORIZON_DAYS`] ngày.
     pub(crate) fn next_boundary(&self, now: Timestamp, zone: &TimeZone) -> Option<Timestamp> {
-        let horizon = now.checked_add(SignedDuration::from_hours(24 * HORIZON_DAYS))?;
+        let horizon = now.checked_add(Duration::from_hours(24 * HORIZON_DAYS))?;
         self.windows(now, zone)
             .into_iter()
             .flat_map(|window| [window.start, window.end])
@@ -238,8 +238,8 @@ impl Schedule {
             Schedule::Repeat { start, end, days, from, until } => {
                 let mut value = json!({
                     "kind": if days.is_some() { "weekly" } else { "daily" },
-                    "start": start.strftime("%H:%M").to_string(),
-                    "end": end.strftime("%H:%M").to_string(),
+                    "start": start.to_hm(),
+                    "end": end.to_hm(),
                 });
                 if let Some(days) = days {
                     value["days"] = json!(
@@ -272,7 +272,7 @@ mod tests {
     }
 
     fn saigon() -> TimeZone {
-        time::zone("Asia/Ho_Chi_Minh").unwrap()
+        TimeZone::get("Asia/Ho_Chi_Minh").unwrap()
     }
 
     #[test]
@@ -318,7 +318,7 @@ mod tests {
         assert!(weekend.current(friday_night, &TimeZone::UTC).is_none());
         // Giờ mùa hè: 09:00 ở New York là 13:00 UTC mùa hè, 14:00 UTC mùa đông.
         let morning = check(&json!({"kind": "daily", "start": "09:00", "end": "10:00"})).unwrap();
-        let york = time::zone("America/New_York").unwrap();
+        let york = TimeZone::get("America/New_York").unwrap();
         assert!(morning.current(at("2027-07-01T13:30:00Z"), &york).is_some());
         assert!(morning.current(at("2027-01-04T14:30:00Z"), &york).is_some());
         assert!(morning.current(at("2027-01-04T13:30:00Z"), &york).is_none());

@@ -97,7 +97,6 @@ use autoxide_kernel::job::{JobRegistration, Schedule};
 use autoxide_kernel::mail::Mailer;
 use autoxide_kernel::migration::prelude::MigrationTrait;
 use autoxide_kernel::module::{Module, StartContext};
-use utoipa_axum::router::OpenApiRouter;
 
 use crate::access::RequestAuthenticator;
 use crate::api_key::ApiKeyService;
@@ -387,8 +386,7 @@ impl Module for AuthModule {
             dynamic_registration: config.oauth_dynamic_registration,
             allow_private_networks: config.oauth_allow_private_networks,
             grant_days: config.oauth_grant_days,
-            access_ttl: SignedDuration::try_from(config.access_token_ttl)
-                .unwrap_or_else(|_| SignedDuration::from_mins(15)),
+            access_ttl: autoxide_kernel::time::Duration::from_std(config.access_token_ttl),
         });
         let oauth = oauth::OAuthService::enabled(
             oauth_config,
@@ -573,6 +571,13 @@ impl Module for AuthModule {
             autoxide_kernel::db::RecordInfo::of::<api_key::entity::KeyRow>(),
             autoxide_kernel::db::RecordInfo::of::<api_key::entity::KeyPermissionRow>(),
             autoxide_kernel::db::RecordInfo::of::<user::entity::UserRow>(),
+            autoxide_kernel::db::RecordInfo::of::<mfa::entity::TotpRow>(),
+            autoxide_kernel::db::RecordInfo::of::<mfa::entity::RecoveryCodeRow>(),
+            autoxide_kernel::db::RecordInfo::of::<passkey::entity::PasskeyRow>(),
+            autoxide_kernel::db::RecordInfo::of::<passkey::entity::CeremonyRow>(),
+            autoxide_kernel::db::RecordInfo::of::<oauth::entity::ClientRow>(),
+            autoxide_kernel::db::RecordInfo::of::<oauth::entity::GrantRow>(),
+            autoxide_kernel::db::RecordInfo::of::<oauth::entity::TokenRow>(),
         ]
     }
 
@@ -661,13 +666,7 @@ impl Module for AuthModule {
         http::oauth::body_limits()
     }
 
-    fn routes(&self) -> OpenApiRouter {
-        // Clone trạng thái chỉ là clone vài `Arc`: tăng bộ đếm tham chiếu, không chép
-        // service.
-        self.state.clone().map_or_else(OpenApiRouter::new, http::routes)
-    }
-
-    // Endpoint đã chuyển sang `#[endpoint]` (bước 71 G2): kernel gộp chúng với `routes` dưới cùng `/api/v1/auth`.
+    // Endpoint của module (`#[endpoint]`), dưới `/api/v1/auth`. Clone trạng thái chỉ là clone vài `Arc`.
     fn endpoints(&self) -> autoxide_kernel::http::Routes {
         self.state.clone().map_or_else(autoxide_kernel::http::Routes::new, http::endpoints)
     }

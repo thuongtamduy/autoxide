@@ -19,7 +19,7 @@ use autoxide_kernel::access::Scope;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Delivered, EventCatalog, EventInfo};
 use autoxide_kernel::http::ClientInfo;
-use autoxide_kernel::module::Module;
+use autoxide_kernel::module::{Manifest, Module};
 use autoxide_kernel::secret::SecretKey;
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgId, OrgTree, TenantContext, root_of};
 use autoxide_kernel::unstable::analytics::{
@@ -82,20 +82,10 @@ pub(super) fn shop_funnels() -> Vec<Funnel> {
 struct Shop;
 
 impl Module for Shop {
-    fn name(&self) -> &'static str {
-        "shop"
-    }
-
-    fn events(&self) -> Vec<EventInfo> {
-        vec![ORDER_PAID]
-    }
-
-    fn analytics_events(&self) -> Vec<AnalyticsEvent> {
-        shop_events()
-    }
-
-    fn funnels(&self) -> Vec<Funnel> {
-        shop_funnels()
+    fn manifest(&self) -> Manifest {
+        Manifest::new("shop", "A test shop that declares analytics events and a funnel.")
+            .events([ORDER_PAID])
+            .unstable(|unstable| unstable.analytics_events(shop_events()).funnels(shop_funnels()))
     }
 }
 
@@ -214,13 +204,32 @@ impl Harness {
         self.service.ingest(&self.tenant, &site, visitor, events, now).await.unwrap()
     }
 
-    /// Mọi dòng của `analytics_events`.
-    pub async fn raw(&self) -> Vec<crate::entity::event::Model> {
-        use sea_orm::{EntityTrait, QueryOrder};
-        crate::entity::event::Entity::find()
-            .order_by_asc(crate::entity::event::Column::Id)
-            .all(self.app.database().read())
+    /// Mọi dòng của `analytics_events` (khách mặc định).
+    pub async fn raw(&self) -> Vec<crate::entity::EventRow> {
+        use autoxide_kernel::db::Queries as _;
+        let read = self.tenant.db().read();
+        read.find::<crate::entity::EventRow>()
+            .order_asc(crate::entity::EventRow::ID)
+            .all()
             .await
             .unwrap()
+    }
+
+    /// Mọi dòng của `analytics_daily` có chiều `dimension` (khách mặc định).
+    pub async fn daily(&self, dimension: Option<&str>) -> Vec<crate::entity::DailyRow> {
+        use crate::entity::DailyRow;
+        use autoxide_kernel::db::Queries as _;
+        let read = self.tenant.db().read();
+        let mut find = read.find::<DailyRow>().order_asc(DailyRow::ID);
+        if let Some(dimension) = dimension {
+            find = find.filter(DailyRow::DIMENSION.eq(dimension.to_owned()));
+        }
+        find.all().await.unwrap()
+    }
+
+    /// Dọn theo hạn lưu lúc `now`.
+    pub async fn cleanup(&self, now: Timestamp) -> crate::privacy::Cleaned {
+        let all = autoxide_testkit::all_tenants(self.app.database());
+        self.service.cleanup(self.app.database(), all, now).await.unwrap()
     }
 }

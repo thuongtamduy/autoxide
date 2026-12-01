@@ -1,16 +1,16 @@
 //! Bảng `content_entries`: bản nháp làm việc của mỗi mục (bài, trang; mỗi bản dịch một dòng).
 
 use autoxide_kernel::time::Timestamp;
-use sea_orm::entity::prelude::*;
+use uuid::Uuid;
 
-#[sea_orm::model]
-#[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-#[sea_orm(table_name = "content_entries")]
-pub struct Model {
-    #[sea_orm(primary_key, auto_increment = false)]
+/// Dòng của `content_entries` (lớp `db` của kernel, D-20261126-kernel-data-layer).
+#[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "content_entries", scope = tenant)]
+pub(crate) struct EntryRow {
+    #[record(primary_key)]
     pub id: Uuid,
     /// Khách sở hữu dòng (bước 33).
-    pub tenant_id: Uuid,
+    pub tenant_id: autoxide_kernel::db::TenantKey,
     /// Nút sở hữu (bước 34); gốc = ID của khách. Luôn có giá trị.
     pub org_id: Option<Uuid>,
     /// `post` hoặc `page`.
@@ -62,12 +62,4 @@ pub struct Model {
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
     pub revised_at: Timestamp,
-}
-
-impl ActiveModelBehavior for ActiveModel {}
-
-impl autoxide_kernel::tenancy::TenantScoped for Entity {
-    fn tenant_column() -> Self::Column {
-        Column::TenantId
-    }
 }

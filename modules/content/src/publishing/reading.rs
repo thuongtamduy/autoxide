@@ -4,12 +4,12 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
+use autoxide_kernel::db::{Cond, Handle, InTenant, Queries as _};
 use autoxide_kernel::error::Error;
 use autoxide_media::api::{MediaRef, MediaVisibility};
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 use uuid::Uuid;
 
-use crate::entity::published;
+use crate::entity::content_type::ContentTypeRow;
 use crate::publishing::Published;
 use crate::service::ContentService;
 use crate::taxonomy::authors::AuthorRef;
@@ -57,18 +57,19 @@ impl ContentService {
             .filter_map(|row| row.type_id)
             .collect();
         if !typed.is_empty() {
-            let types = crate::entity::content_type::Entity::find()
-                .scoped(tenant)
-                .filter(crate::entity::content_type::Column::Id.is_in(typed))
-                .all(tenant.database().read())
+            let types = tenant
+                .db()
+                .read()
+                .find::<ContentTypeRow>()
+                .filter(ContentTypeRow::ID.is_in(typed))
+                .all()
                 .await?;
             for row in types {
                 let target = crate::types::field_target(&row.key);
                 type_keys.insert(row.id, self.custom_fields.public_keys(tenant, &target).await?);
             }
         }
-        let mut authors =
-            crate::taxonomy::authors::authors_of(tenant.database().read(), tenant, &ids).await?;
+        let mut authors = crate::taxonomy::authors::authors_of(&tenant.db().read(), &ids).await?;
         // Ảnh đại diện của tác giả cũng tra qua `media`: ảnh riêng tư thì không lộ cả ID.
         let avatars: Vec<Uuid> =
             authors.values().flatten().filter_map(|author| author.avatar_media_id).collect();
@@ -105,24 +106,11 @@ impl ContentService {
             .collect::<BTreeSet<_>>()
             .into_iter()
             .collect();
-        let siblings = if groups.is_empty() {
-            Vec::new()
-        } else {
-            published::Entity::find()
-                .scoped(tenant)
-                .filter(published::Column::TranslationGroupId.is_in(groups))
-                .filter(published::Column::RestrictedAt.is_null())
-                .all(tenant.database().read())
-                .await?
-        };
-        let mut terms = crate::taxonomy::terms::terms_of(
-            tenant.database().read(),
-            tenant,
-            &ids,
-            &default_locale,
-            &rows,
-        )
-        .await?;
+        let siblings =
+            if groups.is_empty() { Vec::new() } else { public_siblings(tenant, groups).await? };
+        let mut terms =
+            crate::taxonomy::terms::terms_of(&tenant.db().read(), &ids, &default_locale, &rows)
+                .await?;
         // Bản ghi nhúng: mỗi (ngôn ngữ, loại) một lần tra; chỉ giữ đối tượng còn công khai.
         let body_records: Vec<Vec<(String, String)>> =
             rows.iter().map(|row| crate::entries::body::stored_records(&row.body)).collect();
@@ -194,8 +182,8 @@ impl ContentService {
     }
 }
 
-use autoxide_kernel::pagination::{Page, PageRequest, SortValue, fetch_page, fetch_page_by};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::tenancy::TenantContext;
 
 /// Bộ lọc danh sách bài công khai.
 #[derive(Debug, Clone, Default)]
@@ -211,33 +199,70 @@ pub(crate) struct PostFilter {
 /// Bản công khai hiện trên website có chuỗi nút `lineage` (gần nhất trước, D-307): của một nút
 /// trên chuỗi, và không bị một bài cùng ngôn ngữ, cùng đường dẫn ở nút GẦN website hơn che (hai
 /// nút cùng có `/about` thì website chỉ thấy một). Một điều kiện SQL, không đổ dòng ra bộ nhớ.
-pub(crate) fn on_site(lineage: &[Uuid]) -> sea_orm::Condition {
-    use sea_orm::sea_query::{Alias, Expr, ExprTrait, Query};
-    let mut any = sea_orm::Condition::any();
+///
+/// Không dùng subquery tương quan (`NOT EXISTS` nhắc tới dòng ngoài): với mỗi ngôn ngữ `l`, bài ở nút
+/// `lineage[i]` bị che khi `locale = l AND path IN (đường dẫn của ngôn ngữ l ở các nút gần hơn)` — subquery
+/// độc lập, cùng nghĩa vì "cùng ngôn ngữ" đã ghim bằng `locale = l`. `locale`: ngôn ngữ của câu đọc (đã lọc
+/// `locale = …`); `None` (mọi ngôn ngữ) thì đọc trước các ngôn ngữ có bài ở các nút gần hơn (một câu
+/// `GROUP BY`) — ngôn ngữ không có bài nào ở đó thì không gì bị che.
+pub(crate) async fn on_site(
+    read: &impl Handle<Access = InTenant>,
+    lineage: &[Uuid],
+    locale: Option<&str>,
+) -> Result<Cond<Published>, Error> {
+    let mut any = Cond::any();
+    // Mọi nút trừ nút xa nhất là "nút gần hơn" của một nút nào đó.
+    let nearer_all = lineage.split_last().map_or(&[][..], |(_, nearer)| nearer);
+    let locales: Vec<String> = match locale {
+        _ if nearer_all.is_empty() => Vec::new(),
+        Some(locale) => vec![locale.to_owned()],
+        None => read
+            .find::<Published>()
+            .filter(Published::ORG_ID.is_in(nearer_all.iter().copied().map(Some)))
+            .select((Published::LOCALE,))
+            .group_by(Published::LOCALE)
+            .all()
+            .await?
+            .into_iter()
+            .map(|(locale,): (String,)| locale)
+            .collect(),
+    };
     for (at, org) in lineage.iter().enumerate() {
-        let mut here = sea_orm::Condition::all().add(published::Column::OrgId.eq(*org));
+        let mut here = Cond::all().with(Published::ORG_ID.eq(Some(*org)));
         let nearer = &lineage[..at];
-        if !nearer.is_empty() {
-            let shadow = Alias::new("shadow");
-            let same = |column: published::Column| {
-                Expr::col((shadow.clone(), column)).equals((published::Entity, column))
-            };
-            let mut covered = Query::select();
-            covered
-                .expr(Expr::val(1))
-                .from_as(published::Entity, shadow.clone())
-                .and_where(same(published::Column::TenantId))
-                .and_where(same(published::Column::Locale))
-                .and_where(same(published::Column::Path))
-                .and_where(
-                    Expr::col((shadow.clone(), published::Column::OrgId))
-                        .is_in(nearer.iter().copied()),
+        if !nearer.is_empty() && !locales.is_empty() {
+            let mut covered = Cond::any();
+            for locale in &locales {
+                let paths = read
+                    .sub(Published::PATH)
+                    .filter(Published::LOCALE.eq(locale.clone()))
+                    .filter(Published::ORG_ID.is_in(nearer.iter().copied().map(Some)));
+                covered = covered.with(
+                    Cond::all()
+                        .with(Published::LOCALE.eq(locale.clone()))
+                        .with(Published::PATH.in_sub(paths)),
                 );
-            here = here.add(Expr::exists(covered).not());
+            }
+            here = here.with(!covered);
         }
-        any = any.add(here);
+        any = any.with(here);
     }
-    any
+    Ok(any)
+}
+
+/// Các bản công khai (không bị ẩn) của các nhóm bản dịch `groups`.
+async fn public_siblings(
+    tenant: &TenantContext,
+    groups: Vec<Uuid>,
+) -> Result<Vec<Published>, Error> {
+    tenant
+        .db()
+        .read()
+        .find::<Published>()
+        .filter(Published::TRANSLATION_GROUP_ID.is_in(groups))
+        .filter(Published::RESTRICTED_AT.is_null())
+        .all()
+        .await
 }
 
 impl ContentService {
@@ -263,19 +288,21 @@ impl ContentService {
         filter: &PostFilter,
         page: &PageRequest,
     ) -> Result<Page<Published>, Error> {
-        let mut select = published::Entity::find()
-            .scoped(tenant)
-            .filter(published::Column::RestrictedAt.is_null())
-            .filter(published::Column::Kind.eq("post"))
-            .filter(published::Column::Locale.eq(filter.locale.as_str()))
-            .filter(on_site(&filter.site));
+        let db = tenant.db();
+        let read = db.read();
+        let site = on_site(&read, &filter.site, Some(&filter.locale)).await?;
+        let mut select = read
+            .find::<Published>()
+            .filter(Published::RESTRICTED_AT.is_null())
+            .filter(Published::KIND.eq("post".to_owned()))
+            .filter(Published::LOCALE.eq(filter.locale.clone()))
+            .filter(site);
         if let Some(term) = filter.term_id {
-            select = select.filter(crate::taxonomy::terms::published_has_term(tenant, term));
+            select = select.filter(crate::taxonomy::terms::published_has_term(&read, term));
         }
         if let Some(author) = filter.author_id {
-            select = select.filter(crate::taxonomy::authors::published_has_author(tenant, author));
+            select = select.filter(crate::taxonomy::authors::published_has_author(&read, author));
         }
-        let read = tenant.database().read();
         if let Some(search) = filter.search.as_deref().filter(|search| !search.trim().is_empty()) {
             // Chỉ mục từ (PT-15): tối đa `MATCH_CAP` bài khớp mới nhất — đã lọc website, chuyên mục, tác giả trước khi
             // cắt — rồi lọc tiếp như mọi trang.
@@ -289,19 +316,17 @@ impl ContentService {
             };
             let query = super::words::WordQuery::parse(search);
             let ids = super::words::matching_ids(tenant, matching, &query).await?;
-            select = select.filter(published::Column::EntryId.is_in(ids));
+            select = select.filter(Published::ENTRY_ID.is_in(ids));
         }
-        let key = |row: &Published| SortValue::Time(row.published_at);
-        fetch_page_by(
-            select,
-            published::Column::PublishedAt,
-            key,
-            published::Column::EntryId,
-            |row| row.entry_id,
-            page,
-            read,
-        )
-        .await
+        select
+            .page_by_keyed(
+                Published::PUBLISHED_AT,
+                |row| row.published_at,
+                Published::ENTRY_ID,
+                |row| row.entry_id,
+                page,
+            )
+            .await
     }
 
     /// Mọi mục công khai (một ngôn ngữ, hay mọi ngôn ngữ), cho sitemap; theo ID.
@@ -312,28 +337,24 @@ impl ContentService {
         locales: Option<&[String]>,
         page: &PageRequest,
     ) -> Result<Page<Published>, Error> {
-        let mut select = published::Entity::find()
-            .scoped(tenant)
-            .filter(published::Column::RestrictedAt.is_null())
-            .filter(on_site(&site.lineage_ids()))
+        let db = tenant.db();
+        let read = db.read();
+        let on_site = on_site(&read, &site.lineage_ids(), None).await?;
+        let mut select = read
+            .find::<Published>()
+            .filter(Published::RESTRICTED_AT.is_null())
+            .filter(on_site)
             // Mục của loại không có trang (đường dẫn nội bộ `~…`) hay loại đã tắt không vào sitemap.
-            .filter(published::Column::Path.starts_with("/"))
-            .filter(crate::types::public::type_is_active(tenant));
+            .filter(Published::PATH.starts_with("/"))
+            .filter(crate::types::public::type_is_active(&read).await?);
         // Sandbox (D-232): sitemap rỗng — bản thử không được máy tìm kiếm thu thập.
         if tenant.is_sandbox() {
-            select = select.filter(published::Column::EntryId.is_null());
+            select = select.filter(Cond::any());
         }
         if let Some(locales) = locales {
-            select = select.filter(published::Column::Locale.is_in(locales.iter().cloned()));
+            select = select.filter(Published::LOCALE.is_in(locales.iter().cloned()));
         }
-        fetch_page(
-            select,
-            published::Column::EntryId,
-            |row| row.entry_id,
-            page,
-            tenant.database().read(),
-        )
-        .await
+        select.page_keyed(Published::ENTRY_ID, |row| row.entry_id, page).await
     }
 
     /// Một trang bài của `locale`, mới đăng trước (như `public_posts`), cho feed.
@@ -367,12 +388,7 @@ impl ContentService {
         if groups.is_empty() {
             return Ok(HashMap::new());
         }
-        let siblings = published::Entity::find()
-            .scoped(tenant)
-            .filter(published::Column::TranslationGroupId.is_in(groups))
-            .filter(published::Column::RestrictedAt.is_null())
-            .all(tenant.database().read())
-            .await?;
+        let siblings = public_siblings(tenant, groups).await?;
         Ok(rows
             .iter()
             .map(|row| {

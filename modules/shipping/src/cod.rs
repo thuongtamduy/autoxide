@@ -15,25 +15,21 @@
 //! Số tiền COD lấy từ yêu cầu giao (của `orders`), không từ webhook hay bảng kê của hãng.
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::{Queries, TenantKey, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::job::EnqueueOptions;
 use autoxide_kernel::money::Money;
-use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
+use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::secret::sha256;
-use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext};
-use autoxide_kernel::time::Date;
+use autoxide_kernel::tenancy::{OrgId, TenantContext};
+use autoxide_kernel::time::{Date, Duration};
 use autoxide_ledger::api::Side;
-use jiff::SignedDuration;
-use sea_orm::sea_query::Expr;
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, Condition, EntityTrait, QueryFilter, QueryOrder, Set,
-};
 use uuid::Uuid;
 
 use crate::api::{CodStatement, CodStatementLine, ShipmentStatus, events as names};
 use crate::carriers::within;
-use crate::entity::{cod_discrepancy, cod_statement, cod_statement_line, shipment};
+use crate::entity::{CodDiscrepancyRow, CodStatementLineRow, CodStatementRow, ShipmentRow};
 use crate::errors;
 use crate::events::RecordNamed;
 use crate::jobs::SettleCod;
@@ -125,8 +121,7 @@ impl ShippingService {
             tracing::warn!(shipment_id = %shipment_id, "cash on delivery collected but the ledger module is not installed");
             return Ok(());
         };
-        let row =
-            crate::shipments::find_shipment(tenant.database().read(), tenant, shipment_id).await?;
+        let row = crate::shipments::find_shipment(&tenant.db().read(), shipment_id).await?;
         let (Some(minor), Some(account)) = (row.cod_minor, row.carrier_account_id) else {
             return Ok(());
         };
@@ -156,15 +151,15 @@ impl ShippingService {
         principal: &Principal,
         account_id: Uuid,
         statement: CodStatement,
-    ) -> Result<(cod_statement::Model, bool), Error> {
-        let account =
-            crate::carriers::find_account(tenant.database().read(), tenant, account_id).await?;
+    ) -> Result<(CodStatementRow, bool), Error> {
+        let read = tenant.db().read();
+        let account = crate::carriers::find_account(&read, account_id).await?;
         let hash = content_hash(&statement);
-        if let Some(existing) = cod_statement::Entity::find()
-            .filter(cod_statement::Column::CarrierAccountId.eq(account_id))
-            .filter(cod_statement::Column::StatementReference.eq(&statement.reference))
-            .scoped(tenant)
-            .one(tenant.database().read())
+        if let Some(existing) = read
+            .find::<CodStatementRow>()
+            .filter(CodStatementRow::CARRIER_ACCOUNT_ID.eq(account_id))
+            .filter(CodStatementRow::STATEMENT_REFERENCE.eq(statement.reference.clone()))
+            .one()
             .await?
         {
             return if existing.content_hash == hash {
@@ -183,15 +178,15 @@ impl ShippingService {
         let total_fee = Money::sum(currency, statement.lines.iter().map(|line| line.fee))?.minor();
         let at = now();
         let id = Uuid::now_v7();
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         let mut mismatches = 0usize;
         let mut settled = Vec::new();
         for (position, line) in statement.lines.iter().enumerate() {
-            let found = shipment::Entity::find()
-                .filter(shipment::Column::CarrierCode.eq(&account.carrier_code))
-                .filter(shipment::Column::TrackingNumber.eq(&line.tracking_number))
-                .scoped(tenant)
-                .one(&transaction)
+            let found = transaction
+                .find::<ShipmentRow>()
+                .filter(ShipmentRow::CARRIER_CODE.eq(Some(account.carrier_code.clone())))
+                .filter(ShipmentRow::TRACKING_NUMBER.eq(Some(line.tracking_number.clone())))
+                .one()
                 .await?;
             let kind = match &found {
                 None => "unknown_tracking",
@@ -208,19 +203,20 @@ impl ShippingService {
                 Some(_) => "matched",
             };
             let line_id = Uuid::now_v7();
-            cod_statement_line::ActiveModel {
-                id: Set(line_id),
-                tenant_id: Set(tenant.id().as_uuid()),
-                statement_id: Set(id),
-                position: Set(i32::try_from(position + 1).unwrap_or(i32::MAX)),
-                tracking_number: Set(line.tracking_number.chars().take(100).collect()),
-                cod_minor: Set(line.cod.minor()),
-                fee_minor: Set(line.fee.minor()),
-                shipment_id: Set(found.as_ref().map(|row| row.id)),
-                match_kind: Set(kind.to_owned()),
-            }
-            .insert(&transaction)
-            .await?;
+            transaction
+                .insert(CodStatementLineRow {
+                    id: line_id,
+                    tenant_id: TenantKey::new(tenant.id()),
+                    statement_id: id,
+                    position: i32::try_from(position + 1).unwrap_or(i32::MAX),
+                    tracking_number: line.tracking_number.chars().take(100).collect(),
+                    cod_minor: line.cod.minor(),
+                    fee_minor: line.fee.minor(),
+                    shipment_id: found.as_ref().map(|row| row.id),
+                    r#match: kind.to_owned(),
+                })
+                .exec()
+                .await?;
             if kind == "matched" {
                 if let Some(row) = &found {
                     settled.push((line_id, row.clone()));
@@ -242,24 +238,23 @@ impl ShippingService {
                 .await?;
             }
         }
-        let row = cod_statement::ActiveModel {
-            id: Set(id),
-            tenant_id: Set(tenant.id().as_uuid()),
-            carrier_account_id: Set(account_id),
-            statement_reference: Set(statement.reference.chars().take(100).collect()),
-            content_hash: Set(hash),
-            period_from: Set(statement.period_from),
-            period_to: Set(statement.period_to),
-            total_cod_minor: Set(total_cod),
-            total_fee_minor: Set(total_fee),
-            net_paid_minor: Set(total_cod - total_fee),
-            currency: Set(currency.code().to_owned()),
-            status: Set(if mismatches > 0 { "has_mismatch" } else { "reconciled" }.to_owned()),
-            imported_by: Set(Some(principal.user_id())),
-            imported_at: Set(at),
-        }
-        .insert(&transaction)
-        .await?;
+        let row = CodStatementRow {
+            id,
+            tenant_id: TenantKey::new(tenant.id()),
+            carrier_account_id: account_id,
+            statement_reference: statement.reference.chars().take(100).collect(),
+            content_hash: hash,
+            period_from: statement.period_from,
+            period_to: statement.period_to,
+            total_cod_minor: total_cod,
+            total_fee_minor: total_fee,
+            net_paid_minor: total_cod - total_fee,
+            currency: currency.code().to_owned(),
+            status: if mismatches > 0 { "has_mismatch" } else { "reconciled" }.to_owned(),
+            imported_by: Some(principal.user_id()),
+            imported_at: at,
+        };
+        transaction.insert(row.clone()).exec().await?;
         // Chốt theo ID vận đơn tăng dần: `settle_shipment` khoá từng vận đơn, hai bảng kê chồng
         // nhau khoá cùng thứ tự thì không deadlock.
         settled.sort_by_key(|(_, shipment)| shipment.id);
@@ -278,7 +273,7 @@ impl ShippingService {
         account_id: Uuid,
         from: Date,
         to: Date,
-    ) -> Result<(cod_statement::Model, bool), Error> {
+    ) -> Result<(CodStatementRow, bool), Error> {
         let (_, account, carrier) = self.account(tenant, account_id).await?;
         let statement =
             within(self.config.carrier_timeout_seconds, carrier.cod_statement(&account, from, to))
@@ -290,7 +285,7 @@ impl ShippingService {
     /// Dòng khớp: vận đơn `settled`, event `shipping.cod_settled`, job ghi sổ.
     async fn settle_shipment(
         &self,
-        transaction: &sea_orm::DatabaseTransaction,
+        transaction: &TenantTx,
         tenant: &TenantContext,
         shipment_id: Uuid,
         line_id: Uuid,
@@ -299,20 +294,14 @@ impl ShippingService {
         // một bảng kê lặp dòng) nối đuôi nhau — bên sau thấy vận đơn đã chốt và không ghi sổ lần
         // hai. Bản đọc lúc đối chiếu dòng không khoá nên có thể đã cũ; ghi từ bản vừa khoá để không
         // đè cột webhook vừa đổi.
-        let row = crate::shipments::lock_shipment(transaction, tenant, shipment_id).await?;
+        let row = crate::shipments::lock_shipment(transaction, shipment_id).await?;
         if row.cod_status == "settled" {
             return Ok(());
         }
         let mut after = row;
         after.cod_status = "settled".to_owned();
         after.updated_at = now();
-        let after = shipment::Entity::update(
-            sea_orm::IntoActiveModel::into_active_model(after).reset_all(),
-        )
-        .validate()?
-        .scoped(tenant)
-        .exec(transaction)
-        .await?;
+        crate::shipments::save_shipment(transaction, &after, None).await?;
         let mut payload =
             serde_json::to_value(crate::shipments::event_of(&after)).map_err(Error::internal)?;
         // D-216: tiền COD về người bán (hay đối tác thu hộ của người bán), không về nhà vận hành sàn.
@@ -348,14 +337,17 @@ impl ShippingService {
         line_id: Uuid,
     ) -> Result<(), Error> {
         let Some(ledger) = &self.ledger else { return Ok(()) };
-        let read = tenant.database().read();
-        let Some(line) =
-            cod_statement_line::Entity::find_by_id(line_id).scoped(tenant).one(read).await?
+        let read = tenant.db().read();
+        let Some(line) = read
+            .find::<CodStatementLineRow>()
+            .filter(CodStatementLineRow::ID.eq(line_id))
+            .one()
+            .await?
         else {
             return Ok(());
         };
         let Some(shipment_id) = line.shipment_id else { return Ok(()) };
-        let row = crate::shipments::find_shipment(read, tenant, shipment_id).await?;
+        let row = crate::shipments::find_shipment(&read, shipment_id).await?;
         let Some(account) = row.carrier_account_id else { return Ok(()) };
         let currency = autoxide_kernel::money::Currency::parse(&row.currency)?;
         let cod = Money::new(line.cod_minor, currency);
@@ -386,53 +378,52 @@ impl ShippingService {
     #[expect(clippy::too_many_arguments, reason = "các trường của một dòng chênh lệch")]
     async fn open_discrepancy(
         &self,
-        transaction: &sea_orm::DatabaseTransaction,
+        transaction: &TenantTx,
         tenant: &TenantContext,
         key: String,
         line_id: Option<Uuid>,
-        shipment: Option<&shipment::Model>,
+        shipment: Option<&ShipmentRow>,
         kind: &str,
         expected: i64,
         reported: i64,
         currency: &str,
     ) -> Result<bool, Error> {
-        let exists = cod_discrepancy::Entity::find()
-            .filter(cod_discrepancy::Column::DiscrepancyKey.eq(&key))
-            .scoped(tenant)
-            .one(transaction)
+        let exists = transaction
+            .find::<CodDiscrepancyRow>()
+            .filter(CodDiscrepancyRow::DISCREPANCY_KEY.eq(key.clone()))
+            .exists()
             .await?;
-        if exists.is_some() {
+        if exists {
             return Ok(false);
         }
         let id = Uuid::now_v7();
-        let row = cod_discrepancy::ActiveModel {
-            id: Set(id),
-            tenant_id: Set(tenant.id().as_uuid()),
-            discrepancy_key: Set(key),
-            statement_line_id: Set(line_id),
-            shipment_id: Set(shipment.map(|row| row.id)),
-            kind: Set(kind.to_owned()),
-            expected_minor: Set(expected),
-            reported_minor: Set(reported),
-            currency: Set(currency.to_owned()),
-            status: Set("open".to_owned()),
-            resolution_code: Set(None),
-            resolution_note: Set(String::new()),
-            resolved_by: Set(None),
-            resolved_at: Set(None),
-            created_at: Set(now()),
-        }
-        .insert(transaction)
-        .await?;
+        let row = CodDiscrepancyRow {
+            id,
+            tenant_id: TenantKey::new(tenant.id()),
+            discrepancy_key: key,
+            statement_line_id: line_id,
+            shipment_id: shipment.map(|row| row.id),
+            kind: kind.to_owned(),
+            expected_minor: expected,
+            reported_minor: reported,
+            currency: currency.to_owned(),
+            status: "open".to_owned(),
+            resolution_code: None,
+            resolution_note: String::new(),
+            resolved_by: None,
+            resolved_at: None,
+            created_at: now(),
+        };
+        transaction.insert(row.clone()).exec().await?;
         if let Some(shipment) = shipment
             && shipment.cod_status != "mismatch"
             && shipment.cod_status != "settled"
         {
-            shipment::Entity::update_many()
-                .col_expr(shipment::Column::CodStatus, Expr::value("mismatch"))
-                .filter(shipment::Column::Id.eq(shipment.id))
-                .scoped(tenant)
-                .exec(transaction)
+            transaction
+                .update::<ShipmentRow>()
+                .set(ShipmentRow::COD_STATUS, "mismatch".to_owned())
+                .filter(ShipmentRow::ID.eq(shipment.id))
+                .exec()
                 .await?;
         }
         let change = crate::events::Change {
@@ -461,17 +452,19 @@ impl ShippingService {
 
     /// Lịch hằng ngày: vận đơn giao xong có COD chưa đối soát quá `COD_SETTLEMENT_DAYS`.
     pub(crate) async fn cod_aging(&self, tenant: &TenantContext) -> Result<u64, Error> {
-        let limit = now() - SignedDuration::from_hours(24 * self.config.cod_settlement_days);
-        let rows = shipment::Entity::find()
-            .filter(shipment::Column::CodStatus.eq("collected"))
-            .filter(shipment::Column::DeliveredAt.lte(limit))
-            .scoped(tenant)
-            .order_by_asc(shipment::Column::Id)
-            .all(tenant.database().read())
+        let limit = now() - Duration::from_hours(24 * self.config.cod_settlement_days);
+        let rows = tenant
+            .db()
+            .read()
+            .find::<ShipmentRow>()
+            .filter(ShipmentRow::COD_STATUS.eq("collected".to_owned()))
+            .filter(ShipmentRow::DELIVERED_AT.lte(Some(limit)))
+            .order_asc(ShipmentRow::ID)
+            .all()
             .await?;
         let mut opened = 0;
         for row in rows {
-            let transaction = tenant.database().begin_write().await?;
+            let transaction = tenant.db().begin_write().await?;
             let created = self
                 .open_discrepancy(
                     &transaction,
@@ -496,48 +489,40 @@ impl ShippingService {
         tenant: &TenantContext,
         status: Option<String>,
         page: &PageRequest,
-    ) -> Result<Page<cod_discrepancy::Model>, Error> {
-        let mut condition = Condition::all();
+    ) -> Result<Page<CodDiscrepancyRow>, Error> {
+        let read = tenant.db().read();
+        let mut select = read.find::<CodDiscrepancyRow>();
         if let Some(status) = status {
-            condition = condition.add(cod_discrepancy::Column::Status.eq(status));
+            select = select.filter(CodDiscrepancyRow::STATUS.eq(status));
         }
-        let select = cod_discrepancy::Entity::find().filter(condition).scoped(tenant);
-        fetch_page(
-            select,
-            cod_discrepancy::Column::Id,
-            |row| row.id,
-            page,
-            tenant.database().read(),
-        )
-        .await
+        select.page(CodDiscrepancyRow::ID, page).await
     }
 
     pub(crate) async fn list_statements(
         &self,
         tenant: &TenantContext,
         page: &PageRequest,
-    ) -> Result<Page<cod_statement::Model>, Error> {
-        let select = cod_statement::Entity::find().scoped(tenant);
-        fetch_page(select, cod_statement::Column::Id, |row| row.id, page, tenant.database().read())
-            .await
+    ) -> Result<Page<CodStatementRow>, Error> {
+        tenant.db().read().find::<CodStatementRow>().page(CodStatementRow::ID, page).await
     }
 
     pub(crate) async fn get_statement(
         &self,
         tenant: &TenantContext,
         id: Uuid,
-    ) -> Result<(cod_statement::Model, Vec<cod_statement_line::Model>), Error> {
-        let read = tenant.database().read();
-        let row = cod_statement::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(read)
+    ) -> Result<(CodStatementRow, Vec<CodStatementLineRow>), Error> {
+        let read = tenant.db().read();
+        let row = read
+            .find::<CodStatementRow>()
+            .filter(CodStatementRow::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| errors::statement_not_found(id))?;
-        let lines = cod_statement_line::Entity::find()
-            .filter(cod_statement_line::Column::StatementId.eq(id))
-            .scoped(tenant)
-            .order_by_asc(cod_statement_line::Column::Position)
-            .all(read)
+        let lines = read
+            .find::<CodStatementLineRow>()
+            .filter(CodStatementLineRow::STATEMENT_ID.eq(id))
+            .order_asc(CodStatementLineRow::POSITION)
+            .all()
             .await?;
         Ok((row, lines))
     }
@@ -551,7 +536,7 @@ impl ShippingService {
         id: Uuid,
         code: String,
         note: String,
-    ) -> Result<cod_discrepancy::Model, Error> {
+    ) -> Result<CodDiscrepancyRow, Error> {
         let mut problems = Vec::new();
         if let Err(error) = self.reasons.ensure(tenant, RESOLUTION_LIST, &code).await {
             problems.push(
@@ -564,25 +549,34 @@ impl ShippingService {
         if !problems.is_empty() {
             return Err(Error::validation(problems));
         }
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         // Khoá chênh lệch rồi mới xét `resolved` (D-181): hai người xử lý cùng lúc thì bên sau thấy
         // đã xử lý — không ghi đè cách xử lý của bên trước trong khi job xoá nợ của bên đó đã xếp.
-        let row = autoxide_kernel::rows::lock_one(
-            &transaction,
-            cod_discrepancy::Entity::find_by_id(id).scoped(tenant),
-        )
-        .await?
-        .ok_or_else(|| errors::discrepancy_not_found(id))?;
+        let mut row = transaction
+            .find::<CodDiscrepancyRow>()
+            .filter(CodDiscrepancyRow::ID.eq(id))
+            .for_update()
+            .one()
+            .await?
+            .ok_or_else(|| errors::discrepancy_not_found(id))?;
         if row.status == "resolved" {
             return Err(errors::discrepancy_resolved());
         }
-        let mut active: cod_discrepancy::ActiveModel = row.into();
-        active.status = Set("resolved".to_owned());
-        active.resolution_code = Set(Some(code.clone()));
-        active.resolution_note = Set(note.trim().to_owned());
-        active.resolved_by = Set(Some(principal.user_id()));
-        active.resolved_at = Set(Some(now()));
-        let row = active.update(&transaction).await?;
+        row.status = "resolved".to_owned();
+        row.resolution_code = Some(code.clone());
+        row.resolution_note = note.trim().to_owned();
+        row.resolved_by = Some(principal.user_id());
+        row.resolved_at = Some(now());
+        transaction
+            .update::<CodDiscrepancyRow>()
+            .set(CodDiscrepancyRow::STATUS, row.status.clone())
+            .set(CodDiscrepancyRow::RESOLUTION_CODE, row.resolution_code.clone())
+            .set(CodDiscrepancyRow::RESOLUTION_NOTE, row.resolution_note.clone())
+            .set(CodDiscrepancyRow::RESOLVED_BY, row.resolved_by)
+            .set(CodDiscrepancyRow::RESOLVED_AT, row.resolved_at)
+            .filter(CodDiscrepancyRow::ID.eq(id))
+            .exec()
+            .await?;
         let change = crate::events::Change {
             before: None,
             after: Some(
@@ -619,13 +613,14 @@ impl ShippingService {
         id: Uuid,
     ) -> Result<(), Error> {
         let Some(ledger) = &self.ledger else { return Ok(()) };
-        let read = tenant.database().read();
-        let Some(row) = cod_discrepancy::Entity::find_by_id(id).scoped(tenant).one(read).await?
+        let read = tenant.db().read();
+        let Some(row) =
+            read.find::<CodDiscrepancyRow>().filter(CodDiscrepancyRow::ID.eq(id)).one().await?
         else {
             return Ok(());
         };
         let Some(shipment_id) = row.shipment_id else { return Ok(()) };
-        let shipment = crate::shipments::find_shipment(read, tenant, shipment_id).await?;
+        let shipment = crate::shipments::find_shipment(&read, shipment_id).await?;
         let Some(account) = shipment.carrier_account_id else { return Ok(()) };
         let gap = (row.expected_minor - row.reported_minor).max(0);
         if gap == 0 {
@@ -655,11 +650,13 @@ impl ShippingService {
         &self,
         tenant: &TenantContext,
         id: Uuid,
-    ) -> Result<cod_discrepancy::Model, Error> {
-        let read = tenant.database().read();
-        let row = cod_discrepancy::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(read)
+    ) -> Result<CodDiscrepancyRow, Error> {
+        let row = tenant
+            .db()
+            .read()
+            .find::<CodDiscrepancyRow>()
+            .filter(CodDiscrepancyRow::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| errors::discrepancy_not_found(id))?;
         if let Some(shipment_id) = row.shipment_id {

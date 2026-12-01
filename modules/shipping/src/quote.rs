@@ -16,10 +16,10 @@ use autoxide_kernel::time::Timestamp;
 use std::collections::{BTreeMap, HashMap};
 
 use autoxide_address::api::AddressInput;
+use autoxide_kernel::db::{Cond, Queries};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::money::Money;
-use autoxide_kernel::tenancy::{OrgId, OrgTree, ScopeExt, TenantContext};
-use sea_orm::{ColumnTrait, Condition, EntityTrait, QueryFilter, QueryOrder};
+use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
@@ -27,7 +27,7 @@ use crate::api::{
     MAX_SIDE_MM, MethodKind, Quote, QuoteItem, QuoteRequest, ShippingOption, ShippingRates,
     UnavailableMethod,
 };
-use crate::entity::{method, pickup_point, rate, zone_region};
+use crate::entity::{MethodRow, PickupPointRow, RateRow, ZoneRegionRow};
 use crate::errors;
 use crate::service::ShippingService;
 use crate::settings::method_name;
@@ -133,7 +133,7 @@ pub(crate) fn load_of(
 /// Phí của một bậc cho cân `grams`: phí bậc + mỗi `step_grams` (hay phần lẻ) vượt `min_weight`
 /// thêm `step_amount`. Tràn `i64` → `money.overflow` (422), không bão hoà (P17).
 pub(crate) fn tier_amount(
-    tier: &rate::Model,
+    tier: &RateRow,
     grams: i64,
     currency: autoxide_kernel::money::Currency,
 ) -> Result<i64, Error> {
@@ -151,7 +151,7 @@ pub(crate) fn tier_amount(
 }
 
 /// Bậc khớp cân và cạnh dài nhất, trong các bậc của một vùng.
-pub(crate) fn pick_tier(tiers: &[rate::Model], load: Load) -> Option<&rate::Model> {
+pub(crate) fn pick_tier(tiers: &[RateRow], load: Load) -> Option<&RateRow> {
     tiers.iter().find(|tier| {
         tier.min_weight_grams <= load.chargeable_grams
             && tier.max_weight_grams.is_none_or(|max| load.chargeable_grams < max)
@@ -196,22 +196,22 @@ impl ShippingService {
         &self,
         tenant: &TenantContext,
         org: OrgId,
-    ) -> Result<Vec<method::Model>, Error> {
-        let read = tenant.database().read();
-        let mut chain = OrgTree::ancestors(read, tenant.id(), org).await?;
+    ) -> Result<Vec<MethodRow>, Error> {
+        let read = tenant.db().read();
+        let mut chain = OrgTree::ancestors(&read, tenant.id(), org).await?;
         if chain.is_empty() {
             chain.push(org);
         }
         // Gần nhất trước: độ sâu 0 là chính nút.
         let rank: HashMap<Uuid, usize> =
             chain.iter().enumerate().map(|(depth, org)| (org.as_uuid(), depth)).collect();
-        let rows = method::Entity::find()
-            .filter(method::Column::OrgId.is_in(rank.keys().copied()))
-            .filter(method::Column::Active.eq(true))
-            .scoped(tenant)
-            .all(read)
+        let rows = read
+            .find::<MethodRow>()
+            .filter(MethodRow::ORG_ID.is_in(rank.keys().copied()))
+            .filter(MethodRow::ACTIVE.eq(true))
+            .all()
             .await?;
-        let mut by_code: BTreeMap<String, method::Model> = BTreeMap::new();
+        let mut by_code: BTreeMap<String, MethodRow> = BTreeMap::new();
         for row in rows {
             let depth = rank.get(&row.org_id).copied().unwrap_or(usize::MAX);
             match by_code.get(&row.code) {
@@ -221,7 +221,7 @@ impl ShippingService {
                 }
             }
         }
-        let mut methods: Vec<method::Model> = by_code.into_values().collect();
+        let mut methods: Vec<MethodRow> = by_code.into_values().collect();
         methods.sort_by_key(|row| (row.position, row.code.clone()));
         Ok(methods)
     }
@@ -254,7 +254,7 @@ impl ShippingService {
         request: &QuoteRequest,
     ) -> Result<Quote, Error> {
         let target = autoxide_kernel::access::OrgTarget::new(request.org_id, None);
-        principal.require_at(tenant.database().read(), &crate::permissions::READ, target).await?;
+        principal.require_at(&tenant.db().read(), &crate::permissions::READ, target).await?;
         self.quote_options(tenant, request).await
     }
 
@@ -348,9 +348,7 @@ impl ShippingService {
             }
             let carrier_code = match (kind, method.carrier_account_id) {
                 (MethodKind::Carrier, Some(account)) => Some(
-                    crate::carriers::find_account(tenant.database().read(), tenant, account)
-                        .await?
-                        .carrier_code,
+                    crate::carriers::find_account(&tenant.db().read(), account).await?.carrier_code,
                 ),
                 _ => None,
             };
@@ -383,7 +381,7 @@ impl ShippingService {
     #[expect(clippy::too_many_arguments, reason = "các phần của một lựa chọn, chỉ gọi ở một chỗ")]
     fn option(
         &self,
-        method: &method::Model,
+        method: &MethodRow,
         kind: MethodKind,
         base_minor: i64,
         pickup: Option<OrgId>,
@@ -441,32 +439,32 @@ impl ShippingService {
     async fn table_rate(
         &self,
         tenant: &TenantContext,
-        method: &method::Model,
+        method: &MethodRow,
         destination: &crate::api::Address,
         load: Load,
         currency: autoxide_kernel::money::Currency,
     ) -> Result<Option<i64>, Error> {
-        let read = tenant.database().read();
+        let read = tenant.db().read();
         // Vùng có tỉnh đích, và vùng cả nước (`province_code IS NULL` — không `= NULL`).
-        let regions = zone_region::Entity::find()
-            .filter(zone_region::Column::Country.eq(&destination.country))
+        let regions = read
+            .find::<ZoneRegionRow>()
+            .filter(ZoneRegionRow::COUNTRY.eq(destination.country.clone()))
             .filter(
-                Condition::any()
-                    .add(zone_region::Column::ProvinceCode.eq(&destination.province_code))
-                    .add(zone_region::Column::ProvinceCode.is_null()),
+                Cond::any()
+                    .with(ZoneRegionRow::PROVINCE_CODE.eq(Some(destination.province_code.clone())))
+                    .with(ZoneRegionRow::PROVINCE_CODE.is_null()),
             )
-            .scoped(tenant)
-            .all(read)
+            .all()
             .await?;
         if regions.is_empty() {
             return Ok(None);
         }
-        let tiers = rate::Entity::find()
-            .filter(rate::Column::MethodId.eq(method.id))
-            .filter(rate::Column::ZoneId.is_in(regions.iter().map(|region| region.zone_id)))
-            .scoped(tenant)
-            .order_by_asc(rate::Column::MinWeightGrams)
-            .all(read)
+        let tiers = read
+            .find::<RateRow>()
+            .filter(RateRow::METHOD_ID.eq(method.id))
+            .filter(RateRow::ZONE_ID.is_in(regions.iter().map(|region| region.zone_id)))
+            .order_asc(RateRow::MIN_WEIGHT_GRAMS)
+            .all()
             .await?;
         // Vùng theo tỉnh thắng vùng cả nước.
         for specific in [true, false] {
@@ -475,7 +473,7 @@ impl ShippingService {
                 .filter(|region| region.province_code.is_some() == specific)
                 .map(|region| region.zone_id)
                 .collect();
-            let candidates: Vec<rate::Model> =
+            let candidates: Vec<RateRow> =
                 tiers.iter().filter(|tier| zones.contains(&tier.zone_id)).cloned().collect();
             if candidates.is_empty() {
                 continue;
@@ -491,14 +489,16 @@ impl ShippingService {
     async fn pickup_options(
         &self,
         tenant: &TenantContext,
-        method: &method::Model,
+        method: &MethodRow,
         _load: Load,
     ) -> Result<Vec<(i64, Option<OrgId>, Option<String>, Option<(u16, u16)>)>, Error> {
-        let points = pickup_point::Entity::find()
-            .filter(pickup_point::Column::MethodId.eq(method.id))
-            .scoped(tenant)
-            .order_by_asc(pickup_point::Column::Id)
-            .all(tenant.database().read())
+        let points = tenant
+            .db()
+            .read()
+            .find::<PickupPointRow>()
+            .filter(PickupPointRow::METHOD_ID.eq(method.id))
+            .order_asc(PickupPointRow::ID)
+            .all()
             .await?;
         Ok(points
             .into_iter()
@@ -513,7 +513,7 @@ impl ShippingService {
     async fn carrier_rates(
         &self,
         tenant: &TenantContext,
-        method: &method::Model,
+        method: &MethodRow,
         request: &QuoteRequest,
         load: Load,
     ) -> Result<Vec<(i64, Option<OrgId>, Option<String>, Option<(u16, u16)>)>, Error> {
@@ -552,7 +552,7 @@ impl ShippingService {
 }
 
 /// Phương thức giao tới `country` (cột `countries`, mảng JSON; rỗng = chỉ `VN`).
-fn serves(method: &method::Model, country: &str) -> bool {
+fn serves(method: &MethodRow, country: &str) -> bool {
     let countries: Vec<String> = serde_json::from_str(&method.countries).unwrap_or_default();
     if countries.is_empty() {
         country == "VN"
@@ -561,7 +561,7 @@ fn serves(method: &method::Model, country: &str) -> bool {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl ShippingRates for ShippingService {
     async fn quote(&self, tenant: &TenantContext, request: &QuoteRequest) -> Result<Quote, Error> {
         self.quote_options(tenant, request).await
@@ -588,16 +588,18 @@ impl ShippingService {
     async fn ready_at(
         &self,
         tenant: &TenantContext,
-        method: &method::Model,
+        method: &MethodRow,
         store: OrgId,
         calendar: &crate::eta::Calendar,
         request: &QuoteRequest,
     ) -> Result<Timestamp, Error> {
-        let prep = pickup_point::Entity::find()
-            .filter(pickup_point::Column::MethodId.eq(method.id))
-            .filter(pickup_point::Column::OrgId.eq(store.as_uuid()))
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let prep = tenant
+            .db()
+            .read()
+            .find::<PickupPointRow>()
+            .filter(PickupPointRow::METHOD_ID.eq(method.id))
+            .filter(PickupPointRow::ORG_ID.eq(store.as_uuid()))
+            .one()
             .await?
             .map_or(0, |point| point.prep_hours);
         let ranges = match &self.orgs {

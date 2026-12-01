@@ -4,16 +4,13 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{Path, Query, Schema, State, ValidJson, Validate, endpoint};
 use autoxide_kernel::pagination::{NaturalOrderPageQuery, Page, PageRequest};
 use autoxide_kernel::response::{Created, Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
-use axum::extract::{Path, Query, State};
 use serde::Deserialize;
 use serde_json::Value;
-use utoipa::ToSchema;
 use uuid::Uuid;
-use validator::Validate;
 
 use super::entries::{EntryResponse, tagged};
 use crate::service::ContentService;
@@ -26,12 +23,11 @@ use crate::templates::{TemplateDraft, TemplateSummary};
 /// payment, inspection, complaints, terms, general conditions; a marketplace adds its regulations,
 /// the seller agreement and seller information). Have a legal professional review every text. By
 /// `key` unless `order=desc`; paged with `limit` / `cursor`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/templates",
-    extensions(("x-permissions" = json!(["content.read"]))),
+    permission = "content.read",
     operation_id = "list_content_templates",
-    security(("bearer" = [])),
     params(NaturalOrderPageQuery),
     responses(
         (status = 200, description = "One page of the templates, by key.", body = Page<TemplateSummary>),
@@ -51,7 +47,7 @@ pub(crate) async fn list_templates(
 }
 
 /// A draft page to make from a template.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = ContentTemplateDraftRequest)]
 pub(crate) struct TemplateDraftRequest {
@@ -76,12 +72,11 @@ pub(crate) struct TemplateDraftRequest {
 /// `content.template_variables_missing` listing them all. The result is a draft: have a legal
 /// professional review it, publish it, then link it to the website
 /// (`PUT /api/v1/compliance/websites/{id}/pages/{page_kind}`).
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/templates/{key}/drafts",
-    extensions(("x-permissions" = json!(["content.write", "content.write_own"]))),
+    permission = ["content.write", "content.write_own"],
     operation_id = "create_content_draft_from_template",
-    security(("bearer" = [])),
     params(("key" = String, Path, description = "Key of the template, e.g. `return_policy`.")),
     request_body = TemplateDraftRequest,
     responses(

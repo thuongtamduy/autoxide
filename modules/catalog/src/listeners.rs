@@ -62,7 +62,7 @@ pub(crate) fn subscriptions(service: &Arc<CatalogService>) -> Vec<Subscription> 
 /// Bên nghe `privacy::USER_DELETED` khi module đang tắt: bỏ `created_by` như lúc bật.
 pub(crate) struct ForgetUsers;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl EventHandler for ForgetUsers {
     async fn handle(&self, event: &Delivered) -> Result<(), Error> {
         match deleted_user(event) {
@@ -72,7 +72,7 @@ impl EventHandler for ForgetUsers {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl EventHandler for CatalogService {
     async fn handle(&self, event: &Delivered) -> Result<(), Error> {
         if let Some(user_id) = deleted_user(event) {

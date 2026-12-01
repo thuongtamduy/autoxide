@@ -3,6 +3,7 @@
 //! thiết bị.
 
 pub(crate) mod entity;
+pub(crate) mod legacy;
 mod recovery;
 pub(crate) mod service;
 

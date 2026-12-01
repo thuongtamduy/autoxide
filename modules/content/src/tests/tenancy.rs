@@ -3,8 +3,7 @@
 //! đăng và ghi event ở đúng khách đó. Hai khách thật của `TestApp`: `a` dùng chung database chính,
 //! `b` có database riêng.
 
-use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
+use autoxide_kernel::time::{Duration, Timestamp};
 use std::sync::Arc;
 
 use autoxide_kernel::ai::{Embedder, TextModel};
@@ -49,14 +48,12 @@ async fn two_tenants(
 
 /// Tên các event `content` của khách `tenant` (trong database của khách đó), theo thứ tự.
 async fn events_of(tenant: &TenantContext) -> Vec<String> {
-    let database = tenant.database();
-    let backend = database.read().get_database_backend();
     let sql = "SELECT name, tenant_id FROM content_events ORDER BY id";
-    let rows = database.read().query_all_raw(Statement::from_string(backend, sql)).await;
-    rows.unwrap()
-        .iter()
-        .filter(|row| row.try_get::<Uuid>("", "tenant_id").unwrap() == tenant.id().as_uuid())
-        .map(|row| row.try_get("", "name").unwrap())
+    let rows: Vec<(String, Uuid)> =
+        autoxide_testkit::all_tenants(tenant.database()).read().sql(sql).all().await.unwrap();
+    rows.into_iter()
+        .filter(|(_, owner)| *owner == tenant.id().as_uuid())
+        .map(|(name, _)| name)
         .collect()
 }
 
@@ -304,7 +301,7 @@ async fn lich_dang_chay_dung_khach() {
         let ada = editor();
         let entry =
             content.create(&b, &ada.clone().in_tenant(b.id()), post("Later")).await.unwrap();
-        let at = Timestamp::now() + SignedDuration::from_hours(1);
+        let at = Timestamp::now() + Duration::from_hours(1);
         let schedule = content
             .create_schedule(
                 &b,
@@ -352,8 +349,14 @@ async fn lich_dang_chay_dung_khach() {
         assert!(events_of(&a).await.is_empty());
 
         // Job của cả database: chỉ chạm khách có dữ liệu trên database đó.
-        assert_eq!(content.prune_revisions(a.database()).await.unwrap(), 0);
-        assert_eq!(content.prune_revisions(b.database()).await.unwrap(), 0);
+        assert_eq!(
+            content.prune_revisions(&autoxide_testkit::all_tenants(a.database())).await.unwrap(),
+            0
+        );
+        assert_eq!(
+            content.prune_revisions(&autoxide_testkit::all_tenants(b.database())).await.unwrap(),
+            0
+        );
     })
     .await
     .unwrap();
@@ -387,11 +390,11 @@ async fn cau_hinh_module_theo_khach_ghi_de_bien_moi_truong() {
             app.put(&format!("{base}/{name}")).token("platform").json(json!({ "value": value }))
         };
         let refused = set("content.locales", "vi, english").send().await.unwrap();
-        assert_eq!(refused.status(), 422, "{}", refused.text());
+        assert_eq!(refused.status_code(), 422, "{}", refused.text());
         assert_eq!(refused.json()["errors"][0]["field"], "value");
         for (name, value) in [("content.locales", "vi, FR"), ("content.default_locale", "fr")] {
             let response = set(name, value).send().await.unwrap();
-            assert_eq!(response.status(), 200, "{}", response.text());
+            assert_eq!(response.status_code(), 200, "{}", response.text());
         }
         let listed = app.get(base).token("platform").send().await.unwrap().json();
         let locales = listed["data"].as_array().unwrap();
@@ -435,8 +438,8 @@ async fn cau_hinh_module_theo_khach_ghi_de_bien_moi_truong() {
                 .header("autoxide-tenant", slug)
                 .send()
         };
-        assert_eq!(public("b", "fr").await.unwrap().status(), 200);
-        assert_eq!(public("a", "fr").await.unwrap().status(), 422);
+        assert_eq!(public("b", "fr").await.unwrap().status_code(), 200);
+        assert_eq!(public("a", "fr").await.unwrap().status_code(), 422);
         let client = |slug: Option<&'static str>| {
             let request = app.get("/api/v1/kernel/client-config");
             let request = match slug {
@@ -462,11 +465,11 @@ async fn cau_hinh_module_theo_khach_ghi_de_bien_moi_truong() {
         // (D-20261128-settings-one-system). Bỏ mặc định trước, rồi bỏ danh sách: về biến môi trường.
         let refused = app.delete(&format!("{base}/content.locales")).token("platform").send();
         let refused = refused.await.unwrap();
-        assert_eq!(refused.status(), 422, "{}", refused.text());
+        assert_eq!(refused.status_code(), 422, "{}", refused.text());
         assert_eq!(refused.json()["errors"][0]["code"], "locale_not_listed");
         for name in ["content.default_locale", "content.locales"] {
             let removed = app.delete(&format!("{base}/{name}")).token("platform").send();
-            assert_eq!(removed.await.unwrap().status(), 204);
+            assert_eq!(removed.await.unwrap().status_code(), 204);
         }
         assert_eq!(
             content.create(&b, &ada.clone().in_tenant(b.id()), post("Hi")).await.unwrap().locale,
@@ -505,11 +508,11 @@ async fn host_nhung_theo_khach() {
         };
         for wide in ["com", "maps.example.com, 10.0.0.1", "localhost"] {
             let refused = set(wide).send().await.unwrap();
-            assert_eq!(refused.status(), 422, "{wide}: {}", refused.text());
+            assert_eq!(refused.status_code(), 422, "{wide}: {}", refused.text());
             assert_eq!(refused.json()["errors"][0]["code"], "content.embed_hosts_invalid");
         }
         let response = set("Maps.Example.com, maps.example.com").send().await.unwrap();
-        assert_eq!(response.status(), 200, "{}", response.text());
+        assert_eq!(response.status_code(), 200, "{}", response.text());
         assert_eq!(content.embed_hosts(&b).await.unwrap(), ["maps.example.com"]);
         assert!(content.embed_hosts(&a).await.unwrap().contains(&"youtube.com".to_owned()));
     })

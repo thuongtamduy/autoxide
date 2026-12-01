@@ -2,14 +2,12 @@
 //! không thấy số liệu, hợp đồng `api` cho module khác, tool MCP chỉ đọc.
 
 use autoxide_kernel::tenancy::OrgId;
+use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestDatabase, tool};
-use axum::http::StatusCode;
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 use serde_json::{Value, json};
 
 use super::{CHROME, Harness, SAFARI, at, browser, harness, page};
 use crate::api::Analytics;
-use crate::entity::{daily, event};
 
 /// Một ngày (10/11) trên website `org`: ba khách.
 /// - khách 1 (Chrome, 203.0.113.x): vào từ Google xem `/` rồi `/p/1` (xem sản phẩm, thêm giỏ);
@@ -36,11 +34,9 @@ async fn one_day(h: &Harness, org: Option<OrgId>) {
 }
 
 async fn rows(h: &Harness, dimension: &str) -> Vec<(String, i64, i64, i64, i64)> {
-    let mut rows: Vec<_> = daily::Entity::find()
-        .filter(daily::Column::Dimension.eq(dimension))
-        .all(h.app.database().read())
+    let mut rows: Vec<_> = h
+        .daily(Some(dimension))
         .await
-        .unwrap()
         .into_iter()
         .map(|row| (row.value, row.views, row.visitors, row.events, row.bounces))
         .collect();
@@ -98,7 +94,7 @@ async fn bao_cao_chi_doc_bang_gop() {
         let get = |path: String| async move {
             let answer =
                 app.get(&format!("/api/v1/analytics{path}")).token("boss").send().await.unwrap();
-            assert_eq!(answer.status(), StatusCode::OK, "{}", answer.text());
+            assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.text());
             answer.json()["data"].clone()
         };
         let range = "from=2026-11-01&to=2026-11-30";
@@ -107,7 +103,11 @@ async fn bao_cao_chi_doc_bang_gop() {
         assert_eq!(overview["visitors"], 0);
         h.service.rollup_tenant(&h.tenant, at(10, 12)).await.unwrap();
         // Xoá sự kiện thô: báo cáo vẫn đủ.
-        event::Entity::delete_many().exec(h.app.database().write()).await.unwrap();
+        {
+            let tx = h.tenant.db().begin_write().await.unwrap();
+            tx.delete::<crate::entity::EventRow>().exec().await.unwrap();
+            tx.commit().await.unwrap();
+        }
         let overview = get(format!("/overview?{range}")).await;
         assert_eq!((overview["visitors"].clone(), overview["views"].clone()), (json!(3), json!(4)));
         assert_eq!(overview["bounces"], 2);
@@ -151,7 +151,7 @@ async fn bao_cao_chi_doc_bang_gop() {
         assert_eq!(code("/objects?kind=Bad%20Kind".into()).await, "analytics.kind_invalid");
         // Người mua không có `analytics.read`.
         let answer = h.app.get("/api/v1/analytics/overview").token("buyer").send().await.unwrap();
-        assert_eq!(answer.status(), StatusCode::FORBIDDEN);
+        assert_eq!(answer.status_code(), StatusCode::FORBIDDEN);
     })
     .await
     .unwrap();
@@ -171,7 +171,7 @@ async fn website_cua_nut_khac_khong_thay_so_lieu() {
             );
             async move {
                 let answer = app.get(&uri).token(who).send().await.unwrap();
-                (answer.status(), answer.json())
+                (answer.status_code(), answer.json())
             }
         };
         // Website A: người của nhánh A và người đọc mọi website thấy; website B và cả khách: trống.
