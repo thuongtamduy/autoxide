@@ -574,7 +574,7 @@ pub(crate) struct ResolveRequest {
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing `ledger.reconcile`; code `permission_denied`.", body = Problem),
         (status = 404, description = "No such item (`ledger.exception_not_found`) or payment (`ledger.payment_not_found`).", body = Problem),
-        (status = 409, description = "The amount collected differs from the amount due and the action is `match` (`ledger.amount_differs`), or the payment is no longer waiting for its money (`ledger.payment_state`).", body = Problem),
+        (status = 409, description = "The amount collected differs from the amount due and the action is `match` (`ledger.amount_differs`), the payment is no longer waiting for its money (`ledger.payment_state`), or the item is a `refund_unknown` item, settled only with `POST /exceptions/{id}/settle-refund` (`ledger.refund_unknown_needs_settlement`).", body = Problem),
         (status = 422, description = "A value is invalid; every problem in `errors`.", body = Problem),
     )
 )]
@@ -643,7 +643,7 @@ pub(crate) struct SettleRefundRequest {
         (status = 200, description = "The item after the change.", body = Data<ExceptionResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing `ledger.refunds_create` on the unit; code `permission_denied`.", body = Problem),
-        (status = 404, description = "No such item in your scope; code `ledger.exception_not_found`.", body = Problem),
+        (status = 404, description = "No such item (`ledger.exception_not_found`), or its payment is not in your scope (`ledger.payment_not_found`).", body = Problem),
         (status = 409, description = "The item is not a `refund_unknown` item; code `ledger.exception_not_unknown_refund`.", body = Problem),
         (status = 422, description = "A value is invalid; every problem in `errors`.", body = Problem),
     )

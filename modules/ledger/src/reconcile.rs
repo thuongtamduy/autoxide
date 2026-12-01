@@ -35,6 +35,16 @@ pub(crate) const RECONCILE_JOB: &str = "ledger.reconcile";
 /// Mục chờ đang được một lệnh khớp / nhận số thực thu giữ trong lúc ghi thu.
 const RESOLVING: &str = "resolving";
 
+/// `ledger.refund_unknown_needs_settlement` (409): mục `refund_unknown` chỉ giải bằng `settle-refund`.
+fn settle_refund_instead() -> Error {
+    Error::conflict(
+        "ledger.refund_unknown_needs_settlement",
+        "This refund's result is unknown: check it at the partner, then record the result with \
+         `POST /api/v1/ledger/exceptions/{id}/settle-refund` (`partner_refunded` or `partner_not_refunded`). It \
+         cannot be ignored or marked refunded outside while its amount is still reserved.",
+    )
+}
+
 pub(crate) fn exception_not_found() -> Error {
     Error::not_found("ledger.exception_not_found", "There is no such item to resolve.")
 }
@@ -444,6 +454,12 @@ impl LedgerService {
             .ok_or_else(exception_not_found)?;
         if current.status != "open" {
             return Ok(current);
+        }
+        // Lượt hoàn chưa rõ kết quả: đóng mục bằng `ignore` / `refunded_outside` để lượt hoàn `unknown` giữ chỗ mãi, và
+        // `refunded_outside` chính là hoàn tay khi chưa rõ (hoàn hai lần) — chỉ giải bằng `settle-refund` (kiểm độc lập
+        // #698 vòng 5, N3).
+        if current.kind == REFUND_UNKNOWN {
+            return Err(settle_refund_instead());
         }
         let claimed = matches!(resolution, Resolution::Match(_) | Resolution::AcceptReceived(_));
         let (label, status) = match &resolution {

@@ -16,7 +16,7 @@ khoản khác, hay khác loại tiền): module gọi `autoxide_ledger::api::ref
   quá 1 phút, được gửi lại (nhận việc bằng một câu cập nhật có điều kiện trên `updated_at`: hai lượt chạy cùng lúc chỉ một
   lượt gửi; đối tác chống trùng theo id lượt hoàn). Index `ledger_refunds_status_sweep_idx` (như lịch `check_payouts`).
 - **Kết quả mơ hồ thì không bao giờ mời hoàn tay** (kiểm độc lập #698 vòng 3): đối tác có thể đã nhận lệnh hoàn mà phản
-  hồi bị mất (timeout, lỗi mạng; gửi lại thì nhận `*.refund_already_sent`, vd `momo.refund_already_sent`). Khi đó lượt hoàn
+  hồi bị mất (timeout, lỗi mạng; gửi lại thì nhận `payment.refund_already_sent`). Khi đó lượt hoàn
   thành trạng thái mới `unknown`: **giữ** phần giữ chỗ (không lượt hoàn nào khác đi qua được), không gửi lại nữa, mở mục
   mới `refund_unknown` (id lượt hoàn, mã lỗi cuối) bảo người vận hành kiểm ở phía đối tác trước khi làm gì bằng tay. Vào
   `unknown` khi: đối tác trả `payment.refund_already_sent` (hàm dựng mới của kernel; MoMo trả nó cho mã 40, 41 và 1081 —
@@ -81,3 +81,10 @@ soát nào (lượt còn hạn nên không "về muộn"), `plans` bỏ qua → 
 người mua, trong khi `refund` đã tự mở mục khi không hoàn được; tự hoàn cả khoản thu thiếu — trái quyết định của người đối
 soát (M2); chỉ ghi log — không ai đối soát; huỷ lượt thu ở đối tác — `PaymentGateway` chưa có lệnh huỷ, link tự hết hạn, và
 tiền về sau đó vẫn được bắt nhờ `late_payment` + hoàn.
+
+Bổ sung sau kiểm độc lập #698 vòng 5: đường từ chối của lần gửi đầu chỉ đổi lượt còn `pending`, không bao giờ đè lượt đã
+`unknown` (một lần gửi khác của cùng lượt có thể đang bay); lịch gửi lại chỉ nhận lượt đứng yên quá 5 phút (lớn hơn hẳn một
+lần gửi tệ nhất của cổng, MoMo 30 giây tra + 30 giây hoàn), đóng dấu `updated_at` ngay trước khi gửi. Đối tác báo đã hoàn
+khi `fail_refund` vừa thắng khoá → mục `refund_conflict` trong cùng transaction. `POST /exceptions/{id}/resolve` từ chối mục
+`refund_unknown` (409 `ledger.refund_unknown_needs_settlement`): `ignore` để giữ chỗ mãi, `refunded_outside` là hoàn tay
+khi chưa rõ — chỉ giải bằng `settle-refund`, người kiểm và ghi chú ghi cùng transaction đóng mục.

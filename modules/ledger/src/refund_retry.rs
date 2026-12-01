@@ -26,8 +26,10 @@ use crate::service::{LedgerService, money, now};
 /// Tên job và lịch.
 pub(crate) const RETRY_REFUNDS: &str = "ledger.retry_refunds";
 
-/// Lượt hoàn đứng yên lâu hơn ngần này (kể từ lần gửi gần nhất) mới gửi lại.
-pub(crate) const STALE_AFTER: Duration = Duration::from_mins(1);
+/// Lượt hoàn đứng yên lâu hơn ngần này (kể từ lần gửi gần nhất) mới gửi lại. Lớn hơn hẳn thời gian một lần gửi tệ nhất
+/// của cổng (MoMo: 30 giây tra + 30 giây hoàn), để lịch không gửi lại lúc lần gửi trước còn đang chờ đối tác (kiểm độc
+/// lập #698 vòng 5, N2); `claim_refund` đóng dấu `updated_at` ngay trước khi gửi.
+pub(crate) const STALE_AFTER: Duration = Duration::from_mins(5);
 
 /// Lượt hoàn tạo quá ngần này mà đối tác vẫn chưa nhận: gửi lần cuối, vẫn lỗi tạm thì `unknown`.
 const GIVE_UP_AFTER: Duration = Duration::from_hours(6);
@@ -175,23 +177,8 @@ impl LedgerService {
         tenant: &TenantContext,
         row: &refund::Model,
     ) -> Result<(), Error> {
-        let details = json!({
-            "payment_id": row.payment_id, "refund_id": row.id, "reference": row.reference,
-            "amount": money(row.amount_minor, &row.amount_currency)?,
-            "action": "the partner reports this refund succeeded although it was recorded as failed: check whether \
-                       the buyer was also refunded by hand",
-        });
         let transaction = tenant.db().begin_write().await?;
-        crate::reconcile::insert_exception(
-            &transaction,
-            tenant,
-            &self.outbox,
-            crate::reconcile::REFUND_CONFLICT,
-            &format!("ledger.payment:{}", row.payment_id),
-            &details,
-            &crate::reconcile::refund_conflict_key(row.id),
-        )
-        .await?;
+        crate::payment_refunds::insert_conflict(&transaction, tenant, &self.outbox, row).await?;
         transaction.commit().await?;
         Ok(())
     }
@@ -259,35 +246,32 @@ impl LedgerService {
             .one(&read)
             .await?
             .ok_or_else(crate::reconcile::exception_not_found)?;
-        if item.kind != crate::reconcile::REFUND_UNKNOWN {
-            return Err(not_unknown_refund());
-        }
         let details: serde_json::Value = serde_json::from_str(&item.details).unwrap_or_default();
         let payment = details["payment_id"].as_str().and_then(|raw| raw.parse::<Uuid>().ok());
         let refund = details["refund_id"].as_str().and_then(|raw| raw.parse::<Uuid>().ok());
-        let (Some(payment), Some(refund)) = (payment, refund) else {
+        // Phạm vi (permission ở nút nhận tiền của thanh toán, như tạo lượt hoàn) trước loại mục: người ngoài phạm vi
+        // không biết mục thuộc loại nào.
+        if let Some(payment) = payment {
+            self.payment_for(tenant, principal, &crate::permissions::REFUNDS_CREATE, payment)
+                .await?;
+        }
+        let (Some(_), Some(refund)) = (payment, refund) else {
             return Err(not_unknown_refund());
         };
-        // Phạm vi như tạo lượt hoàn: permission ở nút nhận tiền của thanh toán.
-        self.payment_for(tenant, principal, &crate::permissions::REFUNDS_CREATE, payment).await?;
+        if item.kind != crate::reconcile::REFUND_UNKNOWN {
+            return Err(not_unknown_refund());
+        }
         if item.status == "open" {
+            let resolver =
+                Some(crate::payment_refunds::Resolver { user: principal.user_id(), note });
             match outcome {
-                PartnerOutcome::Refunded => self.complete_refund(tenant, refund).await?,
-                PartnerOutcome::NotRefunded => self.fail_refund(tenant, refund).await?,
+                PartnerOutcome::Refunded => {
+                    self.complete_refund_by(tenant, refund, resolver).await?
+                }
+                PartnerOutcome::NotRefunded => {
+                    self.fail_refund_with(tenant, refund, true, resolver).await?;
+                }
             }
-            // Ghi người kiểm và ghi chú lên mục vừa đóng (đã đóng trong cùng transaction với lượt hoàn).
-            let transaction = tenant.db().begin_write().await?;
-            let mut update = exception::Entity::update_many()
-                .col_expr(exception::Column::ResolvedBy, Some(principal.user_id()).into())
-                .col_expr(exception::Column::UpdatedAt, now().into())
-                .filter(exception::Column::Id.eq(id))
-                .filter(exception::Column::Status.ne("open"))
-                .scoped(tenant);
-            if let Some(note) = &note {
-                update = update.col_expr(exception::Column::Note, Some(note.clone()).into());
-            }
-            update.exec(&transaction).await?;
-            transaction.commit().await?;
         }
         let transaction = tenant.db().begin_write().await?;
         let saved = exception::Entity::find_by_id(id).scoped(tenant).one(&transaction).await?;

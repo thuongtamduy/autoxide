@@ -177,6 +177,12 @@ async fn ma_loi_cua_momo_thanh_code_on_dinh() {
         for (_, code) in cases {
             assert_eq!(gateway.refund(tenant.id(), &refund).await.unwrap_err().code(), code);
         }
+        // Trả lời 4xx không có `resultCode` đọc được (vd 400 / 408 / 429 của proxy, thân rỗng): không biết MoMo đã xử
+        // lý hay chưa — lỗi tạm, không bao giờ là từ chối dứt khoát.
+        momo.reply("POST", QUERY, 200, json!({"resultCode": 0, "amount": 20_000, "transId": 77}));
+        momo.reply("POST", REFUND, 429, json!({}));
+        let unclear = gateway.refund(tenant.id(), &refund).await.unwrap_err();
+        assert_eq!(unclear.code(), "payment.provider_unavailable");
         // Giao dịch gốc chưa thu được thì không gửi lệnh hoàn. (Câu "đã thu" còn ở đầu hàng của
         // máy chủ giả: một lần gọi lấy nó ra.)
         momo.reply("POST", QUERY, 200, json!({"resultCode": 1000, "message": "Waiting."}));

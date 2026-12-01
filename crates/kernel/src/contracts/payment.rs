@@ -699,7 +699,6 @@ pub fn provider_rejected(reason: impl ToString) -> Error {
     .with_param("reason", reason)
 }
 
-/// `payment.not_supported` (422): the partner does not support this.
 /// `payment.refund_already_sent` (409): the partner `provider` already received this refund in an earlier attempt
 /// (it deduplicates on the refund id), so it was not made again; the answer does not tell its result — check it at the
 /// partner. See [`PaymentGateway::refund`].
@@ -712,6 +711,7 @@ pub fn refund_already_sent(provider: &str) -> Error {
     .with_param("provider", provider)
 }
 
+/// `payment.not_supported` (422): the partner does not support this.
 pub fn not_supported(provider: &str) -> Error {
     Error::new(
         ErrorKind::Validation,

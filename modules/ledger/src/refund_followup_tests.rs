@@ -276,7 +276,7 @@ async fn luot_hoan_treo_duoc_gui_lai_dung_mot_lan() {
         assert_eq!(sent(second.id), 0);
         // Hai job của lịch trong cùng một lượt của worker (4 chỗ): không bảo đảm chạy chồng thật — tính đúng khi chồng
         // nhau do câu nhận việc có điều kiện, kiểm riêng ở `nhan_viec_gui_lai_chi_mot_ben`. Ở đây: chỉ gửi một lần.
-        age_refunds(&app, 2).await;
+        age_refunds(&app, 10).await;
         for _ in 0..2 {
             autoxide_kernel::job::JobQueue::new("ledger")
                 .enqueue_database(
@@ -385,7 +385,7 @@ async fn nhan_viec_gui_lai_chi_mot_ben() {
             .await
             .unwrap()
             .unwrap();
-        age_refunds(&app, 2).await;
+        age_refunds(&app, 10).await;
         let stale = Timestamp::now() - crate::refund_retry::STALE_AFTER;
         let first =
             crate::service::LedgerService::claim_refund(&tenant, stored.id, stale).await.unwrap();
@@ -594,7 +594,7 @@ async fn tu_choi_o_lan_gui_lai_la_mo_ho() {
             );
             write.execute_raw(statement).await.unwrap();
         }
-        age_refunds(&app, 2).await;
+        age_refunds(&app, 10).await;
         run_retry_job(&app).await;
         let stored = ledger.refund_by_reference(&tenant, second.id, "R-b2").await.unwrap().unwrap();
         assert_eq!(stored.status, "unknown");
@@ -664,12 +664,26 @@ async fn nguoi_van_hanh_ghi_ket_qua_hoan_tu_doi_tac() {
             let (app, path) = (&app, format!("/exceptions/{id}/settle-refund"));
             async move { crate::payments_tests::call(app, "POST", &path, Some(body)).await }
         };
+        // `resolve` (ignore / refunded_outside) không giải được mục `refund_unknown`: 409, trỏ sang settle-refund.
+        for action in ["ignore", "refunded_outside"] {
+            let (status, refused) = crate::payments_tests::call(
+                &app,
+                "POST",
+                &format!("/exceptions/{}/resolve", items[0]),
+                Some(json!({"action": action})),
+            )
+            .await;
+            assert_eq!(status, StatusCode::CONFLICT, "{refused}");
+            assert_eq!(refused["code"], "ledger.refund_unknown_needs_settlement");
+        }
         let (status, settled) =
             settle(&items[0], json!({"outcome": "partner_refunded", "note": "seen in the portal"}))
                 .await;
         assert_eq!(status, StatusCode::OK, "{settled}");
         assert_eq!(settled["data"]["status"], "resolved");
         assert_eq!(settled["data"]["resolution"], "refunded");
+        assert_eq!(settled["data"]["note"], "seen in the portal");
+        assert!(settled["data"]["resolved_by"].is_string(), "{settled}");
         let done =
             ledger.refund_by_reference(&tenant, payments[0].id, "R-S-1").await.unwrap().unwrap();
         assert_eq!(done.status, "succeeded");
