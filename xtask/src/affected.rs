@@ -753,7 +753,7 @@ fn git_with(root: &Path, args: &[&str], env: &[(&str, &str)]) -> Result<String, 
 /// này, và cargo so giá trị trong môi trường của chính nó. Để nguyên thì cargo gọi từ xtask
 /// thấy chúng khác với cargo gọi thẳng từ `gate.sh`, nên build lại `ring` cùng mọi thứ phụ
 /// thuộc vào nó (khoảng 36 crate) mỗi lần đổi qua lại.
-fn without_cargo_run_env(command: &mut Command) -> &mut Command {
+pub(crate) fn without_cargo_run_env(command: &mut Command) -> &mut Command {
     for (name, _) in std::env::vars_os() {
         let Some(name) = name.to_str() else { continue };
         if name.starts_with("CARGO_PKG_")

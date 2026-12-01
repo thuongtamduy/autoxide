@@ -78,3 +78,26 @@ pub fn check_openapi_snapshot(actual: &Value, path: &Path) -> Result<(), String>
         new.display()
     ))
 }
+
+/// Compares the text `actual` with the file `path`, like [`check_openapi_snapshot`]: on a difference (or a missing
+/// file) it writes the new version next to it as `<path>.new` and returns an error naming both. A matching run removes
+/// a stale `.new` file.
+pub fn check_text_snapshot(actual: &str, path: &Path) -> Result<(), String> {
+    let mut new = path.as_os_str().to_owned();
+    new.push(".new");
+    let new = std::path::PathBuf::from(new);
+    if std::fs::read_to_string(path).ok().as_deref() == Some(actual) {
+        let _ = std::fs::remove_file(&new);
+        return Ok(());
+    }
+    if let Some(parent) = new.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|error| format!("{}: {error}", parent.display()))?;
+    }
+    std::fs::write(&new, actual).map_err(|error| format!("{}: {error}", new.display()))?;
+    Err(format!(
+        "{} differs from what the test produced; the new version is in {}: review it, then replace the file with it",
+        path.display(),
+        new.display()
+    ))
+}

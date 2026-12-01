@@ -8,14 +8,12 @@
 
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Delivered, EventHandler};
-use autoxide_kernel::tenancy::ScopeExt;
 use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::moderation::{RestrictionChange, restriction};
-use sea_orm::sea_query::Expr;
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 use uuid::Uuid;
 
-use crate::entity::{entry, published};
+use crate::entity::entry::EntryRow;
+use crate::entity::published::PublishedRow;
 use crate::service::now;
 
 /// Lỗi của trang công khai đang bị ẩn.
@@ -45,25 +43,27 @@ impl EventHandler for Listener {
             _ => return Ok(()),
         };
         let tenant = &event.tenant;
-        let transaction = tenant.database().begin_write().await?;
-        let mut entries = entry::Entity::update_many()
-            .col_expr(entry::Column::RestrictedAt, Expr::value(value))
-            .filter(entry::Column::Id.eq(id))
-            .scoped(tenant);
-        let mut live = published::Entity::update_many()
-            .col_expr(published::Column::RestrictedAt, Expr::value(value))
-            .filter(published::Column::EntryId.eq(id))
-            .scoped(tenant);
+        let transaction = tenant.db().begin_write().await?;
         // Chỉ đổi dòng đang ở trạng thái ngược lại: nhận lại event không dời mốc đã ghi.
-        if value.is_some() {
-            entries = entries.filter(entry::Column::RestrictedAt.is_null());
-            live = live.filter(published::Column::RestrictedAt.is_null());
+        let (entry_state, live_state) = if value.is_some() {
+            (EntryRow::RESTRICTED_AT.is_null(), PublishedRow::RESTRICTED_AT.is_null())
         } else {
-            entries = entries.filter(entry::Column::RestrictedAt.is_not_null());
-            live = live.filter(published::Column::RestrictedAt.is_not_null());
-        }
-        let changed = entries.exec(&transaction).await?.rows_affected;
-        live.exec(&transaction).await?;
+            (EntryRow::RESTRICTED_AT.is_not_null(), PublishedRow::RESTRICTED_AT.is_not_null())
+        };
+        let changed = transaction
+            .update::<EntryRow>()
+            .set(EntryRow::RESTRICTED_AT, value)
+            .filter(EntryRow::ID.eq(id))
+            .filter(entry_state)
+            .exec()
+            .await?;
+        transaction
+            .update::<PublishedRow>()
+            .set(PublishedRow::RESTRICTED_AT, value)
+            .filter(PublishedRow::ENTRY_ID.eq(id))
+            .filter(live_state)
+            .exec()
+            .await?;
         transaction.commit().await?;
         if changed > 0 {
             tracing::info!(entry_id = %id, case_id = %notice.case_id, restricted = value.is_some(), "entry restriction changed");

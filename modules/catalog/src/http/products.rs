@@ -6,20 +6,17 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{
+    NoContent, Params, Path, Query, Routes, Schema, State, ValidJson, Validate, endpoint,
+};
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
 use autoxide_kernel::response::{Created, Data, Problem};
+use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::version::{IfMatch, Tagged};
-use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
 use serde::Deserialize;
 use std::collections::BTreeMap;
-use utoipa::{IntoParams, ToSchema};
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::http::dto::{
     ComponentDto, CreateProductRequest, KindDto, OptionDto, ProductListItem, ProductMediaDto,
@@ -32,20 +29,26 @@ use crate::products::{NewProduct, ProductChanges, ProductFilter};
 use crate::service::CatalogService;
 use crate::variants::{OptionInput, OptionValueInput, VariantChanges};
 
-pub(crate) fn routes(service: Arc<CatalogService>) -> OpenApiRouter {
-    OpenApiRouter::new()
-        .routes(routes!(list_products, create_product))
-        .routes(routes!(get_product, update_product, delete_product))
-        .routes(routes!(set_product_status))
-        .routes(routes!(put_product_translation, delete_product_translation))
-        .routes(routes!(put_product_options))
-        .routes(routes!(put_product_categories))
-        .routes(routes!(put_product_media))
-        .routes(routes!(create_variant))
-        .routes(routes!(find_variants))
-        .routes(routes!(update_variant, delete_variant))
-        .routes(routes!(put_variant_components))
-        .with_state(service)
+pub(crate) fn routes(service: Arc<CatalogService>) -> Routes {
+    routes![
+        list_products,
+        create_product,
+        get_product,
+        update_product,
+        delete_product,
+        set_product_status,
+        put_product_translation,
+        delete_product_translation,
+        put_product_options,
+        put_product_categories,
+        put_product_media,
+        create_variant,
+        find_variants,
+        update_variant,
+        delete_variant,
+        put_variant_components,
+    ]
+    .with_state(service)
 }
 
 fn tagged(product: ProductResponse) -> Tagged<ProductResponse> {
@@ -53,7 +56,7 @@ fn tagged(product: ProductResponse) -> Tagged<ProductResponse> {
 }
 
 /// Filters of the product list.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 pub(crate) struct ProductsQuery {
     /// Only products in this state: `draft`, `active`, `inactive` or `archived`.
     pub status: Option<StatusDto>,
@@ -94,12 +97,11 @@ impl ProductsQuery {
 ///
 /// Requires `catalog.products.read`; its scope decides which units' products you see. Newest
 /// first unless `order=asc`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/products",
-    extensions(("x-permissions" = json!(["catalog.products.read"]))),
+    permission = "catalog.products.read",
     operation_id = "list_catalog_products",
-    security(("bearer" = [])),
     params(ProductsQuery, PageQuery),
     responses(
         (status = 200, description = "One page of products.", body = Page<ProductListItem>),
@@ -126,12 +128,11 @@ async fn list_products(
 /// Requires `catalog.products.write` on the unit. The product starts as a `draft` with one
 /// variant; it counts towards the plan limit `catalog.products`. Retry safely with an
 /// `Idempotency-Key` header.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/products",
-    extensions(("x-permissions" = json!(["catalog.products.write"]))),
+    permission = "catalog.products.write",
     operation_id = "create_catalog_product",
-    security(("bearer" = [])),
     request_body = CreateProductRequest,
     responses(
         (status = 201, description = "Created.", body = Data<ProductResponse>, headers(("Location" = String, description = "Path of the product."))),
@@ -170,12 +171,11 @@ async fn create_product(
 ///
 /// Requires `catalog.products.read` covering the product; a product outside your scope answers
 /// 404.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/products/{id}",
-    extensions(("x-permissions" = json!(["catalog.products.read"]))),
+    permission = "catalog.products.read",
     operation_id = "get_catalog_product",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the product.")),
     responses(
         (status = 200, description = "The product.", body = Data<ProductResponse>, headers(("ETag" = String, description = "Version of the record: send it back in `If-Match` when changing it."))),
@@ -197,12 +197,11 @@ async fn get_product(
 /// Change the general details of a product.
 ///
 /// Requires `catalog.products.write` covering the product.
-#[utoipa::path(
+#[endpoint(
     patch,
     path = "/products/{id}",
-    extensions(("x-permissions" = json!(["catalog.products.write"]))),
+    permission = "catalog.products.write",
     operation_id = "update_catalog_product",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the product."), ("If-Match" = Option<String>, Header, description = "The `ETag` you read. When given, the change is made only if nobody changed the record since; otherwise `412`.")),
     request_body = UpdateProductRequest,
     responses(
@@ -240,12 +239,12 @@ async fn update_product(
 /// only be archived (`POST /products/{id}/status`).
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/products/{id}",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["catalog.products.write"]))),
+    approval = "agent",
+    permission = "catalog.products.write",
     operation_id = "delete_catalog_product",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the product.")),
     responses(
         (status = 204, description = "Deleted."),
@@ -260,14 +259,14 @@ async fn delete_product(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
-) -> Result<StatusCode, Error> {
+) -> Result<NoContent, Error> {
     principal.require(&PRODUCTS_WRITE)?;
     service.delete_product(&tenant, &principal, id).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(NoContent)
 }
 
 /// The new sale status of a product.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = CatalogStatusChange)]
 pub(crate) struct StatusRequest {
@@ -280,12 +279,11 @@ pub(crate) struct StatusRequest {
 ///
 /// Requires `catalog.products.publish` covering the product. Putting a product on sale checks it
 /// has a tax category, a name, an active variant and `readiness = ready`.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/products/{id}/status",
-    extensions(("x-permissions" = json!(["catalog.products.publish"]))),
+    permission = "catalog.products.publish",
     operation_id = "set_catalog_product_status",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the product."), ("If-Match" = Option<String>, Header, description = "The `ETag` you read; otherwise `412` when it changed since.")),
     request_body = StatusRequest,
     responses(
@@ -317,12 +315,11 @@ async fn set_product_status(
 ///
 /// Requires `catalog.products.write` covering the product. An empty `slug` is made from the
 /// name.
-#[utoipa::path(
+#[endpoint(
     put,
     path = "/products/{id}/translations/{locale}",
-    extensions(("x-permissions" = json!(["catalog.products.write"]))),
+    permission = "catalog.products.write",
     operation_id = "put_catalog_product_translation",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the product."), ("locale" = String, Path, description = "Language, e.g. `vi`.")),
     request_body = TextRequest,
     responses(
@@ -352,12 +349,12 @@ async fn put_product_translation(
 /// removed.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/products/{id}/translations/{locale}",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["catalog.products.write"]))),
+    approval = "agent",
+    permission = "catalog.products.write",
     operation_id = "delete_catalog_product_translation",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the product."), ("locale" = String, Path, description = "Language, e.g. `en`.")),
     responses(
         (status = 200, description = "The product after the change.", body = Data<ProductResponse>),
@@ -378,7 +375,7 @@ async fn delete_product_translation(
 }
 
 /// The whole set of options of a product.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = CatalogOptions)]
 pub(crate) struct OptionsRequest {
@@ -390,12 +387,11 @@ pub(crate) struct OptionsRequest {
 ///
 /// Requires `catalog.products.write` covering the product. Keep the ids of existing options and
 /// values that variants use; every variant must still hold one value of each option.
-#[utoipa::path(
+#[endpoint(
     put,
     path = "/products/{id}/options",
-    extensions(("x-permissions" = json!(["catalog.products.write"]))),
+    permission = "catalog.products.write",
     operation_id = "put_catalog_product_options",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the product.")),
     request_body = OptionsRequest,
     responses(
@@ -432,7 +428,7 @@ async fn put_product_options(
 }
 
 /// The whole set of categories of a product.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = CatalogProductCategories)]
 pub(crate) struct CategoriesRequest {
@@ -443,12 +439,11 @@ pub(crate) struct CategoriesRequest {
 /// Replace the categories of a product.
 ///
 /// Requires `catalog.products.write` covering the product.
-#[utoipa::path(
+#[endpoint(
     put,
     path = "/products/{id}/categories",
-    extensions(("x-permissions" = json!(["catalog.products.write"]))),
+    permission = "catalog.products.write",
     operation_id = "put_catalog_product_categories",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the product.")),
     request_body = CategoriesRequest,
     responses(
@@ -472,7 +467,7 @@ async fn put_product_categories(
 }
 
 /// The whole set of images of a product.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = CatalogProductImages)]
 pub(crate) struct MediaRequest {
@@ -484,12 +479,11 @@ pub(crate) struct MediaRequest {
 ///
 /// Requires `catalog.products.write` covering the product. Every image must be public media of
 /// the `media` module.
-#[utoipa::path(
+#[endpoint(
     put,
     path = "/products/{id}/media",
-    extensions(("x-permissions" = json!(["catalog.products.write"]))),
+    permission = "catalog.products.write",
     operation_id = "put_catalog_product_media",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the product.")),
     request_body = MediaRequest,
     responses(
@@ -524,12 +518,11 @@ async fn put_product_media(
 ///
 /// Requires `catalog.products.write` covering the product and the plan feature
 /// `catalog.variants`.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/products/{id}/variants",
-    extensions(("x-permissions" = json!(["catalog.products.write"]))),
+    permission = "catalog.products.write",
     operation_id = "create_catalog_variant",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the product.")),
     request_body = VariantRequest,
     responses(
@@ -554,7 +547,7 @@ async fn create_variant(
 }
 
 /// Find variants by code.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 pub(crate) struct VariantsQuery {
     /// SKU (any case, spaces ignored) or barcode.
     pub code: String,
@@ -563,12 +556,11 @@ pub(crate) struct VariantsQuery {
 /// Find variants by SKU or barcode.
 ///
 /// Requires `catalog.products.read`; only variants of products in your scope are returned.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/variants",
-    extensions(("x-permissions" = json!(["catalog.products.read"]))),
+    permission = "catalog.products.read",
     operation_id = "find_catalog_variants",
-    security(("bearer" = [])),
     params(VariantsQuery),
     responses(
         (status = 200, description = "The matching variants (at most one per SKU and one per barcode).", body = Data<Vec<VariantResponse>>),
@@ -589,7 +581,7 @@ async fn find_variants(
 }
 
 /// Changes to a variant. Omitted fields stay as they are; `null` clears an optional value.
-#[derive(Debug, Default, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Default, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = CatalogUpdateVariant)]
 pub(crate) struct UpdateVariantRequest {
@@ -667,12 +659,11 @@ impl From<UpdateVariantRequest> for VariantChanges {
 ///
 /// Requires `catalog.products.write` covering its product. Moving the date of a pre-order also
 /// emits `catalog.preorder_date_changed`.
-#[utoipa::path(
+#[endpoint(
     patch,
     path = "/variants/{id}",
-    extensions(("x-permissions" = json!(["catalog.products.write"]))),
+    permission = "catalog.products.write",
     operation_id = "update_catalog_variant",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the variant."), ("If-Match" = Option<String>, Header, description = "The `updated_at` version you read; otherwise `412` when it changed since.")),
     request_body = UpdateVariantRequest,
     responses(
@@ -704,12 +695,12 @@ async fn update_variant(
 /// Requires `catalog.products.write` covering its product. A product keeps at least one variant.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/variants/{id}",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["catalog.products.write"]))),
+    approval = "agent",
+    permission = "catalog.products.write",
     operation_id = "delete_catalog_variant",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the variant.")),
     responses(
         (status = 204, description = "Deleted."),
@@ -724,14 +715,14 @@ async fn delete_variant(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
-) -> Result<StatusCode, Error> {
+) -> Result<NoContent, Error> {
     principal.require(&PRODUCTS_WRITE)?;
     service.delete_variant(&tenant, &principal, id).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(NoContent)
 }
 
 /// The whole set of components of a bundle variant.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = CatalogComponents)]
 pub(crate) struct ComponentsRequest {
@@ -743,12 +734,11 @@ pub(crate) struct ComponentsRequest {
 ///
 /// Requires `catalog.products.write` covering the bundle and the plan feature
 /// `catalog.bundles`. A bundle cannot contain a bundle, itself or a service.
-#[utoipa::path(
+#[endpoint(
     put,
     path = "/variants/{id}/components",
-    extensions(("x-permissions" = json!(["catalog.products.write"]))),
+    permission = "catalog.products.write",
     operation_id = "put_catalog_variant_components",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the bundle variant.")),
     request_body = ComponentsRequest,
     responses(

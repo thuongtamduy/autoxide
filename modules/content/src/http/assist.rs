@@ -9,10 +9,8 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::http::{Params, Path, Query, Schema, State, ValidJson, Validate, endpoint};
 use autoxide_kernel::i18n::{Language, Translations};
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
-use autoxide_kernel::response::{Data, Problem};
+use autoxide_kernel::response::{AcceptedAt, Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
-use axum::http::{HeaderValue, StatusCode, header};
-use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -244,20 +242,6 @@ impl From<TranslationRequest> for TranslationRequestResponse {
     }
 }
 
-/// `202 Accepted` + `Location` của yêu cầu dịch.
-pub(crate) struct Accepted(TranslationRequestResponse);
-
-impl IntoResponse for Accepted {
-    fn into_response(self) -> Response {
-        let location = format!("/api/v1/content/translation-requests/{}", self.0.id);
-        let mut response = (StatusCode::ACCEPTED, Data { data: self.0 }).into_response();
-        if let Ok(value) = HeaderValue::from_str(&location) {
-            response.headers_mut().insert(header::LOCATION, value);
-        }
-        response
-    }
-}
-
 /// Translate an entry with AI.
 ///
 /// Requires `content.write`, or `content.write_own` when you created the entry (and the
@@ -293,9 +277,10 @@ pub(crate) async fn translate(
     principal: Principal,
     Path(id): Path<Uuid>,
     ValidJson(input): ValidJson<TranslateRequest>,
-) -> Result<Accepted, Error> {
+) -> Result<AcceptedAt<TranslationRequestResponse>, Error> {
     let request = service.request_translation(&tenant, &principal, id, &input.locale).await?;
-    Ok(Accepted(request.into()))
+    let path = format!("/content/translation-requests/{}", request.id);
+    Ok(AcceptedAt::new(path, request.into()))
 }
 
 /// Get an AI translation request.

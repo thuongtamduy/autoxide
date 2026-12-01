@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use autoxide_kernel::ai::{Embedder, TextModel};
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::module::{Module, StartContext};
 use autoxide_kernel::unstable::blocks::{
@@ -16,7 +17,6 @@ use autoxide_media::api::Media;
 use autoxide_testkit::ai::{FakeEmbedder, FakeTextModel};
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
-use sea_orm::ConnectionTrait;
 use serde_json::{Value, json};
 
 use super::send;
@@ -40,13 +40,9 @@ impl BlockData for Grid {
         items: &[BlockRef],
     ) -> Result<Vec<Option<Value>>, Error> {
         self.calls.fetch_add(1, Ordering::SeqCst);
-        let read = request.tenant.database().read();
-        read.query_one_raw(autoxide_kernel::database::statement(
-            read.get_database_backend(),
-            "SELECT 1",
-            Vec::<sea_orm::Value>::new(),
-        ))
-        .await?;
+        // Chạm database của khách như một module thật (đọc bảng, trên handle của khách).
+        let db = request.tenant.db();
+        db.read().find::<crate::entries::Entry>().exists().await?;
         if items.iter().any(|item| item.props["fail"] == true) {
             return Err(Error::internal("the shop is down"));
         }

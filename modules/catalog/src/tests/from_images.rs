@@ -9,8 +9,8 @@ use autoxide_kernel::ai::{Part, TextModel};
 use autoxide_media::api::testing::{FakeMedia, image};
 use autoxide_media::api::{AiImage, Media};
 use autoxide_testkit::ai::FakeTextModel;
+use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::StatusCode;
 use serde_json::{Value, json};
 use uuid::Uuid;
 

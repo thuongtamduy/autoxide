@@ -579,7 +579,7 @@ fn draft_prompt(locale: &str, input: Vec<Part>) -> Prompt {
 /// Job [`DRAFT_FROM_IMAGES`].
 pub(crate) struct Drafter(pub std::sync::Arc<CatalogService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for Drafter {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let tenant = job

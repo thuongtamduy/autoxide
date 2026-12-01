@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use autoxide_kernel::error::Error;
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
-use axum::http::StatusCode;
+use autoxide_testkit::http::StatusCode;
 use serde_json::json;
 
 use super::{app, call, create_product};
@@ -14,7 +14,7 @@ use crate::api::{CatalogExtensions, ListingCandidate, ListingDecision, ListingGa
 /// Cấm mở bán sản phẩm của một nút (như người bán chưa xác thực).
 struct BlockOrg(OrgId);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl ListingGate for BlockOrg {
     async fn can_publish(
         &self,

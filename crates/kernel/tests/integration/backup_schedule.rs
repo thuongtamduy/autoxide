@@ -157,3 +157,36 @@ async fn doctor_bao_khong_co_backup_tu_dong() {
     .await
     .unwrap();
 }
+
+/// Bản được ghim (`autoxide upgrade --backup recent` dựa vào nó, D-20261130-upgrade-rest) không bị xoay vòng xoá dù
+/// `AUTOXIDE_BACKUP_KEEP=1`; hết hạn ghim thì xoay vòng như thường.
+#[tokio::test]
+async fn ban_ghim_khong_bi_xoay_vong_xoa() {
+    TestDatabase::run(async |test| {
+        let (app, storage) = app(test, &[("AUTOXIDE_BACKUP_KEEP", "1")]).await;
+        let backups = app.api::<ScheduledBackups>().unwrap();
+        let first = match &backups.run().await.unwrap()[0].1 {
+            BackupOutcome::Succeeded { id, .. } => *id,
+            other => panic!("{other:?}"),
+        };
+        let until = Timestamp::now() + SignedDuration::from_hours(24);
+        autoxide_kernel::backup::scheduled::pin(app.database(), &[first], until).await.unwrap();
+        for _ in 0..2 {
+            backups.run().await.unwrap();
+        }
+        let manifest = format!("{BACKUP_PREFIX}main/{first}/{MANIFEST}");
+        assert!(storage.keys().await.unwrap().contains(&manifest), "bản ghim còn file");
+        assert_eq!(rows(&app).await.len(), 2, "bản ghim + bản mới nhất");
+        let good = autoxide_kernel::backup::scheduled::newest_good(app.database()).await.unwrap();
+        assert_ne!(good[0].id, first, "bản mới nhất vẫn là bản mới");
+
+        // Hết hạn ghim: lượt sau xoá nó.
+        let past = Timestamp::now() - SignedDuration::from_hours(1);
+        autoxide_kernel::backup::scheduled::pin(app.database(), &[first], past).await.unwrap();
+        backups.run().await.unwrap();
+        assert!(!storage.keys().await.unwrap().contains(&manifest), "hết hạn thì xoay vòng");
+        assert_eq!(rows(&app).await.len(), 1);
+    })
+    .await
+    .unwrap();
+}

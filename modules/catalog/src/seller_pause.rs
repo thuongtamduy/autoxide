@@ -144,7 +144,7 @@ impl CatalogService {
 /// Job `catalog.seller_kyc_sweep`: mọi khách có hàng `active` của nút khác gốc (mọi database).
 pub(crate) struct SellerKycSweep(pub std::sync::Arc<CatalogService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for SellerKycSweep {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         // tenant-scope: việc nền tìm khách có hàng đang bán của nút khác gốc (chỉ ID khách, không nạp sản phẩm); mỗi

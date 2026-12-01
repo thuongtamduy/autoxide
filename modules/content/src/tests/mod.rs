@@ -1,10 +1,10 @@
 //! Test mức service của module `content`. Gate chạy trên cả SQLite và Postgres.
 
 use autoxide_kernel::database::Database;
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::ErrorKind;
 use autoxide_kernel::pagination::{Order, PageRequest};
 use autoxide_testkit::TestDatabase;
-use sea_orm::{ConnectionTrait, Statement};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -42,17 +42,27 @@ pub(crate) fn paragraph(text: &str) -> Value {
 }
 
 pub(crate) async fn count(database: &Database, sql: &str) -> i64 {
-    let backend = database.read().get_database_backend();
-    let row =
-        database.read().query_one_raw(Statement::from_string(backend, sql)).await.unwrap().unwrap();
-    row.try_get_by_index::<i64>(0).unwrap()
+    let rows: Vec<(i64,)> =
+        autoxide_testkit::all_tenants(database).read().sql(sql).all().await.unwrap();
+    rows[0].0
+}
+
+/// Bản công khai của mục `id` (đọc thẳng bảng của khách `tenant`).
+pub(crate) async fn published_of(
+    tenant: &autoxide_kernel::tenancy::TenantContext,
+    id: Uuid,
+) -> Option<crate::publishing::Published> {
+    use crate::publishing::Published;
+    let db = tenant.db();
+    let read = db.read();
+    read.find::<Published>().filter(Published::ENTRY_ID.eq(id)).one().await.unwrap()
 }
 
 pub(crate) async fn events(database: &Database) -> Vec<String> {
-    let backend = database.read().get_database_backend();
     let sql = "SELECT name FROM content_events ORDER BY id";
-    let rows = database.read().query_all_raw(Statement::from_string(backend, sql)).await;
-    rows.unwrap().iter().map(|row| row.try_get("", "name").unwrap()).collect()
+    let rows: Vec<(String,)> =
+        autoxide_testkit::all_tenants(database).read().sql(sql).all().await.unwrap();
+    rows.into_iter().map(|(name,)| name).collect()
 }
 
 mod agent;

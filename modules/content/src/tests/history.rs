@@ -55,7 +55,8 @@ async fn revision_xem_khoi_phuc_don_bot() {
         );
         assert!(events(&database).await.contains(&"content.entry_restored".to_owned()));
 
-        let removed = content.prune_revisions(&database).await.unwrap();
+        let removed =
+            content.prune_revisions(&autoxide_testkit::all_tenants(&database)).await.unwrap();
         assert_eq!(
             content.revision_count(&tenant, entry.id).await,
             11,

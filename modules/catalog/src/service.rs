@@ -142,7 +142,7 @@ pub(crate) fn now() -> Timestamp {
 
 /// Cắt một thời điểm client gửi tới micro giây (như [`now`]).
 pub(crate) fn micros(at: Timestamp) -> Timestamp {
-    at.truncate(jiff::Unit::Microsecond)
+    at.truncate_to(autoxide_kernel::time::TimeUnit::Microsecond)
 }
 
 /// Nút của bản ghi mới khi người tạo không nêu: gốc nếu họ có `permission` cho cả khách; nút
@@ -268,7 +268,7 @@ pub(crate) fn pick_text(
 /// Bộ đếm thật cho job đối soát hạn mức: số sản phẩm của khách (kể cả đã lưu trữ).
 pub(crate) struct ProductCounter;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl autoxide_kernel::entitlement::UsageCounter for ProductCounter {
     async fn count(&self, tenant: &TenantContext) -> Result<i64, Error> {
         use autoxide_kernel::tenancy::ScopeExt;

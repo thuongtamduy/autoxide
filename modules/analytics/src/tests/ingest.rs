@@ -3,7 +3,7 @@
 
 use autoxide_kernel::event::Delivered;
 use autoxide_testkit::TestDatabase;
-use axum::http::StatusCode;
+use autoxide_testkit::http::StatusCode;
 use serde_json::json;
 
 use super::{CHROME, HOST, SAFARI, at, browser, harness, page, user_id};
@@ -43,9 +43,9 @@ async fn khoa_phien_khong_noi_duoc_hai_ngay() {
         assert_eq!(rows[0].session_key, rows[1].session_key);
         assert_ne!(rows[0].session_key, rows[2].session_key);
         // Khoá của ngày đã qua bị xoá: không ai tính lại được khoá phiên của ngày đó.
-        h.service.cleanup(h.app.database(), at(11, 10)).await.unwrap();
-        use sea_orm::EntityTrait;
-        let keys = crate::entity::day_key::Entity::find().all(h.app.database().read()).await;
+        h.cleanup(at(11, 10)).await;
+        use autoxide_kernel::db::Queries as _;
+        let keys = h.tenant.db().read().find::<crate::entity::DayKeyRow>().all().await;
         let days: Vec<String> = keys.unwrap().into_iter().map(|key| key.day).collect();
         assert_eq!(days, ["2026-11-11"]);
         // Khối mạng khác cùng ngày: phiên khác; cùng khối (IPv4 /24): cùng phiên.
@@ -86,7 +86,7 @@ async fn su_kien_la_bi_bo_khong_loi() {
             .send()
             .await
             .unwrap();
-        assert_eq!(answer.status(), StatusCode::ACCEPTED, "{}", answer.text());
+        assert_eq!(answer.status_code(), StatusCode::ACCEPTED, "{}", answer.text());
         assert_eq!(answer.json()["data"], json!({"accepted": 2, "dropped": 7}));
         let rows = h.raw().await;
         assert_eq!(rows.len(), 2);
@@ -109,7 +109,7 @@ async fn su_kien_la_bi_bo_khong_loi() {
             .send()
             .await
             .unwrap();
-        assert_eq!(answer.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(answer.status_code(), StatusCode::UNPROCESSABLE_ENTITY);
     })
     .await
     .unwrap();
@@ -243,7 +243,7 @@ async fn su_kien_phia_may_chu_tu_event_cua_module() {
         h.service.record_server_hit(&declared, &delivered, hit).await.unwrap();
         let rows = h.raw().await;
         assert_eq!(rows.len(), 1);
-        assert_eq!(rows[0].kind, "shop.purchased");
+        assert_eq!(rows[0].r#type, "shop.purchased");
         assert_eq!(rows[0].site_org_id, h.tree.a.as_uuid());
         assert_eq!(rows[0].object.as_deref(), Some("shop.product:p-1"));
         assert!(rows[0].session_key.starts_with('~'));

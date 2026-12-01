@@ -4,13 +4,30 @@
 //! lo và có test riêng (`crates/kernel/tests/integration/db_within.rs`).
 
 use super::*;
-use crate::entity::published;
+use crate::entity::entry_author::EntryAuthorRow;
+use crate::entity::entry_term::EntryTermRow;
+use crate::publishing::Published;
 use crate::publishing::reading::PostFilter;
 use crate::publishing::words::{self, MATCH_CAP, Matching, WordQuery};
-use autoxide_kernel::tenancy::{ScopeExt as _, TenantContext};
+use autoxide_kernel::db::TenantKey;
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::tenancy::Site;
-use sea_orm::sea_query::Expr;
-use sea_orm::{ColumnTrait as _, EntityTrait as _, QueryFilter as _};
+
+/// Bản công khai của mục `id`.
+async fn published_row(tenant: &TenantContext, id: Uuid) -> Published {
+    let db = tenant.db();
+    let read = db.read();
+    read.find::<Published>().filter(Published::ENTRY_ID.eq(id)).one().await.unwrap().unwrap()
+}
+
+/// Chép thẳng các bản công khai vào bảng (nhanh, như đã đăng).
+async fn insert_published(tenant: &TenantContext, rows: &[Published]) {
+    let transaction = tenant.db().begin_write().await.unwrap();
+    for chunk in rows.chunks(200) {
+        transaction.insert_many(chunk.to_vec()).exec().await.unwrap();
+    }
+    transaction.commit().await.unwrap();
+}
 
 fn titles(page: &autoxide_kernel::pagination::Page<crate::publishing::Published>) -> Vec<&str> {
     page.data.iter().map(|row| row.title.as_str()).collect()
@@ -126,16 +143,23 @@ async fn nhap_va_bai_bi_an_khong_khop() {
         for id in [hidden.id, quiet.id] {
             content.publish(&tenant, &ada, id, None, None, false).await.unwrap();
         }
-        let set = |id: Uuid, column: published::Column, value: sea_orm::Value| {
-            published::Entity::update_many()
-                .col_expr(column, Expr::value(value))
-                .filter(published::Column::EntryId.eq(id))
-                .scoped(&tenant)
-                .exec(database.write())
-        };
         let now = autoxide_kernel::time::Timestamp::now();
-        set(hidden.id, published::Column::RestrictedAt, Some(now).into()).await.unwrap();
-        set(quiet.id, published::Column::Noindex, true.into()).await.unwrap();
+        let transaction = tenant.db().begin_write().await.unwrap();
+        transaction
+            .update::<Published>()
+            .set(Published::RESTRICTED_AT, Some(now))
+            .filter(Published::ENTRY_ID.eq(hidden.id))
+            .exec()
+            .await
+            .unwrap();
+        transaction
+            .update::<Published>()
+            .set(Published::NOINDEX, true)
+            .filter(Published::ENTRY_ID.eq(quiet.id))
+            .exec()
+            .await
+            .unwrap();
+        transaction.commit().await.unwrap();
 
         let query = WordQuery::parse("bun cha");
         assert_eq!(words::matching_ids(&tenant, anywhere("en"), &query).await.unwrap(), [quiet.id]);
@@ -159,42 +183,33 @@ async fn website_khac_nhieu_bai_khop_khong_lap_ket_qua() {
         let mine = content.create(&tenant, &ada, post("Phở gà cũ")).await.unwrap();
         content.publish(&tenant, &ada, mine.id, None, None, false).await.unwrap();
         // Bài của A ở nút A.
-        published::Entity::update_many()
-            .col_expr(published::Column::OrgId, Expr::value(shop_a))
-            .filter(published::Column::EntryId.eq(mine.id))
-            .scoped(&tenant)
-            .exec(database.write())
+        let transaction = tenant.db().begin_write().await.unwrap();
+        transaction
+            .update::<Published>()
+            .set(Published::ORG_ID, Some(shop_a))
+            .filter(Published::ENTRY_ID.eq(mine.id))
+            .exec()
             .await
             .unwrap();
-        let template = published::Entity::find()
-            .filter(published::Column::EntryId.eq(mine.id))
-            .scoped(&tenant)
-            .one(database.read())
-            .await
-            .unwrap()
-            .unwrap();
+        transaction.commit().await.unwrap();
+        let template = published_row(&tenant, mine.id).await;
         // Hơn `MATCH_CAP` bài khớp mới hơn ở nút B (chép thẳng vào bảng: nhanh, như đã đăng).
         let newer = template.published_at + autoxide_kernel::time::Duration::from_hours(1);
-        let rows: Vec<published::ActiveModel> = (0..MATCH_CAP + 50)
-            .map(|n| {
-                sea_orm::IntoActiveModel::into_active_model(published::Model {
-                    entry_id: Uuid::now_v7(),
-                    org_id: Some(shop_b),
-                    path: format!("/b/{n}"),
-                    slug: format!("b-{n}"),
-                    title: format!("Phở gà {n}"),
-                    published_at: newer,
-                    ..template.clone()
-                })
+        let rows: Vec<Published> = (0..MATCH_CAP + 50)
+            .map(|n| Published {
+                entry_id: Uuid::now_v7(),
+                org_id: Some(shop_b),
+                path: format!("/b/{n}"),
+                slug: format!("b-{n}"),
+                title: format!("Phở gà {n}"),
+                published_at: newer,
+                ..template.clone()
             })
             .collect();
-        for chunk in rows.chunks(200) {
-            published::Entity::insert_many(chunk.to_vec()).exec(database.write()).await.unwrap();
-        }
+        insert_published(&tenant, &rows).await;
         let transaction = tenant.db().begin_write().await.unwrap();
         for row in &rows {
-            let entry = row.entry_id.clone().unwrap();
-            words::write(&transaction, &tenant, entry, "en", "pho ga").await.unwrap();
+            words::write(&transaction, &tenant, row.entry_id, "en", "pho ga").await.unwrap();
         }
         transaction.commit().await.unwrap();
 
@@ -373,39 +388,29 @@ async fn tu_pho_bien_khong_quet_het_chi_muc() {
         let ada = editor();
         let seed = content.create(&tenant, &ada, post("Mẫu")).await.unwrap();
         content.publish(&tenant, &ada, seed.id, None, None, false).await.unwrap();
-        let template = published::Entity::find()
-            .filter(published::Column::EntryId.eq(seed.id))
-            .scoped(&tenant)
-            .one(database.read())
-            .await
-            .unwrap()
-            .unwrap();
+        let template = published_row(&tenant, seed.id).await;
         // Chép thẳng vào các bảng (nhanh, như đã đăng): mỗi bài một giây, bài sau mới hơn.
         let total = usize::try_from(words::TERM_ROWS_MAX).unwrap() + 20;
         let old = total - 10; // `pho` chỉ ở các bài cũ nhất này — vẫn là từ phổ biến.
         let ids: Vec<Uuid> = (0..total).map(|_| Uuid::now_v7()).collect();
-        let rows: Vec<published::ActiveModel> = ids
+        let rows: Vec<Published> = ids
             .iter()
             .enumerate()
-            .map(|(n, id)| {
-                sea_orm::IntoActiveModel::into_active_model(published::Model {
-                    entry_id: *id,
-                    path: format!("/p/{n}"),
-                    slug: format!("p-{n}"),
-                    title: format!("Bài {n}"),
-                    published_at: template.published_at
-                        + autoxide_kernel::time::Duration::from_secs(i64::try_from(n).unwrap() + 1),
-                    ..template.clone()
-                })
+            .map(|(n, id)| Published {
+                entry_id: *id,
+                path: format!("/p/{n}"),
+                slug: format!("p-{n}"),
+                title: format!("Bài {n}"),
+                published_at: template.published_at
+                    + autoxide_kernel::time::Duration::from_secs(i64::try_from(n).unwrap() + 1),
+                ..template.clone()
             })
             .collect();
-        for chunk in rows.chunks(200) {
-            published::Entity::insert_many(chunk.to_vec()).exec(database.write()).await.unwrap();
-        }
+        insert_published(&tenant, &rows).await;
         // `ga` ở mọi bài, `pho` ở các bài cũ, `bun` ở các bài cũ nhất (nhiều hơn `DIRECT_MAX`), `hiem` ở ba bài.
         let rare = [ids[3], ids[1_000], ids[1_500]];
         let bun = words::DIRECT_MAX + 50;
-        let mut index: Vec<crate::entity::published_word::ActiveModel> = Vec::new();
+        let mut index: Vec<words::IndexedWord> = Vec::new();
         for (n, id) in ids.iter().enumerate() {
             let mut row_words = vec!["ga"];
             if n < old {
@@ -418,20 +423,19 @@ async fn tu_pho_bien_khong_quet_het_chi_muc() {
                 row_words.push("hiem");
             }
             for word in row_words {
-                index.push(crate::entity::published_word::ActiveModel {
-                    tenant_id: sea_orm::Set(tenant.id().as_uuid()),
-                    entry_id: sea_orm::Set(*id),
-                    word: sea_orm::Set(word.to_owned()),
-                    locale: sea_orm::Set("en".to_owned()),
+                index.push(words::IndexedWord {
+                    tenant_id: TenantKey::new(tenant.id()),
+                    entry_id: *id,
+                    word: word.to_owned(),
+                    locale: "en".to_owned(),
                 });
             }
         }
+        let transaction = tenant.db().begin_write().await.unwrap();
         for chunk in index.chunks(words::INSERT_ROWS) {
-            crate::entity::published_word::Entity::insert_many(chunk.to_vec())
-                .exec_without_returning(database.write())
-                .await
-                .unwrap();
+            transaction.insert_many(chunk.to_vec()).exec().await.unwrap();
         }
+        transaction.commit().await.unwrap();
         let find = async |q: &str| {
             words::matching_ids(&tenant, anywhere("en"), &WordQuery::parse(q)).await.unwrap()
         };
@@ -456,24 +460,14 @@ async fn tu_pho_bien_khong_quet_het_chi_muc() {
         // Chuyên mục / tác giả lọc trước khi cắt trần: một bài cũ (ngoài `MATCH_CAP` bài mới nhất có `ga`).
         let (term, author) = (Uuid::now_v7(), Uuid::now_v7());
         let tagged = ids[5];
-        crate::entity::entry_term::Entity::insert(crate::entity::entry_term::ActiveModel {
-            tenant_id: sea_orm::Set(tenant.id().as_uuid()),
-            entry_id: sea_orm::Set(tagged),
-            term_id: sea_orm::Set(term),
-            sort_order: sea_orm::Set(0),
-        })
-        .exec_without_returning(database.write())
-        .await
-        .unwrap();
-        crate::entity::entry_author::Entity::insert(crate::entity::entry_author::ActiveModel {
-            tenant_id: sea_orm::Set(tenant.id().as_uuid()),
-            entry_id: sea_orm::Set(tagged),
-            author_id: sea_orm::Set(author),
-            sort_order: sea_orm::Set(0),
-        })
-        .exec_without_returning(database.write())
-        .await
-        .unwrap();
+        let transaction = tenant.db().begin_write().await.unwrap();
+        let key = TenantKey::new(tenant.id());
+        let link = EntryTermRow { tenant_id: key, entry_id: tagged, term_id: term, sort_order: 0 };
+        transaction.insert(link).exec().await.unwrap();
+        let link =
+            EntryAuthorRow { tenant_id: key, entry_id: tagged, author_id: author, sort_order: 0 };
+        transaction.insert(link).exec().await.unwrap();
+        transaction.commit().await.unwrap();
         let filter = PostFilter {
             locale: "en".into(),
             site: Site::whole(&tenant).lineage_ids(),

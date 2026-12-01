@@ -14,7 +14,7 @@ impl MigrationName for CreateDigital {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl MigrationTrait for CreateDigital {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         let mut assets = table("catalog_digital_assets");

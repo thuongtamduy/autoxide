@@ -96,6 +96,17 @@ pub(crate) async fn run_backup(
     directory: PathBuf,
     all: bool,
 ) -> Result<String, String> {
+    run_backup_of(settings, directory, all, None).await
+}
+
+/// Như [`run_backup`]; `only` (với `all`): chỉ sao lưu các placement có tên trong đó — `autoxide upgrade` bỏ qua
+/// placement không còn migration chờ (D-20261130-upgrade-rest). Database chính luôn được sao lưu.
+pub(crate) async fn run_backup_of(
+    settings: Settings,
+    directory: PathBuf,
+    all: bool,
+    only: Option<&std::collections::BTreeSet<String>>,
+) -> Result<String, String> {
     // Đường dẫn tuyệt đối: người chạy trong container phải thấy bản backup nằm ở ĐÂU.
     let directory = absolute(&directory);
     prepare_directory(&directory)?;
@@ -115,7 +126,7 @@ pub(crate) async fn run_backup(
         // `--all`: các placement trước, manifest của database chính SAU CÙNG kèm danh sách placement — manifest chính
         // có mặt nghĩa là mọi placement nó nêu đã xong.
         let (mut placements_text, placements) = if all {
-            super::backup_placements::write_all(&runtime, &names, &directory).await.map_err(|error| {
+            super::backup_placements::write_all(&runtime, &names, &directory, only).await.map_err(|error| {
                 // Manifest chính chưa ghi: thư mục không phải bản backup trọn, restore sẽ từ chối nó.
                 format!(
                     "{error}. The backup is incomplete ({} has no {MANIFEST}): remove the directory and run \

@@ -4,31 +4,25 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
+use autoxide_kernel::http::{Params, Path, PublicCache, Query, Routes, State, endpoint};
 use autoxide_kernel::pagination::{NaturalOrderPageQuery, Page, PageRequest};
 use autoxide_kernel::response::Problem;
+use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::tenancy::{Site, SiteQuery};
-use axum::extract::{Path, Query, State};
-use axum::response::Response;
 use serde::Deserialize;
-use utoipa::IntoParams;
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 use uuid::Uuid;
 
 use crate::http::public::{PublicCardResponse, cached, cards};
 use crate::recommend::Recommendation;
 use crate::service::CatalogService;
 
-pub(crate) fn routes(service: Arc<CatalogService>) -> OpenApiRouter {
-    OpenApiRouter::new()
-        .routes(routes!(similar_products))
-        .routes(routes!(bought_together))
-        .with_state(service)
+pub(crate) fn routes(service: Arc<CatalogService>) -> Routes {
+    routes![similar_products, bought_together,].with_state(service)
 }
 
 /// Parameters of the product page recommendations.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct RecommendationQuery {
     /// Language of the texts; only products written in it are returned.
@@ -44,7 +38,7 @@ async fn recommend(
     query: RecommendationQuery,
     page: NaturalOrderPageQuery,
     kind: Recommendation,
-) -> Result<Response, Error> {
+) -> Result<PublicCache<Page<PublicCardResponse>>, Error> {
     let page = PageRequest::try_from(page)?;
     let locale = service.locale(tenant, &query.locale).await?;
     let rows = service.recommendations(tenant, site, id, &locale, kind, &page).await?;
@@ -59,10 +53,10 @@ async fn recommend(
 /// such list yet (AI embeddings off or not indexed), products of the same categories, best
 /// sellers first. A short ranked list (at most 12); paged with `limit` / `cursor` (`limit=8` suits
 /// a product page).
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/public/products/{id}/similar",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "list_similar_catalog_products",
     security((), ("bearer" = [])),
     params(("id" = Uuid, Path, description = "ID of the product."), RecommendationQuery, SiteQuery, NaturalOrderPageQuery),
@@ -80,7 +74,7 @@ async fn similar_products(
     Path(id): Path<Uuid>,
     Query(query): Query<RecommendationQuery>,
     Query(page): Query<NaturalOrderPageQuery>,
-) -> Result<Response, Error> {
+) -> Result<PublicCache<Page<PublicCardResponse>>, Error> {
     recommend(&service, &tenant, &site, id, query, page, Recommendation::Similar).await
 }
 
@@ -89,10 +83,10 @@ async fn similar_products(
 /// No sign-in needed. Products on sale on the website asking that were in the same completed
 /// orders as this product over the last 90 days, most orders first. A short ranked list (at most
 /// 20); paged with `limit` / `cursor` (`limit=8` suits a product page).
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/public/products/{id}/frequently-bought-together",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "list_catalog_products_bought_together",
     security((), ("bearer" = [])),
     params(("id" = Uuid, Path, description = "ID of the product."), RecommendationQuery, SiteQuery, NaturalOrderPageQuery),
@@ -110,6 +104,6 @@ async fn bought_together(
     Path(id): Path<Uuid>,
     Query(query): Query<RecommendationQuery>,
     Query(page): Query<NaturalOrderPageQuery>,
-) -> Result<Response, Error> {
+) -> Result<PublicCache<Page<PublicCardResponse>>, Error> {
     recommend(&service, &tenant, &site, id, query, page, Recommendation::BoughtTogether).await
 }

@@ -185,6 +185,34 @@ pub struct PlacementMigrationList {
     pub migrations: Vec<String>,
 }
 
+/// Newest run of kind `upgrade` to release `to`, when it did not finish (`failed`, or left `running` by a process
+/// that died; the caller holds the main migration lock): `(from_version, backup)`. Reads the column `backup`
+/// (m0045) by name: it is not part of the entity, so the ledger keeps working on a database rolled back past m0045.
+pub(crate) async fn unfinished_upgrade(
+    control: &crate::database::Database,
+    to: &str,
+) -> Result<Option<(Option<String>, Option<String>)>, Error> {
+    use sea_orm::ConnectionTrait as _;
+    use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Order, Query};
+    let select = Query::select()
+        .columns(["status", "from_version", "backup"].map(Alias::new))
+        .from(Alias::new("kernel_migration_runs"))
+        .and_where(Expr::col(Alias::new("kind")).eq(kind::UPGRADE))
+        .and_where(Expr::col(Alias::new("to_version")).eq(to))
+        .order_by(Alias::new("created_at"), Order::Desc)
+        .order_by(Alias::new("id"), Order::Desc)
+        .limit(1)
+        .to_owned();
+    let Some(row) = control.read().query_one(&select).await? else { return Ok(None) };
+    let status: String = row.try_get("", "status")?;
+    // `running`: tiến trình chạy nó đã chết giữa chừng (SIGKILL, hết bộ nhớ, mất SSH) — người gọi giữ khoá migration
+    // chính, nên không có lượt `upgrade` nào khác đang chạy thật. Cũng là chưa xong.
+    if status != "failed" && status != "running" {
+        return Ok(None);
+    }
+    Ok(Some((row.try_get("", "from_version")?, row.try_get("", "backup")?)))
+}
+
 pub(crate) fn lists(
     found: Vec<super::placements::PlacementMigrations>,
 ) -> Vec<PlacementMigrationList> {

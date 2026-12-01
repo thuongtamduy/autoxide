@@ -5,36 +5,26 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{
+    Body, Params, Path, Query, Routes, Schema, State, StreamedDownload, ValidJson, Validate,
+    endpoint,
+};
 use autoxide_kernel::response::{Created, Data, Problem};
+use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
-use axum::body::{Body, Bytes};
-use axum::extract::{Path, Query, State};
-use axum::http::{HeaderValue, header};
-use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
-use utoipa::{IntoParams, ToSchema};
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::entity::transfer;
 use crate::service::CatalogService;
 use crate::transfers::RowError;
 
-pub(crate) fn routes(service: Arc<CatalogService>) -> OpenApiRouter {
-    OpenApiRouter::new()
-        .routes(routes!(start_import))
-        .routes(routes!(get_import))
-        .routes(routes!(start_export))
-        .routes(routes!(get_export))
-        .routes(routes!(export_content))
-        .with_state(service)
+pub(crate) fn routes(service: Arc<CatalogService>) -> Routes {
+    routes![start_import, get_import, start_export, get_export, export_content,].with_state(service)
 }
 
 /// One problem of one row of an imported file.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = CatalogTransferError)]
 pub(crate) struct TransferErrorResponse {
     /// Line of the file (the header is line 1); 0 for a problem with the whole file.
@@ -48,7 +38,7 @@ pub(crate) struct TransferErrorResponse {
 }
 
 /// An import or export of products as CSV.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = CatalogTransfer)]
 pub(crate) struct TransferResponse {
     pub id: Uuid,
@@ -103,7 +93,7 @@ impl From<transfer::Model> for TransferResponse {
 }
 
 /// Where imported products go.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct ImportQuery {
     /// Unit that owns the new products; leave out when you work in one unit only.
@@ -120,12 +110,11 @@ pub(crate) struct ImportQuery {
 /// creates a **draft** product with one variant (needs `name` and `tax_category`). Nothing is put on
 /// sale by an import, so importing the same file again changes nothing. The import runs in the
 /// background: follow `Location` (`GET /imports/{id}`) for the status and the errors by row.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/imports",
-    extensions(("x-permissions" = json!(["catalog.import", "catalog.products.write"]))),
+    permission = ["catalog.import", "catalog.products.write"],
     operation_id = "start_catalog_import",
-    security(("bearer" = [])),
     params(ImportQuery),
     request_body(content = String, content_type = "text/csv", description = "The CSV file, UTF-8."),
     responses(
@@ -143,7 +132,7 @@ async fn start_import(
     tenant: TenantContext,
     principal: Principal,
     Query(query): Query<ImportQuery>,
-    body: Bytes,
+    Body(body): Body,
 ) -> Result<Created<TransferResponse>, Error> {
     let row = service.start_import(&tenant, &principal, query.org_id, body).await?;
     let response = TransferResponse::from(row);
@@ -153,12 +142,11 @@ async fn start_import(
 /// Get an import you started: status, counts and errors by row.
 ///
 /// Requires `catalog.import`. Only imports you started are visible.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/imports/{id}",
-    extensions(("x-permissions" = json!(["catalog.import"]))),
+    permission = "catalog.import",
     operation_id = "get_catalog_import",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the import.")),
     responses(
         (status = 200, description = "The import.", body = Data<TransferResponse>),
@@ -178,7 +166,7 @@ async fn get_import(
 }
 
 /// What to export.
-#[derive(Debug, Default, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Default, Deserialize, Validate, Schema)]
 #[schema(as = CatalogExportRequest)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ExportRequest {
@@ -192,12 +180,11 @@ pub(crate) struct ExportRequest {
 /// read, one row each, with the columns of an import (so the file can be edited and imported
 /// back). Cells that a spreadsheet would run as a formula start with `'`. Runs in the background:
 /// follow `Location` until `status` is `succeeded`, then download `content_path`.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/exports",
-    extensions(("x-permissions" = json!(["catalog.export", "catalog.products.read"]))),
+    permission = ["catalog.export", "catalog.products.read"],
     operation_id = "start_catalog_export",
-    security(("bearer" = [])),
     request_body = ExportRequest,
     responses(
         (status = 201, description = "Queued.", body = Data<TransferResponse>, headers(("Location" = String, description = "Path of the export."))),
@@ -223,12 +210,11 @@ async fn start_export(
 ///
 /// Requires `catalog.export`. Only exports you started are visible; `content_path` is set once
 /// the file is ready (it is kept 7 days).
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/exports/{id}",
-    extensions(("x-permissions" = json!(["catalog.export"]))),
+    permission = "catalog.export",
     operation_id = "get_catalog_export",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the export.")),
     responses(
         (status = 200, description = "The export.", body = Data<TransferResponse>),
@@ -250,12 +236,11 @@ async fn get_export(
 /// Download the CSV file of a finished export.
 ///
 /// Requires `catalog.export`; only exports you started.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/exports/{id}/content",
-    extensions(("x-permissions" = json!(["catalog.export"]))),
+    permission = "catalog.export",
     operation_id = "download_catalog_export",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the export.")),
     responses(
         (status = 200, description = "The CSV file (UTF-8 with BOM).", body = String, content_type = "text/csv", headers(("Content-Disposition" = String, description = "`attachment` with the file name `products-<id>.csv`."))),
@@ -269,16 +254,9 @@ async fn export_content(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
-) -> Result<Response, Error> {
+) -> Result<StreamedDownload, Error> {
     let file = service.export_content(&tenant, &principal, id).await?;
-    let mut response = Body::from_stream(file.content).into_response();
-    let headers = response.headers_mut();
-    headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("text/csv; charset=utf-8"));
-    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    headers.insert(header::CONTENT_LENGTH, HeaderValue::from(file.size));
-    if let Ok(value) = HeaderValue::from_str(&format!("attachment; filename=\"products-{id}.csv\""))
-    {
-        headers.insert(header::CONTENT_DISPOSITION, value);
-    }
-    Ok(response)
+    Ok(StreamedDownload::new(file.content, "text/csv; charset=utf-8", format!("products-{id}.csv"))
+        .length(file.size)
+        .cache_control("no-store"))
 }

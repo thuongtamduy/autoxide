@@ -7,13 +7,11 @@
 # - `raw-sql`: số chỗ gọi `.sql(` trong mã không phải test của file.
 # - `raw-database`: số chỗ gọi `.database()` (database thô, không lọc khách) trong mã không phải test của file.
 
-wrapped-libraries 7 modules/analytics/Cargo.toml
 wrapped-libraries 7 modules/auth/Cargo.toml
 wrapped-libraries 7 modules/automations/Cargo.toml
 wrapped-libraries 7 modules/bookings/Cargo.toml
-wrapped-libraries 7 modules/catalog/Cargo.toml
+wrapped-libraries 1 modules/catalog/Cargo.toml
 wrapped-libraries 7 modules/compliance/Cargo.toml
-wrapped-libraries 2 modules/content/Cargo.toml
 wrapped-libraries 7 modules/conversations/Cargo.toml
 wrapped-libraries 7 modules/customers/Cargo.toml
 wrapped-libraries 6 modules/invoices/Cargo.toml
@@ -22,11 +20,6 @@ wrapped-libraries 7 modules/orders/Cargo.toml
 wrapped-libraries 7 modules/plans/Cargo.toml
 wrapped-libraries 7 modules/reporting/Cargo.toml
 wrapped-libraries 7 modules/support/Cargo.toml
-raw-database 6 modules/analytics/src/ingest.rs
-raw-database 3 modules/analytics/src/privacy.rs
-raw-database 5 modules/analytics/src/reports.rs
-raw-database 3 modules/analytics/src/rollup.rs
-raw-database 3 modules/analytics/src/shared.rs
 raw-database 2 modules/automations/src/metrics/mod.rs
 raw-database 3 modules/automations/src/metrics/record.rs
 raw-database 10 modules/automations/src/runner/mod.rs
@@ -102,28 +95,6 @@ raw-database 5 modules/compliance/src/subject_requests.rs
 raw-database 12 modules/compliance/src/tracking.rs
 raw-database 7 modules/compliance/src/verification.rs
 raw-database 12 modules/compliance/src/websites.rs
-raw-database 5 modules/content/src/ai/campaign.rs
-raw-database 6 modules/content/src/ai/pages.rs
-raw-database 13 modules/content/src/ai/semantic.rs
-raw-database 2 modules/content/src/ai/seo.rs
-raw-database 9 modules/content/src/ai/translate.rs
-raw-database 2 modules/content/src/bench_seed.rs
-raw-database 2 modules/content/src/entries/create.rs
-raw-database 2 modules/content/src/find.rs
-raw-database 1 modules/content/src/health.rs
-raw-database 1 modules/content/src/permissions.rs
-raw-database 3 modules/content/src/privacy.rs
-raw-database 5 modules/content/src/publishing/reading.rs
-raw-database 1 modules/content/src/publishing/redirects.rs
-raw-database 3 modules/content/src/resource.rs
-raw-database 1 modules/content/src/restriction.rs
-raw-database 2 modules/content/src/sandbox.rs
-raw-database 1 modules/content/src/setup.rs
-raw-database 1 modules/content/src/suggest.rs
-raw-database 3 modules/content/src/taxonomy/terms.rs
-raw-database 1 modules/content/src/types/public.rs
-raw-database 2 modules/content/src/usages.rs
-raw-database 2 modules/content/src/work.rs
 raw-database 7 modules/conversations/src/abuse.rs
 raw-database 10 modules/conversations/src/assist.rs
 raw-database 8 modules/conversations/src/messages.rs
