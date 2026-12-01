@@ -180,7 +180,7 @@ Hai mức (D-173), các bước và biến môi trường ghi ở đầu `gate.s
 > (phiên điều phối chuyển lời cho phiên con); agent không tự tắt. Lệnh vẫn là một: `./gate.sh --quick`. Khi `off` nó chạy
 > fmt, `xtask check`, SDK, clippy, api-diff, deny, gitleaks, không test (D-20261126-light-gate-clippy); agent chạy thêm
 > `cargo xtask regen --check` khi đổi API hay cấu hình và chỉ các bài test vừa viết hay sửa (chỉ SQLite tới bản 1.0,
-> D-20261201-sqlite-local-until-1-0), gộp `origin/main`, rồi push; **không** chạy bộ test tổng (`cargo test -p autoxide`, test toàn
+> D-20261201-sqlite-local-until-1-0), gộp `origin/develop`, rồi push nhánh của mình (D-20261201-develop-branch); **không** chạy bộ test tổng (`cargo test -p autoxide`, test toàn
 > crate hay toàn workspace) trên máy — CI chạy (D-20261126-no-local-full-tests). Khi `off`, **CI xanh trên pull request thay "gate
 > nhanh xanh"** ở mọi luật bên dưới: không merge khi CI chưa xanh, không push thẳng `main`. Gate đầy đủ trước phát hành không đổi.
 
