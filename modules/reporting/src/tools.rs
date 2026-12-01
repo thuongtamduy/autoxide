@@ -5,18 +5,17 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
+use autoxide_kernel::http::{Schema, Validate};
 use autoxide_kernel::mcp::{PageInput, Tool};
 use autoxide_kernel::tenancy::TenantContext;
 use serde::Deserialize;
-use utoipa::ToSchema;
-use validator::Validate;
 
 use crate::http::{FilterQuery, SummaryOptions, SummaryResponse, checked, fact_page, kind_list};
 use crate::permissions::REPORTING_READ;
 use crate::service::Reporting;
 
 /// One page of the kinds (same parameters as REST).
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = ReportKindsInput)]
 pub(crate) struct KindsInput {
@@ -31,7 +30,7 @@ pub(crate) struct KindsInput {
 }
 
 /// Which report figures to sum, and how.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SummaryInput {
     /// The fact kind, e.g. `invoices.issued_total` (see `reporting.kinds`).
@@ -55,7 +54,7 @@ pub(crate) struct SummaryInput {
 }
 
 /// Which report facts to list.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct FactsInput {
     /// The fact kind, e.g. `invoices.issued_total`.

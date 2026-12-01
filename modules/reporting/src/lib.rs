@@ -25,6 +25,8 @@ mod service;
 mod tools;
 
 #[cfg(test)]
+mod currency_tests;
+#[cfg(test)]
 mod groups_tests;
 #[cfg(test)]
 mod scope_tests;
@@ -36,16 +38,13 @@ mod tests;
 use std::sync::Arc;
 use std::time::Duration;
 
-use autoxide_kernel::access::Permission;
 use autoxide_kernel::config::{ConfigReader, Invalid};
+use autoxide_kernel::db::RecordInfo;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Subscription;
-use autoxide_kernel::job::{JobRegistration, Schedule};
-use autoxide_kernel::mcp::Tool;
-use autoxide_kernel::migration::prelude::MigrationTrait;
-use autoxide_kernel::module::{Module, StartContext};
-use autoxide_kernel::unstable::report::FactSource;
-use utoipa_axum::router::OpenApiRouter;
+use autoxide_kernel::job::{JobQueue, JobRegistration, Schedule};
+use autoxide_kernel::module::{Manifest, Module, StartContext};
+use autoxide_kernel::tenancy::{DatabaseRegistry, Relocation};
 
 use crate::config::ReportingConfig;
 use crate::service::Reporting;
@@ -58,53 +57,50 @@ pub fn module() -> impl Module {
 #[derive(Default)]
 struct ReportingModule {
     config: ReportingConfig,
-    /// Có sau `start`.
-    service: Option<Arc<Reporting>>,
-    sources: Vec<FactSource>,
-    /// Hàng đợi job của module (xếp `reporting.rehome`); có sau `start`.
-    jobs: Option<autoxide_kernel::job::JobQueue>,
 }
 
+// Hợp đồng module (D-20261126-module-manifest): `manifest` khai mọi thứ tĩnh, `start` dựng service rồi đăng ký những
+// gì cần service (route, tool MCP, job, nghe event).
 impl Module for ReportingModule {
-    fn name(&self) -> &'static str {
-        "reporting"
-    }
-
-    // Thử nghiệm (bước 70 P3): API và bảng còn có thể đổi; chỉ chạy khi `AUTOXIDE_MODULES` nêu tên.
-    fn stability(&self) -> autoxide_kernel::module::Stability {
-        autoxide_kernel::module::Stability::Experimental
-    }
-
-    // Tách / gộp khách (bước 38, D-20261118-step38-relocation).
-    fn relocation(&self) -> autoxide_kernel::tenancy::Relocation {
-        use autoxide_kernel::tenancy::Relocation;
-        Relocation::new()
-            .by_org(&["reporting_local_facts"])
-            // Kho của cây ở database của khách gốc: dời bằng job `reporting.rehome` khi nghe
-            // `kernel.relocation_finished`, không theo dòng của khách bị tách / gộp.
-            .ephemeral(&[
-                "reporting_facts",
-                "reporting_fact_dimensions",
-                "reporting_daily",
-                "reporting_rehomes",
-            ])
-    }
-
-    fn description(&self) -> &'static str {
-        "Reports across a customer tree: figures from every tenant (also on other databases), \
-         summed per day, tenant, unit and currency."
-    }
-
-    fn migrations(&self) -> Vec<Box<dyn MigrationTrait>> {
-        migration::all()
-    }
-
-    fn permissions(&self) -> Vec<Permission> {
-        permissions::all()
-    }
-
-    fn translations(&self) -> Vec<(&'static str, &'static str)> {
-        vec![("vi", include_str!("../locales/vi.json"))]
+    fn manifest(&self) -> Manifest {
+        Manifest::new(
+            "reporting",
+            "Reports across a customer tree: figures from every tenant (also on other databases), \
+             summed per day, tenant, unit and currency.",
+        )
+        // Thử nghiệm (bước 70 P3): API và bảng còn có thể đổi; chỉ chạy khi `AUTOXIDE_MODULES` nêu tên.
+        .stability(autoxide_kernel::module::Stability::Experimental)
+        // Tách / gộp khách (bước 38, D-20261118-step38-relocation).
+        .relocation(
+            Relocation::new()
+                .by_org(&["reporting_local_facts"])
+                // Kho của cây ở database của khách gốc: dời bằng job `reporting.rehome` khi nghe
+                // `kernel.relocation_finished`, không theo dòng của khách bị tách / gộp.
+                .ephemeral(&[
+                    "reporting_facts",
+                    "reporting_fact_dimensions",
+                    "reporting_daily",
+                    "reporting_rehomes",
+                ]),
+        )
+        .migrations(migration::all)
+        .records([
+            RecordInfo::of::<entity::LocalFactRow>(),
+            RecordInfo::of::<entity::FactRow>(),
+            RecordInfo::of::<entity::DimensionRow>(),
+            RecordInfo::of::<entity::DailyRow>(),
+            RecordInfo::of::<entity::RehomeRow>(),
+        ])
+        .permissions(permissions::all())
+        .translation("vi", include_str!("../locales/vi.json"))
+        .schedules([
+            Schedule::new(
+                forward::FORWARD,
+                forward::FORWARD,
+                Duration::from_secs(self.config.forward_seconds),
+            ),
+            Schedule::new(forward::PRUNE_LOCAL, forward::PRUNE_LOCAL, Duration::from_secs(86_400)),
+        ])
     }
 
     fn configure(&mut self, reader: &mut ConfigReader<'_>) -> Result<(), Invalid> {
@@ -114,8 +110,9 @@ impl Module for ReportingModule {
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
         let sources = context.fact_sources();
+        let databases: DatabaseRegistry = context.kernel()?;
         let mut service = Reporting::new(
-            context.tenancy(),
+            databases,
             context.require::<dyn autoxide_organizations::api::OrgDirectory>().ok(),
             context.require::<dyn autoxide_ledger::api::Ledger>().ok(),
             &sources,
@@ -124,58 +121,29 @@ impl Module for ReportingModule {
         // Nhóm nút ngoài cây (D-232) để lọc / gom báo cáo.
         service.groups = context.require::<dyn autoxide_organizations::api::OrgGroups>().ok();
         let service = Arc::new(service);
-        self.sources = sources.into_iter().map(|(_, source)| source).collect();
-        self.service = Some(service);
-        self.jobs = Some(context.jobs());
-        Ok(())
-    }
-
-    fn subscriptions(&self) -> Vec<Subscription> {
-        let Some(service) = &self.service else { return Vec::new() };
-        let mut subscriptions: Vec<Subscription> = self
-            .sources
-            .iter()
-            .map(|source| {
-                let handler =
-                    extract::FactHandler { source: source.clone(), service: service.clone() };
-                Subscription::new(source.event(), Arc::new(handler))
-            })
-            .collect();
-        if let Some(jobs) = &self.jobs {
-            let listener = rehome::RelocationListener { jobs: jobs.clone() };
-            subscriptions.push(Subscription::new(rehome::RELOCATION_FINISHED, Arc::new(listener)));
+        // Nghe đúng các event mà module khác khai số liệu cho nó.
+        for (_, source) in sources {
+            let handler = extract::FactHandler { source: source.clone(), service: service.clone() };
+            context.subscribe(Subscription::new(source.event(), Arc::new(handler)))?;
         }
-        subscriptions
-    }
-
-    fn jobs(&self) -> Vec<JobRegistration> {
-        let Some(service) = &self.service else { return Vec::new() };
-        vec![
-            JobRegistration::new(forward::FORWARD, Arc::new(forward::ForwardJob(service.clone()))),
-            JobRegistration::new(
-                forward::PRUNE_LOCAL,
-                Arc::new(forward::PruneLocalJob(service.clone())),
-            ),
-            JobRegistration::new(rehome::REHOME, Arc::new(rehome::RehomeJob(service.clone()))),
-        ]
-    }
-
-    fn schedules(&self) -> Vec<Schedule> {
-        vec![
-            Schedule::new(
-                forward::FORWARD,
-                forward::FORWARD,
-                Duration::from_secs(self.config.forward_seconds),
-            ),
-            Schedule::new(forward::PRUNE_LOCAL, forward::PRUNE_LOCAL, Duration::from_secs(86_400)),
-        ]
-    }
-
-    fn routes(&self) -> OpenApiRouter {
-        self.service.clone().map_or_else(OpenApiRouter::new, http::routes)
-    }
-
-    fn tools(&self) -> Vec<Tool> {
-        self.service.as_ref().map_or_else(Vec::new, tools::all)
+        let jobs: JobQueue = context.kernel()?;
+        context.subscribe(Subscription::new(
+            rehome::RELOCATION_FINISHED,
+            Arc::new(rehome::RelocationListener { jobs }),
+        ))?;
+        context.job(JobRegistration::new(
+            forward::FORWARD,
+            Arc::new(forward::ForwardJob(service.clone())),
+        ))?;
+        context.job(JobRegistration::new(
+            forward::PRUNE_LOCAL,
+            Arc::new(forward::PruneLocalJob(service.clone())),
+        ))?;
+        context.job(JobRegistration::new(
+            rehome::REHOME,
+            Arc::new(rehome::RehomeJob(service.clone())),
+        ))?;
+        context.tools(tools::all(&service))?;
+        context.routes(http::routes(service))
     }
 }
