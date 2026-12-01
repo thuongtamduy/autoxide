@@ -28,7 +28,7 @@ pub struct ObjectViews {
 }
 
 // `#[async_trait]`: gọi hàm `async` qua `dyn Trait`.
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 pub trait Analytics: Send + Sync {
     /// Objects of kind `kind` (e.g. `catalog.product`) most viewed on website `site` (`None`: the tenant's
     /// websites as a whole) in the last `days` days (1–400), most first, at most `limit`
