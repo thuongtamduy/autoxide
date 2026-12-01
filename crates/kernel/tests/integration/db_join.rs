@@ -83,8 +83,15 @@ fn id(n: u128) -> Uuid {
     Uuid::from_u128(n)
 }
 
-/// Khách A: Ada ở nhóm "Chess" (mở), Bob không ở nhóm nào. Khách B: một dòng thành viên trỏ đúng ID của Bob (và của
-/// Ada) cùng một nhóm cùng ID — dòng của khách khác không được lọt vào câu của khách A.
+// Câu bị từ chối với đúng lý do (không chỉ "có lỗi": lỗi SQL hay lỗi khác cũng là `Err`).
+fn assert_refused<T: std::fmt::Debug>(result: Result<T, autoxide_kernel::error::Error>, reason: &str) {
+    let error = result.expect_err("câu phải bị từ chối");
+    let text = format!("{error:?}");
+    assert!(text.contains(reason), "lỗi `{text}` không nêu `{reason}`");
+}
+
+/// Khách A: Ada ở nhóm "Chess" (mở, ID 10), Bob không ở nhóm nào. Khách B: hai dòng thành viên trỏ đúng ID của Bob và
+/// của Ada, vào nhóm "Secret" của khách B (ID 11) — dòng của khách khác không được lọt vào câu của khách A.
 async fn seed(a: &TenantContext, b: &TenantContext) {
     let (ka, kb) = (TenantKey::new(a.id()), TenantKey::new(b.id()));
     let tx = a.db().begin_write().await.unwrap();
@@ -213,21 +220,21 @@ async fn cot_noi_sai_cach_bi_tu_choi_luc_chay() {
         let read = a.db().read();
         let not_joined =
             read.find::<Person>().select((Person::ID, Club::TITLE.left_joined())).all().await;
-        assert!(not_joined.is_err());
+        assert_refused(not_joined, "is selected but not joined");
         let left_as_inner = read
             .find::<Person>()
             .left_join(Person::ID.eq_col(Membership::PERSON_ID))
             .select((Person::ID, Membership::CLUB_ID.joined()))
             .all()
             .await;
-        assert!(left_as_inner.is_err());
+        assert_refused(left_as_inner, "is left-joined: select its columns with `left_joined()`");
         let unknown_side = read
             .find::<Person>()
             .left_join(Membership::CLUB_ID.eq_col(Club::ID))
             .select((Person::ID, Club::ID.left_joined()))
             .all()
             .await;
-        assert!(unknown_side.is_err());
+        assert_refused(unknown_side, "which is not in the query");
         // Biểu thức chọn kèm cột nối vẫn qua phép kiểm subquery của khách (subquery của khách B bị từ chối).
         let read_b = b.db().read();
         let foreign = Expr::case_when(
@@ -241,7 +248,55 @@ async fn cot_noi_sai_cach_bi_tu_choi_luc_chay() {
             .with((Membership::ID.left_joined(), foreign))
             .all()
             .await;
-        assert!(refused.is_err());
+        assert_refused(refused, "a subquery built from another handle");
+    })
+    .await
+    .unwrap();
+}
+
+// Handle mọi khách (việc nền, `EveryTenant`) không có khách để lọc bảng nối: dòng nối chỉ khớp dòng cùng khách với bảng
+// nó nối vào (`S.tenant_id = A.tenant_id` trong `ON`), dù dòng của khách khác trỏ đúng ID — với `join` lẫn `left_join`.
+#[tokio::test]
+async fn handle_moi_khach_chi_noi_dong_cung_khach() {
+    TestDatabase::run(async |test| {
+        let database = open(test).await;
+        let (a, b) = (tenant(&database, 0xA), tenant(&database, 0xB));
+        seed(&a, &b).await;
+        let every = all_tenants_for_tests(&database);
+        let read = every.read();
+        let mut rows: Vec<MemberRow> = read
+            .find::<Person>()
+            .left_join(Person::ID.eq_col(Membership::PERSON_ID))
+            .left_join(Membership::CLUB_ID.eq_col(Club::ID))
+            .select((
+                Person::ID,
+                Membership::CLUB_ID.left_joined(),
+                Club::TITLE.left_joined(),
+                Club::OPEN.left_joined(),
+            ))
+            .all()
+            .await
+            .unwrap();
+        rows.sort();
+        // Không có dòng (Ada, Secret) hay (Bob, Secret): thành viên của khách B không nối vào người của khách A.
+        assert_eq!(
+            rows,
+            vec![
+                (id(1), Some(id(10)), Some("Chess".to_owned()), Some(true)),
+                (id(2), None, None, None),
+            ]
+        );
+        let mut rows: Vec<(Uuid, String)> = read
+            .find::<Membership>()
+            .join(Membership::CLUB_ID.eq_col(Club::ID))
+            .join(Membership::PERSON_ID.eq_col(Person::ID))
+            .select((Membership::ID, Club::TITLE.joined()))
+            .all()
+            .await
+            .unwrap();
+        rows.sort();
+        // Hai dòng thành viên của khách B trỏ ID người của khách A: `join` với `Person` loại chúng.
+        assert_eq!(rows, vec![(id(20), "Chess".to_owned())]);
     })
     .await
     .unwrap();
