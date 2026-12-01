@@ -9,6 +9,7 @@
 
 use autoxide_address::api::{Address, AddressInput};
 use autoxide_kernel::access::{OrgTarget, Principal};
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
@@ -228,11 +229,14 @@ impl ComplianceService {
         }
         if let Some(kyc) = input.kyc_profile_id {
             if let Some(id) = kyc {
-                let found = kyc_profile::Entity::find_by_id(id)
-                    .scoped(tenant)
-                    .one(tenant.database().read())
+                let found = tenant
+                    .db()
+                    .read()
+                    .find::<kyc_profile::Model>()
+                    .filter(kyc_profile::Model::ID.eq(id))
+                    .exists()
                     .await?;
-                if found.is_none() {
+                if !found {
                     problems.push(FieldError::new(
                         "kyc_profile_id",
                         "not_found",

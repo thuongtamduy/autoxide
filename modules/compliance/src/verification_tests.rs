@@ -6,19 +6,20 @@ use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::identity::IdentityVerifier;
 use autoxide_kernel::tenancy::DEFAULT_TENANT;
 use autoxide_kernel::unstable::sms::{SmsMessage, SmsReceipt, SmsSender};
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{FakeIdentityVerifier, FakeSmsSender, TestApp, TestDatabase};
-use sea_orm::sea_query::Expr;
-use sea_orm::{EntityTrait, PaginatorTrait};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::api::{AccountVerification, PostingGate, PostingSurface, VerificationLevel};
 use crate::entity::phone_challenge;
+
+type Challenge = phone_challenge::Model;
 use crate::tests::{call, callback, run_jobs, start};
 
 const ALICE_PHONE: &str = "+84912345678";
@@ -78,9 +79,11 @@ async fn xac_thuc_so_dien_thoai_bang_ma_mot_lan() {
         let id = ask(&app, "alice", "0912 345 678").await;
         let code = code_in(&sms, ALICE_PHONE);
         // Mã không bao giờ nằm trong bảng nguyên văn.
-        // tenant-scope: việc nền / kiểm tra quét mọi khách của database, chủ ý không lọc khách (rà soát bảo mật 2026-11)
-        let row = phone_challenge::Entity::find_by_id(id.parse::<Uuid>().unwrap())
-            .one(app.database().read())
+        let row = autoxide_testkit::all_tenants(app.database())
+            .read()
+            .find::<Challenge>()
+            .filter(Challenge::ID.eq(id.parse::<Uuid>().unwrap()))
+            .one()
             .await
             .unwrap()
             .unwrap();
@@ -198,8 +201,12 @@ async fn gui_sms_loi_thi_xoa_ma() {
         )
         .await;
         assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{problem}");
-        // tenant-scope: việc nền / kiểm tra quét mọi khách của database, chủ ý không lọc khách (rà soát bảo mật 2026-11)
-        let left = phone_challenge::Entity::find().count(app.database().read()).await.unwrap();
+        let left = autoxide_testkit::all_tenants(app.database())
+            .read()
+            .find::<Challenge>()
+            .count()
+            .await
+            .unwrap();
         assert_eq!(left, 0);
     })
     .await
@@ -271,15 +278,14 @@ async fn sai_qua_so_lan_het_han_va_gioi_han_so_ma() {
         // Hết hạn.
         let id = ask(&app, "alice", ALICE_PHONE).await;
         let code = code_in(&sms, ALICE_PHONE);
-        // tenant-scope: việc nền / kiểm tra quét mọi khách của database, chủ ý không lọc khách (rà soát bảo mật 2026-11)
-        phone_challenge::Entity::update_many()
-            .col_expr(
-                phone_challenge::Column::ExpiresAt,
-                Expr::value(Timestamp::now() - Duration::from_mins(1)),
-            )
-            .exec(app.database().write())
+        let write = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+        write
+            .update::<Challenge>()
+            .set(Challenge::EXPIRES_AT, Timestamp::now() - Duration::from_mins(1))
+            .exec()
             .await
             .unwrap();
+        write.commit().await.unwrap();
         let (status, problem) = confirm(&app, "alice", &id, &code).await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
         assert_eq!(problem["code"], "compliance.otp_invalid");

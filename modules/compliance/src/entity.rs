@@ -61,16 +61,16 @@ pub(crate) mod policy {
 }
 
 pub(crate) mod kyc_profile {
+    use autoxide_kernel::db::{Record, TenantKey};
     use autoxide_kernel::time::Timestamp;
-    use sea_orm::entity::prelude::*;
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "compliance_kyc_profiles")]
+    #[derive(Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "compliance_kyc_profiles", scope = tenant)]
     pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+        #[record(primary_key)]
         pub id: Uuid,
-        pub tenant_id: Uuid,
+        pub tenant_id: TenantKey,
         /// `user`, `org`, `email` hay `reference`.
         pub subject_kind: String,
         pub subject_id: String,
@@ -111,22 +111,19 @@ pub(crate) mod kyc_profile {
         /// Hạn của giấy tờ `YYYY-MM-DD`.
         pub document_expires_on: Option<String>,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
 }
 
 pub(crate) mod kyc_attempt {
+    use autoxide_kernel::db::{Record, TenantKey};
     use autoxide_kernel::time::Timestamp;
-    use sea_orm::entity::prelude::*;
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "compliance_kyc_attempts")]
+    #[derive(Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "compliance_kyc_attempts", scope = tenant)]
     pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+        #[record(primary_key)]
         pub id: Uuid,
-        pub tenant_id: Uuid,
+        pub tenant_id: TenantKey,
         pub profile_id: Uuid,
         pub method: String,
         pub provider: String,
@@ -138,22 +135,19 @@ pub(crate) mod kyc_attempt {
         pub created_at: Timestamp,
         pub completed_at: Option<Timestamp>,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
 }
 
 pub(crate) mod kyc_callback {
+    use autoxide_kernel::db::{Record, TenantKey};
     use autoxide_kernel::time::Timestamp;
-    use sea_orm::entity::prelude::*;
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "compliance_kyc_callbacks")]
+    #[derive(Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "compliance_kyc_callbacks", scope = tenant)]
     pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+        #[record(primary_key)]
         pub id: Uuid,
-        pub tenant_id: Uuid,
+        pub tenant_id: TenantKey,
         pub provider: String,
         pub provider_reference: String,
         /// Thân callback nguyên văn (đã kiểm chữ ký).
@@ -161,9 +155,6 @@ pub(crate) mod kyc_callback {
         pub received_at: Timestamp,
         pub processed_at: Option<Timestamp>,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
 }
 
 pub(crate) mod document {
@@ -311,16 +302,16 @@ pub(crate) mod consent_record {
 }
 
 pub(crate) mod account_verification {
+    use autoxide_kernel::db::{Record, TenantKey};
     use autoxide_kernel::time::Timestamp;
-    use sea_orm::entity::prelude::*;
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "compliance_account_verifications")]
+    // Khoá chính ghép (`tenant_id`, `user_id`): không cột nào mang `#[record(primary_key)]`.
+
+    #[derive(Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "compliance_account_verifications", scope = tenant)]
     pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
-        pub tenant_id: Uuid,
-        #[sea_orm(primary_key, auto_increment = false)]
+        pub tenant_id: TenantKey,
         pub user_id: Uuid,
         /// E.164; `None` khi chưa có hay đã gỡ.
         pub phone: Option<String>,
@@ -329,22 +320,19 @@ pub(crate) mod account_verification {
         pub phone_verified_at: Option<Timestamp>,
         pub updated_at: Timestamp,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
 }
 
 pub(crate) mod phone_challenge {
+    use autoxide_kernel::db::{Record, TenantKey};
     use autoxide_kernel::time::Timestamp;
-    use sea_orm::entity::prelude::*;
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "compliance_phone_challenges")]
+    #[derive(Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "compliance_phone_challenges", scope = tenant)]
     pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+        #[record(primary_key)]
         pub id: Uuid,
-        pub tenant_id: Uuid,
+        pub tenant_id: TenantKey,
         pub user_id: Uuid,
         /// E.164.
         pub phone: String,
@@ -357,46 +345,40 @@ pub(crate) mod phone_challenge {
         /// Dấu client xin mã đăng nhập (`ip_hash::client_fingerprint`: một IPv4 hay một /64); trống khi không biết.
         pub requester_block: Option<String>,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
 }
 
 /// Client đã đăng nhập đúng bằng mã SMS của một số (PT-7, D-20261126-otp-nist).
 pub(crate) mod phone_known_client {
+    use autoxide_kernel::db::{Record, TenantKey};
     use autoxide_kernel::time::Timestamp;
-    use sea_orm::entity::prelude::*;
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "compliance_phone_known_clients")]
+    #[derive(Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "compliance_phone_known_clients", scope = tenant)]
     pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+        #[record(primary_key)]
         pub id: Uuid,
-        pub tenant_id: Uuid,
+        pub tenant_id: TenantKey,
         /// `SecretKey::phone_key` của số (HMAC theo khách) — không lưu số.
         pub phone_key: String,
         /// Dấu client như `phone_challenge::requester_block`.
         pub requester_block: String,
         pub last_success_at: Timestamp,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
 }
 
 /// Số lần nhập sai liên tiếp mã đăng nhập SMS của một số, kể từ lần đúng gần nhất (PT-7, D-20261126-otp-nist).
 pub(crate) mod phone_failure {
+    use autoxide_kernel::db::{Record, TenantKey};
     use autoxide_kernel::time::Timestamp;
-    use sea_orm::entity::prelude::*;
+    use uuid::Uuid;
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "compliance_phone_failures")]
+    #[derive(Record, Clone, Debug, PartialEq, Eq)]
+    #[record(table = "compliance_phone_failures", scope = tenant)]
     pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
+        #[record(primary_key)]
         pub id: Uuid,
-        pub tenant_id: Uuid,
+        pub tenant_id: TenantKey,
         /// `SecretKey::phone_key` của số.
         pub phone_key: String,
         pub failures: i32,
@@ -404,9 +386,6 @@ pub(crate) mod phone_failure {
         /// Lúc quản trị viên mở khoá gần nhất: giới hạn mã sai mỗi ngày coi như một lần đúng.
         pub unlocked_at: Option<Timestamp>,
     }
-
-    impl ActiveModelBehavior for ActiveModel {}
-    tenant_scoped!();
 }
 
 pub(crate) mod legal_profile {
@@ -850,4 +829,18 @@ pub(crate) mod disclosure {
 
     impl ActiveModelBehavior for ActiveModel {}
     tenant_scoped!();
+}
+
+/// Bản ghi lớp `db` của module (`#[derive(Record)]`), cho bước đối chiếu lúc khởi động.
+pub(crate) fn records() -> Vec<autoxide_kernel::db::RecordInfo> {
+    use autoxide_kernel::db::RecordInfo;
+    vec![
+        RecordInfo::of::<kyc_profile::Model>(),
+        RecordInfo::of::<kyc_attempt::Model>(),
+        RecordInfo::of::<kyc_callback::Model>(),
+        RecordInfo::of::<account_verification::Model>(),
+        RecordInfo::of::<phone_challenge::Model>(),
+        RecordInfo::of::<phone_known_client::Model>(),
+        RecordInfo::of::<phone_failure::Model>(),
+    ]
 }

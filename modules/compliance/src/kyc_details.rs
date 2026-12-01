@@ -210,13 +210,16 @@ impl ComplianceService {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use autoxide_kernel::db::TenantKey;
     use serde_json::json;
 
     fn profile(party: &str) -> kyc_profile::Model {
         let at = Timestamp::from_utc(2027, 1, 10, 3, 0, 0).unwrap();
         kyc_profile::Model {
             id: Uuid::now_v7(),
-            tenant_id: Uuid::now_v7(),
+            tenant_id: TenantKey::new(
+                autoxide_kernel::tenancy::TenantId::from_uuid(Uuid::now_v7()),
+            ),
             subject_kind: "org".to_owned(),
             subject_id: Uuid::now_v7().to_string(),
             party_type: party.to_owned(),

@@ -65,17 +65,11 @@ impl ComplianceService {
         let transaction = tenant.db().begin_write().await?;
         let locked_from = crate::sign_in_codes::LOCKED_FROM;
         let unlocked =
-            crate::phone_lock::unlock(&transaction, tenant, &phone_key, locked_from, now()).await?;
+            crate::phone_lock::unlock(&transaction, &phone_key, locked_from, now()).await?;
         if unlocked {
             // Như một lần đúng: mã đăng nhập còn mở của số (có thể của người đã đoán) không nhận thêm lượt nào.
-            crate::phone_lock::expire_open_sign_in_codes(
-                &transaction,
-                tenant,
-                phone.as_str(),
-                None,
-                now(),
-            )
-            .await?;
+            crate::phone_lock::expire_open_sign_in_codes(&transaction, phone.as_str(), None, now())
+                .await?;
             // Không ghi số vào event: chỉ khoá của số (HMAC theo khách).
             let event = events::PhoneUnlocked(json!({"phone_key": phone_key}));
             self.outbox.record(&transaction, tenant, actor, None, &event).await?;
