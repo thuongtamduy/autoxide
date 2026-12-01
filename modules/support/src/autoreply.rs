@@ -11,21 +11,18 @@ use autoxide_kernel::time::{Date, Timestamp};
 use std::collections::BTreeMap;
 
 use autoxide_kernel::ai::{Part, Prompt};
+use autoxide_kernel::db::{Executor, Queries as _, TenantKey, is_unique_violation};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::job::{Job, JobContext, JobHandler};
 use autoxide_kernel::search::fold;
-use autoxide_kernel::tenancy::{OrgId, OrgTree, ScopeExt, TenantContext};
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, EntityTrait, IntoActiveModel, PaginatorTrait, QueryFilter,
-    QueryOrder, Set, SqlErr,
-};
+use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::api::{AutoResponder, AutoSource, InboundQuestion, ReplyDecision, Requester};
-use crate::entity::{auto_reply, message, saved_reply, ticket};
+use crate::entity::{auto_reply, message};
 use crate::events::{self, Change};
 use crate::extras::{SavedReply, fill};
 use crate::policy::Policy;
@@ -158,7 +155,7 @@ pub(crate) fn usable(reply: &SavedReply, today: Date) -> bool {
 
 impl SupportService {
     /// Xếp job trả lời tự động cho tin `message_id` (trong transaction ghi tin; một job mỗi tin).
-    pub(crate) async fn enqueue_auto_reply<C: sea_orm::ConnectionTrait>(
+    pub(crate) async fn enqueue_auto_reply<C: Executor>(
         &self,
         connection: &C,
         tenant: &TenantContext,
@@ -178,19 +175,19 @@ impl SupportService {
         tenant: &TenantContext,
         org: Uuid,
     ) -> Result<Vec<SavedReply>, Error> {
-        let read = tenant.database().read();
+        let read = tenant.db().read();
         let node = OrgId::from_uuid(org);
-        let mut lineage = OrgTree::ancestors(read, tenant.id(), node).await?;
+        let mut lineage = OrgTree::ancestors(&read, tenant.id(), node).await?;
         if lineage.is_empty() {
             lineage.push(node);
         }
         let today = Timestamp::now().date_utc();
-        Ok(saved_reply::Entity::find()
-            .filter(saved_reply::Column::OrgId.is_in(lineage.iter().map(OrgId::as_uuid)))
-            .filter(saved_reply::Column::AutoReply.eq(true))
-            .scoped(tenant)
-            .order_by_asc(saved_reply::Column::Id)
-            .all(read)
+        Ok(read
+            .find::<SavedReply>()
+            .filter(SavedReply::ORG_ID.is_in(lineage.iter().map(OrgId::as_uuid)))
+            .filter(SavedReply::AUTO_REPLY.eq(true))
+            .order_asc(SavedReply::ID)
+            .all()
             .await?
             .into_iter()
             .filter(|reply| usable(reply, today))
@@ -294,23 +291,21 @@ impl SupportService {
         ticket_id: Uuid,
         message_id: Uuid,
     ) -> Result<(), Error> {
-        let read = tenant.database().read();
-        let Some(row) = ticket::Entity::find_by_id(ticket_id).scoped(tenant).one(read).await?
-        else {
+        let read = tenant.db().read();
+        let Some(row) = read.find::<Ticket>().filter(Ticket::ID.eq(ticket_id)).one().await? else {
             return Ok(());
         };
         let message_ref = format!("support.message:{message_id}");
-        let done = auto_reply::Entity::find()
-            .filter(auto_reply::Column::MessageRef.eq(message_ref.as_str()))
-            .scoped(tenant)
-            .count(read)
-            .await?
-            > 0;
+        let done = read
+            .find::<auto_reply::Model>()
+            .filter(auto_reply::Model::MESSAGE_REF.eq(message_ref.clone()))
+            .exists()
+            .await?;
         if done || row.auto_reply_paused || row.status == Status::Closed.as_str() {
             return Ok(());
         }
         let Some(question) =
-            message::Entity::find_by_id(message_id).scoped(tenant).one(read).await?
+            read.find::<message::Model>().filter(message::Model::ID.eq(message_id)).one().await?
         else {
             return Ok(());
         };
@@ -357,11 +352,11 @@ impl SupportService {
         source: AutoSource,
     ) -> Result<(), Error> {
         let at = now();
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         // Khoá phiếu rồi xét lại điều kiện đã xét ngoài transaction: phiếu vừa đóng, vừa tạm dừng
         // trả lời tự động, hay vừa có một lượt trả lời tự động khác chen vào (giới hạn lượt liên
         // tiếp đã tính trên số cũ) thì thôi.
-        let current = crate::service::lock_ticket(&transaction, tenant, before.id).await?;
+        let current = crate::service::lock_ticket(&transaction, before.id).await?;
         if current.status == Status::Closed.as_str()
             || current.auto_reply_paused
             || current.auto_replies_in_row > before.auto_replies_in_row
@@ -374,62 +369,59 @@ impl SupportService {
             AutoSource::Fact { intent } => ("fact", None, Some(intent.clone())),
         };
         let log_id = Uuid::now_v7();
-        let logged = auto_reply::ActiveModel {
-            id: Set(log_id),
-            tenant_id: Set(tenant.id().as_uuid()),
-            org_id: Set(before.org_id),
-            thread: Set(format!("support.ticket:{}", before.id)),
-            message_ref: Set(message_ref.to_owned()),
-            source_kind: Set(source_kind.to_owned()),
-            macro_id: Set(macro_id),
-            intent: Set(intent),
-            confidence_bp: Set(0),
-            feedback: Set(None),
-            reply_message_id: Set(None),
-            created_at: Set(at),
-        }
-        .insert(&transaction)
-        .await;
+        let log = auto_reply::Model {
+            id: log_id,
+            tenant_id: TenantKey::new(tenant.id()),
+            org_id: before.org_id,
+            thread: format!("support.ticket:{}", before.id),
+            message_ref: message_ref.to_owned(),
+            source_kind: source_kind.to_owned(),
+            macro_id,
+            intent,
+            confidence_bp: 0,
+            feedback: None,
+            reply_message_id: None,
+            created_at: at,
+        };
+        let logged = transaction.insert(log).exec().await;
         match logged {
             Ok(_) => {}
             // Job chạy lại cùng lúc: bên kia đã trả lời.
-            Err(error) if matches!(error.sql_err(), Some(SqlErr::UniqueConstraintViolation(_))) => {
+            Err(error) if is_unique_violation(&error) => {
                 transaction.rollback().await?;
                 return Ok(());
             }
-            Err(error) => return Err(error.into()),
+            Err(error) => return Err(error),
         }
-        let reply = message::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            tenant_id: Set(tenant.id().as_uuid()),
-            ticket_id: Set(before.id),
-            kind: Set(MessageKind::Public.as_str().to_owned()),
-            author_kind: Set(AuthorKind::System.as_str().to_owned()),
-            author_user_id: Set(None),
-            body: Set(text),
-            media_ids: Set("[]".to_owned()),
-            mentions: Set("[]".to_owned()),
-            hidden_at: Set(None),
-            hidden_by: Set(None),
-            hidden_reason: Set(None),
-            ai_assisted: Set(false),
-            auto_reply: Set(true),
-            created_at: Set(at),
-        }
-        .insert(&transaction)
-        .await?;
-        auto_reply::Entity::update_many()
-            .col_expr(auto_reply::Column::ReplyMessageId, sea_orm::sea_query::Expr::value(reply.id))
-            .filter(auto_reply::Column::Id.eq(log_id))
-            .scoped(tenant)
-            .exec(&transaction)
+        let reply = message::Model {
+            id: Uuid::now_v7(),
+            tenant_id: TenantKey::new(tenant.id()),
+            ticket_id: before.id,
+            kind: MessageKind::Public.as_str().to_owned(),
+            author_kind: AuthorKind::System.as_str().to_owned(),
+            author_user_id: None,
+            body: text,
+            media_ids: "[]".to_owned(),
+            mentions: "[]".to_owned(),
+            hidden_at: None,
+            hidden_by: None,
+            hidden_reason: None,
+            ai_assisted: false,
+            auto_reply: true,
+            created_at: at,
+        };
+        transaction.insert(reply.clone()).exec().await?;
+        transaction
+            .update::<auto_reply::Model>()
+            .set(auto_reply::Model::REPLY_MESSAGE_ID, Some(reply.id))
+            .filter(auto_reply::Model::ID.eq(log_id))
+            .exec()
             .await?;
-        let mut row = current.clone().into_active_model();
-        row.auto_replies_in_row = Set(current.auto_replies_in_row.saturating_add(1));
-        row.last_message_at = Set(at);
-        row.updated_at = Set(at);
-        let after =
-            ticket::Entity::update(row).validate()?.scoped(tenant).exec(&transaction).await?;
+        let mut row = current.clone();
+        row.auto_replies_in_row = current.auto_replies_in_row.saturating_add(1);
+        row.last_message_at = at;
+        row.updated_at = at;
+        let after = crate::service::save_ticket(&transaction, row).await?;
         let subject = events::ticket_subject(before.id);
         let event = events::AutoReplied(Change {
             before: None,
@@ -476,7 +468,7 @@ fn classification_schema() -> Value {
     })
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl AutoResponder for SupportService {
     async fn decide(
         &self,
@@ -490,7 +482,7 @@ impl AutoResponder for SupportService {
 /// Bộ chạy job `support.auto_reply`.
 pub(crate) struct Runner(pub std::sync::Arc<SupportService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl JobHandler for Runner {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let Some(tenant) = &job.tenant else {

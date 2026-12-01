@@ -15,7 +15,6 @@ wrapped-libraries 6 modules/invoices/Cargo.toml
 wrapped-libraries 1 modules/ledger/Cargo.toml
 wrapped-libraries 7 modules/orders/Cargo.toml
 wrapped-libraries 7 modules/plans/Cargo.toml
-wrapped-libraries 7 modules/support/Cargo.toml
 raw-database 2 modules/automations/src/metrics/mod.rs
 raw-database 3 modules/automations/src/metrics/record.rs
 raw-database 10 modules/automations/src/runner/mod.rs
@@ -117,19 +116,3 @@ raw-database 15 modules/orders/src/risk.rs
 raw-database 2 modules/orders/src/shipping_events.rs
 raw-database 17 modules/orders/src/warranty.rs
 raw-database 1 modules/plans/src/signup.rs
-raw-database 3 modules/support/src/ai.rs
-raw-database 3 modules/support/src/autoreply.rs
-raw-database 5 modules/support/src/autoreply_admin.rs
-raw-database 14 modules/support/src/extras.rs
-raw-database 5 modules/support/src/guest.rs
-raw-database 1 modules/support/src/inbound.rs
-raw-database 1 modules/support/src/intake.rs
-raw-database 3 modules/support/src/messages.rs
-raw-database 1 modules/support/src/notify.rs
-raw-database 3 modules/support/src/policy.rs
-raw-database 2 modules/support/src/privacy.rs
-raw-database 1 modules/support/src/report.rs
-raw-database 1 modules/support/src/service.rs
-raw-database 6 modules/support/src/sla.rs
-raw-database 15 modules/support/src/teams.rs
-raw-database 9 modules/support/src/tickets.rs

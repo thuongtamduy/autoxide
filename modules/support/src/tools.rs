@@ -5,13 +5,12 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
+use autoxide_kernel::http::{Schema, Validate};
 use autoxide_kernel::mcp::{PageInput, Tool};
 use autoxide_kernel::pagination::Page;
 use autoxide_kernel::tenancy::TenantContext;
 use serde::Deserialize;
-use utoipa::ToSchema;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::http::views::{MessageResponse, TicketDetail, TicketResponse};
 use crate::messages::NewMessage;
@@ -21,7 +20,7 @@ use crate::status::{Priority, Resolution, Status};
 use crate::tickets::{TicketChanges, TicketFilter};
 
 /// Filters of the ticket list.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = ListSupportTicketsInput)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ListInput {
@@ -43,7 +42,7 @@ pub(crate) struct ListInput {
 }
 
 /// A ticket to act on.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = SupportTicketIdInput)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct TicketId {
@@ -52,7 +51,7 @@ pub(crate) struct TicketId {
 }
 
 /// A message to add.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = SupportMessageInput)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct MessageInput {
@@ -66,7 +65,7 @@ pub(crate) struct MessageInput {
 }
 
 /// Changes to a ticket; omitted fields stay as they are.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = UpdateSupportTicketInput)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct UpdateInput {
@@ -83,7 +82,7 @@ pub(crate) struct UpdateInput {
 }
 
 /// A question to try against the automatic answer.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = PreviewSupportAutoReplyInput)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct PreviewInput {
@@ -95,7 +94,7 @@ pub(crate) struct PreviewInput {
 }
 
 /// A record to link.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = LinkSupportTicketInput)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct LinkInput {

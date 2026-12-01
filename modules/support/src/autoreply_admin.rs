@@ -1,27 +1,24 @@
 //! Quản lý trả lời tự động (D-230): duyệt câu trả lời mẫu, xem thử, nhật ký, phản hồi "hữu ích /
 //! không đúng" của người mua, nút "gặp nhân viên".
 
-use autoxide_kernel::time::{Date, Timestamp};
-use jiff::SignedDuration;
+use autoxide_kernel::time::{Date, Duration, Timestamp};
 use std::collections::BTreeMap;
 
 use autoxide_kernel::access::{OrgTarget, Principal};
+use autoxide_kernel::db::{Col, Cond, Queries as _};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
-use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext};
-use sea_orm::{
-    ColumnTrait, Condition, EntityTrait, IntoActiveModel, PaginatorTrait, QueryFilter, Set,
-};
+use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use serde_json::json;
 use uuid::Uuid;
 
 use crate::api::{InboundQuestion, ReplyDecision, Requester};
-use crate::entity::{auto_reply, saved_reply, ticket};
+use crate::entity::auto_reply;
 use crate::events::{self, Change};
 use crate::extras::{SavedReply, saved_reply_not_found};
 use crate::permissions::AUTO_REPLY_MANAGE;
-use crate::service::{SupportService, Ticket, Viewer, finish, not_found, now};
+use crate::service::{SupportService, Ticket, Viewer, finish, now};
 use crate::status::Status;
 
 pub(crate) type AutoReply = auto_reply::Model;
@@ -67,25 +64,31 @@ impl SupportService {
                 .with_field(FieldError::new("review_due_on", "required", "a day from today to one year ahead")));
             }
         }
-        let transaction = tenant.database().begin_write().await?;
-        let current = saved_reply::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(&transaction)
+        let transaction = tenant.db().begin_write().await?;
+        let current = transaction
+            .find::<SavedReply>()
+            .filter(SavedReply::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| saved_reply_not_found(id))?;
         let target = OrgTarget::new(OrgId::from_uuid(current.org_id), None);
         principal.require_write_at(&transaction, &AUTO_REPLY_MANAGE, target).await?;
-        let mut row = current.into_active_model();
-        row.auto_reply = Set(enabled);
+        let mut update = transaction
+            .update::<SavedReply>()
+            .set(SavedReply::AUTO_REPLY, enabled)
+            .set(SavedReply::UPDATED_AT, now())
+            .filter(SavedReply::ID.eq(id));
         if enabled {
-            row.questions = Set(serde_json::to_string(&questions).map_err(Error::internal)?);
-            row.approved_by = Set(Some(principal.user_id()));
-            row.approved_at = Set(Some(now()));
-            row.review_due_on = Set(review_due_on.map(|day| day.to_string()));
+            update = update
+                .set(
+                    SavedReply::QUESTIONS,
+                    serde_json::to_string(&questions).map_err(Error::internal)?,
+                )
+                .set(SavedReply::APPROVED_BY, Some(principal.user_id()))
+                .set(SavedReply::APPROVED_AT, Some(now()))
+                .set(SavedReply::REVIEW_DUE_ON, review_due_on.map(|day| day.to_string()));
         }
-        row.updated_at = Set(now());
-        let after =
-            saved_reply::Entity::update(row).validate()?.scoped(tenant).exec(&transaction).await?;
+        let after = update.returning().await?.pop().ok_or_else(|| saved_reply_not_found(id))?;
         self.settings_event(
             &transaction,
             tenant,
@@ -108,7 +111,7 @@ impl SupportService {
     ) -> Result<ReplyDecision, Error> {
         principal
             .require_at(
-                tenant.database().read(),
+                &tenant.db().read(),
                 &AUTO_REPLY_MANAGE,
                 OrgTarget::new(OrgId::from_uuid(org), None),
             )
@@ -135,10 +138,8 @@ impl SupportService {
         page: &PageRequest,
     ) -> Result<Page<AutoReply>, Error> {
         let scope =
-            principal.scope_condition(&AUTO_REPLY_MANAGE, auto_reply::Column::OrgId, None)?;
-        let select = auto_reply::Entity::find().filter(scope).scoped(tenant);
-        fetch_page(select, auto_reply::Column::Id, |row| row.id, page, tenant.database().read())
-            .await
+            principal.scope(&AUTO_REPLY_MANAGE, AutoReply::ORG_ID, None::<Col<AutoReply, Uuid>>)?;
+        tenant.db().read().find::<AutoReply>().filter(scope).page(AutoReply::ID, page).await
     }
 
     /// Người mua báo câu trả lời tự động `reply_id` (id nhật ký hay id tin đã gửi) của phiếu là hữu ích hay không đúng. Câu trả lời
@@ -152,45 +153,46 @@ impl SupportService {
         helpful: bool,
     ) -> Result<AutoReply, Error> {
         self.get(tenant, viewer, ticket_id).await?;
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         // Người mua chỉ thấy tin nhắn (cờ `auto_reply`), không thấy nhật ký: nhận cả id nhật ký lẫn id
         // của tin đã gửi.
-        let current = auto_reply::Entity::find()
+        let current = transaction
+            .find::<AutoReply>()
             .filter(
-                Condition::any()
-                    .add(auto_reply::Column::Id.eq(reply_id))
-                    .add(auto_reply::Column::ReplyMessageId.eq(reply_id)),
+                Cond::any()
+                    .with(AutoReply::ID.eq(reply_id))
+                    .with(AutoReply::REPLY_MESSAGE_ID.eq(Some(reply_id))),
             )
-            .filter(auto_reply::Column::Thread.eq(format!("support.ticket:{ticket_id}")))
-            .scoped(tenant)
-            .one(&transaction)
+            .filter(AutoReply::THREAD.eq(format!("support.ticket:{ticket_id}")))
+            .one()
             .await?
             .ok_or_else(|| reply_not_found(reply_id))?;
-        let mut row = current.clone().into_active_model();
-        row.feedback = Set(Some(if helpful { "helpful" } else { "wrong" }.to_owned()));
-        let after =
-            auto_reply::Entity::update(row).validate()?.scoped(tenant).exec(&transaction).await?;
+        let feedback = Some(if helpful { "helpful" } else { "wrong" }.to_owned());
+        transaction
+            .update::<AutoReply>()
+            .set(AutoReply::FEEDBACK, feedback.clone())
+            .filter(AutoReply::ID.eq(current.id))
+            .exec()
+            .await?;
+        let after = AutoReply { feedback, ..current.clone() };
         if !helpful && let Some(macro_id) = current.macro_id {
-            let since = Timestamp::now() - SignedDuration::from_hours(24 * 7);
-            let wrong = auto_reply::Entity::find()
-                .filter(auto_reply::Column::MacroId.eq(macro_id))
-                .filter(auto_reply::Column::Feedback.eq("wrong"))
-                .filter(auto_reply::Column::CreatedAt.gte(since))
-                .scoped(tenant)
-                .count(&transaction)
+            let since = Timestamp::now() - Duration::from_hours(24 * 7);
+            let wrong = transaction
+                .find::<AutoReply>()
+                .filter(AutoReply::MACRO_ID.eq(Some(macro_id)))
+                .filter(AutoReply::FEEDBACK.eq(Some("wrong".to_owned())))
+                .filter(AutoReply::CREATED_AT.gte(since))
+                .count()
                 .await?;
-            if wrong >= u64::from(self.config.auto_reply_flag_limit) {
-                let disabled = saved_reply::Entity::update_many()
-                    .col_expr(
-                        saved_reply::Column::AutoReply,
-                        sea_orm::sea_query::Expr::value(false),
-                    )
-                    .filter(saved_reply::Column::Id.eq(macro_id))
-                    .filter(saved_reply::Column::AutoReply.eq(true))
-                    .scoped(tenant)
-                    .exec(&transaction)
+            if wrong >= i64::from(self.config.auto_reply_flag_limit) {
+                let disabled = transaction
+                    .update::<SavedReply>()
+                    .set(SavedReply::AUTO_REPLY, false)
+                    .filter(SavedReply::ID.eq(macro_id))
+                    .filter(SavedReply::AUTO_REPLY.eq(true))
+                    .exec()
                     .await?;
-                if disabled.rows_affected > 0 {
+                if disabled > 0 {
                     let event = events::AutoReplyDisabled(Change {
                         before: None,
                         after: Some(json!({"macro_id": macro_id, "reason": "reported_wrong"})),
@@ -214,24 +216,20 @@ impl SupportService {
         ticket_id: Uuid,
     ) -> Result<Ticket, Error> {
         self.get(tenant, viewer, ticket_id).await?;
-        let transaction = tenant.database().begin_write().await?;
-        let before = ticket::Entity::find_by_id(ticket_id)
-            .scoped(tenant)
-            .one(&transaction)
-            .await?
-            .ok_or_else(|| not_found(ticket_id))?;
+        let transaction = tenant.db().begin_write().await?;
+        // Khoá phiếu: ghi lại cả dòng ở dưới, không đè thay đổi người khác vừa ghi.
+        let before = crate::service::lock_ticket(&transaction, ticket_id).await?;
         if before.status == Status::Closed.as_str() {
             return Err(crate::status::ticket_closed());
         }
-        let mut row = before.clone().into_active_model();
-        row.auto_reply_paused = Set(true);
+        let mut row = before.clone();
+        row.auto_reply_paused = true;
         if before.status != Status::Open.as_str() {
             let policy = self.policy(tenant, before.org_id).await?.policy;
             crate::sla::transition(&mut row, &before, Status::PendingAgent, None, &policy, now());
         }
-        row.updated_at = Set(now());
-        let after =
-            ticket::Entity::update(row).validate()?.scoped(tenant).exec(&transaction).await?;
+        row.updated_at = now();
+        let after = crate::service::save_ticket(&transaction, row).await?;
         self.system_line(&transaction, tenant, ticket_id, "handoff", now()).await?;
         self.record_changes(&transaction, tenant, Actor::public(), &before, &after, false).await?;
         transaction.commit().await?;

@@ -6,16 +6,14 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{
+    NoContent, Params, Path, Query, Schema, State, ValidJson, Validate, endpoint,
+};
 use autoxide_kernel::pagination::{NaturalOrderPageQuery, Page, PageRequest};
 use autoxide_kernel::response::{Created, Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
-use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
-use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
-use validator::Validate;
 
 use super::views::TicketResponse;
 use crate::extras::{Escalation, SavedReply, SavedReplyInput};
@@ -23,7 +21,7 @@ use crate::permissions::{SETTINGS_MANAGE, TICKETS_MANAGE, TICKETS_READ, TICKETS_
 use crate::service::{SupportService, Viewer};
 
 /// A record to link, as `<module>.<type>:<id>`.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = AddSupportLinkRequest)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct LinkRequest {
@@ -35,10 +33,10 @@ pub(crate) struct LinkRequest {
 ///
 /// Requires `support.tickets.reply` covering the ticket. The record must exist (module registry of
 /// records). Linking again changes nothing. List tickets of a record with `GET /tickets?link=…`.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/tickets/{id}/links",
-    extensions(("x-permissions" = json!(["support.tickets.reply"]))),
+    permission = "support.tickets.reply",
     operation_id = "add_support_link",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the ticket.")),
@@ -67,10 +65,10 @@ pub(crate) async fn add_link(
 /// Requires `support.tickets.reply` covering the ticket.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/tickets/{id}/links/{target}",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["support.tickets.reply"]))),
+    approval = "agent", permission = "support.tickets.reply",
     operation_id = "remove_support_link",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the ticket."), ("target" = String, Path, description = "The linked record, `<module>.<type>:<id>`.")),
@@ -92,7 +90,7 @@ pub(crate) async fn remove_link(
 }
 
 /// Where to hand the ticket over.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = EscalateSupportTicketRequest)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct EscalateRequest {
@@ -107,10 +105,10 @@ pub(crate) struct EscalateRequest {
 /// opens a complaint case with legal deadlines; the ticket keeps `case_id` and closes as
 /// `escalated`. Calling again (or with the same `Idempotency-Key`) never opens a second case.
 /// `platform`: the marketplace operator's staff take it over; the ticket stays open.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/tickets/{id}/escalate",
-    extensions(("x-permissions" = json!(["support.tickets.manage"]))),
+    permission = "support.tickets.manage",
     operation_id = "escalate_support_ticket",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the ticket.")),
@@ -138,7 +136,7 @@ pub(crate) async fn escalate(
 }
 
 /// A rating of the support.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = RateSupportTicketRequest)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RateRequest {
@@ -154,10 +152,10 @@ pub(crate) struct RateRequest {
 ///
 /// Any signed-in account, for its own ticket. Only once the ticket is solved or closed; rating again
 /// replaces the rating.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/me/tickets/{id}/satisfaction",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "rate_my_support_ticket",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the ticket.")),
@@ -185,10 +183,10 @@ pub(crate) async fn rate_mine(
 /// Rate the support of a guest ticket.
 ///
 /// Public, with the ticket token. Only once the ticket is solved or closed.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/public/tickets/{id}/satisfaction",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "rate_public_support_ticket",
     security(()),
     params(("id" = Uuid, Path, description = "Id of the ticket.")),
@@ -212,7 +210,7 @@ pub(crate) async fn rate_public(
 }
 
 /// A saved reply staff insert into answers.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 #[schema(as = SupportMacro)]
 pub(crate) struct MacroResponse {
     id: Uuid,
@@ -252,7 +250,7 @@ impl From<SavedReply> for MacroResponse {
 }
 
 /// The unit whose saved replies to list.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct MacroQuery {
     /// The unit (organization node) whose saved replies to list; those of the units above it are
@@ -265,10 +263,10 @@ pub(crate) struct MacroQuery {
 /// Requires `support.tickets.read` at the unit; includes the saved replies of the units above it.
 /// By name (in the database's text order), then creation, unless `order=desc`; paged with `limit` /
 /// `cursor`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/macros",
-    extensions(("x-permissions" = json!(["support.tickets.read"]))),
+    permission = "support.tickets.read",
     operation_id = "list_support_macros",
     security(("bearer" = [])),
     params(MacroQuery, NaturalOrderPageQuery),
@@ -293,7 +291,7 @@ pub(crate) async fn list_macros(
 }
 
 /// A saved reply to write.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = SaveSupportMacroRequest)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct MacroRequest {
@@ -314,10 +312,10 @@ impl From<MacroRequest> for SavedReplyInput {
 /// Create a saved reply.
 ///
 /// Requires `support.settings.manage` at the unit.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/macros",
-    extensions(("x-permissions" = json!(["support.settings.manage"]))),
+    permission = "support.settings.manage",
     operation_id = "create_support_macro",
     security(("bearer" = [])),
     request_body = MacroRequest,
@@ -343,10 +341,10 @@ pub(crate) async fn create_macro(
 ///
 /// Requires `support.settings.manage` at its unit. Changing the text withdraws its approval for
 /// automatic answers.
-#[utoipa::path(
+#[endpoint(
     put,
     path = "/macros/{id}",
-    extensions(("x-permissions" = json!(["support.settings.manage"]))),
+    permission = "support.settings.manage",
     operation_id = "update_support_macro",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the saved reply.")),
@@ -376,10 +374,10 @@ pub(crate) async fn update_macro(
 /// Requires `support.settings.manage` at its unit.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/macros/{id}",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["support.settings.manage"]))),
+    approval = "agent", permission = "support.settings.manage",
     operation_id = "delete_support_macro",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the saved reply.")),
@@ -395,14 +393,14 @@ pub(crate) async fn delete_macro(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
-) -> Result<StatusCode, Error> {
+) -> Result<NoContent, Error> {
     principal.require(&SETTINGS_MANAGE)?;
     service.delete_reply(&tenant, &principal, id).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(NoContent)
 }
 
 /// A saved reply filled in for one ticket.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 #[schema(as = RenderedSupportMacro)]
 pub(crate) struct RenderedMacro {
     /// Text in the customer's language with the variables filled in; edit it, then send it as a
@@ -413,10 +411,10 @@ pub(crate) struct RenderedMacro {
 /// Fill a saved reply in for a ticket.
 ///
 /// Requires `support.tickets.read` covering the ticket. Nothing is sent.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/tickets/{id}/macros/{macro_id}/render",
-    extensions(("x-permissions" = json!(["support.tickets.read"]))),
+    permission = "support.tickets.read",
     operation_id = "render_support_macro",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the ticket."), ("macro_id" = Uuid, Path, description = "Id of the saved reply.")),

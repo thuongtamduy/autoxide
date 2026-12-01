@@ -324,3 +324,118 @@ async fn reporting_rehomed_after_split_under_the_same_root() {
     .await
     .unwrap();
 }
+
+/// `moved_facts` của dòng nhật ký dời kho của lượt mới nhất ở khách `tenant`.
+async fn moved_facts(database: &Database, tenant: Uuid) -> i64 {
+    let select = Query::select()
+        .column(Alias::new("moved_facts"))
+        .from(Alias::new("reporting_rehomes"))
+        .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant))
+        .and_where(Expr::col(Alias::new("status")).eq("done"))
+        .to_owned();
+    let row = database.write().query_one(&select).await.unwrap().expect("a finished rehome");
+    row.try_get("", "moved_facts").unwrap()
+}
+
+/// Khách con `c` (database riêng) dưới gốc `a` (database riêng khác) tách nhánh `north` thành khách GỐC mới ở
+/// database của `a`: kho của gốc cũ (`a`) và kho của gốc mới cùng một bảng `reporting_facts`, khoá chính chỉ là `id`. Số liệu
+/// của nhánh phải sang kho của gốc mới — không mất ở cả hai bên (trước đây bị bỏ khi chèn vì trùng `id`, rồi bị xoá
+/// ở kho cũ) — nhật ký ghi đúng số đã dời, tổng theo ngày tính lại hai bên.
+#[tokio::test]
+async fn reporting_rehomed_between_two_roots_on_the_same_database() {
+    TestDatabase::run(async |test| {
+        let dir = std::env::temp_dir().join(format!("autoxide-relocate-{}", Uuid::now_v7()));
+        let mut builder = TestApp::builder(test)
+            .setting("AUTOXIDE_FILES_DIR", &dir.join("files").display().to_string())
+            .setting("AUTOXIDE_MAIL_FILE_DIR", &dir.join("mail").display().to_string())
+            .setting("AUTOXIDE_TENANCY_CACHE_SECONDS", "1")
+            .setting("AUTOXIDE_RELOCATION_DRAIN_SECONDS", "10")
+            .tenant_dedicated("a")
+            .child_tenant("c", "a", true)
+            .principal_in("c", "owner", Principal::with_all_permissions(Uuid::from_u128(2)));
+        for module in crate::modules::all() {
+            builder = builder.boxed_module(module);
+        }
+        let app = builder.build().await.unwrap();
+        app.skip_relocation_wait().unwrap();
+        let service = app.api::<TenantRelocations>().unwrap();
+        let (a, c) = (tenant(&app, "a").await, tenant(&app, "c").await);
+        assert_ne!(a.placement(), c.placement(), "the child has its own database");
+        let main = a.database().clone();
+        let answer = app
+            .post("/api/v1/organizations/unit-types")
+            .token("owner")
+            .header("autoxide-tenant", "c")
+            .json(json!({"code": "store", "name": "Store"}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(answer.status(), 201, "{}", answer.text());
+        let (root_a, child) = (a.id().as_uuid(), c.id().as_uuid());
+        let north = unit_in(&app, "c", child, "North").await;
+        let ledger = app.api::<dyn Ledger>().unwrap();
+        sell(ledger.as_ref(), &c, north, "N-1").await;
+        sell(ledger.as_ref(), &c, north, "N-2").await;
+        sell(ledger.as_ref(), &c, child, "C-1").await;
+        settle(&app).await;
+        // Kho của cây ở database của gốc `a`.
+        let total = count(&main, "reporting_facts", ("tenant_id", root_a)).await;
+        let branch = count(&main, "reporting_facts", ("org_id", north)).await;
+        assert!(branch >= 2 && total > branch, "{branch} of {total}");
+
+        // Tách `north` của `c` thành khách gốc riêng ở database của `a` (khác database của `c`, cùng database với
+        // kho của `a`).
+        let split = RelocationInput::new(
+            RelocationKind::Split,
+            "c".to_owned(),
+            "The north branch becomes its own company.".to_owned(),
+        )
+        .org_id(Some(north))
+        .slug(Some("c-north".to_owned()))
+        .name(Some("C North".to_owned()))
+        .placement(Some("a".to_owned()))
+        .keep_parent(false);
+        let started = service.start(Actor::system(), &split, None, false).await.unwrap();
+        let done = service.run(started.id, "test").await.unwrap();
+        assert_eq!(done.state, "done", "{done:?}");
+        settle(&app).await;
+        let new_root = tenant(&app, "c-north").await;
+        assert_eq!(new_root.id().as_uuid(), north);
+        assert_eq!(new_root.placement(), a.placement(), "the two stores share a database");
+        // Kho của gốc mới có đủ số liệu của nhánh; kho của `a` còn phần còn lại; không mất dòng nào.
+        let moved = count(&main, "reporting_facts", ("tenant_id", north)).await;
+        assert_eq!(moved, branch, "every fact of the branch is in the new store");
+        assert_eq!(count(&main, "reporting_facts", ("tenant_id", root_a)).await, total - branch);
+        assert_eq!(count(&main, "reporting_facts", ("source_tenant_id", north)).await, moved);
+        assert_eq!(daily_facts(&main, north).await, moved);
+        assert_eq!(daily_facts(&main, root_a).await, total - branch);
+        assert_eq!(moved_facts(&main, north).await, moved);
+    })
+    .await
+    .unwrap();
+}
+
+/// Tổng `fact_count` của `reporting_daily` ở kho của gốc `root`.
+async fn daily_facts(database: &Database, root: Uuid) -> i64 {
+    let select = Query::select()
+        .expr_as(Expr::cust("CAST(COALESCE(SUM(fact_count), 0) AS BIGINT)"), Alias::new("n"))
+        .from(Alias::new("reporting_daily"))
+        .and_where(Expr::col(Alias::new("tenant_id")).eq(root))
+        .to_owned();
+    database.write().query_one(&select).await.unwrap().unwrap().try_get("", "n").unwrap()
+}
+
+/// Tạo nút `name` dưới `parent` ở khách `slug`.
+async fn unit_in(app: &TestApp, slug: &str, parent: Uuid, name: &str) -> Uuid {
+    let body = json!({"parent_id": parent, "unit_type": "store", "name": name});
+    let answer = app
+        .post("/api/v1/organizations/units")
+        .token("owner")
+        .header("autoxide-tenant", slug)
+        .json(body)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(answer.status(), 201, "{}", answer.text());
+    answer.json()["data"]["id"].as_str().unwrap().parse().unwrap()
+}
