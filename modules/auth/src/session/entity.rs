@@ -1,16 +1,17 @@
-//! Entity của bảng `auth_refresh_token` (SeaORM).
+//! Bảng `auth_refresh_token` trên lớp `db` của kernel (D-20261126-kernel-data-layer).
 
+use autoxide_kernel::db::{Record, TenantKey};
 use autoxide_kernel::time::Timestamp;
-use sea_orm::entity::prelude::*;
+use uuid::Uuid;
 
-#[sea_orm::model]
-#[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-#[sea_orm(table_name = "auth_refresh_token")]
-pub struct Model {
-    #[sea_orm(primary_key, auto_increment = false)]
+/// Một refresh token (đã băm) của một phiên đăng nhập; các token cùng `family_id` là một phiên.
+#[derive(Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "auth_refresh_token", scope = tenant)]
+pub(crate) struct RefreshTokenRow {
+    #[record(primary_key)]
     pub id: Uuid,
     /// Khách sở hữu dòng (bước 33).
-    pub tenant_id: Uuid,
+    pub tenant_id: TenantKey,
     pub family_id: Uuid,
     pub user_id: Uuid,
     pub token_hash: String,
@@ -29,12 +30,4 @@ pub struct Model {
     pub country: Option<String>,
     /// Lần đăng nhập hay xác nhận lại gần nhất của phiên (bước 54 P5); `None`: lúc phiên bắt đầu.
     pub authenticated_at: Option<Timestamp>,
-}
-
-impl ActiveModelBehavior for ActiveModel {}
-
-impl autoxide_kernel::tenancy::TenantScoped for Entity {
-    fn tenant_column() -> Self::Column {
-        Column::TenantId
-    }
 }

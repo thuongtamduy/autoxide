@@ -3,6 +3,11 @@ use autoxide_kernel::error::ErrorKind;
 use autoxide_kernel::pagination::Order;
 use autoxide_testkit::TestDatabase;
 
+/// Dòng `auth_user` của `id`.
+async fn read_user(tenant: &TenantContext, id: Uuid) -> Option<UserRow> {
+    tenant.db().read().find::<UserRow>().filter(UserRow::ID.eq(id)).one().await.unwrap()
+}
+
 const PASSWORD: &str = "correct horse battery staple";
 
 async fn service(test: &TestDatabase) -> (UserService, TenantContext) {
@@ -46,7 +51,7 @@ async fn mat_khau_luu_duoi_dang_hash_argon2id() {
         let created =
             users.create(&tenant, Actor::system(), new_user("ada@example.com")).await.unwrap();
 
-        let row = Entity::find_by_id(created.id).one(tenant.database().read()).await.unwrap();
+        let row = read_user(&tenant, created.id).await;
 
         let hash = row.unwrap().password_hash.unwrap();
         assert!(hash.starts_with("$argon2id$"), "{hash}");
@@ -178,12 +183,15 @@ async fn tai_khoan_bi_khoa_khong_dang_nhap_duoc() {
         let (users, tenant) = service(test).await;
         let created =
             users.create(&tenant, Actor::system(), new_user("ada@example.com")).await.unwrap();
-        Entity::update_many()
-            .col_expr(Column::DisabledAt, Expr::value(Some(now())))
-            .filter(Column::Id.eq(created.id))
-            .exec(tenant.database().write())
+        let transaction = tenant.db().begin_write().await.unwrap();
+        transaction
+            .update::<UserRow>()
+            .set(UserRow::DISABLED_AT, Some(now()))
+            .filter(UserRow::ID.eq(created.id))
+            .exec()
             .await
             .unwrap();
+        transaction.commit().await.unwrap();
 
         let error =
             users.check_credentials(&tenant, "ada@example.com", PASSWORD).await.unwrap_err();
@@ -239,16 +247,19 @@ async fn hash_cu_duoc_hash_lai_khi_dang_nhap_dung() {
             Params::new(8 * 1024, 1, 1, None).unwrap(),
         );
         let old = weak.hash_password(PASSWORD.as_bytes()).unwrap().to_string();
-        Entity::update_many()
-            .col_expr(Column::PasswordHash, Expr::value(Some(old.clone())))
-            .filter(Column::Id.eq(created.id))
-            .exec(tenant.database().write())
+        let transaction = tenant.db().begin_write().await.unwrap();
+        transaction
+            .update::<UserRow>()
+            .set(UserRow::PASSWORD_HASH, Some(old.clone()))
+            .filter(UserRow::ID.eq(created.id))
+            .exec()
             .await
             .unwrap();
+        transaction.commit().await.unwrap();
 
         users.check_credentials(&tenant, "ada@example.com", PASSWORD).await.unwrap();
 
-        let row = Entity::find_by_id(created.id).one(tenant.database().read()).await.unwrap();
+        let row = read_user(&tenant, created.id).await;
         let upgraded = row.unwrap().password_hash.unwrap();
         assert_ne!(upgraded, old);
         assert!(upgraded.starts_with("$argon2id$v=19$m=19456,t=2,p=1$"), "{upgraded}");
@@ -379,18 +390,18 @@ async fn lay_lai_tai_khoan_go_lien_ket_va_token_cho() {
             email_verified: true,
             name: None,
         };
-        let write = tenant.database().write();
-        crate::oidc::identity::insert(write, &tenant, user.id, Uuid::now_v7(), &external)
-            .await
-            .unwrap();
+        crate::testing::link_identity(&tenant, user.id, Uuid::now_v7(), &external).await.unwrap();
         let tokens = OneTimeTokens::new("auth");
         let subject = user.id.to_string();
-        let ttl = jiff::SignedDuration::from_mins(10);
+        let ttl = autoxide_kernel::time::Duration::from_mins(10);
         let mut issued = Vec::new();
+        let transaction = tenant.db().begin_write().await.unwrap();
         for purpose in ["login_link", "reauth"] {
-            let token = tokens.issue(write, &tenant, purpose, &subject, None, ttl).await.unwrap();
+            let token =
+                tokens.issue(&transaction, &tenant, purpose, &subject, None, ttl).await.unwrap();
             issued.push((purpose, token.token));
         }
+        transaction.commit().await.unwrap();
         users
             .recover_password(&tenant, Actor::system(), user.id, "another good password".to_owned())
             .await
@@ -398,7 +409,7 @@ async fn lay_lai_tai_khoan_go_lien_ket_va_token_cho() {
         let linked = crate::oidc::identity::for_user(&tenant, user.id).await.unwrap();
         assert!(linked.is_empty(), "liên kết OIDC bị gỡ");
         for (purpose, token) in issued {
-            let used = tokens.consume(write, &tenant, purpose, &token).await.unwrap();
+            let used = crate::token::consume_once(&tokens, &tenant, purpose, &token).await.unwrap();
             assert!(used.is_none(), "{purpose} bị thu hồi");
         }
     })

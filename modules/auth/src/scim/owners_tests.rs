@@ -199,14 +199,16 @@ async fn id_of(services: &Services, email: &str) -> uuid::Uuid {
 
 /// Ghi thẳng người tạo liên kết SCIM của tài khoản `user_id` (giả lập dòng cũ hay bước xét thu hồi).
 async fn set_link_creator(services: &Services, user_id: uuid::Uuid, creator: Option<uuid::Uuid>) {
-    use sea_orm::sea_query::Expr;
-    use sea_orm::{ColumnTrait as _, EntityTrait as _, QueryFilter as _};
-    super::entity::scim_user::Entity::update_many()
-        .col_expr(super::entity::scim_user::Column::CreatedBy, Expr::value(creator))
-        .filter(super::entity::scim_user::Column::Id.eq(user_id))
-        .exec(services.tenant.database().write())
+    use super::entity::ScimUserRow;
+    let transaction = services.tenant.db().begin_write().await.unwrap();
+    transaction
+        .update::<ScimUserRow>()
+        .set(ScimUserRow::CREATED_BY, creator)
+        .filter(ScimUserRow::ID.eq(user_id))
+        .exec()
         .await
         .unwrap();
+    transaction.commit().await.unwrap();
 }
 
 #[tokio::test]
@@ -285,8 +287,6 @@ async fn doi_email_xen_giua_luc_xet_thu_hoi_va_luc_cap_thi_khong_cap() {
 async fn du_lieu_cu_khong_biet_ai_thi_cho_duyet_va_thu_hoi() {
     // Dòng trước m0049 (`added_by`, `created_by` NULL): thành viên chờ duyệt với luật đặt sau; tài khoản được nâng
     // qua SCIM thì thu hồi cửa vào cũ một lần.
-    use sea_orm::sea_query::Expr;
-    use sea_orm::{ColumnTrait as _, EntityTrait as _, QueryFilter as _};
     TestDatabase::run(async |test| {
         let (app, services, admin, admin_token) = setup(test).await;
         let root = services.tenant.id().as_uuid();
@@ -296,12 +296,18 @@ async fn du_lieu_cu_khong_biet_ai_thi_cho_duyet_va_thu_hoi() {
         let x = user_with_password(&app, &services, &admin_token, "old@example.com").await;
         let path = format!("/Groups/{group_id}");
         scim(&app, "PATCH", &path, &admin_token, Some(add_member(&x))).await;
-        super::entity::member::Entity::update_many()
-            .col_expr(super::entity::member::Column::AddedBy, Expr::value(None::<uuid::Uuid>))
-            .filter(super::entity::member::Column::UserId.eq(uuid(&x)))
-            .exec(services.tenant.database().write())
-            .await
-            .unwrap();
+        {
+            use super::entity::ScimMemberRow;
+            let transaction = services.tenant.db().begin_write().await.unwrap();
+            transaction
+                .update::<ScimMemberRow>()
+                .set(ScimMemberRow::ADDED_BY, None::<uuid::Uuid>)
+                .filter(ScimMemberRow::USER_ID.eq(uuid(&x)))
+                .exec()
+                .await
+                .unwrap();
+            transaction.commit().await.unwrap();
+        }
         set_link_creator(&services, uuid(&x), None).await;
 
         let rule = json!({"group_id": group_id, "org_id": root, "role_id": admin_role(&app, &admin).await});
@@ -405,10 +411,8 @@ async fn cap_khi_can_cu_doi_giua_luc_xet_va_luc_cap_thi_khong_cap() {
     // cấp, một trong các việc sau xảy ra: X bị gỡ khỏi nhóm; X bị gỡ rồi token quyền thấp thêm lại (dòng mới D', chưa
     // duyệt); người quản trị bỏ luật của nhóm. Lần cấp kiểm lại căn cứ dưới khoá dòng người dùng: không cấp. Ca đối
     // chứng (không đổi gì) thì cấp — bài test thật sự đi qua chỗ kiểm.
-    use super::entity::{mapping, member};
-    use sea_orm::{
-        ActiveModelTrait as _, ColumnTrait as _, EntityTrait as _, QueryFilter as _, Set,
-    };
+    use super::entity::{ScimMappingRow, ScimMemberRow};
+    use autoxide_kernel::db::{Queries as _, TenantKey};
     TestDatabase::run(async |test| {
         let (app, services, admin, admin_token) = setup(test).await;
         let tenant = &services.tenant;
@@ -418,7 +422,6 @@ async fn cap_khi_can_cu_doi_giua_luc_xet_va_luc_cap_thi_khong_cap() {
         let low = id_of(&services, "it@example.com").await;
         let admin_role = uuid(&admin_role(&app, &admin).await);
         let authority = services.roles.principal(tenant, boss).await.unwrap();
-        let connection = tenant.database().write();
         for case in ["removed", "re_added", "rule_removed", "unchanged"] {
             let group = json!({"schemas": [GROUP_SCHEMA], "displayName": case});
             let (_, group) = scim(&app, "POST", "/Groups", &admin_token, Some(group)).await;
@@ -429,21 +432,21 @@ async fn cap_khi_can_cu_doi_giua_luc_xet_va_luc_cap_thi_khong_cap() {
             // X vào nhóm khi nhóm chưa có luật (chưa cấp gì); luật ghi thẳng vào bảng để không có lần đồng bộ nào chạy.
             let path = format!("/Groups/{group_id}");
             scim(&app, "PATCH", &path, &admin_token, Some(add_member(&x))).await;
-            let rule = mapping::ActiveModel {
-                tenant_id: Set(root),
-                id: Set(uuid::Uuid::now_v7()),
-                group_id: Set(group_id),
-                org_id: Set(root),
-                role_id: Set(admin_role),
-                created_by: Set(boss),
-                created_at: Set(autoxide_kernel::time::Timestamp::now()),
-            }
-            .insert(connection)
-            .await
-            .unwrap();
-            let row = member::Entity::find()
-                .filter(member::Column::UserId.eq(x_id))
-                .one(connection)
+            let transaction = tenant.db().begin_write().await.unwrap();
+            let rule = ScimMappingRow {
+                tenant_id: TenantKey::new(tenant.id()),
+                id: uuid::Uuid::now_v7(),
+                group_id,
+                org_id: root,
+                role_id: admin_role,
+                created_by: boss,
+                created_at: autoxide_kernel::time::Timestamp::now(),
+            };
+            transaction.insert(rule.clone()).exec().await.unwrap();
+            let row = transaction
+                .find::<ScimMemberRow>()
+                .filter(ScimMemberRow::USER_ID.eq(x_id))
+                .one()
                 .await
                 .unwrap()
                 .unwrap();
@@ -453,32 +456,33 @@ async fn cap_khi_can_cu_doi_giua_luc_xet_va_luc_cap_thi_khong_cap() {
             let seen = crate::role::ScimLink { created_by: Some(boss), email: email.clone() };
             // Khe giữa lúc xét và lúc cấp.
             if matches!(case, "removed" | "re_added") {
-                member::Entity::delete_many()
-                    .filter(member::Column::Id.eq(row.id))
-                    .exec(connection)
+                transaction
+                    .delete::<ScimMemberRow>()
+                    .filter(ScimMemberRow::ID.eq(row.id))
+                    .exec()
                     .await
                     .unwrap();
             }
             if case == "re_added" {
-                member::ActiveModel {
-                    tenant_id: Set(root),
-                    id: Set(uuid::Uuid::now_v7()),
-                    group_id: Set(group_id),
-                    user_id: Set(x_id),
-                    added_by: Set(Some(low)),
-                    created_at: Set(autoxide_kernel::time::Timestamp::now()),
-                }
-                .insert(connection)
-                .await
-                .unwrap();
+                let again = ScimMemberRow {
+                    tenant_id: TenantKey::new(tenant.id()),
+                    id: uuid::Uuid::now_v7(),
+                    group_id,
+                    user_id: x_id,
+                    added_by: Some(low),
+                    created_at: autoxide_kernel::time::Timestamp::now(),
+                };
+                transaction.insert(again).exec().await.unwrap();
             }
             if case == "rule_removed" {
-                mapping::Entity::delete_many()
-                    .filter(mapping::Column::Id.eq(rule.id))
-                    .exec(connection)
+                transaction
+                    .delete::<ScimMappingRow>()
+                    .filter(ScimMappingRow::ID.eq(rule.id))
+                    .exec()
                     .await
                     .unwrap();
             }
+            transaction.commit().await.unwrap();
             let waiting = std::collections::BTreeSet::new();
             let target = crate::role::ScimTarget {
                 wanted: std::collections::BTreeSet::from([pair]),

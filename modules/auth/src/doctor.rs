@@ -17,7 +17,7 @@ pub(crate) struct Administrator {
 impl Probe for Administrator {
     async fn probe(&self) -> Finding {
         let tenant = self.databases.default_tenant();
-        match count_active_admins_unlocked(tenant.database().read(), &tenant).await {
+        match count_active_admins_unlocked(&tenant.db().read()).await {
             Ok(0) => Finding::warning("No active account has the `admin` role, so nobody can sign in to manage this server.")
                 .with_hint("Run `autoxide user create --email <email> --name <name> --admin`."),
             Ok(count) => Finding::ok(format!("{count} active administrator(s).")),

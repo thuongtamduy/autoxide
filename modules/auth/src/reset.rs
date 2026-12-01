@@ -7,8 +7,8 @@
 //! 2. `confirm(token, mật khẩu mới)`: token đúng, chưa dùng, chưa hết hạn thì đặt mật
 //!    khẩu mới; mọi phiên đăng nhập và mọi token đặt lại khác của người đó hết hiệu lực.
 
+use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
 use std::sync::Arc;
 
 use autoxide_kernel::error::{Error, FieldError};
@@ -113,9 +113,9 @@ impl PasswordResets {
     ) -> Result<(), Error> {
         let job =
             ResetJob { email: email.trim().to_owned(), realm, language: language.tag().to_owned() };
-        let write = tenant.database().write();
-        self.jobs.enqueue(write, tenant, &job, EnqueueOptions::default()).await?;
-        Ok(())
+        let transaction = tenant.db().begin_write().await?;
+        self.jobs.enqueue(&transaction, tenant, &job, EnqueueOptions::default()).await?;
+        transaction.commit().await
     }
 
     /// Job: gửi mail đặt lại mật khẩu nếu email là của một tài khoản đang hoạt động.
@@ -130,17 +130,13 @@ impl PasswordResets {
         let language = self.users.mail_language(tenant, user.id, language).await?;
         let now = now();
         let subject = user.id.to_string();
-        let since = now - SignedDuration::from_secs(COOLDOWN_SECONDS);
-        if !tokens()
-            .recent(tenant.database().write(), tenant, PURPOSE, &subject, since)
-            .await?
-            .is_empty()
-        {
+        let since = now - Duration::from_secs(COOLDOWN_SECONDS);
+        let transaction = tenant.db().begin_write().await?;
+        if !tokens().recent(&transaction, tenant, PURPOSE, &subject, since).await?.is_empty() {
+            transaction.commit().await?;
             return Ok(());
         }
-
-        let transaction = tenant.database().begin_write().await?;
-        let ttl = SignedDuration::from_mins(TOKEN_MINUTES);
+        let ttl = Duration::from_mins(TOKEN_MINUTES);
         let raw = tokens().issue(&transaction, tenant, PURPOSE, &subject, None, ttl).await?.token;
         // Token trong mail mang khách: link mở trên tên miền chính vẫn tìm được khách.
         let token = link_token(tenant, &raw);
@@ -195,10 +191,10 @@ impl PasswordResets {
         {
             return Err(Error::validation(vec![problem]));
         }
-        let consumed = tokens().consume(tenant.database().write(), tenant, PURPOSE, token).await?;
+        let consumed = crate::token::consume_once(&tokens(), tenant, PURPOSE, token).await?;
         let Some(user_id) = consumed.and_then(|consumed| consumed.subject.parse::<Uuid>().ok())
         else {
-            let read = tenant.database().read();
+            let read = &tenant.db().read();
             let why = tokens().rejection(read, tenant, PURPOSE, token).await?;
             return Err(invalid_token().with_reason(why.as_str()));
         };
@@ -268,8 +264,8 @@ mod tests {
         use sea_orm::sea_query::{Alias, Query};
         let update = Query::update()
             .table(Alias::new("auth_tokens"))
-            .value(Alias::new("created_at"), now() - SignedDuration::from_mins(minutes))
-            .value(Alias::new("expires_at"), now() + SignedDuration::from_mins(30 - minutes))
+            .value(Alias::new("created_at"), now() - Duration::from_mins(minutes))
+            .value(Alias::new("expires_at"), now() + Duration::from_mins(30 - minutes))
             .to_owned();
         services.database.write().execute(&update).await.unwrap();
     }

@@ -277,7 +277,7 @@ mod tests {
             // Không gán role được cho người mua; nhân sự quản lý người mua qua `/customers`.
             let ann_id = created["data"]["id"].as_str().unwrap().to_owned();
             let admin_id = services.users.find_by_email(&tenant, "ada@example.com").await.unwrap().unwrap().id;
-            let write = tenant.database().begin_write().await.unwrap();
+            let write = tenant.db().begin_write().await.unwrap();
             crate::role::grant_admin(&write, &tenant, admin_id).await.unwrap();
             write.commit().await.unwrap();
             let ada = bearer(&app, "ada@example.com", PASSWORD).await;

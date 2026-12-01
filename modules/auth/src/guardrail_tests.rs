@@ -25,7 +25,7 @@ async fn admin_of(
     let input =
         NewUser { email: email.clone(), name: email.clone(), password: Some(PASSWORD.to_owned()) };
     let id = services.users.create(tenant, Actor::system(), input).await.unwrap().id;
-    let write = tenant.database().begin_write().await.unwrap();
+    let write = tenant.db().begin_write().await.unwrap();
     crate::role::grant_admin(&write, tenant, id).await.unwrap();
     write.commit().await.unwrap();
     let response = app
@@ -194,6 +194,7 @@ async fn tach_khach_dang_bi_rao_khach_moi_van_bi_rao() {
         // Kernel ghi `kernel.relocation_started` khi tách `child` thành `spinoff` (khách gốc mới).
         let guardrails = crate::guardrail::GuardrailService::new(
             app.modules().tenancy().unwrap(),
+            autoxide_testkit::control_plane(control, "auth"),
             services.roles.catalog().clone(),
             autoxide_kernel::event::Outbox::standalone("auth"),
         );
