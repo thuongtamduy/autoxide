@@ -1,28 +1,21 @@
-//! Entity của bảng rào quyền (SeaORM).
+//! Bảng rào quyền `auth_tenant_guardrails` trên lớp `db` của kernel.
 
+use autoxide_kernel::db::{Record, TenantKey};
 use autoxide_kernel::time::Timestamp;
-use sea_orm::entity::prelude::*;
+use uuid::Uuid;
 
-#[sea_orm::model]
-#[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-#[sea_orm(table_name = "auth_tenant_guardrails")]
-pub struct Model {
-    #[sea_orm(primary_key, auto_increment = false)]
+/// Rào quyền tối đa khách cha đặt cho một khách con.
+#[derive(Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "auth_tenant_guardrails", scope = tenant)]
+pub(crate) struct GuardrailRow {
+    #[record(primary_key)]
     pub id: Uuid,
     /// Khách bị rào (rào áp cho nó và mọi khách cấp dưới của nó).
-    pub tenant_id: Uuid,
+    pub tenant_id: TenantKey,
     /// Khách cấp trên đã đặt rào.
     pub set_by_tenant_id: Uuid,
     /// Permission tối đa, tên cách nhau bằng dấu cách, theo thứ tự tên.
     pub max_permissions: String,
     pub updated_by: Uuid,
     pub updated_at: Timestamp,
-}
-
-impl ActiveModelBehavior for ActiveModel {}
-
-impl autoxide_kernel::tenancy::TenantScoped for Entity {
-    fn tenant_column() -> Self::Column {
-        Column::TenantId
-    }
 }

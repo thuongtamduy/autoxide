@@ -2,17 +2,15 @@
 //! thật, trên cả SQLite và Postgres: phiên cũ bị đòi xác nhận lại cho permission nhạy cảm, xác nhận
 //! xong thì làm được (kể cả sau refresh), khách tắt thì không đòi, API key không bị đòi.
 
+use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
 use autoxide_testkit::TestDatabase;
 use axum::http::StatusCode;
-use jiff::SignedDuration;
-use sea_orm::sea_query::Expr;
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 use serde_json::{Value, json};
 
 use crate::api::{Accounts, NewAccount};
 use crate::http::test_support::{PASSWORD, app, call};
-use crate::session::entity::{Column, Entity};
+use crate::session::entity::RefreshTokenRow;
 
 /// Thu hồi key của người khác (`auth.api_keys.manage`, `risk = destructive`): key không có thì 404,
 /// tức là đã qua bước kiểm quyền.
@@ -44,13 +42,15 @@ async fn viec_nhay_cam_doi_xac_thuc_lai() {
         assert_eq!(status, StatusCode::NOT_FOUND);
 
         // Phiên đã 20 phút: refresh cấp token mang `auth_time` cũ.
-        let old = Timestamp::now() - SignedDuration::from_mins(20);
-        Entity::update_many()
-            .col_expr(Column::AuthenticatedAt, Expr::value(Some(old)))
-            .filter(Column::TenantId.eq(tenant.id().as_uuid()))
-            .exec(tenant.database().write())
+        let old = Timestamp::now() - Duration::from_mins(20);
+        let transaction = tenant.db().begin_write().await.unwrap();
+        transaction
+            .update::<RefreshTokenRow>()
+            .set(RefreshTokenRow::AUTHENTICATED_AT, Some(old))
+            .exec()
             .await
             .unwrap();
+        transaction.commit().await.unwrap();
         let body = json!({"refresh_token": tokens["refresh_token"]});
         let (status, _, renewed) = call(&app, "POST", "/refresh", None, Some(body)).await;
         assert_eq!(status, StatusCode::OK, "{renewed}");

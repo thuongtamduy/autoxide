@@ -61,6 +61,8 @@ const WAITING_FOR_BUYER: i64 = 1000;
 const EXPIRED: i64 = 1005;
 /// Hoàn tiền lỗi trong lúc xử lý — thử lại sau.
 const REFUND_RETRY: i64 = 1080;
+/// Lệnh hoàn bị từ chối vì giao dịch đã hoàn / vượt số hoàn được: có thể do chính lần gửi trước (phản hồi bị mất).
+const REFUND_REJECTED: i64 = 1081;
 const PROCESSING: i64 = 7000;
 const PROCESSING_AT_ISSUER: i64 = 7002;
 /// Đã cấp quyền trước, chờ xác nhận (luồng hai bước; bộ nối không dùng nhưng vẫn coi là chưa xong).
@@ -158,13 +160,11 @@ impl MomoGateway {
             return Err(payment::provider_unavailable());
         };
         // MoMo trả `resultCode` trong thân; đọc thân trước, mã HTTP chỉ dùng khi thân không có gì.
+        // Không có `resultCode` đọc được (thân rỗng / rác, 408 / 429 của proxy, 5xx): không biết MoMo đã xử lý hay
+        // chưa — lỗi tạm, gửi lại cùng mã (MoMo chống trùng), không bao giờ coi là từ chối dứt khoát (kiểm độc lập #698).
         match reply.json().filter(|answer| result_code(answer).is_some()) {
             Some(answer) => Ok(answer),
-            None if reply.status >= 500 => Err(payment::provider_unavailable()),
-            None => Err(payment::provider_rejected(format!(
-                "MoMo answered HTTP {} without a result code",
-                reply.status
-            ))),
+            None => Err(payment::provider_unavailable()),
         }
     }
 
@@ -337,9 +337,12 @@ impl PaymentGateway for MomoGateway {
                 self.status.record(&tenant, CONNECTION, None).await;
                 Ok(GatewayRefund::new(order_id, RefundStatus::Succeeded))
             }
-            // Lệnh hoàn này đã tới MoMo ở lần gọi trước mà không rõ kết quả: không gửi lệnh mới
-            // (tránh hoàn hai lần), không tự coi là xong — để người đối soát xem ở MoMo.
-            Some(DUPLICATE_REQUEST | DUPLICATE_ORDER) => Err(refund_already_sent()),
+            // Lệnh hoàn này đã tới MoMo ở lần gọi trước mà không rõ kết quả (40, 41), hay giao dịch đã được hoàn / vượt số
+            // hoàn được (1081 — có thể chính lần gửi trước đã hoàn): không gửi lệnh mới (tránh hoàn hai lần), không tự coi
+            // là xong — `ledger` để lượt hoàn ở `unknown` cho người đối soát xem ở MoMo.
+            Some(DUPLICATE_REQUEST | DUPLICATE_ORDER | REFUND_REJECTED) => {
+                Err(payment::refund_already_sent(PROVIDER))
+            }
             _ => Err(self.refused(&tenant, &answer).await),
         }
     }
@@ -573,15 +576,6 @@ fn order_already_created() -> Error {
         "momo.order_already_created",
         "MoMo already has this payment from an earlier attempt and does not hand out its payment \
          link again. Create a new payment with a new reference.",
-    )
-}
-
-/// `momo.refund_already_sent` (409).
-fn refund_already_sent() -> Error {
-    Error::conflict(
-        "momo.refund_already_sent",
-        "MoMo already received this refund in an earlier attempt, so it was not sent again. Check \
-         its result in the MoMo for Business portal.",
     )
 }
 

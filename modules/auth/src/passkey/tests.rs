@@ -356,6 +356,48 @@ async fn dung_dong_thoi_mot_nghi_thuc_chi_mot_ben_duoc() {
     .unwrap();
 }
 
+/// Hai lần đăng nhập cùng lúc bằng hai chữ ký cùng bộ đếm (bản sao của một authenticator), mỗi lần một nghi thức:
+/// đúng một lần được nhận — bộ đếm ghi có điều kiện (so-và-đổi), trên cả hai database.
+#[tokio::test]
+async fn hai_ban_sao_authenticator_dong_thoi_chi_mot_ben_duoc() {
+    TestDatabase::run(async |test| {
+        let services = crate::testing::services(test).await;
+        let tenant = services.tenant.clone();
+        let ada = user(&services, "ada@example.com").await;
+        let mut phone = SoftAuthenticator::new(9);
+        register(&services, ada, &mut phone).await;
+        let passkeys: Arc<PasskeyService> = services.passkeys.clone();
+        // Lần đầu ghi bộ đếm vào database (từ đây bộ đếm được kiểm).
+        let (ceremony, response) = sign_in(&passkeys, &tenant, &mut phone).await;
+        passkeys.finish_login(&tenant, ceremony, &response, None).await.unwrap();
+
+        let mut copy = phone.clone();
+        let first = sign_in(&passkeys, &tenant, &mut phone).await;
+        let second = sign_in(&passkeys, &tenant, &mut copy).await;
+        let attempts: Vec<_> = [first, second]
+            .into_iter()
+            .map(|(ceremony, response)| {
+                let passkeys = passkeys.clone();
+                let tenant = tenant.clone();
+                tokio::spawn(async move {
+                    passkeys.finish_login(&tenant, ceremony, &response, None).await
+                })
+            })
+            .collect();
+        let mut succeeded = 0;
+        for attempt in attempts {
+            match attempt.await.unwrap() {
+                Ok(_) => succeeded += 1,
+                Err(error) => assert_eq!(error.code(), "auth.passkey_sign_in_failed"),
+            }
+        }
+
+        assert_eq!(succeeded, 1);
+    })
+    .await
+    .unwrap();
+}
+
 /// Kẻ gian giữ mật khẩu cũ mở sẵn ba thứ rồi chờ: nghi thức thêm passkey, mail đổi email về địa
 /// chỉ của nó, lượt chờ mã MFA. Chủ tài khoản đặt lại mật khẩu: cả ba hết dùng được (D-156). Đổi
 /// email thì mail đặt lại gửi tới địa chỉ cũ hết dùng được.

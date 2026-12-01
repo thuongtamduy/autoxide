@@ -85,8 +85,9 @@ gh attestation verify oci://ghcr.io/<owner>/autoxide:<version> --owner <owner> \
   | jq '.[0].verificationResult.statement.predicate.packages[].name'
 ```
 
-Compose khởi động PostgreSQL, áp dụng mọi migration một lần (service `migrate`), rồi
-khởi động máy chủ ở `127.0.0.1:8080`. Kiểm tra:
+Compose khởi động PostgreSQL, nâng cấp database một lần (service `upgrade` chạy
+`autoxide upgrade`, xem [Nâng cấp bằng một lệnh](#nâng-cấp-bằng-một-lệnh)), rồi khởi động máy chủ ở
+`127.0.0.1:8080`. Kiểm tra:
 
 ```bash
 curl http://127.0.0.1:8080/health/ready
@@ -179,7 +180,32 @@ git pull
 docker compose up -d --build
 ```
 
-Service `migrate` áp dụng migration mới trước khi máy chủ mới khởi động.
+Service `upgrade` chạy `autoxide upgrade` trước khi máy chủ mới khởi động: sao lưu các database còn
+migration chờ vào volume `backups`, migrate chúng rồi kiểm lại. Khi nó hỏng hay từ chối (báo cáo nói
+lý do: `docker compose logs upgrade`), máy chủ không khởi động, còn database hoặc chưa đổi gì, hoặc lùi
+lại được theo báo cáo. Không có gì chờ (khởi động lại thường ngày) thì nó không làm gì.
+
+Để lùi về bản đã dùng trước đó, dùng image mới (chỉ nó lùi được migration của chính nó), rồi image cũ:
+
+```bash
+docker compose stop app
+docker compose run --rm upgrade rollback --to <bản cũ> --dry-run
+docker compose run --rm upgrade rollback --to <bản cũ> --yes
+# đặt AUTOXIDE_IMAGE (hay lấy lại compose.yml cũ) về <bản cũ>, rồi:
+docker compose up -d
+```
+
+Lệnh lùi từ chối thì khôi phục bản sao lưu mà lần nâng cấp đã làm: nó nằm trong volume `backups`, ở
+`/var/lib/autoxide/backups/upgrade-<từ>-to-<đến>-<giờ>/` (xem "Backup và khôi phục" bên dưới cho
+`autoxide restore`). Bản sao lưu cũ vẫn ở đó: xoá các thư mục không còn cần.
+
+**Volume `backups` với image 0.21.0:** image chỉ tạo sẵn `/var/lib/autoxide/backups` của user máy chủ từ
+bản sau 0.21.0. Volume `backups` do container 0.21.0 tạo lần đầu thuộc `root`, nên sao lưu vào đó bị từ
+chối và máy chủ không khởi động. Docker gán cho volume còn trống chủ sở hữu của thư mục trong image khi
+image mới hơn dùng nó lần đầu, nên chỉ gặp khi chính image 0.21.0 có migration để áp (database từ trước
+0.21.0). Khi đó hoặc tự sao lưu rồi chạy một lần `docker compose run --rm upgrade upgrade --no-backup`,
+hoặc giao volume cho user máy chủ:
+`docker run --rm -v <project>_backups:/backups alpine chown 10001:10001 /backups`.
 
 **Cập nhật từ 0.17 trở về trước:** module thử nghiệm (bookings, newsletter, comments, support,
 conversations, analytics, reporting, automations) không còn chạy nếu `AUTOXIDE_MODULES` không nêu
@@ -436,7 +462,7 @@ Những luật cần nhớ sau đó, với `IMAGE` và `RUN` như định nghĩa
   database chưa xong nhận 503 cho tới khi xong), dưới một khoá để hai máy chủ khởi động cùng lúc
   không cùng migrate. Kèm
   `AUTOXIDE_BOOTSTRAP_ADMIN_EMAIL` thì tạo luôn quản trị viên đầu tiên, kèm `AUTOXIDE_STARTUP_TASKS`
-  thì nạp dữ liệu nền — đúng những gì `compose.quickstart.yml` làm. Nhiều máy chủ thì vẫn chạy
+  thì nạp dữ liệu nền. Nhiều máy chủ thì vẫn chạy
   `migrate up` một lần mỗi lần deploy: thấy rõ cái gì đổi, và migration hỏng thì deploy dừng trước
   khi bản mới nhận request.
 - Mọi thứ máy chủ ghi ra nằm trong volume `autoxide-data` (`/var/lib/autoxide/data`): database,
@@ -445,14 +471,15 @@ Những luật cần nhớ sau đó, với `IMAGE` và `RUN` như định nghĩa
 - `docker run -p 8080:8080` mở cổng trên mọi giao diện mạng của máy; hãy dùng
   `-p 127.0.0.1:8080:8080` và một reverse proxy ([A.4](#4-đưa-lên-internet)). Thêm cấu hình vào
   `autoxide.env` (mỗi dòng một `TÊN=giá trị`, không có dấu nháy).
-- Cập nhật: kéo image mới, áp dụng migration của nó, thay container. `--all` nâng thêm mọi
-  database riêng của khách (placement) ở chế độ nhiều khách, ngoài chế độ đó không đổi gì; một
-  placement hỏng không chặn các placement khác, lệnh nêu tên nó và thoát với mã 1.
+- Cập nhật: kéo image mới, nâng cấp bằng nó (`autoxide upgrade`, xem
+  [Nâng cấp bằng một lệnh](#nâng-cấp-bằng-một-lệnh): sao lưu, migration của database chính và của mọi
+  database của khách, kiểm lại), thay container. Gắn một volume vào `/var/lib/autoxide/backups` cho
+  bản sao lưu nó làm trước.
 
 ```bash
 IMAGE=ghcr.io/thuongtamduy/autoxide:<phiên bản mới>
 docker pull $IMAGE
-$RUN $IMAGE migrate up --all
+$RUN -v autoxide-backups:/var/lib/autoxide/backups $IMAGE upgrade
 docker rm -f autoxide
 docker run -d --name autoxide --restart unless-stopped --env-file autoxide.env \
   -v autoxide-data:/var/lib/autoxide/data -p 127.0.0.1:8080:8080 $IMAGE serve
@@ -981,7 +1008,7 @@ nhiều nhất một lô cho mỗi máy chủ. Giới hạn theo địa chỉ v�
 ## Kubernetes
 
 [`deploy/kubernetes/autoxide.yaml`](../deploy/kubernetes/autoxide.yaml) là một ví dụ tối thiểu, có chú
-thích: một `Job` chạy migration, một `Deployment` hai pod, một `Service` và một `Ingress` có HTTPS. Nó theo
+thích: một `Job` nâng cấp, một `Deployment` hai pod, một `Service` và một `Ingress` có HTTPS. Nó theo
 đúng các luật ở [Chạy nhiều máy chủ](#chạy-nhiều-máy-chủ):
 
 - PostgreSQL chạy bên ngoài file này (database có quản lý hay operator của bạn); SQLite chỉ cho một tiến
@@ -990,8 +1017,10 @@ thích: một `Job` chạy migration, một `Deployment` hai pod, một `Service
   gì trên đĩa, nên pod nào cũng thay được.
 - Secret (`DATABASE_URL`, `AUTOXIDE_AUTH_TOKEN_SECRET`, `AUTOXIDE_SECRET_KEY`, key S3, URL SMTP) nằm trong
   một `Secret` của Kubernetes bạn tạo bằng `kubectl create secret`, không bao giờ nằm trong file.
-- Migration chạy một lần mỗi bản phát hành trong `Job`; pod từ chối khởi động khi còn migration chưa áp
-  dụng, nên pod cũ vẫn phục vụ tới khi `Job` xong.
+- `autoxide upgrade` chạy một lần mỗi bản phát hành trong `Job`; pod từ chối khởi động khi còn migration
+  chưa áp dụng, nên pod cũ vẫn phục vụ tới khi `Job` xong. Pod không giữ gì trên đĩa, nên `Job` dựa vào
+  bản sao lưu định kỳ trên S3 (`--backup recent --backup-max-age-hours 30`): nó từ chối migrate trừ
+  khi mỗi database có một bản sao lưu tốt trong 30 giờ qua.
 - `readinessProbe` trỏ `/health/ready`, `livenessProbe` trỏ `/health/live`, khoảng rút 15 giây và
   `terminationGracePeriodSeconds: 50` cho phép cập nhật cuốn chiếu không rơi request (xem
   [Cập nhật không làm rơi request](#cập-nhật-không-làm-rơi-request)).

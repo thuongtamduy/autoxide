@@ -42,12 +42,13 @@ mod users;
 use std::sync::Arc;
 
 use autoxide_kernel::access::ActorKind;
+use autoxide_kernel::db::{Queries as _, TenantTx};
 use autoxide_kernel::entitlement::{EntitlementsHandle, Feature};
 use autoxide_kernel::event::{Actor, Outbox};
-use autoxide_kernel::tenancy::{DatabaseRegistry, ScopeExt as _, TenantContext};
-use sea_orm::{ColumnTrait as _, ConnectionTrait, EntityTrait as _, QueryFilter as _};
+use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext};
 use uuid::Uuid;
 
+use self::entity::{ScimMemberRow, ScimUserRow};
 pub(crate) use self::mappings::{GroupMapping, GroupSummary, UnmappedGroups};
 pub(crate) use self::token::{CreatedScimToken, CreatorStatus, ScimToken, revoke_created_by_in};
 use crate::user::UserService;
@@ -95,30 +96,19 @@ impl ScimCaller {
 
 /// Xoá liên kết SCIM, thành viên nhóm và dấu "do SCIM cấp" của tài khoản `user_id` trong
 /// transaction xoá tài khoản (không có foreign key, như `auth_identity`).
-pub(crate) async fn forget_user<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
+pub(crate) async fn forget_user(
+    transaction: &TenantTx,
     user_id: Uuid,
 ) -> Result<(), autoxide_kernel::error::Error> {
-    entity::scim_user::Entity::delete_many()
-        .filter(entity::scim_user::Column::Id.eq(user_id))
-        .scoped(tenant)
-        .exec(connection)
-        .await?;
-    entity::member::Entity::delete_many()
-        .filter(entity::member::Column::UserId.eq(user_id))
-        .scoped(tenant)
-        .exec(connection)
-        .await?;
-    crate::role::forget_scim_grants(connection, tenant, user_id).await
+    transaction.delete::<ScimUserRow>().filter(ScimUserRow::ID.eq(user_id)).exec().await?;
+    transaction.delete::<ScimMemberRow>().filter(ScimMemberRow::USER_ID.eq(user_id)).exec().await?;
+    crate::role::forget_scim_grants(transaction, user_id).await
 }
 
 /// Liên kết SCIM của tài khoản `user_id` (bản xuất dữ liệu cá nhân); `None`: không có.
 pub(crate) async fn link_of(
     tenant: &TenantContext,
     user_id: Uuid,
-) -> Result<Option<entity::scim_user::Model>, autoxide_kernel::error::Error> {
-    Ok(entity::scim_user::Entity::find_by_id((tenant.id().as_uuid(), user_id))
-        .one(tenant.database().read())
-        .await?)
+) -> Result<Option<ScimUserRow>, autoxide_kernel::error::Error> {
+    tenant.db().read().find::<ScimUserRow>().filter(ScimUserRow::ID.eq(user_id)).one().await
 }

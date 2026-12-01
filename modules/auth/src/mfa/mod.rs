@@ -2,9 +2,10 @@
 //! authenticator trên điện thoại (RFC 6238) — và recovery code dùng một lần khi mất
 //! thiết bị.
 
+mod cascade;
 pub(crate) mod entity;
-pub(crate) mod legacy;
 mod recovery;
 pub(crate) mod service;
 
+pub(crate) use cascade::remove_in;
 pub(crate) use service::{MfaService, MfaStatus, TotpSetup};

@@ -9,7 +9,7 @@ use super::grouped::Grouped;
 use super::handle::{AcceptedBy, Access, Handle, Tx, tenant_of_handle};
 use super::record::{
     Col, Cond, On, Record, Scope as _, Selection, SubOrigin, Subs, count, foreign_sub,
-    global_check, global_refused, table, tenant_filter,
+    global_check, global_refused, qualified, table, tenant_filter,
 };
 use super::value::{DbValue, FromRow, Row, SortKey, TieKey, UuidKey};
 use crate::error::Error;
@@ -126,15 +126,16 @@ impl<'h, H: Handle, R: Record> Find<'h, H, R> {
     }
 
     /// `INNER JOIN S ON …`. `S` is a table of the same module (the derive refuses records of other modules'
-    /// tables) and is filtered by tenant too.
+    /// tables) and is filtered by tenant too; on a handle over every tenant, a row of `S` only matches a row of the
+    /// same tenant.
     #[must_use]
     pub fn join<S: Record>(mut self, on: On<R, S>) -> Self
     where
         S::Scope: AcceptedBy<H::Access>,
     {
         let mut condition = sea_query::Condition::all().add(on.expr);
-        if let Some(tenant) = tenant_of_handle::<H, S>(self.handle) {
-            condition = condition.add(tenant_filter::<S>(tenant));
+        if let Some(same_tenant) = same_tenant::<H, R, S>(self.handle) {
+            condition = condition.add(same_tenant);
         }
         if self.error.is_none() {
             self.error = global_check::<S>().map(global_refused);
@@ -147,7 +148,8 @@ impl<'h, H: Handle, R: Record> Find<'h, H, R> {
     /// `LEFT JOIN S ON …`: every row of the query stays, with `S`'s columns `NULL` when no row of `S` matches. `on`
     /// links `S` to `R` or to a record joined before (`R::ID.eq_col(S::R_ID)`, then `S::T_ID.eq_col(T::ID)`). The
     /// tenant filter of `S` goes into the `ON` condition, not into `WHERE`: a row of another tenant never matches,
-    /// and a row of `R` without a match is kept. Read `S`'s columns with [`Col::left_joined`](super::Col::left_joined).
+    /// and a row of `R` without a match is kept. On a handle over every tenant, a row of `S` only matches a row of `A`
+    /// of the same tenant. Read `S`'s columns with [`Col::left_joined`](super::Col::left_joined).
     #[must_use]
     pub fn left_join<A: Record, S: Record>(mut self, on: On<A, S>) -> Self
     where
@@ -164,8 +166,8 @@ impl<'h, H: Handle, R: Record> Find<'h, H, R> {
             )));
         }
         let mut condition = sea_query::Condition::all().add(on.expr);
-        if let Some(tenant) = tenant_of_handle::<H, S>(self.handle) {
-            condition = condition.add(tenant_filter::<S>(tenant));
+        if let Some(same_tenant) = same_tenant::<H, A, S>(self.handle) {
+            condition = condition.add(same_tenant);
         }
         if self.error.is_none() {
             self.error = global_check::<S>().map(global_refused);
@@ -196,7 +198,9 @@ impl<'h, H: Handle, R: Record> Find<'h, H, R> {
         }
     }
 
-    /// A condition on a record joined with [`join`](Self::join).
+    /// A condition on a record joined with [`join`](Self::join). Only inner-joined records are accepted: a
+    /// condition in `WHERE` on a [`left_join`](Self::left_join)ed record would drop the rows it keeps, so put such
+    /// a condition into the `on` of the left join instead.
     pub fn filter_joined<S: Record>(mut self, condition: Cond<S>) -> Result<Self, Error> {
         if !self.joined.contains(&S::TABLE) {
             return Err(Error::internal(format!("`{}` is filtered but not joined", S::TABLE)));
@@ -706,4 +710,18 @@ pub(super) async fn read_rows<H: Handle, T>(
         None => connection.all(statement).await?,
     };
     rows.iter().map(|row| read(&Row(row))).collect()
+}
+
+// Điều kiện khách của bảng nối `S` (đặt trong `ON`): handle của một khách lọc `S` theo khách đó; handle mọi khách
+// (`EveryTenant`) không có khách để lọc, nên buộc dòng của `S` cùng khách với dòng `A` nó nối vào — nối theo ID thôi
+// thì dòng của khách khác trùng ID sẽ khớp.
+fn same_tenant<H: Handle, A: Record, S: Record>(handle: &H) -> Option<sea_query::Expr>
+where
+    S::Scope: AcceptedBy<H::Access>,
+{
+    if let Some(tenant) = tenant_of_handle::<H, S>(handle) {
+        return Some(tenant_filter::<S>(tenant));
+    }
+    (A::Scope::TENANT && S::Scope::TENANT)
+        .then(|| sea_query::ExprTrait::eq(qualified::<S>("tenant_id"), qualified::<A>("tenant_id")))
 }

@@ -14,16 +14,15 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use autoxide_kernel::access::Principal;
-use autoxide_kernel::database::Database;
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::tenancy::{ScopeExt as _, TenantContext};
-use sea_orm::{ColumnTrait as _, EntityTrait as _, QueryFilter as _};
+use autoxide_kernel::tenancy::TenantContext;
 use uuid::Uuid;
 
 use super::ScimService;
-use super::entity::{mapping, member, scim_user};
+use super::entity::{ScimMappingRow, ScimMemberRow, ScimUserRow};
 use crate::role::ScimLink;
-use crate::user::entity as user;
+use crate::user::entity::UserRow;
 
 /// (Nút, role).
 pub(super) type Pair = (Uuid, Uuid);
@@ -33,19 +32,13 @@ pub(super) type Pair = (Uuid, Uuid);
 pub(super) struct Owners<'a> {
     service: &'a ScimService,
     tenant: &'a TenantContext,
-    /// Database của khách, bên gọi đưa vào (một handle cho cả lần đồng bộ).
-    database: &'a Database,
     principals: HashMap<Option<Uuid>, Principal>,
     answers: HashMap<(Option<Uuid>, Pair), bool>,
 }
 
 impl<'a> Owners<'a> {
-    pub(super) fn new(
-        service: &'a ScimService,
-        tenant: &'a TenantContext,
-        database: &'a Database,
-    ) -> Self {
-        Owners { service, tenant, database, principals: HashMap::new(), answers: HashMap::new() }
+    pub(super) fn new(service: &'a ScimService, tenant: &'a TenantContext) -> Self {
+        Owners { service, tenant, principals: HashMap::new(), answers: HashMap::new() }
     }
 
     /// `owner` (người chịu trách nhiệm, tính quyền lúc này như token SCIM — `authority_of`) cấp được `pair` không.
@@ -64,9 +57,11 @@ impl<'a> Owners<'a> {
                 self.principals.entry(owner).or_insert(principal)
             }
         };
-        // Kết nối GHI: chạy ngay sau commit nhóm / luật (read replica có thể trễ).
-        let connection = self.database.write();
-        let answer = crate::role::grantable(connection, self.tenant, principal, pair, true).await?;
+        // Kết nối GHI (transaction ngắn chỉ đọc): chạy ngay sau commit nhóm / luật (read replica có thể trễ).
+        let transaction = self.tenant.db().begin_write().await?;
+        let answer =
+            crate::role::grantable(&transaction, self.tenant, principal, pair, true).await?;
+        transaction.commit().await?;
         self.answers.insert((owner, pair), answer);
         Ok(answer)
     }
@@ -93,24 +88,27 @@ impl ScimService {
         tenant: &TenantContext,
         user_id: Uuid,
     ) -> Result<Wanted, Error> {
-        let connection = owners.database.write();
-        let rows = member::Entity::find()
-            .filter(member::Column::UserId.eq(user_id))
-            .scoped(tenant)
-            .all(connection)
+        // Đọc trong một transaction ngắn, rồi mới hỏi `owners` (nó tự mở transaction của nó).
+        let transaction = tenant.db().begin_write().await?;
+        let rows = transaction
+            .find::<ScimMemberRow>()
+            .filter(ScimMemberRow::USER_ID.eq(user_id))
+            .all()
             .await?;
         if rows.is_empty() {
+            transaction.commit().await?;
             return Ok(Wanted::default());
         }
-        let rules = mapping::Entity::find()
-            .filter(mapping::Column::GroupId.is_in(rows.iter().map(|row| row.group_id)))
-            .scoped(tenant)
-            .all(connection)
+        let rules = transaction
+            .find::<ScimMappingRow>()
+            .filter(ScimMappingRow::GROUP_ID.is_in(rows.iter().map(|row| row.group_id)))
+            .all()
             .await?;
         let mut wanted = Wanted::default();
         let link =
-            scim_user::Entity::find_by_id((tenant.id().as_uuid(), user_id)).one(connection).await?;
-        let account = user::Entity::find_by_id(user_id).scoped(tenant).one(connection).await?;
+            transaction.find::<ScimUserRow>().filter(ScimUserRow::ID.eq(user_id)).one().await?;
+        let account = transaction.find::<UserRow>().filter(UserRow::ID.eq(user_id)).one().await?;
+        transaction.commit().await?;
         let voucher = link.as_ref().and_then(|link| link.created_by);
         if let (Some(_), Some(account)) = (&link, account) {
             wanted.link = Some(ScimLink { created_by: voucher, email: account.email });

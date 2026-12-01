@@ -41,8 +41,7 @@ async fn boss_with_credentials(
         email_verified: true,
         name: None,
     };
-    let write = services.tenant.database().write();
-    crate::oidc::identity::insert(write, &services.tenant, user.id, Uuid::now_v7(), &external)
+    crate::testing::link_identity(&services.tenant, user.id, Uuid::now_v7(), &external)
         .await
         .unwrap();
     (session, key, user.id)

@@ -2,20 +2,18 @@
 //! múi giờ của nút, ghi `reporting_local_facts` (trùng thì bỏ qua — nhận lại event không đếm hai
 //! lần, D-054). Không chạm database khác: database của khách gốc đang bảo trì không làm hỏng event.
 
-use autoxide_kernel::time::{Date, Timestamp};
-use jiff::tz::TimeZone;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
+use autoxide_kernel::db::TenantKey;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Delivered, EventHandler};
 use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
+use autoxide_kernel::time::{Date, TimeUnit, TimeZone, Timestamp};
 use autoxide_kernel::unstable::report::{Fact, FactSource};
-use sea_orm::sea_query::OnConflict;
-use sea_orm::{EntityTrait, Set};
 use uuid::Uuid;
 
-use crate::entity::local_fact;
+use crate::entity::LocalFactRow;
 use crate::service::Reporting;
 
 /// Bộ nhận event của một nguồn số liệu.
@@ -24,7 +22,7 @@ pub(crate) struct FactHandler {
     pub service: Arc<Reporting>,
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl EventHandler for FactHandler {
     async fn handle(&self, event: &Delivered) -> Result<(), Error> {
         let facts = self.source.extract(event)?;
@@ -60,35 +58,34 @@ impl Reporting {
             };
             let dimensions: BTreeMap<&str, &str> =
                 fact.dimensions.iter().map(|(name, value)| (*name, value.as_str())).collect();
-            rows.push(local_fact::ActiveModel {
-                id: Set(Uuid::now_v7()),
-                tenant_id: Set(tenant.id().as_uuid()),
-                source_event_id: Set(event_id),
-                fact_index: Set(i32::try_from(index).unwrap_or(i32::MAX)),
-                kind: Set(fact.kind.to_owned()),
-                org_id: Set(org.as_uuid()),
-                occurred_at: Set(fact.occurred_at.truncate(jiff::Unit::Microsecond)),
-                local_day: Set(local_day(fact.occurred_at, zone.as_ref())),
-                amount_minor: Set(fact.amount.map(|amount| amount.minor())),
-                amount_currency: Set(fact.amount.map(|amount| amount.currency().code().to_owned())),
-                quantity: Set(fact.quantity),
-                dimensions: Set(serde_json::to_string(&dimensions).map_err(Error::internal)?),
-                created_at: Set(at),
-                forwarded_at: Set(None),
+            rows.push(LocalFactRow {
+                id: Uuid::now_v7(),
+                tenant_id: TenantKey::from(tenant.id()),
+                source_event_id: event_id,
+                fact_index: i32::try_from(index).unwrap_or(i32::MAX),
+                kind: fact.kind.to_owned(),
+                org_id: org.as_uuid(),
+                occurred_at: fact.occurred_at.truncate_to(TimeUnit::Microsecond),
+                local_day: local_day(fact.occurred_at, zone.as_ref()),
+                amount_minor: fact.amount.map(|amount| amount.minor()),
+                amount_currency: fact.amount.map(|amount| amount.currency().code().to_owned()),
+                quantity: fact.quantity,
+                dimensions: serde_json::to_string(&dimensions).map_err(Error::internal)?,
+                created_at: at,
+                forwarded_at: None,
             });
         }
-        local_fact::Entity::insert_many(rows)
-            .on_conflict(
-                OnConflict::columns([
-                    local_fact::Column::TenantId,
-                    local_fact::Column::SourceEventId,
-                    local_fact::Column::FactIndex,
-                ])
-                .do_nothing()
-                .to_owned(),
-            )
-            .exec_without_returning(tenant.database().write())
+        // Trùng (nhận lại event) thì bỏ qua: unique `(tenant_id, source_event_id, fact_index)`.
+        let tx = tenant.db().begin_write().await?;
+        tx.insert_many(rows)
+            .on_conflict_do_nothing([
+                LocalFactRow::TENANT_ID.key(),
+                LocalFactRow::SOURCE_EVENT_ID.key(),
+                LocalFactRow::FACT_INDEX.key(),
+            ])
+            .exec()
             .await?;
+        tx.commit().await?;
         Ok(())
     }
 
@@ -116,14 +113,14 @@ impl Reporting {
                 None
             }
         };
-        autoxide_kernel::time::zone(found?.value?.as_str()?)
+        TimeZone::get(found?.value?.as_str()?)
     }
 }
 
 /// Ngày của `at` theo múi giờ `zone` (không có: UTC).
 pub(crate) fn local_day(at: Timestamp, zone: Option<&TimeZone>) -> Date {
     match zone {
-        Some(zone) => at.date_in(zone),
+        Some(zone) => at.to_local(zone).date(),
         None => at.date_utc(),
     }
 }
@@ -138,7 +135,7 @@ mod tests {
         // 17:30 UTC ngày 31/10.
         let late = Timestamp::parse_rfc3339("2026-10-31T16:30:00Z").unwrap();
         let after = Timestamp::parse_rfc3339("2026-10-31T17:30:00Z").unwrap();
-        let vietnam = autoxide_kernel::time::zone("Asia/Ho_Chi_Minh");
+        let vietnam = TimeZone::get("Asia/Ho_Chi_Minh");
         let vietnam = vietnam.as_ref();
         assert_eq!(local_day(late, vietnam), Date::new(2026, 10, 31).unwrap());
         assert_eq!(local_day(after, vietnam), Date::new(2026, 11, 1).unwrap());

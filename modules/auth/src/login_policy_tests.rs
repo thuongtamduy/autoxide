@@ -91,11 +91,11 @@ async fn session_days_luu_ngoai_khoang_bi_kep() {
         let provided: Arc<dyn OrgDirectory> = orgs.clone();
         let policy = crate::policy::TenantPolicy::new(Some(provided));
         let tenant = &services.tenant;
-        let server = jiff::SignedDuration::from_hours(400 * 24);
+        let server = autoxide_kernel::time::Duration::from_days(400);
         for (stored, days) in [(json!(400), 365), (json!(i64::MAX), 365), (json!(0), 400)] {
             orgs.set(tenant.id(), "auth.session_days", stored.clone());
             let ttl = policy.session_ttl(tenant, server).await.unwrap();
-            assert_eq!(ttl, jiff::SignedDuration::from_hours(days * 24), "{stored}");
+            assert_eq!(ttl, autoxide_kernel::time::Duration::from_days(days), "{stored}");
         }
     })
     .await

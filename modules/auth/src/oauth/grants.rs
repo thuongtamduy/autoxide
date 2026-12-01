@@ -178,6 +178,30 @@ pub(crate) async fn revoke_in(
     Ok(())
 }
 
+/// Thu hồi mọi grant còn hiệu lực của người dùng `user_id` trong transaction của bên gọi (khoá, xoá, lấy lại tài
+/// khoản, đăng xuất khắp nơi), mỗi grant như [`revoke_in`] (kèm grant con).
+pub(crate) async fn revoke_user_grants_in(
+    transaction: &TenantTx,
+    tenant: &TenantContext,
+    outbox: &Outbox,
+    actor: Actor,
+    user_id: Uuid,
+) -> Result<(), Error> {
+    let ids: Vec<Uuid> = transaction
+        .find::<GrantRow>()
+        .filter(GrantRow::USER_ID.eq(user_id))
+        .filter(GrantRow::REVOKED_AT.is_null())
+        .all()
+        .await?
+        .into_iter()
+        .map(|row| row.id)
+        .collect();
+    for id in ids {
+        revoke_in(transaction, tenant, outbox, actor, id, "account").await?;
+    }
+    Ok(())
+}
+
 /// Thu hồi đúng một grant (không xét con): đánh dấu, xoá token, ghi event (một lần).
 async fn revoke_one(
     transaction: &TenantTx,

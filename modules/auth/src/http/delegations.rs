@@ -48,7 +48,7 @@ impl From<Delegation> for DelegationResponse {
     fn from(row: Delegation) -> Self {
         DelegationResponse {
             id: row.id,
-            parent_tenant_id: row.tenant_id,
+            parent_tenant_id: row.tenant_id.as_uuid(),
             child_tenant_id: row.child_tenant_id,
             role_id: row.role_id,
             org_id: row.org_id,

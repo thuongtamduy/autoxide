@@ -2,8 +2,11 @@
 //! chạy test nâng cấp (`crates/app/tests/upgrade.rs`, đặc tả 31 B1, D-246) — bản phát hành trước
 //! ghi dữ liệu, bản hiện tại đọc lại trên cùng database.
 //!
-//! 1. Tag cũ: `--from`, không có thì tag phát hành gần nhất trước HEAD (như `api-diff`; HEAD chính
-//!    là một tag thì lấy tag trước nó).
+//! 1. Tag cũ: `--from`, không có (hay `previous`) thì tag phát hành gần nhất trước HEAD (như `api-diff`; HEAD chính
+//!    là một tag thì lấy tag trước nó); `oldest` là bản cũ nhất `autoxide upgrade` còn nâng được
+//!    (`OLDEST_UPGRADE_FROM` trong `crates/app/src/compatibility.rs`) — ma trận nâng cấp của CI chạy cả hai.
+//!    Từ bản trước thì test còn chạy thêm các kịch bản chỉ hứa cho một bước nâng (`TEST_UPGRADE_PREVIOUS`):
+//!    bản cũ và bản mới chạy song song sau migration mở rộng, nhiều khách có database riêng.
 //! 2. Image cũ: `--image`; không có thì `docker pull ghcr.io/<chủ>/<repo>:X.Y.Z` (image mà
 //!    quy trình phát hành đẩy lên); không tải được thì dùng `autoxide:vX.Y.Z` đã build trên máy, hay
 //!    build nó từ tag (`git worktree add` → `docker build`).
@@ -264,7 +267,31 @@ fn start_postgres() -> Result<(Postgres, String), String> {
     Err("Postgres did not become ready within 60 seconds".to_owned())
 }
 
-fn cargo_test(root: &Path, image: &str, database_url: Option<&str>) -> Result<(), String> {
+/// Tag phát hành của `--from`: `0.21.0` và `v0.21.0` là một (tag luôn có `v`).
+pub fn release_tag(given: &str) -> String {
+    if given.starts_with('v') { given.to_owned() } else { format!("v{given}") }
+}
+
+/// `vX.Y.Z` của `OLDEST_UPGRADE_FROM` trong `crates/app/src/compatibility.rs` (một nguồn duy nhất).
+pub fn oldest_tag(root: &Path) -> Result<String, String> {
+    let path = root.join("crates/app/src/compatibility.rs");
+    let source = std::fs::read_to_string(&path)
+        .map_err(|error| format!("cannot read {}: {error}", path.display()))?;
+    oldest_in(&source).ok_or(format!("no `OLDEST_UPGRADE_FROM` in {}", path.display()))
+}
+
+fn oldest_in(source: &str) -> Option<String> {
+    let line = source.lines().find(|line| line.contains("const OLDEST_UPGRADE_FROM"))?;
+    let version = line.split('"').nth(1)?;
+    Some(format!("v{version}"))
+}
+
+fn cargo_test(
+    root: &Path,
+    image: &str,
+    database_url: Option<&str>,
+    previous: bool,
+) -> Result<(), String> {
     let cargo = variable("CARGO").unwrap_or_else(|| "cargo".to_owned());
     let mut command = Command::new(cargo);
     command
@@ -283,6 +310,7 @@ fn cargo_test(root: &Path, image: &str, database_url: Option<&str>) -> Result<()
             "--nocapture",
         ])
         .env("TEST_UPGRADE_IMAGE", image)
+        .env("TEST_UPGRADE_PREVIOUS", if previous { "true" } else { "false" })
         .env_remove("TEST_DATABASE_URL");
     if let Some(url) = database_url {
         command.env("TEST_DATABASE_URL", url);
@@ -292,31 +320,46 @@ fn cargo_test(root: &Path, image: &str, database_url: Option<&str>) -> Result<()
 
 /// Chạy lệnh. `Ok(())` khi test xanh trên mọi database đã chọn.
 pub fn run(root: &Path, options: &Options) -> Result<(), String> {
-    let image = match &options.image {
-        Some(image) => image.clone(),
+    // `--image` nêu thẳng image: coi như bản trước (người gọi tự chọn).
+    let (image, previous) = match &options.image {
+        Some(image) => (image.clone(), true),
         None => {
-            let tag = match &options.from {
-                Some(tag) => tag.clone(),
-                None => previous_tag(root)?,
+            // Tag của bản trước chỉ đọc khi cần: `--from vX.Y.Z` nêu thẳng chạy được cả trên bản checkout không có tag
+            // (khi đó không biết có phải bản ngay trước không: coi như không, kịch bản chỉ-từ-bản-trước bỏ qua).
+            let (tag, previous) = match options.from.as_deref() {
+                None | Some("previous") => (previous_tag(root)?, true),
+                Some("oldest") => {
+                    let tag = oldest_tag(root)?;
+                    let previous = previous_tag(root).is_ok_and(|last| last == tag);
+                    (tag, previous)
+                }
+                Some(given) => {
+                    let tag = release_tag(given);
+                    let previous = previous_tag(root).is_ok_and(|last| last == tag);
+                    (tag, previous)
+                }
             };
-            println!("upgrade-test: upgrading from {tag}");
-            old_image(root, &tag)?
+            println!(
+                "upgrade-test: upgrading from {tag}{}",
+                if previous { " (the previous release)" } else { "" }
+            );
+            (old_image(root, &tag)?, previous)
         }
     };
     if matches!(options.databases, Databases::Sqlite | Databases::Both) {
         println!("upgrade-test: SQLite");
-        cargo_test(root, &image, None)?;
+        cargo_test(root, &image, None, previous)?;
     }
     if matches!(options.databases, Databases::Postgres | Databases::Both) {
         match variable("GATE_POSTGRES_URL") {
             Some(url) => {
                 println!("upgrade-test: Postgres (GATE_POSTGRES_URL)");
-                cargo_test(root, &image, Some(&url))?;
+                cargo_test(root, &image, Some(&url), previous)?;
             }
             None => {
                 println!("upgrade-test: Postgres ({POSTGRES_IMAGE} in Docker)");
                 let (_container, url) = start_postgres()?;
-                cargo_test(root, &image, Some(&url))?;
+                cargo_test(root, &image, Some(&url), previous)?;
             }
         }
     }
@@ -346,6 +389,23 @@ mod tests {
         assert!(parse(&["--database", "mysql"]).unwrap_err().contains("sqlite"));
         assert!(parse(&["--from"]).unwrap_err().contains("needs a value"));
         assert!(parse(&["--fast"]).unwrap_err().contains("unknown"));
+    }
+
+    #[test]
+    fn tag_co_hay_khong_co_v_la_mot() {
+        assert_eq!(release_tag("0.21.0"), "v0.21.0");
+        assert_eq!(release_tag("v0.21.0"), "v0.21.0");
+    }
+
+    #[test]
+    fn ban_cu_nhat_lay_tu_bang_tuong_thich() {
+        assert_eq!(
+            oldest_in("pub(crate) const OLDEST_UPGRADE_FROM: &str = \"0.14.0\";").as_deref(),
+            Some("v0.14.0")
+        );
+        assert_eq!(oldest_in("nothing"), None);
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        assert!(oldest_tag(&root).unwrap().starts_with("v0."));
     }
 
     #[test]

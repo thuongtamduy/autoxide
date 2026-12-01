@@ -294,6 +294,45 @@ async fn luong_day_du_tu_dang_ky_toi_goi_mcp_va_thu_hoi() {
     .unwrap();
 }
 
+/// Câu trả lời của `/oauth/token`: luôn `Cache-Control: no-store` (cả khi lỗi); câu mang token thêm `Pragma: no-cache`
+/// (RFC 6749 §5.1).
+#[tokio::test]
+async fn token_endpoint_khong_cho_luu_cache() {
+    TestDatabase::run(async |test| {
+        let (app, session) = oauth_app(test).await;
+        let mut statuses = Vec::new();
+        for verifier in ["wrong-verifier-wrong-verifier-wrong-verifier-00", pkce_verifier()] {
+            let (client_id, code) = approved_code(&app, &session, &["notes.write"]).await;
+            let body = [
+                ("grant_type", "authorization_code"),
+                ("code", code.as_str()),
+                ("code_verifier", verifier),
+                ("client_id", client_id.as_str()),
+                ("redirect_uri", "http://127.0.0.1:51234/cb"),
+            ]
+            .iter()
+            .map(|(name, value)| format!("{name}={}", encode(value)))
+            .collect::<Vec<_>>()
+            .join("&");
+            let answer = app
+                .post("/api/v1/auth/oauth/token")
+                .header(header::CONTENT_TYPE.as_str(), "application/x-www-form-urlencoded")
+                .bytes(body)
+                .unchecked()
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(answer.header("cache-control"), "no-store", "{verifier}");
+            let pragma = if answer.status() == StatusCode::OK { "no-cache" } else { "" };
+            assert_eq!(answer.header("pragma"), pragma, "{verifier}");
+            statuses.push(answer.status());
+        }
+        assert_eq!(statuses, [StatusCode::BAD_REQUEST, StatusCode::OK]);
+    })
+    .await
+    .unwrap();
+}
+
 #[tokio::test]
 async fn nguoi_dung_thu_hoi_grant_va_redirect_la_khong_chuyen_huong() {
     TestDatabase::run(async |test| {

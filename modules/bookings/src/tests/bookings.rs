@@ -315,6 +315,26 @@ async fn giu_tam_het_han_tra_cho() {
         assert_eq!(ledger.kept(), vec![deposit_payment]);
         paid(&shop, &ledger, &paid_id).await;
         assert_eq!(ledger.kept(), vec![deposit_payment, deposit_payment]);
+        assert_eq!(ledger.refunded(deposit_payment), 0);
+
+        // Cọc trả lần hai bằng khoản khác (D-20261130-unclaimed-payments): không tính, hoàn đúng số đã nhận; event
+        // đến lại không hoàn lần hai, lịch giữ nguyên.
+        let twice = uuid::Uuid::now_v7();
+        let payload = json!({"payment_id": twice, "source_module": "bookings", "source_id": paid_id,
+            "amount": {"amount": "100000", "currency": "VND"}});
+        for _ in 0..2 {
+            ledger.record_payment_succeeded(&shop.default_tenant(), payload.clone()).await.unwrap();
+            drain(&shop).await;
+        }
+        drain(&shop).await;
+        assert_eq!(ledger.refunded(twice), 100_000);
+        assert_eq!(ledger.kept(), vec![deposit_payment, deposit_payment]);
+        let (_, got) =
+            call(&shop, "GET", &format!("/bookings/bookings/{paid_id}"), Some("cam"), None).await;
+        assert_eq!(
+            (got["data"]["status"].as_str(), got["data"]["deposit"]["status"].as_str()),
+            (Some("confirmed"), Some("paid"))
+        );
     })
     .await
     .unwrap();

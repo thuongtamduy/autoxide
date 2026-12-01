@@ -2,8 +2,8 @@
 //! (D-077).
 
 pub(crate) mod authenticators;
+mod cascade;
 pub(crate) mod entity;
-pub(crate) mod legacy;
 mod service;
 mod webauthn;
 
@@ -20,7 +20,7 @@ pub(crate) const TENANT_RP_ID: autoxide_kernel::tenancy::TenantSetting =
          tenant), the server's passkey setting applies again and passkeys registered on the \
          domain stop working. Changing it makes the tenant's registered passkeys unusable.",
     );
-pub(crate) use legacy::{drop_ceremonies_in, remove_all_in, still_registered_in};
+pub(crate) use cascade::{drop_ceremonies_in, remove_all_in, still_registered_in};
 pub(crate) use service::{Ceremony, PasskeyService};
 
 #[cfg(test)]

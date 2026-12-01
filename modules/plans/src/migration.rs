@@ -9,6 +9,7 @@
 use autoxide_kernel::migration::prelude::*;
 
 mod m0016_list_indexes;
+mod m0017_billing_period_payment;
 
 pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
     vec![
@@ -44,6 +45,8 @@ pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
         crate::store::migration(),
         // Index cho danh sách có phân trang (bước 70 P9).
         Box::new(m0016_list_indexes::Migration),
+        // Id lượt thu đã trả kỳ (D-20261130-unclaimed-payments).
+        Box::new(m0017_billing_period_payment::Migration),
     ]
 }
 

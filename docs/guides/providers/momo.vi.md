@@ -102,7 +102,7 @@ hoàn một phần đều gửi tới MoMo và có kết quả ngay.
 | `momo.amount_out_of_range` | Ngoài khoảng 1.000–50.000.000 VND. | Dùng phương thức thanh toán khác. |
 | `momo.currency_not_supported` | Không phải VND. | Thu bằng VND. |
 | `momo.order_already_created` | Một lần gọi trước đã tới MoMo, và MoMo không cấp lại link thanh toán. | Tạo thanh toán mới với mã tham chiếu mới. |
-| `momo.refund_already_sent` | Một lần gọi trước của lệnh hoàn này đã tới MoMo; không gửi lại. | Xem lệnh hoàn ở trang MoMo for Business. |
+| `payment.refund_already_sent` | Một lần gọi trước của lệnh hoàn này đã tới MoMo (mã 40, 41), hay MoMo báo giao dịch đã được hoàn (1081); không gửi lại. Ledger giữ lượt hoàn ở `unknown` kèm mục `refund_unknown`. | Xem lệnh hoàn ở trang MoMo for Business, rồi xử lý mục: `POST /api/v1/ledger/exceptions/{id}/settle-refund` với `partner_refunded` hay `partner_not_refunded`. Đừng hoàn tay trước khi kiểm. |
 | `payment.provider_rejected` | MoMo từ chối; câu lỗi có mã kết quả của MoMo. | Xem danh sách mã kết quả của MoMo. |
 | `payment.provider_unavailable` | MoMo không trả lời, hoặc đang bận. | Thử lại sau. |
 | `public_url_missing` | Máy chủ chưa có địa chỉ công khai. | Người vận hành đặt `AUTOXIDE_HTTP_PUBLIC_URL`. |

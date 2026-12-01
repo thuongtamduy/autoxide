@@ -19,7 +19,7 @@ use crate::api::{AccountKey, Counterparty, Ledger, NewPayment, NewRefund};
 const ALL: [&str; 4] =
     ["ledger.read", "ledger.payments_create", "ledger.refunds_create", "ledger.reconcile"];
 
-async fn app(test: &TestDatabase) -> (TestApp, Arc<FakePaymentGateway>) {
+pub(super) async fn app(test: &TestDatabase) -> (TestApp, Arc<FakePaymentGateway>) {
     let gateway = Arc::new(FakePaymentGateway::new());
     let app = TestApp::builder(test)
         .user("cashier", 1, &ALL)
@@ -31,15 +31,20 @@ async fn app(test: &TestDatabase) -> (TestApp, Arc<FakePaymentGateway>) {
     (app, gateway)
 }
 
-fn ledger(app: &TestApp) -> Arc<dyn Ledger> {
+pub(super) fn ledger(app: &TestApp) -> Arc<dyn Ledger> {
     app.api::<dyn Ledger>().unwrap()
 }
 
-fn vnd(minor: i64) -> Money {
+pub(super) fn vnd(minor: i64) -> Money {
     Money::new(minor, Currency::VND)
 }
 
-async fn call(app: &TestApp, method: &str, uri: &str, body: Option<Value>) -> (StatusCode, Value) {
+pub(super) async fn call(
+    app: &TestApp,
+    method: &str,
+    uri: &str,
+    body: Option<Value>,
+) -> (StatusCode, Value) {
     let method = Method::from_name(method).unwrap();
     let mut request = app.request(method, &format!("/api/v1/ledger{uri}")).token("cashier");
     if let Some(body) = body {
@@ -50,7 +55,7 @@ async fn call(app: &TestApp, method: &str, uri: &str, body: Option<Value>) -> (S
     (answer.status_code(), body)
 }
 
-async fn webhook(app: &TestApp, signed: (Vec<(String, String)>, Vec<u8>)) -> StatusCode {
+pub(super) async fn webhook(app: &TestApp, signed: (Vec<(String, String)>, Vec<u8>)) -> StatusCode {
     let (headers, body) = signed;
     let mut request = app.request(Method::POST, "/api/v1/ledger/webhooks/fake").bytes(body);
     request = request.header("content-type", "application/json");
@@ -61,7 +66,7 @@ async fn webhook(app: &TestApp, signed: (Vec<(String, String)>, Vec<u8>)) -> Sta
 }
 
 /// Chạy hết job đang chờ (xử lý thông báo, niêm phong…).
-async fn drain(app: &TestApp) {
+pub(super) async fn drain(app: &TestApp) {
     let worker = app.modules().worker(4).unwrap().blocked_delay(std::time::Duration::ZERO);
     for _ in 0..5 {
         if worker.run_once().await.unwrap() == 0 {
@@ -70,7 +75,7 @@ async fn drain(app: &TestApp) {
     }
 }
 
-async fn pay(app: &TestApp, amount: i64, reference: &str) -> crate::api::Payment {
+pub(super) async fn pay(app: &TestApp, amount: i64, reference: &str) -> crate::api::Payment {
     let tenant = app.default_tenant();
     let payment =
         NewPayment::new(root_of(DEFAULT_TENANT), "card", vnd(amount), "Order", "demo", reference);
@@ -83,11 +88,11 @@ async fn clearing(app: &TestApp) -> i64 {
     ledger(app).balance(&app.default_tenant(), key, None).await.unwrap().minor()
 }
 
-async fn status(app: &TestApp, id: Uuid) -> String {
+pub(super) async fn status(app: &TestApp, id: Uuid) -> String {
     ledger(app).payment(&app.default_tenant(), id).await.unwrap().unwrap().status
 }
 
-async fn exceptions(app: &TestApp) -> Vec<Value> {
+pub(super) async fn exceptions(app: &TestApp) -> Vec<Value> {
     let (_, listed) = call(app, "GET", "/exceptions?status=open", None).await;
     listed["data"].as_array().unwrap().clone()
 }
