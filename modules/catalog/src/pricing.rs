@@ -486,9 +486,11 @@ impl CatalogService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<PriceListRow, Error> {
+        // Khoá dòng tới hết transaction ghi: hai lần sửa đồng thời đi lần lượt, lần sau đọc bản của lần trước.
         let row = transaction
             .find::<PriceListRow>()
             .filter(PriceListRow::ID.eq(id))
+            .for_update()
             .one()
             .await?
             .ok_or_else(|| errors::price_list_not_found(id))?;
@@ -534,15 +536,19 @@ impl CatalogService {
             after.customer_group = group;
         }
         after.updated_at = now();
-        let mut update =
-            crate::entity::set_fields!(transaction.update::<PriceListRow>(), after, PriceListRow {
+        // Chỉ ghi trường người gọi đổi (cùng `updated_at` mới), trên dòng đã khoá.
+        let mut update = crate::entity::changed_fields!(
+            transaction.update::<PriceListRow>().set(PriceListRow::UPDATED_AT, after.updated_at),
+            before,
+            after,
+            PriceListRow {
                 name => NAME,
                 active => ACTIVE,
                 priority => PRIORITY,
                 customer_group => CUSTOMER_GROUP,
-                updated_at => UPDATED_AT,
-            })
-            .filter(PriceListRow::ID.eq(id));
+            }
+        )
+        .filter(PriceListRow::ID.eq(id));
         if let Some(expected) = expected {
             // Kiểm phiên bản ngay trong câu `UPDATE`: người khác vừa sửa thì 0 dòng (D-084).
             update = update.filter(PriceListRow::UPDATED_AT.eq(expected));

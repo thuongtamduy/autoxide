@@ -79,6 +79,8 @@ async fn chuyen_trang_thai_kiem_thuoc_tinh_bat_buoc() {
             call(&app, "PUT", &format!("/products/{product}/attributes"), "boss", Some(body)).await;
         assert_eq!(status, StatusCode::OK, "{values}");
         assert_eq!(readiness(&app, &product).await, "ready");
+        // Event của lần sửa mang `readiness` vừa tính lại, không phải bản đọc trước đó.
+        assert_eq!(last_updated_readiness(&app).await, "ready");
         let (status, sold) = publish(&app, &product).await;
         assert_eq!(status, StatusCode::OK, "{sold}");
         let (_, filtered) = call(&app, "GET", "/products?readiness=ready&status=active", "boss", None).await;
@@ -246,4 +248,19 @@ async fn hang_co_dieu_kien_can_giay_to_con_han() {
     })
     .await
     .unwrap();
+}
+
+/// `after.readiness` của event `catalog.product_updated` ghi sau cùng.
+async fn last_updated_readiness(app: &autoxide_testkit::TestApp) -> String {
+    use autoxide_kernel::db::Queries as _;
+    let sql = "SELECT payload FROM catalog_events WHERE name = 'catalog.product_updated' \
+               ORDER BY id DESC LIMIT 1";
+    let rows = autoxide_testkit::all_tenants(app.database())
+        .read()
+        .sql(sql)
+        .all::<(String,)>()
+        .await
+        .unwrap();
+    let payload: serde_json::Value = serde_json::from_str(&rows[0].0).unwrap();
+    payload["after"]["readiness"].as_str().unwrap_or_default().to_owned()
 }

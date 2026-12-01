@@ -645,6 +645,17 @@ impl CatalogService {
         expected: Option<Timestamp>,
     ) -> Result<ProductRow, Error> {
         after.updated_at = now();
+        // `readiness` là cột dẫn xuất: `refresh_readiness` có thể vừa ghi giá trị mới trong cùng transaction (sau khi
+        // người gọi đọc `before`). Lấy giá trị đang có để event và dòng trả về mang đúng nó.
+        let current = transaction
+            .find::<ProductRow>()
+            .filter(ProductRow::ID.eq(after.id))
+            .select((ProductRow::READINESS,))
+            .all()
+            .await?;
+        if let Some((readiness,)) = current.into_iter().next() {
+            after.readiness = readiness;
+        }
         write_product(transaction, before, &after, expected).await?;
         let event = events::ProductUpdated(Change {
             before: Some(snapshot(before)),
@@ -1008,34 +1019,34 @@ pub(crate) async fn lock_product(transaction: &TenantTx, id: Uuid) -> Result<Pro
         .ok_or_else(|| errors::product_not_found(id))
 }
 
-/// Ghi các cột của `after` khác `before` (dòng đã khoá trong `transaction`; `updated_at` luôn mới nên luôn có cột để
-/// ghi); `expected`: chỉ ghi khi `updated_at` còn là giá trị đó (D-084). Không dòng nào đổi → 412 `precondition_failed`.
+/// Ghi các cột của `after` khác `before` cùng `updated_at` (dòng đã khoá trong `transaction`); `expected`: chỉ ghi khi
+/// `updated_at` còn là giá trị đó (D-084). Không dòng nào đổi → 412 `precondition_failed`.
 async fn write_product(
     transaction: &TenantTx,
     before: &ProductRow,
     after: &ProductRow,
     expected: Option<Timestamp>,
 ) -> Result<(), Error> {
-    let mut update =
-        changed_fields!(transaction.update::<ProductRow>(), before, after, ProductRow {
-            org_id => ORG_ID,
-            kind => KIND,
-            status => STATUS,
-            tax_category => TAX_CATEGORY,
-            primary_category_id => PRIMARY_CATEGORY_ID,
-            track_inventory => TRACK_INVENTORY,
-            allow_backorder => ALLOW_BACKORDER,
-            lot_tracked => LOT_TRACKED,
-            serial_tracked => SERIAL_TRACKED,
-            warranty_months => WARRANTY_MONTHS,
-            readiness => READINESS,
-            default_locale => DEFAULT_LOCALE,
-            ai_assisted => AI_ASSISTED,
-            activated_at => ACTIVATED_AT,
-            ever_active => EVER_ACTIVE,
-            updated_at => UPDATED_AT,
-        })
-        .filter(ProductRow::ID.eq(after.id));
+    // `updated_at` luôn ghi (kể cả khi trùng giá trị cũ): câu `UPDATE` luôn có ít nhất một cột.
+    let stamped = transaction.update::<ProductRow>().set(ProductRow::UPDATED_AT, after.updated_at);
+    let mut update = changed_fields!(stamped, before, after, ProductRow {
+        org_id => ORG_ID,
+        kind => KIND,
+        status => STATUS,
+        tax_category => TAX_CATEGORY,
+        primary_category_id => PRIMARY_CATEGORY_ID,
+        track_inventory => TRACK_INVENTORY,
+        allow_backorder => ALLOW_BACKORDER,
+        lot_tracked => LOT_TRACKED,
+        serial_tracked => SERIAL_TRACKED,
+        warranty_months => WARRANTY_MONTHS,
+        readiness => READINESS,
+        default_locale => DEFAULT_LOCALE,
+        ai_assisted => AI_ASSISTED,
+        activated_at => ACTIVATED_AT,
+        ever_active => EVER_ACTIVE,
+    })
+    .filter(ProductRow::ID.eq(after.id));
     if let Some(expected) = expected {
         // Kiểm phiên bản ngay trong câu `UPDATE`: người khác vừa sửa thì 0 dòng (D-084).
         update = update.filter(ProductRow::UPDATED_AT.eq(expected));

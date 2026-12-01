@@ -272,9 +272,11 @@ impl CatalogService {
         };
         let actor = Actor::from(principal);
         let transaction = tenant.db().begin_write().await?;
+        // Khoá dòng tới hết transaction: hai lần sửa đồng thời đi lần lượt, lần sau đọc bản của lần trước.
         let before = transaction
             .find::<CategoryRow>()
             .filter(CategoryRow::ID.eq(id))
+            .for_update()
             .one()
             .await?
             .ok_or_else(|| errors::category_not_found(id))?;
@@ -286,14 +288,16 @@ impl CatalogService {
             after.position = position;
         }
         after.updated_at = now();
-        transaction
-            .update::<CategoryRow>()
-            .set(CategoryRow::VISIBLE, after.visible)
-            .set(CategoryRow::POSITION, after.position)
-            .set(CategoryRow::UPDATED_AT, after.updated_at)
-            .filter(CategoryRow::ID.eq(id))
-            .exec()
-            .await?;
+        // Chỉ ghi trường người gọi đổi (cùng `updated_at` mới).
+        crate::entity::changed_fields!(
+            transaction.update::<CategoryRow>().set(CategoryRow::UPDATED_AT, after.updated_at),
+            before,
+            after,
+            CategoryRow { visible => VISIBLE, position => POSITION }
+        )
+        .filter(CategoryRow::ID.eq(id))
+        .exec()
+        .await?;
         self.write_texts(&transaction, tenant, id, texts).await?;
         let event = events::CategoryChanged(Change {
             before: Some(snapshot(&before)),
