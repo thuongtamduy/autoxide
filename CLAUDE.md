@@ -160,7 +160,9 @@ bởi người:
 ## Chia agent và subagent
 
 Được chia, bao nhiêu tuỳ máy và độ khó — chạy skill `split-work` trước (cách đo, cách chia). Giao việc dùng Opus, effort
-thấp / trung bình / cao theo độ khó (D-20261201-develop-branch).
+trung bình mặc định, cao cho bảo mật, tiền, thuế, cách ly khách, migration và kiểm độc lập; giữ phiên con sống và
+giao nhiều việc liên tiếp cùng vùng code; tạo phiên không chọn nhánh, phiên tự tách từ `origin/develop`
+(D-20261201-delegation-sessions).
 Luật cứng: số agent theo CPU/RAM còn rảnh, không ghi số đo của máy nào vào repo; mỗi agent
 biên dịch một worktree riêng, file dùng chung do agent chính giữ; agent chính kiểm lại báo
 cáo của subagent và chạy gate trên bản đã gộp trước khi commit.
