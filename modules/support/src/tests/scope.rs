@@ -135,6 +135,44 @@ async fn nhan_vien_nhanh_khac_khong_thay_phieu() {
     .unwrap();
 }
 
+/// Báo cáo `org_id=`: chỉ phiếu của nút và các nút dưới nó (nhánh `a` gồm `a1`, không gồm `b`), vẫn trong phạm vi
+/// của người gọi.
+#[tokio::test]
+async fn bao_cao_loc_theo_nhanh() {
+    use autoxide_kernel::time::{Duration, Timestamp};
+    TestDatabase::run(async |test| {
+        let (harness, tree) = tree_app(test).await;
+        let app = &harness.app;
+        open_at(app, tree.a, "a").await;
+        open_at(app, tree.a1, "a1").await;
+        open_at(app, tree.b, "b").await;
+        let window = |org: OrgId| {
+            let from = (Timestamp::now() - Duration::from_hours(1)).as_unix_seconds();
+            let to = (Timestamp::now() + Duration::from_hours(1)).as_unix_seconds();
+            let at = |seconds| Timestamp::from_unix_seconds(seconds).unwrap().to_rfc3339();
+            format!(
+                "/reports/summary?from={}&to={}&org_id={}",
+                at(from).replace('+', "%2B"),
+                at(to).replace('+', "%2B"),
+                org.as_uuid()
+            )
+        };
+        let tickets = |report: &Value| report["data"]["tickets"].as_u64().unwrap();
+        let (status, report) = call(app, "GET", &window(tree.a), "boss", None).await;
+        assert_eq!(status, StatusCode::OK, "{report}");
+        assert_eq!(tickets(&report), 2, "{report}");
+        let (_, report) = call(app, "GET", &window(tree.a1), "boss", None).await;
+        assert_eq!(tickets(&report), 1, "{report}");
+        let (_, report) = call(app, "GET", &window(root_of(DEFAULT_TENANT)), "boss", None).await;
+        assert_eq!(tickets(&report), 3, "{report}");
+        // Nhánh `b` ngoài phạm vi của `north`: không đếm gì.
+        let (_, report) = call(app, "GET", &window(tree.b), "north", None).await;
+        assert_eq!(tickets(&report), 0, "{report}");
+    })
+    .await
+    .unwrap();
+}
+
 #[tokio::test]
 async fn nguoi_ban_tren_san_chi_thay_phieu_gian_hang_minh() {
     TestDatabase::run(async |test| {
