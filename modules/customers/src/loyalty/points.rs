@@ -1,18 +1,16 @@
 //! Lô điểm, sổ điểm và số dư (bước 47 mục 3).
 //!
 //! - Tích: một lô mới (`source_ref` unique — event nhận lại không tích hai lần), cộng số dư.
-//! - Tiêu ngay (điều chỉnh âm, đổi lấy voucher, thu hồi khi hoàn): trừ số dư bằng `rows::adjust`
+//! - Tiêu ngay (điều chỉnh âm, đổi lấy voucher, thu hồi khi hoàn): trừ số dư bằng `adjust` của lớp `db`
 //!   TRƯỚC (thất bại → `customers.insufficient_points` trước khi đụng lô), rồi khoá các lô theo `id`
 //!   (cùng thứ tự ở mọi transaction — không deadlock) và tiêu lô hết hạn sớm nhất trước.
 //! - Hết hạn: job hằng ngày, phần chưa giữ của lô quá hạn.
 
+use autoxide_kernel::db::{Bounds, Col, Expr, Handle, InTenant, Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::{Error, ErrorKind};
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::rows::{self, Bounds};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
-use sea_orm::sea_query::{Expr, ExprTrait as _, OnConflict};
-use sea_orm::{ColumnTrait, Condition, ConnectionTrait, EntityTrait, QueryFilter, QueryOrder, Set};
 use serde_json::json;
 use uuid::Uuid;
 
@@ -57,73 +55,66 @@ pub(crate) fn insufficient(available: i64, requested: i64) -> Error {
 }
 
 impl CustomersService {
-    pub(crate) async fn ensure_balance<C: ConnectionTrait>(
+    pub(crate) async fn ensure_balance(
         &self,
-        connection: &C,
+        transaction: &TenantTx,
         tenant: &TenantContext,
         profile_id: Uuid,
     ) -> Result<(), Error> {
-        points_balance::Entity::insert(points_balance::ActiveModel {
-            tenant_id: Set(tenant.id().as_uuid()),
-            profile_id: Set(profile_id),
-            balance: Set(0),
-            held: Set(0),
-            updated_at: Set(now()),
-        })
-        .on_conflict(
-            OnConflict::columns([
-                points_balance::Column::TenantId,
-                points_balance::Column::ProfileId,
+        transaction
+            .insert(points_balance::Model {
+                tenant_id: TenantKey::new(tenant.id()),
+                profile_id,
+                balance: 0,
+                held: 0,
+                updated_at: now(),
+            })
+            .on_conflict_do_nothing([
+                points_balance::Model::TENANT_ID.key(),
+                points_balance::Model::PROFILE_ID.key(),
             ])
-            .do_nothing()
-            .to_owned(),
-        )
-        .exec_without_returning(connection)
-        .await?;
+            .exec()
+            .await?;
         Ok(())
     }
 
-    /// Cộng / trừ cột `column` của số dư (không âm). Trả `false` khi không đủ.
-    pub(crate) async fn adjust_balance<C: ConnectionTrait>(
+    /// Cộng / trừ cột `column` (`BALANCE` hay `HELD`) của số dư (không âm): một câu `UPDATE` có điều
+    /// kiện, vượt cận thì 0 dòng đổi. Trả `false` khi không đủ.
+    pub(crate) async fn adjust_balance(
         &self,
-        connection: &C,
-        tenant: &TenantContext,
+        transaction: &TenantTx,
         profile_id: Uuid,
-        column: points_balance::Column,
+        column: Col<points_balance::Model, i64>,
         delta: i64,
     ) -> Result<bool, Error> {
-        let filter = Condition::all()
-            .add(points_balance::Column::TenantId.eq(tenant.id().as_uuid()))
-            .add(points_balance::Column::ProfileId.eq(profile_id));
-        let changed = rows::adjust::<points_balance::Entity, _>(
-            connection,
-            column,
-            filter,
-            delta,
-            Bounds::NON_NEGATIVE,
-        )
-        .await?;
+        let changed = transaction
+            .update::<points_balance::Model>()
+            .adjust(column, delta, Bounds::NON_NEGATIVE)
+            .filter(points_balance::Model::PROFILE_ID.eq(profile_id))
+            .exec()
+            .await?;
         Ok(changed == 1)
     }
 
     /// Số dư hiện tại (dùng được, đang giữ).
-    pub(crate) async fn balance_of<C: ConnectionTrait>(
+    pub(crate) async fn balance_of<H: Handle<Access = InTenant>>(
         &self,
-        connection: &C,
-        tenant: &TenantContext,
+        db: &H,
         profile_id: Uuid,
     ) -> Result<(i64, i64), Error> {
-        let row = points_balance::Entity::find_by_id((tenant.id().as_uuid(), profile_id))
-            .one(connection)
+        let row = db
+            .find::<points_balance::Model>()
+            .filter(points_balance::Model::PROFILE_ID.eq(profile_id))
+            .one()
             .await?;
         Ok(row.map_or((0, 0), |row| (row.balance, row.held)))
     }
 
     /// Ghi một dòng sổ điểm.
     #[expect(clippy::too_many_arguments, reason = "một dòng sổ điểm có chừng đó trường")]
-    pub(crate) async fn record_entry<C: ConnectionTrait>(
+    pub(crate) async fn record_entry(
         &self,
-        connection: &C,
+        transaction: &TenantTx,
         tenant: &TenantContext,
         profile_id: Uuid,
         lot_id: Option<Uuid>,
@@ -136,30 +127,31 @@ impl CustomersService {
         actor: Actor,
     ) -> Result<Uuid, Error> {
         let id = Uuid::now_v7();
-        points_entry::Entity::insert(points_entry::ActiveModel {
-            id: Set(id),
-            tenant_id: Set(tenant.id().as_uuid()),
-            profile_id: Set(profile_id),
-            lot_id: Set(lot_id),
-            lot_key: Set(lot_id.map(|id| id.to_string()).unwrap_or_default()),
-            kind: Set(kind.to_owned()),
-            points: Set(points),
-            value_minor: Set(value_minor),
-            currency: Set(currency.to_owned()),
-            reference: Set(reference.to_owned()),
-            reason: Set(reason),
-            actor_id: Set(actor.user_id),
-            created_at: Set(now()),
-        })
-        .exec_without_returning(connection)
-        .await?;
+        transaction
+            .insert(points_entry::Model {
+                id,
+                tenant_id: TenantKey::new(tenant.id()),
+                profile_id,
+                lot_id,
+                lot_key: lot_id.map(|id| id.to_string()).unwrap_or_default(),
+                kind: kind.to_owned(),
+                points,
+                value_minor,
+                currency: currency.to_owned(),
+                reference: reference.to_owned(),
+                reason,
+                actor_id: actor.user_id,
+                created_at: now(),
+            })
+            .exec()
+            .await?;
         Ok(id)
     }
 
     /// Tạo lô mới; `None` khi `source_ref` đã có lô (gọi lại không tích thêm).
-    pub(crate) async fn add_lot<C: ConnectionTrait>(
+    pub(crate) async fn add_lot(
         &self,
-        connection: &C,
+        transaction: &TenantTx,
         tenant: &TenantContext,
         lot: NewLot<'_>,
     ) -> Result<Option<Uuid>, Error> {
@@ -168,42 +160,41 @@ impl CustomersService {
         }
         let id = Uuid::now_v7();
         let at = now();
-        let inserted = points_lot::Entity::insert(points_lot::ActiveModel {
-            id: Set(id),
-            tenant_id: Set(tenant.id().as_uuid()),
-            profile_id: Set(lot.profile_id),
-            earned: Set(lot.points),
-            remaining: Set(lot.points),
-            held: Set(0),
-            value_minor_per_point: Set(lot.value),
-            currency: Set(lot.currency.to_owned()),
-            expires_at: Set(expiry_after(at, lot.valid_months)),
-            source_ref: Set(lot.source_ref.clone()),
-            created_at: Set(at),
-        })
-        .on_conflict(
-            OnConflict::columns([points_lot::Column::TenantId, points_lot::Column::SourceRef])
-                .do_nothing()
-                .to_owned(),
-        )
-        .exec_without_returning(connection)
-        .await?;
+        let inserted = transaction
+            .insert(points_lot::Model {
+                id,
+                tenant_id: TenantKey::new(tenant.id()),
+                profile_id: lot.profile_id,
+                earned: lot.points,
+                remaining: lot.points,
+                held: 0,
+                value_minor_per_point: lot.value,
+                currency: lot.currency.to_owned(),
+                expires_at: expiry_after(at, lot.valid_months),
+                source_ref: lot.source_ref.clone(),
+                created_at: at,
+            })
+            .on_conflict_do_nothing([
+                points_lot::Model::TENANT_ID.key(),
+                points_lot::Model::SOURCE_REF.key(),
+            ])
+            .exec()
+            .await?;
         if inserted == 0 {
             return Ok(None);
         }
-        self.ensure_balance(connection, tenant, lot.profile_id).await?;
+        self.ensure_balance(transaction, tenant, lot.profile_id).await?;
         self.adjust_balance(
-            connection,
-            tenant,
+            transaction,
             lot.profile_id,
-            points_balance::Column::Balance,
+            points_balance::Model::BALANCE,
             lot.points,
         )
         .await?;
         let value = lot.points.saturating_mul(lot.value);
         let entry = self
             .record_entry(
-                connection,
+                transaction,
                 tenant,
                 lot.profile_id,
                 Some(id),
@@ -217,7 +208,7 @@ impl CustomersService {
             )
             .await?;
         self.queue_posting(
-            connection,
+            transaction,
             tenant,
             format!("customers:points:{entry}"),
             "Loyalty points earned",
@@ -230,7 +221,7 @@ impl CustomersService {
         if lot.kind == "adjust" {
             self.outbox
                 .record(
-                    connection,
+                    transaction,
                     tenant,
                     lot.actor,
                     Some(subject(lot.profile_id)),
@@ -240,7 +231,7 @@ impl CustomersService {
         } else {
             self.outbox
                 .record(
-                    connection,
+                    transaction,
                     tenant,
                     lot.actor,
                     Some(subject(lot.profile_id)),
@@ -253,19 +244,19 @@ impl CustomersService {
 
     /// Khoá các lô còn điểm chưa giữ của hồ sơ (theo `id`), trả theo thứ tự tiêu: hết hạn sớm
     /// nhất trước.
-    pub(crate) async fn lock_lots<C: ConnectionTrait>(
+    pub(crate) async fn lock_lots(
         &self,
-        connection: &C,
-        tenant: &TenantContext,
+        transaction: &TenantTx,
         profile_id: Uuid,
     ) -> Result<Vec<points_lot::Model>, Error> {
-        let select = points_lot::Entity::find()
-            .filter(points_lot::Column::ProfileId.eq(profile_id))
-            .filter(
-                Expr::col(points_lot::Column::Remaining).gt(Expr::col(points_lot::Column::Held)),
-            )
-            .scoped(tenant);
-        let mut lots = rows::lock(connection, select, points_lot::Column::Id).await?;
+        let mut lots = transaction
+            .find::<points_lot::Model>()
+            .filter(points_lot::Model::PROFILE_ID.eq(profile_id))
+            .filter(points_lot::Model::REMAINING.expr().gt(points_lot::Model::HELD))
+            .for_update()
+            .order_asc(points_lot::Model::ID)
+            .all()
+            .await?;
         lots.sort_by(|a, b| a.expires_at.cmp(&b.expires_at).then(a.id.cmp(&b.id)));
         Ok(lots)
     }
@@ -298,9 +289,9 @@ impl CustomersService {
     /// Tiêu ngay `points` điểm (điều chỉnh âm, đổi voucher, thu hồi): trừ số dư rồi lô. Ghi một
     /// dòng sổ mỗi lô với `kind`, `reference`. Trả các phần đã tiêu.
     #[expect(clippy::too_many_arguments, reason = "tiêu điểm cần chừng đó ngữ cảnh")]
-    pub(crate) async fn spend_now<C: ConnectionTrait>(
+    pub(crate) async fn spend_now(
         &self,
-        connection: &C,
+        transaction: &TenantTx,
         tenant: &TenantContext,
         profile_id: Uuid,
         points: i64,
@@ -309,38 +300,32 @@ impl CustomersService {
         reason: Option<String>,
         actor: Actor,
     ) -> Result<Vec<Taken>, Error> {
-        self.ensure_balance(connection, tenant, profile_id).await?;
+        self.ensure_balance(transaction, tenant, profile_id).await?;
         if !self
-            .adjust_balance(
-                connection,
-                tenant,
-                profile_id,
-                points_balance::Column::Balance,
-                -points,
-            )
+            .adjust_balance(transaction, profile_id, points_balance::Model::BALANCE, -points)
             .await?
         {
-            let (available, _) = self.balance_of(connection, tenant, profile_id).await?;
+            let (available, _) = self.balance_of(transaction, profile_id).await?;
             return Err(insufficient(available, points));
         }
-        let lots = self.lock_lots(connection, tenant, profile_id).await?;
+        let lots = self.lock_lots(transaction, profile_id).await?;
         let taken = Self::allocate(&lots, points)?;
         for part in &taken {
-            points_lot::Entity::update_many()
-                .col_expr(
-                    points_lot::Column::Remaining,
-                    Expr::col(points_lot::Column::Remaining).sub(part.points),
+            transaction
+                .update::<points_lot::Model>()
+                .set_expr(
+                    points_lot::Model::REMAINING,
+                    points_lot::Model::REMAINING.expr() - Expr::value(part.points),
                 )
-                .filter(points_lot::Column::Id.eq(part.lot_id))
-                .scoped(tenant)
-                .exec(connection)
+                .filter(points_lot::Model::ID.eq(part.lot_id))
+                .exec()
                 .await?;
             let currency = lots
                 .iter()
                 .find(|lot| lot.id == part.lot_id)
                 .map_or("VND", |lot| lot.currency.as_str());
             self.record_entry(
-                connection,
+                transaction,
                 tenant,
                 profile_id,
                 Some(part.lot_id),
@@ -359,29 +344,28 @@ impl CustomersService {
 
     /// Tích điểm cho đơn vừa hoàn tất (gọi trong transaction của `facts`): theo quy tắc hiện hành
     /// và hệ số hạng của hồ sơ, trên tiền hàng đã trả trừ phần hoàn (D-226).
-    pub(crate) async fn earn_for_order<C: ConnectionTrait>(
+    pub(crate) async fn earn_for_order(
         &self,
-        connection: &C,
+        transaction: &TenantTx,
         tenant: &TenantContext,
         fact: &order_fact::Model,
     ) -> Result<(), Error> {
         let at = now();
-        let Some(rule) = current_rule(connection, tenant, at).await? else { return Ok(()) };
+        let Some(rule) = current_rule(transaction, at).await? else { return Ok(()) };
         if rule.currency != fact.currency || rule.earn_per_minor <= 0 {
             return Ok(());
         }
         let base = Ord::max(fact.net_minor - fact.refunded_minor, 0);
         let mut points = (base / rule.earn_per_minor).saturating_mul(rule.points_per_unit);
-        let tier_code = profile::Entity::find_by_id(fact.profile_id)
-            .scoped(tenant)
-            .one(connection)
+        let tier_code = transaction
+            .find::<profile::Model>()
+            .filter(profile::Model::ID.eq(fact.profile_id))
+            .one()
             .await?
             .and_then(|row| row.tier_code);
         if let Some(code) = tier_code
-            && let Some(tier) = current_tiers(connection, tenant, at)
-                .await?
-                .into_iter()
-                .find(|tier| tier.code == code)
+            && let Some(tier) =
+                current_tiers(transaction, at).await?.into_iter().find(|tier| tier.code == code)
         {
             points = mul_div(points, i64::from(tier.earn_multiplier_bp), 10_000);
         }
@@ -396,22 +380,22 @@ impl CustomersService {
             actor: Actor::system(),
             reason: None,
         };
-        self.add_lot(connection, tenant, lot).await?;
+        self.add_lot(transaction, tenant, lot).await?;
         Ok(())
     }
 
     /// Hoàn tiền đơn đã hoàn tất: thu hồi phần điểm tương ứng của lô đã tích cho đơn — tối đa phần
     /// còn chưa dùng (không làm số dư âm; phần đã tiêu không thu hồi được, đã nằm ở chi phí).
-    pub(crate) async fn reverse_for_refund<C: ConnectionTrait>(
+    pub(crate) async fn reverse_for_refund(
         &self,
-        connection: &C,
+        transaction: &TenantTx,
         tenant: &TenantContext,
         fact: &order_fact::Model,
         refund_id: Uuid,
         amount: i64,
     ) -> Result<(), Error> {
         self.take_back(
-            connection,
+            transaction,
             tenant,
             &format!("orders:{}:earn", fact.order_id),
             |lot| mul_div(lot.earned, amount, Ord::max(fact.net_minor, 1)),
@@ -422,21 +406,20 @@ impl CustomersService {
 
     /// Thu hồi điểm của lô mang `source` (`wanted` tính số điểm muốn thu từ lô) — tối đa phần còn
     /// chưa dùng; `entry_ref`: tham chiếu của dòng sổ điểm "reverse".
-    pub(crate) async fn take_back<C: ConnectionTrait>(
+    pub(crate) async fn take_back(
         &self,
-        connection: &C,
+        transaction: &TenantTx,
         tenant: &TenantContext,
         source: &str,
         wanted: impl FnOnce(&points_lot::Model) -> i64,
         entry_ref: &str,
     ) -> Result<(), Error> {
-        let Some(lot) = rows::lock_one(
-            connection,
-            points_lot::Entity::find()
-                .filter(points_lot::Column::SourceRef.eq(source))
-                .scoped(tenant),
-        )
-        .await?
+        let Some(lot) = transaction
+            .find::<points_lot::Model>()
+            .filter(points_lot::Model::SOURCE_REF.eq(source.to_owned()))
+            .for_update()
+            .one()
+            .await?
         else {
             return Ok(());
         };
@@ -447,30 +430,24 @@ impl CustomersService {
             return Ok(());
         }
         if !self
-            .adjust_balance(
-                connection,
-                tenant,
-                lot.profile_id,
-                points_balance::Column::Balance,
-                -take,
-            )
+            .adjust_balance(transaction, lot.profile_id, points_balance::Model::BALANCE, -take)
             .await?
         {
             return Ok(());
         }
-        points_lot::Entity::update_many()
-            .col_expr(
-                points_lot::Column::Remaining,
-                Expr::col(points_lot::Column::Remaining).sub(take),
+        transaction
+            .update::<points_lot::Model>()
+            .set_expr(
+                points_lot::Model::REMAINING,
+                points_lot::Model::REMAINING.expr() - Expr::value(take),
             )
-            .filter(points_lot::Column::Id.eq(lot.id))
-            .scoped(tenant)
-            .exec(connection)
+            .filter(points_lot::Model::ID.eq(lot.id))
+            .exec()
             .await?;
         let value = take.saturating_mul(lot.value_minor_per_point);
         let entry = self
             .record_entry(
-                connection,
+                transaction,
                 tenant,
                 lot.profile_id,
                 Some(lot.id),
@@ -484,7 +461,7 @@ impl CustomersService {
             )
             .await?;
         self.queue_posting(
-            connection,
+            transaction,
             tenant,
             format!("customers:points:{entry}"),
             "Loyalty points taken back after a refund",
@@ -494,7 +471,7 @@ impl CustomersService {
         .await?;
         self.outbox
             .record(
-                connection,
+                transaction,
                 tenant,
                 Actor::system(),
                 Some(subject(lot.profile_id)),
@@ -511,24 +488,28 @@ impl CustomersService {
         tenant: &TenantContext,
         at: Timestamp,
     ) -> Result<u64, Error> {
-        let due: Vec<Uuid> = points_lot::Entity::find()
-            .filter(points_lot::Column::ExpiresAt.lte(at))
-            .filter(
-                Expr::col(points_lot::Column::Remaining).gt(Expr::col(points_lot::Column::Held)),
-            )
-            .scoped(tenant)
-            .order_by_asc(points_lot::Column::Id)
-            .all(tenant.database().read())
+        let db = tenant.db();
+        let due: Vec<Uuid> = db
+            .read()
+            .find::<points_lot::Model>()
+            .filter(points_lot::Model::EXPIRES_AT.lte(at))
+            .filter(points_lot::Model::REMAINING.expr().gt(points_lot::Model::HELD))
+            .order_asc(points_lot::Model::ID)
+            .select((points_lot::Model::ID,))
+            .all()
             .await?
             .into_iter()
-            .map(|lot| lot.id)
+            .map(|(value,)| value)
             .collect();
         let mut done = 0;
         for id in due {
-            let transaction = tenant.database().begin_write().await?;
-            let Some(lot) =
-                rows::lock_one(&transaction, points_lot::Entity::find_by_id(id).scoped(tenant))
-                    .await?
+            let transaction = db.begin_write().await?;
+            let Some(lot) = transaction
+                .find::<points_lot::Model>()
+                .filter(points_lot::Model::ID.eq(id))
+                .for_update()
+                .one()
+                .await?
             else {
                 continue;
             };
@@ -536,20 +517,19 @@ impl CustomersService {
             if expired <= 0 || lot.expires_at > at {
                 continue;
             }
-            points_lot::Entity::update_many()
-                .col_expr(points_lot::Column::Remaining, Expr::value(lot.held))
-                .filter(points_lot::Column::Id.eq(lot.id))
-                .scoped(tenant)
-                .exec(&transaction)
+            transaction
+                .update::<points_lot::Model>()
+                .set(points_lot::Model::REMAINING, lot.held)
+                .filter(points_lot::Model::ID.eq(lot.id))
+                .exec()
                 .await?;
             // Số dư luôn gồm phần chưa giữ của lô; trừ không đủ nghĩa là sổ lệch — báo lỗi để
             // transaction rollback, không nuốt.
             if !self
                 .adjust_balance(
                     &transaction,
-                    tenant,
                     lot.profile_id,
-                    points_balance::Column::Balance,
+                    points_balance::Model::BALANCE,
                     -expired,
                 )
                 .await?

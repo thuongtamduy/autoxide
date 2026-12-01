@@ -3,13 +3,11 @@
 //! (tổng chi, số đơn) và lịch sử đơn không mang tên / số cho báo cáo và sổ cái. Nhận lại event cũng
 //! không sao: lần sau không còn gì để đổi.
 
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Delivered, EventHandler};
 use autoxide_kernel::privacy::{PersonalData, deleted_user};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use autoxide_kernel::time::Date;
-use sea_orm::sea_query::Expr;
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder};
+use autoxide_kernel::tenancy::TenantContext;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -18,41 +16,45 @@ use crate::entity::{
     wishlist_alert_queue, wishlist_alert_setting, wishlist_item,
 };
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl PersonalData for CustomerPrivacy {
     async fn export(&self, tenant: &TenantContext, user_id: Uuid) -> Result<Value, Error> {
-        let read = tenant.database().read();
-        let Some(row) = profile::Entity::find()
-            .filter(profile::Column::UserId.eq(user_id))
-            .scoped(tenant)
-            .one(read)
+        let db = tenant.db();
+        let read = db.read();
+        let Some(row) = read
+            .find::<profile::Model>()
+            .filter(profile::Model::USER_ID.eq(Some(user_id)))
+            .one()
             .await?
         else {
             return Ok(Value::Null);
         };
-        let orders = order_fact::Entity::find()
-            .filter(order_fact::Column::ProfileId.eq(row.id))
-            .scoped(tenant)
-            .order_by_asc(order_fact::Column::PlacedAt)
-            .all(read)
+        let orders = read
+            .find::<order_fact::Model>()
+            .filter(order_fact::Model::PROFILE_ID.eq(row.id))
+            .order_asc(order_fact::Model::PLACED_AT)
+            .all()
             .await?;
-        let groups = group_member::Entity::find()
-            .filter(group_member::Column::ProfileId.eq(row.id))
-            .scoped(tenant)
-            .all(read)
+        let groups = read
+            .find::<group_member::Model>()
+            .filter(group_member::Model::PROFILE_ID.eq(row.id))
+            .all()
             .await?;
-        let wishlist = wishlist_item::Entity::find()
-            .filter(wishlist_item::Column::ProfileId.eq(row.id))
-            .scoped(tenant)
-            .all(read)
+        let wishlist = read
+            .find::<wishlist_item::Model>()
+            .filter(wishlist_item::Model::PROFILE_ID.eq(row.id))
+            .all()
             .await?;
-        let views = recent_view::Entity::find()
-            .filter(recent_view::Column::ProfileId.eq(row.id))
-            .scoped(tenant)
-            .all(read)
+        let views = read
+            .find::<recent_view::Model>()
+            .filter(recent_view::Model::PROFILE_ID.eq(row.id))
+            .all()
             .await?;
-        let alerts = wishlist_alert_setting::Entity::find_by_id((tenant.id().as_uuid(), row.id))
-            .one(read)
+        // Khoá chính (tenant_id, profile_id): handle đã lọc theo khách.
+        let alerts = read
+            .find::<wishlist_alert_setting::Model>()
+            .filter(wishlist_alert_setting::Model::PROFILE_ID.eq(row.id))
+            .one()
             .await?;
         Ok(json!({
             "wishlist_alerts": alerts.map(|alerts| json!({
@@ -97,70 +99,70 @@ impl PersonalData for CustomerPrivacy {
 /// đang tắt (chế độ "nghỉ", bước 70 P9).
 pub(crate) struct CustomerPrivacy;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl EventHandler for CustomerPrivacy {
     async fn handle(&self, event: &Delivered) -> Result<(), Error> {
         let Some(user_id) = deleted_user(event) else {
             return Ok(());
         };
         let tenant = &event.tenant;
-        let transaction = tenant.database().begin_write().await?;
-        if let Some(row) = profile::Entity::find()
-            .filter(profile::Column::UserId.eq(user_id))
-            .scoped(tenant)
-            .one(&transaction)
+        let transaction = tenant.db().begin_write().await?;
+        if let Some(row) = transaction
+            .find::<profile::Model>()
+            .filter(profile::Model::USER_ID.eq(Some(user_id)))
+            .one()
             .await?
         {
             // Yêu thích, vừa xem, nhắc giỏ đang chờ là dữ liệu hành vi của người đó: xoá.
-            wishlist_item::Entity::delete_many()
-                .filter(wishlist_item::Column::ProfileId.eq(row.id))
-                .scoped(tenant)
-                .exec(&transaction)
+            transaction
+                .delete::<wishlist_item::Model>()
+                .filter(wishlist_item::Model::PROFILE_ID.eq(row.id))
+                .exec()
                 .await?;
-            recent_view::Entity::delete_many()
-                .filter(recent_view::Column::ProfileId.eq(row.id))
-                .scoped(tenant)
-                .exec(&transaction)
+            transaction
+                .delete::<recent_view::Model>()
+                .filter(recent_view::Model::PROFILE_ID.eq(row.id))
+                .exec()
                 .await?;
-            cart_reminder::Entity::delete_many()
-                .filter(cart_reminder::Column::ProfileId.eq(row.id))
-                .scoped(tenant)
-                .exec(&transaction)
+            transaction
+                .delete::<cart_reminder::Model>()
+                .filter(cart_reminder::Model::PROFILE_ID.eq(row.id))
+                .exec()
                 .await?;
             // Báo yêu thích: cài đặt, hàng đợi, lô đã gửi (gắn với tài khoản).
-            wishlist_alert_setting::Entity::delete_many()
-                .filter(wishlist_alert_setting::Column::ProfileId.eq(row.id))
-                .scoped(tenant)
-                .exec(&transaction)
+            transaction
+                .delete::<wishlist_alert_setting::Model>()
+                .filter(wishlist_alert_setting::Model::PROFILE_ID.eq(row.id))
+                .exec()
                 .await?;
-            wishlist_alert_queue::Entity::delete_many()
-                .filter(wishlist_alert_queue::Column::ProfileId.eq(row.id))
-                .scoped(tenant)
-                .exec(&transaction)
+            transaction
+                .delete::<wishlist_alert_queue::Model>()
+                .filter(wishlist_alert_queue::Model::PROFILE_ID.eq(row.id))
+                .exec()
                 .await?;
-            wishlist_alert_batch::Entity::delete_many()
-                .filter(wishlist_alert_batch::Column::ProfileId.eq(row.id))
-                .scoped(tenant)
-                .exec(&transaction)
+            transaction
+                .delete::<wishlist_alert_batch::Model>()
+                .filter(wishlist_alert_batch::Model::PROFILE_ID.eq(row.id))
+                .exec()
                 .await?;
         }
         // Bỏ mọi trường nhận diện; hồ sơ còn lại là một dòng ẩn danh (tổng chi, số đơn).
-        profile::Entity::update_many()
-            .col_expr(profile::Column::UserId, Expr::value(Option::<Uuid>::None))
-            .col_expr(profile::Column::PhoneKey, Expr::value(Option::<String>::None))
-            .col_expr(profile::Column::Phone, Expr::value(Option::<String>::None))
-            .col_expr(profile::Column::Email, Expr::value(Option::<String>::None))
-            .col_expr(profile::Column::EmailLower, Expr::value(Option::<String>::None))
-            .col_expr(profile::Column::FullName, Expr::value(Option::<String>::None))
-            .col_expr(profile::Column::FullNameSearch, Expr::value(Option::<String>::None))
-            .col_expr(profile::Column::Birthday, Expr::value(Option::<Date>::None))
-            .col_expr(profile::Column::Gender, Expr::value(Option::<String>::None))
-            .col_expr(profile::Column::BirthdayMd, Expr::value(Option::<String>::None))
-            .col_expr(profile::Column::CustomFields, Expr::value("{}"))
-            .col_expr(profile::Column::UpdatedAt, Expr::value(crate::service::now()))
-            .filter(profile::Column::UserId.eq(user_id))
-            .scoped(tenant)
-            .exec(&transaction)
+        transaction
+            .update::<profile::Model>()
+            .set(profile::Model::USER_ID, None)
+            .set(profile::Model::PHONE_KEY, None)
+            .set(profile::Model::PHONE, None)
+            .set(profile::Model::EMAIL, None)
+            .set(profile::Model::EMAIL_LOWER, None)
+            .set(profile::Model::FULL_NAME, None)
+            .set(profile::Model::FULL_NAME_SEARCH, None)
+            .set(profile::Model::BIRTHDAY, None)
+            .set(profile::Model::GENDER, None)
+            .set(profile::Model::BIRTHDAY_MD, None)
+            .set(profile::Model::CUSTOM_FIELDS, "{}".to_owned())
+            .set(profile::Model::UPDATED_AT, crate::service::now())
+            .filter(profile::Model::USER_ID.eq(Some(user_id)))
+            .exec()
             .await?;
         transaction.commit().await?;
         Ok(())

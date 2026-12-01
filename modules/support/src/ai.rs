@@ -4,10 +4,10 @@
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::ai::{Part, Prompt};
+use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
-use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, Set};
+use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::tenancy::TenantContext;
 use serde_json::json;
 use uuid::Uuid;
 
@@ -38,7 +38,7 @@ impl SupportService {
         id: Uuid,
     ) -> Result<Draft, Error> {
         let ticket = self.get(tenant, Viewer::Staff(principal), id).await?;
-        principal.require_at(tenant.database().read(), &TICKETS_REPLY, target(&ticket)).await?;
+        principal.require_at(&tenant.db().read(), &TICKETS_REPLY, target(&ticket)).await?;
         self.draft_for(tenant, &ticket).await
     }
 
@@ -85,17 +85,18 @@ impl SupportService {
         // Ngoài transaction ghi: gọi mạng.
         let generation = model.generate(tenant, prompt).await?;
         let body = generation.output["reply"].as_str().unwrap_or_default().trim().to_owned();
-        let row = draft::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            tenant_id: Set(tenant.id().as_uuid()),
-            ticket_id: Set(id),
-            body: Set(body),
-            ai_assisted: Set(true),
-            created_at: Set(now()),
-            used_at: Set(None),
-        }
-        .insert(tenant.database().write())
-        .await?;
+        let row = draft::Model {
+            id: Uuid::now_v7(),
+            tenant_id: TenantKey::new(tenant.id()),
+            ticket_id: id,
+            body,
+            ai_assisted: true,
+            created_at: now(),
+            used_at: None,
+        };
+        let transaction = tenant.db().begin_write().await?;
+        transaction.insert(row.clone()).exec().await?;
+        transaction.commit().await?;
         Ok(row)
     }
 
@@ -108,8 +109,13 @@ impl SupportService {
         page: &PageRequest,
     ) -> Result<Page<Draft>, Error> {
         self.get(tenant, Viewer::Staff(principal), id).await?;
-        let select = draft::Entity::find().filter(draft::Column::TicketId.eq(id)).scoped(tenant);
-        fetch_page(select, draft::Column::Id, |row| row.id, page, tenant.database().read()).await
+        tenant
+            .db()
+            .read()
+            .find::<Draft>()
+            .filter(Draft::TICKET_ID.eq(id))
+            .page(Draft::ID, page)
+            .await
     }
 }
 

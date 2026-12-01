@@ -4,10 +4,10 @@
 //! HMAC theo khách nên không đoán được. Thư không khớp phiếu nào, từ người khác người hỏi, hay vào
 //! phiếu đã đóng thì bỏ — không bao giờ tạo phiếu mới từ thư (chống spam).
 
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::{Error, ErrorKind};
 use autoxide_kernel::secret::sha256;
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use sea_orm::EntityTrait;
+use autoxide_kernel::tenancy::TenantContext;
 use uuid::Uuid;
 
 use crate::api::{InboundEmail, InboundMail, InboundOutcome};
@@ -44,7 +44,7 @@ impl SupportService {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl InboundMail for SupportService {
     async fn reply_address_key(
         &self,
@@ -62,8 +62,13 @@ impl InboundMail for SupportService {
         let Some(id) = self.ticket_of(tenant, &mail.recipient).await? else {
             return Ok(InboundOutcome::Dropped);
         };
-        let Some(row) =
-            ticket::Entity::find_by_id(id).scoped(tenant).one(tenant.database().read()).await?
+        let Some(row) = tenant
+            .db()
+            .read()
+            .find::<ticket::Model>()
+            .filter(ticket::Model::ID.eq(id))
+            .one()
+            .await?
         else {
             return Ok(InboundOutcome::Dropped);
         };

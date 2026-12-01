@@ -1,15 +1,15 @@
 //! Bảng `customers_loyalty_rules`.
 
+use autoxide_kernel::db::{Record, TenantKey};
 use autoxide_kernel::time::Timestamp;
-use sea_orm::entity::prelude::*;
+use uuid::Uuid;
 
-#[sea_orm::model]
-#[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-#[sea_orm(table_name = "customers_loyalty_rules")]
+#[derive(Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "customers_loyalty_rules", scope = tenant)]
 pub struct Model {
-    #[sea_orm(primary_key, auto_increment = false)]
+    #[record(primary_key)]
     pub id: Uuid,
-    pub tenant_id: Uuid,
+    pub tenant_id: TenantKey,
     pub earn_per_minor: i64,
     pub points_per_unit: i64,
     pub point_value_minor: i64,
@@ -19,12 +19,4 @@ pub struct Model {
     pub max_redeem_ratio_bp: i32,
     pub effective_from: Timestamp,
     pub created_at: Timestamp,
-}
-
-impl ActiveModelBehavior for ActiveModel {}
-
-impl autoxide_kernel::tenancy::TenantScoped for Entity {
-    fn tenant_column() -> Self::Column {
-        Column::TenantId
-    }
 }

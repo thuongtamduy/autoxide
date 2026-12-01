@@ -6,14 +6,11 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{Query, Schema, State, ValidJson, Validate, endpoint};
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
 use autoxide_kernel::response::{Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
-use axum::extract::{Query, State};
 use serde::Deserialize;
-use utoipa::ToSchema;
-use validator::Validate;
 
 use super::views::{CustomerOrder, MyCustomerProfile, try_page};
 use crate::profiles::Details;
@@ -23,12 +20,11 @@ use crate::service::CustomersService;
 ///
 /// Any signed-in buyer. When your account has a verified phone number that the shop already knows
 /// from orders or the counter, that history becomes yours.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/me",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "get_my_customer_profile",
-    security(("bearer" = [])),
     responses(
         (status = 200, description = "Your profile.", body = Data<MyCustomerProfile>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
@@ -44,7 +40,7 @@ pub(crate) async fn get_me(
 }
 
 /// Changes to your profile. Omitted fields stay as they are; an empty string clears a text.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = UpdateMyCustomerProfileRequest)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct UpdateMeRequest {
@@ -60,12 +56,11 @@ pub(crate) struct UpdateMeRequest {
 ///
 /// Any signed-in buyer. The phone number comes from your account's verified number and cannot be
 /// changed here.
-#[utoipa::path(
+#[endpoint(
     put,
     path = "/me",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "update_my_customer_profile",
-    security(("bearer" = [])),
     request_body = UpdateMeRequest,
     responses(
         (status = 200, description = "Changed.", body = Data<MyCustomerProfile>),
@@ -93,12 +88,11 @@ pub(crate) async fn update_me(
 /// List your orders as the shop's customer history sees them.
 ///
 /// Any signed-in buyer; newest first unless `order=asc`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/me/orders",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "list_my_customer_orders",
-    security(("bearer" = [])),
     params(PageQuery),
     responses(
         (status = 200, description = "One page of your orders.", body = Page<CustomerOrder>),

@@ -12,14 +12,13 @@ pub(crate) mod batches;
 pub(crate) mod signals;
 
 use autoxide_compliance::api::{ConsentEvidence, ConsentKey, ConsentSubject};
+use autoxide_kernel::db::{Cond, Queries as _, TenantKey};
 use autoxide_kernel::entitlement::Feature;
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
 use autoxide_notifications::api::{Category, Channel, NotificationKind, NotificationTemplate};
-use jiff::SignedDuration;
-use sea_orm::sea_query::{Expr, OnConflict};
-use sea_orm::{ActiveValue::Set, ColumnTrait, EntityTrait, QueryFilter};
 use uuid::Uuid;
 
 use crate::entity::{wishlist_alert_queue, wishlist_alert_setting, wishlist_item};
@@ -75,7 +74,7 @@ pub(crate) fn key() -> ConsentKey {
 
 /// Còn trong thời gian chờ của loại đó không (đã báo trong 7 ngày qua).
 pub(crate) fn cooling(alerted_at: Option<Timestamp>, at: Timestamp) -> bool {
-    alerted_at.is_some_and(|when| when > at - SignedDuration::from_hours(24 * COOLDOWN_DAYS))
+    alerted_at.is_some_and(|when| when > at - Duration::from_hours(24 * COOLDOWN_DAYS))
 }
 
 /// Giảm đủ ngưỡng: `mới × 10000 ≤ mốc × (10000 − bp)` (số nguyên `i128`, không làm tròn).
@@ -108,8 +107,12 @@ impl CustomersService {
         user: Uuid,
     ) -> Result<AlertState, Error> {
         let profile = self.me(tenant, user).await?;
-        let row = wishlist_alert_setting::Entity::find_by_id((tenant.id().as_uuid(), profile.id))
-            .one(tenant.database().read())
+        let row = tenant
+            .db()
+            .read()
+            .find::<wishlist_alert_setting::Model>()
+            .filter(wishlist_alert_setting::Model::PROFILE_ID.eq(profile.id))
+            .one()
             .await?;
         Ok(AlertState {
             back_in_stock: row.as_ref().is_some_and(|row| row.back_in_stock),
@@ -174,42 +177,43 @@ impl CustomersService {
                     .await?;
             }
         }
-        let transaction = tenant.database().begin_write().await?;
-        wishlist_alert_setting::Entity::insert(wishlist_alert_setting::ActiveModel {
-            tenant_id: Set(tenant.id().as_uuid()),
-            profile_id: Set(profile.id),
-            user_id: Set(user),
-            back_in_stock: Set(choice.back_in_stock),
-            price_drop: Set(choice.price_drop),
-            updated_at: Set(now()),
-        })
-        .on_conflict(
-            OnConflict::columns([
-                wishlist_alert_setting::Column::TenantId,
-                wishlist_alert_setting::Column::ProfileId,
-            ])
-            .update_columns([
-                wishlist_alert_setting::Column::BackInStock,
-                wishlist_alert_setting::Column::PriceDrop,
-                wishlist_alert_setting::Column::UpdatedAt,
-            ])
-            .to_owned(),
-        )
-        .exec_without_returning(&transaction)
-        .await?;
-        let off: Vec<&str> = [
+        let transaction = tenant.db().begin_write().await?;
+        transaction
+            .insert(wishlist_alert_setting::Model {
+                tenant_id: TenantKey::new(tenant.id()),
+                profile_id: profile.id,
+                user_id: user,
+                back_in_stock: choice.back_in_stock,
+                price_drop: choice.price_drop,
+                updated_at: now(),
+            })
+            .on_conflict_update(
+                [
+                    wishlist_alert_setting::Model::TENANT_ID.key(),
+                    wishlist_alert_setting::Model::PROFILE_ID.key(),
+                ],
+                [
+                    wishlist_alert_setting::Model::BACK_IN_STOCK.updated(),
+                    wishlist_alert_setting::Model::PRICE_DROP.updated(),
+                    wishlist_alert_setting::Model::UPDATED_AT.updated(),
+                ],
+            )
+            .exec()
+            .await?;
+        let off: Vec<String> = [
             (!choice.back_in_stock).then_some(BACK_IN_STOCK),
             (!choice.price_drop).then_some(PRICE_DROP),
         ]
         .into_iter()
         .flatten()
+        .map(str::to_owned)
         .collect();
         if !off.is_empty() {
-            wishlist_alert_queue::Entity::delete_many()
-                .filter(wishlist_alert_queue::Column::ProfileId.eq(profile.id))
-                .filter(wishlist_alert_queue::Column::Kind.is_in(off))
-                .scoped(tenant)
-                .exec(&transaction)
+            transaction
+                .delete::<wishlist_alert_queue::Model>()
+                .filter(wishlist_alert_queue::Model::PROFILE_ID.eq(profile.id))
+                .filter(wishlist_alert_queue::Model::KIND.is_in(off))
+                .exec()
                 .await?;
         }
         transaction.commit().await?;
@@ -222,19 +226,19 @@ impl CustomersService {
         tenant: &TenantContext,
         profile: Uuid,
     ) -> Result<(), Error> {
-        let transaction = tenant.database().begin_write().await?;
-        wishlist_alert_setting::Entity::update_many()
-            .col_expr(wishlist_alert_setting::Column::BackInStock, Expr::value(false))
-            .col_expr(wishlist_alert_setting::Column::PriceDrop, Expr::value(false))
-            .col_expr(wishlist_alert_setting::Column::UpdatedAt, Expr::value(now()))
-            .filter(wishlist_alert_setting::Column::ProfileId.eq(profile))
-            .scoped(tenant)
-            .exec(&transaction)
+        let transaction = tenant.db().begin_write().await?;
+        transaction
+            .update::<wishlist_alert_setting::Model>()
+            .set(wishlist_alert_setting::Model::BACK_IN_STOCK, false)
+            .set(wishlist_alert_setting::Model::PRICE_DROP, false)
+            .set(wishlist_alert_setting::Model::UPDATED_AT, now())
+            .filter(wishlist_alert_setting::Model::PROFILE_ID.eq(profile))
+            .exec()
             .await?;
-        wishlist_alert_queue::Entity::delete_many()
-            .filter(wishlist_alert_queue::Column::ProfileId.eq(profile))
-            .scoped(tenant)
-            .exec(&transaction)
+        transaction
+            .delete::<wishlist_alert_queue::Model>()
+            .filter(wishlist_alert_queue::Model::PROFILE_ID.eq(profile))
+            .exec()
             .await?;
         transaction.commit().await?;
         Ok(())
@@ -263,14 +267,16 @@ impl CustomersService {
         if payload["purpose"].as_str() != Some(PURPOSE) {
             return Ok(());
         }
-        let on = wishlist_alert_setting::Entity::find()
+        let on = tenant
+            .db()
+            .read()
+            .find::<wishlist_alert_setting::Model>()
             .filter(
-                sea_orm::Condition::any()
-                    .add(wishlist_alert_setting::Column::BackInStock.eq(true))
-                    .add(wishlist_alert_setting::Column::PriceDrop.eq(true)),
+                Cond::any()
+                    .with(wishlist_alert_setting::Model::BACK_IN_STOCK.eq(true))
+                    .with(wishlist_alert_setting::Model::PRICE_DROP.eq(true)),
             )
-            .scoped(tenant)
-            .all(tenant.database().read())
+            .all()
             .await?;
         for row in on {
             if !self.alert_consented(tenant, row.user_id).await? {
@@ -288,11 +294,13 @@ impl CustomersService {
         profile: Uuid,
     ) -> Result<(), Error> {
         let Some(catalog) = &self.catalog else { return Ok(()) };
-        let rows = wishlist_item::Entity::find()
-            .filter(wishlist_item::Column::ProfileId.eq(profile))
-            .filter(wishlist_item::Column::BaselinePriceMinor.is_null())
-            .scoped(tenant)
-            .all(tenant.database().read())
+        let rows = tenant
+            .db()
+            .read()
+            .find::<wishlist_item::Model>()
+            .filter(wishlist_item::Model::PROFILE_ID.eq(profile))
+            .filter(wishlist_item::Model::BASELINE_PRICE_MINOR.is_null())
+            .all()
             .await?;
         for chunk in rows.chunks(autoxide_catalog::api::MAX_IDS) {
             let products: Vec<Uuid> = chunk.iter().map(|row| row.product_id).collect();
@@ -319,18 +327,20 @@ impl CustomersService {
         price: autoxide_kernel::money::Money,
         only_empty: bool,
     ) -> Result<(), Error> {
-        let mut update = wishlist_item::Entity::update_many()
-            .col_expr(wishlist_item::Column::BaselinePriceMinor, Expr::value(price.minor()))
-            .col_expr(wishlist_item::Column::BaselineCurrency, Expr::value(price.currency().code()))
-            .col_expr(wishlist_item::Column::BaselineAt, Expr::value(now()))
-            .filter(wishlist_item::Column::ProfileId.eq(row.profile_id))
-            .filter(wishlist_item::Column::ProductId.eq(row.product_id))
-            .filter(wishlist_item::Column::VariantKey.eq(row.variant_key.as_str()))
-            .scoped(tenant);
+        // Một câu ghi: transaction ngắn.
+        let transaction = tenant.db().begin_write().await?;
+        let mut update = transaction
+            .update::<wishlist_item::Model>()
+            .set(wishlist_item::Model::BASELINE_PRICE_MINOR, Some(price.minor()))
+            .set(wishlist_item::Model::BASELINE_CURRENCY, Some(price.currency().code().to_owned()))
+            .set(wishlist_item::Model::BASELINE_AT, Some(now()))
+            .filter(wishlist_item::Model::PROFILE_ID.eq(row.profile_id))
+            .filter(wishlist_item::Model::PRODUCT_ID.eq(row.product_id))
+            .filter(wishlist_item::Model::VARIANT_KEY.eq(row.variant_key.clone()));
         if only_empty {
-            update = update.filter(wishlist_item::Column::BaselinePriceMinor.is_null());
+            update = update.filter(wishlist_item::Model::BASELINE_PRICE_MINOR.is_null());
         }
-        update.exec(tenant.database().write()).await?;
-        Ok(())
+        update.exec().await?;
+        transaction.commit().await
     }
 }

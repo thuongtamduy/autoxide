@@ -1,26 +1,18 @@
 //! Bảng `support_reply_drafts`: bản nháp trả lời của một phiếu.
 
+use autoxide_kernel::db::{Record, TenantKey};
 use autoxide_kernel::time::Timestamp;
-use sea_orm::entity::prelude::*;
+use uuid::Uuid;
 
-#[sea_orm::model]
-#[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-#[sea_orm(table_name = "support_reply_drafts")]
+#[derive(Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "support_reply_drafts", scope = tenant)]
 pub struct Model {
-    #[sea_orm(primary_key, auto_increment = false)]
+    #[record(primary_key)]
     pub id: Uuid,
-    pub tenant_id: Uuid,
+    pub tenant_id: TenantKey,
     pub ticket_id: Uuid,
     pub body: String,
     pub ai_assisted: bool,
     pub created_at: Timestamp,
     pub used_at: Option<Timestamp>,
-}
-
-impl ActiveModelBehavior for ActiveModel {}
-
-impl autoxide_kernel::tenancy::TenantScoped for Entity {
-    fn tenant_column() -> Self::Column {
-        Column::TenantId
-    }
 }

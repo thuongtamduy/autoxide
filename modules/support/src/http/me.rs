@@ -5,15 +5,12 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{Path, Query, Schema, State, ValidJson, Validate, endpoint};
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
 use autoxide_kernel::response::{Created, Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
-use axum::extract::{Path, Query, State};
 use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
 use uuid::Uuid;
-use validator::Validate;
 
 use super::views::{MessageResponse, TicketDetail, TicketResponse};
 use crate::messages::NewMessage;
@@ -23,10 +20,10 @@ use crate::service::{SupportService, Viewer};
 ///
 /// Any signed-in account (customer accounts too). Newest first unless `order=asc`. Internal notes
 /// are never shown.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/me/tickets",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "list_my_support_tickets",
     security(("bearer" = [])),
     params(PageQuery),
@@ -50,10 +47,10 @@ pub(crate) async fn list_my_tickets(
 /// Get one of your support tickets with its messages.
 ///
 /// Any signed-in account; a ticket of someone else answers 404.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/me/tickets/{id}",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "get_my_support_ticket",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the ticket.")),
@@ -76,7 +73,7 @@ pub(crate) async fn get_my_ticket(
 }
 
 /// A message from the customer.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = MySupportMessageRequest)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct MyMessageRequest {
@@ -91,10 +88,10 @@ pub(crate) struct MyMessageRequest {
 ///
 /// Any signed-in account. A solved ticket opens again (`pending_agent`); a closed ticket cannot
 /// take messages — open a new ticket with `follow_up_of`. Retry safely with an `Idempotency-Key`.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/me/tickets/{id}/messages",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "add_my_support_message",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the ticket.")),
@@ -121,7 +118,7 @@ pub(crate) async fn add_my_message(
 }
 
 /// Proof that you own guest tickets: one guest ticket you verified, with its token.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = ClaimSupportTicketsRequest)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ClaimRequest {
@@ -132,7 +129,7 @@ pub(crate) struct ClaimRequest {
 }
 
 /// How many guest tickets were attached.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Schema)]
 #[schema(as = ClaimSupportTicketsResponse)]
 pub(crate) struct ClaimResponse {
     pub claimed: u64,
@@ -143,10 +140,10 @@ pub(crate) struct ClaimResponse {
 /// Any signed-in account. Attaches verified guest tickets with the phone number your account
 /// verified, and — when you send a verified guest ticket and its token — every verified guest
 /// ticket with the same email or phone number. Calling again changes nothing more.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/me/claim",
-    extensions(("x-permissions" = json!([]))),
+    signed_in,
     operation_id = "claim_support_tickets",
     security(("bearer" = [])),
     request_body = ClaimRequest,

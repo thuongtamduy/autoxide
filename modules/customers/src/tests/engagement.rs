@@ -2,7 +2,7 @@
 //! bạn (bước 47 mục 5).
 
 use autoxide_testkit::TestDatabase;
-use axum::http::StatusCode;
+use autoxide_testkit::http::StatusCode;
 use serde_json::json;
 use uuid::Uuid;
 

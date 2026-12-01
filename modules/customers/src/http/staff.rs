@@ -6,17 +6,14 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{Params, Path, Query, Schema, State, ValidJson, Validate, endpoint};
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
 use autoxide_kernel::response::{Created, Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::version::{IfMatch, Tagged};
-use axum::extract::{Path, Query, State};
 use serde::Deserialize;
 use serde_json::{Map, Value};
-use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
-use validator::Validate;
 
 use super::views::{CustomerContact, CustomerOrder, CustomerResponse, try_page};
 use crate::permissions::{CONTACT_REVEAL, MANAGE, READ};
@@ -24,7 +21,7 @@ use crate::profiles::{Details, ProfileFilter, Registration};
 use crate::service::CustomersService;
 
 /// Filters of the customer list; all optional and combined with AND.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct CustomerQuery {
     /// A name (accents do not matter), a phone number (any common form) or an email.
@@ -70,12 +67,11 @@ impl CustomerQuery {
 ///
 /// Requires `customers.read`; its scope decides which units' customers you see. Phone and email are
 /// masked. Newest first unless `order=asc`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/",
-    extensions(("x-permissions" = json!(["customers.read"]))),
+    permission = "customers.read",
     operation_id = "list_customers",
-    security(("bearer" = [])),
     params(CustomerQuery, PageQuery),
     responses(
         (status = 200, description = "One page of customers.", body = Page<CustomerResponse>),
@@ -98,7 +94,7 @@ pub(crate) async fn list_customers(
 }
 
 /// A customer registered at the counter.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = RegisterCustomerRequest)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RegisterRequest {
@@ -122,12 +118,11 @@ pub(crate) struct RegisterRequest {
 ///
 /// Requires `customers.manage` at the unit. The profile belongs to no account until the owner of
 /// the number signs in and proves it.
-#[utoipa::path(
+#[endpoint(
     post,
     path = "/",
-    extensions(("x-permissions" = json!(["customers.manage"]))),
+    permission = "customers.manage",
     operation_id = "register_customer",
-    security(("bearer" = [])),
     request_body = RegisterRequest,
     responses(
         (status = 201, description = "Registered.", body = Data<CustomerResponse>),
@@ -165,12 +160,11 @@ pub(crate) async fn register_customer(
 /// Get a customer.
 ///
 /// Requires `customers.read` covering the customer's unit. Phone and email are masked.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/{id}",
-    extensions(("x-permissions" = json!(["customers.read"]))),
+    permission = "customers.read",
     operation_id = "get_customer",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the customer profile.")),
     responses(
         (status = 200, description = "The customer, with an `ETag` for `If-Match`.", body = Data<CustomerResponse>),
@@ -191,7 +185,7 @@ pub(crate) async fn get_customer(
 }
 
 /// Changes to a customer. Omitted fields stay as they are; an empty string clears a text.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = UpdateCustomerProfileRequest)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct UpdateRequest {
@@ -209,12 +203,11 @@ pub(crate) struct UpdateRequest {
 ///
 /// Requires `customers.manage` covering the customer's unit. Send `If-Match` with the `ETag` of
 /// the last read to avoid overwriting someone else's change.
-#[utoipa::path(
+#[endpoint(
     put,
     path = "/{id}",
-    extensions(("x-permissions" = json!(["customers.manage"]))),
+    permission = "customers.manage",
     operation_id = "update_customer",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the customer profile.")),
     request_body = UpdateRequest,
     responses(
@@ -247,7 +240,7 @@ pub(crate) async fn update_customer(
 }
 
 /// Why the contact details are needed.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct RevealQuery {
     /// Optional reason kept in the audit log, up to 200 characters.
@@ -258,12 +251,11 @@ pub(crate) struct RevealQuery {
 ///
 /// Requires `customers.contact.reveal` covering the customer's unit. Every call is written to the
 /// audit log (who looked, which customer, the reason).
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/{id}/contact",
-    extensions(("x-permissions" = json!(["customers.contact.reveal"]))),
+    permission = "customers.contact.reveal",
     operation_id = "reveal_customer_contact",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the customer profile."), RevealQuery),
     responses(
         (status = 200, description = "Full contact details.", body = Data<CustomerContact>),
@@ -288,12 +280,11 @@ pub(crate) async fn reveal_contact(
 ///
 /// Requires `customers.read` covering the customer's unit. Built from order events; newest first
 /// unless `order=asc`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/{id}/orders",
-    extensions(("x-permissions" = json!(["customers.read"]))),
+    permission = "customers.read",
     operation_id = "list_customer_orders",
-    security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the customer profile."), PageQuery),
     responses(
         (status = 200, description = "One page of orders.", body = Page<CustomerOrder>),

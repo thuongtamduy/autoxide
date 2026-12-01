@@ -2,19 +2,17 @@
 //! phiếu thành khiếu nại người tiêu dùng của `compliance` hay lên sàn, mức hài lòng sau khi xử lý.
 
 use autoxide_kernel::access::{OrgTarget, Principal};
+use autoxide_kernel::db::{Cond, Queries as _, TenantKey};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::pagination::{Page, PageRequest, SortValue, fetch_page_by};
-use autoxide_kernel::tenancy::{OrgId, OrgTree, ScopeExt, TenantContext};
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, EntityTrait, IntoActiveModel, QueryFilter, QueryOrder, Set,
-};
+use autoxide_kernel::http::Schema;
+use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use utoipa::ToSchema;
 use uuid::Uuid;
 
-use crate::entity::{link, saved_reply, ticket};
+use crate::entity::{link, saved_reply};
 use crate::events::{self, Change};
 use crate::permissions::{SETTINGS_MANAGE, TICKETS_MANAGE, TICKETS_READ, TICKETS_REPLY};
 use crate::service::{
@@ -26,7 +24,7 @@ use crate::tickets::{parse_status, snapshot};
 pub(crate) type SavedReply = saved_reply::Model;
 
 /// Where to hand a ticket over.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[schema(as = SupportEscalation)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum Escalation {
@@ -54,11 +52,13 @@ impl SupportService {
         tenant: &TenantContext,
         ticket: Uuid,
     ) -> Result<Vec<String>, Error> {
-        Ok(link::Entity::find()
-            .filter(link::Column::TicketId.eq(ticket))
-            .scoped(tenant)
-            .order_by_asc(link::Column::CreatedAt)
-            .all(tenant.database().read())
+        Ok(tenant
+            .db()
+            .read()
+            .find::<link::Model>()
+            .filter(link::Model::TICKET_ID.eq(ticket))
+            .order_asc(link::Model::CREATED_AT)
+            .all()
             .await?
             .into_iter()
             .map(|row| row.target)
@@ -87,29 +87,28 @@ impl SupportService {
             return Err(link_not_found(target_ref));
         }
         self.get(tenant, Viewer::Staff(principal), id).await?;
-        let transaction = tenant.database().begin_write().await?;
-        let row = ticket::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(&transaction)
+        let transaction = tenant.db().begin_write().await?;
+        let row = transaction
+            .find::<Ticket>()
+            .filter(Ticket::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| not_found(id))?;
         principal.require_write_at(&transaction, &TICKETS_REPLY, target(&row)).await?;
-        let exists = link::Entity::find()
-            .filter(link::Column::TicketId.eq(id))
-            .filter(link::Column::Target.eq(target_ref))
-            .scoped(tenant)
-            .one(&transaction)
-            .await?
-            .is_some();
-        if !exists {
-            link::ActiveModel {
-                tenant_id: Set(tenant.id().as_uuid()),
-                ticket_id: Set(id),
-                target: Set(target_ref.to_owned()),
-                created_at: Set(now()),
-            }
-            .insert(&transaction)
+        let exists = transaction
+            .find::<link::Model>()
+            .filter(link::Model::TICKET_ID.eq(id))
+            .filter(link::Model::TARGET.eq(target_ref.to_owned()))
+            .exists()
             .await?;
+        if !exists {
+            let link = link::Model {
+                tenant_id: TenantKey::new(tenant.id()),
+                ticket_id: id,
+                target: target_ref.to_owned(),
+                created_at: now(),
+            };
+            transaction.insert(link).exec().await?;
             let event = events::TicketLinked(Change {
                 before: None,
                 after: Some(json!({"ticket_id": id, "target": target_ref})),
@@ -133,20 +132,21 @@ impl SupportService {
         target_ref: &str,
     ) -> Result<Vec<String>, Error> {
         self.get(tenant, Viewer::Staff(principal), id).await?;
-        let transaction = tenant.database().begin_write().await?;
-        let row = ticket::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(&transaction)
+        let transaction = tenant.db().begin_write().await?;
+        let row = transaction
+            .find::<Ticket>()
+            .filter(Ticket::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| not_found(id))?;
         principal.require_write_at(&transaction, &TICKETS_REPLY, target(&row)).await?;
-        let removed = link::Entity::delete_many()
-            .filter(link::Column::TicketId.eq(id))
-            .filter(link::Column::Target.eq(target_ref))
-            .scoped(tenant)
-            .exec(&transaction)
+        let removed = transaction
+            .delete::<link::Model>()
+            .filter(link::Model::TICKET_ID.eq(id))
+            .filter(link::Model::TARGET.eq(target_ref.to_owned()))
+            .exec()
             .await?;
-        if removed.rows_affected > 0 {
+        if removed > 0 {
             let event = events::TicketLinked(Change {
                 before: Some(json!({"ticket_id": id, "target": target_ref})),
                 after: None,
@@ -172,7 +172,7 @@ impl SupportService {
         note: Option<String>,
     ) -> Result<Ticket, Error> {
         let before = self.get(tenant, Viewer::Staff(principal), id).await?;
-        principal.require_at(tenant.database().read(), &TICKETS_MANAGE, target(&before)).await?;
+        principal.require_at(&tenant.db().read(), &TICKETS_MANAGE, target(&before)).await?;
         if parse_status(&before.status)? == Status::Closed && before.case_id.is_none() {
             return Err(crate::status::ticket_closed());
         }
@@ -204,12 +204,9 @@ impl SupportService {
                 Some(intake.open(tenant, complaint).await?.id)
             }
         };
-        let transaction = tenant.database().begin_write().await?;
-        let current = ticket::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(&transaction)
-            .await?
-            .ok_or_else(|| not_found(id))?;
+        let transaction = tenant.db().begin_write().await?;
+        // Khoá phiếu: ghi lại cả dòng ở dưới, không đè thay đổi của người khác vừa ghi.
+        let current = crate::service::lock_ticket(&transaction, id).await?;
         principal.require_write_at(&transaction, &TICKETS_MANAGE, target(&current)).await?;
         if let Some(case) = case_id
             && current.case_id.is_some()
@@ -220,11 +217,11 @@ impl SupportService {
             return Ok(current);
         }
         let at = now();
-        let mut row = current.clone().into_active_model();
+        let mut row = current.clone();
         let line = match case_id {
             Some(case) => {
                 let policy = self.policy(tenant, current.org_id).await?.policy;
-                row.case_id = Set(Some(case));
+                row.case_id = Some(case);
                 crate::sla::transition(
                     &mut row,
                     &current,
@@ -236,13 +233,12 @@ impl SupportService {
                 "escalated:consumer_complaint"
             }
             None => {
-                row.escalated_to_platform = Set(true);
+                row.escalated_to_platform = true;
                 "escalated:platform"
             }
         };
-        row.updated_at = Set(at);
-        let after =
-            ticket::Entity::update(row).validate()?.scoped(tenant).exec(&transaction).await?;
+        row.updated_at = at;
+        let after = crate::service::save_ticket(&transaction, row).await?;
         self.system_line(&transaction, tenant, id, line, at).await?;
         let actor = Actor::from(principal);
         let event = events::TicketEscalated(Change {
@@ -261,12 +257,14 @@ impl SupportService {
     /// Nội dung tin đầu tiên của người mua (nội dung khiếu nại mặc định).
     async fn first_message(&self, tenant: &TenantContext, id: Uuid) -> Result<String, Error> {
         use crate::entity::message;
-        let first = message::Entity::find()
-            .filter(message::Column::TicketId.eq(id))
-            .filter(message::Column::AuthorKind.eq("customer"))
-            .scoped(tenant)
-            .order_by_asc(message::Column::Id)
-            .one(tenant.database().read())
+        let first = tenant
+            .db()
+            .read()
+            .find::<message::Model>()
+            .filter(message::Model::TICKET_ID.eq(id))
+            .filter(message::Model::AUTHOR_KIND.eq("customer".to_owned()))
+            .order_asc(message::Model::ID)
+            .one()
             .await?;
         Ok(first.map(|row| row.body).unwrap_or_default())
     }
@@ -296,12 +294,16 @@ impl SupportService {
                 "Rate the support once the ticket is solved.",
             ));
         }
-        let transaction = tenant.database().begin_write().await?;
-        let mut row = before.clone().into_active_model();
-        row.satisfaction = Set(Some(rating));
-        row.satisfaction_note = Set(note);
-        let after =
-            ticket::Entity::update(row).validate()?.scoped(tenant).exec(&transaction).await?;
+        let transaction = tenant.db().begin_write().await?;
+        let after = transaction
+            .update::<Ticket>()
+            .set(Ticket::SATISFACTION, Some(rating))
+            .set(Ticket::SATISFACTION_NOTE, note)
+            .filter(Ticket::ID.eq(id))
+            .returning()
+            .await?
+            .pop()
+            .ok_or_else(|| not_found(id))?;
         let actor = match viewer {
             Viewer::Customer(user) => Actor::user(user),
             _ => Actor::public(),
@@ -327,21 +329,15 @@ impl SupportService {
         page: &PageRequest,
     ) -> Result<Page<SavedReply>, Error> {
         let node = OrgId::from_uuid(org);
-        let read = tenant.database().read();
-        principal.require_at(read, &TICKETS_READ, OrgTarget::new(node, None)).await?;
-        let select = self.replies_select(tenant, org).await?;
+        let read = tenant.db().read();
+        principal.require_at(&read, &TICKETS_READ, OrgTarget::new(node, None)).await?;
+        let lineage = self.replies_lineage(tenant, org).await?;
         // Thứ tự theo tên do database quyết (collation); khoá phụ ID giữ thứ tự ổn định, không trùng / sót khi
         // duyệt (D-20261125-list-pages).
-        fetch_page_by(
-            select,
-            saved_reply::Column::Name,
-            |row| SortValue::Text(row.name.clone()),
-            saved_reply::Column::Id,
-            |row| row.id,
-            page,
-            read,
-        )
-        .await
+        read.find::<SavedReply>()
+            .filter(lineage)
+            .page_by(SavedReply::NAME, |row| row.name.clone(), SavedReply::ID, page)
+            .await
     }
 
     /// Câu trả lời mẫu `id` dùng được ở nút `org` (của nút hay một nút trên nó), không kiểm quyền.
@@ -351,8 +347,15 @@ impl SupportService {
         org: Uuid,
         id: Uuid,
     ) -> Result<Option<SavedReply>, Error> {
-        let select = self.replies_select(tenant, org).await?;
-        Ok(select.filter(saved_reply::Column::Id.eq(id)).one(tenant.database().read()).await?)
+        let lineage = self.replies_lineage(tenant, org).await?;
+        tenant
+            .db()
+            .read()
+            .find::<SavedReply>()
+            .filter(lineage)
+            .filter(SavedReply::ID.eq(id))
+            .one()
+            .await
     }
 
     /// `first` câu trả lời mẫu đầu tiên theo tên của nút `org` và các nút trên nó (gợi ý cho AI: chỉ cần vài
@@ -363,30 +366,31 @@ impl SupportService {
         org: Uuid,
         first: u64,
     ) -> Result<Vec<SavedReply>, Error> {
-        use sea_orm::QuerySelect;
-        let select = self.replies_select(tenant, org).await?;
-        Ok(select
-            .order_by_asc(saved_reply::Column::Name)
-            .order_by_asc(saved_reply::Column::Id)
+        let lineage = self.replies_lineage(tenant, org).await?;
+        tenant
+            .db()
+            .read()
+            .find::<SavedReply>()
+            .filter(lineage)
+            .order_asc(SavedReply::NAME)
+            .order_asc(SavedReply::ID)
             .limit(first)
-            .all(tenant.database().read())
-            .await?)
+            .all()
+            .await
     }
 
-    /// Câu trả lời mẫu của nút `org` và mọi nút trên nó (chưa sắp, chưa giới hạn).
-    async fn replies_select(
+    /// Điều kiện "câu trả lời mẫu của nút `org` và mọi nút trên nó".
+    async fn replies_lineage(
         &self,
         tenant: &TenantContext,
         org: Uuid,
-    ) -> Result<sea_orm::Select<saved_reply::Entity>, Error> {
+    ) -> Result<Cond<SavedReply>, Error> {
         let node = OrgId::from_uuid(org);
-        let mut lineage = OrgTree::ancestors(tenant.database().read(), tenant.id(), node).await?;
+        let mut lineage = OrgTree::ancestors(&tenant.db().read(), tenant.id(), node).await?;
         if lineage.is_empty() {
             lineage.push(node);
         }
-        Ok(saved_reply::Entity::find()
-            .filter(saved_reply::Column::OrgId.is_in(lineage.iter().map(OrgId::as_uuid)))
-            .scoped(tenant))
+        Ok(SavedReply::ORG_ID.is_in(lineage.iter().map(OrgId::as_uuid)))
     }
 
     /// Tạo hay sửa (`id`) câu trả lời mẫu (`support.settings.manage` ở nút của nó). Sửa nội dung thì
@@ -418,7 +422,7 @@ impl SupportService {
         }
         finish(problems)?;
         let bodies = serde_json::to_string(&input.bodies).map_err(Error::internal)?;
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         let org = OrgId::from_uuid(input.org_id);
         principal
             .require_write_at(&transaction, &SETTINGS_MANAGE, OrgTarget::new(org, None))
@@ -426,48 +430,48 @@ impl SupportService {
         let at = now();
         let saved = match id {
             None => {
-                saved_reply::ActiveModel {
-                    id: Set(Uuid::now_v7()),
-                    tenant_id: Set(tenant.id().as_uuid()),
-                    org_id: Set(input.org_id),
-                    name: Set(name),
-                    bodies: Set(bodies),
-                    auto_reply: Set(false),
-                    questions: Set("{}".to_owned()),
-                    approved_by: Set(None),
-                    approved_at: Set(None),
-                    review_due_on: Set(None),
-                    created_by: Set(Some(principal.user_id())),
-                    created_at: Set(at),
-                    updated_at: Set(at),
-                }
-                .insert(&transaction)
-                .await?
+                let row = SavedReply {
+                    id: Uuid::now_v7(),
+                    tenant_id: TenantKey::new(tenant.id()),
+                    org_id: input.org_id,
+                    name,
+                    bodies,
+                    auto_reply: false,
+                    questions: "{}".to_owned(),
+                    approved_by: None,
+                    approved_at: None,
+                    review_due_on: None,
+                    created_by: Some(principal.user_id()),
+                    created_at: at,
+                    updated_at: at,
+                };
+                transaction.insert(row.clone()).exec().await?;
+                row
             }
             Some(id) => {
-                let current = saved_reply::Entity::find_by_id(id)
-                    .scoped(tenant)
-                    .one(&transaction)
+                let current = transaction
+                    .find::<SavedReply>()
+                    .filter(SavedReply::ID.eq(id))
+                    .one()
                     .await?
                     .ok_or_else(|| saved_reply_not_found(id))?;
                 let target = OrgTarget::new(OrgId::from_uuid(current.org_id), None);
                 principal.require_write_at(&transaction, &SETTINGS_MANAGE, target).await?;
                 let changed = current.bodies != bodies;
-                let mut row = current.into_active_model();
-                row.org_id = Set(input.org_id);
-                row.name = Set(name);
-                row.bodies = Set(bodies);
+                let mut update = transaction
+                    .update::<SavedReply>()
+                    .set(SavedReply::ORG_ID, input.org_id)
+                    .set(SavedReply::NAME, name)
+                    .set(SavedReply::BODIES, bodies)
+                    .set(SavedReply::UPDATED_AT, at)
+                    .filter(SavedReply::ID.eq(id));
                 if changed {
-                    row.auto_reply = Set(false);
-                    row.approved_by = Set(None);
-                    row.approved_at = Set(None);
+                    update = update
+                        .set(SavedReply::AUTO_REPLY, false)
+                        .set(SavedReply::APPROVED_BY, None)
+                        .set(SavedReply::APPROVED_AT, None);
                 }
-                row.updated_at = Set(at);
-                saved_reply::Entity::update(row)
-                    .validate()?
-                    .scoped(tenant)
-                    .exec(&transaction)
-                    .await?
+                update.returning().await?.pop().ok_or_else(|| saved_reply_not_found(id))?
             }
         };
         self.settings_event(&transaction, tenant, principal, json!({"saved_reply": saved.id}))
@@ -483,15 +487,16 @@ impl SupportService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<(), Error> {
-        let transaction = tenant.database().begin_write().await?;
-        let current = saved_reply::Entity::find_by_id(id)
-            .scoped(tenant)
-            .one(&transaction)
+        let transaction = tenant.db().begin_write().await?;
+        let current = transaction
+            .find::<SavedReply>()
+            .filter(SavedReply::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| saved_reply_not_found(id))?;
         let target = OrgTarget::new(OrgId::from_uuid(current.org_id), None);
         principal.require_write_at(&transaction, &SETTINGS_MANAGE, target).await?;
-        saved_reply::Entity::delete_by_id(id).scoped(tenant).exec(&transaction).await?;
+        transaction.delete::<SavedReply>().filter(SavedReply::ID.eq(id)).exec().await?;
         self.settings_event(
             &transaction,
             tenant,
@@ -515,7 +520,7 @@ impl SupportService {
         let ticket = self.get(tenant, Viewer::Staff(principal), ticket_id).await?;
         let node = OrgId::from_uuid(ticket.org_id);
         principal
-            .require_at(tenant.database().read(), &TICKETS_READ, OrgTarget::new(node, None))
+            .require_at(&tenant.db().read(), &TICKETS_READ, OrgTarget::new(node, None))
             .await?;
         let reply = self
             .saved_reply_at(tenant, ticket.org_id, reply)

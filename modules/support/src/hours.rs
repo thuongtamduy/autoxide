@@ -2,18 +2,15 @@
 //! Hàm thuần (không chạm database) để test kỹ và dùng chung cho tạo phiếu, đổi ưu tiên, dừng /
 //! chạy lại đồng hồ.
 
-use autoxide_kernel::time::{Date, Timestamp};
-use jiff::SignedDuration;
-use jiff::civil;
-use jiff::tz::Offset;
+use autoxide_kernel::http::Schema;
+use autoxide_kernel::time::{Date, Duration, TimeOfDay, Timestamp};
 use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
 
 /// Số ngày tối đa xét khi cộng giờ làm (tránh lặp vô hạn khi lịch gần như không có giờ làm).
 const MAX_DAYS: i64 = 3660;
 
 /// One range of working time on a day of the week.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[schema(as = SupportWorkingHours)]
 pub(crate) struct WorkingHours {
     /// 1 = Monday … 7 = Sunday.
@@ -27,13 +24,22 @@ pub(crate) struct WorkingHours {
     pub closes: String,
 }
 
-/// Lịch làm việc đã kiểm: khung giờ theo thứ, ngày nghỉ, múi giờ của nút.
+/// Một ngày tính bằng micro giây.
+const DAY_MICROS: i64 = 86_400_000_000;
+/// Một phút tính bằng micro giây.
+const MINUTE_MICROS: i64 = 60_000_000;
+
+/// Lịch làm việc đã kiểm: khung giờ theo thứ, ngày nghỉ, độ lệch UTC cố định của nút.
+///
+/// Tính bằng micro giây trên "giờ địa phương" (UTC cộng độ lệch cố định, không có giờ mùa hè), nên mọi phép tính
+/// là số nguyên chính xác, không làm tròn mất phần lẻ của phút ở mỗi khung.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Calendar {
-    /// (thứ 1–7, mở, đóng), giờ địa phương.
-    ranges: Vec<(u8, civil::Time, civil::Time)>,
+    /// (thứ 1–7, mở, đóng), micro giây kể từ nửa đêm giờ địa phương.
+    ranges: Vec<(u8, i64, i64)>,
     holidays: Vec<Date>,
-    offset: Offset,
+    /// Độ lệch UTC, micro giây.
+    offset: i64,
 }
 
 impl Calendar {
@@ -43,28 +49,35 @@ impl Calendar {
         holidays: &[Date],
         utc_offset_minutes: i32,
     ) -> Option<Self> {
-        // Lệch UTC dưới một ngày (như `chrono::FixedOffset` trước đây; `jiff` tự nó cho tới 26 giờ).
+        // Lệch UTC dưới một ngày (như `chrono::FixedOffset` trước đây).
         let seconds = utc_offset_minutes.checked_mul(60)?;
         if seconds.abs() >= 86_400 {
             return None;
         }
-        let offset = Offset::from_seconds(seconds).ok()?;
         let mut ranges = Vec::new();
         for range in hours {
             let (opens, closes) = (parse_time(&range.opens)?, parse_time(&range.closes)?);
             if !(1..=7).contains(&range.day) || closes <= opens {
                 return None;
             }
-            ranges.push((range.day, opens, closes));
+            ranges.push((range.day, micros_of_day(opens), micros_of_day(closes)));
         }
         ranges.sort();
-        Some(Calendar { ranges, holidays: holidays.to_vec(), offset })
+        Some(Calendar {
+            ranges,
+            holidays: holidays.to_vec(),
+            offset: i64::from(seconds) * 1_000_000,
+        })
     }
 
-    /// Ngày và giờ địa phương của `at`.
-    fn local(&self, at: Timestamp) -> (Date, civil::Time) {
-        let local = self.offset.to_datetime(at.to_jiff());
-        (Date::from(local.date()), local.time())
+    /// Giờ địa phương của `at`: micro giây kể từ 1970-01-01 00:00 giờ địa phương.
+    fn local(&self, at: Timestamp) -> i64 {
+        at.as_unix_micros() + self.offset
+    }
+
+    /// Ngày (theo lịch) của ngày địa phương thứ `day` kể từ 1970-01-01.
+    fn date_of(day: i64) -> Option<Date> {
+        Timestamp::from_unix_micros(day.checked_mul(DAY_MICROS)?).map(Timestamp::date_utc)
     }
 
     /// Thời điểm sau `minutes` phút làm việc kể từ `start`. `None` khi lịch không có giờ làm nào.
@@ -72,27 +85,30 @@ impl Calendar {
         if self.ranges.is_empty() {
             return None;
         }
-        // Đếm theo giây để không làm tròn mất phần lẻ của phút ở mỗi khung.
-        let mut left = SignedDuration::from_mins(minutes.max(0));
-        let (mut date, mut cursor) = self.local(start);
+        let mut left = minutes.max(0).checked_mul(MINUTE_MICROS)?;
+        let origin = self.local(start);
+        let mut day = origin.div_euclid(DAY_MICROS);
+        let mut cursor = origin.rem_euclid(DAY_MICROS);
         for _ in 0..MAX_DAYS {
+            let date = Self::date_of(day)?;
             if !self.holidays.contains(&date) {
                 let weekday = weekday(date);
-                for (day, opens, closes) in &self.ranges {
-                    if *day != weekday || *closes <= cursor {
+                for (range_day, opens, closes) in &self.ranges {
+                    if *range_day != weekday || *closes <= cursor {
                         continue;
                     }
                     let from = cursor.max(*opens);
-                    let available = closes.duration_since(from);
+                    let available = closes - from;
                     if available >= left {
-                        let at = date.to_jiff().to_datetime(from).checked_add(left).ok()?;
-                        return self.offset.to_timestamp(at).ok().map(Timestamp::from);
+                        // Cộng phần chênh vào chính `start`: giữ nguyên phần lẻ dưới micro giây của nó.
+                        let target = day.checked_mul(DAY_MICROS)?.checked_add(from + left)?;
+                        return start.checked_add(Duration::from_micros(target - origin));
                     }
                     left -= available;
                 }
             }
-            date = date.succ()?;
-            cursor = civil::Time::MIN;
+            day += 1;
+            cursor = 0;
         }
         None
     }
@@ -102,36 +118,44 @@ impl Calendar {
         if to <= from {
             return 0;
         }
-        let ((from_date, from_time), (to_date, to_time)) = (self.local(from), self.local(to));
-        let mut date = from_date;
-        let mut total = SignedDuration::ZERO;
+        let (from, to) = (self.local(from), self.local(to));
+        let (from_day, from_time) = (from.div_euclid(DAY_MICROS), from.rem_euclid(DAY_MICROS));
+        let (to_day, to_time) = (to.div_euclid(DAY_MICROS), to.rem_euclid(DAY_MICROS));
+        let mut total = 0i64;
+        let mut day = from_day;
         for _ in 0..MAX_DAYS {
-            if date > to_date {
+            if day > to_day {
                 break;
             }
+            let Some(date) = Self::date_of(day) else { break };
             if !self.holidays.contains(&date) {
                 let weekday = weekday(date);
-                for (day, opens, closes) in &self.ranges {
-                    if *day != weekday {
+                for (range_day, opens, closes) in &self.ranges {
+                    if *range_day != weekday {
                         continue;
                     }
-                    let start = if date == from_date { from_time.max(*opens) } else { *opens };
-                    let end = if date == to_date { to_time.min(*closes) } else { *closes };
+                    let start = if day == from_day { from_time.max(*opens) } else { *opens };
+                    let end = if day == to_day { to_time.min(*closes) } else { *closes };
                     if end > start {
-                        total += end.duration_since(start);
+                        total += end - start;
                     }
                 }
             }
-            let Some(next) = date.succ() else { break };
-            date = next;
+            day += 1;
         }
-        total.as_mins()
+        total / MINUTE_MICROS
     }
+}
+
+/// Micro giây kể từ nửa đêm của giờ `time`.
+fn micros_of_day(time: TimeOfDay) -> i64 {
+    (i64::from(time.hour()) * 3600 + i64::from(time.minute()) * 60 + i64::from(time.second()))
+        * 1_000_000
 }
 
 /// Thứ trong tuần, 1 = thứ Hai … 7 = Chủ nhật.
 fn weekday(date: Date) -> u8 {
-    date.weekday().to_monday_one_offset().unsigned_abs()
+    date.day_of_week().number_from_monday().unsigned_abs()
 }
 
 /// Giờ làm mặc định: thứ Hai tới thứ Sáu, 08:00–17:00.
@@ -141,8 +165,8 @@ pub(crate) fn default_hours() -> Vec<WorkingHours> {
         .collect()
 }
 
-pub(crate) fn parse_time(raw: &str) -> Option<civil::Time> {
-    autoxide_kernel::time::parse_clock(raw)
+pub(crate) fn parse_time(raw: &str) -> Option<TimeOfDay> {
+    TimeOfDay::parse_hm(raw)
 }
 
 #[cfg(test)]

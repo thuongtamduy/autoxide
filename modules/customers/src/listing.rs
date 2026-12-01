@@ -2,11 +2,10 @@
 //! dấu / số điện thoại / email, lọc theo nhóm, hạng, nhãn, nút; lịch sử mua của một hồ sơ.
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::{Col, Queries as _};
 use autoxide_kernel::error::Error;
-use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use sea_orm::sea_query::Query;
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
+use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::tenancy::TenantContext;
 use uuid::Uuid;
 
 use crate::entity::{group_member, order_fact, profile};
@@ -23,36 +22,37 @@ impl CustomersService {
         filter: &ProfileFilter,
         page: &PageRequest,
     ) -> Result<Page<profile::Model>, Error> {
-        let scope = principal.scope_condition(&READ, profile::Column::OrgId, None)?;
-        let mut select = profile::Entity::find().filter(scope).scoped(tenant);
+        let scope =
+            principal.scope(&READ, profile::Model::ORG_ID, None::<Col<profile::Model, Uuid>>)?;
+        let db = tenant.db();
+        let read = db.read();
+        let mut select = read.find::<profile::Model>().filter(scope);
         if let Some(q) = filter.q.as_deref().filter(|q| !q.trim().is_empty()) {
             select = select.filter(self.search_condition(tenant, q).await?);
         }
         if let Some(group_id) = filter.group_id {
-            let members = Query::select()
-                .column(group_member::Column::ProfileId)
-                .from(group_member::Entity)
-                .and_where(group_member::Column::TenantId.eq(tenant.id().as_uuid()))
-                .and_where(group_member::Column::GroupId.eq(group_id))
-                .to_owned();
-            select = select.filter(profile::Column::Id.in_subquery(members));
+            // Subquery trên bảng thành viên, cùng handle (đã lọc theo khách).
+            let members = read
+                .sub(group_member::Model::PROFILE_ID)
+                .filter(group_member::Model::GROUP_ID.eq(group_id));
+            select = select.filter(profile::Model::ID.in_sub(members));
         }
         if let Some(tier) = &filter.tier {
-            select = select.filter(profile::Column::TierCode.eq(tier.as_str()));
+            select = select.filter(profile::Model::TIER_CODE.eq(Some(tier.clone())));
         }
         if !filter.tag_ids.is_empty() {
-            select = select.filter(autoxide_kernel::unstable::tags::TagIndex.condition(
+            select = select.filter(autoxide_kernel::unstable::tags::TagIndex.cond(
                 tenant,
                 CUSTOMER,
-                profile::Column::Id,
+                profile::Model::ID,
                 &filter.tag_ids,
                 &[],
             ));
         }
         if let Some(org) = filter.org_id {
-            select = select.filter(profile::Column::OrgId.eq(org));
+            select = select.filter(profile::Model::ORG_ID.eq(org));
         }
-        fetch_page(select, profile::Column::Id, |row| row.id, page, tenant.database().read()).await
+        select.page(profile::Model::ID, page).await
     }
 
     /// Lịch sử mua của hồ sơ `id` (mới nhất trước), từ `customers_order_facts`.
@@ -74,16 +74,12 @@ impl CustomersService {
         profile_id: Uuid,
         page: &PageRequest,
     ) -> Result<Page<order_fact::Model>, Error> {
-        let select = order_fact::Entity::find()
-            .filter(order_fact::Column::ProfileId.eq(profile_id))
-            .scoped(tenant);
-        fetch_page(
-            select,
-            order_fact::Column::OrderId,
-            |row| row.order_id,
-            page,
-            tenant.database().read(),
-        )
-        .await
+        tenant
+            .db()
+            .read()
+            .find::<order_fact::Model>()
+            .filter(order_fact::Model::PROFILE_ID.eq(profile_id))
+            .page_keyed(order_fact::Model::ORDER_ID, |row| row.order_id, page)
+            .await
     }
 }

@@ -547,7 +547,6 @@ dependencies = [
 name = "autoxide-customers"
 version = "0.21.0"
 dependencies = [
- "async-trait",
  "autoxide-catalog",
  "autoxide-compliance",
  "autoxide-inventory",
@@ -557,18 +556,12 @@ dependencies = [
  "autoxide-orders",
  "autoxide-promotions",
  "autoxide-testkit",
- "axum",
  "getrandom 0.4.3",
- "jiff",
- "sea-orm",
  "serde",
  "serde_json",
  "tokio",
  "tracing",
- "utoipa",
- "utoipa-axum",
  "uuid",
- "validator",
 ]
 
 [[package]]
@@ -1082,24 +1075,17 @@ dependencies = [
 name = "autoxide-support"
 version = "0.21.0"
 dependencies = [
- "async-trait",
  "autoxide-compliance",
  "autoxide-kernel",
  "autoxide-media",
  "autoxide-notifications",
  "autoxide-organizations",
  "autoxide-testkit",
- "axum",
- "jiff",
- "sea-orm",
  "serde",
  "serde_json",
  "tokio",
  "tracing",
- "utoipa",
- "utoipa-axum",
  "uuid",
- "validator",
 ]
 
 [[package]]
