@@ -4,28 +4,24 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{Path, Routes, Schema, State, ValidJson, Validate, endpoint};
 use autoxide_kernel::response::Problem;
+use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::version::{IfMatch, Tagged};
-use axum::extract::{Path, State};
 use serde::Deserialize;
-use utoipa::ToSchema;
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::http::dto::ProductResponse;
 use crate::permissions::PRODUCTS_WRITE;
 use crate::service::CatalogService;
 
-pub(crate) fn routes(service: Arc<CatalogService>) -> OpenApiRouter {
-    OpenApiRouter::new().routes(routes!(put_media_alt, delete_media_alt)).with_state(service)
+pub(crate) fn routes(service: Arc<CatalogService>) -> Routes {
+    routes![put_media_alt, delete_media_alt,].with_state(service)
 }
 
 /// The alternative text of an image in one language.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[schema(as = CatalogMediaAltRequest)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct MediaAltRequest {
@@ -42,12 +38,11 @@ fn tagged(response: ProductResponse) -> Tagged<ProductResponse> {
 /// Requires `catalog.products.write` covering the product. The image must be one of the
 /// product's images. Public pages in that language show this text; without it they fall back to
 /// the product's own `alt` (in the default language), then to the media library's text.
-#[utoipa::path(
+#[endpoint(
     put,
     path = "/products/{id}/media/{media_id}/alts/{locale}",
-    extensions(("x-permissions" = json!(["catalog.products.write"]))),
+    permission = "catalog.products.write",
     operation_id = "put_catalog_product_media_alt",
-    security(("bearer" = [])),
     params(
         ("id" = Uuid, Path, description = "Id of the product."),
         ("media_id" = Uuid, Path, description = "Id of the image in the media library."),
@@ -86,12 +81,12 @@ async fn put_media_alt(
 /// for `PUT`.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
-#[utoipa::path(
+#[endpoint(
     delete,
     path = "/products/{id}/media/{media_id}/alts/{locale}",
-    extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["catalog.products.write"]))),
+    approval = "agent",
+    permission = "catalog.products.write",
     operation_id = "delete_catalog_product_media_alt",
-    security(("bearer" = [])),
     params(
         ("id" = Uuid, Path, description = "Id of the product."),
         ("media_id" = Uuid, Path, description = "Id of the image in the media library."),

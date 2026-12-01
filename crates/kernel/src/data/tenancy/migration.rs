@@ -277,16 +277,20 @@ impl MigrationTrait for Adopt {
         let connection = manager.get_connection();
         let backend = manager.get_database_backend();
         let mut plans = Vec::new();
+        let mut duplicates: Vec<(String, Vec<Vec<String>>)> = Vec::new();
         for table in &self.tables {
+            // Dòng `NO_TENANT` (job theo lịch, việc của cả database) thuộc bản cài, không thuộc khách nào: bản trước khi
+            // có khách vẫn giữ được chúng (ma trận nâng cấp: `rollback --to 0.14.0` từng từ chối vì `newsletter_jobs`).
             let others = count(
                 connection,
                 backend,
                 &format!(
-                    "SELECT COUNT(*) FROM {} WHERE tenant_id <> {}",
+                    "SELECT COUNT(*) FROM {} WHERE tenant_id <> {} AND tenant_id <> {}",
                     quote(&table.name),
-                    placeholder(backend, 1)
+                    placeholder(backend, 1),
+                    placeholder(backend, 2)
                 ),
-                vec![DEFAULT_TENANT.as_uuid().into()],
+                vec![DEFAULT_TENANT.as_uuid().into(), crate::tenancy::NO_TENANT.as_uuid().into()],
             )
             .await?;
             if others > 0 {
@@ -300,6 +304,18 @@ impl MigrationTrait for Adopt {
             let without = |columns: &[String]| -> Vec<String> {
                 columns.iter().filter(|column| *column != "tenant_id").cloned().collect()
             };
+            // Khoá duy nhất khi đã bỏ `tenant_id` (unique index và khoá chính). Giới hạn: `describe` không đọc điều kiện
+            // của unique index một phần (`WHERE`) hay cột biểu thức (Postgres) — coi như index thường trên các cột đó;
+            // helper không tạo loại index đó (D-20261130-adopt-down-no-tenant).
+            let mut keys: Vec<Vec<String>> = current
+                .indexes
+                .iter()
+                .filter(|index| index.unique)
+                .map(|index| without(&index.columns))
+                .collect();
+            keys.push(without(&current.primary_key));
+            keys.retain(|key| !key.is_empty());
+            duplicates.push((table.name.clone(), keys));
             let columns =
                 current.columns.into_iter().filter(|column| column.name != "tenant_id").collect();
             let indexes = current
@@ -323,8 +339,59 @@ impl MigrationTrait for Adopt {
             });
         }
         refuse_outside_references(connection, backend, &plans).await?;
+        drop_no_tenant_twins(connection, backend, &plans, &duplicates).await?;
         rebuild(connection, backend, plans).await
     }
+}
+
+// Dòng `NO_TENANT` trùng một khoá duy nhất (khi đã bỏ `tenant_id`) với một dòng của khách mặc định: cùng một việc của cả
+// database có hai bản (vd job theo lịch cùng khung giờ, một do bản cũ ghi cho khách mặc định, một do bản mới ghi cho cả
+// database). Bản trước đa khách chỉ giữ được một: bỏ bản `NO_TENANT`, giữ bản của khách. Bảng mà bảng khác trong lượt
+// trỏ khoá ngoại vào thì KHÔNG xoá (xoá có thể kéo theo dòng của khách qua `ON DELETE CASCADE`): từ chối, nêu số dòng
+// (D-20261130-adopt-down-no-tenant).
+async fn drop_no_tenant_twins<C: ConnectionTrait>(
+    connection: &C,
+    backend: DbBackend,
+    plans: &[Plan],
+    duplicates: &[(String, Vec<Vec<String>>)],
+) -> Result<(), DbErr> {
+    let values =
+        || vec![crate::tenancy::NO_TENANT.as_uuid().into(), DEFAULT_TENANT.as_uuid().into()];
+    for (table, keys) in duplicates {
+        let outer = quote(table);
+        let referenced =
+            plans.iter().any(|plan| plan.foreign_keys.iter().any(|key| key.table == *table));
+        for key in keys {
+            let same: Vec<String> =
+                key.iter().map(|column| format!("twin.{0} = {outer}.{0}", quote(column))).collect();
+            let condition = format!(
+                "WHERE tenant_id = {} AND EXISTS (SELECT 1 FROM {outer} AS twin WHERE twin.tenant_id = {} \
+                 AND {})",
+                placeholder(backend, 1),
+                placeholder(backend, 2),
+                same.join(" AND ")
+            );
+            if referenced {
+                let twins = count(
+                    connection,
+                    backend,
+                    &format!("SELECT COUNT(*) FROM {outer} {condition}"),
+                    values(),
+                )
+                .await?;
+                if twins > 0 {
+                    return Err(custom(format!(
+                        "{table}: {twins} row(s) of the whole database repeat a key of the default tenant, and \
+                         other tables refer to this table, so they cannot be removed safely; resolve them by hand"
+                    )));
+                }
+                continue;
+            }
+            let sql = format!("DELETE FROM {outer} {condition}");
+            connection.execute_raw(crate::database::statement(backend, sql, values())).await?;
+        }
+    }
+    Ok(())
 }
 
 fn custom(message: String) -> DbErr {

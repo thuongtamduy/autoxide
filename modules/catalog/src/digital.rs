@@ -16,8 +16,8 @@
 //! - **Thu hồi.** Đơn huỷ, hoàn tiền không gắn trả hàng, hay người quản lý thu hồi → `revoked_at`;
 //!   token và địa chỉ ký đã phát hết dùng ngay.
 
+use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
@@ -334,7 +334,7 @@ impl CatalogService {
                     variant_id: Set(asset.variant_id),
                     token_hash: Set(autoxide_kernel::secret::sha256(&token)),
                     remaining: Set(asset.download_limit),
-                    expires_at: Set(now + SignedDuration::from_hours(24 * asset.grant_days)),
+                    expires_at: Set(now + Duration::from_hours(24 * asset.grant_days)),
                     revoked_at: Set(None),
                     created_at: Set(now),
                 };

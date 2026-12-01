@@ -24,7 +24,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
-use autoxide_kernel::time::{SignedDuration, Timestamp};
+use autoxide_kernel::time::{Duration, Timestamp};
 use uuid::Uuid;
 
 use super::{
@@ -132,7 +132,7 @@ impl FakeCatalog {
 
     /// Price of variant `id` is `price`, in effect from 30 days ago (older history is dropped).
     pub fn set_price(&self, id: Uuid, price: Money) {
-        let from = Timestamp::now() - SignedDuration::from_hours(24 * 30);
+        let from = Timestamp::now() - Duration::from_hours(24 * 30);
         lock(&self.state).prices.insert(id, vec![(from, price)]);
     }
 
@@ -189,7 +189,7 @@ impl FakeCatalog {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl Catalog for FakeCatalog {
     async fn variants(
         &self,

@@ -17,7 +17,7 @@ use autoxide_kernel::db::{Cond, Handle, InTenant, Queries as _, TenantTx, Update
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::pagination::{Page, PageRequest};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -509,10 +509,4 @@ fn slug_conflict(slug: &str) -> Error {
         "The slug `{slug}` is already used by another entry in the same language and place. Choose another.",
     )
     .with_param("slug", slug)
-}
-
-/// Vi phạm unique của truy vấn SeaORM (phần chưa chuyển sang lớp `db`); phần đã chuyển dùng
-/// `autoxide_kernel::db::is_unique_violation`.
-pub(crate) fn is_unique_violation(error: &sea_orm::DbErr) -> bool {
-    matches!(error.sql_err(), Some(sea_orm::SqlErr::UniqueConstraintViolation(_)))
 }

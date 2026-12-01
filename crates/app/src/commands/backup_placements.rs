@@ -37,6 +37,7 @@ pub(crate) async fn write_all(
     runtime: &Runtime,
     modules: &[&str],
     directory: &Path,
+    only: Option<&std::collections::BTreeSet<String>>,
 ) -> Result<(String, Vec<String>), String> {
     let Some(registry) = runtime.modules.tenancy() else { return Ok((String::new(), Vec::new())) };
     if registry.mode() != TenancyMode::Multi {
@@ -56,7 +57,9 @@ pub(crate) async fn write_all(
     let mut text = String::new();
     let mut names = Vec::new();
     for found in listed {
-        if found.id == MAIN_PLACEMENT.as_uuid() {
+        if found.id == MAIN_PLACEMENT.as_uuid()
+            || only.is_some_and(|only| !only.contains(&found.name))
+        {
             continue;
         }
         let target = placement_directory(directory, &found.name)?;

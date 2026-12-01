@@ -3,15 +3,13 @@
 
 use autoxide_kernel::event::{Delivered, EventHandler};
 use autoxide_kernel::privacy::PersonalData;
+use autoxide_kernel::time::Duration;
 use autoxide_testkit::TestDatabase;
-use axum::http::StatusCode;
-use jiff::SignedDuration;
-use sea_orm::EntityTrait;
+use autoxide_testkit::http::StatusCode;
 use serde_json::json;
 
 use super::{CHROME, HOST, SAFARI, at, browser, harness, page, user_id};
 use crate::api::Analytics;
-use crate::entity::daily;
 use crate::privacy::Forget;
 
 #[tokio::test]
@@ -48,7 +46,7 @@ async fn theo_doi_theo_nguoi_chi_khi_dong_y() {
             .send()
             .await
             .unwrap();
-        assert_eq!(answer.status(), StatusCode::ACCEPTED);
+        assert_eq!(answer.status_code(), StatusCode::ACCEPTED);
         assert_eq!(h.raw().await.last().unwrap().user_id, Some(buyer));
         // Xuất dữ liệu cá nhân: sự kiện còn gắn với người đó.
         let exported = h.service.export(&h.tenant, buyer).await.unwrap();
@@ -69,7 +67,7 @@ async fn rut_dong_y_xoa_phan_gan_nguoi() {
         h.send(None, &client, Some(buyer), vec![page("/a"), page("/b")], at(10, 9)).await;
         h.send(None, &client, Some(other), vec![page("/c")], at(10, 9)).await;
         h.service.rollup_tenant(&h.tenant, at(10, 10)).await.unwrap();
-        let before = daily::Entity::find().all(h.app.database().read()).await.unwrap();
+        let before = h.daily(None).await;
 
         // Rút đồng ý: ngừng ngay (đọc sổ đồng ý ở mỗi lần), rồi bên nhận event gỡ phần gắn người.
         super::withdraw_personal(&h.ledger, buyer);
@@ -90,7 +88,7 @@ async fn rut_dong_y_xoa_phan_gan_nguoi() {
         let linked: Vec<_> = h.raw().await.into_iter().filter_map(|row| row.user_id).collect();
         assert_eq!(linked, [other]);
         // Số gộp giữ nguyên (không chứa người).
-        let after = daily::Entity::find().all(h.app.database().read()).await.unwrap();
+        let after = h.daily(None).await;
         assert_eq!(after, before);
 
         // Xoá tài khoản: gỡ phần của người đó.
@@ -116,17 +114,17 @@ async fn het_han_thi_xoa_su_kien_tho() {
         h.send(None, &client, None, vec![page("/new")], at(9, 9)).await;
         h.service.rollup_tenant(&h.tenant, at(9, 10)).await.unwrap();
         // Hạn lưu sự kiện thô mặc định 7 ngày: sự kiện ngày 1 hết hạn vào ngày 9, ngày 9 còn.
-        let cleaned = h.service.cleanup(h.app.database(), at(9, 12)).await.unwrap();
+        let cleaned = h.cleanup(at(9, 12)).await;
         assert_eq!(cleaned.events, 1);
         let paths: Vec<String> = h.raw().await.into_iter().map(|row| row.path).collect();
         assert_eq!(paths, ["/new"]);
         // Số gộp còn (giữ 790 ngày), tới khi quá hạn của chúng.
-        let days = daily::Entity::find().all(h.app.database().read()).await.unwrap();
+        let days = h.daily(None).await;
         assert!(days.iter().any(|row| row.day == "2026-11-01"));
-        let later = at(9, 12) + SignedDuration::from_hours(24 * 800);
-        let cleaned = h.service.cleanup(h.app.database(), later).await.unwrap();
+        let later = at(9, 12) + Duration::from_hours(24 * 800);
+        let cleaned = h.cleanup(later).await;
         assert!(cleaned.daily > 0);
-        assert!(daily::Entity::find().all(h.app.database().read()).await.unwrap().is_empty());
+        assert!(h.daily(None).await.is_empty());
         assert!(h.raw().await.is_empty());
     })
     .await

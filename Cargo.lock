@@ -333,24 +333,17 @@ dependencies = [
 name = "autoxide-analytics"
 version = "0.21.0"
 dependencies = [
- "async-trait",
  "autoxide-compliance",
  "autoxide-kernel",
  "autoxide-testkit",
- "axum",
  "base64 0.23.1",
  "hmac 0.13.0",
- "jiff",
- "sea-orm",
  "serde",
  "serde_json",
  "sha2 0.11.1",
  "tokio",
  "tracing",
- "utoipa",
- "utoipa-axum",
  "uuid",
- "validator",
 ]
 
 [[package]]
@@ -443,7 +436,6 @@ dependencies = [
 name = "autoxide-catalog"
 version = "0.21.0"
 dependencies = [
- "async-trait",
  "autoxide-compliance",
  "autoxide-files",
  "autoxide-kernel",
@@ -451,12 +443,10 @@ dependencies = [
  "autoxide-organizations",
  "autoxide-tax",
  "autoxide-testkit",
- "axum",
  "base64 0.23.1",
  "bytes",
  "futures-util",
  "hmac 0.13.0",
- "jiff",
  "metrics",
  "sea-orm",
  "serde",
@@ -464,10 +454,7 @@ dependencies = [
  "sha2 0.11.1",
  "tokio",
  "tracing",
- "utoipa",
- "utoipa-axum",
  "uuid",
- "validator",
 ]
 
 [[package]]
@@ -518,12 +505,10 @@ dependencies = [
  "autoxide-media",
  "autoxide-organizations",
  "autoxide-testkit",
- "axum",
  "base64 0.23.1",
  "hmac 0.13.0",
  "metrics",
  "proptest",
- "sea-orm",
  "serde",
  "serde_json",
  "sha2 0.11.1",

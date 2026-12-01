@@ -1,16 +1,15 @@
 //! Bảng `content_embeddings`: vector của từng đoạn của mục, cho tìm theo ý nghĩa (D-109).
 
 use autoxide_kernel::time::Timestamp;
-use sea_orm::entity::prelude::*;
+use uuid::Uuid;
 
-#[sea_orm::model]
-#[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-#[sea_orm(table_name = "content_embeddings")]
-pub struct Model {
-    #[sea_orm(primary_key, auto_increment = false)]
+#[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "content_embeddings", scope = tenant)]
+pub(crate) struct EmbeddingRow {
+    #[record(primary_key)]
     pub id: Uuid,
     /// Khách sở hữu dòng (bước 33).
-    pub tenant_id: Uuid,
+    pub tenant_id: autoxide_kernel::db::TenantKey,
     pub entry_id: Uuid,
     /// `draft` (bản nháp, cho người biên tập) hoặc `published` (bản công khai, cho người đọc).
     pub scope: String,
@@ -23,12 +22,4 @@ pub struct Model {
     /// `f32` little-endian nối nhau (`autoxide_kernel::ai::vector::encode`), đã chuẩn hoá.
     pub vector: Vec<u8>,
     pub updated_at: Timestamp,
-}
-
-impl ActiveModelBehavior for ActiveModel {}
-
-impl autoxide_kernel::tenancy::TenantScoped for Entity {
-    fn tenant_column() -> Self::Column {
-        Column::TenantId
-    }
 }

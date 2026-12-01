@@ -2,15 +2,13 @@
 //! đăng, không bao giờ trả bản nháp. Có `ETag` (→ 304) và `Cache-Control: public, no-cache`:
 //! cache được nhưng hỏi lại máy chủ — website làm mới ngay nhờ webhook (D-102).
 
-use autoxide_kernel::http::{Params, Path, Query, Schema, State, endpoint};
+use autoxide_kernel::http::{NoStore, Params, Path, PublicCache, Query, Schema, State, endpoint};
 use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::response::{Data, Problem};
-use axum::http::{HeaderValue, header};
-use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
@@ -335,11 +333,8 @@ pub(crate) struct ResolveQuery {
 }
 
 /// `Cache-Control` của mọi endpoint công khai: cache được, nhưng hỏi lại máy chủ (rẻ nhờ 304).
-pub(crate) fn public_cache(mut response: Response) -> Response {
-    response
-        .headers_mut()
-        .insert(header::CACHE_CONTROL, HeaderValue::from_static("public, no-cache"));
-    response
+pub(crate) fn public_cache<T>(body: T) -> PublicCache<T> {
+    PublicCache::revalidate(body)
 }
 
 /// Điều có ở đường dẫn `path`, kèm phiên bản (khi là một mục). Dùng chung cho REST và MCP.
@@ -415,7 +410,7 @@ pub(crate) async fn resolve(
     site: Site,
     _principal: Option<Principal>,
     Query(query): Query<ResolveQuery>,
-) -> Result<Response, Error> {
+) -> Result<PublicCache<Data<Resolution>>, Error> {
     let (resolution, version) =
         match resolution(&service, &tenant, &site, &query.locale, &query.path).await {
             Ok(found) => found,
@@ -432,13 +427,7 @@ pub(crate) async fn resolve(
     // trả lời còn gộp danh mục, thẻ, tác giả, bản dịch, ảnh — đổi những thứ đó không chạm
     // `updated_at`, và một ETag theo thời gian sẽ làm website nhận 304 với nội dung cũ.
     let etag = version.map(|_| fingerprint(&tenant, &data)).transpose()?;
-    let mut response = data.into_response();
-    if let Some(etag) = etag
-        && let Ok(value) = HeaderValue::from_str(&etag)
-    {
-        response.headers_mut().insert(header::ETAG, value);
-    }
-    Ok(public_cache(response))
+    Ok(public_cache(data).with_etag(etag))
 }
 
 /// `ETag` mạnh từ nội dung: SHA-256 của ID khách và JSON, 16 byte đầu, base64url, trong ngoặc
@@ -522,7 +511,7 @@ pub(crate) async fn list_posts(
     client: autoxide_kernel::http::ClientInfo,
     Query(query): Query<PostsQuery>,
     Query(paging): Query<PageQuery>,
-) -> Result<Response, Error> {
+) -> Result<PublicCache<Page<PublicEntryResponse>>, Error> {
     let mut problems = Vec::new();
     let locale = service.check_locale(
         &service.site_languages(&tenant, &site).await?,
@@ -556,7 +545,7 @@ pub(crate) async fn list_posts(
         service.public_posts_for(&tenant, &filter, &page, client.ip).await?,
     )
     .await?;
-    Ok(public_cache(page.into_response()))
+    Ok(public_cache(page))
 }
 
 /// Which categories or tags to list.
@@ -605,7 +594,7 @@ pub(crate) async fn list_terms(
     _principal: Option<Principal>,
     Query(query): Query<PublicTermsQuery>,
     Query(paging): Query<PageQuery>,
-) -> Result<Response, Error> {
+) -> Result<PublicCache<Page<PublicTermCount>>, Error> {
     let page = page_request(paging, Vec::new())?;
     let found = service.public_terms(&tenant, &site, &query.locale, query.taxonomy, &page).await?;
     let page = found.map(|(term, posts)| PublicTermCount {
@@ -618,7 +607,7 @@ pub(crate) async fn list_terms(
         },
         posts,
     });
-    Ok(public_cache(page.into_response()))
+    Ok(public_cache(page))
 }
 
 /// A navigation menu as readers see it.
@@ -694,10 +683,10 @@ pub(crate) async fn get_menu(
     _principal: Option<Principal>,
     Path(key): Path<String>,
     Query(query): Query<LocaleQuery>,
-) -> Result<Response, Error> {
+) -> Result<PublicCache<Data<PublicMenu>>, Error> {
     let (menu, nodes) = service.public_menu(&tenant, &key, &query.locale).await?;
     let data = PublicMenu { key: menu.key, locale: menu.locale, items: menu_items(nodes) };
-    Ok(public_cache(Data { data }.into_response()))
+    Ok(public_cache(Data { data }))
 }
 
 /// A category or tag as readers see it.
@@ -739,7 +728,7 @@ pub(crate) async fn get_term(
     _principal: Option<Principal>,
     Path((taxonomy, slug)): Path<(Taxonomy, String)>,
     Query(query): Query<LocaleQuery>,
-) -> Result<Response, Error> {
+) -> Result<PublicCache<Data<PublicTermPage>>, Error> {
     let (full, shown) =
         service.term_by_slug(&tenant, &site, taxonomy, &query.locale, &slug).await?;
     let text = full.texts.iter().find(|text| text.locale == shown.locale).cloned();
@@ -762,7 +751,7 @@ pub(crate) async fn get_term(
             locale: shown.locale,
         },
     };
-    Ok(public_cache(Data { data }.into_response()))
+    Ok(public_cache(Data { data }))
 }
 
 /// An author as readers see them.
@@ -796,7 +785,7 @@ pub(crate) async fn get_author(
     tenant: TenantContext,
     _principal: Option<Principal>,
     Path(slug): Path<String>,
-) -> Result<Response, Error> {
+) -> Result<PublicCache<Data<PublicAuthorPage>>, Error> {
     let author = service.author_by_slug(&tenant, &slug).await?;
     let avatar = match author.avatar_media_id {
         Some(id) => service
@@ -814,7 +803,7 @@ pub(crate) async fn get_author(
         bio: author.bio,
         website_url: author.website_url,
     };
-    Ok(public_cache(Data { data }.into_response()))
+    Ok(public_cache(Data { data }))
 }
 
 /// One address of the sitemap.
@@ -862,7 +851,7 @@ pub(crate) async fn sitemap(
     _principal: Option<Principal>,
     Query(query): Query<SitemapQuery>,
     Query(paging): Query<PageQuery>,
-) -> Result<Response, Error> {
+) -> Result<PublicCache<Page<SitemapItem>>, Error> {
     let mut problems = Vec::new();
     let languages = service.site_languages(&tenant, &site).await?;
     let locale = query
@@ -891,7 +880,7 @@ pub(crate) async fn sitemap(
         content_modified_at: row.content_modified_at,
         noindex: row.noindex,
     });
-    Ok(public_cache(page.into_response()))
+    Ok(public_cache(page))
 }
 
 /// Which feed to build.
@@ -927,7 +916,7 @@ pub(crate) async fn feed(
     _principal: Option<Principal>,
     Query(query): Query<FeedQuery>,
     Query(paging): Query<PageQuery>,
-) -> Result<Response, Error> {
+) -> Result<PublicCache<Page<PublicEntryResponse>>, Error> {
     let mut problems = Vec::new();
     let locale = service.check_locale(
         &service.site_languages(&tenant, &site).await?,
@@ -939,7 +928,7 @@ pub(crate) async fn feed(
     let rows = service.feed(&tenant, &site, &locale, &page).await?;
     let data: Vec<PublicEntryResponse> =
         service.public_views(&tenant, rows.data).await?.into_iter().map(public_entry).collect();
-    Ok(public_cache(Page { data, pagination: rows.pagination }.into_response()))
+    Ok(public_cache(Page { data, pagination: rows.pagination }))
 }
 
 /// A preview link.
@@ -1093,13 +1082,11 @@ pub(crate) async fn preview(
     OptionalTenant(request): OptionalTenant,
     _principal: Option<Principal>,
     Query(query): Query<PreviewQuery>,
-) -> Result<Response, Error> {
+) -> Result<NoStore<Data<PreviewEntryResponse>>, Error> {
     // Khách lấy từ token khi token ghi khách: link mở được cả trên tên miền chính không header.
     let (tenant, entry) = service.preview(request.as_ref(), &query.token).await?;
     let data = preview_entry(&service, &tenant, entry).await?;
-    let mut response = Data { data }.into_response();
-    response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    Ok(response)
+    Ok(NoStore(Data { data }))
 }
 
 /// A preview link for a draft.
