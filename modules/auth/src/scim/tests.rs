@@ -1,9 +1,10 @@
 //! Đồng bộ nhân viên qua SCIM (bước 66) qua REST với module `auth` thật, cả SQLite và Postgres:
 //! token SCIM, `Users` (lọc, tạo, thay, PATCH, xoá), khoá và thu hồi khi `active = false`.
 
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::event::Actor;
+use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 
 use crate::http::test_support::{PASSWORD, app, bearer, call};
@@ -47,7 +48,7 @@ pub(crate) async fn scim(
     token: &str,
     body: Option<Value>,
 ) -> (StatusCode, Value) {
-    let method = Method::from_bytes(method.as_bytes()).unwrap();
+    let method = Method::from_name(method).unwrap();
     let mut request = app
         .request(method, &format!("{BASE}{path}"))
         .header("authorization", &format!("Bearer {token}"));
@@ -55,7 +56,7 @@ pub(crate) async fn scim(
         request = request.header("content-type", "application/scim+json").bytes(body.to_string());
     }
     let response = request.send().await.unwrap();
-    let status = response.status();
+    let status = response.status_code();
     if !response.body().is_empty() {
         let content_type = response.header("content-type").to_owned();
         assert_eq!(content_type, "application/scim+json", "{}", response.text());
@@ -117,7 +118,7 @@ async fn tao_doc_va_kham_pha_theo_rfc() {
             .await
             .unwrap();
         assert_scim_error(
-            response.status(),
+            response.status_code(),
             &response.json(),
             StatusCode::BAD_REQUEST,
             Some("invalidSyntax"),
@@ -530,20 +531,12 @@ async fn token_khach_a_khong_dong_bo_khach_b() {
 
 /// (tên event, `actor_kind`) đã ghi vào `auth_events`.
 async fn audit_kinds(services: &Services) -> Vec<(String, String)> {
-    use sea_orm::ConnectionTrait;
-    let backend = services.database.write().get_database_backend();
-    let rows = services
-        .database
-        .write()
-        .query_all_raw(sea_orm::Statement::from_string(
-            backend,
-            "SELECT name, actor_kind FROM auth_events ORDER BY id",
-        ))
+    autoxide_testkit::all_tenants(&services.database)
+        .read()
+        .sql("SELECT name, actor_kind FROM auth_events ORDER BY id")
+        .all()
         .await
-        .unwrap();
-    rows.iter()
-        .map(|row| (row.try_get("", "name").unwrap(), row.try_get("", "actor_kind").unwrap()))
-        .collect()
+        .unwrap()
 }
 
 /// Mã hoá phần trăm cho query (đủ cho bộ lọc trong test).

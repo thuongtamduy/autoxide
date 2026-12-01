@@ -5,7 +5,7 @@
 use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
 use autoxide_testkit::TestDatabase;
-use axum::http::StatusCode;
+use autoxide_testkit::http::StatusCode;
 use serde_json::{Value, json};
 
 use crate::api::{Accounts, NewAccount};
@@ -60,7 +60,7 @@ async fn viec_nhay_cam_doi_xac_thuc_lai() {
             (status, refused["code"].as_str()),
             (StatusCode::UNAUTHORIZED, Some("step_up_required"))
         );
-        let challenge = headers["www-authenticate"].to_str().unwrap();
+        let challenge = &headers["www-authenticate"];
         assert!(challenge.contains("insufficient_user_authentication"), "{challenge}");
         assert!(challenge.contains("max_age=900"), "{challenge}");
         // Việc thường, cả đọc dữ liệu cá nhân (`auth.users.read`), vẫn làm được.
@@ -87,7 +87,7 @@ async fn viec_nhay_cam_doi_xac_thuc_lai() {
 
         // Khách tắt `auth.step_up`: token cũ cũng làm được.
         let answer = app
-            .request(axum::http::Method::PUT, "/api/v1/kernel/settings/auth.step_up")
+            .request(autoxide_testkit::http::Method::PUT, "/api/v1/kernel/settings/auth.step_up")
             .header("authorization", &again)
             .json(json!({"value": "false"}))
             .send()

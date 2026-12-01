@@ -10,8 +10,8 @@ use std::sync::{Arc, Mutex};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::phone::PhoneNumber;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::StatusCode;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -27,7 +27,7 @@ struct FakeCodes {
     recorded: Mutex<Vec<(Uuid, String)>>,
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl PhoneCodes for FakeCodes {
     async fn send(
         &self,
@@ -201,7 +201,7 @@ async fn xac_nhan_lai_bang_ma_cua_dung_so() {
 /// Bộ cấp token giả (thay `orders`): token `good-<số>` là số đã xác thực, token khác là hết hạn.
 struct FakeTokens;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl autoxide_kernel::unstable::sms::VerifiedPhoneTokens for FakeTokens {
     async fn verified_phone(
         &self,

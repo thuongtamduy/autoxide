@@ -161,7 +161,7 @@ mod tests {
     use autoxide_kernel::event::Actor;
     use autoxide_kernel::time::Timestamp;
     use autoxide_testkit::TestDatabase;
-    use axum::http::StatusCode;
+    use autoxide_testkit::http::StatusCode;
     use serde_json::json;
 
     use crate::http::test_support::{PASSWORD, app, bearer, call};

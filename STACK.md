@@ -54,6 +54,7 @@ mới nhất ngày 11/11/2026; **`Cargo.lock` là nguồn sự thật** sau khi 
 | Trang xem API      | `utoipa-scalar`                 | 0.4       | Tắt mặc định; bật bằng `AUTOXIDE_HTTP_API_DOCS=true` |
 | JSON               | `serde` + `serde_json`          | 1.0       |                                                     |
 | Validate đầu vào   | `validator`                     | 0.21      | Module đã chuyển dùng `#[derive(Validate)]` của kernel (sinh đúng mã của `validator`) |
+| Tên miền quốc tế (IDNA) | `idna`                     | 1.1       | `auth` kiểm email như `validator` (tên miền Unicode qua UTS 46); đã có trong cây phụ thuộc qua `url` |
 | ID                 | `uuid` (v7)                     | 1.29      |                                                     |
 | Thời gian          | `jiff` qua `autoxide_kernel::time` (`Timestamp`, `Date`, `Duration`, `TimeZone`, `TimeOfDay`, `Weekday`, `DateTime`) | 1.0 | Lưu UTC; dạng lưu, JSON, OpenAPI như `chrono` trước đây (giá trị đối chiếu ở `crates/kernel/src/values/time/golden.json`). `chrono` / `chrono-tz` đã gỡ khỏi cây phụ thuộc (D-20261121-time-library) |
 | Số thập phân       | `rust_decimal` (chỉ `std`)      | 1.43      | Chỉ để TÍNH tiền, thuế, tỉ giá; lưu tiền vẫn là số nguyên `Money`, lưu số thập phân dạng chữ (D-322). Đã có trong cây phụ thuộc qua SeaORM |

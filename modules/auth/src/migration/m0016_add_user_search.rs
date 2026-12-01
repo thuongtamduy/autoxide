@@ -4,8 +4,8 @@
 //! của SQLite chỉ đổi chữ ASCII, của Postgres đổi mọi chữ — tìm bằng `LOWER` trong SQL
 //! sẽ cho hai kết quả khác nhau trên hai database.
 
+use autoxide_kernel::migration::prelude::sea_orm::ConnectionTrait;
 use autoxide_kernel::migration::prelude::*;
-use sea_orm::ConnectionTrait;
 
 pub(crate) struct Migration;
 
@@ -21,7 +21,7 @@ fn search_text(email: &str, name: &str) -> String {
     format!("{email} {name}").to_lowercase()
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl MigrationTrait for Migration {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         manager

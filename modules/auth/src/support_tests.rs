@@ -1,6 +1,7 @@
 //! Quyền vào hỗ trợ của nhân sự nền tảng (bước 34 mục 13, D-190, D-211, D-313), qua REST với module
 //! `auth` thật (khách nền tảng + một khách), cả SQLite và Postgres.
 
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
@@ -8,10 +9,8 @@ use std::sync::Arc;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::mail::Mailer;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::StatusCode;
-use sea_orm::ConnectionTrait;
-use sea_orm::sea_query::ExprTrait as _;
 use serde_json::{Value, json};
 
 use crate::role::RoleInput;
@@ -102,7 +101,7 @@ async fn call(
     tenant: Option<&str>,
     body: Option<Value>,
 ) -> (StatusCode, Value) {
-    let method = axum::http::Method::from_bytes(method.as_bytes()).unwrap();
+    let method = autoxide_testkit::http::Method::from_name(method).unwrap();
     let mut request = setup.app.request(method, &format!("/api/v1/auth{path}")).token(token);
     if let Some(tenant) = tenant {
         request = request.header("autoxide-tenant", tenant);
@@ -111,7 +110,7 @@ async fn call(
         request = request.json(body);
     }
     let response = request.send().await.unwrap();
-    let status = response.status();
+    let status = response.status_code();
     (status, if response.body().is_empty() { Value::Null } else { response.json() })
 }
 
@@ -188,41 +187,29 @@ async fn ho_tro_het_han_thi_mat_quyen() {
         assert!(seen["data"][0]["first_used_at"].is_string());
         let names: Vec<String> = setup
             .shop
-            .database()
+            .db()
             .read()
-            .query_all_raw(autoxide_kernel::database::statement(
-                setup.shop.database().read().get_database_backend(),
-                "SELECT name FROM auth_events WHERE tenant_id = $1 ORDER BY id",
-                [setup.shop.id().as_uuid().into()],
-            ))
+            .sql("SELECT name FROM auth_events WHERE tenant_id = :tenant ORDER BY id")
+            .all::<(String,)>()
             .await
             .unwrap()
-            .iter()
-            .map(|row| row.try_get::<String>("", "name").unwrap())
+            .into_iter()
+            .map(|(name,)| name)
             .collect();
         assert!(names.contains(&"auth.support_access_granted".to_owned()), "{names:?}");
         assert!(names.contains(&"auth.support_access_started".to_owned()), "{names:?}");
 
         // Hết hạn: request kế bị từ chối.
-        setup
-            .app
-            .database()
-            .write()
-            .execute(
-                &sea_orm::sea_query::Query::update()
-                    .table(sea_orm::sea_query::Alias::new("auth_support_grant"))
-                    .value(
-                        sea_orm::sea_query::Alias::new("expires_at"),
-                        sea_orm::Value::from(Timestamp::now() - Duration::from_mins(1)),
-                    )
-                    .and_where(
-                        sea_orm::sea_query::Expr::col(sea_orm::sea_query::Alias::new("id"))
-                            .eq(uuid::Uuid::parse_str(&id).unwrap()),
-                    )
-                    .to_owned(),
-            )
+        let expire =
+            autoxide_testkit::all_tenants(setup.app.database()).begin_write().await.unwrap();
+        expire
+            .sql("UPDATE auth_support_grant SET expires_at = :expires WHERE id = :id")
+            .bind("expires", Timestamp::now() - Duration::from_mins(1))
+            .bind("id", uuid::Uuid::parse_str(&id).unwrap())
+            .execute()
             .await
             .unwrap();
+        expire.commit().await.unwrap();
         let (status, _) = call(&setup, "GET", "/customers", &setup.agent, Some("shop"), None).await;
         assert_eq!(status, StatusCode::FORBIDDEN);
     })
@@ -288,7 +275,7 @@ async fn khach_tu_thu_hoi_tru_yeu_cau_co_tham_quyen() {
 /// `OrgDirectory` giả: khách tắt `auth.support_access`.
 struct SupportOff;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl autoxide_organizations::api::OrgDirectory for SupportOff {
     async fn unit(
         &self,

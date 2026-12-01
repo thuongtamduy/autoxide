@@ -235,33 +235,46 @@ impl RoleService {
             })?),
             None => None,
         };
-        // Cột `org_id` luôn có giá trị: service luôn ghi, m0047 gắn dòng NULL cũ về nút gốc (= id của khách). Các nút
-        // khác nhau của một người có trần (mỗi lần gán tối đa `MAX_ROLES_PER_USER` nút): đọc hết rồi cắt trang theo
-        // nút, cùng con trỏ như trước.
-        let mut units: Vec<Uuid> = connection
-            .find::<UserRoleRow>()
-            .filter(UserRoleRow::USER_ID.eq(user_id))
-            .filter(UserRoleRow::ORG_ID.is_not_null())
-            .select((UserRoleRow::ORG_ID,))
-            .group_by(UserRoleRow::ORG_ID)
+        // Cột `org_id` luôn có giá trị: service luôn ghi, m0047 gắn dòng NULL cũ về nút gốc (= id của khách). Keyset
+        // theo nút ngay trong database: nhóm theo `org_id`, lọc sau con trỏ, lấy `limit + 1` nút (index unique
+        // (tenant_id, user_id, org_id, role_id) phục vụ cả lọc lẫn sắp).
+        let units = || {
+            connection
+                .find::<UserRoleRow>()
+                .filter(UserRoleRow::USER_ID.eq(user_id))
+                .filter(UserRoleRow::ORG_ID.is_not_null())
+        };
+        let total = if page.wants_total() {
+            let groups = units()
+                .select((UserRoleRow::ORG_ID,))
+                .group_by(UserRoleRow::ORG_ID)
+                .count_groups()
+                .await?;
+            Some(u64::try_from(groups).unwrap_or(0))
+        } else {
+            None
+        };
+        let limit = page.limit();
+        let mut query = units();
+        if let Some(after) = after {
+            query = query.filter(match page.order() {
+                Order::Asc => UserRoleRow::ORG_ID.gt(Some(after)),
+                Order::Desc => UserRoleRow::ORG_ID.lt(Some(after)),
+            });
+        }
+        let grouped = query.select((UserRoleRow::ORG_ID,)).group_by(UserRoleRow::ORG_ID);
+        let grouped = match page.order() {
+            Order::Asc => grouped.order_asc(UserRoleRow::ORG_ID),
+            Order::Desc => grouped.order_desc(UserRoleRow::ORG_ID),
+        };
+        let mut orgs: Vec<Uuid> = grouped
+            .limit(u64::from(limit) + 1)
             .all()
             .await?
             .into_iter()
             .filter_map(|(org,)| org)
             .collect();
-        units.sort_unstable();
-        let total = page.wants_total().then_some(units.len() as u64);
-        let mut orgs: Vec<Uuid> = match page.order() {
-            Order::Asc => {
-                units.into_iter().filter(|org| after.is_none_or(|after| *org > after)).collect()
-            }
-            Order::Desc => units
-                .into_iter()
-                .rev()
-                .filter(|org| after.is_none_or(|after| *org < after))
-                .collect(),
-        };
-        let limit = page.limit() as usize;
+        let limit = limit as usize;
         let has_more = orgs.len() > limit;
         orgs.truncate(limit);
         let rows = connection
