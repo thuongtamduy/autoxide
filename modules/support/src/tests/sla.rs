@@ -175,6 +175,67 @@ async fn job_danh_dau_qua_han_va_tu_dong_phieu() {
     .unwrap();
 }
 
+/// Job tự đóng đọc lô phiếu NGOÀI transaction: phiếu chấm điểm và bị xoá dữ liệu người dùng sau lúc đọc lô (hai
+/// đường ghi đó không đổi `updated_at`) vẫn giữ điểm và vẫn bị xoá sau khi đóng — lệnh đóng ghi từ dòng đã khoá, không
+/// từ ảnh chụp cũ.
+#[tokio::test]
+async fn tu_dong_khong_ghi_de_du_lieu_vua_xoa() {
+    use autoxide_kernel::db::Queries as _;
+    use autoxide_kernel::event::{Delivered, EventHandler};
+    TestDatabase::run(async |test| {
+        let harness = harness(test).await;
+        let app = &harness.app;
+        set_policy(app, always_open()).await;
+        let body = json!({"category": "order", "subject": "Xong", "body": "?"});
+        let (_, opened) = call(app, "POST", "/public/tickets", "buyer", Some(body)).await;
+        let id = opened["data"]["id"].as_str().unwrap().to_owned();
+        call(app, "PATCH", &format!("/tickets/{id}"), "agent", Some(json!({"status": "solved"})))
+            .await;
+        shift(app, &id, ticket::Model::SOLVED_AT, Timestamp::now() - Duration::from_hours(24 * 3))
+            .await;
+        let tenant = app.default_tenant();
+        let uuid = id.parse::<Uuid>().unwrap();
+        let read = |tenant: autoxide_kernel::tenancy::TenantContext| async move {
+            tenant
+                .db()
+                .read()
+                .find::<ticket::Model>()
+                .filter(ticket::Model::ID.eq(uuid))
+                .one()
+                .await
+                .unwrap()
+                .unwrap()
+        };
+        // Ảnh chụp như job vừa đọc lô.
+        let seen = read(tenant.clone()).await;
+        assert_eq!(seen.requester_user_id, Some(Uuid::from_u128(super::BUYER)));
+
+        // Sau lúc đọc lô: người mua chấm điểm, rồi tài khoản bị xoá.
+        let rate = format!("/me/tickets/{id}/satisfaction");
+        let (status, rated) = call(app, "POST", &rate, "buyer", Some(json!({"rating": 4}))).await;
+        assert_eq!(status, StatusCode::OK, "{rated}");
+        let deleted = Delivered::new(
+            tenant.clone(),
+            "auth",
+            autoxide_kernel::privacy::USER_DELETED.to_owned(),
+            json!({"before": {"id": Uuid::from_u128(super::BUYER)}}),
+        );
+        crate::privacy::DormantPrivacy.handle(&deleted).await.unwrap();
+
+        let service = service_of(app);
+        let policy = service.policy(&tenant, seen.org_id).await.unwrap().policy;
+        assert!(service.close_solved(&tenant, &seen, &policy, Timestamp::now()).await.unwrap());
+        let after = read(tenant.clone()).await;
+        assert_eq!(after.status, "closed");
+        assert_eq!(after.requester_user_id, None);
+        assert_eq!(after.requester_email, None);
+        assert_eq!(after.requester_name, "");
+        assert_eq!(after.satisfaction, Some(4));
+    })
+    .await
+    .unwrap();
+}
+
 fn urlencode(raw: &str) -> String {
     raw.replace('+', "%2B").replace(':', "%3A")
 }

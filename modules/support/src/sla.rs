@@ -21,7 +21,6 @@ use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext, TenantId};
 use autoxide_kernel::unstable::work::{Severity, WorkItem, WorkSource};
 use uuid::Uuid;
 
-use crate::entity::ticket;
 use crate::events::{self, Change};
 use crate::permissions::TICKETS_READ;
 use crate::policy::Policy;
@@ -164,32 +163,52 @@ impl SupportService {
                     policy
                 }
             };
-            let due = before.solved_at.map(|solved| {
-                solved + Duration::from_hours(24 * (i64::from(policy.auto_close_days)))
-            });
-            if due.is_none_or(|due| due > at) {
+            // Lọc sơ trên ảnh chụp (khỏi mở transaction cho phiếu chưa tới hạn); `close_solved` xét lại trên dòng khoá.
+            if !due_to_close(&before, &policy, at) {
                 continue;
             }
-            let transaction = tenant.db().begin_write().await?;
-            let mut after = before.clone();
-            transition(&mut after, &before, Status::Closed, None, &policy, at);
-            after.updated_at = at;
-            let guard = Ticket::STATUS
-                .eq(Status::Solved.as_str().to_owned())
-                .with(Ticket::UPDATED_AT.eq(before.updated_at));
-            if ticket::save(&transaction, &after, guard).await? == 0 {
-                // Người mua vừa viết thêm: để lượt sau.
-                transaction.rollback().await?;
-                continue;
+            if self.close_solved(tenant, &before, &policy, at).await? {
+                closed += 1;
             }
-            self.system_line(&transaction, tenant, before.id, "status:closed", at).await?;
-            self.record_changes(&transaction, tenant, Actor::system(), &before, &after, false)
-                .await?;
-            transaction.commit().await?;
-            closed += 1;
         }
         Ok(closed)
     }
+
+    /// Đóng phiếu `seen` (đọc ngoài transaction, ở lô của [`auto_close`](Self::auto_close)) nếu nó vẫn `solved` và đã
+    /// quá hạn tự đóng. Khoá dòng rồi xét lại trên dòng đã khoá và ghi TỪ dòng đó: ảnh chụp `seen` có thể đã cũ —
+    /// dữ liệu người dùng vừa bị xoá, điểm đánh giá vừa chấm, nhóm vừa bị gỡ (các đường ghi đó không đổi `updated_at`)
+    /// — ghi lại cả dòng từ nó sẽ đè mất các thay đổi ấy. Trả `true` khi đã đóng.
+    pub(crate) async fn close_solved(
+        &self,
+        tenant: &TenantContext,
+        seen: &Ticket,
+        policy: &Policy,
+        at: Timestamp,
+    ) -> Result<bool, Error> {
+        let transaction = tenant.db().begin_write().await?;
+        let before = crate::service::lock_ticket(&transaction, seen.id).await?;
+        // Người mua vừa viết thêm (trạng thái / `updated_at` đã đổi) hay chưa tới hạn: để lượt sau.
+        if before.updated_at != seen.updated_at || !due_to_close(&before, policy, at) {
+            transaction.rollback().await?;
+            return Ok(false);
+        }
+        let mut after = before.clone();
+        transition(&mut after, &before, Status::Closed, None, policy, at);
+        after.updated_at = at;
+        let after = crate::service::save_ticket(&transaction, after).await?;
+        self.system_line(&transaction, tenant, before.id, "status:closed", at).await?;
+        self.record_changes(&transaction, tenant, Actor::system(), &before, &after, false).await?;
+        transaction.commit().await?;
+        Ok(true)
+    }
+}
+
+/// Phiếu `solved` đã quá `auto_close_days` ngày của chính sách lúc `at`.
+fn due_to_close(ticket: &Ticket, policy: &Policy, at: Timestamp) -> bool {
+    let due = ticket
+        .solved_at
+        .map(|solved| solved + Duration::from_hours(24 * (i64::from(policy.auto_close_days))));
+    ticket.status == Status::Solved.as_str() && due.is_some_and(|due| due <= at)
 }
 
 /// Job của một database: chạy `work` cho từng khách có phiếu còn mở trên database đó.
