@@ -2,15 +2,15 @@
 //! tool MCP chỉ lấy dữ liệu vào, kiểm permission, gọi service — nên hai đường cho cùng một kết quả
 //! (luật kiến trúc 8).
 //!
-//! Mọi hàm chạm database nhận `&TenantContext` và lọc mọi truy vấn bằng `.scoped(tenant)` (bước
-//! 33). Không gọi hãng vận chuyển (mạng) trong transaction ghi.
+//! Mọi hàm chạm database nhận `&TenantContext` và truy vấn qua `tenant.db()`: handle của kernel tự lọc theo khách
+//! (bước 33). Không gọi hãng vận chuyển (mạng) trong transaction ghi.
 
 use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 
 use autoxide_address::api::AdministrativeUnits;
 use autoxide_kernel::error::FieldError;
-use sea_orm::{DbErr, SqlErr};
+use autoxide_kernel::time::TimeUnit;
 
 use crate::config::ShippingConfig;
 
@@ -127,13 +127,5 @@ pub(crate) fn check_length(
 
 /// Cắt một thời điểm tới micro giây (như [`now`]).
 pub(crate) fn micros(at: Timestamp) -> Timestamp {
-    at.truncate(jiff::Unit::Microsecond)
-}
-
-/// Lỗi vi phạm unique: thông báo của database.
-pub(crate) fn unique_violation(error: &DbErr) -> Option<String> {
-    match error.sql_err() {
-        Some(SqlErr::UniqueConstraintViolation(message)) => Some(message),
-        _ => None,
-    }
+    at.truncate_to(TimeUnit::Microsecond)
 }

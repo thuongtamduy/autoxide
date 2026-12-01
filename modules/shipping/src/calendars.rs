@@ -7,16 +7,14 @@ use autoxide_kernel::time::Date;
 use std::collections::BTreeMap;
 
 use autoxide_kernel::access::{OrgTarget, Principal};
+use autoxide_kernel::db::{AcceptedBy, Col, Queries, Tenant, TenantKey};
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
-use autoxide_kernel::tenancy::{OrgId, ScopeExt, TenantContext};
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, Condition, ConnectionTrait, EntityTrait, QueryFilter,
-    QueryOrder, Set,
-};
+use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::tenancy::{OrgId, TenantContext};
+use autoxide_kernel::time::TimeZone;
 use uuid::Uuid;
 
-use crate::entity::{calendar, calendar_day};
+use crate::entity::{CalendarDayRow, CalendarRow};
 use crate::errors;
 use crate::eta::{Calendar, DEFAULT_TIME_ZONE, DayRule, WEEKDAYS};
 use crate::permissions::SETTINGS_MANAGE;
@@ -26,8 +24,8 @@ use crate::settings::{default_org, fail_if_any, readable, writable};
 /// Lịch kèm các ngày riêng.
 #[derive(Debug, Clone)]
 pub(crate) struct CalendarView {
-    pub calendar: calendar::Model,
-    pub days: Vec<calendar_day::Model>,
+    pub calendar: CalendarRow,
+    pub days: Vec<CalendarDayRow>,
 }
 
 /// Nội dung lịch gửi lên (tạo: `name` bắt buộc).
@@ -63,7 +61,7 @@ fn check_fields(problems: &mut Vec<FieldError>, fields: &CalendarFields) {
         check_length(problems, "name", name.trim(), 1, 200);
     }
     if let Some(zone) = &fields.time_zone
-        && autoxide_kernel::time::zone(zone).is_none()
+        && TimeZone::get(zone).is_none()
     {
         problems.push(FieldError::new(
             "time_zone",
@@ -88,14 +86,13 @@ impl ShippingService {
         tenant: &TenantContext,
         principal: &Principal,
         page: &PageRequest,
-    ) -> Result<Page<calendar::Model>, Error> {
-        let condition = Condition::all().add(principal.scope_condition(
+    ) -> Result<Page<CalendarRow>, Error> {
+        let scope = principal.scope(
             &SETTINGS_MANAGE,
-            calendar::Column::OrgId,
-            None,
-        )?);
-        let select = calendar::Entity::find().filter(condition).scoped(tenant);
-        fetch_page(select, calendar::Column::Id, |row| row.id, page, tenant.database().read()).await
+            CalendarRow::ORG_ID,
+            None::<Col<CalendarRow, Uuid>>,
+        )?;
+        tenant.db().read().find::<CalendarRow>().filter(scope).page(CalendarRow::ID, page).await
     }
 
     pub(crate) async fn get_calendar(
@@ -104,11 +101,11 @@ impl ShippingService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<CalendarView, Error> {
-        let read = tenant.database().read();
-        let row = find_calendar(read, tenant, id).await?;
-        readable(principal, read, &SETTINGS_MANAGE, row.org_id, || errors::calendar_not_found(id))
+        let read = tenant.db().read();
+        let row = find_calendar(&read, id).await?;
+        readable(principal, &read, &SETTINGS_MANAGE, row.org_id, || errors::calendar_not_found(id))
             .await?;
-        view_of(read, tenant, row).await
+        view_of(&read, row).await
     }
 
     pub(crate) async fn create_calendar(
@@ -128,7 +125,7 @@ impl ShippingService {
             None => default_org(tenant, principal, &SETTINGS_MANAGE)?.as_uuid(),
         };
         let at = now();
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         principal
             .require_write_at(
                 &transaction,
@@ -136,18 +133,17 @@ impl ShippingService {
                 OrgTarget::new(OrgId::from_uuid(org), None),
             )
             .await?;
-        let row = calendar::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            tenant_id: Set(tenant.id().as_uuid()),
-            org_id: Set(org),
-            name: Set(fields.name.unwrap_or_default().trim().to_owned()),
-            time_zone: Set(fields.time_zone.unwrap_or_else(|| DEFAULT_TIME_ZONE.to_owned())),
-            working_weekdays: Set(fields.working_days.as_deref().map_or(WEEKDAYS, bitmask)),
-            created_at: Set(at),
-            updated_at: Set(at),
-        }
-        .insert(&transaction)
-        .await?;
+        let row = CalendarRow {
+            id: Uuid::now_v7(),
+            tenant_id: TenantKey::new(tenant.id()),
+            org_id: org,
+            name: fields.name.unwrap_or_default().trim().to_owned(),
+            time_zone: fields.time_zone.unwrap_or_else(|| DEFAULT_TIME_ZONE.to_owned()),
+            working_weekdays: fields.working_days.as_deref().map_or(WEEKDAYS, bitmask),
+            created_at: at,
+            updated_at: at,
+        };
+        transaction.insert(row.clone()).exec().await?;
         transaction.commit().await?;
         Ok(CalendarView { calendar: row, days: Vec::new() })
     }
@@ -169,25 +165,32 @@ impl ShippingService {
         }
         check_fields(&mut problems, &fields);
         fail_if_any(problems)?;
-        let transaction = tenant.database().begin_write().await?;
-        let row = find_calendar(&transaction, tenant, id).await?;
+        let transaction = tenant.db().begin_write().await?;
+        let mut row = find_calendar(&transaction, id).await?;
         writable(principal, &transaction, &SETTINGS_MANAGE, row.org_id, || {
             errors::calendar_not_found(id)
         })
         .await?;
-        let mut active: calendar::ActiveModel = row.into();
         if let Some(name) = fields.name {
-            active.name = Set(name.trim().to_owned());
+            row.name = name.trim().to_owned();
         }
         if let Some(zone) = fields.time_zone {
-            active.time_zone = Set(zone);
+            row.time_zone = zone;
         }
         if let Some(days) = fields.working_days {
-            active.working_weekdays = Set(bitmask(&days));
+            row.working_weekdays = bitmask(&days);
         }
-        active.updated_at = Set(now());
-        let row = active.update(&transaction).await?;
-        let view = view_of(&transaction, tenant, row).await?;
+        row.updated_at = now();
+        transaction
+            .update::<CalendarRow>()
+            .set(CalendarRow::NAME, row.name.clone())
+            .set(CalendarRow::TIME_ZONE, row.time_zone.clone())
+            .set(CalendarRow::WORKING_WEEKDAYS, row.working_weekdays)
+            .set(CalendarRow::UPDATED_AT, row.updated_at)
+            .filter(CalendarRow::ID.eq(id))
+            .exec()
+            .await?;
+        let view = view_of(&transaction, row).await?;
         transaction.commit().await?;
         Ok(view)
     }
@@ -214,30 +217,31 @@ impl ShippingService {
         }
         check_length(&mut problems, "note", &input.note, 0, 300);
         fail_if_any(problems)?;
-        let transaction = tenant.database().begin_write().await?;
-        let row = find_calendar(&transaction, tenant, id).await?;
+        let transaction = tenant.db().begin_write().await?;
+        let row = find_calendar(&transaction, id).await?;
         writable(principal, &transaction, &SETTINGS_MANAGE, row.org_id, || {
             errors::calendar_not_found(id)
         })
         .await?;
-        calendar_day::Entity::delete_many()
-            .filter(calendar_day::Column::CalendarId.eq(id))
-            .filter(calendar_day::Column::Day.eq(day))
-            .scoped(tenant)
-            .exec(&transaction)
+        transaction
+            .delete::<CalendarDayRow>()
+            .filter(CalendarDayRow::CALENDAR_ID.eq(id))
+            .filter(CalendarDayRow::DAY.eq(day))
+            .exec()
             .await?;
-        calendar_day::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            tenant_id: Set(tenant.id().as_uuid()),
-            calendar_id: Set(id),
-            day: Set(day),
-            kind: Set(input.kind),
-            cutoff_minute: Set(input.cutoff_minute),
-            note: Set(input.note.trim().to_owned()),
-        }
-        .insert(&transaction)
-        .await?;
-        let view = view_of(&transaction, tenant, row).await?;
+        transaction
+            .insert(CalendarDayRow {
+                id: Uuid::now_v7(),
+                tenant_id: TenantKey::new(tenant.id()),
+                calendar_id: id,
+                day,
+                kind: input.kind,
+                cutoff_minute: input.cutoff_minute,
+                note: input.note.trim().to_owned(),
+            })
+            .exec()
+            .await?;
+        let view = view_of(&transaction, row).await?;
         transaction.commit().await?;
         Ok(view)
     }
@@ -250,19 +254,19 @@ impl ShippingService {
         id: Uuid,
         day: Date,
     ) -> Result<CalendarView, Error> {
-        let transaction = tenant.database().begin_write().await?;
-        let row = find_calendar(&transaction, tenant, id).await?;
+        let transaction = tenant.db().begin_write().await?;
+        let row = find_calendar(&transaction, id).await?;
         writable(principal, &transaction, &SETTINGS_MANAGE, row.org_id, || {
             errors::calendar_not_found(id)
         })
         .await?;
-        calendar_day::Entity::delete_many()
-            .filter(calendar_day::Column::CalendarId.eq(id))
-            .filter(calendar_day::Column::Day.eq(day))
-            .scoped(tenant)
-            .exec(&transaction)
+        transaction
+            .delete::<CalendarDayRow>()
+            .filter(CalendarDayRow::CALENDAR_ID.eq(id))
+            .filter(CalendarDayRow::DAY.eq(day))
+            .exec()
             .await?;
-        let view = view_of(&transaction, tenant, row).await?;
+        let view = view_of(&transaction, row).await?;
         transaction.commit().await?;
         Ok(view)
     }
@@ -275,17 +279,18 @@ impl ShippingService {
         from: Date,
     ) -> Result<Calendar, Error> {
         let Some(id) = calendar_id else { return Ok(Calendar::standard()) };
-        let read = tenant.database().read();
-        let Some(row) = calendar::Entity::find_by_id(id).scoped(tenant).one(read).await? else {
+        let read = tenant.db().read();
+        let Some(row) = read.find::<CalendarRow>().filter(CalendarRow::ID.eq(id)).one().await?
+        else {
             return Ok(Calendar::standard());
         };
         let until = from.checked_add_days(400).unwrap_or(from);
-        let days = calendar_day::Entity::find()
-            .filter(calendar_day::Column::CalendarId.eq(id))
-            .filter(calendar_day::Column::Day.gte(from))
-            .filter(calendar_day::Column::Day.lte(until))
-            .scoped(tenant)
-            .all(read)
+        let days = read
+            .find::<CalendarDayRow>()
+            .filter(CalendarDayRow::CALENDAR_ID.eq(id))
+            .filter(CalendarDayRow::DAY.gte(from))
+            .filter(CalendarDayRow::DAY.lte(until))
+            .all()
             .await?;
         let mut rules = BTreeMap::new();
         for day in days {
@@ -297,37 +302,35 @@ impl ShippingService {
             rules.insert(day.day, rule);
         }
         Ok(Calendar {
-            time_zone: autoxide_kernel::time::zone(&row.time_zone)
-                .or_else(|| autoxide_kernel::time::zone(DEFAULT_TIME_ZONE))
-                .unwrap_or(jiff::tz::TimeZone::UTC),
+            time_zone: TimeZone::get(&row.time_zone)
+                .or_else(|| TimeZone::get(DEFAULT_TIME_ZONE))
+                .unwrap_or(TimeZone::UTC),
             working_weekdays: row.working_weekdays,
             days: rules,
         })
     }
 }
 
-async fn find_calendar<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
-    id: Uuid,
-) -> Result<calendar::Model, Error> {
-    calendar::Entity::find_by_id(id)
-        .scoped(tenant)
-        .one(connection)
+async fn find_calendar<H: Queries>(db: &H, id: Uuid) -> Result<CalendarRow, Error>
+where
+    Tenant: AcceptedBy<H::Access>,
+{
+    db.find::<CalendarRow>()
+        .filter(CalendarRow::ID.eq(id))
+        .one()
         .await?
         .ok_or_else(|| errors::calendar_not_found(id))
 }
 
-async fn view_of<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
-    calendar: calendar::Model,
-) -> Result<CalendarView, Error> {
-    let days = calendar_day::Entity::find()
-        .filter(calendar_day::Column::CalendarId.eq(calendar.id))
-        .scoped(tenant)
-        .order_by_asc(calendar_day::Column::Day)
-        .all(connection)
+async fn view_of<H: Queries>(db: &H, calendar: CalendarRow) -> Result<CalendarView, Error>
+where
+    Tenant: AcceptedBy<H::Access>,
+{
+    let days = db
+        .find::<CalendarDayRow>()
+        .filter(CalendarDayRow::CALENDAR_ID.eq(calendar.id))
+        .order_asc(CalendarDayRow::DAY)
+        .all()
         .await?;
     Ok(CalendarView { calendar, days })
 }

@@ -7,19 +7,15 @@
 //! `shipping.addresses.read` đọc được; xuất và xoá theo yêu cầu ở `privacy.rs`.
 
 use autoxide_address::api::{Address, AddressInput};
+use autoxide_kernel::db::{AcceptedBy, Queries, Tenant, TenantKey, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::pagination::{Page, PageRequest, fetch_page};
-use autoxide_kernel::tenancy::{ScopeExt, TenantContext};
-use sea_orm::sea_query::Expr;
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, PaginatorTrait, QueryFilter,
-    QueryOrder, Set,
-};
+use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::tenancy::TenantContext;
 use serde_json::json;
 use uuid::Uuid;
 
 use crate::api::{AddressBook, BuyerAddress};
-use crate::entity::address;
+use crate::entity::AddressRow;
 use crate::errors;
 use crate::service::{ShippingService, check_length, now};
 
@@ -100,7 +96,7 @@ pub(crate) fn check_phone(problems: &mut Vec<FieldError>, field: &str, phone: &s
     }
 }
 
-fn to_api(row: address::Model) -> Result<BuyerAddress, Error> {
+fn to_api(row: AddressRow) -> Result<BuyerAddress, Error> {
     let address = address_of(
         &row.country,
         &row.province_code,
@@ -201,11 +197,13 @@ impl ShippingService {
         buyer: Uuid,
         page: &PageRequest,
     ) -> Result<Page<BuyerAddress>, Error> {
-        let select =
-            address::Entity::find().filter(address::Column::BuyerId.eq(buyer)).scoped(tenant);
-        let page =
-            fetch_page(select, address::Column::Id, |row| row.id, page, tenant.database().read())
-                .await?;
+        let page = tenant
+            .db()
+            .read()
+            .find::<AddressRow>()
+            .filter(AddressRow::BUYER_ID.eq(buyer))
+            .page(AddressRow::ID, page)
+            .await?;
         let mut data = Vec::with_capacity(page.data.len());
         for row in page.data {
             data.push(to_api(row)?);
@@ -220,7 +218,7 @@ impl ShippingService {
         buyer: Uuid,
         id: Uuid,
     ) -> Result<BuyerAddress, Error> {
-        let row = find(tenant.database().read(), tenant, buyer, id).await?;
+        let row = find(&tenant.db().read(), buyer, id).await?;
         to_api(row)
     }
 
@@ -247,44 +245,43 @@ impl ShippingService {
             return Err(errors::invalid_address(problems));
         };
 
-        let transaction = tenant.database().begin_write().await?;
-        let count = address::Entity::find()
-            .filter(address::Column::BuyerId.eq(buyer))
-            .scoped(tenant)
-            .count(&transaction)
-            .await?;
+        let transaction = tenant.db().begin_write().await?;
+        let count =
+            transaction.find::<AddressRow>().filter(AddressRow::BUYER_ID.eq(buyer)).count().await?;
+        let count = u64::try_from(count).unwrap_or(0);
         if count >= self.config.max_addresses_per_buyer {
             return Err(errors::address_limit(self.config.max_addresses_per_buyer));
         }
         let is_default = draft.is_default || count == 0;
         if is_default {
-            clear_default(&transaction, tenant, buyer).await?;
+            clear_default(&transaction, buyer).await?;
         }
         let at = now();
         let id = Uuid::now_v7();
         let address = checked.address;
-        address::ActiveModel {
-            id: Set(id),
-            tenant_id: Set(tenant.id().as_uuid()),
-            buyer_id: Set(buyer),
-            label: Set(label),
-            recipient_name: Set(name),
-            phone: Set(phone),
-            country: Set(address.country.clone()),
-            province_code: Set(address.province_code.clone()),
-            province_name: Set(address.province_name.clone()),
-            commune_code: Set(address.commune_code.clone()),
-            commune_name: Set(address.commune_name.clone()),
-            line: Set(address.line.clone()),
-            postal_code: Set(checked.postal_code),
-            is_default: Set(is_default),
-            default_key: Set(is_default.then_some(buyer)),
-            created_at: Set(at),
-            updated_at: Set(at),
-        }
-        .insert(&transaction)
-        .await?;
-        let row = find(&transaction, tenant, buyer, id).await?;
+        transaction
+            .insert(AddressRow {
+                id,
+                tenant_id: TenantKey::new(tenant.id()),
+                buyer_id: buyer,
+                label,
+                recipient_name: name,
+                phone,
+                country: address.country.clone(),
+                province_code: address.province_code.clone(),
+                province_name: address.province_name.clone(),
+                commune_code: address.commune_code.clone(),
+                commune_name: address.commune_name.clone(),
+                line: address.line.clone(),
+                postal_code: checked.postal_code,
+                is_default,
+                default_key: is_default.then_some(buyer),
+                created_at: at,
+                updated_at: at,
+            })
+            .exec()
+            .await?;
+        let row = find(&transaction, buyer, id).await?;
         transaction.commit().await?;
         to_api(row)
     }
@@ -298,7 +295,7 @@ impl ShippingService {
         patch: AddressPatch,
     ) -> Result<BuyerAddress, Error> {
         let mut problems = Vec::new();
-        let current = find(tenant.database().read(), tenant, buyer, id).await?;
+        let current = find(&tenant.db().read(), buyer, id).await?;
         let label = patch.label.map_or(current.label.clone(), |label| label.trim().to_owned());
         let name = patch
             .recipient_name
@@ -319,24 +316,38 @@ impl ShippingService {
             return Err(errors::invalid_address(problems));
         }
 
-        let transaction = tenant.database().begin_write().await?;
-        let row = find(&transaction, tenant, buyer, id).await?;
-        let mut active: address::ActiveModel = row.into();
-        active.label = Set(label);
-        active.recipient_name = Set(name);
-        active.phone = Set(phone);
+        let transaction = tenant.db().begin_write().await?;
+        let mut row = find(&transaction, buyer, id).await?;
+        row.label = label;
+        row.recipient_name = name;
+        row.phone = phone;
         if let Some(checked) = checked {
             let address = checked.address;
-            active.country = Set(address.country.clone());
-            active.province_code = Set(address.province_code.clone());
-            active.province_name = Set(address.province_name.clone());
-            active.commune_code = Set(address.commune_code.clone());
-            active.commune_name = Set(address.commune_name.clone());
-            active.line = Set(address.line.clone());
-            active.postal_code = Set(checked.postal_code);
+            row.country = address.country.clone();
+            row.province_code = address.province_code.clone();
+            row.province_name = address.province_name.clone();
+            row.commune_code = address.commune_code.clone();
+            row.commune_name = address.commune_name.clone();
+            row.line = address.line.clone();
+            row.postal_code = checked.postal_code;
         }
-        active.updated_at = Set(now());
-        let row = active.update(&transaction).await?;
+        row.updated_at = now();
+        transaction
+            .update::<AddressRow>()
+            .set(AddressRow::LABEL, row.label.clone())
+            .set(AddressRow::RECIPIENT_NAME, row.recipient_name.clone())
+            .set(AddressRow::PHONE, row.phone.clone())
+            .set(AddressRow::COUNTRY, row.country.clone())
+            .set(AddressRow::PROVINCE_CODE, row.province_code.clone())
+            .set(AddressRow::PROVINCE_NAME, row.province_name.clone())
+            .set(AddressRow::COMMUNE_CODE, row.commune_code.clone())
+            .set(AddressRow::COMMUNE_NAME, row.commune_name.clone())
+            .set(AddressRow::LINE, row.line.clone())
+            .set(AddressRow::POSTAL_CODE, row.postal_code.clone())
+            .set(AddressRow::UPDATED_AT, row.updated_at)
+            .filter(AddressRow::ID.eq(id))
+            .exec()
+            .await?;
         transaction.commit().await?;
         to_api(row)
     }
@@ -348,18 +359,18 @@ impl ShippingService {
         buyer: Uuid,
         id: Uuid,
     ) -> Result<BuyerAddress, Error> {
-        let transaction = tenant.database().begin_write().await?;
-        find(&transaction, tenant, buyer, id).await?;
-        clear_default(&transaction, tenant, buyer).await?;
-        address::Entity::update_many()
-            .col_expr(address::Column::IsDefault, Expr::value(true))
-            .col_expr(address::Column::DefaultKey, Expr::value(Some(buyer)))
-            .col_expr(address::Column::UpdatedAt, Expr::value(now()))
-            .filter(address::Column::Id.eq(id))
-            .scoped(tenant)
-            .exec(&transaction)
+        let transaction = tenant.db().begin_write().await?;
+        find(&transaction, buyer, id).await?;
+        clear_default(&transaction, buyer).await?;
+        transaction
+            .update::<AddressRow>()
+            .set(AddressRow::IS_DEFAULT, true)
+            .set(AddressRow::DEFAULT_KEY, Some(buyer))
+            .set(AddressRow::UPDATED_AT, now())
+            .filter(AddressRow::ID.eq(id))
+            .exec()
             .await?;
-        let row = find(&transaction, tenant, buyer, id).await?;
+        let row = find(&transaction, buyer, id).await?;
         transaction.commit().await?;
         to_api(row)
     }
@@ -371,28 +382,24 @@ impl ShippingService {
         buyer: Uuid,
         id: Uuid,
     ) -> Result<(), Error> {
-        let transaction = tenant.database().begin_write().await?;
-        let row = find(&transaction, tenant, buyer, id).await?;
-        address::Entity::delete_many()
-            .filter(address::Column::Id.eq(id))
-            .scoped(tenant)
-            .exec(&transaction)
-            .await?;
+        let transaction = tenant.db().begin_write().await?;
+        let row = find(&transaction, buyer, id).await?;
+        transaction.delete::<AddressRow>().filter(AddressRow::ID.eq(id)).exec().await?;
         if row.is_default {
-            let next = address::Entity::find()
-                .filter(address::Column::BuyerId.eq(buyer))
-                .scoped(tenant)
-                .order_by_desc(address::Column::UpdatedAt)
-                .order_by_desc(address::Column::Id)
-                .one(&transaction)
+            let next = transaction
+                .find::<AddressRow>()
+                .filter(AddressRow::BUYER_ID.eq(buyer))
+                .order_desc(AddressRow::UPDATED_AT)
+                .order_desc(AddressRow::ID)
+                .one()
                 .await?;
             if let Some(next) = next {
-                address::Entity::update_many()
-                    .col_expr(address::Column::IsDefault, Expr::value(true))
-                    .col_expr(address::Column::DefaultKey, Expr::value(Some(buyer)))
-                    .filter(address::Column::Id.eq(next.id))
-                    .scoped(tenant)
-                    .exec(&transaction)
+                transaction
+                    .update::<AddressRow>()
+                    .set(AddressRow::IS_DEFAULT, true)
+                    .set(AddressRow::DEFAULT_KEY, Some(buyer))
+                    .filter(AddressRow::ID.eq(next.id))
+                    .exec()
                     .await?;
             }
         }
@@ -407,57 +414,55 @@ impl ShippingService {
         tenant: &TenantContext,
         buyer: Uuid,
     ) -> Result<Vec<BuyerAddress>, Error> {
-        let rows = address::Entity::find()
-            .filter(address::Column::BuyerId.eq(buyer))
-            .scoped(tenant)
-            .order_by_asc(address::Column::Id)
-            .all(tenant.database().read())
+        let rows = tenant
+            .db()
+            .read()
+            .find::<AddressRow>()
+            .filter(AddressRow::BUYER_ID.eq(buyer))
+            .order_asc(AddressRow::ID)
+            .all()
             .await?;
         rows.into_iter().map(to_api).collect()
     }
 
     /// Xoá mọi địa chỉ của người mua (tài khoản bị xoá). Gọi lại không sao.
     pub(crate) async fn erase_addresses(tenant: &TenantContext, buyer: Uuid) -> Result<u64, Error> {
-        let result = address::Entity::delete_many()
-            .filter(address::Column::BuyerId.eq(buyer))
-            .scoped(tenant)
-            .exec(tenant.database().write())
+        let transaction = tenant.db().begin_write().await?;
+        let deleted = transaction
+            .delete::<AddressRow>()
+            .filter(AddressRow::BUYER_ID.eq(buyer))
+            .exec()
             .await?;
-        Ok(result.rows_affected)
+        transaction.commit().await?;
+        Ok(deleted)
     }
 }
 
 /// Bỏ cờ mặc định của mọi địa chỉ của người mua.
-async fn clear_default<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
-    buyer: Uuid,
-) -> Result<(), Error> {
-    address::Entity::update_many()
-        .col_expr(address::Column::IsDefault, Expr::value(false))
-        .col_expr(address::Column::DefaultKey, Expr::value(Option::<Uuid>::None))
-        .filter(address::Column::BuyerId.eq(buyer))
-        .scoped(tenant)
-        .exec(connection)
+async fn clear_default(transaction: &TenantTx, buyer: Uuid) -> Result<(), Error> {
+    transaction
+        .update::<AddressRow>()
+        .set(AddressRow::IS_DEFAULT, false)
+        .set(AddressRow::DEFAULT_KEY, None)
+        .filter(AddressRow::BUYER_ID.eq(buyer))
+        .exec()
         .await?;
     Ok(())
 }
 
-async fn find<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
-    buyer: Uuid,
-    id: Uuid,
-) -> Result<address::Model, Error> {
-    address::Entity::find_by_id(id)
-        .filter(address::Column::BuyerId.eq(buyer))
-        .scoped(tenant)
-        .one(connection)
+async fn find<H: Queries>(db: &H, buyer: Uuid, id: Uuid) -> Result<AddressRow, Error>
+where
+    Tenant: AcceptedBy<H::Access>,
+{
+    db.find::<AddressRow>()
+        .filter(AddressRow::ID.eq(id))
+        .filter(AddressRow::BUYER_ID.eq(buyer))
+        .one()
         .await?
         .ok_or_else(|| errors::address_not_found(id))
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl AddressBook for ShippingService {
     async fn get(
         &self,
@@ -473,11 +478,13 @@ impl AddressBook for ShippingService {
         tenant: &TenantContext,
         buyer_id: Uuid,
     ) -> Result<Option<BuyerAddress>, Error> {
-        let row = address::Entity::find()
-            .filter(address::Column::BuyerId.eq(buyer_id))
-            .filter(address::Column::IsDefault.eq(true))
-            .scoped(tenant)
-            .one(tenant.database().read())
+        let row = tenant
+            .db()
+            .read()
+            .find::<AddressRow>()
+            .filter(AddressRow::BUYER_ID.eq(buyer_id))
+            .filter(AddressRow::IS_DEFAULT.eq(true))
+            .one()
             .await?;
         row.map(to_api).transpose()
     }
