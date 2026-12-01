@@ -426,14 +426,12 @@ mod tests {
 
     /// Cho thời gian trôi qua: lượt chặn gửi dồn hết, token gần hết hạn hơn.
     async fn time_passes(services: &Services, hours: i64) {
-        use sea_orm::ConnectionTrait as _;
-        use sea_orm::sea_query::{Alias, Query};
-        let update = Query::update()
-            .table(Alias::new("auth_tokens"))
-            .value(Alias::new("created_at"), now() - Duration::from_mins(2))
-            .value(Alias::new("expires_at"), now() + Duration::from_hours(24 - hours))
-            .to_owned();
-        services.database.write().execute(&update).await.unwrap();
+        crate::testing::set_token_times(
+            &services.database,
+            now() - Duration::from_mins(2),
+            Some(now() + Duration::from_hours(24 - hours)),
+        )
+        .await;
     }
 
     #[tokio::test]

@@ -260,14 +260,12 @@ mod tests {
 
     /// Cho thời gian trôi qua: token và lượt chặn gửi dồn coi như đã cũ.
     async fn time_passes(services: &Services, minutes: i64) {
-        use sea_orm::ConnectionTrait as _;
-        use sea_orm::sea_query::{Alias, Query};
-        let update = Query::update()
-            .table(Alias::new("auth_tokens"))
-            .value(Alias::new("created_at"), now() - Duration::from_mins(minutes))
-            .value(Alias::new("expires_at"), now() + Duration::from_mins(30 - minutes))
-            .to_owned();
-        services.database.write().execute(&update).await.unwrap();
+        crate::testing::set_token_times(
+            &services.database,
+            now() - Duration::from_mins(minutes),
+            Some(now() + Duration::from_mins(30 - minutes)),
+        )
+        .await;
     }
 
     /// Xoá tài khoản thì token đặt lại của người đó cũng bị xoá (bảng `auth_tokens` không có

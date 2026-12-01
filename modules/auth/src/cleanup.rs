@@ -122,26 +122,16 @@ mod tests {
     use autoxide_kernel::database::Database;
     use autoxide_kernel::event::Actor;
     use autoxide_testkit::TestDatabase;
-    use sea_orm::{ConnectionTrait as _, Statement};
 
     use crate::session::LoginOutcome;
     use crate::user::NewUser;
 
     async fn count(database: &Database, table: &str) -> i64 {
-        let backend = database.write().get_database_backend();
-        let sql = format!("SELECT COUNT(*) AS n FROM {table}");
-        let row = database
-            .write()
-            .query_one_raw(Statement::from_string(backend, sql))
-            .await
-            .unwrap()
-            .unwrap();
-        row.try_get("", "n").unwrap()
+        crate::testing::count_rows(database, table).await
     }
 
     async fn age(database: &Database, sql: &str) {
-        let backend = database.write().get_database_backend();
-        database.write().execute_raw(Statement::from_string(backend, sql)).await.unwrap();
+        crate::testing::write_sql(database, sql).await;
     }
 
     #[tokio::test]

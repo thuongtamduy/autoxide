@@ -29,7 +29,6 @@ metrics.workspace = true
 p256.workspace = true
 reqwest.workspace = true
 ring.workspace = true
-sea-orm.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true

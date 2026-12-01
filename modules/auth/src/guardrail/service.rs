@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use autoxide_kernel::access::{PermissionCatalog, Principal};
-use autoxide_kernel::db::{Cond, ControlPlane, Handle, Queries as _, TenantKey};
+use autoxide_kernel::db::{AllTenantsTx, Cond, ControlPlane, Handle, Queries as _, TenantKey};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Delivered, EventHandler, Outbox, Subscription};
 use autoxide_kernel::pagination::{Page, PageRequest};
@@ -136,9 +136,21 @@ impl GuardrailService {
     /// khách gốc sẽ thoát mọi rào. Chạy lại được: cặp đã có thì giữ nguyên.
     pub(crate) async fn carry_on_split(&self, source: Uuid, target: Uuid) -> Result<(), Error> {
         let transaction = self.rails().begin_write().await?;
-        let rails = self.rails_over_in(&transaction, TenantId::from_uuid(source)).await?;
+        self.carry_on_split_in(&transaction, source, target).await?;
+        transaction.commit().await
+    }
+
+    /// Như [`carry_on_split`](Self::carry_on_split), ghi qua `control` — chính transaction của bước chuyển khi
+    /// tách (`SwitchHook`), để rào có hiệu lực cùng lúc khách mới hoạt động.
+    async fn carry_on_split_in(
+        &self,
+        control: &AllTenantsTx,
+        source: Uuid,
+        target: Uuid,
+    ) -> Result<(), Error> {
+        let rails = self.rails_over_in(control, TenantId::from_uuid(source)).await?;
         for rail in rails {
-            transaction
+            control
                 .insert(copy_for(&rail, target))
                 .on_conflict_do_nothing([
                     GuardrailRow::TENANT_ID.key(),
@@ -147,29 +159,6 @@ impl GuardrailService {
                 .exec()
                 .await?;
         }
-        transaction.commit().await?;
-        self.forget();
-        tracing::info!(source = %source, target = %target, "tenant guardrails carried to a split tenant");
-        Ok(())
-    }
-
-    /// Như [`carry_on_split`](Self::carry_on_split), ghi qua `control` — transaction của bước chuyển khi
-    /// tách (`SwitchHook`), để rào có hiệu lực cùng lúc khách mới hoạt động.
-    async fn carry_on_split_in(
-        &self,
-        control: &sea_orm::DatabaseTransaction,
-        source: Uuid,
-        target: Uuid,
-    ) -> Result<(), Error> {
-        let mut chain = vec![source];
-        chain.extend(
-            self.databases
-                .tenant_ancestors(TenantId::from_uuid(source))
-                .await?
-                .iter()
-                .map(TenantId::as_uuid),
-        );
-        super::legacy::carry_in(control, &chain, target).await?;
         self.forget();
         tracing::info!(source = %source, target = %target, "tenant guardrails carried to a split tenant");
         Ok(())
@@ -400,7 +389,7 @@ pub(crate) struct GuardrailSwitch(pub(crate) Arc<GuardrailService>);
 impl autoxide_kernel::tenancy::SwitchHook for GuardrailSwitch {
     async fn switch(
         &self,
-        control: &sea_orm::DatabaseTransaction,
+        control: &AllTenantsTx,
         relocation: &autoxide_kernel::tenancy::RelocationSwitch,
     ) -> Result<(), Error> {
         if relocation.kind != autoxide_kernel::tenancy::RelocationKind::Split {

@@ -239,13 +239,17 @@ pub struct RelocationSwitch {
 /// previous step and can be re-run. Used for security policy keyed by tenant ID at the control database (e.g.
 /// the permission fence of `auth`), which must take effect from the very first request to the new tenant.
 /// Must be re-runnable.
+///
+/// `control` is a handle over every tenant on that transaction (the `db` layer: `find`, `insert`, `sql`…): write the
+/// module's rows for the tenants of `relocation` through it, never commit or open another transaction. Whatever
+/// the hook writes commits or rolls back with the switch.
 //
 // `#[async_trait]`: gọi hàm `async` qua `dyn Trait`.
 #[async_trait::async_trait]
 pub trait SwitchHook: Send + Sync {
     async fn switch(
         &self,
-        control: &DatabaseTransaction,
+        control: &crate::db::AllTenantsTx,
         relocation: &RelocationSwitch,
     ) -> Result<(), Error>;
 }

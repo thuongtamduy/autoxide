@@ -502,16 +502,11 @@ mod tests {
             let (services, ada) = setup(test).await;
             let tenant = services.tenant.clone();
             let report = change(&services, ada, "ada@new.example").await;
-            use sea_orm::ConnectionTrait as _;
-            use sea_orm::sea_query::{Alias, Query};
-            let expire = Query::update()
-                .table(Alias::new("auth_tokens"))
-                .value(
-                    Alias::new("expires_at"),
-                    Timestamp::now() - autoxide_kernel::time::Duration::from_mins(1),
-                )
-                .to_owned();
-            services.database.write().execute(&expire).await.unwrap();
+            crate::testing::set_token_expiry(
+                &services.database,
+                Timestamp::now() - autoxide_kernel::time::Duration::from_mins(1),
+            )
+            .await;
             let error = services
                 .verifications
                 .report(Some(&tenant), &report, Language::En)

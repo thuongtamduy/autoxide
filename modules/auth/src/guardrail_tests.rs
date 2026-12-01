@@ -1,6 +1,7 @@
 //! Rào quyền tối đa cho khách con (bước 54, D-20261119-step54-guardrails), qua REST với module
 //! `auth` thật trên ba khách ông – cha – cháu (cả SQLite và Postgres).
 
+use autoxide_kernel::db::Queries as _;
 use std::sync::Arc;
 
 use autoxide_kernel::event::Actor;
@@ -8,7 +9,6 @@ use autoxide_kernel::mail::Mailer;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
-use sea_orm::ConnectionTrait;
 use serde_json::{Value, json};
 
 use crate::user::NewUser;
@@ -74,18 +74,17 @@ async fn rao_khach_con_chan_ca_admin_va_khach_chau() {
         let parent = app.tenant("parent").await.unwrap();
         let child = app.tenant("child").await.unwrap();
         // Cây khách: grandpa → parent → child (bảng khách của kernel ở database điều khiển).
-        let control = app.database();
+        let control = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
         for (up, down) in [(&grandpa, &parent), (&parent, &child)] {
             control
-                .write()
-                .execute_raw(autoxide_kernel::database::statement(
-                    control.write().get_database_backend(),
-                    "UPDATE kernel_tenants SET parent_id = $1 WHERE id = $2",
-                    [up.id().as_uuid().into(), down.id().as_uuid().into()],
-                ))
+                .sql("UPDATE kernel_tenants SET parent_id = :up WHERE id = :down")
+                .bind("up", up.id().as_uuid())
+                .bind("down", down.id().as_uuid())
+                .execute()
                 .await
                 .unwrap();
         }
+        control.commit().await.unwrap();
         let old = admin_of(&services, &app, &grandpa, "grandpa").await;
         let mid = admin_of(&services, &app, &parent, "parent").await;
         let young = admin_of(&services, &app, &child, "child").await;
@@ -176,15 +175,14 @@ async fn tach_khach_dang_bi_rao_khach_moi_van_bi_rao() {
         let child = app.tenant("child").await.unwrap();
         let spinoff = app.tenant("spinoff").await.unwrap();
         let control = app.database();
-        control
-            .write()
-            .execute_raw(autoxide_kernel::database::statement(
-                control.write().get_database_backend(),
-                "UPDATE kernel_tenants SET parent_id = $1 WHERE id = $2",
-                [parent.id().as_uuid().into(), child.id().as_uuid().into()],
-            ))
+        let tree = autoxide_testkit::all_tenants(control).begin_write().await.unwrap();
+        tree.sql("UPDATE kernel_tenants SET parent_id = :parent WHERE id = :child")
+            .bind("parent", parent.id().as_uuid())
+            .bind("child", child.id().as_uuid())
+            .execute()
             .await
             .unwrap();
+        tree.commit().await.unwrap();
         let boss = admin_of(&services, &app, &parent, "parent").await;
         let rail = |tenant: &TenantContext| format!("/guardrails/{}", tenant.id().as_uuid());
         let body = json!({"max_permissions": ["auth.roles.read"]});

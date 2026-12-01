@@ -141,9 +141,18 @@ struct Gate {
 impl autoxide_kernel::tenancy::SwitchHook for Gate {
     async fn switch(
         &self,
-        _control: &sea_orm::DatabaseTransaction,
+        control: &autoxide_kernel::db::AllTenantsTx,
         relocation: &autoxide_kernel::tenancy::RelocationSwitch,
     ) -> Result<(), autoxide_kernel::error::Error> {
+        // Ghi qua handle được trao: đi cùng transaction của bước chuyển (lỗi thì gỡ cùng, xong thì commit cùng).
+        control
+            .sql(
+                "INSERT INTO shop_settings (tenant_id, key, value) VALUES (:tenant_id, 'switched', 'yes') \
+                 ON CONFLICT (tenant_id, key) DO NOTHING",
+            )
+            .bind("tenant_id", relocation.target.as_uuid())
+            .execute()
+            .await?;
         if self.fail.load(std::sync::atomic::Ordering::SeqCst) {
             return Err(autoxide_kernel::error::Error::internal("the shop is not ready"));
         }
@@ -808,6 +817,15 @@ async fn switch_hook_case(contributed: bool) {
         assert_eq!(status("a-north").await, "provisioning", "khách mới chưa mở");
         assert_eq!(service.get(started.id).await.unwrap().state, "verified");
         assert!(gate.seen.lock().unwrap().is_empty());
+        let switched = async || -> Vec<(uuid::Uuid,)> {
+            autoxide_kernel::db::all_tenants_for_tests(app.database())
+                .read()
+                .sql("SELECT tenant_id FROM shop_settings WHERE key = 'switched'")
+                .all()
+                .await
+                .unwrap()
+        };
+        assert!(switched().await.is_empty(), "dòng hook ghi bị gỡ cùng bước chuyển lỗi");
 
         gate.fail.store(false, std::sync::atomic::Ordering::SeqCst);
         let step = service.step(started.id, "runner-again").await.unwrap();
@@ -816,6 +834,7 @@ async fn switch_hook_case(contributed: bool) {
         let a = tenant(&app, "a").await;
         let north = tenant(&app, "a-north").await;
         assert_eq!(*gate.seen.lock().unwrap(), [(RelocationKind::Split, a.id(), north.id())]);
+        assert_eq!(switched().await, [(north.id().as_uuid(),)]);
     })
     .await
     .unwrap();

@@ -149,8 +149,6 @@ async fn hai_admin_cuoi_xoa_nhau_cung_luc_van_con_mot() {
 /// `autoxide_kernel::accounts`) kèm lý do — khoá hết cửa vào, khoá tài khoản, xoá.
 #[tokio::test]
 async fn cat_cua_vao_tai_khoan_ghi_event_access_revoked() {
-    use sea_orm::ConnectionTrait;
-
     TestDatabase::run(async |test| {
         let services = crate::testing::services(test).await;
         let tenant = services.tenant.clone();
@@ -164,20 +162,15 @@ async fn cat_cua_vao_tai_khoan_ghi_event_access_revoked() {
         transaction.commit().await.unwrap();
         users.update(&tenant, Actor::system(), ada.id, disable(true), None).await.unwrap();
 
-        let backend = services.database.write().get_database_backend();
-        let rows = services
-            .database
-            .write()
-            .query_all_raw(sea_orm::Statement::from_string(
-                backend,
-                "SELECT payload FROM auth_events WHERE name = 'auth.access_revoked' ORDER BY id",
-            ))
+        let rows: Vec<(String,)> = autoxide_testkit::all_tenants(&services.database)
+            .read()
+            .sql("SELECT payload FROM auth_events WHERE name = 'auth.access_revoked' ORDER BY id")
+            .all()
             .await
             .unwrap();
         let reasons: Vec<serde_json::Value> = rows
             .iter()
-            .map(|row| {
-                let raw: String = row.try_get("", "payload").unwrap();
+            .map(|(raw,)| {
                 let payload: serde_json::Value = serde_json::from_str(&raw).unwrap();
                 assert_eq!(payload["after"]["user_id"], ada.id.to_string());
                 payload["after"]["reason"].clone()

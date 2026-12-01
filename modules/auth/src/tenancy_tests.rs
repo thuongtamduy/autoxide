@@ -2,6 +2,7 @@
 //! khách mới, secret TOTP lưu mã hoá (upgrade `u0001_seal_totp`), không rò rỉ giữa khách qua REST
 //! và MCP.
 
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 
@@ -15,7 +16,6 @@ use autoxide_kernel::secret::SecretKey;
 use autoxide_kernel::tenancy::{MAIN_PLACEMENT, TenantContext, TenantId, TenantSeed, TenantStatus};
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
-use sea_orm::{ConnectionTrait, Statement};
 use serde_json::json;
 use uuid::Uuid;
 
@@ -122,11 +122,13 @@ async fn totp_luu_ma_hoa_va_ma_cu_doc_duoc() {
         transaction.commit().await.unwrap();
 
         let stored = async || {
-            let backend = database.write().get_database_backend();
-            let sql = "SELECT secret FROM auth_totp";
-            let rows =
-                database.write().query_all_raw(Statement::from_string(backend, sql)).await.unwrap();
-            rows.iter().map(|row| row.try_get::<String>("", "secret").unwrap()).collect::<Vec<_>>()
+            let rows: Vec<(String,)> = autoxide_testkit::all_tenants(&database)
+                .read()
+                .sql("SELECT secret FROM auth_totp")
+                .all()
+                .await
+                .unwrap();
+            rows.into_iter().map(|(secret,)| secret).collect::<Vec<_>>()
         };
         let context = UpgradeContext::new(database.clone(), SecretKey::new(database.clone(), None));
         let upgrade = crate::migration::u0001_seal_totp::SealTotp;
@@ -440,19 +442,16 @@ async fn api_key_dinh_tuyen_dung_database() {
         let owner = Principal::new(old.id, ["auth.users.read".to_owned()]).in_tenant(default.id());
         let created = services.api_keys.create(&default, &owner, new_key()).await.unwrap();
         let legacy = format!("axk_{}", crate::token::random_token(32).unwrap());
-        let database = default.database().write();
-        let backend = database.get_database_backend();
-        let update = autoxide_kernel::database::statement(
-            backend,
-            match backend {
-                sea_orm::DatabaseBackend::Postgres => {
-                    "UPDATE auth_api_key SET key_hash = $1 WHERE id = $2"
-                }
-                _ => "UPDATE auth_api_key SET key_hash = ? WHERE id = ?",
-            },
-            [crate::token::sha256(&legacy).into(), created.key.id.into()],
-        );
-        assert_eq!(database.execute_raw(update).await.unwrap().rows_affected(), 1);
+        let write = default.db().begin_write().await.unwrap();
+        let changed = write
+            .sql("UPDATE auth_api_key SET key_hash = :hash WHERE tenant_id = :tenant AND id = :id")
+            .bind("hash", crate::token::sha256(&legacy))
+            .bind("id", created.key.id)
+            .execute()
+            .await
+            .unwrap();
+        write.commit().await.unwrap();
+        assert_eq!(changed, 1);
         let (status, body) = me(&app, &legacy, None).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         assert_eq!(body["data"]["id"], json!(old.id));
