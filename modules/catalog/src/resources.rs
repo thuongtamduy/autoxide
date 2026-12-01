@@ -49,7 +49,7 @@ fn ids_of(ids: &[String]) -> Vec<Uuid> {
 /// Bộ tra `catalog.product`.
 pub(crate) struct ProductResolver(pub(crate) Arc<CatalogService>);
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl ResourceResolver for ProductResolver {
     async fn resolve(&self, tenant: &TenantContext, id: &str) -> Result<Option<Resource>, Error> {
         let mut found = self.resolve_many(tenant, &[id.to_owned()], None).await?;
@@ -130,7 +130,7 @@ impl CategoryResolver {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl ResourceResolver for CategoryResolver {
     async fn resolve(&self, tenant: &TenantContext, id: &str) -> Result<Option<Resource>, Error> {
         let mut found = self.resolve_many(tenant, &[id.to_owned()], None).await?;
@@ -205,7 +205,7 @@ impl ResourceResolver for CategoryResolver {
 /// Nhãn `seller`: tác giả quản lý được sản phẩm (có `catalog.products.write` ở nút sở hữu).
 pub(crate) struct SellerBadge;
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl BadgeResolver for SellerBadge {
     async fn badges(
         &self,

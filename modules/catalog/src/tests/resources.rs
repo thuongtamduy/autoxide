@@ -6,7 +6,7 @@ use autoxide_kernel::access::{Grant, Principal, Scope};
 use autoxide_kernel::module::Module;
 use autoxide_kernel::resource::ResourceChange;
 use autoxide_testkit::TestDatabase;
-use axum::http::StatusCode;
+use autoxide_testkit::http::StatusCode;
 use serde_json::json;
 use uuid::Uuid;
 

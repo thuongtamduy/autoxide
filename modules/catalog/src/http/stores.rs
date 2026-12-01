@@ -5,26 +5,22 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{Path, Routes, Schema, State, ValidJson, Validate, endpoint};
 use autoxide_kernel::response::{Data, Problem};
+use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
-use axum::extract::{Path, State};
 use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::permissions::PRODUCTS_WRITE;
 use crate::service::CatalogService;
 
-pub(crate) fn routes(service: Arc<CatalogService>) -> OpenApiRouter {
-    OpenApiRouter::new().routes(routes!(put_store_override)).with_state(service)
+pub(crate) fn routes(service: Arc<CatalogService>) -> Routes {
+    routes![put_store_override,].with_state(service)
 }
 
 /// Whether a store shows a product.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = CatalogStoreOverrideInput)]
 pub(crate) struct StoreOverrideRequest {
@@ -34,7 +30,7 @@ pub(crate) struct StoreOverrideRequest {
 }
 
 /// A store's choice for a product.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, Schema)]
 #[schema(as = CatalogStoreOverride)]
 pub(crate) struct StoreOverrideResponse {
     pub org_id: Uuid,
@@ -47,12 +43,11 @@ pub(crate) struct StoreOverrideResponse {
 ///
 /// Requires `catalog.products.write` at the store's unit. The public lists of the store (and of
 /// the units below it) follow within moments: they are rebuilt by a background job.
-#[utoipa::path(
+#[endpoint(
     put,
     path = "/stores/{org_id}/overrides/{product_id}",
-    extensions(("x-permissions" = json!(["catalog.products.write"]))),
+    permission = "catalog.products.write",
     operation_id = "put_catalog_store_override",
-    security(("bearer" = [])),
     params(
         ("org_id" = Uuid, Path, description = "Organization unit of the store."),
         ("product_id" = Uuid, Path, description = "Id of the product."),

@@ -2,6 +2,7 @@
 //! permission như endpoint REST tương ứng, thân là lời gọi service — không có logic riêng (luật
 //! kiến trúc 8).
 
+use autoxide_kernel::http::{Schema, Validate};
 use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 
@@ -13,9 +14,7 @@ use autoxide_kernel::pagination::{NaturalOrderPageQuery, Page, PageRequest};
 use autoxide_kernel::reference::Reference;
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use serde::Deserialize;
-use utoipa::ToSchema;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::api::PriceQuery;
 use crate::http::dto::{
@@ -32,7 +31,7 @@ use crate::products::{NewProduct, ProductChanges};
 use crate::service::CatalogService;
 
 /// Products to list.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = CatalogListProductsInput)]
 pub(crate) struct ListProductsInput {
@@ -54,7 +53,7 @@ pub(crate) struct ListProductsInput {
 }
 
 /// A product to act on.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = CatalogProductId)]
 pub(crate) struct ProductId {
@@ -63,7 +62,7 @@ pub(crate) struct ProductId {
 }
 
 /// Changes to a product.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = CatalogUpdateProductInput)]
 pub(crate) struct UpdateProductInput {
@@ -79,7 +78,7 @@ pub(crate) struct UpdateProductInput {
 }
 
 /// The new sale status of a product.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = CatalogSetStatusInput)]
 pub(crate) struct SetStatusInput {
@@ -89,7 +88,7 @@ pub(crate) struct SetStatusInput {
 }
 
 /// A variant to create (give `product_id`) or change (give `id`).
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = CatalogUpsertVariantInput)]
 pub(crate) struct UpsertVariantInput {
@@ -106,7 +105,7 @@ pub(crate) struct UpsertVariantInput {
 }
 
 /// Prices to add to a price list.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = CatalogAddPricesInput)]
 pub(crate) struct AddPricesInput {
@@ -120,7 +119,7 @@ pub(crate) struct AddPricesInput {
 // Trường phẳng (client MCP không đọc `$ref`): tiền là số nguyên đơn vị nhỏ nhất dạng chuỗi, theo
 // tiền tệ của bảng giá.
 /// A price to add.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = CatalogPriceItemInput)]
 pub(crate) struct PriceItemInput {
@@ -146,7 +145,7 @@ fn minor(raw: &str, field: &str) -> Result<i64, Error> {
 }
 
 /// The price question.
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = CatalogResolvePriceInput)]
 pub(crate) struct ResolvePriceInput {
@@ -420,7 +419,7 @@ pub(crate) fn all(service: &Arc<CatalogService>) -> Vec<Tool> {
 }
 
 /// One page of the categories: the same as the query parameters of `GET /api/v1/catalog/categories`.
-#[derive(Debug, Default, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Default, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = CatalogListCategoriesInput)]
 pub(crate) struct CategoriesInput {

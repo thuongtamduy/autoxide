@@ -3,6 +3,8 @@
 //! miền hay `?site=`). Có `ETag` là dấu vân tay của cả câu trả lời (→ 304) và
 //! `Cache-Control: public, no-cache` như `content` (D-102).
 
+use autoxide_kernel::http::{Params, Path, PublicCache, Query, Routes, Schema, State, endpoint};
+use autoxide_kernel::routes;
 use autoxide_kernel::time::{Date, Timestamp};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
@@ -14,14 +16,8 @@ use autoxide_kernel::pagination::{NaturalOrderPageQuery, Page, PageQuery, PageRe
 use autoxide_kernel::response::{Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::tenancy::{Site, SiteQuery};
-use axum::extract::{Path, Query, State};
-use axum::http::{HeaderValue, header};
-use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use utoipa::{IntoParams, ToSchema};
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 use uuid::Uuid;
 
 use crate::entity::{product_media, translation};
@@ -31,22 +27,15 @@ use crate::public::{
 };
 use crate::service::CatalogService;
 
-pub(crate) fn routes(service: Arc<CatalogService>) -> OpenApiRouter {
-    OpenApiRouter::new()
-        .routes(routes!(list_public_products))
-        .routes(routes!(get_public_product))
-        .routes(routes!(list_public_categories))
-        .routes(routes!(get_public_category))
-        .routes(routes!(public_sitemap))
-        .with_state(service)
-}
-
-/// `Cache-Control` của mọi endpoint công khai: cache được, nhưng hỏi lại máy chủ (rẻ nhờ 304).
-fn public_cache(mut response: Response) -> Response {
-    response
-        .headers_mut()
-        .insert(header::CACHE_CONTROL, HeaderValue::from_static("public, no-cache"));
-    response
+pub(crate) fn routes(service: Arc<CatalogService>) -> Routes {
+    routes![
+        list_public_products,
+        get_public_product,
+        list_public_categories,
+        get_public_category,
+        public_sitemap,
+    ]
+    .with_state(service)
 }
 
 /// `ETag` mạnh từ nội dung: SHA-256 của ID khách và JSON, 16 byte đầu, base64url, trong ngoặc kép
@@ -65,21 +54,17 @@ fn fingerprint<T: Serialize>(tenant: &TenantContext, value: &T) -> Result<String
     Ok(format!("\"{}\"", base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(short)))
 }
 
-/// Trả `value` kèm `ETag` và `Cache-Control` công khai.
-pub(crate) fn cached<T: Serialize + IntoResponse>(
+/// Trả `value` kèm `ETag` và `Cache-Control: public, no-cache` (cache được, nhưng hỏi lại máy chủ — rẻ nhờ 304).
+pub(crate) fn cached<T: Serialize>(
     tenant: &TenantContext,
     value: T,
-) -> Result<Response, Error> {
+) -> Result<PublicCache<T>, Error> {
     let etag = fingerprint(tenant, &value)?;
-    let mut response = value.into_response();
-    if let Ok(value) = HeaderValue::from_str(&etag) {
-        response.headers_mut().insert(header::ETAG, value);
-    }
-    Ok(public_cache(response))
+    Ok(PublicCache::revalidate(value).with_etag(Some(etag)))
 }
 
 /// An image, as readers load it.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 #[schema(as = CatalogPublicImage)]
 pub(crate) struct PublicImage {
     pub media_id: Uuid,
@@ -96,7 +81,7 @@ pub(crate) struct PublicImage {
 }
 
 /// A smaller copy of an image.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 #[schema(as = CatalogPublicImageSize)]
 pub(crate) struct PublicImageSize {
     pub width: i32,
@@ -132,7 +117,7 @@ fn image(
 }
 
 /// Who sells a product.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 #[schema(as = CatalogPublicSeller)]
 pub(crate) struct PublicSeller {
     /// The organization unit selling it (filter with `seller=`).
@@ -145,7 +130,7 @@ pub(crate) struct PublicSeller {
 }
 
 /// A product on a public list.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 #[schema(as = CatalogPublicProductCard)]
 pub(crate) struct PublicCardResponse {
     pub id: Uuid,
@@ -188,7 +173,7 @@ pub(crate) struct PublicCardResponse {
 }
 
 /// An option of a product and how many values it has.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 #[schema(as = CatalogOptionSummary)]
 pub(crate) struct OptionSummary {
     pub name: String,
@@ -196,7 +181,7 @@ pub(crate) struct OptionSummary {
 }
 
 /// A price per base unit, e.g. 50 000 VND per kg.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 #[schema(as = CatalogUnitPrice)]
 pub(crate) struct UnitPrice {
     pub price: Money,
@@ -306,7 +291,7 @@ async fn cards_with(
 }
 
 /// Order of the public product list.
-#[derive(Debug, Clone, Copy, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Copy, Deserialize, Schema)]
 #[serde(rename_all = "snake_case")]
 #[schema(as = CatalogPublicSort)]
 pub(crate) enum PublicSortDto {
@@ -323,7 +308,7 @@ pub(crate) enum PublicSortDto {
 }
 
 /// Whose products to list.
-#[derive(Debug, Clone, Copy, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Copy, Deserialize, Schema)]
 #[serde(rename_all = "snake_case")]
 #[schema(as = CatalogPublicSoldBy)]
 pub(crate) enum SoldByDto {
@@ -336,7 +321,7 @@ pub(crate) enum SoldByDto {
 /// Filters of the public product list. Attribute filters are extra parameters
 /// `attr.<code>=<value>` (several values separated by `,` match any of them): only attributes marked
 /// filterable; an option is given by its code, a decimal as text (`12.5`), a date as `YYYY-MM-DD`.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct PublicProductsQuery {
     /// Language of the texts; only products written in it are listed.
@@ -372,10 +357,10 @@ pub(crate) struct PublicProductsQuery {
 /// units above it, and those of sellers below it), with a text in `locale`. Filter by category,
 /// attributes (`attr.<code>=<value>`), price range, text, seller and rating; prices are the
 /// current prices of the website's price list, without customer group.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/public/products",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "list_public_catalog_products",
     security((), ("bearer" = [])),
     params(PublicProductsQuery, PageQuery, SiteQuery),
@@ -391,9 +376,10 @@ async fn list_public_products(
     site: Site,
     _principal: Option<Principal>,
     Query(query): Query<PublicProductsQuery>,
-    Query(mut paging): Query<PageQuery>,
+    Query(paging): Query<PageQuery>,
     Query(raw): Query<Vec<(String, String)>>,
-) -> Result<Response, Error> {
+) -> Result<PublicCache<Page<PublicCardResponse>>, Error> {
+    let mut paging = paging;
     let filter = parse_filter(&service, &tenant, query, raw, &mut paging).await?;
     let page = PageRequest::try_from(paging)?;
     let Page { data, pagination } = service.public_products(&tenant, &site, &filter, &page).await?;
@@ -477,7 +463,7 @@ pub(crate) async fn parse_filter(
 }
 
 /// A choice of a product option, in the language asked.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 #[schema(as = CatalogPublicOption)]
 pub(crate) struct PublicOption {
     pub id: Uuid,
@@ -486,7 +472,7 @@ pub(crate) struct PublicOption {
 }
 
 /// A value of a product option.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 #[schema(as = CatalogPublicOptionValue)]
 pub(crate) struct PublicOptionValue {
     pub id: Uuid,
@@ -494,7 +480,7 @@ pub(crate) struct PublicOptionValue {
 }
 
 /// A variant on sale.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 #[schema(as = CatalogPublicVariant)]
 pub(crate) struct PublicVariant {
     pub id: Uuid,
@@ -542,7 +528,7 @@ impl From<crate::public::PublicAttribute> for PublicAttributeResponse {
 }
 
 /// An attribute of the product, in the language asked.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 #[schema(as = CatalogPublicAttribute)]
 pub(crate) struct PublicAttributeResponse {
     pub code: String,
@@ -556,7 +542,7 @@ pub(crate) struct PublicAttributeResponse {
 }
 
 /// A category, in the language asked.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 #[schema(as = CatalogPublicCategory)]
 pub(crate) struct PublicCategoryResponse {
     pub id: Uuid,
@@ -569,7 +555,7 @@ pub(crate) struct PublicCategoryResponse {
 }
 
 /// The same product in another language.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 #[schema(as = CatalogPublicTranslation)]
 pub(crate) struct PublicTranslation {
     pub locale: String,
@@ -578,7 +564,7 @@ pub(crate) struct PublicTranslation {
 }
 
 /// A product page.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 #[schema(as = CatalogPublicProduct)]
 pub(crate) struct PublicProductResponse {
     #[serde(flatten)]
@@ -597,7 +583,7 @@ pub(crate) struct PublicProductResponse {
 }
 
 /// The language of a public read.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct LocaleQuery {
     /// Language of the texts.
@@ -760,10 +746,10 @@ fn product_page(
 /// No sign-in needed. The product, its variants with current prices, images, attributes,
 /// categories and other languages — enough for the page and its structured data
 /// (`Product` / `ProductGroup` / `Offer`). Only a product on sale on the website asking.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/public/products/by-slug/{slug}",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "get_public_catalog_product",
     security((), ("bearer" = [])),
     params(("slug" = String, Path, description = "Slug of the product in `locale`."), LocaleQuery, SiteQuery),
@@ -780,7 +766,7 @@ async fn get_public_product(
     _principal: Option<Principal>,
     Path(slug): Path<String>,
     Query(query): Query<LocaleQuery>,
-) -> Result<Response, Error> {
+) -> Result<PublicCache<Data<PublicProductResponse>>, Error> {
     let locale = service.locale(&tenant, &query.locale).await?;
     let product = service.public_product(&tenant, &site, &locale, &slug).await?;
     let ids: Vec<Uuid> = product.media.iter().map(|row| row.media_id).collect();
@@ -819,10 +805,10 @@ async fn get_public_product(
 /// No sign-in needed. Visible categories with a name in `locale`, parents before children, by
 /// depth then position (then id; `order=desc` reverses it); a category under a hidden one is
 /// left out. Paged with `limit` / `cursor`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/public/categories",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "list_public_catalog_categories",
     security((), ("bearer" = [])),
     params(LocaleQuery, NaturalOrderPageQuery),
@@ -837,7 +823,7 @@ async fn list_public_categories(
     _principal: Option<Principal>,
     Query(query): Query<LocaleQuery>,
     Query(page): Query<NaturalOrderPageQuery>,
-) -> Result<Response, Error> {
+) -> Result<PublicCache<Page<PublicCategoryResponse>>, Error> {
     let page = PageRequest::try_from(page)?;
     let locale = service.locale(&tenant, &query.locale).await?;
     let rows = service.public_categories_page(&tenant, &locale, &page).await?;
@@ -855,10 +841,10 @@ async fn list_public_categories(
 /// Get a category by its address (public).
 ///
 /// No sign-in needed. List its products with `GET /public/products?category=<slug>`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/public/categories/{slug}",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "get_public_catalog_category",
     security((), ("bearer" = [])),
     params(("slug" = String, Path, description = "Slug of the category in `locale`."), LocaleQuery),
@@ -874,7 +860,7 @@ async fn get_public_category(
     _principal: Option<Principal>,
     Path(slug): Path<String>,
     Query(query): Query<LocaleQuery>,
-) -> Result<Response, Error> {
+) -> Result<PublicCache<Data<PublicCategoryResponse>>, Error> {
     let locale = service.locale(&tenant, &query.locale).await?;
     let row = service.public_category(&tenant, &locale, &slug).await?;
     let data = PublicCategoryResponse {
@@ -889,7 +875,7 @@ async fn get_public_category(
 }
 
 /// The language of a sitemap.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct SitemapQuery {
     /// Only addresses in this language; omitted: every language.
@@ -897,7 +883,7 @@ pub(crate) struct SitemapQuery {
 }
 
 /// A product in the sitemap.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 #[schema(as = CatalogSitemapItem)]
 pub(crate) struct SitemapItemResponse {
     pub id: Uuid,
@@ -911,10 +897,10 @@ pub(crate) struct SitemapItemResponse {
 ///
 /// No sign-in needed. Every product on sale on the website asking, with its address in each
 /// language; follow `next_cursor` (at most 200 per page).
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/public/sitemap",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "list_public_catalog_sitemap",
     security((), ("bearer" = [])),
     params(SitemapQuery, PageQuery, SiteQuery),
@@ -930,7 +916,7 @@ async fn public_sitemap(
     _principal: Option<Principal>,
     Query(query): Query<SitemapQuery>,
     Query(paging): Query<PageQuery>,
-) -> Result<Response, Error> {
+) -> Result<PublicCache<Page<SitemapItemResponse>>, Error> {
     let locale = match query.locale.as_deref() {
         Some(locale) => Some(service.locale(&tenant, locale).await?),
         None => None,

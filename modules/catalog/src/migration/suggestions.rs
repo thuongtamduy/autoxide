@@ -13,7 +13,7 @@ impl MigrationName for CreateSuggestions {
     }
 }
 
-#[async_trait::async_trait]
+#[autoxide_kernel::async_trait]
 impl MigrationTrait for CreateSuggestions {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         let mut suggestions = table("catalog_suggestions");

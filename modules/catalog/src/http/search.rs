@@ -5,20 +5,17 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::http::ValidJson;
+use autoxide_kernel::http::{
+    Params, PublicCache, Query, Routes, Schema, State, ValidJson, Validate, endpoint,
+};
 use autoxide_kernel::pagination::{NaturalOrderPageQuery, Page, PageQuery, PageRequest, page_of};
 use autoxide_kernel::response::{Data, Problem};
+use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::suggest::MAX_SUGGESTIONS;
 use autoxide_kernel::unstable::tenancy::{Site, SiteQuery};
-use axum::extract::{Query, State};
-use axum::response::Response;
 use serde::{Deserialize, Serialize};
-use utoipa::{IntoParams, ToSchema};
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::facets::FacetValue;
 use crate::http::public::{PublicProductsQuery, cached, parse_filter};
@@ -26,16 +23,12 @@ use crate::permissions::CATEGORIES_MANAGE;
 use crate::public::QUERY_MAX;
 use crate::service::CatalogService;
 
-pub(crate) fn routes(service: Arc<CatalogService>) -> OpenApiRouter {
-    OpenApiRouter::new()
-        .routes(routes!(suggest))
-        .routes(routes!(product_facets))
-        .routes(routes!(get_synonyms, put_synonyms))
-        .with_state(service)
+pub(crate) fn routes(service: Arc<CatalogService>) -> Routes {
+    routes![suggest, product_facets, get_synonyms, put_synonyms,].with_state(service)
 }
 
 /// What to suggest for.
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct SuggestQuery {
     /// What the shopper has typed so far, at most 200 characters.
@@ -46,7 +39,7 @@ pub(crate) struct SuggestQuery {
 }
 
 /// A search suggestion.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 #[schema(as = CatalogSuggestion)]
 pub(crate) struct SuggestionResponse {
     /// Type, `<module>.<type>`: `catalog.product`, `catalog.category`, `content.entry`,
@@ -71,10 +64,10 @@ pub(crate) struct SuggestionResponse {
 /// ignoring accents; the tenant's synonyms count. A module that fails is left out of the answer.
 /// At most 10 suggestions in all (8 suit a phone: `limit=8`); paged with `limit` / `cursor`
 /// (`order=desc` reverses the order).
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/public/search/suggest",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "suggest_public_catalog_search",
     security((), ("bearer" = [])),
     params(SuggestQuery, SiteQuery, NaturalOrderPageQuery),
@@ -90,7 +83,7 @@ async fn suggest(
     _principal: Option<Principal>,
     Query(query): Query<SuggestQuery>,
     Query(page): Query<NaturalOrderPageQuery>,
-) -> Result<Response, Error> {
+) -> Result<PublicCache<Page<SuggestionResponse>>, Error> {
     let locale = service.locale(&tenant, &query.locale).await?;
     let mut problems = Vec::new();
     let length = query.q.trim().chars().count();
@@ -129,7 +122,7 @@ async fn suggest(
 }
 
 /// A filter value and how many products match it.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 #[schema(as = CatalogFacetValue)]
 pub(crate) struct FacetValueResponse {
     /// Value to send back in the filter: an option code, `true` / `false`, or a seller unit id.
@@ -145,7 +138,7 @@ impl From<FacetValue> for FacetValueResponse {
 }
 
 /// Counts of one filterable attribute.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 #[schema(as = CatalogAttributeFacet)]
 pub(crate) struct AttributeFacetResponse {
     /// Filter with `attr.<code>=<value>`.
@@ -156,7 +149,7 @@ pub(crate) struct AttributeFacetResponse {
 }
 
 /// Filter counts of a public product list.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 #[schema(as = CatalogFacets)]
 pub(crate) struct FacetsResponse {
     /// Products matching every filter.
@@ -172,10 +165,10 @@ pub(crate) struct FacetsResponse {
 /// No sign-in needed. Takes the same filters as `GET /public/products`. The counts of one filter
 /// are taken with every other filter applied but not that one, so choosing another value of it
 /// widens the list as the count says.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/public/products/facets",
-    extensions(("x-public" = json!(true))),
+    public,
     operation_id = "count_public_catalog_facets",
     security((), ("bearer" = [])),
     params(PublicProductsQuery, SiteQuery),
@@ -191,7 +184,7 @@ async fn product_facets(
     _principal: Option<Principal>,
     Query(query): Query<PublicProductsQuery>,
     Query(raw): Query<Vec<(String, String)>>,
-) -> Result<Response, Error> {
+) -> Result<PublicCache<Data<FacetsResponse>>, Error> {
     let mut paging = PageQuery::default();
     let filter = parse_filter(&service, &tenant, query, raw, &mut paging).await?;
     let facets = service.public_facets(&tenant, &site, &filter).await?;
@@ -212,7 +205,7 @@ async fn product_facets(
 }
 
 /// The tenant's search synonyms.
-#[derive(Debug, Serialize, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = CatalogSynonyms)]
 pub(crate) struct SynonymsBody {
@@ -225,12 +218,11 @@ pub(crate) struct SynonymsBody {
 /// List search synonyms.
 ///
 /// Requires `catalog.categories.manage`.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/synonyms",
-    extensions(("x-permissions" = json!(["catalog.categories.manage"]))),
+    permission = "catalog.categories.manage",
     operation_id = "get_catalog_synonyms",
-    security(("bearer" = [])),
     responses(
         (status = 200, description = "Every synonym group.", body = Data<SynonymsBody>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
@@ -251,12 +243,11 @@ async fn get_synonyms(
 ///
 /// Requires `catalog.categories.manage`. Replaces every group; send the whole set. Public search
 /// and suggestions use them at once.
-#[utoipa::path(
+#[endpoint(
     put,
     path = "/synonyms",
-    extensions(("x-permissions" = json!(["catalog.categories.manage"]))),
+    permission = "catalog.categories.manage",
     operation_id = "put_catalog_synonyms",
-    security(("bearer" = [])),
     request_body = SynonymsBody,
     responses(
         (status = 200, description = "The groups as stored (without accents, lower case).", body = Data<SynonymsBody>),

@@ -5,7 +5,7 @@
 use autoxide_kernel::unstable::blocks::{BlockRef, BlockRequest};
 use autoxide_kernel::unstable::tenancy::Site;
 use autoxide_testkit::TestDatabase;
-use axum::http::{Method, StatusCode};
+use autoxide_testkit::http::{Method, StatusCode};
 use serde_json::{Value, json};
 
 use super::public::{drain, on_sale, price_list};

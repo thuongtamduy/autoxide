@@ -1,14 +1,13 @@
 //! Kiểu dữ liệu vào / ra của REST và MCP (cùng kiểu cho hai đường). Doc comment `///` của kiểu
 //! `ToSchema` vào tài liệu OpenAPI: viết tiếng Anh cho người gọi API.
 
+use autoxide_kernel::http::{Schema, Validate};
 use autoxide_kernel::time::{Date, Timestamp};
 use std::collections::BTreeMap;
 
 use autoxide_kernel::money::Money;
 use serde::{Deserialize, Deserializer, Serialize};
-use utoipa::ToSchema;
 use uuid::Uuid;
-use validator::Validate;
 
 use crate::api::{BundleComponent, FloorAction, ProductKind, ProductStatus, SaleMode};
 use crate::categories::{CategoryDetail, CategoryText};
@@ -28,7 +27,7 @@ where
 
 /// Kind of product: `physical` (shipped, stocked), `digital` (downloaded), `service` (not
 /// shipped), `bundle` (takes stock from each component).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[serde(rename_all = "snake_case")]
 #[schema(as = CatalogKind)]
 pub(crate) enum KindDto {
@@ -61,7 +60,7 @@ impl From<ProductKind> for KindDto {
 }
 
 /// Sale status: `draft`, `active` (on sale), `inactive` (stopped), `archived`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[serde(rename_all = "snake_case")]
 #[schema(as = CatalogStatus)]
 pub(crate) enum StatusDto {
@@ -95,7 +94,7 @@ impl From<ProductStatus> for StatusDto {
 
 /// How a variant sells: `in_stock` (only while in stock), `backorder` (also when out of stock),
 /// `preorder` (before it arrives, see `preorder_available_on`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[serde(rename_all = "snake_case")]
 #[schema(as = CatalogSaleMode)]
 pub(crate) enum SaleModeDto {
@@ -125,7 +124,7 @@ impl From<SaleMode> for SaleModeDto {
 }
 
 /// Texts of a product in one language.
-#[derive(Debug, Clone, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Clone, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = CatalogTextInput)]
 pub(crate) struct TextRequest {
@@ -161,7 +160,7 @@ impl From<TextRequest> for TextInput {
 }
 
 /// A variant to create, or the first variant of a new product.
-#[derive(Debug, Clone, Default, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Clone, Default, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = CatalogVariantInput)]
 pub(crate) struct VariantRequest {
@@ -228,7 +227,7 @@ impl From<VariantRequest> for NewVariant {
 }
 
 /// A new product, created as a `draft` with its first variant.
-#[derive(Debug, Clone, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Clone, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = CatalogCreateProduct)]
 pub(crate) struct CreateProductRequest {
@@ -259,7 +258,7 @@ pub(crate) struct CreateProductRequest {
 }
 
 /// Changes to a product. Omitted fields stay as they are.
-#[derive(Debug, Clone, Default, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Clone, Default, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = CatalogUpdateProduct)]
 pub(crate) struct UpdateProductRequest {
@@ -275,7 +274,7 @@ pub(crate) struct UpdateProductRequest {
 }
 
 /// Texts of a product in one language.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 #[schema(as = CatalogTranslation)]
 pub(crate) struct TranslationResponse {
     pub locale: String,
@@ -307,7 +306,7 @@ impl TranslationResponse {
 }
 
 /// A value of an option, e.g. "Red".
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = CatalogOptionValue)]
 pub(crate) struct OptionValueDto {
     /// Keep the id of an existing value so variants keep pointing at it; omit for a new value.
@@ -317,7 +316,7 @@ pub(crate) struct OptionValueDto {
 }
 
 /// An option of a product, e.g. colour or size.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = CatalogOption)]
 pub(crate) struct OptionDto {
     /// Keep the id of an existing option; omit for a new one.
@@ -342,7 +341,7 @@ impl From<&OptionDetail> for OptionDto {
 }
 
 /// A variant of a product.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 #[schema(as = CatalogVariant)]
 pub(crate) struct VariantResponse {
     pub id: Uuid,
@@ -402,7 +401,7 @@ impl From<&variant::Model> for VariantResponse {
 }
 
 /// An image of a product.
-#[derive(Debug, Clone, Serialize, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = CatalogProductMedia)]
 pub(crate) struct ProductMediaDto {
@@ -416,7 +415,7 @@ pub(crate) struct ProductMediaDto {
 }
 
 /// The alternative text of one image in one language.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 #[schema(as = CatalogMediaAlt)]
 pub(crate) struct MediaAltResponse {
     pub media_id: Uuid,
@@ -431,7 +430,7 @@ impl From<&product_media::Model> for ProductMediaDto {
 }
 
 /// A product with everything it has.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 #[schema(as = CatalogProduct)]
 pub(crate) struct ProductResponse {
     pub id: Uuid,
@@ -511,7 +510,7 @@ impl From<ProductDetail> for ProductResponse {
 }
 
 /// A product in a list.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 #[schema(as = CatalogProductListItem)]
 pub(crate) struct ProductListItem {
     pub id: Uuid,
@@ -546,7 +545,7 @@ impl From<ProductSummary> for ProductListItem {
 }
 
 /// A component of a bundle.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = CatalogComponent)]
 pub(crate) struct ComponentDto {
@@ -568,7 +567,7 @@ impl From<BundleComponent> for ComponentDto {
 }
 
 /// Name and slug of a category in one language.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = CatalogCategoryText)]
 pub(crate) struct CategoryTextDto {
@@ -584,7 +583,7 @@ impl From<CategoryTextDto> for CategoryText {
 }
 
 /// A category of the tenant's tree.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 #[schema(as = CatalogCategory)]
 pub(crate) struct CategoryResponse {
     pub id: Uuid,
@@ -624,7 +623,7 @@ impl From<CategoryDetail> for CategoryResponse {
 }
 
 /// A price list.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 #[schema(as = CatalogPriceList)]
 pub(crate) struct PriceListResponse {
     pub id: Uuid,
@@ -683,7 +682,7 @@ impl From<price_list::Model> for PriceListResponse {
 }
 
 /// A price row. Rows are never changed: a new price is a new row.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 #[schema(as = CatalogPrice)]
 pub(crate) struct PriceResponse {
     pub id: Uuid,
@@ -721,7 +720,7 @@ impl From<price::Model> for PriceResponse {
 }
 
 /// What to do with a price below the floor: `warn` (saved, with a warning) or `block`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[serde(rename_all = "snake_case")]
 #[schema(as = CatalogFloorAction)]
 pub(crate) enum FloorActionDto {
@@ -739,7 +738,7 @@ impl From<FloorActionDto> for FloorAction {
 }
 
 /// A price floor rule.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Schema)]
 #[schema(as = CatalogPriceGuard)]
 pub(crate) struct PriceGuardResponse {
     pub id: Uuid,
@@ -776,7 +775,7 @@ impl From<price_guard::Model> for PriceGuardResponse {
 }
 
 /// Unit of a variant's net content.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[serde(rename_all = "snake_case")]
 #[schema(as = CatalogNetUnit)]
 pub(crate) enum NetUnitDto {
