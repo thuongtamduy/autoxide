@@ -522,3 +522,31 @@
     UNIQUE index plans_store_purchase_unique (store, original_transaction_id)
     index plans_store_purchase_page_idx (tenant_id, updated_at, id)
     index plans_store_purchase_tenant_idx (tenant_id, state)
+
+## m0017_billing_period_payment
+~ table plans_billing_period
+    column id uuid_text NOT NULL
+    column tenant_id uuid_text NOT NULL
+    column subscription_id uuid_text NOT NULL
+    column kind varchar(16) NOT NULL
+    column plan_id uuid_text NOT NULL
+    column price_id uuid_text NULL
+    column period_start timestamp_with_timezone_text NOT NULL
+    column period_end timestamp_with_timezone_text NOT NULL
+    column amount_minor integer NOT NULL
+    column amount_currency varchar(3) NOT NULL
+    column reference varchar(200) NOT NULL
+    column invoice_id uuid_text NULL
+    column invoice_number varchar(64) NULL
+    column status varchar(16) NOT NULL
+    column due_at timestamp_with_timezone_text NOT NULL
+    column paid_at timestamp_with_timezone_text NULL
+    column provider_reference varchar(200) NULL
+    column reminders text NOT NULL
+    column created_at timestamp_with_timezone_text NOT NULL
+    column updated_at timestamp_with_timezone_text NOT NULL
+    column payment_id uuid_text NULL
+    UNIQUE index (auto) (id)
+    UNIQUE index plans_billing_period_reference_unique (tenant_id, reference)
+    index plans_billing_period_due_idx (status, due_at)
+    index plans_billing_period_tenant_page_idx (tenant_id, id)
